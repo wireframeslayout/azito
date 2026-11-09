@@ -6,6 +6,7 @@ import { isLaunchdHub } from '../modules/servers/launchdHub';
 // main.ts; grouped into per-module factory functions for readability.
 
 import { execFileSync } from 'child_process';
+import { hkdfSync } from 'node:crypto';
 import { getDistributionInfo } from '../shared/distributionInfo';
 import { resolveStorageOnboarding } from '../modules/files/storageOnboarding';
 import { StorageStatusService } from '../modules/files/storage/StorageStatusService';
@@ -249,6 +250,7 @@ export interface SystemUpdateModule {
 export interface Wiring extends SharedInfra, Repositories, PushNotificationModule, ApplicationServices, SystemUpdateModule {
   storageStatusService: StorageStatusService;
   uiToken: string;
+  mediaSigningKey: Buffer;
   webhookToken: string;
   agentBundler: AgentBundler;
   agentUpdater: AgentUpdater;
@@ -810,6 +812,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
 
   return {
     uiToken,
+    mediaSigningKey: Buffer.from(hkdfSync('sha256', uiToken, 'azito', 'media-url', 32)),
     webhookToken,
     storageStatusService,
     agentBundler,
