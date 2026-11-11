@@ -69,8 +69,9 @@ export default function ActiveWindowsSection({ titleData, connectPane, openTask,
   return (
     <div
       style={{
-        height: collapsed ? HEADER_HEIGHT : '50%',
+        maxHeight: collapsed ? undefined : '50%',
         flexShrink: 0,
+        minHeight: 0,
         boxShadow: '0 -1px 0 var(--hairline)',
         display: 'flex',
         flexDirection: 'column',
@@ -117,7 +118,7 @@ export default function ActiveWindowsSection({ titleData, connectPane, openTask,
       </button>
 
       {!collapsed && (
-        <div style={{ flex: 1, overflowY: 'auto', padding: '0 4px 8px' }}>
+        <div style={{ minHeight: 0, overflowY: 'auto', padding: '0 var(--space-1) var(--space-2)' }}>
           {rows.map((row) => {
             const taskId = row.taskId ?? lookupWindowTask(windowTaskMap, row.serverName, row.target);
             const displayName = row.title;
@@ -142,8 +143,8 @@ export default function ActiveWindowsSection({ titleData, connectPane, openTask,
                 style={{
                   display: 'flex',
                   alignItems: 'center',
-                  gap: 6,
-                  padding: '6px 8px',
+                  gap: 'var(--space-2)',
+                  padding: 'var(--space-2)',
                   borderRadius: 'var(--radius-sm)',
                   background: isBlocked ? 'rgba(210, 153, 34, 0.06)' : undefined,
                 }}
