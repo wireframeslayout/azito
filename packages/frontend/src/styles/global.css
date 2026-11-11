@@ -1091,3 +1091,5 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
 @media (prefers-reduced-motion: reduce) { .overlay-panel { animation: none; } }
 
 .text-file-preview:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.file-name-filter::placeholder { color: var(--text); opacity: 1; }

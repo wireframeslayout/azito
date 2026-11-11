@@ -4,6 +4,7 @@ import { parentOrRoot } from '../../lib/serverPath';
 import { Icon } from '../ui/Icon';
 import type { TreeNode } from './useFileTree';
 import type { PendingCreate, PendingRename } from './useFileCrud';
+import { fileIconFor } from './fileIconFor';
 import InlineNameInput from './InlineNameInput';
 
 interface CustomRowFileTreeProps {
@@ -35,6 +36,7 @@ interface DefaultFileTreeProps {
   };
 }
 
+
 type FileTreeProps = DefaultFileTreeProps | CustomRowFileTreeProps;
 
 export default function FileTree(props: FileTreeProps): React.ReactElement {
@@ -59,6 +61,7 @@ function DefaultFileTree({
 }: DefaultFileTreeProps) {
   const renderNode = (node: TreeNode, depth: number): React.ReactElement => {
     const isDir = node.type === 'directory';
+    const fileIcon = fileIconFor(node.name);
     const isSelected = node.path === selectedPath;
     const isRenaming = pendingRename?.path === node.path;
 
@@ -107,9 +110,9 @@ function DefaultFileTree({
             {isDir ? <Icon name="chevron-right" size={14} rotate={node.expanded ? 90 : 0} /> : null}
           </span>
           <span style={{ width: 18, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-            <Icon name={isDir ? (node.expanded ? 'folder-open' : 'files') : 'file'} size={14} />
+            <Icon name={isDir ? (node.expanded ? 'folder-open' : 'files') : fileIcon.icon} size={14} style={{ color: isDir ? 'var(--accent)' : fileIcon.color }} />
           </span>
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{node.name}</span>
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', fontFamily: 'var(--font-mono)' }}>{node.name}</span>
           {!isDir && node.size != null && (
             <span style={{ marginLeft: 'auto', fontSize: 'var(--font-2xs)', color: 'var(--text-dim)', flexShrink: 0 }}>
               {node.size < 1024 ? node.size + 'B' : Math.round(node.size / 1024) + 'KB'}
