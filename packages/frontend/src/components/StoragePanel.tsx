@@ -17,6 +17,7 @@ import { StorageMovePicker } from './storage/StorageMovePicker';
 import { StorageEntryRow } from './storage/StorageEntryRow';
 import { StorageSelectionActions } from './storage/StorageSelectionActions';
 import { collectStorageDrop, uploadStorageDrop, type StorageDropItem, type StorageDropFailure } from './storage/storageDrop';
+import { isFileDrag } from '../lib/fileDrag';
 
 export interface StoredFile { key: string; originalName: string; size: number; lastModified: string }
 interface StoragePanelProps { projectId: number; onFilePreview?: (file: StoredFile) => void; activeTabId?: string | null }
@@ -152,11 +153,8 @@ function StorageFileList({ projectId, onFilePreview, activeTabId }: StoragePanel
     } catch (err) { showToast(err instanceof Error ? err.message : t('list.operationError')); }
     finally { urls.forEach((url) => URL.revokeObjectURL(url)); setPreviews([]); setProgress(''); await refreshAndReconcile(); setBusy(false); }
   }
-  function isFileDrag(event: React.DragEvent) {
-    return event.dataTransfer.types.includes('Files') && !event.dataTransfer.types.includes('application/x-azito-tab');
-  }
   function drop(event: React.DragEvent) {
-    if (mobile || !isFileDrag(event)) return;
+    if (mobile || !isFileDrag(event.dataTransfer)) return;
     event.preventDefault(); event.stopPropagation(); setDragOver(false);
     if (busy) showToast(t('list.busy'));
     else void uploadItems(collectStorageDrop(event.dataTransfer));
@@ -187,9 +185,9 @@ function StorageFileList({ projectId, onFilePreview, activeTabId }: StoragePanel
   const selectionActions = <StorageSelectionActions count={chosen.length} busy={busy} mobile={mobile} onRename={() => setEditing(chosen[0])} onMove={() => { if (mobile) { setActionsOpen(false); actionsButton.current?.querySelector('button')?.focus(); } setMoving(true); }} onDelete={() => void remove()} onClear={() => setSelected([])} />;
   function preview(entry: FileEntry) { onFilePreview?.({ key: `projects/${projectId}/${entry.path}`, originalName: entry.name, size: entry.size ?? 0, lastModified: entry.lastModified ?? '' }); }
   return <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative', minWidth: 0 }}
-    onDragEnter={(event) => { if (mobile || !isFileDrag(event)) return; event.preventDefault(); event.stopPropagation(); setDragOver(true); }}
-    onDragOver={(event) => { if (mobile || !isFileDrag(event)) return; event.preventDefault(); event.stopPropagation(); }}
-    onDragLeave={(event) => { if (mobile || !isFileDrag(event)) return; event.stopPropagation(); if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragOver(false); }} onDrop={(event) => void drop(event)}>
+    onDragEnter={(event) => { if (mobile || !isFileDrag(event.dataTransfer)) return; event.preventDefault(); event.stopPropagation(); setDragOver(true); }}
+    onDragOver={(event) => { if (mobile || !isFileDrag(event.dataTransfer)) return; event.preventDefault(); event.stopPropagation(); }}
+    onDragLeave={(event) => { if (mobile || !isFileDrag(event.dataTransfer)) return; event.stopPropagation(); if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragOver(false); }} onDrop={(event) => void drop(event)}>
     <div ref={toolbar} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--space-2)', padding: 'var(--space-2)' }}>
       <Button style={touchStyle} size="sm" variant="primary" type="button" disabled={busy} onClick={() => input.current?.click()}>{filesT('storage.uploadFile')}</Button>
       <input ref={input} type="file" multiple hidden onChange={(event) => { void uploadItems(Promise.resolve(Array.from(event.target.files ?? []).map((file) => ({ type: 'file' as const, path: file.name, file })))); event.target.value = ''; }} />

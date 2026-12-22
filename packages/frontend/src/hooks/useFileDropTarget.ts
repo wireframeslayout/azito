@@ -1,5 +1,5 @@
 import { useRef, useState, type DragEvent } from 'react';
-import { isFileDrag } from '../lib/windowAttachment';
+import { isFileDrag } from '../lib/fileDrag';
 
 interface FileDropTargetOptions {
   enabled: boolean;
