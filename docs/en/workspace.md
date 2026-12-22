@@ -189,7 +189,7 @@ One palette finds and opens windows, tasks and projects across all projects.
 
 ### Opening it
 
-- Key: **Space twice** by default. It does not respond while you are typing in a terminal, an input field or the chat.
+- Key: **Space twice** by default. It does not respond while you are typing in a terminal, an input field or the chat. Space twice also does not open it while a button (or a tab, checkbox, menu item and other controls that Space operates) has focus, which includes right after clicking a button with the mouse; click an empty area first. Ctrl+K and Ctrl+R still work there.
 - Desktop: the "Search" button in the status bar at the bottom of the screen.
 - Phone: "Search" at the top of the workspace's ≡ menu.
 

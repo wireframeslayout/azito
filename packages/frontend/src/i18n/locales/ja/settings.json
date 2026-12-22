@@ -250,7 +250,7 @@
     "interval": "2 回押しの間隔",
     "intervalDescription": "短いほど誤って開きにくくなります。",
     "seconds": "{{value}} 秒",
-    "notice": "端末や入力欄に文字を打っているあいだは反応しません。",
+    "notice": "端末や入力欄に文字を打っているあいだは反応しません。Space 2 回は、ボタンなどにフォーカスがあるときも反応しません。",
     "storageError": "設定を保存できませんでした。",
     "intervalOnlySpace": "Space 2 回を選んだときに設定できます。"
   }

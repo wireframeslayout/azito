@@ -13,7 +13,7 @@ import { useActiveWindowRows } from '../../hooks/useActiveWindowRows';
 import { useSearchServerStatus } from '../../hooks/useSearchServerStatus';
 import { buildWindowIndex } from '../../lib/windowDisplay';
 import { recentItems } from '../../lib/globalSearch/recentItems';
-import { buildSearchIndex, searchIndex, type SearchItem, type SearchKind } from '../../lib/globalSearch/searchIndex';
+import { buildSearchIndex, isExactIdentifier, searchIndex, type SearchItem, type SearchKind } from '../../lib/globalSearch/searchIndex';
 import { paths } from '../../paths';
 import { findSessionWindow } from '../../lib/windowMatch';
 import type { Session } from '../../pages/workspace/types';
@@ -90,6 +90,8 @@ function GlobalSearchPalette({ onClose, fallbackFocusTo }: { onClose: () => void
   const index = buildSearchIndex(allProjects, allTasks, openedAt, activeIds, sessions);
   const matches = query.trim() ? searchIndex(index, query) : recentItems(index, rail.recentIds);
   const groups = categories.slice(1).map(kind => ({ kind: kind as SearchKind, items: matches.filter(item => item.kind === kind) }));
+  // An exact `#371` / `W-806` puts its kind above the others, so that Enter opens what was asked for.
+  if (matches[0] && isExactIdentifier(matches[0], query)) groups.sort((a, b) => Number(b.kind === matches[0].kind) - Number(a.kind === matches[0].kind));
   const shownGroups = groups.filter(group => category === 'all' || group.kind === category).map(group => ({ ...group, shown: group.items.slice(0, category === 'all' ? 8 : 50) }));
   const shown = shownGroups.flatMap(group => group.shown);
   const current = Math.min(selected, Math.max(0, shown.length - 1));
@@ -102,6 +104,8 @@ function GlobalSearchPalette({ onClose, fallbackFocusTo }: { onClose: () => void
     onClose();
   };
   const changeCategory = (next: Category) => { setCategory(next); setSelected(0); };
+  // The keys are handled on the input, so a click on a tab gives the focus back. Not on phones: that would raise the keyboard.
+  const clickCategory = (next: Category) => { changeCategory(next); if (!isMobile) input.current?.focus(); };
   return <Overlay open onClose={onClose} fallbackFocusTo={fallbackFocusTo} labelledBy="global-search-title" surface="solid" initialFocusRef={input} toggleAction="search.open" maxWidth={680} style={{ padding: 0, overflow: 'hidden', ...(isMobile && viewportHeight ? { height: viewportHeight, maxHeight: viewportHeight } : {}) }}>
     <div className="global-search" onKeyDown={event => {
       if (event.target !== input.current) return;
@@ -114,10 +118,10 @@ function GlobalSearchPalette({ onClose, fallbackFocusTo }: { onClose: () => void
     }}>
       <header className="global-search-header"><h2 id="global-search-title" className="sr-only">{t('globalSearch.title')}</h2><Icon name="search" size={16} />
         <input ref={input} role="combobox" aria-label={t('globalSearch.title')} enterKeyHint="search" aria-expanded="true" aria-controls="global-search-results" aria-activedescendant={currentId} value={query} onChange={event => { setQuery(event.target.value); setSelected(0); }} placeholder={t('globalSearch.placeholder')} />
-        <IconButton ref={closeButton} style={{ minWidth: 'calc(var(--space-5) + var(--space-6))', minHeight: 'calc(var(--space-5) + var(--space-6))' }} type="button" onClick={onClose} aria-label={t('globalSearch.close')}><kbd>Esc</kbd></IconButton>
+        <IconButton ref={closeButton} style={{ minWidth: 'calc(var(--space-5) + var(--space-6))', minHeight: 'calc(var(--space-5) + var(--space-6))' }} type="button" onClick={onClose} aria-label={t('globalSearch.close')}>{isMobile ? <Icon name="close" size={16} /> : <kbd>Esc</kbd>}</IconButton>
       </header>
       <div className="global-search-tabs" role="tablist" aria-label={t('globalSearch.categories')}>
-        {categories.map(kind => <button type="button" role="tab" aria-selected={category === kind} key={kind} onClick={() => changeCategory(kind)}>
+        {categories.map(kind => <button type="button" role="tab" aria-selected={category === kind} key={kind} onClick={() => clickCategory(kind)}>
           <Chip tone={category === kind ? 'accent' : 'default'}>{t(`globalSearch.${kind}`)} {kind === 'all' ? matches.length : groups.find(group => group.kind === kind)?.items.length}</Chip>
         </button>)}
       </div>
@@ -127,18 +131,18 @@ function GlobalSearchPalette({ onClose, fallbackFocusTo }: { onClose: () => void
         : error && allProjects.length === 0 && allTasks.length === 0 ? null
         : shown.length === 0 ? <EmptyState title={query.trim() ? t('globalSearch.noResults', { query }) : t('globalSearch.empty')} /> : null}
       <SearchResultList id="global-search-results" label={t('globalSearch.results')} className="global-search-results" groupClassName="global-search-group" moreClassName="global-search-message"
-        groups={shownGroups.map(group => ({ key: group.kind, label: t(`globalSearch.${group.kind}`), count: group.items.length, items: group.shown, more: t('globalSearch.more', { count: group.items.length - group.shown.length }) }))}
+        groups={shownGroups.map(group => ({ key: group.kind, label: t(`globalSearch.${group.kind}`), count: group.items.length, items: group.shown, more: t(isMobile ? 'globalSearch.moreTouch' : 'globalSearch.more', { count: group.items.length - group.shown.length }) }))}
         renderItem={item => {
           const position = shown.indexOf(item);
           const activity = item.window ? runningRows.find(row => row.windowId === item.id || (row.serverName === item.window!.serverName && windowKey(row.serverName, row.target) === windowKey(item.window!.serverName, item.window!.tmuxTarget)))?.activityStatus : undefined;
-          return <SearchResultRow key={`${item.kind}-${item.id}`} activityStatus={activity} item={item} selected={position === current} status={resolveWindowStatus(item, unreachable, sessions)} onSelect={() => setSelected(position)} onOpen={() => choose(item)} />;
+          return <SearchResultRow key={`${item.kind}-${item.id}`} activityStatus={activity} item={item} selected={position === current} showEnterHint={!isMobile} status={resolveWindowStatus(item, unreachable, sessions)} onSelect={() => setSelected(position)} onOpen={() => choose(item)} />;
         }} />
       <div role="status" aria-live="polite" className="sr-only">{t('globalSearch.count', { count: category === 'all' ? matches.length : groups.find(group => group.kind === category)?.items.length ?? 0 })}</div>
-      <div className="global-search-footer key-hints">
+      {!isMobile && <div className="global-search-footer key-hints">
         <span><kbd className="key-chip">Tab</kbd> {t('globalSearch.categoryHint')}</span>
         <span><kbd className="key-chip">↑ ↓</kbd> {t('globalSearch.selectHint')}</span>
         <span><kbd className="key-chip">Enter</kbd> {t('globalSearch.openHint')}</span>
-      </div>
+      </div>}
     </div>
   </Overlay>;
 }

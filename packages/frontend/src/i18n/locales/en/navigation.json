@@ -16,6 +16,7 @@
     "noResults": "No results for “{{query}}”",
     "empty": "No recent items",
     "more": "{{count}} more (press Tab to filter)",
+    "moreTouch": "{{count}} more",
     "count": "{{count}} results",
         "sleeping": "Sleeping",
     "offline": "Offline",

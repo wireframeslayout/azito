@@ -27,3 +27,16 @@ describe('overlay focus', () => {
     container.remove();
   });
 });
+
+import { cycleFocus as cycle } from './overlayLogic';
+it.each([{ isComposing: true }, { keyCode: 229 }, { prevented: true }])('leaves the focus alone for a Tab that is already in use (%o)', ({ prevented, ...init }: KeyboardEventInit & { keyCode?: number; prevented?: boolean }) => {
+  const container = document.body.appendChild(document.createElement('div'));
+  container.innerHTML = '<input><button>last</button>';
+  const input = container.querySelector('input')!;
+  input.focus();
+  const event = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, cancelable: true, ...init });
+  if (prevented) event.preventDefault();
+  cycle(event, container);
+  expect(document.activeElement).toBe(input);
+  container.remove();
+});

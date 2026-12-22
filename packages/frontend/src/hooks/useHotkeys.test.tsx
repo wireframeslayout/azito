@@ -61,3 +61,42 @@ it('prevents Ctrl+R only when the configured shortcut is handled', () => {
   expect(global.defaultPrevented).toBe(true);
   expect(handler).toHaveBeenCalledOnce();
 });
+
+function Search({ handler, keys }: { handler: () => void; keys?: string }) {
+  const { setBinding } = useHotkeyBindings();
+  useHotkey({ action: 'search.open', scope: 'global', when: 'not-editable', handler });
+  return <>
+    <button onClick={() => keys && setBinding('search.open', parseKeySpec(keys))}>Control</button>
+    <div role="tab" tabIndex={0}>Tab</div>
+    <details><summary><span>Summary</span></summary></details>
+    <div tabIndex={0}>Plain</div>
+  </>;
+}
+it.each(['Control', 'Tab', 'Summary'])('leaves Space to %s and does not remember that press', async (name) => {
+  const handler = vi.fn(); render(<HotkeyProvider><Search handler={handler} /></HotkeyProvider>);
+  const control = screen.getByText(name);
+  fireEvent.keyDown(control, { key: ' ' }); fireEvent.keyDown(control, { key: ' ' });
+  fireEvent.keyDown(control, { key: ' ' }); fireEvent.keyDown(screen.getByText('Plain'), { key: ' ' });
+  expect(handler).not.toHaveBeenCalled();
+});
+it('lets two Spaces press a focused button twice and opens nothing', async () => {
+  const user = userEvent.setup(); const handler = vi.fn(); const click = vi.fn();
+  render(<HotkeyProvider><Search handler={handler} /></HotkeyProvider>);
+  screen.getByText('Control').addEventListener('click', click);
+  screen.getByText('Control').focus();
+  await user.keyboard('  ');
+  expect(click).toHaveBeenCalledTimes(2); expect(handler).not.toHaveBeenCalled();
+});
+it('keeps a modifier shortcut working on a button', () => {
+  const handler = vi.fn(); render(<HotkeyProvider><Search handler={handler} keys="Ctrl+K" /></HotkeyProvider>);
+  fireEvent.click(screen.getByText('Control'));
+  fireEvent.keyDown(screen.getByText('Control'), { key: 'k', ctrlKey: true });
+  expect(handler).toHaveBeenCalledOnce();
+});
+it('does not close an overlay on an Escape that only cancels an IME composition', async () => {
+  const close = vi.fn(); render(<HotkeyProvider><Layer handler={close} /></HotkeyProvider>);
+  fireEvent.keyDown(document.body, { key: 'Escape', keyCode: 229 });
+  fireEvent.keyDown(document.body, { key: 'Escape', isComposing: true });
+  await new Promise(resolve => setTimeout(resolve));
+  expect(close).not.toHaveBeenCalled();
+});

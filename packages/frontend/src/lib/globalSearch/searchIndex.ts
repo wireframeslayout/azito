@@ -11,6 +11,8 @@ export interface SearchItem {
   projectId: number;
   projectName: string;
   fields: string[];
+  /** The item's own numbers (`#371` for a task, `W-806` for a window), as opposed to what it merely relates to. */
+  identifiers: string[];
   window?: Window;
   task?: Task;
   recent: number;
@@ -34,6 +36,7 @@ export function buildSearchIndex(projects: ProjectListItem[], tasks: Task[], tas
     const title = display.title;
     items.push({ kind: 'window', id: window.id, title, projectId: project.id, projectName: project.name,
       fields: [title, formatWindowTitleLine(display), formatWindowId(window.id), `w${window.id}`, String(window.id), window.serverName, project.name, task?.title ?? '', task ? `#${task.id}` : ''].map(normalizeSearch),
+      identifiers: [formatWindowId(window.id), `w${window.id}`].map(normalizeSearch),
       window, task, recent: task ? taskOpenedAt[task.id] ?? 0 : 0, active: activeWindowIds.has(window.id) });
   };
   for (const task of tasks) {
@@ -41,12 +44,13 @@ export function buildSearchIndex(projects: ProjectListItem[], tasks: Task[], tas
     if (!project) continue;
     items.push({ kind: 'task', id: task.id, title: task.title, projectId: project.id, projectName: project.name,
       fields: [task.title, `#${task.id}`, String(task.id), project.name, task.status, task.sourceRef ?? ''].map(normalizeSearch), task,
+      identifiers: [`#${task.id}`],
       recent: taskOpenedAt[task.id] ?? 0, active: RUNNING_STATUSES.has(task.status) });
     for (const window of task.windows ?? []) addWindow(window, project, task);
   }
   for (const project of projects) {
     items.push({ kind: 'project', id: project.id, title: project.name, projectId: project.id, projectName: project.name,
-      fields: [project.name].map(normalizeSearch), recent: 0, active: false });
+      fields: [project.name].map(normalizeSearch), identifiers: [], recent: 0, active: false });
     for (const window of project.windows ?? []) addWindow(window, project);
   }
   return items;
@@ -59,6 +63,11 @@ function score(field: string, term: string): number {
   return field.includes(term) ? 1 : 0;
 }
 
+/** True when the whole query is this item's own number: it goes first, ahead of items that only refer to it. */
+export function isExactIdentifier(item: SearchItem, query: string): boolean {
+  return item.identifiers.includes(normalizeSearch(query));
+}
+
 export function searchIndex(items: SearchItem[], query: string): SearchItem[] {
   const normalized = normalizeSearch(query);
   const terms = normalized ? normalized.split(/\s+/u) : [];
@@ -66,5 +75,5 @@ export function searchIndex(items: SearchItem[], query: string): SearchItem[] {
     const fields = item.fields;
     const scores = terms.map(term => Math.max(...fields.map(field => score(field, term))));
     return { item, score: scores.length ? Math.min(...scores) : 1 };
-  }).filter(result => result.score > 0).sort((a, b) => b.score - a.score || Number(b.item.active) - Number(a.item.active) || b.item.recent - a.item.recent || a.item.title.localeCompare(b.item.title) || a.item.id - b.item.id).map(result => result.item);
+  }).filter(result => result.score > 0).sort((a, b) => Number(isExactIdentifier(b.item, normalized)) - Number(isExactIdentifier(a.item, normalized)) || b.score - a.score || Number(b.item.active) - Number(a.item.active) || b.item.recent - a.item.recent || a.item.title.localeCompare(b.item.title) || a.item.id - b.item.id).map(result => result.item);
 }

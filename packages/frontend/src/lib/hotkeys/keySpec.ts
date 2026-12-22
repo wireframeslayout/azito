@@ -22,3 +22,7 @@ export function stepMatches(step: KeyStep, e: Pick<KeyboardEvent, 'key' | 'ctrlK
   const key = e.key === ' ' ? 'space' : e.key.toLowerCase();
   return step.key.toLowerCase() === key && step.ctrl === (e.ctrlKey || e.metaKey) && step.shift === e.shiftKey && step.alt === e.altKey;
 }
+
+export function usesPlainSpace(spec: KeySpec): boolean {
+  return spec.steps.some(step => step.key === 'space' && !step.ctrl && !step.shift && !step.alt);
+}

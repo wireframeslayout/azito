@@ -8,13 +8,15 @@ import type { SearchItem } from '../../lib/globalSearch/searchIndex';
 interface SearchResultRowProps {
   item: SearchItem;
   selected: boolean;
+  /** Off where there is no keyboard to press it with. */
+  showEnterHint: boolean;
   status?: 'sleeping' | 'offline';
   activityStatus?: 'working' | 'blocked';
   onSelect: () => void;
   onOpen: () => void;
 }
 
-export function SearchResultRow({ item, selected, status, activityStatus, onSelect, onOpen }: SearchResultRowProps) {
+export function SearchResultRow({ item, selected, showEnterHint, status, activityStatus, onSelect, onOpen }: SearchResultRowProps) {
   const { t } = useTranslation(['navigation', 'common']);
   const taskStatus = item.task?.status;
   const blocked = activityStatus === 'blocked' || taskStatus === 'phase_review' || taskStatus === 'waiting_input' || taskStatus === 'pending_approval';
@@ -26,6 +28,6 @@ export function SearchResultRow({ item, selected, status, activityStatus, onSele
       <small>{item.kind === 'project' ? '' : item.projectName}{item.window ? ` · ${item.window.serverName}` : taskStatus ? ` · #${item.id} · ${t(`common:status.${statusLabelKey(taskStatus)}`)}` : ''}{status ? ` · ${t(`navigation:globalSearch.${status}`)}` : ''}</small>
     </span>
     {item.window && <WindowIdChip id={item.id} />}
-    {selected && <kbd className="key-chip" aria-hidden="true">Enter</kbd>}
+    {selected && showEnterHint && <kbd className="key-chip" aria-hidden="true">Enter</kbd>}
   </div>;
 }

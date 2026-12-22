@@ -38,3 +38,18 @@ describe('search ordering', () => {
     expect(searchIndex(index, 'editor')).toHaveLength(0);
   });
 });
+
+describe('own identifiers', () => {
+  const window = projects[0].windows![0];
+  const linked = [{ ...tasks[0], windows: [window] }];
+  const index = buildSearchIndex([{ id: 1, name: 'Alpha', windows: [] }], linked, {}, new Set([806]), {});
+  it('puts the task first for #number even when its window also matches', () => {
+    expect(searchIndex(index, '#371')[0]?.kind).toBe('task');
+    expect(searchIndex(index, '＃371')[0]?.kind).toBe('task');
+  });
+  it('puts the window first for W-number, ahead of a title quoting it', () => {
+    const quoting = buildSearchIndex(projects, [{ ...tasks[0], title: 'W-806' }], {}, new Set(), {});
+    expect(searchIndex(quoting, 'W-806')[0]?.kind).toBe('window');
+    expect(searchIndex(quoting, 'w806')[0]?.kind).toBe('window');
+  });
+});

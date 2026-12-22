@@ -16,6 +16,7 @@
     "noResults": "「{{query}}」に一致する結果はありません",
     "empty": "最近の項目はありません",
     "more": "ほか {{count}} 件（Tab で絞り込み）",
+    "moreTouch": "ほか {{count}} 件",
     "count": "{{count}} 件",
         "sleeping": "スリープ中",
     "offline": "オフライン",

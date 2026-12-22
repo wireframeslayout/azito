@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createChordMatcher, type ChordMatcher } from '../lib/hotkeys/chordMatcher';
-import { isEditableTarget } from '../lib/hotkeys/editable';
-import type { KeySpec } from '../lib/hotkeys/keySpec';
+import { isEditableTarget, isSpaceActivatable } from '../lib/hotkeys/editable';
+import { usesPlainSpace, type KeySpec } from '../lib/hotkeys/keySpec';
 import { loadBindings, loadChordMs, saveBindings, saveChordMs, type Bindings, type HotkeyAction } from '../lib/hotkeys/bindingsStorage';
 
 export type { HotkeyAction } from '../lib/hotkeys/bindingsStorage';
@@ -65,7 +65,7 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
   };
   const dispatch = (e: KeyboardEvent, terminal: boolean): boolean => {
     if (handled.current.has(e)) return handled.current.get(e)!;
-    if (e.type !== 'keydown' || e.repeat || e.isComposing || e.key === 'Process') return false;
+    if (e.type !== 'keydown' || e.repeat || e.isComposing || e.keyCode === 229 || e.key === 'Process') return false;
     const { bindings: currentBindings, chordMs: interval, stack: currentStack } = state.current;
     const top = currentStack.at(-1);
     for (const [id, ref] of [...registrations.current].reverse()) {
@@ -74,6 +74,8 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
       if (reg.when === 'not-editable' && (terminal || isEditableTarget(e.target))) { matchers.current.delete(id); continue; }
       const spec = reg.action.startsWith('local:') ? reg.spec : currentBindings[reg.action as HotkeyAction];
       if (!spec) continue;
+      // A configured Space shortcut never takes over a control that Space operates, nor remembers that first press.
+      if (!reg.action.startsWith('local:') && usesPlainSpace(spec) && isSpaceActivatable(e.target)) { matchers.current.delete(id); continue; }
       const signature = `${JSON.stringify(spec)}:${interval}`;
       let entry = matchers.current.get(id);
       if (!entry || entry.spec !== signature) { entry = { spec: signature, matcher: createChordMatcher(spec, interval) }; matchers.current.set(id, entry); }
