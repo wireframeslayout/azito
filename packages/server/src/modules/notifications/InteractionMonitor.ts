@@ -99,6 +99,12 @@ export interface RecoveredQuestion {
 export type AgentProgressSignal = Pick<InteractionSignal, 'serverName' | 'target' | 'muxPaneRef' | 'occurredAtMs'>;
 
 interface PendingState {
+  /**
+   * Which question this state holds: a number from the monitor's counter, new every time a question opens (a signal or a recovery that is not the
+   * same question as the one held), kept by a signal for the same question. A result of an `await` (a look at the screen, an answer's reading) is
+   * applied only while the state still has the generation it started with, since a question without an ID cannot be told from the next one by identity.
+   */
+  generation: number;
   /** The hub's time (epoch ms) the question opened; kept by a bare signal for the same question, so the chat card stays the same card. */
   openedAt: number;
   /** The hub's time of the latest signal for this state, a bare one included. `clearUnlessSignaledSince` compares against this. */
@@ -155,12 +161,20 @@ export interface PendingAnswerClaim {
   paneIndex: number;
 }
 
+/** The question a caller looked at the screen for: its generation (`PendingState.generation`) and the pane it was signalled from. */
+export interface ObservedQuestion {
+  generation: number;
+  paneIndex: number;
+}
+
 /** `getPendingSnapshot`'s answer. */
 export interface PendingSnapshot {
   openedAt: number;
   toolUseId: string | undefined;
   content: InteractionContent | undefined;
   contentIssue: InteractionContentIssue | undefined;
+  /** The question's generation (see `PendingState.generation`): what a caller that looks at the screen hands back with the result. */
+  generation: number;
   /** The picker the pane showed at the latest look that read one; null when there is none (see `PendingState.screen`). */
   screen: PickerScreen | null;
   /** Why a digit key cannot answer the question, `null` when it can. */
@@ -201,6 +215,7 @@ function questionBlocker(state: PendingState): DigitKeyBlocker | null {
   if (vetoed) return vetoed;
   const { screen } = state;
   if (!screen) return 'screen_unreadable';
+  if (screen.shape === 'cursor_on_added_item') return 'cursor_on_free_input';
   if (screen.shape === 'multiple_questions' || screen.shape === 'multi_select') return screen.shape;
   if (screen.shape === 'unrecognized') return 'screen_unreadable';
   return screen.options.length > MAX_DIGIT_KEY_OPTIONS ? 'option_count' : null;
@@ -232,6 +247,7 @@ function questionBlocker(state: PendingState): DigitKeyBlocker | null {
  */
 export class InteractionMonitor {
   private pending = new Map<number, PendingState>();
+  private lastGeneration = 0;
   private recentlyClosed = new Set<string>();
 
   constructor(
@@ -281,6 +297,7 @@ export class InteractionMonitor {
     const reminder = !namesQuestion && signal.toolUseId === undefined && existing?.paneIndex === signal.target.paneIndex ? existing : undefined;
     const kept = sameQuestion ? existing : reminder;
     this.pending.set(windowId, {
+      generation: kept?.generation ?? this.nextGeneration(),
       openedAt: kept?.openedAt ?? signal.timestamp,
       lastSignalAt: signal.timestamp,
       occurredAtMs: kept?.occurredAtMs ?? signal.occurredAtMs,
@@ -306,6 +323,7 @@ export class InteractionMonitor {
     const existing = this.getValidState(windowId);
     if (existing?.toolUseId !== undefined) return false;
     this.pending.set(windowId, {
+      generation: this.nextGeneration(),
       openedAt: existing?.openedAt ?? now,
       lastSignalAt: now,
       occurredAtMs: existing?.occurredAtMs,
@@ -370,6 +388,7 @@ export class InteractionMonitor {
       toolUseId: state.toolUseId,
       content: state.content,
       contentIssue: state.contentIssue,
+      generation: state.generation,
       screen: state.screen,
       blocker: questionBlocker(state),
       paneIndex: state.paneIndex,
@@ -388,39 +407,39 @@ export class InteractionMonitor {
     return true;
   }
 
-  /** Records that the pane was seen showing the picker of the question `claim` names. A different question or pane is left alone. Returns whether it was recorded. */
-  notePickerSeen(windowId: number, claim: Pick<PendingAnswerClaim, 'toolUseId' | 'paneIndex'>): boolean {
+  /** Records that the pane was seen showing the picker of the question `observed` names. A different question (generation) or pane is left alone. Returns whether it was recorded. */
+  notePickerSeen(windowId: number, observed: ObservedQuestion): boolean {
     const state = this.getValidState(windowId);
-    if (!state || state.toolUseId !== claim.toolUseId || state.paneIndex !== claim.paneIndex) return false;
+    if (!state || state.generation !== observed.generation || state.paneIndex !== observed.paneIndex) return false;
     state.pickerSeen = true;
     return true;
   }
 
   /**
-   * The pane no longer shows the picker of the question `claim` names (nothing was sent): close it, but only once its picker has been seen.
+   * The pane no longer shows the picker of the question `observed` names (nothing was sent): close it, but only once its picker has been seen.
    * A question whose picker was never seen may simply not be drawn yet (the PreToolUse hook fires first), so it is kept and nothing is
-   * remembered as closed. `closed`: closed. `not_seen`: kept, the answer can be tried again. `not_current`: another question (ID) or pane,
+   * remembered as closed. `closed`: closed. `not_seen`: kept, the answer can be tried again. `not_current`: another question (generation) or pane,
    * left alone.
    */
-  closeIfPickerSeen(windowId: number, claim: Pick<PendingAnswerClaim, 'toolUseId' | 'paneIndex'>): 'closed' | 'not_seen' | 'not_current' {
+  closeIfPickerSeen(windowId: number, observed: ObservedQuestion): 'closed' | 'not_seen' | 'not_current' {
     const state = this.getValidState(windowId);
-    if (!state || state.toolUseId !== claim.toolUseId || state.paneIndex !== claim.paneIndex) return 'not_current';
+    if (!state || state.generation !== observed.generation || state.paneIndex !== observed.paneIndex) return 'not_current';
     if (!state.pickerSeen) return 'not_seen';
     this.clear(windowId);
     return 'closed';
   }
 
   /**
-   * What a look at the window's screen found (`ScreenProbe`) about the question `toolUseId` names (undefined: the question of a signal that had no
-   * ID). `shown`: a picker was read from the pane, which becomes the one the chat shows, and the question's picker has been seen. `gone`: no
+   * What a look at the window's screen found (`ScreenProbe`) about the question of `generation` (the one the look started for; a question that
+   * opened since, with or without an ID, is another generation and is left alone). `shown`: a picker was read from the pane, which becomes the one the chat shows, and the question's picker has been seen. `gone`: no
    * picker is on screen in any pane; that closes the question once a picker has been seen, and before that only means it is not drawn yet.
    * `ended`: every pane is certainly a bare shell (the agent finished, with no Stop reaching the hub): the question closes whether or not a picker
    * was seen. `unreadable` / `unknown` close nothing, but `UNREADABLE_LOOKS_LIMIT` of them in a row drop the picker read last, so the card
    * stops offering what can no longer be read. Time alone never closes a question. A different question is left alone. Returns whether it closed.
    */
-  applyScreenProbe(windowId: number, toolUseId: string | undefined, probe: ScreenProbe): boolean {
+  applyScreenProbe(windowId: number, generation: number, probe: ScreenProbe): boolean {
     const state = this.getValidState(windowId);
-    if (!state || state.toolUseId !== toolUseId) return false;
+    if (!state || state.generation !== generation) return false;
     if (probe.kind === 'shown') {
       state.pickerSeen = true;
       state.screen = probe.screen;
@@ -501,6 +520,11 @@ export class InteractionMonitor {
     const state = this.pending.get(windowId);
     if (state?.toolUseId !== undefined) this.rememberClosed(state.toolUseId);
     for (const id of state?.siblingIds ?? [windowId]) this.pending.delete(id);
+  }
+
+  private nextGeneration(): number {
+    this.lastGeneration += 1;
+    return this.lastGeneration;
   }
 
   private rememberClosed(toolUseId: string): void {

@@ -37,6 +37,10 @@ export async function answerQuestion(reply: FastifyReply, deps: AnswerQuestionDe
 
   const claim = { toolUseId, optionNumber: Number(key), paneIndex };
   if (!interactionMonitor.isAnswerClaimable(windowId, claim)) return reply.status(409).send({ error: 'question_not_current' });
+  // 画面を読んでいる間に別の質問（ID の無いものも含む）が開いたときに、その結果を当てはめないよう、確認を始める時点の世代を持つ（直前の判定と同じ同期の 1 ステップ）。
+  const generation = interactionMonitor.getPendingSnapshot(windowId)?.generation;
+  if (generation === undefined) return reply.status(409).send({ error: 'question_not_current' });
+  const observed = { generation, paneIndex };
 
   const verdict = await windowInputService.verifyAnswerScreen(windowId, asPaneHandle(paneId), fingerprint, claim.optionNumber);
   if (verdict.kind === 'window_not_found') return reply.status(404).send({ error: 'Window not found' });
@@ -45,18 +49,18 @@ export async function answerQuestion(reply: FastifyReply, deps: AnswerQuestionDe
   if (verdict.kind === 'option_out_of_range') return reply.status(400).send({ error: 'option_out_of_range' });
   if (verdict.kind === 'changed') {
     // 読み直したピッカーを、いま見せるものとして記録する（次の読み取りでも同じ内容を返す）。
-    interactionMonitor.applyScreenProbe(windowId, toolUseId, { kind: 'shown', screen: verdict.screen });
+    interactionMonitor.applyScreenProbe(windowId, generation, { kind: 'shown', screen: verdict.screen });
     const snapshot = interactionMonitor.getPendingSnapshot(windowId);
     const pendingQuestion = snapshot === undefined ? undefined : pendingQuestionView(snapshot);
     return reply.status(409).send({ error: 'question_screen_changed', ...(pendingQuestion === undefined ? {} : { pendingQuestion }) });
   }
   if (verdict.kind === 'not_question_screen') {
     // ピッカーをまだ一度も見ていない質問は、まだ描かれていないだけかもしれない。閉じずに、送り直せる 503 を返す。
-    const closed = interactionMonitor.closeIfPickerSeen(windowId, claim);
+    const closed = interactionMonitor.closeIfPickerSeen(windowId, observed);
     if (closed === 'not_seen') return reply.status(503).send({ error: 'question_screen_unreadable' });
     return reply.status(409).send({ error: 'question_screen_gone' });
   }
-  interactionMonitor.notePickerSeen(windowId, claim);
+  interactionMonitor.notePickerSeen(windowId, observed);
 
   const ticket = interactionMonitor.claimPendingAnswer(windowId, claim);
   if (!ticket) return reply.status(409).send({ error: 'question_not_current' });

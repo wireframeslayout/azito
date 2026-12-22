@@ -85,7 +85,7 @@ export function parseInteractionContent(content: unknown, contentDropped: unknow
  * question's kind, known from what the hook sent; `option_count` and `screen_unreadable` are about the picker on the screen (the chat answers
  * only what it has read from the screen: see `pickerScreen.ts`), and `pane_unknown` is a question whose pane could not be established.
  */
-export const digitKeyBlockerSchema = z.enum(['not_ask_user_question', 'multiple_questions', 'multi_select', 'preview', 'option_count', 'pane_unknown', 'screen_unreadable']);
+export const digitKeyBlockerSchema = z.enum(['not_ask_user_question', 'multiple_questions', 'multi_select', 'preview', 'option_count', 'pane_unknown', 'screen_unreadable', 'cursor_on_free_input']);
 export type DigitKeyBlocker = z.infer<typeof digitKeyBlockerSchema>;
 
 /**

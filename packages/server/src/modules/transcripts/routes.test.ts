@@ -32,7 +32,7 @@ const picker = (overrides: Partial<PickerScreen> = {}): PickerScreen => ({
   ...overrides,
 });
 const answerSnapshot = () => snapshot({ openedAt: 3, toolUseId: 'toolu_01ABC', content: ANSWER_CONTENT, screen: picker(), blocker: null });
-const snapshot = (overrides: Partial<PendingSnapshot> = {}): PendingSnapshot => ({ openedAt: Date.now(), toolUseId: undefined, content: undefined, contentIssue: undefined, screen: null, blocker: 'screen_unreadable', paneIndex: null, ...overrides });
+const snapshot = (overrides: Partial<PendingSnapshot> = {}): PendingSnapshot => ({ generation: 5, openedAt: Date.now(), toolUseId: undefined, content: undefined, contentIssue: undefined, screen: null, blocker: 'screen_unreadable', paneIndex: null, ...overrides });
 const PANE_ID = '%3';
 const LOCAL_SERVER = { name: 'local', type: 'local' } as unknown as ServerConfig;
 const noAgentTransports = { getAgentTransport: (): never => { throw new Error('no agent transport in this test'); } };
@@ -1475,7 +1475,7 @@ describe('POST /api/transcripts/window-signal', () => {
   it('answers a question that has no ID (an older hook) without one: the claim carries none, the screen\'s fingerprint decides', async () => {
     const claimPendingAnswer = vi.fn(() => ticket());
     const sendAnswerKey = vi.fn(async () => 'ok' as const);
-    const app = buildApp([buildClaudeSource()], {}, { windowInputService: { sendAnswerKey }, interactionMonitor: { isAnswerClaimable: () => true, claimPendingAnswer } });
+    const app = buildApp([buildClaudeSource()], {}, { windowInputService: { sendAnswerKey }, interactionMonitor: { isAnswerClaimable: () => true, getPendingSnapshot: () => snapshot(), claimPendingAnswer } });
     const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: { windowId: 42, paneId: PANE_ID_WINDOW, action: 'answer', key: '2', fingerprint: FINGERPRINT } });
     expect(res.statusCode).toBe(200);
     expect(claimPendingAnswer).toHaveBeenCalledWith(42, { toolUseId: undefined, optionNumber: 2, paneIndex: 0 });
@@ -1498,7 +1498,7 @@ describe('POST /api/transcripts/window-signal', () => {
     const notePickerSeen = vi.fn(() => true);
     const app = buildApp([buildClaudeSource()], {}, { interactionMonitor: { isAnswerClaimable: () => true, getPendingSnapshot: answerSnapshot, claimPendingAnswer: () => ticket(), notePickerSeen } });
     await app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: answerPayload });
-    expect(notePickerSeen).toHaveBeenCalledWith(42, { toolUseId: TOOL_USE_ID, optionNumber: 1, paneIndex: 0 });
+    expect(notePickerSeen).toHaveBeenCalledWith(42, { generation: 5, paneIndex: 0 });
     await app.close();
   });
 
@@ -1513,7 +1513,7 @@ describe('POST /api/transcripts/window-signal', () => {
     const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: answerPayload });
     expect(res.statusCode).toBe(409);
     expect(res.json()).toEqual({ error: 'question_screen_gone' });
-    expect(closeIfPickerSeen).toHaveBeenCalledWith(42, { toolUseId: TOOL_USE_ID, optionNumber: 1, paneIndex: 0 });
+    expect(closeIfPickerSeen).toHaveBeenCalledWith(42, { generation: 5, paneIndex: 0 });
     expect(claimPendingAnswer).not.toHaveBeenCalled();
     expect(sendAnswerKey).not.toHaveBeenCalled();
     await app.close();
@@ -1557,7 +1557,7 @@ describe('POST /api/transcripts/window-signal', () => {
       pendingQuestion: { questions: ANSWER_CONTENT.questions, screen: { header: '選択', question: '別の質問', options: fresh.options, fingerprint: 'e'.repeat(64) }, openedAt: 3, toolUseId: TOOL_USE_ID, answerable: true },
     });
     // What was read is kept as the picker the monitor shows, so the next poll says the same.
-    expect(applyScreenProbe).toHaveBeenCalledWith(42, TOOL_USE_ID, { kind: 'shown', screen: fresh });
+    expect(applyScreenProbe).toHaveBeenCalledWith(42, 5, { kind: 'shown', screen: fresh });
     expect(closeIfPickerSeen).not.toHaveBeenCalled();
     expect(claimPendingAnswer).not.toHaveBeenCalled();
     expect(sendAnswerKey).not.toHaveBeenCalled();
@@ -1569,7 +1569,7 @@ describe('POST /api/transcripts/window-signal', () => {
     const sendAnswerKey = vi.fn(async () => 'ok' as const);
     const app = buildApp([buildClaudeSource()], {}, {
       windowInputService: { sendAnswerKey, verifyAnswerScreen: async () => ({ kind: 'option_out_of_range' as const }) },
-      interactionMonitor: { isAnswerClaimable: () => true, claimPendingAnswer },
+      interactionMonitor: { isAnswerClaimable: () => true, getPendingSnapshot: answerSnapshot, claimPendingAnswer },
     });
     const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: { ...answerPayload, key: '9' } });
     expect(res.statusCode).toBe(400);

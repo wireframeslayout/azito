@@ -134,6 +134,6 @@ export async function watchQuestionScreen(
   if (!throttle.tryAcquire(window.id, now())) return pending;
   const probe = await lookAtScreen(deps, window.id, () => windowInputService.probeQuestionScreen(window.id, pending.paneIndex), { kind: 'unknown' } as const);
   if (probe === 'window_not_found') return pending;
-  interactionMonitor.applyScreenProbe(window.id, pending.toolUseId, probe);
+  interactionMonitor.applyScreenProbe(window.id, pending.generation, probe);
   return interactionMonitor.getPendingSnapshot(window.id);
 }

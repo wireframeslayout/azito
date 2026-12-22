@@ -469,6 +469,35 @@ describe('WindowInputService.verifyAnswerScreen', () => {
     expect((await verify({ screen: multi, fingerprint: reading.fingerprint })).kind).toBe('changed');
   });
 
+  describe('the cursor on an item Claude Code adds, and a picker with too many options (read again just before the key)', () => {
+    const RULE = '─'.repeat(60);
+    const plain = (optionCount: number, cursorRow: number): string => {
+      const rows = Array.from({ length: optionCount }, (_, index) => `${index + 1 === cursorRow ? '❯' : ' '} ${index + 1}. 選択肢${index + 1}`);
+      const typeRow = `${optionCount + 1 === cursorRow ? '❯' : ' '} ${optionCount + 1}. Type something.`;
+      const chatRow = `${optionCount + 2 === cursorRow ? '❯' : ' '} ${optionCount + 2}. Chat about this`;
+      return [RULE, ' ☐ 見出し', '', 'どれですか？', '', ...rows, typeRow, RULE, chatRow, '', 'Enter to select · ↑/↓ to navigate · Esc to cancel'].join('\n');
+    };
+    const fingerprintOf = (screen: string): string => (readQuestionPicker(screen) as PickerScreen).fingerprint;
+
+    it('is changed (nothing is sent) when the cursor is on Type something. or on Chat about this, even with the fingerprint the sender holds; with the cursor on an option it is ok', async () => {
+      const onOption = plain(3, 2);
+      expect(await verify({ screen: onOption, fingerprint: fingerprintOf(onOption), option: 2 })).toEqual({ kind: 'ok' });
+      for (const cursorRow of [4, 5]) {
+        const screen = plain(3, cursorRow);
+        expect(fingerprintOf(screen)).toBe(fingerprintOf(onOption));
+        const result = await verify({ screen, fingerprint: fingerprintOf(screen), option: 2 });
+        expect(result).toMatchObject({ kind: 'changed', screen: { shape: 'cursor_on_added_item' } });
+      }
+    });
+
+    it('is changed when the options are more than a digit key can pick (ten or more), even with the fingerprint the sender holds', async () => {
+      const nine = plain(9, 1);
+      expect(await verify({ screen: nine, fingerprint: fingerprintOf(nine), option: 9 })).toEqual({ kind: 'ok' });
+      const ten = plain(10, 1);
+      expect(await verify({ screen: ten, fingerprint: fingerprintOf(ten), option: 1 })).toMatchObject({ kind: 'changed' });
+    });
+  });
+
   it('refuses a number outside the options of the picker (the added items are not options)', async () => {
     expect(await verify({ screen: PICKER, option: 4 })).toEqual({ kind: 'option_out_of_range' });
     expect(await verify({ screen: PICKER, option: 5 })).toEqual({ kind: 'option_out_of_range' });
@@ -626,6 +655,18 @@ describe('WindowInputService.probeQuestionScreen', () => {
     const driver = muxDriverRegistry.resolve({} as ServerConfig);
     driver.captureScreen = async (_server, handle) => ({ code: 0, stderr: '', stdout: handle === '%9' ? PICKER : CLAUDE_SCREEN });
     expect(await new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub).probeQuestionScreen(42, 8)).toMatchObject({ kind: 'shown', screen: { fingerprint: PICKER_FINGERPRINT } });
+  });
+
+  it('stops at the question\'s own pane once it reads the picker there (the other panes are not read), but reads every pane to judge gone or ended', async () => {
+    const { windowRepo, muxDriverRegistry, serverRepo } = buildDeps({ listAllPanes: panes(4) });
+    const captured: string[] = [];
+    muxDriverRegistry.resolve(LOCAL_SERVER).captureScreen = async (_server, handle) => { captured.push(handle); return { code: 0, stderr: '', stdout: handle === '%2' ? PICKER : CLAUDE_SCREEN }; };
+    const service = new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub);
+    expect(await service.probeQuestionScreen(42, 1)).toMatchObject({ kind: 'shown' });
+    expect(captured).toEqual(['%2']);
+    captured.length = 0;
+    expect(await service.probeQuestionScreen(42, 3)).toEqual({ kind: 'unreadable' });
+    expect(captured).toHaveLength(4);
   });
 
   it('counts only the question\'s own pane as showing it: a picker in another pane is not shown', async () => {

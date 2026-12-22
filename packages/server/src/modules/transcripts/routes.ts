@@ -542,14 +542,14 @@ function isInterruptKey(value: unknown): value is InterruptKey {
   return value === 'Escape' || value === 'C-c';
 }
 
+/** A picker's fingerprint (`pickerReader.ts`): a SHA-256 in hex. */
+const FINGERPRINT_RE = /^[0-9a-f]{64}$/;
+
 /**
  * AskUserQuestion ピッカーの選択肢番号キー（'1'〜'9'）。ピッカーは数字キー1発で該当選択肢を
  * 確定するため、回答として送出してよいのはこの9キーだけ — それ以外（Enter・矢印・文字）は
  * ピッカーの状態遷移が選択肢の並びから決まらなくなるので受け付けない。
  */
-/** A picker's fingerprint (`pickerReader.ts`): a SHA-256 in hex. */
-const FINGERPRINT_RE = /^[0-9a-f]{64}$/;
-
 function isAnswerKey(value: unknown): value is AnswerKey {
   return typeof value === 'string' && /^[1-9]$/.test(value);
 }

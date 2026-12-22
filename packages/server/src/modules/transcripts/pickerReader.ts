@@ -38,6 +38,8 @@ const OPTION_ROW_RE = /^(?:❯ | {2})(\d{1,2})\.\s+(\S.*)$/;
 const CURSOR_ROW_RE = /^❯ (\d{1,2}\.)/;
 /** A description line: indented deeper than a row (five columns in the fixtures, under the label). */
 const DESCRIPTION_LINE_RE = /^ {3,}\S/;
+/** The key hint Claude Code 2.1.332 draws when the picker holds several questions (one question draws `↑/↓ to navigate`). */
+const MULTI_QUESTION_HINT_RE = /tab\/arrow keys/i;
 /** A label that starts with a check box: a multi-select picker's row. */
 const CHECK_BOX_LABEL_RE = /^(?:\[[ xX✔✓]?\]|[☐☑☒])/u;
 
@@ -56,9 +58,21 @@ interface PickerBody {
 }
 
 /**
+ * Whether the rule at `earlier` has a header right under it and no key hint between it and the rule at `start`: a picker's top, left unfinished
+ * above the one read. A finished earlier picker (scrollback) ends with its own hint; without one, the question's own text could be drawn like a
+ * picker's top and the real start of the range cannot be told.
+ */
+function opensWithoutClosing(above: string[], earlier: number, start: number): boolean {
+  const between = above.slice(earlier + 1, start);
+  const first = between.find((line) => line.trim() !== '');
+  if (first === undefined || !HEADER_LINE_RE.test(first)) return false;
+  return !between.join(' ').replace(/\s+/g, ' ').toLowerCase().includes('esc to cancel');
+}
+
+/**
  * The picker that opens at the last top rule above the key hint. Null when no such rule is found, or when the range cannot be fixed: a second
- * header mark, or a rule beyond the one the last added item has, or an earlier rule with a header right under it (the question's own text could
- * be drawn like a picker's top).
+ * header mark, or a rule beyond the one the last added item has, or an earlier rule with a header right under it and no key hint after it (the
+ * question's own text could be drawn like a picker's top).
  */
 function pickerBody(above: string[], hint: string[]): PickerBody | null {
   const rules = above.flatMap((line, index) => (RULE_LINE_RE.test(line) ? [index] : []));
@@ -68,7 +82,7 @@ function pickerBody(above: string[], hint: string[]): PickerBody | null {
     if (firstFilled < 0 || !HEADER_LINE_RE.test(below[firstFilled])) continue;
     const rest = below.slice(firstFilled + 1);
     if (rest.filter((line) => RULE_LINE_RE.test(line)).length > 1 || rest.some((line) => HEADER_LINE_RE.test(line))) return null;
-    if (r > 0 && HEADER_LINE_RE.test(above.slice(rules[r - 1] + 1).find((line) => line.trim() !== '') ?? '')) return null;
+    if (rules.slice(0, r).some((earlier) => opensWithoutClosing(above, earlier, rules[r]))) return null;
     const lines = rest.filter((line) => !RULE_LINE_RE.test(line));
     while (lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop();
     return { headerLine: below[firstFilled], lines, columns: displayWidth(above[rules[r]].trim()), drawn: [...above.slice(rules[r]), ...hint] };
@@ -113,39 +127,61 @@ function splitAddedItems(options: PickerOption[]): { selectable: PickerOption[];
   return { selectable: options, hasBothItems: false };
 }
 
+interface ShapeInput {
+  headerLine: string;
+  /** The key hint lines as drawn. */
+  hint: string[];
+  selectable: PickerOption[];
+  hasBothItems: boolean;
+  /** The cursor is on an item Claude Code adds (a free-input row), not on one of the options. */
+  cursorOnAddedItem: boolean;
+}
+
 /**
  * What kind of picker it is. Only the shape of the fixtures counts as `single_select`: a lone header, rows without check boxes, and both items
- * Claude Code adds. A header with arrows or several marks is a multi-question picker (tabs and a Submit step). Anything else that parsed is
+ * Claude Code adds, with the cursor on one of the options (on a free-input row a digit key is typed into the input, not taken as a choice, so that
+ * is `cursor_on_added_item`). A header with arrows or several marks, or the key hint of several questions, is a multi-question picker (tabs and a Submit step). Anything else that parsed is
  * `unrecognized`: its digits are not known to answer it, so it is not answered from the chat.
  */
-function pickerShape(headerLine: string, selectable: PickerOption[], hasBothItems: boolean): PickerShape {
+function pickerShape({ headerLine, hint, selectable, hasBothItems, cursorOnAddedItem }: ShapeInput): PickerShape {
   const header = headerLine.trim();
-  if (/[←→]/u.test(header) || (header.match(HEADER_MARK_RE)?.length ?? 0) > 1) return 'multiple_questions';
+  if (/[←→]/u.test(header) || (header.match(HEADER_MARK_RE)?.length ?? 0) > 1 || MULTI_QUESTION_HINT_RE.test(hint.join(' '))) return 'multiple_questions';
   if (selectable.some((option) => CHECK_BOX_LABEL_RE.test(option.label))) return 'multi_select';
-  return /^☐\s+\S/u.test(header) && hasBothItems ? 'single_select' : 'unrecognized';
+  if (!/^☐\s+\S/u.test(header) || !hasBothItems) return 'unrecognized';
+  return cursorOnAddedItem ? 'cursor_on_added_item' : 'single_select';
+}
+
+/** The number of the option row the cursor mark is on, or null when no row has it. */
+function cursorOptionNumber(optionLines: string[]): number | null {
+  const mark = optionLines.map((line) => CURSOR_ROW_RE.exec(line)?.[1]).find((found) => found !== undefined);
+  return mark === undefined ? null : parseInt(mark, 10);
+}
+
+/** The index of the line holding option 1 (the question text is above it, and holds no option row), or -1. */
+function firstOptionIndex(lines: string[]): number {
+  const first = lines.findIndex((line) => OPTION_ROW_RE.exec(line)?.[1] === '1');
+  return first < 0 || lines.slice(0, first).some((line) => OPTION_ROW_RE.test(line)) ? -1 : first;
 }
 
 /** The picker `screen` (a `capture-pane` text the caller has judged to be a picker) shows as a structure, or null when its shape cannot be read with certainty. */
 export function readQuestionPicker(screen: string): PickerScreen | null {
   const split = splitAtKeyHint(screen);
   const body = split && pickerBody(split.above, split.hint);
-  if (!body) return null;
-  let firstOption = -1;
-  body.lines.forEach((line, index) => {
-    const row = OPTION_ROW_RE.exec(line);
-    if (row && Number(row[1]) === 1) firstOption = index;
-  });
-  if (firstOption < 0 || body.lines.slice(0, firstOption).some((line) => OPTION_ROW_RE.test(line))) return null;
+  if (!split || !body) return null;
+  const firstOption = firstOptionIndex(body.lines);
+  if (firstOption < 0) return null;
   const questionLines = body.lines.slice(0, firstOption).filter((line) => line.trim() !== '');
-  const options = readOptions(body.lines.slice(firstOption), body.columns);
+  const optionLines = body.lines.slice(firstOption);
+  const options = readOptions(optionLines, body.columns);
   if (questionLines.length === 0 || !options) return null;
   const { selectable, hasBothItems } = splitAddedItems(options);
   if (selectable.length === 0) return null;
+  const cursor = cursorOptionNumber(optionLines);
   return {
     header: body.headerLine.trim().replace(/^[←\s]*[☐☒☑✔✓]\s*/u, ''),
     question: joinDrawnLines(questionLines, body.columns),
     options: selectable,
-    shape: pickerShape(body.headerLine, selectable, hasBothItems),
+    shape: pickerShape({ headerLine: body.headerLine, hint: split.hint, selectable, hasBothItems, cursorOnAddedItem: cursor !== null && cursor > selectable.length }),
     fingerprint: pickerFingerprint(body.drawn),
   };
 }

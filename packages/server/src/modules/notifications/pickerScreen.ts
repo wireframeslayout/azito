@@ -7,11 +7,12 @@
 /**
  * What kind of picker the screen shows, judged from the screen alone (the shapes in the fixtures `claude-2.1.263/blocked-ask-*`).
  * - `single_select`: one question, one answer, and the whole shape of the fixtures (a lone header, the numbered options, then the two items Claude Code adds)
+ * - `cursor_on_added_item`: the shape of `single_select`, with the cursor on `Type something.` / `Chat about this`: Claude Code types a digit key into that free-input row instead of taking it as a choice, so it is not answered from the chat
  * - `multiple_questions`: a header with tabs (arrows, several marks, a Submit step)
  * - `multi_select`: option rows that carry a check box
  * - `unrecognized`: anything else that still reads as a picker; its digits are not known to answer it
  */
-export type PickerShape = 'single_select' | 'multiple_questions' | 'multi_select' | 'unrecognized';
+export type PickerShape = 'single_select' | 'cursor_on_added_item' | 'multiple_questions' | 'multi_select' | 'unrecognized';
 
 export interface PickerOption {
   /** The number the row is drawn with: the digit key that picks it. */

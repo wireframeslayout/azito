@@ -15,6 +15,7 @@ import { classifyQuestionScreen } from './questionScreen';
 import { readQuestionPicker } from './pickerReader';
 import type { ScreenProbe } from '../notifications/InteractionMonitor';
 import type { PickerScreen } from '../notifications/pickerScreen';
+import { MAX_DIGIT_KEY_OPTIONS } from '../notifications/interactionContent';
 
 // ─── Types ───
 
@@ -22,7 +23,7 @@ export type WindowInputResult = 'ok' | 'window_not_found' | 'pane_not_found' | C
 export type WindowSignalResult = 'ok' | 'window_not_found' | 'pane_not_found';
 /**
  * `verifyAnswerScreen` の結果。`ok`: ペインはいま、送り手が見ていたものと同じ（指紋が一致する）ピッカーを出していて、番号はその選択肢の範囲内にある。
- * `changed`: ピッカーは出しているが、別のもの（指紋が違う・1 問の単一選択の形でない）。`screen` は読み直したその内容で、送り手が表示を差し替えるのに使う。
+ * `changed`: ピッカーは出しているが、別のもの（指紋が違う・1 問の単一選択の形でない・カーソルが自由入力の行にある・選択肢が `MAX_DIGIT_KEY_OPTIONS` を超える）。`screen` は読み直したその内容で、送り手が表示を差し替えるのに使う。
  * `option_out_of_range`: 同じピッカーだが、番号がその選択肢の範囲外。`not_question_screen`: ピッカーを出していない（エージェントが終わった・別の画面と確かに言える）。
  * `screen_unavailable`: 画面を読めない・読んでも確かに言えない（案内が欠けているなど）・読んで確かめられない種類のペイン（安全側で送らず、質問は閉じない）。
  */
@@ -139,7 +140,8 @@ export class WindowInputService {
     if (screen.kind !== 'picker') return { kind: screen.kind === 'not_picker' || screen.kind === 'shell' ? 'not_question_screen' : 'screen_unavailable' };
     const reading = readQuestionPicker(screen.text);
     if (!reading) return { kind: 'screen_unavailable' };
-    if (reading.fingerprint !== fingerprint || reading.shape !== 'single_select') return { kind: 'changed', screen: reading };
+    // 送る直前の読み直しが、単一選択・選択肢が上限内・指紋が一致のすべてを満たさない限り送らない（カードの状態やハブが画面を持っているかには頼らない）。
+    if (reading.fingerprint !== fingerprint || reading.shape !== 'single_select' || reading.options.length > MAX_DIGIT_KEY_OPTIONS) return { kind: 'changed', screen: reading };
     return optionNumber >= 1 && optionNumber <= reading.options.length ? { kind: 'ok' } : { kind: 'option_out_of_range' };
   }
 
@@ -149,7 +151,7 @@ export class WindowInputService {
    * 複数ペインの窓では「ピッカーがある」ことだけを返す（どのペインかは決めない）。調べるだけで、ペインの状態は変えない。
    */
   async findPickerScreen(windowId: number): Promise<PickerScreenLookup | 'window_not_found'> {
-    const scanned = await this.readWindowPickers(windowId, null);
+    const scanned = await this.readWindowPickers(windowId, null, false);
     if (scanned === 'window_not_found') return scanned;
     const shown = scanned.screens.filter(({ reading }) => reading !== null);
     if (shown.length !== 1 || shown[0].reading === null) return { kind: 'absent' };
@@ -162,7 +164,7 @@ export class WindowInputService {
    * （構造が合わない・別のペインのものだけ）。`unknown`: それ以外（画面を読めない、調べていないペインがある、など）。調べるだけで、ペインの状態は変えない。
    */
   async probeQuestionScreen(windowId: number, paneIndex: number | null): Promise<ScreenProbe | 'window_not_found'> {
-    const scanned = await this.readWindowPickers(windowId, paneIndex);
+    const scanned = await this.readWindowPickers(windowId, paneIndex, paneIndex !== null);
     if (scanned === 'window_not_found') return scanned;
     const own = scanned.screens.find(({ pane, reading }) => reading !== null && (paneIndex === null || pane.paneIndex === paneIndex));
     if (own?.reading) return { kind: 'shown', screen: own.reading };
@@ -175,8 +177,9 @@ export class WindowInputService {
   /**
    * 窓の各ペイン（`firstPaneIndex` のペインを先頭に、`MAX_PICKER_LOOKUP_PANES` 個まで）の画面を、ピッカーとして読んだ結果。`reading` はピッカーの構造を
    * 読めたときだけ。`complete` は、窓のすべてのペインを調べたとき。エージェントの種類は、窓に無ければ 1 回だけ決める。
+   * `stopWhenFirstReads` のとき、`firstPaneIndex` のペインのピッカーを読めたらそこで打ち切る（残りのペインは読まず、`complete` は false）。
    */
-  private async readWindowPickers(windowId: number, firstPaneIndex: number | null): Promise<{ screens: PaneScreen[]; complete: boolean } | 'window_not_found'> {
+  private async readWindowPickers(windowId: number, firstPaneIndex: number | null, stopWhenFirstReads: boolean): Promise<{ screens: PaneScreen[]; complete: boolean } | 'window_not_found'> {
     const target = this.resolveWindowServer(windowId);
     if (target === 'window_not_found') return target;
     const { window, server } = target;
@@ -187,7 +190,9 @@ export class WindowInputService {
     const screens: PaneScreen[] = [];
     for (const pane of panes) {
       const screen = await this.readPickerScreen(driver, server, pane.paneId as PaneHandle, workerType);
-      screens.push({ pane, kind: screen.kind, reading: screen.kind === 'picker' ? readQuestionPicker(screen.text) : null });
+      const reading = screen.kind === 'picker' ? readQuestionPicker(screen.text) : null;
+      screens.push({ pane, kind: screen.kind, reading });
+      if (stopWhenFirstReads && reading !== null && pane.paneIndex === firstPaneIndex) return { screens, complete: false };
     }
     return { screens, complete: panes.length === all.length };
   }

@@ -205,6 +205,29 @@ describe('readQuestionPicker shapes', () => {
     expect(readQuestionPicker([RULE, ' ☐ h', '', 'Pick?', '', '❯ 1. Original', '  1. Red', '  2. Blue', RULE, HINT].join('\n'))).toBeNull();
   });
 
+  it('is not a single-select picker the chat can answer when the cursor is on an item Claude Code adds (a digit key is typed into the free-input row), and is when it is on an option', () => {
+    const base = pickerScreen(['Which?'], colors);
+    expect(read(base).shape).toBe('single_select');
+    expect(read(base.replace('❯ 1. Red', '  1. Red').replace('  3. Type something.', '❯ 3. Type something.')).shape).toBe('cursor_on_added_item');
+    expect(read(base.replace('❯ 1. Red', '  1. Red').replace('  4. Chat about this', '❯ 4. Chat about this')).shape).toBe('cursor_on_added_item');
+    expect(read(base.replace('❯ 1. Red', '  1. Red').replace('  2. Blue', '❯ 2. Blue')).shape).toBe('single_select');
+    const onType = base.replace('❯ 1. Red', '  1. Red').replace('  3. Type something.', '❯ 3. Type something.');
+    expect(read(onType).fingerprint).toBe(read(base).fingerprint);
+    expect(read(onType).options.map((option) => option.label)).toEqual(['Red', 'Blue']);
+  });
+
+  it('is a multi-question picker when the key hint is the one of several questions (Tab/Arrow keys to navigate), whatever the header looks like', () => {
+    const base = pickerScreen(['Which?'], colors);
+    expect(read(base.replace('↑/↓ to navigate', 'Tab/Arrow keys to navigate')).shape).toBe('multiple_questions');
+    expect(read(base).shape).toBe('single_select');
+  });
+
+  it('is not readable when a rule and a header drawn in the question text could be taken for the start of the range (the real start cannot be fixed)', () => {
+    const screen = [RULE, ' ☐ Actual', '', 'Delete temporary files?', RULE, 'separator', RULE, ' ☐ Fake', '', 'Proceed?', '', '❯ 1. Yes', '  2. No', '  3. Type something.', RULE, '  4. Chat about this', '', HINT].join('\n');
+    expect(readQuestionPicker(screen)).toBeNull();
+    expect(readQuestionPicker(screen.replace('Delete temporary files?', 'Delete production backups?'))).toBeNull();
+  });
+
   it('reads only the current picker: one left in the scrollback above it, or the user\'s words, are not material', () => {
     const old = pickerScreen(['どれを選びますか？'], { options: [['赤'], ['青']] });
     const current = pickerScreen(['何個にしますか？'], { options: [['一つ'], ['二つ']] });

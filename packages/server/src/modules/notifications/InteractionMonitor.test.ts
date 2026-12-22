@@ -55,6 +55,13 @@ describe('InteractionMonitor', () => {
   let findAll: ReturnType<typeof vi.fn<() => Window[]>>;
   let findById: ReturnType<typeof vi.fn<(id: number) => Window | undefined>>;
   let monitor: InteractionMonitor;
+  /** The generation of the question the window holds now (what a look at the screen carries back). */
+  const generationOf = (): number => {
+    const snapshot = monitor.getPendingSnapshot(1);
+    if (!snapshot) throw new Error('no question is open');
+    return snapshot.generation;
+  };
+  const observedNow = (paneIndex = 1): { generation: number; paneIndex: number } => ({ generation: generationOf(), paneIndex });
 
   beforeEach(() => {
     findAll = vi.fn<() => Window[]>().mockReturnValue([makeWindow()]);
@@ -404,7 +411,7 @@ describe('InteractionMonitor', () => {
 
     describe('getPendingSnapshot の blocker（答えられるかは、画面から読んだピッカーと、ハブが持つ内容の否認で決まる）', () => {
       const open = (c: typeof content = content, toolUseId = 'toolu_A') => monitor.recordSignal(makeSignal({ timestamp: T0, content: c, toolUseId }));
-      const show = (screen: PickerScreen, toolUseId: string | null = 'toolu_A') => monitor.applyScreenProbe(1, toolUseId ?? undefined, { kind: 'shown', screen });
+      const show = (screen: PickerScreen) => monitor.applyScreenProbe(1, generationOf(), { kind: 'shown', screen });
 
       it('画面のピッカーをまだ読めていなければ screen_unreadable（端末への誘導）、読めて単一選択ならば null', () => {
         open();
@@ -413,9 +420,18 @@ describe('InteractionMonitor', () => {
         expect(monitor.getPendingSnapshot(1)).toMatchObject({ blocker: null, screen: pickerOf() });
       });
 
+      it('カーソルが自由入力の行にあるピッカーは端末への誘導（cursor_on_free_input）で、答えとして受け付けない。選択肢の行に戻れば答えられる', () => {
+        open();
+        show(pickerOf({ shape: 'cursor_on_added_item' }));
+        expect(monitor.getPendingSnapshot(1)).toMatchObject({ blocker: 'cursor_on_free_input' });
+        expect(monitor.isAnswerClaimable(1, { toolUseId: 'toolu_A', optionNumber: 1, paneIndex: 1 })).toBe(false);
+        show(pickerOf());
+        expect(monitor.isAnswerClaimable(1, { toolUseId: 'toolu_A', optionNumber: 1, paneIndex: 1 })).toBe(true);
+      });
+
       it('ID の無い質問も、画面のピッカーを読めれば答えられる（内容が無くても）', () => {
         monitor.recordSignal(makeSignal({ timestamp: T0 }));
-        show(pickerOf(), null);
+        show(pickerOf());
         expect(monitor.getPendingSnapshot(1)).toMatchObject({ toolUseId: undefined, content: undefined, blocker: null });
       });
 
@@ -482,7 +498,7 @@ describe('InteractionMonitor', () => {
     it('画面のピッカーをまだ読めていない質問も消費できる（どのピッカーに送るかは、送る直前の画面の指紋の確認が決める）。形が答えられないと画面で分かっていれば消費できない', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0 }));
       expect(monitor.isAnswerClaimable(1, { optionNumber: 1, paneIndex: 1 })).toBe(true);
-      monitor.applyScreenProbe(1, undefined, { kind: 'shown', screen: pickerOf({ shape: 'multi_select' }) });
+      monitor.applyScreenProbe(1, generationOf(), { kind: 'shown', screen: pickerOf({ shape: 'multi_select' }) });
       expect(monitor.claimPendingAnswer(1, { optionNumber: 1, paneIndex: 1 })).toBeNull();
       expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
     });
@@ -621,49 +637,59 @@ describe('InteractionMonitor', () => {
 
   describe('picker seen (the PreToolUse hook fires before the picker is drawn)', () => {
     const content = { toolName: 'AskUserQuestion', questions: [{ question: 'q', multiSelect: false, options: [{ label: 'a' }] }] };
-    const claim = { toolUseId: 'toolu_A', paneIndex: 1 };
 
     it('a question whose picker was never seen is not closed by a screen that is not the picker, and is not remembered as closed', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0, content, toolUseId: 'toolu_A' }));
-      expect(monitor.closeIfPickerSeen(1, claim)).toBe('not_seen');
+      expect(monitor.closeIfPickerSeen(1, observedNow())).toBe('not_seen');
       expect(monitor.getPendingSnapshot(1)).toBeDefined();
       expect(monitor.getPendingSnapshot(1)?.toolUseId).toBe('toolu_A');
     });
 
     it('a question whose picker was seen is closed when the screen is no longer the picker', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0, content, toolUseId: 'toolu_A' }));
-      expect(monitor.notePickerSeen(1, claim)).toBe(true);
-      expect(monitor.closeIfPickerSeen(1, claim)).toBe('closed');
+      expect(monitor.notePickerSeen(1, observedNow())).toBe(true);
+      expect(monitor.closeIfPickerSeen(1, observedNow())).toBe('closed');
       expect(monitor.getPendingSnapshot(1)).toBeUndefined();
     });
 
     it('the unseen question can be closed after all once the picker was seen', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0, content, toolUseId: 'toolu_A' }));
-      expect(monitor.closeIfPickerSeen(1, claim)).toBe('not_seen');
-      monitor.notePickerSeen(1, claim);
-      expect(monitor.closeIfPickerSeen(1, claim)).toBe('closed');
+      expect(monitor.closeIfPickerSeen(1, observedNow())).toBe('not_seen');
+      monitor.notePickerSeen(1, observedNow());
+      expect(monitor.closeIfPickerSeen(1, observedNow())).toBe('closed');
     });
 
     it('a reminder signal for the same question keeps what was seen, another question starts unseen', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0, content, toolUseId: 'toolu_A' }));
-      monitor.notePickerSeen(1, claim);
+      monitor.notePickerSeen(1, observedNow());
       monitor.recordSignal(makeSignal({ timestamp: T0 + 1, content, toolUseId: 'toolu_A' }));
-      expect(monitor.closeIfPickerSeen(1, claim)).toBe('closed');
+      expect(monitor.closeIfPickerSeen(1, observedNow())).toBe('closed');
       monitor.recordSignal(makeSignal({ timestamp: T0 + 2, content, toolUseId: 'toolu_A' }));
       monitor.recordSignal(makeSignal({ timestamp: T0 + 3, content, toolUseId: 'toolu_B' }));
-      expect(monitor.closeIfPickerSeen(1, { toolUseId: 'toolu_B', paneIndex: 1 })).toBe('not_seen');
+      expect(monitor.closeIfPickerSeen(1, observedNow())).toBe('not_seen');
     });
 
     it('a question taken up from the transcript was found on screen, so it counts as seen', () => {
       monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, screen: pickerOf(), paneIndex: 1 }, T0);
-      expect(monitor.closeIfPickerSeen(1, claim)).toBe('closed');
+      expect(monitor.closeIfPickerSeen(1, observedNow())).toBe('closed');
     });
 
     it('another question (ID) or another pane is left alone', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0, content, toolUseId: 'toolu_A' }));
+      const observedA = observedNow();
       monitor.recordSignal(makeSignal({ timestamp: T0 + 3, content, toolUseId: 'toolu_B' }));
-      expect(monitor.notePickerSeen(1, claim)).toBe(false);
-      expect(monitor.closeIfPickerSeen(1, claim)).toBe('not_current');
-      expect(monitor.closeIfPickerSeen(1, { toolUseId: 'toolu_B', paneIndex: 2 })).toBe('not_current');
+      expect(monitor.notePickerSeen(1, observedA)).toBe(false);
+      expect(monitor.closeIfPickerSeen(1, observedA)).toBe('not_current');
+      expect(monitor.closeIfPickerSeen(1, observedNow(2))).toBe('not_current');
+      expect(monitor.getPendingSnapshot(1)).toBeDefined();
+    });
+
+    it('a question without an ID that follows another one without an ID is another question: what was observed for the first is left alone', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0, content }));
+      const observedFirst = observedNow();
+      monitor.recordSignal(makeSignal({ timestamp: T0 + 3, content: { ...content, questions: [{ ...content.questions[0], question: 'next' }] } }));
+      expect(monitor.notePickerSeen(1, observedFirst)).toBe(false);
+      expect(monitor.closeIfPickerSeen(1, observedFirst)).toBe('not_current');
       expect(monitor.getPendingSnapshot(1)).toBeDefined();
     });
   });
@@ -674,65 +700,84 @@ describe('InteractionMonitor', () => {
 
     it('shown: the picker read becomes the one the card shows, and has been seen, so a later "no picker" closes the question', () => {
       open();
-      expect(monitor.applyScreenProbe(1, 'toolu_A', { kind: 'shown', screen: pickerOf() })).toBe(false);
+      expect(monitor.applyScreenProbe(1, generationOf(), { kind: 'shown', screen: pickerOf() })).toBe(false);
       expect(monitor.getPendingSnapshot(1)).toMatchObject({ screen: pickerOf(), blocker: null });
-      expect(monitor.applyScreenProbe(1, 'toolu_A', { kind: 'gone' })).toBe(true);
+      expect(monitor.applyScreenProbe(1, generationOf(), { kind: 'gone' })).toBe(true);
       expect(monitor.getPendingSnapshot(1)).toBeUndefined();
+    });
+
+    it('a look that started for a question without an ID does not close or change the next question without an ID that opened while it was under way', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0, content }));
+      const lookedAt = generationOf();
+      monitor.recordSignal(makeSignal({ timestamp: T0 + 5, content: { ...content, questions: [{ ...content.questions[0], question: 'next' }] } }));
+      expect(monitor.applyScreenProbe(1, lookedAt, { kind: 'ended' })).toBe(false);
+      expect(monitor.applyScreenProbe(1, lookedAt, { kind: 'shown', screen: pickerOf() })).toBe(false);
+      expect(monitor.getPendingSnapshot(1)).toMatchObject({ screen: null, content: { questions: [{ question: 'next' }] } });
+      expect(monitor.applyScreenProbe(1, generationOf(), { kind: 'ended' })).toBe(true);
+    });
+
+    it('the same question refreshed by a signal keeps its generation; a recovered one is a new generation', () => {
+      open();
+      const first = generationOf();
+      monitor.recordSignal(makeSignal({ timestamp: T0 + 1, content, toolUseId: 'toolu_A' }));
+      expect(generationOf()).toBe(first);
+      monitor.recordSignal(makeSignal({ timestamp: T0 + 2, content, toolUseId: 'toolu_B' }));
+      expect(generationOf()).toBeGreaterThan(first);
     });
 
     it('shown again replaces the picker with the one read last (another width, another text)', () => {
       open();
-      monitor.applyScreenProbe(1, 'toolu_A', { kind: 'shown', screen: pickerOf() });
-      monitor.applyScreenProbe(1, 'toolu_A', { kind: 'shown', screen: pickerOf({ fingerprint: 'b'.repeat(64) }) });
+      monitor.applyScreenProbe(1, generationOf(), { kind: 'shown', screen: pickerOf() });
+      monitor.applyScreenProbe(1, generationOf(), { kind: 'shown', screen: pickerOf({ fingerprint: 'b'.repeat(64) }) });
       expect(monitor.getPendingSnapshot(1)?.screen?.fingerprint).toBe('b'.repeat(64));
     });
 
     it('gone: a question whose picker was never seen is never closed, however long it takes (time alone never closes a question)', () => {
       open();
-      for (let look = 0; look < 1000; look += 1) expect(monitor.applyScreenProbe(1, 'toolu_A', { kind: 'gone' })).toBe(false);
+      for (let look = 0; look < 1000; look += 1) expect(monitor.applyScreenProbe(1, generationOf(), { kind: 'gone' })).toBe(false);
       expect(monitor.getPendingSnapshot(1)).toMatchObject({ screen: null, blocker: 'screen_unreadable' });
-      expect(monitor.applyScreenProbe(1, 'toolu_A', { kind: 'shown', screen: pickerOf() })).toBe(false);
+      expect(monitor.applyScreenProbe(1, generationOf(), { kind: 'shown', screen: pickerOf() })).toBe(false);
       expect(monitor.getPendingSnapshot(1)?.blocker).toBeNull();
     });
 
     it('ended: every pane is a bare shell, so the question closes even though its picker was never seen', () => {
       open();
-      expect(monitor.applyScreenProbe(1, 'toolu_A', { kind: 'ended' })).toBe(true);
+      expect(monitor.applyScreenProbe(1, generationOf(), { kind: 'ended' })).toBe(true);
       expect(monitor.getPendingSnapshot(1)).toBeUndefined();
     });
 
     it.each([['unreadable'], ['unknown']] as const)('%s closes nothing; only UNREADABLE_LOOKS_LIMIT of them in a row drop the picker read last, and a read picker starts the count again', (kind) => {
       open();
-      monitor.applyScreenProbe(1, 'toolu_A', { kind: 'shown', screen: pickerOf() });
+      monitor.applyScreenProbe(1, generationOf(), { kind: 'shown', screen: pickerOf() });
       for (let look = 1; look < UNREADABLE_LOOKS_LIMIT; look += 1) {
-        expect(monitor.applyScreenProbe(1, 'toolu_A', { kind })).toBe(false);
+        expect(monitor.applyScreenProbe(1, generationOf(), { kind })).toBe(false);
         expect(monitor.getPendingSnapshot(1)?.blocker).toBeNull();
       }
-      monitor.applyScreenProbe(1, 'toolu_A', { kind: 'shown', screen: pickerOf() });
-      for (let look = 1; look < UNREADABLE_LOOKS_LIMIT; look += 1) monitor.applyScreenProbe(1, 'toolu_A', { kind });
+      monitor.applyScreenProbe(1, generationOf(), { kind: 'shown', screen: pickerOf() });
+      for (let look = 1; look < UNREADABLE_LOOKS_LIMIT; look += 1) monitor.applyScreenProbe(1, generationOf(), { kind });
       expect(monitor.getPendingSnapshot(1)?.blocker).toBeNull();
-      expect(monitor.applyScreenProbe(1, 'toolu_A', { kind })).toBe(false);
+      expect(monitor.applyScreenProbe(1, generationOf(), { kind })).toBe(false);
       expect(monitor.getPendingSnapshot(1)).toMatchObject({ screen: null, blocker: 'screen_unreadable' });
-      expect(monitor.applyScreenProbe(1, 'toolu_A', { kind: 'gone' })).toBe(true);
+      expect(monitor.applyScreenProbe(1, generationOf(), { kind: 'gone' })).toBe(true);
     });
 
-    it('works for a question that has no ID (a signal of an older hook), and leaves another question (ID) alone', () => {
+    it('works for a question that has no ID (a signal of an older hook), and leaves another generation alone', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0 }));
-      expect(monitor.applyScreenProbe(1, 'toolu_A', { kind: 'shown', screen: pickerOf() })).toBe(false);
+      expect(monitor.applyScreenProbe(1, generationOf() + 1, { kind: 'shown', screen: pickerOf() })).toBe(false);
       expect(monitor.getPendingSnapshot(1)?.screen).toBeNull();
-      monitor.applyScreenProbe(1, undefined, { kind: 'shown', screen: pickerOf() });
+      monitor.applyScreenProbe(1, generationOf(), { kind: 'shown', screen: pickerOf() });
       expect(monitor.getPendingSnapshot(1)?.screen).toEqual(pickerOf());
-      expect(monitor.applyScreenProbe(1, undefined, { kind: 'gone' })).toBe(true);
+      expect(monitor.applyScreenProbe(1, generationOf(), { kind: 'gone' })).toBe(true);
     });
 
     it('a question closed this way is remembered as closed', () => {
       open();
-      monitor.applyScreenProbe(1, 'toolu_A', { kind: 'ended' });
+      monitor.applyScreenProbe(1, generationOf(), { kind: 'ended' });
       expect(monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, screen: pickerOf(), paneIndex: 1 }, T0 + 20)).toBe(false);
     });
 
     it('does nothing for a window with no question', () => {
-      expect(monitor.applyScreenProbe(1, 'toolu_A', { kind: 'gone' })).toBe(false);
+      expect(monitor.applyScreenProbe(1, 1, { kind: 'gone' })).toBe(false);
     });
   });
 
