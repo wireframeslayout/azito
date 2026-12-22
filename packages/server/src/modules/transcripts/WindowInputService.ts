@@ -126,7 +126,7 @@ export class WindowInputService {
    * 属さない paneId は 'pane_not_found'。回答送出では「クライアントが名指ししたペイン」と
    * 「hook シグナルが発火したペイン」の同一性を確かめる必要があり、両者は表現が違う
    * （%ID と index）ため、突合できる形へ揃えるのがこのメソッドの役割。判定そのもの
-   * （一致しなければ回答を成立させない）は InteractionMonitor.consumePendingAnswer 側で、
+   * （一致しなければ回答を成立させない）は InteractionMonitor.claimPendingAnswer 側で、
    * 消費と同じ1ステップとして行う。
    */
   async resolvePaneIndex(windowId: number, paneId: string): Promise<PaneIndexResult> {

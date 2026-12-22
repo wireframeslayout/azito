@@ -263,7 +263,7 @@ describe('InteractionMonitor', () => {
     });
   });
 
-  describe('getOpenedAt', () => {
+  describe('getPendingSnapshot().openedAt', () => {
     it('is undefined before any signal', () => {
       expect(monitor.getPendingSnapshot(1)?.openedAt).toBeUndefined();
     });
@@ -355,7 +355,7 @@ describe('InteractionMonitor', () => {
     });
   });
 
-  describe('consumePendingAnswer', () => {
+  describe('claimPendingAnswer', () => {
     const content = {
       toolName: 'AskUserQuestion',
       questions: [{ question: 'どれ?', multiSelect: false, options: [{ label: 'はい' }, { label: 'いいえ' }] }],

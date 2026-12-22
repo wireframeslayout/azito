@@ -89,7 +89,7 @@ interface PendingState {
   contentIssue?: InteractionContentIssue;
 }
 
-/** `consumePendingAnswer` の判定材料（呼び出し側が渡す「いま回答しようとしている対象」）。 */
+/** `claimPendingAnswer` の判定材料（呼び出し側が渡す「いま回答しようとしている対象」）。 */
 export interface PendingAnswerClaim {
   /** 表示していた質問の世代識別子（pendingQuestion.openedAt）。 */
   openedAt: number;

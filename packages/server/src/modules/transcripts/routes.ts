@@ -130,7 +130,7 @@ function findLastEntryTimestampMs(entries: TranscriptEntry[]): number | undefine
  *
  * pendingInteraction 判定（Bug 1 修正）: Notification hook の 'open' シグナルは通常アイドル後にも
  * 発火するノイズを含むため、`InteractionMonitor.getPendingSnapshot()` の有無だけでは「本当に応答待ちか」を判別
- * できない。isPending が true の場合のみ（tailState 読み取りは小さくないコストがあるため無条件には
+ * できない。pending が存在する場合のみ（tailState 読み取りは小さくないコストがあるため無条件には
  * 読まない）`source.getSessionTailState()` を追加で確認し、'in_progress'（トランスクリプト末尾がまだ
  * 回答を含まない = 本当に質問オープン中）の場合だけ pendingInteraction を true にする。
  *
@@ -138,8 +138,8 @@ function findLastEntryTimestampMs(entries: TranscriptEntry[]): number | undefine
  * ウィンドウの workerType が interactionSignal:'none'（例: codex）なプロファイルに解決される場合は
  * InteractionMonitor への問い合わせ自体を行わない（pendingInteraction は false のまま）。'none' な
  * エージェントは Notification hook 自体を持たず理論上シグナルが存在し得ないため、以降の openedAt
- * 比較・clear・isPending 呼び出しはすべて意味を持たない。ウィンドウが見つからない場合は判定材料が
- * ないため、この早期スキップは行わず既存の isPending 経由の判定（内部で存在チェック済み）に委ねる。
+ * 比較・clear・取得はすべて意味を持たない。ウィンドウが見つからない場合は判定材料が
+ * ないため、この早期スキップは行わず既存の getPendingSnapshot 経由の判定（内部で存在チェック済み）に委ねる。
  */
 async function handleReadSession(
   source: TranscriptSource,
