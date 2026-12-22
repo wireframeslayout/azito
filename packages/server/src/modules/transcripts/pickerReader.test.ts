@@ -248,6 +248,11 @@ describe('readQuestionPicker shapes', () => {
     expect(readQuestionPicker(screen.replace('Delete temporary files? Esc to cancel', 'Esc to cancel'))).toBeNull();
   });
 
+  it('is not readable when question lines merely start with "Enter to select" and end with "Esc to cancel" (only the whole hint is a hint line)', () => {
+    const screen = [RULE, ' ☐ Actual', '', 'Enter to select a target.', 'Delete production backups?', 'Press Esc to cancel', RULE, 'separator', RULE, ' ☐ Fake', '', 'Proceed?', '', '❯ 1. Yes', '  2. No', '  3. Type something.', RULE, '  4. Chat about this', '', HINT].join('\n');
+    expect(readQuestionPicker(screen)).toBeNull();
+  });
+
   it('takes an earlier picker as finished when a whole key hint line follows it, also one wrapped over lines or the one of several questions', () => {
     const current = pickerScreen(['何個にしますか？'], { options: [['一つ'], ['二つ']] });
     const wrapped = pickerScreen(['どれを選びますか？'], { options: [['赤'], ['青']] }).replace(HINT, 'Enter to select · ↑/↓ to\nnavigate · Esc to cancel');

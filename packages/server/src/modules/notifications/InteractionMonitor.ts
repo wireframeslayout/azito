@@ -492,8 +492,7 @@ export class InteractionMonitor {
    */
   claimPendingAnswer(windowId: number, claim: PendingAnswerClaim, generation: number): PendingAnswerTicket | null {
     const state = this.claimableState(windowId, claim);
-    if (state?.generation !== generation) return null;
-    if (!state) return null;
+    if (!state || state.generation !== generation) return null;
     const siblingIds = state.siblingIds;
     const taken = siblingIds.flatMap((id): Array<[number, PendingState]> => {
       const sibling = this.pending.get(id);

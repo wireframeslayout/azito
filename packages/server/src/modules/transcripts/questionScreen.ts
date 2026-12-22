@@ -130,9 +130,15 @@ export function hasKeyHintLine(lines: string[]): boolean {
   const filled = lines.filter((line) => line.trim() !== '');
   return filled.some((_, start) => {
     for (let count = 1; count <= WRAPPED_HINT_LOOKBACK_LINES && start + count <= filled.length; count += 1) {
-      const text = flatten(filled.slice(start, start + count));
-      if (text.startsWith('enter to select') && endsWithFullHint(text)) return true;
+      if (KEY_HINT_LINE_RE.test(flatten(filled.slice(start, start + count)).trim())) return true;
     }
     return false;
   });
 }
+
+/**
+ * The whole key hint and nothing else, once wraps are folded: `Enter to select · ↑/↓ to navigate · Esc to cancel` for one question,
+ * `… · Tab/Arrow keys to navigate · …` for several (Claude Code 2.1.332). Text that merely starts with `Enter to select` and ends with
+ * `Esc to cancel` (a question's own lines) is not a hint.
+ */
+const KEY_HINT_LINE_RE = /^enter to select · (?:↑\/↓|tab\/arrow keys) to navigate · esc to cancel$/;
