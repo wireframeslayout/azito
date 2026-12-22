@@ -6,6 +6,7 @@ import { paths, matchWorkspacePath, isGlobalPagePath } from '../paths';
 import { useMobileShellPortalNode, useMobileStatusPortalNode } from '../hooks/useMobileShellPortalNode';
 import { api } from '../api/client';
 import ContextMenu, { useContextMenu, type ContextMenuItem } from '../components/ContextMenu';
+import { fileIconFor } from '../components/files/fileIconFor';
 import { useProjectSettings, type SettingsSection } from '../components/ProjectSettings';
 import { LoadingState, TabBar, Button, EmptyState, IconButton } from '../components/ui';
 import type { TabItem } from '../components/ui';
@@ -1053,7 +1054,7 @@ function WorkspaceInner() {
 
   const buildTabItem = useCallback((tab: PersistedTab): TabItem => {
     const iconName: IconName | null = tab.type === 'terminal' ? 'terminal'
-      : tab.type === 'file' ? 'files'
+      : tab.type === 'file' ? fileIconFor(tab.label).icon
       : tab.type === 'unit' ? 'units'
       : tab.type === 'task' ? 'tasks'
       : tab.type === 'task-form' ? 'edit'
@@ -1064,12 +1065,12 @@ function WorkspaceInner() {
       : tab.type === 'project-tasks' ? 'tasks'
       : tab.type === 'server' ? 'servers'
       : tab.type === 'settings' ? 'settings'
-      : tab.type === 'storage-file' ? (tab.storageFileData?.originalName?.toLowerCase().endsWith('.pdf') ? 'files' : 'image')
+      : tab.type === 'storage-file' ? fileIconFor(tab.label).icon
       : tab.type === 'diff' ? 'kanban'
       : tab.type === 'browser' ? 'browser'
       : null;
     const icon = iconName
-      ? <span style={{ display: 'inline-flex', verticalAlign: '-2px' }}><Icon name={iconName} size={14} /></span>
+      ? <span style={{ display: 'inline-flex', verticalAlign: '-2px', color: tab.type === 'file' || tab.type === 'storage-file' ? fileIconFor(tab.label).color : undefined }}><Icon name={iconName} size={14} /></span>
       : '•';
     const terminalInfo = tab.type === 'terminal' && tab.serverName && tab.target
       ? getTerminalTabLabel(tab.serverName, tab.target, tab.terminalRef, tab.id)

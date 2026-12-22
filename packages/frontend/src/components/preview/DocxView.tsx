@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { inspectOfficeZip } from './officeZip';
+import { ViewerLoading, ViewerUnavailable } from './ViewerStates';
 
 interface Props { bytes: Uint8Array }
 export function DocxView({ bytes }: Props) {
@@ -50,5 +51,5 @@ export function DocxView({ bytes }: Props) {
   }, [bytes, ready]);
   // The renderer must create nodes in this frame before sanitization, so the parent needs same-origin DOM access.
   // Scripts remain disabled by the sandbox; the frame's CSP blocks external resources during rendering.
-  return <>{error && <p role="alert">{t(error === 'large' ? 'office.tooLarge' : 'preview.loadError')}</p>}{!rendered && !error && <p role="status">{t('preview.loading')}</p>}<iframe ref={frame} title={t('office.document')} sandbox="allow-same-origin" onLoad={() => setReady(true)} srcDoc={'<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data: blob:; style-src \'unsafe-inline\'; font-src \'none\'; base-uri \'none\'; form-action \'none\'"></head><body></body></html>'} style={{ width: '100%', minHeight: '60vh', border: 0, display: rendered ? 'block' : 'none' }} /></>;
+  return <>{error && <ViewerUnavailable title={t(error === 'large' ? 'office.tooLarge' : 'preview.loadError')} />}{!rendered && !error && <ViewerLoading />}<iframe ref={frame} title={t('office.document')} sandbox="allow-same-origin" onLoad={() => setReady(true)} srcDoc={'<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data: blob:; style-src \'unsafe-inline\'; font-src \'none\'; base-uri \'none\'; form-action \'none\'"><style>.docx-wrapper{background:transparent!important}</style></head><body></body></html>'} className="viewer-frame" style={{ display: rendered ? 'block' : 'none' }} /></>;
 }

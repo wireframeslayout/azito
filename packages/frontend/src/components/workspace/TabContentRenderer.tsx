@@ -234,7 +234,6 @@ export default function TabContentRenderer({
           projectId={tab.storageFileData.projectId}
           filename={tab.storageFileData.filename}
           originalName={tab.storageFileData.originalName}
-          size={tab.storageFileData.size}
           onDirtyChange={setTabDirty ? (dirty) => setTabDirty(tab.id, dirty) : undefined}
         />
       )}

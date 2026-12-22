@@ -37,8 +37,6 @@
     "noFiltered": "一致する名前はありません"
   },
   "preview": {
-    "downloadFile": "ファイルをダウンロード",
-    "copyUrl": "API URL をコピー",
     "copiedUrl": "API URL をコピーしました（エージェント用。ブラウザでは開けません）",
     "loading": "プレビューを読み込み中…",
     "loadError": "ファイルの読み込みに失敗しました。再認証が必要な可能性があります。"
@@ -136,12 +134,11 @@
     "lineCount_other": "{{count}} 行"
   },
   "office": {
-    "textView": "テキスト表示",
-    "tableView": "表表示",
+    "textView": "テキスト",
+    "tableView": "表",
     "delimiter": "区切り文字",
     "tab": "タブ",
     "save": "保存",
-    "unsaved": "未保存の変更があります",
     "truncated": "ファイルの一部のみ表示しています。保存はできません。",
     "conflict": "ファイルが別の場所で変更されました。",
     "reload": "再読み込み",
@@ -149,11 +146,10 @@
     "previous": "前へ",
     "next": "次へ",
     "addRow": "行を追加",
-    "deleteRow": "選択した行を削除",
+    "deleteRow": "行 {{row}} を削除",
     "addColumn": "列を追加",
-    "deleteColumn": "選択した列を削除",
+    "deleteColumn": "列 {{column}} を削除",
     "edit": "編集",
-    "formatWarning": "編集すると書式、図形、グラフ、ピボットテーブルが失われる場合があります。数式の再計算が必要な場合があります。続行しますか？",
     "empty": "ファイルは空です。",
     "document": "文書プレビュー",
     "slide": "スライド",
@@ -163,15 +159,32 @@
     "retry": "再試行",
     "legacy": "この旧 Office 形式はプレビューできません。ダウンロードして開いてください。",
     "loss": {
-      "drawings": "図形",
+      "drawings": "図形・画像",
       "pivotTables": "ピボットテーブル",
-      "charts": "グラフ"
+      "charts": "グラフ",
+      "tables": "テーブル",
+      "definedNames": "名前の定義",
+      "conditionalFormatting": "条件付き書式",
+      "protection": "シートやブックの保護",
+      "autoFilter": "オートフィルター",
+      "hyperlinks": "ハイパーリンク",
+      "comments": "コメント",
+      "printSettings": "印刷の設定"
     },
     "saveError": "保存できませんでした。もう一度お試しください。",
     "tooLarge": "プレビューのサイズまたはアーカイブの上限を超えています。ダウンロードして開いてください。",
-    "xlsxWarning": "編集すると書式、図形、グラフ、ピボットテーブルなどが失われる場合があり、数式の再計算が必要な場合があります。",
-    "xlsxMobile": "狭い画面では XLSX を編集できません。編集するには画面の広い端末で開いてください。",
-    "invalidUtf8": "UTF-8 として読めません。"
+    "invalidUtf8": "UTF-8 として読めません。",
+    "viewMode": "表示の切り替え",
+    "tableActions": "行と列の操作",
+    "pages": "ページ送り",
+    "utf8Bom": "UTF-8（BOM 付き）",
+    "discard": "変更を破棄",
+    "finishEditing": "編集を終える",
+    "editOnWideScreen": "編集（広い画面で使えます）",
+    "formatNote": "保存すると一部の書式が変わることがあります。数式は開くアプリで再計算される場合があります。",
+    "lossWarning": "このファイルには{{losses}}があり、編集して保存すると失われます。編集しますか？",
+    "lossSeparator": "、",
+    "doubtfulValues": "次の数式の表示中の値は確かめられません（{{count}} 件）: {{cells}}。確かでない値は保存せず、開くアプリが計算します。"
   },
   "upload": {
     "add": "追加",
@@ -242,6 +255,27 @@
       "failed_other": "{{count}} 件を送れませんでした。理由はファイルの欄にあります",
       "done_one": "{{count}} 件を送りました",
       "done_other": "{{count}} 件を送りました"
+    }
+  },
+  "viewer": {
+    "unsaved": "未保存",
+    "more": "その他の操作",
+    "copyUrl": "URL をコピー",
+    "copyFailed": "コピーできませんでした",
+    "openFailed": "エディターで開けませんでした",
+    "storageRoot": "ストレージ",
+    "info": {
+      "title": "情報",
+      "location": "場所",
+      "kind": "種類",
+      "format": "形式",
+      "size": "サイズ",
+      "sizeValue": "{{size}}（{{bytes}} バイト）",
+      "modified": "更新日時",
+      "encoding": "文字コード",
+      "lines": "行数",
+      "loading": "読み込み中…",
+      "unknown": "不明"
     }
   }
 }

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import JSZip from 'jszip';
+import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures/test';
 
 async function makeDocx(): Promise<Buffer> {
@@ -44,6 +45,8 @@ async function makeWorkbook(): Promise<Buffer> {
   return zip.generateAsync({ type: 'nodebuffer' });
 }
 
+const tabOf = (app: Page, name: string) => app.locator('[draggable="true"][data-tab-id]').filter({ hasText: name });
+
 test('XLSX save retains numbers, formulas and other sheets', async ({ app, harness }) => {
   app.setDefaultTimeout(10000);
   const dir = path.join(harness.rootDir, 'xlsx-fixtures');
@@ -60,33 +63,44 @@ test('XLSX save retains numbers, formulas and other sheets', async ({ app, harne
   const before = await app.evaluate(() => { const label = document.createElement('label'); label.id = 'outside-workbook-label'; label.textContent = 'Outside'; document.body.append(label); return getComputedStyle(label).cursor; });
   await app.getByTitle('ファイル', { exact: true }).click();
   await app.getByText('sample.xlsx', { exact: true }).click();
-  await app.getByRole('tab', { name: /sample\.xlsx/ }).click({ button: 'right' });
+  await tabOf(app, 'sample.xlsx').click({ button: 'right' });
   await app.getByText('タブをピン留め', { exact: true }).click();
-  await expect(app.getByText(/数式の再計算が必要な場合があります/).first()).toBeVisible();
+  await expect(app.locator('.luckysheet-cell-sheettable')).toBeVisible();
   expect(await app.locator('#outside-workbook-label').evaluate((label) => getComputedStyle(label).cursor)).toBe(before);
   await expect(app.locator('html')).toHaveAttribute('data-bg-scope', 'app');
   expect(await app.locator('html').evaluate((element) => element.style.getPropertyValue('--surface-base'))).toBe('#ffffff');
-  const contrast = await app.locator('.fortune-toolbar').evaluate((element) => {
+  await app.setViewportSize({ width: 600, height: 800 });
+  await expect(app.getByRole('button', { name: '編集', exact: true })).toHaveCount(0);
+  await app.setViewportSize({ width: 1280, height: 800 });
+  // Nothing is lost by editing this workbook (no drawings, charts or pivot tables): no confirmation.
+  await app.getByRole('button', { name: '編集', exact: true }).click();
+  const contrasts = await app.locator('.fortune-toolbar, .fortune-fx-editor, .fortune-fx-icon, .luckysheet-sheet-area').evaluateAll((elements) => elements.map((element) => {
     const style = getComputedStyle(element);
+    // Computed colours can be `color(srgb ...)`: let a canvas turn them into bytes.
+    const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
     const luminance = (color: string) => {
-      const values = color.match(/[\d.]+/g)!.slice(0, 3).map(Number).map((value) => { const s = value / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
+      context.clearRect(0, 0, 1, 1);
+      context.fillStyle = color;
+      context.fillRect(0, 0, 1, 1);
+      const values = Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3)).map((value) => { const s = value / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
       return values[0] * 0.2126 + values[1] * 0.7152 + values[2] * 0.0722;
     };
-    const a = luminance(style.color), b = luminance(style.backgroundColor);
+    let owner: Element = element;
+    while (owner.parentElement && /^(transparent|rgba\(0, 0, 0, 0\))$/.test(getComputedStyle(owner).backgroundColor)) owner = owner.parentElement;
+    const a = luminance(style.color), b = luminance(getComputedStyle(owner).backgroundColor);
     return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-  });
-  expect(contrast).toBeGreaterThanOrEqual(4.5);
-  await app.setViewportSize({ width: 600, height: 800 });
-  await expect(app.getByText(/狭い画面では XLSX を編集できません/)).toBeVisible();
-  await expect(app.getByRole('button', { name: '編集', exact: true })).toBeDisabled();
-  await app.setViewportSize({ width: 1280, height: 800 });
-  await expect(app.getByText(/狭い画面では XLSX を編集できません/)).toHaveCount(0);
-  await app.getByRole('button', { name: '編集', exact: true }).click();
-  await app.getByRole('alertdialog').getByRole('button', { name: '編集', exact: true }).click();
+  }));
+  expect(contrasts.length).toBeGreaterThanOrEqual(3);
+  expect(Math.min(...contrasts)).toBeGreaterThanOrEqual(4.5);
+  // The right-click menu of a cell takes the theme too.
+  await app.locator('.luckysheet-cell-sheettable').click({ button: 'right', position: { x: 500, y: 200 } });
+  const menuColor = await app.locator('.fortune-context-menu .luckysheet-cols-menuitem').first().evaluate((element) => getComputedStyle(element).color);
+  expect(menuColor).toBe('rgb(17, 17, 17)');
+  await app.mouse.click(1200, 700);
   await app.locator('.luckysheet-cell-sheettable').click({ position: { x: 220, y: 20 } });
   await app.keyboard.type('9');
   await app.keyboard.press('Enter');
-  await app.getByText('sample.csv', { exact: true }).click();
+  await app.getByText('sample.csv', { exact: true }).first().click();
   const cell = app.getByLabel('1, 1');
   await cell.fill('edited');
   await expect(app.getByRole('button', { name: '保存', exact: true })).toBeEnabled();
@@ -95,11 +109,11 @@ test('XLSX save retains numbers, formulas and other sheets', async ({ app, harne
   expect((await csvSaved).ok()).toBe(true);
   expect(fs.readFileSync(csv, 'utf8')).toBe('edited,b\nc,d');
   expect(fs.readFileSync(file).equals(original)).toBe(true);
-  await app.getByRole('tab', { name: /sample\.csv/ }).click({ button: 'right' });
+  await tabOf(app, 'sample.csv').click({ button: 'right' });
   await app.getByText('タブをピン留め', { exact: true }).click();
   await cell.fill('still pending');
   await expect(app.getByRole('button', { name: '保存', exact: true })).toBeEnabled();
-  await app.getByRole('tab', { name: /sample\.xlsx/ }).click();
+  await tabOf(app, 'sample.xlsx').click();
   const saved = app.waitForResponse((response) => response.request().method() === 'PUT' && response.url().endsWith('/files/binary'));
   await app.getByRole('button', { name: '保存', exact: true }).focus();
   await app.keyboard.press('Control+s');
@@ -107,9 +121,9 @@ test('XLSX save retains numbers, formulas and other sheets', async ({ app, harne
   expect(fs.readFileSync(csv, 'utf8')).toBe('edited,b\nc,d');
   await expect(app.getByText('未保存', { exact: true })).toHaveCount(1);
   await app.setViewportSize({ width: 1200, height: 800 });
-  await expect(app.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
+  await expect(app.getByRole('button', { name: '保存', exact: true })).toHaveCount(0);
   await expect(app.getByText('未保存', { exact: true })).toHaveCount(1);
-  await expect(app.getByRole('button', { name: '編集', exact: true })).toBeDisabled();
+  await expect(app.getByRole('button', { name: '編集を終える' })).toBeVisible();
   await app.locator('.luckysheet-cell-sheettable').click({ position: { x: 310, y: 60 } });
   await app.keyboard.type('10');
   await app.keyboard.press('Enter');
