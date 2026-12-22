@@ -1,8 +1,8 @@
 import type { DirEntry, IFileOps } from '../../../shared/fs/fileOps';
 import { pathApiFor } from '../../../shared/os/hostPath';
 import { MAX_UPLOAD_FILE_SIZE } from './SqliteFileUploadSettingsRepository';
-import { toUploadError, type UploadErrorCode } from './uploadErrors';
-import { sameNameKey } from './uploadNames';
+import { toUploadError, UploadError, type UploadErrorCode } from './uploadErrors';
+import { rejectedSegment, sameNameKey } from './uploadNames';
 import { discardStaging, removeStaleStaging, stagingPath, type UploadLog } from './uploadStaging';
 import { resolveTarget, type UploadDestination, type UploadTarget } from './uploadTargets';
 
@@ -46,9 +46,18 @@ export async function checkUpload(ops: IFileOps, destination: UploadDestination,
   await probe(ops, destination.dir, log);
   const result: UploadCheck = { conflicts: [], rejected: [] };
   const folders = new Map<string, Asked[]>();
+  // A sent folder is many files in few folders: where a folder really is gets asked once, not once per file.
+  const resolvedParents = new Map<string, string>();
   for (const path of paths) {
     try {
-      const asked = { path, ...(await resolveTarget(ops, destination, path)) };
+      const slash = path.lastIndexOf('/');
+      const folder = path.slice(0, slash + 1);
+      const name = path.slice(slash + 1);
+      const known = resolvedParents.get(folder);
+      const rejection = known === undefined ? null : rejectedSegment(ops.platform, name);
+      if (rejection) throw new UploadError(400, rejection, `Refused name: ${path}`);
+      const asked = known === undefined ? { path, ...(await resolveTarget(ops, destination, path)) } : { path, parent: known, name };
+      resolvedParents.set(folder, asked.parent);
       folders.set(asked.parent, [...(folders.get(asked.parent) ?? []), asked]);
     } catch (err) {
       const refused = toUploadError(err);
