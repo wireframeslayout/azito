@@ -1,4 +1,4 @@
-import { act, fireEvent, render as renderBare, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render as renderBare, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import StoragePanel from '../StoragePanel';
 import { HotkeyProvider, useHotkey } from '../../hooks/useHotkeys';
@@ -53,7 +53,8 @@ describe('StoragePanel', () => {
     create.mockReset().mockImplementation(async (path: string) => path);
     uploadFile.mockReset().mockResolvedValue({});
   });
-  afterEach(() => { window.matchMedia = originalMatchMedia; });
+  // Unmount first: a late render still asks for it.
+  afterEach(() => { cleanup(); window.matchMedia = originalMatchMedia; });
 
   describe('browsing', () => {
     it('navigates a folder and back to the root', async () => {
