@@ -231,10 +231,23 @@ export interface TranscriptReader {
 
 export type TailState = 'in_progress' | 'terminal_interrupted' | 'terminal_local' | 'terminal_final' | 'unknown';
 
+/**
+ * 会話ファイル末尾（生の行）にある AskUserQuestion の呼び出し。質問の識別子は Claude Code の tool_use ID で、tool_use に付き、
+ * 回答の tool_result が同じ ID（tool_use_id）を持つ。Claude のみ。窓より古い呼び出しは、開いているとも回答済みとも分からない。
+ */
+export interface AskUserQuestionTail {
+  /** tool_result が窓の中にある呼び出しの ID。 */
+  answeredIds: string[];
+  /** tool_result が窓の中に無い最後の呼び出し（いま開いている質問、または放棄された質問）。入力は生の tool_input。 */
+  open: { toolUseId: string; input: unknown } | null;
+}
+
 export interface SessionTailState {
   state: TailState;
   /** state の分類元となった末尾の意味あるエントリ自身の timestamp（epoch ms）。無ければ null。 */
   lastEntryTimestampMs: number | null;
+  /** AskUserQuestion の呼び出し（Claude のみ）。古いエージェントや Codex は返さない（undefined = 分からない）。 */
+  askUserQuestions?: AskUserQuestionTail;
 }
 
 /**

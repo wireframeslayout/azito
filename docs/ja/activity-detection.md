@@ -418,29 +418,29 @@ Settings 画面へ移動しなくても、ステータスバーの「稼働検�
 選択肢 9 個まで・プレビューなし」の形だけで、それ以外は内容を表示したうえで端末での回答へ誘導します。
 
 ```
-PermissionRequest hook（azito-question.sh）
-   |  質問文つきの open シグナル
+PreToolUse hook（azito-question.sh、matcher AskUserQuestion）
+   |  質問文と質問の ID（tool_use_id）つきの open シグナル
    |                              Notification hook（azito-interaction.sh）
-   |                                 |  質問文なしの open シグナル（約1分遅れ）
+   |                                 |  質問文も ID も無い open シグナル（約1分遅れ）
    v                                 v
 POST /api/webhooks/agent-interaction  →  InteractionMonitor が pending 状態を開く
    |
-   +--> 質問文あり・チャットから答えられる形: 「回答カード」（選択肢を選び、「送信」ボタンで回答）
-   +--> 質問文あり・答えられない形: 「質問カード」（内容を全部表示 + 端末を開くボタン）
+   +--> ID・質問文あり・チャットから答えられる形: 「回答カード」（選択肢を選び、「送信」ボタンで回答）
+   +--> 質問文あり・答えられない形（ID が無い古いフックの質問を含む）: 「質問カード」（内容を全部表示 + 端末を開くボタン）
    +--> 質問文なし: 「回答待ちバナー」（理由が分かっていれば理由つき）
    |
    |  （同時に Tier 2 の画面規則が同じペインを blocked と分類し、稼働表示は blocked のまま
    |    維持される。この間 completed 遷移は発行されない）
    v
-選択肢を選ぶ（選び直せる・まだ送らない）→「送信」ボタン → POST /api/transcripts/window-signal { action: 'answer', openedAt, paneId }
-   |  世代・ペイン・質問形の検証（isAnswerClaimable）→ ペインの画面がいまも質問のピッカーか確かめる（verifyQuestionScreen）
+選択肢を選ぶ（選び直せる・まだ送らない）→「送信」ボタン → POST /api/transcripts/window-signal { action: 'answer', toolUseId, paneId }
+   |  質問の ID・ペイン・質問形の検証（isAnswerClaimable）→ ペインの画面がいまも質問のピッカーか確かめる（verifyQuestionScreen）
    |  → 質問の確保（claimPendingAnswer）→ 数字キー1文字を送出
    |  どれかが通らなければ何も送らない（検証に落ちたら 409、画面がピッカーでなければ質問を閉じて 409、画面を読めなければ 503）
    v
 送信済みカード（スピナー表示）のまま余韻で残る（20 秒たっても画面が進まなければ「確認できない」+ 端末へ誘導）。
    |  この経過（送った質問・選んだ答え・確認の期限）はカードの外（ConversationView の useAnswerSubmission）が
    |  送信を始めた時点から持つので、応答より先にポーリングが質問の消滅を返してカードが外れても消えない
-   |  トランスクリプトに新しいレコードが現れて pending をクローズ
+   |  会話の記録に、その質問の ID の tool_result が現れて pending をクローズ
    v
 チャットに answered（選択肢に ✓）／ declined のカードを正典として表示
 ```
@@ -456,10 +456,10 @@ POST /api/webhooks/agent-interaction  →  InteractionMonitor が pending 状態
 | ゲート | 条件 |
 |---|---|
 | ワーカー種別 | `workerType` プロファイルの `interactionSignal` が `none`（例: codex）ならモニターを参照せず `pendingInteraction: false` |
-| pending 存在 | `InteractionMonitor.getPendingSnapshot(windowId)`（1 回の読み取りで世代・内容・理由・答えられない理由をまとめて取る） |
+| pending 存在 | `InteractionMonitor.getPendingSnapshot(windowId)`（1 回の読み取りで識別子・内容・理由・答えられない理由をまとめて取る）。ハブが知らない質問は、会話の末尾にある未回答の AskUserQuestion から拾い上げる（下の「記録からの復元」） |
 | セッション末尾 | `getSessionTailState(sessionId).state === 'in_progress'`（§6 の末尾走査を使う。固定 16KB 窓だった頃このゲートがほぼ常に沈黙していた） |
 | 内容の有無 | シグナルが検証済みの `content` を運んでいれば `pendingQuestion`（全質問を含む）。運んでいなければ `pendingInteraction` だけ（バナー）。内容が無い理由が分かっていれば `pendingContentIssue`（`too_large` / `invalid_shape` / `no_node`）をバナーに添える |
-| 回答可能な形 | サーバーが `pendingQuestion.answerable` で返す（`isDigitKeyAnswerable`、回答の受け付け `claimPendingAnswer` と同じ判定）。AskUserQuestion・質問が1件・`multiSelect: false`・選択肢が1〜9件・プレビューつきの選択肢なし。答えられない形は `terminalOnlyReason`（`multiple_questions` / `multi_select` / `preview` / `option_count` / `not_ask_user_question`）つきで、内容を表示し端末へ誘導する |
+| 回答可能な形 | サーバーが `pendingQuestion.answerable` で返す（`isDigitKeyAnswerable`、回答の受け付け `claimPendingAnswer` と同じ判定）。AskUserQuestion・質問が1件・`multiSelect: false`・選択肢が1〜9件・プレビューつきの選択肢なし。答えられない形は `terminalOnlyReason`（`multiple_questions` / `multi_select` / `preview` / `option_count` / `not_ask_user_question`、ほかに `unidentified` = 質問の ID を持たない古いフックの質問、`pane_unknown` = 記録から復元した質問で、どのペインのものか分からない）つきで、内容を表示し端末へ誘導する |
 | 送信失敗後 | カードは据え置かれ、理由（質問がすでに閉じた 409 / 端末がもう質問の画面でなかった 409 `question_screen_gone` / 画面を読めず送らなかった 503 `question_screen_unreadable` / 通信失敗）を `role="alert"` で示し、端末へ誘導する。**再送できるのは 503 だけ**（何も送っていないと確かなので、選び直して「送信」を押し直せる）。409 と通信の失敗は送れたかどうか分からない・もう質問ではないので再送させない（二重に数字を送ると次の入力欄へ混入する）。「送信」は押したあとも `aria-disabled` で押せなくなるだけで、キーボードのフォーカスは残る |
 
 注: セッション末尾の分類では、未回答の AskUserQuestion の tool_use レコードを（表示用とは異なり）除去せず残す。除去すると直前の前置き text が末尾とみなされて `terminal_final` になり、質問カードが出なくなるため。回答済みならば対応する tool_result が interaction として末尾側に来るので影響しない。表示（`readSession` / `readSessionBefore`）は従来どおり tool_use を除去する。
@@ -468,23 +468,24 @@ POST /api/webhooks/agent-interaction  →  InteractionMonitor が pending 状態
 
 | 段階 | 内容 |
 |---|---|
-| PermissionRequest hook | `harness/hooks/azito-question.sh`（Windows は `azito-hook.mjs question`）。AskUserQuestion のピッカーが開いた瞬間に発火し（`bypassPermissions` 下でも発火）、stdin ペイロードの `tool_input`（`questions`: 1〜4 問、各 `{question, header, multiSelect, options: [{label, description, preview}]}`）を内容を捨てずに転送する。`preview` 本文は運ばず `hasPreview` だけを送る |
-| 純粋な観測者であること | PermissionRequest hook は stdout に書いた内容で allow/deny を左右できてしまうため、この hook はどの経路でも stdout に**一切書かず**常に exit 0 する。AskUserQuestion 以外の permission request は何もせず即座に return |
-| Notification hook | `azito-interaction.sh`。質問文は取得できず「回答待ちである」ことだけを報告する。約1分遅れて届く。どちらのシグナルも同じ pending 状態を開き、`InteractionMonitor` は**到着順に関わらず内容を持っていた方**を保持する |
+| 質問のフック（PreToolUse） | `harness/hooks/azito-question.sh`（Windows は `azito-hook.mjs question`）。`~/.claude/settings.json` には **PreToolUse の matcher `AskUserQuestion`** で登録する（`setup.sh` / `setup.mjs`。以前の PermissionRequest 登録は入れ直しのときに取り除く）。PreToolUse はツールの呼び出しごとにピッカーが開く前に発火し、権限を飛ばすモード（`bypassPermissions`）でも発火する。入力は `tool_use_id`（呼び出しの ID）と `tool_input` を持つ。**PermissionRequest の入力には `tool_use_id` が無い**（Claude Code 2.1.332 のバンドルで確認: `PreToolUse` は `{hook_event_name, tool_name, tool_input, tool_use_id, ...}`、`PermissionRequest` は `{hook_event_name, tool_name, tool_input, permission_suggestions, mcp_server?, ...}`）ため、質問の特定には使えない。stdin ペイロードの `tool_input`（`questions`: 1〜4 問、各 `{question, header, multiSelect, options: [{label, description, preview}]}`）を内容を捨てずに転送し、`tool_use_id` を `toolUseId`（質問の識別子。`^[A-Za-z0-9_.:-]{1,200}$` に合うときだけ）として添える。内容を運べないとき（`contentDropped`）も ID は添える。`preview` 本文は運ばず `hasPreview` だけを送る |
+| 純粋な観測者であること | PreToolUse hook は stdout に書いた内容でツール呼び出しの許可や入力を左右できてしまうため、この hook はどの経路でも stdout に**一切書かず**常に exit 0 する。AskUserQuestion 以外のツール呼び出しは何もせず即座に return |
+| Notification hook | `azito-interaction.sh`。質問文も質問の ID も取得できず「回答待ちである」ことだけを報告する。約1分遅れて届く。どちらのシグナルも同じペインの pending 状態を開くが、**ID を持たない合図は、ID を持つ質問を上書きも引き継ぎもしない**（`lastSignalAt` を進めるだけ）。ID を持つ質問の ID・内容を、ID の無い合図の内容で置き換えると、前の質問の識別子が別の質問へ載る |
 | argv 非露出 | トークンも質問文も `curl` の argv に載せない（`ps` からローカルの全ユーザーに見える）。ペイロードは `--data-binary @-` で stdin から、トークンは `--config <(...)`（プロセス置換）から渡す。一時ファイルを残さず、トークンが別プロセスの引数になることもない |
 | TMUX_PANE 前提 | hook はいずれも `TMUX_PANE` が空だと exit 0 する。supervisor 配下では §2 の再エクスポートがこの前提を満たす |
-| 世代束縛 | 回答リクエストには表示していた質問の世代識別子 `openedAt` を添える。pending の `openedAt` と一致しなければ成立しない（古い質問カードへの回答が新しい質問へ流れ込まない） |
+| 識別子の束縛 | 質問は Claude Code の `tool_use` ID（`toolUseId`）で特定する。回答リクエストには表示していた質問の `toolUseId` を添え、いまの pending の ID と一致しなければ 409 `question_not_current` で何も送らない（古い質問カードへの回答が新しい質問へ流れ込まない）。**ID を持たない質問（古いフック・Notification フックだけ）は、内容を表示しバナー・端末への誘導を出すが、チャットからは答えられない**（`answerable: false`、`terminalOnlyReason: 'unidentified'`）。同じペインで別の ID の質問が来れば置き換える。`openedAt` はハブが質問を知った時刻で、画面の表示用に残る（回答の照合には使わない） |
 | ペイン束縛 | pending にはシグナル発火元の `paneIndex` を記録する。クライアントが指定した `paneId` はそのまま信用せず tmux のペイン index へ解決してから突合する -- 複数ペインのウィンドウでは、クライアントが名指しするペインがピッカーを開いているペインとは限らず、別ペインへ数字が飛べばそこで動いているプロンプトへ文字が混入する |
 | 送出できるキー | 選択肢の並び順そのままの数字キー1文字（`1`〜`9`）のみ。「回答可能な形」（上表）に限る。複数の質問（タブと Submit の操作）・複数選択（トグルと確定）・プレビューつき（数字がカーソル移動だけで Enter が要る、Claude Code 2.1.332 のバンドルで確認）は、リポジトリに画面の見本も仕様も無くキーの列を確かめられないため、チャットからは送らず端末へ誘導する |
-| 検証の原子性 | 世代・ペイン・質問形の検証はすべて確保と同じ1ステップ（`claimPendingAnswer`）で行い、成立しなかった場合は pending を消さない。確保は質問を閉じて「戻し券」を返し、受け付けたあとペインが見つからず送れなかった（またはキー送出が例外になった）ときは `restore()` で質問を元に戻して理由を返す（キーが届いていないのに閉じた扱いにしない） |
-| 送る前の画面の確認 | 数字キーを送る直前に、ペインの画面を読んでいまも AskUserQuestion のピッカーが出ているか確かめる（`WindowInputService.verifyQuestionScreen`。判定は `questionScreen.ts` の `classifyQuestionScreen`で、共有の画面規則は変えていない）。結果は **3 値**: ①ピッカー（キー案内 `Enter to select · ↑/↓ to navigate · Esc to cancel` が画面の末尾にあり、選択肢の行がある）②確かに違う（許可の確認、エージェントの待機・稼働の画面、ピッカーが画面の上へ流れた後ろに別の出力がある）③どちらとも言えない（案内が欠けている・切れている、何も読めないなど）。**質問を閉じて 409 `question_screen_gone` を返すのは②のときだけ**。③と、画面を読めない・Claude 以外のペインは、質問をそのまま残して 503 `question_screen_unreadable`（どちらも何も送らない）。キー案内は、狭い端末で単語の間に折り返されても読めるよう、改行と連続した空白を 1 つの空白に寄せてから照合する（共有の `blocked_form` は折り返しを戻さずに探すため使わない）。前面のコマンドが素のシェルなら質問の画面ではない（②）。前面のコマンドが**不明**（Windows の misao など、取れないのが普通のホスト）でも、それを理由には止めず画面の判定で決める（窓の worker 種別が Claude 以外と分かっているときは止める）。実機の見本は `packages/shared/src/__fixtures__/claude-2.1.263/blocked-ask-*`。エージェントが Stop を出さずに終わった（kill・OOM・切断）あとの押せるカードへ数字が打たれるのを防ぐ。確認から送出までの短い間に端末で答えられると数字が入力欄へ入りうる残り幅は、端末側の仕組みが要るので扱っていない |
-| 合図の時刻 | フックは合図の発生時刻 `occurredAtMs`（そのホストの時計のミリ秒）を activity / interaction / question / session の各合図に付ける（bash は `date +%s%3N`、無ければ perl。どちらも取れなければ項目を付けない。Node 版は `Date.now()`）。フックは裏で送るので、質問より前に起きた UserPromptSubmit の合図が質問のあとに届くことがある。サーバーは、質問の open の `occurredAtMs` より**前**の進行の合図では閉じない（同じ時刻は閉じる）。比べるのは同じホストのフック同士で、ハブの時計とは比べない。時刻を送らない古いフックの合図・質問は従来どおり閉じる／閉じられる。質問のあとに届いた内容なしの合図は、先の質問の時刻と `openedAt`（質問の世代）を保つ（約 60 秒後の Notification で、選んでおいた答えのカードが作り直されない）。内容のある別の質問は置き換える。値が不正（整数でない・負）ならログを残し時刻なしとして扱う |
-| pending のクローズ | 期限（時計）では閉じない。①チャットからの回答（`claimPendingAnswer`）②会話の記録が、質問を最初に見た時点の位置（読み取りの `nextOffset`。`InteractionMonitor.recordTranscriptMark`）より先へ進んだ（回答の tool_result もこれ。エントリの時刻はエージェントのホストの時計、`openedAt` はハブの時計なので比べない。位置は同じセッションの中だけで比べる。質問を最初に見た読み取りでは位置を覚えるだけで閉じない）③同じペインのエージェントが先へ進んだ（UserPromptSubmit / Stop / SessionStart の activity フック → `releaseOnAgentProgress`。質問したペインだけが閉じ、質問より前に起きた合図は閉じない（上の「合図の時刻」）。misao の SessionStart も、`AgentActivityMonitor` が保留する早期 return の経路を含め、ペインが解決できれば同じように閉じる）④`windows` 行の消滅（読み取り時に確認し、open シグナルのたびに消えた窓の状態を掃除するのでメモリが増え続けない）⑤同じ窓の、質問の内容を持つ新しい open シグナル（置き換え。内容なしの合図は同じペインの質問をそのまま保つ）⑥`cancel` シグナル（予約・呼び出し元なし）⑦エージェントのペインが素のシェルに戻った（kill・OOM・切断で Stop が来ないとき。`AgentActivityMonitor` が毎回の巡回で窓の前面コマンドを見て、`app/wiring.ts` が `InteractionMonitor.clearUnlessSignaledSince` へつなぐ。巡回が窓の一覧を取る**直前**のハブの時刻を観測の時刻として渡し、その後に開いた・念押しされた質問は新しいものとして閉じない。前面のコマンドが不明なペイン（Windows の misao）はシェルとはみなさない）⑧送る直前の確認で、画面が確かにピッカーでないと分かった（`closeIfCurrent`。待つ間に別の質問へ替わっていれば閉じない）。状態はメモリのみで永続化しない。ハブの再起動では失われ、バナー・カードは次の open シグナルまで出ない（トランスクリプトには未回答の tool_use が残るが、そこからの復元は未実装） |
+| 検証の原子性 | 質問の ID・ペイン・質問形の検証はすべて確保と同じ1ステップ（`claimPendingAnswer`）で行い、成立しなかった場合は pending を消さない。確保は質問を閉じて「戻し券」を返し、受け付けたあとペインが見つからず送れなかった（またはキー送出が例外になった）ときは `restore()` で質問を元に戻して理由を返す（キーが届いていないのに閉じた扱いにしない） |
+| 送る前の画面の確認 | 数字キーを送る直前に、ペインの画面を読んでいまも AskUserQuestion のピッカーが出ているか確かめる（`WindowInputService.verifyQuestionScreen`。判定は `questionScreen.ts` の `classifyQuestionScreen`で、共有の画面規則は変えていない）。結果は **3 値**: ①ピッカー（キー案内 `Enter to select · ↑/↓ to navigate · Esc to cancel` が画面の末尾にあり、選択肢の行がある）②確かに違う（許可の確認、エージェントの待機・稼働の画面、ピッカーが画面の上へ流れた後ろに別の出力がある、案内の後ろに別の行（死んだ Claude のピッカーの残りの下のシェルのプロンプトなど）が続いている）③どちらとも言えない（案内が欠けている・切れている、何も読めないなど）。**質問を閉じて 409 `question_screen_gone` を返すのは②のときだけ**。③と、画面を読めない・Claude 以外のペインは、質問をそのまま残して 503 `question_screen_unreadable`（どちらも何も送らない）。キー案内は、狭い端末で単語の間に折り返されても読めるよう、改行と連続した空白を 1 つの空白に寄せてから照合する（共有の `blocked_form` は折り返しを戻さずに探すため使わない）。案内が全部あれば、選択肢が Yes / No でもピッカーで、許可の確認と取り違えない（許可の確認と判定するのは案内が無い画面だけ。案内が切れた Yes / No の質問は③）。前面のコマンドが素のシェルなら質問の画面ではない（②）。前面のコマンドが**不明**（Windows の misao など、取れないのが普通のホスト）でも、それを理由には止めず画面の判定で決める（窓の worker 種別が Claude 以外と分かっているときは止める）。実機の見本は `packages/shared/src/__fixtures__/claude-2.1.263/blocked-ask-*`。エージェントが Stop を出さずに終わった（kill・OOM・切断）あとの押せるカードへ数字が打たれるのを防ぐ。確認から送出までの短い間に端末で答えられると数字が入力欄へ入りうる残り幅は、端末側の仕組みが要るので扱っていない |
+| 合図の時刻 | フックは合図の発生時刻 `occurredAtMs`（そのホストの時計のミリ秒）を activity / interaction / question / session の各合図に付ける（bash は `date +%s%3N`、無ければ perl。どちらも取れなければ項目を付けない。Node 版は `Date.now()`）。フックは裏で送るので、質問より前に起きた UserPromptSubmit の合図が質問のあとに届くことがある。サーバーは、質問の open の `occurredAtMs` より**前**の進行の合図では閉じない（同じ時刻は閉じる）。比べるのは同じホストのフック同士で、ハブの時計とは比べない。時刻を送らない古いフックの合図・質問は従来どおり閉じる／閉じられる。同じ ID の合図は先の質問の時刻と `openedAt` を保つ。値が不正（整数でない・負）ならログを残し時刻なしとして扱う |
+| pending のクローズ | 期限（時計）でも、会話の記録の読み取り位置でも閉じない。①チャットからの回答（`claimPendingAnswer`）②**会話の記録に、その質問の ID の `tool_result` が現れた**（`getSessionTailState` が返す `askUserQuestions.answeredIds`。ポーリングの読み取りが `InteractionMonitor.closeQuestion` へつなぐ）。または、記録が**別の ID の質問**を未回答として示している（古い質問なので閉じ、あれば新しい方を拾う）。読み取りの位置（`nextOffset`）は管理用の行（`ai-title` / `mode` / `file-history-snapshot` など。ツールの実行中に 12〜32% の確率で入る）でも進むので使わない。記録の末尾 256KB に ID が見えない（まだ書かれていない、または窓より古い）ときは何もしない③同じペインのエージェントが先へ進んだ（UserPromptSubmit / Stop / SessionStart の activity フック → `releaseOnAgentProgress`。質問したペインだけが閉じ（ペイン不明の復元質問は窓のどのペインでも閉じる）、質問より前に起きた合図は閉じない（上の「合図の時刻」）。misao の SessionStart も、`AgentActivityMonitor` が保留する早期 return の経路を含め、ペインが解決できれば同じように閉じる）④`windows` 行の消滅（読み取り時に確認し、open シグナルのたびに消えた窓の状態を掃除するのでメモリが増え続けない）⑤同じ窓の、別の ID の質問の open シグナル（置き換え）⑥`cancel` シグナル（予約・呼び出し元なし）⑦エージェントのペインが素のシェルに戻った（kill・OOM・切断で Stop が来ないとき。`AgentActivityMonitor` が毎回の巡回で窓の前面コマンドを見て、`app/wiring.ts` が `InteractionMonitor.clearUnlessSignaledSince` へつなぐ。巡回が窓の一覧を取る**直前**のハブの時刻を観測の時刻として渡し、その後に開いた・念押しされた質問は新しいものとして閉じない。前面のコマンドが不明なペイン（Windows の misao）はシェルとはみなさない）⑧送る直前の確認で、画面が確かにピッカーでないと分かった（`closeIfCurrent`。待つ間に別の質問へ替わっていれば閉じない）。閉じた質問の ID は直近 64 件ぶん覚え、記録がまだ未回答と示していても拾い直さない。状態はメモリのみで永続化しない |
+| 記録からの復元 | ハブが再起動した・合図を取りこぼした、で pending が無いとき、会話の記録の末尾（256KB。生の行を読む）に `tool_result` の無い AskUserQuestion の `tool_use` があれば、その ID と `tool_input` から質問を表示する（`questionTranscriptSync.ts`）。記録の入力は途中で切られない（生の行をそのまま読む）。ただし**放棄された質問（エージェントが死んだ・Esc 後に記録だけが残った）を出さない**ため、窓の画面にピッカーが残っていることを確かめてから（`WindowInputService.findQuestionPicker`）拾い上げる。**どのペインかは記録から分からない**ので、窓のペインが 1 つのときだけそのペインとして答えられる。複数ペインの窓は、どれかにピッカーがあれば表示と端末への誘導だけ（`pane_unknown`）。同じ ID の合図が後から届けばペインが入って答えられるようになる。窓あたり 10 秒に 1 回までしか試さない。内容が上限を超える・形が不正な入力は拾わない。古いエージェント（`askUserQuestions` を返さない）・Codex では何もしない |
 | 兄弟ウィンドウ行 | 同一 tmux ターゲットを指す `windows` 行は複数あり得る（プロジェクト所有行とタスク所有行）。1つのシグナルは一致した全行の pending を開き、クローズも全行を対称に閉じる |
-| 内容の優先 | 質問文ありのシグナルは、到着順に関わらず質問文なしのシグナルに上書きされない（回答可能なカードがバナーへ退化しない） |
+| 内容の優先 | ID を持つ質問は、ID の無い合図（内容なしでも、内容つきでも）に上書きされない（回答可能なカードがバナーや答えられない質問へ退化しない）。ID の無い質問どうしでは、同じペインの内容なしの念押しは先の質問の内容と `openedAt` を保つ |
 | 内容を運べないとき | 黙って捨てない。フックは理由を `contentDropped`（`too_large`: 262144 文字超 / `invalid_shape`: AskUserQuestion の形でない / `no_node`: POSIX フックの環境に node が無い）で送り、ハブは webhook の境界（`interactionContent.ts` の Zod スキーマ）で 4 問・各質問の選択肢 24 個・文字数の上限（`ASK_USER_QUESTION_MAX_QUESTIONS` ほか）を検証して、超過は `too_large`・形の不正は `invalid_shape` として `warn` を残す。いずれもシグナル自体は受理し、チャットは理由つきのバナーにする |
 | 落とした合図の記録 | open シグナルがどの窓にも結び付かないとき（misao のペインを登録された窓が持たない、tmux の座標に一致する agent 窓が無い）、ハブは `warn`（サーバー名・窓の手がかり。トークンは出さない）を残し、応答は `{ ok: true, recorded: false, reason: 'window_not_found' }`（フックは応答を読まないので動きは変わらない）。記録できたときは `recorded: true` |
-| 古いフックとの互換 | 内容なし（Notification フック・古い azito-question.sh の `content` なし）・1 問だけ・`hasPreview` なしの合図も、そのまま受理して従来どおり動く。フックの更新はハーネスの入れ直しで利用者の環境に入る |
+| 古いフックとの互換 | フックの更新はハーネスの入れ直しまで利用者の環境に入らない。古い `azito-question.sh`（PermissionRequest 登録・ID なし）・Notification フックの合図は、そのまま受理して**バナーと質問の表示まで**従来どおり動き、チャットからは答えられない（ID が無ければ答えを送らない。違う質問に送ることはない）。入れ直すと PreToolUse 登録に移り、ID つきで答えられる。入れ直しのあと PermissionRequest の古い登録は取り除かれる。ID なしの合図が ID つきの質問を壊すことは無い（上の「内容の優先」） |
 | declined | API のアクションではない。Esc による拒否（`User rejected tool use`）や CLI の自由入力による決着をトランスクリプトから導出して表示する。ターミナル側での操作が正典 |
 | 回答0件の扱い | 採用できた文字列回答が0件（`answers` が空、または値がすべて非文字列）の `tool_result` は `answered` として扱わない。UI が ✓ も declined 注記も出せないため、interaction 化せず生の tool 行として表示する |
 
@@ -493,13 +494,12 @@ POST /api/webhooks/agent-interaction  →  InteractionMonitor が pending 状態
 | 用途 | エンドポイント |
 |---|---|
 | hook → サーバーのシグナル（質問文つき） | `POST /api/webhooks/agent-interaction`（Bearer は `AZITO_WEBHOOK_TOKEN`） |
-| 質問の取得（ポーリング） | `GET /api/transcripts/:agent/:id?offset=&windowId=` → `{ ..., pendingInteraction, pendingQuestion?: { questions, openedAt, answerable, terminalOnlyReason? }, pendingContentIssue? }` |
-| 回答の送信 | `POST /api/transcripts/window-signal` body `{ windowId, paneId, action: 'answer', key: '1'..'9', openedAt }` |
+| 質問の取得（ポーリング） | `GET /api/transcripts/:agent/:id?offset=&windowId=` → `{ ..., pendingInteraction, pendingQuestion?: { questions, openedAt, toolUseId?, answerable, terminalOnlyReason? }, pendingContentIssue? }` |
+| 回答の送信 | `POST /api/transcripts/window-signal` body `{ windowId, paneId, action: 'answer', key: '1'..'9', toolUseId }` |
 | 拒否（declined） | 専用エンドポイントは無い（ターミナル側で操作し、トランスクリプト経由で反映される） |
 
 `window-signal` の検証は 400（`Invalid windowId` / `Invalid paneId` / `Invalid action` / `Invalid key` /
-`Invalid openedAt`）、404（`Window not found` / `Pane not found`）、409（`No pending question for this
-request` / `question_screen_gone`）、503（`question_screen_unreadable`）を返します。
+`Invalid toolUseId`）、404（`Window not found` / `Pane not found`）、409（`question_not_current` / `question_screen_gone`）、503（`question_screen_unreadable`）を返します。
 
 ## 11. サーバータイプ別の対応範囲
 

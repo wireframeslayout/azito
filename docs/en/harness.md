@@ -88,6 +88,15 @@ Two hooks are registered in Claude Code:
 
 Both require the shared secret `AZITO_WEBHOOK_TOKEN`; if the token is unset, the hook exits silently.
 
+Hooks for answering AskUserQuestion from the chat are registered too (`setup.sh` registers them every time it runs):
+
+| Hook | Event | Role |
+|---|---|---|
+| `azito-question.sh` (on Windows `azito-hook.mjs question`) | **PreToolUse** (matcher `AskUserQuestion`) | Sends the question's content and the call's ID (`tool_use_id`) to AZITO. The ID is the one in the transcript's `tool_use` / `tool_result`, and identifies the question and tells when it was answered |
+| `azito-interaction.sh` | Notification | Sends "waiting for an answer" (no question content, no ID). What the chat's banner is made of |
+
+The question hook used to be registered for PermissionRequest; a PermissionRequest input has no `tool_use_id`, so it moved to PreToolUse. **A hook update reaches a machine only when the harness is installed again (re-running `setup.sh`, or Install Harness in the server detail).** Until then the old hook keeps sending questions without an ID: the chat shows the question's content but cannot answer it (answer in the terminal; an answer is never sent to a different question). Installing again takes the old PermissionRequest registration out. The hook writes nothing to stdout and does not affect the tool call's permission or input. Details: §10 of [activity-detection.md](activity-detection.md).
+
 > **Note:** To enable webhook notifications, the AZITO server and the hook must share the same `AZITO_WEBHOOK_TOKEN`.
 
 ## Setup
@@ -103,7 +112,7 @@ setup.sh performs the following:
 
 1. **Skills** -- Symlinks `harness/skills/azt-*` into `~/.claude/skills/`
 2. **Rules** -- Symlinks `harness/prompt-modules/*.md` into `~/.claude/rules/`
-3. **Settings** -- Merges azt-mcp (MCP server) and both hooks (`azito-notify.sh` + `azito-activity.sh`) into `~/.claude/settings.json`
+3. **Settings** -- Merges azt-mcp (MCP server) and the hooks (`azito-notify.sh` + `azito-activity.sh`, the question PreToolUse hook and the others) into `~/.claude/settings.json`
 4. **CLI tools** -- Makes tools in `harness/bin/` executable (`azs`, `azitoctl`)
 5. **Env file** -- Only when both `--azito-url` and `--webhook-token` are given, writes `~/.azito/azitoctl.env` (mode 600). Always: `AZITO_URL`, `AZITO_WEBHOOK_TOKEN`, `AZITO_SUPERVISOR_PATH`. When provided: `AZITO_SERVER_NAME`. **`AZITO_UI_TOKEN` is never written here** (Issue #28 Phase B)
 6. **operator.env** -- Only when `--ui-token` is given, writes `AZITO_URL` and `AZITO_UI_TOKEN` into `~/.azito/operator.env` (mode 600). setup.sh never sources this file itself — it is meant for a human to `source ~/.azito/operator.env` explicitly to act as the operator

@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PendingQuestionCard } from './PendingQuestionCard';
 import { OpenTerminalButton } from './OpenTerminalButton';
@@ -71,7 +71,7 @@ export function InteractionAnswerCard({ question, submission, onSubmit, onOpenTe
                 onClick={() => { if (!sendBlocked) onSubmit(selectedIndex); }}
               >
                 {sending && <Spinner size={12} color="currentColor" />}
-                {t(sending ? 'conversation.pendingQuestion.sending' : submission !== null ? 'conversation.pendingQuestion.sendButtonSent' : 'conversation.pendingQuestion.sendButton')}
+                {t(sending ? 'conversation.pendingQuestion.sending' : locked ? 'conversation.pendingQuestion.sendButtonSent' : 'conversation.pendingQuestion.sendButton')}
               </Button>
               {(submission === null || retryable) && (
                 <span id={hintId}>
@@ -99,11 +99,19 @@ export function InteractionAnswerCard({ question, submission, onSubmit, onOpenTe
   );
 }
 
-/** 理由つきの問題表示（role="alert"）と、端末へ移る導線。 */
+/**
+ * 理由つきの問題表示（role="alert"）と、端末へ移る導線。「送信」ボタンはこの表示と入れ替わりで外れるので、フォーカスがそこに
+ * あったなら行き場を失う（body に落ちる）。それを防ぐため、現れたときに行き場が無ければ（フォーカスが body にある）表示へ移す。
+ * 入力欄など、ほかの場所にフォーカスがあるときは奪わない。
+ */
 function FooterProblem({ message, action }: { message: string; action: ReactNode }) {
+  const alertRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (document.activeElement === null || document.activeElement === document.body) alertRef.current?.focus({ preventScroll: true });
+  }, []);
   return (
     <>
-      <div role="alert" style={{ color: 'var(--danger)', fontSize: 'var(--font-sm)', overflowWrap: 'anywhere' }}>{message}</div>
+      <div ref={alertRef} tabIndex={-1} role="alert" style={{ color: 'var(--danger)', fontSize: 'var(--font-sm)', overflowWrap: 'anywhere' }}>{message}</div>
       {action}
     </>
   );

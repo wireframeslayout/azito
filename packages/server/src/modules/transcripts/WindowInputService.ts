@@ -23,6 +23,11 @@ export type WindowSignalResult = 'ok' | 'window_not_found' | 'pane_not_found';
  * 読んで確かめられない種類のペイン（安全側で送らず、質問は閉じない）。
  */
 export type QuestionScreenResult = 'question_screen' | 'not_question_screen' | 'screen_unavailable' | 'window_not_found' | 'pane_not_found';
+/**
+ * `findQuestionPicker` の結果。`picker`: いずれかのペインが質問のピッカーを出している。`paneIndex` はそのペイン — 窓にペインが 1 つと
+ * 確かめられるときだけ分かり、複数あるときは null（どのペインか決めない）。`absent`: ピッカーを出しているペインは確かめられなかった。
+ */
+export type QuestionPickerLookup = { kind: 'picker'; paneIndex: number | null } | { kind: 'absent' };
 /** `resolvePaneIndex` の結果。解決できた場合はそのペインの tmux ペイン index。 */
 export type PaneIndexResult = number | 'window_not_found' | 'pane_not_found';
 
@@ -32,6 +37,9 @@ export type PaneIndexResult = number | 'window_not_found' | 'pane_not_found';
  * （質問が生きているか・二重送出でないか）は routes.ts 側の責務で、ここは送出可能なキーの型のみ。
  */
 export type AnswerKey = '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9';
+
+/** A window with more panes than this is not searched pane by pane for a picker. */
+const MAX_PICKER_LOOKUP_PANES = 8;
 
 // ─── Helpers ───
 
@@ -122,6 +130,26 @@ export class WindowInputService {
     const verdict = classifyQuestionScreen(screen.stdout);
     if (verdict === 'picker') return 'question_screen';
     return verdict === 'not_picker' ? 'not_question_screen' : 'screen_unavailable';
+  }
+
+  /**
+   * 会話ファイルに未回答の質問が残っているとき、窓のどこかにまだそのピッカーが出ているかを画面で確かめる（ハブの再起動や
+   * 合図の取りこぼしのあとに質問を復元するときの、放棄された質問を出さないための確認）。ペインが 1 つの窓ではそのペインの番号を
+   * 返し、複数ペインの窓では「ピッカーがある」ことだけを返す（どのペインかは決めない）。
+   */
+  async findQuestionPicker(windowId: number): Promise<QuestionPickerLookup | 'window_not_found'> {
+    const window = this.windowRepo.findById(windowId);
+    if (!window) return 'window_not_found';
+    const server = this.serverRepo.findByName(window.serverName);
+    if (!server) return 'window_not_found';
+
+    const panes = (await this.listWindowPanes(this.muxDriverRegistry.resolve(server), server, window)).slice(0, MAX_PICKER_LOOKUP_PANES);
+    for (const pane of panes) {
+      if ((await this.verifyQuestionScreen(windowId, pane.paneId as PaneHandle)) === 'question_screen') {
+        return { kind: 'picker', paneIndex: panes.length === 1 ? pane.paneIndex : null };
+      }
+    }
+    return { kind: 'absent' };
   }
 
   /** The pane can be read as Claude's: its worker type says so, or the type is unknown while the foreground command is too (the question itself came from Claude's hook). */

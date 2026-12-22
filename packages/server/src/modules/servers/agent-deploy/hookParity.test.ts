@@ -209,6 +209,30 @@ describeOnPosix('azito-hook.mjs sends what the bash hooks send', () => {
     expect(content.questions[0].question).toBe('どれにしますか?\n"二行目"');
   });
 
+  it('question carries the tool call ID as toolUseId, the question\'s identity, in the same place for both hooks', async () => {
+    const withId = (id: unknown, q: unknown = { question: 'q', options: [{ label: 'a' }] }): string =>
+      JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions: [q] }, tool_use_id: id });
+    const [req] = await expectSame({ hook: 'question', stdin: withId('toolu_01AbC-9_x'), env: { ...fullEnv(), MISAO_PANE_ID: MISAO_PANE } });
+    expect(JSON.parse(req.body)).toMatchObject({ toolUseId: 'toolu_01AbC-9_x', content: { toolName: 'AskUserQuestion' } });
+    // An ID that is not one is left out (the signal then cannot be answered from the chat), not sent as it is.
+    for (const id of ['has space', 'a"b', 5, '']) {
+      const [bad] = await expectSame({ hook: 'question', stdin: withId(id), env: { ...fullEnv(), TMUX_PANE: '%3' } });
+      expect(JSON.parse(bad.body)).not.toHaveProperty('toolUseId');
+    }
+    // A question that carries no ID (a PermissionRequest payload, an older Claude Code) is sent without one.
+    const [none] = await expectSame({ hook: 'question', stdin: question({ question: 'q', options: [] }), env: { ...fullEnv(), MISAO_PANE_ID: MISAO_PANE } });
+    expect(JSON.parse(none.body)).not.toHaveProperty('toolUseId');
+  }, 30_000);
+
+  it('question: the ID is kept when the card is too large or is not the AskUserQuestion shape', async () => {
+    const env = { ...fullEnv(), MISAO_PANE_ID: MISAO_PANE };
+    const big = JSON.stringify({ tool_name: 'AskUserQuestion', tool_use_id: 'toolu_BIG', tool_input: { questions: [{ question: 'x'.repeat(300000), options: [] }] } });
+    const [tooLarge] = await expectSame({ hook: 'question', stdin: big, env });
+    expect(JSON.parse(tooLarge.body)).toMatchObject({ contentDropped: 'too_large', toolUseId: 'toolu_BIG' });
+    const [shape] = await expectSame({ hook: 'question', stdin: JSON.stringify({ tool_name: 'AskUserQuestion', tool_use_id: 'toolu_SHAPE', tool_input: { questions: [] } }), env });
+    expect(JSON.parse(shape.body)).toMatchObject({ contentDropped: 'invalid_shape', toolUseId: 'toolu_SHAPE' });
+  }, 30_000);
+
   it('question: tmux pane, and a request that is not an AskUserQuestion sends nothing', async () => {
     await expectSame({ hook: 'question', stdin: question({ question: 'q', options: [] }), env: { ...fullEnv(), TMUX_PANE: '%3' } });
     await expectSame({ hook: 'question', stdin: JSON.stringify({ tool_name: 'Bash' }), env: { ...fullEnv(), TMUX_PANE: '%3' }, expectNone: true });

@@ -88,6 +88,15 @@ azt-mcp は、Claude Code から AZITO の REST API を MCP ツールとして�
 
 いずれも共有シークレット `AZITO_WEBHOOK_TOKEN` が必要で、トークンが未設定の場合は何もせず終了します。
 
+チャットから AskUserQuestion の質問に答えるためのフックも登録されます（`setup.sh` が入れ直しのたびに登録します）。
+
+| Hook | イベント | 役割 |
+|---|---|---|
+| `azito-question.sh`（Windows は `azito-hook.mjs question`） | **PreToolUse**（matcher `AskUserQuestion`） | 質問の内容と、呼び出しの ID（`tool_use_id`）を AZITO へ送る。ID は会話の記録の `tool_use` / `tool_result` と同じで、質問の特定と回答済みの判定に使う |
+| `azito-interaction.sh` | Notification | 「回答待ち」を送る（質問の内容も ID も無い）。チャットのバナーの材料 |
+
+質問のフックは、以前は PermissionRequest に登録していましたが、PermissionRequest の入力には `tool_use_id` が無いため PreToolUse に移りました。**フックの更新は、ハーネスの入れ直し（`setup.sh` の再実行、またはサーバー詳細の Install Harness）まで利用者の環境に入りません。** 入れ直しまでは古いフックが ID なしで質問を送り続け、チャットは質問の内容を表示するものの、チャットからは答えられません（端末で答える。違う質問へ答えを送ることはありません）。入れ直すと、PermissionRequest の古い登録は取り除かれます。このフックは標準出力に何も書かず、ツール呼び出しの許可や入力に影響しません。詳細は [activity-detection.md](activity-detection.md) の §10。
+
 > **注意:** Webhook 通知を有効にするには、AZITO サーバーと hook の双方で同じ `AZITO_WEBHOOK_TOKEN` を共有する必要があります。
 
 ## セットアップ
@@ -103,7 +112,7 @@ setup.sh は次の処理を行います。
 
 1. **Skills** -- `harness/skills/azt-*` を `~/.claude/skills/` へシンボリックリンク
 2. **Rules** -- `harness/prompt-modules/*.md` を `~/.claude/rules/` へシンボリックリンク
-3. **Settings** -- `~/.claude/settings.json` に azt-mcp（MCP サーバー）と hook（`azito-notify.sh` + `azito-activity.sh`）をマージ登録
+3. **Settings** -- `~/.claude/settings.json` に azt-mcp（MCP サーバー）と hook（`azito-notify.sh` + `azito-activity.sh`、質問の PreToolUse フックほか）をマージ登録
 4. **CLI tools** -- `harness/bin/` 配下のツール（`azs`, `azitoctl`）に実行権を付与
 5. **Env file** -- `--azito-url` と `--webhook-token` の両方が指定された場合のみ、`~/.azito/azitoctl.env`（mode 600）を書き出し。必須: `AZITO_URL`, `AZITO_WEBHOOK_TOKEN`。任意（指定時のみ）: `AZITO_SERVER_NAME`。`AZITO_SUPERVISOR_PATH` は常に追加される。**`AZITO_UI_TOKEN` はここには書かれない**（Issue #28 Phase B）
 6. **operator.env** -- `--ui-token` が指定された場合のみ、`~/.azito/operator.env`（mode 600）に `AZITO_URL` と `AZITO_UI_TOKEN` を書き出す。setup.sh 自身はこのファイルを source しない。人間が `source ~/.azito/operator.env` して明示的に有効化する運用者用ファイル

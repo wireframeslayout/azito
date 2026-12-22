@@ -1,9 +1,9 @@
 // チャット内での AskUserQuestion 回答（Issue #338 選択肢タップ）を、LLM も実 Claude Code も
 // 起動せずに一本の経路として検証する。
 //
-// hook（harness/hooks/azito-question.sh）自体は Claude Code の PermissionRequest イベントでしか
+// hook（harness/hooks/azito-question.sh）自体は Claude Code の PreToolUse イベント（AskUserQuestion）でしか
 // 発火しないため E2E からは起こせない。代わりに、その hook が投げるのと同じ HTTP リクエスト
-// （content 付き POST /api/webhooks/agent-interaction）をハーネスから直接注入する — 検証したいのは
+// （content と質問の ID 付き POST /api/webhooks/agent-interaction）をハーネスから直接注入する — 検証したいのは
 // 「質問内容付きシグナル → チャットの回答カード → 押した選択肢の数字キーがペインへ届く →
 //  ログ確定で回答済みカードに置き換わる」という経路であって、hook のペイン特定ロジックではない。
 //
@@ -17,6 +17,8 @@ const TMUX_SESSION = 'e2e-qa';
 const QUESTION = 'どちらの方針で進めますか?';
 const OPTION_KEEP = 'このまま進める';
 const OPTION_STOP = 'いったん止める';
+/** 質問の識別子。シグナルと、あとで追記する回答の tool_result で同じ値を使う（回答済みかどうかはこの ID で決まる）。 */
+const TOOL_USE_ID = 'toolu_e2e_question';
 
 /** 数字キーがペインに届くまでに許す最大遅延（HTTP 往復 + tmux send-keys + 偽エージェントの追記）。 */
 const KEYSTROKE_BUDGET_MS = 10_000;
@@ -46,7 +48,7 @@ test('チャットの選択肢タップで AskUserQuestion に回答できる', 
         options: [{ label: OPTION_KEEP }, { label: OPTION_STOP, description: '確認してから再開する' }],
       },
     ],
-  });
+  }, TOOL_USE_ID);
 
   // ウィンドウをチャット表示で開く（端末 WS を張らずに ConversationView へ入るための既定値）。
   await app.addInitScript(([id]) => {
@@ -68,7 +70,7 @@ test('チャットの選択肢タップで AskUserQuestion に回答できる', 
   await expect.poll(() => agent.readInput(), { timeout: KEYSTROKE_BUDGET_MS }).toContain('2');
 
   // ログ確定（回答済みの interaction エントリ）で、送信中カードが正典の回答済みカードへ置き換わる。
-  fixture.appendAnsweredQuestion(QUESTION, [OPTION_KEEP, OPTION_STOP], OPTION_STOP);
+  fixture.appendAnsweredQuestion(QUESTION, [OPTION_KEEP, OPTION_STOP], OPTION_STOP, TOOL_USE_ID);
   await expect(app.getByText('回答を送信しました…')).toHaveCount(0);
   await expect(app.getByText(QUESTION)).toBeVisible();
 

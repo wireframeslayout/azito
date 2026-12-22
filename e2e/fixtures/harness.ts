@@ -305,11 +305,12 @@ export class Harness {
   /**
    * hook 相当の「回答待ちシグナル」を webhook へ直接注入する（POST /api/webhooks/agent-interaction、
    * UI トークンではなく webhook トークンで認証する）。実 hook（harness/hooks/azito-question.sh）は
-   * Claude Code の PermissionRequest イベントでしか発火せず E2E からは起こせないため、その HTTP
+   * Claude Code の PreToolUse イベント（AskUserQuestion）でしか発火せず E2E からは起こせないため、その HTTP
    * 契約だけを再現する — 検証対象は「content 付きシグナル → チャットの回答カード → ペインへの
-   * 数字キー」の経路であって、hook スクリプト自身のペイン特定ロジックではない。
+   * 数字キー」の経路であって、hook スクリプト自身のペイン特定ロジックではない。`toolUseId`（質問の識別子）が無い
+   * シグナルは、チャットから答えられない質問として扱われる。
    */
-  async sendInteractionSignal(target: string, content?: unknown): Promise<void> {
+  async sendInteractionSignal(target: string, content?: unknown, toolUseId?: string): Promise<void> {
     const [sessionName, windowName] = target.split(':');
     // window/pane index はどちらも tmux に聞く。特に pane index を 0 と決め打ちしてはいけない —
     // `pane-base-index 1` を設定した ~/.tmux.conf の下では実際の index が 1 になり、回答送出の
@@ -327,6 +328,7 @@ export class Harness {
         paneIndex,
         event: 'open',
         ...(content === undefined ? {} : { content }),
+        ...(toolUseId === undefined ? {} : { toolUseId }),
       }),
     });
     if (!res.ok) throw new Error(`agent-interaction webhook -> ${res.status}: ${await res.text()}`);

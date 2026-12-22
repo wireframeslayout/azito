@@ -80,7 +80,9 @@ describe('setup.mjs', () => {
     expect(commandsOf(settings, 'Stop')).toEqual([`node "${script}" notify`, `node "${script}" activity stop`]);
     expect(commandsOf(settings, 'UserPromptSubmit')).toEqual([`node "${script}" activity start`]);
     expect(commandsOf(settings, 'Notification')).toEqual([`node "${script}" interaction`]);
-    expect(commandsOf(settings, 'PermissionRequest')).toEqual([`node "${script}" question`]);
+    expect(commandsOf(settings, 'PreToolUse')).toEqual([`node "${script}" question`]);
+    expect(settings.hooks.PreToolUse[0].matcher).toBe('AskUserQuestion');
+    expect(settings.hooks).not.toHaveProperty('PermissionRequest');
     expect(commandsOf(settings, 'SessionStart')).toEqual([`node "${script}" session`]);
 
     const skill = path.join(home, '.claude', 'skills', 'azt-plan');
@@ -121,6 +123,29 @@ describe('setup.mjs', () => {
     expect(settings.mcpServers['azt-mcp'].env).toEqual({ AZITO_URL: 'http://other:3001', AZITO_UI_TOKEN: 'ui-token' });
     expect(commandsOf(settings, 'Stop')[0]).toBe('echo mine');
     expect(commandsOf(settings, 'Stop')).toHaveLength(3);
+  });
+
+  it('moves the question hook from PermissionRequest (whose input has no tool_use_id) to PreToolUse, and keeps other hooks of both events', async () => {
+    fs.mkdirSync(path.join(home, '.claude'));
+    const script = HOOK.replace(/\\/g, '/');
+    fs.writeFileSync(settingsPath(), JSON.stringify({
+      hooks: {
+        PermissionRequest: [
+          { hooks: [{ type: 'command', command: `node "${script}" question` }] },
+          { hooks: [{ type: 'command', command: 'echo my-permission-hook' }] },
+        ],
+        PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo my-bash-hook' }] }],
+      },
+    }));
+    const result = await runSetup(FULL);
+    expect(result.stdout).toContain('取り除きました');
+    const settings = readJson(settingsPath());
+    expect(commandsOf(settings, 'PermissionRequest')).toEqual(['echo my-permission-hook']);
+    expect(commandsOf(settings, 'PreToolUse')).toEqual(['echo my-bash-hook', `node "${script}" question`]);
+    expect(settings.hooks.PreToolUse.map((entry: { matcher?: string }) => entry.matcher)).toEqual(['Bash', 'AskUserQuestion']);
+    const second = await runSetup(FULL);
+    expect(second.stdout).not.toContain('取り除きました');
+    expect(readJson(settingsPath())).toEqual(settings);
   });
 
   it('--prefix writes its own env file and its own hook entries, and leaves skills, rules and the MCP server alone', async () => {

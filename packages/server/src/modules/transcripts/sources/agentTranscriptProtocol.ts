@@ -4,6 +4,7 @@ import type {
   ReadSessionResult,
   SessionSummary,
   SessionTailState,
+  AskUserQuestionTail,
 } from './TranscriptSource';
 
 // ハブ（AgentTranscriptSource）とエージェント（agent/transcriptRoutes.ts）の間の会話ログ API の取り決め。
@@ -94,9 +95,15 @@ export const readSessionBeforeResultSchema = z.object({
   hasOlder: z.boolean(),
 }) satisfies z.ZodType<ReadSessionBeforeResult>;
 
+const askUserQuestionTailSchema = z.object({
+  answeredIds: z.array(z.string().max(200)).max(64),
+  open: z.object({ toolUseId: z.string().max(200), input: z.unknown() }).nullable(),
+}) satisfies z.ZodType<AskUserQuestionTail>;
+
 export const sessionTailStateSchema = z.object({
   state: z.enum(['in_progress', 'terminal_interrupted', 'terminal_local', 'terminal_final', 'unknown']),
   lastEntryTimestampMs: epochMsSchema.nullable(),
+  askUserQuestions: askUserQuestionTailSchema.optional(),
 }) satisfies z.ZodType<SessionTailState>;
 
 /** `GET .../sessions/:id/meta`。TranscriptReader の getSessionCwd / getSessionMtimeMs / getSessionCreatedMs を1往復にまとめたもの。 */

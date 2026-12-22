@@ -12,8 +12,8 @@ export type AnswerFailure = 'stale' | 'screenGone' | 'screenUnreadable' | 'reque
 interface SubmissionBase {
   windowId: number;
   paneId: string;
-  /** 答えた質問の世代識別子（pendingQuestion.openedAt）。 */
-  openedAt: number;
+  /** 答えた質問の識別子（pendingQuestion.toolUseId）。サーバーはいまの質問の識別子と照合し、違えば何も送らない。 */
+  toolUseId: string;
   /** カードを据え置くために、答えた質問そのものを持つ。 */
   question: PendingQuestionItem;
   optionIndex: number;
@@ -39,7 +39,7 @@ export function canRetryAnswer(submission: AnswerSubmission): boolean {
 
 export interface AnswerRequest {
   question: PendingQuestionItem;
-  openedAt: number;
+  toolUseId: string;
   optionIndex: number;
   entryCount: number;
 }
@@ -71,21 +71,21 @@ export function useAnswerSubmission(windowId: number, paneId: string): AnswerSub
   const submission = stored !== null && stored.windowId === windowId && stored.paneId === paneId ? stored : null;
 
   const confirmBy = submission?.phase === 'sent' ? submission.confirmBy : null;
-  const sentOpenedAt = submission?.openedAt;
+  const sentToolUseId = submission?.toolUseId;
   useEffect(() => {
     if (confirmBy === null) return undefined;
     const timer = setTimeout(() => {
-      setStored((current) => (current?.phase === 'sent' && current.openedAt === sentOpenedAt ? { ...current, phase: 'unconfirmed' } : current));
+      setStored((current) => (current?.phase === 'sent' && current.toolUseId === sentToolUseId ? { ...current, phase: 'unconfirmed' } : current));
     }, Math.max(0, confirmBy - Date.now()));
     return () => clearTimeout(timer);
-  }, [confirmBy, sentOpenedAt]);
+  }, [confirmBy, sentToolUseId]);
 
-  const settle = (openedAt: number, next: (current: AnswerSubmission) => AnswerSubmission): void => {
-    setStored((current) => (current?.openedAt === openedAt && current.phase === 'sending' ? next(current) : current));
+  const settle = (toolUseId: string, next: (current: AnswerSubmission) => AnswerSubmission): void => {
+    setStored((current) => (current?.toolUseId === toolUseId && current.phase === 'sending' ? next(current) : current));
   };
 
   const submit = (request: AnswerRequest): void => {
-    if (submission !== null && submission.openedAt === request.openedAt && !canRetryAnswer(submission)) return;
+    if (submission !== null && submission.toolUseId === request.toolUseId && !canRetryAnswer(submission)) return;
     const base: SubmissionBase = { windowId, paneId, ...request };
     setStored({ ...base, phase: 'sending' });
     void (async () => {
@@ -93,13 +93,13 @@ export function useAnswerSubmission(windowId: number, paneId: string): AnswerSub
       try {
         const { status, body } = await apiWithStatus<{ ok: true } | TranscriptErrorResponse>(
           '/transcripts/window-signal',
-          { method: 'POST', body: JSON.stringify({ windowId, paneId, action: 'answer', key: String(request.optionIndex + 1), openedAt: request.openedAt }) },
+          { method: 'POST', body: JSON.stringify({ windowId, paneId, action: 'answer', key: String(request.optionIndex + 1), toolUseId: request.toolUseId }) },
         );
         failure = status === 200 && !isErrorResponse(body) ? null : failureOf(status, body);
       } catch {
         failure = 'request';
       }
-      settle(request.openedAt, (current) => (failure === null
+      settle(request.toolUseId, (current) => (failure === null
         ? { ...current, phase: 'sent', confirmBy: Date.now() + ANSWER_CONFIRM_TIMEOUT_MS }
         : { ...current, phase: 'failed', reason: failure }));
     })();

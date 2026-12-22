@@ -444,8 +444,11 @@ packages/
   flips that key's state immediately (Tier 1), bypassing the sliding-window heuristic (Tier 2) until either a crash-failsafe
   (foreground pane reverts to a bare shell without a Stop signal) or the window disappears clears the hook state
 - `POST /api/webhooks/agent-interaction` receives pending-answer signals (`azito-interaction.sh` = Notification hook, no question
-  text; `azito-question.sh` = PermissionRequest hook, with the AskUserQuestion `tool_input`), which drive `InteractionMonitor`
-  and the chat question card. Full spec of the activity tiers, hook profile resolution (`AZITO_PREFIX`) and the question
+  text, no ID; `azito-question.sh` = PreToolUse hook (matcher `AskUserQuestion`), with the AskUserQuestion `tool_input` and the call's
+  `tool_use_id` as `toolUseId`), which drive `InteractionMonitor` and the chat question card. A question is identified by that ID: the
+  chat's answer carries it (409 `question_not_current` when it is not the current question), a `tool_result` with it in the transcript
+  (`getSessionTailState().askUserQuestions`) closes the question, and a question with no ID (an older hook) is shown but cannot be answered
+  from the chat. An unanswered question at the end of the transcript is taken up again after a hub restart (`transcripts/questionTranscriptSync.ts`). Full spec of the activity tiers, hook profile resolution (`AZITO_PREFIX`) and the question
   lifecycle: `docs/ja/activity-detection.md` (canonical) / `docs/en/activity-detection.md`
 
 ### Worker

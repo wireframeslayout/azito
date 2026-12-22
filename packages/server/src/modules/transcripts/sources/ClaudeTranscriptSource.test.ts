@@ -1190,6 +1190,41 @@ describe('ClaudeTranscriptSource', () => {
       expect((await service.getSessionTailState(SID_A)).state).toBe('terminal_final');
     });
 
+    describe('askUserQuestions (the question\'s identity: the tool_use ID)', () => {
+      const ask = (uuid: string, id: string) => ({ type: 'assistant', uuid, message: { content: [{ type: 'tool_use', id, name: 'AskUserQuestion', input: { questions: [{ question: `q-${id}`, options: [{ label: 'a' }, { label: 'b' }] }] } }] } });
+      const answer = (uuid: string, id: string) => ({ type: 'user', uuid, message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'answered' }] }, toolUseResult: { answers: { x: 'a' } } });
+
+      it('reports the call that has no tool_result as the open question, with its whole raw input', async () => {
+        writeSession(dir, 'proj-a', SID_A, [{ type: 'user', uuid: 'u1', message: { content: 'ask me' } }, ask('a1', 'toolu_OPEN')]);
+        const result = await service.getSessionTailState(SID_A);
+        expect(result.state).toBe('in_progress');
+        expect(result.askUserQuestions).toEqual({ answeredIds: [], open: { toolUseId: 'toolu_OPEN', input: { questions: [{ question: 'q-toolu_OPEN', options: [{ label: 'a' }, { label: 'b' }] }] } } });
+      });
+
+      it('reports an answered call by its ID, and no open question', async () => {
+        writeSession(dir, 'proj-a', SID_A, [ask('a1', 'toolu_ONE'), answer('r1', 'toolu_ONE')]);
+        expect((await service.getSessionTailState(SID_A)).askUserQuestions).toEqual({ answeredIds: ['toolu_ONE'], open: null });
+      });
+
+      it('tells which of two calls is answered, and still names the other as open', async () => {
+        writeSession(dir, 'proj-a', SID_A, [ask('a1', 'toolu_ONE'), answer('r1', 'toolu_ONE'), ask('a2', 'toolu_TWO')]);
+        expect((await service.getSessionTailState(SID_A)).askUserQuestions).toMatchObject({ answeredIds: ['toolu_ONE'], open: { toolUseId: 'toolu_TWO' } });
+      });
+
+      it('is not moved by bookkeeping lines (ai-title, mode, file history) written while the question is open', async () => {
+        writeSession(dir, 'proj-a', SID_A, [
+          ask('a1', 'toolu_OPEN'),
+          { type: 'ai-title', aiTitle: 'x' }, { type: 'mode', mode: 'default' }, { type: 'permission-mode', permissionMode: 'default' }, { type: 'file-history-snapshot', snapshot: {} },
+        ]);
+        expect((await service.getSessionTailState(SID_A)).askUserQuestions).toMatchObject({ answeredIds: [], open: { toolUseId: 'toolu_OPEN' } });
+      });
+
+      it('ignores the tool_result of another tool', async () => {
+        writeSession(dir, 'proj-a', SID_A, [ask('a1', 'toolu_OPEN'), { type: 'user', uuid: 'r', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_BASH', content: 'ok' }] } }]);
+        expect((await service.getSessionTailState(SID_A)).askUserQuestions).toMatchObject({ open: { toolUseId: 'toolu_OPEN' } });
+      });
+    });
+
     it('reports lastEntryTimestampMs of the last meaningful record (Issue #338 respawn fix)', async () => {
       writeSession(dir, 'proj-a', SID_A, [
         { type: 'user', uuid: 'u1', timestamp: '2026-05-31T03:00:00.000Z', message: { content: 'hi' } },

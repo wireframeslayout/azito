@@ -14,7 +14,7 @@ import { InteractionPendingBanner } from './InteractionPendingBanner';
 import { PendingQuestionTerminalCard } from './PendingQuestionTerminalCard';
 import { LiveStatusRow } from './LiveStatusRow';
 import { deriveLiveStatus } from './liveStatus';
-import { answerableQuestion } from './pendingQuestion';
+import { answerableCardQuestion } from './pendingQuestion';
 import { isNearBottom, nextNearBottom } from './scrollFollow';
 import PromptInputBar from './PromptInputBar';
 import type { WindowViewMode } from '../../lib/windowViewMode';
@@ -125,11 +125,8 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
   // 回答カードに出す質問。オープン中の質問（サーバーが答えられると判定した形）を優先し、無ければ
   // 送信直後の余韻ぶんを出す。答えられない形の質問は内容を出して端末へ誘導し（terminalQuestion）、
   // 内容が無く pendingInteraction だけが立っている場合は、理由つきのバナーへ倒す。
-  const answerable = answerableQuestion(pendingQuestion);
-  const liveCardQuestion = answerable !== null && pendingQuestion !== null
-    ? { question: answerable, openedAt: pendingQuestion.openedAt }
-    : null;
-  const terminalQuestion = answerable === null && pendingQuestion !== null ? pendingQuestion : null;
+  const liveCardQuestion = answerableCardQuestion(pendingQuestion);
+  const terminalQuestion = liveCardQuestion === null && pendingQuestion !== null ? pendingQuestion : null;
   // 送ったあとは、会話の記録に新しいエントリが 1 件でも届くまで（端末が進んだ証拠が出るまで）、送信後の姿でカードを据え置く。
   // 質問が閉じても、失敗の理由も読めるようにするため。
   const lingeringCardQuestion = submission !== null && entries.length <= submission.entryCount ? submission : null;
@@ -489,16 +486,16 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
                   stopTarget={{ windowId, paneId }}
                 />
               )}
-              {/* 質問内容が届いていて（PermissionRequest hook 由来）チャットから答えられる形なら回答カード、
+              {/* 質問内容が届いていて（PreToolUse hook または会話ファイルからの復元に由来）チャットから答えられる形なら回答カード、
                   答えられない形（複数の質問・複数選択など）は内容を出して端末へ誘導するカード、内容が無い
-                  ときは理由つきのバナー。key に openedAt を入れて、質問が差し替わったら送信後の表示を
+                  ときは理由つきのバナー。key に質問の識別子を入れて、質問が差し替わったら送信後の表示を
                   持ち越さずカードを作り直す（同じ質問の間は据え置き、内部の送信状態を保つ）。 */}
               {!subagentId && cardQuestion !== null ? (
                 <InteractionAnswerCard
-                  key={cardQuestion.openedAt}
+                  key={cardQuestion.toolUseId}
                   question={cardQuestion.question}
-                  submission={submission !== null && submission.openedAt === cardQuestion.openedAt ? submission : null}
-                  onSubmit={(optionIndex) => submitAnswer({ question: cardQuestion.question, openedAt: cardQuestion.openedAt, optionIndex, entryCount: entries.length })}
+                  submission={submission !== null && submission.toolUseId === cardQuestion.toolUseId ? submission : null}
+                  onSubmit={(optionIndex) => submitAnswer({ question: cardQuestion.question, toolUseId: cardQuestion.toolUseId, optionIndex, entryCount: entries.length })}
                   onOpenTerminal={onChangeViewMode ? () => onChangeViewMode('terminal') : undefined}
                 />
               ) : !subagentId && terminalQuestion !== null ? (

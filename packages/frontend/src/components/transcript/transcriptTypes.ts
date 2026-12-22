@@ -93,7 +93,7 @@ export interface ReadSessionResult {
   pendingInteraction?: boolean;
   /**
    * pendingInteraction が true で、かつシグナルが質問内容そのものを伴っていた場合のみ設定
-   * （PermissionRequest hook 由来）。バナーの代わりに回答可能な質問カードを出すための材料。
+   * （PreToolUse hook または会話ファイルからの復元に由来）。バナーの代わりに回答可能な質問カードを出すための材料。
    * 内容なし（Notification hook のみ）のときは undefined のまま＝従来どおりバナーに退化する。
    */
   pendingQuestion?: PendingQuestion;
@@ -102,7 +102,7 @@ export interface ReadSessionResult {
 }
 
 /** サーバー側 interactionContent.ts の DigitKeyBlocker と同じ値。 */
-export type TerminalOnlyReason = 'not_ask_user_question' | 'multiple_questions' | 'multi_select' | 'preview' | 'option_count';
+export type TerminalOnlyReason = 'not_ask_user_question' | 'multiple_questions' | 'multi_select' | 'preview' | 'option_count' | 'unidentified' | 'pane_unknown';
 
 /** サーバー側 interactionContent.ts の InteractionContentIssue と同じ値。 */
 export type PendingContentIssue = 'too_large' | 'invalid_shape' | 'no_node';
@@ -111,14 +111,20 @@ export type PendingContentIssue = 'too_large' | 'invalid_shape' | 'no_node';
 export interface PendingQuestion {
   questions: PendingQuestionItem[];
   /**
-   * 数字キー1発でチャットから答えられる形か（サーバー側 isDigitKeyAnswerable の判定そのもの。回答の受け付けも同じ判定）。
+   * 数字キー1発でチャットから答えられる形か（サーバー側 digitKeyBlocker の判定そのもの。回答の受け付けも同じ判定）。
    * false の質問は内容を表示するだけで、端末での回答へ誘導する。
    */
   answerable: boolean;
   /** answerable が false のとき、その理由（サーバー側 DigitKeyBlocker）。端末への案内文を選ぶ。 */
   terminalOnlyReason?: TerminalOnlyReason;
-  /** シグナルを受け取った時刻（epoch ms）。質問が差し替わったことをフロントが検知する鍵に使う。 */
+  /** ハブが質問を知った時刻（epoch ms）。 */
   openedAt: number;
+  /**
+   * 質問の識別子（Claude Code の AskUserQuestion の tool_use ID）。回答の送信に添え、いまの質問と違えばサーバーが拒否する。
+   * 質問が差し替わったことをフロントが検知する鍵にも使う。識別子を持たない質問（古いフック）は answerable が false で、
+   * この項目も無い。
+   */
+  toolUseId?: string;
 }
 
 export interface PendingQuestionItem {

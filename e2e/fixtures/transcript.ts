@@ -32,9 +32,10 @@ export interface TranscriptFixture {
    * 決着済みの AskUserQuestion（質問の tool_use ＋ 回答の tool_result）を追記する。
    * ClaudeTranscriptSource はこの2レコードの対から type: 'interaction' の回答済みエントリを
    * 組み立てるため、チャットに「✓ 付きの回答済みカード」が現れる状態を再現できる。
-   * 既存内容は保持したまま追記する（差分読みの offset を壊さないため write() は使わない）。
+   * 既存内容は保持したまま追記する（差分読みの offset を壊さないため write() は使わない）。`toolUseId` は、質問のシグナルが運んだ ID と
+   * 同じにすると、チャットの質問がこの回答の tool_result で閉じる。
    */
-  appendAnsweredQuestion(question: string, optionLabels: string[], answerLabel: string): void;
+  appendAnsweredQuestion(question: string, optionLabels: string[], answerLabel: string, toolUseId?: string): void;
   /**
    * user/assistant の対を `turns` 回書き出した長い会話で、ファイルを置き換える（write() の代替）。
    * 各 assistant 返信は `- line i` を `linesPerReply` 行含む。最後の返信に入れた一意マーカーを返す。
@@ -107,9 +108,8 @@ export function createTranscriptFixture(claudeConfigDir: string, projectName: st
     fs.writeFileSync(filePath, records.map((r) => JSON.stringify(r)).join('\n') + '\n');
   };
 
-  const appendAnsweredQuestion = (question: string, optionLabels: string[], answerLabel: string): void => {
+  const appendAnsweredQuestion = (question: string, optionLabels: string[], answerLabel: string, toolUseId = `toolu_${uuid().replace(/-/g, '').slice(0, 20)}`): void => {
     const nowIso = new Date().toISOString();
-    const toolUseId = `toolu_${uuid().replace(/-/g, '').slice(0, 20)}`;
     const records: unknown[] = [
       {
         uuid: uuid(),

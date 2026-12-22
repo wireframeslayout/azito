@@ -1,23 +1,24 @@
 #!/bin/bash
-# Claude Code PermissionRequest hook — forward an *open* AskUserQuestion, question text and
+# Claude Code PreToolUse hook (matcher `AskUserQuestion`) — forward an *open* AskUserQuestion, question text and
 # all, to AZITO so the chat view can render an answerable question card instead of the bare
 # "waiting for an answer" banner. Sibling script to azito-interaction.sh: same destination
 # profile resolution, same fire-and-forget curl, same POST /api/webhooks/agent-interaction
 # with event "open" — the only difference is that this one can also fill in `content`.
 #
-# Why this event: PermissionRequest fires the instant AskUserQuestion opens its picker (it
-# fires even under bypassPermissions) and its stdin payload carries the complete `tool_input`
-# (`questions: [{question, header, multiSelect, options: [{label, description, preview}]}]`, 1-4 questions). The
-# Notification hook, by contrast, only reports *that* input is being waited on and only about
-# a minute later. Both signals open the same pending state; InteractionMonitor keeps whichever
-# one carried content, regardless of arrival order.
+# Why this event: PreToolUse fires before the picker opens, under every permission mode (bypassPermissions included),
+# and its stdin payload carries both the complete `tool_input` (`questions: [{question, header, multiSelect, options: [{label,
+# description, preview}]}]`, 1-4 questions) and `tool_use_id`, the call's ID. That ID is the question's identity: the
+# transcript's `tool_use` carries it and the answer's `tool_result` repeats it, which is how the hub knows which question an
+# answer belongs to and when it was answered. PermissionRequest (which this hook used before) has no `tool_use_id`, and the
+# Notification hook, by contrast, only reports *that* input is being waited on, about a minute later, without any ID. A signal
+# without an ID still shows the banner, but the chat cannot answer it.
 #
-# ── This hook MUST NOT influence the permission decision ──
-# A PermissionRequest hook can steer Claude Code's allow/deny by what it prints on stdout.
+# ── This hook MUST NOT influence the tool call ──
+# A PreToolUse hook can steer Claude Code's allow/deny/input by what it prints on stdout.
 # This hook is a pure observer: it writes NOTHING to stdout on any path (the curl runs in the
 # background with stdout redirected to /dev/null; the JSON helper's output is captured into a
-# shell variable, never echoed) and always exits 0. Every non-AskUserQuestion permission
-# request returns immediately, before any work — no output, no delay, no side effects.
+# shell variable, never echoed) and always exits 0. Every tool call that is not an AskUserQuestion
+# returns immediately, before any work — no output, no delay, no side effects.
 set -euo pipefail
 
 # Read stdin once, up front: every exit path below must consume it (a hook that leaves the
@@ -29,7 +30,7 @@ STDIN_JSON="$(cat 2>/dev/null || true)"
 TOOL_NAME="$(grep -o '"tool_name"[[:space:]]*:[[:space:]]*"[^"]*"' <<< "$STDIN_JSON" 2>/dev/null | head -1 | sed -E 's/.*:[[:space:]]*"([^"]*)"/\1/' || true)"
 
 # Everything that is not an AskUserQuestion is none of this hook's business — see the
-# "MUST NOT influence the permission decision" note above.
+# "MUST NOT influence the tool call" note above.
 if [[ "$TOOL_NAME" != "AskUserQuestion" ]]; then
   exit 0
 fi
@@ -132,7 +133,7 @@ fi
 # ── content ──
 # 質問文・選択肢は自由文字列（改行・引用符・非 ASCII を含みうる）なので、bash の文字列操作で
 # JSON を組み立てるのは安全に行えない。ここだけは node に委ね、node が出力する 1 つの JSON
-# フィールド（"content":{...} か、送れない理由を示す "contentDropped":"..."）を payload へ足す。
+# フィールド（"content":{...} か、送れない理由を示す "contentDropped":"..."。あれば質問の ID "toolUseId" も）を payload へ足す。
 # 内容を黙って捨てることはしない: node が無い（no_node）、tool_input が AskUserQuestion の形でない
 # （invalid_shape）、大きすぎる（too_large）は、いずれも理由つきで送り、ハブが記録してバナーに
 # 理由を出す。1〜4 問・複数選択・多数の選択肢はそのまま送る（形の検証と上限はハブ側 = 境界）。
@@ -143,9 +144,12 @@ if command -v node >/dev/null 2>&1; then
     let raw = "";
     process.stdin.on("data", (c) => { raw += c; });
     process.stdin.on("end", () => {
-      const dropped = (reason) => process.stdout.write(JSON.stringify({ contentDropped: reason }).slice(1, -1));
+      let id = {};
+      const emit = (fields) => process.stdout.write(JSON.stringify({ ...fields, ...id }).slice(1, -1));
+      const dropped = (reason) => emit({ contentDropped: reason });
       try {
         const payload = JSON.parse(raw);
+        if (typeof payload.tool_use_id === "string" && /^[A-Za-z0-9_.:-]{1,200}$/.test(payload.tool_use_id)) id = { toolUseId: payload.tool_use_id };
         const questions = payload && payload.tool_input && payload.tool_input.questions;
         if (!Array.isArray(questions) || questions.length === 0) return dropped("invalid_shape");
         const normalized = questions.map((q) => ({
@@ -158,7 +162,7 @@ if command -v node >/dev/null 2>&1; then
             hasPreview: !!(o && o.preview != null && o.preview !== ""),
           })),
         }));
-        process.stdout.write(JSON.stringify({ content: { toolName: String(payload.tool_name), questions: normalized } }).slice(1, -1));
+        emit({ content: { toolName: String(payload.tool_name), questions: normalized } });
       } catch {
         dropped("invalid_shape");
       }
@@ -173,7 +177,9 @@ fi
 PAYLOAD_HEAD="${PAYLOAD%\}}"
 CANDIDATE="${PAYLOAD_HEAD},${CONTENT_FIELD}}"
 if [[ ${#CANDIDATE} -gt 262144 ]]; then
-  CANDIDATE="${PAYLOAD_HEAD},\"contentDropped\":\"too_large\"}"
+  # The question's ID is the last field node wrote; keep it, since an answer is tied to it.
+  ID_FIELD="$(grep -oE ',"toolUseId":"[A-Za-z0-9_.:-]{1,200}"$' <<< "$CONTENT_FIELD" 2>/dev/null | head -1 || true)"
+  CANDIDATE="${PAYLOAD_HEAD},\"contentDropped\":\"too_large\"${ID_FIELD}}"
 fi
 PAYLOAD="$CANDIDATE"
 

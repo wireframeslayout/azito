@@ -492,3 +492,28 @@ describe('WindowInputService.verifyQuestionScreen', () => {
     expect(await verify({ listAllPanes: async () => [] })).toBe('pane_not_found');
   });
 });
+
+describe('WindowInputService.findQuestionPicker', () => {
+  const PICKER = fs.readFileSync(path.resolve(__dirname, '../../../../shared/src/__fixtures__/claude-2.1.263/blocked-ask-80x24.txt'), 'utf8');
+  const find = (opts: Parameters<typeof buildDeps>[0] = {}) => {
+    const { windowRepo, muxDriverRegistry, serverRepo } = buildDeps(opts);
+    return new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub).findQuestionPicker(42);
+  };
+
+  it('names the pane when the window has one pane and it shows the picker', async () => {
+    expect(await find({ screen: PICKER })).toEqual({ kind: 'picker', paneIndex: 0 });
+  });
+
+  it('says a picker is showing but not where, when the window has several panes', async () => {
+    expect(await find({ screen: PICKER, listAllPanes: async () => [buildPane(), buildPane({ paneId: '%2', paneIndex: 1 })] })).toEqual({ kind: 'picker', paneIndex: null });
+  });
+
+  it('finds no picker on another screen, or when the screen cannot be read', async () => {
+    expect(await find({ screen: CLAUDE_SCREEN })).toEqual({ kind: 'absent' });
+    expect(await find({ foreground: 'bash', screen: PICKER })).toEqual({ kind: 'absent' });
+  });
+
+  it('reports a window that does not exist', async () => {
+    expect(await find({ findById: () => undefined })).toBe('window_not_found');
+  });
+});

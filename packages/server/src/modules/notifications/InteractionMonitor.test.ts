@@ -301,12 +301,38 @@ describe('InteractionMonitor', () => {
       expect(monitor.getPendingSnapshot(1)?.content).toEqual(content);
     });
 
-    it('同じペインの内容つきの質問への content なしシグナルは openedAt を引き継ぐ（カードの世代が変わらない）', () => {
+    it('ID の無い質問への content なしシグナル（念押し）は、同じペインなら openedAt と内容を引き継ぐ', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0, content, occurredAtMs: 500 }));
       monitor.recordSignal(makeSignal({ timestamp: T0 + 60_000, occurredAtMs: 900 }));
-      const snapshot = monitor.getPendingSnapshot(1);
-      expect(snapshot?.openedAt).toBe(T0);
-      expect(monitor.claimPendingAnswer(1, { openedAt: T0, optionNumber: 1, paneIndex: 1 })).not.toBeNull();
+      expect(monitor.getPendingSnapshot(1)).toMatchObject({ openedAt: T0, content, toolUseId: undefined });
+    });
+
+    it('同じ ID の質問への信号は openedAt を保ち、内容を更新する', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0, content, toolUseId: 'toolu_A' }));
+      monitor.recordSignal(makeSignal({ timestamp: T0 + 5, content, toolUseId: 'toolu_A' }));
+      expect(monitor.getPendingSnapshot(1)).toMatchObject({ openedAt: T0, toolUseId: 'toolu_A' });
+      expect(monitor.claimPendingAnswer(1, { toolUseId: 'toolu_A', optionNumber: 1, paneIndex: 1 })).not.toBeNull();
+    });
+
+    it('別の ID の質問は openedAt ごと置き換える', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0, content, toolUseId: 'toolu_A' }));
+      monitor.recordSignal(makeSignal({ timestamp: T0 + 5, content, toolUseId: 'toolu_B' }));
+      expect(monitor.getPendingSnapshot(1)).toMatchObject({ openedAt: T0 + 5, toolUseId: 'toolu_B' });
+    });
+
+    it('ID の無い合図（内容なしでも、内容つきでも）は ID のある質問を上書きも引き継ぎもせず、合図の時刻だけ進める', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0, content, toolUseId: 'toolu_A' }));
+      const other = { ...content, questions: [{ ...content.questions[0], question: '別の質問?' }] };
+      monitor.recordSignal(makeSignal({ timestamp: T0 + 60_000 }));
+      monitor.recordSignal(makeSignal({ timestamp: T0 + 61_000, content: other }));
+      expect(monitor.getPendingSnapshot(1)).toMatchObject({ openedAt: T0, toolUseId: 'toolu_A', content });
+      expect(monitor.clearUnlessSignaledSince(1, T0 + 30_000)).toBe(false);
+    });
+
+    it('ID の無い質問に、あとから ID のある同じペインの質問が来たら、ID のある質問になる（openedAt は新しい）', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0 }));
+      monitor.recordSignal(makeSignal({ timestamp: T0 + 5, content, toolUseId: 'toolu_A' }));
+      expect(monitor.getPendingSnapshot(1)).toMatchObject({ openedAt: T0 + 5, toolUseId: 'toolu_A', content });
     });
 
     it('content なしシグナルは、別のペインの質問の openedAt も内容も引き継がない', () => {
@@ -315,7 +341,7 @@ describe('InteractionMonitor', () => {
       expect(monitor.getPendingSnapshot(1)).toMatchObject({ openedAt: T0 + 5, content: undefined });
     });
 
-    it('内容のある別の質問は openedAt ごと置き換える', () => {
+    it('ID の無い、内容のある別の質問は openedAt ごと置き換える', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0, content }));
       monitor.recordSignal(makeSignal({ timestamp: T0 + 9, content: { ...content, questions: [{ ...content.questions[0], question: '次は?' }] } }));
       expect(monitor.getPendingSnapshot(1)).toMatchObject({ openedAt: T0 + 9 });
@@ -350,7 +376,7 @@ describe('InteractionMonitor', () => {
       expect(monitor.getPendingSnapshot(1)?.contentIssue).toBeUndefined();
     });
 
-    it('1〜4 問・複数選択・多数の選択肢の content を、そのまま保持する', () => {
+    it('1〜4 問・複数選択・多数の選択肢の content を、そのまま保持する（形の理由は ID があるときに出る）', () => {
       const big = {
         toolName: 'AskUserQuestion',
         questions: Array.from({ length: 4 }, (_, i) => ({
@@ -358,19 +384,24 @@ describe('InteractionMonitor', () => {
           options: Array.from({ length: 12 }, (_, j) => ({ label: `o${j}`, description: `d${j}` })),
         })),
       };
-      monitor.recordSignal(makeSignal({ timestamp: T0, content: big }));
+      monitor.recordSignal(makeSignal({ timestamp: T0, content: big, toolUseId: 'toolu_A' }));
       expect(monitor.getPendingSnapshot(1)?.content).toEqual(big);
       expect(monitor.getPendingSnapshot(1)?.blocker).toBe('multiple_questions');
     });
 
-    it('getPendingSnapshot の blocker: 1 問・単一選択・9 個以下・プレビューなしのときだけ true', () => {
+    it('getPendingSnapshot の blocker: ID があり、1 問・単一選択・9 個以下・プレビューなしのときだけ null', () => {
       const single = (options: { label: string; hasPreview?: boolean }[], multiSelect = false) => ({ toolName: 'AskUserQuestion', questions: [{ question: 'q', multiSelect, options }] });
-      const check = (c: ReturnType<typeof single>) => { monitor.recordSignal(makeSignal({ timestamp: T0, content: c })); return monitor.getPendingSnapshot(1)?.blocker; };
+      const check = (c: ReturnType<typeof single>) => { monitor.recordSignal(makeSignal({ timestamp: T0, content: c, toolUseId: 'toolu_A' })); return monitor.getPendingSnapshot(1)?.blocker; };
       expect(check(single([{ label: 'a' }]))).toBeNull();
       expect(check(single(Array.from({ length: 9 }, () => ({ label: 'a' }))))).toBeNull();
       expect(check(single(Array.from({ length: 10 }, () => ({ label: 'a' }))))).toBe('option_count');
       expect(check(single([{ label: 'a' }], true))).toBe('multi_select');
       expect(check(single([{ label: 'a', hasPreview: true }]))).toBe('preview');
+    });
+
+    it('getPendingSnapshot の blocker: ID の無い質問は unidentified（形が答えられるものでも）', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0, content }));
+      expect(monitor.getPendingSnapshot(1)?.blocker).toBe('unidentified');
     });
   });
 
@@ -380,107 +411,115 @@ describe('InteractionMonitor', () => {
       questions: [{ question: 'どれ?', multiSelect: false, options: [{ label: 'はい' }, { label: 'いいえ' }] }],
     };
     /** makeSignal の既定ターゲット（paneIndex: 1）に対する、成立する claim。 */
-    const claimFor = (openedAt: number, optionNumber = 1) => ({ openedAt, optionNumber, paneIndex: 1 });
+    const claimFor = (toolUseId: string, optionNumber = 1) => ({ toolUseId, optionNumber, paneIndex: 1 });
+    const ID = 'toolu_A';
+    /** ID つきの質問を開く。 */
+    const open = (timestamp = T0, c: typeof content = content, toolUseId = ID) => monitor.recordSignal(makeSignal({ timestamp, content: c, toolUseId }));
 
     it('content 付き pending を1回だけ消費できる', () => {
-      monitor.recordSignal(makeSignal({ timestamp: T0, content }));
-      expect(monitor.claimPendingAnswer(1, claimFor(T0))).not.toBeNull();
-      expect(monitor.claimPendingAnswer(1, claimFor(T0))).toBeNull();
+      open();
+      expect(monitor.claimPendingAnswer(1, claimFor(ID))).not.toBeNull();
+      expect(monitor.claimPendingAnswer(1, claimFor(ID))).toBeNull();
       expect(monitor.getPendingSnapshot(1) !== undefined).toBe(false);
     });
 
     it('content なしの pending は消費できない（数字キーを送る根拠が無い）', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0 }));
-      expect(monitor.claimPendingAnswer(1, claimFor(T0))).toBeNull();
+      expect(monitor.claimPendingAnswer(1, claimFor(ID))).toBeNull();
       expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
     });
 
-    it('pending が無ければ false', () => {
-      expect(monitor.claimPendingAnswer(1, claimFor(T0))).toBeNull();
+    it('ID の無い質問（古いフック）は、形が答えられるものでも消費できず、ID を名指す claim も通らない', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0, content }));
+      expect(monitor.claimPendingAnswer(1, claimFor(ID))).toBeNull();
+      expect(monitor.claimPendingAnswer(1, claimFor(''))).toBeNull();
+      expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
     });
 
-    it('世代（openedAt）が一致しない claim は消費できず、pending も消さない', () => {
-      monitor.recordSignal(makeSignal({ timestamp: T0, content }));
-      expect(monitor.claimPendingAnswer(1, claimFor(T0 - 1))).toBeNull();
+    it('ID の無い合図が割り込んでも、ID のある質問への別の質問の claim にはならない（前の質問の ID の claim が新しい ID の質問に届かない）', () => {
+      open();
+      monitor.recordSignal(makeSignal({ timestamp: T0 + 1 }));
+      open(T0 + 2, content, 'toolu_B');
+      expect(monitor.claimPendingAnswer(1, claimFor(ID))).toBeNull();
+      expect(monitor.claimPendingAnswer(1, claimFor('toolu_B'))).not.toBeNull();
+    });
+
+    it('pending が無ければ false', () => {
+      expect(monitor.claimPendingAnswer(1, claimFor(ID))).toBeNull();
+    });
+
+    it('ID が一致しない claim は消費できず、pending も消さない', () => {
+      open();
+      expect(monitor.claimPendingAnswer(1, claimFor('toolu_other'))).toBeNull();
       expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
       expect(monitor.getPendingSnapshot(1)?.content).toEqual(content);
     });
 
-    it('質問が差し替わった後に、古い世代の claim が新しい質問を消費してしまわない', () => {
-      const firstOpenedAt = T0;
-      monitor.recordSignal(makeSignal({ timestamp: firstOpenedAt, content }));
+    it('質問が差し替わった後に、古い ID の claim が新しい質問を消費してしまわない', () => {
+      open();
       const secondContent = {
         toolName: 'AskUserQuestion',
         questions: [{ question: '次は?', multiSelect: false, options: [{ label: 'A' }, { label: 'B' }] }],
       };
-      monitor.recordSignal(makeSignal({ timestamp: firstOpenedAt + 5_000, content: secondContent }));
+      open(T0 + 5_000, secondContent, 'toolu_B');
 
-      expect(monitor.claimPendingAnswer(1, claimFor(firstOpenedAt))).toBeNull();
+      expect(monitor.claimPendingAnswer(1, claimFor(ID))).toBeNull();
       expect(monitor.getPendingSnapshot(1)?.content).toEqual(secondContent);
-      expect(monitor.claimPendingAnswer(1, claimFor(firstOpenedAt + 5_000))).not.toBeNull();
+      expect(monitor.claimPendingAnswer(1, claimFor('toolu_B'))).not.toBeNull();
     });
 
     it('シグナル元と違うペインへの送出は消費できず、pending も消さない', () => {
-      monitor.recordSignal(makeSignal({ timestamp: T0, content }));
-      expect(monitor.claimPendingAnswer(1, { openedAt: T0, optionNumber: 1, paneIndex: 2 })).toBeNull();
+      open();
+      expect(monitor.claimPendingAnswer(1, { toolUseId: ID, optionNumber: 1, paneIndex: 2 })).toBeNull();
       expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
     });
 
     it.each([[0], [3], [1.5]])('選択肢の範囲外・非整数の番号 %p は消費できない', (optionNumber) => {
-      monitor.recordSignal(makeSignal({ timestamp: T0, content }));
-      expect(monitor.claimPendingAnswer(1, claimFor(T0, optionNumber))).toBeNull();
+      open();
+      expect(monitor.claimPendingAnswer(1, claimFor(ID, optionNumber))).toBeNull();
       expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
     });
 
     it('multiSelect の質問は消費できない（数字キー1発では確定しない）', () => {
-      monitor.recordSignal(makeSignal({
-        timestamp: T0,
-        content: { toolName: 'AskUserQuestion', questions: [{ ...content.questions[0], multiSelect: true }] },
-      }));
-      expect(monitor.claimPendingAnswer(1, claimFor(T0))).toBeNull();
+      open(T0, { toolName: 'AskUserQuestion', questions: [{ ...content.questions[0], multiSelect: true }] });
+      expect(monitor.claimPendingAnswer(1, claimFor(ID))).toBeNull();
       expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
     });
 
     it('質問が複数ある content は消費できない', () => {
-      monitor.recordSignal(makeSignal({
-        timestamp: T0,
-        content: { toolName: 'AskUserQuestion', questions: [content.questions[0], content.questions[0]] },
-      }));
-      expect(monitor.claimPendingAnswer(1, claimFor(T0))).toBeNull();
+      open(T0, { toolName: 'AskUserQuestion', questions: [content.questions[0], content.questions[0]] });
+      expect(monitor.claimPendingAnswer(1, claimFor(ID))).toBeNull();
     });
 
     it('AskUserQuestion 以外の tool の content は消費できない', () => {
-      monitor.recordSignal(makeSignal({
-        timestamp: T0,
-        content: { ...content, toolName: 'SomeOtherTool' },
-      }));
-      expect(monitor.claimPendingAnswer(1, claimFor(T0))).toBeNull();
+      open(T0, { ...content, toolName: 'SomeOtherTool' });
+      expect(monitor.claimPendingAnswer(1, claimFor(ID))).toBeNull();
     });
 
     it('isAnswerClaimable は消費せずに同じ判定を返す', () => {
-      monitor.recordSignal(makeSignal({ timestamp: T0, content }));
-      expect(monitor.isAnswerClaimable(1, claimFor(T0 - 1))).toBe(false);
-      expect(monitor.isAnswerClaimable(1, claimFor(T0))).toBe(true);
+      open();
+      expect(monitor.isAnswerClaimable(1, claimFor('toolu_other'))).toBe(false);
+      expect(monitor.isAnswerClaimable(1, claimFor(ID))).toBe(true);
       expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
     });
 
-    it('送れなかったときは restore() で質問が元に戻り、同じ世代でもう一度消費できる', () => {
+    it('送れなかったときは restore() で質問が元に戻り、同じ ID でもう一度消費できる', () => {
       findAll.mockReturnValue([makeWindow(), makeWindow({ id: 2, ownerType: 'task', taskId: 5 })]);
       findById.mockImplementation((id) => makeWindow({ id }));
-      monitor.recordSignal(makeSignal({ timestamp: T0, content }));
-      const ticket = monitor.claimPendingAnswer(1, claimFor(T0));
+      open();
+      const ticket = monitor.claimPendingAnswer(1, claimFor(ID));
       expect(ticket).not.toBeNull();
       expect(monitor.getPendingSnapshot(1) !== undefined).toBe(false);
       ticket?.restore();
       expect(monitor.getPendingSnapshot(1)?.content).toEqual(content);
       expect(monitor.getPendingSnapshot(2) !== undefined).toBe(true);
-      expect(monitor.claimPendingAnswer(1, claimFor(T0))).not.toBeNull();
+      expect(monitor.claimPendingAnswer(1, claimFor(ID))).not.toBeNull();
     });
 
     it('restore() は、その間に開いた新しい質問を上書きしない', () => {
-      monitor.recordSignal(makeSignal({ timestamp: T0, content }));
-      const ticket = monitor.claimPendingAnswer(1, claimFor(T0));
-      monitor.recordSignal(makeSignal({ timestamp: T0 + 9, content }));
+      open();
+      const ticket = monitor.claimPendingAnswer(1, claimFor(ID));
+      open(T0 + 9, content, 'toolu_B');
       ticket?.restore();
       expect(monitor.getPendingSnapshot(1)?.openedAt).toBe(T0 + 9);
     });
@@ -488,8 +527,8 @@ describe('InteractionMonitor', () => {
     it('同じ tmux ターゲットを指す兄弟ウィンドウ行もまとめて消費する', () => {
       findAll.mockReturnValue([makeWindow(), makeWindow({ id: 2, ownerType: 'task', taskId: 5 })]);
       findById.mockImplementation((id) => makeWindow({ id }));
-      monitor.recordSignal(makeSignal({ timestamp: T0, content }));
-      expect(monitor.claimPendingAnswer(1, claimFor(T0))).not.toBeNull();
+      open();
+      expect(monitor.claimPendingAnswer(1, claimFor(ID))).not.toBeNull();
       expect(monitor.getPendingSnapshot(2) !== undefined).toBe(false);
     });
   });
@@ -520,42 +559,90 @@ describe('InteractionMonitor', () => {
   });
 
   describe('closeIfCurrent', () => {
+    const content = { toolName: 'AskUserQuestion', questions: [{ question: 'q', multiSelect: false, options: [{ label: 'a' }] }] };
+
     it('その質問・そのペインなら閉じる', () => {
-      monitor.recordSignal(makeSignal({ timestamp: T0 }));
-      expect(monitor.closeIfCurrent(1, { openedAt: T0, paneIndex: 1 })).toBe(true);
+      monitor.recordSignal(makeSignal({ timestamp: T0, content, toolUseId: 'toolu_A' }));
+      expect(monitor.closeIfCurrent(1, { toolUseId: 'toolu_A', paneIndex: 1 })).toBe(true);
       expect(monitor.getPendingSnapshot(1)).toBeUndefined();
     });
 
     it('待っている間に別の質問へ替わっていれば閉じない', () => {
-      monitor.recordSignal(makeSignal({ timestamp: T0 + 3 }));
-      expect(monitor.closeIfCurrent(1, { openedAt: T0, paneIndex: 1 })).toBe(false);
+      monitor.recordSignal(makeSignal({ timestamp: T0 + 3, content, toolUseId: 'toolu_B' }));
+      expect(monitor.closeIfCurrent(1, { toolUseId: 'toolu_A', paneIndex: 1 })).toBe(false);
       expect(monitor.getPendingSnapshot(1)).toBeDefined();
     });
   });
 
-  describe('recordTranscriptMark', () => {
-    const mark = { sessionId: 's1', offset: 10 };
+  describe('closeQuestion (the transcript answered it)', () => {
+    const content = { toolName: 'AskUserQuestion', questions: [{ question: 'q', multiSelect: false, options: [{ label: 'a' }] }] };
 
-    it('最初の 1 回だけ覚え、質問が替われば忘れる', () => {
-      monitor.recordSignal(makeSignal({ timestamp: T0 }));
-      monitor.recordTranscriptMark(1, T0, mark);
-      monitor.recordTranscriptMark(1, T0, { sessionId: 's1', offset: 99 });
-      expect(monitor.getPendingSnapshot(1)?.transcriptMark).toEqual(mark);
-      monitor.recordSignal(makeSignal({ timestamp: T0 + 9, content: { toolName: 'AskUserQuestion', questions: [{ question: 'q', multiSelect: false, options: [{ label: 'a' }] }] } }));
-      expect(monitor.getPendingSnapshot(1)?.transcriptMark).toBeUndefined();
+    it('その ID の質問を閉じる', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0, content, toolUseId: 'toolu_A' }));
+      expect(monitor.closeQuestion(1, 'toolu_A')).toBe(true);
+      expect(monitor.getPendingSnapshot(1)).toBeUndefined();
     });
 
-    it('世代の違う質問の位置は覚えない', () => {
-      monitor.recordSignal(makeSignal({ timestamp: T0 }));
-      monitor.recordTranscriptMark(1, T0 - 1, mark);
-      expect(monitor.getPendingSnapshot(1)?.transcriptMark).toBeUndefined();
+    it('別の ID の質問と、ID の無い質問は閉じない', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0, content, toolUseId: 'toolu_B' }));
+      expect(monitor.closeQuestion(1, 'toolu_A')).toBe(false);
+      monitor.recordSignal(makeSignal({ timestamp: T0 + 1, content, target: { windowId: 1, paneIndex: 2 } }));
+      expect(monitor.closeQuestion(1, 'toolu_A')).toBe(false);
+      expect(monitor.getPendingSnapshot(1)).toBeDefined();
+    });
+  });
+
+  describe('recordRecoveredQuestion (read back from the transcript)', () => {
+    const content = { toolName: 'AskUserQuestion', questions: [{ question: 'q', multiSelect: false, options: [{ label: 'a' }, { label: 'b' }] }] };
+
+    it('ペインが分かっていれば、答えられる質問として記録する', () => {
+      expect(monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, paneIndex: 1 }, T0)).toBe(true);
+      expect(monitor.getPendingSnapshot(1)).toMatchObject({ toolUseId: 'toolu_A', content, openedAt: T0, blocker: null });
+      expect(monitor.claimPendingAnswer(1, { toolUseId: 'toolu_A', optionNumber: 2, paneIndex: 1 })).not.toBeNull();
     });
 
-    it('内容なしの合図で念押しされても位置を保つ', () => {
-      monitor.recordSignal(makeSignal({ timestamp: T0 }));
-      monitor.recordTranscriptMark(1, T0, mark);
-      monitor.recordSignal(makeSignal({ timestamp: T0 + 60_000 }));
-      expect(monitor.getPendingSnapshot(1)?.transcriptMark).toEqual(mark);
+    it('ペインが分からなければ表示だけで、答えさせない（pane_unknown）', () => {
+      monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, paneIndex: null }, T0);
+      expect(monitor.getPendingSnapshot(1)?.blocker).toBe('pane_unknown');
+      expect(monitor.claimPendingAnswer(1, { toolUseId: 'toolu_A', optionNumber: 1, paneIndex: 1 })).toBeNull();
+    });
+
+    it('同じ ID の合図が来ると、ペイン不明の質問にペインが入って答えられるようになる', () => {
+      monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, paneIndex: null }, T0);
+      monitor.recordSignal(makeSignal({ timestamp: T0 + 5, content, toolUseId: 'toolu_A' }));
+      expect(monitor.getPendingSnapshot(1)).toMatchObject({ openedAt: T0, blocker: null });
+    });
+
+    it('ペイン不明の質問は、窓のどのペインの進行でも閉じる', () => {
+      monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, paneIndex: null }, T0);
+      expect(monitor.releaseOnAgentProgress({ serverName: 'local', target: { windowId: 1, paneIndex: 2 } })).toBe(1);
+      expect(monitor.getPendingSnapshot(1)).toBeUndefined();
+    });
+
+    it('ID の無いバナーだけの状態は、ペインを保ったまま ID と内容を得る', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0 - 100, target: { windowId: 1, paneIndex: 2 } }));
+      monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, paneIndex: null }, T0);
+      expect(monitor.getPendingSnapshot(1)).toMatchObject({ toolUseId: 'toolu_A', blocker: null, openedAt: T0 - 100 });
+      expect(monitor.claimPendingAnswer(1, { toolUseId: 'toolu_A', optionNumber: 1, paneIndex: 2 })).not.toBeNull();
+    });
+
+    it('すでに ID のある質問があれば何もしない', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0, content, toolUseId: 'toolu_A' }));
+      expect(monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_B', content, paneIndex: 1 }, T0 + 9)).toBe(false);
+      expect(monitor.getPendingSnapshot(1)?.toolUseId).toBe('toolu_A');
+    });
+
+    it('閉じた質問（回答済み・進行で閉じた）は、会話ファイルがまだ開いていると言っても拾い直さない', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0, content, toolUseId: 'toolu_A' }));
+      monitor.clear(1);
+      expect(monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, paneIndex: 1 }, T0 + 9)).toBe(false);
+      expect(monitor.getPendingSnapshot(1)).toBeUndefined();
+    });
+
+    it('チャットから答えた質問も拾い直さない', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0, content, toolUseId: 'toolu_A' }));
+      monitor.claimPendingAnswer(1, { toolUseId: 'toolu_A', optionNumber: 1, paneIndex: 1 });
+      expect(monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, paneIndex: 1 }, T0 + 9)).toBe(false);
     });
   });
 });

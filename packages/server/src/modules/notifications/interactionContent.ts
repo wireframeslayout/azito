@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /**
- * The AskUserQuestion `tool_input` a PermissionRequest hook forwards to the hub
+ * The AskUserQuestion `tool_input` the question hook (PreToolUse) forwards to the hub
  * (`harness/hooks/azito-question.sh` / `azito-hook.mjs`), validated once at the webhook
  * boundary. Everything downstream (InteractionMonitor, the transcript read route, the chat UI)
  * receives these types and trusts them.
@@ -16,6 +16,9 @@ export const MAX_HEADER_CHARS = 200;
 export const MAX_OPTION_LABEL_CHARS = 500;
 export const MAX_OPTION_DESCRIPTION_CHARS = 4000;
 export const MAX_TOOL_NAME_CHARS = 100;
+
+/** Claude Code's `tool_use` ID (`toolu_...`), kept loose: only its being the same string everywhere matters. */
+export const toolUseIdSchema = z.string().regex(/^[A-Za-z0-9_.:-]{1,200}$/);
 
 /** The only tool whose picker the chat knows how to describe. */
 export const ASK_USER_QUESTION_TOOL_NAME = 'AskUserQuestion';
@@ -77,8 +80,12 @@ export function parseInteractionContent(content: unknown, contentDropped: unknow
   return { status: 'dropped', issue: tooLarge ? 'too_large' : 'invalid_shape' };
 }
 
-/** Why a question cannot be answered by one digit key from the chat (it is answered in the terminal instead). */
-export const digitKeyBlockerSchema = z.enum(['not_ask_user_question', 'multiple_questions', 'multi_select', 'preview', 'option_count']);
+/**
+ * Why a question cannot be answered by one digit key from the chat (it is answered in the terminal instead). The first five are about
+ * the question's shape (`digitKeyBlocker`); `unidentified` is a question whose signal carried no `tool_use` ID (an older hook), so an
+ * answer could not be tied to it, and `pane_unknown` is one read back from the transcript whose pane could not be established.
+ */
+export const digitKeyBlockerSchema = z.enum(['not_ask_user_question', 'multiple_questions', 'multi_select', 'preview', 'option_count', 'unidentified', 'pane_unknown']);
 export type DigitKeyBlocker = z.infer<typeof digitKeyBlockerSchema>;
 
 /**
@@ -103,4 +110,41 @@ export function digitKeyBlocker(content: InteractionContent): DigitKeyBlocker | 
 
 export function isDigitKeyAnswerable(content: InteractionContent): boolean {
   return digitKeyBlocker(content) === null;
+}
+
+const rawOptionSchema = z.object({
+  label: z.string(),
+  description: z.string().nullish(),
+  preview: z.unknown().optional(),
+});
+const rawQuestionSchema = z.object({
+  question: z.string(),
+  header: z.string().nullish(),
+  multiSelect: z.boolean().nullish(),
+  options: z.array(rawOptionSchema),
+});
+
+/**
+ * The content of an AskUserQuestion `tool_use` input read from the agent's transcript (the raw tool input, not what the hook normalizes).
+ * Same result as the hook's own normalization (`harness/hooks/azito-hook.mjs` `buildQuestionContent`), then the same validation as any
+ * signal; null when it is not a usable AskUserQuestion input (a question the chat cannot show is left to the terminal).
+ */
+export function interactionContentFromToolInput(toolInput: unknown): InteractionContent | null {
+  const raw = z.object({ questions: z.array(rawQuestionSchema).min(1) }).safeParse(toolInput);
+  if (!raw.success) return null;
+  const candidate = {
+    toolName: ASK_USER_QUESTION_TOOL_NAME,
+    questions: raw.data.questions.map((q) => ({
+      question: q.question,
+      ...(q.header == null ? {} : { header: q.header }),
+      multiSelect: q.multiSelect === true,
+      options: q.options.map((o) => ({
+        label: o.label,
+        ...(o.description == null ? {} : { description: o.description }),
+        hasPreview: o.preview != null && o.preview !== '',
+      })),
+    })),
+  };
+  const parsed = interactionContentSchema.safeParse(candidate);
+  return parsed.success ? parsed.data : null;
 }

@@ -3,7 +3,7 @@ import type { FastifyPluginCallback } from 'fastify';
 import type { SqliteTaskRepository } from '../tasks/SqliteTaskRepository';
 import type { AgentHookSignal } from '../operations/AgentActivityMonitor';
 import type { AgentProgressSignal, InteractionSignal } from './InteractionMonitor';
-import { parseInteractionContent } from './interactionContent';
+import { parseInteractionContent, toolUseIdSchema } from './interactionContent';
 import { isPaneHandleLike } from '@azito/shared';
 import type { ResolvedWindow } from '../operations/PaneHandleResolver';
 
@@ -231,8 +231,8 @@ const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts
   });
 
   // ── POST /api/webhooks/agent-interaction ── "the agent is waiting for an answer" signal, from the
-  // Notification hook (no content) and the PermissionRequest hook (azito-question.sh: the AskUserQuestion
-  // tool_input as `content`, or `contentDropped` naming why the hook could not send it). Same token/body
+  // Notification hook (no content, no ID) and the PreToolUse hook (azito-question.sh: the AskUserQuestion
+  // tool_input as `content`, or `contentDropped` naming why the hook could not send it, and the call's `toolUseId`). Same token/body
   // validation pattern as agent-activity. v1 only accepts event: 'open'.
   //
   // Content the hub cannot use does not fail the request: a signal whose content is unusable is still a valid
@@ -257,6 +257,7 @@ const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts
       event?: unknown;
       content?: unknown;
       contentDropped?: unknown;
+      toolUseId?: unknown;
       muxPaneRef?: unknown;
       misaoPaneId?: unknown;
       occurredAtMs?: unknown;
@@ -280,7 +281,7 @@ const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts
         request.log.warn({ serverName, misaoPaneId }, 'agent-interaction dropped: no registered window owns this misao pane');
         return { ok: true, recorded: false, reason: 'window_not_found' };
       }
-      const contentFields = readContentFields(body, request.log, { serverName, misaoPaneId });
+      const contentFields = readQuestionFields(body, request.log, { serverName, misaoPaneId });
       recordInteractionSignal({
         serverName,
         target: { windowId: resolved.windowId, paneIndex: resolved.ordinal },
@@ -313,7 +314,7 @@ const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts
 
     const serverName = resolveServerName(body.serverName);
     const hints = { serverName, sessionName: body.sessionName, windowIndex: body.windowIndex, windowName: body.windowName, paneIndex: body.paneIndex };
-    const contentFields = readContentFields(body, request.log, hints);
+    const contentFields = readQuestionFields(body, request.log, hints);
     const interactionMuxPaneRef = typeof body.muxPaneRef === 'string' && isPaneHandleLike(body.muxPaneRef, 'tmux')
       ? body.muxPaneRef : undefined;
 
@@ -342,20 +343,30 @@ const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts
 };
 
 /**
- * The `content` / `contentIssue` fields of an interaction signal, from the body's `content` and `contentDropped`.
- * A reason the question's content is missing is logged here, once, with the hints that locate the window.
+ * The question fields of an interaction signal, from the body's `content`, `contentDropped` and `toolUseId`. A reason the question's
+ * content is missing is logged here, once, with the hints that locate the window. A `toolUseId` that is not an ID is dropped (logged):
+ * the signal then counts as one from a hook that does not know the ID, which can show a banner but cannot be answered from the chat.
  */
-function readContentFields(
-  body: { content?: unknown; contentDropped?: unknown },
+function readQuestionFields(
+  body: { content?: unknown; contentDropped?: unknown; toolUseId?: unknown },
   log: { warn: (obj: object, msg: string) => void },
   hints: Record<string, unknown>,
-): Pick<InteractionSignal, 'content' | 'contentIssue'> {
+): Pick<InteractionSignal, 'content' | 'contentIssue' | 'toolUseId'> {
+  const toolUseId = readToolUseId(body.toolUseId, log, hints);
   const result = parseInteractionContent(body.content, body.contentDropped);
-  if (result.status === 'ok') return { content: result.content };
+  if (result.status === 'ok') return { content: result.content, ...toolUseId };
   if (result.status === 'dropped') {
     log.warn({ ...hints, issue: result.issue }, 'agent-interaction question content not usable; the chat shows the banner');
-    return { contentIssue: result.issue };
+    return { contentIssue: result.issue, ...toolUseId };
   }
+  return toolUseId;
+}
+
+function readToolUseId(raw: unknown, log: { warn: (obj: object, msg: string) => void }, hints: Record<string, unknown>): Pick<InteractionSignal, 'toolUseId'> {
+  if (raw === undefined) return {};
+  const parsed = toolUseIdSchema.safeParse(raw);
+  if (parsed.success) return { toolUseId: parsed.data };
+  log.warn(hints, 'agent-interaction toolUseId is not a tool_use ID; treating the signal as one without an ID');
   return {};
 }
 

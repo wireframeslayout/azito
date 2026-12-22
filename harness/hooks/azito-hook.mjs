@@ -15,8 +15,8 @@
 //  - the request is sent by a detached copy of this script (`--deliver`), fed over stdin, so the hook returns at once
 //    (the bash hooks background curl the same way) and the token is never in an argv.
 //
-// A hook must never disturb Claude Code: every failure ends quietly with exit 0 and nothing on stdout (a PermissionRequest
-// hook's stdout would steer the permission decision).
+// A hook must never disturb Claude Code: every failure ends quietly with exit 0 and nothing on stdout (a PreToolUse
+// hook's stdout would steer the tool call).
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -158,7 +158,7 @@ export async function resolveIdentity({ env, serverName, tmux }) {
 }
 
 /** The request body for an identified pane. Key order is the one of the bash `printf` templates (the parity test compares the text). */
-export function buildBody({ serverName, identity, event, occurredAtMs, sessionId, content, contentDropped, claudeConfigDir, claudeConfigDirExplicit, hookTimestamp }) {
+export function buildBody({ serverName, identity, event, occurredAtMs, sessionId, content, contentDropped, toolUseId, claudeConfigDir, claudeConfigDirExplicit, hookTimestamp }) {
   const head = 'misaoPaneId' in identity
     ? { serverName, misaoPaneId: identity.misaoPaneId, event }
     : {
@@ -170,19 +170,23 @@ export function buildBody({ serverName, identity, event, occurredAtMs, sessionId
         event,
         muxPaneRef: identity.muxPaneRef,
       };
-  return JSON.stringify({ ...head, ...(occurredAtMs !== undefined ? { occurredAtMs } : {}), ...(sessionId ? { sessionId } : {}), ...(claudeConfigDir !== undefined ? { claudeConfigDir } : {}), ...(claudeConfigDirExplicit !== undefined ? { claudeConfigDirExplicit } : {}), ...(hookTimestamp !== undefined ? { hookTimestamp } : {}), ...(content !== undefined ? { content } : {}), ...(contentDropped !== undefined ? { contentDropped } : {}) });
+  return JSON.stringify({ ...head, ...(occurredAtMs !== undefined ? { occurredAtMs } : {}), ...(sessionId ? { sessionId } : {}), ...(claudeConfigDir !== undefined ? { claudeConfigDir } : {}), ...(claudeConfigDirExplicit !== undefined ? { claudeConfigDirExplicit } : {}), ...(hookTimestamp !== undefined ? { hookTimestamp } : {}), ...(content !== undefined ? { content } : {}), ...(contentDropped !== undefined ? { contentDropped } : {}), ...(toolUseId !== undefined ? { toolUseId } : {}) });
 }
 
+const TOOL_USE_ID = /^[A-Za-z0-9_.:-]{1,200}$/;
+
 /**
- * The question of an AskUserQuestion permission request (azito-question.sh): `{ content }`, or `{ contentDropped }` naming why it
- * cannot be sent. Nothing is dropped silently, and 1 to 4 questions, multi select and many options go through whole; the shape check
- * and the limits are the hub's (its webhook is the boundary).
+ * The question of an AskUserQuestion tool call (azito-question.sh, the PreToolUse hook): `{ content }`, or `{ contentDropped }` naming
+ * why it cannot be sent, plus `toolUseId` (the call's ID, the question's identity) when the payload has one. Nothing is dropped
+ * silently, and 1 to 4 questions, multi select and many options go through whole; the shape check and the limits are the hub's (its
+ * webhook is the boundary).
  */
 export function buildQuestionContent(stdinText) {
   try {
     const payload = JSON.parse(stdinText);
+    const toolUseId = typeof payload?.tool_use_id === 'string' && TOOL_USE_ID.test(payload.tool_use_id) ? { toolUseId: payload.tool_use_id } : {};
     const questions = payload && payload.tool_input && payload.tool_input.questions;
-    if (!Array.isArray(questions) || questions.length === 0) return { contentDropped: 'invalid_shape' };
+    if (!Array.isArray(questions) || questions.length === 0) return { contentDropped: 'invalid_shape', ...toolUseId };
     const normalized = questions.map((q) => ({
       question: String((q && q.question) || ''),
       header: q && q.header != null ? String(q.header) : undefined,
@@ -193,7 +197,7 @@ export function buildQuestionContent(stdinText) {
         hasPreview: !!(o && o.preview != null && o.preview !== ''),
       })),
     }));
-    return { content: { toolName: String(payload.tool_name), questions: normalized } };
+    return { content: { toolName: String(payload.tool_name), questions: normalized }, ...toolUseId };
   } catch {
     return { contentDropped: 'invalid_shape' };
   }
@@ -240,12 +244,12 @@ export async function planHook({ args, env, homeDir, stdinText, readFile = (p) =
   const occurredAtMs = kind === 'subagent' ? undefined : now();
   let body = buildBody({ serverName, identity, event: hookEvent, occurredAtMs, sessionId, claudeConfigDir: kind === 'session' && platform !== 'win32' ? configDir : undefined, claudeConfigDirExplicit: kind === 'session' && platform !== 'win32' ? Boolean(env.CLAUDE_CONFIG_DIR) : undefined, hookTimestamp: kind === 'session' && platform !== 'win32' ? `${now()}000000` : undefined });
   if (kind === 'question') {
-    const { content, contentDropped } = buildQuestionContent(stdinText);
-    const candidate = buildBody({ serverName, identity, event: hookEvent, occurredAtMs, content, contentDropped });
+    const { content, contentDropped, toolUseId } = buildQuestionContent(stdinText);
+    const candidate = buildBody({ serverName, identity, event: hookEvent, occurredAtMs, content, contentDropped, toolUseId });
     // Too large a question is reported as such (the hub logs it and the chat banner says so) instead of being cut silently.
     body = Array.from(candidate).length <= MAX_QUESTION_PAYLOAD_CHARS
       ? candidate
-      : buildBody({ serverName, identity, event: hookEvent, occurredAtMs, contentDropped: 'too_large' });
+      : buildBody({ serverName, identity, event: hookEvent, occurredAtMs, contentDropped: 'too_large', toolUseId });
   }
   const route = kind === 'subagent' ? 'agent-subagent' : kind === 'activity' || kind === 'session' ? 'agent-activity' : 'agent-interaction';
   return { url: `${url}/api/webhooks/${route}`, token, body, timeoutMs: DELIVER_TIMEOUT_MS };

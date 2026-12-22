@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { answerableQuestion } from './pendingQuestion';
+import { answerableCardQuestion, answerableQuestion } from './pendingQuestion';
 import type { PendingQuestion, PendingQuestionItem } from './transcriptTypes';
 
 function makeQuestion(overrides: Partial<PendingQuestionItem> = {}): PendingQuestionItem {
@@ -7,7 +7,7 @@ function makeQuestion(overrides: Partial<PendingQuestionItem> = {}): PendingQues
 }
 
 function makePending(questions: PendingQuestionItem[], answerable = true): PendingQuestion {
-  return { questions, answerable, openedAt: 1_000 };
+  return { questions, answerable, openedAt: 1_000, toolUseId: 'toolu_01ABC' };
 }
 
 describe('answerableQuestion', () => {
@@ -27,5 +27,21 @@ describe('answerableQuestion', () => {
 
   it('質問内容そのものが無い（バナー相当）なら null', () => {
     expect(answerableQuestion(null)).toBeNull();
+  });
+});
+
+describe('answerableCardQuestion', () => {
+  it('returns the question with its ID', () => {
+    const question = makeQuestion();
+    expect(answerableCardQuestion(makePending([question]))).toEqual({ question, toolUseId: 'toolu_01ABC' });
+  });
+
+  it('does not return a question that has no ID, even when it is marked answerable (an older hook)', () => {
+    const { toolUseId: _toolUseId, ...withoutId } = makePending([makeQuestion()]);
+    expect(answerableCardQuestion(withoutId)).toBeNull();
+  });
+
+  it('does not return a question the server says is terminal-only', () => {
+    expect(answerableCardQuestion(makePending([makeQuestion()], false))).toBeNull();
   });
 });

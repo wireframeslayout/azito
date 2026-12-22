@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import { isRecord, truncateText, scanSessionTailState, TOOL_USE_INPUT_LIMIT, TOOL_RESULT_TEXT_LIMIT } from './entryHelpers';
+import { readAskUserQuestionTail } from './askUserQuestionTail';
 import { readChunk, readInitialWindow, readIncrementalWindow, readBeforeWindow } from './jsonlWindowReader';
 import type {
   ReadSessionBeforeResult,
@@ -1089,7 +1090,7 @@ export class ClaudeTranscriptSource implements TranscriptReader {
         // keepAskUserQuestionBlocks: 未回答の AskUserQuestion を除去すると直前の text が末尾とみなされ
         // terminal_final になり質問カードが出ないため、tool_use を残して in_progress と分類させる。
         const parseLine = buildParseLine(this.getAskUserQuestionCache(sessionId), { keepAskUserQuestionBlocks: true, keepSubagentHandBack: true });
-        return scanSessionTailState(fd, size, parseLine);
+        return { ...scanSessionTailState(fd, size, parseLine), askUserQuestions: readAskUserQuestionTail(fd, size) };
       } finally {
         fs.closeSync(fd);
       }

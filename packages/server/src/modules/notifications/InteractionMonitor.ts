@@ -6,6 +6,9 @@ import { asPaneHandle } from '@azito/shared';
 import type { PaneHandleResolver } from '../operations/PaneHandleResolver';
 import { digitKeyBlocker, isDigitKeyAnswerable, type DigitKeyBlocker, type InteractionContent, type InteractionContentIssue } from './interactionContent';
 
+/** How many closed question IDs are remembered, so a transcript that still shows a closed question open does not bring it back. */
+const RECENTLY_CLOSED_LIMIT = 64;
+
 /**
  * Event-driven pending-answer signal delivered by a Claude Code Notification hook
  * (`harness/hooks/azito-interaction.sh`) via `POST /api/webhooks/agent-interaction`.
@@ -40,15 +43,29 @@ export interface InteractionSignal {
   occurredAtMs?: number;
   muxPaneRef?: string;
   /**
-   * The question itself, when the signal source could supply it (PermissionRequest hook,
+   * The question itself, when the signal source could supply it (PreToolUse hook,
    * `harness/hooks/azito-question.sh`). Optional because the other signal source — the
    * Notification hook — has no access to the tool input and can only report *that* an
    * answer is being waited on. A signal without content still opens the pending state; it
    * just degrades the chat view to the banner instead of a question card.
    */
   content?: InteractionContent;
-  /** Why a PermissionRequest signal carries no `content` (reported by the hook, or found invalid by the webhook). */
+  /** Why a question signal carries no `content` (reported by the hook, or found invalid by the webhook). */
   contentIssue?: InteractionContentIssue;
+  /**
+   * Claude Code's `tool_use` ID of the AskUserQuestion call (the PreToolUse hook's `tool_use_id`): the question's identity, the same
+   * ID the transcript's `tool_use` and its answering `tool_result` carry. Absent from a hook that does not know it (an older hook, the
+   * Notification hook); such a signal can show the banner but cannot be answered from the chat.
+   */
+  toolUseId?: string;
+}
+
+/** A question read back from the agent's transcript (an AskUserQuestion `tool_use` with no `tool_result` yet). */
+export interface RecoveredQuestion {
+  toolUseId: string;
+  content: InteractionContent;
+  /** The pane that asked, when the caller could establish it (the window has one pane); null when it cannot be told, which keeps the question terminal-only. */
+  paneIndex: number | null;
 }
 
 /**
@@ -57,19 +74,13 @@ export interface InteractionSignal {
  */
 export type AgentProgressSignal = Pick<InteractionSignal, 'serverName' | 'target' | 'muxPaneRef' | 'occurredAtMs'>;
 
-/** Where in a session's transcript the question was first seen, as the read route's `nextOffset` (the same position the chat polls with). */
-export interface TranscriptMark {
-  sessionId: string;
-  offset: number;
-}
-
 interface PendingState {
   /** The hub's time (epoch ms) the question opened; kept by a bare signal for the same question, so the chat card stays the same card. */
   openedAt: number;
   /** The hub's time of the latest signal for this state, a bare one included. `clearUnlessSignaledSince` compares against this. */
   lastSignalAt: number;
-  /** The transcript position when the question was first seen in the read path; entries past it are the question's answer. Unset until a poll sees it. */
-  transcriptMark?: TranscriptMark;
+  /** The AskUserQuestion call's `tool_use` ID, when the signal carried it. Only a question with one can be answered from the chat, and the transcript's `tool_result` with the same ID closes it. */
+  toolUseId?: string;
   /** The hook's time of the signal that opened the question (see `InteractionSignal.occurredAtMs`); a progress signal older than it does not close the question. */
   occurredAtMs?: number;
   /**
@@ -88,8 +99,9 @@ interface PendingState {
    * one the agent is blocked in has a picker open — a digit delivered to any other pane lands
    * in whatever is running there (a shell, a second agent's prompt). Recorded so an answer can
    * be pinned to the pane that actually asked, instead of trusting the pane the client names.
+   * Null for a question read back from the transcript whose pane is not known: it is shown, not answerable.
    */
-  paneIndex: number;
+  paneIndex: number | null;
   /**
    * The question, when a content-bearing signal has been seen for this window. Absent when
    * only contentless signals (Notification hook) have arrived — the chat view then shows the
@@ -102,8 +114,8 @@ interface PendingState {
 
 /** `claimPendingAnswer` の判定材料（呼び出し側が渡す「いま回答しようとしている対象」）。 */
 export interface PendingAnswerClaim {
-  /** 表示していた質問の世代識別子（pendingQuestion.openedAt）。 */
-  openedAt: number;
+  /** 表示していた質問の識別子（pendingQuestion.toolUseId）。いまの質問と一致しなければ回答は成立しない。 */
+  toolUseId: string;
   /** 選択肢の番号（1 始まり、= 送出する数字キー）。 */
   optionNumber: number;
   /** 送出先として解決済みのペイン index。シグナル元と一致しなければ回答は成立しない。 */
@@ -113,10 +125,10 @@ export interface PendingAnswerClaim {
 /** `getPendingSnapshot`'s answer. */
 export interface PendingSnapshot {
   openedAt: number;
+  toolUseId: string | undefined;
   content: InteractionContent | undefined;
   contentIssue: InteractionContentIssue | undefined;
   blocker: DigitKeyBlocker | null | undefined;
-  transcriptMark: TranscriptMark | undefined;
 }
 
 /** What `claimPendingAnswer` hands back: the question was taken, and `restore()` gives it back (the key was not sent). */
@@ -140,6 +152,13 @@ function extractPaneIndex(windowSpec: string, windowIndex: number, windowName: s
   return specMatchesWindow(stripped) ? parseInt(m[1], 10) : null;
 }
 
+/** Why a digit key cannot answer `state`'s question: no identity or no known pane, else the question's own shape. */
+function questionBlocker(state: PendingState, content: InteractionContent): DigitKeyBlocker | null {
+  if (state.toolUseId === undefined) return 'unidentified';
+  if (state.paneIndex === null) return 'pane_unknown';
+  return digitKeyBlocker(content);
+}
+
 /**
  * Tracks, in memory only, which windows are currently waiting on a user answer. A signal opens
  * the state and nothing closes it by the clock: a question can sit unanswered for hours, so a
@@ -149,9 +168,9 @@ function extractPaneIndex(windowSpec: string, windowIndex: number, windowName: s
  * "open" is best-effort (a hook signal naming no known window is dropped; `recordSignal` reports
  * how many windows it matched so the webhook can log the drop). "close" is any of:
  * - the chat answered it (`claimPendingAnswer`)
- * - the transcript moved past where it stood when the question was first seen (`recordTranscriptMark`; the polling
- *   read path calls `clear()`; the answer's tool_result is such an entry — see modules/transcripts/routes.ts). A position,
- *   not a time: the entries carry the agent host's clock, the question the hub's
+ * - the transcript shows the answer: a `tool_result` carrying the question's `tool_use` ID (the polling read path calls `closeQuestion()`;
+ *   see modules/transcripts/routes.ts). Identity, not a position or a time: neither the agent host's clock nor how far the file was read says
+ *   whether *this* question was answered
  * - the agent made progress in the same pane (`releaseOnAgentProgress`: UserPromptSubmit, Stop,
  *   SessionStart hooks), which also covers a question that was cancelled or whose transcript
  *   entry never arrives. A signal that happened (by the hook's own clock) before the question opened does
@@ -161,10 +180,12 @@ function extractPaneIndex(windowSpec: string, windowIndex: number, windowName: s
  * - the pane no longer shows the picker when an answer is sent (`closeIfCurrent`)
  * - the window disappearing from the `windows` table (checked on read, and swept on every open
  *   signal so the map cannot keep windows that no one reads again)
- * - a newer open signal for the same window that names a question, which replaces it (a bare one keeps the question as it was)
+ * - a newer open signal for the same window that names another question (another ID), which replaces it. A signal without an ID never
+ *   replaces a question that has one: it only counts as a signal (`lastSignalAt`)
  */
 export class InteractionMonitor {
   private pending = new Map<number, PendingState>();
+  private recentlyClosed = new Set<string>();
 
   constructor(
     private windowRepo: IWindowRepository,
@@ -190,33 +211,72 @@ export class InteractionMonitor {
       return windowIds.length;
     }
 
-    for (const windowId of windowIds) {
-      // Content beats no content, regardless of arrival order. The two hooks that can open the
-      // same pending state fire at very different times — PermissionRequest (with content) the
-      // instant the picker opens, Notification (contentless) roughly 60s later — so the common
-      // case is a contentless signal arriving *after* the real question. Overwriting would
-      // silently downgrade an answerable card back to a bare banner mid-question. A later
-      // content-bearing signal does overwrite (it names a newer question). Only a still-live
-      // state carries over: one whose window is gone is treated as absent, same as everywhere else.
-      // A signal that names the question's content, or why it has none, is about a newer question and
-      // replaces both; a bare signal keeps what is known.
-      // A bare signal for the pane that already has a question open is a reminder of that question, so it keeps its
-      // identity (`openedAt`, the transcript mark); a signal that names a question replaces it.
-      const namesQuestion = signal.content !== undefined || signal.contentIssue !== undefined;
-      const existing = this.getValidState(windowId);
-      const previous = !namesQuestion && existing?.paneIndex === signal.target.paneIndex ? existing : undefined;
-      this.pending.set(windowId, {
-        openedAt: previous?.openedAt ?? signal.timestamp,
-        lastSignalAt: signal.timestamp,
-        transcriptMark: previous?.transcriptMark,
-        occurredAtMs: previous?.occurredAtMs ?? signal.occurredAtMs,
-        siblingIds: windowIds,
-        paneIndex: signal.target.paneIndex,
-        content: namesQuestion ? signal.content : previous?.content,
-        contentIssue: namesQuestion ? signal.contentIssue : previous?.contentIssue,
-      });
-    }
+    for (const windowId of windowIds) this.recordForWindow(windowId, windowIds, signal);
     return windowIds.length;
+  }
+
+  /**
+   * One window's share of `recordSignal`. A signal naming a question (content or why it has none) replaces the pane's state; a bare
+   * one is a reminder of the question already open there and keeps it. Identity decides what may be replaced or kept:
+   * - a signal with a `toolUseId` is that question; the same ID again refreshes it (and gives a question read back from the transcript
+   *   its pane), another ID replaces it
+   * - a signal without one never replaces or inherits a question that has an ID (that would put the old question's identity, and so
+   *   the old card's answer, on whatever question it announces); it only refreshes `lastSignalAt`
+   */
+  private recordForWindow(windowId: number, siblingIds: number[], signal: InteractionSignal): void {
+    const existing = this.getValidState(windowId);
+    const namesQuestion = signal.content !== undefined || signal.contentIssue !== undefined;
+    const sameQuestion = existing !== undefined && signal.toolUseId !== undefined && existing.toolUseId === signal.toolUseId;
+    if (existing?.toolUseId !== undefined && signal.toolUseId === undefined) {
+      existing.lastSignalAt = signal.timestamp;
+      return;
+    }
+    const reminder = !namesQuestion && signal.toolUseId === undefined && existing?.paneIndex === signal.target.paneIndex ? existing : undefined;
+    const kept = sameQuestion ? existing : reminder;
+    this.pending.set(windowId, {
+      openedAt: kept?.openedAt ?? signal.timestamp,
+      lastSignalAt: signal.timestamp,
+      occurredAtMs: kept?.occurredAtMs ?? signal.occurredAtMs,
+      toolUseId: signal.toolUseId,
+      siblingIds,
+      paneIndex: signal.target.paneIndex,
+      content: namesQuestion ? signal.content : kept?.content,
+      contentIssue: namesQuestion ? signal.contentIssue : kept?.contentIssue,
+    });
+  }
+
+  /**
+   * A question the agent's transcript shows open (no `tool_result` yet) while the monitor knows none for the window, e.g. after a hub
+   * restart or a lost signal. The caller has checked that the pane still shows the picker. A question already closed here (answered from
+   * the chat, ended by a progress signal) is not brought back, and one the monitor has under another ID is left alone. A banner-only state
+   * (a signal with no ID) is upgraded in place: it keeps its pane and gains the ID and content. Returns whether a state was recorded.
+   */
+  recordRecoveredQuestion(windowId: number, recovered: RecoveredQuestion, now: number): boolean {
+    if (this.recentlyClosed.has(recovered.toolUseId)) return false;
+    const existing = this.getValidState(windowId);
+    if (existing?.toolUseId !== undefined) return false;
+    this.pending.set(windowId, {
+      openedAt: existing?.openedAt ?? now,
+      lastSignalAt: now,
+      occurredAtMs: existing?.occurredAtMs,
+      toolUseId: recovered.toolUseId,
+      siblingIds: existing?.siblingIds ?? [windowId],
+      paneIndex: existing?.paneIndex ?? recovered.paneIndex,
+      content: recovered.content,
+      contentIssue: undefined,
+    });
+    return true;
+  }
+
+  /**
+   * Close the question `toolUseId` names (the transcript answered it, or shows another question open instead). A different question
+   * is left alone. Returns whether it closed.
+   */
+  closeQuestion(windowId: number, toolUseId: string): boolean {
+    const state = this.getValidState(windowId);
+    if (!state || state.toolUseId !== toolUseId) return false;
+    this.clear(windowId);
+    return true;
   }
 
   /**
@@ -231,7 +291,7 @@ export class InteractionMonitor {
     let released = 0;
     for (const windowId of this.resolveWindowIds(signal)) {
       const state = this.pending.get(windowId);
-      if (!state || state.paneIndex !== signal.target.paneIndex) continue;
+      if (!state || (state.paneIndex !== null && state.paneIndex !== signal.target.paneIndex)) continue;
       if (signal.occurredAtMs !== undefined && state.occurredAtMs !== undefined && signal.occurredAtMs < state.occurredAtMs) continue;
       this.clear(windowId);
       released += 1;
@@ -243,32 +303,22 @@ export class InteractionMonitor {
    * One consistent look at `windowId`'s live pending-answer signal (not cleared, window still exists; a vanished
    * window's entry is dropped as a side effect), or `undefined` when there is none. The read route takes this once per
    * poll instead of asking field by field, so what it reports belongs to a single moment.
-   * - `openedAt` (epoch ms) lets the caller compare a transcript entry's time against the moment the signal opened.
+   * - `openedAt` (epoch ms) is when the hub first heard of the question; `toolUseId` is the question's identity, which the chat sends back with its answer.
    * - `content` is the question when the signal carried one, which lets the chat offer a question card instead of the
    *   "waiting for an answer" banner; `contentIssue` says why it has none, when that is known.
    * - `blocker` is why a digit key cannot answer that question (the rule `claimPendingAnswer` applies), `null` when it can;
-   *   undefined without content.
+   *   undefined without content. A question with no ID, or whose pane is not known, can only be answered in the terminal.
    */
   getPendingSnapshot(windowId: number): PendingSnapshot | undefined {
     const state = this.getValidState(windowId);
     if (!state) return undefined;
     return {
       openedAt: state.openedAt,
+      toolUseId: state.toolUseId,
       content: state.content,
       contentIssue: state.contentIssue,
-      blocker: state.content === undefined ? undefined : digitKeyBlocker(state.content),
-      transcriptMark: state.transcriptMark,
+      blocker: state.content === undefined ? undefined : questionBlocker(state, state.content),
     };
-  }
-
-  /**
-   * Remember where the transcript stood when the question `openedAt` was first seen as open. Only the first call for a
-   * question counts, and a call for a question that has been replaced is ignored. The read path closes the question once the
-   * transcript moves past this position (see `handleReadSession`), so no clock of the agent's host is involved.
-   */
-  recordTranscriptMark(windowId: number, openedAt: number, mark: TranscriptMark): void {
-    const state = this.getValidState(windowId);
-    if (state && state.openedAt === openedAt && state.transcriptMark === undefined) state.transcriptMark = mark;
   }
 
   /**
@@ -284,12 +334,12 @@ export class InteractionMonitor {
   }
 
   /**
-   * Close the question `claim` names because the pane no longer shows it (nothing was sent). A different question (newer
-   * `openedAt`) or another pane is left alone. Returns whether it closed.
+   * Close the question `claim` names because the pane no longer shows it (nothing was sent). A different question
+   * (another ID) or another pane is left alone. Returns whether it closed.
    */
-  closeIfCurrent(windowId: number, claim: Pick<PendingAnswerClaim, 'openedAt' | 'paneIndex'>): boolean {
+  closeIfCurrent(windowId: number, claim: Pick<PendingAnswerClaim, 'toolUseId' | 'paneIndex'>): boolean {
     const state = this.getValidState(windowId);
-    if (!state || state.openedAt !== claim.openedAt || state.paneIndex !== claim.paneIndex) return false;
+    if (!state || state.toolUseId !== claim.toolUseId || state.paneIndex !== claim.paneIndex) return false;
     this.clear(windowId);
     return true;
   }
@@ -310,11 +360,11 @@ export class InteractionMonitor {
    *
    * Every condition an answer depends on is checked *here*, in the same synchronous step that
    * clears the state, because each one is a race the caller cannot close on its own:
-   * - `openedAt` must name the question the client was looking at. Between the poll that
+   * - `toolUseId` must be the ID of the question the client was looking at. Between the poll that
    *   rendered the card and the tap, the agent can answer that question and open a different
    *   one; a bare digit would then silently answer the *new* question with a number chosen for
-   *   the old one's options.
-   * - `paneIndex` must be the pane the signal fired from. The client names its own send target,
+   *   the old one's options. A question with no ID is never claimable.
+   * - `paneIndex` must be the pane the signal fired from (a question whose pane is unknown is not claimable). The client names its own send target,
    *   and in a multi-pane window that need not be the pane holding the picker — a digit
    *   delivered elsewhere is typed into whatever is running there.
    * - the question must still be the shape a single digit can answer (`isDigitKeyAnswerable`)
@@ -352,16 +402,22 @@ export class InteractionMonitor {
    * fix.
    */
   clear(windowId: number): void {
-    const siblingIds = this.pending.get(windowId)?.siblingIds ?? [windowId];
-    for (const id of siblingIds) this.pending.delete(id);
+    const state = this.pending.get(windowId);
+    if (state?.toolUseId !== undefined) this.rememberClosed(state.toolUseId);
+    for (const id of state?.siblingIds ?? [windowId]) this.pending.delete(id);
+  }
+
+  private rememberClosed(toolUseId: string): void {
+    this.recentlyClosed.add(toolUseId);
+    if (this.recentlyClosed.size > RECENTLY_CLOSED_LIMIT) this.recentlyClosed.delete(this.recentlyClosed.values().next().value as string);
   }
 
   /** The live state `claim` would take, or undefined: the checks `claimPendingAnswer` documents. */
   private claimableState(windowId: number, claim: PendingAnswerClaim): PendingState | undefined {
     const state = this.getValidState(windowId);
     if (!state) return undefined;
-    if (state.openedAt !== claim.openedAt) return undefined;
-    if (state.paneIndex !== claim.paneIndex) return undefined;
+    if (state.toolUseId === undefined || state.toolUseId !== claim.toolUseId) return undefined;
+    if (state.paneIndex === null || state.paneIndex !== claim.paneIndex) return undefined;
 
     const content = state.content;
     if (!content || !isDigitKeyAnswerable(content)) return undefined;

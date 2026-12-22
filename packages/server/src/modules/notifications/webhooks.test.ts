@@ -318,7 +318,21 @@ describe('POST /api/webhooks/agent-interaction', () => {
     );
   });
 
-  it('forwards a well-formed content payload (PermissionRequest hook) as the signal content', async () => {
+  it('forwards the tool_use ID of the question, and drops one that is not an ID (the signal then has none)', async () => {
+    const options = buildOptions();
+    app = await buildApp(options);
+    const post = (toolUseId: unknown) => app.inject({
+      method: 'POST', url: '/api/webhooks/agent-interaction', headers: { authorization: `Bearer ${TOKEN}` }, payload: { ...validInteractionBody, toolUseId },
+    });
+    expect((await post('toolu_01AbC')).statusCode).toBe(200);
+    expect(options.recordInteractionSignal).toHaveBeenLastCalledWith(expect.objectContaining({ toolUseId: 'toolu_01AbC' }));
+    expect((await post('has space')).statusCode).toBe(200);
+    expect(options.recordInteractionSignal).toHaveBeenLastCalledWith(expect.not.objectContaining({ toolUseId: expect.anything() }));
+    expect((await post(42)).statusCode).toBe(200);
+    expect(options.recordInteractionSignal).toHaveBeenLastCalledWith(expect.not.objectContaining({ toolUseId: expect.anything() }));
+  });
+
+  it('forwards a well-formed content payload (the question hook) as the signal content', async () => {
     const options = buildOptions();
     app = await buildApp(options);
 
@@ -569,6 +583,14 @@ describe('hook webhooks from a misao pane (misaoPaneId)', () => {
 
   afterEach(async () => {
     await app.close();
+  });
+
+  it('agent-interaction forwards the question\'s tool_use ID next to the reason its content is missing', async () => {
+    const { options } = misaoOptions();
+    app = await buildApp(options);
+    const res = await post('/api/webhooks/agent-interaction', { serverName: 'local', misaoPaneId: PANE_ID, event: 'open', contentDropped: 'too_large', toolUseId: 'toolu_BIG' });
+    expect(res.statusCode).toBe(200);
+    expect(options.recordInteractionSignal).toHaveBeenLastCalledWith(expect.objectContaining({ target: { windowId: 7, paneIndex: 1 }, contentIssue: 'too_large', toolUseId: 'toolu_BIG' }));
   });
 
   it('agent-activity resolves the pane and records a Tier 1 hook signal for its window', async () => {

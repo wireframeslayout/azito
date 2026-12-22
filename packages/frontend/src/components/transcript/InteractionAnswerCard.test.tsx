@@ -9,7 +9,7 @@ vi.mock('react-i18next', async (original) => ({ ...await original<typeof import(
 vi.mock('../../api/client', () => ({ apiWithStatus: vi.fn() }));
 
 const question: PendingQuestionItem = { question: '好きな季節は?', multiSelect: false, options: [{ label: '春' }, { label: '夏' }, { label: '秋' }] };
-const OPENED_AT = 1234;
+const TOOL_USE_ID = 'toolu_01ABC';
 
 interface HarnessProps {
   /** サーバーがまだこの質問を開いているとみなすか（ポーリングの結果）。 */
@@ -26,10 +26,10 @@ function Harness({ live = true, entryCount = 0, onOpenTerminal }: HarnessProps) 
   if (!live && lingering === null) return null;
   return (
     <InteractionAnswerCard
-      key={OPENED_AT}
+      key={TOOL_USE_ID}
       question={question}
-      submission={submission !== null && submission.openedAt === OPENED_AT ? submission : null}
-      onSubmit={(optionIndex) => submit({ question, openedAt: OPENED_AT, optionIndex, entryCount })}
+      submission={submission !== null && submission.toolUseId === TOOL_USE_ID ? submission : null}
+      onSubmit={(optionIndex) => submit({ question, toolUseId: TOOL_USE_ID, optionIndex, entryCount })}
       onOpenTerminal={onOpenTerminal}
     />
   );
@@ -72,7 +72,7 @@ describe('InteractionAnswerCard: choosing does not send', () => {
 });
 
 describe('InteractionAnswerCard: sending', () => {
-  it('sends the digit key of the chosen option with the question generation when Send is pressed, then shows the sent state', async () => {
+  it('sends the digit key of the chosen option with the question ID when Send is pressed, then shows the sent state', async () => {
     vi.mocked(apiWithStatus).mockResolvedValue({ status: 200, body: { ok: true } });
     render(<Harness />);
     fireEvent.click(radio(/夏/));
@@ -81,7 +81,7 @@ describe('InteractionAnswerCard: sending', () => {
     expect(apiWithStatus).toHaveBeenCalledTimes(1);
     expect(apiWithStatus).toHaveBeenCalledWith('/transcripts/window-signal', {
       method: 'POST',
-      body: JSON.stringify({ windowId: 7, paneId: '%3', action: 'answer', key: '2', openedAt: OPENED_AT }),
+      body: JSON.stringify({ windowId: 7, paneId: '%3', action: 'answer', key: '2', toolUseId: TOOL_USE_ID }),
     });
     expect(radio(/夏/)).toHaveAttribute('aria-checked', 'true');
     expect(sendButton()).toHaveAttribute('aria-disabled', 'true');
@@ -113,7 +113,7 @@ describe('InteractionAnswerCard: sending', () => {
 
 describe('InteractionAnswerCard: failures', () => {
   it.each([
-    [409, { error: 'No pending question for this request' }, 'failedStale'],
+    [409, { error: 'question_not_current' }, 'failedStale'],
     [409, { error: 'question_screen_gone' }, 'failedScreenGone'],
     [500, { error: 'boom' }, 'failedRequest'],
   ])('reports status %i %j with its own reason, a terminal button, and no retry', async (status, body, key) => {
@@ -154,6 +154,8 @@ describe('InteractionAnswerCard: failures', () => {
     expect(screen.getByRole('button', { name: /openTerminal/ })).toBeInTheDocument();
     expect(radio(/春/)).toHaveAttribute('aria-checked', 'true');
     expect(sendButton()).not.toHaveAttribute('aria-disabled');
+    expect(sendButton()).toHaveTextContent('conversation.pendingQuestion.sendButton');
+    expect(sendButton()).not.toHaveTextContent('sendButtonSent');
 
     fireEvent.click(radio(/秋/));
     expect(radio(/秋/)).toHaveAttribute('aria-checked', 'true');
@@ -174,6 +176,30 @@ describe('InteractionAnswerCard: failures', () => {
     fireEvent.click(sendButton());
     await screen.findByRole('alert');
     expect(screen.queryByRole('button', { name: /sendButton/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [409, { error: 'question_screen_gone' }],
+    [500, { error: 'boom' }],
+  ])('moves the focus to the result when Send, which had it, goes away after status %i', async (status, body) => {
+    vi.mocked(apiWithStatus).mockResolvedValue({ status, body });
+    render(<Harness />);
+    fireEvent.click(radio(/春/));
+    sendButton().focus();
+    fireEvent.click(sendButton());
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveFocus();
+  });
+
+  it('does not take the focus from another control when the result appears', async () => {
+    vi.mocked(apiWithStatus).mockResolvedValue({ status: 500, body: { error: 'x' } });
+    render(<><input aria-label="elsewhere" /><Harness /></>);
+    fireEvent.click(radio(/春/));
+    fireEvent.click(sendButton());
+    screen.getByLabelText('elsewhere').focus();
+    const alert = await screen.findByRole('alert');
+    expect(alert).not.toHaveFocus();
+    expect(screen.getByLabelText('elsewhere')).toHaveFocus();
   });
 
   it('reports a failed request distinctly from a closed question', async () => {
