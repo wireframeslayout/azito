@@ -44,7 +44,7 @@ export function WorkspaceCatalogProvider({ children }: { children: React.ReactNo
     return next.current;
   }, [load]);
   const [state, setState] = useState<Catalog>(() => ({ allProjects: [], allTasks: [], projectsLoaded: false, loading: true, error: null, refresh }));
-  useNotificationChannel({ onTaskStatus: refresh, onWorkspaceRefresh: refresh });
+  useNotificationChannel({ onTaskStatus: refresh, onWorkspaceRefresh: refresh, onWindowRenamed: (event) => { if (event.windowId != null) void refresh(); } });
   useEffect(() => {
     mounted.current = true;
     void refresh();

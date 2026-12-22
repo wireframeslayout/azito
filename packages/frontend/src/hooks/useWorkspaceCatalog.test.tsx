@@ -6,7 +6,7 @@ import { apiWithStatus } from '../api/client';
 import { PROJECTS_CHANGED_EVENT } from '../lib/projectsChanged';
 
 vi.mock('../api/client', () => ({ apiWithStatus: vi.fn() }));
-type Handlers = { onTaskStatus?: () => void; onWorkspaceRefresh?: () => void; onSessionsUpdated?: () => void };
+type Handlers = { onTaskStatus?: () => void; onWorkspaceRefresh?: () => void; onSessionsUpdated?: () => void; onWindowRenamed?: (event: { serverName: string; target: string; newName: string; windowId?: number }) => void };
 // One entry per subscribing component, kept across its re-renders.
 const events = vi.hoisted(() => ({ subscribers: new Map<object, unknown>() }));
 vi.mock('./useNotificationChannel', async () => {
@@ -17,7 +17,8 @@ vi.mock('./useNotificationChannel', async () => {
     useEffect(() => () => { events.subscribers.delete(key); }, [key]);
   } };
 });
-const emit = (name: keyof Handlers) => { for (const handlers of events.subscribers.values()) (handlers as Handlers)[name]?.(); };
+const emit = (name: 'onTaskStatus' | 'onWorkspaceRefresh' | 'onSessionsUpdated') => { for (const handlers of events.subscribers.values()) (handlers as Handlers)[name]?.(); };
+const rename = (windowId?: number) => { for (const handlers of events.subscribers.values()) (handlers as Handlers).onWindowRenamed?.({ serverName: 'local', target: 's:1', newName: 'new', windowId }); };
 const api = vi.mocked(apiWithStatus);
 beforeEach(() => { api.mockReset(); });
 function View() {
@@ -84,6 +85,20 @@ it('refreshes in response to task and workspace events', async () => {
   await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
   act(() => { emit('onTaskStatus'); emit('onWorkspaceRefresh'); });
   await waitFor(() => expect(api).toHaveBeenCalledTimes(6));
+});
+it('refreshes the catalog when a registered window is renamed', async () => {
+  api.mockResolvedValue({ status: 200, body: [] });
+  render(<WorkspaceCatalogProvider><View /></WorkspaceCatalogProvider>);
+  await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
+  act(() => rename(1));
+  await waitFor(() => expect(api).toHaveBeenCalledTimes(4));
+});
+it('does not refresh the catalog for an unregistered window rename', async () => {
+  api.mockResolvedValue({ status: 200, body: [] });
+  render(<WorkspaceCatalogProvider><View /></WorkspaceCatalogProvider>);
+  await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
+  act(() => rename());
+  expect(api).toHaveBeenCalledTimes(2);
 });
 it('rejects use outside the provider', () => {
   expect(() => renderHook(() => useWorkspaceCatalog())).toThrow('useWorkspaceCatalog must be used within WorkspaceCatalogProvider');

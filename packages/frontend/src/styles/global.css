@@ -1639,3 +1639,15 @@ ul.storage-options:has(> li > .list-row) { box-shadow: none; }
 .key-chip { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--space-1); }
 .key-hints { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
 .key-hints > span { white-space: nowrap; }
+
+.aw-history-action { display: grid; align-items: center; justify-items: end; flex-shrink: 0; }
+.aw-history-time, .aw-history-delete { grid-area: 1 / 1; }
+.aw-history-delete { opacity: 0; }
+.aw-history-row:hover .aw-history-delete,
+.aw-history-row:focus-within .aw-history-delete { opacity: 1; }
+.aw-history-row:hover .aw-history-time,
+.aw-history-row:focus-within .aw-history-time { visibility: hidden; }
+@media (hover: none) {
+  .aw-history-delete { opacity: 1; }
+  .aw-history-time { visibility: hidden; }
+}

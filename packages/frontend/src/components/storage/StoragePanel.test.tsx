@@ -268,6 +268,7 @@ describe('StoragePanel', () => {
       expect(isSelected('a.txt')).toBe(false);
     });
     it('selects with Space twice without opening the search', async () => {
+      localStorage.setItem('azito-hotkeys', JSON.stringify({ 'search.open': { text: 'Space Space' } }));
       const search = vi.fn();
       function Search() { useHotkey({ action: 'search.open', scope: 'global', when: 'not-editable', handler: search }); return null; }
       renderBare(<HotkeyProvider><Search /><StoragePanel projectId={1} /></HotkeyProvider>);
