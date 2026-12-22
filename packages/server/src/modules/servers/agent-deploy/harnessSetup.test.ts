@@ -352,7 +352,7 @@ describe('the hook written by setup.mjs', () => {
       expect(requests[0].url).toBe('/api/webhooks/agent-activity');
       expect(requests[0].auth).toBe('Bearer hook-token');
       expect(JSON.parse(requests[0].body)).toEqual({
-        serverName: 'The Mirano', misaoPaneId: MISAO_PANE, event: 'start', sessionId: '0f8fad5b-d9cb-469f-a165-70867728950e',
+        serverName: 'The Mirano', misaoPaneId: MISAO_PANE, event: 'start', sessionId: '0f8fad5b-d9cb-469f-a165-70867728950e', occurredAtMs: expect.any(Number),
       });
     }
   }, 60_000);

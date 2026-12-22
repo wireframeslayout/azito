@@ -66,6 +66,10 @@ if [[ ! "$HOOK_TIME" =~ ^[0-9]+$ ]]; then
   HOOK_TIME="$(perl -MTime::HiRes -e 'printf "%.0f000", Time::HiRes::time() * 1000000' 2>/dev/null || date +%s000000000)"
 fi
 SESSION_FIELD+=",\"hookTimestamp\":\"$HOOK_TIME\""
+# The same moment in ms, as every hook sends it (see azito-activity.sh); a nanosecond clock reading is 19 digits.
+if [[ "$HOOK_TIME" =~ ^[0-9]{19}$ ]]; then
+  SESSION_FIELD+=",\"occurredAtMs\":${HOOK_TIME:0:13}"
+fi
 
 
 AZITO_URL="${AZITO_URL:-http://localhost:3001}"

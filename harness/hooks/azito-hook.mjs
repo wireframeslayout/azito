@@ -158,7 +158,7 @@ export async function resolveIdentity({ env, serverName, tmux }) {
 }
 
 /** The request body for an identified pane. Key order is the one of the bash `printf` templates (the parity test compares the text). */
-export function buildBody({ serverName, identity, event, sessionId, content, contentDropped, claudeConfigDir, claudeConfigDirExplicit, hookTimestamp }) {
+export function buildBody({ serverName, identity, event, occurredAtMs, sessionId, content, contentDropped, claudeConfigDir, claudeConfigDirExplicit, hookTimestamp }) {
   const head = 'misaoPaneId' in identity
     ? { serverName, misaoPaneId: identity.misaoPaneId, event }
     : {
@@ -170,7 +170,7 @@ export function buildBody({ serverName, identity, event, sessionId, content, con
         event,
         muxPaneRef: identity.muxPaneRef,
       };
-  return JSON.stringify({ ...head, ...(sessionId ? { sessionId } : {}), ...(claudeConfigDir !== undefined ? { claudeConfigDir } : {}), ...(claudeConfigDirExplicit !== undefined ? { claudeConfigDirExplicit } : {}), ...(hookTimestamp !== undefined ? { hookTimestamp } : {}), ...(content !== undefined ? { content } : {}), ...(contentDropped !== undefined ? { contentDropped } : {}) });
+  return JSON.stringify({ ...head, ...(occurredAtMs !== undefined ? { occurredAtMs } : {}), ...(sessionId ? { sessionId } : {}), ...(claudeConfigDir !== undefined ? { claudeConfigDir } : {}), ...(claudeConfigDirExplicit !== undefined ? { claudeConfigDirExplicit } : {}), ...(hookTimestamp !== undefined ? { hookTimestamp } : {}), ...(content !== undefined ? { content } : {}), ...(contentDropped !== undefined ? { contentDropped } : {}) });
 }
 
 /**
@@ -236,14 +236,16 @@ export async function planHook({ args, env, homeDir, stdinText, readFile = (p) =
   if (configDir === '~') configDir = home;
   else if (configDir.startsWith('~/')) configDir = `${home}/${configDir.slice(2)}`;
   else if (!configDir.startsWith('/')) configDir = `${cwd()}/${configDir}`;
-  let body = buildBody({ serverName, identity, event: hookEvent, sessionId, claudeConfigDir: kind === 'session' && platform !== 'win32' ? configDir : undefined, claudeConfigDirExplicit: kind === 'session' && platform !== 'win32' ? Boolean(env.CLAUDE_CONFIG_DIR) : undefined, hookTimestamp: kind === 'session' && platform !== 'win32' ? `${now()}000000` : undefined });
+  // When the hook fired, on this host's clock: the hub tells a signal that happened before another from one that arrived after it.
+  const occurredAtMs = kind === 'subagent' ? undefined : now();
+  let body = buildBody({ serverName, identity, event: hookEvent, occurredAtMs, sessionId, claudeConfigDir: kind === 'session' && platform !== 'win32' ? configDir : undefined, claudeConfigDirExplicit: kind === 'session' && platform !== 'win32' ? Boolean(env.CLAUDE_CONFIG_DIR) : undefined, hookTimestamp: kind === 'session' && platform !== 'win32' ? `${now()}000000` : undefined });
   if (kind === 'question') {
     const { content, contentDropped } = buildQuestionContent(stdinText);
-    const candidate = buildBody({ serverName, identity, event: hookEvent, content, contentDropped });
+    const candidate = buildBody({ serverName, identity, event: hookEvent, occurredAtMs, content, contentDropped });
     // Too large a question is reported as such (the hub logs it and the chat banner says so) instead of being cut silently.
     body = Array.from(candidate).length <= MAX_QUESTION_PAYLOAD_CHARS
       ? candidate
-      : buildBody({ serverName, identity, event: hookEvent, contentDropped: 'too_large' });
+      : buildBody({ serverName, identity, event: hookEvent, occurredAtMs, contentDropped: 'too_large' });
   }
   const route = kind === 'subagent' ? 'agent-subagent' : kind === 'activity' || kind === 'session' ? 'agent-activity' : 'agent-interaction';
   return { url: `${url}/api/webhooks/${route}`, token, body, timeoutMs: DELIVER_TIMEOUT_MS };

@@ -56,10 +56,22 @@ SESSION_ID="$(grep -o '"session_id"[[:space:]]*:[[:space:]]*"[^"]*"' <<< "$STDIN
 if [[ ! "$SESSION_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then
   SESSION_ID=""
 fi
+# When this hook fired (epoch ms of this host's clock), so the hub can tell a signal that happened before another
+# from one that merely arrived after it (hooks post in the background). GNU date has %3N; BSD date prints a literal
+# "3N", so perl is the fallback. With neither, the field is left out and the hub treats the signal as untimed.
+HOOK_AT_MS="$(date +%s%3N 2>/dev/null || true)"
+if [[ ! "$HOOK_AT_MS" =~ ^[0-9]{13,}$ ]]; then
+  HOOK_AT_MS="$(perl -MTime::HiRes -e 'printf "%.0f", Time::HiRes::time() * 1000' 2>/dev/null || true)"
+fi
+TIME_FIELD=""
+if [[ "$HOOK_AT_MS" =~ ^[0-9]{13,}$ ]]; then
+  TIME_FIELD=",\"occurredAtMs\":$HOOK_AT_MS"
+fi
 SESSION_FIELD=""
 if [[ -n "$SESSION_ID" ]]; then
   SESSION_FIELD="$(printf ',"sessionId":"%s"' "$SESSION_ID")"
 fi
+SESSION_FIELD+="$TIME_FIELD"
 
 AZITO_URL="${AZITO_URL:-http://localhost:3001}"
 AZITO_WEBHOOK_TOKEN="${AZITO_WEBHOOK_TOKEN:-}"
