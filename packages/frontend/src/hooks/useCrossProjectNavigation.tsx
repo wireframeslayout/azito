@@ -35,7 +35,7 @@ export function CrossProjectNavigationProvider({ children }: { children: React.R
     const target = current.current;
     const match = matchWorkspacePath(target.location.pathname);
     if (match && Number(match.id) === item.projectId) {
-      if (item.type === 'task') target.onOpenTask?.(item.taskId); else target.onOpenInTerminal?.(item.req);
+      if (item.type === 'task') target.onOpenTask?.(item.taskId, item.projectId); else target.onOpenInTerminal?.(item.req);
       return;
     }
     pending.current = item;
@@ -70,7 +70,7 @@ export function CrossProjectNavigationProvider({ children }: { children: React.R
     const item = pending.current;
     const match = matchWorkspacePath(location.pathname);
     if (!item || !match || Number(match.id) !== item.projectId) return;
-    if (item.type === 'task' && onOpenTask) { clear(); onOpenTask(item.taskId); }
+    if (item.type === 'task' && onOpenTask) { clear(); onOpenTask(item.taskId, item.projectId); }
     if (item.type === 'terminal' && onOpenInTerminal) { clear(); onOpenInTerminal(item.req); }
   }, [location.pathname, onOpenTask, onOpenInTerminal, clear]);
   return <Context.Provider value={{ openTask, openTaskInProject, openTerminal }}>{children}</Context.Provider>;

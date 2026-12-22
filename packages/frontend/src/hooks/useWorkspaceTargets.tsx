@@ -5,8 +5,9 @@ import type { TerminalOpenTarget } from '../lib/terminalTargetOpen';
 interface WorkspaceTargetsContextValue {
   onOpenInTerminal: ((req: TerminalOpenTarget) => void) | null;
   setOnOpenInTerminal: (cb: ((req: TerminalOpenTarget) => void) | null) => void;
-  onOpenTask: ((taskId: number) => void) | null;
-  setOnOpenTask: (cb: ((taskId: number) => void) | null) => void;
+  /** `projectId` is the task's project when the caller knows it; the task may not be in any loaded list yet. */
+  onOpenTask: ((taskId: number, projectId?: number) => void) | null;
+  setOnOpenTask: (cb: ((taskId: number, projectId?: number) => void) | null) => void;
   activeTabId: string | null;
   setActiveTabId: (id: string | null) => void;
   focusedTarget: string | null;
@@ -36,7 +37,7 @@ export { windowKey as activityKey };
 
 export function WorkspaceTargetsProvider({ children }: { children: React.ReactNode }) {
   const [onOpenInTerminal, setOnOpenInTerminal] = useState<((req: TerminalOpenTarget) => void) | null>(null);
-  const [onOpenTask, setOnOpenTask] = useState<((taskId: number) => void) | null>(null);
+  const [onOpenTask, setOnOpenTask] = useState<((taskId: number, projectId?: number) => void) | null>(null);
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
   const [focusedTarget, setFocusedTarget] = useState<string | null>(null);
   const [onOpenTabSwitcher, setOnOpenTabSwitcher] = useState<(() => void) | null>(null);
@@ -45,7 +46,7 @@ export function WorkspaceTargetsProvider({ children }: { children: React.ReactNo
     setOnOpenInTerminal(() => cb);
   }, []);
 
-  const setOnOpenTaskCb = useCallback((cb: ((taskId: number) => void) | null) => {
+  const setOnOpenTaskCb = useCallback((cb: ((taskId: number, projectId?: number) => void) | null) => {
     setOnOpenTask(() => cb);
   }, []);
 

@@ -23,12 +23,12 @@ beforeEach(() => { vi.clearAllMocks(); mocks.tasks = []; mocks.registered = true
 it('opens a known task in the current project without fetching', () => {
   mocks.tasks = [{ id: 1, projectId: 1 }]; render(<App path="/workspace/1" />);
   fireEvent.click(screen.getByRole('button', { name: 'Task' }));
-  expect(mocks.task).toHaveBeenCalledWith(1); expect(apiWithStatus).not.toHaveBeenCalled();
+  expect(mocks.task).toHaveBeenCalledWith(1, 1); expect(apiWithStatus).not.toHaveBeenCalled();
 });
 it('opens an explicitly targeted task and terminal after navigation from a global page', async () => {
   mocks.tasks = [{ id: 1, projectId: 1 }]; render(<App path="/settings" />);
   fireEvent.click(screen.getByRole('button', { name: 'Explicit' }));
-  await waitFor(() => expect(mocks.task).toHaveBeenCalledWith(1));
+  await waitFor(() => expect(mocks.task).toHaveBeenCalledWith(1, 2));
   fireEvent.click(screen.getByRole('button', { name: 'Terminal' }));
   expect(mocks.terminal).toHaveBeenCalledWith({ serverName: 'local', target: 'a' });
 });
@@ -36,7 +36,7 @@ it('resolves an unknown task via API and reports failures', async () => {
   vi.mocked(apiWithStatus).mockResolvedValueOnce({ status: 200, body: { projectId: 2 } }).mockResolvedValueOnce({ status: 404, body: {} });
   render(<App path="/settings" />);
   fireEvent.click(screen.getByRole('button', { name: 'Task' }));
-  await waitFor(() => expect(mocks.task).toHaveBeenCalledWith(1));
+  await waitFor(() => expect(mocks.task).toHaveBeenCalledWith(1, 2));
   fireEvent.click(screen.getByRole('button', { name: 'Task' }));
   await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith('navigation.taskOpenFailed'));
 });
@@ -60,7 +60,7 @@ it('uses the latest route when an asynchronous task lookup completes', async () 
   fireEvent.click(screen.getByRole('button', { name: 'Task' }));
   fireEvent.click(screen.getByRole('button', { name: 'Move' }));
   await act(async () => finish({ status: 200, body: { projectId: 1 } }));
-  await waitFor(() => expect(mocks.task).toHaveBeenCalledWith(1));
+  await waitFor(() => expect(mocks.task).toHaveBeenCalledWith(1, 1));
   expect(screen.getByLabelText('path')).toHaveTextContent('/workspace/1');
   fireEvent.click(screen.getByRole('button', { name: 'Direct' }));
   expect(mocks.task).toHaveBeenCalledWith(3);
@@ -89,4 +89,15 @@ it('replaces a pending task with a terminal', () => {
   rerender(<App path="/settings" />);
   expect(mocks.terminal).toHaveBeenCalledWith({ serverName: 'local', target: 'a' });
   expect(mocks.task).not.toHaveBeenCalled();
+});
+
+it('hands the looked-up project to the workspace for a task that is in no list yet', async () => {
+  mocks.registered = false;
+  vi.mocked(apiWithStatus).mockResolvedValueOnce({ status: 200, body: { projectId: 2 } });
+  const { rerender } = render(<App path="/workspace/1" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Task' }));
+  await waitFor(() => expect(screen.getByLabelText('path')).toHaveTextContent('/workspace/2'));
+  mocks.registered = true;
+  rerender(<App path="/workspace/1" />);
+  expect(mocks.task).toHaveBeenCalledWith(1, 2);
 });
