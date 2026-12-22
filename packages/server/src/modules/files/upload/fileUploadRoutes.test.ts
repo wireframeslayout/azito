@@ -64,7 +64,10 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await app.close();
+  // An answer can arrive before the server has read the end of the body: closing at that moment would wait for the client's keep-alive.
+  const closed = app.close();
+  app.server.closeAllConnections();
+  await closed;
   rmSync(base, { recursive: true, force: true });
 });
 
