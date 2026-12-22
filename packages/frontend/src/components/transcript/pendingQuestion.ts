@@ -53,12 +53,14 @@ export interface CardSelection {
 /**
  * 会話に出すカードを決める。オープン中の質問のうち答えられる形のもの（サーバーの判定）を優先し、無ければ送信直後の据え置き
  * （会話の記録に新しいエントリが届くまで、送信後の姿を残し、失敗の理由も読めるようにする）。ただし、再送できる失敗（画面を読めない・表示が変わった）の据え置きは、
- * いまの質問が端末への誘導になったとき（読めない状態が続いた・複数の質問に替わったなど）は出さない: 再送しても答えられないカードで、誘導を隠さないため。
+ * 質問がいまも出ているのに答えられる画面が無いとき（端末への誘導になった・内容も画面も無くバナーだけになった）は出さない: 再送しても答えられないカードで、
+ * 誘導やバナーを隠さないため。質問が閉じたあと（`pendingInteraction` が偽）の送信結果の表示とは区別する。
  */
-export function selectCard(pendingQuestion: PendingQuestion | null, submission: AnswerSubmission | null, entryCount: number): CardSelection {
+export function selectCard(pendingQuestion: PendingQuestion | null, pendingInteraction: boolean, submission: AnswerSubmission | null, entryCount: number): CardSelection {
   const live = answerableCardQuestion(pendingQuestion);
   const terminalQuestion = live === null && pendingQuestion !== null ? pendingQuestion : null;
-  const lingers = submission !== null && entryCount <= submission.entryCount && !(terminalQuestion !== null && canRetryAnswer(submission));
+  const stillAsking = terminalQuestion !== null || (live === null && pendingInteraction);
+  const lingers = submission !== null && entryCount <= submission.entryCount && !(stillAsking && canRetryAnswer(submission));
   return { card: live ?? (lingers ? submission : null), terminalQuestion };
 }
 

@@ -5,7 +5,7 @@ import { parseWindowTarget } from '../operations/AgentActivityMonitor';
 import { asPaneHandle } from '@azito/shared';
 import type { PaneHandleResolver } from '../operations/PaneHandleResolver';
 import { contentBlocker, MAX_DIGIT_KEY_OPTIONS, type DigitKeyBlocker, type InteractionContent, type InteractionContentIssue } from './interactionContent';
-import type { PickerScreen } from './pickerScreen';
+import { pickerBlocker, type PickerScreen } from './pickerScreen';
 
 /** How many closed question IDs are remembered, so a transcript that still shows a closed question open does not bring it back. */
 const RECENTLY_CLOSED_LIMIT = 64;
@@ -215,10 +215,7 @@ function questionBlocker(state: PendingState): DigitKeyBlocker | null {
   if (vetoed) return vetoed;
   const { screen } = state;
   if (!screen) return 'screen_unreadable';
-  if (screen.shape === 'cursor_on_added_item') return 'cursor_on_free_input';
-  if (screen.shape === 'multiple_questions' || screen.shape === 'multi_select') return screen.shape;
-  if (screen.shape === 'unrecognized') return 'screen_unreadable';
-  return screen.options.length > MAX_DIGIT_KEY_OPTIONS ? 'option_count' : null;
+  return pickerBlocker(screen);
 }
 
 /**
@@ -482,6 +479,8 @@ export class InteractionMonitor {
    * - `paneIndex` must be the pane the signal fired from (a question whose pane is unknown is not claimable). The client names its own send target,
    *   and in a multi-pane window that need not be the pane holding the picker — a digit
    *   delivered elsewhere is typed into whatever is running there.
+   * - the question must be the one whose screen the caller checked (`generation`, taken when the check started): a question that opened since
+   *   (with or without an ID; two questions without one cannot be told apart by ID) is another generation and is not taken.
    * - the question must still be one a single digit can answer (`questionBlocker` is null; a picker not read yet is left to the check of the
    *   screen that follows) and `optionNumber` must be a digit key. The read route tells the client the same verdict, but a client is free to
    *   ignore it. Which options exist is decided by the picker on the screen when the key is sent.
@@ -491,8 +490,9 @@ export class InteractionMonitor {
    * agent's prompt. Everything that can reject the answer is checked before the state is
    * cleared, so a rejected claim never costs the pending question.
    */
-  claimPendingAnswer(windowId: number, claim: PendingAnswerClaim): PendingAnswerTicket | null {
+  claimPendingAnswer(windowId: number, claim: PendingAnswerClaim, generation: number): PendingAnswerTicket | null {
     const state = this.claimableState(windowId, claim);
+    if (state?.generation !== generation) return null;
     if (!state) return null;
     const siblingIds = state.siblingIds;
     const taken = siblingIds.flatMap((id): Array<[number, PendingState]> => {

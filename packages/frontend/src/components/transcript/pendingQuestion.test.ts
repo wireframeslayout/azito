@@ -80,22 +80,31 @@ describe('selectCard', () => {
   const terminalOnly = makePending({ answerable: false, terminalOnlyReason: 'screen_unreadable', screen: undefined });
 
   it('shows the live card for a question that can be answered, whatever was sent before', () => {
-    expect(selectCard(makePending(), submissionOf(), 5).card).toMatchObject({ fingerprint: 'f'.repeat(64), questionKey: 'toolu_01ABC' });
+    expect(selectCard(makePending(), true, submissionOf(), 5).card).toMatchObject({ fingerprint: 'f'.repeat(64), questionKey: 'toolu_01ABC' });
   });
 
   it('keeps the card of what was sent while the log has not moved on and the question is gone, and drops it once an entry arrived', () => {
-    expect(selectCard(null, submissionOf({ phase: 'sent', confirmBy: 1 } as Partial<AnswerSubmission>), 5).card).not.toBeNull();
-    expect(selectCard(null, submissionOf({ phase: 'sent', confirmBy: 1 } as Partial<AnswerSubmission>), 6).card).toBeNull();
+    expect(selectCard(null, false, submissionOf({ phase: 'sent', confirmBy: 1 } as Partial<AnswerSubmission>), 5).card).not.toBeNull();
+    expect(selectCard(null, false, submissionOf({ phase: 'sent', confirmBy: 1 } as Partial<AnswerSubmission>), 6).card).toBeNull();
   });
 
   it('shows the terminal guidance instead of a failed card that can be sent again, when the question now is one that cannot be answered from the chat (the screen stayed unreadable)', () => {
-    const selection = selectCard(terminalOnly, submissionOf(), 5);
+    const selection = selectCard(terminalOnly, true, submissionOf(), 5);
     expect(selection.card).toBeNull();
     expect(selection.terminalQuestion).toBe(terminalOnly);
-    expect(selectCard(terminalOnly, submissionOf({ reason: 'screenChanged' } as Partial<AnswerSubmission>), 5).card).toBeNull();
+    expect(selectCard(terminalOnly, true, submissionOf({ reason: 'screenChanged' } as Partial<AnswerSubmission>), 5).card).toBeNull();
   });
 
   it('still keeps a failure that cannot be sent again (it may have been sent) in front of the terminal guidance', () => {
-    expect(selectCard(terminalOnly, submissionOf({ reason: 'request' } as Partial<AnswerSubmission>), 5).card).not.toBeNull();
+    expect(selectCard(terminalOnly, true, submissionOf({ reason: 'request' } as Partial<AnswerSubmission>), 5).card).not.toBeNull();
+  });
+
+  it('does not show a failed card that can be sent again while a question is still asked and no screen can answer it (the hub has neither content nor a readable screen)', () => {
+    const retryable = submissionOf();
+    expect(selectCard(null, true, retryable, 5).card).toBeNull();
+    expect(selectCard(null, true, submissionOf({ reason: 'screenChanged' } as Partial<AnswerSubmission>), 5).card).toBeNull();
+    expect(selectCard(null, true, submissionOf({ reason: 'request' } as Partial<AnswerSubmission>), 5).card).not.toBeNull();
+    // 質問が閉じたあと（pendingInteraction が偽）は、送信結果の表示を据え置く。
+    expect(selectCard(null, false, retryable, 5).card).not.toBeNull();
   });
 });

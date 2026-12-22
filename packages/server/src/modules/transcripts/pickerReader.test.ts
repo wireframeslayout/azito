@@ -240,4 +240,26 @@ describe('readQuestionPicker shapes', () => {
     const currentWithoutRule = ['Which color?', '', '❯ 1. Red', '  2. Blue', '  3. Type something.', RULE, '  4. Chat about this', '', HINT].join('\n');
     expect(readQuestionPicker(`${old}\n\n${currentWithoutRule}`)).toBeNull();
   });
+
+  it('is not readable when the words "Esc to cancel" are only part of a question line drawn above the picker (they are not a key hint line)', () => {
+    const screen = [RULE, ' ☐ Actual', '', 'Delete temporary files? Esc to cancel', RULE, 'separator', RULE, ' ☐ Fake', '', 'Proceed?', '', '❯ 1. Yes', '  2. No', '  3. Type something.', RULE, '  4. Chat about this', '', HINT].join('\n');
+    expect(readQuestionPicker(screen)).toBeNull();
+    expect(readQuestionPicker(screen.replace('Delete temporary files?', 'Delete production backups?'))).toBeNull();
+    expect(readQuestionPicker(screen.replace('Delete temporary files? Esc to cancel', 'Esc to cancel'))).toBeNull();
+  });
+
+  it('takes an earlier picker as finished when a whole key hint line follows it, also one wrapped over lines or the one of several questions', () => {
+    const current = pickerScreen(['何個にしますか？'], { options: [['一つ'], ['二つ']] });
+    const wrapped = pickerScreen(['どれを選びますか？'], { options: [['赤'], ['青']] }).replace(HINT, 'Enter to select · ↑/↓ to\nnavigate · Esc to cancel');
+    const multi = pickerScreen(['どれを選びますか？'], { options: [['赤'], ['青']] }).replace(HINT, 'Enter to select · Tab/Arrow keys to navigate · Esc to cancel');
+    for (const old of [wrapped, multi]) expect(read(`${old}\n\n${current}`).question).toBe('何個にしますか？');
+  });
+
+  it('does not answer a picker whose cursor mark is on no row, on several rows, or on a row Claude Code adds', () => {
+    const base = pickerScreen(['Which?'], colors);
+    expect(read(base).shape).toBe('single_select');
+    expect(read(base.replace('❯ 1. Red', '  1. Red')).shape).toBe('unrecognized');
+    expect(read(base.replace('  2. Blue', '❯ 2. Blue')).shape).toBe('unrecognized');
+    expect(read(base.replace('❯ 1. Red', '  1. Red').replace('  3. Type something.', '❯ 3. Type something.')).shape).toBe('cursor_on_added_item');
+  });
 });

@@ -127,7 +127,7 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
   // 内容が無く pendingInteraction だけが立っている場合は、理由つきのバナーへ倒す。
   // 送ったあとは、会話の記録に新しいエントリが 1 件でも届くまで（端末が進んだ証拠が出るまで）、送信後の姿でカードを据え置く
   // （質問が閉じても失敗の理由も読めるようにするため。再送できる失敗の据え置きは、いまの質問が端末への誘導なら出さない）。
-  const { card: cardQuestion, terminalQuestion } = selectCard(pendingQuestion, submission, entries.length);
+  const { card: cardQuestion, terminalQuestion } = selectCard(pendingQuestion, pendingInteraction, submission, entries.length);
 
   const hostUnavailable = hostUnavailableReason(error ?? undefined);
 

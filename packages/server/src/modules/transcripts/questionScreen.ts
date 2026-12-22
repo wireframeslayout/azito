@@ -120,3 +120,19 @@ export function splitAtKeyHint(output: string): { above: string[]; hint: string[
   }
   return null;
 }
+
+/**
+ * Whether `lines` hold a whole key hint drawn as its own line(s): a run of consecutive non-blank lines that, once wraps are folded, starts with
+ * `Enter to select` and ends with `Esc to cancel` (a narrow pane can break it over several lines). The words `Esc to cancel` inside some other
+ * line (a question's own text) are not a hint.
+ */
+export function hasKeyHintLine(lines: string[]): boolean {
+  const filled = lines.filter((line) => line.trim() !== '');
+  return filled.some((_, start) => {
+    for (let count = 1; count <= WRAPPED_HINT_LOOKBACK_LINES && start + count <= filled.length; count += 1) {
+      const text = flatten(filled.slice(start, start + count));
+      if (text.startsWith('enter to select') && endsWithFullHint(text)) return true;
+    }
+    return false;
+  });
+}

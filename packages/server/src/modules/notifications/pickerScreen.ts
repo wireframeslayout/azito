@@ -1,3 +1,5 @@
+import { MAX_DIGIT_KEY_OPTIONS, type DigitKeyBlocker } from './interactionContent';
+
 /**
  * The AskUserQuestion picker as the pane draws it, read from the screen (`transcripts/pickerReader.ts`). The screen is what the user sees and what
  * a digit key acts on, so the chat shows this and sends a number from it: the number and the option it names are the same thing by construction.
@@ -39,4 +41,16 @@ export type PickerScreenView = Omit<PickerScreen, 'shape'>;
 
 export function pickerScreenView({ header, question, options, fingerprint }: PickerScreen): PickerScreenView {
   return { header, question, options, fingerprint };
+}
+
+/**
+ * Why a digit key cannot answer the picker the screen shows (null when it can): the one rule for "a plain single-select picker with at most
+ * `MAX_DIGIT_KEY_OPTIONS` options and the cursor on one of them". The periodic look (`InteractionMonitor`) and the check just before a key is
+ * sent (`WindowInputService.verifyAnswerScreen`) both use it, so the card is never offered for what the send would refuse.
+ */
+export function pickerBlocker(screen: PickerScreen): DigitKeyBlocker | null {
+  if (screen.shape === 'cursor_on_added_item') return 'cursor_on_free_input';
+  if (screen.shape === 'multiple_questions' || screen.shape === 'multi_select') return screen.shape;
+  if (screen.shape === 'unrecognized') return 'screen_unreadable';
+  return screen.options.length > MAX_DIGIT_KEY_OPTIONS ? 'option_count' : null;
 }

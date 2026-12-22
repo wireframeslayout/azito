@@ -1448,7 +1448,7 @@ describe('POST /api/transcripts/window-signal', () => {
     });
     expect(res.statusCode).toBe(200);
     expect(resolvePaneIndex).toHaveBeenCalledWith(42, PANE_ID_WINDOW);
-    expect(claimPendingAnswer).toHaveBeenCalledWith(42, { toolUseId: TOOL_USE_ID, optionNumber: 3, paneIndex: 2 });
+    expect(claimPendingAnswer).toHaveBeenCalledWith(42, { toolUseId: TOOL_USE_ID, optionNumber: 3, paneIndex: 2 }, 5);
     expect(sendAnswerKey).toHaveBeenCalledWith(42, PANE_ID_WINDOW, '3');
     await app.close();
   });
@@ -1478,7 +1478,7 @@ describe('POST /api/transcripts/window-signal', () => {
     const app = buildApp([buildClaudeSource()], {}, { windowInputService: { sendAnswerKey }, interactionMonitor: { isAnswerClaimable: () => true, getPendingSnapshot: () => snapshot(), claimPendingAnswer } });
     const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: { windowId: 42, paneId: PANE_ID_WINDOW, action: 'answer', key: '2', fingerprint: FINGERPRINT } });
     expect(res.statusCode).toBe(200);
-    expect(claimPendingAnswer).toHaveBeenCalledWith(42, { toolUseId: undefined, optionNumber: 2, paneIndex: 0 });
+    expect(claimPendingAnswer).toHaveBeenCalledWith(42, { toolUseId: undefined, optionNumber: 2, paneIndex: 0 }, 5);
     expect(sendAnswerKey).toHaveBeenCalledWith(42, PANE_ID_WINDOW, '2');
     await app.close();
   });
@@ -1499,6 +1499,18 @@ describe('POST /api/transcripts/window-signal', () => {
     const app = buildApp([buildClaudeSource()], {}, { interactionMonitor: { isAnswerClaimable: () => true, getPendingSnapshot: answerSnapshot, claimPendingAnswer: () => ticket(), notePickerSeen } });
     await app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: answerPayload });
     expect(notePickerSeen).toHaveBeenCalledWith(42, { generation: 5, paneIndex: 0 });
+    await app.close();
+  });
+
+  it('sends nothing and answers 409 question_not_current when another question opened while the screen was checked (the generation no longer matches)', async () => {
+    const claimPendingAnswer = vi.fn(() => ticket());
+    const sendAnswerKey = vi.fn(async () => 'ok' as const);
+    const app = buildApp([buildClaudeSource()], {}, { windowInputService: { sendAnswerKey }, interactionMonitor: { isAnswerClaimable: () => true, getPendingSnapshot: answerSnapshot, claimPendingAnswer, notePickerSeen: () => false } });
+    const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: { windowId: 42, paneId: PANE_ID_WINDOW, action: 'answer', key: '1', fingerprint: FINGERPRINT } });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ error: 'question_not_current' });
+    expect(claimPendingAnswer).not.toHaveBeenCalled();
+    expect(sendAnswerKey).not.toHaveBeenCalled();
     await app.close();
   });
 
@@ -1747,7 +1759,7 @@ describe('window routes: pane handle format follows the window mux kind', () => 
     const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: { windowId: 42, paneId: MISAO_PANE, action: 'answer', key: '2', toolUseId: 'toolu_01ABC', fingerprint: FINGERPRINT } });
     expect(res.statusCode).toBe(200);
     expect(resolvePaneIndex).toHaveBeenCalledWith(42, MISAO_PANE);
-    expect(claimPendingAnswer).toHaveBeenCalledWith(42, { toolUseId: 'toolu_01ABC', optionNumber: 2, paneIndex: 2 });
+    expect(claimPendingAnswer).toHaveBeenCalledWith(42, { toolUseId: 'toolu_01ABC', optionNumber: 2, paneIndex: 2 }, 5);
     expect(sendAnswerKey).toHaveBeenCalledWith(42, MISAO_PANE, '2');
     await app.close();
   });

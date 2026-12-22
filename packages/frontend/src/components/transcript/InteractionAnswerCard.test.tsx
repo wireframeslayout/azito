@@ -52,7 +52,7 @@ interface HarnessProps {
 function Harness({ live = true, entryCount = 0, onOpenTerminal, withId = true, polled }: HarnessProps) {
   const [pending, setPending] = useState<PendingQuestion>(pendingOf(seasonScreen, withId ? TOOL_USE_ID : null));
   const { submission, submit } = useAnswerSubmission(7, '%3', setPending);
-  const { card } = selectCard(live ? pending : null, submission, entryCount);
+  const { card } = selectCard(live ? pending : null, live, submission, entryCount);
   if (card === null) return null;
   return (
     <>

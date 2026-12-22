@@ -20,7 +20,7 @@ export interface AnswerRequest {
 }
 
 /**
- * チャットからの回答（window-signal の action: 'answer'）。クレームの検証 → 送る直前の画面確認 → 質問の確保 → 数字キー送出。
+ * チャットからの回答（window-signal の action: 'answer'）。クレームの検証 → 送る直前の画面確認 → 質問の確保 → 数字キー送出。確保は、画面の確認を始めた時点の質問（世代）にだけ当てはまる（確認の間に別の質問が開いたら 409 `question_not_current`、何も送らない）。
  *
  * 画面の確認は「いまのピッカーの指紋が、送り手の見ていたものと完全に一致する」こと（`WindowInputService.verifyAnswerScreen`）。一致しなければ番号は送らず、
  * 読み直した内容を添えて 409 `question_screen_changed`（送り手は表示を差し替えて選び直させる）。画面を読めない・判断できない・まだ一度もピッカーを
@@ -60,9 +60,10 @@ export async function answerQuestion(reply: FastifyReply, deps: AnswerQuestionDe
     if (closed === 'not_seen') return reply.status(503).send({ error: 'question_screen_unreadable' });
     return reply.status(409).send({ error: 'question_screen_gone' });
   }
-  interactionMonitor.notePickerSeen(windowId, observed);
+  // 確認の間に別の質問（ID の無いものも含む）が開いていたら、その質問を消費せず、何も送らない。
+  if (!interactionMonitor.notePickerSeen(windowId, observed)) return reply.status(409).send({ error: 'question_not_current' });
 
-  const ticket = interactionMonitor.claimPendingAnswer(windowId, claim);
+  const ticket = interactionMonitor.claimPendingAnswer(windowId, claim, generation);
   if (!ticket) return reply.status(409).send({ error: 'question_not_current' });
   let result: 'ok' | 'window_not_found';
   try {

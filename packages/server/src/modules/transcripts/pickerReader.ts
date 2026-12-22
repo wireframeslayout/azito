@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { PickerOption, PickerScreen, PickerShape } from '../notifications/pickerScreen';
-import { splitAtKeyHint } from './questionScreen';
+import { hasKeyHintLine, splitAtKeyHint } from './questionScreen';
 import { displayWidth, joinDrawnLines } from './screenWrap';
 
 /**
@@ -58,20 +58,21 @@ interface PickerBody {
 }
 
 /**
- * Whether the rule at `earlier` has a header right under it and no key hint between it and the rule at `start`: a picker's top, left unfinished
- * above the one read. A finished earlier picker (scrollback) ends with its own hint; without one, the question's own text could be drawn like a
- * picker's top and the real start of the range cannot be told.
+ * Whether the rule at `earlier` has a header right under it and no whole key hint line between it and the rule at `start`: a picker's top, left
+ * unfinished above the one read. A finished earlier picker (scrollback) has its own hint line; without one, the question's own text could be drawn
+ * like a picker's top and the real start of the range cannot be told. The hint must be a line of its own (`hasKeyHintLine`): the words
+ * `Esc to cancel` inside the question's text do not count.
  */
 function opensWithoutClosing(above: string[], earlier: number, start: number): boolean {
   const between = above.slice(earlier + 1, start);
   const first = between.find((line) => line.trim() !== '');
   if (first === undefined || !HEADER_LINE_RE.test(first)) return false;
-  return !between.join(' ').replace(/\s+/g, ' ').toLowerCase().includes('esc to cancel');
+  return !hasKeyHintLine(between);
 }
 
 /**
  * The picker that opens at the last top rule above the key hint. Null when no such rule is found, or when the range cannot be fixed: a second
- * header mark, or a rule beyond the one the last added item has, or an earlier rule with a header right under it and no key hint after it (the
+ * header mark, or a rule beyond the one the last added item has, or an earlier rule with a header right under it and no key hint line after it (the
  * question's own text could be drawn like a picker's top).
  */
 function pickerBody(above: string[], hint: string[]): PickerBody | null {
@@ -133,28 +134,32 @@ interface ShapeInput {
   hint: string[];
   selectable: PickerOption[];
   hasBothItems: boolean;
-  /** The cursor is on an item Claude Code adds (a free-input row), not on one of the options. */
-  cursorOnAddedItem: boolean;
+  /** The number of every row that carries the cursor mark. */
+  cursorNumbers: number[];
 }
 
 /**
  * What kind of picker it is. Only the shape of the fixtures counts as `single_select`: a lone header, rows without check boxes, and both items
- * Claude Code adds, with the cursor on one of the options (on a free-input row a digit key is typed into the input, not taken as a choice, so that
- * is `cursor_on_added_item`). A header with arrows or several marks, or the key hint of several questions, is a multi-question picker (tabs and a Submit step). Anything else that parsed is
+ * Claude Code adds, with the cursor mark on exactly one row and that row an option (on a free-input row a digit key is typed into the input, not taken as a
+ * choice, so that is `cursor_on_added_item`; no mark or several marks is `unrecognized`: where a digit goes cannot be told). A header with arrows or several marks, or the key hint of several questions, is a multi-question picker (tabs and a Submit step). Anything else that parsed is
  * `unrecognized`: its digits are not known to answer it, so it is not answered from the chat.
  */
-function pickerShape({ headerLine, hint, selectable, hasBothItems, cursorOnAddedItem }: ShapeInput): PickerShape {
+function pickerShape({ headerLine, hint, selectable, hasBothItems, cursorNumbers }: ShapeInput): PickerShape {
   const header = headerLine.trim();
   if (/[←→]/u.test(header) || (header.match(HEADER_MARK_RE)?.length ?? 0) > 1 || MULTI_QUESTION_HINT_RE.test(hint.join(' '))) return 'multiple_questions';
   if (selectable.some((option) => CHECK_BOX_LABEL_RE.test(option.label))) return 'multi_select';
   if (!/^☐\s+\S/u.test(header) || !hasBothItems) return 'unrecognized';
-  return cursorOnAddedItem ? 'cursor_on_added_item' : 'single_select';
+  // 答えられるのは、カーソルの印がちょうど 1 つあり、それが選択肢の行にあるときだけ（印が無い・複数ある画面では、数字がどこへ入るか分からない）。
+  if (cursorNumbers.length !== 1) return 'unrecognized';
+  return cursorNumbers[0] > selectable.length ? 'cursor_on_added_item' : 'single_select';
 }
 
-/** The number of the option row the cursor mark is on, or null when no row has it. */
-function cursorOptionNumber(optionLines: string[]): number | null {
-  const mark = optionLines.map((line) => CURSOR_ROW_RE.exec(line)?.[1]).find((found) => found !== undefined);
-  return mark === undefined ? null : parseInt(mark, 10);
+/** The numbers of the option rows that carry the cursor mark (one when the picker is drawn as expected). */
+function cursorOptionNumbers(optionLines: string[]): number[] {
+  return optionLines.flatMap((line) => {
+    const mark = CURSOR_ROW_RE.exec(line)?.[1];
+    return mark === undefined ? [] : [parseInt(mark, 10)];
+  });
 }
 
 /** The index of the line holding option 1 (the question text is above it, and holds no option row), or -1. */
@@ -176,12 +181,11 @@ export function readQuestionPicker(screen: string): PickerScreen | null {
   if (questionLines.length === 0 || !options) return null;
   const { selectable, hasBothItems } = splitAddedItems(options);
   if (selectable.length === 0) return null;
-  const cursor = cursorOptionNumber(optionLines);
   return {
     header: body.headerLine.trim().replace(/^[←\s]*[☐☒☑✔✓]\s*/u, ''),
     question: joinDrawnLines(questionLines, body.columns),
     options: selectable,
-    shape: pickerShape({ headerLine: body.headerLine, hint: split.hint, selectable, hasBothItems, cursorOnAddedItem: cursor !== null && cursor > selectable.length }),
+    shape: pickerShape({ headerLine: body.headerLine, hint: split.hint, selectable, hasBothItems, cursorNumbers: cursorOptionNumbers(optionLines) }),
     fingerprint: pickerFingerprint(body.drawn),
   };
 }

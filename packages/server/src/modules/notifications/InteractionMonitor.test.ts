@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { InteractionMonitor, UNREADABLE_LOOKS_LIMIT, type InteractionSignal } from './InteractionMonitor';
+import { InteractionMonitor, UNREADABLE_LOOKS_LIMIT, type InteractionSignal, type PendingAnswerClaim } from './InteractionMonitor';
 import type { PickerScreen } from './pickerScreen';
 import type { IWindowRepository, Window } from '../windows/Window';
 
@@ -61,6 +61,8 @@ describe('InteractionMonitor', () => {
     if (!snapshot) throw new Error('no question is open');
     return snapshot.generation;
   };
+  /** Claims the question the window holds now (the caller checked its screen just before); a window with none is claimed with a generation that matches nothing. */
+  const claimNow = (windowId: number, claim: PendingAnswerClaim) => monitor.claimPendingAnswer(windowId, claim, monitor.getPendingSnapshot(windowId)?.generation ?? -1);
   const observedNow = (paneIndex = 1): { generation: number; paneIndex: number } => ({ generation: generationOf(), paneIndex });
 
   beforeEach(() => {
@@ -331,7 +333,7 @@ describe('InteractionMonitor', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0, content, toolUseId: 'toolu_A' }));
       monitor.recordSignal(makeSignal({ timestamp: T0 + 5, content, toolUseId: 'toolu_A' }));
       expect(monitor.getPendingSnapshot(1)).toMatchObject({ openedAt: T0, toolUseId: 'toolu_A' });
-      expect(monitor.claimPendingAnswer(1, { toolUseId: 'toolu_A', optionNumber: 1, paneIndex: 1 })).not.toBeNull();
+      expect(claimNow(1, { toolUseId: 'toolu_A', optionNumber: 1, paneIndex: 1 })).not.toBeNull();
     });
 
     it('別の ID の質問は openedAt ごと置き換える', () => {
@@ -490,8 +492,8 @@ describe('InteractionMonitor', () => {
 
     it('content 付き pending を1回だけ消費できる', () => {
       open();
-      expect(monitor.claimPendingAnswer(1, claimFor(ID))).not.toBeNull();
-      expect(monitor.claimPendingAnswer(1, claimFor(ID))).toBeNull();
+      expect(claimNow(1, claimFor(ID))).not.toBeNull();
+      expect(claimNow(1, claimFor(ID))).toBeNull();
       expect(monitor.getPendingSnapshot(1) !== undefined).toBe(false);
     });
 
@@ -499,17 +501,17 @@ describe('InteractionMonitor', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0 }));
       expect(monitor.isAnswerClaimable(1, { optionNumber: 1, paneIndex: 1 })).toBe(true);
       monitor.applyScreenProbe(1, generationOf(), { kind: 'shown', screen: pickerOf({ shape: 'multi_select' }) });
-      expect(monitor.claimPendingAnswer(1, { optionNumber: 1, paneIndex: 1 })).toBeNull();
+      expect(claimNow(1, { optionNumber: 1, paneIndex: 1 })).toBeNull();
       expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
     });
 
     it('ID の無い質問（古いフック）は ID なしの claim で答えられ、ID を名指す claim は通らない。ID のある質問に ID なしの claim は通らない', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0, content }));
-      expect(monitor.claimPendingAnswer(1, claimFor(ID))).toBeNull();
-      expect(monitor.claimPendingAnswer(1, claimFor(''))).toBeNull();
-      expect(monitor.claimPendingAnswer(1, { optionNumber: 1, paneIndex: 1 })).not.toBeNull();
+      expect(claimNow(1, claimFor(ID))).toBeNull();
+      expect(claimNow(1, claimFor(''))).toBeNull();
+      expect(claimNow(1, { optionNumber: 1, paneIndex: 1 })).not.toBeNull();
       open();
-      expect(monitor.claimPendingAnswer(1, { optionNumber: 1, paneIndex: 1 })).toBeNull();
+      expect(claimNow(1, { optionNumber: 1, paneIndex: 1 })).toBeNull();
       expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
     });
 
@@ -517,17 +519,17 @@ describe('InteractionMonitor', () => {
       open();
       monitor.recordSignal(makeSignal({ timestamp: T0 + 1 }));
       open(T0 + 2, content, 'toolu_B');
-      expect(monitor.claimPendingAnswer(1, claimFor(ID))).toBeNull();
-      expect(monitor.claimPendingAnswer(1, claimFor('toolu_B'))).not.toBeNull();
+      expect(claimNow(1, claimFor(ID))).toBeNull();
+      expect(claimNow(1, claimFor('toolu_B'))).not.toBeNull();
     });
 
     it('pending が無ければ false', () => {
-      expect(monitor.claimPendingAnswer(1, claimFor(ID))).toBeNull();
+      expect(claimNow(1, claimFor(ID))).toBeNull();
     });
 
     it('ID が一致しない claim は消費できず、pending も消さない', () => {
       open();
-      expect(monitor.claimPendingAnswer(1, claimFor('toolu_other'))).toBeNull();
+      expect(claimNow(1, claimFor('toolu_other'))).toBeNull();
       expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
       expect(monitor.getPendingSnapshot(1)?.content).toEqual(content);
     });
@@ -540,37 +542,48 @@ describe('InteractionMonitor', () => {
       };
       open(T0 + 5_000, secondContent, 'toolu_B');
 
-      expect(monitor.claimPendingAnswer(1, claimFor(ID))).toBeNull();
+      expect(claimNow(1, claimFor(ID))).toBeNull();
       expect(monitor.getPendingSnapshot(1)?.content).toEqual(secondContent);
-      expect(monitor.claimPendingAnswer(1, claimFor('toolu_B'))).not.toBeNull();
+      expect(claimNow(1, claimFor('toolu_B'))).not.toBeNull();
     });
 
     it('シグナル元と違うペインへの送出は消費できず、pending も消さない', () => {
       open();
-      expect(monitor.claimPendingAnswer(1, { toolUseId: ID, optionNumber: 1, paneIndex: 2 })).toBeNull();
+      expect(claimNow(1, { toolUseId: ID, optionNumber: 1, paneIndex: 2 })).toBeNull();
       expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
     });
 
     it.each([[0], [10], [1.5]])('数字キー（1〜9）でない・非整数の番号 %p は消費できない', (optionNumber) => {
       open();
-      expect(monitor.claimPendingAnswer(1, claimFor(ID, optionNumber))).toBeNull();
+      expect(claimNow(1, claimFor(ID, optionNumber))).toBeNull();
       expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
     });
 
     it('multiSelect の質問は消費できない（数字キー1発では確定しない）', () => {
       open(T0, { toolName: 'AskUserQuestion', questions: [{ ...content.questions[0], multiSelect: true }] });
-      expect(monitor.claimPendingAnswer(1, claimFor(ID))).toBeNull();
+      expect(claimNow(1, claimFor(ID))).toBeNull();
       expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
     });
 
     it('質問が複数ある content は消費できない', () => {
       open(T0, { toolName: 'AskUserQuestion', questions: [content.questions[0], content.questions[0]] });
-      expect(monitor.claimPendingAnswer(1, claimFor(ID))).toBeNull();
+      expect(claimNow(1, claimFor(ID))).toBeNull();
     });
 
     it('AskUserQuestion 以外の tool の content は消費できない', () => {
       open(T0, { ...content, toolName: 'SomeOtherTool' });
-      expect(monitor.claimPendingAnswer(1, claimFor(ID))).toBeNull();
+      expect(claimNow(1, claimFor(ID))).toBeNull();
+    });
+
+    it('確認を始めたときの世代と違う質問は、ID が無い同士でも消費しない（確認の間に別の質問が開いた）', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0 }));
+      const checked = generationOf();
+      monitor.clear(1);
+      monitor.recordSignal(makeSignal({ timestamp: T0 + 5 }));
+      expect(generationOf()).not.toBe(checked);
+      expect(monitor.claimPendingAnswer(1, { optionNumber: 1, paneIndex: 1 }, checked)).toBeNull();
+      expect(monitor.getPendingSnapshot(1)?.openedAt).toBe(T0 + 5);
+      expect(monitor.claimPendingAnswer(1, { optionNumber: 1, paneIndex: 1 }, generationOf())).not.toBeNull();
     });
 
     it('isAnswerClaimable は消費せずに同じ判定を返す', () => {
@@ -584,18 +597,18 @@ describe('InteractionMonitor', () => {
       findAll.mockReturnValue([makeWindow(), makeWindow({ id: 2, ownerType: 'task', taskId: 5 })]);
       findById.mockImplementation((id) => makeWindow({ id }));
       open();
-      const ticket = monitor.claimPendingAnswer(1, claimFor(ID));
+      const ticket = claimNow(1, claimFor(ID));
       expect(ticket).not.toBeNull();
       expect(monitor.getPendingSnapshot(1) !== undefined).toBe(false);
       ticket?.restore();
       expect(monitor.getPendingSnapshot(1)?.content).toEqual(content);
       expect(monitor.getPendingSnapshot(2) !== undefined).toBe(true);
-      expect(monitor.claimPendingAnswer(1, claimFor(ID))).not.toBeNull();
+      expect(claimNow(1, claimFor(ID))).not.toBeNull();
     });
 
     it('restore() は、その間に開いた新しい質問を上書きしない', () => {
       open();
-      const ticket = monitor.claimPendingAnswer(1, claimFor(ID));
+      const ticket = claimNow(1, claimFor(ID));
       open(T0 + 9, content, 'toolu_B');
       ticket?.restore();
       expect(monitor.getPendingSnapshot(1)?.openedAt).toBe(T0 + 9);
@@ -605,7 +618,7 @@ describe('InteractionMonitor', () => {
       findAll.mockReturnValue([makeWindow(), makeWindow({ id: 2, ownerType: 'task', taskId: 5 })]);
       findById.mockImplementation((id) => makeWindow({ id }));
       open();
-      expect(monitor.claimPendingAnswer(1, claimFor(ID))).not.toBeNull();
+      expect(claimNow(1, claimFor(ID))).not.toBeNull();
       expect(monitor.getPendingSnapshot(2) !== undefined).toBe(false);
     });
   });
@@ -805,13 +818,13 @@ describe('InteractionMonitor', () => {
     it('ペインが分かっていれば、答えられる質問として記録する', () => {
       expect(monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, screen: pickerOf(), paneIndex: 1 }, T0)).toBe(true);
       expect(monitor.getPendingSnapshot(1)).toMatchObject({ toolUseId: 'toolu_A', content, openedAt: T0, blocker: null });
-      expect(monitor.claimPendingAnswer(1, { toolUseId: 'toolu_A', optionNumber: 2, paneIndex: 1 })).not.toBeNull();
+      expect(claimNow(1, { toolUseId: 'toolu_A', optionNumber: 2, paneIndex: 1 })).not.toBeNull();
     });
 
     it('ペインが分からなければ表示だけで、答えさせない（pane_unknown）', () => {
       monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, screen: pickerOf(), paneIndex: null }, T0);
       expect(monitor.getPendingSnapshot(1)?.blocker).toBe('pane_unknown');
-      expect(monitor.claimPendingAnswer(1, { toolUseId: 'toolu_A', optionNumber: 1, paneIndex: 1 })).toBeNull();
+      expect(claimNow(1, { toolUseId: 'toolu_A', optionNumber: 1, paneIndex: 1 })).toBeNull();
     });
 
     it('同じ ID の合図が来ると、ペイン不明の質問にペインが入って答えられるようになる', () => {
@@ -830,15 +843,15 @@ describe('InteractionMonitor', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0 - 100, target: { windowId: 1, paneIndex: 2 } }));
       monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, screen: pickerOf(), paneIndex: 3 }, T0);
       expect(monitor.getPendingSnapshot(1)).toMatchObject({ toolUseId: 'toolu_A', blocker: null, openedAt: T0 - 100 });
-      expect(monitor.claimPendingAnswer(1, { toolUseId: 'toolu_A', optionNumber: 1, paneIndex: 2 })).toBeNull();
-      expect(monitor.claimPendingAnswer(1, { toolUseId: 'toolu_A', optionNumber: 1, paneIndex: 3 })).not.toBeNull();
+      expect(claimNow(1, { toolUseId: 'toolu_A', optionNumber: 1, paneIndex: 2 })).toBeNull();
+      expect(claimNow(1, { toolUseId: 'toolu_A', optionNumber: 1, paneIndex: 3 })).not.toBeNull();
     });
 
     it('複数ペインの窓（復元のペインが null）では、ID の無い合図のペインがあっても答えさせない', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0 - 100, target: { windowId: 1, paneIndex: 2 } }));
       monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, screen: pickerOf(), paneIndex: null }, T0);
       expect(monitor.getPendingSnapshot(1)?.blocker).toBe('pane_unknown');
-      expect(monitor.claimPendingAnswer(1, { toolUseId: 'toolu_A', optionNumber: 1, paneIndex: 2 })).toBeNull();
+      expect(claimNow(1, { toolUseId: 'toolu_A', optionNumber: 1, paneIndex: 2 })).toBeNull();
     });
 
     it('すでに ID のある質問があれば何もしない', () => {
@@ -856,7 +869,7 @@ describe('InteractionMonitor', () => {
 
     it('チャットから答えた質問も拾い直さない', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0, content, toolUseId: 'toolu_A' }));
-      monitor.claimPendingAnswer(1, { toolUseId: 'toolu_A', optionNumber: 1, paneIndex: 1 });
+      claimNow(1, { toolUseId: 'toolu_A', optionNumber: 1, paneIndex: 1 });
       expect(monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, screen: pickerOf(), paneIndex: 1 }, T0 + 9)).toBe(false);
     });
   });
