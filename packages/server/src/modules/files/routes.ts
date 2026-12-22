@@ -5,7 +5,7 @@ import type { StorageStatusService } from './storage/StorageStatusService';
 import type { FastifyPluginCallback } from 'fastify';
 import { z } from 'zod';
 import { STORAGE_UPLOAD_LIMIT_MAX_MB, UPLOAD_LIMIT_MIN_MB } from '@azito/shared';
-import { withStorageUpload } from './storage/receiveStorageUpload';
+import { removeAbandonedStorageUploads, withStorageUpload } from './storage/receiveStorageUpload';
 import type { IProjectRepository } from '../projects/Project';
 import type { IStorageSettingsRepository } from './SqliteStorageSettingsRepository';
 import type { MinioStorageClient } from './storage/MinioStorageClient';
@@ -56,6 +56,8 @@ const storageRoutes: FastifyPluginCallback<StorageRouteOptions> = (fastify, opts
     try { await opts.storageStatusService.createBucket(); return { ok: true }; }
     catch (error) { return reply.status(502).send(classifyStorageError(error)); }
   });
+
+  removeAbandonedStorageUploads().catch((err: unknown) => fastify.log.warn({ err }, 'could not remove abandoned storage uploads'));
 
   // ── GET /api/projects/:id/storage ──
   fastify.get<{ Params: { id: string } }>(
@@ -195,7 +197,9 @@ const storageRoutes: FastifyPluginCallback<StorageRouteOptions> = (fastify, opts
   fastify.put('/api/storage/settings', async (request, reply) => {
     const body = request.body as Record<string, unknown>;
     // The limit decides how much one upload may put on this machine's disk, so it is checked, not only the screen's field.
-    if (!storageMaxFileSize.safeParse(body.max_file_size).success) {
+    // A limit saved before this range existed may stay: the screen sends it along with every other change.
+    const isUnchanged = body.max_file_size === storageSettingsRepo.get().maxFileSize;
+    if (!isUnchanged && !storageMaxFileSize.safeParse(body.max_file_size).success) {
       return reply.status(400).send({ error: `max_file_size must be a whole number of bytes from ${UPLOAD_LIMIT_MIN_MB} to ${STORAGE_UPLOAD_LIMIT_MAX_MB} MB` });
     }
     storageSettingsRepo.update({

@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'crypto';
-import { existsSync, readFileSync } from 'fs';
+import { spawnSync } from 'child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'fs';
 import { createServer } from 'http';
 import type { AddressInfo } from 'net';
 import { tmpdir } from 'os';
@@ -9,6 +10,7 @@ import multipart from '@fastify/multipart';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MinioStorageClient, type StorageSettings } from './storage/MinioStorageClient';
 import storageRoutes from './routes';
+import { removeAbandonedStorageUploads } from './storage/receiveStorageUpload';
 
 const MB = 1024 * 1024;
 const sha = (data: Buffer): string => createHash('sha256').update(data).digest('hex');
@@ -77,6 +79,25 @@ describe('storage upload', () => {
     expect(await send(Buffer.alloc(60 * MB + 1))).toBe(413);
     expect(puts).toHaveLength(before);
   }, 60_000);
+
+  it('lets a saved limit over the range stay when something else is changed', async () => {
+    const before = settings;
+    settings = { ...settings, maxFileSize: 1024 * MB };
+    const put = (max_file_size: number) => app.inject({ method: 'PUT', url: '/api/storage/settings', payload: { max_file_size, bucket: 'other' } });
+    expect((await put(1024 * MB)).statusCode).toBe(200);
+    expect((await put(1025 * MB)).statusCode).toBe(400);
+    settings = before;
+    saved.length = 0;
+  });
+
+  it('removes what a hub that ended in the middle left, and nothing of a running one', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'azito-abandoned-'));
+    const gone = spawnSync(process.execPath, ['-e', '']).pid;
+    for (const name of [`azito-storage-upload-${gone}-a`, `azito-storage-upload-${process.pid}-b`, 'azito-storage-upload-c']) mkdirSync(path.join(root, name));
+    await removeAbandonedStorageUploads(root);
+    expect(readdirSync(root).sort()).toEqual([`azito-storage-upload-${process.pid}-b`, 'azito-storage-upload-c'].sort());
+    rmSync(root, { recursive: true });
+  });
 
   it('saves only a limit from 1 to 500 MB', async () => {
     const put = async (max_file_size: unknown) => (await app.inject({ method: 'PUT', url: '/api/storage/settings', payload: { max_file_size } })).statusCode;

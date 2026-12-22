@@ -93,7 +93,8 @@ export async function receiveUpload(staging: UploadStaging, destination: UploadD
   }
   try {
     const uploaded = await commit(ops, staged, folder, target.name, file);
-    staging.forget(staged);
+    // Usually gone already (it was renamed); where the host copied it and could not remove it, its record stays for the sweep.
+    await staging.discard(staged);
     return uploaded;
   } catch (err) {
     if (isUnanswered(err)) {

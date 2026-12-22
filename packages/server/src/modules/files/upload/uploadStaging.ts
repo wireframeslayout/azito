@@ -14,6 +14,9 @@ export interface UploadLog { warn: (details: object, message: string) => void }
  * is ever removed as a leftover: a name alone proves nothing about whose file it is.
  */
 export class UploadStaging {
+  /** Files an upload of this process is working on: a sweep running beside it must not take one not made yet for a gone one. */
+  private static readonly inUse = new Set<string>();
+
   constructor(
     readonly ops: IFileOps,
     private readonly serverName: string,
@@ -25,11 +28,13 @@ export class UploadStaging {
   async create(folder: string, options: { ownerOnly: boolean }): Promise<string> {
     const staging = pathApiFor(this.ops.platform).join(folder, `.azito-upload-${randomBytes(8).toString('hex')}.part`);
     this.records.add(this.serverName, staging);
+    UploadStaging.inUse.add(this.useKey(staging));
     try {
       await this.ops.writeUploadChunk(staging, 0, Buffer.alloc(0), options);
     } catch (err) {
       // Without an answer the file may be there: its record stays for the next sweep.
       if (!(err instanceof AgentUnreachableError)) this.forget(staging);
+      UploadStaging.inUse.delete(this.useKey(staging));
       throw err;
     }
     return staging;
@@ -37,11 +42,13 @@ export class UploadStaging {
 
   /** The file is no longer this feature's to remove: it was put in place, or it has to be kept for the user. */
   forget(staging: string): void {
+    UploadStaging.inUse.delete(this.useKey(staging));
     this.records.remove(this.serverName, staging);
   }
 
   /** Removes a staged file. A failure is logged and left to the next sweep: it must not replace the reason the upload ended. */
   async discard(staging: string): Promise<void> {
+    UploadStaging.inUse.delete(this.useKey(staging));
     try {
       await this.ops.unlink(staging);
     } catch (err) {
@@ -53,9 +60,14 @@ export class UploadStaging {
     this.forget(staging);
   }
 
+  private useKey(staging: string): string {
+    return `${this.serverName}\0${staging}`;
+  }
+
   /** Removes the leftovers of uploads that never finished. */
   async sweep(): Promise<void> {
     for (const staging of this.records.list(this.serverName)) {
+      if (UploadStaging.inUse.has(this.useKey(staging))) continue;
       try {
         const stat = await this.ops.stat(staging, { followLinks: false, withAge: true });
         if (stat === null) this.forget(staging);

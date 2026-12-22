@@ -39,12 +39,35 @@ async function readParts(request: FastifyRequest, maxFileSize: number, folder: s
   return file ? { file, prefix } : { refusal: { status: 400, body: { error: 'No file uploaded' } } };
 }
 
+const FOLDER_RE = /^azito-storage-upload-(\d+)-/;
+
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/** Removes the folders of hubs that ended in the middle of an upload: this user's, named after a process that is gone. */
+export async function removeAbandonedStorageUploads(root: string = tmpdir()): Promise<void> {
+  for (const name of await fs.readdir(root)) {
+    const pid = Number(FOLDER_RE.exec(name)?.[1]);
+    if (!pid || isRunning(pid)) continue;
+    const folder = path.join(root, name);
+    const stat = await fs.lstat(folder).catch(() => null);
+    if (!stat?.isDirectory() || (process.getuid && stat.uid !== process.getuid())) continue;
+    await fs.rm(folder, { recursive: true, force: true });
+  }
+}
+
 /**
  * Takes the multipart body of a storage upload into a temporary file (the memory it takes does not grow with the file), hands
  * it to `use`, and removes it however that ends.
  */
 export async function withStorageUpload<T>(request: FastifyRequest, maxFileSize: number, use: (body: StorageUploadBody) => Promise<T>): Promise<T> {
-  const folder = await fs.mkdtemp(path.join(tmpdir(), 'azito-storage-upload-'));
+  const folder = await fs.mkdtemp(path.join(tmpdir(), `azito-storage-upload-${process.pid}-`));
   try {
     return await use(await readParts(request, maxFileSize, folder));
   } finally {

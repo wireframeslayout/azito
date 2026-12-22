@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'crypto';
-import { existsSync, truncateSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync, chmodSync } from 'fs';
+import { copyFileSync, existsSync, truncateSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync, chmodSync } from 'fs';
 import { request as httpRequest } from 'http';
 import { homedir, tmpdir } from 'os';
 import path from 'path';
@@ -239,6 +239,15 @@ describe('POST /api/servers/:name/files/upload/check', () => {
     expect(records.list('host')).toEqual([fresh]);
     expect(await upload('.azito-upload-00000000000000aa.part', Buffer.from('1'))).toMatchObject({ body: { code: 'invalid_name' } });
     expect((await check(['.AZITO-UPLOAD-00000000000000AA.PART'])).body.rejected).toMatchObject([{ code: 'invalid_name' }]);
+  });
+
+  it('keeps the record of a staging file the host could not remove after putting its copy in place', async () => {
+    ops = Object.assign(Object.create(local) as IFileOps, {
+      commitUpload: async (staging: string, target: string, options: { size: number }) => { copyFileSync(staging, target); return { mtimeMs: 0, size: options.size }; },
+      unlink: async () => { throw new Error('busy'); },
+    });
+    expect((await upload('kept.txt', Buffer.from('x'))).status).toBe(200);
+    expect(records.list('host')).toEqual([docs(staged(root + '/docs')[0])]);
   });
 
   it('treats one unreadable file as that file’s matter', async () => {
