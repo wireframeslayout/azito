@@ -86,8 +86,12 @@ test.describe('スマホ', () => {
     await expect(item).toBeVisible();
     // The slide-in is over once the sheet stands on the lower edge.
     await expect.poll(async () => { const box = await sheet.boundingBox(); return box && Math.round(box.y + box.height); }).toBe(800);
+    // Hit testing passes through inert elements, and the parent is inert: lift that while asking, to learn what is drawn in front.
     const topAt = (x: number, y: number) => app.evaluate(([px, py]) => {
+      const inert = [...document.querySelectorAll<HTMLElement>('[inert]')].filter((element) => getComputedStyle(element).visibility === 'visible');
+      inert.forEach((element) => { element.inert = false; });
       const element = document.elementFromPoint(px, py);
+      inert.forEach((item) => { item.inert = true; });
       return element?.closest('[role="dialog"]')?.getAttribute('aria-label') ?? element?.className ?? null;
     }, [x, y] as const);
     const box = await item.boundingBox();
