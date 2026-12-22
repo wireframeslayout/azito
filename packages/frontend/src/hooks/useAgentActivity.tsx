@@ -285,7 +285,14 @@ export function AgentActivityProvider({ children }: { children: React.ReactNode 
 
   useNotificationChannel({
     onWindowRenamed: (event) => {
-      if (event.windowId != null) return;
+      if (event.windowId != null) {
+        // A registered window shows its row's title; only the target it is found by changes.
+        const { windowId, newTarget } = event;
+        if (newTarget === undefined) return;
+        setFinished((cur) => cur.some((entry) => entry.windowId === windowId) ? cur.map((entry) => entry.windowId === windowId ? { ...entry, target: newTarget } : entry) : cur);
+        fetchSnapshot();
+        return;
+      }
       pendingRenames.current?.push({ event, after: pendingEvents.current?.length ?? 0 });
       rememberRename(event, entriesRef.current);
       const current = entriesRef.current;

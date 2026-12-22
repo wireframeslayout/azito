@@ -3,6 +3,8 @@ export interface WindowRenamedPayload {
   target: string;
   newName: string;
   windowId?: number;
+  /** The registered window's target after the rename (tmux: the name is part of it). */
+  newTarget?: string;
 }
 
 export interface AgentActivityPayload {

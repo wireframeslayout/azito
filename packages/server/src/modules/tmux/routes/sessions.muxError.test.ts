@@ -74,7 +74,7 @@ describe('PUT /api/servers/:name/mux/windows/:ref/rename error handling', () => 
     const res = await app.inject({ method: 'PUT', url: `/api/servers/srv1/mux/windows/${encodedRef}/rename`, payload: { name: 'chosen' } });
     expect(res.statusCode).toBe(200);
     expect(repo.update).toHaveBeenCalledWith(4, { label: 'chosen', labelSource: 'user', tmuxTarget: 'main:chosen' });
-    expect(emit).toHaveBeenCalledWith({ type: 'window:renamed', payload: { serverName: 'srv1', target: 'main:1', newName: 'chosen', windowId: 4 } });
+    expect(emit).toHaveBeenCalledWith({ type: 'window:renamed', payload: { serverName: 'srv1', target: 'main:1', newName: 'chosen', windowId: 4, newTarget: 'main:chosen' } });
   });
 
   it('emits the old target for an unregistered window', async () => {

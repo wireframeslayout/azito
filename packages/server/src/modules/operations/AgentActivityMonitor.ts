@@ -13,6 +13,7 @@ import { windowKey, asPaneHandle, isSameWindowTarget, muxRefFromTmuxTarget, type
 import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
 import { MuxDriverUnavailableError } from '../tmux/MuxCapabilityError';
 import { resolveInterval } from '../../shared/testIntervals';
+import { RenamedTargets } from '../../shared/renamedTargets';
 import type { PaneHandleResolver } from './PaneHandleResolver';
 import { isBareShellCommand } from '../../shared/os/shellCommands';
 import { serverSupportsMux } from '../servers/muxKinds';
@@ -681,6 +682,7 @@ export class AgentActivityMonitor {
   // (reason 'deleted') — including for keys that were already idle, whose
   // disappearance emits no transition of its own.
   private previousCandidateKeys = new Map<string, number>();
+  private readonly renamed = new RenamedTargets();
   // Candidate keys whose tmux window was found alive on the previous tick. A
   // key leaving this set while its `windows` row survives is a window
   // disappearance, announced once (see collect()'s `window === null` branch).
@@ -943,6 +945,33 @@ export class AgentActivityMonitor {
   }
 
   /**
+   * A registered window was renamed: everything known about it moves to its new key, so it goes on running (or idle)
+   * without a stop or a deletion being announced.
+   */
+  recordRename(serverName: string, from: string, to: string): void {
+    this.renamed.record(serverName, from, to);
+    const oldKey = windowKey(serverName, from);
+    const newKey = windowKey(serverName, to);
+    if (oldKey === newKey) return;
+    const move = <T>(map: Map<string, T>, change: (value: T) => T = (value) => value): void => {
+      const value = map.get(oldKey);
+      if (value === undefined) return;
+      map.delete(oldKey);
+      map.set(newKey, change(value));
+    };
+    move(this.state, (entry) => ({ ...entry, target: to }));
+    move(this.supervisorStates, (entry) => ({ ...entry, target: to }));
+    move(this.processStates, (entry) => ({ ...entry, target: to }));
+    move(this.activityHistory);
+    move(this.hookStates);
+    move(this.hookMatchedBy);
+    move(this.windowIdByKey);
+    move(this.emittedCompletions);
+    move(this.recentOperationMeta);
+    if (this.previousLiveKeys.delete(oldKey)) this.previousLiveKeys.add(newKey);
+  }
+
+  /**
    * Record a Tier 0 supervisor signal for a `${serverName}::${target}` key,
    * then tick immediately so the UI reflects the transition without waiting
    * for the next poll interval. Unlike recordHookSignal, this is not matched
@@ -973,6 +1002,8 @@ export class AgentActivityMonitor {
     label: string | null = null,
     agentStatus?: 'working' | 'blocked',
   ): void {
+    // A window renamed after its supervisor started is still reported under its first name.
+    if (!this.windowIdByKey.has(windowKey(serverName, target))) target = this.renamed.currentOf(serverName, target);
     const key = windowKey(serverName, target);
     if (state === 'exited') {
       this.supervisorStates.delete(key);
@@ -1289,6 +1320,12 @@ export class AgentActivityMonitor {
     // without bound.
     const candidateKeys = new Map(candidates.map((w) => [windowKey(w.serverName, w.tmuxTarget), w.id]));
     const registeredIds = new Set(allWindows.map((w) => w.id));
+    // A sleeping window is no candidate, but its row can still be deleted: it stays tracked until then.
+    const trackedKeys = new Map(candidateKeys);
+    for (const w of allWindows) {
+      const key = windowKey(w.serverName, w.tmuxTarget);
+      if (w.sleeping && isAgentWindow(w) && !trackedKeys.has(key)) trackedKeys.set(key, w.id);
+    }
     // Keys whose `windows` row vanished since the previous tick (window deleted
     // in the UI, or its tmux window destroyed and the row cleaned up). These
     // never reach the ladder below, so their reason has to be recorded here —
@@ -1303,7 +1340,7 @@ export class AgentActivityMonitor {
       if (removed) reasons.set(key, 'deleted');
       deletedKeys.set(key, { windowId, announce: removed });
     }
-    this.previousCandidateKeys = candidateKeys;
+    this.previousCandidateKeys = trackedKeys;
     for (const key of this.activityHistory.keys()) {
       if (!candidateKeys.has(key)) this.activityHistory.delete(key);
     }

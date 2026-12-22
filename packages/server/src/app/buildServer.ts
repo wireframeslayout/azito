@@ -1,4 +1,6 @@
-import { formatWindowTitleLine, resolveWindowTitle } from '@azito/shared';
+import { formatWindowTitleLine, isSameWindowTarget, resolveWindowTitle } from '@azito/shared';
+import type { SupervisorRegisteredEvent } from '../modules/supervisors/SupervisorRegistry';
+import { windowKindOf } from '../modules/tmux/windowIdentity';
 // ─── Fastify instance assembly ───
 //
 // Registers plugins, HTTP routes, WebSocket handlers, static files, and the
@@ -274,8 +276,24 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     if (event.muxPaneRef) {
       paneHandleResolver.warm(event.serverName, event.muxPaneRef);
     }
-    const win = windowRepo.findByServerAndTarget(event.serverName, event.target);
-    if (win) supervisorRegistry.setWindowId(event.serverName, event.target, win.id);
+    // Its window may have been renamed since the launch; after a hub restart only the launch still tells which one it was.
+    const win = windowRepo.findByServerAndTarget(event.serverName, event.target) ?? (event.bound ? launchedWindow(event) : undefined);
+    if (!win) return;
+    if (!isSameWindowTarget(win.tmuxTarget, event.target)) recordWindowRename(event.serverName, event.target, win.tmuxTarget);
+    supervisorRegistry.setWindowId(event.serverName, event.target, win.id);
+  });
+  const launchedWindow = (event: SupervisorRegisteredEvent) => {
+    const win = event.launchWindowId !== null ? windowRepo.findById(event.launchWindowId)
+      : event.taskId !== null ? windowRepo.findByTask(event.taskId).find((w) => w.isPrimary) : undefined;
+    return win?.serverName === event.serverName && windowKindOf(win) === 'tmux' ? win : undefined;
+  };
+  const recordWindowRename = (serverName: string, from: string, to: string): void => {
+    supervisorRegistry.recordRename(serverName, from, to);
+    agentActivityMonitor.recordRename(serverName, from, to);
+  };
+  notificationBus.on((event) => {
+    if (event.type !== 'window:renamed' || event.payload.newTarget === undefined) return;
+    recordWindowRename(event.payload.serverName, event.payload.target, event.payload.newTarget);
   });
 
   const misaoObservers = buildMisaoObservers(wiring.misao, {
