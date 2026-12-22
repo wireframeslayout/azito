@@ -1,110 +1,92 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiWithStatus } from '../../api/client';
 import { PendingQuestionCard } from './PendingQuestionCard';
 import { OpenTerminalButton } from './OpenTerminalButton';
+import { Button } from '../ui/Button';
 import { Spinner } from '../ui/Spinner';
-import { isErrorResponse } from './transcriptFormat';
-import type { PendingQuestionItem, TranscriptErrorResponse } from './transcriptTypes';
-
-/** 回答を送ってから、端末の画面が進んだ（会話の記録に新しい行が現れてカードが外れる）ことを待つ時間。 */
-export const ANSWER_CONFIRM_TIMEOUT_MS = 20_000;
-
-type AnswerState =
-  | { phase: 'idle' }
-  | { phase: 'sending'; optionIndex: number }
-  | { phase: 'sent'; optionIndex: number }
-  | { phase: 'unconfirmed'; optionIndex: number }
-  | { phase: 'failed'; optionIndex: number; reason: 'stale' | 'request' };
+import type { AnswerFailure, AnswerSubmission } from './useAnswerSubmission';
+import type { PendingQuestionItem } from './transcriptTypes';
 
 interface InteractionAnswerCardProps {
-  windowId: number;
-  paneId: string;
   /** チャットから答えられる形と判定済みの質問 1 件（判定はサーバーの answerable、answerableQuestion() が取り出す）。 */
   question: PendingQuestionItem;
   /**
-   * いま表示している質問の世代識別子（pendingQuestion.openedAt）。回答リクエストに添えて、
-   * サーバー側が「この質問に対する回答か」を検証できるようにする — ポーリング間隔の間に
-   * 質問が別のものへ入れ替わっていた場合、数字だけでは無関係な質問を回答してしまうため。
+   * この質問への回答の送信の経過（useAnswerSubmission）。送信を始めてからの状態は呼び出し側が持つので、
+   * 質問が閉じてカードが作り直されても、送った答えと確認の期限は消えない。まだ送っていなければ null。
    */
-  openedAt: number;
-  /**
-   * 送信が受理された、または失敗したことを親へ伝える。サーバー側の pending は送信時点で消費される
-   * ため、ポーリング応答からは質問が即座に消える — ログに回答済みエントリが現れるまで、親がこの
-   * カードを据え置く（結果の表示が消えないようにする）ための合図。
-   */
-  onSettled: () => void;
+  submission: AnswerSubmission | null;
+  /** 選んだ選択肢（0 始まり）を送る。「送信」ボタンの操作でだけ呼ばれる。 */
+  onSubmit: (optionIndex: number) => void;
   /** 端末の表示へ切り替える。省略時（切り替えの無い経路）は導線を出さない。 */
   onOpenTerminal?: () => void;
 }
 
+const FAILURE_MESSAGE_KEYS: Record<AnswerFailure, string> = {
+  stale: 'conversation.pendingQuestion.failedStale',
+  screenGone: 'conversation.pendingQuestion.failedScreenGone',
+  screenUnreadable: 'conversation.pendingQuestion.failedScreenUnreadable',
+  request: 'conversation.pendingQuestion.failedRequest',
+};
+
 /**
- * チャット内で答えられる、オープン中の AskUserQuestion カード（Issue #338）。押すと選択肢の並び順に
- * 対応する数字キー（index+1）をペインへ送る — 実ピッカーは数字キー 1 発で確定するため、これが
- * チャットからの最短の回答手段になる。
+ * チャット内で答えられる、オープン中の AskUserQuestion カード（Issue #338）。選択肢は選ぶだけで（選び直せる）送らず、
+ * 「送信」ボタンで選択肢の並び順に対応する数字キー（index+1）をペインへ送る — 実ピッカーは数字キー 1 発で確定する。
+ * 何も選んでいない間は「送信」は無効で、その理由を見える文で示す。
  *
  * 送ったあとは「送信しました」を示し、一定時間（ANSWER_CONFIRM_TIMEOUT_MS）たってもカードが外れない
  * （= 端末の画面が進んだ証拠が会話の記録に現れない）ときは、成功のままにせず「確認できない」と伝えて
- * 端末へ誘導する。失敗（質問が既に閉じていた 409、通信エラーなど）は理由つきで示し、再送はさせない
- * （サーバー側で質問を消費済みのことがあり、二重に数字を送ると次の入力欄へ混入する）。
- * 決着した対話の正典はトランスクリプト側の interaction エントリで、取り込まれた時点でこのカードごと消える。
+ * 端末へ誘導する。失敗（質問が既に閉じていた、端末が質問の画面でなかった、通信エラーなど）は理由つきで示し、再送は
+ * させない（二重に数字を送ると次の入力欄へ混入する）。決着した対話の正典はトランスクリプト側の interaction
+ * エントリで、取り込まれた時点でこのカードごと消える。
  */
-export function InteractionAnswerCard({ windowId, paneId, question, openedAt, onSettled, onOpenTerminal }: InteractionAnswerCardProps) {
+export function InteractionAnswerCard({ question, submission, onSubmit, onOpenTerminal }: InteractionAnswerCardProps) {
   const { t } = useTranslation('transcript');
-  const [state, setState] = useState<AnswerState>({ phase: 'idle' });
+  const [chosenIndex, setChosenIndex] = useState<number | null>(null);
+  const hintId = useId();
 
-  const sendAnswer = useCallback(async (optionIndex: number) => {
-    if (state.phase !== 'idle') return; // 二重タップ（サーバー側も 409 で弾くが、往復を待たせない）
-    setState({ phase: 'sending', optionIndex });
-    try {
-      const { status, body } = await apiWithStatus<{ ok: true } | TranscriptErrorResponse>(
-        '/transcripts/window-signal',
-        { method: 'POST', body: JSON.stringify({ windowId, paneId, action: 'answer', key: String(optionIndex + 1), openedAt }) },
-      );
-      if (status === 200 && !isErrorResponse(body)) setState({ phase: 'sent', optionIndex });
-      else setState({ phase: 'failed', optionIndex, reason: status === 409 ? 'stale' : 'request' });
-    } catch {
-      setState({ phase: 'failed', optionIndex, reason: 'request' });
-    }
-    onSettled();
-  }, [state.phase, windowId, paneId, openedAt, onSettled]);
-
-  const sentOptionIndex = state.phase === 'sent' ? state.optionIndex : null;
-  useEffect(() => {
-    if (sentOptionIndex === null) return undefined;
-    const timer = setTimeout(() => setState({ phase: 'unconfirmed', optionIndex: sentOptionIndex }), ANSWER_CONFIRM_TIMEOUT_MS);
-    return () => clearTimeout(timer);
-  }, [sentOptionIndex]);
-
+  const selectedIndex = submission !== null ? submission.optionIndex : chosenIndex;
+  const sending = submission?.phase === 'sending';
+  const showsSendButton = submission === null || submission.phase === 'sending' || submission.phase === 'sent';
   const terminalButton = onOpenTerminal !== undefined ? <OpenTerminalButton onOpen={onOpenTerminal} /> : null;
-  const selectedIndex = state.phase === 'idle' ? null : state.optionIndex;
 
   return (
     <PendingQuestionCard
       questions={[question]}
-      choice={{ selectedIndex, disabled: state.phase !== 'idle', onSelect: (optionIndex) => void sendAnswer(optionIndex) }}
+      choice={{ selectedIndex, disabled: submission !== null, onSelect: setChosenIndex }}
       footer={(
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', fontSize: 'var(--font-xs)', lineHeight: 1.5, color: 'var(--text-dim)' }}>
-          {state.phase === 'idle' && (
-            <>
-              <span>{t('conversation.pendingQuestion.tapToSend')}</span>
-              <span>{t('conversation.pendingQuestion.otherAnswersNote')}</span>
-            </>
-          )}
-          {(state.phase === 'sending' || state.phase === 'sent') && (
-            <div role="status" aria-live="polite" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-              <Spinner size={12} color="var(--text-dim)" />
-              {t('conversation.pendingQuestion.sent')}
+          {showsSendButton && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--space-2)' }}>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                disabled={submission !== null || selectedIndex === null}
+                aria-describedby={submission === null ? hintId : undefined}
+                onClick={() => { if (selectedIndex !== null) onSubmit(selectedIndex); }}
+              >
+                {sending && <Spinner size={12} color="currentColor" />}
+                {t(sending ? 'conversation.pendingQuestion.sending' : submission !== null ? 'conversation.pendingQuestion.sendButtonSent' : 'conversation.pendingQuestion.sendButton')}
+              </Button>
+              {submission === null && (
+                <span id={hintId}>
+                  {t(selectedIndex === null ? 'conversation.pendingQuestion.chooseToSend' : 'conversation.pendingQuestion.pressToSend')}
+                </span>
+              )}
             </div>
           )}
-          {state.phase === 'unconfirmed' && (
+          {submission === null && <span>{t('conversation.pendingQuestion.otherAnswersNote')}</span>}
+          {(submission?.phase === 'sending' || submission?.phase === 'sent') && (
+            <div role="status" aria-live="polite" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+              {submission.phase === 'sent' && <Spinner size={12} color="var(--text-dim)" />}
+              {t(submission.phase === 'sent' ? 'conversation.pendingQuestion.sent' : 'conversation.pendingQuestion.sending')}
+            </div>
+          )}
+          {submission?.phase === 'unconfirmed' && (
             <FooterProblem message={t('conversation.pendingQuestion.unconfirmed')} action={terminalButton} />
           )}
-          {state.phase === 'failed' && (
-            <FooterProblem
-              message={t(state.reason === 'stale' ? 'conversation.pendingQuestion.failedStale' : 'conversation.pendingQuestion.failedRequest')}
-              action={terminalButton}
-            />
+          {submission?.phase === 'failed' && (
+            <FooterProblem message={t(FAILURE_MESSAGE_KEYS[submission.reason])} action={terminalButton} />
           )}
         </div>
       )}

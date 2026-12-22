@@ -9,6 +9,7 @@ import { hostUnavailableReason } from './hostUnavailable';
 import { decideOlderPageContinuation } from './olderPaging';
 import { deriveContextHistory } from './inputHistory';
 import { InteractionAnswerCard } from './InteractionAnswerCard';
+import { useAnswerSubmission } from './useAnswerSubmission';
 import { InteractionPendingBanner } from './InteractionPendingBanner';
 import { PendingQuestionTerminalCard } from './PendingQuestionTerminalCard';
 import { LiveStatusRow } from './LiveStatusRow';
@@ -27,7 +28,6 @@ import { useTranscriptStyle, type TranscriptStyle } from './transcriptStyle';
 import type {
   PendingContentIssue,
   PendingQuestion,
-  PendingQuestionItem,
   ReadSessionBeforeResult,
   ReadSessionResult,
   TranscriptEntry,
@@ -81,11 +81,10 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
   const [pendingInteraction, setPendingInteraction] = useState(false);
   const [pendingQuestion, setPendingQuestion] = useState<PendingQuestion | null>(null);
   const [pendingContentIssue, setPendingContentIssue] = useState<PendingContentIssue | null>(null);
-  // 回答送信後（成功も失敗も）の余韻。サーバー側の pending は送信時点で消費されるので、次のポーリングで
-  // pendingQuestion は消える — そこでカードごと消すと、回答が届いてからログに反映されるまでの
-  // 数秒間「送ったのに何も起きていない」画面になり、失敗の理由も読めない。送った質問と、その時点の
-  // エントリ件数を覚えておき、新しいエントリが1件でも届くまでは送信後の姿でカードを据え置く。
-  const [answeredQuestion, setAnsweredQuestion] = useState<{ question: PendingQuestionItem; openedAt: number; entryCount: number } | null>(null);
+  // 回答の送信の経過（送った質問・選んだ答え・確認の期限）。サーバー側の pending は回答を受け付けた時点で閉じるので、
+  // 送信の応答より先にポーリングが「質問は無くなった」と返すことがある — カードの中に持つと、そのアンマウントで
+  // 消えて、作り直されたカードがもう一度選べる状態に戻る。送信を始めた時点からここで持つ。
+  const { submission, submit: submitAnswer, reset: resetSubmission } = useAnswerSubmission(windowId, paneId);
   const [style] = useTranscriptStyle();
   const EntryComponent = STYLE_ENTRY_COMPONENTS[style];
   // assistant 見出しラベル: サーバー側 IAgentProvider の displayName と重複定義しないよう、
@@ -131,7 +130,9 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
     ? { question: answerable, openedAt: pendingQuestion.openedAt }
     : null;
   const terminalQuestion = answerable === null && pendingQuestion !== null ? pendingQuestion : null;
-  const lingeringCardQuestion = answeredQuestion !== null && entries.length <= answeredQuestion.entryCount ? answeredQuestion : null;
+  // 送ったあとは、会話の記録に新しいエントリが 1 件でも届くまで（端末が進んだ証拠が出るまで）、送信後の姿でカードを据え置く。
+  // 質問が閉じても、失敗の理由も読めるようにするため。
+  const lingeringCardQuestion = submission !== null && entries.length <= submission.entryCount ? submission : null;
   const cardQuestion = liveCardQuestion ?? lingeringCardQuestion;
 
   const hostUnavailable = hostUnavailableReason(error ?? undefined);
@@ -210,7 +211,7 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
     setPendingInteraction(false);
     setPendingQuestion(null);
     setPendingContentIssue(null);
-    setAnsweredQuestion(null);
+    resetSubmission();
     setLoadingOlder(false);
     nextOffsetRef.current = null;
     startOffsetRef.current = null;
@@ -258,7 +259,7 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
       // アンマウント/次セッションへの切替直前にも世代を進め、直後にまだ飛行中の応答を確実に破棄する。
       generationRef.current += 1;
     };
-  }, [entriesPath, queryPrefix, retryTick, subagentId, onParentChanged]);
+  }, [entriesPath, queryPrefix, retryTick, subagentId, onParentChanged, resetSubmission]);
 
   // ライブ追従: 2秒間隔でoffset以降を取得し追記する。タブが非表示の間は取得しない。
   useEffect(() => {
@@ -495,11 +496,9 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
               {!subagentId && cardQuestion !== null ? (
                 <InteractionAnswerCard
                   key={cardQuestion.openedAt}
-                  windowId={windowId}
-                  paneId={paneId}
                   question={cardQuestion.question}
-                  openedAt={cardQuestion.openedAt}
-                  onSettled={() => setAnsweredQuestion({ ...cardQuestion, entryCount: entries.length })}
+                  submission={submission !== null && submission.openedAt === cardQuestion.openedAt ? submission : null}
+                  onSubmit={(optionIndex) => submitAnswer({ question: cardQuestion.question, openedAt: cardQuestion.openedAt, optionIndex, entryCount: entries.length })}
                   onOpenTerminal={onChangeViewMode ? () => onChangeViewMode('terminal') : undefined}
                 />
               ) : !subagentId && terminalQuestion !== null ? (

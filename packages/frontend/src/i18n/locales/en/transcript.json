@@ -43,7 +43,6 @@
       "questionOf": "Question {{index}} of {{total}}",
       "selectOne": "Choose one",
       "selectMany": "Choose any",
-      "tapToSend": "Choosing an option sends it as the answer right away",
       "unconfirmed": "The answer was sent, but the terminal screen has not been seen to move on. Check the terminal.",
       "failedStale": "The answer could not be sent: the question is already closed. Check the terminal.",
       "failedRequest": "The answer could not be sent. The request may have failed. Check the terminal.",
@@ -54,7 +53,14 @@
         "preview": "A question with previews cannot be answered from the chat. Answer it in the terminal.",
         "option_count": "A question with this many options cannot be answered from the chat. Answer it in the terminal.",
         "not_ask_user_question": "This kind of question cannot be answered from the chat. Answer it in the terminal."
-      }
+      },
+      "sendButton": "Send",
+      "sendButtonSent": "Sent",
+      "sending": "Sending…",
+      "chooseToSend": "Choose an option, then press Send to answer",
+      "pressToSend": "You can change your choice. Press Send to send it as the answer",
+      "failedScreenGone": "The answer was not sent: the terminal no longer shows the question. Check the terminal.",
+      "failedScreenUnreadable": "The answer was not sent: the terminal screen could not be read, so the question could not be confirmed. Check the terminal."
     },
     "toolRun_one": "{{count}} tool call",
     "toolRun_other": "{{count}} tool calls",

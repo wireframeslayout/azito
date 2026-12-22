@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ANSWER_CONFIRM_TIMEOUT_MS, InteractionAnswerCard } from './InteractionAnswerCard';
+import { InteractionAnswerCard } from './InteractionAnswerCard';
+import { ANSWER_CONFIRM_TIMEOUT_MS, useAnswerSubmission } from './useAnswerSubmission';
 import { apiWithStatus } from '../../api/client';
 import type { PendingQuestionItem } from './transcriptTypes';
 
@@ -8,76 +9,155 @@ vi.mock('react-i18next', async (original) => ({ ...await original<typeof import(
 vi.mock('../../api/client', () => ({ apiWithStatus: vi.fn() }));
 
 const question: PendingQuestionItem = { question: '好きな季節は?', multiSelect: false, options: [{ label: '春' }, { label: '夏' }, { label: '秋' }] };
+const OPENED_AT = 1234;
 
-function renderCard(props: Partial<React.ComponentProps<typeof InteractionAnswerCard>> = {}) {
-  const onSettled = vi.fn();
-  const onOpenTerminal = vi.fn();
-  render(<InteractionAnswerCard windowId={7} paneId="%3" question={question} openedAt={1234} onSettled={onSettled} onOpenTerminal={onOpenTerminal} {...props} />);
-  return { onSettled, onOpenTerminal };
+interface HarnessProps {
+  /** サーバーがまだこの質問を開いているとみなすか（ポーリングの結果）。 */
+  live?: boolean;
+  /** 会話の記録のエントリ件数。増えると端末が進んだとみなされ、据え置きが終わる。 */
+  entryCount?: number;
+  onOpenTerminal?: () => void;
 }
+
+/** ConversationView と同じ組み合わせ: 送信の経過はカードの外のフックが持ち、質問が閉じても据え置く。 */
+function Harness({ live = true, entryCount = 0, onOpenTerminal }: HarnessProps) {
+  const { submission, submit } = useAnswerSubmission(7, '%3');
+  const lingering = submission !== null && entryCount <= submission.entryCount ? submission : null;
+  if (!live && lingering === null) return null;
+  return (
+    <InteractionAnswerCard
+      key={OPENED_AT}
+      question={question}
+      submission={submission !== null && submission.openedAt === OPENED_AT ? submission : null}
+      onSubmit={(optionIndex) => submit({ question, openedAt: OPENED_AT, optionIndex, entryCount })}
+      onOpenTerminal={onOpenTerminal}
+    />
+  );
+}
+
+const sendButton = () => screen.getByRole('button', { name: /conversation\.pendingQuestion\.(sendButton|sending|sendButtonSent)/ });
+const radio = (name: RegExp) => screen.getByRole('radio', { name });
 
 beforeEach(() => { vi.mocked(apiWithStatus).mockReset(); });
 afterEach(() => { vi.useRealTimers(); });
 
-describe('InteractionAnswerCard', () => {
-  it('sends the digit key of the chosen option with the question generation, then shows the sent state', async () => {
+describe('InteractionAnswerCard: choosing does not send', () => {
+  it('only selects on click, and the choice can be changed before sending', () => {
+    render(<Harness />);
+    fireEvent.click(radio(/夏/));
+    expect(radio(/夏/)).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(radio(/秋/));
+    expect(radio(/秋/)).toHaveAttribute('aria-checked', 'true');
+    expect(radio(/夏/)).toHaveAttribute('aria-checked', 'false');
+    expect(apiWithStatus).not.toHaveBeenCalled();
+  });
+
+  it('only selects on Enter and Space too', () => {
+    render(<Harness />);
+    fireEvent.keyDown(radio(/春/), { key: 'Enter' });
+    expect(radio(/春/)).toHaveAttribute('aria-checked', 'true');
+    fireEvent.keyDown(radio(/春/), { key: 'ArrowDown' });
+    expect(radio(/夏/)).toHaveAttribute('aria-checked', 'true');
+    expect(apiWithStatus).not.toHaveBeenCalled();
+  });
+
+  it('keeps Send disabled while nothing is chosen, and says why', () => {
+    render(<Harness />);
+    expect(sendButton()).toBeDisabled();
+    expect(sendButton()).toHaveAccessibleDescription('conversation.pendingQuestion.chooseToSend');
+    fireEvent.click(radio(/春/));
+    expect(sendButton()).toBeEnabled();
+    expect(sendButton()).toHaveAccessibleDescription('conversation.pendingQuestion.pressToSend');
+  });
+});
+
+describe('InteractionAnswerCard: sending', () => {
+  it('sends the digit key of the chosen option with the question generation when Send is pressed, then shows the sent state', async () => {
     vi.mocked(apiWithStatus).mockResolvedValue({ status: 200, body: { ok: true } });
-    const { onSettled } = renderCard();
-    fireEvent.click(screen.getByRole('radio', { name: /夏/ }));
-    await waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
+    render(<Harness />);
+    fireEvent.click(radio(/夏/));
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(screen.getByText('conversation.pendingQuestion.sent')).toBeInTheDocument());
+    expect(apiWithStatus).toHaveBeenCalledTimes(1);
     expect(apiWithStatus).toHaveBeenCalledWith('/transcripts/window-signal', {
       method: 'POST',
-      body: JSON.stringify({ windowId: 7, paneId: '%3', action: 'answer', key: '2', openedAt: 1234 }),
+      body: JSON.stringify({ windowId: 7, paneId: '%3', action: 'answer', key: '2', openedAt: OPENED_AT }),
     });
-    expect(screen.getByRole('radio', { name: /夏/ })).toHaveAttribute('aria-checked', 'true');
+    expect(radio(/夏/)).toHaveAttribute('aria-checked', 'true');
+    expect(sendButton()).toBeDisabled();
+  });
+
+  it('shows the busy state while the request is in flight, and cannot be sent twice or changed', async () => {
+    let resolve: (value: { status: number; body: { ok: true } }) => void = () => {};
+    vi.mocked(apiWithStatus).mockReturnValue(new Promise((r) => { resolve = r; }));
+    render(<Harness />);
+    fireEvent.click(radio(/春/));
+    fireEvent.click(sendButton());
+    expect(sendButton()).toBeDisabled();
+    expect(sendButton()).toHaveTextContent('conversation.pendingQuestion.sending');
+    fireEvent.click(sendButton());
+    fireEvent.click(radio(/夏/));
+    expect(radio(/春/)).toHaveAttribute('aria-checked', 'true');
+    expect(apiWithStatus).toHaveBeenCalledTimes(1);
+    await act(async () => { resolve({ status: 200, body: { ok: true } }); });
     expect(screen.getByText('conversation.pendingQuestion.sent')).toBeInTheDocument();
   });
 
-  it('can be answered from the keyboard alone', async () => {
-    vi.mocked(apiWithStatus).mockResolvedValue({ status: 200, body: { ok: true } });
-    renderCard();
-    const third = screen.getByRole('radio', { name: /秋/ });
-    third.focus();
-    fireEvent.keyDown(third, { key: 'Enter' });
-    await waitFor(() => expect(apiWithStatus).toHaveBeenCalledTimes(1));
-    expect(JSON.parse((vi.mocked(apiWithStatus).mock.calls[0][1] as RequestInit).body as string).key).toBe('3');
+  it('does not send on Enter in an option row, only the Send button sends', () => {
+    render(<Harness />);
+    fireEvent.keyDown(radio(/秋/), { key: 'Enter' });
+    fireEvent.keyDown(radio(/秋/), { key: ' ' });
+    expect(apiWithStatus).not.toHaveBeenCalled();
   });
+});
 
-  it('sends one answer even when tapped twice', async () => {
-    vi.mocked(apiWithStatus).mockResolvedValue({ status: 200, body: { ok: true } });
-    renderCard();
-    const first = screen.getByRole('radio', { name: /春/ });
-    fireEvent.click(first);
-    fireEvent.click(screen.getByRole('radio', { name: /夏/ }));
-    await waitFor(() => expect(screen.getByText('conversation.pendingQuestion.sent')).toBeInTheDocument());
-    expect(apiWithStatus).toHaveBeenCalledTimes(1);
-  });
-
-  it('reports a closed question (409) with its reason, a terminal button, and no retry', async () => {
-    vi.mocked(apiWithStatus).mockResolvedValue({ status: 409, body: { error: 'No pending question for this request' } });
-    const { onSettled, onOpenTerminal } = renderCard();
-    fireEvent.click(screen.getByRole('radio', { name: /春/ }));
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('conversation.pendingQuestion.failedStale');
-    expect(onSettled).toHaveBeenCalledTimes(1);
+describe('InteractionAnswerCard: failures', () => {
+  it.each([
+    [409, { error: 'No pending question for this request' }, 'failedStale'],
+    [409, { error: 'question_screen_gone' }, 'failedScreenGone'],
+    [503, { error: 'question_screen_unreadable' }, 'failedScreenUnreadable'],
+    [500, { error: 'boom' }, 'failedRequest'],
+  ])('reports status %i %j with its own reason, a terminal button, and no retry', async (status, body, key) => {
+    vi.mocked(apiWithStatus).mockResolvedValue({ status, body });
+    const onOpenTerminal = vi.fn();
+    render(<Harness onOpenTerminal={onOpenTerminal} />);
+    fireEvent.click(radio(/春/));
+    fireEvent.click(sendButton());
+    expect(await screen.findByRole('alert')).toHaveTextContent(`conversation.pendingQuestion.${key}`);
     fireEvent.click(screen.getByRole('button', { name: /openTerminal/ }));
     expect(onOpenTerminal).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('radio', { name: /夏/ }));
+    fireEvent.click(radio(/夏/));
+    expect(radio(/夏/)).toHaveAttribute('aria-checked', 'false');
+    expect(screen.queryByRole('button', { name: /sendButton/ })).not.toBeInTheDocument();
     expect(apiWithStatus).toHaveBeenCalledTimes(1);
   });
 
   it('reports a failed request distinctly from a closed question', async () => {
     vi.mocked(apiWithStatus).mockRejectedValue(new Error('network'));
-    renderCard();
-    fireEvent.click(screen.getByRole('radio', { name: /春/ }));
+    render(<Harness />);
+    fireEvent.click(radio(/春/));
+    fireEvent.click(sendButton());
     expect(await screen.findByRole('alert')).toHaveTextContent('conversation.pendingQuestion.failedRequest');
   });
 
-  it('does not stay a success when the screen never moves on: after the wait it asks to check the terminal', async () => {
+  it('leaves out the terminal button when the view cannot switch', async () => {
+    vi.mocked(apiWithStatus).mockResolvedValue({ status: 500, body: { error: 'x' } });
+    render(<Harness />);
+    fireEvent.click(radio(/春/));
+    fireEvent.click(sendButton());
+    await screen.findByRole('alert');
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+});
+
+describe('InteractionAnswerCard: the confirmation survives the question closing', () => {
+  it('after the wait without the screen moving on, asks to check the terminal', async () => {
     vi.useFakeTimers();
     vi.mocked(apiWithStatus).mockResolvedValue({ status: 200, body: { ok: true } });
-    const { onOpenTerminal } = renderCard();
-    fireEvent.click(screen.getByRole('radio', { name: /春/ }));
+    const onOpenTerminal = vi.fn();
+    render(<Harness onOpenTerminal={onOpenTerminal} />);
+    fireEvent.click(radio(/春/));
+    fireEvent.click(sendButton());
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     expect(screen.getByText('conversation.pendingQuestion.sent')).toBeInTheDocument();
     await act(async () => { await vi.advanceTimersByTimeAsync(ANSWER_CONFIRM_TIMEOUT_MS - 1); });
@@ -88,11 +168,63 @@ describe('InteractionAnswerCard', () => {
     expect(onOpenTerminal).toHaveBeenCalledTimes(1);
   });
 
-  it('leaves out the terminal button when the view cannot switch', async () => {
-    vi.mocked(apiWithStatus).mockResolvedValue({ status: 500, body: { error: 'x' } });
-    renderCard({ onOpenTerminal: undefined });
-    fireEvent.click(screen.getByRole('radio', { name: /春/ }));
-    await screen.findByRole('alert');
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  it('the poll reports the question closed before the response arrives: the card stays, in its sending state, and cannot be answered again', async () => {
+    vi.useFakeTimers();
+    let resolve: (value: { status: number; body: { ok: true } }) => void = () => {};
+    vi.mocked(apiWithStatus).mockReturnValue(new Promise((r) => { resolve = r; }));
+    const { rerender } = render(<Harness />);
+    fireEvent.click(radio(/夏/));
+    fireEvent.click(sendButton());
+
+    rerender(<Harness live={false} />);
+    expect(radio(/夏/)).toHaveAttribute('aria-checked', 'true');
+    expect(sendButton()).toBeDisabled();
+
+    await act(async () => { resolve({ status: 200, body: { ok: true } }); });
+    expect(screen.getByText('conversation.pendingQuestion.sent')).toBeInTheDocument();
+    expect(radio(/夏/)).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(radio(/春/));
+    expect(radio(/春/)).toHaveAttribute('aria-checked', 'false');
+    expect(apiWithStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the 20 second wait after the question closed, then asks to check the terminal', async () => {
+    vi.useFakeTimers();
+    vi.mocked(apiWithStatus).mockResolvedValue({ status: 200, body: { ok: true } });
+    const { rerender } = render(<Harness />);
+    fireEvent.click(radio(/秋/));
+    fireEvent.click(sendButton());
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    rerender(<Harness live={false} />);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(ANSWER_CONFIRM_TIMEOUT_MS - 1); });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText('conversation.pendingQuestion.sent')).toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(screen.getByRole('alert')).toHaveTextContent('conversation.pendingQuestion.unconfirmed');
+    expect(radio(/秋/)).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('shows a failure whose response came after the question closed', async () => {
+    let resolve: (value: { status: number; body: { error: string } }) => void = () => {};
+    vi.mocked(apiWithStatus).mockReturnValue(new Promise((r) => { resolve = r; }));
+    const { rerender } = render(<Harness />);
+    fireEvent.click(radio(/春/));
+    fireEvent.click(sendButton());
+    rerender(<Harness live={false} />);
+    await act(async () => { resolve({ status: 409, body: { error: 'question_screen_gone' } }); });
+    expect(screen.getByRole('alert')).toHaveTextContent('conversation.pendingQuestion.failedScreenGone');
+  });
+
+  it('goes away once the conversation log moves on (a new entry arrived)', async () => {
+    vi.mocked(apiWithStatus).mockResolvedValue({ status: 200, body: { ok: true } });
+    const { rerender } = render(<Harness entryCount={5} />);
+    fireEvent.click(radio(/春/));
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(screen.getByText('conversation.pendingQuestion.sent')).toBeInTheDocument());
+    rerender(<Harness live={false} entryCount={5} />);
+    expect(screen.getByText('conversation.pendingQuestion.sent')).toBeInTheDocument();
+    rerender(<Harness live={false} entryCount={6} />);
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
   });
 });

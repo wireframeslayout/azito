@@ -524,6 +524,19 @@ button:focus-within .diff-open-btn {
 .btn-ghost:hover {
   background: var(--bg-hover);
 }
+/* 無効: 薄くして押せないことを示し、hover / 押下の反応を止める */
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+.btn:disabled:hover { background: var(--bg-hover); }
+.btn-primary:disabled:hover { background: var(--accent-a15); }
+.btn-danger:disabled:hover { background: var(--danger-a15); }
+.btn-ghost:disabled:hover { background: transparent; }
+@media (prefers-reduced-motion: reduce) {
+  .btn { transition: none; }
+}
 
 /* ---- Tables ---- */
 .data-table {
