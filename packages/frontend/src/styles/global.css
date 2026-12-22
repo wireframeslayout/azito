@@ -130,6 +130,7 @@
   --font-base: 14px;
   --font-lg: 16px;
   --font-xl: 22px;
+  --font-mono: 'JetBrainsMono Nerd Font', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 /* [4] workspace(app) スコープ: 透過してよい面だけ半透明で再導出。
