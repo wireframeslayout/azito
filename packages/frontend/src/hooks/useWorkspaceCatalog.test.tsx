@@ -5,7 +5,7 @@ import { apiWithStatus } from '../api/client';
 import { PROJECTS_CHANGED_EVENT } from '../lib/projectsChanged';
 
 vi.mock('../api/client', () => ({ apiWithStatus: vi.fn() }));
-const events = vi.hoisted(() => ({ handlers: {} as { onTaskStatus?: () => void; onWorkspaceRefresh?: () => void } }));
+const events = vi.hoisted(() => ({ handlers: {} as { onTaskStatus?: () => void; onWorkspaceRefresh?: () => void; onSessionsUpdated?: () => void } }));
 vi.mock('./useNotificationChannel', () => ({ useNotificationChannel: (handlers: typeof events.handlers) => { events.handlers = handlers; } }));
 const api = vi.mocked(apiWithStatus);
 beforeEach(() => { api.mockReset(); });
@@ -25,15 +25,33 @@ it('loads both lists and retains the last success on failure', async () => {
   window.dispatchEvent(new Event(PROJECTS_CHANGED_EVENT));
   await waitFor(() => expect(screen.getByLabelText('counts')).toHaveTextContent('0:0'));
 });
-it('ignores older requests that complete after a refresh', async () => {
+it('applies the load in flight and runs one more for the events that arrived meanwhile', async () => {
   const pending: Array<(v: { status: number; body: unknown }) => void> = [];
   api.mockImplementation(() => new Promise(resolve => pending.push(resolve)));
   render(<WorkspaceCatalogProvider><View /></WorkspaceCatalogProvider>);
-  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-  pending[2]({ status: 200, body: [] }); pending[3]({ status: 200, body: [] });
-  await waitFor(() => expect(screen.getByLabelText('counts')).toHaveTextContent('0:0'));
-  pending[0]({ status: 200, body: [{ id: 1 }] }); pending[1]({ status: 200, body: [{ id: 2 }] });
-  await waitFor(() => expect(screen.getByLabelText('counts')).toHaveTextContent('0:0'));
+  act(() => { events.handlers.onTaskStatus?.(); events.handlers.onTaskStatus?.(); fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); });
+  expect(pending).toHaveLength(2);
+  await act(async () => { pending[0]({ status: 200, body: [{ id: 1 }] }); pending[1]({ status: 200, body: [{ id: 2 }] }); });
+  expect(screen.getByLabelText('counts')).toHaveTextContent('1:1');
+  expect(pending).toHaveLength(4);
+  await act(async () => { pending[2]({ status: 200, body: [] }); pending[3]({ status: 200, body: [] }); });
+  expect(screen.getByLabelText('counts')).toHaveTextContent('0:0');
+  expect(pending).toHaveLength(4);
+});
+
+it('reloads once per interval for a burst of session updates', async () => {
+  vi.useFakeTimers();
+  try {
+    api.mockResolvedValue({ status: 200, body: [] });
+    render(<WorkspaceCatalogProvider><View /></WorkspaceCatalogProvider>);
+    await act(async () => {});
+    act(() => { for (let i = 0; i < 5; i++) events.handlers.onSessionsUpdated?.(); });
+    expect(api).toHaveBeenCalledTimes(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(api).toHaveBeenCalledTimes(4);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('refreshes in response to task and workspace events', async () => {
