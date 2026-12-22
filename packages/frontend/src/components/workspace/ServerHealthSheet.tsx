@@ -1,6 +1,6 @@
 import { useHotkey, useOverlayStack } from '../../hooks/useHotkeys';
 import { parseKeySpec } from '../../lib/hotkeys/keySpec';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ServerHealthDetailBody, healthReasonText } from '../statusbar/ResourceDropdown';
 import { HEALTH_CHIP_TOKENS } from '../statusbar/HealthDot';
