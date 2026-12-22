@@ -591,6 +591,10 @@ packages/
   - `GET /api/servers/:name/files?path=&showHidden=` (listing)
   - `GET /api/servers/:name/files/content?path=` (content, returns sha256 hash)
   - `GET /api/servers/:name/files/download?path=` (download)
+  - `POST /api/servers/:name/files/upload` (multipart, streamed; `/upload/check`, `/upload/directory`; `modules/files/upload/`):
+    the file is written in pieces (`IFileOps.writeUploadChunk` → `commitUpload`) to `.azito-upload-*.part` beside its destination,
+    on local and agent hosts alike. Limit: `GET/PUT /api/files/upload-settings` (default 100 MB, 1–1024 MB). Each multipart route
+    passes its own `fileSize` limit; the plugin default (50 MB) is not raised
   - `PUT /api/servers/:name/files/content` (save; requires `projectId`; optimistic-lock via `baseMtime`/`baseHash`
     unless `force: true`)
   - `POST /api/servers/:name/files` (create file/directory), `DELETE /api/servers/:name/files` (delete),

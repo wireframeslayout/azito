@@ -114,3 +114,44 @@ export async function uploadFile<T = unknown>(
   }
   return body;
 }
+
+/**
+ * POSTs a multipart form and reports how much of it has gone, which `fetch` cannot do. Same handling of a missing or
+ * task-shaped token as `apiWithStatus`. Aborting `signal` cuts the request (the hub then discards what it received).
+ */
+export function postFormWithProgress<T>(
+  path: string,
+  form: FormData,
+  { onProgress, signal }: { onProgress: (fraction: number) => void; signal: AbortSignal },
+): Promise<{ status: number; body: T }> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    const abort = () => request.abort();
+    const settle = (finish: () => void) => { signal.removeEventListener('abort', abort); finish(); };
+    request.open('POST', `/api${path}`);
+    const token = getUiToken();
+    if (token) request.setRequestHeader('Authorization', `Bearer ${token}`);
+    request.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(event.loaded / event.total); };
+    request.onabort = () => settle(() => reject(new DOMException('Aborted', 'AbortError')));
+    request.onerror = () => settle(() => reject(new TypeError('Network request failed')));
+    request.onload = () => settle(() => {
+      if (request.status === 401) {
+        clearUiToken();
+        reject(new Error('Unauthorized'));
+        return;
+      }
+      let body: T;
+      try { body = JSON.parse(request.responseText) as T; } catch { reject(new Error(`HTTP ${request.status}`)); return; }
+      if (isOperatorRequiredError(request.status, body)) {
+        reportIfOperatorRequired(request.status, body);
+        clearUiToken();
+        reject(new Error('OperatorRequired'));
+        return;
+      }
+      resolve({ status: request.status, body });
+    });
+    if (signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return; }
+    signal.addEventListener('abort', abort);
+    request.send(form);
+  });
+}

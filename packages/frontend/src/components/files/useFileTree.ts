@@ -103,6 +103,35 @@ export function useFileTree(backend: FilesBackend, rootPath: string) {
     }
   }, [loadDir]);
 
+  /**
+   * Lists these folders again without closing what is open below them. A folder that is not open yet, or not there yet, is
+   * simply left alone: what is shown is what was read.
+   */
+  const syncDirs = useCallback(async (dirPaths: ReadonlySet<string>) => {
+    const listings = new Map<string, TreeNode[]>();
+    await Promise.all([...dirPaths].map(async (dirPath) => {
+      try {
+        listings.set(dirPath, await loadDir(dirPath));
+      } catch (error) {
+        if (dirPath === rootPath) setError(error instanceof Error ? error.message : 'Failed to load directory');
+      }
+    }));
+    const merge = (previous: TreeNode[], fresh: TreeNode[]): TreeNode[] => fresh.map((node) => {
+      const old = previous.find((item) => item.path === node.path && item.type === node.type);
+      return old ? { ...node, children: old.children, loaded: old.loaded, expanded: old.expanded } : node;
+    });
+    const apply = (nodes: TreeNode[]): TreeNode[] => nodes.map((node) => {
+      if (!node.children) return node;
+      const fresh = node.loaded ? listings.get(node.path) : undefined;
+      return { ...node, children: apply(fresh ? merge(node.children, fresh) : node.children) };
+    });
+    // Applied to the tree as it is then, so that a folder opened while this was listing is updated too.
+    setTree((current) => {
+      const root = listings.get(rootPath);
+      return apply(root ? merge(current, root) : current);
+    });
+  }, [rootPath, loadDir]);
+
   const getSiblingNames = useCallback((parentPath: string): string[] => {
     const currentTree = treeRef.current;
     const findChildren = (nodes: TreeNode[]): string[] => {
@@ -121,5 +150,5 @@ export function useFileTree(backend: FilesBackend, rootPath: string) {
     return findChildren(currentTree);
   }, [rootPath]);
 
-  return { tree, loading, error, loadRoot, toggleDir, expandDir, refreshDir, getSiblingNames };
+  return { tree, loading, error, loadRoot, toggleDir, expandDir, refreshDir, syncDirs, getSiblingNames };
 }

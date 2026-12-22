@@ -11,7 +11,7 @@ import type { ContextMenuItem } from '../ContextMenu';
 import FileExplorer from '../FileExplorer';
 import { FileSearchPanel } from '../files/FileSearchPanel';
 import { RootSwitcher, type WorktreeItem } from '../files/RootSwitcher';
-import { FileSidebarHeader } from '../files/FileSidebarHeader';
+import { FileSidebarHeader, type FileAddActions } from '../files/FileSidebarHeader';
 import { useServerPath } from '../../hooks/useServerPath';
 import { PathBreadcrumb } from '../files/PathBreadcrumb';
 import { Notice } from '../ui/Notice';
@@ -140,6 +140,8 @@ export default function WorkspaceSidebarContent({
     setSelectedWorktreePath(null);
   }, [project?.id, selectedFileServer]);
 
+  const fileActionsRef = useRef<FileAddActions | null>(null);
+
   const handleRefresh = useCallback(() => {
     fileRefreshRef.current?.();
   }, []);
@@ -213,7 +215,7 @@ export default function WorkspaceSidebarContent({
         />
       )}
       {sidebarMode === 'files' && (
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+        <div className="files-panel" style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           {(() => {
             const ps = projectServers.find((s) => s.serverName === selectedFileServer);
             const rootPath = ps?.workingDirectory;
@@ -231,6 +233,7 @@ export default function WorkspaceSidebarContent({
             return (
               <>
                 <FileSidebarHeader
+                  onAdd={project && filesView !== 'search' ? (action) => fileActionsRef.current?.[action]() : undefined}
                   onSearch={() => setFilesView(filesView === 'search' ? 'tree' : 'search')}
                   onDiff={() => { onOpenDiff(selectedFileServer, effectiveRoot); if (mobile) onCloseMobileSidebar(); }}
                   onRefresh={handleRefresh}
@@ -273,6 +276,7 @@ export default function WorkspaceSidebarContent({
                     projectId={project?.id}
                     onFileSelect={onFileSelect}
                     onRefreshRef={handleRefreshRef}
+                    actionsRef={fileActionsRef}
                   />
                 )}
               </>

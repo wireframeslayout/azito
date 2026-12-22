@@ -172,5 +172,61 @@
     "xlsxWarning": "編集すると書式、図形、グラフ、ピボットテーブルなどが失われる場合があり、数式の再計算が必要な場合があります。",
     "xlsxMobile": "狭い画面では XLSX を編集できません。編集するには画面の広い端末で開いてください。",
     "invalidUtf8": "UTF-8 として読めません。"
+  },
+  "upload": {
+    "add": "追加",
+    "here": "ここにアップロード…",
+    "files": "ファイルをアップロード",
+    "media": "写真・動画をアップロード",
+    "filesDialog": "ファイルをアップロード…",
+    "folderDialog": "フォルダをアップロード…",
+    "dropHint_one": "{{count}} 件を {{name}} へ",
+    "dropHint_other": "{{count}} 件を {{name}} へ",
+    "sendingTo": "{{name}} に送信中",
+    "progress": "アップロードの進み具合",
+    "cancel": "アップロードを中止",
+    "waiting": "待機",
+    "failures_one": "{{count}} 件を送れませんでした",
+    "failures_other": "{{count}} 件を送れませんでした",
+    "dismiss": "一覧を閉じる",
+    "retryOne": "{{name}} をもう一度",
+    "retryAll": "すべてもう一度",
+    "gitSkipped": "「.git」は送りません",
+    "conflict": {
+      "title_one": "同じ名前のファイルが {{count}} 件あります",
+      "title_other": "同じ名前のファイルが {{count}} 件あります",
+      "compare": "今 {{now}} → 送る {{next}}",
+      "overwrite": "上書き",
+      "skip": "スキップ",
+      "keepBoth": "両方残す",
+      "kinds": {
+        "file": "ファイル",
+        "directory": "フォルダ",
+        "symlink": "リンク",
+        "other": "その他"
+      }
+    },
+    "reasons": {
+      "tooLargeLimit": "大きすぎます（上限 {{limit}}。「設定 › ストレージ」で変えられます）",
+      "too_large": "大きすぎます（上限は「設定 › ストレージ」で変えられます）",
+      "incomplete": "途中で切れました",
+      "exists": "同じ名前のものができていました。もう一度送ると確かめ直します",
+      "changed": "確かめたあとにファイルが変わったため、上書きしませんでした",
+      "symlink": "リンクには書き込みません",
+      "permission": "書き込む権限がありません",
+      "no_space": "保存先の空き容量が足りません",
+      "agent_outdated": "このサーバーの agent を更新してください",
+      "unreachable": "サーバーにつながりません",
+      "network": "ハブとの接続が切れました",
+      "outside": "作業フォルダの外には保存できません",
+      "git": ".git の中には保存しません",
+      "invalid_name": "このサーバーでは使えない名前です",
+      "not_directory": "同じ名前のファイルがあるため、フォルダを作れません",
+      "not_file": "同じ名前のフォルダがあります",
+      "not_found": "保存先が見つかりません",
+      "unreadable": "ファイルを読めませんでした",
+      "cancelled": "未送信（中止しました）",
+      "failed": "送れませんでした"
+    }
   }
 }

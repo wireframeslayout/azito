@@ -272,5 +272,14 @@
       "24時間",
       "7日"
     ]
+  },
+  "fileUpload": {
+    "heading": "ファイルの欄からのアップロード",
+    "maxFileSize": "1 件の上限（MB）",
+    "hint": "{{min}}〜{{max}} MB。初期値は 100 MB です。",
+    "save": "上限を保存",
+    "saved": "保存しました",
+    "saveFailed": "保存できませんでした",
+    "loadFailed": "上限を読み込めませんでした"
   }
 }

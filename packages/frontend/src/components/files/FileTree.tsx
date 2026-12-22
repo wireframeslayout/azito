@@ -6,6 +6,8 @@ import type { TreeNode } from './useFileTree';
 import type { PendingCreate, PendingRename } from './useFileCrud';
 import { fileIconFor } from './fileIconFor';
 import InlineNameInput from './InlineNameInput';
+import { PendingUploadRows, UploadRowState } from './upload/TreeUploadRows';
+import { uploadRowClass, type TreeUploadState } from './upload/treeUploadState';
 
 interface CustomRowFileTreeProps {
   nodes: TreeNode[];
@@ -22,6 +24,8 @@ interface DefaultFileTreeProps {
   pendingCreate: PendingCreate | null;
   pendingRename: PendingRename | null;
   onSelect: (node: TreeNode) => void;
+  /** Drop target, arrived and in-flight files of an upload. */
+  upload?: TreeUploadState;
   onContextMenu: (node: TreeNode, e: React.MouseEvent) => void;
   onLongPress: (node: TreeNode, x: number, y: number) => void;
   onCommitCreate: (name: string) => void;
@@ -57,9 +61,9 @@ function DefaultFileTree({
   nodes, selectedPath, rootPath, pathApi, pendingCreate, pendingRename,
   onSelect, onContextMenu, onLongPress,
   onCommitCreate, onCancelCreate, onCommitRename, onCancelRename,
-  getSiblingNames, longPressHandlers,
+  getSiblingNames, longPressHandlers, upload,
 }: DefaultFileTreeProps) {
-  const renderNode = (node: TreeNode, depth: number): React.ReactElement => {
+  const renderNode = (node: TreeNode, depth: number, parent: string): React.ReactElement => {
     const isDir = node.type === 'directory';
     const fileIcon = fileIconFor(node.name);
     const isSelected = node.path === selectedPath;
@@ -88,7 +92,9 @@ function DefaultFileTree({
           onClick={() => onSelect(node)}
           onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onContextMenu(node, e); }}
           {...longPressHandlers((x, y) => onLongPress(node, x, y))}
-          className={`row-hover${isSelected ? ' row-selected' : ''}`}
+          className={`row-hover${isSelected ? ' row-selected' : ''}${upload ? uploadRowClass(upload, pathApi, rootPath, node.path, isDir) : ''}`}
+          data-drop-folder={isDir ? node.path : parent}
+          data-drop-closed={isDir && !node.expanded}
           style={{
             padding: '3px 8px 3px ' + (8 + depth * 16) + 'px',
             fontSize: 'var(--font-md)',
@@ -113,7 +119,7 @@ function DefaultFileTree({
             <Icon name={isDir ? (node.expanded ? 'folder-open' : 'files') : fileIcon.icon} size={14} style={{ color: isDir ? 'var(--accent)' : fileIcon.color }} />
           </span>
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', fontFamily: 'var(--font-mono)' }}>{node.name}</span>
-          {!isDir && node.size != null && (
+          {upload?.pending.has(node.path) ? <UploadRowState percent={upload.pending.get(node.path)!.percent} /> : !isDir && node.size != null && (
             <span style={{ marginLeft: 'auto', fontSize: 'var(--font-2xs)', color: 'var(--text-dim)', flexShrink: 0 }}>
               {node.size < 1024 ? node.size + 'B' : Math.round(node.size / 1024) + 'KB'}
             </span>
@@ -131,7 +137,8 @@ function DefaultFileTree({
                 depth={depth + 1}
               />
             )}
-            {node.children?.map((child) => renderNode(child, depth + 1))}
+            {node.children?.map((child) => renderNode(child, depth + 1, node.path))}
+            {upload && <PendingUploadRows pending={upload.pending} folder={node.path} existing={node.children} depth={depth + 1} />}
           </>
         )}
       </div>
@@ -150,7 +157,8 @@ function DefaultFileTree({
           depth={0}
         />
       )}
-      {nodes.map((node) => renderNode(node, 0))}
+      {nodes.map((node) => renderNode(node, 0, rootPath))}
+      {upload && <PendingUploadRows pending={upload.pending} folder={rootPath} existing={nodes} depth={0} />}
     </>
   );
 }

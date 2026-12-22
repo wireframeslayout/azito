@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import type { MutableRefObject } from 'react';
 import type { HostPathApi } from '@azito/shared';
 import { useTranslation } from 'react-i18next';
 import { ServerFilesBackend } from './files/backend/ServerFilesBackend';
@@ -18,6 +19,14 @@ import { parentOrRoot } from '../lib/serverPath';
 import FileTree from './files/FileTree';
 import { filterFileTree } from './files/filterFileTree';
 import DeleteConfirmModal from './files/DeleteConfirmModal';
+import type { FileAddActions } from './files/FileSidebarHeader';
+import { collectStorageDrop } from './storage/storageDrop';
+import { useUploadPickers } from './storage/StorageUploadInputs';
+import { useFileUpload } from './files/upload/useFileUpload';
+import { useTreeDrop } from './files/upload/useTreeDrop';
+import { treeUploadState } from './files/upload/treeUploadState';
+import { FileUploadStatus } from './files/upload/FileUploadStatus';
+import { UploadConflictDialog } from './files/upload/UploadConflictDialog';
 
 export { FilePreviewPanel } from './files/FilePreviewPanel';
 
@@ -27,6 +36,8 @@ export interface FileExplorerProps {
   projectId?: number;
   onFileSelect?: (serverName: string, filePath: string) => void;
   onRefreshRef?: (fn: () => void) => void;
+  /** Where the header's "add" menu reaches the tree: it lives outside it. */
+  actionsRef?: MutableRefObject<FileAddActions | null>;
 }
 
 /** Waits for the server's OS (every path it builds depends on it), then shows the tree. */
@@ -36,13 +47,13 @@ export default function FileExplorer(props: FileExplorerProps) {
   return <FileExplorerTree {...props} pathApi={pathApi} />;
 }
 
-function FileExplorerTree({ serverName, rootPath, projectId, onFileSelect, onRefreshRef, pathApi }: FileExplorerProps & { pathApi: HostPathApi }) {
+function FileExplorerTree({ serverName, rootPath, projectId, onFileSelect, onRefreshRef, actionsRef, pathApi }: FileExplorerProps & { pathApi: HostPathApi }) {
   const { t } = useTranslation('files');
   const { showToast } = useToast();
   const [filter, setFilter] = useState('');
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const backend = useMemo(() => new ServerFilesBackend(serverName, projectId), [serverName, projectId]);
-  const { tree, loading, error, loadRoot, toggleDir, expandDir, refreshDir, getSiblingNames } = useFileTree(backend, rootPath);
+  const { tree, loading, error, loadRoot, toggleDir, expandDir, refreshDir, syncDirs, getSiblingNames } = useFileTree(backend, rootPath);
   const { menu: contextMenu, show: showContextMenu, showAt: showContextMenuAt, hide: hideContextMenu } = useContextMenu();
   const bindLongPress = useLongPress();
   const bindAreaLongPress = useLongPress();
@@ -60,6 +71,27 @@ function FileExplorerTree({ serverName, rootPath, projectId, onFileSelect, onRef
     },
   });
 
+  const upload = useFileUpload({ serverName, projectId, pathApi, expandDir, syncDirs });
+  const pickers = useUploadPickers((items, destination) => void upload.upload(async () => items, destination));
+  const drop = useTreeDrop({
+    rootPath,
+    enabled: projectId !== undefined,
+    expandDir,
+    onDrop: (transfer, folder) => void upload.upload(() => collectStorageDrop(transfer), folder),
+  });
+
+  useEffect(() => {
+    if (!actionsRef) return;
+    actionsRef.current = {
+      createFile: () => void crud.startCreate(rootPath, 'file'),
+      createFolder: () => void crud.startCreate(rootPath, 'directory'),
+      uploadFiles: () => pickers.pickFiles(rootPath),
+      uploadFolder: () => pickers.pickFolder(rootPath),
+      uploadMedia: () => pickers.pickFiles(rootPath, 'image/*,video/*'),
+    };
+    return () => { actionsRef.current = null; };
+  });
+
   const handleClick = useCallback((node: TreeNode) => {
     if (node.type === 'directory') {
       toggleDir(node.path);
@@ -75,6 +107,7 @@ function FileExplorerTree({ serverName, rootPath, projectId, onFileSelect, onRef
     return [
       { label: t('explorer.newFile'), icon: <Icon name="file-plus" size={14} />, onClick: () => crud.startCreate(parentPath, 'file') },
       { label: t('explorer.newFolder'), icon: <Icon name="folder-plus" size={14} />, onClick: () => crud.startCreate(parentPath, 'directory') },
+      ...(projectId === undefined ? [] : [{ label: t('upload.here'), icon: <Icon name="upload" size={14} />, onClick: () => pickers.pickFiles(parentPath) }]),
       { separator: true, label: '', onClick: () => {} },
       { label: t('explorer.rename'), icon: <Icon name="edit" size={14} />, onClick: () => crud.startRename(node.path, node.name) },
       { label: t('explorer.copyPath'), icon: <Icon name="clipboard" size={14} />, onClick: () => { navigator.clipboard.writeText(node.path); showToast(t('explorer.pathCopied')); } },
@@ -91,14 +124,15 @@ function FileExplorerTree({ serverName, rootPath, projectId, onFileSelect, onRef
       { separator: true, label: '', onClick: () => {} },
       { label: t('explorer.delete'), icon: <Icon name="trash" size={14} />, danger: true, onClick: () => crud.startDelete(node.path, node.type) },
     ];
-  }, [t, crud, rootPath, pathApi, backend, showToast]);
+  }, [t, crud, rootPath, pathApi, backend, showToast, projectId, pickers]);
 
   const buildAreaMenuItems = useCallback((): ContextMenuItem[] => [
     { label: t('explorer.newFile'), icon: <Icon name="file-plus" size={14} />, onClick: () => crud.startCreate(rootPath, 'file') },
     { label: t('explorer.newFolder'), icon: <Icon name="folder-plus" size={14} />, onClick: () => crud.startCreate(rootPath, 'directory') },
+    ...(projectId === undefined ? [] : [{ label: t('upload.here'), icon: <Icon name="upload" size={14} />, onClick: () => pickers.pickFiles(rootPath) }]),
     { separator: true, label: '', onClick: () => {} },
     { label: t('explorer.refresh'), icon: <Icon name="refresh" size={14} />, onClick: () => loadRoot() },
-  ], [t, crud, rootPath, loadRoot]);
+  ], [t, crud, rootPath, loadRoot, projectId, pickers]);
 
   const handleContextMenu = useCallback((node: TreeNode, e: React.MouseEvent) => {
     showContextMenu(e, buildMenuItems(node));
@@ -119,6 +153,8 @@ function FileExplorerTree({ serverName, rootPath, projectId, onFileSelect, onRef
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
       <FilterField label={t('explorer.filterLoaded')} value={filter} onChange={setFilter} />
       <div
+        className={`file-tree-area${drop.target?.folder === rootPath ? ' is-drop-target' : ''}`}
+        {...drop.handlers}
         style={{ flex: 1, overflowY: 'auto', padding: '4px 0', ...longPressStyle }}
         onContextMenu={(e) => showContextMenu(e, buildAreaMenuItems())}
         onTouchStart={(e) => {
@@ -150,8 +186,19 @@ function FileExplorerTree({ serverName, rootPath, projectId, onFileSelect, onRef
           onCancelRename={crud.cancelRename}
           getSiblingNames={getSiblingNames}
           longPressHandlers={bindLongPress}
+          upload={treeUploadState(drop.target, upload.sent, upload.pending)}
         />
       </div>
+
+      <FileUploadStatus batch={upload.batch} failures={upload.failures} onCancel={upload.cancel} onRetry={(again) => void upload.retry(again)} onDismiss={upload.dismissFailures} />
+      {drop.target && drop.target.count > 0 && (
+        <div className="tree-drop-hint" style={{ left: drop.target.x + 12, top: drop.target.y + 12 }}>
+          <Icon name="upload" size={14} style={{ color: 'var(--accent)' }} />
+          {t('upload.dropHint', { count: drop.target.count, name: pathApi.basename(drop.target.folder) })}
+        </div>
+      )}
+      {upload.question && <UploadConflictDialog question={upload.question} />}
+      {pickers.inputs}
 
       {contextMenu && <ContextMenu menu={contextMenu} onClose={hideContextMenu} />}
       <DeleteConfirmModal

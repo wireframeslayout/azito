@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../../api/client';
 import FormField from '../../FormField';
+import { FileUploadLimitField } from './FileUploadLimitField';
 import { FormInput, Button, LoadingState } from '../../ui';
 
 interface StorageSettingsData {
@@ -19,7 +20,7 @@ export default function StorageSection() {
   const [secretKey, setSecretKey] = useState('');
   const [bucket, setBucket] = useState('');
   const [region, setRegion] = useState('');
-  const [maxFileSize, setMaxFileSize] = useState('50');
+  const [maxFileSize, setMaxFileSize] = useState('100');
   const [useSsl, setUseSsl] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -31,7 +32,7 @@ export default function StorageSection() {
         setEndpoint(data.endpoint || '');
         setBucket(data.bucket || '');
         setRegion(data.region || '');
-        setMaxFileSize(String(Math.round((data.maxFileSize || 52428800) / (1024 * 1024))));
+        setMaxFileSize(String(Math.round((data.maxFileSize || 104857600) / (1024 * 1024))));
         setUseSsl(data.useSsl || false);
       })
       .catch(() => {})
@@ -113,6 +114,7 @@ export default function StorageSection() {
           </span>
         )}
       </div>
+      <FileUploadLimitField />
     </div>
   );
 }

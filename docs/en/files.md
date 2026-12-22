@@ -33,6 +33,43 @@ Create and rename use an inline input field in the tree; only delete goes throug
 
 The root switcher row at the top of the sidebar lets you switch which worktree (branch) is currently displayed. That row shows the currently selected worktree's changed-file count as a badge. Clicking it opens a picker with a filterable list of worktrees on the project server, showing each branch name and the status of any task tied to it. Worktrees created for a running task show that task's status; among worktrees whose path matches `.worktrees/task-<taskId>`, one with no matching task is marked as orphaned.
 
+## Uploading
+
+The File Explorer can send files into the working directory of the project's server (the worktree you have selected).
+
+| Entry point | Destination |
+|---|---|
+| The **＋** button → **Upload files…** / **Upload a folder…** | The top folder. A phone opens a sheet, which also offers photos and videos (folders cannot be chosen there) |
+| Right-click or long-press → **Upload here…** | A folder row: that folder. A file row: its parent. Empty space: the top |
+| Drag files from your computer onto the tree | Over a folder row: that folder; over a row inside: its parent; empty space: the top. The target is highlighted, and a closed folder opens after a moment |
+
+- Folders keep their structure. `.git` is never sent, and nothing is written inside `.git`
+- When names are already taken you are asked once, before anything is sent: **Keep both** (default, `name (2).xlsx`), **Skip** or **Overwrite**. Closing the question sends nothing. A file that changed after it was checked is not overwritten; an overwritten file keeps its permissions
+- Files are sent one at a time, with progress below the tree and on each row. **Stop uploading** also cuts the file being sent. What was not sent stays listed with the reason and can be retried
+- Switching the sidebar to another view does not stop an upload, but its progress is not shown again
+
+### Size limit
+
+One file may be **100 MB** by default. Change it (1–1024 MB, operator only) under **Settings › Storage → Uploads from the file explorer**.
+
+### Safety
+
+- Nothing is written outside the working directory or through a symbolic link. A Windows server refuses reserved names (`CON`, …) and characters it cannot use
+- A file is written in pieces to a temporary file (`.azito-upload-*.part`) beside its destination and put in place when complete. A failed or stopped upload removes it; one left behind by a hub or network outage is removed by the next upload into that folder once it is an hour old
+- On a Windows server an overwrite rewrites the file where it is to keep its ACL, so it is not atomic (the same as saving in the editor)
+- A server whose agent is too old is refused with a request to update the agent
+
+### API
+
+All are operator only.
+
+| Method | Path | |
+|---|---|---|
+| POST | `/api/servers/:name/files/upload/check` | `{ projectId, destination, paths }` → what is already there (mtime, size, sha256), refused names, the limit |
+| POST | `/api/servers/:name/files/upload/directory` | `{ projectId, destination, path }` → makes an empty folder |
+| POST | `/api/servers/:name/files/upload` | multipart: `projectId`, `destination`, `path`, `size`, `conflict` (`fail` / `keepBoth` / `overwrite`; `overwrite` needs `expectMtimeMs`, optionally `expectSha256`), then `file` |
+| GET / PUT | `/api/files/upload-settings` | `{ maxFileSize }` in bytes |
+
 ## File Search
 
 The search mode in the sidebar lets you search file names and file contents across the tree.
