@@ -143,7 +143,6 @@
     "deleteColumn": "Delete selected column",
     "edit": "Edit",
     "formatWarning": "Editing may remove formatting, drawings, charts and pivot tables. Formulas may need recalculation. Continue?",
-    "cancel": "Cancel",
     "empty": "This file is empty.",
     "document": "Document preview",
     "slide": "Slide",

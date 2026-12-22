@@ -233,7 +233,7 @@ packages/
         health/                   # [upper] GET /api/health (hub-wide flags: scopedAuthEnabled)
       shared/
         fs/                       # IFileOps, LocalFileOps (Node fs on the host), fileOpsWire (agent /api/fileops request/response)
-        db/                       # Database.ts (SQLite/WAL) + migrations/ (001-081)
+        db/                       # Database.ts (SQLite/WAL) + migrations/ (001-083)
   frontend/                        # React 19 + Vite + TypeScript
     src/
       components/                  # Layout, Terminal, Modal, FileExplorer, TaskLogView, etc.
