@@ -3,8 +3,9 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { describe, expect, it, vi } from 'vitest';
 import type { FilesBackend } from './backend/FilesBackend';
 import { TextFileEditor } from './TextFileEditor';
+import { testViewerFile } from '../preview/testViewerFile';
 
-vi.mock('react-i18next', async (importOriginal) => ({ ...(await importOriginal<typeof import('react-i18next')>()), useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock('react-i18next', async (importOriginal) => ({ ...(await importOriginal<typeof import('react-i18next')>()), useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) }));
 vi.mock('../ui/Overlay', () => ({ Overlay: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 vi.mock('../../hooks/useConfirm', () => ({ useConfirm: () => async () => true }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
@@ -15,18 +16,22 @@ vi.mock('../editor/CodeEditorView', () => ({ default: ({ value, onChange }: { va
 vi.mock('../editor/EditorStatusBar', () => ({ default: () => null }));
 
 describe('TextFileEditor', () => {
-  it('restores edited content after confirmation and shows metadata', async () => {
+  it('restores edited content from the menu after confirmation and shows metadata in the info dialog', async () => {
     const backend: FilesBackend = { source: 'restore', read: vi.fn(async () => ({ kind: 'text' as const, content: 'base', version: 'v1', language: 'text' })), save: vi.fn(), list: vi.fn(), create: vi.fn(), rename: vi.fn(), delete: vi.fn(), download: vi.fn() };
-    render(<TextFileEditor backend={backend} path="file" name="file" />);
+    render(<TextFileEditor backend={backend} path="file" file={testViewerFile('file')} />);
     const editor = await screen.findByRole('textbox', { name: 'editor' });
-    const restore = screen.getByRole('button', { name: 'editor.restore' }) as HTMLButtonElement;
-    expect(restore.disabled).toBe(true);
+    const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'viewer.more' }));
+    expect(screen.queryByRole('button', { name: 'editor.save' })).toBeNull();
+    openMenu();
+    expect((screen.getByRole('menuitem', { name: 'editor.restore' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'viewer.info.title' }));
     expect(screen.getByText('UTF-8')).toBeTruthy();
     fireEvent.change(editor, { target: { value: 'one\ntwo\n' } });
-    expect(restore.disabled).toBe(false);
-    fireEvent.click(restore);
+    expect(screen.getByRole('button', { name: 'editor.save' })).toBeTruthy();
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'editor.restore' }));
     await waitFor(() => expect((screen.getByRole('textbox', { name: 'editor' }) as HTMLTextAreaElement).value).toBe('base'));
-    expect(restore.disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'editor.save' })).toBeNull();
   });
   it('retains local text and presents a comparison when saving conflicts', async () => {
     const backend: FilesBackend = {
@@ -35,7 +40,7 @@ describe('TextFileEditor', () => {
       save: vi.fn(async () => ({ kind: 'conflict' as const, latest: { kind: 'text' as const, content: 'remote', version: 'v2', language: 'text' } })),
       list: vi.fn(), create: vi.fn(), rename: vi.fn(), delete: vi.fn(), download: vi.fn(),
     };
-    render(<TextFileEditor backend={backend} path="file" name="file" />);
+    render(<TextFileEditor backend={backend} path="file" file={testViewerFile('file')} />);
     const editor = await screen.findByRole('textbox', { name: 'editor' });
     fireEvent.change(editor, { target: { value: 'local' } });
     fireEvent.click(screen.getByRole('button', { name: 'editor.save' }));
@@ -52,7 +57,7 @@ describe('TextFileEditor', () => {
       save: vi.fn(async () => ({ kind: 'conflict' as const, latest: null })),
       list: vi.fn(), create: vi.fn(), rename: vi.fn(), delete: vi.fn(), download: vi.fn(),
     };
-    render(<TextFileEditor backend={backend} path="file" name="file" />);
+    render(<TextFileEditor backend={backend} path="file" file={testViewerFile('file')} />);
     const editor = await screen.findByRole('textbox', { name: 'editor' });
     fireEvent.keyDown(editor, { key: 's', ctrlKey: true });
     expect(backend.save).not.toHaveBeenCalled();
@@ -69,13 +74,12 @@ describe('TextFileEditor', () => {
       read: vi.fn(async () => ({ kind: 'unavailable' as const, code: 'too_large' as const, message: 'File exceeds 500 KiB' })),
       save: vi.fn(), list: vi.fn(), create: vi.fn(), rename: vi.fn(), delete: vi.fn(), download,
     };
-    const downloadAction = <button>download</button>;
-    render(<TextFileEditor backend={backend} path="file" name="file" downloadAction={downloadAction} headerActions={<>{downloadAction}<button>VS Code</button><button>Zed</button></>} />);
+    const file = testViewerFile('file');
+    render(<TextFileEditor backend={backend} path="file" file={file} />);
     const notice = (await screen.findByText('editor.unavailable.too_large')).closest('[role="status"]');
     expect(notice).not.toBeNull();
-    expect(within(notice as HTMLElement).getByRole('button', { name: 'download' })).toBeTruthy();
-    expect(within(notice as HTMLElement).queryByRole('button', { name: 'VS Code' })).toBeNull();
-    expect(within(notice as HTMLElement).queryByRole('button', { name: 'Zed' })).toBeNull();
+    fireEvent.click(within(notice as HTMLElement).getByRole('button', { name: 'explorer.download' }));
+    expect(file.download).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('File exceeds 500 KiB')).toBeNull();
     expect(screen.queryByRole('textbox', { name: 'editor' })).toBeNull();
   });
@@ -83,7 +87,7 @@ describe('TextFileEditor', () => {
     mobile.value = true;
     localStorage.setItem('azito-md-view-mode', 'split');
     const backend: FilesBackend = { source: 'mobile', read: vi.fn(async () => ({ kind: 'text' as const, content: 'md', version: 'v', language: 'markdown' })), save: vi.fn(), list: vi.fn(), create: vi.fn(), rename: vi.fn(), delete: vi.fn(), download: vi.fn() };
-    render(<TextFileEditor backend={backend} path="a.md" name="a.md" />);
+    render(<TextFileEditor backend={backend} path="a.md" file={testViewerFile('a.md')} />);
     await screen.findByRole('textbox', { name: 'editor' });
     expect(screen.queryByText('explorer.splitView')).toBeNull();
     mobile.value = false;
@@ -92,7 +96,7 @@ describe('TextFileEditor', () => {
   it('saves from the focused Markdown preview', async () => {
     localStorage.setItem('azito-md-view-mode', 'source');
     const backend: FilesBackend = { source: 'preview', read: vi.fn(async () => ({ kind: 'text' as const, content: 'base', version: 'v', language: 'markdown' })), save: vi.fn(async () => ({ kind: 'saved' as const, version: 'v2' })), list: vi.fn(), create: vi.fn(), rename: vi.fn(), delete: vi.fn(), download: vi.fn() };
-    render(<TextFileEditor backend={backend} path="a.md" name="a.md" />);
+    render(<TextFileEditor backend={backend} path="a.md" file={testViewerFile('a.md')} />);
     const editor = await screen.findByRole('textbox', { name: 'editor' });
     fireEvent.change(editor, { target: { value: 'edited' } });
     fireEvent.click(screen.getByRole('tab', { name: 'explorer.previewView' }));

@@ -2,85 +2,99 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Workbook, type WorkbookInstance } from '@fortune-sheet/react';
 import fortuneStyles from '@fortune-sheet/react/dist/index.css?inline';
-import { transformExcelToFortune, transformFortuneToExcel } from '@corbe30/fortune-excel';
-import type { ComponentProps } from 'react';
-import { Button } from '../ui';
+import { transformFortuneToExcel } from '@corbe30/fortune-excel';
+import { useConfirm } from '../../hooks/useConfirm';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import ConfirmDialog from '../ConfirmDialog';
+import type { ContextMenuItem } from '../ContextMenu';
 import type { BinaryFilesBackend } from '../files/backend/FilesBackend';
+import { Button, Notice } from '../ui';
+import { Icon } from '../ui/Icon';
 import { useBinaryFileDocument } from './useBinaryFileDocument';
-import { prepareXlsx } from './prepareXlsx';
+import { useXlsxSheets } from './useXlsxSheets';
+import { ViewerFrame, ViewerLoading, ViewerUnavailable } from './ViewerStates';
+import type { ViewerFile } from './viewerTypes';
+import { requestRecalculation } from './xlsxRecalculate';
+import { toCelldata, type Sheets } from './xlsxSheets';
+import { xlsxThemeStyles } from './xlsxThemeStyles';
 
-type Sheets = ComponentProps<typeof Workbook>['data'];
-interface Props { backend: BinaryFilesBackend; path: string; onDirtyChange?: (dirty: boolean) => void }
-export function XlsxSheetEditor({ backend, path, onDirtyChange }: Props) {
+interface Props { backend: BinaryFilesBackend; path: string; file: ViewerFile; onDirtyChange?: (dirty: boolean) => void }
+
+export function XlsxSheetEditor({ backend, path, file, onDirtyChange }: Props) {
   const { t } = useTranslation('files');
+  const confirm = useConfirm();
+  const mobile = useMediaQuery('(max-width: 767px)');
   const document = useBinaryFileDocument(backend, path, onDirtyChange);
+  const { loaded, error } = useXlsxSheets(document.bytes, document.loadRevision);
   const workbook = useRef<WorkbookInstance>(null);
   const dirtyCallback = useRef(onDirtyChange);
   dirtyCallback.current = onDirtyChange;
+  // What the saved file holds: its JSON tells whether there are changes, its sheets are what "discard" brings back.
   const baseline = useRef<string | null>(null);
-  const lastSnapshot = useRef<string | null>(null);
-  const editingRef = useRef(false);
-  const [sheets, setSheets] = useState<Sheets | null>(null);
-  const [key, setKey] = useState(0);
+  const savedSheets = useRef<Sheets | null>(null);
+  const snapshot = useRef<{ text: string; sheets: Sheets } | null>(null);
+  const exportingRef = useRef(false);
+  const [view, setView] = useState<{ sheets: Sheets; key: number } | null>(null);
   const [editing, setEditing] = useState(false);
+  const editingRef = useRef(false);
   editingRef.current = editing;
-  const [confirm, setConfirm] = useState(false);
-  const [truncated, setTruncated] = useState(false);
+  const [askLosses, setAskLosses] = useState(false);
   const [oversized, setOversized] = useState(false);
-  const [losses, setLosses] = useState<string[]>([]);
-  const [error, setError] = useState<'large' | 'invalid' | null>(null);
-  const [exportError, setExportError] = useState(false);
   const [changed, setChanged] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const exportingRef = useRef(false);
-  const [isMobile, setIsMobile] = useState(() => window.matchMedia('(max-width: 767px)').matches);
+  const [exportError, setExportError] = useState(false);
+
+  const show = (sheets: Sheets) => setView((previous) => ({ sheets: structuredClone(sheets), key: (previous?.key ?? 0) + 1 }));
+  const markClean = () => { setChanged(false); dirtyCallback.current?.(false); };
+
   useEffect(() => {
-    const query = window.matchMedia('(max-width: 767px)');
-    const onChange = (event: MediaQueryListEvent) => { setIsMobile(event.matches); if (event.matches) setConfirm(false); };
-    setIsMobile(query.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-  useEffect(() => { if (document.saved) { baseline.current = lastSnapshot.current; setChanged(false); dirtyCallback.current?.(false); } }, [document.saved]);
+    if (!loaded) { setView(null); return; }
+    savedSheets.current = loaded.sheets;
+    baseline.current = null;
+    setEditing(false); setChanged(false); setOversized(false); setExportError(false);
+    show(loaded.sheets);
+  }, [loaded]);
+  useEffect(() => { if (mobile) setAskLosses(false); }, [mobile]);
+  useEffect(() => {
+    if (!document.saved || !snapshot.current) return;
+    baseline.current = snapshot.current.text;
+    savedSheets.current = snapshot.current.sheets;
+    markClean();
+  }, [document.saved]);
+
   const onWorkbookChange = useCallback((next: Sheets) => {
-    setSheets(next);
     setOversized(next.some((sheet) => sheet.data?.some((row, r) => row.some((cell, c) => cell != null && (r >= 5000 || c >= 100)))));
-    if (editingRef.current) {
-      const snapshot = JSON.stringify(next);
-      lastSnapshot.current = snapshot;
-      if (baseline.current === null) baseline.current = snapshot;
-      const dirty = baseline.current !== snapshot;
-      setChanged(dirty); dirtyCallback.current?.(dirty);
-    }
+    if (!editingRef.current) return;
+    const text = JSON.stringify(next);
+    snapshot.current = { text, sheets: toCelldata(next) };
+    baseline.current ??= text;
+    const dirty = baseline.current !== text;
+    setChanged(dirty); dirtyCallback.current?.(dirty);
   }, []);
-  useEffect(() => {
-    if (!document.bytes) return;
-    let active = true;
-    setSheets(null); setEditing(false); setError(null); setChanged(false); setOversized(false);
-    void (async () => {
-      const prepared = await prepareXlsx(document.bytes!.slice().buffer);
-      if (!active) return;
-      setTruncated(prepared.truncated); setLosses(prepared.losses);
-      await transformExcelToFortune(new File([prepared.data], 'workbook.xlsx'), (value: Sheets) => {
-        if (!active) return;
-        setSheets(value.map((sheet) => ({ ...sheet, celldata: sheet.celldata?.map((cell) => {
-          if (!cell.v) return cell;
-          const original = prepared.values[sheet.name]?.[`${cell.r}:${cell.c}`];
-          const normalized = original !== undefined && (typeof original === 'boolean' || !cell.v.ct) ? { ...cell.v, v: original } : cell.v;
-          return { ...cell, v: normalized.f && normalized.v == null ? { ...normalized, v: 0 } : normalized };
-        }) })));
-      }, setKey, { current: null });
-    })().catch((reason: unknown) => { if (active) setError(reason instanceof Error && /limit|too many entries/i.test(reason.message) ? 'large' : 'invalid'); });
-    return () => { active = false; };
-  }, [document.loadRevision]);
+
+  const blocked = Boolean(loaded?.truncated) || oversized;
+  const current = (): Sheets => toCelldata(workbook.current!.getAllSheets());
+  const startEditing = () => {
+    if (workbook.current) show(current());
+    baseline.current = null; setEditing(true); setAskLosses(false);
+  };
+  const requestEditing = () => { if (loaded?.losses.length) setAskLosses(true); else startEditing(); };
+  const finishEditing = () => { if (workbook.current) show(current()); setEditing(false); };
+  const discard = async () => {
+    if (!await confirm({ title: t('editor.restoreConfirm'), confirmLabel: t('office.discard'), danger: true })) return;
+    if (document.conflict !== undefined) { await document.reload(); return; }
+    document.restore();
+    if (savedSheets.current) show(savedSheets.current);
+    setEditing(false); setExportError(false); markClean();
+  };
   const save = async (force = false) => {
-    if (!workbook.current || truncated || oversized || exportingRef.current) return;
+    if (!workbook.current || blocked || exportingRef.current) return;
     exportingRef.current = true; setExporting(true);
     try {
       setExportError(false);
       const blob = await transformFortuneToExcel(workbook, undefined, false);
-      document.changeBytes(new Uint8Array(await blob.arrayBuffer()));
+      const data = await blob.arrayBuffer();
+      document.changeBytes(loaded?.uncomputed ? await requestRecalculation(data) : new Uint8Array(data));
       await document.save(force);
     } catch { setExportError(true); }
     finally { exportingRef.current = false; setExporting(false); }
@@ -88,24 +102,44 @@ export function XlsxSheetEditor({ backend, path, onDirtyChange }: Props) {
   const onKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
       event.preventDefault();
-      if (editing && changed && !truncated && !oversized) void save();
+      if (editing && changed && !blocked) void save();
     }
   };
-  if (error || (document.error && !sheets)) return <p role="alert">{t(error === 'large' || document.error === 'preview_too_large' ? 'office.tooLarge' : 'preview.loadError')}</p>;
-  if (document.loading || !sheets) return <p role="status">{t('preview.loading')}</p>;
-  return <section onKeyDown={onKeyDown} style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-    {(document.error || exportError) && <p role="alert">{t('office.saveError')}</p>}
-    <p style={{ padding: 'var(--space-2)', color: 'var(--text)' }}>{t('office.xlsxWarning')}</p>
-    {isMobile && <p role="status" style={{ padding: 'var(--space-2)', color: 'var(--text)' }}>{t('office.xlsxMobile')}</p>}
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', padding: 'var(--space-2)' }}>
-      <Button disabled={editing || truncated || isMobile} onClick={() => setConfirm(true)}>{t('office.edit')}</Button>
-      <Button disabled={!editing || !changed || truncated || oversized || exporting || document.saving} onClick={() => void save()}>{t('office.save')}</Button>
-      {changed && <span role="status">{t('office.unsaved')}</span>}
-      {(truncated || oversized) && <span role="status">{t('office.truncated')}</span>}
-    </div>
-    <ConfirmDialog open={confirm} title={t('office.edit')} message={`${t('office.formatWarning')} ${losses.map((loss) => t(`office.loss.${loss}`)).join(', ')}`} confirmLabel={t('office.edit')} confirmVariant="primary" onConfirm={() => { if (workbook.current) setSheets(workbook.current.getAllSheets().map((sheet) => ({ ...sheet, celldata: sheet.data?.flatMap((row, r) => row.flatMap((cell, c) => cell ? [{ r, c, v: cell }] : [])) }))); baseline.current = null; setEditing(true); setConfirm(false); }} onCancel={() => setConfirm(false)} />
-    {document.conflict !== undefined && <div role="alert">{t('office.conflict')} <Button onClick={() => void document.reload()}>{t('office.reload')}</Button><Button disabled={truncated || oversized} onClick={() => void save(true)}>{t('office.overwrite')}</Button></div>}
-    {/* Fortune-sheet assumes a white surface; theme tokens would invert it in light themes. */}
-    {sheets && <div className="xlsx-workbook" style={{ flex: 1, minHeight: '40vh' }}><style>{`@scope (.xlsx-workbook) { ${fortuneStyles} .fortune-container { color: #222; background: #fff; } }`}</style><Workbook key={`${key}-${editing}`} ref={workbook} data={sheets} allowEdit={editing && !isMobile && !exporting} onChange={onWorkbookChange} /></div>}
-  </section>;
+
+  if (error || (document.error && !view)) {
+    const title = t(error === 'large' || document.error === 'preview_too_large' ? 'office.tooLarge' : 'preview.loadError');
+    return <ViewerFrame file={file}><ViewerUnavailable title={title} onDownload={file.download} /></ViewerFrame>;
+  }
+  if (document.loading || !view) return <ViewerFrame file={file}><ViewerLoading /></ViewerFrame>;
+
+  const actions = editing
+    ? changed
+      ? <>
+        <Button size="sm" variant="ghost" disabled={exporting || document.saving} onClick={() => void discard()}>{t('office.discard')}</Button>
+        <Button size="sm" variant="primary" disabled={blocked || exporting || document.saving || document.conflict !== undefined} onClick={() => void save()} title={`${t('office.save')} (Ctrl+S)`}>{exporting || document.saving ? t('editor.saving') : t('office.save')}</Button>
+      </>
+      : <Button size="sm" onClick={finishEditing}>{t('office.finishEditing')}</Button>
+    : !mobile && <Button size="sm" disabled={blocked} onClick={requestEditing}>{t('office.edit')}</Button>;
+  const menuItems: ContextMenuItem[] = [
+    ...(changed ? [{ label: t('editor.restore'), icon: <Icon name="history" size={16} />, disabled: exporting || document.saving, onClick: () => void discard() }] : []),
+    ...(mobile && !editing ? [{ label: t('office.editOnWideScreen'), icon: <Icon name="edit" size={16} />, disabled: true, onClick: () => {} }] : []),
+  ];
+
+  return (
+    <ViewerFrame onKeyDown={onKeyDown} file={file} dirty={changed} actions={actions} menuItems={menuItems} details={[{ label: t('viewer.info.format'), value: 'Excel (XLSX)' }]}>
+        {(document.error || exportError) && <Notice tone="danger" role="alert" style={{ margin: 'var(--space-2)' }}>{t('office.saveError')}</Notice>}
+        {document.conflict !== undefined && <Notice tone="warning" role="alert" style={{ margin: 'var(--space-2)' }} action={<div className="viewer-notice-actions">
+          <Button size="sm" onClick={() => void document.reload()}>{t('office.reload')}</Button>
+          <Button size="sm" variant="danger" disabled={blocked} onClick={() => void save(true)}>{t('office.overwrite')}</Button>
+        </div>}>{t('office.conflict')}</Notice>}
+        {blocked && <p role="status" className="viewer-note">{t('office.truncated')}</p>}
+        {editing && !blocked && <p role="status" className="viewer-note">{t('office.formatNote')}</p>}
+        {/* Fortune-sheet assumes white paper: the cells stay white, its chrome takes the theme. */}
+        <div className="xlsx-workbook">
+          <style>{`@scope (.xlsx-workbook) { ${fortuneStyles} ${xlsxThemeStyles} }`}</style>
+          <Workbook key={`${view.key}-${editing}`} ref={workbook} data={view.sheets} allowEdit={editing && !mobile && !exporting} showToolbar={editing} showFormulaBar={editing} onChange={onWorkbookChange} />
+        </div>
+      <ConfirmDialog open={askLosses} title={t('office.edit')} message={t('office.lossWarning', { losses: (loaded?.losses ?? []).map((loss) => t(`office.loss.${loss}`)).join(t('office.lossSeparator')) })} confirmLabel={t('office.edit')} confirmVariant="primary" onConfirm={startEditing} onCancel={() => setAskLosses(false)} />
+    </ViewerFrame>
+  );
 }

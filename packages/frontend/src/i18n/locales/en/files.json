@@ -37,8 +37,6 @@
     "noFiltered": "No matching names"
   },
   "preview": {
-    "downloadFile": "Download file",
-    "copyUrl": "Copy API URL",
     "copiedUrl": "API URL copied (for agents — requires an auth token)",
     "loading": "Loading preview…",
     "loadError": "Failed to load file. It may require re-authentication."
@@ -136,12 +134,11 @@
     "lineCount_other": "{{count}} lines"
   },
   "office": {
-    "textView": "Text view",
-    "tableView": "Table view",
+    "textView": "Text",
+    "tableView": "Table",
     "delimiter": "Delimiter",
     "tab": "Tab",
     "save": "Save",
-    "unsaved": "Unsaved changes",
     "truncated": "Only part of this file is shown. Saving is disabled.",
     "conflict": "This file changed elsewhere.",
     "reload": "Reload",
@@ -149,11 +146,10 @@
     "previous": "Previous",
     "next": "Next",
     "addRow": "Add row",
-    "deleteRow": "Delete selected row",
+    "deleteRow": "Delete row {{row}}",
     "addColumn": "Add column",
-    "deleteColumn": "Delete selected column",
+    "deleteColumn": "Delete column {{column}}",
     "edit": "Edit",
-    "formatWarning": "Editing may remove formatting, drawings, charts and pivot tables. Formulas may need recalculation. Continue?",
     "empty": "This file is empty.",
     "document": "Document preview",
     "slide": "Slide",
@@ -169,8 +165,37 @@
     },
     "saveError": "Unable to save the file. Try again.",
     "tooLarge": "This file exceeds the preview size or archive limits. Download it to open it.",
-    "xlsxWarning": "Editing may remove formatting, drawings, charts, and pivot tables. Formulas may require recalculation.",
-    "xlsxMobile": "XLSX editing is unavailable on narrow screens. Open this file on a larger screen to edit it.",
-    "invalidUtf8": "This file cannot be read as UTF-8."
+    "invalidUtf8": "This file cannot be read as UTF-8.",
+    "viewMode": "View",
+    "tableActions": "Row and column actions",
+    "pages": "Pages",
+    "utf8Bom": "UTF-8 (with BOM)",
+    "discard": "Discard changes",
+    "finishEditing": "Done editing",
+    "editOnWideScreen": "Edit (needs a wider screen)",
+    "formatNote": "Saving may change some formatting. Formulas may be recalculated by the app that opens the file.",
+    "lossWarning": "This file contains {{losses}}. Saving an edited copy loses them. Edit anyway?",
+    "lossSeparator": ", "
+  },
+  "viewer": {
+    "unsaved": "Unsaved",
+    "more": "More actions",
+    "copyUrl": "Copy URL",
+    "copyFailed": "Could not copy",
+    "openFailed": "Could not open in the editor",
+    "storageRoot": "Storage",
+    "info": {
+      "title": "Info",
+      "location": "Location",
+      "kind": "Kind",
+      "format": "Format",
+      "size": "Size",
+      "sizeValue": "{{size}} ({{bytes}} bytes)",
+      "modified": "Modified",
+      "encoding": "Encoding",
+      "lines": "Lines",
+      "loading": "Loading…",
+      "unknown": "Unknown"
+    }
   }
 }

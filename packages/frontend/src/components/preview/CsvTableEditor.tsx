@@ -1,75 +1,103 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button } from '../ui';
+import { useConfirm } from '../../hooks/useConfirm';
+import ContextMenu, { useContextMenu, type ContextMenuItem } from '../ContextMenu';
 import type { BinaryFilesBackend } from '../files/backend/FilesBackend';
-import { useBinaryFileDocument } from './useBinaryFileDocument';
-import { InvalidCsvEncodingError, parseCsv, serializeCsv, type CsvDocument } from './csvCodec';
+import { Button, Notice } from '../ui';
+import { Icon } from '../ui/Icon';
+import type { CsvDocument } from './csvCodec';
+import { addColumn, addRow, columnCount, deleteColumn, deleteRow, MAX_COLUMNS, MAX_ROWS, setCell } from './csvTableOps';
 import { DataGrid } from './DataGrid';
+import { useBinaryFileDocument } from './useBinaryFileDocument';
+import { useCsvTable } from './useCsvTable';
+import { ViewerFrame, ViewerLoading, ViewerUnavailable } from './ViewerStates';
+import type { ViewerFile } from './viewerTypes';
 
-interface Props { backend: BinaryFilesBackend; path: string; onDirtyChange?: (dirty: boolean) => void }
+interface Props { backend: BinaryFilesBackend; path: string; file: ViewerFile; onDirtyChange?: (dirty: boolean) => void }
 const PAGE_SIZE = 100;
-export function CsvTableEditor({ backend, path, onDirtyChange }: Props) {
+const DELIMITERS = [',', '\t', ';', '|'];
+
+export function CsvTableEditor({ backend, path, file, onDirtyChange }: Props) {
   const { t } = useTranslation('files');
+  const confirm = useConfirm();
+  const context = useContextMenu();
   const document = useBinaryFileDocument(backend, path, onDirtyChange);
-  const [table, setTable] = useState<CsvDocument | null>(null);
   const [mode, setMode] = useState<'table' | 'text'>('table');
   const [page, setPage] = useState(0);
-  const [parseError, setParseError] = useState(false);
-  const [invalidUtf8, setInvalidUtf8] = useState(false);
-  const [parsing, setParsing] = useState(false);
-  const canSave = useRef(false);
-  const parseGeneration = useRef(0);
-  const parsedPath = useRef(path);
   const [selected, setSelected] = useState({ row: 0, column: 0 });
-  useEffect(() => {
-    if (!document.bytes) return;
-    let active = true;
-    if (parsedPath.current !== path) { setTable(null); parsedPath.current = path; }
-    const delimiter = /\.tsv$/i.test(path) ? '\t' : undefined;
-    parseCsv(document.bytes, delimiter).then((parsed) => { if (active) { setTable(parsed); setParseError(false); setInvalidUtf8(false); canSave.current = !parsed.truncated; } }).catch((error: unknown) => { if (active) { setParseError(true); setInvalidUtf8(error instanceof InvalidCsvEncodingError); canSave.current = false; } });
-    return () => { active = false; };
-  }, [document.loadRevision, path]);
+  const [restoreCount, setRestoreCount] = useState(0);
+  const { table, parseError, invalidUtf8, parsing, canSave, update, editText } = useCsvTable(document, path, restoreCount);
+
+  const save = (force = false) => { if (canSave.current) void document.save(force); };
   const onKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
       event.preventDefault();
-      if (document.dirty && canSave.current) void document.save();
+      if (document.dirty) save();
     }
   };
-  const update = async (next: CsvDocument) => {
-    const generation = ++parseGeneration.current;
-    canSave.current = false; setParsing(true); setTable(next);
-    try {
-      if (!next.truncated) {
-        const bytes = await serializeCsv(next);
-        if (generation === parseGeneration.current) { document.changeBytes(bytes); canSave.current = true; }
-      }
-    } catch { if (generation === parseGeneration.current) setParseError(true); }
-    finally { if (generation === parseGeneration.current) setParsing(false); }
+
+  if (document.loading) return <ViewerFrame file={file}><ViewerLoading /></ViewerFrame>;
+  if ((document.error || parseError) && !table) {
+    const title = t(document.error === 'preview_too_large' ? 'office.tooLarge' : invalidUtf8 ? 'office.invalidUtf8' : 'preview.loadError');
+    return <ViewerFrame file={file}><ViewerUnavailable title={title} onDownload={file.download} /></ViewerFrame>;
+  }
+  if (!table) return <ViewerFrame file={file}><ViewerLoading /></ViewerFrame>;
+
+  const columns = columnCount(table);
+  const locked = table.truncated;
+  const removeRow = (row: number) => { void update(deleteRow(table, row)); setPage(0); };
+  const structureItems = (row: number, column: number): ContextMenuItem[] => [
+    { label: t('office.addRow'), icon: <Icon name="plus" size={16} />, disabled: locked || table.rows.length >= MAX_ROWS, onClick: () => void update(addRow(table)) },
+    { label: t('office.addColumn'), icon: <Icon name="plus" size={16} />, disabled: locked || columns >= MAX_COLUMNS, onClick: () => void update(addColumn(table)) },
+    { label: t('office.deleteRow', { row: row + 1 }), icon: <Icon name="trash" size={16} />, danger: true, disabled: locked || table.rows.length <= 1, onClick: () => removeRow(row) },
+    { label: t('office.deleteColumn', { column: column + 1 }), icon: <Icon name="trash" size={16} />, danger: true, disabled: locked || columns <= 1, onClick: () => void update(deleteColumn(table, column)) },
+  ];
+  const restore = async () => {
+    if (!await confirm({ title: t('editor.restoreConfirm'), confirmLabel: t('editor.restore'), danger: true })) return;
+    if (document.restore()) setRestoreCount((count) => count + 1);
   };
-  const setCell = (row: number, column: number, value: string) => {
-    if (!table) return;
-    const rows = table.rows.map((cells, i) => i === row ? Array.from({ length: Math.max(cells.length, column + 1) }, (_, j) => j === column ? value : cells[j] || '') : cells);
-    void update({ ...table, rows });
+  const delimiterName = (value: CsvDocument['delimiter']) => value === '\t' ? t('office.tab') : value;
+  const menuItems: ContextMenuItem[] = [
+    { label: t('editor.restore'), icon: <Icon name="history" size={16} />, disabled: !document.dirty || document.saving || document.conflict !== undefined, onClick: () => void restore() },
+    ...structureItems(selected.row, selected.column),
+    ...DELIMITERS.map((delimiter) => ({ label: `${t('office.delimiter')}: ${delimiterName(delimiter)}`, selected: table.delimiter === delimiter, disabled: locked || parsing || parseError, onClick: () => { if (table.delimiter !== delimiter) void update({ ...table, delimiter }); } })),
+  ];
+  const openCellMenu = (event: MouseEvent<HTMLInputElement>, row: number, column: number) => {
+    event.preventDefault();
+    setSelected({ row, column });
+    const rect = event.currentTarget.getBoundingClientRect();
+    // The menu key reports no pointer position: open under the cell instead.
+    const keyboard = event.clientX === 0 && event.clientY === 0;
+    context.showAt(keyboard ? rect.left : event.clientX, keyboard ? rect.bottom : event.clientY, structureItems(row, column), { label: t('office.tableActions') });
   };
-  if (document.loading) return <p role="status">{t('preview.loading')}</p>;
-  if ((document.error || parseError) && !table) return <p role="alert">{t(document.error === 'preview_too_large' ? 'office.tooLarge' : invalidUtf8 ? 'office.invalidUtf8' : 'preview.loadError')}</p>;
-  if (!table) return <p role="status">{t('preview.loading')}</p>;
-  const columns = Math.max(1, ...table.rows.map((row) => row.length));
-  return <section onKeyDown={onKeyDown} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', padding: 'var(--space-3)', minWidth: 0 }}>
-    {document.bytes?.length === 0 && <p role="status">{t('office.empty')}</p>}
-    {document.error && <p role="alert">{t('office.saveError')}</p>}
-    {parseError && <p role="alert">{t('preview.loadError')}</p>}
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', alignItems: 'center' }}>
-      <Button onClick={() => setMode(mode === 'table' ? 'text' : 'table')}>{t(mode === 'table' ? 'office.textView' : 'office.tableView')}</Button>
-      <label>{t('office.delimiter')} <select value={table.delimiter} disabled={table.truncated || parsing || parseError} onChange={(event) => void update({ ...table, delimiter: event.target.value })}><option value=",">,</option><option value={'\t'}>{t('office.tab')}</option><option value=";">;</option><option value="|">|</option></select></label>
-      <Button disabled={!document.dirty || document.saving || table.truncated || parseError || parsing} onClick={() => { if (canSave.current) void document.save(); }}>{t('office.save')}</Button>
-      {document.dirty && <span role="status">{t('office.unsaved')}</span>}
-    </div>
-    {table.truncated && <p role="status">{t('office.truncated')}</p>}
-    {document.conflict !== undefined && <div role="alert">{t('office.conflict')} <Button onClick={() => void document.reload()}>{t('office.reload')}</Button><Button disabled={table.truncated || parsing || parseError} onClick={() => { if (canSave.current) void document.save(true); }}>{t('office.overwrite')}</Button></div>}
-    {mode === 'text' ? <textarea aria-label={t('office.textView')} value={new TextDecoder().decode(document.bytes ?? new Uint8Array())} readOnly={table.truncated} onChange={(event) => { const bytes = new TextEncoder().encode((table.bom ? '\ufeff' : '') + event.target.value); const generation = ++parseGeneration.current; canSave.current = false; setParsing(true); document.changeBytes(bytes); void parseCsv(bytes, table.delimiter).then((value) => { if (generation === parseGeneration.current) { setTable(value); setParseError(false); canSave.current = !value.truncated; } }).catch(() => { if (generation === parseGeneration.current) setParseError(true); }).finally(() => { if (generation === parseGeneration.current) setParsing(false); }); }} rows={15} /> : <>
-      <DataGrid rows={table.rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)} rowOffset={page * PAGE_SIZE} columns={columns} disabled={table.truncated} onSelect={(row, column) => setSelected({ row, column })} onChange={setCell} />
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}><Button disabled={page === 0} onClick={() => setPage(page - 1)}>{t('office.previous')}</Button><span>{page + 1}</span><Button disabled={(page + 1) * PAGE_SIZE >= table.rows.length} onClick={() => setPage(page + 1)}>{t('office.next')}</Button><Button disabled={table.truncated || table.rows.length >= 5000} onClick={() => void update({ ...table, rows: [...table.rows, Array(columns).fill('')] })}>{t('office.addRow')}</Button><Button disabled={table.truncated || table.rows.length <= 1} onClick={() => { void update({ ...table, rows: table.rows.filter((_, index) => index !== selected.row) }); setPage(0); }}>{t('office.deleteRow')}</Button><Button disabled={table.truncated || columns >= 100} onClick={() => void update({ ...table, rows: table.rows.map((row) => [...Array.from({ length: columns }, (_, i) => row[i] || ''), '']) })}>{t('office.addColumn')}</Button><Button disabled={table.truncated || columns <= 1} onClick={() => void update({ ...table, rows: table.rows.map((row) => row.filter((_, col) => col !== selected.column)) })}>{t('office.deleteColumn')}</Button></div>
-    </>}
-  </section>;
+  const details = [
+    { label: t('viewer.info.format'), value: /\.tsv$/i.test(path) ? 'TSV' : 'CSV' },
+    { label: t('viewer.info.encoding'), value: table.bom ? t('office.utf8Bom') : 'UTF-8' },
+    { label: t('viewer.info.lines'), value: t('editor.lineCount', { count: table.rows.length }) },
+  ];
+  const pages = Math.max(1, Math.ceil(table.rows.length / PAGE_SIZE));
+
+  return (
+    <ViewerFrame onKeyDown={onKeyDown} file={file} dirty={document.dirty} details={details} menuItems={menuItems}
+        view={{ label: t('office.viewMode'), options: [{ value: 'table', label: t('office.tableView') }, { value: 'text', label: t('office.textView') }], value: mode, onChange: (value) => setMode(value as 'table' | 'text') }}
+        actions={document.dirty && <Button size="sm" variant="primary" disabled={document.saving || locked || parseError || parsing} onClick={() => save()} title={`${t('office.save')} (Ctrl+S)`}>{document.saving ? t('editor.saving') : t('office.save')}</Button>}>
+        {document.error && <Notice tone="danger" role="alert" style={{ margin: 'var(--space-2)' }}>{t('office.saveError')}</Notice>}
+        {parseError && <Notice tone="danger" role="alert" style={{ margin: 'var(--space-2)' }}>{t('preview.loadError')}</Notice>}
+        {locked && <Notice tone="info" style={{ margin: 'var(--space-2)' }}>{t('office.truncated')}</Notice>}
+        {document.conflict !== undefined && <Notice tone="warning" role="alert" style={{ margin: 'var(--space-2)' }} action={<div className="viewer-notice-actions">
+          <Button size="sm" onClick={() => void document.reload()}>{t('office.reload')}</Button>
+          <Button size="sm" variant="danger" disabled={locked || parsing || parseError} onClick={() => save(true)}>{t('office.overwrite')}</Button>
+        </div>}>{t('office.conflict')}</Notice>}
+        {document.bytes?.length === 0 && <p role="status" className="viewer-note">{t('office.empty')}</p>}
+        {mode === 'text'
+          ? <textarea className="csv-text" aria-label={t('office.textView')} value={new TextDecoder().decode(document.bytes ?? new Uint8Array())} readOnly={locked} spellCheck={false} onChange={(event) => editText(event.target.value)} />
+          : <div className="csv-scroll"><DataGrid rows={table.rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)} rowOffset={page * PAGE_SIZE} columns={columns} disabled={locked} onSelect={(row, column) => setSelected({ row, column })} onChange={(row, column, value) => void update(setCell(table, row, column, value))} onCellMenu={openCellMenu} /></div>}
+        {mode === 'table' && pages > 1 && <nav className="viewer-pager" aria-label={t('office.pages')}>
+          <Button size="sm" variant="ghost" disabled={page === 0} onClick={() => setPage(page - 1)}>{t('office.previous')}</Button>
+          <span>{page + 1} / {pages}</span>
+          <Button size="sm" variant="ghost" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>{t('office.next')}</Button>
+        </nav>}
+        {context.menu && <ContextMenu menu={context.menu} onClose={context.hide} />}
+    </ViewerFrame>
+  );
 }

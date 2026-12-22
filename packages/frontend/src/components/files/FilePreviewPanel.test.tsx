@@ -8,6 +8,7 @@ vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }
 vi.mock('./useFileDownload', () => ({ useFileDownload: () => vi.fn() }));
 vi.mock('./TextFileEditor', () => ({ TextFileEditor: () => <div>text editor</div> }));
 vi.mock('../preview/PreviewSwitch', () => ({ PreviewSwitch: () => <div>table preview</div> }));
+vi.mock('../../hooks/useServerPath', () => ({ useServerPath: () => null }));
 afterEach(cleanup);
 
 it('keeps CSV readable as text without a project, and uses the table when a project exists', () => {
