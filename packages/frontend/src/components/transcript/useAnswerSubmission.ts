@@ -1,20 +1,27 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiWithStatus } from '../../api/client';
 import { isErrorResponse } from './transcriptFormat';
-import type { PendingQuestionItem, TranscriptErrorResponse } from './transcriptTypes';
+import type { PendingQuestion, PendingQuestionItem, TranscriptErrorResponse } from './transcriptTypes';
 
 /** 回答を送ってから、端末の画面が進んだ（会話の記録に新しい行が現れてカードが外れる）ことを待つ時間。 */
 export const ANSWER_CONFIRM_TIMEOUT_MS = 20_000;
 
-/** 送れなかった理由。'stale' は質問がすでに閉じていた、'screenGone' は端末がもう質問の画面ではなかった、'screenUnreadable' は画面を読めず送らなかった、'screenMismatch' は端末に別の質問が出ていて送らなかった。 */
-export type AnswerFailure = 'stale' | 'screenGone' | 'screenUnreadable' | 'screenMismatch' | 'request';
+/**
+ * 送れなかった理由。'stale' は質問がすでに閉じていた、'screenGone' は端末がもう質問の画面ではなかった、'screenUnreadable' は画面を読めず送らなかった、
+ * 'screenChanged' は端末の表示が見せていたものから変わっていて送らなかった（読み直した内容にカードを差し替える）。
+ */
+export type AnswerFailure = 'stale' | 'screenGone' | 'screenUnreadable' | 'screenChanged' | 'request';
 
 interface SubmissionBase {
   windowId: number;
   paneId: string;
-  /** 答えた質問の識別子（pendingQuestion.toolUseId）。サーバーはいまの質問の識別子と照合し、違えば何も送らない。 */
-  toolUseId: string;
-  /** カードを据え置くために、答えた質問そのものを持つ。 */
+  /** 答えた質問の追跡の鍵（識別子があればそれ。pendingQuestion.ts の questionKeyOf）。送信の経過をこの質問に結びつける。 */
+  questionKey: string;
+  /** 答えた質問の識別子。サーバーはいまの質問の識別子と照合し、違えば何も送らない。古いフックの質問は無い。 */
+  toolUseId?: string;
+  /** 答えたときのカードが出していた画面のピッカーの指紋。サーバーは送る直前の画面がこれと同じと確かめてから番号を送る。 */
+  fingerprint: string;
+  /** カードを据え置くために、答えた質問そのもの（画面から読んだもの）を持つ。 */
   question: PendingQuestionItem;
   optionIndex: number;
   /** 送信を始めたときの会話エントリ件数。これより増えたら端末が進んだとみなして据え置きを終える。 */
@@ -30,18 +37,25 @@ export type AnswerSubmission = SubmissionBase & (
 );
 
 /**
- * もう一度送れる送信か。画面を読めない・別の質問が出ていて何も送っていないと確かな失敗（503）だけが対象。ほかの失敗（質問が閉じた・画面が違った・
+ * もう一度送れる送信か。画面を読めない・端末の表示が変わっていて何も送っていないと確かな失敗だけが対象。ほかの失敗（質問が閉じた・端末が質問の画面でなかった・
  * 通信の失敗で送れたか分からない）は、再送すると数字が次の入力欄へ混入しうるので再送させない。
  */
 export function canRetryAnswer(submission: AnswerSubmission): boolean {
-  return submission.phase === 'failed' && (submission.reason === 'screenUnreadable' || submission.reason === 'screenMismatch');
+  return submission.phase === 'failed' && (submission.reason === 'screenUnreadable' || submission.reason === 'screenChanged');
 }
 
 export interface AnswerRequest {
   question: PendingQuestionItem;
-  toolUseId: string;
+  questionKey: string;
+  toolUseId?: string;
+  fingerprint: string;
   optionIndex: number;
   entryCount: number;
+}
+
+/** サーバーが「端末の表示が変わっていた」と返したときの本文: 読み直したいまの質問（画面のピッカーつき）を添える。 */
+interface ScreenChangedBody extends TranscriptErrorResponse {
+  pendingQuestion?: PendingQuestion;
 }
 
 interface AnswerSubmissionApi {
@@ -56,8 +70,8 @@ interface AnswerSubmissionApi {
 function failureOf(status: number, body: { ok: true } | TranscriptErrorResponse): AnswerFailure {
   const error = isErrorResponse(body) ? body.error : undefined;
   if (status === 409 && error === 'question_screen_gone') return 'screenGone';
+  if (status === 409 && error === 'question_screen_changed') return 'screenChanged';
   if (status === 503 && error === 'question_screen_unreadable') return 'screenUnreadable';
-  if (status === 503 && error === 'question_screen_mismatch') return 'screenMismatch';
   return status === 409 ? 'stale' : 'request';
 }
 
@@ -67,40 +81,42 @@ function failureOf(status: number, body: { ok: true } | TranscriptErrorResponse)
  * 選んだ答え・確認の期限が消えてはならない（作り直されたカードが初めの状態に戻り、もう一度選べてしまう）。
  * 確認の期限は、送信が受理された時点から ANSWER_CONFIRM_TIMEOUT_MS。
  */
-export function useAnswerSubmission(windowId: number, paneId: string): AnswerSubmissionApi {
+export function useAnswerSubmission(windowId: number, paneId: string, onQuestionChanged: (pendingQuestion: PendingQuestion) => void): AnswerSubmissionApi {
   const [stored, setStored] = useState<AnswerSubmission | null>(null);
   const submission = stored !== null && stored.windowId === windowId && stored.paneId === paneId ? stored : null;
 
   const confirmBy = submission?.phase === 'sent' ? submission.confirmBy : null;
-  const sentToolUseId = submission?.toolUseId;
+  const sentQuestionKey = submission?.questionKey;
   useEffect(() => {
     if (confirmBy === null) return undefined;
     const timer = setTimeout(() => {
-      setStored((current) => (current?.phase === 'sent' && current.toolUseId === sentToolUseId ? { ...current, phase: 'unconfirmed' } : current));
+      setStored((current) => (current?.phase === 'sent' && current.questionKey === sentQuestionKey ? { ...current, phase: 'unconfirmed' } : current));
     }, Math.max(0, confirmBy - Date.now()));
     return () => clearTimeout(timer);
-  }, [confirmBy, sentToolUseId]);
+  }, [confirmBy, sentQuestionKey]);
 
-  const settle = (toolUseId: string, next: (current: AnswerSubmission) => AnswerSubmission): void => {
-    setStored((current) => (current?.toolUseId === toolUseId && current.phase === 'sending' ? next(current) : current));
+  const settle = (questionKey: string, next: (current: AnswerSubmission) => AnswerSubmission): void => {
+    setStored((current) => (current?.questionKey === questionKey && current.phase === 'sending' ? next(current) : current));
   };
 
   const submit = (request: AnswerRequest): void => {
-    if (submission !== null && submission.toolUseId === request.toolUseId && !canRetryAnswer(submission)) return;
+    if (submission !== null && submission.questionKey === request.questionKey && !canRetryAnswer(submission)) return;
     const base: SubmissionBase = { windowId, paneId, ...request };
     setStored({ ...base, phase: 'sending' });
     void (async () => {
       let failure: AnswerFailure | null;
       try {
-        const { status, body } = await apiWithStatus<{ ok: true } | TranscriptErrorResponse>(
+        const { status, body } = await apiWithStatus<{ ok: true } | ScreenChangedBody>(
           '/transcripts/window-signal',
-          { method: 'POST', body: JSON.stringify({ windowId, paneId, action: 'answer', key: String(request.optionIndex + 1), toolUseId: request.toolUseId }) },
+          { method: 'POST', body: JSON.stringify({ windowId, paneId, action: 'answer', key: String(request.optionIndex + 1), fingerprint: request.fingerprint, ...(request.toolUseId === undefined ? {} : { toolUseId: request.toolUseId }) }) },
         );
         failure = status === 200 && !isErrorResponse(body) ? null : failureOf(status, body);
+        // 端末の表示が変わっていたら、サーバーが読み直した内容でカードを差し替える（選択は外れ、選び直させる）。
+        if (failure === 'screenChanged' && 'pendingQuestion' in body && body.pendingQuestion !== undefined) onQuestionChanged(body.pendingQuestion);
       } catch {
         failure = 'request';
       }
-      settle(request.toolUseId, (current) => (failure === null
+      settle(request.questionKey, (current) => (failure === null
         ? { ...current, phase: 'sent', confirmBy: Date.now() + ANSWER_CONFIRM_TIMEOUT_MS }
         : { ...current, phase: 'failed', reason: failure }));
     })();

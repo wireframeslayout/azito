@@ -14,7 +14,7 @@ import { InteractionPendingBanner } from './InteractionPendingBanner';
 import { PendingQuestionTerminalCard } from './PendingQuestionTerminalCard';
 import { LiveStatusRow } from './LiveStatusRow';
 import { deriveLiveStatus } from './liveStatus';
-import { answerableCardQuestion } from './pendingQuestion';
+import { answerableCardQuestion, terminalCardQuestions } from './pendingQuestion';
 import { isNearBottom, nextNearBottom } from './scrollFollow';
 import PromptInputBar from './PromptInputBar';
 import type { WindowViewMode } from '../../lib/windowViewMode';
@@ -84,7 +84,7 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
   // 回答の送信の経過（送った質問・選んだ答え・確認の期限）。サーバー側の pending は回答を受け付けた時点で閉じるので、
   // 送信の応答より先にポーリングが「質問は無くなった」と返すことがある — カードの中に持つと、そのアンマウントで
   // 消えて、作り直されたカードがもう一度選べる状態に戻る。送信を始めた時点からここで持つ。
-  const { submission, submit: submitAnswer, reset: resetSubmission } = useAnswerSubmission(windowId, paneId);
+  const { submission, submit: submitAnswer, reset: resetSubmission } = useAnswerSubmission(windowId, paneId, setPendingQuestion);
   const [style] = useTranscriptStyle();
   const EntryComponent = STYLE_ENTRY_COMPONENTS[style];
   // assistant 見出しラベル: サーバー側 IAgentProvider の displayName と重複定義しないよう、
@@ -486,22 +486,22 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
                   stopTarget={{ windowId, paneId }}
                 />
               )}
-              {/* 質問内容が届いていて（PreToolUse hook または会話ファイルからの復元に由来）チャットから答えられる形なら回答カード、
-                  答えられない形（複数の質問・複数選択など）は内容を出して端末へ誘導するカード、内容が無い
-                  ときは理由つきのバナー。key に質問の識別子を入れて、質問が差し替わったら送信後の表示を
-                  持ち越さずカードを作り直す（同じ質問の間は据え置き、内部の送信状態を保つ）。 */}
+              {/* 端末の画面から読み取ったピッカーがあって、チャットから答えられる形（1 問・単一選択）なら回答カード、答えられない形
+                  （複数の質問・複数選択・画面を読めないなど）は内容を出して端末へ誘導するカード、質問の内容も画面も無いときは
+                  理由つきのバナー。key に質問の鍵と画面の指紋を入れて、質問が差し替わったとき・端末の表示が変わったときは
+                  選択と送信後の表示を持ち越さずカードを作り直す（同じ質問・同じ表示の間は据え置き、内部の選択を保つ）。 */}
               {!subagentId && cardQuestion !== null ? (
                 <InteractionAnswerCard
-                  key={cardQuestion.toolUseId}
+                  key={`${cardQuestion.questionKey}:${cardQuestion.fingerprint}`}
                   question={cardQuestion.question}
-                  submission={submission !== null && submission.toolUseId === cardQuestion.toolUseId ? submission : null}
-                  onSubmit={(optionIndex) => submitAnswer({ question: cardQuestion.question, toolUseId: cardQuestion.toolUseId, optionIndex, entryCount: entries.length })}
+                  submission={submission !== null && submission.questionKey === cardQuestion.questionKey ? submission : null}
+                  onSubmit={(optionIndex) => submitAnswer({ question: cardQuestion.question, questionKey: cardQuestion.questionKey, toolUseId: cardQuestion.toolUseId, fingerprint: cardQuestion.fingerprint, optionIndex, entryCount: entries.length })}
                   onOpenTerminal={onChangeViewMode ? () => onChangeViewMode('terminal') : undefined}
                 />
               ) : !subagentId && terminalQuestion !== null ? (
                 <PendingQuestionTerminalCard
                   key={terminalQuestion.openedAt}
-                  questions={terminalQuestion.questions}
+                  questions={terminalCardQuestions(terminalQuestion)}
                   reason={terminalQuestion.terminalOnlyReason}
                   onOpenTerminal={onChangeViewMode ? () => onChangeViewMode('terminal') : undefined}
                 />

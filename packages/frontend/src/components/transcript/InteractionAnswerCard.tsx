@@ -8,7 +8,7 @@ import { canRetryAnswer, type AnswerFailure, type AnswerSubmission } from './use
 import type { PendingQuestionItem } from './transcriptTypes';
 
 interface InteractionAnswerCardProps {
-  /** チャットから答えられる形と判定済みの質問 1 件（判定はサーバーの answerable、answerableQuestion() が取り出す）。 */
+  /** チャットから答えられる形と判定済みの質問 1 件（端末の画面から読んだピッカー。判定はサーバーの answerable、answerableCardQuestion() が取り出す）。選択肢の並び順 = 画面の番号順。 */
   question: PendingQuestionItem;
   /**
    * この質問への回答の送信の経過（useAnswerSubmission）。送信を始めてからの状態は呼び出し側が持つので、
@@ -25,7 +25,7 @@ const FAILURE_MESSAGE_KEYS: Record<AnswerFailure, string> = {
   stale: 'conversation.pendingQuestion.failedStale',
   screenGone: 'conversation.pendingQuestion.failedScreenGone',
   screenUnreadable: 'conversation.pendingQuestion.failedScreenUnreadable',
-  screenMismatch: 'conversation.pendingQuestion.failedScreenMismatch',
+  screenChanged: 'conversation.pendingQuestion.failedScreenChanged',
   request: 'conversation.pendingQuestion.failedRequest',
 };
 
@@ -37,8 +37,8 @@ const FAILURE_MESSAGE_KEYS: Record<AnswerFailure, string> = {
  * 送ったあとは「送信しました」を示し、一定時間（ANSWER_CONFIRM_TIMEOUT_MS）たってもカードが外れない
  * （= 端末の画面が進んだ証拠が会話の記録に現れない）ときは、成功のままにせず「確認できない」と伝えて
  * 端末へ誘導する。失敗（質問が既に閉じていた、端末が質問の画面でなかった、通信エラーなど）は理由つきで示し、再送は
- * させない（二重に数字を送ると次の入力欄へ混入する）。ただし画面を読めない・別の質問が出ていて何も送っていないと確かな失敗だけは、
- * 選び直して再送できる（canRetryAnswer）。「送信」は押したあとも aria-disabled で押せなくするだけで、キーボードの
+ * させない（二重に数字を送ると次の入力欄へ混入する）。ただし画面を読めない・端末の表示が変わっていて何も送っていないと確かな失敗だけは、
+ * 選び直して再送できる（canRetryAnswer）。表示が変わったときは、呼び出し側がカードを読み直した内容に差し替える（選択は外れる）。「送信」は押したあとも aria-disabled で押せなくするだけで、キーボードの
  * フォーカスを失わない。決着した対話の正典はトランスクリプト側の interaction
  * エントリで、取り込まれた時点でこのカードごと消える。
  */
@@ -49,7 +49,9 @@ export function InteractionAnswerCard({ question, submission, onSubmit, onOpenTe
 
   const retryable = submission !== null && canRetryAnswer(submission);
   const locked = submission !== null && !retryable;
-  const selectedIndex = submission === null ? chosenIndex : retryable ? chosenIndex ?? submission.optionIndex : submission.optionIndex;
+  // 端末の表示が変わって送らなかった失敗のあとは、前の選択を持ち越さない（見せている選択肢が変わっているので、選び直させる）。
+  const keepsPreviousChoice = submission?.phase === 'failed' && submission.reason === 'screenUnreadable';
+  const selectedIndex = submission === null ? chosenIndex : retryable ? chosenIndex ?? (keepsPreviousChoice ? submission.optionIndex : null) : submission.optionIndex;
   const sending = submission?.phase === 'sending';
   const showsSendButton = submission === null || retryable || submission.phase === 'sending' || submission.phase === 'sent';
   const sendBlocked = locked || selectedIndex === null;

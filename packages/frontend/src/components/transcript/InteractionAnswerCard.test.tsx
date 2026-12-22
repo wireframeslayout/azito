@@ -1,15 +1,40 @@
+import { useState } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { InteractionAnswerCard } from './InteractionAnswerCard';
 import { ANSWER_CONFIRM_TIMEOUT_MS, useAnswerSubmission } from './useAnswerSubmission';
+import { answerableCardQuestion } from './pendingQuestion';
 import { apiWithStatus } from '../../api/client';
-import type { PendingQuestionItem } from './transcriptTypes';
+import type { PendingQuestion, PendingQuestionScreen } from './transcriptTypes';
 
 vi.mock('react-i18next', async (original) => ({ ...await original<typeof import('react-i18next')>(), useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('../../api/client', () => ({ apiWithStatus: vi.fn() }));
 
-const question: PendingQuestionItem = { question: '好きな季節は?', multiSelect: false, options: [{ label: '春' }, { label: '夏' }, { label: '秋' }] };
 const TOOL_USE_ID = 'toolu_01ABC';
+const FINGERPRINT = 'a'.repeat(64);
+const NEW_FINGERPRINT = 'b'.repeat(64);
+
+/** The picker as the server read it from the terminal: numbers are the ones the terminal draws. */
+const seasonScreen: PendingQuestionScreen = {
+  header: '季節',
+  question: '好きな季節は?',
+  options: [{ number: 1, label: '春', description: null }, { number: 2, label: '夏', description: null }, { number: 3, label: '秋', description: null }],
+  fingerprint: FINGERPRINT,
+};
+/** What the terminal shows after it changed: other options. */
+const colorScreen: PendingQuestionScreen = {
+  header: '色',
+  question: '好きな色は?',
+  options: [{ number: 1, label: '赤', description: null }, { number: 2, label: '青', description: '落ち着いた色' }],
+  fingerprint: NEW_FINGERPRINT,
+};
+const pendingOf = (screenRead: PendingQuestionScreen, toolUseId: string | null = TOOL_USE_ID): PendingQuestion => ({
+  questions: [],
+  screen: screenRead,
+  answerable: true,
+  openedAt: 1_000,
+  ...(toolUseId === null ? {} : { toolUseId }),
+});
 
 interface HarnessProps {
   /** サーバーがまだこの質問を開いているとみなすか（ポーリングの結果）。 */
@@ -17,19 +42,24 @@ interface HarnessProps {
   /** 会話の記録のエントリ件数。増えると端末が進んだとみなされ、据え置きが終わる。 */
   entryCount?: number;
   onOpenTerminal?: () => void;
+  /** 質問の識別子を持つか（古いフックの質問は持たない）。 */
+  withId?: boolean;
 }
 
-/** ConversationView と同じ組み合わせ: 送信の経過はカードの外のフックが持ち、質問が閉じても据え置く。 */
-function Harness({ live = true, entryCount = 0, onOpenTerminal }: HarnessProps) {
-  const { submission, submit } = useAnswerSubmission(7, '%3');
+/** ConversationView と同じ組み合わせ: 送信の経過はカードの外のフックが持ち、質問が閉じても据え置く。端末の表示が変わったら、サーバーが返した質問に差し替える。 */
+function Harness({ live = true, entryCount = 0, onOpenTerminal, withId = true }: HarnessProps) {
+  const [pending, setPending] = useState<PendingQuestion>(pendingOf(seasonScreen, withId ? TOOL_USE_ID : null));
+  const { submission, submit } = useAnswerSubmission(7, '%3', setPending);
+  const liveCard = live ? answerableCardQuestion(pending) : null;
   const lingering = submission !== null && entryCount <= submission.entryCount ? submission : null;
-  if (!live && lingering === null) return null;
+  const card = liveCard ?? lingering;
+  if (card === null) return null;
   return (
     <InteractionAnswerCard
-      key={TOOL_USE_ID}
-      question={question}
-      submission={submission !== null && submission.toolUseId === TOOL_USE_ID ? submission : null}
-      onSubmit={(optionIndex) => submit({ question, toolUseId: TOOL_USE_ID, optionIndex, entryCount })}
+      key={`${card.questionKey}:${card.fingerprint}`}
+      question={card.question}
+      submission={submission !== null && submission.questionKey === card.questionKey ? submission : null}
+      onSubmit={(optionIndex) => submit({ question: card.question, questionKey: card.questionKey, toolUseId: card.toolUseId, fingerprint: card.fingerprint, optionIndex, entryCount })}
       onOpenTerminal={onOpenTerminal}
     />
   );
@@ -81,10 +111,25 @@ describe('InteractionAnswerCard: sending', () => {
     expect(apiWithStatus).toHaveBeenCalledTimes(1);
     expect(apiWithStatus).toHaveBeenCalledWith('/transcripts/window-signal', {
       method: 'POST',
-      body: JSON.stringify({ windowId: 7, paneId: '%3', action: 'answer', key: '2', toolUseId: TOOL_USE_ID }),
+      body: JSON.stringify({ windowId: 7, paneId: '%3', action: 'answer', key: '2', fingerprint: FINGERPRINT, toolUseId: TOOL_USE_ID }),
     });
     expect(radio(/夏/)).toHaveAttribute('aria-checked', 'true');
     expect(sendButton()).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('sends a question that has no ID (an older hook) without one: the fingerprint names what is answered', async () => {
+    vi.mocked(apiWithStatus).mockResolvedValue({ status: 200, body: { ok: true } });
+    render(<Harness withId={false} />);
+    fireEvent.click(radio(/秋/));
+    fireEvent.click(sendButton());
+    await screen.findByText('conversation.pendingQuestion.sent');
+    expect(JSON.parse((vi.mocked(apiWithStatus).mock.calls[0][1] as { body: string }).body)).toEqual({ windowId: 7, paneId: '%3', action: 'answer', key: '3', fingerprint: FINGERPRINT });
+  });
+
+  it('shows the options of the terminal\'s picker, in its order, with what it says under each', () => {
+    render(<Harness />);
+    expect(screen.getByText('好きな季節は?')).toBeInTheDocument();
+    expect(screen.getAllByRole('radio').map((element) => element.textContent?.replace('○', ''))).toEqual(['春', '夏', '秋']);
   });
 
   it('shows the busy state while the request is in flight, and cannot be sent twice or changed', async () => {
@@ -166,14 +211,34 @@ describe('InteractionAnswerCard: failures', () => {
     expect(JSON.parse((vi.mocked(apiWithStatus).mock.calls[1][1] as { body: string }).body).key).toBe('3');
   });
 
-  it('says another question is showing on a 503 question_screen_mismatch (nothing was sent), with its own reason, and lets the answer be sent again', async () => {
-    vi.mocked(apiWithStatus).mockResolvedValueOnce({ status: 503, body: { error: 'question_screen_mismatch' } });
+  it('replaces the card with what the server read again when the terminal changed (409 question_screen_changed: nothing was sent), clears the choice, says so, and sends the new fingerprint with the next choice', async () => {
+    vi.mocked(apiWithStatus).mockResolvedValueOnce({ status: 409, body: { error: 'question_screen_changed', pendingQuestion: pendingOf(colorScreen) } as never });
     render(<Harness onOpenTerminal={vi.fn()} />);
+    fireEvent.click(radio(/夏/));
+    fireEvent.click(sendButton());
+    expect(await screen.findByRole('alert')).toHaveTextContent('conversation.pendingQuestion.failedScreenChanged');
+    expect(screen.getByText('好きな色は?')).toBeInTheDocument();
+    expect(screen.getAllByRole('radio').map((element) => element.textContent?.replace('○', ''))).toEqual(['赤', '青落ち着いた色']);
+    expect(screen.getAllByRole('radio').every((element) => element.getAttribute('aria-checked') === 'false')).toBe(true);
+    expect(sendButton()).toHaveAttribute('aria-disabled', 'true');
+    expect(sendButton()).toHaveAccessibleDescription('conversation.pendingQuestion.chooseToSend');
+    expect(screen.getByRole('button', { name: /openTerminal/ })).toBeInTheDocument();
+
+    vi.mocked(apiWithStatus).mockResolvedValueOnce({ status: 200, body: { ok: true } });
+    fireEvent.click(radio(/青/));
+    fireEvent.click(sendButton());
+    await screen.findByText('conversation.pendingQuestion.sent');
+    expect(JSON.parse((vi.mocked(apiWithStatus).mock.calls[1][1] as { body: string }).body)).toEqual({ windowId: 7, paneId: '%3', action: 'answer', key: '2', fingerprint: NEW_FINGERPRINT, toolUseId: TOOL_USE_ID });
+  });
+
+  it('does not keep the previous choice across a changed terminal, even if the new picker has an option at the same place', async () => {
+    vi.mocked(apiWithStatus).mockResolvedValueOnce({ status: 409, body: { error: 'question_screen_changed', pendingQuestion: pendingOf(colorScreen) } as never });
+    render(<Harness />);
     fireEvent.click(radio(/春/));
     fireEvent.click(sendButton());
-    expect(await screen.findByRole('alert')).toHaveTextContent('conversation.pendingQuestion.failedScreenMismatch');
-    expect(screen.getByRole('button', { name: /openTerminal/ })).toBeInTheDocument();
-    expect(sendButton()).not.toHaveAttribute('aria-disabled');
+    await screen.findByRole('alert');
+    expect(radio(/赤/)).toHaveAttribute('aria-checked', 'false');
+    expect(apiWithStatus).toHaveBeenCalledTimes(1);
   });
 
   it.each([

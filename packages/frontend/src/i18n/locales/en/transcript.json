@@ -52,11 +52,9 @@
         "multi_select": "A multiple-choice question cannot be answered from the chat. Answer it in the terminal.",
         "preview": "A question with previews cannot be answered from the chat. Answer it in the terminal.",
         "option_count": "A question with this many options cannot be answered from the chat. Answer it in the terminal.",
-        "unmatchable": "The question text or an option is only whitespace, which cannot be checked against the terminal screen, so it cannot be answered from the chat. Answer it in the terminal.",
         "not_ask_user_question": "This kind of question cannot be answered from the chat. Answer it in the terminal.",
-        "unidentified": "This question reached the hub without an ID (an older hook), so it cannot be answered from the chat for now. Answer it in the terminal. If the conversation record confirms it is the same question (windows with one pane only), it may become answerable after a moment. Reinstalling the harness enables answering from the chat reliably.",
         "pane_unknown": "The pane that asked this question could not be determined, so it cannot be answered from the chat. Answer it in the terminal.",
-        "picker_unseen": "The question's picker has not been seen on the terminal screen, so it cannot be answered from the chat for now. Answer it in the terminal. If the picker appears, answering from the chat becomes available again."
+        "screen_unreadable": "The options could not be read from the terminal screen for certain, so this cannot be answered from the chat for now. Answer it in the terminal. If they become readable, answering from the chat becomes available again."
       },
       "sendButton": "Send",
       "sendButtonSent": "Sent",
@@ -64,8 +62,8 @@
       "chooseToSend": "Choose an option, then press Send to answer",
       "pressToSend": "You can change your choice. Press Send to send it as the answer",
       "failedScreenGone": "The answer was not sent: the terminal no longer shows the question. Check the terminal.",
-      "failedScreenMismatch": "Nothing was sent: the terminal is showing a different question. Check it in the terminal.",
-      "failedScreenUnreadable": "Nothing was sent: the terminal screen could not be read, or it could not be told whether it shows the question. Press Send again, or check the terminal."
+      "failedScreenUnreadable": "Nothing was sent: the terminal screen could not be read, or it could not be told whether it shows the question. Press Send again, or check the terminal.",
+      "failedScreenChanged": "The terminal changed. Choose again (nothing was sent)."
     },
     "toolRun_one": "{{count}} tool call",
     "toolRun_other": "{{count}} tool calls",
