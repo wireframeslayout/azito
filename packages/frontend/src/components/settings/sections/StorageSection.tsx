@@ -55,11 +55,11 @@ export default function StorageSection() {
         method: 'PUT', body: JSON.stringify(body),
       });
       if (res.ok) {
-        setStatus({ type: 'success', message: 'Settings saved' });
+        setStatus({ type: 'success', message: t('storage.saved') });
         setAccessKey('');
         setSecretKey('');
       } else {
-        setStatus({ type: 'error', message: res.error || 'Save failed' });
+        setStatus({ type: 'error', message: res.error || t('storage.saveFailed') });
       }
     } catch (err: unknown) {
       setStatus({ type: 'error', message: (err as Error).message });
@@ -67,7 +67,7 @@ export default function StorageSection() {
       setSaving(false);
       setTimeout(() => setStatus(null), 4000);
     }
-  }, [endpoint, accessKey, secretKey, bucket, region, maxFileSize, useSsl]);
+  }, [endpoint, accessKey, secretKey, bucket, region, maxFileSize, useSsl, t]);
 
   if (loading) return <LoadingState />;
 
@@ -76,14 +76,14 @@ export default function StorageSection() {
       <p style={{ fontSize: 'var(--font-md)', color: 'var(--text-dim)', marginBottom: 20, lineHeight: 1.5 }}>
         {t('storage.description')}
       </p>
-      <FormField label={t('storage.endpointUrl')} hint="e.g. http://localhost:9000">
+      <FormField label={t('storage.endpointUrl')} hint={t('storage.endpointHint')}>
         <FormInput value={endpoint} onChange={(e) => setEndpoint(e.target.value)} placeholder="http://localhost:9000" />
       </FormField>
       <FormField label={t('storage.accessKey')} hint={t('storage.keepCurrentHint')}>
-        <FormInput value={accessKey} onChange={(e) => setAccessKey(e.target.value)} placeholder="(unchanged)" autoComplete="off" />
+        <FormInput value={accessKey} onChange={(e) => setAccessKey(e.target.value)} placeholder={t('storage.unchangedPlaceholder')} autoComplete="off" />
       </FormField>
       <FormField label={t('storage.secretKey')} hint={t('storage.keepCurrentHint')}>
-        <FormInput value={secretKey} onChange={(e) => setSecretKey(e.target.value)} type="password" placeholder="(unchanged)" autoComplete="off" />
+        <FormInput value={secretKey} onChange={(e) => setSecretKey(e.target.value)} type="password" placeholder={t('storage.unchangedPlaceholder')} autoComplete="off" />
       </FormField>
       <FormField label={t('storage.bucketName')}>
         <FormInput value={bucket} onChange={(e) => setBucket(e.target.value)} placeholder="azito-files" />
@@ -104,8 +104,8 @@ export default function StorageSection() {
         </label>
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 16 }}>
-        <Button variant="primary" onClick={handleSave} loading={saving} loadingLabel="Saving...">
-          Save
+        <Button variant="primary" onClick={handleSave} loading={saving} loadingLabel={t('storage.saving')}>
+          {t('storage.save')}
         </Button>
         {status && (
           <span style={{ fontSize: 'var(--font-md)', color: status.type === 'success' ? 'var(--success)' : 'var(--danger)' }}>
