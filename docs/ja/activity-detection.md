@@ -413,8 +413,9 @@ Settings 画面へ移動しなくても、ステータスバーの「稼働検�
 
 ## 10. インタラクション（質問）ライフサイクル
 
-エージェントが AskUserQuestion で応答待ちになったとき、チャットビューで質問カードを表示し、
-選択肢をタップして回答できます。
+エージェントが AskUserQuestion で応答待ちになったとき、チャットビューで質問を表示します。1〜4 問・
+複数選択・多数の選択肢でも内容は捨てずに表示します。チャットから答えられるのは「1 問・単一選択・
+選択肢 9 個まで・プレビューなし」の形だけで、それ以外は内容を表示したうえで端末での回答へ誘導します。
 
 ```
 PermissionRequest hook（azito-question.sh）
@@ -424,8 +425,9 @@ PermissionRequest hook（azito-question.sh）
    v                                 v
 POST /api/webhooks/agent-interaction  →  InteractionMonitor が pending 状態を開く
    |
-   +--> 質問文あり: チャットに「質問カード（選択肢つき）」を表示
-   +--> 質問文なし: チャットに「回答待ちバナー」を表示
+   +--> 質問文あり・チャットから答えられる形: 「回答カード」（選択肢をタップして回答）
+   +--> 質問文あり・答えられない形: 「質問カード」（内容を全部表示 + 端末を開くボタン）
+   +--> 質問文なし: 「回答待ちバナー」（理由が分かっていれば理由つき）
    |
    |  （同時に Tier 2 の画面規則が同じペインを blocked と分類し、稼働表示は blocked のまま
    |    維持される。この間 completed 遷移は発行されない）
@@ -434,7 +436,7 @@ POST /api/webhooks/agent-interaction  →  InteractionMonitor が pending 状態
    |  世代・ペイン・質問形の検証（consumePendingAnswer）を通れば数字キー1文字を送出
    |  通らなければ 409 で何も送らない（pending は消さない）
    v
-送信済みカード（スピナー表示）のまま余韻で残る
+送信済みカード（スピナー表示）のまま余韻で残る（20 秒たっても画面が進まなければ「確認できない」+ 端末へ誘導）
    |  トランスクリプトに新しいレコードが現れて pending をクローズ
    v
 チャットに answered（選択肢に ✓）／ declined のカードを正典として表示
@@ -453,8 +455,9 @@ POST /api/webhooks/agent-interaction  →  InteractionMonitor が pending 状態
 | ワーカー種別 | `workerType` プロファイルの `interactionSignal` が `none`（例: codex）ならモニターを参照せず `pendingInteraction: false` |
 | pending 存在 | `InteractionMonitor.isPending(windowId)` |
 | セッション末尾 | `getSessionTailState(sessionId).state === 'in_progress'`（§6 の末尾走査を使う。固定 16KB 窓だった頃このゲートがほぼ常に沈黙していた） |
-| 回答可能な形 | 質問が1件、`multiSelect: false`、選択肢が1〜9件（`MAX_TAPPABLE_OPTIONS`）。それ以外はバナーに退化 |
-| 送信失敗後 | その世代（`openedAt`）はカードを出さずバナーに退化する |
+| 内容の有無 | シグナルが検証済みの `content` を運んでいれば `pendingQuestion`（全質問を含む）。運んでいなければ `pendingInteraction` だけ（バナー）。内容が無い理由が分かっていれば `pendingContentIssue`（`too_large` / `invalid_shape` / `no_node`）をバナーに添える |
+| 回答可能な形 | サーバーが `pendingQuestion.answerable` で返す（`isDigitKeyAnswerable`、回答の受け付け `consumePendingAnswer` と同じ判定）。AskUserQuestion・質問が1件・`multiSelect: false`・選択肢が1〜9件・プレビューつきの選択肢なし。答えられない形は `terminalOnlyReason`（`multiple_questions` / `multi_select` / `preview` / `option_count` / `not_ask_user_question`）つきで、内容を表示し端末へ誘導する |
+| 送信失敗後 | カードは据え置かれ、理由（質問がすでに閉じた 409 / 通信失敗）を `role="alert"` で示す。再送はさせず、端末へ誘導する |
 
 注: セッション末尾の分類では、未回答の AskUserQuestion の tool_use レコードを（表示用とは異なり）除去せず残す。除去すると直前の前置き text が末尾とみなされて `terminal_final` になり、質問カードが出なくなるため。回答済みならば対応する tool_result が interaction として末尾側に来るので影響しない。表示（`readSession` / `readSessionBefore`）は従来どおり tool_use を除去する。
 
@@ -462,19 +465,21 @@ POST /api/webhooks/agent-interaction  →  InteractionMonitor が pending 状態
 
 | 段階 | 内容 |
 |---|---|
-| PermissionRequest hook | `harness/hooks/azito-question.sh`。AskUserQuestion のピッカーが開いた瞬間に発火し（`bypassPermissions` 下でも発火）、stdin ペイロードの `tool_input`（`questions: [{question, header, multiSelect, options: [{label, description}]}]`）をそのまま転送する |
+| PermissionRequest hook | `harness/hooks/azito-question.sh`（Windows は `azito-hook.mjs question`）。AskUserQuestion のピッカーが開いた瞬間に発火し（`bypassPermissions` 下でも発火）、stdin ペイロードの `tool_input`（`questions`: 1〜4 問、各 `{question, header, multiSelect, options: [{label, description, preview}]}`）を内容を捨てずに転送する。`preview` 本文は運ばず `hasPreview` だけを送る |
 | 純粋な観測者であること | PermissionRequest hook は stdout に書いた内容で allow/deny を左右できてしまうため、この hook はどの経路でも stdout に**一切書かず**常に exit 0 する。AskUserQuestion 以外の permission request は何もせず即座に return |
 | Notification hook | `azito-interaction.sh`。質問文は取得できず「回答待ちである」ことだけを報告する。約1分遅れて届く。どちらのシグナルも同じ pending 状態を開き、`InteractionMonitor` は**到着順に関わらず内容を持っていた方**を保持する |
 | argv 非露出 | トークンも質問文も `curl` の argv に載せない（`ps` からローカルの全ユーザーに見える）。ペイロードは `--data-binary @-` で stdin から、トークンは `--config <(...)`（プロセス置換）から渡す。一時ファイルを残さず、トークンが別プロセスの引数になることもない |
 | TMUX_PANE 前提 | hook はいずれも `TMUX_PANE` が空だと exit 0 する。supervisor 配下では §2 の再エクスポートがこの前提を満たす |
 | 世代束縛 | 回答リクエストには表示していた質問の世代識別子 `openedAt` を添える。pending の `openedAt` と一致しなければ成立しない（古い質問カードへの回答が新しい質問へ流れ込まない） |
 | ペイン束縛 | pending にはシグナル発火元の `paneIndex` を記録する。クライアントが指定した `paneId` はそのまま信用せず tmux のペイン index へ解決してから突合する -- 複数ペインのウィンドウでは、クライアントが名指しするペインがピッカーを開いているペインとは限らず、別ペインへ数字が飛べばそこで動いているプロンプトへ文字が混入する |
-| 送出できるキー | 選択肢の並び順そのままの数字キー1文字（`1`〜`9`）のみ。単一選択（`multiSelect: false`）かつ質問が1件の AskUserQuestion に限る |
+| 送出できるキー | 選択肢の並び順そのままの数字キー1文字（`1`〜`9`）のみ。「回答可能な形」（上表）に限る。複数の質問（タブと Submit の操作）・複数選択（トグルと確定）・プレビューつき（数字がカーソル移動だけで Enter が要る、Claude Code 2.1.332 のバンドルで確認）は、リポジトリに画面の見本も仕様も無くキーの列を確かめられないため、チャットからは送らず端末へ誘導する |
 | 検証の原子性 | 世代・ペイン・質問形の検証はすべて消費と同じ1ステップ（`consumePendingAnswer`）で行い、成立しなかった場合は pending を消さない |
-| pending のクローズ | ①セッションに新しいトランスクリプトレコードが現れた（正）②`cancel` シグナル（予約・呼び出し元なし）③10分のタイムアウト ④`windows` 行の消滅。状態はメモリのみで永続化しない（再起動で失われても最悪バナーの取りこぼしであり、古い状態が残ることはない） |
+| pending のクローズ | 期限（時計）では閉じない。①チャットからの回答（`consumePendingAnswer`）②セッションに新しいトランスクリプトレコードが現れた（回答の tool_result もこれ）③同じペインのエージェントが先へ進んだ（UserPromptSubmit / Stop / SessionStart の activity フック → `releaseOnAgentProgress`。質問したペインだけが閉じる）④`windows` 行の消滅（読み取り時に確認し、open シグナルのたびに消えた窓の状態を掃除するのでメモリが増え続けない）⑤同じ窓の新しい open シグナル（置き換え）⑥`cancel` シグナル（予約・呼び出し元なし）。状態はメモリのみで永続化しない。ハブの再起動では失われ、バナー・カードは次の open シグナルまで出ない（トランスクリプトには未回答の tool_use が残るが、そこからの復元は未実装） |
 | 兄弟ウィンドウ行 | 同一 tmux ターゲットを指す `windows` 行は複数あり得る（プロジェクト所有行とタスク所有行）。1つのシグナルは一致した全行の pending を開き、クローズも全行を対称に閉じる |
 | 内容の優先 | 質問文ありのシグナルは、到着順に関わらず質問文なしのシグナルに上書きされない（回答可能なカードがバナーへ退化しない） |
-| 32KB ガード | 質問文を載せたペイロードが 32768 バイトを超える場合は `content` を落として送る（シグナル自体は失わずバナーへ退化） |
+| 内容を運べないとき | 黙って捨てない。フックは理由を `contentDropped`（`too_large`: 262144 文字超 / `invalid_shape`: AskUserQuestion の形でない / `no_node`: POSIX フックの環境に node が無い）で送り、ハブは webhook の境界（`interactionContent.ts` の Zod スキーマ）で 4 問・各質問の選択肢 24 個・文字数の上限（`ASK_USER_QUESTION_MAX_QUESTIONS` ほか）を検証して、超過は `too_large`・形の不正は `invalid_shape` として `warn` を残す。いずれもシグナル自体は受理し、チャットは理由つきのバナーにする |
+| 落とした合図の記録 | open シグナルがどの窓にも結び付かないとき（misao のペインを登録された窓が持たない、tmux の座標に一致する agent 窓が無い）、ハブは `warn`（サーバー名・窓の手がかり。トークンは出さない）を残し、応答は `{ ok: true, recorded: false, reason: 'window_not_found' }`（フックは応答を読まないので動きは変わらない）。記録できたときは `recorded: true` |
+| 古いフックとの互換 | 内容なし（Notification フック・古い azito-question.sh の `content` なし）・1 問だけ・`hasPreview` なしの合図も、そのまま受理して従来どおり動く。フックの更新はハーネスの入れ直しで利用者の環境に入る |
 | declined | API のアクションではない。Esc による拒否（`User rejected tool use`）や CLI の自由入力による決着をトランスクリプトから導出して表示する。ターミナル側での操作が正典 |
 | 回答0件の扱い | 採用できた文字列回答が0件（`answers` が空、または値がすべて非文字列）の `tool_result` は `answered` として扱わない。UI が ✓ も declined 注記も出せないため、interaction 化せず生の tool 行として表示する |
 
@@ -483,7 +488,7 @@ POST /api/webhooks/agent-interaction  →  InteractionMonitor が pending 状態
 | 用途 | エンドポイント |
 |---|---|
 | hook → サーバーのシグナル（質問文つき） | `POST /api/webhooks/agent-interaction`（Bearer は `AZITO_WEBHOOK_TOKEN`） |
-| 質問の取得（ポーリング） | `GET /api/transcripts/:agent/:id?offset=&windowId=` → `{ ..., pendingInteraction, pendingQuestion? }` |
+| 質問の取得（ポーリング） | `GET /api/transcripts/:agent/:id?offset=&windowId=` → `{ ..., pendingInteraction, pendingQuestion?: { questions, openedAt, answerable, terminalOnlyReason? }, pendingContentIssue? }` |
 | 回答の送信 | `POST /api/transcripts/window-signal` body `{ windowId, paneId, action: 'answer', key: '1'..'9', openedAt }` |
 | 拒否（declined） | 専用エンドポイントは無い（ターミナル側で操作し、トランスクリプト経由で反映される） |
 

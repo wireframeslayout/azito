@@ -441,8 +441,10 @@ Without navigating to Settings, the panel opens as a floating dropdown from the 
 
 ## 10. The interaction (question) lifecycle
 
-When an agent blocks on AskUserQuestion, the chat view shows a question card and the user can
-answer by tapping an option.
+When an agent blocks on AskUserQuestion, the chat view shows the question. 1-4 questions, multi
+select and many options are shown whole, never dropped. Only one shape can be answered from the
+chat -- one question, single select, at most 9 options, no previews; any other shape is shown in
+full and the user is pointed to the terminal.
 
 ```
 PermissionRequest hook (azito-question.sh)
@@ -452,8 +454,9 @@ PermissionRequest hook (azito-question.sh)
    v                                 v
 POST /api/webhooks/agent-interaction  ->  InteractionMonitor opens the pending state
    |
-   +--> with text:    chat shows an answerable question card (options)
-   +--> without text: chat shows the "waiting for an answer" banner
+   +--> with text, answerable shape:   an answer card (tap an option)
+   +--> with text, other shapes:        a question card (everything shown + an "open terminal" button)
+   +--> without text:                   the "waiting for an answer" banner (with the reason when known)
    |
    |  (meanwhile Tier 2's screen rules classify the same pane as blocked, so the activity
    |   display stays running-as-blocked and no completed transition is emitted)
@@ -462,7 +465,8 @@ Option tap -> POST /api/transcripts/window-signal { action: 'answer', openedAt, 
    |  If the generation / pane / question-shape checks pass (consumePendingAnswer),
    |  a single digit key is sent; otherwise 409 and nothing is sent (pending is kept)
    v
-The sent card lingers on screen (spinner)
+The sent card lingers on screen (spinner); if the screen has not moved on after 20 s it says it
+   |  cannot confirm and points to the terminal
    |  a new transcript record arrives and closes the pending state
    v
 Chat renders the canonical answered (✓ on the chosen option) / declined card
@@ -481,8 +485,9 @@ never appear under broader conditions than the banner.
 | Worker type | If the `workerType` profile's `interactionSignal` is `none` (e.g. codex), the monitor is not consulted at all and `pendingInteraction` is false |
 | Pending exists | `InteractionMonitor.isPending(windowId)` |
 | Session tail | `getSessionTailState(sessionId).state === 'in_progress'` (uses the tail scan of §6 -- this gate was silent for practically every session while the window was a fixed 16KB) |
-| Answerable shape | Exactly one question, `multiSelect: false`, and 1-9 options (`MAX_TAPPABLE_OPTIONS`). Anything else degrades to the banner |
-| After a failed send | That generation (`openedAt`) degrades to the banner instead of the card |
+| Content present | If the signal carried validated `content`, `pendingQuestion` (all questions). Otherwise only `pendingInteraction` (the banner), plus `pendingContentIssue` (`too_large` / `invalid_shape` / `no_node`) when the reason is known |
+| Answerable shape | Returned by the server as `pendingQuestion.answerable` (`isDigitKeyAnswerable`, the same decision `consumePendingAnswer` applies): AskUserQuestion, exactly one question, `multiSelect: false`, 1-9 options, no option with a preview. Other shapes carry a `terminalOnlyReason` (`multiple_questions` / `multi_select` / `preview` / `option_count` / `not_ask_user_question`) and are shown in full with a pointer to the terminal |
+| After a failed send | The card stays, with the reason (question already closed: 409, or the request failed) in a `role="alert"`. No retry is offered; the user is pointed to the terminal |
 
 Note: when classifying the session tail, an unanswered AskUserQuestion `tool_use` record is kept (unlike the display path, which strips it). Stripping it made the preceding preface text look like the tail, yielding `terminal_final` and no question card. Once answered, the matching tool_result (an interaction) sits later in the tail, so nothing changes. Display (`readSession` / `readSessionBefore`) still strips the `tool_use`.
 
@@ -490,19 +495,21 @@ Note: when classifying the session tail, an unanswered AskUserQuestion `tool_use
 
 | Stage | Behavior |
 |---|---|
-| PermissionRequest hook | `harness/hooks/azito-question.sh`. Fires the instant the AskUserQuestion picker opens (it fires even under `bypassPermissions`) and forwards the stdin payload's `tool_input` (`questions: [{question, header, multiSelect, options: [{label, description}]}]`) as is |
+| PermissionRequest hook | `harness/hooks/azito-question.sh` (on Windows, `azito-hook.mjs question`). Fires the instant the AskUserQuestion picker opens (it fires even under `bypassPermissions`) and forwards the stdin payload's `tool_input` (`questions`: 1-4, each `{question, header, multiSelect, options: [{label, description, preview}]}`) without dropping content. The `preview` text is not carried, only `hasPreview` |
 | Must remain a pure observer | A PermissionRequest hook can steer allow/deny through what it prints on stdout, so this hook writes **nothing** to stdout on any path and always exits 0. Every non-AskUserQuestion permission request returns immediately, before any work |
 | Notification hook | `azito-interaction.sh`. It cannot obtain the question text and only reports *that* an answer is awaited, arriving about a minute later. Both signals open the same pending state, and `InteractionMonitor` keeps whichever carried content, regardless of arrival order |
 | Nothing in argv | Neither the token nor the question text may appear in curl's argv (`ps` exposes it to every local user). The payload goes through stdin via `--data-binary @-`; the token through `--config <(...)` (process substitution). No temp file is left behind and the token is never another process's argument |
 | TMUX_PANE precondition | Every hook exits 0 when `TMUX_PANE` is empty. Under a supervisor, the re-export of §2 satisfies this |
 | Generation binding | The answer request carries `openedAt`, the generation id of the question that was on screen. It fails unless it equals the pending state's `openedAt`, so an answer to a stale card cannot leak into a newer question |
 | Pane binding | The pending state records the `paneIndex` the signal fired from. The client-supplied `paneId` is never trusted directly; it is resolved to a tmux pane index first and then matched. In a multi-pane window the pane the client names is not necessarily the one holding the picker, and a digit sent elsewhere would contaminate whatever prompt is running there |
-| Sendable keys | A single digit (`1`-`9`) matching the option order, and only for a single-select (`multiSelect: false`) AskUserQuestion with exactly one question |
+| Sendable keys | A single digit (`1`-`9`) matching the option order, and only for the answerable shape above. Multiple questions (tabs and a Submit step), multi select (toggles and a confirm) and previews (a digit only moves the cursor and Enter confirms, as read from the Claude Code 2.1.332 bundle) are not sent from the chat: this repository has no screen sample or spec to check a key sequence against, so they point to the terminal |
 | Atomic validation | Generation, pane and question shape are all validated in the same single step as the consumption (`consumePendingAnswer`); when it fails, the pending state is not cleared |
-| Closing the pending state | (1) a newer transcript record arrived for the session (authoritative), (2) a `cancel` signal (reserved, no caller yet), (3) a 10-minute timeout, (4) the `windows` row disappeared. The state is in memory only and never persisted -- losing it on restart at worst misses a banner and can never leave a stale one |
+| Closing the pending state | Never by the clock. (1) the chat answered it (`consumePendingAnswer`), (2) a newer transcript record arrived for the session (the answer's tool_result is one), (3) the agent in the same pane moved on (UserPromptSubmit / Stop / SessionStart activity hooks -> `releaseOnAgentProgress`; only the pane that asked is released), (4) the `windows` row disappeared (checked on read, and swept on every open signal so the map cannot grow), (5) a newer open signal for the same window replaces it, (6) a `cancel` signal (reserved, no caller yet). The state is in memory only. A hub restart loses it, and the banner / card stays away until the next open signal (the transcript still holds the unanswered tool_use; restoring from it is not implemented) |
 | Sibling window rows | Several `windows` rows can point at the same tmux target (a project-owned row and a task-owned row). One signal opens the pending state on every matching row, and closing is symmetric across all of them |
 | Content wins | A signal carrying the question text is never overwritten by a contentless one, regardless of arrival order (an answerable card never degrades to a banner) |
-| 32KB guard | If the payload carrying the question text exceeds 32768 bytes, `content` is dropped and the signal is sent without it (the signal itself is never lost; it degrades to the banner) |
+| Content that cannot be carried | Never dropped silently. The hook sends the reason as `contentDropped` (`too_large`: over 262144 characters, `invalid_shape`: not an AskUserQuestion shape, `no_node`: the POSIX hook host has no node). The hub validates at the webhook boundary (the Zod schema in `interactionContent.ts`: 4 questions, 24 options per question, text length limits, `ASK_USER_QUESTION_MAX_QUESTIONS` and siblings): over a limit is `too_large`, a wrong shape `invalid_shape`, each logged with a `warn`. The signal itself is always accepted and the chat shows the banner with the reason |
+| Dropped signals are recorded | When an open signal matches no window (a misao pane no registered window owns, or no agent window at the tmux coordinates), the hub logs a `warn` (server name, window hints, never the token) and answers `{ ok: true, recorded: false, reason: 'window_not_found' }` (the hooks ignore the body, so their behavior is unchanged). A recorded signal answers `recorded: true` |
+| Older hooks | A signal with no content (the Notification hook, or an older azito-question.sh), one question, or no `hasPreview` is accepted and behaves as before. A hook update reaches a user's machine only by reinstalling the harness |
 | declined | Not an API action. It is derived from the transcript -- an Esc rejection (`User rejected tool use`) or a free-text resolution in the CLI. The terminal-side action is canonical |
 | Zero-answer results | A `tool_result` yielding zero usable string answers (`answers` empty, or every value non-string) is not treated as `answered`. The UI could show neither a ✓ nor a declined note, so it is rendered as a raw tool row rather than an interaction |
 
@@ -511,7 +518,7 @@ Note: when classifying the session tail, an unanswered AskUserQuestion `tool_use
 | Purpose | Endpoint |
 |---|---|
 | Hook → server signal (with question text) | `POST /api/webhooks/agent-interaction` (Bearer is `AZITO_WEBHOOK_TOKEN`) |
-| Question fetch (polling) | `GET /api/transcripts/:agent/:id?offset=&windowId=` → `{ ..., pendingInteraction, pendingQuestion? }` |
+| Question fetch (polling) | `GET /api/transcripts/:agent/:id?offset=&windowId=` → `{ ..., pendingInteraction, pendingQuestion?: { questions, openedAt, answerable, terminalOnlyReason? }, pendingContentIssue? }` |
 | Answer submit | `POST /api/transcripts/window-signal` body `{ windowId, paneId, action: 'answer', key: '1'..'9', openedAt }` |
 | Decline | No dedicated endpoint (performed in the terminal and surfaced via the transcript) |
 
