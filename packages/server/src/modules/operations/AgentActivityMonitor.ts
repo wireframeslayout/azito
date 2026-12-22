@@ -944,6 +944,11 @@ export class AgentActivityMonitor {
     this.onSessionIdUpdated?.(w.serverName, w.tmuxTarget, w.id, w.agentSessionId, sessionId, event);
   }
 
+  /** A supervisor registered under `target`: that is the name it will report from here on. */
+  recordSupervisorStart(serverName: string, target: string): void {
+    this.renamed.startedAs(serverName, target);
+  }
+
   /**
    * A registered window was renamed: everything known about it moves to its new key, so it goes on running (or idle)
    * without a stop or a deletion being announced.

@@ -19,6 +19,14 @@ export class RenamedTargets {
     this.currents.set(windowKey(serverName, original), to);
   }
 
+  /** Something new started in the window under its current name, so that name is the first one from here on. */
+  startedAs(serverName: string, target: string): void {
+    const original = this.originals.get(windowKey(serverName, target));
+    if (original === undefined) return; // the first name itself, or no rename at all
+    this.currents.delete(windowKey(serverName, original));
+    this.originals.delete(windowKey(serverName, target));
+  }
+
   originalOf(serverName: string, target: string): string {
     return this.originals.get(windowKey(serverName, target)) ?? target;
   }

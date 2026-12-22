@@ -26,7 +26,8 @@ const WAITING_TASKS = ['phase_review', 'waiting_input', 'pending_approval'];
 export function SearchResultRow({ id, item, query, selected, status, activityStatus, onSelect, onOpen }: SearchResultRowProps) {
   const { t } = useTranslation(['navigation', 'common', 'workspace']);
   const taskStatus = item.task && item.kind === 'task' ? t(`common:status.${statusLabelKey(item.task.status)}`) : undefined;
-  const waiting = item.kind === 'task' && item.task && WAITING_TASKS.includes(item.task.status) ? taskStatus
+  // A window waits when its task does: its agent is idle then, and reports nothing by itself.
+  const waiting = item.task && WAITING_TASKS.includes(item.task.status) ? t(`common:status.${statusLabelKey(item.task.status)}`)
     : activityStatus === 'blocked' ? t('workspace:activeWindows.planReview') : undefined;
   const number = item.kind === 'window' ? formatWindowId(item.id) : item.kind === 'task' ? `#${item.id}` : undefined;
   const byNumber = item.identifiers.includes(normalizeSearch(query)) ? number : undefined;

@@ -581,6 +581,7 @@ export class SupervisorRegistry extends EventEmitter {
       windowId: undefined,
     };
     this.connections.set(key, conn);
+    this.renamed.startedAs(conn.serverName, conn.target);
     this.socketKeys.set(socket, key);
 
     socket.on('pong', () => {

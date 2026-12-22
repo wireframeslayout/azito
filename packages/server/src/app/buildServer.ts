@@ -273,6 +273,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     });
   });
   supervisorRegistry.on('registered', (event) => {
+    agentActivityMonitor.recordSupervisorStart(event.serverName, event.target);
     if (event.muxPaneRef) {
       paneHandleResolver.warm(event.serverName, event.muxPaneRef);
     }

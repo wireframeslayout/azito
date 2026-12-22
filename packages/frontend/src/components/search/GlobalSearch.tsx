@@ -102,7 +102,10 @@ function GlobalSearchPalette({ onClose, fallbackFocusTo }: { onClose: () => void
   groups.sort((a, b) => compareOwnMatch(a.items[0], b.items[0], query));
   const isRecent = !query.trim();
   const shownGroups = category === 'all' && isRecent
-    ? [{ key: 'recent', label: t('globalSearch.recent'), rows: groups.flatMap(group => group.items.slice(0, PER_KIND_RECENT[group.kind])).map((item): Row => ({ type: 'item', item })) }]
+    ? [{ key: 'recent', label: t('globalSearch.recent'), rows: [
+        ...groups.flatMap(group => group.items.slice(0, PER_KIND_RECENT[group.kind])).map((item): Row => ({ type: 'item', item })),
+        ...groups.filter(group => group.items.length > PER_KIND_RECENT[group.kind]).map((group): Row => ({ type: 'more', kind: group.kind, count: group.items.length })),
+      ] }]
     : groups.filter(group => category === 'all' || group.kind === category).map(({ kind, items }) => {
         const limit = category === 'all' ? PER_KIND : MAX_ROWS;
         const rows: Row[] = items.slice(0, limit).map(item => ({ type: 'item', item }));
