@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { lineDiff, type DiffLine } from '../../utils/lineDiff';
-import MarkdownRenderer from '../MarkdownRenderer';
+import MarkdownRenderer, { mdStyles } from '../MarkdownRenderer';
 import { LineDiffView } from './LineDiffView';
 import { MarkdownKeyRow } from './MarkdownKeyRow';
 import { SegmentedToggle } from '../ui/SegmentedToggle';
@@ -89,7 +89,7 @@ export function TextFileEditor({ backend, path, name, initialLine, headerActions
       {doc.loading && <LoadingState />}
       {!doc.loading && doc.document && <div style={{ flex: 1, minHeight: 0, display: 'flex', overflow: 'hidden' }}>
         {(!markdown || currentMode !== 'preview') && <div style={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>{editor}</div>}
-        {markdown && currentMode !== 'source' && <div tabIndex={0} className="text-file-preview" style={{ flex: 1, minWidth: 0, overflow: 'auto', padding: 'var(--space-4)' }}><MarkdownRenderer content={doc.content} /></div>}
+        {markdown && currentMode !== 'source' && <div tabIndex={0} className="text-file-preview" style={{ flex: 1, minWidth: 0, overflow: 'auto', padding: 'var(--space-4)' }}><style>{mdStyles}</style><MarkdownRenderer content={doc.content} /></div>}
       </div>}
       {mobile && keyboardVisible && markdown && currentMode === 'source' && <MarkdownKeyRow onInsert={(value) => insertRef.current?.(value)} />}
       {diff !== undefined && <LineDiffView lines={diff} mobile={mobile} onClose={() => setDiff(undefined)} />}
