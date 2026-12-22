@@ -1,12 +1,23 @@
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { WorkspaceCatalogProvider, useWorkspaceCatalog } from './useWorkspaceCatalog';
+import { useFreshWorkspaceCatalog } from './useFreshWorkspaceCatalog';
 import { apiWithStatus } from '../api/client';
 import { PROJECTS_CHANGED_EVENT } from '../lib/projectsChanged';
 
 vi.mock('../api/client', () => ({ apiWithStatus: vi.fn() }));
-const events = vi.hoisted(() => ({ handlers: {} as { onTaskStatus?: () => void; onWorkspaceRefresh?: () => void; onSessionsUpdated?: () => void } }));
-vi.mock('./useNotificationChannel', () => ({ useNotificationChannel: (handlers: typeof events.handlers) => { events.handlers = handlers; } }));
+type Handlers = { onTaskStatus?: () => void; onWorkspaceRefresh?: () => void; onSessionsUpdated?: () => void };
+// One entry per subscribing component, kept across its re-renders.
+const events = vi.hoisted(() => ({ subscribers: new Map<object, unknown>() }));
+vi.mock('./useNotificationChannel', async () => {
+  const { useEffect, useRef } = await import('react');
+  return { useNotificationChannel: (handlers: unknown) => {
+    const key = useRef({}).current;
+    events.subscribers.set(key, handlers);
+    useEffect(() => () => { events.subscribers.delete(key); }, [key]);
+  } };
+});
+const emit = (name: keyof Handlers) => { for (const handlers of events.subscribers.values()) (handlers as Handlers)[name]?.(); };
 const api = vi.mocked(apiWithStatus);
 beforeEach(() => { api.mockReset(); });
 function View() {
@@ -29,7 +40,7 @@ it('applies the load in flight and runs one more for the events that arrived mea
   const pending: Array<(v: { status: number; body: unknown }) => void> = [];
   api.mockImplementation(() => new Promise(resolve => pending.push(resolve)));
   render(<WorkspaceCatalogProvider><View /></WorkspaceCatalogProvider>);
-  act(() => { events.handlers.onTaskStatus?.(); events.handlers.onTaskStatus?.(); fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); });
+  act(() => { emit('onTaskStatus'); emit('onTaskStatus'); fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); });
   expect(pending).toHaveLength(2);
   await act(async () => { pending[0]({ status: 200, body: [{ id: 1 }] }); pending[1]({ status: 200, body: [{ id: 2 }] }); });
   expect(screen.getByLabelText('counts')).toHaveTextContent('1:1');
@@ -39,16 +50,29 @@ it('applies the load in flight and runs one more for the events that arrived mea
   expect(pending).toHaveLength(4);
 });
 
-it('reloads once per interval for a burst of session updates', async () => {
+it('ignores session updates until something needs the catalog fresh, then reloads once per interval', async () => {
   vi.useFakeTimers();
   try {
     api.mockResolvedValue({ status: 200, body: [] });
-    render(<WorkspaceCatalogProvider><View /></WorkspaceCatalogProvider>);
+    function Palette() { useFreshWorkspaceCatalog(); return null; }
+    const app = (open: boolean) => <WorkspaceCatalogProvider><View />{open && <Palette />}</WorkspaceCatalogProvider>;
+    const burst = async () => {
+      act(() => { for (let i = 0; i < 5; i++) emit('onSessionsUpdated'); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    };
+    const { rerender } = render(app(false));
     await act(async () => {});
-    act(() => { for (let i = 0; i < 5; i++) events.handlers.onSessionsUpdated?.(); });
+    await burst();
     expect(api).toHaveBeenCalledTimes(2);
-    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    rerender(app(true));
+    await act(async () => {});
     expect(api).toHaveBeenCalledTimes(4);
+    await burst();
+    expect(api).toHaveBeenCalledTimes(6);
+    act(() => emit('onSessionsUpdated'));
+    rerender(app(false));
+    await burst();
+    expect(api).toHaveBeenCalledTimes(6);
   } finally {
     vi.useRealTimers();
   }
@@ -58,7 +82,7 @@ it('refreshes in response to task and workspace events', async () => {
   api.mockResolvedValue({ status: 200, body: [] });
   render(<WorkspaceCatalogProvider><View /></WorkspaceCatalogProvider>);
   await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
-  act(() => { events.handlers.onTaskStatus?.(); events.handlers.onWorkspaceRefresh?.(); });
+  act(() => { emit('onTaskStatus'); emit('onWorkspaceRefresh'); });
   await waitFor(() => expect(api).toHaveBeenCalledTimes(6));
 });
 it('rejects use outside the provider', () => {

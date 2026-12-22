@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { useSearchServerStatus } from './useSearchServerStatus';
+import { REQUEST_TIMEOUT_MS } from '../lib/requestTimeout';
 import type { Session, Window } from '../pages/workspace/types';
 
 const mocks = vi.hoisted(() => ({ fetch: vi.fn(), updated: (_serverName: string) => {} }));
@@ -52,4 +53,24 @@ it('retries every server and ignores the superseded replies', async () => {
   expect(result.current.sessions.a[0].name).toBe('retried');
   expect(result.current.failed).toEqual(['b']);
   expect(result.current.unreachable).toEqual(['b']);
+});
+
+it('reports a server that never answers as unreachable, and can retry it', async () => {
+  vi.useFakeTimers();
+  try {
+    mocks.fetch.mockImplementation((name: string, { signal }: RequestInit) => new Promise((resolve, reject) => {
+      pending.push({ name, resolve: (session) => resolve(listing(session)), reject: () => reject(new Error('down')) });
+      signal!.addEventListener('abort', () => reject(new Error('aborted')));
+    }));
+    const { result } = renderHook(() => useSearchServerStatus(windows));
+    await act(async () => pending[0].resolve('a'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS); });
+    expect(result.current.failed).toEqual(['b']);
+    expect(result.current.unreachable).toEqual(['b']);
+    act(() => result.current.retry());
+    await act(async () => { pending[2].resolve('a'); pending[3].resolve('b'); });
+    expect(result.current.failed).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
 });

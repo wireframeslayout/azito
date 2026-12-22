@@ -106,6 +106,12 @@ describe('global search', () => {
     await waitFor(() => expect(document.activeElement).toBe(fallback));
     fallback.remove();
   });
+  it('reloads the catalog when it opens', () => {
+    setup();
+    expect(mocks.refresh).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Open'));
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+  });
   it('opens with the chord from the body, ignores it on a button, and restores focus', async () => {
     setup();
     const opener = screen.getByText('Open'); opener.focus();
@@ -128,6 +134,13 @@ describe('global search', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(mocks.openTask).toHaveBeenCalledWith(371);
     expect(mocks.openTerminal).not.toHaveBeenCalled();
+  });
+  it.each([['371', 'task'], ['Alpha', 'project']])('lists the kind that %s names above the windows', (query, kind) => {
+    mocks.withWindow = true; mocks.linked = true;
+    mocks.fetch.mockResolvedValue({ sessions: [], unavailable: [] });
+    setup(); fireEvent.click(screen.getByText('Open'));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: query } });
+    expect(screen.getAllByRole('option')[0].id).toMatch(new RegExp(`^search-${kind}-`));
   });
   it('returns the focus to the input after a category tab is clicked', () => {
     setup(); fireEvent.click(screen.getByText('Open'));

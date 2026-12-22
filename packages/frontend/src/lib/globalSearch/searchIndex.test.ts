@@ -25,7 +25,8 @@ describe('search ordering', () => {
     const withWindow = [{ ...tasks[0], windows: [duplicate] }];
     const index = buildSearchIndex(projects, withWindow, {}, new Set([806]), {});
     expect(index.filter(item => item.kind === 'window')).toHaveLength(1);
-    expect(searchIndex(index, 'alpha')[0].kind).toBe('window');
+    // The project is named by the query; among the items that only belong to it, the running window leads.
+    expect(searchIndex(index, 'alpha').map(item => item.kind)).toEqual(['project', 'window', 'task']);
   });
   it('treats a running task as active', () => {
     const index = buildSearchIndex(projects, tasks, {}, new Set(), {});
@@ -51,5 +52,18 @@ describe('own identifiers', () => {
     const quoting = buildSearchIndex(projects, [{ ...tasks[0], title: 'W-806' }], {}, new Set(), {});
     expect(searchIndex(quoting, 'W-806')[0]?.kind).toBe('window');
     expect(searchIndex(quoting, 'w806')[0]?.kind).toBe('window');
+  });
+});
+
+describe('what the query names goes first', () => {
+  const window = { ...projects[0].windows![0], id: 371 };
+  const linked = { ...projects[0].windows![0], id: 900 };
+  const index = buildSearchIndex([{ id: 1, name: 'Alpha', windows: [window] }], [{ ...tasks[0], windows: [linked] }], {}, new Set([371, 900]), {});
+  it('lists the task and then the window of a bare number, ahead of a window that only links to it', () => {
+    expect(searchIndex(index, '371').slice(0, 3).map(item => [item.kind, item.id])).toEqual([['task', 371], ['window', 371], ['window', 900]]);
+  });
+  it('puts a project named by the query, or the start of it, above what belongs to it', () => {
+    expect(searchIndex(index, 'alpha')[0]?.kind).toBe('project');
+    expect(searchIndex(index, 'alp')[0]?.kind).toBe('project');
   });
 });

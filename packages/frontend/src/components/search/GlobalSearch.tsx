@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useHotkey } from '../../hooks/useHotkeys';
 import { useWorkspaceCatalog } from '../../hooks/useWorkspaceCatalog';
+import { useFreshWorkspaceCatalog } from '../../hooks/useFreshWorkspaceCatalog';
 import { useCrossProjectNavigation } from '../../hooks/useCrossProjectNavigation';
 import { useRecentTasks } from '../../hooks/useRecentTasks';
 import { useProjectRail } from '../../hooks/useProjectRail';
@@ -13,7 +14,7 @@ import { useActiveWindowRows } from '../../hooks/useActiveWindowRows';
 import { useSearchServerStatus } from '../../hooks/useSearchServerStatus';
 import { buildWindowIndex } from '../../lib/windowDisplay';
 import { recentItems } from '../../lib/globalSearch/recentItems';
-import { buildSearchIndex, isExactIdentifier, searchIndex, type SearchItem, type SearchKind } from '../../lib/globalSearch/searchIndex';
+import { buildSearchIndex, compareOwnMatch, searchIndex, type SearchItem, type SearchKind } from '../../lib/globalSearch/searchIndex';
 import { paths } from '../../paths';
 import { findSessionWindow } from '../../lib/windowMatch';
 import type { Session } from '../../pages/workspace/types';
@@ -58,6 +59,7 @@ function resolveWindowStatus(item: SearchItem, unreachable: readonly string[], s
 function GlobalSearchPalette({ onClose, fallbackFocusTo }: { onClose: () => void; fallbackFocusTo: HTMLElement | null }) {
   const { t } = useTranslation('navigation');
   const { allProjects, allTasks, loading, error, refresh } = useWorkspaceCatalog();
+  useFreshWorkspaceCatalog();
   const { openTask, openTerminal } = useCrossProjectNavigation();
   const { openedAt } = useRecentTasks();
   const rail = useProjectRail();
@@ -90,8 +92,8 @@ function GlobalSearchPalette({ onClose, fallbackFocusTo }: { onClose: () => void
   const index = buildSearchIndex(allProjects, allTasks, openedAt, activeIds, sessions);
   const matches = query.trim() ? searchIndex(index, query) : recentItems(index, rail.recentIds);
   const groups = categories.slice(1).map(kind => ({ kind: kind as SearchKind, items: matches.filter(item => item.kind === kind) }));
-  // An exact `#371` / `W-806` puts its kind above the others, so that Enter opens what was asked for.
-  if (matches[0] && isExactIdentifier(matches[0], query)) groups.sort((a, b) => Number(b.kind === matches[0].kind) - Number(a.kind === matches[0].kind));
+  // A kind whose best item the query names (number, name) goes above the others, so that Enter opens what was asked for.
+  groups.sort((a, b) => compareOwnMatch(a.items[0], b.items[0], query));
   const shownGroups = groups.filter(group => category === 'all' || group.kind === category).map(group => ({ ...group, shown: group.items.slice(0, category === 'all' ? 8 : 50) }));
   const shown = shownGroups.flatMap(group => group.shown);
   const current = Math.min(selected, Math.max(0, shown.length - 1));

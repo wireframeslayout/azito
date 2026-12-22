@@ -201,7 +201,7 @@ One palette finds and opens windows, tasks and projects across all projects.
 | Task | Title, `#number`, project name, status, source reference |
 | Project | Name |
 
-Words separated by spaces must all match. Case and full-width / half-width forms are ignored. With an empty query the palette lists running windows, recently opened tasks and recent projects.
+Items whose own number or name (or the start of the name) is what you typed come first, ahead of the usual order of kinds; a bare number lists the task with that number, then the window. Words separated by spaces must all match. Case and full-width / half-width forms are ignored. With an empty query the palette lists running windows, recently opened tasks and recent projects.
 
 Opening a result from another project switches to that project's workspace first. If the sessions of a server cannot be read, the palette says so and offers a retry; windows are marked "Sleeping" or "Offline" where that applies.
 

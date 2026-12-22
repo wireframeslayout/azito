@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchSessionListing, keepUnavailableKinds } from '../lib/fetchServerSessions';
+import { withRequestTimeout } from '../lib/requestTimeout';
 import type { Session, Window } from '../pages/workspace/types';
 import { useNotificationChannel } from './useNotificationChannel';
 
@@ -30,7 +31,7 @@ export function useSearchServerStatus(windows: Window[]) {
       apply();
       if (request.again) load(name);
     };
-    void fetchSessionListing(name).then(
+    void withRequestTimeout(signal => fetchSessionListing(name, { signal })).then(
       listing => settle(() => {
         setSessions(previous => ({ ...previous, [name]: keepUnavailableKinds(previous[name], listing) }));
         setUnavailableKinds(previous => ({ ...previous, [name]: listing.unavailable.map(unavailable => unavailable.kind) }));
