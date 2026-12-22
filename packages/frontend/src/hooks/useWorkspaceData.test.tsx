@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, renderHook, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { useWorkspaceData } from './useWorkspaceData';
 import { fetchSessionListing } from '../lib/fetchServerSessions';
@@ -25,4 +25,11 @@ it('refreshes sessions when a task-owned window appears', async () => {
   mocks.tasks = [{ id: 1, projectId: 1, windows: [{ serverName: 'agent', tmuxTarget: 'session:1' }] }];
   rerender(<View project="1" />);
   await waitFor(() => expect(fetchSessionListing).toHaveBeenCalledWith('agent'));
+});
+
+it('keeps the same tasks array across re-renders while the catalog is unchanged', () => {
+  const { result, rerender } = renderHook(() => useWorkspaceData('1', [], 'tasks'));
+  const first = result.current.tasks;
+  rerender();
+  expect(result.current.tasks).toBe(first);
 });

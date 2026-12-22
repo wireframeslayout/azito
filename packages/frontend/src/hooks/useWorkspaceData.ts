@@ -22,7 +22,7 @@ export function useWorkspaceData(
   const [project, setProject] = useState<Project | null>(null);
   const [allUnits, setAllUnits] = useState<Unit[]>([]);
   const { allProjects, allTasks, projectsLoaded, refresh: refreshCatalog } = useWorkspaceCatalog();
-  const tasks = allTasks.filter(t => t.projectId === Number(projectId));
+  const tasks = useMemo(() => allTasks.filter(t => t.projectId === Number(projectId)), [allTasks, projectId]);
   const projectList = allProjects;
   const [servers, setServers] = useState<Server[]>([]);
   const [sessionData, setSessionData] = useState<Record<string, Session[]>>({});
