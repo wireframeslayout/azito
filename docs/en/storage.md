@@ -67,6 +67,10 @@ Drag files from your desktop directly onto the Storage sidebar panel. A blue hig
 
 ![Screenshot: Storage panel with drag-and-drop highlight active](placeholder)
 
+Dropping files on the tab area of the Workspace (the terminal or chat view) also uploads them to the project's storage. When the upload finishes, the file's URL is copied to the clipboard and a toast confirms it. A tab that does not belong to a project uploads nothing (it says so). This drop is not available on phones.
+
+> Dropping files on the chat input bar, pasting them into it, or using its attach button does not use storage: the file is put in a temporary folder on the window's server and its path is inserted into the input. No storage setup is needed. See the [Workspace Guide](workspace.md#attaching-files-in-chat).
+
 ### Upload progress
 
 While a file is uploading, a spinner appears in the panel. A toast notification confirms success or reports errors.

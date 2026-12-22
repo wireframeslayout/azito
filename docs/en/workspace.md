@@ -116,6 +116,25 @@ A section that stays docked at the bottom of the sidebar, listing windows an age
 - Tabs are persisted in localStorage per project, so they survive page reloads.
 - **Activity indicator** -- Tabs with an active agent show a neon comet (pink -> purple -> blue gradient) animation and a braille spinner along their bottom edge (falls back to a static indicator when `prefers-reduced-motion` is set).
 
+## Attaching Files in Chat
+
+The chat input bar can hand files to the agent (Claude Code / Codex). The file is saved in the **temporary folder of the server that hosts the window**, under `azito-attachments/w<window id>/`, and its absolute path is inserted at the caret of the input. The agent reads that path. No storage (MinIO / S3) setup is needed, and it works for windows that belong to no project. The file is never placed in a working directory, so it does not show up as a git change.
+
+There are three ways in:
+
+- **Attach button** -- the paperclip button to the left of the input. The file picker accepts several files.
+- **Paste** -- paste into the input while the clipboard holds files (a screenshot, for example). Pasting text works as usual.
+- **Drag and drop** -- drop files on the input bar (desktop only).
+
+When several files are given, their paths are inserted one by one, separated by spaces. While uploading, "Uploading 1 / 3" is shown below the input. A file that fails is listed with its name and the reason; the files that succeeded are inserted as usual. Sending is still possible during an upload, but the path of an unfinished attachment is not part of the message being sent.
+
+- **Limit** -- 25 MiB per file. A larger file is refused with an error that names the limit. An empty file cannot be attached.
+- **Retention** -- the next time a file is attached to the same window, files older than 7 days in that window's folder are deleted. Deleting a window does not remove its folder by itself (the temporary folder's own cleanup handles it).
+- **Phones** -- dropping is not available; use the attach button or paste.
+- **When unavailable** -- in a read-only input (a subagent's conversation, for example) the button is disabled and the tooltip says why.
+
+> Dropping files on a window's tab area (upload to storage and copy the URL) is a separate feature; see the [Storage Guide](storage.md#drag-and-drop).
+
 ## Theme and Appearance
 
 Settings > Appearance lets you customize the look of terminals and the whole workspace (live editing, applied instantly — no save button).

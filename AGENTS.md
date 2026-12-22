@@ -596,6 +596,7 @@ packages/
 - Install status: `/api/servers/:name/install-status` (dependency install detection for ServerDetailPanel)
 - Branch search: `GET /api/servers/:name/branches?working_directory=` (optional working directory override for branch listing)
 - Units: `/api/units` CRUD + `execute`/`follow-up`/`stop`/`approve-plan`/`logs` (merged Operation+WorkerProfile — behavior + runtime; Issue #263 Refine B)
+- Chat attachments: `POST /api/windows/:id/attachments` (multipart, one file, operator only; `modules/windows/WindowAttachmentService`): writes to `<host tmp dir>/azito-attachments/w<windowId>/<time>_<random>_<name>` through the window's server `files()` (local = the hub's tmpDir, agent = the agent's reported tmpDir, Windows included) and answers `{ path, name, size }` (`path` is the host's absolute path, for the chat input). 25 MiB limit (413 `{ error: 'too_large', maxBytes }`), empty file 400 `{ error: 'empty' }`; files older than 7 days in that window's folder are removed on each upload (failure is only logged). Not removed when the window is deleted
 - Window operations (5-A): `DELETE /api/windows/:id/kill`, `PUT /api/windows/:id/rename`, `POST /api/windows/:id/panes`,
   `GET /api/windows/:id/panes/:ordinal/capture`, `POST .../send-keys`, `POST .../zoom`, `POST .../unzoom`,
   `PUT .../rename`, `DELETE /api/windows/:id/panes/:ordinal` — windowId-based pane routes
