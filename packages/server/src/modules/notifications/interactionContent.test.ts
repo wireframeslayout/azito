@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { digitKeyBlocker, interactionContentFromToolInput, screenMatchText, toolUseIdSchema, type InteractionContent } from './interactionContent';
+import { contentBlocker, interactionContentFromToolInput, toolUseIdSchema, type InteractionContent } from './interactionContent';
 
 describe('interactionContentFromToolInput', () => {
   it('maps a raw AskUserQuestion input the way the hook does (preview becomes hasPreview, optional fields stay out)', () => {
@@ -30,28 +30,23 @@ describe('toolUseIdSchema', () => {
   it.each([[''], ['has space'], ['a"b'], ['x'.repeat(201)], [5], [null]])('rejects %j', (id) => { expect(toolUseIdSchema.safeParse(id).success).toBe(false); });
 });
 
-describe('digitKeyBlocker: a question the screen could never be checked against', () => {
-  const content = (question: string, labels: string[]): InteractionContent => ({ toolName: 'AskUserQuestion', questions: [{ question, multiSelect: false, options: labels.map((label) => ({ label })) }] });
-
-  it('is answerable with symbols and emoji, which are compared as they are', () => {
-    expect(digitKeyBlocker(content('？？？', ['👍', '👎']))).toBeNull();
-    expect(digitKeyBlocker(content('Which?', ['C++', 'C#']))).toBeNull();
+describe('contentBlocker: what the hook sent can rule a digit key out, never rule it in', () => {
+  const content = (patch: Partial<InteractionContent['questions'][number]> = {}, toolName = 'AskUserQuestion'): InteractionContent => ({
+    toolName,
+    questions: [{ question: 'Which?', multiSelect: false, options: [{ label: 'a' }, { label: 'b' }], ...patch }],
   });
 
-  it('is terminal-only (unmatchable) when the question text or a label is nothing but whitespace', () => {
-    expect(digitKeyBlocker(content('   \n ', ['a', 'b']))).toBe('unmatchable');
-    expect(digitKeyBlocker(content('Which?', ['a', ' \u3000 ']))).toBe('unmatchable');
+  it('is null for a single, single-select, preview-free AskUserQuestion, whatever its text (symbols, emoji, whitespace)', () => {
+    expect(contentBlocker(content())).toBeNull();
+    expect(contentBlocker(content({ question: '？？？', options: [{ label: '👍' }, { label: ' ' }] }))).toBeNull();
   });
 
-  it('keeps the earlier reasons first', () => {
-    expect(digitKeyBlocker(content(' ', []))).toBe('option_count');
-  });
-});
-
-describe('screenMatchText', () => {
-  it('trims and makes every whitespace run (a line break, a full-width space) one space, keeping where it is and every other character', () => {
-    expect(screenMatchText('  a b\n c\u3000d ')).toBe('a b c d');
-    expect(screenMatchText('/ab')).not.toBe(screenMatchText('/a b'));
-    expect(screenMatchText('👍 *x* `y` …')).toBe('👍 *x* `y` …');
+  it('names the first reason: another tool, several questions, multi select, a preview', () => {
+    expect(contentBlocker(content({}, 'Other'))).toBe('not_ask_user_question');
+    const two = content();
+    two.questions.push(two.questions[0]);
+    expect(contentBlocker(two)).toBe('multiple_questions');
+    expect(contentBlocker(content({ multiSelect: true }))).toBe('multi_select');
+    expect(contentBlocker(content({ options: [{ label: 'a', hasPreview: true }] }))).toBe('preview');
   });
 });

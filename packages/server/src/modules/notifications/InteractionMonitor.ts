@@ -4,17 +4,28 @@ import { windowSpecMatches } from '../tmux/types';
 import { parseWindowTarget } from '../operations/AgentActivityMonitor';
 import { asPaneHandle } from '@azito/shared';
 import type { PaneHandleResolver } from '../operations/PaneHandleResolver';
-import { digitKeyBlocker, type DigitKeyBlocker, type InteractionContent, type InteractionContentIssue } from './interactionContent';
+import { contentBlocker, MAX_DIGIT_KEY_OPTIONS, type DigitKeyBlocker, type InteractionContent, type InteractionContentIssue } from './interactionContent';
+import type { PickerScreen } from './pickerScreen';
 
 /** How many closed question IDs are remembered, so a transcript that still shows a closed question open does not bring it back. */
 const RECENTLY_CLOSED_LIMIT = 64;
 
 /**
- * How long a question whose picker was never seen on screen is offered for answering from the chat while the screen shows no picker. The hook
- * fires before the picker is drawn, so a short time is "not drawn yet"; after this long the card only points to the terminal (it comes back
- * if the picker shows). Time alone never closes a question.
+ * How many looks at the screen in a row may fail to read the picker before the question stops being shown as the picker read last (the card
+ * then only points to the terminal). One failed look is a screen that was being redrawn; a few in a row is a picker that cannot be read.
  */
-export const UNSEEN_PICKER_GRACE_MS = 120_000;
+export const UNREADABLE_LOOKS_LIMIT = 3;
+
+/** What one look at a window's screen found (`WindowInputService.probeQuestionScreen`). */
+export type ScreenProbe =
+  | { kind: 'shown'; screen: PickerScreen }
+  /** Every pane was looked at and none shows a picker. */
+  | { kind: 'gone' }
+  /** Every pane is a bare shell (the agent finished). */
+  | { kind: 'ended' }
+  /** A picker is on the screen but could not be read as one, or the screen could not be read. */
+  | { kind: 'unreadable' }
+  | { kind: 'unknown' };
 
 /**
  * Event-driven pending-answer signal delivered by a Claude Code Notification hook
@@ -62,7 +73,7 @@ export interface InteractionSignal {
   /**
    * Claude Code's `tool_use` ID of the AskUserQuestion call (the PreToolUse hook's `tool_use_id`): the question's identity, the same
    * ID the transcript's `tool_use` and its answering `tool_result` carry. Absent from a hook that does not know it (an older hook, the
-   * Notification hook); such a signal can show the banner but cannot be answered from the chat.
+   * Notification hook); such a signal cannot be told from another question by identity (the transcript cannot close it), but it can still be answered from the chat once the picker on the screen has been read.
    */
   toolUseId?: string;
 }
@@ -70,7 +81,10 @@ export interface InteractionSignal {
 /** A question read back from the agent's transcript (an AskUserQuestion `tool_use` with no `tool_result` yet) that the caller matched with a picker on the window's screen. */
 export interface RecoveredQuestion {
   toolUseId: string;
-  content: InteractionContent;
+  /** The question's input as the hook would have sent it; absent when the transcript's input is not a usable AskUserQuestion input (the card is then made from the screen alone). */
+  content?: InteractionContent;
+  /** The picker on the screen that made the caller take the question up. */
+  screen: PickerScreen;
   /**
    * The pane that shows the picker, when the caller could establish it (the window has one pane); null when it cannot be told, which keeps the
    * question terminal-only. It replaces the pane of a banner-only state it upgrades: a signal with no ID names no question, so its pane says nothing about this one.
@@ -89,22 +103,19 @@ interface PendingState {
   openedAt: number;
   /** The hub's time of the latest signal for this state, a bare one included. `clearUnlessSignaledSince` compares against this. */
   lastSignalAt: number;
-  /** The AskUserQuestion call's `tool_use` ID, when the signal carried it. Only a question with one can be answered from the chat, and the transcript's `tool_result` with the same ID closes it. */
+  /** The AskUserQuestion call's `tool_use` ID, when the signal carried it. The transcript's `tool_result` with the same ID closes the question; the ID plays no part in whether it can be answered (the screen decides that). */
   toolUseId?: string;
   /** The hook's time of the signal that opened the question (see `InteractionSignal.occurredAtMs`); a progress signal older than it does not close the question. */
   occurredAtMs?: number;
-  /**
-   * Whether the pane has been seen showing this question's picker (the check before an answer matched the screen against the question, or the
-   * question was taken up from the transcript only because its picker was on screen). The PreToolUse hook fires before the picker is drawn,
-   * so until it is seen a screen that is not the picker only means "not yet": it does not show the question is over.
-   */
+  /** Whether the pane has been seen showing a picker that could be read. Until it is, a screen with no picker only means "not drawn yet" (the PreToolUse hook fires before the picker is drawn): it does not show the question is over. */
   pickerSeen: boolean;
   /**
-   * The picker was never seen and `UNSEEN_PICKER_GRACE_MS` have passed since the hub heard of the question while the screen showed no picker. The
-   * question is not closed (the picker may still be drawn: a slow hook before it, say); it is only not offered for answering from the chat
-   * (`picker_unseen`) until the picker shows.
+   * The picker the pane showed at the latest look that read one: what the chat shows and what an answer's fingerprint is taken from. Null before
+   * the first such look, and after `UNREADABLE_LOOKS_LIMIT` looks in a row that could not read it (the card then only points to the terminal).
    */
-  pickerOverdue: boolean;
+  screen: PickerScreen | null;
+  /** The looks in a row, since the picker was last read, that could not read it. */
+  unreadableLooks: number;
   /**
    * Every window ID resolved from the same signal (a project-owned window row
    * and a task-owned window row can both point at the same tmux target — same
@@ -136,8 +147,8 @@ interface PendingState {
 
 /** `claimPendingAnswer` の判定材料（呼び出し側が渡す「いま回答しようとしている対象」）。 */
 export interface PendingAnswerClaim {
-  /** 表示していた質問の識別子（pendingQuestion.toolUseId）。いまの質問と一致しなければ回答は成立しない。 */
-  toolUseId: string;
+  /** 表示していた質問の識別子（pendingQuestion.toolUseId）。いまの質問と一致しなければ回答は成立しない。識別子の無い質問（古いフック）は識別子なしで答える（どちらかだけが無いと成立しない）。 */
+  toolUseId?: string;
   /** 選択肢の番号（1 始まり、= 送出する数字キー）。 */
   optionNumber: number;
   /** 送出先として解決済みのペイン index。シグナル元と一致しなければ回答は成立しない。 */
@@ -150,7 +161,10 @@ export interface PendingSnapshot {
   toolUseId: string | undefined;
   content: InteractionContent | undefined;
   contentIssue: InteractionContentIssue | undefined;
-  blocker: DigitKeyBlocker | null | undefined;
+  /** The picker the pane showed at the latest look that read one; null when there is none (see `PendingState.screen`). */
+  screen: PickerScreen | null;
+  /** Why a digit key cannot answer the question, `null` when it can. */
+  blocker: DigitKeyBlocker | null;
   /** The pane the question was signalled from (null when not known); the screen look reads it first. */
   paneIndex: number | null;
 }
@@ -176,12 +190,20 @@ function extractPaneIndex(windowSpec: string, windowIndex: number, windowName: s
   return specMatchesWindow(stripped) ? parseInt(m[1], 10) : null;
 }
 
-/** Why a digit key cannot answer `state`'s question: no identity or no known pane, else the question's own shape. */
-function questionBlocker(state: PendingState, content: InteractionContent): DigitKeyBlocker | null {
-  if (state.toolUseId === undefined) return 'unidentified';
+/**
+ * Why a digit key cannot answer `state`'s question: its pane is not known, what the hook sent rules it out, or the picker the screen showed last
+ * is not a plain single-select one (or has not been read at all). Whether the picker is on the screen when the key is sent is checked then,
+ * against the fingerprint the chat holds (`WindowInputService.verifyAnswerScreen`).
+ */
+function questionBlocker(state: PendingState): DigitKeyBlocker | null {
   if (state.paneIndex === null) return 'pane_unknown';
-  if (state.pickerOverdue && !state.pickerSeen) return 'picker_unseen';
-  return digitKeyBlocker(content);
+  const vetoed = state.content === undefined ? null : contentBlocker(state.content);
+  if (vetoed) return vetoed;
+  const { screen } = state;
+  if (!screen) return 'screen_unreadable';
+  if (screen.shape === 'multiple_questions' || screen.shape === 'multi_select') return screen.shape;
+  if (screen.shape === 'unrecognized') return 'screen_unreadable';
+  return screen.options.length > MAX_DIGIT_KEY_OPTIONS ? 'option_count' : null;
 }
 
 /**
@@ -263,7 +285,8 @@ export class InteractionMonitor {
       lastSignalAt: signal.timestamp,
       occurredAtMs: kept?.occurredAtMs ?? signal.occurredAtMs,
       pickerSeen: kept?.pickerSeen ?? false,
-      pickerOverdue: kept?.pickerOverdue ?? false,
+      screen: kept?.screen ?? null,
+      unreadableLooks: kept?.unreadableLooks ?? 0,
       toolUseId: signal.toolUseId,
       siblingIds,
       paneIndex: signal.target.paneIndex,
@@ -287,7 +310,8 @@ export class InteractionMonitor {
       lastSignalAt: now,
       occurredAtMs: existing?.occurredAtMs,
       pickerSeen: true,
-      pickerOverdue: false,
+      screen: recovered.screen,
+      unreadableLooks: 0,
       toolUseId: recovered.toolUseId,
       siblingIds: existing?.siblingIds ?? [windowId],
       paneIndex: recovered.paneIndex,
@@ -336,7 +360,7 @@ export class InteractionMonitor {
    * - `content` is the question when the signal carried one, which lets the chat offer a question card instead of the
    *   "waiting for an answer" banner; `contentIssue` says why it has none, when that is known.
    * - `blocker` is why a digit key cannot answer that question (the rule `claimPendingAnswer` applies), `null` when it can;
-   *   undefined without content. A question with no ID, or whose pane is not known, can only be answered in the terminal.
+   *   A question whose pane is not known, or whose picker the screen has not shown in a readable, plain single-select form, can only be answered in the terminal.
    */
   getPendingSnapshot(windowId: number): PendingSnapshot | undefined {
     const state = this.getValidState(windowId);
@@ -346,7 +370,8 @@ export class InteractionMonitor {
       toolUseId: state.toolUseId,
       content: state.content,
       contentIssue: state.contentIssue,
-      blocker: state.content === undefined ? undefined : questionBlocker(state, state.content),
+      screen: state.screen,
+      blocker: questionBlocker(state),
       paneIndex: state.paneIndex,
     };
   }
@@ -368,7 +393,6 @@ export class InteractionMonitor {
     const state = this.getValidState(windowId);
     if (!state || state.toolUseId !== claim.toolUseId || state.paneIndex !== claim.paneIndex) return false;
     state.pickerSeen = true;
-    state.pickerOverdue = false;
     return true;
   }
 
@@ -387,23 +411,29 @@ export class InteractionMonitor {
   }
 
   /**
-   * What a look at the window's screen (the polling read, not an answer) found about the question `toolUseId` names. `shown`: its picker is on
-   * screen, so it has been seen. `gone`: no picker is on screen in any pane; that closes the question once its picker has been seen. A
-   * question whose picker was never seen is kept, and after `UNSEEN_PICKER_GRACE_MS` it is only marked as not offered for answering from the
-   * chat. `ended`: every pane is certainly a bare shell (the agent finished, with no Stop reaching the hub): the question closes whether or not
-   * its picker was seen. `unknown` changes nothing: a screen that cannot be told is never a reason to close. A different question is left
-   * alone. Returns whether it closed.
+   * What a look at the window's screen found (`ScreenProbe`) about the question `toolUseId` names (undefined: the question of a signal that had no
+   * ID). `shown`: a picker was read from the pane, which becomes the one the chat shows, and the question's picker has been seen. `gone`: no
+   * picker is on screen in any pane; that closes the question once a picker has been seen, and before that only means it is not drawn yet.
+   * `ended`: every pane is certainly a bare shell (the agent finished, with no Stop reaching the hub): the question closes whether or not a picker
+   * was seen. `unreadable` / `unknown` close nothing, but `UNREADABLE_LOOKS_LIMIT` of them in a row drop the picker read last, so the card
+   * stops offering what can no longer be read. Time alone never closes a question. A different question is left alone. Returns whether it closed.
    */
-  applyScreenProbe(windowId: number, toolUseId: string, probe: 'shown' | 'gone' | 'ended' | 'unknown', now: number): boolean {
+  applyScreenProbe(windowId: number, toolUseId: string | undefined, probe: ScreenProbe): boolean {
     const state = this.getValidState(windowId);
-    if (!state || state.toolUseId !== toolUseId || probe === 'unknown') return false;
-    if (probe === 'shown') {
+    if (!state || state.toolUseId !== toolUseId) return false;
+    if (probe.kind === 'shown') {
       state.pickerSeen = true;
-      state.pickerOverdue = false;
+      state.screen = probe.screen;
+      state.unreadableLooks = 0;
       return false;
     }
-    if (probe === 'gone' && !state.pickerSeen) {
-      state.pickerOverdue = now - state.openedAt >= UNSEEN_PICKER_GRACE_MS;
+    if (probe.kind === 'unreadable' || probe.kind === 'unknown') {
+      state.unreadableLooks += 1;
+      if (state.unreadableLooks >= UNREADABLE_LOOKS_LIMIT) state.screen = null;
+      return false;
+    }
+    if (probe.kind === 'gone' && !state.pickerSeen) {
+      state.screen = null;
       return false;
     }
     this.clear(windowId);
@@ -429,13 +459,13 @@ export class InteractionMonitor {
    * - `toolUseId` must be the ID of the question the client was looking at. Between the poll that
    *   rendered the card and the tap, the agent can answer that question and open a different
    *   one; a bare digit would then silently answer the *new* question with a number chosen for
-   *   the old one's options. A question with no ID is never claimable.
+   *   the old one's options. A question without an ID is claimed without one (the ID of both sides must be the same, absent or not).
    * - `paneIndex` must be the pane the signal fired from (a question whose pane is unknown is not claimable). The client names its own send target,
    *   and in a multi-pane window that need not be the pane holding the picker — a digit
    *   delivered elsewhere is typed into whatever is running there.
-   * - the question must still be one a single digit can answer (`questionBlocker` is null: its shape, and its picker not overdue)
-   *   and `optionNumber` must index an option that exists. The read route tells the client the
-   *   same verdict, but a client is free to ignore it.
+   * - the question must still be one a single digit can answer (`questionBlocker` is null; a picker not read yet is left to the check of the
+   *   screen that follows) and `optionNumber` must be a digit key. The read route tells the client the same verdict, but a client is free to
+   *   ignore it. Which options exist is decided by the picker on the screen when the key is sent.
    *
    * Claiming before the key is sent, rather than after, is deliberate: the digit answers a
    * modal picker, and a second digit arriving once the picker closed would go straight into the
@@ -482,13 +512,13 @@ export class InteractionMonitor {
   private claimableState(windowId: number, claim: PendingAnswerClaim): PendingState | undefined {
     const state = this.getValidState(windowId);
     if (!state) return undefined;
-    if (state.toolUseId === undefined || state.toolUseId !== claim.toolUseId) return undefined;
+    if (state.toolUseId !== claim.toolUseId) return undefined;
     if (state.paneIndex === null || state.paneIndex !== claim.paneIndex) return undefined;
 
-    const content = state.content;
-    if (!content || questionBlocker(state, content) !== null) return undefined;
-    if (!Number.isInteger(claim.optionNumber)) return undefined;
-    if (claim.optionNumber < 1 || claim.optionNumber > content.questions[0].options.length) return undefined;
+    // The picker on the screen is checked when the key is sent (against the fingerprint the chat holds), so a picker not read yet here is no reason to refuse.
+    const blocker = questionBlocker(state);
+    if (blocker !== null && blocker !== 'screen_unreadable') return undefined;
+    if (!Number.isInteger(claim.optionNumber) || claim.optionNumber < 1 || claim.optionNumber > MAX_DIGIT_KEY_OPTIONS) return undefined;
     return state;
   }
 

@@ -1,0 +1,41 @@
+/**
+ * The AskUserQuestion picker as the pane draws it, read from the screen (`transcripts/pickerReader.ts`). The screen is what the user sees and what
+ * a digit key acts on, so the chat shows this and sends a number from it: the number and the option it names are the same thing by construction.
+ * What the hub holds from the hook (`interactionContent.ts`) is not compared with it; it is a fallback for what is shown when the screen cannot be read.
+ */
+
+/**
+ * What kind of picker the screen shows, judged from the screen alone (the shapes in the fixtures `claude-2.1.263/blocked-ask-*`).
+ * - `single_select`: one question, one answer, and the whole shape of the fixtures (a lone header, the numbered options, then the two items Claude Code adds)
+ * - `multiple_questions`: a header with tabs (arrows, several marks, a Submit step)
+ * - `multi_select`: option rows that carry a check box
+ * - `unrecognized`: anything else that still reads as a picker; its digits are not known to answer it
+ */
+export type PickerShape = 'single_select' | 'multiple_questions' | 'multi_select' | 'unrecognized';
+
+export interface PickerOption {
+  /** The number the row is drawn with: the digit key that picks it. */
+  number: number;
+  label: string;
+  /** The description lines under the row joined as one text, or null when the row has none. */
+  description: string | null;
+}
+
+export interface PickerScreen {
+  /** The header's text (the chip), without its check box mark. */
+  header: string;
+  /** The question's lines joined for display. How a wrapped line was joined can differ from the original text; nothing is decided from it. */
+  question: string;
+  /** The numbered options 1..n, without the items Claude Code adds after them (`Type something.`, `Chat about this`: picking one opens free input). */
+  options: PickerOption[];
+  shape: PickerShape;
+  /** What the picker looked like when it was read (see `pickerFingerprint`). An answer is sent only while the screen still has this fingerprint. */
+  fingerprint: string;
+}
+
+/** The part of a `PickerScreen` the chat gets (the shape is told as the reason it cannot be answered). */
+export type PickerScreenView = Omit<PickerScreen, 'shape'>;
+
+export function pickerScreenView({ header, question, options, fingerprint }: PickerScreen): PickerScreenView {
+  return { header, question, options, fingerprint };
+}

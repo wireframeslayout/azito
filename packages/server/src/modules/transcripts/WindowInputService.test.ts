@@ -1,4 +1,5 @@
-import type { InteractionContent } from '../notifications/interactionContent';
+import { readQuestionPicker } from './pickerReader';
+import type { PickerScreen } from '../notifications/pickerScreen';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it, expect, vi } from 'vitest';
@@ -428,39 +429,58 @@ describe('WindowInputService on a server holding tmux and misao windows (#311)',
   });
 });
 
-const FIXTURE_COLOR_QUESTION: InteractionContent = {
-  toolName: 'AskUserQuestion',
-  questions: [{ question: 'あなたの好きな色はどれですか？', multiSelect: false, options: [{ label: '赤', description: '情熱的で暖かい色' }, { label: '青', description: '落ち着いた涼しげな色' }, { label: '緑', description: '自然を感じる穏やかな色' }] }],
-};
-const OTHER_QUESTION: InteractionContent = {
-  toolName: 'AskUserQuestion',
-  questions: [{ question: 'どの順番で進めますか？', multiSelect: false, options: [{ label: '先に実装' }, { label: '先にテスト' }] }],
-};
+const PICKER = fs.readFileSync(path.resolve(__dirname, '../../../../shared/src/__fixtures__/claude-2.1.263/blocked-ask-80x24.txt'), 'utf8');
+const PICKER_FINGERPRINT = (readQuestionPicker(PICKER) as PickerScreen).fingerprint;
+/** The same picker with the cursor on the second option (what an arrow key does). */
+const PICKER_CURSOR_ON_SECOND = PICKER.replace('❯\x1b[39m \x1b[38;5;246m1.', ' \x1b[39m \x1b[38;5;246m1.').replace('  \x1b[38;5;246m2.\x1b[39m', '❯ \x1b[38;5;246m2.\x1b[39m');
+/** Another question's picker, the same kind of screen. */
+const OTHER_PICKER = PICKER.replace('あなたの好きな色はどれですか？', 'あなたの好きな色はどれですか？（複数）');
 
-describe('WindowInputService.verifyQuestionScreen', () => {
-  const PICKER = fs.readFileSync(path.resolve(__dirname, '../../../../shared/src/__fixtures__/claude-2.1.263/blocked-ask-80x24.txt'), 'utf8');
-  const verify = (opts: Parameters<typeof buildDeps>[0] & { captureCode?: number; content?: InteractionContent } = {}) => {
+describe('WindowInputService.verifyAnswerScreen', () => {
+  const verify = (opts: Parameters<typeof buildDeps>[0] & { captureCode?: number; fingerprint?: string; option?: number } = {}) => {
     const { windowRepo, muxDriverRegistry, serverRepo } = buildDeps(opts);
     if (opts.captureCode !== undefined) {
       muxDriverRegistry.resolve(LOCAL_SERVER).captureScreen = async () => ({ code: opts.captureCode as number, stderr: '', stdout: '' });
     }
-    return new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub).verifyQuestionScreen(42, asPaneHandle('%1'), opts.content ?? FIXTURE_COLOR_QUESTION);
+    return new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub).verifyAnswerScreen(42, asPaneHandle('%1'), opts.fingerprint ?? PICKER_FINGERPRINT, opts.option ?? 1);
   };
 
-  it('is a question screen when the pane shows the picker of that question', async () => {
-    expect(await verify({ screen: PICKER })).toBe('question_screen');
+  it('is ok when the pane shows the picker the sender saw (the same fingerprint) and the number is one of its options', async () => {
+    expect(await verify({ screen: PICKER })).toEqual({ kind: 'ok' });
+    expect(await verify({ screen: PICKER, option: 3 })).toEqual({ kind: 'ok' });
   });
 
-  it('is a mismatch, not a question screen, when the picker on the pane is another question\'s (nothing may be sent to it)', async () => {
-    expect(await verify({ screen: PICKER, content: OTHER_QUESTION })).toBe('question_screen_mismatch');
+  it('is still ok when only the cursor moved (the user pressed an arrow key in the terminal)', async () => {
+    expect(PICKER_CURSOR_ON_SECOND).not.toBe(PICKER);
+    expect(await verify({ screen: PICKER_CURSOR_ON_SECOND })).toEqual({ kind: 'ok' });
+  });
+
+  it('has the picker it read as `changed` when it is not the one the sender saw (nothing may be sent to it)', async () => {
+    const result = await verify({ screen: OTHER_PICKER });
+    expect(result.kind).toBe('changed');
+    expect(result.kind === 'changed' && result.screen.question).toBe('あなたの好きな色はどれですか？（複数）');
+    expect((await verify({ screen: PICKER, fingerprint: 'f'.repeat(64) })).kind).toBe('changed');
+  });
+
+  it('is changed when the picker shown now is not a plain single-select one, even for the fingerprint the sender holds', async () => {
+    const multi = PICKER.replace('☐ 好きな色', '← ☐ 好きな色  ✔ Submit →');
+    const reading = readQuestionPicker(multi) as PickerScreen;
+    expect(reading.shape).toBe('multiple_questions');
+    expect((await verify({ screen: multi, fingerprint: reading.fingerprint })).kind).toBe('changed');
+  });
+
+  it('refuses a number outside the options of the picker (the added items are not options)', async () => {
+    expect(await verify({ screen: PICKER, option: 4 })).toEqual({ kind: 'option_out_of_range' });
+    expect(await verify({ screen: PICKER, option: 5 })).toEqual({ kind: 'option_out_of_range' });
+    expect(await verify({ screen: PICKER, option: 0 })).toEqual({ kind: 'option_out_of_range' });
   });
 
   it('is not a question screen when the pane shows something else', async () => {
-    expect(await verify({ screen: CLAUDE_SCREEN })).toBe('not_question_screen');
+    expect(await verify({ screen: CLAUDE_SCREEN })).toEqual({ kind: 'not_question_screen' });
   });
 
   it('is not a question screen when the pane fell back to a shell, even with the picker still on its screen', async () => {
-    expect(await verify({ foreground: 'bash', screen: PICKER })).toBe('not_question_screen');
+    expect(await verify({ foreground: 'bash', screen: PICKER })).toEqual({ kind: 'not_question_screen' });
   });
 
   it('leaves copy mode before it reads the screen, and waits for nothing afterwards (the check is as close to the key as it can be)', async () => {
@@ -471,64 +491,47 @@ describe('WindowInputService.verifyQuestionScreen', () => {
     driver.cancelPaneModeByHandle = async () => { order.push('cancel'); };
     driver.captureScreen = async (...args: Parameters<typeof capture>) => { order.push('capture'); return capture(...args); };
     const service = new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub, async () => { order.push('wait'); });
-    expect(await service.verifyQuestionScreen(42, asPaneHandle('%1'), FIXTURE_COLOR_QUESTION)).toBe('question_screen');
+    expect(await service.verifyAnswerScreen(42, asPaneHandle('%1'), PICKER_FINGERPRINT, 1)).toEqual({ kind: 'ok' });
     expect(order).toEqual(['cancel', 'wait', 'capture']);
     expect(calls.sendKeysToHandle).toEqual([]);
   });
 
   describe('when the pane cannot tell its foreground command (a Windows misao pane)', () => {
-    it('reads the screen: the picker is a question screen', async () => {
-      expect(await verify({ foreground: null, screen: PICKER })).toBe('question_screen');
-    });
-
-    it('reads the screen: another Claude screen is not a question screen', async () => {
-      expect(await verify({ foreground: null, screen: CLAUDE_SCREEN })).toBe('not_question_screen');
+    it('reads the screen: the picker is ok, another Claude screen is not a question screen', async () => {
+      expect(await verify({ foreground: null, screen: PICKER })).toEqual({ kind: 'ok' });
+      expect(await verify({ foreground: null, screen: CLAUDE_SCREEN })).toEqual({ kind: 'not_question_screen' });
     });
 
     it('still cannot be verified when the screen cannot be read', async () => {
-      expect(await verify({ foreground: null, captureCode: 1 })).toBe('screen_unavailable');
+      expect(await verify({ foreground: null, captureCode: 1 })).toEqual({ kind: 'screen_unavailable' });
     });
 
     it('does not read a pane known to run another agent', async () => {
-      const { windowRepo, muxDriverRegistry, serverRepo } = buildDeps({ foreground: null, screen: PICKER, findById: () => buildWindow({ workerType: 'codex' }) });
-      expect(await new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub).verifyQuestionScreen(42, asPaneHandle('%1'), FIXTURE_COLOR_QUESTION)).toBe('screen_unavailable');
+      expect(await verify({ foreground: null, screen: PICKER, findById: () => buildWindow({ workerType: 'codex' }) })).toEqual({ kind: 'screen_unavailable' });
     });
   });
 
   it('cannot be verified when the foreground command is known and the pane is not known to be Claude', async () => {
-    const { windowRepo, muxDriverRegistry, serverRepo } = buildDeps({ foreground: 'python', screen: PICKER, findById: () => buildWindow({ workerType: null }) });
-    expect(await new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub).verifyQuestionScreen(42, asPaneHandle('%1'), FIXTURE_COLOR_QUESTION)).toBe('screen_unavailable');
+    expect(await verify({ foreground: 'python', screen: PICKER, findById: () => buildWindow({ workerType: null }) })).toEqual({ kind: 'screen_unavailable' });
   });
 
   it('does not close the question for a screen that neither shows the picker nor shows something else for certain (a cut-off key hint)', async () => {
     const cut = PICKER.replace(/\s+$/, '').split('\n').slice(0, -1).concat('Enter to select · ↑/↓ to navi').join('\n');
-    expect(await verify({ screen: cut })).toBe('screen_unavailable');
+    expect(await verify({ screen: cut })).toEqual({ kind: 'screen_unavailable' });
   });
 
-  it('is a mismatch, not unreadable, when the picker is read but its options are in another order or another question has the same start', async () => {
-    const reordered = { toolName: 'AskUserQuestion', questions: [{ ...FIXTURE_COLOR_QUESTION.questions[0], options: [...FIXTURE_COLOR_QUESTION.questions[0].options].reverse() }] };
-    expect(await verify({ screen: PICKER, content: reordered })).toBe('question_screen_mismatch');
-    const sameStart = { toolName: 'AskUserQuestion', questions: [{ ...FIXTURE_COLOR_QUESTION.questions[0], question: 'あなたの好きな色はどれですか？（複数）' }] };
-    expect(await verify({ screen: PICKER, content: sameStart })).toBe('question_screen_mismatch');
-  });
-
-  it('is unavailable, not a mismatch, when the screen is a picker whose structure cannot be read (no top rule, a numbering that skips)', async () => {
-    expect(await verify({ screen: PICKER.replace(/─{10,}/g, '') })).toBe('screen_unavailable');
-    expect(await verify({ screen: PICKER.replace('3.\x1b[39m', '4.\x1b[39m') })).toBe('screen_unavailable');
+  it('is unavailable, not changed, when the screen is a picker whose structure cannot be read (no top rule, a numbering that skips)', async () => {
+    expect(await verify({ screen: PICKER.replace(/─{10,}/g, '') })).toEqual({ kind: 'screen_unavailable' });
+    expect(await verify({ screen: PICKER.replace('3.\x1b[39m', '4.\x1b[39m') })).toEqual({ kind: 'screen_unavailable' });
   });
 
   it('cannot be verified when the screen cannot be read', async () => {
-    expect(await verify({ captureCode: 1 })).toBe('screen_unavailable');
-  });
-
-  it('cannot be verified for a pane that is not an agent whose screen is known', async () => {
-    const { windowRepo, muxDriverRegistry, serverRepo } = buildDeps({ screen: PICKER, findById: () => buildWindow({ workerType: 'codex' }) });
-    expect(await new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub).verifyQuestionScreen(42, asPaneHandle('%1'), FIXTURE_COLOR_QUESTION)).toBe('screen_unavailable');
+    expect(await verify({ captureCode: 1 })).toEqual({ kind: 'screen_unavailable' });
   });
 
   it('reports a window or pane that does not exist', async () => {
-    expect(await verify({ findById: () => undefined })).toBe('window_not_found');
-    expect(await verify({ listAllPanes: async () => [] })).toBe('pane_not_found');
+    expect(await verify({ findById: () => undefined })).toEqual({ kind: 'window_not_found' });
+    expect(await verify({ listAllPanes: async () => [] })).toEqual({ kind: 'pane_not_found' });
   });
 });
 
@@ -545,45 +548,41 @@ describe('WindowInputService.sendAnswerKey', () => {
   });
 });
 
-describe('WindowInputService.findQuestionPicker', () => {
-  const PICKER = fs.readFileSync(path.resolve(__dirname, '../../../../shared/src/__fixtures__/claude-2.1.263/blocked-ask-80x24.txt'), 'utf8');
-  const find = (opts: Parameters<typeof buildDeps>[0] = {}, candidates = [FIXTURE_COLOR_QUESTION]) => {
+describe('WindowInputService.findPickerScreen', () => {
+  const find = (opts: Parameters<typeof buildDeps>[0] = {}) => {
     const { windowRepo, muxDriverRegistry, serverRepo } = buildDeps(opts);
-    return new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub).findQuestionPicker(42, candidates);
+    return new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub).findPickerScreen(42);
   };
 
-  it('names the pane when the window has one pane and it shows the picker', async () => {
-    expect(await find({ screen: PICKER })).toEqual({ kind: 'picker', matchIndex: 0, paneIndex: 0 });
+  it('returns the picker read and names the pane when the window has one pane and it shows the picker', async () => {
+    const found = await find({ screen: PICKER });
+    expect(found).toMatchObject({ kind: 'screen', paneIndex: 0, screen: { fingerprint: PICKER_FINGERPRINT, question: 'あなたの好きな色はどれですか？' } });
   });
 
   it('says a picker is showing but not where, when the window has several panes', async () => {
-    expect(await find({ screen: PICKER, listAllPanes: async () => [buildPane(), buildPane({ paneId: '%2', paneIndex: 1 })] })).toEqual({ kind: 'picker', matchIndex: 0, paneIndex: null });
+    const found = await find({ screen: PICKER, listAllPanes: async () => [buildPane(), buildPane({ paneId: '%2', paneIndex: 1 })] });
+    expect(found).toEqual({ kind: 'absent' });
+    const { windowRepo, muxDriverRegistry, serverRepo } = buildDeps({ listAllPanes: async () => [buildPane(), buildPane({ paneId: '%2', paneIndex: 1 })] });
+    muxDriverRegistry.resolve(LOCAL_SERVER).captureScreen = async (_server, handle) => ({ code: 0, stderr: '', stdout: handle === '%2' ? PICKER : CLAUDE_SCREEN });
+    expect(await new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub).findPickerScreen(42)).toMatchObject({ kind: 'screen', paneIndex: null });
   });
 
-  it('says which candidate the picker is (the second of two waiting questions)', async () => {
-    expect(await find({ screen: PICKER }, [OTHER_QUESTION, FIXTURE_COLOR_QUESTION])).toEqual({ kind: 'picker', matchIndex: 1, paneIndex: 0 });
+  it('finds none when two panes show a picker (it is not known which one the question is in)', async () => {
+    expect(await find({ screen: PICKER, listAllPanes: async () => [buildPane(), buildPane({ paneId: '%2', paneIndex: 1 })] })).toEqual({ kind: 'absent' });
   });
 
-  it('picks up nothing when two candidates read the same as the screen (it is not known which one the picker is)', async () => {
-    expect(await find({ screen: PICKER }, [FIXTURE_COLOR_QUESTION, structuredClone(FIXTURE_COLOR_QUESTION)])).toEqual({ kind: 'absent' });
-  });
-
-  it('picks up nothing when the screen is a picker whose structure cannot be read', async () => {
+  it('finds none when the screen is a picker whose structure cannot be read', async () => {
     expect(await find({ screen: PICKER.replace('3.\x1b[39m', '4.\x1b[39m') })).toEqual({ kind: 'absent' });
   });
 
-  it('finds none when the picker is of a question that is not a candidate (an abandoned call, another question)', async () => {
-    expect(await find({ screen: PICKER }, [OTHER_QUESTION])).toEqual({ kind: 'absent' });
-  });
-
-  it('finds no picker on another screen, or when the screen cannot be read', async () => {
+  it('finds no picker on another screen, or when the pane is a shell', async () => {
     expect(await find({ screen: CLAUDE_SCREEN })).toEqual({ kind: 'absent' });
     expect(await find({ foreground: 'bash', screen: PICKER })).toEqual({ kind: 'absent' });
   });
 
   it('only looks: it does not leave copy mode', async () => {
     const { windowRepo, muxDriverRegistry, serverRepo, calls } = buildDeps({ screen: PICKER, isPaneInModeByHandle: async () => true });
-    await new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub).findQuestionPicker(42, [FIXTURE_COLOR_QUESTION]);
+    await new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub).findPickerScreen(42);
     expect(calls.cancelPaneModeByHandle).toEqual([]);
   });
 
@@ -593,47 +592,54 @@ describe('WindowInputService.findQuestionPicker', () => {
 });
 
 describe('WindowInputService.probeQuestionScreen', () => {
-  const PICKER = fs.readFileSync(path.resolve(__dirname, '../../../../shared/src/__fixtures__/claude-2.1.263/blocked-ask-80x24.txt'), 'utf8');
-  const probe = (opts: Parameters<typeof buildDeps>[0] = {}, content = FIXTURE_COLOR_QUESTION, paneIndex: number | null = null, transport = transportStub) => {
+  const probe = (opts: Parameters<typeof buildDeps>[0] = {}, paneIndex: number | null = null, transport = transportStub) => {
     const { windowRepo, muxDriverRegistry, serverRepo } = buildDeps(opts);
-    return new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transport).probeQuestionScreen(42, content, paneIndex);
+    return new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transport).probeQuestionScreen(42, paneIndex);
   };
   const panes = (count: number) => async () => Array.from({ length: count }, (_, index) => buildPane({ paneId: `%${index + 1}`, paneIndex: index }));
 
-  it('is shown when a pane shows the picker of that question', async () => {
-    expect(await probe({ screen: PICKER })).toBe('shown');
+  it('is shown, with the picker read, when a pane shows a picker (whichever question it is: the screen is the truth)', async () => {
+    expect(await probe({ screen: PICKER })).toMatchObject({ kind: 'shown', screen: { fingerprint: PICKER_FINGERPRINT } });
+    expect(await probe({ screen: OTHER_PICKER })).toMatchObject({ kind: 'shown', screen: { question: 'あなたの好きな色はどれですか？（複数）' } });
   });
 
   it('is ended when every pane is a bare shell, and gone when the panes certainly show no picker but are not all shells', async () => {
-    expect(await probe({ foreground: 'bash', screen: PICKER })).toBe('ended');
-    expect(await probe({ screen: CLAUDE_SCREEN })).toBe('gone');
+    expect(await probe({ foreground: 'bash', screen: PICKER })).toEqual({ kind: 'ended' });
+    expect(await probe({ screen: CLAUDE_SCREEN })).toEqual({ kind: 'gone' });
   });
 
-  it('is unknown for another question\'s picker, a picker that cannot be read, an unreadable screen, and a pane that is not known to be Claude', async () => {
-    expect(await probe({ screen: PICKER }, OTHER_QUESTION)).toBe('unknown');
-    expect(await probe({ screen: PICKER.replace('3.\x1b[39m', '4.\x1b[39m') })).toBe('unknown');
-    expect(await probe({ screen: PICKER.replace(/\s+$/, '').split('\n').slice(0, -1).concat('Enter to select · ↑/↓ to navi').join('\n') })).toBe('unknown');
-    expect(await probe({ foreground: 'python', screen: PICKER, findById: () => buildWindow({ workerType: null }) })).toBe('unknown');
+  it('is unreadable when a picker is on the screen but cannot be read, and unknown for an unreadable screen and a pane that is not known to be Claude', async () => {
+    expect(await probe({ screen: PICKER.replace('3.\x1b[39m', '4.\x1b[39m') })).toEqual({ kind: 'unreadable' });
+    expect(await probe({ screen: PICKER.replace(/\s+$/, '').split('\n').slice(0, -1).concat('Enter to select · ↑/↓ to navi').join('\n') })).toEqual({ kind: 'unknown' });
+    expect(await probe({ foreground: 'python', screen: PICKER, findById: () => buildWindow({ workerType: null }) })).toEqual({ kind: 'unknown' });
   });
 
   it('is unknown when one pane is a shell and another cannot be told, and for a window with no panes', async () => {
-    expect(await probe({ screen: PICKER.replace('3.\x1b[39m', '4.\x1b[39m'), listAllPanes: async () => [buildPane(), buildPane({ paneId: '%2', paneIndex: 1 })] })).toBe('unknown');
-    expect(await probe({ listAllPanes: async () => [] })).toBe('unknown');
+    expect(await probe({ screen: PICKER.replace('3.\x1b[39m', '4.\x1b[39m'), listAllPanes: async () => [buildPane(), buildPane({ paneId: '%2', paneIndex: 1 })] })).not.toMatchObject({ kind: 'shown' });
+    expect(await probe({ listAllPanes: async () => [] })).toEqual({ kind: 'unknown' });
   });
 
   it('is never gone or ended when some panes were not looked at (a ninth pane may hold the picker), and finds a picker in the question\'s own pane first', async () => {
-    expect(await probe({ foreground: 'bash', listAllPanes: panes(9) })).toBe('unknown');
-    expect(await probe({ screen: CLAUDE_SCREEN, listAllPanes: panes(9) })).toBe('unknown');
+    expect(await probe({ foreground: 'bash', listAllPanes: panes(9) })).toEqual({ kind: 'unknown' });
+    expect(await probe({ screen: CLAUDE_SCREEN, listAllPanes: panes(9) })).toEqual({ kind: 'unknown' });
     const { windowRepo, muxDriverRegistry, serverRepo } = buildDeps({ listAllPanes: panes(9) });
     const driver = muxDriverRegistry.resolve({} as ServerConfig);
     driver.captureScreen = async (_server, handle) => ({ code: 0, stderr: '', stdout: handle === '%9' ? PICKER : CLAUDE_SCREEN });
-    expect(await new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub).probeQuestionScreen(42, FIXTURE_COLOR_QUESTION, 8)).toBe('shown');
+    expect(await new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub).probeQuestionScreen(42, 8)).toMatchObject({ kind: 'shown', screen: { fingerprint: PICKER_FINGERPRINT } });
+  });
+
+  it('counts only the question\'s own pane as showing it: a picker in another pane is not shown', async () => {
+    const { windowRepo, muxDriverRegistry, serverRepo } = buildDeps({ listAllPanes: panes(2) });
+    muxDriverRegistry.resolve(LOCAL_SERVER).captureScreen = async (_server, handle) => ({ code: 0, stderr: '', stdout: handle === '%2' ? PICKER : CLAUDE_SCREEN });
+    const service = new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub);
+    expect(await service.probeQuestionScreen(42, 0)).toEqual({ kind: 'unreadable' });
+    expect(await service.probeQuestionScreen(42, 1)).toMatchObject({ kind: 'shown' });
   });
 
   it('decides the worker type once for the whole look, not once per pane', async () => {
     const listProcesses = vi.fn(async () => []);
     const transport = { getTransport: () => ({ listProcesses }) } as unknown as typeof transportStub;
-    expect(await probe({ foreground: null, screen: PICKER, listAllPanes: panes(3), findById: () => buildWindow({ workerType: null }) }, OTHER_QUESTION, null, transport)).toBe('unknown');
+    expect(await probe({ foreground: null, screen: CLAUDE_SCREEN, listAllPanes: panes(3), findById: () => buildWindow({ workerType: null }) }, null, transport)).toEqual({ kind: 'gone' });
     expect(listProcesses).toHaveBeenCalledTimes(1);
   });
 

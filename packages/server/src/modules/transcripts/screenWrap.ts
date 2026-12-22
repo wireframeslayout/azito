@@ -1,8 +1,7 @@
 /**
- * Joining the lines of a text the terminal wrapped. A picker is drawn in the pane's width, so a long question or description arrives as several
- * lines; the hub holds it as one text. Two boundaries look alike on screen and read differently: a break between words (the held text has a
- * space there) and a cut inside a word or a run of CJK characters (it has nothing there). Only a line drawn up to the right edge can be the
- * second kind, and only when a wide character sits at the cut is it certain that nothing was dropped; any other full-width line is ambiguous.
+ * Joining the lines of a text the terminal wrapped, for display. A picker is drawn in the pane's width, so a long question or description arrives
+ * as several lines. The original text's whitespace cannot be known from them (a break between words and a line break the text had look the same),
+ * so the result is for the eye only: nothing is decided from it. What an answer acts on is the picker's fingerprint (`pickerReader.ts`).
  */
 
 /** Whether a code point takes two terminal columns (CJK, Hangul, kana, full-width forms, emoji). */
@@ -27,44 +26,22 @@ export function displayWidth(text: string): number {
   return width;
 }
 
-function startsWithWide(text: string): boolean {
-  const first = [...text][0];
-  return first !== undefined && isWide(first.codePointAt(0) ?? 0);
-}
-
-function endsWithWide(text: string): boolean {
-  const chars = [...text];
-  const last = chars[chars.length - 1];
-  return last !== undefined && isWide(last.codePointAt(0) ?? 0);
+function isWideChar(char: string | undefined): boolean {
+  return char !== undefined && isWide(char.codePointAt(0) ?? 0);
 }
 
 /**
- * Whether the line `before` (as drawn, indentation included) might have been wrapped before `after`: it runs to the right edge, or the first
- * word of `after` would not have fit after it.
+ * The drawn `lines` of one text as one text: lines are joined with a space, except where a line ends at the right edge and a wide character sits
+ * at the cut (a run of CJK characters is cut wherever it reaches the edge, with nothing dropped there).
  */
-export function mayHaveWrapped(before: string, after: string, columns: number): boolean {
-  const width = displayWidth(before);
-  if (width >= columns - 1) return true;
-  const firstWord = after.trim().split(/\s+/u)[0] ?? '';
-  return width + 1 + displayWidth(firstWord) > columns;
-}
-
-/**
- * The drawn `lines` of one text as the text they were wrapped from: lines are joined with a space (a wrap between words, or a line break the
- * text itself had, are both whitespace in the held text), except where a line ends at the right edge: there the cut is inside a word, and is
- * joined with nothing when a wide character sits at the cut. Another line that ends at the edge is ambiguous, so the text is not readable (null).
- */
-export function joinDrawnLines(lines: string[], columns: number): string | null {
+export function joinDrawnLines(lines: string[], columns: number): string {
   let text = '';
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index].trim();
     if (index > 0) {
       const before = lines[index - 1];
-      if (displayWidth(before) >= columns - 1) {
-        if (!endsWithWide(before.trim()) && !startsWithWide(line)) return null;
-      } else {
-        text += ' ';
-      }
+      const cutInsideWideRun = displayWidth(before) >= columns - 1 && (isWideChar([...before.trim()].pop()) || isWideChar([...line][0]));
+      if (!cutInsideWideRun) text += ' ';
     }
     text += line;
   }

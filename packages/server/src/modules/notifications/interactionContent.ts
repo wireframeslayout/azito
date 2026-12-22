@@ -37,7 +37,7 @@ export type InteractionContentIssue = z.infer<typeof interactionContentIssueSche
 const optionSchema = z.object({
   label: z.string().min(1).max(MAX_OPTION_LABEL_CHARS),
   description: z.string().max(MAX_OPTION_DESCRIPTION_CHARS).optional(),
-  // The preview text itself is not carried; a previewed question's picker reads digits differently (see isDigitKeyAnswerable).
+  // The preview text itself is not carried; a previewed question's picker reads digits differently (see contentBlocker).
   hasPreview: z.boolean().optional(),
 });
 
@@ -81,48 +81,27 @@ export function parseInteractionContent(content: unknown, contentDropped: unknow
 }
 
 /**
- * Why a question cannot be answered by one digit key from the chat (it is answered in the terminal instead). The first five are about
- * the question's shape (`digitKeyBlocker`); `unidentified` is a question whose signal carried no `tool_use` ID (an older hook), so an
- * answer could not be tied to it, and `pane_unknown` is one read back from the transcript whose pane could not be established.
- * `picker_unseen` is one whose picker the hub has not seen on screen for `UNSEEN_PICKER_GRACE_MS` (it may still be coming: it answers again once the picker shows).
- * `unmatchable` is one whose question text or a label is only whitespace (see `screenMatchText`), so the screen could never be
- * checked to show it.
+ * Why a question cannot be answered by one digit key from the chat (it is answered in the terminal instead). The first four are about the
+ * question's kind, known from what the hook sent; `option_count` and `screen_unreadable` are about the picker on the screen (the chat answers
+ * only what it has read from the screen: see `pickerScreen.ts`), and `pane_unknown` is a question whose pane could not be established.
  */
-export const digitKeyBlockerSchema = z.enum(['not_ask_user_question', 'multiple_questions', 'multi_select', 'preview', 'option_count', 'unmatchable', 'unidentified', 'pane_unknown', 'picker_unseen']);
+export const digitKeyBlockerSchema = z.enum(['not_ask_user_question', 'multiple_questions', 'multi_select', 'preview', 'option_count', 'pane_unknown', 'screen_unreadable']);
 export type DigitKeyBlocker = z.infer<typeof digitKeyBlockerSchema>;
 
 /**
- * The text of a question or an option as it is compared with the picker on screen: Unicode-normalized, trimmed, and every whitespace run
- * (a space, a line break, a full-width space) made one space. Where the whitespace is stays part of the text (`/ab` and `/a b` differ);
- * the screen's side joins its wrapped lines the same way before it is compared (`joinDrawnLines`). Letters, digits, marks and emoji all stay.
+ * Null when what the hook sent does not rule out one digit key: AskUserQuestion, a single question, single select, no preview. Otherwise the first
+ * reason it does. A previewed question is drawn by the side-by-side picker, whose digit handler only moves the cursor while Enter confirms (read
+ * from the Claude Code 2.1.332 bundle), so a digit alone would not answer it. Multiple questions (tabs and a Submit step) and multi select
+ * (toggles, then a confirm) need key sequences with no screen sample or documented behavior to check against in this repository.
+ * This only vetoes: that the picker on the screen is answerable is decided from the screen.
  */
-export function screenMatchText(text: string): string {
-  return text.normalize('NFC').trim().replace(/\s+/gu, ' ');
-}
-
-/**
- * Null when one digit key answers the question: AskUserQuestion, a single question, single select, 1 to 9
- * options, none with a preview, and a question text and labels the screen check can compare (not whitespace only). Otherwise the first reason it does not. A previewed question is drawn by
- * the side-by-side picker, whose digit handler only moves the cursor while Enter confirms (read from the
- * Claude Code 2.1.332 bundle), so a digit alone would not answer it.
- *
- * Multiple questions (tabs and a Submit step) and multi select (toggles, then a confirm) need key
- * sequences with no screen sample or documented behavior to check against in this repository, so
- * they are shown in the chat and answered in the terminal.
- */
-export function digitKeyBlocker(content: InteractionContent): DigitKeyBlocker | null {
+export function contentBlocker(content: InteractionContent): DigitKeyBlocker | null {
   if (content.toolName !== ASK_USER_QUESTION_TOOL_NAME) return 'not_ask_user_question';
   if (content.questions.length !== 1) return 'multiple_questions';
   const [question] = content.questions;
   if (question.multiSelect) return 'multi_select';
   if (question.options.some((option) => option.hasPreview === true)) return 'preview';
-  if (question.options.length < 1 || question.options.length > MAX_DIGIT_KEY_OPTIONS) return 'option_count';
-  if (screenMatchText(question.question) === '' || question.options.some((option) => screenMatchText(option.label) === '')) return 'unmatchable';
   return null;
-}
-
-export function isDigitKeyAnswerable(content: InteractionContent): boolean {
-  return digitKeyBlocker(content) === null;
 }
 
 const rawOptionSchema = z.object({

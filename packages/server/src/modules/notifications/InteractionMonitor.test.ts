@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { InteractionMonitor, UNSEEN_PICKER_GRACE_MS, type InteractionSignal } from './InteractionMonitor';
+import { InteractionMonitor, UNREADABLE_LOOKS_LIMIT, type InteractionSignal } from './InteractionMonitor';
+import type { PickerScreen } from './pickerScreen';
 import type { IWindowRepository, Window } from '../windows/Window';
 
 function makeWindow(overrides: Partial<Window> = {}): Window {
@@ -37,6 +38,18 @@ function makeSignal(overrides: Partial<InteractionSignal> = {}): InteractionSign
 }
 
 const T0 = 1_000_000;
+
+/** A picker as the pane showed it (what the monitor keeps from a look at the screen). */
+function pickerOf(overrides: Partial<PickerScreen> = {}): PickerScreen {
+  return {
+    header: 'h',
+    question: 'どれ?',
+    options: [{ number: 1, label: 'はい', description: null }, { number: 2, label: 'いいえ', description: null }],
+    shape: 'single_select',
+    fingerprint: 'a'.repeat(64),
+    ...overrides,
+  };
+}
 
 describe('InteractionMonitor', () => {
   let findAll: ReturnType<typeof vi.fn<() => Window[]>>;
@@ -389,19 +402,62 @@ describe('InteractionMonitor', () => {
       expect(monitor.getPendingSnapshot(1)?.blocker).toBe('multiple_questions');
     });
 
-    it('getPendingSnapshot の blocker: ID があり、1 問・単一選択・9 個以下・プレビューなしのときだけ null', () => {
-      const single = (options: { label: string; hasPreview?: boolean }[], multiSelect = false) => ({ toolName: 'AskUserQuestion', questions: [{ question: 'q', multiSelect, options }] });
-      const check = (c: ReturnType<typeof single>) => { monitor.recordSignal(makeSignal({ timestamp: T0, content: c, toolUseId: 'toolu_A' })); return monitor.getPendingSnapshot(1)?.blocker; };
-      expect(check(single([{ label: 'a' }]))).toBeNull();
-      expect(check(single(Array.from({ length: 9 }, () => ({ label: 'a' }))))).toBeNull();
-      expect(check(single(Array.from({ length: 10 }, () => ({ label: 'a' }))))).toBe('option_count');
-      expect(check(single([{ label: 'a' }], true))).toBe('multi_select');
-      expect(check(single([{ label: 'a', hasPreview: true }]))).toBe('preview');
-    });
+    describe('getPendingSnapshot の blocker（答えられるかは、画面から読んだピッカーと、ハブが持つ内容の否認で決まる）', () => {
+      const open = (c: typeof content = content, toolUseId = 'toolu_A') => monitor.recordSignal(makeSignal({ timestamp: T0, content: c, toolUseId }));
+      const show = (screen: PickerScreen, toolUseId: string | null = 'toolu_A') => monitor.applyScreenProbe(1, toolUseId ?? undefined, { kind: 'shown', screen });
 
-    it('getPendingSnapshot の blocker: ID の無い質問は unidentified（形が答えられるものでも）', () => {
-      monitor.recordSignal(makeSignal({ timestamp: T0, content }));
-      expect(monitor.getPendingSnapshot(1)?.blocker).toBe('unidentified');
+      it('画面のピッカーをまだ読めていなければ screen_unreadable（端末への誘導）、読めて単一選択ならば null', () => {
+        open();
+        expect(monitor.getPendingSnapshot(1)).toMatchObject({ blocker: 'screen_unreadable', screen: null });
+        show(pickerOf());
+        expect(monitor.getPendingSnapshot(1)).toMatchObject({ blocker: null, screen: pickerOf() });
+      });
+
+      it('ID の無い質問も、画面のピッカーを読めれば答えられる（内容が無くても）', () => {
+        monitor.recordSignal(makeSignal({ timestamp: T0 }));
+        show(pickerOf(), null);
+        expect(monitor.getPendingSnapshot(1)).toMatchObject({ toolUseId: undefined, content: undefined, blocker: null });
+      });
+
+      it('画面の形が複数の質問・複数選択・形を確かめられないものなら答えさせず、選択肢が 10 個以上でも答えさせない', () => {
+        open();
+        const blockerFor = (screen: PickerScreen) => { show(screen); return monitor.getPendingSnapshot(1)?.blocker; };
+        expect(blockerFor(pickerOf({ shape: 'multiple_questions' }))).toBe('multiple_questions');
+        expect(blockerFor(pickerOf({ shape: 'multi_select' }))).toBe('multi_select');
+        expect(blockerFor(pickerOf({ shape: 'unrecognized' }))).toBe('screen_unreadable');
+        const options = Array.from({ length: 10 }, (_, index) => ({ number: index + 1, label: `o${index}`, description: null }));
+        expect(blockerFor(pickerOf({ options }))).toBe('option_count');
+        expect(blockerFor(pickerOf({ options: options.slice(0, 9) }))).toBeNull();
+      });
+
+      it('ハブが持つ内容が、複数の質問・複数選択・プレビューつき・別のツールだと言うなら、画面が単一選択でも答えさせない', () => {
+        const single = (extra: Record<string, unknown> = {}, toolName = 'AskUserQuestion') => ({ toolName, questions: [{ question: 'q', multiSelect: false, options: [{ label: 'a' }], ...extra }] });
+        const blockerFor = (c: ReturnType<typeof single>) => { open(c); show(pickerOf()); return monitor.getPendingSnapshot(1)?.blocker; };
+        expect(blockerFor(single())).toBeNull();
+        expect(blockerFor(single({ multiSelect: true }))).toBe('multi_select');
+        expect(blockerFor(single({ options: [{ label: 'a', hasPreview: true }] }))).toBe('preview');
+        expect(blockerFor(single({}, 'Other'))).toBe('not_ask_user_question');
+        expect(blockerFor({ toolName: 'AskUserQuestion', questions: [single().questions[0], single().questions[0]] })).toBe('multiple_questions');
+      });
+
+      it('ペインが分からない質問は pane_unknown（画面を読めていても）', () => {
+        monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', screen: pickerOf(), paneIndex: null }, T0);
+        expect(monitor.getPendingSnapshot(1)?.blocker).toBe('pane_unknown');
+      });
+
+      it('新しい質問に替わると、前の質問のピッカーは引き継がない', () => {
+        open();
+        show(pickerOf());
+        open(content, 'toolu_B');
+        expect(monitor.getPendingSnapshot(1)).toMatchObject({ toolUseId: 'toolu_B', screen: null });
+      });
+
+      it('同じ質問への念押しの合図は、読んだピッカーを保つ', () => {
+        open();
+        show(pickerOf());
+        open();
+        expect(monitor.getPendingSnapshot(1)?.screen).toEqual(pickerOf());
+      });
     });
   });
 
@@ -423,16 +479,21 @@ describe('InteractionMonitor', () => {
       expect(monitor.getPendingSnapshot(1) !== undefined).toBe(false);
     });
 
-    it('content なしの pending は消費できない（数字キーを送る根拠が無い）', () => {
+    it('画面のピッカーをまだ読めていない質問も消費できる（どのピッカーに送るかは、送る直前の画面の指紋の確認が決める）。形が答えられないと画面で分かっていれば消費できない', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0 }));
-      expect(monitor.claimPendingAnswer(1, claimFor(ID))).toBeNull();
+      expect(monitor.isAnswerClaimable(1, { optionNumber: 1, paneIndex: 1 })).toBe(true);
+      monitor.applyScreenProbe(1, undefined, { kind: 'shown', screen: pickerOf({ shape: 'multi_select' }) });
+      expect(monitor.claimPendingAnswer(1, { optionNumber: 1, paneIndex: 1 })).toBeNull();
       expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
     });
 
-    it('ID の無い質問（古いフック）は、形が答えられるものでも消費できず、ID を名指す claim も通らない', () => {
+    it('ID の無い質問（古いフック）は ID なしの claim で答えられ、ID を名指す claim は通らない。ID のある質問に ID なしの claim は通らない', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0, content }));
       expect(monitor.claimPendingAnswer(1, claimFor(ID))).toBeNull();
       expect(monitor.claimPendingAnswer(1, claimFor(''))).toBeNull();
+      expect(monitor.claimPendingAnswer(1, { optionNumber: 1, paneIndex: 1 })).not.toBeNull();
+      open();
+      expect(monitor.claimPendingAnswer(1, { optionNumber: 1, paneIndex: 1 })).toBeNull();
       expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
     });
 
@@ -474,7 +535,7 @@ describe('InteractionMonitor', () => {
       expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
     });
 
-    it.each([[0], [3], [1.5]])('選択肢の範囲外・非整数の番号 %p は消費できない', (optionNumber) => {
+    it.each([[0], [10], [1.5]])('数字キー（1〜9）でない・非整数の番号 %p は消費できない', (optionNumber) => {
       open();
       expect(monitor.claimPendingAnswer(1, claimFor(ID, optionNumber))).toBeNull();
       expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
@@ -594,7 +655,7 @@ describe('InteractionMonitor', () => {
     });
 
     it('a question taken up from the transcript was found on screen, so it counts as seen', () => {
-      monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, paneIndex: 1 }, T0);
+      monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, screen: pickerOf(), paneIndex: 1 }, T0);
       expect(monitor.closeIfPickerSeen(1, claim)).toBe('closed');
     });
 
@@ -611,48 +672,67 @@ describe('InteractionMonitor', () => {
     const content = { toolName: 'AskUserQuestion', questions: [{ question: 'q', multiSelect: false, options: [{ label: 'a' }] }] };
     const open = () => monitor.recordSignal(makeSignal({ timestamp: T0, content, toolUseId: 'toolu_A' }));
 
-    it('shown: the picker has been seen, so a later "no picker" closes the question', () => {
+    it('shown: the picker read becomes the one the card shows, and has been seen, so a later "no picker" closes the question', () => {
       open();
-      expect(monitor.applyScreenProbe(1, 'toolu_A', 'shown', T0 + 1000)).toBe(false);
-      expect(monitor.applyScreenProbe(1, 'toolu_A', 'gone', T0 + 2000)).toBe(true);
+      expect(monitor.applyScreenProbe(1, 'toolu_A', { kind: 'shown', screen: pickerOf() })).toBe(false);
+      expect(monitor.getPendingSnapshot(1)).toMatchObject({ screen: pickerOf(), blocker: null });
+      expect(monitor.applyScreenProbe(1, 'toolu_A', { kind: 'gone' })).toBe(true);
       expect(monitor.getPendingSnapshot(1)).toBeUndefined();
     });
 
-    it('gone: a question whose picker was never seen is never closed by time; after UNSEEN_PICKER_GRACE_MS the card only stops offering the chat answer, and the picker showing brings it back', () => {
+    it('shown again replaces the picker with the one read last (another width, another text)', () => {
       open();
-      expect(monitor.applyScreenProbe(1, 'toolu_A', 'gone', T0 + UNSEEN_PICKER_GRACE_MS - 1)).toBe(false);
-      expect(monitor.getPendingSnapshot(1)?.blocker).toBeNull();
-      expect(monitor.applyScreenProbe(1, 'toolu_A', 'gone', T0 + UNSEEN_PICKER_GRACE_MS)).toBe(false);
-      expect(monitor.applyScreenProbe(1, 'toolu_A', 'gone', T0 + 100 * UNSEEN_PICKER_GRACE_MS)).toBe(false);
-      expect(monitor.getPendingSnapshot(1)?.blocker).toBe('picker_unseen');
-      expect(monitor.isAnswerClaimable(1, { toolUseId: 'toolu_A', optionNumber: 1, paneIndex: 1 })).toBe(false);
-      expect(monitor.applyScreenProbe(1, 'toolu_A', 'shown', T0 + 101 * UNSEEN_PICKER_GRACE_MS)).toBe(false);
+      monitor.applyScreenProbe(1, 'toolu_A', { kind: 'shown', screen: pickerOf() });
+      monitor.applyScreenProbe(1, 'toolu_A', { kind: 'shown', screen: pickerOf({ fingerprint: 'b'.repeat(64) }) });
+      expect(monitor.getPendingSnapshot(1)?.screen?.fingerprint).toBe('b'.repeat(64));
+    });
+
+    it('gone: a question whose picker was never seen is never closed, however long it takes (time alone never closes a question)', () => {
+      open();
+      for (let look = 0; look < 1000; look += 1) expect(monitor.applyScreenProbe(1, 'toolu_A', { kind: 'gone' })).toBe(false);
+      expect(monitor.getPendingSnapshot(1)).toMatchObject({ screen: null, blocker: 'screen_unreadable' });
+      expect(monitor.applyScreenProbe(1, 'toolu_A', { kind: 'shown', screen: pickerOf() })).toBe(false);
       expect(monitor.getPendingSnapshot(1)?.blocker).toBeNull();
     });
 
     it('ended: every pane is a bare shell, so the question closes even though its picker was never seen', () => {
       open();
-      expect(monitor.applyScreenProbe(1, 'toolu_A', 'ended', T0 + 1)).toBe(true);
+      expect(monitor.applyScreenProbe(1, 'toolu_A', { kind: 'ended' })).toBe(true);
       expect(monitor.getPendingSnapshot(1)).toBeUndefined();
     });
 
-    it('unknown changes nothing, however long and whether or not the picker was seen', () => {
+    it.each([['unreadable'], ['unknown']] as const)('%s closes nothing; only UNREADABLE_LOOKS_LIMIT of them in a row drop the picker read last, and a read picker starts the count again', (kind) => {
       open();
-      monitor.applyScreenProbe(1, 'toolu_A', 'shown', T0 + 1);
-      expect(monitor.applyScreenProbe(1, 'toolu_A', 'unknown', T0 + 10 * UNSEEN_PICKER_GRACE_MS)).toBe(false);
-      expect(monitor.getPendingSnapshot(1)).toBeDefined();
+      monitor.applyScreenProbe(1, 'toolu_A', { kind: 'shown', screen: pickerOf() });
+      for (let look = 1; look < UNREADABLE_LOOKS_LIMIT; look += 1) {
+        expect(monitor.applyScreenProbe(1, 'toolu_A', { kind })).toBe(false);
+        expect(monitor.getPendingSnapshot(1)?.blocker).toBeNull();
+      }
+      monitor.applyScreenProbe(1, 'toolu_A', { kind: 'shown', screen: pickerOf() });
+      for (let look = 1; look < UNREADABLE_LOOKS_LIMIT; look += 1) monitor.applyScreenProbe(1, 'toolu_A', { kind });
+      expect(monitor.getPendingSnapshot(1)?.blocker).toBeNull();
+      expect(monitor.applyScreenProbe(1, 'toolu_A', { kind })).toBe(false);
+      expect(monitor.getPendingSnapshot(1)).toMatchObject({ screen: null, blocker: 'screen_unreadable' });
+      expect(monitor.applyScreenProbe(1, 'toolu_A', { kind: 'gone' })).toBe(true);
     });
 
-    it('leaves another question (ID) alone, and a question closed this way is remembered as closed', () => {
+    it('works for a question that has no ID (a signal of an older hook), and leaves another question (ID) alone', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0 }));
+      expect(monitor.applyScreenProbe(1, 'toolu_A', { kind: 'shown', screen: pickerOf() })).toBe(false);
+      expect(monitor.getPendingSnapshot(1)?.screen).toBeNull();
+      monitor.applyScreenProbe(1, undefined, { kind: 'shown', screen: pickerOf() });
+      expect(monitor.getPendingSnapshot(1)?.screen).toEqual(pickerOf());
+      expect(monitor.applyScreenProbe(1, undefined, { kind: 'gone' })).toBe(true);
+    });
+
+    it('a question closed this way is remembered as closed', () => {
       open();
-      expect(monitor.applyScreenProbe(1, 'toolu_OTHER', 'gone', T0 + 10 * UNSEEN_PICKER_GRACE_MS)).toBe(false);
-      expect(monitor.getPendingSnapshot(1)).toBeDefined();
-      monitor.applyScreenProbe(1, 'toolu_A', 'ended', T0 + 10 * UNSEEN_PICKER_GRACE_MS);
-      expect(monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, paneIndex: 1 }, T0 + 20 * UNSEEN_PICKER_GRACE_MS)).toBe(false);
+      monitor.applyScreenProbe(1, 'toolu_A', { kind: 'ended' });
+      expect(monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, screen: pickerOf(), paneIndex: 1 }, T0 + 20)).toBe(false);
     });
 
     it('does nothing for a window with no question', () => {
-      expect(monitor.applyScreenProbe(1, 'toolu_A', 'gone', T0)).toBe(false);
+      expect(monitor.applyScreenProbe(1, 'toolu_A', { kind: 'gone' })).toBe(false);
     });
   });
 
@@ -678,32 +758,32 @@ describe('InteractionMonitor', () => {
     const content = { toolName: 'AskUserQuestion', questions: [{ question: 'q', multiSelect: false, options: [{ label: 'a' }, { label: 'b' }] }] };
 
     it('ペインが分かっていれば、答えられる質問として記録する', () => {
-      expect(monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, paneIndex: 1 }, T0)).toBe(true);
+      expect(monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, screen: pickerOf(), paneIndex: 1 }, T0)).toBe(true);
       expect(monitor.getPendingSnapshot(1)).toMatchObject({ toolUseId: 'toolu_A', content, openedAt: T0, blocker: null });
       expect(monitor.claimPendingAnswer(1, { toolUseId: 'toolu_A', optionNumber: 2, paneIndex: 1 })).not.toBeNull();
     });
 
     it('ペインが分からなければ表示だけで、答えさせない（pane_unknown）', () => {
-      monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, paneIndex: null }, T0);
+      monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, screen: pickerOf(), paneIndex: null }, T0);
       expect(monitor.getPendingSnapshot(1)?.blocker).toBe('pane_unknown');
       expect(monitor.claimPendingAnswer(1, { toolUseId: 'toolu_A', optionNumber: 1, paneIndex: 1 })).toBeNull();
     });
 
     it('同じ ID の合図が来ると、ペイン不明の質問にペインが入って答えられるようになる', () => {
-      monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, paneIndex: null }, T0);
+      monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, screen: pickerOf(), paneIndex: null }, T0);
       monitor.recordSignal(makeSignal({ timestamp: T0 + 5, content, toolUseId: 'toolu_A' }));
       expect(monitor.getPendingSnapshot(1)).toMatchObject({ openedAt: T0, blocker: null });
     });
 
     it('ペイン不明の質問は、窓のどのペインの進行でも閉じる', () => {
-      monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, paneIndex: null }, T0);
+      monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, screen: pickerOf(), paneIndex: null }, T0);
       expect(monitor.releaseOnAgentProgress({ serverName: 'local', target: { windowId: 1, paneIndex: 2 } })).toBe(1);
       expect(monitor.getPendingSnapshot(1)).toBeUndefined();
     });
 
     it('ID の無いバナーだけの状態は、ID と内容と、復元で得たペインを得る（バナーのペインは引き継がない）', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0 - 100, target: { windowId: 1, paneIndex: 2 } }));
-      monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, paneIndex: 3 }, T0);
+      monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, screen: pickerOf(), paneIndex: 3 }, T0);
       expect(monitor.getPendingSnapshot(1)).toMatchObject({ toolUseId: 'toolu_A', blocker: null, openedAt: T0 - 100 });
       expect(monitor.claimPendingAnswer(1, { toolUseId: 'toolu_A', optionNumber: 1, paneIndex: 2 })).toBeNull();
       expect(monitor.claimPendingAnswer(1, { toolUseId: 'toolu_A', optionNumber: 1, paneIndex: 3 })).not.toBeNull();
@@ -711,28 +791,28 @@ describe('InteractionMonitor', () => {
 
     it('複数ペインの窓（復元のペインが null）では、ID の無い合図のペインがあっても答えさせない', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0 - 100, target: { windowId: 1, paneIndex: 2 } }));
-      monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, paneIndex: null }, T0);
+      monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, screen: pickerOf(), paneIndex: null }, T0);
       expect(monitor.getPendingSnapshot(1)?.blocker).toBe('pane_unknown');
       expect(monitor.claimPendingAnswer(1, { toolUseId: 'toolu_A', optionNumber: 1, paneIndex: 2 })).toBeNull();
     });
 
     it('すでに ID のある質問があれば何もしない', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0, content, toolUseId: 'toolu_A' }));
-      expect(monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_B', content, paneIndex: 1 }, T0 + 9)).toBe(false);
+      expect(monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_B', content, screen: pickerOf(), paneIndex: 1 }, T0 + 9)).toBe(false);
       expect(monitor.getPendingSnapshot(1)?.toolUseId).toBe('toolu_A');
     });
 
     it('閉じた質問（回答済み・進行で閉じた）は、会話ファイルがまだ開いていると言っても拾い直さない', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0, content, toolUseId: 'toolu_A' }));
       monitor.clear(1);
-      expect(monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, paneIndex: 1 }, T0 + 9)).toBe(false);
+      expect(monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, screen: pickerOf(), paneIndex: 1 }, T0 + 9)).toBe(false);
       expect(monitor.getPendingSnapshot(1)).toBeUndefined();
     });
 
     it('チャットから答えた質問も拾い直さない', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0, content, toolUseId: 'toolu_A' }));
       monitor.claimPendingAnswer(1, { toolUseId: 'toolu_A', optionNumber: 1, paneIndex: 1 });
-      expect(monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, paneIndex: 1 }, T0 + 9)).toBe(false);
+      expect(monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, screen: pickerOf(), paneIndex: 1 }, T0 + 9)).toBe(false);
     });
   });
 });

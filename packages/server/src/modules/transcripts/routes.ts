@@ -10,13 +10,15 @@ import type { WindowSessionResolver } from './WindowSessionResolver';
 import type { AnswerKey, WindowInputService } from './WindowInputService';
 import type { IWindowRepository, Window } from '../windows/Window';
 import type { InteractionMonitor } from '../notifications/InteractionMonitor';
-import { toolUseIdSchema, type DigitKeyBlocker, type InteractionContentIssue, type InteractionQuestion } from '../notifications/interactionContent';
+import { toolUseIdSchema, type InteractionContentIssue } from '../notifications/interactionContent';
 import type { ReadSessionBeforeResult, ReadSessionResult } from './sources/TranscriptSource';
 import { getAgentTranscriptProfile, type InterruptKey } from './sources/profiles';
 import { sessionIdSchema, subagentIdSchema } from './sources/agentTranscriptProtocol';
 import { ParentSessionCache } from './ParentSessionCache';
 import { configDirForSession } from './windowConfigDir';
-import { RecoveryThrottle, syncQuestionWithTranscript, watchQuestionScreen, type QuestionSyncDeps } from './questionTranscriptSync';
+import { RecoveryThrottle, createScreenWatchThrottle, syncQuestionWithTranscript, watchQuestionScreen, type QuestionSyncDeps } from './questionTranscriptSync';
+import { answerQuestion } from './answerQuestion';
+import { pendingQuestionView, type PendingQuestionView } from './pendingQuestionView';
 
 export interface TranscriptsRouteOptions {
   /** ハブ自身のマシン（local）の会話ログ。windowId の無い読み取り・一覧・旧ルートの対象。 */
@@ -184,7 +186,7 @@ async function handleReadSession(
   const pending = synced && window ? await watchQuestionScreen(deps, deps.screenWatchThrottle, window, synced) : synced;
 
   let pendingInteraction = false;
-  let pendingQuestion: { questions: InteractionQuestion[]; openedAt: number; toolUseId?: string; answerable: boolean; terminalOnlyReason?: DigitKeyBlocker } | undefined;
+  let pendingQuestion: PendingQuestionView | undefined;
   let pendingContentIssue: InteractionContentIssue | undefined;
   if (pending && tailState) {
     pendingInteraction = tailState.state === 'in_progress';
@@ -192,15 +194,8 @@ async function handleReadSession(
       // 同じゲート（tailState === 'in_progress'）の内側でのみ質問内容を出す。pendingQuestion は
       // pendingInteraction の「内容付き」版であって、別の判定ではない — バナーが出ない状況で
       // 質問カードだけが出る余地を作らないため、判定を分岐させず入れ子にする。
-      if (pending.content) {
-        pendingQuestion = {
-          questions: pending.content.questions,
-          openedAt: pending.openedAt,
-          ...(pending.toolUseId === undefined ? {} : { toolUseId: pending.toolUseId }),
-          answerable: pending.blocker === null,
-          ...(pending.blocker ? { terminalOnlyReason: pending.blocker } : {}),
-        };
-      } else {
+      pendingQuestion = pendingQuestionView(pending);
+      if (pendingQuestion === undefined) {
         // 内容が無い理由が分かっていれば（フックが送れなかった・形が不正・大きすぎる）バナーに添える。
         pendingContentIssue = pending.contentIssue;
       }
@@ -244,7 +239,7 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
     }
     return current === sessionId;
   }
-  const readDeps: ReadSessionDeps = { interactionMonitor, windowInputService, windowRepo, recoveryThrottle: new RecoveryThrottle(), screenWatchThrottle: new RecoveryThrottle(), now: Date.now, warn: (context, message) => fastify.log.warn(context, message), isWindowSession };
+  const readDeps: ReadSessionDeps = { interactionMonitor, windowInputService, windowRepo, recoveryThrottle: new RecoveryThrottle(), screenWatchThrottle: createScreenWatchThrottle(), now: Date.now, warn: (context, message) => fastify.log.warn(context, message), isWindowSession };
 
   /**
    * 読み取りの対象にする会話ログ。windowId が指すウィンドウのサーバーのもの（リモートはエージェント上）。
@@ -385,79 +380,28 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
     return { ok: true };
   });
 
-  /**
-   * チャットからの回答（window-signal の action: 'answer'）。クレームの検証 → 送る直前の画面確認 → 質問の確保 → 数字キー送出。
-   * 送出が例外で終わった・ペインが見つからなかったときは、質問を元に戻す（キーが届いていないのに閉じた扱いにしない）。
-   */
-  async function answerQuestion(reply: FastifyReply, windowId: number, paneId: string, key: AnswerKey, toolUseId: string): Promise<FastifyReply | { ok: true }> {
-    const paneIndex = await windowInputService.resolvePaneIndex(windowId, paneId);
-    if (paneIndex === 'window_not_found') return reply.status(404).send({ error: 'Window not found' });
-    if (paneIndex === 'pane_not_found') return reply.status(404).send({ error: 'Pane not found' });
-
-    const claim = { toolUseId, optionNumber: Number(key), paneIndex };
-    if (!interactionMonitor.isAnswerClaimable(windowId, claim)) return reply.status(409).send({ error: 'question_not_current' });
-    // 同じ同期の区間で内容を取る（claimable = 内容のある、ID の一致した質問）。画面のピッカーがこの質問のものか照合するのに使う。
-    const content = interactionMonitor.getPendingSnapshot(windowId)?.content;
-    if (!content) return reply.status(409).send({ error: 'question_not_current' });
-
-    const screen = await windowInputService.verifyQuestionScreen(windowId, asPaneHandle(paneId), content);
-    if (screen === 'window_not_found') return reply.status(404).send({ error: 'Window not found' });
-    if (screen === 'pane_not_found') return reply.status(404).send({ error: 'Pane not found' });
-    if (screen === 'screen_unavailable') return reply.status(503).send({ error: 'question_screen_unreadable' });
-    if (screen === 'question_screen_mismatch') return reply.status(503).send({ error: 'question_screen_mismatch' });
-    if (screen === 'not_question_screen') {
-      // ピッカーをまだ一度も見ていない質問は、まだ描かれていないだけかもしれない（フックはピッカーより先に届く）。閉じずに、送り直せる 503 を返す。
-      const closed = interactionMonitor.closeIfPickerSeen(windowId, claim);
-      if (closed === 'not_seen') return reply.status(503).send({ error: 'question_screen_unreadable' });
-      return reply.status(409).send({ error: 'question_screen_gone' });
-    }
-    interactionMonitor.notePickerSeen(windowId, claim);
-
-    const ticket = interactionMonitor.claimPendingAnswer(windowId, claim);
-    if (!ticket) return reply.status(409).send({ error: 'question_not_current' });
-    let result: 'ok' | 'window_not_found';
-    try {
-      result = await windowInputService.sendAnswerKey(windowId, asPaneHandle(paneId), key);
-    } catch (err) {
-      ticket.restore();
-      throw err;
-    }
-    if (result !== 'ok') {
-      ticket.restore();
-      return reply.status(404).send({ error: 'Window not found' });
-    }
-    return { ok: true };
-  }
-
   // ── POST /api/transcripts/window-signal ── ウィンドウの pane へ制御キーを送出する
   // （Issue #69 仕様調整3）。interruptKey の解決は WindowInputService 側（workerType プロファイル、
   // 未対応時は 'C-c' 既定）。
   //
   // action: 'answer' はチャットからの AskUserQuestion 回答（Issue #338 選択肢タップ）。選択肢の
   // 並び順そのままの数字キー1発でピッカーが確定するため、送出するのは '1'〜'9' の1文字に限る。
-  // 'key' との違いは「送るキーの集合」ではなく前後の責務: 数字キーは「いま開いているその質問」に
-  // 対してしか意味を持たないので、送出前に toolUseId（表示していた質問の識別子。いまの質問と違えば 409）と送出先ペインを
-  // 添えて InteractionMonitor の pending を消費し、成立しなければ 409 で何も送らない。
+  // 'key' との違いは「送るキーの集合」ではなく前後の責務: 数字キーは「いま画面に出ているそのピッカー」に
+  // 対してしか意味を持たないので、表示していたピッカーの指紋（fingerprint。画面から読んだもの）と、質問の識別子（toolUseId。あれば）、
+  // 送出先ペインを添えて InteractionMonitor の pending を消費し、成立しなければ 409 で何も送らない。
+  // 識別子は質問の追跡（回答済み・閉じる判定）のためのもので、どのピッカーに送るかは指紋が決める。
   //
   // 送出先ペインはクライアント指定の paneId をそのまま信用せず、一度 tmux のペイン index へ解決して
   // から（resolvePaneIndex）シグナル発火元ペインと突合する — 複数ペインのウィンドウでは、
   // クライアントが名指しするペインがピッカーを開いているペインとは限らず、別ペインへ digit が
-  // 飛べばそこで動いているプロンプトへ文字が混入する。質問の識別子・ペイン・質問の形の検証はすべて
+  // 飛べばそこで動いているプロンプトへ文字が混入する。質問の識別子・ペインの検証は
   // 消費と同じ1ステップ（claimPendingAnswer）で行い、成立しなかった場合は pending を消さない。
-  //
-  // 送る直前にペインの画面を読み、いまもこの質問（ハブが持つ質問文・選択肢に合うもの）のピッカーが出ていることを確かめる。エージェントが
-  // Stop を出さずに終わる（kill・OOM・切断）と質問の状態だけが残り、数字がペインのシェルなどに打たれるため。別の質問のピッカーが出て
-  // いるとき（同じメッセージで続けて呼ばれた次の質問など）も、その番号は別の質問の選択肢を選んでしまう。画面が確かにピッカーでなく、
-  // 一度はこの質問のピッカーを見ていれば、質問を閉じて 409（question_screen_gone）。画面を読めない・構造を読めない・判断できない・
-  // まだ一度もピッカーを見ていない（フックはピッカーより先に届くので、まだ描かれていないだけかもしれない）ときは、質問はそのままで
-  // 503（question_screen_unreadable、送り直せる）を、別の質問のピッカー（質問文か選択肢の数・文・並びが違う）のときは 503
-  // （question_screen_mismatch、送り直せる）を返し、どれも送らない。
-  // 送出で例外・窓の消失になったときは、質問を元に戻す（キーが届いていないのに閉じた扱いにしない）。
-  // サービス側は「画面を調べる」「キーを送る」だけの責務に留め、回答としての意味づけはこのルートに閉じる。
-  fastify.post<{ Body: { windowId?: unknown; paneId?: unknown; action?: unknown; key?: unknown; toolUseId?: unknown } }>(
+  // 送る直前の画面の確認（指紋の一致）と、その結果の扱いは answerQuestion.ts。
+  // サービス側は「画面を調べる」「キーを送る」だけの責務に留め、回答としての意味づけはルート側に閉じる。
+  fastify.post<{ Body: { windowId?: unknown; paneId?: unknown; action?: unknown; key?: unknown; toolUseId?: unknown; fingerprint?: unknown } }>(
     '/api/transcripts/window-signal',
     async (request, reply) => {
-      const { windowId, paneId, action, key, toolUseId } = request.body ?? {};
+      const { windowId, paneId, action, key, toolUseId, fingerprint } = request.body ?? {};
 
       if (typeof windowId !== 'number' || !Number.isSafeInteger(windowId) || windowId <= 0) {
         return reply.status(400).send({ error: 'Invalid windowId' });
@@ -472,8 +416,9 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
 
       if (action === 'answer') {
         if (!isAnswerKey(key)) return reply.status(400).send({ error: 'Invalid key' });
-        if (!toolUseIdSchema.safeParse(toolUseId).success) return reply.status(400).send({ error: 'Invalid toolUseId' });
-        return answerQuestion(reply, windowId, paneId, key, toolUseId as string);
+        if (toolUseId !== undefined && !toolUseIdSchema.safeParse(toolUseId).success) return reply.status(400).send({ error: 'Invalid toolUseId' });
+        if (typeof fingerprint !== 'string' || !FINGERPRINT_RE.test(fingerprint)) return reply.status(400).send({ error: 'Invalid fingerprint' });
+        return answerQuestion(reply, { interactionMonitor, windowInputService }, { windowId, paneId, fingerprint, key, toolUseId: toolUseId as string | undefined });
       }
       if (action === 'key' && !isInterruptKey(key)) return reply.status(400).send({ error: 'Invalid key' });
 
@@ -602,6 +547,9 @@ function isInterruptKey(value: unknown): value is InterruptKey {
  * 確定するため、回答として送出してよいのはこの9キーだけ — それ以外（Enter・矢印・文字）は
  * ピッカーの状態遷移が選択肢の並びから決まらなくなるので受け付けない。
  */
+/** A picker's fingerprint (`pickerReader.ts`): a SHA-256 in hex. */
+const FINGERPRINT_RE = /^[0-9a-f]{64}$/;
+
 function isAnswerKey(value: unknown): value is AnswerKey {
   return typeof value === 'string' && /^[1-9]$/.test(value);
 }

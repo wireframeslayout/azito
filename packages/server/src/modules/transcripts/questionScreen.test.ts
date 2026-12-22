@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { classifyQuestionScreen, linesAboveKeyHint } from './questionScreen';
+import { classifyQuestionScreen, splitAtKeyHint } from './questionScreen';
 
 const FIXTURE_DIR = path.resolve(__dirname, '../../../../shared/src/__fixtures__/claude-2.1.263');
 const fixture = (name: string): string => fs.readFileSync(path.join(FIXTURE_DIR, name), 'utf8');
@@ -148,21 +148,23 @@ describe('a picker with a line under its key hint', () => {
   });
 });
 
-describe('linesAboveKeyHint', () => {
+describe('splitAtKeyHint', () => {
   it('returns the lines above the key hint of the real screen, hint excluded', () => {
-    const lines = linesAboveKeyHint(fixture('blocked-ask-80x24.txt')) as string[];
+    const { above: lines, hint } = splitAtKeyHint(fixture('blocked-ask-80x24.txt')) as { above: string[]; hint: string[] };
+    expect(hint.join(' ')).toContain('Enter to select');
     expect(lines.some((line) => line.includes('Chat about this'))).toBe(true);
     expect(lines.join('\n')).not.toContain('Enter to select');
   });
 
   it('takes a hint wrapped over several lines as one hint', () => {
-    const lines = linesAboveKeyHint(withWrappedHint(fixture('blocked-ask-80x24.txt'), 20)) as string[];
+    const { above: lines, hint } = splitAtKeyHint(withWrappedHint(fixture('blocked-ask-80x24.txt'), 20)) as { above: string[]; hint: string[] };
+    expect(hint.length).toBeGreaterThan(1);
     expect(lines.join('\n')).not.toMatch(/navigate|cancel/);
     expect(lines.some((line) => line.includes('Chat about this'))).toBe(true);
   });
 
   it('is null when the screen does not end with the whole hint', () => {
-    expect(linesAboveKeyHint('hello\nEnter to select · ↑/↓ to navigate · Esc to cancel\nuser@host:~$')).toBeNull();
-    expect(linesAboveKeyHint(fixture('idle-80x24.txt'))).toBeNull();
+    expect(splitAtKeyHint('hello\nEnter to select · ↑/↓ to navigate · Esc to cancel\nuser@host:~$')).toBeNull();
+    expect(splitAtKeyHint(fixture('idle-80x24.txt'))).toBeNull();
   });
 });

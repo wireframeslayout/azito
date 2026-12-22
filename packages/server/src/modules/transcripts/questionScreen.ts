@@ -106,17 +106,17 @@ export function classifyQuestionScreen(output: string): PickerVerdict {
 }
 
 /**
- * The screen's lines above the key hint that ends it (blank lines kept, the hint's own lines left out), or null when the screen does not
+ * The screen split at the key hint that ends it: the lines above it (blank lines kept) and the hint's own lines, or null when the screen does not
  * end with the whole hint. The hint is the shortest run of the last non-blank lines that reads as the whole hint once wraps are folded, so
  * a picker's own text is never taken for part of it.
  */
-export function linesAboveKeyHint(output: string): string[] | null {
+export function splitAtKeyHint(output: string): { above: string[]; hint: string[] } | null {
   const lines = stripAnsi(output).split('\n').map((line) => line.replace(/\s+$/, ''));
   const filledIndexes = lines.flatMap((line, index) => (line.trim() === '' ? [] : [index]));
   for (let count = 1; count <= WRAPPED_HINT_LOOKBACK_LINES && count <= filledIndexes.length; count += 1) {
-    const hintLines = filledIndexes.slice(-count).map((index) => lines[index]);
-    const text = flatten(hintLines);
-    if (hasFullHint(text)) return endsWithFullHint(text) ? lines.slice(0, filledIndexes[filledIndexes.length - count]) : null;
+    const hintStart = filledIndexes[filledIndexes.length - count];
+    const text = flatten(filledIndexes.slice(-count).map((index) => lines[index]));
+    if (hasFullHint(text)) return endsWithFullHint(text) ? { above: lines.slice(0, hintStart), hint: lines.slice(hintStart, filledIndexes[filledIndexes.length - 1] + 1) } : null;
   }
   return null;
 }

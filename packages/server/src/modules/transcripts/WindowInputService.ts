@@ -12,32 +12,29 @@ import { getAgentTranscriptProfile, type InterruptKey } from './sources/profiles
 import { isBareShellCommand } from '../../shared/os/shellCommands';
 import { SCREEN_CAPTURE_LINES, tuiAgentKindOfWorkerType } from '../tasks/execution/runtime/workerScreen';
 import { classifyQuestionScreen } from './questionScreen';
-import { pickerShowsQuestion, readQuestionPicker, type PickerReading } from './pickerReader';
-import type { InteractionContent } from '../notifications/interactionContent';
+import { readQuestionPicker } from './pickerReader';
+import type { ScreenProbe } from '../notifications/InteractionMonitor';
+import type { PickerScreen } from '../notifications/pickerScreen';
 
 // ─── Types ───
 
 export type WindowInputResult = 'ok' | 'window_not_found' | 'pane_not_found' | ChatInputRejection;
 export type WindowSignalResult = 'ok' | 'window_not_found' | 'pane_not_found';
 /**
- * `verifyQuestionScreen` の結果。`question_screen`: ペインはいま、その質問（ハブが持つ質問の内容に合うもの）のピッカーを出している。
- * `not_question_screen`: 出していない（エージェントが終わった・別の画面と確かに言える）。`question_screen_mismatch`: 質問のピッカーを出しているが、
- * 別の質問のもの（質問文・選択肢が合わない）。`screen_unavailable`: 画面を読めない・読んでも確かに言えない（案内が欠けているなど）・
- * 読んで確かめられない種類のペイン（安全側で送らず、質問は閉じない）。
+ * `verifyAnswerScreen` の結果。`ok`: ペインはいま、送り手が見ていたものと同じ（指紋が一致する）ピッカーを出していて、番号はその選択肢の範囲内にある。
+ * `changed`: ピッカーは出しているが、別のもの（指紋が違う・1 問の単一選択の形でない）。`screen` は読み直したその内容で、送り手が表示を差し替えるのに使う。
+ * `option_out_of_range`: 同じピッカーだが、番号がその選択肢の範囲外。`not_question_screen`: ピッカーを出していない（エージェントが終わった・別の画面と確かに言える）。
+ * `screen_unavailable`: 画面を読めない・読んでも確かに言えない（案内が欠けているなど）・読んで確かめられない種類のペイン（安全側で送らず、質問は閉じない）。
  */
-export type QuestionScreenResult = 'question_screen' | 'not_question_screen' | 'question_screen_mismatch' | 'screen_unavailable' | 'window_not_found' | 'pane_not_found';
+export type AnswerScreenResult =
+  | { kind: 'ok' }
+  | { kind: 'changed'; screen: PickerScreen }
+  | { kind: 'option_out_of_range' | 'not_question_screen' | 'screen_unavailable' | 'window_not_found' | 'pane_not_found' };
 /**
- * `findQuestionPicker` の結果。`picker`: いずれかのペインが、候補のどれかの質問のピッカーを出している。`matchIndex` は合った候補（合ったのがただ 1 つのときだけ返す）、
- * `paneIndex` はそのペイン — 窓にペインが 1 つと確かめられるときだけ分かり、複数あるときは null（どのペインか決めない）。`absent`: 候補のピッカーを出している
- * ペインは確かめられなかった（どの候補にも合わない、または 2 つ以上の候補・ペインに合って決められない）。
+ * `findPickerScreen` の結果。`screen`: 窓のペインのうちちょうど 1 つが、読み取れるピッカーを出している。`paneIndex` はそのペイン — 窓にペインが 1 つと確かめられる
+ * ときだけ分かり、複数あるときは null（どのペインか決めない）。`absent`: ピッカーを出しているペインが無い・読めない・2 つ以上ある。
  */
-export type QuestionPickerLookup = { kind: 'picker'; matchIndex: number; paneIndex: number | null } | { kind: 'absent' };
-/**
- * `probeQuestionScreen` の結果。`shown`: いずれかのペインが、その質問のピッカーを出している。`gone`: 窓のすべてのペインを調べ、どれも確かに
- * ピッカーを出していない（別の画面になった、シェルに戻ったなど）。`ended`: すべてのペインを調べ、どれも前面が素のシェル（エージェントが終わった）。
- * `unknown`: それ以外（画面を読めない、別の質問のピッカー、構造を読めない、調べていないペインがある、など）。
- */
-export type QuestionScreenProbe = 'shown' | 'gone' | 'ended' | 'unknown';
+export type PickerScreenLookup = { kind: 'screen'; screen: PickerScreen; paneIndex: number | null } | { kind: 'absent' };
 /** `resolvePaneIndex` の結果。解決できた場合はそのペインの tmux ペイン index。 */
 export type PaneIndexResult = number | 'window_not_found' | 'pane_not_found';
 
@@ -54,7 +51,7 @@ const MAX_PICKER_LOOKUP_PANES = 8;
 interface PaneScreen {
   pane: { paneIndex: number };
   kind: 'picker' | 'shell' | 'not_picker' | 'unreadable';
-  reading: PickerReading | null;
+  reading: PickerScreen | null;
 }
 
 // ─── Helpers ───
@@ -121,58 +118,58 @@ export class WindowInputService {
   }
 
   /**
-   * 数字キーを送る直前の確認: そのペインはいま、`content`（ハブが持つ質問の内容）の AskUserQuestion ピッカーを出しているか。ピッカーが開いたまま
-   * エージェントが Stop を出さずに終わると質問の状態だけが残り、数字がペインのシェルなどに打たれるため、送出の都度画面で確かめる。
-   * ピッカーを出していても別の質問のもの（同じメッセージで続けて呼ばれた次の質問、前の会話の放棄された呼び出しなど）なら
-   * `question_screen_mismatch` で、番号は送らない。前面のコマンドが素のシェルなら質問の画面ではない。前面のコマンドが不明（Windows の
-   * misao など、取れないのが普通のホスト）でも、それを理由には止めず画面の判定で決める。画面を読めない、画面が「ピッカーである」とも
-   * 「確かに違う」とも言えない、または Claude 以外のペインは確かめられないので `screen_unavailable`（送らない）。
+   * 数字キーを送る直前の確認: そのペインはいま、送り手が見ていたもの（`fingerprint`）と同じピッカーを出しているか。ピッカーが開いたままエージェントが Stop を出さずに
+   * 終わると質問の状態だけが残り、数字がペインのシェルなどに打たれるため、送出の都度画面で確かめる。ハブが持つ質問の内容とは比べない: 番号は画面から読んだものなので、
+   * 画面が送り手の見ていたものと同じなら、番号が指す選択肢も同じ。画面が違えば（別の質問・選択肢の文・数・幅の違い）`changed` で、番号は送らない。
+   * 前面のコマンドが素のシェルなら質問の画面ではない。前面のコマンドが不明（Windows の misao など、取れないのが普通のホスト）でも、それを理由には止めず画面の
+   * 判定で決める。画面を読めない、画面が「ピッカーである」とも「確かに違う」とも言えない、または Claude 以外のペインは確かめられないので `screen_unavailable`（送らない）。
    *
    * 確認と送出の間に待ちを置かないよう、ペイン一覧の取得と copy-mode の解除は画面を読む前に済ませる（読んだ画面が送出時のペインの状態になる）。
-   * 送出は `sendAnswerKey`（待ちなし）。
+   * 送出は `sendAnswerKey`（待ちなし）。確かめてから番号が打たれるまでの間に画面が変わる競合は残る。
    */
-  async verifyQuestionScreen(windowId: number, handle: PaneHandle, content: InteractionContent): Promise<QuestionScreenResult> {
+  async verifyAnswerScreen(windowId: number, handle: PaneHandle, fingerprint: string, optionNumber: number): Promise<AnswerScreenResult> {
     const target = this.resolveWindowServer(windowId);
-    if (target === 'window_not_found') return target;
+    if (target === 'window_not_found') return { kind: target };
     const { window, server } = target;
     const driver = this.muxDriverRegistry.resolve(server);
-    if (!(await this.paneBelongsToWindow(driver, server, window, handle))) return 'pane_not_found';
+    if (!(await this.paneBelongsToWindow(driver, server, window, handle))) return { kind: 'pane_not_found' };
 
     await this.preparePaneForInput(server, handle);
     const screen = await this.readPickerScreen(driver, server, handle, this.lazyWorkerType(driver, server, window));
-    if (screen.kind !== 'picker') return screen.kind === 'not_picker' || screen.kind === 'shell' ? 'not_question_screen' : 'screen_unavailable';
+    if (screen.kind !== 'picker') return { kind: screen.kind === 'not_picker' || screen.kind === 'shell' ? 'not_question_screen' : 'screen_unavailable' };
     const reading = readQuestionPicker(screen.text);
-    if (!reading) return 'screen_unavailable';
-    return pickerShowsQuestion(reading, content) ? 'question_screen' : 'question_screen_mismatch';
+    if (!reading) return { kind: 'screen_unavailable' };
+    if (reading.fingerprint !== fingerprint || reading.shape !== 'single_select') return { kind: 'changed', screen: reading };
+    return optionNumber >= 1 && optionNumber <= reading.options.length ? { kind: 'ok' } : { kind: 'option_out_of_range' };
   }
 
   /**
-   * 会話ファイルに未回答の質問が残っているとき、窓のどこかにまだ、その質問（`candidates` のどれか）のピッカーが出ているかを画面で確かめる
-   * （ハブの再起動や合図の取りこぼしのあとに質問を復元するときの、放棄された質問・別の質問を出さないための確認）。ピッカーの構造を読み、
-   * 質問文・選択肢が完全に一致する候補だけを数える。合う候補がちょうど 1 つでなければ（どれにも合わない、同じ内容の候補が 2 つ以上ある）
-   * 「どれか分からない」ので拾わない。ペインが 1 つの窓ではそのペインの番号を返し、複数ペインの窓では「ピッカーがある」ことだけを返す
-   * （どのペインかは決めない）。調べるだけで、ペインの状態は変えない。
+   * 会話ファイルに未回答の質問が残っているとき、窓のどこかにピッカーが出ているかを画面で確かめる（ハブの再起動や合図の取りこぼしのあとに質問を復元するときの、
+   * 放棄された質問を出さないための確認）。ピッカーを読めたペインがちょうど 1 つのときだけ、その内容を返す。ペインが 1 つの窓ではそのペインの番号を返し、
+   * 複数ペインの窓では「ピッカーがある」ことだけを返す（どのペインかは決めない）。調べるだけで、ペインの状態は変えない。
    */
-  async findQuestionPicker(windowId: number, candidates: InteractionContent[]): Promise<QuestionPickerLookup | 'window_not_found'> {
+  async findPickerScreen(windowId: number): Promise<PickerScreenLookup | 'window_not_found'> {
     const scanned = await this.readWindowPickers(windowId, null);
     if (scanned === 'window_not_found') return scanned;
-    const hits = scanned.screens.flatMap(({ reading }) => (reading ? candidates.flatMap((candidate, index) => (pickerShowsQuestion(reading, candidate) ? [index] : [])) : []));
-    const matched = [...new Set(hits)];
-    if (matched.length !== 1) return { kind: 'absent' };
-    return { kind: 'picker', matchIndex: matched[0], paneIndex: scanned.screens.length === 1 ? scanned.screens[0].pane.paneIndex : null };
+    const shown = scanned.screens.filter(({ reading }) => reading !== null);
+    if (shown.length !== 1 || shown[0].reading === null) return { kind: 'absent' };
+    return { kind: 'screen', screen: shown[0].reading, paneIndex: scanned.screens.length === 1 ? shown[0].pane.paneIndex : null };
   }
 
   /**
-   * ハブが持つ質問 `content` のピッカーがいま窓に出ているかを画面で確かめる（質問を持ったまま、エージェントが終わったことを送る前に知るための確認）。
-   * `paneIndex` は質問の出たペインで、分かっていれば先に調べる。調べるだけで、ペインの状態は変えない。`gone` / `ended` は、窓のすべてのペインを調べたときだけ。
+   * 質問を持っている窓の画面を確かめる（定期の確認）。`paneIndex` は質問の出たペイン（分かっていれば、そのペインのピッカーだけを読み取りとして扱い、先に調べる）。
+   * `shown`: そのペインのピッカーを読めた（読んだ内容つき）。`gone` / `ended` は、窓のすべてのペインを調べたときだけ。`unreadable`: ピッカーは出ているが読めない
+   * （構造が合わない・別のペインのものだけ）。`unknown`: それ以外（画面を読めない、調べていないペインがある、など）。調べるだけで、ペインの状態は変えない。
    */
-  async probeQuestionScreen(windowId: number, content: InteractionContent, paneIndex: number | null): Promise<QuestionScreenProbe | 'window_not_found'> {
+  async probeQuestionScreen(windowId: number, paneIndex: number | null): Promise<ScreenProbe | 'window_not_found'> {
     const scanned = await this.readWindowPickers(windowId, paneIndex);
     if (scanned === 'window_not_found') return scanned;
-    if (scanned.screens.some(({ reading }) => reading !== null && pickerShowsQuestion(reading, content))) return 'shown';
-    if (!scanned.complete || scanned.screens.length === 0) return 'unknown';
-    if (scanned.screens.every(({ kind }) => kind === 'shell')) return 'ended';
-    return scanned.screens.every(({ kind }) => kind === 'shell' || kind === 'not_picker') ? 'gone' : 'unknown';
+    const own = scanned.screens.find(({ pane, reading }) => reading !== null && (paneIndex === null || pane.paneIndex === paneIndex));
+    if (own?.reading) return { kind: 'shown', screen: own.reading };
+    if (!scanned.complete || scanned.screens.length === 0) return { kind: 'unknown' };
+    if (scanned.screens.every(({ kind }) => kind === 'shell')) return { kind: 'ended' };
+    if (scanned.screens.every(({ kind }) => kind === 'shell' || kind === 'not_picker')) return { kind: 'gone' };
+    return { kind: scanned.screens.some(({ kind }) => kind === 'picker') ? 'unreadable' : 'unknown' };
   }
 
   /**
@@ -196,7 +193,7 @@ export class WindowInputService {
   }
 
   /**
-   * 質問への回答の数字キーをペインへ送る。ペインが窓に属すこと・copy-mode の解除・画面の確認は `verifyQuestionScreen` が直前に済ませているので、
+   * 質問への回答の数字キーをペインへ送る。ペインが窓に属すこと・copy-mode の解除・画面の確認は `verifyAnswerScreen` が直前に済ませているので、
    * ここでは何も待たずに送る（確認と送出の間を広げない）。
    */
   async sendAnswerKey(windowId: number, handle: PaneHandle, key: AnswerKey): Promise<'ok' | 'window_not_found'> {
