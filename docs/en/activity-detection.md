@@ -454,19 +454,26 @@ PermissionRequest hook (azito-question.sh)
    v                                 v
 POST /api/webhooks/agent-interaction  ->  InteractionMonitor opens the pending state
    |
-   +--> with text, answerable shape:   an answer card (tap an option)
+   +--> with text, answerable shape:   an answer card (choose an option, then press Send)
    +--> with text, other shapes:        a question card (everything shown + an "open terminal" button)
    +--> without text:                   the "waiting for an answer" banner (with the reason when known)
    |
    |  (meanwhile Tier 2's screen rules classify the same pane as blocked, so the activity
    |   display stays running-as-blocked and no completed transition is emitted)
    v
-Option tap -> POST /api/transcripts/window-signal { action: 'answer', openedAt, paneId }
-   |  If the generation / pane / question-shape checks pass (consumePendingAnswer),
-   |  a single digit key is sent; otherwise 409 and nothing is sent (pending is kept)
+Choose an option (changeable, nothing sent yet) -> the Send button
+   -> POST /api/transcripts/window-signal { action: 'answer', openedAt, paneId }
+   |  generation / pane / question-shape checks (isAnswerClaimable), then a look at the pane's screen:
+   |  is the picker still there? (verifyQuestionScreen), then the question is claimed
+   |  (claimPendingAnswer) and a single digit key is sent. If any step fails nothing is sent:
+   |  a failed check is 409; a screen that is not the picker closes the question and is 409;
+   |  a screen that cannot be read is 503
    v
 The sent card lingers on screen (spinner); if the screen has not moved on after 20 s it says it
-   |  cannot confirm and points to the terminal
+   |  cannot confirm and points to the terminal. Its progress (the question sent, the answer chosen,
+   |  the confirmation deadline) is held outside the card (useAnswerSubmission in ConversationView)
+   |  from the moment sending starts, so a poll that reports the question gone before the response
+   |  arrives, and unmounts the card, does not lose it
    |  a new transcript record arrives and closes the pending state
    v
 Chat renders the canonical answered (✓ on the chosen option) / declined card
@@ -483,11 +490,11 @@ never appear under broader conditions than the banner.
 | Gate | Condition |
 |---|---|
 | Worker type | If the `workerType` profile's `interactionSignal` is `none` (e.g. codex), the monitor is not consulted at all and `pendingInteraction` is false |
-| Pending exists | `InteractionMonitor.isPending(windowId)` |
+| Pending exists | `InteractionMonitor.getPendingSnapshot(windowId)` (one read gives the generation, content, issue and why-not-answerable together) |
 | Session tail | `getSessionTailState(sessionId).state === 'in_progress'` (uses the tail scan of §6 -- this gate was silent for practically every session while the window was a fixed 16KB) |
 | Content present | If the signal carried validated `content`, `pendingQuestion` (all questions). Otherwise only `pendingInteraction` (the banner), plus `pendingContentIssue` (`too_large` / `invalid_shape` / `no_node`) when the reason is known |
-| Answerable shape | Returned by the server as `pendingQuestion.answerable` (`isDigitKeyAnswerable`, the same decision `consumePendingAnswer` applies): AskUserQuestion, exactly one question, `multiSelect: false`, 1-9 options, no option with a preview. Other shapes carry a `terminalOnlyReason` (`multiple_questions` / `multi_select` / `preview` / `option_count` / `not_ask_user_question`) and are shown in full with a pointer to the terminal |
-| After a failed send | The card stays, with the reason (question already closed: 409, or the request failed) in a `role="alert"`. No retry is offered; the user is pointed to the terminal |
+| Answerable shape | Returned by the server as `pendingQuestion.answerable` (`isDigitKeyAnswerable`, the same decision `claimPendingAnswer` applies): AskUserQuestion, exactly one question, `multiSelect: false`, 1-9 options, no option with a preview. Other shapes carry a `terminalOnlyReason` (`multiple_questions` / `multi_select` / `preview` / `option_count` / `not_ask_user_question`) and are shown in full with a pointer to the terminal |
+| After a failed send | The card stays, with the reason (question already closed: 409; the terminal no longer showed the question: 409 `question_screen_gone`; the screen could not be read so nothing was sent: 503 `question_screen_unreadable`; or the request failed) in a `role="alert"`. No retry is offered; the user is pointed to the terminal |
 
 Note: when classifying the session tail, an unanswered AskUserQuestion `tool_use` record is kept (unlike the display path, which strips it). Stripping it made the preceding preface text look like the tail, yielding `terminal_final` and no question card. Once answered, the matching tool_result (an interaction) sits later in the tail, so nothing changes. Display (`readSession` / `readSessionBefore`) still strips the `tool_use`.
 
@@ -503,8 +510,10 @@ Note: when classifying the session tail, an unanswered AskUserQuestion `tool_use
 | Generation binding | The answer request carries `openedAt`, the generation id of the question that was on screen. It fails unless it equals the pending state's `openedAt`, so an answer to a stale card cannot leak into a newer question |
 | Pane binding | The pending state records the `paneIndex` the signal fired from. The client-supplied `paneId` is never trusted directly; it is resolved to a tmux pane index first and then matched. In a multi-pane window the pane the client names is not necessarily the one holding the picker, and a digit sent elsewhere would contaminate whatever prompt is running there |
 | Sendable keys | A single digit (`1`-`9`) matching the option order, and only for the answerable shape above. Multiple questions (tabs and a Submit step), multi select (toggles and a confirm) and previews (a digit only moves the cursor and Enter confirms, as read from the Claude Code 2.1.332 bundle) are not sent from the chat: this repository has no screen sample or spec to check a key sequence against, so they point to the terminal |
-| Atomic validation | Generation, pane and question shape are all validated in the same single step as the consumption (`consumePendingAnswer`); when it fails, the pending state is not cleared |
-| Closing the pending state | Never by the clock. (1) the chat answered it (`consumePendingAnswer`), (2) a newer transcript record arrived for the session (the answer's tool_result is one), (3) the agent in the same pane moved on (UserPromptSubmit / Stop / SessionStart activity hooks -> `releaseOnAgentProgress`; only the pane that asked is released), (4) the `windows` row disappeared (checked on read, and swept on every open signal so the map cannot grow), (5) a newer open signal for the same window replaces it, (6) a `cancel` signal (reserved, no caller yet). The state is in memory only. A hub restart loses it, and the banner / card stays away until the next open signal (the transcript still holds the unanswered tool_use; restoring from it is not implemented) |
+| Atomic validation | Generation, pane and question shape are all validated in the same single step as the claim (`claimPendingAnswer`); when it fails, the pending state is not cleared. A claim closes the question and returns a ticket: if the key then cannot be sent (the pane is gone, or sending throws) `restore()` puts the question back and the reason is returned, so a question is never closed when no key reached the pane |
+| Screen check before sending | Just before a digit key is sent, the pane's screen is read to confirm the AskUserQuestion picker is still showing (`WindowInputService.verifyQuestionScreen`; the test is the shared screen rule `blocked_form` narrowed in `questionScreen.ts` to: the picker's key hint `Enter to select · ... · Esc to cancel` is at the end of the screen and an option row is present; real samples are `packages/shared/src/__fixtures__/claude-2.1.263/blocked-ask-*`). A bare shell in the foreground is not the question screen. If it is not, the question is closed and 409 `question_screen_gone` is returned. If the screen or the foreground command cannot be read, or the pane is not Claude (it cannot be verified), the question is kept and 503 `question_screen_unreadable` is returned. Nothing is sent in either case. This stops a digit being typed into whatever runs in the pane after the agent ended without a Stop hook (kill, OOM, a dropped connection) while an answerable card was still showing |
+| Time of a signal | Every hook stamps its activity / interaction / question / session request with `occurredAtMs`, the moment it fired in epoch ms on that host's clock (bash: `date +%s%3N`, else perl, and the field is left out when neither works; the Node hook: `Date.now()`). Hooks post in the background, so a UserPromptSubmit that happened before a question can arrive after it. The server does not close a question for a progress signal whose `occurredAtMs` is **before** the question's open (equal times do close). Only hooks of the same host are compared, never the hub's clock. A signal or question from an older hook with no time closes / is closed as before. A contentless signal that joins an open question keeps that question's time. An invalid value (not an integer, negative) is logged and treated as no time |
+| Closing the pending state | Never by the clock. (1) the chat answered it (`claimPendingAnswer`), (2) a newer transcript record arrived for the session (the answer's tool_result is one), (3) the agent in the same pane moved on (UserPromptSubmit / Stop / SessionStart activity hooks -> `releaseOnAgentProgress`; only the pane that asked is released, and a signal that happened before the question opened does not release it ("Time of a signal" above). A misao SessionStart releases it too, including on the early-return path where `AgentActivityMonitor` holds the event, once the pane resolves), (4) the `windows` row disappeared (checked on read, and swept on every open signal so the map cannot grow), (5) a newer open signal for the same window replaces it, (6) a `cancel` signal (reserved, no caller yet), (7) the agent's pane fell back to a bare shell (when an agent is killed, runs out of memory or loses its connection no Stop arrives: `AgentActivityMonitor` looks at each window's foreground command on every pass and `app/wiring.ts` connects that to `InteractionMonitor.clear`; a pane whose foreground command is unknown, as on a Windows misao pane, is not taken as a shell). The state is in memory only. A hub restart loses it, and the banner / card stays away until the next open signal (the transcript still holds the unanswered tool_use; restoring from it is not implemented) |
 | Sibling window rows | Several `windows` rows can point at the same tmux target (a project-owned row and a task-owned row). One signal opens the pending state on every matching row, and closing is symmetric across all of them |
 | Content wins | A signal carrying the question text is never overwritten by a contentless one, regardless of arrival order (an answerable card never degrades to a banner) |
 | Content that cannot be carried | Never dropped silently. The hook sends the reason as `contentDropped` (`too_large`: over 262144 characters, `invalid_shape`: not an AskUserQuestion shape, `no_node`: the POSIX hook host has no node). The hub validates at the webhook boundary (the Zod schema in `interactionContent.ts`: 4 questions, 24 options per question, text length limits, `ASK_USER_QUESTION_MAX_QUESTIONS` and siblings): over a limit is `too_large`, a wrong shape `invalid_shape`, each logged with a `warn`. The signal itself is always accepted and the chat shows the banner with the reason |
@@ -524,7 +533,8 @@ Note: when classifying the session tail, an unanswered AskUserQuestion `tool_use
 
 `window-signal` validation returns 400 (`Invalid windowId` / `Invalid paneId` /
 `Invalid action` / `Invalid key` / `Invalid openedAt`), 404 (`Window not found` /
-`Pane not found`) and 409 (`No pending question for this request`).
+`Pane not found`), 409 (`No pending question for this request` / `question_screen_gone`) and
+503 (`question_screen_unreadable`).
 
 ## 11. Support per server type
 
