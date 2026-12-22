@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { useKeepFocus } from './useKeepFocus';
 import { useTranslation } from 'react-i18next';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import ContextMenu, { useContextMenu, type ContextMenuItem } from '../ContextMenu';
@@ -30,6 +31,7 @@ export function ViewerBar({ file, dirty = false, view, actions, menuItems = [], 
   const context = useContextMenu();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
+  const focus = useKeepFocus();
   const icon = fileIconFor(file.name);
   const fileItems: ContextMenuItem[] = [
     ...(mobile ? [{ label: t('explorer.download'), icon: <Icon name="download" size={16} />, onClick: file.download }] : []),
@@ -51,7 +53,7 @@ export function ViewerBar({ file, dirty = false, view, actions, menuItems = [], 
         <h2 className="viewer-name-text" title={file.tooltip}>{file.name}</h2>
         {dirty && <span className="viewer-dirty"><span className="viewer-dirty-dot" aria-hidden="true" /><span className={mobile ? 'sr-only' : undefined}>{t('viewer.unsaved')}</span></span>}
       </div>
-      <div className="viewer-bar-actions">
+      <div className="viewer-bar-actions" ref={focus.area} onFocus={focus.onFocus} onBlur={focus.onBlur}>
         {!mobile && view && <SegmentedToggle options={view.options} value={view.value} onChange={view.onChange} ariaLabel={view.label} />}
         {actions}
         {!mobile && <ToolbarButton icon="download" label={t('explorer.download')} onClick={file.download} />}

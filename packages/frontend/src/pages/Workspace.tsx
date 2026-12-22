@@ -1054,7 +1054,7 @@ function WorkspaceInner() {
 
   const buildTabItem = useCallback((tab: PersistedTab): TabItem => {
     const iconName: IconName | null = tab.type === 'terminal' ? 'terminal'
-      : tab.type === 'file' ? 'files'
+      : tab.type === 'file' ? fileIconFor(tab.label).icon
       : tab.type === 'unit' ? 'units'
       : tab.type === 'task' ? 'tasks'
       : tab.type === 'task-form' ? 'edit'
@@ -1065,12 +1065,12 @@ function WorkspaceInner() {
       : tab.type === 'project-tasks' ? 'tasks'
       : tab.type === 'server' ? 'servers'
       : tab.type === 'settings' ? 'settings'
-      : tab.type === 'storage-file' ? fileIconFor(tab.storageFileData?.originalName ?? tab.label).icon
+      : tab.type === 'storage-file' ? fileIconFor(tab.label).icon
       : tab.type === 'diff' ? 'kanban'
       : tab.type === 'browser' ? 'browser'
       : null;
     const icon = iconName
-      ? <span style={{ display: 'inline-flex', verticalAlign: '-2px', color: tab.type === 'storage-file' ? fileIconFor(tab.storageFileData?.originalName ?? tab.label).color : undefined }}><Icon name={iconName} size={14} /></span>
+      ? <span style={{ display: 'inline-flex', verticalAlign: '-2px', color: tab.type === 'file' || tab.type === 'storage-file' ? fileIconFor(tab.label).color : undefined }}><Icon name={iconName} size={14} /></span>
       : '•';
     const terminalInfo = tab.type === 'terminal' && tab.serverName && tab.target
       ? getTerminalTabLabel(tab.serverName, tab.target, tab.terminalRef, tab.id)

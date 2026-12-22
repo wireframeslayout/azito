@@ -146,3 +146,29 @@ it('restores the loaded table from the menu', async () => {
   await waitFor(() => expect(screen.getByLabelText('1, 1')).toHaveValue('a'));
   expect(screen.queryByRole('button', { name: 'office.save' })).toBeNull();
 });
+
+it('returns to a page that exists after restoring a table that had grown', async () => {
+  const rows = Array.from({ length: 100 }, (_, index) => `r${index + 1}`).join('\n');
+  const backend = { source: 'test', readBinary: async () => ({ bytes: new TextEncoder().encode(rows), version: 'v1' }), saveBinary: vi.fn() } as unknown as BinaryFilesBackend;
+  render(<CsvTableEditor backend={backend} path="a.csv" file={testViewerFile('a.csv')} />);
+  await screen.findByLabelText('1, 1');
+  fireEvent.click(screen.getByRole('button', { name: 'viewer.more' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'office.addRow' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'office.next' }));
+  expect(screen.getByLabelText('101, 1')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'viewer.more' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'editor.restore' }));
+  await waitFor(() => expect(screen.getByLabelText('1, 1')).toBeInTheDocument());
+});
+
+it('keeps the focus in the bar when saving removes the save button', async () => {
+  const saveBinary = vi.fn(async () => ({ kind: 'saved' as const, version: 'v2' }));
+  const backend = { source: 'test', readBinary: async () => ({ bytes: new TextEncoder().encode('a'), version: 'v1' }), saveBinary } as unknown as BinaryFilesBackend;
+  render(<CsvTableEditor backend={backend} path="a.csv" file={testViewerFile('a.csv')} />);
+  fireEvent.change(await screen.findByLabelText('1, 1'), { target: { value: 'b' } });
+  const button = await waitFor(() => { const save = screen.getByRole('button', { name: 'office.save' }); expect(save).toBeEnabled(); return save; });
+  button.focus();
+  fireEvent.click(button);
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'office.save' })).toBeNull());
+  expect(screen.getByRole('button', { name: 'viewer.more' })).toHaveFocus();
+});

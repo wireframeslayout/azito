@@ -47,7 +47,11 @@ export function useServerViewerFile(backend: FilesBackend, serverName: string, p
   const name = pathApi ? pathApi.basename(path) : baseName(path);
   const location = pathApi ? pathApi.dirname(path) : parentOf(path);
   const download = useFileDownload(backend, path, name);
-  const stat = useCallback(() => statFromList(backend, location, (_, itemName) => itemName === name), [backend, location, name]);
+  // Asked directly: the backend's listing leaves dot files out.
+  const stat = useCallback(async (): Promise<FileStat> => {
+    const entries = await api<Array<{ name: string; size?: number }>>(`/servers/${encodeURIComponent(serverName)}/files?path=${encodeURIComponent(location)}&showHidden=true`);
+    return { size: entries.find((entry) => entry.name === name)?.size };
+  }, [serverName, location, name]);
   const openInEditor = async (editor: 'vscode' | 'zed') => {
     try {
       const result = await api<{ uri?: string }>(`/servers/${encodeURIComponent(serverName)}/editor-uri?path=${encodeURIComponent(path)}&editor=${editor}`);

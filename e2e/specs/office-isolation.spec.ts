@@ -74,16 +74,29 @@ test('XLSX save retains numbers, formulas and other sheets', async ({ app, harne
   await app.setViewportSize({ width: 1280, height: 800 });
   // Nothing is lost by editing this workbook (no drawings, charts or pivot tables): no confirmation.
   await app.getByRole('button', { name: '編集', exact: true }).click();
-  const contrast = await app.locator('.fortune-toolbar').evaluate((element) => {
+  const contrasts = await app.locator('.fortune-toolbar, .fortune-fx-editor, .fortune-fx-icon, .luckysheet-sheet-area').evaluateAll((elements) => elements.map((element) => {
     const style = getComputedStyle(element);
+    // Computed colours can be `color(srgb ...)`: let a canvas turn them into bytes.
+    const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
     const luminance = (color: string) => {
-      const values = color.match(/[\d.]+/g)!.slice(0, 3).map(Number).map((value) => { const s = value / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
+      context.clearRect(0, 0, 1, 1);
+      context.fillStyle = color;
+      context.fillRect(0, 0, 1, 1);
+      const values = Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3)).map((value) => { const s = value / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
       return values[0] * 0.2126 + values[1] * 0.7152 + values[2] * 0.0722;
     };
-    const a = luminance(style.color), b = luminance(style.backgroundColor);
+    let owner: Element = element;
+    while (owner.parentElement && /^(transparent|rgba\(0, 0, 0, 0\))$/.test(getComputedStyle(owner).backgroundColor)) owner = owner.parentElement;
+    const a = luminance(style.color), b = luminance(getComputedStyle(owner).backgroundColor);
     return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-  });
-  expect(contrast).toBeGreaterThanOrEqual(4.5);
+  }));
+  expect(contrasts.length).toBeGreaterThanOrEqual(3);
+  expect(Math.min(...contrasts)).toBeGreaterThanOrEqual(4.5);
+  // The right-click menu of a cell takes the theme too.
+  await app.locator('.luckysheet-cell-sheettable').click({ button: 'right', position: { x: 500, y: 200 } });
+  const menuColor = await app.locator('.fortune-context-menu .luckysheet-cols-menuitem').first().evaluate((element) => getComputedStyle(element).color);
+  expect(menuColor).toBe('rgb(17, 17, 17)');
+  await app.mouse.click(1200, 700);
   await app.locator('.luckysheet-cell-sheettable').click({ position: { x: 220, y: 20 } });
   await app.keyboard.type('9');
   await app.keyboard.press('Enter');

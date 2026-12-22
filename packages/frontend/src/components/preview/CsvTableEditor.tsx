@@ -23,7 +23,7 @@ export function CsvTableEditor({ backend, path, file, onDirtyChange }: Props) {
   const context = useContextMenu();
   const document = useBinaryFileDocument(backend, path, onDirtyChange);
   const [mode, setMode] = useState<'table' | 'text'>('table');
-  const [page, setPage] = useState(0);
+  const [requestedPage, setPage] = useState(0);
   const [selected, setSelected] = useState({ row: 0, column: 0 });
   const [restoreCount, setRestoreCount] = useState(0);
   const { table, parseError, invalidUtf8, parsing, canSave, update, editText } = useCsvTable(document, path, restoreCount);
@@ -45,12 +45,18 @@ export function CsvTableEditor({ backend, path, file, onDirtyChange }: Props) {
 
   const columns = columnCount(table);
   const locked = table.truncated;
-  const removeRow = (row: number) => { void update(deleteRow(table, row)); setPage(0); };
+  // Rows and columns are not changed while the table lags behind the text: the edit of the text would be lost.
+  const fixed = locked || parsing || parseError;
+  const pages = Math.max(1, Math.ceil(table.rows.length / PAGE_SIZE));
+  // Restoring or deleting can leave fewer pages than the one shown.
+  const page = Math.min(requestedPage, pages - 1);
+  const cursor = { row: Math.min(selected.row, table.rows.length - 1), column: Math.min(selected.column, columns - 1) };
+  const removeRow = (row: number) => { void update(deleteRow(table, row)); };
   const structureItems = (row: number, column: number): ContextMenuItem[] => [
-    { label: t('office.addRow'), icon: <Icon name="plus" size={16} />, disabled: locked || table.rows.length >= MAX_ROWS, onClick: () => void update(addRow(table)) },
-    { label: t('office.addColumn'), icon: <Icon name="plus" size={16} />, disabled: locked || columns >= MAX_COLUMNS, onClick: () => void update(addColumn(table)) },
-    { label: t('office.deleteRow', { row: row + 1 }), icon: <Icon name="trash" size={16} />, danger: true, disabled: locked || table.rows.length <= 1, onClick: () => removeRow(row) },
-    { label: t('office.deleteColumn', { column: column + 1 }), icon: <Icon name="trash" size={16} />, danger: true, disabled: locked || columns <= 1, onClick: () => void update(deleteColumn(table, column)) },
+    { label: t('office.addRow'), icon: <Icon name="plus" size={16} />, disabled: fixed || table.rows.length >= MAX_ROWS, onClick: () => void update(addRow(table)) },
+    { label: t('office.addColumn'), icon: <Icon name="plus" size={16} />, disabled: fixed || columns >= MAX_COLUMNS, onClick: () => void update(addColumn(table)) },
+    { label: t('office.deleteRow', { row: row + 1 }), icon: <Icon name="trash" size={16} />, danger: true, disabled: fixed || table.rows.length <= 1, onClick: () => removeRow(row) },
+    { label: t('office.deleteColumn', { column: column + 1 }), icon: <Icon name="trash" size={16} />, danger: true, disabled: fixed || columns <= 1, onClick: () => void update(deleteColumn(table, column)) },
   ];
   const restore = async () => {
     if (!await confirm({ title: t('editor.restoreConfirm'), confirmLabel: t('editor.restore'), danger: true })) return;
@@ -59,8 +65,8 @@ export function CsvTableEditor({ backend, path, file, onDirtyChange }: Props) {
   const delimiterName = (value: CsvDocument['delimiter']) => value === '\t' ? t('office.tab') : value;
   const menuItems: ContextMenuItem[] = [
     { label: t('editor.restore'), icon: <Icon name="history" size={16} />, disabled: !document.dirty || document.saving || document.conflict !== undefined, onClick: () => void restore() },
-    ...structureItems(selected.row, selected.column),
-    ...DELIMITERS.map((delimiter) => ({ label: `${t('office.delimiter')}: ${delimiterName(delimiter)}`, selected: table.delimiter === delimiter, disabled: locked || parsing || parseError, onClick: () => { if (table.delimiter !== delimiter) void update({ ...table, delimiter }); } })),
+    ...structureItems(cursor.row, cursor.column),
+    ...DELIMITERS.map((delimiter) => ({ label: `${t('office.delimiter')}: ${delimiterName(delimiter)}`, selected: table.delimiter === delimiter, disabled: fixed, onClick: () => { if (table.delimiter !== delimiter) void update({ ...table, delimiter }); } })),
   ];
   const openCellMenu = (event: MouseEvent<HTMLInputElement>, row: number, column: number) => {
     event.preventDefault();
@@ -75,7 +81,6 @@ export function CsvTableEditor({ backend, path, file, onDirtyChange }: Props) {
     { label: t('viewer.info.encoding'), value: table.bom ? t('office.utf8Bom') : 'UTF-8' },
     { label: t('viewer.info.lines'), value: t('editor.lineCount', { count: table.rows.length }) },
   ];
-  const pages = Math.max(1, Math.ceil(table.rows.length / PAGE_SIZE));
 
   return (
     <ViewerFrame onKeyDown={onKeyDown} file={file} dirty={document.dirty} details={details} menuItems={menuItems}
