@@ -447,8 +447,8 @@ packages/
   text, no ID; `azito-question.sh` = PreToolUse hook (matcher `AskUserQuestion`), with the AskUserQuestion `tool_input` and the call's
   `tool_use_id` as `toolUseId`), which drive `InteractionMonitor` and the chat question card. A question is identified by that ID: the
   chat's answer carries it (409 `question_not_current` when it is not the current question), a `tool_result` with it in the transcript
-  (`getSessionTailState().askUserQuestions`) closes the question, and a question with no ID (an older hook) is shown but cannot be answered
-  from the chat. An unanswered question at the end of the transcript is taken up again after a hub restart (`transcripts/questionTranscriptSync.ts`). Full spec of the activity tiers, hook profile resolution (`AZITO_PREFIX`) and the question
+  (`getSessionTailState().askUserQuestions`, main conversation only, and only when the transcript is the window's current conversation) closes the question, and a question with no ID (an older hook) is shown but cannot be answered
+  from the chat. Before a digit is sent the pane's picker is matched with the question's text and options (`questionScreen.ts` `screenShowsQuestion`), so a number never goes to another question's picker. An unanswered question at the end of the transcript whose picker is on screen is taken up again after a hub restart (`transcripts/questionTranscriptSync.ts`). Full spec of the activity tiers, hook profile resolution (`AZITO_PREFIX`) and the question
   lifecycle: `docs/ja/activity-detection.md` (canonical) / `docs/en/activity-detection.md`
 
 ### Worker

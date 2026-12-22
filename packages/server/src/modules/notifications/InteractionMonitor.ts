@@ -60,11 +60,14 @@ export interface InteractionSignal {
   toolUseId?: string;
 }
 
-/** A question read back from the agent's transcript (an AskUserQuestion `tool_use` with no `tool_result` yet). */
+/** A question read back from the agent's transcript (an AskUserQuestion `tool_use` with no `tool_result` yet) that the caller matched with a picker on the window's screen. */
 export interface RecoveredQuestion {
   toolUseId: string;
   content: InteractionContent;
-  /** The pane that asked, when the caller could establish it (the window has one pane); null when it cannot be told, which keeps the question terminal-only. */
+  /**
+   * The pane that shows the picker, when the caller could establish it (the window has one pane); null when it cannot be told, which keeps the
+   * question terminal-only. It replaces the pane of a banner-only state it upgrades: a signal with no ID names no question, so its pane says nothing about this one.
+   */
   paneIndex: number | null;
 }
 
@@ -83,6 +86,12 @@ interface PendingState {
   toolUseId?: string;
   /** The hook's time of the signal that opened the question (see `InteractionSignal.occurredAtMs`); a progress signal older than it does not close the question. */
   occurredAtMs?: number;
+  /**
+   * Whether the pane has been seen showing this question's picker (the check before an answer matched the screen against the question, or the
+   * question was taken up from the transcript only because its picker was on screen). The PreToolUse hook fires before the picker is drawn,
+   * so until it is seen a screen that is not the picker only means "not yet": it does not show the question is over.
+   */
+  pickerSeen: boolean;
   /**
    * Every window ID resolved from the same signal (a project-owned window row
    * and a task-owned window row can both point at the same tmux target — same
@@ -177,7 +186,7 @@ function questionBlocker(state: PendingState, content: InteractionContent): Digi
  *   not close it: hooks post in the background, so it can arrive late
  * - the agent's pane fell back to a bare shell (the agent died without a Stop; `AgentActivityMonitor` notices,
  *   `app/wiring.ts` calls `clearUnlessSignaledSince` with the time the look was taken, so a question opened after it stays)
- * - the pane no longer shows the picker when an answer is sent (`closeIfCurrent`)
+ * - the pane no longer shows the picker, which had been seen, when an answer is sent (`closeIfPickerSeen`)
  * - the window disappearing from the `windows` table (checked on read, and swept on every open
  *   signal so the map cannot keep windows that no one reads again)
  * - a newer open signal for the same window that names another question (another ID), which replaces it. A signal without an ID never
@@ -237,6 +246,7 @@ export class InteractionMonitor {
       openedAt: kept?.openedAt ?? signal.timestamp,
       lastSignalAt: signal.timestamp,
       occurredAtMs: kept?.occurredAtMs ?? signal.occurredAtMs,
+      pickerSeen: kept?.pickerSeen ?? false,
       toolUseId: signal.toolUseId,
       siblingIds,
       paneIndex: signal.target.paneIndex,
@@ -249,7 +259,7 @@ export class InteractionMonitor {
    * A question the agent's transcript shows open (no `tool_result` yet) while the monitor knows none for the window, e.g. after a hub
    * restart or a lost signal. The caller has checked that the pane still shows the picker. A question already closed here (answered from
    * the chat, ended by a progress signal) is not brought back, and one the monitor has under another ID is left alone. A banner-only state
-   * (a signal with no ID) is upgraded in place: it keeps its pane and gains the ID and content. Returns whether a state was recorded.
+   * (a signal with no ID) is upgraded in place: it gains the ID, content and the pane the picker was found in. Returns whether a state was recorded.
    */
   recordRecoveredQuestion(windowId: number, recovered: RecoveredQuestion, now: number): boolean {
     if (this.recentlyClosed.has(recovered.toolUseId)) return false;
@@ -259,9 +269,10 @@ export class InteractionMonitor {
       openedAt: existing?.openedAt ?? now,
       lastSignalAt: now,
       occurredAtMs: existing?.occurredAtMs,
+      pickerSeen: true,
       toolUseId: recovered.toolUseId,
       siblingIds: existing?.siblingIds ?? [windowId],
-      paneIndex: existing?.paneIndex ?? recovered.paneIndex,
+      paneIndex: recovered.paneIndex,
       content: recovered.content,
       contentIssue: undefined,
     });
@@ -333,15 +344,26 @@ export class InteractionMonitor {
     return true;
   }
 
-  /**
-   * Close the question `claim` names because the pane no longer shows it (nothing was sent). A different question
-   * (another ID) or another pane is left alone. Returns whether it closed.
-   */
-  closeIfCurrent(windowId: number, claim: Pick<PendingAnswerClaim, 'toolUseId' | 'paneIndex'>): boolean {
+  /** Records that the pane was seen showing the picker of the question `claim` names. A different question or pane is left alone. Returns whether it was recorded. */
+  notePickerSeen(windowId: number, claim: Pick<PendingAnswerClaim, 'toolUseId' | 'paneIndex'>): boolean {
     const state = this.getValidState(windowId);
     if (!state || state.toolUseId !== claim.toolUseId || state.paneIndex !== claim.paneIndex) return false;
-    this.clear(windowId);
+    state.pickerSeen = true;
     return true;
+  }
+
+  /**
+   * The pane no longer shows the picker of the question `claim` names (nothing was sent): close it, but only once its picker has been seen.
+   * A question whose picker was never seen may simply not be drawn yet (the PreToolUse hook fires first), so it is kept and nothing is
+   * remembered as closed. `closed`: closed. `not_seen`: kept, the answer can be tried again. `not_current`: another question (ID) or pane,
+   * left alone.
+   */
+  closeIfPickerSeen(windowId: number, claim: Pick<PendingAnswerClaim, 'toolUseId' | 'paneIndex'>): 'closed' | 'not_seen' | 'not_current' {
+    const state = this.getValidState(windowId);
+    if (!state || state.toolUseId !== claim.toolUseId || state.paneIndex !== claim.paneIndex) return 'not_current';
+    if (!state.pickerSeen) return 'not_seen';
+    this.clear(windowId);
+    return 'closed';
   }
 
   /**

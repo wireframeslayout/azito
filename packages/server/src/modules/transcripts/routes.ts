@@ -7,7 +7,7 @@ import { AgentUnreachableError } from '../servers/transport/AgentUnreachableErro
 import { TranscriptAgentBadResponseError, TranscriptAgentOutdatedError } from './sources/AgentTranscriptSource';
 import type { TranscriptPaneService } from './TranscriptPaneService';
 import type { WindowSessionResolver } from './WindowSessionResolver';
-import type { AnswerKey, WindowInputService, WindowSignalResult } from './WindowInputService';
+import type { AnswerKey, WindowInputService } from './WindowInputService';
 import type { IWindowRepository, Window } from '../windows/Window';
 import type { InteractionMonitor } from '../notifications/InteractionMonitor';
 import { toolUseIdSchema, type DigitKeyBlocker, type InteractionContentIssue, type InteractionQuestion } from '../notifications/interactionContent';
@@ -174,7 +174,7 @@ async function handleReadSession(
   const known = interactionMonitor.getPendingSnapshot(windowId);
   const wantsRecovery = known?.toolUseId === undefined && deps.recoveryThrottle.tryAcquire(windowId, deps.now());
   const tailState = known || wantsRecovery ? await source.getSessionTailState(sessionId) : undefined;
-  const pending = tailState ? await syncQuestionWithTranscript(deps, windowId, tailState, known, wantsRecovery) : undefined;
+  const pending = tailState && window ? await syncQuestionWithTranscript(deps, window, sessionId, tailState, known, wantsRecovery) : undefined;
 
   let pendingInteraction = false;
   let pendingQuestion: { questions: InteractionQuestion[]; openedAt: number; toolUseId?: string; answerable: boolean; terminalOnlyReason?: DigitKeyBlocker } | undefined;
@@ -216,7 +216,19 @@ function paneHandleMatchesWindow(windowRepo: IWindowRepository, windowId: number
 const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fastify, opts, done) => {
   const { sources, sourceProvider, serverRepo, transcriptPaneService, windowSessionResolver, windowInputService, windowRepo, interactionMonitor } = opts;
   const parentSessions = new ParentSessionCache(PARENT_SESSION_TTLS);
-  const readDeps: ReadSessionDeps = { interactionMonitor, windowInputService, windowRepo, recoveryThrottle: new RecoveryThrottle(), now: Date.now };
+  const questionSessions = new ParentSessionCache(PARENT_SESSION_TTLS);
+  /** `sessionId` is the conversation the window is in now (the question of a window is judged only by its own conversation's transcript). An unresolved window is not. */
+  async function isWindowSession(window: Window, sessionId: string): Promise<boolean> {
+    let current = questionSessions.get(window);
+    if (current === undefined) {
+      const resolved = await windowSessionResolver.resolve(window);
+      if (!resolved.resolved) return false;
+      current = resolved.sessionId;
+      questionSessions.set(window, current);
+    }
+    return current === sessionId;
+  }
+  const readDeps: ReadSessionDeps = { interactionMonitor, windowInputService, windowRepo, recoveryThrottle: new RecoveryThrottle(), now: Date.now, isWindowSession };
 
   /**
    * 読み取りの対象にする会話ログ。windowId が指すウィンドウのサーバーのもの（リモートはエージェント上）。
@@ -368,28 +380,35 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
 
     const claim = { toolUseId, optionNumber: Number(key), paneIndex };
     if (!interactionMonitor.isAnswerClaimable(windowId, claim)) return reply.status(409).send({ error: 'question_not_current' });
+    // 同じ同期の区間で内容を取る（claimable = 内容のある、ID の一致した質問）。画面のピッカーがこの質問のものか照合するのに使う。
+    const content = interactionMonitor.getPendingSnapshot(windowId)?.content;
+    if (!content) return reply.status(409).send({ error: 'question_not_current' });
 
-    const screen = await windowInputService.verifyQuestionScreen(windowId, asPaneHandle(paneId));
+    const screen = await windowInputService.verifyQuestionScreen(windowId, asPaneHandle(paneId), content);
     if (screen === 'window_not_found') return reply.status(404).send({ error: 'Window not found' });
     if (screen === 'pane_not_found') return reply.status(404).send({ error: 'Pane not found' });
-    if (screen === 'screen_unavailable') return reply.status(503).send({ error: 'question_screen_unreadable' });
+    if (screen === 'screen_unavailable' || screen === 'question_screen_mismatch') return reply.status(503).send({ error: 'question_screen_unreadable' });
     if (screen === 'not_question_screen') {
-      interactionMonitor.closeIfCurrent(windowId, claim);
+      // ピッカーをまだ一度も見ていない質問は、まだ描かれていないだけかもしれない（フックはピッカーより先に届く）。閉じずに、送り直せる 503 を返す。
+      const closed = interactionMonitor.closeIfPickerSeen(windowId, claim);
+      if (closed === 'not_seen') return reply.status(503).send({ error: 'question_screen_unreadable' });
       return reply.status(409).send({ error: 'question_screen_gone' });
     }
+    interactionMonitor.notePickerSeen(windowId, claim);
 
     const ticket = interactionMonitor.claimPendingAnswer(windowId, claim);
     if (!ticket) return reply.status(409).send({ error: 'question_not_current' });
-    let result: WindowSignalResult;
+    let result: 'ok' | 'window_not_found';
     try {
-      result = await windowInputService.sendSignal(windowId, asPaneHandle(paneId), 'key', key);
+      result = await windowInputService.sendAnswerKey(windowId, asPaneHandle(paneId), key);
     } catch (err) {
       ticket.restore();
       throw err;
     }
-    if (result !== 'ok') ticket.restore();
-    if (result === 'window_not_found') return reply.status(404).send({ error: 'Window not found' });
-    if (result === 'pane_not_found') return reply.status(404).send({ error: 'Pane not found' });
+    if (result !== 'ok') {
+      ticket.restore();
+      return reply.status(404).send({ error: 'Window not found' });
+    }
     return { ok: true };
   }
 
@@ -409,11 +428,14 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
   // 飛べばそこで動いているプロンプトへ文字が混入する。質問の識別子・ペイン・質問の形の検証はすべて
   // 消費と同じ1ステップ（claimPendingAnswer）で行い、成立しなかった場合は pending を消さない。
   //
-  // 送る直前にペインの画面を読み、いまも質問のピッカーが出ていることを確かめる。エージェントが Stop を出さずに終わる
-  // （kill・OOM・切断）と質問の状態だけが残り、数字がペインのシェルなどに打たれるため。ピッカーでなければ質問を閉じて
-  // 409（question_screen_gone）、画面を読めなければ質問はそのままで 503（question_screen_unreadable）を返し、どちらも送らない。
-  // 受理したあとペインが見つからず送れなかったときは、質問を元に戻して 404 を返す（キーが届いていないのに閉じた扱いにしない）。
-  // サービス側は「キーを送る」だけの責務に留め、回答としての意味づけはこのルートに閉じる。
+  // 送る直前にペインの画面を読み、いまもこの質問（ハブが持つ質問文・選択肢に合うもの）のピッカーが出ていることを確かめる。エージェントが
+  // Stop を出さずに終わる（kill・OOM・切断）と質問の状態だけが残り、数字がペインのシェルなどに打たれるため。別の質問のピッカーが出て
+  // いるとき（同じメッセージで続けて呼ばれた次の質問など）も、その番号は別の質問の選択肢を選んでしまう。画面が確かにピッカーでなく、
+  // 一度はこの質問のピッカーを見ていれば、質問を閉じて 409（question_screen_gone）。画面を読めない・判断できない・別の質問のピッカー・
+  // まだ一度もピッカーを見ていない（フックはピッカーより先に届くので、まだ描かれていないだけかもしれない）ときは、質問はそのままで
+  // 503（question_screen_unreadable、送り直せる）を返し、どれも送らない。
+  // 送出で例外・窓の消失になったときは、質問を元に戻す（キーが届いていないのに閉じた扱いにしない）。
+  // サービス側は「画面を調べる」「キーを送る」だけの責務に留め、回答としての意味づけはこのルートに閉じる。
   fastify.post<{ Body: { windowId?: unknown; paneId?: unknown; action?: unknown; key?: unknown; toolUseId?: unknown } }>(
     '/api/transcripts/window-signal',
     async (request, reply) => {

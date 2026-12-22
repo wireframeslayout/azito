@@ -1198,17 +1198,17 @@ describe('ClaudeTranscriptSource', () => {
         writeSession(dir, 'proj-a', SID_A, [{ type: 'user', uuid: 'u1', message: { content: 'ask me' } }, ask('a1', 'toolu_OPEN')]);
         const result = await service.getSessionTailState(SID_A);
         expect(result.state).toBe('in_progress');
-        expect(result.askUserQuestions).toEqual({ answeredIds: [], open: { toolUseId: 'toolu_OPEN', input: { questions: [{ question: 'q-toolu_OPEN', options: [{ label: 'a' }, { label: 'b' }] }] } } });
+        expect(result.askUserQuestions).toEqual({ answeredIds: [], unanswered: [{ toolUseId: 'toolu_OPEN', input: { questions: [{ question: 'q-toolu_OPEN', options: [{ label: 'a' }, { label: 'b' }] }] } }] });
       });
 
       it('reports an answered call by its ID, and no open question', async () => {
         writeSession(dir, 'proj-a', SID_A, [ask('a1', 'toolu_ONE'), answer('r1', 'toolu_ONE')]);
-        expect((await service.getSessionTailState(SID_A)).askUserQuestions).toEqual({ answeredIds: ['toolu_ONE'], open: null });
+        expect((await service.getSessionTailState(SID_A)).askUserQuestions).toEqual({ answeredIds: ['toolu_ONE'], unanswered: [] });
       });
 
       it('tells which of two calls is answered, and still names the other as open', async () => {
         writeSession(dir, 'proj-a', SID_A, [ask('a1', 'toolu_ONE'), answer('r1', 'toolu_ONE'), ask('a2', 'toolu_TWO')]);
-        expect((await service.getSessionTailState(SID_A)).askUserQuestions).toMatchObject({ answeredIds: ['toolu_ONE'], open: { toolUseId: 'toolu_TWO' } });
+        expect((await service.getSessionTailState(SID_A)).askUserQuestions).toMatchObject({ answeredIds: ['toolu_ONE'], unanswered: [{ toolUseId: 'toolu_TWO' }] });
       });
 
       it('is not moved by bookkeeping lines (ai-title, mode, file history) written while the question is open', async () => {
@@ -1216,12 +1216,12 @@ describe('ClaudeTranscriptSource', () => {
           ask('a1', 'toolu_OPEN'),
           { type: 'ai-title', aiTitle: 'x' }, { type: 'mode', mode: 'default' }, { type: 'permission-mode', permissionMode: 'default' }, { type: 'file-history-snapshot', snapshot: {} },
         ]);
-        expect((await service.getSessionTailState(SID_A)).askUserQuestions).toMatchObject({ answeredIds: [], open: { toolUseId: 'toolu_OPEN' } });
+        expect((await service.getSessionTailState(SID_A)).askUserQuestions).toMatchObject({ answeredIds: [], unanswered: [{ toolUseId: 'toolu_OPEN' }] });
       });
 
-      it('ignores the tool_result of another tool', async () => {
+      it('reports the tool_result of another tool by its ID too (it is told apart by the ID the hub holds), and keeps the call open', async () => {
         writeSession(dir, 'proj-a', SID_A, [ask('a1', 'toolu_OPEN'), { type: 'user', uuid: 'r', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_BASH', content: 'ok' }] } }]);
-        expect((await service.getSessionTailState(SID_A)).askUserQuestions).toMatchObject({ open: { toolUseId: 'toolu_OPEN' } });
+        expect((await service.getSessionTailState(SID_A)).askUserQuestions).toMatchObject({ unanswered: [{ toolUseId: 'toolu_OPEN' }] });
       });
     });
 

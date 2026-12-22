@@ -1,10 +1,12 @@
 import { z } from 'zod';
-import type {
-  ReadSessionBeforeResult,
-  ReadSessionResult,
-  SessionSummary,
-  SessionTailState,
-  AskUserQuestionTail,
+import {
+  MAX_ANSWERED_IDS,
+  MAX_UNANSWERED_CALLS,
+  type ReadSessionBeforeResult,
+  type ReadSessionResult,
+  type SessionSummary,
+  type SessionTailState,
+  type AskUserQuestionTail,
 } from './TranscriptSource';
 
 // ハブ（AgentTranscriptSource）とエージェント（agent/transcriptRoutes.ts）の間の会話ログ API の取り決め。
@@ -96,14 +98,16 @@ export const readSessionBeforeResultSchema = z.object({
 }) satisfies z.ZodType<ReadSessionBeforeResult>;
 
 const askUserQuestionTailSchema = z.object({
-  answeredIds: z.array(z.string().max(200)).max(64),
-  open: z.object({ toolUseId: z.string().max(200), input: z.unknown() }).nullable(),
+  answeredIds: z.array(z.string().max(200)).max(MAX_ANSWERED_IDS),
+  unanswered: z.array(z.object({ toolUseId: z.string().max(200), input: z.unknown() })).max(MAX_UNANSWERED_CALLS),
 }) satisfies z.ZodType<AskUserQuestionTail>;
 
 export const sessionTailStateSchema = z.object({
   state: z.enum(['in_progress', 'terminal_interrupted', 'terminal_local', 'terminal_final', 'unknown']),
   lastEntryTimestampMs: epochMsSchema.nullable(),
-  askUserQuestions: askUserQuestionTailSchema.optional(),
+  // An agent older than the `unanswered` field reports another shape (`open`, the LAST call without a result, which cannot tell a question
+  // that is still waiting from an abandoned one): it parses to undefined, which the hub reads as "the tail does not say" (nothing is closed or recovered).
+  askUserQuestions: askUserQuestionTailSchema.optional().catch(undefined),
 }) satisfies z.ZodType<SessionTailState>;
 
 /** `GET .../sessions/:id/meta`。TranscriptReader の getSessionCwd / getSessionMtimeMs / getSessionCreatedMs を1往復にまとめたもの。 */

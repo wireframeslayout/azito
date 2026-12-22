@@ -9,13 +9,18 @@ import type { SessionTailState, TranscriptSource } from './sources/TranscriptSou
 import type { IWindowRepository, Window } from '../windows/Window';
 import type { IServerRepository, ServerConfig } from '../servers/Server';
 import type { SqliteTaskRepository } from '../tasks/SqliteTaskRepository';
-import type { WindowInputService } from './WindowInputService';
+import { WindowInputService } from './WindowInputService';
 import type { TranscriptPaneService } from './TranscriptPaneService';
 import type { WindowSessionResolver } from './WindowSessionResolver';
+import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
+import type { TransportFactory } from '../servers/transport/TransportFactory';
+import type { IMuxClient } from '../tmux/IMuxClient';
+import type { MuxPaneInfo } from '@azito/shared';
 
 /**
  * The question's identity end to end, with the real monitor behind both routes: the hook's body (webhook) -> the monitor -> the chat's
- * read (the route) -> the answer (the route) -> the transcript closing it. Only the host (panes, screens, the transcript file) is faked.
+ * read (the route) -> the answer (the route) -> the transcript closing it. The real `WindowInputService` reads the screens; only the host (panes,
+ * what they show, the transcript file) is faked.
  */
 const TOKEN = 'wh';
 const SID = '11111111-1111-1111-1111-111111111111';
@@ -28,23 +33,58 @@ const WINDOW: Window = {
 const HOOK_TARGET = { serverName: 'local', sessionName: 'azito', windowIndex: 1, windowName: 'agent-1', paneIndex: 1 };
 const questions = [{ question: 'どれ?', multiSelect: false, options: [{ label: 'はい' }, { label: 'いいえ' }] }];
 const content = { toolName: 'AskUserQuestion', questions };
+const otherQuestions = [{ question: '次は何をしますか?', multiSelect: false, options: [{ label: '実装' }, { label: '調査' }] }];
+const otherContent = { toolName: 'AskUserQuestion', questions: otherQuestions };
+
+/** A picker as Claude Code draws it (the shape of the captured fixtures): the rule above, the options, the rule before the last row, the key hint last. */
+function pickerScreen(items: typeof questions): string {
+  const rule = '─'.repeat(60);
+  const [{ question, options }] = items;
+  return ['❯ AskUserQuestion を使って質問してください。', rule, ' ☐ 質問', '', question, '', ...options.map((option, i) => `${i === 0 ? '❯' : ' '} ${i + 1}. ${option.label}`), `  ${options.length + 1}. Type something.`, rule, `  ${options.length + 2}. Chat about this`, '', 'Enter to select · ↑/↓ to navigate · Esc to cancel'].join('\n');
+}
+const IDLE_SCREEN = '──────────────\n❯\n──────────────\nbypass permissions on';
+const WORKING_SCREEN = '✻ Running hooks… (3s · esc to interrupt)\n\n──────────────\n❯\n──────────────\nbypass permissions on';
+const call = (toolUseId: string, input: { questions: typeof questions }) => ({ toolUseId, input });
 
 describe('a question\'s identity from the hook to the answer', () => {
   let app: FastifyInstance;
   let tail: SessionTailState;
-  let sendSignal: ReturnType<typeof vi.fn>;
   let monitor: InteractionMonitor;
+  /** What each pane of the window shows, by pane id; the keys that were sent, in order. */
+  let screens: Record<string, string>;
+  let keys: Array<{ paneId: string; key: string }>;
+  /** The conversation the window is in now. */
+  let currentSession: string;
 
-  async function start(): Promise<void> {
+  function pane(paneId: string, paneIndex: number): MuxPaneInfo {
+    return { paneId, sessionName: 'azito', windowIndex: 1, windowName: 'agent-1', paneIndex, currentPath: '/tmp', currentCommand: 'claude' } as MuxPaneInfo;
+  }
+
+  async function start(paneList: MuxPaneInfo[] = [pane(PANE, 1)]): Promise<void> {
+    screens = Object.fromEntries(paneList.map((p) => [p.paneId, pickerScreen(questions)]));
+    keys = [];
+    currentSession = SID;
     const windowRepo = { findAll: () => [WINDOW], findById: (id: number) => (id === WINDOW.id ? WINDOW : undefined) } as unknown as IWindowRepository;
     monitor = new InteractionMonitor(windowRepo);
-    sendSignal = vi.fn(async () => 'ok' as const);
+    const server = { name: 'local', type: 'local' } as unknown as ServerConfig;
+    const driver = {
+      caps: { copyMode: false },
+      listAllPanes: async () => paneList,
+      paneCommandByHandle: async () => 'claude',
+      panePidByHandle: async () => null,
+      captureScreen: async (_server: unknown, handle: string) => ({ code: 0, stderr: '', stdout: screens[handle] ?? '' }),
+      isPaneInModeByHandle: async () => false,
+      sendKeysToHandle: async (_server: unknown, handle: string, sent: string[]) => { for (const key of sent) keys.push({ paneId: handle, key }); },
+    } as unknown as IMuxClient;
+    const windowInputService = new WindowInputService(
+      windowRepo, { resolve: () => driver, resolveKind: () => driver } as unknown as MuxDriverRegistry,
+      { findByName: () => server } as unknown as IServerRepository, { getTransport: () => ({ listProcesses: async () => [] }) } as unknown as TransportFactory,
+    );
     const source = {
       agentType: 'claude', listSessions: async () => [], readSessionBefore: async () => null, getSessionCwd: async () => null,
       readSession: async () => ({ entries: [], nextOffset: 1, truncated: false, startOffset: 0, hasOlder: false }),
       getSessionTailState: async () => tail,
     } as unknown as TranscriptSource;
-    const server = { name: 'local', type: 'local' } as unknown as ServerConfig;
     app = Fastify();
     await app.register(webhookRoutes, {
       taskRepo: {} as unknown as SqliteTaskRepository, verifyToken: createTokenVerifier(TOKEN), resolveServerName: (n) => n,
@@ -54,12 +94,8 @@ describe('a question\'s identity from the hook to the answer', () => {
     await app.register(transcriptsRoutes, {
       sources: [source], sourceProvider: new HostTranscriptSourceProvider([source], { getAgentTransport: (): never => { throw new Error('none'); } }),
       serverRepo: { findByName: () => server } as unknown as IServerRepository, transcriptPaneService: {} as unknown as TranscriptPaneService,
-      windowSessionResolver: {} as unknown as WindowSessionResolver, windowRepo,
-      windowInputService: {
-        resolvePaneIndex: async () => 1, verifyQuestionScreen: async () => 'question_screen', sendSignal,
-        findQuestionPicker: async () => ({ kind: 'picker', paneIndex: 1 }),
-      } as unknown as WindowInputService,
-      interactionMonitor: monitor,
+      windowSessionResolver: { resolve: async () => ({ resolved: true, agentType: 'claude', sessionId: currentSession, paneId: PANE, agentDetected: true }) } as unknown as WindowSessionResolver,
+      windowRepo, windowInputService, interactionMonitor: monitor,
     });
     await app.ready();
   }
@@ -81,9 +117,9 @@ describe('a question\'s identity from the hook to the answer', () => {
     expect((await read()).pendingQuestion).toMatchObject({ toolUseId: 'toolu_A', answerable: true });
 
     expect((await answer('toolu_other')).statusCode).toBe(409);
-    expect(sendSignal).not.toHaveBeenCalled();
+    expect(keys).toEqual([]);
     expect((await answer('toolu_A')).statusCode).toBe(200);
-    expect(sendSignal).toHaveBeenCalledWith(7, PANE, 'key', '2');
+    expect(keys).toEqual([{ paneId: PANE, key: '2' }]);
     expect((await answer('toolu_A')).statusCode).toBe(409);
   });
 
@@ -94,7 +130,7 @@ describe('a question\'s identity from the hook to the answer', () => {
     await hook({ content: { ...content, questions: [{ ...questions[0], question: '次は?' }] }, toolUseId: 'toolu_B' });
     expect((await read()).pendingQuestion).toMatchObject({ toolUseId: 'toolu_B', questions: [{ question: '次は?' }] });
     expect((await answer('toolu_A')).statusCode).toBe(409);
-    expect(sendSignal).not.toHaveBeenCalled();
+    expect(keys).toEqual([]);
   });
 
   it('a signal with no content and no ID in between neither takes over nor ruins the question (the card keeps its ID)', async () => {
@@ -112,16 +148,16 @@ describe('a question\'s identity from the hook to the answer', () => {
     expect((await read()).pendingQuestion).toMatchObject({ answerable: false, terminalOnlyReason: 'unidentified' });
     expect((await read()).pendingQuestion).not.toHaveProperty('toolUseId');
     expect((await answer('toolu_A')).statusCode).toBe(409);
-    expect(sendSignal).not.toHaveBeenCalled();
+    expect(keys).toEqual([]);
   });
 
   it('a tool_result with its ID closes it', async () => {
-    tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: [], open: { toolUseId: 'toolu_A', input: { questions } } } };
+    tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: [], unanswered: [call('toolu_A', { questions })] } };
     await start();
     await hook({ content, toolUseId: 'toolu_A' });
     expect((await read()).pendingInteraction).toBe(true);
 
-    tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: ['toolu_A'], open: null } };
+    tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: ['toolu_A'], unanswered: [] } };
     const closed = await read();
     expect(closed.pendingInteraction).toBe(false);
     expect(closed.pendingQuestion).toBeUndefined();
@@ -129,10 +165,102 @@ describe('a question\'s identity from the hook to the answer', () => {
   });
 
   it('a hub that lost its memory takes the open question from the transcript, answerable by its ID', async () => {
-    tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: [], open: { toolUseId: 'toolu_R', input: { questions } } } };
+    tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: [], unanswered: [call('toolu_R', { questions })] } };
     await start();
     expect((await read()).pendingQuestion).toMatchObject({ toolUseId: 'toolu_R', answerable: true });
     expect((await answer('toolu_R', '1')).statusCode).toBe(200);
-    expect(sendSignal).toHaveBeenCalledWith(7, PANE, 'key', '1');
+    expect(keys).toEqual([{ paneId: PANE, key: '1' }]);
+  });
+
+  describe('the picker on screen is checked against the question, not just present', () => {
+    it('two questions asked in one message: the screen shows A, the hub (after a restart) takes up A, never B, and B\'s ID cannot answer it', async () => {
+      tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: [], unanswered: [call('toolu_B', { questions: otherQuestions }), call('toolu_A', { questions })] } };
+      await start();
+      expect((await read()).pendingQuestion).toMatchObject({ toolUseId: 'toolu_A', answerable: true, questions: [{ question: 'どれ?' }] });
+      expect((await answer('toolu_B')).statusCode).toBe(409);
+      expect((await answer('toolu_A')).statusCode).toBe(200);
+      expect(keys).toEqual([{ paneId: PANE, key: '2' }]);
+    });
+
+    it('does not close the question the screen shows because another one is also waiting after it', async () => {
+      tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: [], unanswered: [call('toolu_A', { questions }), call('toolu_B', { questions: otherQuestions })] } };
+      await start();
+      await hook({ content, toolUseId: 'toolu_A' });
+      expect((await read()).pendingQuestion).toMatchObject({ toolUseId: 'toolu_A', answerable: true });
+      expect((await read()).pendingQuestion).toMatchObject({ toolUseId: 'toolu_A', answerable: true });
+      expect((await answer('toolu_A', '1')).statusCode).toBe(200);
+      expect(keys).toEqual([{ paneId: PANE, key: '1' }]);
+    });
+
+    it('sends nothing when the picker on screen is another question\'s (the card of A while B is drawn), and keeps the card', async () => {
+      tail = { state: 'in_progress', lastEntryTimestampMs: null };
+      await start();
+      await hook({ content, toolUseId: 'toolu_A' });
+      screens[PANE] = pickerScreen(otherQuestions);
+      const res = await answer('toolu_A');
+      expect(res.statusCode).toBe(503);
+      expect(res.json()).toEqual({ error: 'question_screen_unreadable' });
+      expect(keys).toEqual([]);
+      expect((await read()).pendingQuestion).toMatchObject({ toolUseId: 'toolu_A' });
+    });
+
+    it('does not take up a question the agent abandoned while the screen shows another one', async () => {
+      tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: [], unanswered: [call('toolu_OLD', { questions: otherQuestions })] } };
+      await start();
+      const body = await read();
+      expect(body.pendingQuestion).toBeUndefined();
+      expect(body.pendingInteraction).toBe(false);
+    });
+  });
+
+  describe('a question answered before its picker is drawn (the PreToolUse hook fires first)', () => {
+    it('keeps the question and says to send again, then answers it once the picker is there', async () => {
+      tail = { state: 'in_progress', lastEntryTimestampMs: null };
+      await start();
+      await hook({ content, toolUseId: 'toolu_A' });
+      screens[PANE] = WORKING_SCREEN;
+      const early = await answer('toolu_A');
+      expect(early.statusCode).toBe(503);
+      expect(early.json()).toEqual({ error: 'question_screen_unreadable' });
+      expect(keys).toEqual([]);
+      expect((await read()).pendingQuestion).toMatchObject({ toolUseId: 'toolu_A', answerable: true });
+
+      screens[PANE] = pickerScreen(questions);
+      expect((await answer('toolu_A')).statusCode).toBe(200);
+      expect(keys).toEqual([{ paneId: PANE, key: '2' }]);
+    });
+
+    it('closes the question once its picker has been seen (here: it was taken up because the picker was on screen) and then is gone', async () => {
+      tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: [], unanswered: [call('toolu_A', { questions })] } };
+      await start();
+      expect((await read()).pendingQuestion).toMatchObject({ toolUseId: 'toolu_A', answerable: true });
+      screens[PANE] = IDLE_SCREEN;
+      const gone = await answer('toolu_A');
+      expect(gone.statusCode).toBe(409);
+      expect(gone.json()).toEqual({ error: 'question_screen_gone' });
+      expect((await read()).pendingQuestion).toBeUndefined();
+    });
+  });
+
+  describe('a window with several panes', () => {
+    it('does not let a question taken up from the transcript be answered, whichever pane an ID-less signal named', async () => {
+      tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: [], unanswered: [call('toolu_R', { questions })] } };
+      await start([pane(PANE, 1), pane('%4', 2)]);
+      await hook({});
+      const card = (await read()).pendingQuestion;
+      expect(card).toMatchObject({ toolUseId: 'toolu_R', answerable: false, terminalOnlyReason: 'pane_unknown' });
+      expect((await answer('toolu_R', '1')).statusCode).toBe(409);
+      expect(keys).toEqual([]);
+    });
+  });
+
+  describe('only the conversation the window is in', () => {
+    it('does not close a question, nor take one up, from the transcript of another conversation', async () => {
+      tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: ['toolu_A'], unanswered: [call('toolu_OLD', { questions: otherQuestions })] } };
+      await start();
+      await hook({ content, toolUseId: 'toolu_A' });
+      currentSession = '22222222-2222-2222-2222-222222222222';
+      expect((await read()).pendingQuestion).toMatchObject({ toolUseId: 'toolu_A' });
+    });
   });
 });

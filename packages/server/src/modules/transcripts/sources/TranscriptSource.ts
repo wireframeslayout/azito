@@ -231,15 +231,21 @@ export interface TranscriptReader {
 
 export type TailState = 'in_progress' | 'terminal_interrupted' | 'terminal_local' | 'terminal_final' | 'unknown';
 
+/** `AskUserQuestionTail.answeredIds` の上限（新しい方を残す。上限より古い回答は「分からない」= 質問を閉じない側に倒れる）。 */
+export const MAX_ANSWERED_IDS = 512;
+/** `AskUserQuestionTail.unanswered` の上限（新しい方を残す）。 */
+export const MAX_UNANSWERED_CALLS = 16;
+
 /**
- * 会話ファイル末尾（生の行）にある AskUserQuestion の呼び出し。質問の識別子は Claude Code の tool_use ID で、tool_use に付き、
- * 回答の tool_result が同じ ID（tool_use_id）を持つ。Claude のみ。窓より古い呼び出しは、開いているとも回答済みとも分からない。
+ * 会話ファイル末尾（生の行）にある AskUserQuestion の呼び出し（メインの会話の行だけ。サブエージェントの行は除く）。質問の識別子は
+ * Claude Code の tool_use ID で、tool_use に付き、回答の tool_result が同じ ID（tool_use_id）を持つ。Claude のみ。窓より古い呼び出しは、
+ * 開いているとも回答済みとも分からない。
  */
 export interface AskUserQuestionTail {
-  /** tool_result が窓の中にある呼び出しの ID。 */
+  /** 窓の中で見た tool_result の tool_use_id（どのツールのものも含む。呼び出しの行が窓の外でも回答の行だけで分かるようにするため）。新しい方から上限まで。 */
   answeredIds: string[];
-  /** tool_result が窓の中に無い最後の呼び出し（いま開いている質問、または放棄された質問）。入力は生の tool_input。 */
-  open: { toolUseId: string; input: unknown } | null;
+  /** tool_result が窓の中に無い AskUserQuestion の呼び出し。実行の順（先頭が先に実行され、いま答えを待っているもの）。放棄された呼び出しも含みうる。入力は生の tool_input。 */
+  unanswered: Array<{ toolUseId: string; input: unknown }>;
 }
 
 export interface SessionTailState {

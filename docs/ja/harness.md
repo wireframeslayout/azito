@@ -95,7 +95,7 @@ azt-mcp は、Claude Code から AZITO の REST API を MCP ツールとして�
 | `azito-question.sh`（Windows は `azito-hook.mjs question`） | **PreToolUse**（matcher `AskUserQuestion`） | 質問の内容と、呼び出しの ID（`tool_use_id`）を AZITO へ送る。ID は会話の記録の `tool_use` / `tool_result` と同じで、質問の特定と回答済みの判定に使う |
 | `azito-interaction.sh` | Notification | 「回答待ち」を送る（質問の内容も ID も無い）。チャットのバナーの材料 |
 
-質問のフックは、以前は PermissionRequest に登録していましたが、PermissionRequest の入力には `tool_use_id` が無いため PreToolUse に移りました。**フックの更新は、ハーネスの入れ直し（`setup.sh` の再実行、またはサーバー詳細の Install Harness）まで利用者の環境に入りません。** 入れ直しまでは古いフックが ID なしで質問を送り続け、チャットは質問の内容を表示するものの、チャットからは答えられません（端末で答える。違う質問へ答えを送ることはありません）。入れ直すと、PermissionRequest の古い登録は取り除かれます。このフックは標準出力に何も書かず、ツール呼び出しの許可や入力に影響しません。詳細は [activity-detection.md](activity-detection.md) の §10。
+質問のフックは、以前は PermissionRequest に登録していましたが、PermissionRequest の入力には `tool_use_id` が無いため PreToolUse に移りました。**フックの更新は、ハーネスの入れ直し（`setup.sh` の再実行、またはサーバー詳細の Install Harness）まで利用者の環境に入りません。** 入れ直しまでは古いフックが ID なしで質問を送り続け、チャットは質問の内容を表示します。ID が無い間は答えられません（端末で答える）。会話の記録の未回答の質問と、窓の画面のピッカー（質問文・選択肢）が合うと確かめられたときだけ、記録の ID で答えられるようになります（ペインが 1 つの窓のみ。合わなければ端末のままで、違う質問へ答えを送ることはありません）。入れ直すと、PermissionRequest の古い登録は取り除かれます。このフックは標準出力に何も書かず、ツール呼び出しの許可や入力に影響しません。詳細は [activity-detection.md](activity-detection.md) の §10。
 
 > **注意:** Webhook 通知を有効にするには、AZITO サーバーと hook の双方で同じ `AZITO_WEBHOOK_TOKEN` を共有する必要があります。
 

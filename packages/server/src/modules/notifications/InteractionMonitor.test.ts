@@ -558,18 +558,51 @@ describe('InteractionMonitor', () => {
     });
   });
 
-  describe('closeIfCurrent', () => {
+  describe('picker seen (the PreToolUse hook fires before the picker is drawn)', () => {
     const content = { toolName: 'AskUserQuestion', questions: [{ question: 'q', multiSelect: false, options: [{ label: 'a' }] }] };
+    const claim = { toolUseId: 'toolu_A', paneIndex: 1 };
 
-    it('その質問・そのペインなら閉じる', () => {
+    it('a question whose picker was never seen is not closed by a screen that is not the picker, and is not remembered as closed', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0, content, toolUseId: 'toolu_A' }));
-      expect(monitor.closeIfCurrent(1, { toolUseId: 'toolu_A', paneIndex: 1 })).toBe(true);
+      expect(monitor.closeIfPickerSeen(1, claim)).toBe('not_seen');
+      expect(monitor.getPendingSnapshot(1)).toBeDefined();
+      expect(monitor.getPendingSnapshot(1)?.toolUseId).toBe('toolu_A');
+    });
+
+    it('a question whose picker was seen is closed when the screen is no longer the picker', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0, content, toolUseId: 'toolu_A' }));
+      expect(monitor.notePickerSeen(1, claim)).toBe(true);
+      expect(monitor.closeIfPickerSeen(1, claim)).toBe('closed');
       expect(monitor.getPendingSnapshot(1)).toBeUndefined();
     });
 
-    it('待っている間に別の質問へ替わっていれば閉じない', () => {
+    it('the unseen question can be closed after all once the picker was seen', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0, content, toolUseId: 'toolu_A' }));
+      expect(monitor.closeIfPickerSeen(1, claim)).toBe('not_seen');
+      monitor.notePickerSeen(1, claim);
+      expect(monitor.closeIfPickerSeen(1, claim)).toBe('closed');
+    });
+
+    it('a reminder signal for the same question keeps what was seen, another question starts unseen', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0, content, toolUseId: 'toolu_A' }));
+      monitor.notePickerSeen(1, claim);
+      monitor.recordSignal(makeSignal({ timestamp: T0 + 1, content, toolUseId: 'toolu_A' }));
+      expect(monitor.closeIfPickerSeen(1, claim)).toBe('closed');
+      monitor.recordSignal(makeSignal({ timestamp: T0 + 2, content, toolUseId: 'toolu_A' }));
       monitor.recordSignal(makeSignal({ timestamp: T0 + 3, content, toolUseId: 'toolu_B' }));
-      expect(monitor.closeIfCurrent(1, { toolUseId: 'toolu_A', paneIndex: 1 })).toBe(false);
+      expect(monitor.closeIfPickerSeen(1, { toolUseId: 'toolu_B', paneIndex: 1 })).toBe('not_seen');
+    });
+
+    it('a question taken up from the transcript was found on screen, so it counts as seen', () => {
+      monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, paneIndex: 1 }, T0);
+      expect(monitor.closeIfPickerSeen(1, claim)).toBe('closed');
+    });
+
+    it('another question (ID) or another pane is left alone', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0 + 3, content, toolUseId: 'toolu_B' }));
+      expect(monitor.notePickerSeen(1, claim)).toBe(false);
+      expect(monitor.closeIfPickerSeen(1, claim)).toBe('not_current');
+      expect(monitor.closeIfPickerSeen(1, { toolUseId: 'toolu_B', paneIndex: 2 })).toBe('not_current');
       expect(monitor.getPendingSnapshot(1)).toBeDefined();
     });
   });
@@ -619,11 +652,19 @@ describe('InteractionMonitor', () => {
       expect(monitor.getPendingSnapshot(1)).toBeUndefined();
     });
 
-    it('ID の無いバナーだけの状態は、ペインを保ったまま ID と内容を得る', () => {
+    it('ID の無いバナーだけの状態は、ID と内容と、復元で得たペインを得る（バナーのペインは引き継がない）', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0 - 100, target: { windowId: 1, paneIndex: 2 } }));
+      monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, paneIndex: 3 }, T0);
+      expect(monitor.getPendingSnapshot(1)).toMatchObject({ toolUseId: 'toolu_A', blocker: null, openedAt: T0 - 100 });
+      expect(monitor.claimPendingAnswer(1, { toolUseId: 'toolu_A', optionNumber: 1, paneIndex: 2 })).toBeNull();
+      expect(monitor.claimPendingAnswer(1, { toolUseId: 'toolu_A', optionNumber: 1, paneIndex: 3 })).not.toBeNull();
+    });
+
+    it('複数ペインの窓（復元のペインが null）では、ID の無い合図のペインがあっても答えさせない', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0 - 100, target: { windowId: 1, paneIndex: 2 } }));
       monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, paneIndex: null }, T0);
-      expect(monitor.getPendingSnapshot(1)).toMatchObject({ toolUseId: 'toolu_A', blocker: null, openedAt: T0 - 100 });
-      expect(monitor.claimPendingAnswer(1, { toolUseId: 'toolu_A', optionNumber: 1, paneIndex: 2 })).not.toBeNull();
+      expect(monitor.getPendingSnapshot(1)?.blocker).toBe('pane_unknown');
+      expect(monitor.claimPendingAnswer(1, { toolUseId: 'toolu_A', optionNumber: 1, paneIndex: 2 })).toBeNull();
     });
 
     it('すでに ID のある質問があれば何もしない', () => {

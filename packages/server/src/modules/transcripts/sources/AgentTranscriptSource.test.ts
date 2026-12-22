@@ -141,6 +141,26 @@ describe('AgentTranscriptSource', () => {
       await expect(source.getSessionTailState(SID)).rejects.toBeInstanceOf(TranscriptAgentBadResponseError);
     });
 
+    describe('the tail\'s AskUserQuestion calls', () => {
+      const tailPath = `/api/transcripts/claude/sessions/${SID}/tail`;
+      const tailOf = (askUserQuestions?: unknown) => new AgentTranscriptSource('claude', 'srv', clientReturning({ [tailPath]: { status: 200, body: { state: 'in_progress', lastEntryTimestampMs: null, ...(askUserQuestions === undefined ? {} : { askUserQuestions }) } } })).getSessionTailState(SID);
+
+      it('passes the calls on, in order', async () => {
+        const calls = { answeredIds: ['toolu_1'], unanswered: [{ toolUseId: 'toolu_A', input: { questions: [] } }, { toolUseId: 'toolu_B', input: {} }] };
+        expect((await tailOf(calls)).askUserQuestions).toEqual(calls);
+      });
+
+      it('reads an older agent\'s tail (the last call only, as `open`) as not saying anything, so nothing is closed or taken up from it', async () => {
+        const tail = await tailOf({ answeredIds: [], open: { toolUseId: 'toolu_LAST', input: {} } });
+        expect(tail.askUserQuestions).toBeUndefined();
+        expect(tail.state).toBe('in_progress');
+      });
+
+      it('has no calls when the agent does not report them', async () => {
+        expect((await tailOf()).askUserQuestions).toBeUndefined();
+      });
+    });
+
     it('asks for the lightweight listing when only metadata is needed', async () => {
       const client = clientReturning({ '/api/transcripts/claude/sessions?metadata=1': { status: 200, body: { sessions: [{ ...summary, preview: '' }] } } });
       const sessions = await new AgentTranscriptSource('claude', 'srv', client).listSessions(undefined, { metadataOnly: true });

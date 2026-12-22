@@ -11,23 +11,26 @@ import { findAgentProcessTypes } from './agentProcessDetection';
 import { getAgentTranscriptProfile, type InterruptKey } from './sources/profiles';
 import { isBareShellCommand } from '../../shared/os/shellCommands';
 import { SCREEN_CAPTURE_LINES, tuiAgentKindOfWorkerType } from '../tasks/execution/runtime/workerScreen';
-import { classifyQuestionScreen } from './questionScreen';
+import { classifyQuestionScreen, screenShowsQuestion } from './questionScreen';
+import type { InteractionContent } from '../notifications/interactionContent';
 
 // ─── Types ───
 
 export type WindowInputResult = 'ok' | 'window_not_found' | 'pane_not_found' | ChatInputRejection;
 export type WindowSignalResult = 'ok' | 'window_not_found' | 'pane_not_found';
 /**
- * `verifyQuestionScreen` の結果。`question_screen`: ペインはいま質問のピッカーを出している。`not_question_screen`: 出していない
- * （エージェントが終わった・別の画面と確かに言える）。`screen_unavailable`: 画面を読めない・読んでも確かに言えない（案内が欠けているなど）・
+ * `verifyQuestionScreen` の結果。`question_screen`: ペインはいま、その質問（ハブが持つ質問の内容に合うもの）のピッカーを出している。
+ * `not_question_screen`: 出していない（エージェントが終わった・別の画面と確かに言える）。`question_screen_mismatch`: 質問のピッカーを出しているが、
+ * 別の質問のもの（質問文・選択肢が合わない）。`screen_unavailable`: 画面を読めない・読んでも確かに言えない（案内が欠けているなど）・
  * 読んで確かめられない種類のペイン（安全側で送らず、質問は閉じない）。
  */
-export type QuestionScreenResult = 'question_screen' | 'not_question_screen' | 'screen_unavailable' | 'window_not_found' | 'pane_not_found';
+export type QuestionScreenResult = 'question_screen' | 'not_question_screen' | 'question_screen_mismatch' | 'screen_unavailable' | 'window_not_found' | 'pane_not_found';
 /**
- * `findQuestionPicker` の結果。`picker`: いずれかのペインが質問のピッカーを出している。`paneIndex` はそのペイン — 窓にペインが 1 つと
- * 確かめられるときだけ分かり、複数あるときは null（どのペインか決めない）。`absent`: ピッカーを出しているペインは確かめられなかった。
+ * `findQuestionPicker` の結果。`picker`: いずれかのペインが、候補のどれかの質問のピッカーを出している。`matchIndex` は合った候補（先頭から数えて最初に合ったもの）、
+ * `paneIndex` はそのペイン — 窓にペインが 1 つと確かめられるときだけ分かり、複数あるときは null（どのペインか決めない）。`absent`: 候補のピッカーを出している
+ * ペインは確かめられなかった。
  */
-export type QuestionPickerLookup = { kind: 'picker'; paneIndex: number | null } | { kind: 'absent' };
+export type QuestionPickerLookup = { kind: 'picker'; matchIndex: number; paneIndex: number | null } | { kind: 'absent' };
 /** `resolvePaneIndex` の結果。解決できた場合はそのペインの tmux ペイン index。 */
 export type PaneIndexResult = number | 'window_not_found' | 'pane_not_found';
 
@@ -105,51 +108,78 @@ export class WindowInputService {
   }
 
   /**
-   * 数字キーを送る直前の確認: そのペインはいま AskUserQuestion のピッカーを出しているか。ピッカーが開いたまま
-   * エージェントが Stop を出さずに終わると質問の状態だけが残り、数字がペインのシェルなどに打たれるため、送出の都度
-   * 画面で確かめる。前面のコマンドが素のシェルなら質問の画面ではない。前面のコマンドが不明（Windows の misao など、
-   * 取れないのが普通のホスト）でも、それを理由には止めず画面の判定で決める。画面を読めない、画面が「ピッカーである」とも
+   * 数字キーを送る直前の確認: そのペインはいま、`content`（ハブが持つ質問の内容）の AskUserQuestion ピッカーを出しているか。ピッカーが開いたまま
+   * エージェントが Stop を出さずに終わると質問の状態だけが残り、数字がペインのシェルなどに打たれるため、送出の都度画面で確かめる。
+   * ピッカーを出していても別の質問のもの（同じメッセージで続けて呼ばれた次の質問、前の会話の放棄された呼び出しなど）なら
+   * `question_screen_mismatch` で、番号は送らない。前面のコマンドが素のシェルなら質問の画面ではない。前面のコマンドが不明（Windows の
+   * misao など、取れないのが普通のホスト）でも、それを理由には止めず画面の判定で決める。画面を読めない、画面が「ピッカーである」とも
    * 「確かに違う」とも言えない、または Claude 以外のペインは確かめられないので `screen_unavailable`（送らない）。
+   *
+   * 確認と送出の間に待ちを置かないよう、ペイン一覧の取得と copy-mode の解除は画面を読む前に済ませる（読んだ画面が送出時のペインの状態になる）。
+   * 送出は `sendAnswerKey`（待ちなし）。
    */
-  async verifyQuestionScreen(windowId: number, handle: PaneHandle): Promise<QuestionScreenResult> {
-    const window = this.windowRepo.findById(windowId);
-    if (!window) return 'window_not_found';
-
-    const server = this.serverRepo.findByName(window.serverName);
-    if (!server) return 'window_not_found';
-
+  async verifyQuestionScreen(windowId: number, handle: PaneHandle, content: InteractionContent): Promise<QuestionScreenResult> {
+    const target = this.resolveWindowServer(windowId);
+    if (target === 'window_not_found') return target;
+    const { window, server } = target;
     const driver = this.muxDriverRegistry.resolve(server);
     if (!(await this.paneBelongsToWindow(driver, server, window, handle))) return 'pane_not_found';
 
-    const foreground = await driver.paneCommandByHandle(server, handle);
-    if (foreground && isBareShellCommand(foreground)) return 'not_question_screen';
-    const workerType = window.workerType ?? await this.detectWorkerType(driver, server, window);
-    if (!this.mayShowClaudePicker(workerType, foreground)) return 'screen_unavailable';
-    const screen = await driver.captureScreen(server, handle, SCREEN_CAPTURE_LINES);
-    if (screen.code !== 0) return 'screen_unavailable';
-    const verdict = classifyQuestionScreen(screen.stdout);
-    if (verdict === 'picker') return 'question_screen';
-    return verdict === 'not_picker' ? 'not_question_screen' : 'screen_unavailable';
+    await this.preparePaneForInput(server, handle);
+    const screen = await this.readPickerScreen(driver, server, window, handle);
+    if (screen.kind !== 'picker') return screen.kind === 'not_picker' ? 'not_question_screen' : 'screen_unavailable';
+    return screenShowsQuestion(screen.text, content) ? 'question_screen' : 'question_screen_mismatch';
   }
 
   /**
-   * 会話ファイルに未回答の質問が残っているとき、窓のどこかにまだそのピッカーが出ているかを画面で確かめる（ハブの再起動や
-   * 合図の取りこぼしのあとに質問を復元するときの、放棄された質問を出さないための確認）。ペインが 1 つの窓ではそのペインの番号を
-   * 返し、複数ペインの窓では「ピッカーがある」ことだけを返す（どのペインかは決めない）。
+   * 会話ファイルに未回答の質問が残っているとき、窓のどこかにまだ、その質問（`candidates` のどれか）のピッカーが出ているかを画面で確かめる
+   * （ハブの再起動や合図の取りこぼしのあとに質問を復元するときの、放棄された質問・別の質問を出さないための確認）。ペインが 1 つの窓では
+   * そのペインの番号を返し、複数ペインの窓では「ピッカーがある」ことだけを返す（どのペインかは決めない）。調べるだけで、ペインの状態は変えない。
    */
-  async findQuestionPicker(windowId: number): Promise<QuestionPickerLookup | 'window_not_found'> {
-    const window = this.windowRepo.findById(windowId);
-    if (!window) return 'window_not_found';
-    const server = this.serverRepo.findByName(window.serverName);
-    if (!server) return 'window_not_found';
+  async findQuestionPicker(windowId: number, candidates: InteractionContent[]): Promise<QuestionPickerLookup | 'window_not_found'> {
+    const target = this.resolveWindowServer(windowId);
+    if (target === 'window_not_found') return target;
+    const { window, server } = target;
+    const driver = this.muxDriverRegistry.resolve(server);
 
-    const panes = (await this.listWindowPanes(this.muxDriverRegistry.resolve(server), server, window)).slice(0, MAX_PICKER_LOOKUP_PANES);
+    const panes = (await this.listWindowPanes(driver, server, window)).slice(0, MAX_PICKER_LOOKUP_PANES);
     for (const pane of panes) {
-      if ((await this.verifyQuestionScreen(windowId, pane.paneId as PaneHandle)) === 'question_screen') {
-        return { kind: 'picker', paneIndex: panes.length === 1 ? pane.paneIndex : null };
-      }
+      const screen = await this.readPickerScreen(driver, server, window, pane.paneId as PaneHandle);
+      if (screen.kind !== 'picker') continue;
+      const matchIndex = candidates.findIndex((candidate) => screenShowsQuestion(screen.text, candidate));
+      if (matchIndex >= 0) return { kind: 'picker', matchIndex, paneIndex: panes.length === 1 ? pane.paneIndex : null };
     }
     return { kind: 'absent' };
+  }
+
+  /**
+   * 質問への回答の数字キーをペインへ送る。ペインが窓に属すこと・copy-mode の解除・画面の確認は `verifyQuestionScreen` が直前に済ませているので、
+   * ここでは何も待たずに送る（確認と送出の間を広げない）。
+   */
+  async sendAnswerKey(windowId: number, handle: PaneHandle, key: AnswerKey): Promise<'ok' | 'window_not_found'> {
+    const target = this.resolveWindowServer(windowId);
+    if (target === 'window_not_found') return target;
+    await this.muxDriverRegistry.resolve(target.server).sendKeysToHandle(target.server, handle, [key]);
+    return 'ok';
+  }
+
+  private resolveWindowServer(windowId: number): { window: Window; server: ServerConfig } | 'window_not_found' {
+    const window = this.windowRepo.findById(windowId);
+    const server = window ? this.serverRepo.findByName(window.serverName) : undefined;
+    return window && server ? { window, server } : 'window_not_found';
+  }
+
+  /** The pane's screen read as an AskUserQuestion picker would be: `picker` (with the text), `not_picker` (certainly something else, or a bare shell), or `unreadable`. */
+  private async readPickerScreen(driver: IMuxClient, server: ServerConfig, window: Window, handle: PaneHandle): Promise<{ kind: 'picker'; text: string } | { kind: 'not_picker' | 'unreadable' }> {
+    const foreground = await driver.paneCommandByHandle(server, handle);
+    if (foreground && isBareShellCommand(foreground)) return { kind: 'not_picker' };
+    const workerType = window.workerType ?? await this.detectWorkerType(driver, server, window);
+    if (!this.mayShowClaudePicker(workerType, foreground)) return { kind: 'unreadable' };
+    const screen = await driver.captureScreen(server, handle, SCREEN_CAPTURE_LINES);
+    if (screen.code !== 0) return { kind: 'unreadable' };
+    const verdict = classifyQuestionScreen(screen.stdout);
+    if (verdict === 'picker') return { kind: 'picker', text: screen.stdout };
+    return { kind: verdict === 'not_picker' ? 'not_picker' : 'unreadable' };
   }
 
   /** The pane can be read as Claude's: its worker type says so, or the type is unknown while the foreground command is too (the question itself came from Claude's hook). */
