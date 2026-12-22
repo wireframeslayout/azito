@@ -567,7 +567,7 @@ function WorkspaceInner() {
   }, [openTaskRaw, currentProjectId, allTasks]);
 
   useEffect(() => {
-    setOnOpenTask((taskId) => openTask(taskId, t('tasks:detail.taskRef', { id: taskId })));
+    setOnOpenTask((taskId, projectId) => openTask(taskId, t('tasks:detail.taskRef', { id: taskId }), projectId));
     return () => setOnOpenTask(null);
   }, [openTask, setOnOpenTask]);
 

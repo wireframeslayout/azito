@@ -529,6 +529,9 @@ packages/
 - Active tab auto-scrolls into visible area (100ms delay for group expand)
 - Drag & drop reordering within and between groups
 
+### Global Search
+- `components/search/GlobalSearch.tsx` (palette) + `lib/globalSearch/` (index); data comes from `useWorkspaceCatalog`, opening goes through `useCrossProjectNavigation` (both mounted in `Layout`). The only user-configurable key is `search.open` (`lib/hotkeys/bindingsStorage.ts`, Settings → Keyboard). See `docs/{ja,en}/workspace.md`
+
 ### Terminal Mode (xterm.js)
 - Dynamic import of @xterm/xterm
 - FitAddon, WebLinksAddon

@@ -1,12 +1,14 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createChordMatcher, type ChordMatcher } from '../lib/hotkeys/chordMatcher';
-import { isEditableTarget } from '../lib/hotkeys/editable';
-import type { KeySpec } from '../lib/hotkeys/keySpec';
+import { isEditableTarget, isSpaceActivatable } from '../lib/hotkeys/editable';
+import { usesPlainSpace, type KeySpec } from '../lib/hotkeys/keySpec';
+import { loadBindings, loadChordMs, saveBindings, saveChordMs, type Bindings, type HotkeyAction } from '../lib/hotkeys/bindingsStorage';
 
-const CHORD_MS = 300;
+export type { HotkeyAction } from '../lib/hotkeys/bindingsStorage';
 export interface HotkeyRegistration {
-  action: `local:${string}`;
-  spec: KeySpec;
+  action: HotkeyAction | `local:${string}`;
+  /** `local:` の操作だけが指定する。設定できる操作のキーは保存された割り当てから引く。 */
+  spec?: KeySpec;
   scope: 'global' | 'overlay';
   overlayId?: symbol;
   when?: 'always' | 'not-editable';
@@ -19,13 +21,19 @@ const isInert = (element: HTMLElement): boolean => {
   return false;
 };
 interface HotkeysContextValue {
+  bindings: Bindings;
+  chordMs: number;
+  setBinding: (action: HotkeyAction, spec: KeySpec | null) => 'ok' | 'storage-error';
+  setChordMs: (ms: number) => 'ok' | 'storage-error';
   register: (id: symbol, reg: Registration) => () => void;
-  addOverlay: (id: symbol, element: HTMLElement, returnFocusTo: HTMLElement | null) => () => void;
+  addOverlay: (id: symbol, element: HTMLElement, returnFocusTo: HTMLElement | null, fallbackFocusTo?: HTMLElement | null) => () => void;
   stack: StackEntry[];
   dispatchFromTerminal: (e: KeyboardEvent) => boolean;
 }
 type StableContextValue = Pick<HotkeysContextValue, 'register' | 'addOverlay' | 'dispatchFromTerminal'>;
+type BindingsContextValue = Pick<HotkeysContextValue, 'bindings' | 'chordMs' | 'setBinding' | 'setChordMs'>;
 const StableContext = createContext<StableContextValue | null>(null);
+const BindingsContext = createContext<BindingsContextValue | null>(null);
 const StackContext = createContext<StackEntry[]>([]);
 function useStableContext(): StableContextValue {
   const value = useContext(StableContext);
@@ -34,37 +42,43 @@ function useStableContext(): StableContextValue {
 }
 
 export function HotkeyProvider({ children }: { children: ReactNode }) {
+  const [bindings, setBindings] = useState(loadBindings);
+  const [chordMs, updateChordMs] = useState(loadChordMs);
   const [stack, setStack] = useState<StackEntry[]>([]);
   const registrations = useRef(new Map<symbol, Registration>());
   const matchers = useRef(new Map<symbol, { spec: string; matcher: ChordMatcher }>());
   const handled = useRef(new WeakMap<KeyboardEvent, boolean>());
   const pendingFocus = useRef<HTMLElement[]>([]);
-  const state = useRef({ stack });
-  state.current = { stack };
+  const state = useRef({ bindings, chordMs, stack });
+  state.current = { bindings, chordMs, stack };
   const register = (id: symbol, reg: Registration) => {
     registrations.current.set(id, reg);
     return () => { registrations.current.delete(id); matchers.current.delete(id); };
   };
-  const addOverlay = (id: symbol, element: HTMLElement, returnFocusTo: HTMLElement | null) => {
+  const addOverlay = (id: symbol, element: HTMLElement, returnFocusTo: HTMLElement | null, fallbackFocusTo?: HTMLElement | null) => {
     setStack(current => [...current.filter(entry => entry.id !== id), { id, element }]);
     return () => {
+      if (fallbackFocusTo) pendingFocus.current.push(fallbackFocusTo);
       if (returnFocusTo) pendingFocus.current.push(returnFocusTo);
       setStack(current => current.filter(entry => entry.id !== id));
     };
   };
   const dispatch = (e: KeyboardEvent, terminal: boolean): boolean => {
     if (handled.current.has(e)) return handled.current.get(e)!;
-    if (e.type !== 'keydown' || e.repeat || e.isComposing || e.key === 'Process') return false;
-    const { stack: currentStack } = state.current;
+    if (e.type !== 'keydown' || e.repeat || e.isComposing || e.keyCode === 229 || e.key === 'Process') return false;
+    const { bindings: currentBindings, chordMs: interval, stack: currentStack } = state.current;
     const top = currentStack.at(-1);
     for (const [id, ref] of [...registrations.current].reverse()) {
       const reg = ref.current;
       if (top ? reg.scope !== 'overlay' || reg.overlayId !== top.id : reg.scope !== 'global') { matchers.current.delete(id); continue; }
       if (reg.when === 'not-editable' && (terminal || isEditableTarget(e.target))) { matchers.current.delete(id); continue; }
-      const { spec } = reg;
-      const signature = JSON.stringify(spec);
+      const spec = reg.action.startsWith('local:') ? reg.spec : currentBindings[reg.action as HotkeyAction];
+      if (!spec) continue;
+      // A configured Space shortcut never takes over a control that Space operates, nor remembers that first press.
+      if (!reg.action.startsWith('local:') && usesPlainSpace(spec) && isSpaceActivatable(e.target)) { matchers.current.delete(id); continue; }
+      const signature = `${JSON.stringify(spec)}:${interval}`;
       let entry = matchers.current.get(id);
-      if (!entry || entry.spec !== signature) { entry = { spec: signature, matcher: createChordMatcher(spec, CHORD_MS) }; matchers.current.set(id, entry); }
+      if (!entry || entry.spec !== signature) { entry = { spec: signature, matcher: createChordMatcher(spec, interval) }; matchers.current.set(id, entry); }
       if (entry.matcher.feed(e, performance.now()) !== 'matched') continue;
       handled.current.set(e, true);
       if (e.key === 'Escape' && reg.scope === 'overlay') {
@@ -94,8 +108,14 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
     focusTarget?.focus();
     return () => previous.forEach(([element, inert]) => { element.inert = inert; });
   }, [stack]);
+  const setBinding = (action: HotkeyAction, spec: KeySpec | null) => {
+    const next = { ...bindings, [action]: spec };
+    if (!saveBindings(next)) return 'storage-error' as const;
+    setBindings(next); return 'ok' as const;
+  };
+  const setChordMs = (ms: number) => { if (!saveChordMs(ms)) return 'storage-error' as const; updateChordMs(ms); return 'ok' as const; };
   const stable = useRef<StableContextValue>({ register, addOverlay, dispatchFromTerminal: e => dispatchRef.current(e, true) });
-  return <StableContext.Provider value={stable.current}><StackContext.Provider value={stack}>{children}</StackContext.Provider></StableContext.Provider>;
+  return <StableContext.Provider value={stable.current}><BindingsContext.Provider value={{ bindings, chordMs, setBinding, setChordMs }}><StackContext.Provider value={stack}>{children}</StackContext.Provider></BindingsContext.Provider></StableContext.Provider>;
 }
 
 export function useHotkey(reg: HotkeyRegistration, enabled = true): void {
@@ -105,10 +125,15 @@ export function useHotkey(reg: HotkeyRegistration, enabled = true): void {
   const registerRef = useRef(register); registerRef.current = register;
   useEffect(() => enabled ? registerRef.current(id.current, ref) : undefined, [enabled]);
 }
+export function useHotkeyBindings(): BindingsContextValue {
+  const value = useContext(BindingsContext);
+  if (!value) throw new Error('HotkeyProvider is required');
+  return value;
+}
 export function useHotkeyDispatch(): Pick<HotkeysContextValue, 'dispatchFromTerminal'> {
   const { dispatchFromTerminal } = useStableContext(); return { dispatchFromTerminal };
 }
-export function useOverlayStack(open: boolean, elementRef: RefObject<HTMLElement | null>, returnFocus = false): { id: symbol; isTop: boolean } {
+export function useOverlayStack(open: boolean, elementRef: RefObject<HTMLElement | null>, returnFocus = false, fallbackFocusTo?: HTMLElement | null): { id: symbol; isTop: boolean } {
   const { addOverlay } = useStableContext();
   const stack = useContext(StackContext);
   const id = useRef(Symbol('overlay'));
@@ -116,11 +141,11 @@ export function useOverlayStack(open: boolean, elementRef: RefObject<HTMLElement
   const wasOpen = useRef(false);
   const opener = useRef<HTMLElement | null>(null);
   // Captured while rendering: a child's autoFocus moves focus before any effect of this hook runs.
-  if (open && !wasOpen.current) opener.current = returnFocus && document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  if (open && !wasOpen.current) opener.current = returnFocus && document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
   wasOpen.current = open;
   useEffect(() => {
     if (!open || !elementRef.current) return;
-    return addRef.current(id.current, elementRef.current, opener.current);
-  }, [open, elementRef]);
+    return addRef.current(id.current, elementRef.current, opener.current, fallbackFocusTo);
+  }, [open, elementRef, fallbackFocusTo]);
   return { id: id.current, isTop: stack.at(-1)?.id === id.current };
 }

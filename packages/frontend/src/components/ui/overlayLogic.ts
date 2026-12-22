@@ -7,7 +7,8 @@ export function getFocusableElements(container: HTMLElement): HTMLElement[] {
 }
 
 export function cycleFocus(event: KeyboardEvent, container: HTMLElement): void {
-  if (event.key !== 'Tab') return;
+  // A control that handled the Tab itself, or an IME composition using it, keeps the focus where it is.
+  if (event.key !== 'Tab' || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
   const elements = getFocusableElements(container);
   if (elements.length === 0) {
     event.preventDefault();
