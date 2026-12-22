@@ -89,6 +89,21 @@
     "commandPalette": {
       "ariaLabel": "Command palette",
       "empty": "No matching commands"
+    },
+    "attach": {
+      "label": "Attach file",
+      "uploading": "Uploading {{done}} / {{total}}",
+      "dropHint": "Drop to attach",
+      "dismiss": "Dismiss errors",
+      "failed": "{{name}}: {{reason}}",
+      "error": {
+        "too_large": "The file is too large (limit {{size}})",
+        "empty": "An empty file cannot be attached",
+        "no_file": "No file was chosen",
+        "window_not_found": "The window was not found",
+        "agent_unreachable": "The agent server cannot be reached",
+        "network": "Upload failed ({{message}})"
+      }
     }
   },
   "windowChat": {

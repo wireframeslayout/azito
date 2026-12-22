@@ -89,6 +89,21 @@
     "commandPalette": {
       "ariaLabel": "コマンドパレット",
       "empty": "一致するコマンドがありません"
+    },
+    "attach": {
+      "label": "ファイルを添付",
+      "uploading": "アップロード中 {{done}} / {{total}}",
+      "dropHint": "ドロップして添付",
+      "dismiss": "エラーを閉じる",
+      "failed": "{{name}}: {{reason}}",
+      "error": {
+        "too_large": "ファイルが大きすぎます（上限 {{size}}）",
+        "empty": "空のファイルは添付できません",
+        "no_file": "ファイルが選ばれていません",
+        "window_not_found": "ウィンドウが見つかりません",
+        "agent_unreachable": "エージェントサーバーに接続できません",
+        "network": "アップロードに失敗しました（{{message}}）"
+      }
     }
   },
   "windowChat": {

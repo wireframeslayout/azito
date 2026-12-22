@@ -27,7 +27,7 @@ const windowAttachmentRoutes: FastifyPluginCallback<WindowAttachmentRouteOptions
       return await opts.attachmentService.store(windowId, part.filename, data, request.log);
     } catch (err) {
       if (!(err instanceof AttachmentError)) throw err;
-      if (err.reason === 'window_not_found') return reply.status(404).send({ error: 'Window not found' });
+      if (err.reason === 'window_not_found') return reply.status(404).send({ error: 'window_not_found' });
       if (err.reason === 'empty') return reply.status(400).send({ error: 'empty' });
       return reply.status(413).send({ error: 'too_large', maxBytes: MAX_ATTACHMENT_BYTES });
     }

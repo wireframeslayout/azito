@@ -6,6 +6,7 @@ export { LoadingState } from './LoadingState';
 export { Spinner } from './Spinner';
 export { EmptyState } from './EmptyState';
 export { IconButton } from './IconButton';
+export { FilePickButton } from './FilePickButton';
 export { SegmentedToggle } from './SegmentedToggle';
 export { MuxKindSelect } from './MuxKindSelect';
 export type { SegmentedToggleOption } from './SegmentedToggle';

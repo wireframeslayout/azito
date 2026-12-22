@@ -409,6 +409,20 @@ a:hover {
 .icon-btn:disabled { color: var(--text-dim); opacity: 0.4; cursor: not-allowed; }
 .icon-btn:disabled:hover { color: var(--text-dim); }
 
+/* ---- File pick button (components/ui/FilePickButton) ---- */
+.file-pick-btn {
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-md);
+  color: var(--text-dim); cursor: pointer;
+  transition: background 0.13s ease, color 0.13s ease;
+}
+.file-pick-btn:hover { color: var(--text); background: var(--bg-hover); }
+.file-pick-btn:active { background: var(--accent-a15); }
+.file-pick-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.file-pick-btn[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
+.file-pick-btn[aria-disabled="true"]:hover, .file-pick-btn[aria-disabled="true"]:active { color: var(--text-dim); background: var(--bg); }
+@media (prefers-reduced-motion: reduce) { .file-pick-btn { transition: none; } }
+
 /* ---- Dense Rows (ListRow / ListRowGroup, Issue #274) ---- */
 .list-row { background: transparent; }
 .list-row:hover:not(:disabled) {
