@@ -50,8 +50,7 @@ export function markSeen(entries: FinishedEntry[], now: number, matches: (entry:
 /**
  * 完了行を追加する。同じウィンドウの行が既にあれば**置き換える**（破棄しない）: ポーリング間隔の
  * 間に次のターンが始まって終わった場合、古い finishedAt のまま据え置くと「さっき完了した」ことが
- * 表示にも未読数にも反映されない（未読判定は finishedAt を含むキーで行うため、置き換えることで
- * 自動的に未読へ戻る）。
+ * 表示にも未読数にも反映されない（新しい行は `seenAt` を持たないので、置き換えることで未確認へ戻る）。
  */
 export function upsertFinished(entries: FinishedEntry[], entry: FinishedEntry): FinishedEntry[] {
   const key = activityKeyForEntry(entry);

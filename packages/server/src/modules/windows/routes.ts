@@ -33,7 +33,7 @@ import { muxRefFromTmuxTarget, parseMuxRef, type MuxRef, type PaneOrdinal, type 
 import { MuxDriverUnavailableError, type MuxDriverUnavailableReason } from '../tmux/MuxCapabilityError';
 import { muxWindowTarget } from '../tmux/muxWindowTarget';
 import { labelAddedWindowOrRemove } from '../tmux/labelRegisteredWindow';
-import { kindOfStoredWindow, windowKindOf, persistRenamedWindowLabel } from '../tmux/windowIdentity';
+import { kindOfStoredWindow, windowKindOf, persistRenamedWindowLabel, refuseWindowRename, renamedWindowUpdate } from '../tmux/windowIdentity';
 import { AmbiguousWindowKindError, rawTargetProbeOf, resolveRawTarget } from '../tmux/storedWindowKind';
 import { resolveWindowById, isRefKindCompatible, resolvePaneHandle, closePaneInWindow, resolvePaneAddEnv, killWindowCore, execResultError, type KillWindowDeps } from './windowPaneOps';
 import type { SessionCaptureService } from './SessionCaptureService';
@@ -715,10 +715,12 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
       if (!parsedBody.ok) return reply.status(400).send(parsedBody.body);
       const { name } = parsedBody.data;
       if (!name) return reply.status(400).send({ error: 'New name required' });
+      const refusal = refuseWindowRename(win, name, (target) => windowRepo.findByServerAndTarget(win.serverName, target));
+      if (refusal) return reply.status(refusal.status).send({ error: refusal.error });
       const result = await driverFor(srv).renameWindowByRef(srv, ref, name);
       const err = execResultError(result);
       if (err) return reply.status(err.status).send({ error: err.error });
-      if (!persistRenamedWindowLabel(() => windowRepo.update(win.id, { label: name, labelSource: 'user' }), () => notifyWindowsChanged(win.serverName), request.log, win.id)) {
+      if (!persistRenamedWindowLabel(() => windowRepo.update(win.id, renamedWindowUpdate(win, name)), () => notifyWindowsChanged(win.serverName), request.log, win.id)) {
         return reply.status(500).send({ error: 'Window renamed, but saving its label failed' });
       }
       notifyWindowsChanged(win.serverName);

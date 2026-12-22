@@ -214,3 +214,15 @@ it('classifies a watched window activity through a pane target', async () => {
   expect(state().paneActivity).toBe('blocked');
   focus.mockRestore();
 });
+
+it('does not give a renamed and deleted window\'s name to a new window at the same target while the snapshot loads', async () => {
+  mount();
+  send({ ...running, label: 'Old' });
+  act(() => events.handlers.onWindowRenamed({ serverName: 'local', target: 's:1', newName: 'Renamed' }));
+  send({ ...running, running: false, reason: 'deleted' });
+  send({ ...running, label: 'Replacement' });
+  await resolve(0, []);
+  expect(state().entries).toMatchObject([{ label: 'Replacement' }]);
+  send({ ...running, label: 'Replacement', status: 'blocked' });
+  expect(state().entries).toMatchObject([{ label: 'Replacement', status: 'blocked' }]);
+});

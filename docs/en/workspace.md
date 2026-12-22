@@ -99,7 +99,8 @@ A section that stays docked at the bottom of the sidebar, listing windows an age
 
 - Running rows show a neon shimmer (a pink -> purple -> blue gradient sheen) and a braille spinner.
 - Blocked rows (waiting for approval) show an orange ripple animation and an "Approval Required" label.
-- After an agent finishes, the entry stays in the list as an "unacknowledged completion" (green checkmark + elapsed time) until you view it.
+- After an agent finishes, the entry stays in the list as an "unacknowledged completion" (green checkmark + elapsed time). Opening the row or viewing its window confirms it: it then stays below, in grey, as history. History rows can be removed one by one or all at once.
+- Settings → Notifications sets how many confirmed rows are kept (0–50, default 10) and for how long (30 minutes to 7 days, default 1 hour), per device. With 0, a confirmed row disappears at once. Unacknowledged completions do not count toward that number and only expire with the period. Badges count running windows and unacknowledged completions only.
 - Rows belonging to a task open that terminal inside the task detail tab when tapped (rows with no task open a plain terminal tab instead).
 - Tapping a row also moves the workspace focus to the project the window belongs to.
 - Watched-state is tracked per pane: only panes actually being displayed count as watched, so blocked/finished states of hidden windows in multi-window tasks show up correctly.

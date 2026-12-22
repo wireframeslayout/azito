@@ -357,10 +357,10 @@ generated from `completed` only (interrupts, deletions and offline are not compl
 
 | reason | Origin | UI treatment |
 |---|---|---|
-| `completed` | supervisor active→idle / hook Stop / Tier 2 working→idle / Tier 4 observing `terminal_final` (including synthesized) | Creates a "finished" row (60min TTL; re-completion updates it and marks it unread). Sends a completion push notification |
+| `completed` | supervisor active→idle / hook Stop / Tier 2 working→idle / Tier 4 observing `terminal_final` (including synthesized) | Creates a "finished" row (kept as set in Settings; re-completion updates it and marks it unconfirmed again). Sends a completion push notification |
 | `interrupted` | The tail ends on an interrupt marker (stop button / Esc) | No finished row |
 | `api_error` | Tier 2 detected a Claude API error message on the pane screen (§4). The agent has stopped, but not by completing normally | No finished row. Sends an "Stopped due to an API error" notification |
-| `deleted` | The tmux window disappeared (once, on the live→gone edge) or the `windows` row was deleted | Any matching finished row is removed immediately |
+| `deleted` | The tmux window disappeared (once, on the live→gone edge) or the `windows` row was deleted. A rename or sleep keeps the row and is not a deletion | Any matching finished row is removed immediately |
 | `offline` | The process vanished, the crash failsafe fired, or the supervisor sent `child_exit` / disconnected | No finished row |
 | `unknown` | A stop with no terminal evidence (e.g. the activity heuristic simply going stale) | No finished row |
 
@@ -384,7 +384,7 @@ generated from `completed` only (interrupts, deletions and offline are not compl
 | `OPERATION_ATTRIBUTION_TTL_MS` | 90s | Grace period for attributing a synthesized completion to a just-ended execution run |
 | `LAST_TRANSITION_TTL_MS` | 30min | How long the "last transition" memo is kept for the diagnostics panel (never read by the judgment path) |
 | supervisor keepalive | 15s | Activity frame resend while active (state recovery after a hub restart) |
-| Finished row TTL | 60min | The frontend provider prunes uniformly on load, periodically, and on save |
+| Finished row retention | 60min by default (30min–7 days) | Settings → Notifications; the frontend provider applies it on load, periodically, and on save. Confirmed rows (with `seenAt`) are also capped by count (default 10) |
 
 In E2E, `AZITO_E2E_FAST_INTERVALS=1` shortens **observation periods only** (tick 1.5s, probe
 3s, cache TTL 2s). Judgment thresholds (`PROCESS_PROBE_MAX_AGE_MS` 60s, `UNKNOWN_HOLD_MS` 30s,

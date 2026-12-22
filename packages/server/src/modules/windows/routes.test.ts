@@ -781,7 +781,7 @@ describe('PUT /api/windows/:id/rename', () => {
     await app.register(windowsRoutes, {
       notificationBus: { emit } as never,
       harnessPrefix: '',
-      windowRepo: { findById: () => win, update } as unknown as IWindowRepository,
+      windowRepo: { findById: () => win, findByServerAndTarget: () => undefined, update } as unknown as IWindowRepository,
       projectRepo: {} as IProjectRepository,
       taskRepo: {} as ITaskRepository,
       tmux: {} as TmuxClient,
@@ -798,7 +798,7 @@ describe('PUT /api/windows/:id/rename', () => {
     });
     const res = await app.inject({ method: 'PUT', url: '/api/windows/1/rename', payload: { name: 'chosen' } });
     expect(res.statusCode).toBe(code === 0 ? 200 : 500);
-    if (code === 0) expect(update).toHaveBeenCalledWith(1, { label: 'chosen', labelSource: 'user' });
+    if (code === 0) expect(update).toHaveBeenCalledWith(1, { label: 'chosen', labelSource: 'user', tmuxTarget: 'proj:chosen' });
     else expect(update).not.toHaveBeenCalled();
     expect(emit.mock.calls.some(([event]) => event.type === 'window:renamed')).toBe(code === 0);
     await app.close();

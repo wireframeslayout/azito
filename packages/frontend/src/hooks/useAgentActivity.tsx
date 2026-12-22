@@ -255,7 +255,10 @@ export function AgentActivityProvider({ children }: { children: React.ReactNode 
             rememberRename(event, next);
             for (const [key, entry] of next) next.set(key, renameActivity(entry, event));
           }
-          if (i < buffered.length) applyActivity(next, applyRenames(buffered[i]));
+          if (i === buffered.length) break;
+          applyActivity(next, applyRenames(buffered[i]));
+          // As in the live path: a stopped window's rename must not reach a new window at the same target.
+          if (!buffered[i].running) pruneActiveRenames(next);
         }
         pruneActiveRenames(next);
         pendingEvents.current = null;
@@ -392,7 +395,9 @@ export function AgentActivityProvider({ children }: { children: React.ReactNode 
       return finished.find((e) => e.windowId === windowId);
     }
     const normalized = stripPaneSuffix(target);
-    return finished.find((e) => e.serverName === serverName && stripPaneSuffix(e.target) === normalized);
+    const matches = finished.filter((e) => e.serverName === serverName && stripPaneSuffix(e.target) === normalized);
+    // A confirmed row of the same window (kept from before it was registered) must not hide a newer unread one.
+    return matches.find((e) => e.seenAt == null) ?? matches.sort((a, b) => b.finishedAt - a.finishedAt)[0];
   }, [finished]);
 
   const isRunning = (serverName: string, target: string): boolean =>

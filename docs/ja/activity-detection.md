@@ -331,10 +331,10 @@ housekeeping レコードで埋まることが常態です。固定 16KB の単�
 
 | reason | 発生経路 | UI での扱い |
 |---|---|---|
-| `completed` | supervisor の active→idle ／ hook の Stop ／ Tier 2 の working→idle ／ Tier 4 の `terminal_final` 観測（合成含む） | 「完了」行を生成（60分 TTL、再完了で更新・未読化）。完了 push 通知 |
+| `completed` | supervisor の active→idle ／ hook の Stop ／ Tier 2 の working→idle ／ Tier 4 の `terminal_final` 観測（合成含む） | 「完了」行を生成（保持は設定に従う。再完了で更新・未確認に戻る）。完了 push 通知 |
 | `interrupted` | 末尾が中断マーカー（停止ボタン・Esc） | 完了行を作らない |
 | `api_error` | Tier 2 がペイン画面に Claude の API エラーメッセージを検出（§4）。エージェントは停止しているが、正常完了ではない | 完了行を作らない。「API エラーで停止しました」通知 |
-| `deleted` | tmux ウィンドウ消滅（live→gone のエッジで一度だけ）／ `windows` 行の削除 | 該当の完了行も即時除去 |
+| `deleted` | tmux ウィンドウ消滅（live→gone のエッジで一度だけ）／ `windows` 行の削除。改名・スリープは行が残るので含まない | 該当の完了行も即時除去 |
 | `offline` | プロセス消滅・クラッシュフェイルセーフ・supervisor の `child_exit` / 切断 | 完了行を作らない |
 | `unknown` | 活動が枯れた等、終端の証拠が無い停止 | 完了行を作らない |
 
@@ -358,7 +358,7 @@ housekeeping レコードで埋まることが常態です。固定 16KB の単�
 | `OPERATION_ATTRIBUTION_TTL_MS` | 90秒 | 実行ラン終了後、合成完了をそのランに帰属させる猶予 |
 | `LAST_TRANSITION_TTL_MS` | 30分 | 診断パネル用に「最終遷移」を保持する期間（判定には未使用） |
 | supervisor keepalive | 15秒 | active 中の activity フレーム再送（ハブ再起動後の状態回復） |
-| 完了行 TTL | 60分 | フロント Provider が load 時・定期・保存時に一律 prune |
+| 完了行の保持期間 | 既定 60分（30分〜7日） | 「設定」→「通知」。フロント Provider が load 時・定期・保存時に適用。確認済み（`seenAt` あり）の行は件数の上限（既定 10）も受ける |
 
 E2E では `AZITO_E2E_FAST_INTERVALS=1` が**観測周期のみ**（tick 1.5秒 / プローブ 3秒 /
 キャッシュ TTL 2秒）を短縮します。判定閾値（`PROCESS_PROBE_MAX_AGE_MS` 60秒、`UNKNOWN_HOLD_MS`

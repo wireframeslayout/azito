@@ -22,7 +22,7 @@ import { getHealthLevel, getWorstHealth, useServerResourcesContext } from '../..
 import { ServerHealthSheet } from './ServerHealthSheet';
 
 // SP常設ステータスバー（Issue #338 T13）。旧 FloatingActivityPill（右下フローティングピル）を
-// 廃止し、画面最下段の常駐バーへ置き換えたもの。データ・集計ロジック（グループ化・既読ID管理・
+// 廃止し、画面最下段の常駐バーへ置き換えたもの。データ・集計ロジック（グループ化・
 // ヘルス判定）は共通ロジックを利用する（groupRunningRows は lib/activityPillLogic.ts、
 // getHealthLevel/getWorstHealth は hooks/useServerResources.tsx を
 // 引き続き共有する）。配置は Layout の mobile-shell-slot と対になる mobile-status-slot への

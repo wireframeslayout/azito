@@ -10,6 +10,9 @@ import { RETENTION_PERIODS } from '../../../lib/finishedRetentionSettings';
 export default function NotificationsSection() {
   const { t, i18n } = useTranslation('settings');
   const { retention, setRetention } = useAgentActivity();
+  // Applied when the drag ends: a smaller count on the way would already drop history rows.
+  const [draftMaxCount, setDraftMaxCount] = useState(retention.maxCount);
+  const commitMaxCount = () => { if (draftMaxCount !== retention.maxCount) setRetention({ ...retention, maxCount: draftMaxCount }); };
   const [browserAutoOpen, setBrowserAutoOpen] = useState(() => localStorage.getItem('browser-auto-open') === 'true');
   const [supported, setSupported] = useState(false);
   const [permission, setPermission] = useState<NotificationPermission>('default');
@@ -98,7 +101,9 @@ export default function NotificationsSection() {
       <section style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: 'var(--space-4)', marginBottom: 'var(--space-4)' }}>
         <h3 style={{ fontSize: 'var(--font-base)', fontWeight: 600, margin: '0 0 var(--space-1)' }}>{t('history.title')}</h3>
         <p style={{ fontSize: 'var(--font-sm)', color: 'var(--text-dim)', margin: '0 0 var(--space-4)' }}>{t('history.description')}</p>
-        <Slider label={t('history.maxCount')} min={0} max={50} value={retention.maxCount} onChange={(maxCount) => setRetention({ ...retention, maxCount })} />
+        <div onPointerUp={commitMaxCount} onKeyUp={commitMaxCount} onBlur={commitMaxCount}>
+          <Slider label={t('history.maxCount')} min={0} max={50} value={draftMaxCount} onChange={setDraftMaxCount} />
+        </div>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', marginTop: 'var(--space-4)', color: 'var(--text-dim)', fontSize: 'var(--font-sm)' }}>{t('history.period')} <select value={retention.retentionMs} onChange={(e) => setRetention({ ...retention, retentionMs: Number(e.target.value) })}>
           {RETENTION_PERIODS.map((period, i) => <option key={period} value={period}>{t(`history.periods.${i}`)}</option>)}
         </select></label>

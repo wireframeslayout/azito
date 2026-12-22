@@ -125,7 +125,7 @@ export default function ActiveWindowsSection({ titleData, connectPane, openTask,
             const displayName = row.title;
             const isFinished = row.status === 'finished';
             const isBlocked = !isFinished && row.activityStatus === 'blocked';
-            const dismissIfFinished = () => {
+            const markSeenIfFinished = () => {
               if (isFinished) markFinishedSeen(row.serverName, row.target, row.windowId);
             };
             const handleRowOpen = () => {
@@ -135,7 +135,7 @@ export default function ActiveWindowsSection({ titleData, connectPane, openTask,
               } else {
                 openTerminal({ serverName: row.serverName, target: row.target, windowId: row.windowId }, row.projectId);
               }
-              dismissIfFinished();
+              markSeenIfFinished();
             };
             const historyStart = row.seenAt != null && (index === 0 || rows[index - 1].seenAt == null);
             return (

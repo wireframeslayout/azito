@@ -1974,6 +1974,46 @@ describe('AgentActivityMonitor', () => {
         expect(lastStopPayload('azito:agent-1')?.reason).toBe('completed');
       });
 
+      it('carries the window id when a window is deleted', async () => {
+        monitor = makeMonitorWithProbe(async () => []);
+        findAll.mockReturnValue([makeWindow({ id: 7, tmuxTarget: 'azito:agent-1', workerType: 'claude' })]);
+        listSessions.mockResolvedValue(makeSessions('azito', 'agent-1', 3, Math.floor(Date.now() / 1000), [makePane({ command: 'claude', title: '✳ idle' })]));
+        await monitor.tick();
+        emit.mockClear();
+        findAll.mockReturnValue([]);
+        await monitor.tick();
+        expect(lastStopPayload('azito:agent-1')).toEqual(expect.objectContaining({ reason: 'deleted', windowId: 7 }));
+      });
+
+      it.each([
+        ['renamed', { tmuxTarget: 'azito:renamed' }], ['put to sleep', { sleeping: true }],
+      ])('does not announce an idle window that was %s as deleted', async (_name, change) => {
+        monitor = makeMonitorWithProbe(async () => []);
+        const now = Math.floor(Date.now() / 1000);
+        findAll.mockReturnValue([makeWindow({ id: 7, tmuxTarget: 'azito:agent-1', workerType: 'claude' })]);
+        listSessions.mockResolvedValue(makeSessions('azito', 'agent-1', 3, now, [makePane({ command: 'claude', title: '✳ idle' })]));
+        await monitor.tick();
+        emit.mockClear();
+        findAll.mockReturnValue([makeWindow({ id: 7, tmuxTarget: 'azito:agent-1', workerType: 'claude', ...change })]);
+        listSessions.mockResolvedValue(makeSessions('azito', 'renamed', 3, now, [makePane({ command: 'claude', title: '✳ idle' })]));
+        await monitor.tick();
+        expect(lastStopPayload('azito:agent-1')).toBeUndefined();
+      });
+
+      it('keeps a working window running through a rename', async () => {
+        monitor = makeMonitorWithProbe(async () => []);
+        const now = Math.floor(Date.now() / 1000);
+        findAll.mockReturnValue([makeWindow({ id: 7, tmuxTarget: 'azito:agent-1', workerType: 'claude' })]);
+        listSessions.mockResolvedValue(makeSessions('azito', 'agent-1', 3, now, [makePane({ command: 'claude', title: '⠐ working' })]));
+        await monitor.tick();
+        emit.mockClear();
+        findAll.mockReturnValue([makeWindow({ id: 7, tmuxTarget: 'azito:renamed', workerType: 'claude' })]);
+        listSessions.mockResolvedValue(makeSessions('azito', 'renamed', 3, now, [makePane({ command: 'claude', title: '⠐ working' })]));
+        await monitor.tick();
+        expect(monitor.snapshot()).toEqual([expect.objectContaining({ target: 'azito:renamed', running: true, windowId: 7 })]);
+        expect(lastStopPayload('azito:agent-1')).toBeUndefined();
+      });
+
       it("labels a vanished window as 'deleted' and does not repeat the announcement", async () => {
         monitor = makeMonitorWithProbe(async () => []);
         findAll.mockReturnValue([makeWindow({ tmuxTarget: 'azito:agent-1', workerType: 'claude' })]);
