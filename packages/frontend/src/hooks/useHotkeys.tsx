@@ -133,7 +133,7 @@ export function useHotkeyBindings(): BindingsContextValue {
 export function useHotkeyDispatch(): Pick<HotkeysContextValue, 'dispatchFromTerminal'> {
   const { dispatchFromTerminal } = useStableContext(); return { dispatchFromTerminal };
 }
-export function useOverlayStack(open: boolean, elementRef: RefObject<HTMLElement | null>, returnFocus = false, fallbackFocusTo?: HTMLElement | null): { id: symbol; isTop: boolean } {
+export function useOverlayStack(open: boolean, elementRef: RefObject<HTMLElement | null>, returnFocus = false, fallbackFocusTo?: HTMLElement | null): { id: symbol; isTop: boolean; depth: number } {
   const { addOverlay } = useStableContext();
   const stack = useContext(StackContext);
   const id = useRef(Symbol('overlay'));
@@ -147,5 +147,7 @@ export function useOverlayStack(open: boolean, elementRef: RefObject<HTMLElement
     if (!open || !elementRef.current) return;
     return addRef.current(id.current, elementRef.current, opener.current, fallbackFocusTo);
   }, [open, elementRef, fallbackFocusTo]);
-  return { id: id.current, isTop: stack.at(-1)?.id === id.current };
+  const index = stack.findIndex(entry => entry.id === id.current);
+  // Not in the stack yet (opening) or any more (closing): it is over everything that is.
+  return { id: id.current, isTop: stack.at(-1)?.id === id.current, depth: index < 0 ? stack.length : index };
 }

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ServerFilesBackend } from './files/backend/ServerFilesBackend';
 import { useToast } from '../hooks/useToast';
 import { Icon } from './ui/Icon';
-import { FormInput, LoadingState } from './ui';
+import { FilterField, LoadingState } from './ui';
 import { useContextMenu } from './ContextMenu';
 import ContextMenu from './ContextMenu';
 import type { ContextMenuItem } from './ContextMenu';
@@ -117,7 +117,7 @@ function FileExplorerTree({ serverName, rootPath, projectId, onFileSelect, onRef
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', margin: 'var(--space-2)' }}><Icon name="search" size={14} /><FormInput className="file-name-filter" aria-label={t('explorer.filterLoaded')} placeholder={t('explorer.filterLoaded')} value={filter} onChange={(event) => setFilter(event.target.value)} style={{ minWidth: 0 }} /></div>
+      <FilterField label={t('explorer.filterLoaded')} value={filter} onChange={setFilter} />
       <div
         style={{ flex: 1, overflowY: 'auto', padding: '4px 0', ...longPressStyle }}
         onContextMenu={(e) => showContextMenu(e, buildAreaMenuItems())}

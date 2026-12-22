@@ -1,13 +1,17 @@
 import { useEffect, useRef } from 'react';
 
-export function useClickOutside<T extends HTMLElement>(onClose: () => void) {
+/** `anchor` is an element outside the returned ref that does not count as outside (the button that opened the panel). */
+export function useClickOutside<T extends HTMLElement>(onClose: () => void, anchor?: HTMLElement) {
   const ref = useRef<T>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const anchorRef = useRef(anchor);
+  anchorRef.current = anchor;
 
   useEffect(() => {
     function handlePointer(e: MouseEvent | TouchEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) onCloseRef.current();
+      const target = e.target as Node;
+      if (ref.current && !ref.current.contains(target) && !anchorRef.current?.contains(target)) onCloseRef.current();
     }
     function handleKey(e: KeyboardEvent) {
       if (e.key === 'Escape') onCloseRef.current();

@@ -25,3 +25,14 @@ export function cycleFocus(event: KeyboardEvent, container: HTMLElement): void {
     first.focus();
   }
 }
+
+const OVERLAY = '.overlay-backdrop';
+
+/** Whether the target is in a dialog drawn by Overlay. */
+export function isInOverlay(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest(OVERLAY) !== null;
+}
+
+export function hasOpenOverlay(): boolean {
+  return document.querySelector(OVERLAY) !== null;
+}

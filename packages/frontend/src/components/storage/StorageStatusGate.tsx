@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { apiWithStatus } from '../../api/client';
 import { Button, LoadingState } from '../ui';
 import { StorageOnboarding } from './StorageOnboarding';
+import { StoragePanelHeader } from './StoragePanelHeader';
 import { StorageUnreachable } from './StorageUnreachable';
 import type { StorageStatus } from './types';
 
@@ -35,10 +36,14 @@ export function StorageStatusGate({ projectId, children }: Props) {
     }).catch(() => { if (active) setError(true); });
     return () => { active = false; };
   }, [projectId, attempt]);
-  if (error) return <div role="alert" style={{ padding: 'var(--space-4)' }}>{t('statusError')} <Button onClick={retry}>{t('retry')}</Button></div>;
-  if (!status) return <LoadingState />;
-  if (status.state === 'ready') return <>{children}</>;
-  if (status.state === 'unreachable') return <StorageUnreachable projectId={projectId} reason={status.reason} onRetry={retry} />;
-  if (dismissed && status.onboarding.dismissible) return <div style={{ padding: 'var(--space-4)' }}><Button onClick={() => dismiss(false)}>{t('onboarding.title')}</Button></div>;
-  return <StorageOnboarding onboarding={status.onboarding} onConfigured={retry} onLater={() => dismiss(true)} />;
+  if (status?.state === 'ready' && !error) return <>{children}</>;
+  return <div className="storage-panel"><StoragePanelHeader />{renderNotReady()}</div>;
+
+  function renderNotReady(): ReactNode {
+    if (error) return <div role="alert" className="storage-message is-error">{t('statusError')} <Button size="sm" onClick={retry}>{t('retry')}</Button></div>;
+    if (!status || status.state === 'ready') return <LoadingState />;
+    if (status.state === 'unreachable') return <StorageUnreachable projectId={projectId} reason={status.reason} onRetry={retry} />;
+    if (dismissed && status.onboarding.dismissible) return <div style={{ padding: 'var(--space-4)' }}><Button onClick={() => dismiss(false)}>{t('onboarding.title')}</Button></div>;
+    return <StorageOnboarding onboarding={status.onboarding} onConfigured={retry} onLater={() => dismiss(true)} />;
+  }
 }

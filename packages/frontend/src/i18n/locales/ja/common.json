@@ -5,6 +5,7 @@
     "copyLabel": "コマンドをコピー: {{command}}"
   },
   "actions": {
+    "clearFilter": "絞り込みを消す",
     "confirm": "確認",
     "cancel": "キャンセル",
     "delete": "削除",

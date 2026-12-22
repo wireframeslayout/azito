@@ -5,7 +5,7 @@
   "saveError": "Could not save storage settings. Please try again.",
   "statusError": "Could not check storage status.",
   "unreachable": {
-    "title": "Storage is unavailable",
+    "title": "Cannot reach storage",
     "reasons": {
       "timeout": "The connection timed out. Check the endpoint and try again.",
       "unknown": "Storage is unavailable. Check the connection settings and try again.",
@@ -16,7 +16,9 @@
     },
     "createBucket": "Create bucket",
     "creatingBucket": "Creating…",
-    "createBucketError": "Could not create the bucket. Please try again."
+    "createBucketError": "Could not create the bucket. Please try again.",
+    "retry": "Connect again",
+    "settings": "Storage settings"
   },
   "onboarding": {
     "title": "Connect storage",
@@ -34,8 +36,6 @@
     "configureLater": "Set up later"
   },
   "list": {
-    "moveDestination": "Move destination",
-    "parent": "Parent folder",
     "loading": "Loading…",
     "loadMore": "Load more",
     "moveHere": "Move here",
@@ -43,28 +43,13 @@
     "operationError": "Could not complete the operation",
     "deleteTitle": "Delete selected items?",
     "deleteMessage": "Delete {{names}}? Folders contain {{count}} files ({{size}}). This cannot be undone.",
-    "newFolder": "New folder",
-    "filter": "Filter",
-    "sort": "Sort",
-    "nameAsc": "Name A–Z",
-    "nameDesc": "Name Z–A",
+    "filter": "Filter this folder",
     "path": "Path",
-    "count": "{{count}} shown, {{selected}} selected",
     "moreAvailable": "More items are available",
-    "rename": "Rename",
-    "move": "Move",
-    "delete": "Delete",
-    "clearSelection": "Clear selection",
-    "invalidDestination": "A folder cannot be moved into itself",
     "uploadProgress": "Uploading {{completed}} / {{total}}",
-    "empty": "No items",
+    "empty": "This folder is empty",
     "select": "Select {{name}}",
-    "uploadFailures": "Some items could not be uploaded",
-    "actions": "Actions ({{count}} selected)",
-    "sizeAsc": "Size: smallest first",
-    "sizeDesc": "Size: largest first",
-    "dateAsc": "Updated: oldest first",
-    "dateDesc": "Updated: newest first",
+    "uploadFailures": "{{count}} items could not be uploaded",
     "root": "Storage",
     "deleteMessageFiles": "Delete {{names}}? This cannot be undone.",
     "busy": "An operation is in progress. Try again when it finishes.",
@@ -73,6 +58,107 @@
       "folder_too_large": "An operation is limited to 1,000 objects.",
       "partial_failure": "The operation partially failed. Check the list before retrying.",
       "invalid_path": "The name or path is invalid."
-    }
+    },
+    "contents": "Folder contents",
+    "untitled": "Untitled",
+    "noMatch": "Nothing matches “{{filter}}”",
+    "emptyHint": "Drop files here to add them.",
+    "dropInto": "Upload to “{{folder}}”",
+    "dismissFailures": "Dismiss",
+    "deleteMessageAtLeast": "Delete {{names}}? Folders contain at least {{count}} files (at least {{size}}). This cannot be undone.",
+    "noMatchHint": "Only names in this folder are searched.",
+    "loadError": "Could not load the list",
+    "reload": "Load again",
+    "dropIntoHint": "Hold over a folder’s row to put them inside it.",
+    "cancelUpload": "Stop",
+    "cancelling": "Stopping…",
+    "retryAll": "Retry all",
+    "retryOne": "Retry {{name}}",
+    "unsent": "Not sent (stopped)"
+  },
+  "menu": {
+    "open": "Open",
+    "download": "Download",
+    "copyUrl": "Copy URL (for agents)",
+    "uploadHere": "Upload here",
+    "rename": "Rename",
+    "move": "Move…",
+    "info": "Info",
+    "delete": "Delete",
+    "clearSelection": "Clear selection",
+    "select": "Select",
+    "newFolder": "New folder",
+    "newFile": "New file",
+    "uploadFiles": "Upload files",
+    "uploadFolder": "Upload folder",
+    "selectAll": "Select all",
+    "refresh": "Refresh",
+    "for": "Actions for {{name}}"
+  },
+  "toolbar": {
+    "label": "Storage actions",
+    "upload": "Upload"
+  },
+  "sort": {
+    "label": "Sort: {{key}}, {{direction}}",
+    "name": "Name",
+    "date": "Updated",
+    "size": "Size",
+    "asc": "Ascending",
+    "desc": "Descending"
+  },
+  "selection": {
+    "label": "Actions for the selected items",
+    "count": "{{count}} selected",
+    "items": "{{count}} items"
+  },
+  "usage": {
+    "label": "Storage used by this project",
+    "atLeast": "{{size}} or more",
+    "error": "Could not measure the storage used"
+  },
+  "kinds": {
+    "folder": "Folder",
+    "image": "Image",
+    "file-spreadsheet": "Spreadsheet",
+    "presentation": "Presentation",
+    "file-type": "PDF",
+    "file-text": "Document",
+    "file-code": "Code",
+    "file": "File"
+  },
+  "info": {
+    "title": "Info",
+    "location": "Location",
+    "kind": "Kind",
+    "size": "Size",
+    "modified": "Updated",
+    "contents": "Contents",
+    "counting": "Counting…",
+    "countError": "Could not count the contents.",
+    "contentsValue": "{{count}} files ({{size}})",
+    "contentsAtLeast": "At least {{count}} files (at least {{size}})",
+    "unknown": "Unknown",
+    "sizeValue": "{{size}} ({{bytes}} bytes)",
+    "kindValue": "{{kind}} ({{extension}})"
+  },
+  "move": {
+    "title": "Move {{count}} items",
+    "titleOne": "Move “{{name}}”",
+    "destination": "Destination",
+    "folders": "Folders",
+    "noFolders": "There are no folders in here",
+    "itself": "Being moved",
+    "blocked": {
+      "same": "Already in this folder",
+      "inside": "A folder cannot be moved into itself"
+    },
+    "creating": "Creating the folder…"
+  },
+  "done": {
+    "created": "Created “{{name}}”",
+    "renamed": "Renamed to “{{name}}”",
+    "moved": "Moved {{count}} items to “{{folder}}”",
+    "deleted": "Deleted {{count}} items"
   }
 }

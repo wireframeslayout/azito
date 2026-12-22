@@ -28,7 +28,15 @@ describe('storage drop', () => {
     ], 'current/', { createFolder, uploadFile, onProgress });
     expect(createFolder).toHaveBeenCalledWith('current/dir/');
     expect(uploadFile).toHaveBeenCalledWith(file, 'current/dir/');
-    expect(result).toEqual({ completed: 3, total: 3, failures: [{ path: 'dir/', error: 'denied' }, { path: 'missing', error: 'unreadable' }] });
+    expect(result).toEqual({ completed: 3, total: 3, failures: [{ path: 'dir/', error: 'denied' }, { path: 'missing', error: 'unreadable' }], unsent: [] });
     expect(onProgress.mock.calls).toEqual([[0, 3], [1, 3], [2, 3], [3, 3]]);
+  });
+
+  it('reports what a stop left unsent', async () => {
+    const items = ['a', 'b', 'c'].map((path) => ({ type: 'file' as const, path, file: new File([''], path) }));
+    const uploadFile = vi.fn().mockResolvedValue(undefined);
+    const result = await uploadStorageDrop(items, '', { createFolder: vi.fn(), uploadFile, onProgress: vi.fn(), isCancelled: () => uploadFile.mock.calls.length > 0 });
+    expect(result.completed).toBe(1);
+    expect(result.unsent.map((item) => item.path)).toEqual(['b', 'c']);
   });
 });

@@ -1,4 +1,7 @@
 {
+  "breadcrumb": {
+    "folded": "途中のフォルダ"
+  },
   "explorer": {
     "refresh": "更新",
     "serverMissing": "このファイルのサーバー「{{server}}」はもう存在しないため、開けません。",
@@ -41,11 +44,7 @@
     "loadError": "ファイルの読み込みに失敗しました。再認証が必要な可能性があります。"
   },
   "storage": {
-    "uploadFile": "ファイルをアップロード",
-    "download": "ダウンロード",
-    "copyUrl": "API URL をコピー",
-    "copiedUrl": "API URL をコピーしました（エージェント用。ブラウザでは開けません）",
-    "dropToUpload": "ドロップしてアップロード"
+    "copiedUrl": "API URL をコピーしました（エージェント用。ブラウザでは開けません）"
   },
   "search": {
     "placeholder": "ファイル名・内容を検索…",
@@ -95,7 +94,19 @@
     "pathCopied": "パスをコピーしました"
   },
   "editor": {
-    "languages": {"markdown": "Markdown", "typescript": "TypeScript", "javascript": "JavaScript", "json": "JSON", "css": "CSS", "html": "HTML", "python": "Python", "shell": "Shell", "yaml": "YAML", "sql": "SQL", "toml": "TOML"},
+    "languages": {
+      "markdown": "Markdown",
+      "typescript": "TypeScript",
+      "javascript": "JavaScript",
+      "json": "JSON",
+      "css": "CSS",
+      "html": "HTML",
+      "python": "Python",
+      "shell": "Shell",
+      "yaml": "YAML",
+      "sql": "SQL",
+      "toml": "TOML"
+    },
     "viewMode": "Markdown 表示モード",
     "saving": "保存中…",
     "save": "保存",

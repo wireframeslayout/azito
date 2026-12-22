@@ -5,6 +5,7 @@
     "copyLabel": "Copy the command: {{command}}"
   },
   "actions": {
+    "clearFilter": "Clear filter",
     "confirm": "Confirm",
     "cancel": "Cancel",
     "delete": "Delete",

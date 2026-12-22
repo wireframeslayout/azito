@@ -5,7 +5,7 @@
   "saveError": "ストレージ設定を保存できませんでした。もう一度お試しください。",
   "statusError": "ストレージの状態を確認できませんでした。",
   "unreachable": {
-    "title": "ストレージに接続できません",
+    "title": "ストレージにつながりません",
     "reasons": {
       "timeout": "接続がタイムアウトしました。接続先を確認して再試行してください。",
       "unknown": "ストレージを利用できません。接続設定を確認して再試行してください。",
@@ -16,7 +16,9 @@
     },
     "createBucket": "バケットを作成",
     "creatingBucket": "作成中…",
-    "createBucketError": "バケットを作成できませんでした。もう一度お試しください。"
+    "createBucketError": "バケットを作成できませんでした。もう一度お試しください。",
+    "retry": "もう一度つなぐ",
+    "settings": "ストレージの設定"
   },
   "onboarding": {
     "title": "ストレージを連携しましょう",
@@ -34,8 +36,6 @@
     "configureLater": "あとで設定"
   },
   "list": {
-    "moveDestination": "移動先",
-    "parent": "親フォルダ",
     "loading": "読み込み中…",
     "loadMore": "さらに読み込む",
     "moveHere": "ここに移動",
@@ -43,28 +43,13 @@
     "operationError": "操作に失敗しました",
     "deleteTitle": "選択した項目を削除しますか？",
     "deleteMessage": "{{names}} を削除しますか？ フォルダ内のファイルは {{count}} 件（{{size}}）です。元に戻せません。",
-    "newFolder": "フォルダを作成",
-    "filter": "絞り込み",
-    "sort": "並べ替え",
-    "nameAsc": "名前順",
-    "nameDesc": "名前の逆順",
+    "filter": "このフォルダを絞り込む",
     "path": "パス",
-    "count": "表示 {{count}} 件、選択 {{selected}} 件",
     "moreAvailable": "まだ読み込んでいない項目があります",
-    "rename": "名前を変更",
-    "move": "移動",
-    "delete": "削除",
-    "clearSelection": "選択解除",
-    "invalidDestination": "フォルダを自分自身の中に移動できません",
-    "uploadProgress": "アップロード {{completed}} / {{total}}",
-    "empty": "項目がありません",
+    "uploadProgress": "アップロード中 {{completed}} / {{total}}",
+    "empty": "このフォルダは空です",
     "select": "{{name}} を選択",
-    "uploadFailures": "アップロードできなかった項目",
-    "actions": "操作（{{count}} 件選択）",
-    "sizeAsc": "サイズの小さい順",
-    "sizeDesc": "サイズの大きい順",
-    "dateAsc": "更新日時の古い順",
-    "dateDesc": "更新日時の新しい順",
+    "uploadFailures": "{{count}} 件をアップロードできませんでした",
     "root": "ストレージ",
     "deleteMessageFiles": "{{names}} を削除しますか？ 元に戻せません。",
     "busy": "処理中です。完了してから再度お試しください。",
@@ -73,6 +58,107 @@
       "folder_too_large": "一度に処理できるのは最大 1000 件です。",
       "partial_failure": "処理の一部が失敗しました。一覧を確認してから再試行してください。",
       "invalid_path": "名前またはパスが無効です。"
-    }
+    },
+    "contents": "フォルダの中身",
+    "untitled": "無題",
+    "noMatch": "「{{filter}}」に合うものはありません",
+    "emptyHint": "ファイルをここへ落として追加できます。",
+    "dropInto": "「{{folder}}」にアップロード",
+    "dismissFailures": "一覧を閉じる",
+    "deleteMessageAtLeast": "{{names}} を削除しますか？ フォルダ内のファイルは {{count}} 件以上（{{size}} 以上）です。元に戻せません。",
+    "noMatchHint": "名前で、このフォルダの中だけを探しています。",
+    "loadError": "一覧を読み込めませんでした",
+    "reload": "もう一度読み込む",
+    "dropIntoHint": "フォルダの行に重ねると、その中に入ります。",
+    "cancelUpload": "中止",
+    "cancelling": "中止しています…",
+    "retryAll": "すべてもう一度",
+    "retryOne": "{{name}} をもう一度",
+    "unsent": "未送信（中止しました）"
+  },
+  "menu": {
+    "open": "開く",
+    "download": "ダウンロード",
+    "copyUrl": "URL をコピー（エージェント用）",
+    "uploadHere": "ここにアップロード",
+    "rename": "名前を変更",
+    "move": "移動…",
+    "info": "情報",
+    "delete": "削除",
+    "clearSelection": "選択解除",
+    "select": "選択",
+    "newFolder": "新しいフォルダ",
+    "newFile": "新しいファイル",
+    "uploadFiles": "ファイルをアップロード",
+    "uploadFolder": "フォルダをアップロード",
+    "selectAll": "すべて選択",
+    "refresh": "更新",
+    "for": "{{name}} の操作"
+  },
+  "toolbar": {
+    "label": "ストレージの操作",
+    "upload": "アップロード"
+  },
+  "sort": {
+    "label": "並べ替え: {{key}}、{{direction}}",
+    "name": "名前",
+    "date": "更新日時",
+    "size": "サイズ",
+    "asc": "昇順",
+    "desc": "降順"
+  },
+  "selection": {
+    "label": "選択した項目の操作",
+    "count": "{{count}} 件を選択",
+    "items": "{{count}} 件"
+  },
+  "usage": {
+    "label": "このプロジェクトの使用量",
+    "atLeast": "{{size}} 以上",
+    "error": "使用量を取得できませんでした"
+  },
+  "kinds": {
+    "folder": "フォルダ",
+    "image": "画像",
+    "file-spreadsheet": "表計算",
+    "presentation": "プレゼンテーション",
+    "file-type": "PDF",
+    "file-text": "文書",
+    "file-code": "コード",
+    "file": "ファイル"
+  },
+  "info": {
+    "title": "情報",
+    "location": "場所",
+    "kind": "種類",
+    "size": "サイズ",
+    "modified": "更新日時",
+    "contents": "中身",
+    "counting": "数えています…",
+    "countError": "中身を数えられませんでした。",
+    "contentsValue": "{{count}} 件（{{size}}）",
+    "contentsAtLeast": "{{count}} 件以上（{{size}} 以上）",
+    "unknown": "不明",
+    "sizeValue": "{{size}}（{{bytes}} バイト）",
+    "kindValue": "{{kind}}（{{extension}}）"
+  },
+  "move": {
+    "title": "{{count}} 件を移動",
+    "titleOne": "「{{name}}」を移動",
+    "destination": "移動先",
+    "folders": "フォルダ",
+    "noFolders": "この中にフォルダはありません",
+    "itself": "移動する項目",
+    "blocked": {
+      "same": "いまと同じ場所です",
+      "inside": "フォルダを自分の中には移動できません"
+    },
+    "creating": "フォルダを作っています…"
+  },
+  "done": {
+    "created": "「{{name}}」を作成しました",
+    "renamed": "「{{name}}」に変更しました",
+    "moved": "{{count}} 件を「{{folder}}」へ移動しました",
+    "deleted": "{{count}} 件を削除しました"
   }
 }

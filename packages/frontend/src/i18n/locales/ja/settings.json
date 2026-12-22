@@ -176,7 +176,12 @@
     "region": "リージョン",
     "maxFileSize": "最大ファイルサイズ (MB)",
     "useSsl": "SSL を使用",
-    "keepCurrentHint": "空欄の場合、現在の値を維持します"
+    "keepCurrentHint": "空欄の場合、現在の値を維持します",
+    "unchangedPlaceholder": "（変更なし）",
+    "save": "保存",
+    "saving": "保存中…",
+    "saved": "設定を保存しました",
+    "saveFailed": "設定を保存できませんでした"
   },
   "updateOverlay": {
     "ariaLabel": "システム更新",

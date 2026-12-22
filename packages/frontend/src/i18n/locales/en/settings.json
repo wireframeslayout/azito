@@ -176,7 +176,12 @@
     "region": "Region",
     "maxFileSize": "Max File Size (MB)",
     "useSsl": "Use SSL",
-    "keepCurrentHint": "Leave empty to keep current value"
+    "keepCurrentHint": "Leave empty to keep current value",
+    "unchangedPlaceholder": "(unchanged)",
+    "save": "Save",
+    "saving": "Saving…",
+    "saved": "Settings saved",
+    "saveFailed": "Could not save the settings"
   },
   "updateOverlay": {
     "ariaLabel": "System update",

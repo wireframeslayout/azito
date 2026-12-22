@@ -4,11 +4,13 @@ export type StorageDropItem =
   | { type: 'error'; path: string; error: string };
 
 export interface StorageDropFailure { path: string; error: string }
-export interface StorageDropResult { completed: number; total: number; failures: StorageDropFailure[] }
+export interface StorageDropResult { completed: number; total: number; failures: StorageDropFailure[]; unsent: StorageDropItem[] }
 export interface StorageDropOperations {
   createFolder: (path: string) => Promise<void>;
   uploadFile: (file: File, prefix: string) => Promise<void>;
   onProgress: (completed: number, total: number) => void;
+  /** Asked before each item; `true` leaves the rest unsent. */
+  isCancelled?: () => boolean;
 }
 
 function errorMessage(error: unknown): string {
@@ -64,6 +66,7 @@ export async function uploadStorageDrop(items: StorageDropItem[], prefix: string
   let completed = 0;
   operations.onProgress(completed, items.length);
   for (const item of items) {
+    if (operations.isCancelled?.()) break;
     try {
       if (item.type === 'error') throw new Error(item.error);
       if (item.type === 'directory') await operations.createFolder(`${prefix}${item.path}`);
@@ -73,5 +76,18 @@ export async function uploadStorageDrop(items: StorageDropItem[], prefix: string
     }
     operations.onProgress(++completed, items.length);
   }
-  return { completed, total: items.length, failures };
+  return { completed, total: items.length, failures, unsent: items.slice(completed) };
+}
+
+/** The files of a folder chosen in a file dialog, with every folder they are in ahead of them. */
+export function itemsFromFolderInput(files: File[]): StorageDropItem[] {
+  const folders = new Set<string>();
+  for (const file of files) {
+    const parts = file.webkitRelativePath.split('/').slice(0, -1);
+    parts.forEach((_, index) => folders.add(`${parts.slice(0, index + 1).join('/')}/`));
+  }
+  return [
+    ...[...folders].sort().map((path) => ({ type: 'directory' as const, path })),
+    ...files.map((file) => ({ type: 'file' as const, path: file.webkitRelativePath || file.name, file })),
+  ];
 }
