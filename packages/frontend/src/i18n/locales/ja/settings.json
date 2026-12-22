@@ -250,13 +250,14 @@
   },
   "keyboard": {
     "search": "検索を開く",
+    "shiftTwice": "Shift 2 回",
     "spaceTwice": "Space 2 回",
     "disabled": "使わない",
     "interval": "2 回押しの間隔",
     "intervalDescription": "短いほど誤って開きにくくなります。",
     "seconds": "{{value}} 秒",
-    "notice": "端末や入力欄に文字を打っているあいだは反応しません。Space 2 回は、ボタンなどにフォーカスがあるときも反応しません。",
+    "notice": "Shift 2 回は、端末や入力欄にいるときも使えます。ほかのキーは、端末や入力欄に文字を打っているあいだは反応しません。Space 2 回は、ボタンなどにフォーカスがあるときも反応しません。",
     "storageError": "設定を保存できませんでした。",
-    "intervalOnlySpace": "Space 2 回を選んだときに設定できます。"
+    "intervalOnlyDouble": "Shift 2 回か Space 2 回を選んだときに設定できます。"
   }
 }

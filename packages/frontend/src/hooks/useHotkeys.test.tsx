@@ -1,9 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { memo, useRef, useState } from 'react';
 import { HotkeyProvider, useHotkey, useHotkeyBindings, useHotkeyDispatch, useOverlayStack } from './useHotkeys';
 import { formatKeySpec, parseKeySpec } from '../lib/hotkeys/keySpec';
+beforeEach(() => { localStorage.setItem('azito-hotkeys', JSON.stringify({ 'search.open': { text: 'Space Space' } })); });
 afterEach(() => { localStorage.clear(); vi.restoreAllMocks(); });
 function Global({ handler }: { handler: () => void }) {
   useHotkey({ action: 'search.open', scope: 'global', when: 'not-editable', handler });
@@ -101,4 +102,18 @@ it('does not close an overlay on an Escape that only cancels an IME composition'
   fireEvent.keyDown(document.body, { key: 'Escape', isComposing: true });
   await new Promise(resolve => setTimeout(resolve));
   expect(close).not.toHaveBeenCalled();
+});
+
+const tapShift = (target: Element) => { fireEvent.keyDown(target, { key: 'Shift', shiftKey: true }); fireEvent.keyUp(target, { key: 'Shift' }); };
+it('opens on two Shift taps by default, also from an input', () => {
+  localStorage.clear(); const handler = vi.fn(); render(<HotkeyProvider><Global handler={handler} /></HotkeyProvider>);
+  tapShift(document.body); expect(handler).not.toHaveBeenCalled(); tapShift(document.body); expect(handler).toHaveBeenCalledOnce();
+  tapShift(screen.getByLabelText('input')); tapShift(screen.getByLabelText('input')); expect(handler).toHaveBeenCalledTimes(2);
+});
+it('does not take capitals, Shift+clicks or a key between the taps for two Shift taps', () => {
+  localStorage.clear(); const handler = vi.fn(); render(<HotkeyProvider><Global handler={handler} /></HotkeyProvider>); const input = screen.getByLabelText('input');
+  for (const key of ['A', 'B']) { fireEvent.keyDown(input, { key: 'Shift', shiftKey: true }); fireEvent.keyDown(input, { key, shiftKey: true }); fireEvent.keyUp(input, { key: 'Shift' }); }
+  for (let i = 0; i < 2; i++) { fireEvent.keyDown(input, { key: 'Shift', shiftKey: true }); fireEvent.pointerDown(input, { shiftKey: true }); fireEvent.keyUp(input, { key: 'Shift' }); }
+  tapShift(input); fireEvent.keyDown(input, { key: 'a' }); tapShift(input);
+  expect(handler).not.toHaveBeenCalled();
 });

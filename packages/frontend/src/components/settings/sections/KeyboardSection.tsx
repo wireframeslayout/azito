@@ -22,12 +22,15 @@ export default function KeyboardSection() {
     return binding ? formatKeySpec(binding) : 'disabled';
   };
 
+  const isDoublePress = ['Shift Shift', 'Space Space'].includes(bindingValue('search.open'));
+
   return (
     <div style={{ display: 'grid', gap: 'var(--space-4)' }}>
       <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-3)', minWidth: 0 }}>
         <div style={{ fontWeight: 600, flex: 1, minWidth: 'min(100%, calc(var(--space-4) * 9))' }}>{t('keyboard.search')}</div>
         <div style={{ minWidth: 0, maxWidth: '100%' }}>
           <SegmentedToggle wrap ariaLabel={t('keyboard.search')} value={bindingValue('search.open')} onChange={(value) => changeBinding('search.open', value)} options={[
+            { value: 'Shift Shift', label: t('keyboard.shiftTwice') },
             { value: 'Space Space', label: t('keyboard.spaceTwice') },
             { value: 'Ctrl+K', label: 'Ctrl+K' },
             { value: 'Ctrl+R', label: 'Ctrl+R' },
@@ -38,9 +41,9 @@ export default function KeyboardSection() {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
         <div style={{ flex: 1, minWidth: 'min(100%, calc(var(--space-4) * 9))' }}>
           <div style={{ fontWeight: 600 }}>{t('keyboard.interval')}</div>
-          <div style={{ fontSize: 'var(--font-xs)', color: 'var(--text-dim)' }}>{t('keyboard.intervalDescription')} {bindingValue('search.open') !== 'Space Space' && t('keyboard.intervalOnlySpace')}</div>
+          <div style={{ fontSize: 'var(--font-xs)', color: 'var(--text-dim)' }}>{t('keyboard.intervalDescription')} {!isDoublePress && t('keyboard.intervalOnlyDouble')}</div>
         </div>
-        <SegmentedToggle disabled={bindingValue('search.open') !== 'Space Space'} ariaLabel={t('keyboard.interval')} value={String(chordMs)} onChange={changeInterval} options={['200', '300', '500'].map((value) => ({ value, label: t('keyboard.seconds', { value: Number(value) / 1000 }) }))} />
+        <SegmentedToggle disabled={!isDoublePress} ariaLabel={t('keyboard.interval')} value={String(chordMs)} onChange={changeInterval} options={['200', '300', '500'].map((value) => ({ value, label: t('keyboard.seconds', { value: Number(value) / 1000 }) }))} />
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--font-xs)', color: 'var(--text-dim)' }}>
         <Icon name="terminal" size={14} />{t('keyboard.notice')}

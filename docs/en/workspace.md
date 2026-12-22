@@ -189,7 +189,7 @@ One palette finds and opens windows, tasks and projects across all projects.
 
 ### Opening it
 
-- Key: **Space twice** by default. It does not respond while you are typing in a terminal, an input field or the chat. Space twice also does not open it while a button (or a tab, checkbox, menu item and other controls that Space operates) has focus, which includes right after clicking a button with the mouse; click an empty area first. Ctrl+K and Ctrl+R still work there.
+- Key: **Shift twice** by default (tap Shift alone, twice). It also works while a terminal, an input field or the chat has focus; capitals and Shift+click do not trigger it. The other choices do not respond while you are typing there. Space twice also does not open it while a button (or a tab, checkbox, menu item and other controls that Space operates) has focus, which includes right after clicking a button with the mouse; click an empty area first. Ctrl+K and Ctrl+R still work there.
 - Desktop: the "Search" button in the status bar at the bottom of the screen.
 - Phone: "Search" at the top of the workspace's ≡ menu.
 
@@ -211,13 +211,13 @@ Opening a result from another project switches to that project's workspace first
 
 ### Changing the key
 
-In Settings → Keyboard choose **Space twice / Ctrl+K / Ctrl+R / Disabled** (on macOS ⌘ works in place of Ctrl). With Space twice you can also set the double-press interval (0.2 / 0.3 / 0.5 s). The setting is stored per browser. With Ctrl+K or Ctrl+R the same key also closes the palette.
+In Settings → Keyboard choose **Shift twice / Space twice / Ctrl+K / Ctrl+R / Disabled** (on macOS ⌘ works in place of Ctrl). With Shift twice or Space twice you can also set the double-press interval (0.2 / 0.3 / 0.5 s). The setting is stored per browser. With Shift twice, Ctrl+K or Ctrl+R the same key also closes the palette.
 
 ## Keyboard Shortcuts
 
 | Shortcut | Action |
 |---|---|
-| `Space` `Space` (configurable) | Open Global Search |
+| `Shift` `Shift` (configurable) | Open Global Search |
 | `Ctrl+B` | Toggle sidebar visibility |
 
 ## Sidebar Resize

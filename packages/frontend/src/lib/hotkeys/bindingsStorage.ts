@@ -6,7 +6,7 @@ const BINDINGS_KEY = 'azito-hotkeys';
 const CHORD_KEY = 'azito-hotkeys-chord-ms';
 const CHORD_CHOICES: readonly number[] = [200, 300, 500];
 const DEFAULT_CHORD_MS = 300;
-const defaults = (): Bindings => ({ 'search.open': parseKeySpec('Space Space') });
+const defaults = (): Bindings => ({ 'search.open': parseKeySpec('Shift Shift') });
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isChordMs = (value: unknown): value is number => typeof value === 'number' && CHORD_CHOICES.includes(value);

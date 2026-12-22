@@ -113,6 +113,7 @@ describe('global search', () => {
     expect(mocks.refresh).toHaveBeenCalledOnce();
   });
   it('opens with the chord from the body, ignores it on a button, and restores focus', async () => {
+    localStorage.setItem('azito-hotkeys', JSON.stringify({ 'search.open': { text: 'Space Space' } }));
     setup();
     const opener = screen.getByText('Open'); opener.focus();
     fireEvent.keyDown(opener, { key: ' ', code: 'Space' }); fireEvent.keyDown(opener, { key: ' ', code: 'Space' });

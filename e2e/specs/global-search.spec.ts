@@ -6,8 +6,8 @@ test('検索パレットでプロジェクトを検索し移動する', async ({
   const projectId = await harness.createProject('global-search-e2e');
   await app.goto(`${harness.baseUrl}/projects`);
   await app.locator('body').click({ position: { x: 5, y: 5 } });
-  await app.keyboard.press('Space');
-  await app.keyboard.press('Space');
+  await app.keyboard.press('Shift');
+  await app.keyboard.press('Shift');
   const search = app.getByRole('combobox', { name: '検索' });
   await expect(search).toBeVisible();
   await search.fill('global-search-e2e');
@@ -76,7 +76,7 @@ test('スマホでタスクを開くとナビシートが閉じる', async ({ ap
   await expect(app.getByRole('button', { name: '検索', exact: true })).toHaveCount(0);
 });
 
-test('端末に連続した空白を入力しても検索を開かない', async ({ app, harness }) => {
+test('端末で空白や大文字を打っても検索を開かず、Shift 2 回では開く', async ({ app, harness }) => {
   const project = await harness.createProject('search-terminal');
   const agent = await harness.startFakeAgent('search-terminal', 'agent', { supervised: false, recordInput: true });
   const id = await harness.registerAgentWindow(project, agent.target, { label: 'search-terminal-window' });
@@ -90,8 +90,13 @@ test('端末に連続した空白を入力しても検索を開かない', async
   await expect(terminal).toBeVisible();
   await terminal.click();
   await app.keyboard.type('a  b');
-  await expect.poll(() => agent.readInput()).toContain('a  b');
+  await app.keyboard.press('Shift+C');
+  await app.keyboard.press('Shift+D');
+  await expect.poll(() => agent.readInput()).toContain('a  bCD');
   await expect(app.getByRole('dialog', { name: '検索' })).toHaveCount(0);
+  await app.keyboard.press('Shift');
+  await app.keyboard.press('Shift');
+  await expect(app.getByRole('dialog', { name: '検索' })).toBeVisible();
 });
 
 test('サーバーの取得失敗を表示し再取得する', async ({ app, harness }) => {

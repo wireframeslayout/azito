@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createChordMatcher, type ChordMatcher } from '../lib/hotkeys/chordMatcher';
 import { isEditableTarget, isSpaceActivatable } from '../lib/hotkeys/editable';
-import { usesPlainSpace, type KeySpec } from '../lib/hotkeys/keySpec';
+import { isShiftTapSpec, usesPlainSpace, type KeySpec } from '../lib/hotkeys/keySpec';
+import { createShiftTap } from '../lib/hotkeys/shiftTap';
 import { loadBindings, loadChordMs, saveBindings, saveChordMs, type Bindings, type HotkeyAction } from '../lib/hotkeys/bindingsStorage';
 
 export type { HotkeyAction } from '../lib/hotkeys/bindingsStorage';
@@ -63,17 +64,21 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
       setStack(current => current.filter(entry => entry.id !== id));
     };
   };
+  /** Called for every keydown, and for the keyup that ends a tap of Shift. */
   const dispatch = (e: KeyboardEvent, terminal: boolean): boolean => {
     if (handled.current.has(e)) return handled.current.get(e)!;
-    if (e.type !== 'keydown' || e.repeat || e.isComposing || e.keyCode === 229 || e.key === 'Process') return false;
+    if (e.repeat || e.isComposing || e.keyCode === 229 || e.key === 'Process') return false;
     const { bindings: currentBindings, chordMs: interval, stack: currentStack } = state.current;
     const top = currentStack.at(-1);
     for (const [id, ref] of [...registrations.current].reverse()) {
       const reg = ref.current;
       if (top ? reg.scope !== 'overlay' || reg.overlayId !== top.id : reg.scope !== 'global') { matchers.current.delete(id); continue; }
-      if (reg.when === 'not-editable' && (terminal || isEditableTarget(e.target))) { matchers.current.delete(id); continue; }
       const spec = reg.action.startsWith('local:') ? reg.spec : currentBindings[reg.action as HotkeyAction];
       if (!spec) continue;
+      const shiftTap = isShiftTapSpec(spec);
+      // Shift taps are fed on the release only, and nothing else is.
+      if (shiftTap ? e.type === 'keydown' && e.key === 'Shift' : e.type === 'keyup') continue;
+      if (reg.when === 'not-editable' && !shiftTap && (terminal || isEditableTarget(e.target))) { matchers.current.delete(id); continue; }
       // A configured Space shortcut never takes over a control that Space operates, nor remembers that first press.
       if (!reg.action.startsWith('local:') && usesPlainSpace(spec) && isSpaceActivatable(e.target)) { matchers.current.delete(id); continue; }
       const signature = `${JSON.stringify(spec)}:${interval}`;
@@ -92,9 +97,24 @@ export function HotkeyProvider({ children }: { children: ReactNode }) {
   };
   const dispatchRef = useRef(dispatch); dispatchRef.current = dispatch;
   useEffect(() => {
-    const listener = (e: KeyboardEvent) => { dispatchRef.current(e, false); };
-    document.addEventListener('keydown', listener, true);
-    return () => document.removeEventListener('keydown', listener, true);
+    const tap = createShiftTap();
+    const interrupt = () => { tap.cancel(); matchers.current.clear(); };
+    const onKeyDown = (e: KeyboardEvent) => {
+      tap.down(e, performance.now());
+      if (e.isComposing || e.keyCode === 229) matchers.current.clear();
+      dispatchRef.current(e, false);
+    };
+    const onKeyUp = (e: KeyboardEvent) => { if (tap.up(e, performance.now(), state.current.chordMs)) dispatchRef.current(e, false); };
+    document.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('keyup', onKeyUp, true);
+    document.addEventListener('pointerdown', interrupt, true);
+    window.addEventListener('blur', interrupt);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('keyup', onKeyUp, true);
+      document.removeEventListener('pointerdown', interrupt, true);
+      window.removeEventListener('blur', interrupt);
+    };
   }, []);
   useEffect(() => {
     const top = stack.at(-1)?.element;
