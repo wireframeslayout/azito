@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import type { HostPlatform } from '../../shared/os/hostEnv';
 import { isHostPathContained, pathApiFor } from '../../shared/os/hostPath';
-import { sanitizeFileName } from '../files/routes';
+import { sanitizeFileName } from '../../shared/fs/sanitizeFileName';
 
 /** Longest stored base name in UTF-8 bytes. A file name is limited to 255 bytes on most filesystems; the time and random prefix take 24. */
 const MAX_NAME_BYTES = 150;
+const WHITESPACE = /\s/gu;
 const WIN32_FORBIDDEN = /[<>:"|?*]/g;
 const WIN32_TRAILING = /[. ]+$/;
 const MAX_EXTENSION_LENGTH = 16;
@@ -24,12 +25,13 @@ function truncateToBytes(text: string, maxBytes: number): string {
 
 /**
  * The uploaded name as it may be part of a stored file name on `platform`: no separator, control character or leading dot
- * (`sanitizeFileName`), none of the characters a Windows host refuses (`:` is an alternate data stream there), no trailing dot or
+ * (`sanitizeFileName`), no whitespace (so the path is one word in a sentence), none of the characters a Windows host refuses (`:` is an alternate data stream there), no trailing dot or
  * space on Windows, and short enough for a file name (the extension is kept).
  */
 export function attachmentDisplayName(raw: string, platform: HostPlatform): string {
   let name = sanitizeFileName(raw);
   if (platform === 'win32') name = name.replace(WIN32_FORBIDDEN, '_').replace(WIN32_TRAILING, '') || 'file';
+  name = name.replace(WHITESPACE, '_');
   if (byteLength(name) <= MAX_NAME_BYTES) return name;
   const dot = name.lastIndexOf('.');
   const extension = dot > 0 && name.length - dot <= MAX_EXTENSION_LENGTH ? name.slice(dot) : '';
@@ -49,4 +51,21 @@ export function buildAttachmentPath(platform: HostPlatform, dir: string, display
     throw new Error(`Attachment name ${JSON.stringify(displayName)} would leave the attachment folder`);
   }
   return target;
+}
+
+/** The name `buildAttachmentPath` gives a stored file: `<time>_<8 hex>_<name>`. Only a file named like this is ours to clean up. */
+const STORED_NAME = /^\d+_[0-9a-f]{8}_.+$/;
+
+export function isStoredAttachmentName(name: string): boolean {
+  return STORED_NAME.test(name);
+}
+
+/** The folder of all attachments on a host: `<home>/.azito/attachments`. `home` is the user's home in the host's notation, resolved by the caller. */
+export function attachmentRoot(platform: HostPlatform, home: string): string {
+  return pathApiFor(platform).join(home, '.azito', 'attachments');
+}
+
+/** The folder of one window's attachments, directly under {@link attachmentRoot}. */
+export function windowAttachmentDir(platform: HostPlatform, root: string, windowId: number): string {
+  return pathApiFor(platform).join(root, `w${windowId}`);
 }

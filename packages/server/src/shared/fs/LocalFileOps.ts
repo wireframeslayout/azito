@@ -8,6 +8,7 @@ import {
   FileOpsError,
   type ContentSearchOptions,
   type ContentSearchResult,
+  type CreateOptions,
   type DirEntry,
   type EntryKind,
   type FileContent,
@@ -325,15 +326,16 @@ export class LocalFileOps implements IFileOps {
     if (expect.sha256 !== undefined && sha256Of(await fs.promises.readFile(target)) !== expect.sha256) throw conflict();
   }
 
-  async create(path: string, kind: 'file' | 'directory', options: { recursive?: boolean } = {}): Promise<{ created: boolean }> {
+  async create(path: string, kind: 'file' | 'directory', options: CreateOptions = {}): Promise<{ created: boolean }> {
     const target = this.checked(path);
+    const ownerOnly = options.ownerOnly === true && this.host.platform !== 'win32';
     return guarded(async () => {
       if (kind === 'file') {
-        await (await fs.promises.open(target, 'wx')).close();
+        await (await fs.promises.open(target, 'wx', ownerOnly ? 0o600 : 0o666)).close();
         return { created: true };
       }
       if (!options.recursive) {
-        await fs.promises.mkdir(target);
+        await fs.promises.mkdir(target, ownerOnly ? { mode: 0o700 } : undefined);
         return { created: true };
       }
       const existing = await statOrNull(target, true);
@@ -341,7 +343,7 @@ export class LocalFileOps implements IFileOps {
         if (!existing.isDirectory()) throw new FileOpsError('ALREADY_EXISTS', `Already exists and is not a directory: ${target}`);
         return { created: false };
       }
-      await fs.promises.mkdir(target, { recursive: true });
+      await fs.promises.mkdir(target, ownerOnly ? { recursive: true, mode: 0o700 } : { recursive: true });
       return { created: true };
     });
   }

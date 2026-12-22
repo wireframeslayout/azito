@@ -7,6 +7,7 @@ import {
   FileOpsError,
   type ContentSearchOptions,
   type ContentSearchResult,
+  type CreateOptions,
   type DirEntry,
   type EntryKind,
   type FileContent,
@@ -187,12 +188,14 @@ export class ShellFileOps implements IFileOps {
     }
   }
 
-  async create(path: string, kind: 'file' | 'directory', options: { recursive?: boolean } = {}): Promise<{ created: boolean }> {
+  async create(path: string, kind: 'file' | 'directory', options: CreateOptions = {}): Promise<{ created: boolean }> {
     const q = sq(this.checked(path));
     const state = (await this.out(`if [ -d ${q} ]; then echo dir; elif [ -e ${q} ]; then echo other; else echo none; fi`)).trim();
     if (state === 'dir' && kind === 'directory' && options.recursive) return { created: false };
     if (state !== 'none') throw new FileOpsError('ALREADY_EXISTS', `Already exists: ${path}`);
-    await this.transport.exec(kind === 'directory' ? `mkdir ${options.recursive ? '-p ' : ''}${q}` : `set -C; : > ${q}`);
+    const command = kind === 'directory' ? `mkdir ${options.recursive ? '-p ' : ''}${q}` : `set -C; : > ${q}`;
+    // A subshell, so the umask is the creation's own: what is made is owner-only from the first moment.
+    await this.transport.exec(options.ownerOnly ? `(umask 077; ${command})` : command);
     if ((await this.out(`test -e ${q} && echo ok || echo ng`)).trim() !== 'ok') throw new FileOpsError('FAILED', 'Create failed');
     return { created: true };
   }

@@ -75,6 +75,16 @@ export class TransportFactory {
     return { type: 'agent', ...(await this.getAgentTransport(server).loadTaskTempHost()) };
   }
 
+  /**
+   * The home folder of the user that runs the host's code, in the host's notation: the hub's own for a local server, the one the agent
+   * reports for an agent server. Rejects with `AgentHostOutdatedError` for an agent that cannot report it and with
+   * `AgentUnreachableError` when it cannot be reached.
+   */
+  async hostHomeDir(server: TransportServer): Promise<string> {
+    if (server.type === 'local') return this.host.homeDir;
+    return this.getAgentTransport(server).fetchHomeDir();
+  }
+
   invalidate(serverName: string): void {
     for (const [key] of this.cache) {
       if (key.endsWith(`:${serverName}`)) {

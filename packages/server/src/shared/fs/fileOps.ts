@@ -29,8 +29,12 @@ export interface IFileOps {
    * own real path is what to write. With `expect`, the current mtime / sha256 must match or nothing is written (`CONFLICT`).
    */
   write(path: string, data: Buffer, options?: WriteOptions): Promise<WriteResult>;
-  /** Creates a file (empty) or a directory. An existing entry is `ALREADY_EXISTS`, except that `recursive` accepts an existing directory. */
-  create(path: string, kind: 'file' | 'directory', options?: { recursive?: boolean }): Promise<{ created: boolean }>;
+  /**
+   * Creates a file (empty) or a directory. An existing entry is `ALREADY_EXISTS`, except that `recursive` accepts an existing directory.
+   * With `ownerOnly`, what is created (every directory `recursive` makes) is usable by its owner only (0700 / 0600) from the first
+   * moment, whatever the umask; an existing directory is not changed. On Windows there are no such bits: it takes the ACL of its folder.
+   */
+  create(path: string, kind: 'file' | 'directory', options?: CreateOptions): Promise<{ created: boolean }>;
   /** Removes a file, or a directory with everything in it. A missing path is `NOT_FOUND`. Never follows a symbolic link. */
   remove(path: string): Promise<void>;
   /**
@@ -63,6 +67,11 @@ export interface IFileOps {
   searchContent(root: string, options: ContentSearchOptions): Promise<ContentSearchResult>;
   /** The real path of an existing entry (symbolic links and junctions followed, notation made the filesystem's own). A leading `~` is the host's home directory. */
   realpath(path: string): Promise<string>;
+}
+
+export interface CreateOptions {
+  recursive?: boolean;
+  ownerOnly?: boolean;
 }
 
 export type EntryKind = 'file' | 'directory' | 'symlink' | 'other';

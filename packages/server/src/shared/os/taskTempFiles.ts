@@ -30,9 +30,6 @@ export function assertTmpDirShellSafe(platform: NodeJS.Platform, tmpDir: string,
   }
 }
 
-/** チャットの添付ファイルの置き場所（一時フォルダ直下）の名前。 */
-export const ATTACHMENT_DIR_NAME = 'azito-attachments';
-
 /**
  * signal / pipe / output / rules / prompt ファイルのパスを 1 か所で決める。
  * - ハブ自身（`local`）のサーバーは、ハブの一時フォルダ（`HostEnv.tmpDir`）に置く。
@@ -76,11 +73,6 @@ export class TaskTempFiles {
     return this.join(server, `azito-prompt-${taskId}-${nonce}.md`);
   }
 
-  /** チャットの添付ファイルを置くフォルダ（窓ごと）。作業ディレクトリの外、サーバーの一時フォルダの下の AZITO 専用のフォルダ。 */
-  attachmentDir(server: TaskTempServer, windowId: number): string {
-    return this.join(server, ATTACHMENT_DIR_NAME, `w${windowId}`);
-  }
-
   /** ハブ自身のサーバーのファイルを探す（復旧）・消す（片付け）フォルダ。現在の配置を先頭に、Unix では旧 `/tmp` を足す。 */
   hubScanDirs(): string[] {
     const dirs = [this.hubTmpDir];
@@ -106,8 +98,8 @@ export class TaskTempFiles {
     return hostPathFor(host.platform).join(host.tmpDir, `azito-pipe-${paneId}-${stamp}.log`);
   }
 
-  private join(server: TaskTempServer, ...segments: string[]): string {
-    if (server.type === 'local') return hostPathFor(pathRulesOf(this.hubPlatform)).join(this.hubTmpDir, ...segments);
-    return hostPathFor(server.platform).join(server.tmpDir, ...segments);
+  private join(server: TaskTempServer, fileName: string): string {
+    if (server.type === 'local') return hostPathFor(pathRulesOf(this.hubPlatform)).join(this.hubTmpDir, fileName);
+    return hostPathFor(server.platform).join(server.tmpDir, fileName);
   }
 }

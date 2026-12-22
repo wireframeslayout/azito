@@ -7,7 +7,7 @@ export class AgentFileOpOutdatedError extends Error {
 }
 
 /** The file operations an agent may predate: for these, a 400 that rejects the `op` itself means the agent is older than this hub (see {@link rejectsOperationName}). */
-export const FILE_OPS_ADDED_LATER: ReadonlySet<string> = new Set(['searchContent', 'writeOwnerOnly', 'unlink']);
+export const FILE_OPS_ADDED_LATER: ReadonlySet<string> = new Set(['searchContent', 'writeOwnerOnly', 'unlink', 'createOwnerOnly']);
 
 /**
  * Whether the body of an agent's `400 invalid_file_op` says the operation itself (`op`) is unknown to it, as opposed to a field of

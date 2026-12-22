@@ -4,6 +4,7 @@ import {
   FileOpsError,
   type ContentSearchOptions,
   type ContentSearchResult,
+  type CreateOptions,
   type DirEntry,
   type FileContent,
   type FileStat,
@@ -58,6 +59,8 @@ export const fileOpRequestSchema = z.discriminatedUnion('op', [
     expect: z.object({ mtimeMs: z.number().optional(), sha256: sha256.optional() }).optional(),
   }),
   z.object({ op: z.literal('create'), path: filePath, kind: z.enum(['file', 'directory']), recursive: z.boolean().optional() }),
+  // Not a flag on `create`: an agent that predates it rejects the request instead of ignoring the flag and creating a folder others can use.
+  z.object({ op: z.literal('createOwnerOnly'), path: filePath, kind: z.enum(['file', 'directory']), recursive: z.boolean().optional() }),
   z.object({ op: z.literal('remove'), path: filePath }),
   // Not a flag on `remove`: an agent that predates it rejects the request instead of ignoring the flag and removing a directory tree.
   z.object({ op: z.literal('unlink'), path: filePath }),
@@ -109,6 +112,7 @@ const resultSchemas = {
   write: z.object({ mtimeMs: z.number(), sha256 }),
   writeOwnerOnly: z.object({ mtimeMs: z.number(), sha256 }),
   create: z.object({ created: z.boolean() }),
+  createOwnerOnly: z.object({ created: z.boolean() }),
   remove: z.null(),
   unlink: z.null(),
   rename: z.null(),
@@ -145,6 +149,7 @@ async function perform(ops: IFileOps, request: FileOpRequest): Promise<unknown> 
       return ops.write(request.path, data, { expect: request.expect, ownerOnly: true });
     }
     case 'create': return ops.create(request.path, request.kind, { recursive: request.recursive });
+    case 'createOwnerOnly': return ops.create(request.path, request.kind, { recursive: request.recursive, ownerOnly: true });
     case 'remove': await ops.remove(request.path); return null;
     case 'unlink': await ops.unlink(request.path); return null;
     case 'rename': await ops.rename(request.from, request.to); return null;
@@ -200,7 +205,8 @@ export class RemoteFileOps implements IFileOps {
     return this.call('write', { op: 'write', path, dataBase64, expect: options.expect });
   }
 
-  create(path: string, kind: 'file' | 'directory', options: { recursive?: boolean } = {}): Promise<{ created: boolean }> {
+  create(path: string, kind: 'file' | 'directory', options: CreateOptions = {}): Promise<{ created: boolean }> {
+    if (options.ownerOnly) return this.call('createOwnerOnly', { op: 'createOwnerOnly', path, kind, recursive: options.recursive });
     return this.call('create', { op: 'create', path, kind, recursive: options.recursive });
   }
 

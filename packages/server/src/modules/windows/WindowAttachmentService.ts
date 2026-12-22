@@ -1,15 +1,18 @@
 import type { FastifyBaseLogger } from 'fastify';
-import type { IServerRepository } from '../servers/Server';
+import { AgentFileOpOutdatedError } from '../servers/transport/agentFileOpsProtocol';
+import { AgentHostOutdatedError } from '../servers/transport/agentHostProtocol';
+import type { IServerRepository, ServerConfig } from '../servers/Server';
 import type { TransportFactory } from '../servers/transport/TransportFactory';
 import type { IFileOps } from '../../shared/fs/fileOps';
 import { pathApiFor } from '../../shared/os/hostPath';
-import type { TaskTempFiles } from '../../shared/os/taskTempFiles';
 import type { IWindowRepository } from './Window';
-import { attachmentDisplayName, buildAttachmentPath } from './windowAttachmentPath';
+import { AttachmentError } from './AttachmentError';
+import { prepareWindowAttachmentDir } from './windowAttachmentFolder';
+import { attachmentDisplayName, buildAttachmentPath, isStoredAttachmentName } from './windowAttachmentPath';
 
 /** One attachment's size limit (the agent's `/api/fileops` accepts far more, so the limit is ours alone). */
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
-/** Files older than this are removed from the window's attachment folder on the next upload. */
+/** Attachments older than this are removed from the window's attachment folder on the next upload. */
 export const ATTACHMENT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface StoredAttachment {
@@ -19,55 +22,77 @@ export interface StoredAttachment {
   size: number;
 }
 
-export type AttachmentFailure = 'window_not_found' | 'empty' | 'too_large';
-
-export class AttachmentError extends Error {
-  constructor(readonly reason: AttachmentFailure) {
-    super(reason);
-    this.name = 'AttachmentError';
-  }
+/** The window an upload is for, and the server it lives on. */
+export interface AttachmentTarget {
+  windowId: number;
+  server: ServerConfig;
 }
 
 /**
- * Puts a file a person attached in the chat on the host of the window, in the temp folder's own `azito-attachments/w<window id>/`
- * (outside every working directory, so git never sees it), and returns the path the agent can read. No storage settings are involved.
+ * Puts a file a person attached in the chat on the host of the window, in the host user's own `~/.azito/attachments/w<window id>/`
+ * (owner-only, outside every working directory so git never sees it), and returns the path the agent can read. No storage settings are involved.
  */
 export class WindowAttachmentService {
   constructor(
     private readonly windowRepo: IWindowRepository,
     private readonly serverRepo: IServerRepository,
     private readonly transportFactory: TransportFactory,
-    private readonly taskTempFiles: TaskTempFiles,
-    private readonly now: () => number = Date.now,
   ) {}
 
-  async store(windowId: number, filename: string, data: Buffer, log: Pick<FastifyBaseLogger, 'warn'>): Promise<StoredAttachment> {
+  /** Looks the window up, so a request for a window that is not there is refused before its body is read. */
+  resolveTarget(windowId: number): AttachmentTarget {
     const window = this.windowRepo.findById(windowId);
     const server = window ? this.serverRepo.findByName(window.serverName) : null;
     if (!window || !server) throw new AttachmentError('window_not_found');
+    return { windowId, server };
+  }
+
+  async store(target: AttachmentTarget, filename: string, data: Buffer, log: Pick<FastifyBaseLogger, 'warn'>): Promise<StoredAttachment> {
     if (data.length === 0) throw new AttachmentError('empty');
     if (data.length > MAX_ATTACHMENT_BYTES) throw new AttachmentError('too_large');
 
-    const tempServer = await this.transportFactory.taskTempServer(server);
-    const files = this.transportFactory.getFileOps(server);
-    const dir = this.taskTempFiles.attachmentDir(tempServer, windowId);
+    const home = await this.hostHome(target.server);
+    const files = this.transportFactory.getFileOps(target.server);
+    const dir = await this.mapOutdatedAgent(() => prepareWindowAttachmentDir(files, home, target.windowId));
     const name = attachmentDisplayName(filename, files.platform);
-    const path = buildAttachmentPath(files.platform, dir, name, this.now());
+    const path = buildAttachmentPath(files.platform, dir, name, Date.now());
 
-    await files.create(dir, 'directory', { recursive: true });
-    await files.write(path, data, { ownerOnly: true });
-    await this.removeExpired(files, dir, log);
+    const written = await files.write(path, data, { ownerOnly: true });
+    await this.removeExpired(files, dir, written.mtimeMs, log);
     return { path, name, size: data.length };
   }
 
-  /** A failure here never fails the upload: the file is already in place. */
-  private async removeExpired(files: IFileOps, dir: string, log: Pick<FastifyBaseLogger, 'warn'>): Promise<void> {
+  /** An agent that has `/api/fileops` but not the owner-only create is older than this hub: say so, and make no folder that others could use. */
+  private async mapOutdatedAgent<T>(run: () => Promise<T>): Promise<T> {
+    try {
+      return await run();
+    } catch (err) {
+      if (err instanceof AgentFileOpOutdatedError) throw new AttachmentError('agent_outdated');
+      throw err;
+    }
+  }
+
+  private async hostHome(server: ServerConfig): Promise<string> {
+    try {
+      return await this.transportFactory.hostHomeDir(server);
+    } catch (err) {
+      if (err instanceof AgentHostOutdatedError) throw new AttachmentError('agent_outdated');
+      throw err;
+    }
+  }
+
+  /**
+   * Removes the attachments of this folder (files named the way a stored attachment is, nothing else) that are older than the retention,
+   * measured against the file just written: both times are the host's own clock, so a host whose clock is off does not lose a fresh file.
+   * A failure here never fails the upload: the file is already in place.
+   */
+  private async removeExpired(files: IFileOps, dir: string, writtenAtMs: number, log: Pick<FastifyBaseLogger, 'warn'>): Promise<void> {
     const api = pathApiFor(files.platform);
-    const limit = this.now() - ATTACHMENT_RETENTION_MS;
+    const limit = writtenAtMs - ATTACHMENT_RETENTION_MS;
     try {
       const entries = await files.list(dir);
       for (const entry of entries) {
-        if (entry.kind !== 'file' || entry.mtimeMs === undefined || entry.mtimeMs >= limit) continue;
+        if (entry.kind !== 'file' || !isStoredAttachmentName(entry.name) || entry.mtimeMs === undefined || entry.mtimeMs >= limit) continue;
         try {
           await files.unlink(api.join(dir, entry.name));
         } catch (err) {

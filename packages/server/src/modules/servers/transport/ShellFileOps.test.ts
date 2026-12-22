@@ -372,6 +372,19 @@ describe.skipIf(process.platform === 'win32')('ShellFileOps against a real shell
   });
 
   describe('create / remove / rename', () => {
+    it('makes owner-only folders and files with ownerOnly, whatever the umask of the caller', async () => {
+      const previous = process.umask(0o000);
+      try {
+        await ops.create(path.join(dir, 'p', 'q'), 'directory', { recursive: true, ownerOnly: true });
+        await ops.create(path.join(dir, 'p', 'f.txt'), 'file', { ownerOnly: true });
+      } finally {
+        process.umask(previous);
+      }
+      expect(statSync(path.join(dir, 'p')).mode & 0o777).toBe(0o700);
+      expect(statSync(path.join(dir, 'p', 'q')).mode & 0o777).toBe(0o700);
+      expect(statSync(path.join(dir, 'p', 'f.txt')).mode & 0o777).toBe(0o600);
+    });
+
     it('creates a file and a directory (recursively on request), refusing an existing entry', async () => {
       expect(await ops.create(path.join(dir, 'f.txt'), 'file')).toEqual({ created: true });
       expect(await ops.create(path.join(dir, 'a', 'b'), 'directory', { recursive: true })).toEqual({ created: true });

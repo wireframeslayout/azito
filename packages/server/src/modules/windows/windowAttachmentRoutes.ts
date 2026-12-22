@@ -1,16 +1,38 @@
-import type { FastifyPluginCallback } from 'fastify';
-import { AttachmentError, MAX_ATTACHMENT_BYTES, type WindowAttachmentService } from './WindowAttachmentService';
+import type { FastifyPluginCallback, FastifyReply } from 'fastify';
+import { requireOperator } from '../../shared/auth/requireOperator';
+import { AttachmentError } from './AttachmentError';
+import { MAX_ATTACHMENT_BYTES, type AttachmentTarget, type WindowAttachmentService } from './WindowAttachmentService';
 
 export interface WindowAttachmentRouteOptions {
   attachmentService: WindowAttachmentService;
 }
 
-/** Operator only (no `config.auth`: default-deny). */
+function replyForAttachmentError(reply: FastifyReply, err: unknown): FastifyReply {
+  if (!(err instanceof AttachmentError)) throw err;
+  switch (err.reason) {
+    case 'window_not_found': return reply.status(404).send({ error: 'window_not_found' });
+    case 'empty': return reply.status(400).send({ error: 'empty' });
+    case 'too_large': return reply.status(413).send({ error: 'too_large', maxBytes: MAX_ATTACHMENT_BYTES });
+    // The agent cannot say where its user's home is: it has to be updated, and nothing is guessed.
+    case 'agent_outdated': return reply.status(501).send({ error: 'agent_outdated' });
+    case 'unsafe_folder': return reply.status(409).send({ error: 'unsafe_folder', detail: err.detail });
+  }
+}
+
+/** Operator only: the default-deny of the global hook, and `requireOperator` for compat mode, where that hook lets a task token through. */
 const windowAttachmentRoutes: FastifyPluginCallback<WindowAttachmentRouteOptions> = (fastify, opts, done) => {
-  // ── POST /api/windows/:id/attachments ── multipart, one file. Stored in the host's temp folder; answers its absolute path.
-  fastify.post<{ Params: { id: string } }>('/api/windows/:id/attachments', async (request, reply) => {
+  // ── POST /api/windows/:id/attachments ── multipart, one file. Stored in the host user's `~/.azito/attachments`; answers its absolute path.
+  fastify.post<{ Params: { id: string } }>('/api/windows/:id/attachments', { preHandler: requireOperator('windows.attachment') }, async (request, reply) => {
     const windowId = Number(request.params.id);
     if (!Number.isSafeInteger(windowId) || windowId <= 0) return reply.status(400).send({ error: 'Invalid window id' });
+
+    // The window is looked up before the body is read: a request for a window that is not there must not make us read 25 MiB.
+    let target: AttachmentTarget;
+    try {
+      target = opts.attachmentService.resolveTarget(windowId);
+    } catch (err) {
+      return replyForAttachmentError(reply, err);
+    }
 
     const part = await request.file({ limits: { fileSize: MAX_ATTACHMENT_BYTES } });
     if (!part) return reply.status(400).send({ error: 'no_file' });
@@ -24,12 +46,9 @@ const windowAttachmentRoutes: FastifyPluginCallback<WindowAttachmentRouteOptions
     }
 
     try {
-      return await opts.attachmentService.store(windowId, part.filename, data, request.log);
+      return await opts.attachmentService.store(target, part.filename, data, request.log);
     } catch (err) {
-      if (!(err instanceof AttachmentError)) throw err;
-      if (err.reason === 'window_not_found') return reply.status(404).send({ error: 'window_not_found' });
-      if (err.reason === 'empty') return reply.status(400).send({ error: 'empty' });
-      return reply.status(413).send({ error: 'too_large', maxBytes: MAX_ATTACHMENT_BYTES });
+      return replyForAttachmentError(reply, err);
     }
   });
 

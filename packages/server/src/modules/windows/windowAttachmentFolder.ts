@@ -1,0 +1,48 @@
+import { FileOpsError, type IFileOps } from '../../shared/fs/fileOps';
+import { assertPathContained } from '../git/PathContainment';
+import { AttachmentError } from './AttachmentError';
+import { attachmentRoot, windowAttachmentDir } from './windowAttachmentPath';
+
+/** Permission bits of group and others. A POSIX folder with any of them set is usable by someone else. */
+const OTHERS_MASK = 0o077;
+
+function unsafe(folder: string, why: string): AttachmentError {
+  return new AttachmentError('unsafe_folder', `${folder} ${why}`);
+}
+
+/**
+ * One folder of the chain must be a real directory of ours: not a symbolic link or junction (checked without following), a directory,
+ * and on a POSIX host not open to group or others. Anything else is refused: a folder somebody else made first, or turned into a link,
+ * is not written into and not cleaned.
+ */
+async function assertOwnDirectory(files: IFileOps, folder: string): Promise<void> {
+  const stat = await files.stat(folder, { followLinks: false });
+  if (stat === null) throw unsafe(folder, 'does not exist after it was created');
+  if (stat.kind === 'symlink') throw unsafe(folder, 'is a link');
+  if (stat.kind !== 'directory') throw unsafe(folder, 'is not a directory');
+  if (files.platform !== 'win32' && (stat.mode & OTHERS_MASK) !== 0) {
+    throw unsafe(folder, `is open to other users (mode ${(stat.mode & 0o7777).toString(8)})`);
+  }
+}
+
+/**
+ * Makes `<home>/.azito/attachments/w<window id>` on the host (owner-only where the host has such bits; on Windows the folder takes the ACL
+ * of the user's own profile) and verifies it before anything is written or removed there: both `attachments` and `w<id>` are real
+ * directories (no links), and the real path of the window folder lies within the real path of `attachments`. Returns the window folder's
+ * real path: the caller writes and cleans up there, never at the path it started from. Any failure is {@link AttachmentError}
+ * `unsafe_folder`, or a `FileOpsError` of the host itself.
+ */
+export async function prepareWindowAttachmentDir(files: IFileOps, home: string, windowId: number): Promise<string> {
+  const root = attachmentRoot(files.platform, home);
+  const dir = windowAttachmentDir(files.platform, root, windowId);
+  await files.create(root, 'directory', { recursive: true, ownerOnly: true });
+  await assertOwnDirectory(files, root);
+  await files.create(dir, 'directory', { recursive: true, ownerOnly: true });
+  await assertOwnDirectory(files, dir);
+  try {
+    return await assertPathContained(files, { target: dir, allowedRoot: root }, 'The attachment folder');
+  } catch (err) {
+    if (err instanceof FileOpsError) throw err;
+    throw unsafe(dir, err instanceof Error ? err.message : String(err));
+  }
+}

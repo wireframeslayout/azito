@@ -127,6 +127,21 @@ describe('AgentTransport host profile', () => {
     });
   });
 
+  describe('fetchHomeDir', () => {
+    it("is the home folder the agent reports", async () => {
+      fetchSpy.mockImplementation(async () => new Response(JSON.stringify({ platform: 'win32', arch: 'x64', shell: null, homeDir: 'C:\\Users\\u', tmpDir: 'C:\\Temp' }), { status: 200 }));
+      expect(await new AgentTransport('10.0.0.1', 4021, 'tok', 'system', 'srv', null).fetchHomeDir()).toBe('C:\\Users\\u');
+    });
+
+    it('is agent_outdated, not a guess, for an agent that does not report its home folder or has no endpoint', async () => {
+      const transport = new AgentTransport('10.0.0.1', 4021, 'tok', 'system', 'srv', null);
+      fetchSpy.mockImplementation(async () => new Response(JSON.stringify({ platform: 'linux', arch: 'x64', shell: null }), { status: 200 }));
+      await expect(transport.fetchHomeDir()).rejects.toMatchObject({ name: 'AgentHostOutdatedError', serverName: 'srv' });
+      fetchSpy.mockImplementation(async () => new Response('{"error":"Not Found"}', { status: 404 }));
+      await expect(transport.fetchHomeDir()).rejects.toMatchObject({ name: 'AgentHostOutdatedError', serverName: 'srv' });
+    });
+  });
+
   describe('task temp files (loadTaskTempHost)', () => {
     const report = (platform: string, tmpDir: string): void => {
       fetchSpy.mockImplementation(async () => new Response(JSON.stringify({ platform, arch: 'x64', shell: null, homeDir: '/h', tmpDir }), { status: 200 }));

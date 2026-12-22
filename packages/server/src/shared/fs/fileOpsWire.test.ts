@@ -176,6 +176,30 @@ describe('RemoteFileOps ownerOnly write (#532)', () => {
   });
 });
 
+describe('RemoteFileOps ownerOnly create', () => {
+  it.skipIf(process.platform === 'win32')('is a separate op, and the folder is created 0700 even under a permissive umask', async () => {
+    const folder = path.join(dir, 'private', 'inner');
+    const previous = process.umask(0o000);
+    try {
+      await remote.create(folder, 'directory', { recursive: true, ownerOnly: true });
+    } finally {
+      process.umask(previous);
+    }
+    expect(sent.map((r) => r.op)).toEqual(['createOwnerOnly']);
+    expect(statSync(folder).mode & 0o777).toBe(0o700);
+    expect(statSync(path.join(dir, 'private')).mode & 0o777).toBe(0o700);
+  });
+
+  it('an agent that predates the op rejects the request (the folder is not created open to others)', async () => {
+    const oldAgentOps = fileOpRequestSchema.options.filter((o) => o.shape.op.value !== 'createOwnerOnly');
+    const old = new RemoteFileOps(local.platform, async (request) => {
+      if (!oldAgentOps.some((o) => o.safeParse(request).success)) throw new Error('HTTP 400: invalid request');
+      return { ok: true, result: { created: true } };
+    });
+    await expect(old.create(path.join(dir, 'private'), 'directory', { recursive: true, ownerOnly: true })).rejects.toThrow(/400/);
+  });
+});
+
 describe('RemoteFileOps unlink (#532)', () => {
   it('is its own op, removes a file and refuses a directory', async () => {
     const file = path.join(dir, 'f.txt');

@@ -324,6 +324,17 @@ export class AgentTransport implements IServerTransport, IMuxTransport, IHostBou
     return info.execPath;
   }
 
+  /**
+   * The agent process's own home folder in the host's notation (`GET /api/host` homeDir), asked each time (it is cheap and never stored).
+   * An agent that cannot report it (no endpoint, or an endpoint from before the home folder was reported) is `AgentHostOutdatedError`: the
+   * caller must not guess a home folder.
+   */
+  async fetchHomeDir(): Promise<string> {
+    const info = await this.fetchHostInfo();
+    if (info.homeDir === undefined) throw new AgentHostOutdatedError(this.serverName);
+    return info.homeDir;
+  }
+
   private async fetchTaskTempHost(): Promise<AgentTempHost> {
     if (this.hostProfile === null) return { platform: 'linux', tmpDir: LEGACY_UNIX_TMP_DIR };
     const info = await this.fetchHostInfo();
