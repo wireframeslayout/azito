@@ -1,6 +1,6 @@
-import { cellKey, isError, type Book, type CellScalar, type SourceCell } from './xlsxBook';
+import { cellKey, isError, sheetResolver, type Book, type CellScalar, type SourceCell } from './xlsxBook';
 import { parseFormula, type Node, type Reference } from './xlsxFormula';
-import { callFunction, precise, toCondition, toNumber, toText, Unsupported, unsupported, type Argument, type Value } from './xlsxFunctions';
+import { callFunction, finite, isNearlyEqual, settled, toCondition, toNumber, toText, Unsupported, unsupported, type Argument, type Value } from './xlsxFunctions';
 
 export interface Limits { rangeCells: number; totalCells: number; milliseconds: number }
 /** Opening a file must not freeze the page: past these, formulas are left uncomputed. */
@@ -18,6 +18,7 @@ function compare(operator: string, left: Value, right: Value): Value {
   const zero = (other: Value): Value => typeof other === 'string' ? '' : typeof other === 'boolean' ? false : 0;
   const a = left ?? zero(right);
   const b = right ?? zero(left);
+  if (typeof a === 'number' && typeof b === 'number' && isNearlyEqual(a, b)) return unsupported();
   if (operator === '=' || operator === '<>') {
     const equal = typeof a === 'string' && typeof b === 'string' ? a.toLowerCase() === b.toLowerCase() : a === b;
     return operator === '=' ? equal : !equal;
@@ -32,9 +33,10 @@ function arithmetic(operator: string, left: Value, right: Value): Value {
   if (isError(a)) return a;
   const b = toNumber(right);
   if (isError(b)) return b;
-  if (operator === '/') return b === 0 ? DIV_ZERO : precise(a / b);
-  if (operator === '^') return (a === 0 && b <= 0) ? unsupported() : precise(a ** b);
-  return precise(operator === '+' ? a + b : operator === '-' ? a - b : a * b);
+  if (operator === '/') return b === 0 ? DIV_ZERO : finite(a / b);
+  if (operator === '^') return (a === 0 && b <= 0) ? unsupported() : finite(a ** b);
+  if (operator === '*') return finite(a * b);
+  return settled(operator === '+' ? a + b : a - b, Math.max(Math.abs(a), Math.abs(b)));
 }
 
 /**
@@ -47,6 +49,7 @@ export function createEvaluator(book: Book, options: { truncated?: boolean; limi
   const memo = new Map<SourceCell, CellScalar | null>();
   const running = new Set<SourceCell>();
   const bounds = new Map<string, { rows: number; columns: number }>();
+  const resolve = sheetResolver(book.keys());
   let read = 0;
 
   const usedArea = (sheet: string) => {
@@ -68,7 +71,7 @@ export function createEvaluator(book: Book, options: { truncated?: boolean; limi
   };
 
   const cells = (ref: Reference, current: string): Value[] => {
-    const name = ref.sheet ?? current;
+    const name = (ref.sheet === null ? current : resolve(ref.sheet)) ?? unsupported();
     const sheet = book.get(name) ?? unsupported();
     // Cells beyond the grid's limits were not read: a reference reaching there has no known result.
     if (options.truncated && (ref.bottom === null || ref.right === null || ref.bottom >= 5000 || ref.right >= 100)) return unsupported();
@@ -96,6 +99,7 @@ export function createEvaluator(book: Book, options: { truncated?: boolean; limi
     if (cell.value !== undefined) return cell.value;
     const known = memo.get(cell);
     if (known !== undefined) return known ?? unsupported();
+    if (cell.member !== undefined) return unsupported();
     // A cycle, or a chain too deep to follow.
     if (running.has(cell) || running.size >= MAX_CHAIN) return unsupported();
     const node = cell.formula && cell.formula.kind !== 'array' && cell.formula.text ? parseFormula(cell.formula.text) : null;
@@ -125,7 +129,7 @@ export function createEvaluator(book: Book, options: { truncated?: boolean; limi
       const value = run(node.operand, sheet);
       if (node.operator === '+') return value;
       const number = toNumber(value);
-      return isError(number) ? number : precise(node.operator === '-' ? -number : number / 100);
+      return isError(number) ? number : finite(node.operator === '-' ? -number : number / 100);
     }
     if (node.type === 'binary') {
       const left = run(node.left, sheet);

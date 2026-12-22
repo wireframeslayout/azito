@@ -7,6 +7,28 @@ function bookOf(cells: Array<[number, number, SourceCell['value'] | SourceCell]>
   return new Map([['S', new Map(cells.map(([r, c, v]): [string, SourceCell] => [cellKey(r, c), typeof v === 'object' && v !== null && 'formula' in v ? v : { value: v as SourceCell['value'] }]))]]);
 }
 
+describe('the arithmetic of doubles', () => {
+  const result = (text: string, value: SourceCell['value'] = 1) => createEvaluator(bookOf([[0, 0, value], [0, 1, formula(text)]])).evaluate('S', cellKey(0, 1));
+
+  it('does not round between the steps', () => {
+    expect(result('IF(1/3*3=1,100,0)')).toBe(100);
+    expect(result('A1/3', 2)).toBe(2 / 3);
+    expect(result('ROUNDDOWN(110*1.1,0)')).toBe(121);
+    expect(result('ROUND(2.345*100,0)')).toBe(235);
+    expect(result('A1&"円"', 0.1 + 0.2)).toBe('0.3円');
+  });
+
+  it('leaves alone what only the last digits of a double decide', () => {
+    for (const text of ['1000000000000000+1-1000000000000000', 'SUM(1000000000000000,1,-1000000000000000)', '0.1+0.2=0.3', '0.1+0.2-0.3', 'IF(0.1+0.2>0.3,1,2)', 'ROUNDUP(110*1.1,0)', 'INT(0.29*100)', 'ROUND(1.005,2)']) {
+      expect([text, result(text)]).toEqual([text, undefined]);
+    }
+  });
+
+  it('finds a sheet whatever the case of its name', () => {
+    expect(result('s!A1*2', 3)).toBe(6);
+  });
+});
+
 describe('formula evaluation limits', () => {
   it('clips whole-sheet ranges to the used cells and finishes at once', () => {
     const book = bookOf([[0, 0, 1], [1, 0, 2], [0, 30, formula('SUM(A1:Z1048576)')], [0, 31, formula('SUM(B1:XFD1048576)')],

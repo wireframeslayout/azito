@@ -91,6 +91,18 @@ function copyPanes(doc: Document, original: Document): void {
   view.insertBefore(doc.importNode(pane, true), view.firstChild);
 }
 
+/** What may follow `pageMargins` in a worksheet, in the order the format asks for. */
+const AFTER_MARGINS = ['pageSetup', 'headerFooter', 'rowBreaks', 'colBreaks', 'customProperties', 'cellWatches', 'ignoredErrors', 'smartTags', 'drawing', 'legacyDrawing', 'legacyDrawingHF', 'picture', 'oleObjects', 'controls', 'webPublishItems', 'tableParts', 'extLst'];
+
+/** The page margins of the original sheet: the exporter writes its own. */
+function copyMargins(doc: Document, original: Document): void {
+  const margins = elements(original, 'pageMargins')[0];
+  if (!margins) return;
+  elements(doc, 'pageMargins')[0]?.remove();
+  const next = Array.from(doc.documentElement.children).find((child) => AFTER_MARGINS.includes(child.localName));
+  doc.documentElement.insertBefore(doc.importNode(margins, true), next ?? null);
+}
+
 async function restoreSheetStates(zip: JSZip, originals: SheetPart[]): Promise<void> {
   const workbook = parseXml(await zip.file('xl/workbook.xml')!.async('string'));
   for (const sheet of elements(workbook, 'sheet')) {
@@ -117,6 +129,8 @@ export async function finishXlsx(exported: ArrayBuffer, source: SaveSource, curr
     const find = cellFinder(doc);
     const cells = source.book.get(part.name);
     for (const state of states.filter((item) => item.sheet === part.name)) {
+      // Its old result no longer holds, and the array formula fills it again when the file is opened.
+      if (state.member) { writeCell(find(state.key), null, undefined); continue; }
       const before = cells?.get(state.key);
       const loaded = source.baseline.find((sheet) => sheet.name === part.name)?.celldata?.find((cell) => cellKey(cell.r, cell.c) === state.key)?.v;
       const sameText = loaded?.f === state.cell.f;
@@ -124,7 +138,11 @@ export async function finishXlsx(exported: ArrayBuffer, source: SaveSource, curr
     }
     restoreErrors(find, part.name, source, current);
     const originalPart = originals.find((item) => item.name === part.name);
-    if (originalPart) copyPanes(doc, parseXml(await original.file(originalPart.path)!.async('string')));
+    if (originalPart) {
+      const before = parseXml(await original.file(originalPart.path)!.async('string'));
+      copyPanes(doc, before);
+      copyMargins(doc, before);
+    }
     zip.file(part.path, new XMLSerializer().serializeToString(doc));
   }
   await restoreSheetStates(zip, originals);

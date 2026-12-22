@@ -9,8 +9,25 @@ export type Value = CellScalar | null;
 /** An argument of a function: the cells of a reference, or one computed value. */
 export type Argument = { cells: Value[] } | { value: Value };
 
-/** Excel keeps 15 significant digits. */
-export const precise = (value: number): number => Number.isFinite(value) ? Number(value.toPrecision(15)) : unsupported();
+export const finite = (value: number): number => Number.isFinite(value) ? value : unsupported();
+
+/** The 15 significant digits Excel shows, compares and rounds by. It calculates with the full double, and so does this. */
+const digits15 = (value: number): number => Number(value.toPrecision(15));
+
+/** Two different doubles Excel may take for the same number. */
+export const isNearlyEqual = (a: number, b: number): boolean => a !== b && Math.abs(a - b) <= 1e-14 * Math.max(Math.abs(a), Math.abs(b));
+
+/**
+ * The result of adding numbers up to `largest` in size. Excel turns some results that are only rounding noise into 0:
+ * which ones is not documented, so such a result is not known.
+ */
+export const settled = (value: number, largest: number): number => value !== 0 && Math.abs(value) <= 1e-14 * largest ? unsupported() : finite(value);
+
+/** A whole number out of `value`; unknown where the last digits of the double decide it (`110*1.1` is 121.00000000000001). */
+function whole(value: number, mode: (value: number) => number): number {
+  const result = mode(value);
+  return result === mode(digits15(value)) ? result : unsupported();
+}
 
 export function toNumber(value: Value): number | XlsxError {
   if (isError(value)) return value;
@@ -25,7 +42,7 @@ export function toText(value: Value): string | XlsxError {
   if (value === null) return '';
   if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE';
   const size = Math.abs(value);
-  return size >= 1e11 || (size !== 0 && size < 1e-9) ? unsupported() : String(precise(value));
+  return size >= 1e11 || (size !== 0 && size < 1e-9) ? unsupported() : String(digits15(value));
 }
 
 export function toCondition(value: Value): boolean | XlsxError {
@@ -36,9 +53,8 @@ export function toCondition(value: Value): boolean | XlsxError {
 export function round(value: number, digits: number, mode: (scaled: number) => number): number {
   if (!Number.isInteger(digits) || Math.abs(digits) > 15) return unsupported();
   const factor = 10 ** Math.abs(digits);
-  const scaled = precise(digits >= 0 ? Math.abs(value) * factor : Math.abs(value) / factor);
-  const rounded = mode(scaled);
-  return precise(Math.sign(value) * (digits >= 0 ? rounded / factor : rounded * factor));
+  const rounded = whole(digits >= 0 ? Math.abs(value) * factor : Math.abs(value) / factor, mode);
+  return finite(Math.sign(value) * (digits >= 0 ? rounded / factor : rounded * factor));
 }
 
 /** The numbers SUM and its kind add up: text and booleans inside cells are ignored, typed ones only when they are numbers. */
@@ -57,19 +73,27 @@ function numbers(args: Argument[]): number[] | XlsxError {
   return found;
 }
 
-const total = (values: number[]): number => values.reduce((sum, value) => precise(sum + value), 0);
+function total(values: number[]): number {
+  let sum = 0;
+  let largest = 0;
+  for (const value of values) {
+    sum += value;
+    largest = Math.max(largest, Math.abs(value), Math.abs(sum));
+  }
+  return settled(sum, largest);
+}
 
 const AGGREGATES: Record<string, (values: number[]) => CellScalar> = {
   SUM: total,
   MIN: (values) => values.reduce((a, b) => Math.min(a, b), values.length ? Infinity : 0),
   MAX: (values) => values.reduce((a, b) => Math.max(a, b), values.length ? -Infinity : 0),
-  AVERAGE: (values) => values.length ? precise(total(values) / values.length) : { error: '#DIV/0!' },
+  AVERAGE: (values) => values.length ? finite(total(values) / values.length) : { error: '#DIV/0!' },
 };
 
 /** The functions of one or two numbers. */
 const NUMERIC: Record<string, { arity: number; apply: (a: number, b: number) => number }> = {
   ABS: { arity: 1, apply: (a) => Math.abs(a) },
-  INT: { arity: 1, apply: (a) => Math.floor(a) },
+  INT: { arity: 1, apply: (a) => whole(a, Math.floor) },
   ROUND: { arity: 2, apply: (a, digits) => round(a, digits, Math.round) },
   ROUNDUP: { arity: 2, apply: (a, digits) => round(a, digits, Math.ceil) },
   ROUNDDOWN: { arity: 2, apply: (a, digits) => round(a, digits, Math.floor) },
@@ -95,5 +119,5 @@ export function callFunction(name: string, args: Argument[]): Value {
     if (isError(number)) return number;
     values.push(number);
   }
-  return precise(numeric.apply(values[0], values[1]));
+  return finite(numeric.apply(values[0], values[1]));
 }

@@ -31,6 +31,14 @@ function reference(match: RegExpExecArray): Reference {
   return { sheet, top, bottom, left, right };
 }
 
+/** Reads an area such as `D1:D2`; `null` when it is not one with known corners. */
+export function parseArea(text: string): { top: number; bottom: number; left: number; right: number } | null {
+  const match = AREA.exec(text);
+  if (!match || match[0] !== text) return null;
+  const { top, bottom, left, right } = reference(match);
+  return top === null || bottom === null || left === null || right === null ? null : { top, bottom, left, right };
+}
+
 /** Splits a formula into tokens; `null` for anything outside what this reads (names with `[`, `{` arrays, errors). */
 export function tokenize(formula: string): Token[] | null {
   const tokens: Token[] = [];

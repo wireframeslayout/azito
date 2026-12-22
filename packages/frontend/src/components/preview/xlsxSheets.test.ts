@@ -163,3 +163,50 @@ it('names exactly what saving would lose', async () => {
   expect((await loadXlsx(await bytesOf(estimate))).losses).toEqual([]);
   expect((await loadXlsx(await bytesOf(cases))).losses).toEqual([]);
 });
+
+describe('array formulas', () => {
+  const parts = (cached: boolean): Parts => {
+    const v = (value: number) => cached ? `<v>${value}</v>` : '<v></v>';
+    const row = (r: number, cells: string) => `<row r="${r}">${cells}</row>`;
+    return { ...cases, 'xl/worksheets/sheet1.xml': cases['xl/worksheets/sheet1.xml'].replace(/<sheetData>.*<\/sheetData>/s, `<sheetData>${
+      row(1, `<c r="B1"><v>10</v></c><c r="D1"><f t="array" ref="D1:D2">B1</f>${v(10)}</c>`)}${
+      row(2, cached ? `<c r="D2">${v(10)}</c>` : '')}${row(3, `<c r="D3"><f>SUM(D1:D2)</f>${v(20)}</c><c r="E3"><f>D2</f>${v(10)}</c>`)}</sheetData>`) };
+  };
+
+  it('drops the old results of the whole array, and of what reads it, when its input changes', async () => {
+    const loaded = await loadXlsx(await bytesOf(parts(true)));
+    const sheets = edit(loaded.source.baseline, '明細', 0, 1, { v: 20, m: '20', ct: { fa: 'General', t: 'n' } });
+    const xml = await xmlOf(await save(loaded, sheets), 'xl/worksheets/sheet1.xml');
+    expect(['D1', 'D2', 'D3', 'E3'].map((ref) => cellOf(xml, ref))).toEqual([['B1', null, null], [null, null, null], ['SUM(D1:D2)', null, null], ['D2', null, null]]);
+    expect(xml).toMatch(/<f [^>]*ref="D1:D2"/);
+    expect(doubtfulCells(loaded.source.book, loaded.source.baseline, sheets).map((cell) => cell.key).sort()).toEqual(['0:3', '1:3', '2:3', '2:4']);
+  });
+
+  it('keeps them when nothing they read changed, and does not take a missing result for an empty cell', async () => {
+    const loaded = await loadXlsx(await bytesOf(parts(true)));
+    const xml = await xmlOf(await save(loaded, edit(loaded.source.baseline, '明細', 8, 0, { v: 1, m: '1', ct: { fa: 'General', t: 'n' } })), 'xl/worksheets/sheet1.xml');
+    expect(['D1', 'D2', 'D3'].map((ref) => cellOf(xml, ref)[2])).toEqual(['10', '10', '20']);
+    const uncached = await loadXlsx(await bytesOf(parts(false)));
+    expect(at(uncached.source.baseline, '明細', 'E3')).toMatchObject({ v: '', m: '=D2' });
+  });
+});
+
+it('keeps the page margins of the file', async () => {
+  const sheet = cases['xl/worksheets/sheet1.xml'].replace(/<pageMargins[^>]*\/>/, '<pageMargins left="2" right="2" top="2" bottom="2" header="1" footer="1"/>');
+  const loaded = await loadXlsx(await bytesOf({ ...cases, 'xl/worksheets/sheet1.xml': sheet }));
+  const xml = await xmlOf(await save(loaded, loaded.source.baseline), 'xl/worksheets/sheet1.xml');
+  expect(xml.match(/<pageMargins[^>]*>/g)).toEqual([expect.stringMatching(/left="2" right="2" top="2" bottom="2" header="1" footer="1"/)]);
+});
+
+it('adds a day only to a point in time', async () => {
+  const styles = (format: string) => cases['xl/styles.xml'].replace(/formatCode="[^"]*"/, `formatCode="${format}"`);
+  const first = /numFmtId="(\d+)" formatCode|formatCode="[^"]*" numFmtId="(\d+)"/.exec(cases['xl/styles.xml'])!;
+  expect(first).not.toBeNull();
+  const xfs = /<cellXfs[^>]*>(.*?)<\/cellXfs>/s.exec(cases['xl/styles.xml'])![1].match(/<xf /g)!.length;
+  for (const [format, value, text] of [['[h]:mm', 9.5 / 24, '9:30'], ['[mm]:ss', 9.5 / 24, '570:00'], ['[hh]:mm', 0.5 / 24, '00:30'], ['[h]:mm', 1.5, '36:00'], ['h:mm', 9.5 / 24, '9:30'], ['[Red]0.00', 0.5, '0.50']] as const) {
+    const xml = styles(format).replace('</cellXfs>', `<xf numFmtId="${first[1] ?? first[2]}" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/></cellXfs>`);
+    const sheet = cases['xl/worksheets/sheet1.xml'].replace(/<c r="B2"[^>]*>.*?<\/c>/, `<c r="B2" s="${xfs}"><v>${value}</v></c>`);
+    const loaded = await loadXlsx(await bytesOf({ ...cases, 'xl/styles.xml': xml, 'xl/worksheets/sheet1.xml': sheet }));
+    expect([format, at(loaded.source.baseline, '明細', 'B2')?.m]).toEqual([format, text]);
+  }
+});

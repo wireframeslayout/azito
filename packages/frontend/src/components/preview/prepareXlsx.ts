@@ -1,5 +1,6 @@
 import { inspectOfficeZip } from './officeZip';
 import { cellKey, type Book, type SourceCell } from './xlsxBook';
+import { parseArea } from './xlsxFormula';
 import { xlsxLosses, type XlsxLoss } from './xlsxLosses';
 import { elements, parseXml, sheetParts, stringText } from './xlsxXml';
 
@@ -22,7 +23,7 @@ function sourceCell(cell: Element, shared: string[]): SourceCell | null {
   const formula = f && {
     text: f.textContent ?? '',
     xml: new XMLSerializer().serializeToString(f),
-    kind: f.getAttribute('t') === 'shared' ? 'shared' as const : f.getAttribute('t') === 'array' ? 'array' as const : 'normal' as const,
+    kind: f.getAttribute('t') === 'shared' ? 'shared' as const : ['array', 'dataTable'].includes(f.getAttribute('t') ?? '') ? 'array' as const : 'normal' as const,
   };
   let value: SourceCell['value'];
   if (type === 'inlineStr') value = stringText(cell);
@@ -58,6 +59,21 @@ function limitColumns(doc: Document): boolean {
   return truncated;
 }
 
+/** Ties the cells an array formula (or a data table) fills to the cell that holds it. */
+function markMembers(cells: Map<string, SourceCell>): void {
+  for (const [key, { formula }] of [...cells]) {
+    if (formula?.kind !== 'array') continue;
+    const area = parseArea(/\bref="([^"]+)"/.exec(formula.xml)?.[1] ?? '');
+    if (!area) continue;
+    for (let row = area.top; row <= Math.min(area.bottom, MAX_SHEET_ROWS - 1); row++) {
+      for (let column = area.left; column <= Math.min(area.right, MAX_SHEET_COLUMNS - 1); column++) {
+        const member = cellKey(row, column);
+        if (member !== key && !cells.get(member)?.formula) cells.set(member, { ...cells.get(member), member: key });
+      }
+    }
+  }
+}
+
 function readCells(doc: Document, shared: string[]): { cells: Map<string, SourceCell>; truncated: boolean } {
   const cells = new Map<string, SourceCell>();
   let truncated = limitColumns(doc);
@@ -75,6 +91,7 @@ function readCells(doc: Document, shared: string[]): { cells: Map<string, Source
       if (source) cells.set(cellKey(index - 1, column - 1), source);
     }
   }
+  markMembers(cells);
   return { cells, truncated };
 }
 

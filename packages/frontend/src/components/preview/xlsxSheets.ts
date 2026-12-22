@@ -15,12 +15,25 @@ type Decorated = Cell & { added?: { ht?: number; fc?: string } };
 const UNKNOWN_COLOR = '#6b7280';
 const CENTER = 0;
 const RIGHT = 2;
-const DATE_FORMAT = /[hmsyd]/i;
+const ELAPSED_FORMAT = /\[(h+|m+|s+)\]/i;
+const UNITS_PER_DAY: Record<string, number> = { h: 24, m: 1440, s: 86400 };
+
+/** A format showing a point in time; letters that are text, a colour or a locale do not count. */
+const isTimeFormat = (format: string): boolean => /[hmsyd]/i.test(format.replace(/"[^"]*"|\[[^\]]*\]|[\\_*].|General/gi, ''));
+
+/** An elapsed time under a day (`[h]:mm`), which the formatter leaves empty: formatted a day later, and that day taken off. */
+function displayElapsed(format: string, value: number): string {
+  const unit = /^\[(h+|m+|s+)\]/i.exec(format)?.[1];
+  if (!unit) return String(value);
+  return String(formatValue(format, value + 1)).replace(/^\d+/, (lead) => String(Number(lead) - UNITS_PER_DAY[unit[0].toLowerCase()]).padStart(unit.length, '0'));
+}
 
 function display(format: string, value: number): string {
   try {
+    const underADay = value >= 0 && value < 1;
+    if (underADay && ELAPSED_FORMAT.test(format)) return displayElapsed(format, value);
     // The formatter has no date below day 1: a time of day alone would read `#####`.
-    const text = String(formatValue(format, value >= 0 && value < 1 && DATE_FORMAT.test(format.replace(/"[^"]*"|General/g, '')) ? value + 1 : value));
+    const text = String(formatValue(format, underADay && isTimeFormat(format) ? value + 1 : value));
     return /^#+$/.test(text) ? String(value) : text;
   } catch { return String(value); }
 }
@@ -76,7 +89,8 @@ export function toDisplaySheets(sheets: Sheets, book: Book, truncated = false): 
       const cell = stripDecoration(entry.v);
       const key = cellKey(entry.r, entry.c);
       const source: SourceCell | undefined = book.get(sheet.name)?.get(key);
-      if (!source) return { ...entry, v: cell };
+      // The place of an array formula's result the file holds no value for stays empty.
+      if (!source || (source.value === undefined && !cell.f)) return { ...entry, v: cell };
       const value = source.value ?? evaluator.evaluate(sheet.name, key);
       return { ...entry, v: value === undefined ? showUnknown(cell) : showValue(cell, value, Number(sheet.config?.columnlen?.[entry.c] ?? sheet.defaultColWidth ?? 73)) };
     }),
