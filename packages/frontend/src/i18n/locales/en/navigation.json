@@ -2,26 +2,27 @@
   "globalSearch": {
     "title": "Search",
     "close": "Close",
-    "placeholder": "Search windows, tasks and projects",
-    "categories": "Categories",
-    "all": "All",
     "window": "Windows",
     "task": "Tasks",
     "project": "Projects",
     "results": "Results",
     "error": "Could not load the catalog.",
     "retry": "Retry",
-    "failed": "Some servers are unavailable, so results may be incomplete: {{servers}}",
+    "failed": "Some states may be out of date: cannot reach {{servers}}",
     "loading": "Loading…",
-    "noResults": "No results for “{{query}}”",
+    "noResults": "Nothing found for \"{{query}}\"",
     "empty": "No recent items",
-    "more": "{{count}} more (press Tab to filter)",
-    "moreTouch": "{{count}} more",
     "count": "{{count}} results",
-        "sleeping": "Sleeping",
+    "sleeping": "Sleeping",
     "offline": "Offline",
-    "categoryHint": "category",
-    "selectHint": "select",
-    "openHint": "open"
+    "recent": "Recent",
+    "help": "Arrow keys select, Enter opens, Tab filters by kind.",
+    "clearCategory": "Stop filtering by {{kind}}",
+    "showAll": {
+      "window": "Show all windows ({{count}})",
+      "task": "Show all tasks ({{count}})",
+      "project": "Show all projects ({{count}})"
+    },
+    "moreHidden": "{{count}} more. Add a word to narrow the results"
   }
 }

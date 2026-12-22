@@ -112,29 +112,28 @@ test('サーバーの取得失敗を表示し再取得する', async ({ app, har
     else await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [], unavailable: [] }) });
   });
   await app.getByRole('button', { name: '検索', exact: true }).click();
-  await expect(app.getByText(/一部のサーバーに接続できないため/)).toContainText('local');
+  await expect(app.getByText(/つながらないサーバーがあるため/)).toContainText('local');
   const input = app.getByRole('combobox', { name: '検索' });
   await input.fill(`W-${id}`);
   await expect(app.getByRole('option')).toContainText('オフライン');
   expect(intercepted).toBeGreaterThan(0);
   fail = false;
   await app.getByRole('button', { name: '再取得' }).click();
-  await expect(app.getByText(/一部のサーバーに接続できないため/)).toHaveCount(0);
+  await expect(app.getByText(/つながらないサーバーがあるため/)).toHaveCount(0);
 });
 
-test('320px の検索入力は下線でフォーカスを示し横にはみ出さない', async ({ app, harness }) => {
-  const project = await harness.createProject('search-narrow-focus');
+test('種類で絞って戻せ、320px でも横にはみ出さない', async ({ app, harness }) => {
+  const project = await harness.createProject('search-narrow-filter');
   await app.setViewportSize({ width: 320, height: 640 });
   await app.goto(`${harness.baseUrl}/workspace/${project}`);
   await app.getByRole('button', { name: 'メニュー', exact: true }).click();
   await app.getByRole('button', { name: /検索/ }).first().click();
   const input = app.getByRole('combobox', { name: '検索' });
   await expect(input).toBeFocused();
-  expect(await input.evaluate(el => getComputedStyle(el).outlineStyle)).toBe('none');
-  expect(await input.evaluate(el => getComputedStyle(el).boxShadow)).not.toBe('none');
-  await app.getByRole('tab', { name: /タスク/ }).click();
-  await input.hover();
-  const style = await input.evaluate(el => ({ background: getComputedStyle(el).backgroundColor, radius: getComputedStyle(el).borderRadius, shadow: getComputedStyle(el).boxShadow }));
-  expect(style).toEqual({ background: 'rgba(0, 0, 0, 0)', radius: '0px', shadow: 'none' });
+  await input.press('Shift+Tab');
+  const filter = app.getByRole('button', { name: 'プロジェクトでの絞り込みをやめる' });
+  await expect(filter).toBeVisible();
   expect(await app.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await filter.click();
+  await expect(filter).toHaveCount(0);
 });

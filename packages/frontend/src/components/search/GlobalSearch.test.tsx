@@ -3,11 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HotkeyProvider } from '../../hooks/useHotkeys';
 import { GlobalSearchProvider, useOpenGlobalSearch } from './GlobalSearch';
 
-const mocks = vi.hoisted(() => ({ openTask: vi.fn(), openTerminal: vi.fn(), navigate: vi.fn(), fetch: vi.fn(), refresh: vi.fn(), catalogError: false, mobile: false, linked: false, withWindow: false, muxKind: 'tmux', activity: '' }));
+const mocks = vi.hoisted(() => ({ openTask: vi.fn(), openTerminal: vi.fn(), navigate: vi.fn(), fetch: vi.fn(), refresh: vi.fn(), catalogError: false, mobile: false, linked: false, many: false, withWindow: false, muxKind: 'tmux', activity: '' }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, values?: { count?: number; query?: string }) => values?.query ? `${key} ${values.query}` : values?.count == null ? key : `${key} ${values.count}` }) }));
-vi.mock('../ui/WindowActivityIndicator', () => ({ BrailleSpinner: () => <span data-testid="working" />, BlockedDot: () => <span data-testid="blocked" /> }));
 vi.mock('react-router-dom', () => ({ useNavigate: () => mocks.navigate }));
-vi.mock('../../hooks/useWorkspaceCatalog', () => ({ useWorkspaceCatalog: () => ({ allProjects: [{ id: 1, name: 'Alpha', windows: mocks.withWindow ? [{ id: 806, muxRef: { kind: mocks.muxKind }, ownerType: 'project', projectId: 1, serverName: 'broken', tmuxTarget: 's:1', isPrimary: true, windowType: 'terminal' }] : [] }], allTasks: [{ id: 371, projectId: 1, title: 'Search task', status: 'running', windows: mocks.linked ? [{ id: 900, ownerType: 'task', taskId: 371, serverName: 'broken', tmuxTarget: 's:2', isPrimary: true, windowType: 'terminal' }] : [] }], loading: false, error: mocks.catalogError ? new Error('failed') : null, refresh: mocks.refresh }) }));
+vi.mock('../../hooks/useWorkspaceCatalog', () => ({ useWorkspaceCatalog: () => ({ allProjects: [{ id: 1, name: 'Alpha', windows: mocks.withWindow ? [{ id: 806, muxRef: { kind: mocks.muxKind }, ownerType: 'project', projectId: 1, serverName: 'broken', tmuxTarget: 's:1', isPrimary: true, windowType: 'terminal' }] : [] }], allTasks: [{ id: 371, projectId: 1, title: 'Search task', status: 'running', windows: mocks.linked ? [{ id: 900, ownerType: 'task', taskId: 371, serverName: 'broken', tmuxTarget: 's:2', isPrimary: true, windowType: 'terminal' }] : [] }, ...(mocks.many ? Array.from({ length: 8 }, (_, i) => ({ id: 400 + i, projectId: 1, title: `Many ${i}`, status: 'running', windows: [] })) : [])], loading: false, error: mocks.catalogError ? new Error('failed') : null, refresh: mocks.refresh }) }));
 vi.mock('../../hooks/useCrossProjectNavigation', () => ({ useCrossProjectNavigation: () => ({ openTask: mocks.openTask, openTerminal: mocks.openTerminal }) }));
 vi.mock('../../hooks/useNotificationChannel', () => ({ useNotificationChannel: () => {} }));
 vi.mock('../../hooks/useRecentTasks', () => ({ useRecentTasks: () => ({ openedAt: { 371: 10 } }) }));
@@ -20,7 +19,7 @@ function OpenButton() { const open = useOpenGlobalSearch(); return <button onCli
 function setup() { return render(<HotkeyProvider><GlobalSearchProvider><OpenButton /></GlobalSearchProvider></HotkeyProvider>); }
 
 describe('global search', () => {
-  beforeEach(() => { localStorage.clear(); vi.clearAllMocks(); mocks.catalogError = false; mocks.withWindow = false; mocks.mobile = false; mocks.linked = false; mocks.muxKind = 'tmux'; mocks.activity = ''; });
+  beforeEach(() => { localStorage.clear(); vi.clearAllMocks(); mocks.catalogError = false; mocks.withWindow = false; mocks.mobile = false; mocks.linked = false; mocks.many = false; mocks.muxKind = 'tmux'; mocks.activity = ''; });
   it('searches tasks and opens a result using the keyboard', async () => {
     setup(); fireEvent.click(screen.getByText('Open'));
     const input = screen.getByRole('combobox');
@@ -61,7 +60,7 @@ describe('global search', () => {
     mocks.fetch.mockResolvedValue({ sessions: [], unavailable: [] });
     setup(); fireEvent.click(screen.getByText('Open'));
     fireEvent.change(screen.getByRole('combobox'), { target: { value: '806' } });
-    expect(screen.getByRole('option')).toContainElement(screen.getByTestId('blocked'));
+    expect(screen.getByRole('option')).toHaveTextContent('workspace:activeWindows.planReview');
   });
   it('does not close when two spaces are typed into the search input', async () => {
     setup(); fireEvent.click(screen.getByText('Open'));
@@ -84,7 +83,7 @@ describe('global search', () => {
     fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter', shiftKey: true });
     expect(mocks.openTerminal).toHaveBeenCalledWith({ serverName: 'broken', target: 's:1', windowId: 806 }, 1);
     fireEvent.click(screen.getByText('Open'));
-    fireEvent.click(screen.getByRole('tab', { name: /globalSearch.project/ }));
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Tab', shiftKey: true });
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Alpha' } });
     fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
     expect(mocks.navigate).toHaveBeenCalledWith('/workspace/1');
@@ -143,24 +142,49 @@ describe('global search', () => {
     fireEvent.change(screen.getByRole('combobox'), { target: { value: query } });
     expect(screen.getAllByRole('option')[0].id).toMatch(new RegExp(`^search-${kind}-`));
   });
-  it('returns the focus to the input after a category tab is clicked', () => {
-    setup(); fireEvent.click(screen.getByText('Open'));
-    const tab = screen.getByRole('tab', { name: /globalSearch.task/ });
-    tab.focus(); fireEvent.click(tab);
-    expect(document.activeElement).toBe(screen.getByRole('combobox'));
-  });
-  it('keeps the focus on Shift+Tab while switching the category', () => {
+  it('narrows to a kind with Tab, says so in the field, and stops with Backspace or the button', () => {
     setup(); fireEvent.click(screen.getByText('Open'));
     const input = screen.getByRole('combobox');
+    const chip = () => screen.queryByRole('button', { name: 'globalSearch.clearCategory' });
     fireEvent.keyDown(input, { key: 'Tab', shiftKey: true });
-    expect(screen.getByRole('tab', { name: /globalSearch.project/ })).toHaveAttribute('aria-selected', 'true');
+    expect(chip()).toHaveTextContent('globalSearch.project');
+    expect(screen.getAllByRole('option').every(option => option.id.startsWith('search-project-'))).toBe(true);
+    fireEvent.keyDown(input, { key: 'Backspace' });
+    expect(chip()).toBeNull();
+    fireEvent.keyDown(input, { key: 'Tab' });
+    chip()!.focus(); fireEvent.click(chip()!);
+    expect(chip()).toBeNull();
     expect(document.activeElement).toBe(input);
   });
-  it('shows no key guidance on a phone', () => {
+  it('shows five of a kind, and all of them from the last row', () => {
+    mocks.many = true;
+    setup(); fireEvent.click(screen.getByText('Open'));
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: 'many' } });
+    expect(screen.getAllByRole('option')).toHaveLength(6);
+    for (let i = 0; i < 5; i++) fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(screen.getByText('globalSearch.showAll.task 8')).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(screen.getAllByRole('option')).toHaveLength(8);
+    expect(mocks.openTask).not.toHaveBeenCalled();
+  });
+  it('shows one line per result: the number only when it was searched for, no key guidance', () => {
+    mocks.withWindow = true;
+    mocks.fetch.mockResolvedValue({ sessions: [], unavailable: [] });
+    setup(); fireEvent.click(screen.getByText('Open'));
+    const input = screen.getByRole('combobox');
+    expect(document.querySelector('kbd')).toBeNull();
+    fireEvent.change(input, { target: { value: 'Alpha' } });
+    const row = document.getElementById('search-window-806')!;
+    expect(row.querySelector('.global-search-meta')).toHaveTextContent(/^Alpha$/);
+    expect(row).toHaveAttribute('title', expect.stringContaining('W-806 · broken'));
+    fireEvent.change(input, { target: { value: '806' } });
+    expect(document.querySelector('#search-window-806 .global-search-meta')).toHaveTextContent('W-806 · Alpha');
+  });
+  it('offers a visible close button on a phone', () => {
     mocks.mobile = true;
     setup(); fireEvent.click(screen.getByText('Open'));
-    expect(screen.queryByText('globalSearch.openHint')).toBeNull();
-    expect(document.querySelector('kbd')).toBeNull();
-    expect(screen.getByRole('button', { name: 'globalSearch.close' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'globalSearch.close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

@@ -204,11 +204,11 @@ One palette finds and opens windows, tasks and projects across all projects.
 
 Items whose own number or name (or the start of the name) is what you typed come first, ahead of the usual order of kinds; a bare number lists the task with that number, then the window. Words separated by spaces must all match. Case and full-width / half-width forms are ignored. With an empty query the palette lists running windows, recently opened tasks and recent projects.
 
-Opening a result from another project switches to that project's workspace first. If the sessions of a server cannot be read, the palette says so and offers a retry; windows are marked "Sleeping" or "Offline" where that applies.
+Opening a result from another project switches to that project's workspace first. If the sessions of a server cannot be read, the palette says so at the bottom and offers a retry. Each result is one line with its name and project; a state is shown only when somebody has to act (approval or input needed). Point at a row to see its number, server and other states.
 
 ### Keys inside the palette
 
-`Tab` / `Shift+Tab` switches the kind, `↑` `↓` selects, `Enter` opens, `Esc` closes. Closing returns focus to where it was.
+`Tab` / `Shift+Tab` filters by kind (shown in the field; `Backspace` or its button removes it), `↑` `↓` selects, `Enter` opens, `Esc` closes. Closing returns focus to where it was.
 
 ### Changing the key
 

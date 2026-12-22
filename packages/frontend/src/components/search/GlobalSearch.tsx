@@ -18,11 +18,9 @@ import { buildSearchIndex, compareOwnMatch, searchIndex, type SearchItem, type S
 import { paths } from '../../paths';
 import { findSessionWindow } from '../../lib/windowMatch';
 import type { Session } from '../../pages/workspace/types';
-import { SearchResultRow } from './SearchResultRow';
+import { SearchMoreRow, SearchResultRow } from './SearchResultRow';
 import { Overlay } from '../ui/Overlay';
-import { IconButton } from '../ui/IconButton';
 import { Icon } from '../ui/Icon';
-import { Chip } from '../ui/Chip';
 import { Notice } from '../ui/Notice';
 import { LoadingState } from '../ui/LoadingState';
 import { EmptyState } from '../ui/EmptyState';
@@ -37,6 +35,14 @@ export function useOpenGlobalSearch(): (fallbackFocusTo?: HTMLElement | null) =>
 
 type Category = 'all' | SearchKind;
 const categories: Category[] = ['all', 'window', 'task', 'project'];
+/** Rows of each kind while all kinds are shown; the rest is one row away (`more`). */
+const PER_KIND = 5;
+const PER_KIND_RECENT: Record<SearchKind, number> = { window: 6, task: 4, project: 3 };
+const MAX_ROWS = 50;
+
+/** A row the arrow keys stop at: a result, or the one that shows all results of its kind. */
+type Row = { type: 'item'; item: SearchItem } | { type: 'more'; kind: SearchKind; count: number };
+const rowId = (row: Row): string => row.type === 'item' ? `search-${row.item.kind}-${row.item.id}` : `search-more-${row.kind}`;
 
 export function GlobalSearchProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -94,10 +100,18 @@ function GlobalSearchPalette({ onClose, fallbackFocusTo }: { onClose: () => void
   const groups = categories.slice(1).map(kind => ({ kind: kind as SearchKind, items: matches.filter(item => item.kind === kind) }));
   // A kind whose best item the query names (number, name) goes above the others, so that Enter opens what was asked for.
   groups.sort((a, b) => compareOwnMatch(a.items[0], b.items[0], query));
-  const shownGroups = groups.filter(group => category === 'all' || group.kind === category).map(group => ({ ...group, shown: group.items.slice(0, category === 'all' ? 8 : 50) }));
-  const shown = shownGroups.flatMap(group => group.shown);
+  const isRecent = !query.trim();
+  const shownGroups = category === 'all' && isRecent
+    ? [{ key: 'recent', label: t('globalSearch.recent'), rows: groups.flatMap(group => group.items.slice(0, PER_KIND_RECENT[group.kind])).map((item): Row => ({ type: 'item', item })) }]
+    : groups.filter(group => category === 'all' || group.kind === category).map(({ kind, items }) => {
+        const limit = category === 'all' ? PER_KIND : MAX_ROWS;
+        const rows: Row[] = items.slice(0, limit).map(item => ({ type: 'item', item }));
+        if (category === 'all' && items.length > limit) rows.push({ type: 'more', kind, count: items.length });
+        return { key: kind, label: t(`globalSearch.${kind}`), rows, hidden: category === 'all' ? 0 : Math.max(0, items.length - limit) };
+      });
+  const shown = shownGroups.flatMap(group => group.rows);
   const current = Math.min(selected, Math.max(0, shown.length - 1));
-  const currentId = shown[current] ? `search-${shown[current].kind}-${shown[current].id}` : undefined;
+  const currentId = shown[current] ? rowId(shown[current]) : undefined;
   useEffect(() => { if (currentId) document.getElementById(currentId)?.scrollIntoView?.({ block: 'nearest' }); }, [currentId]);
   const choose = (item: SearchItem) => {
     if (item.kind === 'task') openTask(item.id);
@@ -106,9 +120,10 @@ function GlobalSearchPalette({ onClose, fallbackFocusTo }: { onClose: () => void
     onClose();
   };
   const changeCategory = (next: Category) => { setCategory(next); setSelected(0); };
-  // The keys are handled on the input, so a click on a tab gives the focus back. Not on phones: that would raise the keyboard.
+  // The keys are handled on the input, so a click gives the focus back. Not on phones: that would raise the keyboard.
   const clickCategory = (next: Category) => { changeCategory(next); if (!isMobile) input.current?.focus(); };
-  return <Overlay open onClose={onClose} fallbackFocusTo={fallbackFocusTo} labelledBy="global-search-title" surface="solid" initialFocusRef={input} toggleAction="search.open" maxWidth={680} style={{ padding: 0, overflow: 'hidden', ...(isMobile && viewportHeight ? { height: viewportHeight, maxHeight: viewportHeight } : {}) }}>
+  const openRow = (row: Row) => { if (row.type === 'item') choose(row.item); else clickCategory(row.kind); };
+  return <Overlay open onClose={onClose} fallbackFocusTo={fallbackFocusTo} labelledBy="global-search-title" surface="solid" initialFocusRef={input} toggleAction="search.open" maxWidth={640} style={{ padding: 0, overflow: 'hidden', ...(isMobile && viewportHeight ? { height: viewportHeight, maxHeight: viewportHeight } : {}) }}>
     <div className="global-search" onKeyDown={event => {
       if (event.target !== input.current) return;
       // IME の変換中のキー（確定の Enter、候補移動の矢印・Tab）は入力の操作。Safari は確定の Enter を keyCode 229 で送る。
@@ -116,35 +131,33 @@ function GlobalSearchPalette({ onClose, fallbackFocusTo }: { onClose: () => void
       if (event.key === 'F6') { event.preventDefault(); closeButton.current?.focus(); }
       if (event.key === 'Tab') { event.preventDefault(); const i = categories.indexOf(category); changeCategory(categories[(i + (event.shiftKey ? categories.length - 1 : 1)) % categories.length]); }
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); setSelected(shown.length ? (current + (event.key === 'ArrowDown' ? 1 : shown.length - 1)) % shown.length : 0); }
-      if (event.key === 'Enter' && shown[current]) { event.preventDefault(); choose(shown[current]); }
+      if (event.key === 'Enter' && shown[current]) { event.preventDefault(); openRow(shown[current]); }
+      if (event.key === 'Backspace' && category !== 'all' && !query) { event.preventDefault(); changeCategory('all'); }
     }}>
       <header className="global-search-header"><h2 id="global-search-title" className="sr-only">{t('globalSearch.title')}</h2><Icon name="search" size={16} />
-        <input ref={input} role="combobox" aria-label={t('globalSearch.title')} enterKeyHint="search" aria-expanded="true" aria-controls="global-search-results" aria-activedescendant={currentId} value={query} onChange={event => { setQuery(event.target.value); setSelected(0); }} placeholder={t('globalSearch.placeholder')} />
-        <IconButton ref={closeButton} style={{ minWidth: 'calc(var(--space-5) + var(--space-6))', minHeight: 'calc(var(--space-5) + var(--space-6))' }} type="button" onClick={onClose} aria-label={t('globalSearch.close')}>{isMobile ? <Icon name="close" size={16} /> : <kbd>Esc</kbd>}</IconButton>
+        {category !== 'all' && <button type="button" className="global-search-filter" aria-label={t('globalSearch.clearCategory', { kind: t(`globalSearch.${category}`) })} onClick={() => clickCategory('all')}>
+          {t(`globalSearch.${category}`)}<Icon name="close" size={14} />
+        </button>}
+        <input ref={input} role="combobox" aria-label={t('globalSearch.title')} aria-describedby="global-search-help" enterKeyHint="search" aria-expanded="true" aria-controls="global-search-results" aria-activedescendant={currentId} value={query} onChange={event => { setQuery(event.target.value); setSelected(0); }} placeholder={t('globalSearch.title')} />
+        <span id="global-search-help" className="sr-only">{t('globalSearch.help')}</span>
+        <button ref={closeButton} type="button" className={isMobile ? 'global-search-close' : 'global-search-close is-keyboard-only'} onClick={onClose}>{t('globalSearch.close')}</button>
       </header>
-      <div className="global-search-tabs" role="tablist" aria-label={t('globalSearch.categories')}>
-        {categories.map(kind => <button type="button" role="tab" aria-selected={category === kind} key={kind} onClick={() => clickCategory(kind)}>
-          <Chip tone={category === kind ? 'accent' : 'default'}>{t(`globalSearch.${kind}`)} {kind === 'all' ? matches.length : groups.find(group => group.kind === kind)?.items.length}</Chip>
-        </button>)}
-      </div>
       {error && <Notice tone="danger" action={<button onClick={() => void refresh()}>{t('globalSearch.retry')}</button>}>{t('globalSearch.error')}</Notice>}
-      {failed.length > 0 && <Notice tone="warning" action={<button onClick={retry}>{t('globalSearch.retry')}</button>}>{t('globalSearch.failed', { servers: failed.join(', ') })}</Notice>}
       {loading ? <LoadingState message={t('globalSearch.loading')} />
         : error && allProjects.length === 0 && allTasks.length === 0 ? null
         : shown.length === 0 ? <EmptyState title={query.trim() ? t('globalSearch.noResults', { query }) : t('globalSearch.empty')} /> : null}
       <SearchResultList id="global-search-results" label={t('globalSearch.results')} className="global-search-results" groupClassName="global-search-group" moreClassName="global-search-message"
-        groups={shownGroups.map(group => ({ key: group.kind, label: t(`globalSearch.${group.kind}`), count: group.items.length, items: group.shown, more: t(isMobile ? 'globalSearch.moreTouch' : 'globalSearch.more', { count: group.items.length - group.shown.length }) }))}
-        renderItem={item => {
-          const position = shown.indexOf(item);
-          const activity = item.window ? runningRows.find(row => row.windowId === item.id || (row.serverName === item.window!.serverName && windowKey(row.serverName, row.target) === windowKey(item.window!.serverName, item.window!.tmuxTarget)))?.activityStatus : undefined;
-          return <SearchResultRow key={`${item.kind}-${item.id}`} activityStatus={activity} item={item} selected={position === current} showEnterHint={!isMobile} status={resolveWindowStatus(item, unreachable, sessions)} onSelect={() => setSelected(position)} onOpen={() => choose(item)} />;
+        groups={shownGroups.map(group => ({ key: group.key, label: group.label, items: group.rows, more: 'hidden' in group && group.hidden > 0 ? t('globalSearch.moreHidden', { count: group.hidden }) : undefined }))}
+        renderItem={row => {
+          const position = shown.indexOf(row);
+          const common = { id: rowId(row), selected: position === current, onSelect: () => setSelected(position), onOpen: () => openRow(row) };
+          if (row.type === 'more') return <SearchMoreRow key={common.id} {...common} label={t(`globalSearch.showAll.${row.kind}`, { count: row.count })} />;
+          const { item } = row;
+          const activity = item.window ? runningRows.find(running => running.windowId === item.id || (running.serverName === item.window!.serverName && windowKey(running.serverName, running.target) === windowKey(item.window!.serverName, item.window!.tmuxTarget)))?.activityStatus : undefined;
+          return <SearchResultRow key={common.id} {...common} item={item} query={query} activityStatus={activity} status={resolveWindowStatus(item, unreachable, sessions)} />;
         }} />
+      {failed.length > 0 && <div role="status" className="global-search-offline"><Icon name="warning" size={14} /><span>{t('globalSearch.failed', { servers: failed.join(', ') })}</span><button type="button" onClick={retry}>{t('globalSearch.retry')}</button></div>}
       <div role="status" aria-live="polite" className="sr-only">{t('globalSearch.count', { count: category === 'all' ? matches.length : groups.find(group => group.kind === category)?.items.length ?? 0 })}</div>
-      {!isMobile && <div className="global-search-footer key-hints">
-        <span><kbd className="key-chip">Tab</kbd> {t('globalSearch.categoryHint')}</span>
-        <span><kbd className="key-chip">↑ ↓</kbd> {t('globalSearch.selectHint')}</span>
-        <span><kbd className="key-chip">Enter</kbd> {t('globalSearch.openHint')}</span>
-      </div>}
     </div>
   </Overlay>;
 }
