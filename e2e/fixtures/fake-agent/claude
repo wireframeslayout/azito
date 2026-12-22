@@ -25,6 +25,9 @@
 // そのファイルへ追記する。チャットから送った AskUserQuestion の回答（選択肢番号の数字キー）が
 // 実際にエージェントのペインへ届いたことを、画面表示に頼らず検証するための口。
 //
+// `<stateFile>.screen` があれば、その文字をそのまま画面に描く（実 Claude Code の AskUserQuestion の選択画面の再現。
+// チャットから答えるには、ハブがこの画面を読めることが条件）。何かキーが届いたら、実物と同じく画面から消す。
+//
 // どのモードでも stateFile が `exit` になるまで生き続ける（= ps から見え続ける）。
 
 const POLL_MS = 200;
@@ -42,12 +45,32 @@ if (!stateFile) {
 
 const fs = require('node:fs');
 
+let drawnScreen = null;
+function drawScreen() {
+  let screen;
+  try {
+    screen = fs.readFileSync(`${stateFile}.screen`, 'utf-8');
+  } catch {
+    return;
+  }
+  if (screen === drawnScreen) return;
+  drawnScreen = screen;
+  clearScreen();
+  process.stdout.write(screen.replace(/\n/g, '\r\n'));
+}
+setInterval(drawScreen, 200);
+
 // 入力記録モード。実 TUI と同じく raw モードで1キーずつ受け取る（行編集を挟むと、Enter を
 // 伴わない数字キー1発が届いたことを観測できない）。
 if (inputFile) {
   if (process.stdin.isTTY) process.stdin.setRawMode(true);
   process.stdin.on('data', (chunk) => {
     fs.appendFileSync(inputFile, chunk);
+    if (drawnScreen !== null) {
+      fs.rmSync(`${stateFile}.screen`, { force: true });
+      drawnScreen = null;
+      clearScreen();
+    }
   });
   process.stdin.resume();
 }

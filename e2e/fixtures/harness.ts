@@ -46,6 +46,8 @@ export interface FakeAgent {
   readonly target: string;
   /** 偽エージェントの状態を切り替える（--titles モードのみ意味を持つ）。 */
   setState(state: FakeAgentState): void;
+  /** 選択画面などの文字をペインに描く。キーが届くと消える。 */
+  showScreen(screen: string): void;
   /**
    * ペインへ届いた入力（tmux send-keys のキーストローク）の記録。`recordInput: true` で
    * 起動した場合のみ中身が溜まる（それ以外は常に空文字列）。
@@ -398,6 +400,7 @@ export class Harness {
     const agent: FakeAgent = {
       target,
       setState: (state) => fs.writeFileSync(stateFile, state),
+      showScreen: (screen) => fs.writeFileSync(`${stateFile}.screen`, screen),
       readInput: () => {
         if (!options.recordInput) return '';
         try {

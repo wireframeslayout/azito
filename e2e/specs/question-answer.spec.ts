@@ -37,6 +37,11 @@ test('チャットの選択肢タップで AskUserQuestion に回答できる', 
   fixture.write('in_progress');
   const windowId = await harness.registerAgentWindow(projectId, agent.target, { label, agentSessionId: fixture.sessionId });
 
+  // 実 Claude Code の選択画面。ハブはこれを読めたときだけ、チャットから答えられるようにする。
+  const rule = '─'.repeat(60);
+  agent.showScreen([rule, ' ☐ 方針', '', QUESTION, '', `❯ 1. ${OPTION_KEEP}`, `  2. ${OPTION_STOP}`, '     確認してから再開する', '  3. Type something.', rule,
+    '  4. Chat about this', '', 'Enter to select · ↑/↓ to navigate · Esc to cancel'].join('\n'));
+
   // hook 相当の content 付きシグナル。
   await harness.sendInteractionSignal(agent.target, {
     toolName: 'AskUserQuestion',
@@ -61,11 +66,14 @@ test('チャットの選択肢タップで AskUserQuestion に回答できる', 
 
   // 回答可能な質問カード（バナーではない）が出る。
   await expect(app.getByText(QUESTION)).toBeVisible();
-  await expect(app.getByRole('option', { name: new RegExp(OPTION_STOP) })).toBeVisible();
+  const stop = app.getByRole('radio', { name: new RegExp(OPTION_STOP) });
+  await expect(stop).toBeEnabled();
   await expect(app.getByText('エージェントが入力を待っています', { exact: false })).toHaveCount(0);
 
-  // 2つめの選択肢をタップ → ペインには '2' が届く。
-  await app.getByRole('option', { name: new RegExp(OPTION_STOP) }).click();
+  // 選んだだけでは送らず、送信ボタンでペインに '2' が届く。
+  await stop.click();
+  expect(agent.readInput()).toBe('');
+  await app.getByRole('button', { name: '送信', exact: true }).first().click();
   await expect(app.getByText('回答を送信しました…')).toBeVisible();
   await expect.poll(() => agent.readInput(), { timeout: KEYSTROKE_BUDGET_MS }).toContain('2');
 
