@@ -3,7 +3,7 @@ export function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 const SPACE_ACTIVATED = [
-  'button', 'summary', 'select', 'input', 'a[role="button"]',
+  'button', 'summary', 'select', 'input', 'video', 'audio', 'a[role="button"]',
   ...['button', 'tab', 'checkbox', 'radio', 'switch', 'option', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'treeitem', 'combobox'].map(role => `[role="${role}"]`),
 ].join(', ');
 

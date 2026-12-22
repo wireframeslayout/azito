@@ -69,10 +69,12 @@ function Search({ handler, keys }: { handler: () => void; keys?: string }) {
     <button onClick={() => keys && setBinding('search.open', parseKeySpec(keys))}>Control</button>
     <div role="tab" tabIndex={0}>Tab</div>
     <details><summary><span>Summary</span></summary></details>
+    <video controls>Video</video>
+    <audio controls>Audio</audio>
     <div tabIndex={0}>Plain</div>
   </>;
 }
-it.each(['Control', 'Tab', 'Summary'])('leaves Space to %s and does not remember that press', async (name) => {
+it.each(['Control', 'Tab', 'Summary', 'Video', 'Audio'])('leaves Space to %s and does not remember that press', async (name) => {
   const handler = vi.fn(); render(<HotkeyProvider><Search handler={handler} /></HotkeyProvider>);
   const control = screen.getByText(name);
   fireEvent.keyDown(control, { key: ' ' }); fireEvent.keyDown(control, { key: ' ' });
