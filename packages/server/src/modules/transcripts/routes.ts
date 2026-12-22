@@ -9,7 +9,8 @@ import type { TranscriptPaneService } from './TranscriptPaneService';
 import type { WindowSessionResolver } from './WindowSessionResolver';
 import type { AnswerKey, WindowInputService } from './WindowInputService';
 import type { IWindowRepository, Window } from '../windows/Window';
-import type { InteractionMonitor, InteractionQuestion } from '../notifications/InteractionMonitor';
+import type { InteractionMonitor } from '../notifications/InteractionMonitor';
+import type { InteractionContentIssue, InteractionQuestion } from '../notifications/interactionContent';
 import type { ReadSessionBeforeResult, ReadSessionResult, TranscriptEntry } from './sources/TranscriptSource';
 import { getAgentTranscriptProfile, type InterruptKey } from './sources/profiles';
 import { sessionIdSchema, subagentIdSchema } from './sources/agentTranscriptProtocol';
@@ -187,20 +188,31 @@ async function handleReadSession(
   }
 
   let pendingInteraction = false;
-  let pendingQuestion: { questions: InteractionQuestion[]; openedAt: number } | undefined;
+  let pendingQuestion: { questions: InteractionQuestion[]; openedAt: number; answerable: boolean } | undefined;
+  let pendingContentIssue: InteractionContentIssue | undefined;
   if (interactionMonitor.isPending(windowId)) {
     const tailState = await source.getSessionTailState(sessionId);
     pendingInteraction = tailState.state === 'in_progress';
     if (pendingInteraction) {
       // 同じゲート（tailState === 'in_progress'）の内側でのみ質問内容を出す。pendingQuestion は
       // pendingInteraction の「内容付き」版であって、別の判定ではない — バナーが出ない状況で
-      // 回答カードだけが出る余地を作らないため、判定を分岐させず入れ子にする。
+      // 質問カードだけが出る余地を作らないため、判定を分岐させず入れ子にする。
       const content = interactionMonitor.getPendingContent(windowId);
       const openedAt = interactionMonitor.getOpenedAt(windowId);
-      if (content && openedAt !== undefined) pendingQuestion = { questions: content.questions, openedAt };
+      if (content && openedAt !== undefined) {
+        pendingQuestion = { questions: content.questions, openedAt, answerable: interactionMonitor.isDigitKeyAnswerable(windowId) };
+      } else {
+        // 内容が無い理由が分かっていれば（フックが送れなかった・形が不正・大きすぎる）バナーに添える。
+        pendingContentIssue = interactionMonitor.getPendingContentIssue(windowId);
+      }
     }
   }
-  return { ...result, pendingInteraction, ...(pendingQuestion === undefined ? {} : { pendingQuestion }) };
+  return {
+    ...result,
+    pendingInteraction,
+    ...(pendingQuestion === undefined ? {} : { pendingQuestion }),
+    ...(pendingContentIssue === undefined ? {} : { pendingContentIssue }),
+  };
 }
 
 /** 窓が見つかる場合、その窓の mux 種別（muxRef 無しは tmux）と handle の形式が一致するか。窓が無ければ判定せず true（404 はサービス側）。 */

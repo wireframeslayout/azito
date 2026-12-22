@@ -1,0 +1,96 @@
+import { z } from 'zod';
+
+/**
+ * The AskUserQuestion `tool_input` a PermissionRequest hook forwards to the hub
+ * (`harness/hooks/azito-question.sh` / `azito-hook.mjs`), validated once at the webhook
+ * boundary. Everything downstream (InteractionMonitor, the transcript read route, the chat UI)
+ * receives these types and trusts them.
+ */
+
+/** Claude Code's AskUserQuestion asks 1 to 4 questions per call. */
+export const ASK_USER_QUESTION_MAX_QUESTIONS = 4;
+/** The tool documents 2 to 4 options per question; the limit leaves room for versions that allow more. */
+export const MAX_OPTIONS_PER_QUESTION = 24;
+export const MAX_QUESTION_TEXT_CHARS = 4000;
+export const MAX_HEADER_CHARS = 200;
+export const MAX_OPTION_LABEL_CHARS = 500;
+export const MAX_OPTION_DESCRIPTION_CHARS = 4000;
+
+/** The only tool whose picker the chat knows how to describe. */
+export const ASK_USER_QUESTION_TOOL_NAME = 'AskUserQuestion';
+/** The picker confirms an option on a digit key: 1 to 9 map to the first nine options. */
+export const MAX_DIGIT_KEY_OPTIONS = 9;
+
+/**
+ * Why a question reached the hub without its content (the chat then shows the banner, with this reason).
+ * - `too_large`: over the hook's payload limit, or over a hub limit above
+ * - `invalid_shape`: the tool input is not the AskUserQuestion shape
+ * - `no_node`: the hook host has no `node`, which the POSIX hook needs to build the JSON safely
+ */
+export const interactionContentIssueSchema = z.enum(['too_large', 'invalid_shape', 'no_node']);
+export type InteractionContentIssue = z.infer<typeof interactionContentIssueSchema>;
+
+const optionSchema = z.object({
+  label: z.string().min(1).max(MAX_OPTION_LABEL_CHARS),
+  description: z.string().max(MAX_OPTION_DESCRIPTION_CHARS).optional(),
+  // The preview text itself is not carried; a previewed question's picker reads digits differently (see isDigitKeyAnswerable).
+  hasPreview: z.boolean().optional(),
+});
+
+const questionSchema = z.object({
+  question: z.string().min(1).max(MAX_QUESTION_TEXT_CHARS),
+  header: z.string().max(MAX_HEADER_CHARS).optional(),
+  // The CLI omits multiSelect for a single-select question, so absent means single select.
+  multiSelect: z.boolean().optional().transform((value) => value === true),
+  options: z.array(optionSchema).min(1).max(MAX_OPTIONS_PER_QUESTION),
+});
+
+export const interactionContentSchema = z.object({
+  toolName: z.string().min(1),
+  questions: z.array(questionSchema).min(1).max(ASK_USER_QUESTION_MAX_QUESTIONS),
+});
+
+export type InteractionContent = z.output<typeof interactionContentSchema>;
+export type InteractionQuestion = InteractionContent['questions'][number];
+export type InteractionQuestionOption = InteractionQuestion['options'][number];
+
+export type InteractionContentResult =
+  | { status: 'absent' }
+  | { status: 'ok'; content: InteractionContent }
+  | { status: 'dropped'; issue: InteractionContentIssue };
+
+/**
+ * Reads the `content` / `contentDropped` pair of an agent-interaction body. A signal whose content
+ * cannot be used is still a valid "waiting for an answer" signal, so this never rejects the request;
+ * it reports why the content is missing so the hub can log it and the chat can say so.
+ */
+export function parseInteractionContent(content: unknown, contentDropped: unknown): InteractionContentResult {
+  if (content === undefined) {
+    if (contentDropped === undefined) return { status: 'absent' };
+    const reported = interactionContentIssueSchema.safeParse(contentDropped);
+    return { status: 'dropped', issue: reported.success ? reported.data : 'invalid_shape' };
+  }
+  const parsed = interactionContentSchema.safeParse(content);
+  if (parsed.success) return { status: 'ok', content: parsed.data };
+  const tooLarge = parsed.error.issues.some((issue) => issue.code === 'too_big');
+  return { status: 'dropped', issue: tooLarge ? 'too_large' : 'invalid_shape' };
+}
+
+/**
+ * True when one digit key answers the question: AskUserQuestion, a single question, single select, 1 to 9
+ * options, none with a preview. A previewed question is drawn by the side-by-side picker, whose digit
+ * handler only moves the cursor while Enter confirms (read from the Claude Code 2.1.332 bundle), so a
+ * digit alone would not answer it and it is left to the terminal.
+ *
+ * Multiple questions (tabs and a Submit step) and multi select (toggles, then a confirm) need key
+ * sequences with no screen sample or documented behavior to check against in this repository, so
+ * they are shown in the chat and answered in the terminal.
+ */
+export function isDigitKeyAnswerable(content: InteractionContent): boolean {
+  if (content.toolName !== ASK_USER_QUESTION_TOOL_NAME) return false;
+  if (content.questions.length !== 1) return false;
+  const [question] = content.questions;
+  if (question.multiSelect) return false;
+  if (question.options.length < 1 || question.options.length > MAX_DIGIT_KEY_OPTIONS) return false;
+  return !question.options.some((option) => option.hasPreview === true);
+}

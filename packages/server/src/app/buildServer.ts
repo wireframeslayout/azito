@@ -661,6 +661,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     resolveServerName: (name) => serverAliasRepo.resolve(name),
     recordAgentActivity: (signal) => agentActivityMonitor.recordHookSignal(signal),
     recordInteractionSignal: (signal) => interactionMonitor.recordSignal(signal),
+    releaseInteraction: (signal) => { interactionMonitor.releaseOnAgentProgress(signal); },
     recordSubagentSignal: async (serverName, paneId, sessionId) => {
       try {
         const resolved = await paneHandleResolver.resolveWindowByPaneHandle(serverName, asPaneHandle(paneId));

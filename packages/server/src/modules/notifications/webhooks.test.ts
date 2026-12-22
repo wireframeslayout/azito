@@ -4,6 +4,7 @@ import webhookRoutes, { type WebhookRouteOptions, type MisaoWebhookOptions } fro
 import { createTokenVerifier } from '../servers/auth/tokenAuth';
 import type { SqliteTaskRepository } from '../tasks/SqliteTaskRepository';
 import type { ResolvedWindow } from '../operations/PaneHandleResolver';
+import { ASK_USER_QUESTION_MAX_QUESTIONS, MAX_OPTIONS_PER_QUESTION, MAX_OPTION_DESCRIPTION_CHARS, MAX_QUESTION_TEXT_CHARS } from './interactionContent';
 
 const TOKEN = 'test-webhook-token';
 
@@ -13,7 +14,8 @@ function buildOptions(overrides: Partial<WebhookRouteOptions> = {}): WebhookRout
     verifyToken: createTokenVerifier(TOKEN),
     resolveServerName: (name) => name,
     recordAgentActivity: vi.fn(),
-    recordInteractionSignal: vi.fn(),
+    recordInteractionSignal: vi.fn().mockReturnValue(1),
+    releaseInteraction: vi.fn(),
     recordSubagentSignal: vi.fn(),
     misao: { resolvePane: vi.fn().mockResolvedValue(null), recordAgentActivity: vi.fn() },
     ...overrides,
@@ -174,6 +176,24 @@ describe('POST /api/webhooks/agent-activity', () => {
     expect(options.recordAgentActivity).toHaveBeenCalledWith(expect.objectContaining({ muxPaneRef: '%42' }));
   });
 
+  it.each(['start', 'stop', 'session'])('releases the question of the pane that sent a tmux %s signal', async (event) => {
+    const options = buildOptions();
+    app = await buildApp(options);
+
+    await app.inject({
+      method: 'POST',
+      url: '/api/webhooks/agent-activity',
+      headers: { authorization: `Bearer ${TOKEN}` },
+      payload: { ...validActivityBody, event, muxPaneRef: '%42' },
+    });
+
+    expect(options.releaseInteraction).toHaveBeenCalledWith({
+      serverName: 'local',
+      target: { sessionName: 'azito', windowIndex: 3, windowName: 'agent-1', paneIndex: 1 },
+      muxPaneRef: '%42',
+    });
+  });
+
   it('ignores invalid muxPaneRef without rejecting the request', async () => {
     const options = buildOptions();
     app = await buildApp(options);
@@ -286,7 +306,7 @@ describe('POST /api/webhooks/agent-interaction', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ ok: true });
+    expect(res.json()).toEqual({ ok: true, recorded: true });
     expect(options.recordInteractionSignal).toHaveBeenCalledWith(
       expect.objectContaining({
         serverName: 'local',
@@ -354,7 +374,7 @@ describe('POST /api/webhooks/agent-interaction', () => {
     ['question without options', { toolName: 'AskUserQuestion', questions: [{ question: 'q' }] }],
     ['option without a label', { toolName: 'AskUserQuestion', questions: [{ question: 'q', options: [{ description: 'd' }] }] }],
     ['non-string header', { toolName: 'AskUserQuestion', questions: [{ question: 'q', header: 3, options: [{ label: 'a' }] }] }],
-  ])('accepts the signal but drops the content on malformed content (%s)', async (_label, content) => {
+  ])('accepts the signal but drops the content, naming invalid_shape, on malformed content (%s)', async (_label, content) => {
     const options = buildOptions();
     app = await buildApp(options);
 
@@ -367,7 +387,98 @@ describe('POST /api/webhooks/agent-interaction', () => {
 
     expect(res.statusCode).toBe(200);
     expect(options.recordInteractionSignal).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(options.recordInteractionSignal).mock.calls[0][0].content).toBeUndefined();
+    const signal = vi.mocked(options.recordInteractionSignal).mock.calls[0][0];
+    expect(signal.content).toBeUndefined();
+    expect(signal.contentIssue).toBe('invalid_shape');
+  });
+
+  const questionOf = (n: number, overrides: object = {}) => ({
+    question: `q${n}`, header: `h${n}`, multiSelect: n % 2 === 0, options: [{ label: 'a' }, { label: 'b', description: 'd', hasPreview: true }], ...overrides,
+  });
+  const post = (app: FastifyInstance, payload: object) => app.inject({
+    method: 'POST', url: '/api/webhooks/agent-interaction', headers: { authorization: `Bearer ${TOKEN}` }, payload: { ...validInteractionBody, ...payload },
+  });
+
+  it.each([1, 2, 3, 4])('carries %i questions, multi select and previews, whole', async (count) => {
+    const options = buildOptions();
+    app = await buildApp(options);
+    const content = { toolName: 'AskUserQuestion', questions: Array.from({ length: count }, (_, i) => questionOf(i + 1)) };
+
+    const res = await post(app, { content });
+
+    expect(res.statusCode).toBe(200);
+    expect(vi.mocked(options.recordInteractionSignal).mock.calls[0][0].content).toEqual(content);
+  });
+
+  it('carries a question with many options and long text up to the limits', async () => {
+    const options = buildOptions();
+    app = await buildApp(options);
+    const content = {
+      toolName: 'AskUserQuestion',
+      questions: [{ question: 'x'.repeat(MAX_QUESTION_TEXT_CHARS), multiSelect: false, options: Array.from({ length: MAX_OPTIONS_PER_QUESTION }, (_, i) => ({ label: `o${i}`, description: 'd'.repeat(MAX_OPTION_DESCRIPTION_CHARS) })) }],
+    };
+
+    await post(app, { content });
+
+    expect(vi.mocked(options.recordInteractionSignal).mock.calls[0][0].content).toEqual(content);
+  });
+
+  it.each([
+    ['more questions than the tool allows', { toolName: 'AskUserQuestion', questions: Array.from({ length: ASK_USER_QUESTION_MAX_QUESTIONS + 1 }, (_, i) => questionOf(i)) }],
+    ['more options than the limit', { toolName: 'AskUserQuestion', questions: [questionOf(1, { options: Array.from({ length: MAX_OPTIONS_PER_QUESTION + 1 }, () => ({ label: 'a' })) })] }],
+    ['a question text over the limit', { toolName: 'AskUserQuestion', questions: [questionOf(1, { question: 'x'.repeat(MAX_QUESTION_TEXT_CHARS + 1) })] }],
+  ])('names too_large for content over a hub limit (%s)', async (_label, content) => {
+    const options = buildOptions();
+    app = await buildApp(options);
+
+    const res = await post(app, { content });
+
+    expect(res.statusCode).toBe(200);
+    const signal = vi.mocked(options.recordInteractionSignal).mock.calls[0][0];
+    expect(signal.content).toBeUndefined();
+    expect(signal.contentIssue).toBe('too_large');
+  });
+
+  it.each(['too_large', 'no_node', 'invalid_shape'])('passes the hook-reported reason %s on as the content issue', async (reason) => {
+    const options = buildOptions();
+    app = await buildApp(options);
+
+    await post(app, { contentDropped: reason });
+
+    expect(vi.mocked(options.recordInteractionSignal).mock.calls[0][0].contentIssue).toBe(reason);
+  });
+
+  it('a body with neither content nor a reason (the Notification hook, or an old hook) carries no issue', async () => {
+    const options = buildOptions();
+    app = await buildApp(options);
+
+    await post(app, {});
+
+    const signal = vi.mocked(options.recordInteractionSignal).mock.calls[0][0];
+    expect(signal.content).toBeUndefined();
+    expect(signal.contentIssue).toBeUndefined();
+  });
+
+  it('logs the reason when content is not usable', async () => {
+    const options = buildOptions();
+    app = await buildApp(options);
+    const warn = vi.spyOn(app.log, 'warn');
+
+    await post(app, { contentDropped: 'too_large' });
+
+    expect(warn).toHaveBeenCalledWith(expect.objectContaining({ serverName: 'local', windowName: 'agent-1', issue: 'too_large' }), expect.any(String));
+  });
+
+  it('logs a signal that matches no window, and says so in the answer without failing the hook', async () => {
+    const options = buildOptions({ recordInteractionSignal: vi.fn().mockReturnValue(0) });
+    app = await buildApp(options);
+    const warn = vi.spyOn(app.log, 'warn');
+
+    const res = await post(app, {});
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ ok: true, recorded: false, reason: 'window_not_found' });
+    expect(warn).toHaveBeenCalledWith(expect.objectContaining({ serverName: 'local', sessionName: 'azito', windowIndex: 3, windowName: 'agent-1', paneIndex: 1 }), expect.stringContaining('dropped'));
   });
 
   it('passes valid muxPaneRef through to recordInteractionSignal', async () => {
@@ -470,6 +581,15 @@ describe('hook webhooks from a misao pane (misaoPaneId)', () => {
     expect(options.recordAgentActivity).not.toHaveBeenCalled();
   });
 
+  it('agent-activity releases the question of the pane that sent it, even a pane other than the first', async () => {
+    const { options } = misaoOptions({ ...resolvedWindow, ordinal: 2 });
+    app = await buildApp(options);
+
+    await post('/api/webhooks/agent-activity', { serverName: 'local', misaoPaneId: PANE_ID, event: 'stop' });
+
+    expect(options.releaseInteraction).toHaveBeenCalledWith({ serverName: 'local', target: { windowId: 7, paneIndex: 2 } });
+  });
+
   it('agent-activity records nothing for a pane other than the first of its window', async () => {
     const { misao, options } = misaoOptions({ ...resolvedWindow, ordinal: 2 });
     app = await buildApp(options);
@@ -539,6 +659,7 @@ describe('hook webhooks from a misao pane (misaoPaneId)', () => {
     const res = await post('/api/webhooks/agent-interaction', { serverName: 'local', misaoPaneId: PANE_ID, event: 'open' });
 
     expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ ok: true, recorded: false, reason: 'window_not_found' });
     expect(options.recordInteractionSignal).not.toHaveBeenCalled();
   });
 

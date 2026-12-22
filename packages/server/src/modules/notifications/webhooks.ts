@@ -2,7 +2,8 @@ import path from 'node:path';
 import type { FastifyPluginCallback } from 'fastify';
 import type { SqliteTaskRepository } from '../tasks/SqliteTaskRepository';
 import type { AgentHookSignal } from '../operations/AgentActivityMonitor';
-import type { InteractionSignal, InteractionContent, InteractionQuestion, InteractionQuestionOption } from './InteractionMonitor';
+import type { AgentProgressSignal, InteractionSignal } from './InteractionMonitor';
+import { parseInteractionContent } from './interactionContent';
 import { isPaneHandleLike } from '@azito/shared';
 import type { ResolvedWindow } from '../operations/PaneHandleResolver';
 
@@ -29,8 +30,10 @@ export interface WebhookRouteOptions {
    */
   resolveServerName: (name: string) => string;
   recordAgentActivity: (signal: AgentHookSignal) => void;
-  /** v1 only ever receives event: 'open' — see InteractionMonitor's doc comment. */
-  recordInteractionSignal: (signal: InteractionSignal) => void;
+  /** v1 only ever receives event: 'open' — see InteractionMonitor's doc comment. Returns how many windows the signal matched. */
+  recordInteractionSignal: (signal: InteractionSignal) => number;
+  /** The agent moved on in a pane (an activity hook arrived): a question that pane had open is over. */
+  releaseInteraction: (signal: AgentProgressSignal) => void;
   recordSubagentSignal: (serverName: string, paneId: string, sessionId: string) => Promise<void>;
   misao: MisaoWebhookOptions;
 }
@@ -55,57 +58,8 @@ function readMisaoPaneId(body: HookSignalBody): string | null | undefined {
   return typeof body.misaoPaneId === 'string' && isPaneHandleLike(body.misaoPaneId, 'misao') ? body.misaoPaneId : null;
 }
 
-/**
- * Parse the optional `content` field of an agent-interaction signal (the AskUserQuestion
- * `tool_input` forwarded by `harness/hooks/azito-question.sh`). Returns `undefined` for both
- * "absent" and "malformed": a signal whose content we cannot trust is still a valid
- * pending-answer signal, so it is accepted with the content dropped — the chat view then falls
- * back to the banner instead of an answerable card. Rejecting the whole request would trade a
- * degraded card for no signal at all, which is strictly worse.
- *
- * Hand-written rather than schema-driven, matching the sibling validation in this file.
- */
-function parseInteractionContent(raw: unknown): InteractionContent | undefined {
-  if (!raw || typeof raw !== 'object') return undefined;
-  const { toolName, questions } = raw as { toolName?: unknown; questions?: unknown };
-  if (typeof toolName !== 'string' || toolName === '') return undefined;
-  if (!Array.isArray(questions) || questions.length === 0) return undefined;
-
-  const parsed: InteractionQuestion[] = [];
-  for (const q of questions) {
-    if (!q || typeof q !== 'object') return undefined;
-    const { question, header, multiSelect, options } = q as {
-      question?: unknown; header?: unknown; multiSelect?: unknown; options?: unknown;
-    };
-    if (typeof question !== 'string' || question === '') return undefined;
-    if (header !== undefined && typeof header !== 'string') return undefined;
-    if (multiSelect !== undefined && typeof multiSelect !== 'boolean') return undefined;
-    if (!Array.isArray(options) || options.length === 0) return undefined;
-
-    const parsedOptions: InteractionQuestionOption[] = [];
-    for (const o of options) {
-      if (!o || typeof o !== 'object') return undefined;
-      const { label, description } = o as { label?: unknown; description?: unknown };
-      if (typeof label !== 'string' || label === '') return undefined;
-      if (description !== undefined && typeof description !== 'string') return undefined;
-      parsedOptions.push(description === undefined ? { label } : { label, description });
-    }
-
-    parsed.push({
-      question,
-      ...(header === undefined ? {} : { header }),
-      // multiSelect drives whether the chat can answer with a single keystroke, so an absent
-      // value must mean "single select" (the CLI omits it in that case), not "unknown".
-      multiSelect: multiSelect === true,
-      options: parsedOptions,
-    });
-  }
-
-  return { toolName, questions: parsed };
-}
-
 const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts, done) => {
-  const { taskRepo, verifyToken, resolveServerName, recordAgentActivity, recordInteractionSignal, misao } = opts;
+  const { taskRepo, verifyToken, resolveServerName, recordAgentActivity, recordInteractionSignal, releaseInteraction, misao } = opts;
 
   fastify.post('/api/webhooks/agent-subagent', async (request, reply) => {
     if (!verifyToken(request.headers.authorization)) return reply.status(401).send({ error: 'Unauthorized' });
@@ -211,6 +165,8 @@ const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts
       const resolved = await misao.resolvePane(resolveServerName(body.serverName), misaoPaneId);
       // Only the first pane carries the window's agent state; a split pane's hook must not stand in for it.
       if (resolved && (resolved.ordinal === 1 || body.event === 'session')) misao.recordAgentActivity(resolveServerName(body.serverName), resolved.tmuxTarget, body.event, sessionId, claudeConfigDir, resolved.ordinal, claudeConfigDirExplicit);
+      // The pane that made progress closes its own open question, whichever pane it is.
+      if (resolved) releaseInteraction({ serverName: resolveServerName(body.serverName), target: { windowId: resolved.windowId, paneIndex: resolved.ordinal } });
       return { ok: true };
     }
 
@@ -249,17 +205,24 @@ const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts
       ...(claudeConfigDirExplicit !== undefined ? { claudeConfigDirExplicit } : {}),
       hookTimestamp,
     });
+    releaseInteraction({
+      serverName: resolveServerName(body.serverName),
+      target: { sessionName: body.sessionName, windowIndex: body.windowIndex, windowName: body.windowName, paneIndex: body.paneIndex },
+      muxPaneRef,
+    });
 
     return { ok: true };
   });
 
-  // ── POST /api/webhooks/agent-interaction ── Notification hook signal ("agent is waiting
-  // for an answer", Phase B real-time pending-answer detection). Same token/body-validation
-  // pattern as agent-activity. v1 only accepts event: 'open' — 'cancel' is reserved for a
-  // future phase (see InteractionMonitor's doc comment) and is rejected here as an unknown value.
-  // The optional `content` field carries the AskUserQuestion tool_input when the signal comes from
-  // the PermissionRequest hook (azito-question.sh); see parseInteractionContent for why malformed
-  // content degrades the signal instead of failing the request.
+  // ── POST /api/webhooks/agent-interaction ── "the agent is waiting for an answer" signal, from the
+  // Notification hook (no content) and the PermissionRequest hook (azito-question.sh: the AskUserQuestion
+  // tool_input as `content`, or `contentDropped` naming why the hook could not send it). Same token/body
+  // validation pattern as agent-activity. v1 only accepts event: 'open'.
+  //
+  // Content the hub cannot use does not fail the request: a signal whose content is unusable is still a valid
+  // pending-answer signal, so it is accepted without the content (the chat shows the banner with the reason)
+  // and the reason is logged. A signal that names no known window is dropped the same way and logged, and the
+  // answer says so (`recorded: false`) — the hooks ignore the body, so they behave as before.
   fastify.post('/api/webhooks/agent-interaction', async (request, reply) => {
     if (!verifyToken(request.headers.authorization)) {
       return reply.status(401).send({ error: 'Unauthorized' });
@@ -277,6 +240,7 @@ const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts
       paneIndex?: unknown;
       event?: unknown;
       content?: unknown;
+      contentDropped?: unknown;
       muxPaneRef?: unknown;
       misaoPaneId?: unknown;
     };
@@ -292,18 +256,21 @@ const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts
       if (body.event !== 'open') {
         return reply.status(400).send({ error: 'event must be "open"' });
       }
-      const resolved = await misao.resolvePane(resolveServerName(body.serverName), misaoPaneId);
-      const misaoContent = parseInteractionContent(body.content);
-      if (resolved) {
-        recordInteractionSignal({
-          serverName: resolveServerName(body.serverName),
-          target: { windowId: resolved.windowId, paneIndex: resolved.ordinal },
-          event: body.event,
-          timestamp: Date.now(),
-          ...(misaoContent === undefined ? {} : { content: misaoContent }),
-        });
+      const serverName = resolveServerName(body.serverName);
+      const resolved = await misao.resolvePane(serverName, misaoPaneId);
+      if (!resolved) {
+        request.log.warn({ serverName, misaoPaneId }, 'agent-interaction dropped: no registered window owns this misao pane');
+        return { ok: true, recorded: false, reason: 'window_not_found' };
       }
-      return { ok: true };
+      const contentFields = readContentFields(body, request.log, { serverName, misaoPaneId });
+      recordInteractionSignal({
+        serverName,
+        target: { windowId: resolved.windowId, paneIndex: resolved.ordinal },
+        event: body.event,
+        timestamp: Date.now(),
+        ...contentFields,
+      });
+      return { ok: true, recorded: true };
     }
 
     if (typeof body.serverName !== 'string' || body.serverName === '') {
@@ -325,12 +292,14 @@ const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts
       return reply.status(400).send({ error: 'event must be "open"' });
     }
 
-    const content = parseInteractionContent(body.content);
+    const serverName = resolveServerName(body.serverName);
+    const hints = { serverName, sessionName: body.sessionName, windowIndex: body.windowIndex, windowName: body.windowName, paneIndex: body.paneIndex };
+    const contentFields = readContentFields(body, request.log, hints);
     const interactionMuxPaneRef = typeof body.muxPaneRef === 'string' && isPaneHandleLike(body.muxPaneRef, 'tmux')
       ? body.muxPaneRef : undefined;
 
-    recordInteractionSignal({
-      serverName: resolveServerName(body.serverName),
+    const matched = recordInteractionSignal({
+      serverName,
       target: {
         sessionName: body.sessionName,
         windowIndex: body.windowIndex,
@@ -339,14 +308,35 @@ const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts
       },
       event: body.event,
       timestamp: Date.now(),
-      ...(content === undefined ? {} : { content }),
+      ...contentFields,
       muxPaneRef: interactionMuxPaneRef,
     });
-
-    return { ok: true };
+    if (matched === 0) {
+      request.log.warn(hints, 'agent-interaction dropped: no agent window matches this tmux pane');
+      return { ok: true, recorded: false, reason: 'window_not_found' };
+    }
+    return { ok: true, recorded: true };
   });
 
   done();
 };
+
+/**
+ * The `content` / `contentIssue` fields of an interaction signal, from the body's `content` and `contentDropped`.
+ * A reason the question's content is missing is logged here, once, with the hints that locate the window.
+ */
+function readContentFields(
+  body: { content?: unknown; contentDropped?: unknown },
+  log: { warn: (obj: object, msg: string) => void },
+  hints: Record<string, unknown>,
+): Pick<InteractionSignal, 'content' | 'contentIssue'> {
+  const result = parseInteractionContent(body.content, body.contentDropped);
+  if (result.status === 'ok') return { content: result.content };
+  if (result.status === 'dropped') {
+    log.warn({ ...hints, issue: result.issue }, 'agent-interaction question content not usable; the chat shows the banner');
+    return { contentIssue: result.issue };
+  }
+  return {};
+}
 
 export default webhookRoutes;

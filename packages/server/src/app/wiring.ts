@@ -807,7 +807,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const paneHandleResolver = new PaneHandleResolver(infra.muxDriverRegistry, repos.windowRepo, repos.serverRepo);
   const agentActivityMonitor = buildAgentActivityMonitor(infra, repos, executeTaskUseCase, appServices.sessionCaptureService, appServices.windowActivityStatusService, paneHandleResolver, infra.muxDriverRegistry);
   executeTaskUseCase.setActivitySource(agentActivityMonitor);
-  const interactionMonitor = new InteractionMonitor(repos.windowRepo, Date.now, paneHandleResolver);
+  const interactionMonitor = new InteractionMonitor(repos.windowRepo, paneHandleResolver);
   const systemUpdateModule = buildSystemUpdateModule(dataPaths, repos, infra.misao, hostEnv, secretFileGuard, launchedByTaskScheduler);
 
   return {

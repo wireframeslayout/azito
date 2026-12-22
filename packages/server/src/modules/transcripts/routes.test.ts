@@ -82,6 +82,8 @@ function buildApp(
     isPending: () => false,
     getOpenedAt: () => undefined,
     getPendingContent: () => undefined,
+    getPendingContentIssue: () => undefined,
+    isDigitKeyAnswerable: () => false,
     consumePendingAnswer: () => false,
     clear: () => {},
     ...windowOverrides.interactionMonitor,
@@ -289,12 +291,39 @@ describe('GET /api/transcripts/:agent/:id', () => {
         isPending: () => true,
         getOpenedAt: () => openedAt,
         getPendingContent: () => ({ toolName: 'AskUserQuestion', questions }),
+        isDigitKeyAnswerable: () => true,
       },
     });
     const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
     expect(res.statusCode).toBe(200);
     expect(res.json().pendingInteraction).toBe(true);
-    expect(res.json().pendingQuestion).toEqual({ questions, openedAt });
+    expect(res.json().pendingQuestion).toEqual({ questions, openedAt, answerable: true });
+    await app.close();
+  });
+
+  it('reports a question the chat cannot answer by digit as answerable:false, with every question carried', async () => {
+    const claude = buildClaudeSource({ getSessionTailState: async () => ({ state: 'in_progress' as const, lastEntryTimestampMs: null }) });
+    const questions = [
+      { question: 'a?', multiSelect: false, options: [{ label: 'x' }] },
+      { question: 'b?', multiSelect: true, options: [{ label: 'y' }, { label: 'z' }] },
+    ];
+    const app = buildApp([claude], {}, {
+      interactionMonitor: { isPending: () => true, getOpenedAt: () => 5, getPendingContent: () => ({ toolName: 'AskUserQuestion', questions }), isDigitKeyAnswerable: () => false },
+    });
+    const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
+    expect(res.json().pendingQuestion).toEqual({ questions, openedAt: 5, answerable: false });
+    await app.close();
+  });
+
+  it('reports why the content is missing next to the banner signal', async () => {
+    const claude = buildClaudeSource({ getSessionTailState: async () => ({ state: 'in_progress' as const, lastEntryTimestampMs: null }) });
+    const app = buildApp([claude], {}, {
+      interactionMonitor: { isPending: () => true, getOpenedAt: () => 5, getPendingContentIssue: () => 'too_large' as const },
+    });
+    const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
+    expect(res.json().pendingInteraction).toBe(true);
+    expect(res.json().pendingQuestion).toBeUndefined();
+    expect(res.json().pendingContentIssue).toBe('too_large');
     await app.close();
   });
 

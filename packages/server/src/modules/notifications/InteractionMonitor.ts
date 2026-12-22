@@ -4,6 +4,7 @@ import { windowSpecMatches } from '../tmux/types';
 import { parseWindowTarget } from '../operations/AgentActivityMonitor';
 import { asPaneHandle } from '@azito/shared';
 import type { PaneHandleResolver } from '../operations/PaneHandleResolver';
+import { isDigitKeyAnswerable, type InteractionContent, type InteractionContentIssue } from './interactionContent';
 
 /**
  * Event-driven pending-answer signal delivered by a Claude Code Notification hook
@@ -37,39 +38,18 @@ export interface InteractionSignal {
    * `harness/hooks/azito-question.sh`). Optional because the other signal source — the
    * Notification hook — has no access to the tool input and can only report *that* an
    * answer is being waited on. A signal without content still opens the pending state; it
-   * just degrades the chat view to the banner instead of an answerable question card.
+   * just degrades the chat view to the banner instead of a question card.
    */
   content?: InteractionContent;
-}
-
-/** One selectable option of an AskUserQuestion question (mirrors the CLI's tool_input shape). */
-export interface InteractionQuestionOption {
-  label: string;
-  description?: string;
-}
-
-/** One AskUserQuestion question (mirrors the CLI's tool_input shape). */
-export interface InteractionQuestion {
-  question: string;
-  header?: string;
-  multiSelect: boolean;
-  options: InteractionQuestionOption[];
+  /** Why a PermissionRequest signal carries no `content` (reported by the hook, or found invalid by the webhook). */
+  contentIssue?: InteractionContentIssue;
 }
 
 /**
- * The tool input carried by a PermissionRequest hook signal. `toolName` is retained (rather
- * than assumed to be `AskUserQuestion`) so the pending state stays honest about what produced
- * it; the hook only ever forwards AskUserQuestion, and consumers key off the question shape.
+ * The agent made progress in a pane (UserPromptSubmit / Stop / SessionStart hook): whatever question
+ * that pane had open is no longer open. Same addressing as an open signal.
  */
-export interface InteractionContent {
-  toolName: string;
-  questions: InteractionQuestion[];
-}
-
-const TIMEOUT_MS = 10 * 60 * 1000;
-
-/** チャットから数字キー1発で回答できるのは、この tool の質問だけ（ピッカーの操作規約が既知なため）。 */
-const ASK_USER_QUESTION_TOOL_NAME = 'AskUserQuestion';
+export type AgentProgressSignal = Pick<InteractionSignal, 'serverName' | 'target' | 'muxPaneRef'>;
 
 interface PendingState {
   openedAt: number;
@@ -94,9 +74,11 @@ interface PendingState {
   /**
    * The question, when a content-bearing signal has been seen for this window. Absent when
    * only contentless signals (Notification hook) have arrived — the chat view then shows the
-   * banner rather than an answerable card.
+   * banner rather than the question.
    */
   content?: InteractionContent;
+  /** Why the question's content is missing, when the hook or the webhook knew. Replaced together with `content` by a signal that names a question. */
+  contentIssue?: InteractionContentIssue;
 }
 
 /** `consumePendingAnswer` の判定材料（呼び出し側が渡す「いま回答しようとしている対象」）。 */
@@ -126,32 +108,28 @@ function extractPaneIndex(windowSpec: string, windowIndex: number, windowName: s
 }
 
 /**
- * Tracks, in memory only, which windows are currently waiting on a user answer —
- * a real-time "existence signal" distinct from the actual question content (which
- * arrives later from transcript logs once answered, see `TranscriptEntry
- * type: 'interaction'`). Intentionally has no persistence: this state is
- * inherently ephemeral (a pending answer either gets resolved within minutes or
- * times out), so losing it on restart is fine — the worst case is a missed
- * banner, never a stale one (isPending() re-validates the window and the
- * timeout on every read).
+ * Tracks, in memory only, which windows are currently waiting on a user answer. A signal opens
+ * the state and nothing closes it by the clock: a question can sit unanswered for hours, so a
+ * timeout would hide it while the terminal still shows it. Memory-only means a hub restart forgets
+ * open questions (the transcript still holds them; see docs/{ja,en}/activity-detection.md).
  *
- * "open" is best-effort (a hook signal naming no known window is silently
- * dropped, exactly like AgentActivityMonitor.recordHookSignal). "close" is
- * authoritative, via any of:
- * - a newer transcript record arriving for the window's session (the polling
- *   read path calls clear() once it observes new entries — see
- *   modules/transcripts/routes.ts)
- * - an explicit cancel signal (event: 'cancel', reserved — no caller yet)
- * - timeout expiry (10 minutes from the open signal)
- * - the window disappearing from the `windows` table (checked lazily in
- *   isPending(), not proactively swept)
+ * "open" is best-effort (a hook signal naming no known window is dropped; `recordSignal` reports
+ * how many windows it matched so the webhook can log the drop). "close" is any of:
+ * - the chat answered it (`consumePendingAnswer`)
+ * - a transcript entry newer than the signal appeared (the polling read path calls `clear()`;
+ *   the answer's tool_result is such an entry — see modules/transcripts/routes.ts)
+ * - the agent made progress in the same pane (`releaseOnAgentProgress`: UserPromptSubmit, Stop,
+ *   SessionStart hooks), which also covers a question that was cancelled or whose transcript
+ *   entry never arrives
+ * - the window disappearing from the `windows` table (checked on read, and swept on every open
+ *   signal so the map cannot keep windows that no one reads again)
+ * - a newer open signal for the same window, which replaces it
  */
 export class InteractionMonitor {
   private pending = new Map<number, PendingState>();
 
   constructor(
     private windowRepo: IWindowRepository,
-    private now: () => number = Date.now,
     private paneHandleResolver?: PaneHandleResolver,
   ) {}
 
@@ -161,16 +139,17 @@ export class InteractionMonitor {
    * windowSpec, with an optional pane-suffix pin — looping over the full
    * `windows` table rather than stopping at the first match, since a
    * project-owned row and a task-owned row can both point at the same tmux
-   * target) and update pending state for all of them. A signal naming no
-   * known agent window is silently dropped.
+   * target) and update pending state for all of them. Returns how many windows
+   * the signal matched; 0 means it named no known agent window and was dropped.
    */
-  recordSignal(signal: InteractionSignal): void {
+  recordSignal(signal: InteractionSignal): number {
     const windowIds = this.resolveWindowIds(signal);
-    if (windowIds.length === 0) return;
+    if (windowIds.length === 0) return 0;
+    this.sweepVanishedWindows();
 
     if (signal.event === 'cancel') {
       for (const windowId of windowIds) this.pending.delete(windowId);
-      return;
+      return windowIds.length;
     }
 
     for (const windowId of windowIds) {
@@ -180,22 +159,43 @@ export class InteractionMonitor {
       // case is a contentless signal arriving *after* the real question. Overwriting would
       // silently downgrade an answerable card back to a bare banner mid-question. A later
       // content-bearing signal does overwrite (it names a newer question). Only a still-live
-      // state carries over: an expired one is treated as absent, same as everywhere else.
-      const previousContent = this.getValidState(windowId)?.content;
+      // state carries over: one whose window is gone is treated as absent, same as everywhere else.
+      // A signal that names the question's content, or why it has none, is about a newer question and
+      // replaces both; a bare signal keeps what is known.
+      const previous = this.getValidState(windowId);
+      const namesQuestion = signal.content !== undefined || signal.contentIssue !== undefined;
       this.pending.set(windowId, {
         openedAt: signal.timestamp,
         siblingIds: windowIds,
         paneIndex: signal.target.paneIndex,
-        content: signal.content ?? previousContent,
+        content: namesQuestion ? signal.content : previous?.content,
+        contentIssue: namesQuestion ? signal.contentIssue : previous?.contentIssue,
       });
     }
+    return windowIds.length;
   }
 
   /**
-   * True while `windowId` has a live pending-answer signal: not yet cleared,
-   * not timed out, and the window still exists. Lazily clears expired/stale
-   * entries as a side effect of the check (no separate sweep timer needed —
-   * this state is only ever read from the ~2s chat-polling response path).
+   * The agent moved on in `signal`'s pane, so a question that pane had open is over. Only the pane
+   * that asked releases it: a split pane's Stop must not close the first pane's picker. Returns the
+   * number of windows released.
+   */
+  releaseOnAgentProgress(signal: AgentProgressSignal): number {
+    if (this.pending.size === 0) return 0;
+    let released = 0;
+    for (const windowId of this.resolveWindowIds(signal)) {
+      const state = this.pending.get(windowId);
+      if (!state || state.paneIndex !== signal.target.paneIndex) continue;
+      this.clear(windowId);
+      released += 1;
+    }
+    return released;
+  }
+
+  /**
+   * True while `windowId` has a live pending-answer signal: not yet cleared
+   * and the window still exists. Lazily clears the entry of a vanished window
+   * as a side effect of the check.
    */
   isPending(windowId: number): boolean {
     return this.getValidState(windowId) !== undefined;
@@ -204,7 +204,7 @@ export class InteractionMonitor {
   /**
    * The `openedAt` (epoch ms) of `windowId`'s live pending-answer signal, or
    * `undefined` if there isn't one — same liveness rules as `isPending()`
-   * (not cleared, not timed out, window still exists). Lets callers (routes.ts)
+   * (not cleared, window still exists). Lets callers (routes.ts)
    * compare a transcript entry's timestamp against the moment the signal opened,
    * to decide whether that entry counts as "newer than the open signal".
    */
@@ -222,6 +222,17 @@ export class InteractionMonitor {
     return this.getValidState(windowId)?.content;
   }
 
+  /** Why `windowId`'s live pending signal has no question content, when that is known. */
+  getPendingContentIssue(windowId: number): InteractionContentIssue | undefined {
+    return this.getValidState(windowId)?.contentIssue;
+  }
+
+  /** Whether a digit key answers `windowId`'s live question (the same rule `consumePendingAnswer` applies). */
+  isDigitKeyAnswerable(windowId: number): boolean {
+    const content = this.getValidState(windowId)?.content;
+    return content !== undefined && isDigitKeyAnswerable(content);
+  }
+
   /**
    * Claim `windowId`'s pending question for answering. Returns true exactly once per open
    * question, clearing the pending state (and every sibling, like `clear()`) as it does; false
@@ -237,9 +248,9 @@ export class InteractionMonitor {
    * - `paneIndex` must be the pane the signal fired from. The client names its own send target,
    *   and in a multi-pane window that need not be the pane holding the picker — a digit
    *   delivered elsewhere is typed into whatever is running there.
-   * - the question must still be the shape a single digit can answer (AskUserQuestion, exactly
-   *   one question, single-select) and `optionNumber` must index an option that exists. The
-   *   frontend applies the same rule before showing the card, but a client is free not to.
+   * - the question must still be the shape a single digit can answer (`isDigitKeyAnswerable`)
+   *   and `optionNumber` must index an option that exists. The read route tells the client the
+   *   same verdict, but a client is free to ignore it.
    *
    * Consuming before the key is sent, rather than after, is deliberate: the digit answers a
    * modal picker, and a second digit arriving once the picker closed would go straight into the
@@ -253,13 +264,9 @@ export class InteractionMonitor {
     if (state.paneIndex !== claim.paneIndex) return false;
 
     const content = state.content;
-    if (!content || content.toolName !== ASK_USER_QUESTION_TOOL_NAME) return false;
-    if (content.questions.length !== 1) return false;
-
-    const question = content.questions[0];
-    if (question.multiSelect) return false;
+    if (!content || !isDigitKeyAnswerable(content)) return false;
     if (!Number.isInteger(claim.optionNumber)) return false;
-    if (claim.optionNumber < 1 || claim.optionNumber > question.options.length) return false;
+    if (claim.optionNumber < 1 || claim.optionNumber > content.questions[0].options.length) return false;
 
     this.clear(windowId);
     return true;
@@ -279,15 +286,10 @@ export class InteractionMonitor {
     for (const id of siblingIds) this.pending.delete(id);
   }
 
-  /** Shared liveness check backing isPending()/getOpenedAt(): validates timeout + window existence, lazily clearing stale entries. */
+  /** Shared liveness check backing isPending()/getOpenedAt(): validates window existence, lazily clearing a vanished window's entry. */
   private getValidState(windowId: number): PendingState | undefined {
     const state = this.pending.get(windowId);
     if (!state) return undefined;
-
-    if (this.now() - state.openedAt >= TIMEOUT_MS) {
-      this.pending.delete(windowId);
-      return undefined;
-    }
 
     if (!this.windowRepo.findById(windowId)) {
       this.pending.delete(windowId);
@@ -297,8 +299,13 @@ export class InteractionMonitor {
     return state;
   }
 
+  /** Drops every entry whose window is gone, so windows nobody reads again do not stay in the map. */
+  private sweepVanishedWindows(): void {
+    for (const windowId of [...this.pending.keys()]) this.getValidState(windowId);
+  }
+
   /** Resolve the signal to every matching window ID (see recordSignal's doc comment on why more than one row can match). */
-  private resolveWindowIds(signal: InteractionSignal): number[] {
+  private resolveWindowIds(signal: AgentProgressSignal): number[] {
     const { target } = signal;
     if ('windowId' in target) return [target.windowId];
 
