@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HotkeyProvider } from '../../hooks/useHotkeys';
 import type { FileEntry } from '../files/backend/FilesBackend';
@@ -15,7 +15,7 @@ const other: FileEntry = { name: 'other', path: 'other/', type: 'directory' };
 const onMove = vi.fn();
 function Harness({ moving = [folder] }: { moving?: FileEntry[] }) {
   const [open, setOpen] = useState(false);
-  return <HotkeyProvider><button onClick={() => setOpen(true)}>open</button>{open && <StorageMovePicker backend={backend} entries={moving} initialPath="" mobile={false} onMove={onMove} onCancel={() => setOpen(false)} />}</HotkeyProvider>;
+  return <HotkeyProvider><button onClick={() => setOpen(true)}>open</button>{open && <StorageMovePicker backend={backend} entries={moving} initialPath="" mobile={false} onCreateFolder={(path) => create(path, 'directory')} onMove={onMove} onCancel={() => setOpen(false)} />}</HotkeyProvider>;
 }
 function open() {
   render(<Harness />);
@@ -55,6 +55,23 @@ describe('StorageMovePicker', () => {
     fireEvent.keyDown(field, { key: 'Enter' });
     await waitFor(() => expect(create).toHaveBeenCalledWith('new/', 'directory'));
     await waitFor(() => expect(listPage).toHaveBeenLastCalledWith('new/', null));
+  });
+  it('does not go back to a folder made slowly once another place was chosen, and does not move meanwhile', async () => {
+    let finish!: (path: string) => void;
+    create.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    open();
+    await screen.findByRole('button', { name: 'other' });
+    fireEvent.click(screen.getByRole('button', { name: 'menu.newFolder' }));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'new' } });
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+    fireEvent.click(screen.getByRole('button', { name: 'other' }));
+    await waitFor(() => expect(listPage).toHaveBeenLastCalledWith('other/', null));
+    expect(screen.getByRole('button', { name: 'list.moveHere' })).toBeDisabled();
+    await act(async () => finish('new/'));
+    expect(listPage).toHaveBeenLastCalledWith('other/', null);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'list.moveHere' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'list.moveHere' }));
+    expect(onMove).toHaveBeenCalledWith('other/');
   });
   it('shows why a folder could not be made', async () => {
     create.mockRejectedValue(new Error('exists'));

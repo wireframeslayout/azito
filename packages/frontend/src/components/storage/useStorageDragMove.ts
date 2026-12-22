@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { DragEvent } from 'react';
 import type { FileEntry } from '../files/backend/FilesBackend';
 import { isFileDrag, isStorageDrag, STORAGE_DRAG_TYPE } from '../../lib/fileDrag';
+import { lastInputModality } from '../../lib/inputModality';
 import { moveBlock } from './storageList';
 
 interface UseStorageDragMoveOptions {
@@ -77,8 +78,10 @@ export function useStorageDragMove({ enabled, currentPath, onMove, onDropFiles, 
     sourceProps: (entries: () => FileEntry[]) => ({
       draggable: enabled,
       onDragStart: (event: DragEvent) => {
-        const taken = entries();
         event.stopPropagation();
+        // A finger that stays down opens the menu; the same press must not pick the row up as well.
+        if (lastInputModality() === 'touch') { event.preventDefault(); return; }
+        const taken = entries();
         event.dataTransfer.effectAllowed = 'move';
         showDragGhost(event, taken, countLabel);
         event.dataTransfer.setData(STORAGE_DRAG_TYPE, JSON.stringify(taken.map((entry) => entry.path)));

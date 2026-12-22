@@ -13,6 +13,8 @@ interface StorageListNoticesProps {
   sentinelRef: (node: HTMLElement | null) => void;
   /** Files can be dropped here (not on a phone). */
   canDrop: boolean;
+  /** Something is being changed: nothing else can be started. */
+  busy: boolean;
   onRetry: () => void;
   onLoadMore: () => void;
   onClearFilter: () => void;
@@ -21,7 +23,7 @@ interface StorageListNoticesProps {
 }
 
 /** What stands in for rows, or follows them: loading, an error, nothing here, nothing found, more to load. */
-export function StorageListNotices({ loading, error, isEmpty, filter, hasMore, loadingMore, sentinelRef, canDrop, onRetry, onLoadMore, onClearFilter, onUpload, onCreateFolder }: StorageListNoticesProps) {
+export function StorageListNotices({ loading, error, isEmpty, filter, hasMore, loadingMore, sentinelRef, canDrop, busy, onRetry, onLoadMore, onClearFilter, onUpload, onCreateFolder }: StorageListNoticesProps) {
   const { t } = useTranslation('storage');
   const { t: common } = useTranslation('common');
   const isSettled = !loading && !error && isEmpty;
@@ -30,7 +32,7 @@ export function StorageListNotices({ loading, error, isEmpty, filter, hasMore, l
     {error && <div role="alert"><CompactState icon="warning" tone="danger" title={t('list.loadError')} description={error} action={<Button size="sm" type="button" onClick={onRetry}>{t('list.reload')}</Button>} /></div>}
     {isSettled && filter && <CompactState icon="search" title={t('list.noMatch', { filter })} description={t('list.noMatchHint')} action={<Button size="sm" type="button" onClick={onClearFilter}>{common('actions.clearFilter')}</Button>} />}
     {isSettled && !filter && !hasMore && <CompactState icon="files" title={t('list.empty')} description={canDrop ? t('list.emptyHint') : undefined}
-      action={<><Button size="sm" variant="primary" type="button" onClick={onUpload}>{t('toolbar.upload')}</Button><Button size="sm" type="button" onClick={onCreateFolder}>{t('menu.newFolder')}</Button></>} />}
+      action={<><Button size="sm" variant="primary" type="button" disabled={busy} onClick={onUpload}>{t('toolbar.upload')}</Button><Button size="sm" type="button" disabled={busy} onClick={onCreateFolder}>{t('menu.newFolder')}</Button></>} />}
     {hasMore && !error && <div ref={sentinelRef} className="storage-more">
       {filter && <span>{t('list.moreAvailable')}</span>}
       <Button size="sm" variant="ghost" type="button" loading={loadingMore} loadingLabel={t('list.loading')} onClick={onLoadMore}>{t('list.loadMore')}</Button>

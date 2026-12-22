@@ -3,17 +3,18 @@ import { useTranslation } from 'react-i18next';
 import { uploadFile } from '../../api/client';
 import { useToast } from '../../hooks/useToast';
 import type { StorageFilesBackend } from '../files/backend/StorageFilesBackend';
+import type { RunExclusive } from './useExclusive';
 import { uploadStorageDrop, type StorageDropFailure, type StorageDropItem } from './storageDrop';
 
 export interface UploadPreview { url: string; name: string }
 export interface UploadProgress { completed: number; total: number; current: string | null; isCancelled: boolean }
-/** What was not sent, why, and where it was going, so it can be sent again. */
+/** What was not sent (it failed, or the upload was stopped before it), why, and where it was going, so it can be sent again. */
 export interface UploadFailure { item: StorageDropItem; destination: string; error: string }
 
 interface UseStorageUploadOptions {
   projectId: number;
   backend: StorageFilesBackend;
-  setBusy: (busy: boolean) => void;
+  runExclusive: RunExclusive;
   reload: () => Promise<void>;
 }
 
@@ -26,7 +27,7 @@ function withItems(failures: StorageDropFailure[], items: StorageDropItem[], des
 }
 
 /** Sends files and folders one after another, showing how far it is; what could not be sent can be tried again. */
-export function useStorageUpload({ projectId, backend, setBusy, reload }: UseStorageUploadOptions) {
+export function useStorageUpload({ projectId, backend, runExclusive, reload }: UseStorageUploadOptions) {
   const { t } = useTranslation('storage');
   const { showToast } = useToast();
   const [progress, setProgress] = useState<UploadProgress | null>(null);
@@ -46,28 +47,30 @@ export function useStorageUpload({ projectId, backend, setBusy, reload }: UseSto
       onProgress: (completed, total) => setProgress({ completed, total, current: items[completed]?.path ?? null, isCancelled: cancelled.current }),
       isCancelled: () => cancelled.current,
     });
-    return withItems(result.failures, items, destination);
+    const unsent = result.unsent.map((item) => ({ item, destination, error: t('list.unsent') }));
+    return [...withItems(result.failures, items, destination), ...unsent];
   }
 
-  async function upload(pending: Promise<StorageDropItem[]>, destination: string, kept: UploadFailure[] = []): Promise<void> {
-    setBusy(true);
-    setFailures(kept);
-    cancelled.current = false;
-    let images: UploadPreview[] = [];
-    try {
-      const items = await pending;
-      images = previewImages(items);
-      setPreviews(images);
-      setFailures([...kept, ...await send(items, destination)]);
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : t('list.operationError'));
-    } finally {
-      images.forEach((image) => URL.revokeObjectURL(image.url));
-      setPreviews([]);
-      setProgress(null);
-      await reload();
-      setBusy(false);
-    }
+  /** `collect` is called at once when nothing else is running: the files of a drop can only be read during its event. */
+  async function upload(collect: () => Promise<StorageDropItem[]>, destination: string, kept: UploadFailure[] = []): Promise<void> {
+    await runExclusive(async () => {
+      setFailures(kept);
+      cancelled.current = false;
+      let images: UploadPreview[] = [];
+      try {
+        const items = await collect();
+        images = previewImages(items);
+        setPreviews(images);
+        setFailures([...kept, ...await send(items, destination)]);
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : t('list.operationError'));
+      } finally {
+        images.forEach((image) => URL.revokeObjectURL(image.url));
+        setPreviews([]);
+        setProgress(null);
+        await reload();
+      }
+    });
   }
 
   return {
@@ -75,8 +78,8 @@ export function useStorageUpload({ projectId, backend, setBusy, reload }: UseSto
     failures,
     previews,
     upload,
-    /** Every failure of one list was going to the same place. */
-    retry: (again: UploadFailure[]) => upload(Promise.resolve(again.map((failure) => failure.item)), again[0].destination, failures.filter((failure) => !again.includes(failure))),
+    /** To where they were going, whatever folder is shown now; every failure of one list was going to the same place. */
+    retry: (again: UploadFailure[]) => upload(async () => again.map((failure) => failure.item), again[0].destination, failures.filter((failure) => !again.includes(failure))),
     cancel: () => { cancelled.current = true; setProgress((previous) => previous && { ...previous, isCancelled: true }); },
     dismissFailures: () => setFailures([]),
   };

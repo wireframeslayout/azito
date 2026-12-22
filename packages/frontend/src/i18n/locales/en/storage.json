@@ -73,7 +73,8 @@
     "cancelUpload": "Stop",
     "cancelling": "Stopping…",
     "retryAll": "Retry all",
-    "retryOne": "Retry {{name}}"
+    "retryOne": "Retry {{name}}",
+    "unsent": "Not sent (stopped)"
   },
   "menu": {
     "open": "Open",
@@ -151,7 +152,8 @@
     "blocked": {
       "same": "Already in this folder",
       "inside": "A folder cannot be moved into itself"
-    }
+    },
+    "creating": "Creating the folder…"
   },
   "done": {
     "created": "Created “{{name}}”",

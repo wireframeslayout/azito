@@ -1,7 +1,7 @@
 import { act, fireEvent, render as renderBare, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import StoragePanel from '../StoragePanel';
-import { HotkeyProvider } from '../../hooks/useHotkeys';
+import { HotkeyProvider, useHotkey } from '../../hooks/useHotkeys';
 import { STORAGE_DRAG_TYPE } from '../../lib/fileDrag';
 import ja from '../../i18n/locales/ja/storage.json';
 
@@ -25,8 +25,8 @@ vi.mock('../files/backend/StorageFilesBackend', () => ({ StorageApiError: class 
 
 
 const originalMatchMedia = window.matchMedia;
-function useScreen(mobile: boolean) {
-  window.matchMedia = vi.fn().mockImplementation((query: string) => ({ matches: mobile && query.includes('max-width'), addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+function useScreen(mobile: boolean, hovers = !mobile) {
+  window.matchMedia = vi.fn().mockImplementation((query: string) => ({ matches: query.includes('max-width') ? mobile : !hovers, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
 }
 function render(props: Partial<Parameters<typeof StoragePanel>[0]> = {}) {
   return renderBare(<HotkeyProvider><StoragePanel projectId={1} {...props} /></HotkeyProvider>);
@@ -103,6 +103,27 @@ describe('StoragePanel', () => {
       expect(stat).toHaveBeenCalledWith('');
       fireEvent.click(screen.getByRole('button', { name: 'menu.refresh' }));
       expect(await screen.findByRole('img', { name: 'usage.error' })).toBeInTheDocument();
+    });
+    it('measures once, not for every folder, and again after a change', async () => {
+      const measured = () => stat.mock.calls.filter(([path]) => path === '').length;
+      render();
+      for (let round = 0; round < 2; round++) {
+        fireEvent.click(await findRow('folder'));
+        fireEvent.click(screen.getByRole('button', { name: 'list.root' }));
+      }
+      await findRow('folder');
+      expect(measured()).toBe(1);
+      await focusRow('a.txt'); press('Delete');
+      await waitFor(() => expect(measured()).toBe(2));
+    });
+    it('drops an answer about the usage that a newer one overtook', async () => {
+      let finishOld!: (value: object) => void;
+      stat.mockReturnValueOnce(new Promise((resolve) => { finishOld = resolve; })).mockResolvedValueOnce({ count: 1, totalSize: 2048, truncated: false });
+      render(); await findRow('a.txt');
+      fireEvent.click(screen.getByRole('button', { name: 'menu.refresh' }));
+      expect(await screen.findByText('2 KB')).toBeInTheDocument();
+      await act(async () => finishOld({ count: 1, totalSize: 9 * 1024, truncated: false }));
+      expect(screen.getByText('2 KB')).toBeInTheDocument();
     });
     it('retries the failed next page even when the first page is empty', async () => {
       listPage.mockReset().mockResolvedValueOnce({ entries: [], nextCursor: 'next' }).mockRejectedValueOnce(new Error('page failed')).mockResolvedValueOnce({ entries: [], nextCursor: null });
@@ -220,6 +241,48 @@ describe('StoragePanel', () => {
       press('Delete');
       await waitFor(() => expect(deleteMany).toHaveBeenCalledWith([expect.objectContaining({ path: 'a.txt' })]));
       await waitFor(() => expect(row('b.txt')).toHaveFocus());
+    });
+    it('never deletes or renames a row that does not have the focus', async () => {
+      const { container } = render();
+      await focusRow('a.txt');
+      act(() => container.querySelector<HTMLElement>('.storage-list')!.focus());
+      press('Delete'); press('F2');
+      expect(confirm).not.toHaveBeenCalled();
+      expect(screen.queryByRole('textbox', { name: 'menu.rename' })).toBeNull();
+    });
+    it('takes Delete beside the rows for the selection', async () => {
+      const { container } = render();
+      fireEvent.click(await findRow('b.txt'), { ctrlKey: true });
+      act(() => container.querySelector<HTMLElement>('.storage-list')!.focus());
+      press('Delete');
+      await waitFor(() => expect(deleteMany).toHaveBeenCalledWith([expect.objectContaining({ path: 'b.txt' })]));
+    });
+    it('clears with Escape a selection the filter hides', async () => {
+      render();
+      fireEvent.click(await findRow('a.txt'), { ctrlKey: true });
+      const filter = screen.getByRole('textbox', { name: 'list.filter' });
+      fireEvent.change(filter, { target: { value: 'b.txt' } });
+      await focusRow('b.txt'); press('Escape');
+      fireEvent.change(filter, { target: { value: '' } });
+      expect(isSelected('a.txt')).toBe(false);
+    });
+    it('selects with Space twice without opening the search', async () => {
+      const search = vi.fn();
+      function Search() { useHotkey({ action: 'search.open', scope: 'global', when: 'not-editable', handler: search }); return null; }
+      renderBare(<HotkeyProvider><Search /><StoragePanel projectId={1} /></HotkeyProvider>);
+      await focusRow('a.txt');
+      press(' '); expect(isSelected('a.txt')).toBe(true);
+      press(' '); expect(isSelected('a.txt')).toBe(false);
+      expect(search).not.toHaveBeenCalled();
+      act(() => (document.activeElement as HTMLElement).blur());
+      fireEvent.keyDown(document.body, { key: ' ' }); fireEvent.keyDown(document.body, { key: ' ' });
+      expect(search).toHaveBeenCalledOnce();
+    });
+    it('leaves the focus on the control that ended a rename', async () => {
+      render(); await focusRow('a.txt'); press('F2');
+      act(() => screen.getByRole('textbox', { name: 'menu.rename' }).blur());
+      await waitFor(() => expect(screen.queryByRole('textbox', { name: 'menu.rename' })).toBeNull());
+      expect(row('a.txt')).not.toHaveFocus();
     });
     it.each([['ContextMenu', {}], ['F10', { shiftKey: true }]])('opens the menu with %s and returns to the row', async (key, options) => {
       render();
@@ -437,6 +500,60 @@ describe('StoragePanel', () => {
       await act(async () => finish({}));
       await waitFor(() => expect(screen.queryByRole('progressbar')).toBeNull());
       expect(uploadFile).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('y.txt')).toHaveTextContent('list.unsent');
+      expect(screen.queryByText('x.txt')).toBeNull();
+    });
+    it('keeps what a stopped retry did not send, and sends it to the folder first chosen', async () => {
+      const files = ['x.txt', 'y.txt', 'z.txt'].map((name) => new File(['a'], name));
+      uploadFile.mockRejectedValue(new Error('down'));
+      const { container } = render(); await findRow('folder');
+      choose(container, files);
+      await waitFor(() => expect(screen.getByRole('button', { name: 'list.retryAll' })).toBeInTheDocument());
+      fireEvent.click(row('folder'));
+      await waitFor(() => expect(listPage).toHaveBeenCalledWith('folder/', null));
+      let finish!: (value: object) => void;
+      uploadFile.mockReset().mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; })).mockResolvedValue({});
+      fireEvent.click(screen.getByRole('button', { name: 'list.retryAll' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'list.cancelUpload' }));
+      await act(async () => finish({}));
+      await waitFor(() => expect(screen.getByText('y.txt')).toHaveTextContent('list.unsent'));
+      expect(screen.getByText('z.txt')).toHaveTextContent('list.unsent');
+      await waitFor(() => expect(screen.getByRole('button', { name: 'menu.refresh' })).toBeEnabled());
+      fireEvent.click(screen.getByRole('button', { name: 'list.retryAll' }));
+      await waitFor(() => expect(uploadFile).toHaveBeenCalledTimes(3));
+      expect(uploadFile.mock.calls.map(([url]) => url)).toEqual(Array(3).fill('/projects/1/storage/upload?prefix='));
+    });
+    it('starts nothing else while an upload into an empty folder runs, and says so', async () => {
+      listPage.mockResolvedValue({ entries: [], nextCursor: null });
+      let finish!: (value: object) => void;
+      uploadFile.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+      const { container } = render(); await screen.findByRole('heading', { name: 'list.empty' });
+      // Two starts in one moment, before anything is drawn again.
+      act(() => { choose(container, [new File(['a'], 'x.txt')]); choose(container, [new File(['b'], 'y.txt')]); });
+      await waitFor(() => expect(uploadFile).toHaveBeenCalled());
+      const empty = within(screen.getByRole('heading', { name: 'list.empty' }).parentElement!);
+      expect(empty.getAllByRole('button').every((button) => (button as HTMLButtonElement).disabled)).toBe(true);
+      expect(showToast).toHaveBeenCalledWith('list.busy');
+      await act(async () => finish({}));
+      await waitFor(() => expect(empty.getAllByRole('button')[0]).toBeEnabled());
+      expect(uploadFile).toHaveBeenCalledTimes(1);
+    });
+    it('keeps a typed name that cannot be used while an upload runs', async () => {
+      let finish!: (value: object) => void;
+      uploadFile.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+      const { container } = render(); await findRow('folder');
+      fireEvent.click(screen.getByRole('button', { name: 'menu.newFolder' }));
+      const field = screen.getByRole('textbox', { name: 'explorer.newFolder' });
+      fireEvent.change(field, { target: { value: 'new' } });
+      choose(container, [new File(['a'], 'x.txt')]);
+      await waitFor(() => expect(uploadFile).toHaveBeenCalled());
+      fireEvent.keyDown(field, { key: 'Enter' });
+      expect(showToast).toHaveBeenCalledWith('list.busy');
+      expect(create).not.toHaveBeenCalled();
+      expect(field).toHaveValue('new');
+      await act(async () => finish({}));
+      fireEvent.keyDown(field, { key: 'Enter' });
+      await waitFor(() => expect(create).toHaveBeenCalledWith('new/', 'directory'));
     });
     it('shows image previews while sending and releases them', async () => {
       const revoke = vi.fn();
@@ -496,6 +613,70 @@ describe('StoragePanel', () => {
       fireEvent.click(row('b.txt'));
       expect(preview).toHaveBeenCalledOnce();
     });
+    it('focuses the sheet, keeps Tab inside, and returns the focus on cancel', async () => {
+      render();
+      const more = within(await findRow('a.txt')).getByRole('button');
+      act(() => more.focus()); fireEvent.click(more);
+      expect(screen.getByRole('dialog', { name: 'a.txt' })).toHaveFocus();
+      fireEvent.click(screen.getByRole('button', { name: 'menu.move' }));
+      const dialog = within(screen.getByRole('dialog', { name: 'move.titleOne a.txt' }));
+      expect(dialog.getByRole('button', { name: 'list.cancel' })).toHaveFocus();
+      await dialog.findByRole('button', { name: 'folder' });
+      const close = dialog.getByRole('button', { name: 'actions.close' });
+      act(() => close.focus());
+      press('Tab', { shiftKey: true });
+      expect(dialog.getAllByRole('button').filter((item) => !(item as HTMLButtonElement).disabled).at(-1)).toHaveFocus();
+      press('Tab'); expect(close).toHaveFocus();
+      fireEvent.click(dialog.getByRole('button', { name: 'list.cancel' }));
+      expect(more).toHaveFocus();
+    });
+    it('focuses a row that stays after a move', async () => {
+      render();
+      const more = within(await findRow('a.txt')).getByRole('button');
+      act(() => more.focus()); fireEvent.click(more);
+      fireEvent.click(screen.getByRole('button', { name: 'menu.move' }));
+      const dialog = within(screen.getByRole('dialog', { name: 'move.titleOne a.txt' }));
+      fireEvent.click(await dialog.findByRole('button', { name: 'folder' }));
+      await waitFor(() => expect(dialog.getByRole('button', { name: 'list.moveHere' })).toBeEnabled());
+      listPage.mockResolvedValue({ entries: [FOLDER, OTHER], nextCursor: null });
+      fireEvent.click(dialog.getByRole('button', { name: 'list.moveHere' }));
+      await waitFor(() => expect(row('b.txt')).toHaveFocus());
+    });
+    it('gives a rename chosen in the sheet the focus', async () => {
+      render();
+      const more = within(await findRow('a.txt')).getByRole('button');
+      act(() => more.focus()); fireEvent.click(more);
+      fireEvent.click(screen.getByRole('button', { name: 'menu.rename' }));
+      expect(screen.getByRole('textbox', { name: 'menu.rename' })).toHaveFocus();
+    });
     it('does not drag', async () => { render(); expect((await findRow('a.txt')).draggable).toBe(false); });
+  });
+
+  describe('on a wide screen without hover (a tablet)', () => {
+    beforeEach(() => useScreen(false, false));
+    it('offers the select mode in the menu and selects by tapping', async () => {
+      const preview = vi.fn();
+      render({ onFilePreview: preview });
+      fireEvent.contextMenu(await findRow('a.txt'));
+      expect(menuNames()[0]).toBe('menu.select');
+      fireEvent.click(screen.getByRole('menuitem', { name: 'menu.select' }));
+      fireEvent.click(row('b.txt'));
+      expect([isSelected('a.txt'), isSelected('b.txt')]).toEqual([true, true]);
+      expect(preview).not.toHaveBeenCalled();
+      await focusRow('b.txt'); press('Escape');
+      expect(screen.queryByRole('group', { name: 'selection.label' })).toBeNull();
+      fireEvent.click(row('b.txt'));
+      expect(preview).toHaveBeenCalledOnce();
+    });
+    it('does not pick a row up with the press that opens the menu', async () => {
+      render();
+      const target = await findRow('a.txt');
+      const dataTransfer = { types: [], setData: vi.fn(), setDragImage: vi.fn(), effectAllowed: '' };
+      fireEvent.touchStart(target, { touches: [{ clientX: 1, clientY: 1 }] });
+      expect(fireEvent.dragStart(target, { dataTransfer })).toBe(false);
+      expect(dataTransfer.setData).not.toHaveBeenCalled();
+      fireEvent.pointerDown(target);
+      expect(fireEvent.dragStart(target, { dataTransfer })).toBe(true);
+    });
   });
 });

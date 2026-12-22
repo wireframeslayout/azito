@@ -1,10 +1,10 @@
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useToast } from '../../hooks/useToast';
 import { formatSize } from '../../utils/formatSize';
 import type { FileEntry } from '../files/backend/FilesBackend';
 import { StorageApiError, type StorageFilesBackend, type StorageStat } from '../files/backend/StorageFilesBackend';
+import type { RunExclusive } from './useExclusive';
 import { copyText, saveEntryToDisk, storageRawPath } from './storageFiles';
 
 const EXPLAINED_CODES = ['exists', 'folder_too_large', 'partial_failure', 'invalid_path'];
@@ -12,6 +12,7 @@ const EXPLAINED_CODES = ['exists', 'folder_too_large', 'partial_failure', 'inval
 interface UseStorageOperationsOptions {
   projectId: number;
   backend: StorageFilesBackend;
+  runExclusive: RunExclusive;
   /** Reads the list again after a change, also after one that failed half way. */
   reload: () => Promise<void>;
   /** Called with a sentence once a change is done. */
@@ -22,13 +23,12 @@ function sumStats(stats: StorageStat[]): StorageStat {
   return stats.reduce((sum, item) => ({ count: sum.count + item.count, totalSize: sum.totalSize + item.totalSize, truncated: sum.truncated || item.truncated }), { count: 0, totalSize: 0, truncated: false });
 }
 
-/** The changes a user can make to entries. One runs at a time (`busy`); failures are explained in a toast. */
-export function useStorageOperations({ projectId, backend, reload, onDone }: UseStorageOperationsOptions) {
+/** The changes a user can make to entries. One runs at a time; failures are explained in a toast. */
+export function useStorageOperations({ projectId, backend, runExclusive, reload, onDone }: UseStorageOperationsOptions) {
   const { t } = useTranslation('storage');
   const { t: filesT } = useTranslation('files');
   const { showToast } = useToast();
   const confirm = useConfirm();
-  const [busy, setBusy] = useState(false);
 
   function explain(error: unknown): string {
     if (error instanceof StorageApiError && error.code && EXPLAINED_CODES.includes(error.code)) return t(`list.errors.${error.code}`);
@@ -37,18 +37,18 @@ export function useStorageOperations({ projectId, backend, reload, onDone }: Use
 
   /** Runs one change; `true` when it was made. A change that was cancelled returns `false` from `change`. */
   async function run(change: () => Promise<boolean | void>, done: string): Promise<boolean> {
-    if (busy) { showToast(t('list.busy')); return false; }
-    setBusy(true);
-    try {
-      if (await change() === false) return false;
-      await reload();
-      onDone(done);
-      return true;
-    } catch (error) {
-      showToast(explain(error));
-      await reload();
-      return false;
-    } finally { setBusy(false); }
+    return await runExclusive(async () => {
+      try {
+        if (await change() === false) return false;
+        await reload();
+        onDone(done);
+        return true;
+      } catch (error) {
+        showToast(explain(error));
+        await reload();
+        return false;
+      }
+    }) ?? false;
   }
 
   async function confirmRemoval(entries: FileEntry[]): Promise<boolean> {
@@ -65,9 +65,13 @@ export function useStorageOperations({ projectId, backend, reload, onDone }: Use
   }
 
   return {
-    busy,
-    setBusy,
     createFolder: (prefix: string, name: string) => run(async () => { await backend.create(`${prefix}${name}/`, 'directory'); }, t('done.created', { name })),
+    /** For a dialog that shows the folder and its errors itself: `null` when something else is running. */
+    makeFolder: (path: string) => runExclusive(async () => {
+      const created = await backend.create(path, 'directory');
+      await reload();
+      return created;
+    }),
     /** Resolves to the new file's path, or `null` when it could not be made. */
     createFile: async (prefix: string, name: string): Promise<string | null> => {
       let created: string | null = null;

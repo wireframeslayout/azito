@@ -20,7 +20,9 @@ interface UseStorageMenusOptions {
   folderName: string;
   busy: boolean;
   mobile: boolean;
-  /** Starts the phone's select mode with this entry. */
+  /** The pointer cannot hover (a tablet), so the rows offer no checkbox: the menu offers the select mode as on a phone. */
+  touch: boolean;
+  /** Starts the select mode with this entry. */
   onSelectMode: (entry: FileEntry) => void;
   onClearSelection: () => void;
 }
@@ -28,7 +30,7 @@ interface UseStorageMenusOptions {
 interface Sheet { title: string; icon?: ReactNode; description?: string; items: ContextMenuItem[] }
 
 /** The menus of the list: at the pointer on a wide screen, in a sheet on a phone, with the same items. */
-export function useStorageMenus({ projectId, selection, entryActions, folderActions, folderName, busy, mobile, onSelectMode, onClearSelection }: UseStorageMenusOptions) {
+export function useStorageMenus({ projectId, selection, entryActions, folderActions, folderName, busy, mobile, touch, onSelectMode, onClearSelection }: UseStorageMenusOptions) {
   const { t, i18n } = useTranslation('storage');
   const { menu, showAt, hide } = useContextMenu();
   // The sheet keeps its content while it slides away.
@@ -37,10 +39,13 @@ export function useStorageMenus({ projectId, selection, entryActions, folderActi
 
   function openSheet(next: Sheet) { setSheet(next); setSheetOpen(true); }
 
-  function openEntrySheet(entry: FileEntry) {
-    const items = entryMenuItems(entry, entryActions, t, busy);
+  function withSelect(entry: FileEntry): ContextMenuItem[] {
     const select: ContextMenuItem = { label: t('menu.select'), icon: <Icon name="check" size={16} />, onClick: () => onSelectMode(entry) };
-    openSheet({ title: entry.name, icon: <EntryIcon entry={entry} rawPath={storageRawPath(projectId, entry.path)} />, description: entryDetails(entry, i18n.language), items: [select, ...items] });
+    return [select, ...entryMenuItems(entry, entryActions, t, busy)];
+  }
+
+  function openEntrySheet(entry: FileEntry) {
+    openSheet({ title: entry.name, icon: <EntryIcon entry={entry} rawPath={storageRawPath(projectId, entry.path)} />, description: entryDetails(entry, i18n.language), items: withSelect(entry) });
   }
 
   function openEntryMenu(entry: FileEntry, x: number, y: number, anchor?: HTMLElement) {
@@ -51,7 +56,7 @@ export function useStorageMenus({ projectId, selection, entryActions, folderActi
     if (targets.length > 1) {
       showAt(x, y, selectionMenuItems(targets, entryActions, onClearSelection, t, busy), { label: t('selection.count', { count: targets.length }), footer: selectionSummary(targets, t), anchor });
     } else {
-      showAt(x, y, entryMenuItems(entry, entryActions, t, busy), { label: entry.name, footer: entrySummary(entry), anchor });
+      showAt(x, y, touch ? withSelect(entry) : entryMenuItems(entry, entryActions, t, busy), { label: entry.name, footer: entrySummary(entry), anchor });
     }
   }
 

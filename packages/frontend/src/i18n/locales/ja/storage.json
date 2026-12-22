@@ -73,7 +73,8 @@
     "cancelUpload": "中止",
     "cancelling": "中止しています…",
     "retryAll": "すべてもう一度",
-    "retryOne": "{{name}} をもう一度"
+    "retryOne": "{{name}} をもう一度",
+    "unsent": "未送信（中止しました）"
   },
   "menu": {
     "open": "開く",
@@ -151,7 +152,8 @@
     "blocked": {
       "same": "いまと同じ場所です",
       "inside": "フォルダを自分の中には移動できません"
-    }
+    },
+    "creating": "フォルダを作っています…"
   },
   "done": {
     "created": "「{{name}}」を作成しました",

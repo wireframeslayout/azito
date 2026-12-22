@@ -16,8 +16,10 @@ interface InlineNameInputProps {
   initialValue: string;
   kind: 'file' | 'directory';
   siblingNames: string[];
-  onCommit: (name: string) => void;
-  onCancel: () => void;
+  /** `false` when the name could not be taken now: the field stays with what was typed. */
+  onCommit: (name: string) => boolean | void;
+  /** `blur`: the user went to another control, which keeps the focus. */
+  onCancel: (reason: 'escape' | 'blur') => void;
   depth: number;
   /** `tree` leaves room for the tree's chevron; `list` lines up with the rows of a flat list (`.storage-row`). */
   layout?: 'tree' | 'list';
@@ -54,7 +56,7 @@ export default function InlineNameInput({ initialValue, kind, siblingNames, onCo
       return;
     }
     committedRef.current = true;
-    onCommit(trimmed);
+    if (onCommit(trimmed) === false) committedRef.current = false;
   }, [value, siblingNames, onCommit]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
@@ -65,12 +67,12 @@ export default function InlineNameInput({ initialValue, kind, siblingNames, onCo
       handleCommit();
     } else if (e.key === 'Escape') {
       e.preventDefault();
-      onCancel();
+      onCancel('escape');
     }
   }, [handleCommit, onCancel]);
 
   const handleBlur = useCallback(() => {
-    if (!committedRef.current) onCancel();
+    if (!committedRef.current) onCancel('blur');
   }, [onCancel]);
 
   const isList = layout === 'list';

@@ -17,7 +17,7 @@ interface StorageEntryListProps {
   entries: FileEntry[];
   selection: StorageSelection;
   drag: ReturnType<typeof useStorageDragMove>;
-  /** The phone's select mode: a tap selects. */
+  /** The select mode of a phone or tablet: a tap selects. */
   selectMode: boolean;
   showDate: boolean;
   mobile: boolean;

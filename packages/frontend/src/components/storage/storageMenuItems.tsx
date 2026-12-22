@@ -1,5 +1,6 @@
 import type { ContextMenuItem } from '../ContextMenu';
 import type { FileEntry } from '../files/backend/FilesBackend';
+import { commandKeyLabel } from '../../lib/platformKeys';
 import { Icon, type IconName } from '../ui/Icon';
 import type { StorageSort, StorageSortKey } from './storageList';
 
@@ -79,7 +80,7 @@ export function folderMenuItems(actions: StorageFolderActions, t: Translate, bus
     item('upload', t('menu.uploadFiles'), actions.uploadFiles, { disabled: busy }),
     item('upload', t('menu.uploadFolder'), actions.uploadFolder, { disabled: busy }),
     SEPARATOR,
-    item('select-all', t('menu.selectAll'), actions.selectAll, { shortcut: 'Ctrl+A' }),
+    item('select-all', t('menu.selectAll'), actions.selectAll, { shortcut: commandKeyLabel('A') }),
     item('refresh', t('menu.refresh'), actions.refresh, { disabled: busy }),
   ];
 }

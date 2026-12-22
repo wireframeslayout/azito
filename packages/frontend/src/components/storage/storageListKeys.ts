@@ -9,6 +9,8 @@ export interface StorageListKeyActions {
   goToParent: () => void;
   openMenu: (entry: FileEntry) => void;
   focusRow: (path: string) => void;
+  /** Clears the selection and leaves the select mode. */
+  clearSelection: () => void;
 }
 
 interface KeyContext {
@@ -42,13 +44,24 @@ function moveTo(event: KeyboardEvent, { entries, selection, actions }: KeyContex
   return true;
 }
 
-/** Keys about the focused row. Enter and Space belong to a control inside the row when that has the focus. */
-function actOnRow(event: KeyboardEvent, entry: FileEntry, { selection, actions }: KeyContext): boolean {
-  const onRow = (event.target as HTMLElement).getAttribute('role') === 'row';
-  const targets = targetsOf(entry, selection);
-  if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) { actions.openMenu(entry); return true; }
+/** The row the key was pressed in: itself, or a control inside it. */
+function rowUnder(event: KeyboardEvent, entries: FileEntry[]): FileEntry | undefined {
+  const path = (event.target as HTMLElement).closest<HTMLElement>('[role="row"][data-path]')?.dataset.path;
+  return entries.find((entry) => entry.path === path);
+}
+
+/** Delete and F2 beside the rows are about the selection, which is visible; never about a row nothing points at. */
+function actOnTargets(event: KeyboardEvent, targets: FileEntry[], actions: StorageListKeyActions): boolean {
+  if (targets.length === 0) return false;
   if (event.key === 'F2') { if (targets.length === 1) actions.rename(targets[0]); return true; }
   if (event.key === 'Delete') { actions.remove(targets); return true; }
+  return false;
+}
+
+/** Keys about the row that has the focus. Enter and Space belong to a control inside the row when that has the focus. */
+function actOnRow(event: KeyboardEvent, entry: FileEntry, { selection, actions }: KeyContext): boolean {
+  const onRow = (event.target as HTMLElement).getAttribute('role') === 'row';
+  if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) { actions.openMenu(entry); return true; }
   if (event.key === 'Enter' && onRow) { actions.open(entry); return true; }
   if (event.key === ' ' && onRow) { selection.toggle(entry.path); return true; }
   return false;
@@ -63,9 +76,11 @@ function handle(event: KeyboardEvent, context: KeyContext): boolean {
     selection.selectAll();
     return true;
   }
-  if (event.key === 'Escape') { if (!selection.chosen.length) return false; selection.clear(); return true; }
-  const entry = entries.find((item) => item.path === selection.active);
-  return moveTo(event, context) || (entry !== undefined && actOnRow(event, entry, context));
+  if (event.key === 'Escape') { if (!selection.hasAny) return false; actions.clearSelection(); return true; }
+  const entry = rowUnder(event, entries);
+  return moveTo(event, context)
+    || actOnTargets(event, entry ? targetsOf(entry, selection) : selection.chosen, actions)
+    || (entry !== undefined && actOnRow(event, entry, context));
 }
 
 /** The keyboard of the storage list. Keys typed into a name field or an open menu are theirs. */

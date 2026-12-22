@@ -4,7 +4,7 @@ export type StorageDropItem =
   | { type: 'error'; path: string; error: string };
 
 export interface StorageDropFailure { path: string; error: string }
-export interface StorageDropResult { completed: number; total: number; failures: StorageDropFailure[] }
+export interface StorageDropResult { completed: number; total: number; failures: StorageDropFailure[]; unsent: StorageDropItem[] }
 export interface StorageDropOperations {
   createFolder: (path: string) => Promise<void>;
   uploadFile: (file: File, prefix: string) => Promise<void>;
@@ -76,7 +76,7 @@ export async function uploadStorageDrop(items: StorageDropItem[], prefix: string
     }
     operations.onProgress(++completed, items.length);
   }
-  return { completed, total: items.length, failures };
+  return { completed, total: items.length, failures, unsent: items.slice(completed) };
 }
 
 /** The files of a folder chosen in a file dialog, with every folder they are in ahead of them. */

@@ -4,6 +4,8 @@ import type { FileEntry } from '../files/backend/FilesBackend';
 export interface StorageSelection {
   /** The selected entries that are shown; an entry the filter hides is never acted on. */
   chosen: FileEntry[];
+  /** Something is selected, even if the filter hides all of it. */
+  hasAny: boolean;
   /** The row that holds the list's one tab stop. */
   active: string | null;
   isSelected: (path: string) => boolean;
@@ -31,6 +33,7 @@ export function useStorageSelection(visible: FileEntry[]): StorageSelection {
 
   return {
     chosen: visible.filter((entry) => selected.has(entry.path)),
+    hasAny: selected.size > 0,
     active,
     isSelected: (path) => selected.has(path),
     setActive: setActivePath,
