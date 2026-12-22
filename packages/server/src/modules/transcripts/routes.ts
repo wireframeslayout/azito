@@ -16,7 +16,7 @@ import { getAgentTranscriptProfile, type InterruptKey } from './sources/profiles
 import { sessionIdSchema, subagentIdSchema } from './sources/agentTranscriptProtocol';
 import { ParentSessionCache } from './ParentSessionCache';
 import { configDirForSession } from './windowConfigDir';
-import { RecoveryThrottle, syncQuestionWithTranscript, type QuestionSyncDeps } from './questionTranscriptSync';
+import { RecoveryThrottle, syncQuestionWithTranscript, watchQuestionScreen, type QuestionSyncDeps } from './questionTranscriptSync';
 
 export interface TranscriptsRouteOptions {
   /** ハブ自身のマシン（local）の会話ログ。windowId の無い読み取り・一覧・旧ルートの対象。 */
@@ -59,6 +59,9 @@ const SUBAGENT_CAPABLE_AGENT_TYPE = 'claude';
  *   TTL ＋ 再取得間隔（最大 10 秒程度）で反映する。
  */
 const PARENT_SESSION_TTLS = { linkedMs: 30_000, unlinkedMs: 5000 };
+
+/** 会話を特定できなかった窓について、特定をやり直さない時間（質問の読み取りは 2 秒ごとに来る）。 */
+const UNRESOLVED_RECHECK_MS = 5000;
 
 type SubagentTranscriptSource = TranscriptSource & Required<Pick<TranscriptSource, 'listSubagents' | 'readSubagent'>>;
 
@@ -112,7 +115,8 @@ function toReadBeforeResponse(result: ReadSessionBeforeResult): ReadSessionBefor
  * askUserQuestions）にその ID の tool_result があれば回答済みとして閉じ、別の ID の質問が開いていれば古い質問として閉じる。
  * 読み取りの位置（`nextOffset`）やエントリの時刻（エージェントのホストの時計）は使わない: 位置は表示されない管理用の行でも進み、
  * 時刻はハブの時計とずれる。ハブが知らない（再起動・合図の取りこぼし）未回答の質問が末尾にあれば、画面にピッカーが残って
- * いることを確かめたうえで拾い上げる（questionTranscriptSync.ts）。
+ * いることを確かめたうえで拾い上げる（questionTranscriptSync.ts）。質問を持っている窓は、画面も一定の間隔で確かめる（`watchQuestionScreen`）:
+ * ピッカーが出ていれば「見た」印を立て、見たあとで確かにピッカーでなくなれば（エージェントがシェルに戻ったなど）、答えが送られるのを待たずに閉じる。
  *
  * pendingInteraction 判定（Bug 1 修正）: Notification hook の 'open' シグナルは通常アイドル後にも
  * 発火するノイズを含むため、`InteractionMonitor.getPendingSnapshot()` の有無だけでは「本当に応答待ちか」を判別
@@ -130,6 +134,8 @@ function toReadBeforeResponse(result: ReadSessionBeforeResult): ReadSessionBefor
 interface ReadSessionDeps extends QuestionSyncDeps {
   windowRepo: IWindowRepository;
   recoveryThrottle: RecoveryThrottle;
+  /** 持っている質問の画面を確かめる間隔（窓ごと）。復元の試行と同じ間隔。 */
+  screenWatchThrottle: RecoveryThrottle;
 }
 
 async function handleReadSession(
@@ -173,8 +179,9 @@ async function handleReadSession(
   // 1 回の取得にまとめる: 以降の判定はこの時点の状態だけを見る（途中で別の質問へ入れ替わっても内容と識別子が食い違わない）。
   const known = interactionMonitor.getPendingSnapshot(windowId);
   const wantsRecovery = known?.toolUseId === undefined && deps.recoveryThrottle.tryAcquire(windowId, deps.now());
-  const tailState = known || wantsRecovery ? await source.getSessionTailState(sessionId) : undefined;
-  const pending = tailState && window ? await syncQuestionWithTranscript(deps, window, sessionId, tailState, known, wantsRecovery) : undefined;
+  const tailState = known || wantsRecovery ? await source.getSessionTailState(sessionId, known?.toolUseId) : undefined;
+  const synced = tailState && window ? await syncQuestionWithTranscript(deps, window, sessionId, tailState, known, wantsRecovery) : undefined;
+  const pending = synced && window ? await watchQuestionScreen(deps, deps.screenWatchThrottle, window, synced) : synced;
 
   let pendingInteraction = false;
   let pendingQuestion: { questions: InteractionQuestion[]; openedAt: number; toolUseId?: string; answerable: boolean; terminalOnlyReason?: DigitKeyBlocker } | undefined;
@@ -217,18 +224,27 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
   const { sources, sourceProvider, serverRepo, transcriptPaneService, windowSessionResolver, windowInputService, windowRepo, interactionMonitor } = opts;
   const parentSessions = new ParentSessionCache(PARENT_SESSION_TTLS);
   const questionSessions = new ParentSessionCache(PARENT_SESSION_TTLS);
+  /** Windows whose conversation could not be resolved, and until when that is not asked again (the resolution is heavy and the question poll runs every 2 s). */
+  const unresolvedUntil = new Map<number, number>();
   /** `sessionId` is the conversation the window is in now (the question of a window is judged only by its own conversation's transcript). An unresolved window is not. */
   async function isWindowSession(window: Window, sessionId: string): Promise<boolean> {
     let current = questionSessions.get(window);
     if (current === undefined) {
+      if ((unresolvedUntil.get(window.id) ?? 0) > Date.now()) return false;
       const resolved = await windowSessionResolver.resolve(window);
-      if (!resolved.resolved) return false;
+      if (!resolved.resolved) {
+        const now = Date.now();
+        for (const [id, until] of unresolvedUntil) if (until <= now) unresolvedUntil.delete(id);
+        unresolvedUntil.set(window.id, now + UNRESOLVED_RECHECK_MS);
+        return false;
+      }
+      unresolvedUntil.delete(window.id);
       current = resolved.sessionId;
       questionSessions.set(window, current);
     }
     return current === sessionId;
   }
-  const readDeps: ReadSessionDeps = { interactionMonitor, windowInputService, windowRepo, recoveryThrottle: new RecoveryThrottle(), now: Date.now, isWindowSession };
+  const readDeps: ReadSessionDeps = { interactionMonitor, windowInputService, windowRepo, recoveryThrottle: new RecoveryThrottle(), screenWatchThrottle: new RecoveryThrottle(), now: Date.now, isWindowSession };
 
   /**
    * 読み取りの対象にする会話ログ。windowId が指すウィンドウのサーバーのもの（リモートはエージェント上）。
@@ -387,7 +403,8 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
     const screen = await windowInputService.verifyQuestionScreen(windowId, asPaneHandle(paneId), content);
     if (screen === 'window_not_found') return reply.status(404).send({ error: 'Window not found' });
     if (screen === 'pane_not_found') return reply.status(404).send({ error: 'Pane not found' });
-    if (screen === 'screen_unavailable' || screen === 'question_screen_mismatch') return reply.status(503).send({ error: 'question_screen_unreadable' });
+    if (screen === 'screen_unavailable') return reply.status(503).send({ error: 'question_screen_unreadable' });
+    if (screen === 'question_screen_mismatch') return reply.status(503).send({ error: 'question_screen_mismatch' });
     if (screen === 'not_question_screen') {
       // ピッカーをまだ一度も見ていない質問は、まだ描かれていないだけかもしれない（フックはピッカーより先に届く）。閉じずに、送り直せる 503 を返す。
       const closed = interactionMonitor.closeIfPickerSeen(windowId, claim);
@@ -431,9 +448,10 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
   // 送る直前にペインの画面を読み、いまもこの質問（ハブが持つ質問文・選択肢に合うもの）のピッカーが出ていることを確かめる。エージェントが
   // Stop を出さずに終わる（kill・OOM・切断）と質問の状態だけが残り、数字がペインのシェルなどに打たれるため。別の質問のピッカーが出て
   // いるとき（同じメッセージで続けて呼ばれた次の質問など）も、その番号は別の質問の選択肢を選んでしまう。画面が確かにピッカーでなく、
-  // 一度はこの質問のピッカーを見ていれば、質問を閉じて 409（question_screen_gone）。画面を読めない・判断できない・別の質問のピッカー・
+  // 一度はこの質問のピッカーを見ていれば、質問を閉じて 409（question_screen_gone）。画面を読めない・構造を読めない・判断できない・
   // まだ一度もピッカーを見ていない（フックはピッカーより先に届くので、まだ描かれていないだけかもしれない）ときは、質問はそのままで
-  // 503（question_screen_unreadable、送り直せる）を返し、どれも送らない。
+  // 503（question_screen_unreadable、送り直せる）を、別の質問のピッカー（質問文か選択肢の数・文・並びが違う）のときは 503
+  // （question_screen_mismatch、送り直せる）を返し、どれも送らない。
   // 送出で例外・窓の消失になったときは、質問を元に戻す（キーが届いていないのに閉じた扱いにしない）。
   // サービス側は「画面を調べる」「キーを送る」だけの責務に留め、回答としての意味づけはこのルートに閉じる。
   fastify.post<{ Body: { windowId?: unknown; paneId?: unknown; action?: unknown; key?: unknown; toolUseId?: unknown } }>(

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { interactionContentFromToolInput, toolUseIdSchema } from './interactionContent';
+import { digitKeyBlocker, interactionContentFromToolInput, screenMatchText, toolUseIdSchema, type InteractionContent } from './interactionContent';
 
 describe('interactionContentFromToolInput', () => {
   it('maps a raw AskUserQuestion input the way the hook does (preview becomes hasPreview, optional fields stay out)', () => {
@@ -28,4 +28,29 @@ describe('interactionContentFromToolInput', () => {
 describe('toolUseIdSchema', () => {
   it.each([['toolu_01AbC-9_x'], ['toolu_bdrk_01ABC'], ['call:1.2']])('accepts %s', (id) => { expect(toolUseIdSchema.safeParse(id).success).toBe(true); });
   it.each([[''], ['has space'], ['a"b'], ['x'.repeat(201)], [5], [null]])('rejects %j', (id) => { expect(toolUseIdSchema.safeParse(id).success).toBe(false); });
+});
+
+describe('digitKeyBlocker: a question the screen could never be checked against', () => {
+  const content = (question: string, labels: string[]): InteractionContent => ({ toolName: 'AskUserQuestion', questions: [{ question, multiSelect: false, options: labels.map((label) => ({ label })) }] });
+
+  it('is answerable with symbols and emoji, which are compared as they are', () => {
+    expect(digitKeyBlocker(content('？？？', ['👍', '👎']))).toBeNull();
+    expect(digitKeyBlocker(content('Which?', ['C++', 'C#']))).toBeNull();
+  });
+
+  it('is terminal-only (unmatchable) when the question text or a label is nothing but whitespace', () => {
+    expect(digitKeyBlocker(content('   \n ', ['a', 'b']))).toBe('unmatchable');
+    expect(digitKeyBlocker(content('Which?', ['a', ' \u3000 ']))).toBe('unmatchable');
+  });
+
+  it('keeps the earlier reasons first', () => {
+    expect(digitKeyBlocker(content(' ', []))).toBe('option_count');
+  });
+});
+
+describe('screenMatchText', () => {
+  it('removes every whitespace run (a wrap point, indentation, full-width space) and keeps every other character', () => {
+    expect(screenMatchText('  a b\n c\u3000d ')).toBe('abcd');
+    expect(screenMatchText('👍 *x* `y` …')).toBe('👍*x*`y`…');
+  });
 });

@@ -1198,12 +1198,12 @@ describe('ClaudeTranscriptSource', () => {
         writeSession(dir, 'proj-a', SID_A, [{ type: 'user', uuid: 'u1', message: { content: 'ask me' } }, ask('a1', 'toolu_OPEN')]);
         const result = await service.getSessionTailState(SID_A);
         expect(result.state).toBe('in_progress');
-        expect(result.askUserQuestions).toEqual({ answeredIds: [], unanswered: [{ toolUseId: 'toolu_OPEN', input: { questions: [{ question: 'q-toolu_OPEN', options: [{ label: 'a' }, { label: 'b' }] }] } }] });
+        expect(result.askUserQuestions).toEqual({ answeredIds: [], unanswered: [{ toolUseId: 'toolu_OPEN', input: { questions: [{ question: 'q-toolu_OPEN', options: [{ label: 'a' }, { label: 'b' }] }] } }], truncated: false });
       });
 
       it('reports an answered call by its ID, and no open question', async () => {
         writeSession(dir, 'proj-a', SID_A, [ask('a1', 'toolu_ONE'), answer('r1', 'toolu_ONE')]);
-        expect((await service.getSessionTailState(SID_A)).askUserQuestions).toEqual({ answeredIds: ['toolu_ONE'], unanswered: [] });
+        expect((await service.getSessionTailState(SID_A)).askUserQuestions).toEqual({ answeredIds: ['toolu_ONE'], unanswered: [], truncated: false });
       });
 
       it('tells which of two calls is answered, and still names the other as open', async () => {
@@ -1217,6 +1217,14 @@ describe('ClaudeTranscriptSource', () => {
           { type: 'ai-title', aiTitle: 'x' }, { type: 'mode', mode: 'default' }, { type: 'permission-mode', permissionMode: 'default' }, { type: 'file-history-snapshot', snapshot: {} },
         ]);
         expect((await service.getSessionTailState(SID_A)).askUserQuestions).toMatchObject({ answeredIds: [], unanswered: [{ toolUseId: 'toolu_OPEN' }] });
+      });
+
+      it('reports the state of the question the caller holds (held), apart from the lists', async () => {
+        writeSession(dir, 'proj-a', SID_A, [ask('a1', 'toolu_ONE'), answer('r1', 'toolu_ONE'), ask('a2', 'toolu_TWO')]);
+        expect((await service.getSessionTailState(SID_A, 'toolu_ONE')).askUserQuestions?.held).toBe('answered');
+        expect((await service.getSessionTailState(SID_A, 'toolu_TWO')).askUserQuestions?.held).toBe('unanswered');
+        expect((await service.getSessionTailState(SID_A, 'toolu_NONE')).askUserQuestions?.held).toBe('unknown');
+        expect((await service.getSessionTailState(SID_A)).askUserQuestions).not.toHaveProperty('held');
       });
 
       it('reports the tool_result of another tool by its ID too (it is told apart by the ID the hub holds), and keeps the call open', async () => {

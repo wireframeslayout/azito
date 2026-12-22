@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { MAX_ANSWERED_IDS, MAX_UNANSWERED_CALLS } from './TranscriptSource';
 import { ASK_USER_QUESTION_TAIL_BYTES, readAskUserQuestionTail, scanAskUserQuestionTail } from './askUserQuestionTail';
 
 const line = (value: unknown): string => JSON.stringify(value);
@@ -9,7 +10,7 @@ const use = (id: string, name = 'AskUserQuestion') => line({ type: 'assistant', 
 const result = (id: string) => line({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'x' }] } });
 
 const sidechain = (text: string): string => text.replace(/^\{/, '{"isSidechain":true,');
-const ids = (tail: ReturnType<typeof scanAskUserQuestionTail>): string[] => tail.unanswered.map((call) => call.toolUseId);
+const ids = (tail: ReturnType<typeof scanAskUserQuestionTail>): string[] => (tail.unanswered ?? []).map((call) => call.toolUseId);
 
 describe('scanAskUserQuestionTail', () => {
   it('finds no question in a text without AskUserQuestion calls', () => {
@@ -33,11 +34,11 @@ describe('scanAskUserQuestionTail', () => {
 
   it('finds the answer even when other lines (even unparsable ones) are around it', () => {
     const tail = scanAskUserQuestionTail([use('toolu_1'), '{"type":"ai-title"', 'garbage', result('toolu_1'), line({ type: 'mode' })].join('\n'));
-    expect(tail).toEqual({ answeredIds: ['toolu_1'], unanswered: [] });
+    expect(tail).toEqual({ answeredIds: ['toolu_1'], unanswered: [], truncated: false });
   });
 
   it('reports a result whose call line is not in the window (the answer line alone closes it)', () => {
-    expect(scanAskUserQuestionTail(result('toolu_OLD'))).toEqual({ answeredIds: ['toolu_OLD'], unanswered: [] });
+    expect(scanAskUserQuestionTail(result('toolu_OLD'))).toEqual({ answeredIds: ['toolu_OLD'], unanswered: [], truncated: false });
   });
 
   it('does not take a mention of the tool name inside text for a call', () => {
@@ -95,5 +96,37 @@ describe('readAskUserQuestionTail', () => {
     const tail = read(`${use('toolu_A')}\n${huge}\n${result('toolu_A')}\n`);
     expect(tail.answeredIds).toEqual(['toolu_A']);
     expect(tail.unanswered).toEqual([]);
+  });
+
+  describe('the caps on the lists', () => {
+    const calls = (count: number, prefix = 'toolu_Q'): string => Array.from({ length: count }, (_, i) => use(`${prefix}${i}`)).join('\n');
+    const results = (count: number): string => Array.from({ length: count }, (_, i) => result(`toolu_R${i}`)).join('\n');
+
+    it('says the open list was cut when more than the cap are open, and still tells the held one\'s state apart from the cut', () => {
+      const tail = scanAskUserQuestionTail(calls(MAX_UNANSWERED_CALLS + 1), 'toolu_Q0');
+      expect(tail.truncated).toBe(true);
+      expect(ids(tail)).not.toContain('toolu_Q0');
+      expect(tail.held).toBe('unanswered');
+    });
+
+    it('says the answered list was cut when more than the cap are answered, and still reports the oldest answered held ID as answered', () => {
+      const tail = scanAskUserQuestionTail(results(MAX_ANSWERED_IDS + 1), 'toolu_R0');
+      expect(tail.truncated).toBe(true);
+      expect(tail.answeredIds).not.toContain('toolu_R0');
+      expect(tail.held).toBe('answered');
+    });
+
+    it('is not truncated at exactly the caps', () => {
+      expect(scanAskUserQuestionTail(`${calls(MAX_UNANSWERED_CALLS)}\n${results(MAX_ANSWERED_IDS)}`).truncated).toBe(false);
+    });
+
+    it('reports the held ID as unknown when neither its call nor its result is in the window, and says nothing of it when none is held', () => {
+      expect(scanAskUserQuestionTail(use('toolu_OTHER'), 'toolu_HELD').held).toBe('unknown');
+      expect(scanAskUserQuestionTail(use('toolu_OTHER'))).not.toHaveProperty('held');
+    });
+
+    it('reports a held call whose result is in the window as answered, whatever else is open', () => {
+      expect(scanAskUserQuestionTail(`${use('toolu_A')}\n${use('toolu_B')}\n${result('toolu_A')}`, 'toolu_A').held).toBe('answered');
+    });
   });
 });

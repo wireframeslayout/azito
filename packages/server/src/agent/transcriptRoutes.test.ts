@@ -174,6 +174,14 @@ describe('agent transcript routes', () => {
       expect(res.statusCode).toBe(200);
       expect(res.json()).toMatchObject({ state: 'in_progress' });
     });
+
+    it('reports the state of the question the hub holds (held), and refuses an ID that is not a tool_use ID', async () => {
+      const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/sessions/${SID}/tail?held=toolu_A`, headers: AUTH });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().askUserQuestions).toMatchObject({ held: 'unknown', truncated: false });
+      const bad = await app.inject({ method: 'GET', url: `/api/transcripts/claude/sessions/${SID}/tail?held=${encodeURIComponent('a b/../c')}`, headers: AUTH });
+      expect(bad.statusCode).toBe(400);
+    });
   });
 });
 

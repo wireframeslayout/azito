@@ -38,11 +38,18 @@ export interface QuestionSyncDeps {
   isWindowSession: (window: Window, sessionId: string) => Promise<boolean>;
 }
 
-/** Whether the transcript ends the question the monitor holds (`toolUseId` is its ID): it has its `tool_result`, or other questions wait and it is not among them. */
+/**
+ * Whether the transcript ends the question the monitor holds (`toolUseId` is its ID): it has its `tool_result`, or other questions wait and it is
+ * not among them. Absence from a list that was cut short, or that an older agent does not report, is not an end: only what the transcript
+ * says of the held ID itself (`held`, apart from the caps) or a complete list counts.
+ */
 function transcriptClosesQuestion(held: PendingSnapshot & { toolUseId: string }, questions: AskUserQuestionTail, now: number): boolean {
-  if (questions.answeredIds.includes(held.toolUseId)) return true;
-  if (questions.unanswered.length === 0 || questions.unanswered.some((call) => call.toolUseId === held.toolUseId)) return false;
-  return now - held.openedAt > REPLACED_GRACE_MS;
+  if (questions.answeredIds.includes(held.toolUseId) || questions.held === 'answered') return true;
+  const waiting = questions.unanswered;
+  if (!waiting || waiting.length === 0) return false;
+  const listed = waiting.some((call) => call.toolUseId === held.toolUseId);
+  const state = questions.held ?? (listed ? 'unanswered' : questions.truncated ? undefined : 'unknown');
+  return state === 'unknown' && now - held.openedAt > REPLACED_GRACE_MS;
 }
 
 /**
@@ -53,9 +60,10 @@ function transcriptClosesQuestion(held: PendingSnapshot & { toolUseId: string },
  * - the transcript shows other questions waiting and not the held one: the held one is old, so it is closed. While the held ID is among
  *   the waiting calls it stays, whatever else is waiting (the model can ask several in one message; they run one after another)
  * - the monitor holds no identified question and the transcript shows some waiting: the one whose picker is on the window's screen
- *   (same question text and options) is taken up, so a question the agent abandoned, or another waiting one, is not brought back. It is
- *   answerable only when the window has one pane (see `WindowInputService.findQuestionPicker`).
- * A tail that does not say (an older agent, another agent type) changes nothing. `wantsRecovery` is the throttle's verdict.
+ *   (same question text and options, and no other waiting question reads the same) is taken up, so a question the agent abandoned, or
+ *   another waiting one, is not brought back. It is answerable only when the window has one pane (see `WindowInputService.findQuestionPicker`).
+ * A tail that does not say (another agent type) changes nothing; an older agent's only says which questions were answered, which closes the
+ * held one but opens nothing. `wantsRecovery` is the throttle's verdict.
  */
 export async function syncQuestionWithTranscript(
   deps: QuestionSyncDeps,
@@ -79,7 +87,7 @@ export async function syncQuestionWithTranscript(
   }
   if (!wantsRecovery) return current;
 
-  const candidates = questions.unanswered.flatMap((call) => {
+  const candidates = (questions.unanswered ?? []).flatMap((call) => {
     const content = interactionContentFromToolInput(call.input);
     return content ? [{ toolUseId: call.toolUseId, content }] : [];
   });
@@ -88,5 +96,25 @@ export async function syncQuestionWithTranscript(
   if (lookup === 'window_not_found' || lookup.kind === 'absent') return current;
   const matched = candidates[lookup.matchIndex];
   interactionMonitor.recordRecoveredQuestion(window.id, { ...matched, paneIndex: lookup.paneIndex }, now());
+  return interactionMonitor.getPendingSnapshot(window.id);
+}
+
+/**
+ * Looks at the window's screen for the question the monitor holds (an ID and its content), at most once per throttle interval, and tells the
+ * monitor what it found (`InteractionMonitor.applyScreenProbe`): the picker shows (it has been seen, so a later "no picker" can close the
+ * question), or certainly no picker shows (the question closes once its picker was seen, or after `UNSEEN_PICKER_GRACE_MS`). A screen
+ * that cannot be told changes nothing. Returns the question as it stands afterwards.
+ */
+export async function watchQuestionScreen(
+  deps: Pick<QuestionSyncDeps, 'interactionMonitor' | 'windowInputService' | 'now'>,
+  throttle: RecoveryThrottle,
+  window: Window,
+  pending: PendingSnapshot,
+): Promise<PendingSnapshot | undefined> {
+  const { interactionMonitor, windowInputService, now } = deps;
+  if (pending.toolUseId === undefined || pending.content === undefined || !throttle.tryAcquire(window.id, now())) return pending;
+  const probe = await windowInputService.probeQuestionScreen(window.id, pending.content);
+  if (probe === 'window_not_found') return pending;
+  interactionMonitor.applyScreenProbe(window.id, pending.toolUseId, probe, now());
   return interactionMonitor.getPendingSnapshot(window.id);
 }

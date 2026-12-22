@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { InteractionMonitor, type InteractionSignal } from './InteractionMonitor';
+import { InteractionMonitor, UNSEEN_PICKER_GRACE_MS, type InteractionSignal } from './InteractionMonitor';
 import type { IWindowRepository, Window } from '../windows/Window';
 
 function makeWindow(overrides: Partial<Window> = {}): Window {
@@ -604,6 +604,45 @@ describe('InteractionMonitor', () => {
       expect(monitor.closeIfPickerSeen(1, claim)).toBe('not_current');
       expect(monitor.closeIfPickerSeen(1, { toolUseId: 'toolu_B', paneIndex: 2 })).toBe('not_current');
       expect(monitor.getPendingSnapshot(1)).toBeDefined();
+    });
+  });
+
+  describe('applyScreenProbe (a look at the screen with no answer being sent)', () => {
+    const content = { toolName: 'AskUserQuestion', questions: [{ question: 'q', multiSelect: false, options: [{ label: 'a' }] }] };
+    const open = () => monitor.recordSignal(makeSignal({ timestamp: T0, content, toolUseId: 'toolu_A' }));
+
+    it('shown: the picker has been seen, so a later "no picker" closes the question', () => {
+      open();
+      expect(monitor.applyScreenProbe(1, 'toolu_A', 'shown', T0 + 1000)).toBe(false);
+      expect(monitor.applyScreenProbe(1, 'toolu_A', 'gone', T0 + 2000)).toBe(true);
+      expect(monitor.getPendingSnapshot(1)).toBeUndefined();
+    });
+
+    it('gone: a question whose picker was never seen is kept until UNSEEN_PICKER_GRACE_MS have passed since the hub heard of it', () => {
+      open();
+      expect(monitor.applyScreenProbe(1, 'toolu_A', 'gone', T0 + UNSEEN_PICKER_GRACE_MS - 1)).toBe(false);
+      expect(monitor.getPendingSnapshot(1)).toBeDefined();
+      expect(monitor.applyScreenProbe(1, 'toolu_A', 'gone', T0 + UNSEEN_PICKER_GRACE_MS)).toBe(true);
+      expect(monitor.getPendingSnapshot(1)).toBeUndefined();
+    });
+
+    it('unknown changes nothing, however long and whether or not the picker was seen', () => {
+      open();
+      monitor.applyScreenProbe(1, 'toolu_A', 'shown', T0 + 1);
+      expect(monitor.applyScreenProbe(1, 'toolu_A', 'unknown', T0 + 10 * UNSEEN_PICKER_GRACE_MS)).toBe(false);
+      expect(monitor.getPendingSnapshot(1)).toBeDefined();
+    });
+
+    it('leaves another question (ID) alone, and a question closed this way is remembered as closed', () => {
+      open();
+      expect(monitor.applyScreenProbe(1, 'toolu_OTHER', 'gone', T0 + 10 * UNSEEN_PICKER_GRACE_MS)).toBe(false);
+      expect(monitor.getPendingSnapshot(1)).toBeDefined();
+      monitor.applyScreenProbe(1, 'toolu_A', 'gone', T0 + 10 * UNSEEN_PICKER_GRACE_MS);
+      expect(monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, paneIndex: 1 }, T0 + 20 * UNSEEN_PICKER_GRACE_MS)).toBe(false);
+    });
+
+    it('does nothing for a window with no question', () => {
+      expect(monitor.applyScreenProbe(1, 'toolu_A', 'gone', T0)).toBe(false);
     });
   });
 

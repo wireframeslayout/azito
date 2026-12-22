@@ -18,6 +18,7 @@ import {
   agentSessionsResponseSchema,
   readSessionBeforeResultSchema,
   readSessionResultSchema,
+  parseAskUserQuestionTail,
   sessionTailStateSchema,
   type AgentSessionMeta,
 } from './agentTranscriptProtocol';
@@ -66,6 +67,7 @@ export class AgentTranscriptSource implements TranscriptSource {
   private readonly metaCache = new Map<string, { at: number; meta: AgentSessionMeta | null }>();
   /** 直近の一覧で得た作成時刻。cwd 照合が候補ごとに HTTP を打たずに済む。 */
   private readonly createdMsBySession = new Map<string, number | null>();
+  private warnedInvalidQuestionTail = false;
 
   constructor(
     readonly agentType: string,
@@ -128,10 +130,26 @@ export class AgentTranscriptSource implements TranscriptSource {
     return (await this.getMeta(sessionId))?.createdMs ?? null;
   }
 
-  async getSessionTailState(sessionId: string): Promise<SessionTailState> {
-    const state = await this.fetchOrNull(agentSessionPath(this.agentType, sessionId, 'tail'), sessionTailStateSchema);
+  async getSessionTailState(sessionId: string, heldToolUseId?: string): Promise<SessionTailState> {
+    const query = heldToolUseId === undefined ? '' : `?held=${encodeURIComponent(heldToolUseId)}`;
+    const body = await this.fetchOrNull(`${agentSessionPath(this.agentType, sessionId, 'tail')}${query}`, sessionTailStateSchema);
     // セッションが無い場合の契約（TranscriptReader.getSessionTailState）は 'unknown'。
-    return state ?? { state: 'unknown', lastEntryTimestampMs: null };
+    if (!body) return { state: 'unknown', lastEntryTimestampMs: null };
+    const { askUserQuestions: raw, ...state } = body;
+    if (raw === undefined) return state;
+    const askUserQuestions = parseAskUserQuestionTail(raw);
+    if (askUserQuestions === null) {
+      this.warnInvalidQuestionTail();
+      return state;
+    }
+    return { ...state, askUserQuestions };
+  }
+
+  /** The agent's answer about open questions cannot be used (a bad shape): said once per source, because it is asked for on every poll. */
+  private warnInvalidQuestionTail(): void {
+    if (this.warnedInvalidQuestionTail) return;
+    this.warnedInvalidQuestionTail = true;
+    console.warn(`[AgentTranscriptSource] agent "${this.serverName}" returned an invalid askUserQuestions; questions are not closed or recovered from its transcript`);
   }
 
   private async getMeta(sessionId: string): Promise<AgentSessionMeta | null> {

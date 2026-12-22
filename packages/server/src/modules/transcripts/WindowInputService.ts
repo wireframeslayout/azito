@@ -11,7 +11,8 @@ import { findAgentProcessTypes } from './agentProcessDetection';
 import { getAgentTranscriptProfile, type InterruptKey } from './sources/profiles';
 import { isBareShellCommand } from '../../shared/os/shellCommands';
 import { SCREEN_CAPTURE_LINES, tuiAgentKindOfWorkerType } from '../tasks/execution/runtime/workerScreen';
-import { classifyQuestionScreen, screenShowsQuestion } from './questionScreen';
+import { classifyQuestionScreen } from './questionScreen';
+import { pickerShowsQuestion, readQuestionPicker, type PickerReading } from './pickerReader';
 import type { InteractionContent } from '../notifications/interactionContent';
 
 // ─── Types ───
@@ -26,11 +27,16 @@ export type WindowSignalResult = 'ok' | 'window_not_found' | 'pane_not_found';
  */
 export type QuestionScreenResult = 'question_screen' | 'not_question_screen' | 'question_screen_mismatch' | 'screen_unavailable' | 'window_not_found' | 'pane_not_found';
 /**
- * `findQuestionPicker` の結果。`picker`: いずれかのペインが、候補のどれかの質問のピッカーを出している。`matchIndex` は合った候補（先頭から数えて最初に合ったもの）、
+ * `findQuestionPicker` の結果。`picker`: いずれかのペインが、候補のどれかの質問のピッカーを出している。`matchIndex` は合った候補（合ったのがただ 1 つのときだけ返す）、
  * `paneIndex` はそのペイン — 窓にペインが 1 つと確かめられるときだけ分かり、複数あるときは null（どのペインか決めない）。`absent`: 候補のピッカーを出している
- * ペインは確かめられなかった。
+ * ペインは確かめられなかった（どの候補にも合わない、または 2 つ以上の候補・ペインに合って決められない）。
  */
 export type QuestionPickerLookup = { kind: 'picker'; matchIndex: number; paneIndex: number | null } | { kind: 'absent' };
+/**
+ * `probeQuestionScreen` の結果。`shown`: いずれかのペインが、その質問のピッカーを出している。`gone`: どのペインも確かにピッカーを出していない
+ * （エージェントが終わってシェルに戻った、別の画面になったなど）。`unknown`: それ以外（画面を読めない、別の質問のピッカー、構造を読めない、など）。
+ */
+export type QuestionScreenProbe = 'shown' | 'gone' | 'unknown';
 /** `resolvePaneIndex` の結果。解決できた場合はそのペインの tmux ペイン index。 */
 export type PaneIndexResult = number | 'window_not_found' | 'pane_not_found';
 
@@ -90,7 +96,7 @@ export class WindowInputService {
     return 'ok';
   }
 
-  async sendSignal(windowId: number, handle: PaneHandle, action: 'interrupt' | 'key', key?: InterruptKey | AnswerKey): Promise<WindowSignalResult> {
+  async sendSignal(windowId: number, handle: PaneHandle, action: 'interrupt' | 'key', key?: InterruptKey): Promise<WindowSignalResult> {
     const window = this.windowRepo.findById(windowId);
     if (!window) return 'window_not_found';
 
@@ -102,7 +108,7 @@ export class WindowInputService {
     if (!belongsToWindow) return 'pane_not_found';
 
     await this.preparePaneForInput(server, handle);
-    const resolvedKey = action === 'interrupt' ? this.resolveInterruptKey(window.workerType) : (key as InterruptKey | AnswerKey);
+    const resolvedKey = action === 'interrupt' ? this.resolveInterruptKey(window.workerType) : key as InterruptKey;
     await driver.sendKeysToHandle(server, handle, [resolvedKey]);
     return 'ok';
   }
@@ -128,28 +134,51 @@ export class WindowInputService {
     await this.preparePaneForInput(server, handle);
     const screen = await this.readPickerScreen(driver, server, window, handle);
     if (screen.kind !== 'picker') return screen.kind === 'not_picker' ? 'not_question_screen' : 'screen_unavailable';
-    return screenShowsQuestion(screen.text, content) ? 'question_screen' : 'question_screen_mismatch';
+    const reading = readQuestionPicker(screen.text);
+    if (!reading) return 'screen_unavailable';
+    return pickerShowsQuestion(reading, content) ? 'question_screen' : 'question_screen_mismatch';
   }
 
   /**
    * 会話ファイルに未回答の質問が残っているとき、窓のどこかにまだ、その質問（`candidates` のどれか）のピッカーが出ているかを画面で確かめる
-   * （ハブの再起動や合図の取りこぼしのあとに質問を復元するときの、放棄された質問・別の質問を出さないための確認）。ペインが 1 つの窓では
-   * そのペインの番号を返し、複数ペインの窓では「ピッカーがある」ことだけを返す（どのペインかは決めない）。調べるだけで、ペインの状態は変えない。
+   * （ハブの再起動や合図の取りこぼしのあとに質問を復元するときの、放棄された質問・別の質問を出さないための確認）。ピッカーの構造を読み、
+   * 質問文・選択肢が完全に一致する候補だけを数える。合う候補がちょうど 1 つでなければ（どれにも合わない、同じ内容の候補が 2 つ以上ある）
+   * 「どれか分からない」ので拾わない。ペインが 1 つの窓ではそのペインの番号を返し、複数ペインの窓では「ピッカーがある」ことだけを返す
+   * （どのペインかは決めない）。調べるだけで、ペインの状態は変えない。
    */
   async findQuestionPicker(windowId: number, candidates: InteractionContent[]): Promise<QuestionPickerLookup | 'window_not_found'> {
+    const scanned = await this.readWindowPickers(windowId);
+    if (scanned === 'window_not_found') return scanned;
+    const hits = scanned.screens.flatMap(({ reading }) => (reading ? candidates.flatMap((candidate, index) => (pickerShowsQuestion(reading, candidate) ? [index] : [])) : []));
+    const matched = [...new Set(hits)];
+    if (matched.length !== 1) return { kind: 'absent' };
+    return { kind: 'picker', matchIndex: matched[0], paneIndex: scanned.screens.length === 1 ? scanned.screens[0].pane.paneIndex : null };
+  }
+
+  /**
+   * ハブが持つ質問 `content` のピッカーがいま窓に出ているかを画面で確かめる（質問を持ったまま、エージェントが終わったことを送る前に知るための確認）。
+   * 調べるだけで、ペインの状態は変えない。`gone` は、窓のどのペインも確かにピッカーを出していないときだけ。
+   */
+  async probeQuestionScreen(windowId: number, content: InteractionContent): Promise<QuestionScreenProbe | 'window_not_found'> {
+    const scanned = await this.readWindowPickers(windowId);
+    if (scanned === 'window_not_found') return scanned;
+    if (scanned.screens.some(({ reading }) => reading !== null && pickerShowsQuestion(reading, content))) return 'shown';
+    return scanned.screens.length > 0 && scanned.screens.every(({ kind }) => kind === 'not_picker') ? 'gone' : 'unknown';
+  }
+
+  /** 窓の各ペイン（先頭から `MAX_PICKER_LOOKUP_PANES` 個）の画面を、ピッカーとして読んだ結果。`reading` はピッカーの構造を読めたときだけ。 */
+  private async readWindowPickers(windowId: number): Promise<{ screens: Array<{ pane: { paneIndex: number }; kind: 'picker' | 'not_picker' | 'unreadable'; reading: PickerReading | null }> } | 'window_not_found'> {
     const target = this.resolveWindowServer(windowId);
     if (target === 'window_not_found') return target;
     const { window, server } = target;
     const driver = this.muxDriverRegistry.resolve(server);
-
     const panes = (await this.listWindowPanes(driver, server, window)).slice(0, MAX_PICKER_LOOKUP_PANES);
+    const screens = [];
     for (const pane of panes) {
       const screen = await this.readPickerScreen(driver, server, window, pane.paneId as PaneHandle);
-      if (screen.kind !== 'picker') continue;
-      const matchIndex = candidates.findIndex((candidate) => screenShowsQuestion(screen.text, candidate));
-      if (matchIndex >= 0) return { kind: 'picker', matchIndex, paneIndex: panes.length === 1 ? pane.paneIndex : null };
+      screens.push({ pane, kind: screen.kind, reading: screen.kind === 'picker' ? readQuestionPicker(screen.text) : null });
     }
-    return { kind: 'absent' };
+    return { screens };
   }
 
   /**

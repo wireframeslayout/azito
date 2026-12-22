@@ -10,6 +10,12 @@ import { digitKeyBlocker, isDigitKeyAnswerable, type DigitKeyBlocker, type Inter
 const RECENTLY_CLOSED_LIMIT = 64;
 
 /**
+ * How long a question whose picker was never seen on screen is kept while the screen certainly shows no picker. The hook fires before the
+ * picker is drawn, so a short time is "not drawn yet"; after this long the picker is not coming (the agent died first).
+ */
+export const UNSEEN_PICKER_GRACE_MS = 120_000;
+
+/**
  * Event-driven pending-answer signal delivered by a Claude Code Notification hook
  * (`harness/hooks/azito-interaction.sh`) via `POST /api/webhooks/agent-interaction`.
  * Identifies the tmux pane the hook fired from — resolved against the `windows`
@@ -364,6 +370,24 @@ export class InteractionMonitor {
     if (!state.pickerSeen) return 'not_seen';
     this.clear(windowId);
     return 'closed';
+  }
+
+  /**
+   * What a look at the window's screen (the polling read, not an answer) found about the question `toolUseId` names. `shown`: its picker is on
+   * screen, so it has been seen. `gone`: certainly no picker is on screen; that closes the question once its picker has been seen, or when
+   * `UNSEEN_PICKER_GRACE_MS` have passed since the hub heard of it without ever seeing it (the agent died before drawing it, or after, with no
+   * Stop). `unknown` changes nothing: a screen that cannot be told is never a reason to close. A different question is left alone. Returns whether it closed.
+   */
+  applyScreenProbe(windowId: number, toolUseId: string, probe: 'shown' | 'gone' | 'unknown', now: number): boolean {
+    const state = this.getValidState(windowId);
+    if (!state || state.toolUseId !== toolUseId || probe === 'unknown') return false;
+    if (probe === 'shown') {
+      state.pickerSeen = true;
+      return false;
+    }
+    if (!state.pickerSeen && now - state.openedAt < UNSEEN_PICKER_GRACE_MS) return false;
+    this.clear(windowId);
+    return true;
   }
 
   /**

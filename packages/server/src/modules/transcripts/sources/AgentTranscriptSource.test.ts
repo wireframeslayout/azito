@@ -145,15 +145,39 @@ describe('AgentTranscriptSource', () => {
       const tailPath = `/api/transcripts/claude/sessions/${SID}/tail`;
       const tailOf = (askUserQuestions?: unknown) => new AgentTranscriptSource('claude', 'srv', clientReturning({ [tailPath]: { status: 200, body: { state: 'in_progress', lastEntryTimestampMs: null, ...(askUserQuestions === undefined ? {} : { askUserQuestions }) } } })).getSessionTailState(SID);
 
-      it('passes the calls on, in order', async () => {
-        const calls = { answeredIds: ['toolu_1'], unanswered: [{ toolUseId: 'toolu_A', input: { questions: [] } }, { toolUseId: 'toolu_B', input: {} }] };
+      it('passes the calls on, in order, with whether they were cut and the held question\'s state', async () => {
+        const calls = { answeredIds: ['toolu_1'], unanswered: [{ toolUseId: 'toolu_A', input: { questions: [] } }, { toolUseId: 'toolu_B', input: {} }], truncated: true, held: 'unanswered' };
         expect((await tailOf(calls)).askUserQuestions).toEqual(calls);
       });
 
-      it('reads an older agent\'s tail (the last call only, as `open`) as not saying anything, so nothing is closed or taken up from it', async () => {
-        const tail = await tailOf({ answeredIds: [], open: { toolUseId: 'toolu_LAST', input: {} } });
-        expect(tail.askUserQuestions).toBeUndefined();
+      it('asks the agent for the held question\'s state by its ID', async () => {
+        const client = clientReturning({ [`${tailPath}?held=toolu_A`]: { status: 200, body: { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: [], unanswered: [], truncated: false, held: 'unknown' } } } });
+        expect((await new AgentTranscriptSource('claude', 'srv', client).getSessionTailState(SID, 'toolu_A')).askUserQuestions?.held).toBe('unknown');
+        expect(client.getJson).toHaveBeenCalledWith(`${tailPath}?held=toolu_A`);
+      });
+
+      it('uses an older agent\'s answered IDs (which close a question) but nothing else: no open calls, so nothing is taken up or replaced', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const tail = await tailOf({ answeredIds: ['toolu_A'], open: { toolUseId: 'toolu_LAST', input: {} } });
+        expect(tail.askUserQuestions).toEqual({ answeredIds: ['toolu_A'], unanswered: null, truncated: true });
         expect(tail.state).toBe('in_progress');
+        expect(warn).not.toHaveBeenCalled();
+        warn.mockRestore();
+      });
+
+      it.each([
+        ['a current-shaped answer with a wrong type', { answeredIds: [], unanswered: [{ toolUseId: 1 }], truncated: false }],
+        ['an `unanswered` without `truncated`', { answeredIds: [], unanswered: [] }],
+        ['not an object', 'x'],
+        ['answeredIds over the cap', { answeredIds: Array.from({ length: 600 }, (_, i) => `t${i}`), unanswered: [], truncated: false }],
+      ])('does not use %s, and says so in the log once instead of going on silently', async (_name, body) => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const source = new AgentTranscriptSource('claude', 'srv', clientReturning({ [tailPath]: { status: 200, body: { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: body } } }));
+        expect((await source.getSessionTailState(SID)).askUserQuestions).toBeUndefined();
+        expect((await source.getSessionTailState(SID)).state).toBe('in_progress');
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(String(warn.mock.calls[0][0])).toContain('askUserQuestions');
+        warn.mockRestore();
       });
 
       it('has no calls when the agent does not report them', async () => {

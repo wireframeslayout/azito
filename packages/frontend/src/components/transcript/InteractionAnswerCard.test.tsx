@@ -166,6 +166,16 @@ describe('InteractionAnswerCard: failures', () => {
     expect(JSON.parse((vi.mocked(apiWithStatus).mock.calls[1][1] as { body: string }).body).key).toBe('3');
   });
 
+  it('says another question is showing on a 503 question_screen_mismatch (nothing was sent), with its own reason, and lets the answer be sent again', async () => {
+    vi.mocked(apiWithStatus).mockResolvedValueOnce({ status: 503, body: { error: 'question_screen_mismatch' } });
+    render(<Harness onOpenTerminal={vi.fn()} />);
+    fireEvent.click(radio(/春/));
+    fireEvent.click(sendButton());
+    expect(await screen.findByRole('alert')).toHaveTextContent('conversation.pendingQuestion.failedScreenMismatch');
+    expect(screen.getByRole('button', { name: /openTerminal/ })).toBeInTheDocument();
+    expect(sendButton()).not.toHaveAttribute('aria-disabled');
+  });
+
   it.each([
     [409, { error: 'question_screen_gone' }],
     [500, { error: 'boom' }],

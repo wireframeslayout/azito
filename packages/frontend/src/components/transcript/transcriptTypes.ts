@@ -102,7 +102,7 @@ export interface ReadSessionResult {
 }
 
 /** サーバー側 interactionContent.ts の DigitKeyBlocker と同じ値。 */
-export type TerminalOnlyReason = 'not_ask_user_question' | 'multiple_questions' | 'multi_select' | 'preview' | 'option_count' | 'unidentified' | 'pane_unknown';
+export type TerminalOnlyReason = 'not_ask_user_question' | 'multiple_questions' | 'multi_select' | 'preview' | 'option_count' | 'unmatchable' | 'unidentified' | 'pane_unknown';
 
 /** サーバー側 interactionContent.ts の InteractionContentIssue と同じ値。 */
 export type PendingContentIssue = 'too_large' | 'invalid_shape' | 'no_node';

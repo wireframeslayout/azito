@@ -84,6 +84,7 @@ function buildApp(
     verifyQuestionScreen: async () => 'question_screen' as const,
     sendAnswerKey: async () => 'ok' as const,
     findQuestionPicker: async () => ({ kind: 'absent' as const }),
+    probeQuestionScreen: async () => 'unknown' as const,
     ...windowOverrides.windowInputService,
   } as unknown as WindowInputService;
 
@@ -96,6 +97,7 @@ function buildApp(
     recordRecoveredQuestion: () => true,
     closeIfPickerSeen: () => 'closed' as const,
     notePickerSeen: () => true,
+    applyScreenProbe: () => false,
     ...windowOverrides.interactionMonitor,
   } as unknown as InteractionMonitor;
 
@@ -428,7 +430,7 @@ describe('GET /api/transcripts/:agent/:id', () => {
     const questions = [{ question: 'q', multiSelect: false, options: [{ label: 'a' }, { label: 'b' }] }];
     const content = { toolName: 'AskUserQuestion', questions };
     const call = (toolUseId: string) => ({ toolUseId, input: { questions } });
-    type Tail = { answeredIds: string[]; unanswered: Array<{ toolUseId: string; input: unknown }> };
+    type Tail = { answeredIds: string[]; unanswered: Array<{ toolUseId: string; input: unknown }> | null; truncated: boolean; held?: 'answered' | 'unanswered' | 'unknown' };
     const sourceWith = (askUserQuestions?: Tail, nextOffset = 9) => buildClaudeSource({
       readSession: () => ({ entries: [], nextOffset, truncated: false, startOffset: 0, hasOlder: false }),
       getSessionTailState: async () => ({ state: 'in_progress' as const, lastEntryTimestampMs: null, ...(askUserQuestions ? { askUserQuestions } : {}) }),
@@ -440,7 +442,7 @@ describe('GET /api/transcripts/:agent/:id', () => {
 
     it('closes the question when the transcript holds the tool_result of its ID', async () => {
       const closeQuestion = vi.fn(() => true);
-      const app = appFor({ answeredIds: ['toolu_A'], unanswered: [] }, { closeQuestion });
+      const app = appFor({ answeredIds: ['toolu_A'], unanswered: [], truncated: false }, { closeQuestion });
       const res = await get(app);
       expect(closeQuestion).toHaveBeenCalledWith(7, 'toolu_A');
       expect(res.json().pendingInteraction).toBe(false);
@@ -450,7 +452,7 @@ describe('GET /api/transcripts/:agent/:id', () => {
 
     it('closes it by the answer line alone: the call line is not in the window, and other tools\' results are around it', async () => {
       const closeQuestion = vi.fn(() => true);
-      const app = appFor({ answeredIds: ['toolu_X', 'toolu_A', 'toolu_Y'], unanswered: [] }, { closeQuestion });
+      const app = appFor({ answeredIds: ['toolu_X', 'toolu_A', 'toolu_Y'], unanswered: [], truncated: false }, { closeQuestion });
       await get(app);
       expect(closeQuestion).toHaveBeenCalledWith(7, 'toolu_A');
       await app.close();
@@ -458,7 +460,7 @@ describe('GET /api/transcripts/:agent/:id', () => {
 
     it('keeps the question when the transcript only grew (the read position moved, nothing answered it)', async () => {
       const closeQuestion = vi.fn(() => true);
-      const app = appFor({ answeredIds: [], unanswered: [call('toolu_A')] }, { closeQuestion }, inSession(), 9_999_999);
+      const app = appFor({ answeredIds: [], unanswered: [call('toolu_A')], truncated: false }, { closeQuestion }, inSession(), 9_999_999);
       const res = await get(app, '&offset=5');
       expect(closeQuestion).not.toHaveBeenCalled();
       expect(res.json().pendingQuestion).toMatchObject({ toolUseId: 'toolu_A', answerable: true });
@@ -467,7 +469,7 @@ describe('GET /api/transcripts/:agent/:id', () => {
 
     it('keeps the question when the transcript says nothing about it (not yet written, or older than the window)', async () => {
       const closeQuestion = vi.fn(() => true);
-      const app = appFor({ answeredIds: [], unanswered: [] }, { closeQuestion });
+      const app = appFor({ answeredIds: [], unanswered: [], truncated: false }, { closeQuestion });
       const res = await get(app);
       expect(closeQuestion).not.toHaveBeenCalled();
       expect(res.json().pendingInteraction).toBe(true);
@@ -476,7 +478,7 @@ describe('GET /api/transcripts/:agent/:id', () => {
 
     it('closes the question when the transcript shows other questions waiting and not it (the monitor holds an old one)', async () => {
       const closeQuestion = vi.fn(() => true);
-      const app = appFor({ answeredIds: [], unanswered: [call('toolu_B')] }, { closeQuestion });
+      const app = appFor({ answeredIds: [], unanswered: [call('toolu_B')], truncated: false }, { closeQuestion });
       await get(app);
       expect(closeQuestion).toHaveBeenCalledWith(7, 'toolu_A');
       await app.close();
@@ -484,7 +486,7 @@ describe('GET /api/transcripts/:agent/:id', () => {
 
     it('keeps the question while it is among the waiting ones, whichever is first: two asked in one message (A running, B next)', async () => {
       const closeQuestion = vi.fn(() => true);
-      const app = appFor({ answeredIds: [], unanswered: [call('toolu_A'), call('toolu_B')] }, { closeQuestion });
+      const app = appFor({ answeredIds: [], unanswered: [call('toolu_A'), call('toolu_B')], truncated: false }, { closeQuestion });
       const res = await get(app);
       expect(closeQuestion).not.toHaveBeenCalled();
       expect(res.json().pendingQuestion).toMatchObject({ toolUseId: 'toolu_A' });
@@ -493,7 +495,7 @@ describe('GET /api/transcripts/:agent/:id', () => {
 
     it('keeps the question when an abandoned call comes before it and it is among the waiting ones', async () => {
       const closeQuestion = vi.fn(() => true);
-      const app = appFor({ answeredIds: [], unanswered: [call('toolu_OLD'), call('toolu_A')] }, { closeQuestion });
+      const app = appFor({ answeredIds: [], unanswered: [call('toolu_OLD'), call('toolu_A')], truncated: false }, { closeQuestion });
       await get(app);
       expect(closeQuestion).not.toHaveBeenCalled();
       await app.close();
@@ -501,7 +503,7 @@ describe('GET /api/transcripts/:agent/:id', () => {
 
     it('does not close a question the hub learned of a moment ago because only older calls are in the transcript yet (the write can trail the hook)', async () => {
       const closeQuestion = vi.fn(() => true);
-      const app = appFor({ answeredIds: [], unanswered: [call('toolu_OLD')] }, { closeQuestion, getPendingSnapshot: () => snapshot({ openedAt: Date.now() - 1000, toolUseId: 'toolu_A', content, blocker: null }) });
+      const app = appFor({ answeredIds: [], unanswered: [call('toolu_OLD')], truncated: false }, { closeQuestion, getPendingSnapshot: () => snapshot({ openedAt: Date.now() - 1000, toolUseId: 'toolu_A', content, blocker: null }) });
       await get(app);
       expect(closeQuestion).not.toHaveBeenCalled();
       await app.close();
@@ -516,13 +518,75 @@ describe('GET /api/transcripts/:agent/:id', () => {
       await app.close();
     });
 
+    describe('a list cut short, and an older agent', () => {
+      it('uses the answered IDs of an older agent (no open calls reported) to close the question', async () => {
+        const closeQuestion = vi.fn(() => true);
+        const app = appFor({ answeredIds: ['toolu_A'], unanswered: null, truncated: true }, { closeQuestion });
+        await get(app);
+        expect(closeQuestion).toHaveBeenCalledWith(7, 'toolu_A');
+        await app.close();
+      });
+
+      it('does not replace or take up anything from an older agent that reports no open calls', async () => {
+        const closeQuestion = vi.fn(() => true);
+        const recordRecoveredQuestion = vi.fn(() => true);
+        const app = appFor({ answeredIds: [], unanswered: null, truncated: true }, { closeQuestion, recordRecoveredQuestion });
+        const res = await get(app);
+        expect(closeQuestion).not.toHaveBeenCalled();
+        expect(recordRecoveredQuestion).not.toHaveBeenCalled();
+        expect(res.json().pendingQuestion).toMatchObject({ toolUseId: 'toolu_A' });
+        await app.close();
+      });
+
+      it('does not close the question for being missing from an open list that was cut (the oldest of 17 waiting calls)', async () => {
+        const closeQuestion = vi.fn(() => true);
+        const app = appFor({ answeredIds: [], unanswered: [call('toolu_B'), call('toolu_C')], truncated: true }, { closeQuestion });
+        const res = await get(app);
+        expect(closeQuestion).not.toHaveBeenCalled();
+        expect(res.json().pendingQuestion).toMatchObject({ toolUseId: 'toolu_A' });
+        await app.close();
+      });
+
+      it('does not close the question the transcript itself says is still open (held), though the cut list does not name it', async () => {
+        const closeQuestion = vi.fn(() => true);
+        const app = appFor({ answeredIds: [], unanswered: [call('toolu_B')], truncated: true, held: 'unanswered' }, { closeQuestion });
+        await get(app);
+        expect(closeQuestion).not.toHaveBeenCalled();
+        await app.close();
+      });
+
+      it('closes the question the transcript says is not among the waiting ones (held: unknown) even when the list was cut', async () => {
+        const closeQuestion = vi.fn(() => true);
+        const app = appFor({ answeredIds: [], unanswered: [call('toolu_B')], truncated: true, held: 'unknown' }, { closeQuestion });
+        await get(app);
+        expect(closeQuestion).toHaveBeenCalledWith(7, 'toolu_A');
+        await app.close();
+      });
+
+      it('closes an answered question whose answer fell out of the cut list of answered IDs (held: answered)', async () => {
+        const closeQuestion = vi.fn(() => true);
+        const app = appFor({ answeredIds: ['toolu_Z'], unanswered: [], truncated: true, held: 'answered' }, { closeQuestion });
+        await get(app);
+        expect(closeQuestion).toHaveBeenCalledWith(7, 'toolu_A');
+        await app.close();
+      });
+
+      it('asks the transcript about the question the hub holds', async () => {
+        const getSessionTailState = vi.fn(async () => ({ state: 'in_progress' as const, lastEntryTimestampMs: null }));
+        const app = buildApp([buildClaudeSource({ getSessionTailState })], {}, { windowSessionResolver: inSession(), interactionMonitor: { getPendingSnapshot: known } });
+        await get(app);
+        expect(getSessionTailState).toHaveBeenCalledWith(SID, 'toolu_A');
+        await app.close();
+      });
+    });
+
     describe('only by the conversation the window is in now', () => {
       it.each([
         ['another conversation', inSession('another-session')],
         ['a window whose conversation cannot be resolved', { resolve: async () => ({ resolved: false as const, reason: 'no_recent_session' as const, agentDetected: false }) }],
       ])('does not close an answered question on the transcript of %s', async (_name, resolver) => {
         const closeQuestion = vi.fn(() => true);
-        const app = appFor({ answeredIds: ['toolu_A'], unanswered: [] }, { closeQuestion }, resolver);
+        const app = appFor({ answeredIds: ['toolu_A'], unanswered: [], truncated: false }, { closeQuestion }, resolver);
         const res = await get(app);
         expect(closeQuestion).not.toHaveBeenCalled();
         expect(res.json().pendingQuestion).toMatchObject({ toolUseId: 'toolu_A' });
@@ -531,15 +595,25 @@ describe('GET /api/transcripts/:agent/:id', () => {
 
       it('does not close a question as replaced on the transcript of an old conversation (its abandoned call)', async () => {
         const closeQuestion = vi.fn(() => true);
-        const app = appFor({ answeredIds: [], unanswered: [call('toolu_OLD')] }, { closeQuestion }, inSession('another-session'));
+        const app = appFor({ answeredIds: [], unanswered: [call('toolu_OLD')], truncated: false }, { closeQuestion }, inSession('another-session'));
         await get(app);
         expect(closeQuestion).not.toHaveBeenCalled();
         await app.close();
       });
 
+      it('does not resolve a conversation it could not resolve again for a few seconds (the poll comes every 2 s)', async () => {
+        const resolve = vi.fn(async () => ({ resolved: false as const, reason: 'no_recent_session' as const, agentDetected: false }));
+        const app = appFor({ answeredIds: ['toolu_A'], unanswered: [], truncated: false }, {}, { resolve });
+        await get(app);
+        await get(app);
+        await get(app);
+        expect(resolve).toHaveBeenCalledTimes(1);
+        await app.close();
+      });
+
       it('does not resolve the conversation when nothing would change', async () => {
         const resolve = vi.fn(async () => ({ resolved: true as const, agentType: 'claude', sessionId: SID, paneId: '%1', agentDetected: true }));
-        const app = appFor({ answeredIds: [], unanswered: [call('toolu_A')] }, {}, { resolve });
+        const app = appFor({ answeredIds: [], unanswered: [call('toolu_A')], truncated: false }, {}, { resolve });
         await get(app);
         expect(resolve).not.toHaveBeenCalled();
         await app.close();
@@ -557,8 +631,8 @@ describe('GET /api/transcripts/:agent/:id', () => {
   describe('taking up a question from the transcript (the hub does not know it)', () => {
     const questions = [{ question: 'どれ?', multiSelect: false, options: [{ label: 'a' }, { label: 'b' }] }];
     const otherQuestions = [{ question: 'どの順で?', multiSelect: false, options: [{ label: 'c' }, { label: 'd' }] }];
-    type Tail = { answeredIds: string[]; unanswered: Array<{ toolUseId: string; input: unknown }> };
-    const open: Tail = { answeredIds: [], unanswered: [{ toolUseId: 'toolu_A', input: { questions } }] };
+    type Tail = { answeredIds: string[]; unanswered: Array<{ toolUseId: string; input: unknown }>; truncated: boolean; held?: 'answered' | 'unanswered' | 'unknown' };
+    const open: Tail = { answeredIds: [], unanswered: [{ toolUseId: 'toolu_A', input: { questions } }], truncated: false };
     const source = (askUserQuestions: Tail) => buildClaudeSource({
       getSessionTailState: async () => ({ state: 'in_progress' as const, lastEntryTimestampMs: null, askUserQuestions }),
     });
@@ -590,7 +664,7 @@ describe('GET /api/transcripts/:agent/:id', () => {
     it('takes up the question whose picker is on screen, among the waiting ones: A and B in one message, the screen shows B (A abandoned)', async () => {
       const recordRecoveredQuestion = vi.fn(() => true);
       const findQuestionPicker = vi.fn(async () => ({ kind: 'picker' as const, matchIndex: 1, paneIndex: 0 }));
-      const tail: Tail = { answeredIds: [], unanswered: [{ toolUseId: 'toolu_A', input: { questions } }, { toolUseId: 'toolu_B', input: { questions: otherQuestions } }] };
+      const tail: Tail = { answeredIds: [], unanswered: [{ toolUseId: 'toolu_A', input: { questions } }, { toolUseId: 'toolu_B', input: { questions: otherQuestions } }], truncated: false };
       const app = withWindow({ recordRecoveredQuestion }, { findQuestionPicker }, tail);
       await get(app);
       expect(findQuestionPicker).toHaveBeenCalledWith(7, [content, otherContent]);
@@ -620,7 +694,7 @@ describe('GET /api/transcripts/:agent/:id', () => {
     it('leaves out a call whose input is not a usable AskUserQuestion input, and looks for no picker when none is left', async () => {
       const recordRecoveredQuestion = vi.fn(() => true);
       const findQuestionPicker = vi.fn(async () => ({ kind: 'picker' as const, matchIndex: 0, paneIndex: 0 }));
-      const app = withWindow({ recordRecoveredQuestion }, { findQuestionPicker }, { answeredIds: [], unanswered: [{ toolUseId: 'toolu_A', input: { questions: [] } }] });
+      const app = withWindow({ recordRecoveredQuestion }, { findQuestionPicker }, { answeredIds: [], unanswered: [{ toolUseId: 'toolu_A', input: { questions: [] } }], truncated: false });
       await get(app);
       expect(findQuestionPicker).not.toHaveBeenCalled();
       expect(recordRecoveredQuestion).not.toHaveBeenCalled();
@@ -629,7 +703,7 @@ describe('GET /api/transcripts/:agent/:id', () => {
 
     it('does not record anything when the transcript has no waiting question', async () => {
       const recordRecoveredQuestion = vi.fn(() => true);
-      const app = withWindow({ recordRecoveredQuestion }, {}, { answeredIds: ['toolu_A'], unanswered: [] });
+      const app = withWindow({ recordRecoveredQuestion }, {}, { answeredIds: ['toolu_A'], unanswered: [], truncated: false });
       await get(app);
       expect(recordRecoveredQuestion).not.toHaveBeenCalled();
       await app.close();
@@ -1399,7 +1473,7 @@ describe('POST /api/transcripts/window-signal', () => {
     });
     const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: answerPayload });
     expect(res.statusCode).toBe(503);
-    expect(res.json()).toEqual({ error: 'question_screen_unreadable' });
+    expect(res.json()).toEqual({ error: 'question_screen_mismatch' });
     expect(closeIfPickerSeen).not.toHaveBeenCalled();
     expect(claimPendingAnswer).not.toHaveBeenCalled();
     expect(sendAnswerKey).not.toHaveBeenCalled();

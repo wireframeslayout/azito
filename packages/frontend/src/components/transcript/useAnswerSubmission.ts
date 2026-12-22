@@ -6,8 +6,8 @@ import type { PendingQuestionItem, TranscriptErrorResponse } from './transcriptT
 /** 回答を送ってから、端末の画面が進んだ（会話の記録に新しい行が現れてカードが外れる）ことを待つ時間。 */
 export const ANSWER_CONFIRM_TIMEOUT_MS = 20_000;
 
-/** 送れなかった理由。'stale' は質問がすでに閉じていた、'screenGone' は端末がもう質問の画面ではなかった、'screenUnreadable' は画面を読めず送らなかった。 */
-export type AnswerFailure = 'stale' | 'screenGone' | 'screenUnreadable' | 'request';
+/** 送れなかった理由。'stale' は質問がすでに閉じていた、'screenGone' は端末がもう質問の画面ではなかった、'screenUnreadable' は画面を読めず送らなかった、'screenMismatch' は端末に別の質問が出ていて送らなかった。 */
+export type AnswerFailure = 'stale' | 'screenGone' | 'screenUnreadable' | 'screenMismatch' | 'request';
 
 interface SubmissionBase {
   windowId: number;
@@ -30,11 +30,11 @@ export type AnswerSubmission = SubmissionBase & (
 );
 
 /**
- * もう一度送れる送信か。画面を読めず何も送っていないと確かな失敗（503）だけが対象。ほかの失敗（質問が閉じた・画面が違った・
+ * もう一度送れる送信か。画面を読めない・別の質問が出ていて何も送っていないと確かな失敗（503）だけが対象。ほかの失敗（質問が閉じた・画面が違った・
  * 通信の失敗で送れたか分からない）は、再送すると数字が次の入力欄へ混入しうるので再送させない。
  */
 export function canRetryAnswer(submission: AnswerSubmission): boolean {
-  return submission.phase === 'failed' && submission.reason === 'screenUnreadable';
+  return submission.phase === 'failed' && (submission.reason === 'screenUnreadable' || submission.reason === 'screenMismatch');
 }
 
 export interface AnswerRequest {
@@ -57,6 +57,7 @@ function failureOf(status: number, body: { ok: true } | TranscriptErrorResponse)
   const error = isErrorResponse(body) ? body.error : undefined;
   if (status === 409 && error === 'question_screen_gone') return 'screenGone';
   if (status === 503 && error === 'question_screen_unreadable') return 'screenUnreadable';
+  if (status === 503 && error === 'question_screen_mismatch') return 'screenMismatch';
   return status === 409 ? 'stale' : 'request';
 }
 

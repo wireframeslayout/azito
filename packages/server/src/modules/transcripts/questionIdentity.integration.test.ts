@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import webhookRoutes from '../notifications/webhooks';
 import transcriptsRoutes from './routes';
@@ -53,6 +53,8 @@ describe('a question\'s identity from the hook to the answer', () => {
   /** What each pane of the window shows, by pane id; the keys that were sent, in order. */
   let screens: Record<string, string>;
   let keys: Array<{ paneId: string; key: string }>;
+  /** The foreground command of every pane (the agent, or a shell once it died). */
+  let foreground: string;
   /** The conversation the window is in now. */
   let currentSession: string;
 
@@ -63,6 +65,7 @@ describe('a question\'s identity from the hook to the answer', () => {
   async function start(paneList: MuxPaneInfo[] = [pane(PANE, 1)]): Promise<void> {
     screens = Object.fromEntries(paneList.map((p) => [p.paneId, pickerScreen(questions)]));
     keys = [];
+    foreground = 'claude';
     currentSession = SID;
     const windowRepo = { findAll: () => [WINDOW], findById: (id: number) => (id === WINDOW.id ? WINDOW : undefined) } as unknown as IWindowRepository;
     monitor = new InteractionMonitor(windowRepo);
@@ -70,7 +73,7 @@ describe('a question\'s identity from the hook to the answer', () => {
     const driver = {
       caps: { copyMode: false },
       listAllPanes: async () => paneList,
-      paneCommandByHandle: async () => 'claude',
+      paneCommandByHandle: async () => foreground,
       panePidByHandle: async () => null,
       captureScreen: async (_server: unknown, handle: string) => ({ code: 0, stderr: '', stdout: screens[handle] ?? '' }),
       isPaneInModeByHandle: async () => false,
@@ -152,12 +155,12 @@ describe('a question\'s identity from the hook to the answer', () => {
   });
 
   it('a tool_result with its ID closes it', async () => {
-    tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: [], unanswered: [call('toolu_A', { questions })] } };
+    tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: [], unanswered: [call('toolu_A', { questions })], truncated: false } };
     await start();
     await hook({ content, toolUseId: 'toolu_A' });
     expect((await read()).pendingInteraction).toBe(true);
 
-    tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: ['toolu_A'], unanswered: [] } };
+    tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: ['toolu_A'], unanswered: [], truncated: false } };
     const closed = await read();
     expect(closed.pendingInteraction).toBe(false);
     expect(closed.pendingQuestion).toBeUndefined();
@@ -165,7 +168,7 @@ describe('a question\'s identity from the hook to the answer', () => {
   });
 
   it('a hub that lost its memory takes the open question from the transcript, answerable by its ID', async () => {
-    tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: [], unanswered: [call('toolu_R', { questions })] } };
+    tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: [], unanswered: [call('toolu_R', { questions })], truncated: false } };
     await start();
     expect((await read()).pendingQuestion).toMatchObject({ toolUseId: 'toolu_R', answerable: true });
     expect((await answer('toolu_R', '1')).statusCode).toBe(200);
@@ -174,7 +177,7 @@ describe('a question\'s identity from the hook to the answer', () => {
 
   describe('the picker on screen is checked against the question, not just present', () => {
     it('two questions asked in one message: the screen shows A, the hub (after a restart) takes up A, never B, and B\'s ID cannot answer it', async () => {
-      tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: [], unanswered: [call('toolu_B', { questions: otherQuestions }), call('toolu_A', { questions })] } };
+      tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: [], unanswered: [call('toolu_B', { questions: otherQuestions }), call('toolu_A', { questions })], truncated: false } };
       await start();
       expect((await read()).pendingQuestion).toMatchObject({ toolUseId: 'toolu_A', answerable: true, questions: [{ question: 'どれ?' }] });
       expect((await answer('toolu_B')).statusCode).toBe(409);
@@ -183,7 +186,7 @@ describe('a question\'s identity from the hook to the answer', () => {
     });
 
     it('does not close the question the screen shows because another one is also waiting after it', async () => {
-      tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: [], unanswered: [call('toolu_A', { questions }), call('toolu_B', { questions: otherQuestions })] } };
+      tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: [], unanswered: [call('toolu_A', { questions }), call('toolu_B', { questions: otherQuestions })], truncated: false } };
       await start();
       await hook({ content, toolUseId: 'toolu_A' });
       expect((await read()).pendingQuestion).toMatchObject({ toolUseId: 'toolu_A', answerable: true });
@@ -199,13 +202,33 @@ describe('a question\'s identity from the hook to the answer', () => {
       screens[PANE] = pickerScreen(otherQuestions);
       const res = await answer('toolu_A');
       expect(res.statusCode).toBe(503);
-      expect(res.json()).toEqual({ error: 'question_screen_unreadable' });
+      expect(res.json()).toEqual({ error: 'question_screen_mismatch' });
       expect(keys).toEqual([]);
       expect((await read()).pendingQuestion).toMatchObject({ toolUseId: 'toolu_A' });
     });
 
+    it('sends nothing, and says the screen could not be read, for a picker that is too like the question to read as one (a numbering that skips)', async () => {
+      tail = { state: 'in_progress', lastEntryTimestampMs: null };
+      await start();
+      await hook({ content, toolUseId: 'toolu_A' });
+      screens[PANE] = pickerScreen(questions).replace('  2. いいえ', '  3. いいえ');
+      const res = await answer('toolu_A');
+      expect(res.statusCode).toBe(503);
+      expect(res.json()).toEqual({ error: 'question_screen_unreadable' });
+      expect(keys).toEqual([]);
+    });
+
+    it('sends nothing when the picker is of a similar question (same start, another order of options)', async () => {
+      tail = { state: 'in_progress', lastEntryTimestampMs: null };
+      await start();
+      await hook({ content, toolUseId: 'toolu_A' });
+      screens[PANE] = pickerScreen([{ ...questions[0], options: [...questions[0].options].reverse() }]);
+      expect((await answer('toolu_A')).json()).toEqual({ error: 'question_screen_mismatch' });
+      expect(keys).toEqual([]);
+    });
+
     it('does not take up a question the agent abandoned while the screen shows another one', async () => {
-      tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: [], unanswered: [call('toolu_OLD', { questions: otherQuestions })] } };
+      tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: [], unanswered: [call('toolu_OLD', { questions: otherQuestions })], truncated: false } };
       await start();
       const body = await read();
       expect(body.pendingQuestion).toBeUndefined();
@@ -231,7 +254,7 @@ describe('a question\'s identity from the hook to the answer', () => {
     });
 
     it('closes the question once its picker has been seen (here: it was taken up because the picker was on screen) and then is gone', async () => {
-      tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: [], unanswered: [call('toolu_A', { questions })] } };
+      tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: [], unanswered: [call('toolu_A', { questions })], truncated: false } };
       await start();
       expect((await read()).pendingQuestion).toMatchObject({ toolUseId: 'toolu_A', answerable: true });
       screens[PANE] = IDLE_SCREEN;
@@ -244,7 +267,7 @@ describe('a question\'s identity from the hook to the answer', () => {
 
   describe('a window with several panes', () => {
     it('does not let a question taken up from the transcript be answered, whichever pane an ID-less signal named', async () => {
-      tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: [], unanswered: [call('toolu_R', { questions })] } };
+      tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: [], unanswered: [call('toolu_R', { questions })], truncated: false } };
       await start([pane(PANE, 1), pane('%4', 2)]);
       await hook({});
       const card = (await read()).pendingQuestion;
@@ -254,9 +277,81 @@ describe('a question\'s identity from the hook to the answer', () => {
     });
   });
 
+  describe('the window\'s screen is looked at while a question is held (an agent that died without a Stop)', () => {
+    const SHELL_SCREEN = 'user@host:~/work$ ';
+    const diesToShell = (): void => { foreground = 'bash'; screens[PANE] = SHELL_SCREEN; };
+    let now: number;
+    const advance = (ms: number): void => { now += ms; vi.setSystemTime(now); };
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); now = new Date('2026-12-01T00:00:00Z').getTime(); vi.setSystemTime(now); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('notes that the picker was seen, so a screen that later certainly shows no picker closes the question without any answer being sent', async () => {
+      tail = { state: 'in_progress', lastEntryTimestampMs: null };
+      await start();
+      await hook({ content, toolUseId: 'toolu_A' });
+      expect((await read()).pendingQuestion).toMatchObject({ toolUseId: 'toolu_A' });
+      advance(11_000);
+      diesToShell();
+      expect((await read()).pendingQuestion).toBeUndefined();
+      expect(keys).toEqual([]);
+    });
+
+    it('looks at most once per 10 seconds', async () => {
+      tail = { state: 'in_progress', lastEntryTimestampMs: null };
+      await start();
+      await hook({ content, toolUseId: 'toolu_A' });
+      await read();
+      screens[PANE] = IDLE_SCREEN;
+      advance(5000);
+      expect((await read()).pendingQuestion).toMatchObject({ toolUseId: 'toolu_A' });
+      advance(6000);
+      expect((await read()).pendingQuestion).toBeUndefined();
+    });
+
+    it('does not close a question whose picker was never seen while the screen shows no picker for less than two minutes (it may not be drawn yet)', async () => {
+      tail = { state: 'in_progress', lastEntryTimestampMs: null };
+      await start();
+      screens[PANE] = WORKING_SCREEN;
+      await hook({ content, toolUseId: 'toolu_A' });
+      expect((await read()).pendingQuestion).toMatchObject({ toolUseId: 'toolu_A' });
+      advance(60_000);
+      expect((await read()).pendingQuestion).toMatchObject({ toolUseId: 'toolu_A' });
+    });
+
+    it('closes a question whose picker was never seen once two minutes have passed and the screen certainly shows no picker', async () => {
+      tail = { state: 'in_progress', lastEntryTimestampMs: null };
+      await start();
+      diesToShell();
+      await hook({ content, toolUseId: 'toolu_A' });
+      await read();
+      advance(121_000);
+      expect((await read()).pendingQuestion).toBeUndefined();
+    });
+
+    it('never closes on a screen that cannot be told (a status line under the hint), however long, even after the picker was seen', async () => {
+      tail = { state: 'in_progress', lastEntryTimestampMs: null };
+      await start();
+      await hook({ content, toolUseId: 'toolu_A' });
+      await read();
+      screens[PANE] = `${pickerScreen(questions)}\n[Opus] ctx 42%`;
+      advance(600_000);
+      expect((await read()).pendingQuestion).toMatchObject({ toolUseId: 'toolu_A' });
+    });
+
+    it('does not close a question the screen shows as another question\'s picker', async () => {
+      tail = { state: 'in_progress', lastEntryTimestampMs: null };
+      await start();
+      await hook({ content, toolUseId: 'toolu_A' });
+      await read();
+      screens[PANE] = pickerScreen(otherQuestions);
+      advance(600_000);
+      expect((await read()).pendingQuestion).toMatchObject({ toolUseId: 'toolu_A' });
+    });
+  });
+
   describe('only the conversation the window is in', () => {
     it('does not close a question, nor take one up, from the transcript of another conversation', async () => {
-      tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: ['toolu_A'], unanswered: [call('toolu_OLD', { questions: otherQuestions })] } };
+      tail = { state: 'in_progress', lastEntryTimestampMs: null, askUserQuestions: { answeredIds: ['toolu_A'], unanswered: [call('toolu_OLD', { questions: otherQuestions })], truncated: false } };
       await start();
       await hook({ content, toolUseId: 'toolu_A' });
       currentSession = '22222222-2222-2222-2222-222222222222';

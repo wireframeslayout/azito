@@ -1,3 +1,4 @@
+import type { InteractionContent } from '../notifications/interactionContent';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it, expect, vi } from 'vitest';
@@ -427,18 +428,18 @@ describe('WindowInputService on a server holding tmux and misao windows (#311)',
   });
 });
 
-const FIXTURE_COLOR_QUESTION = {
+const FIXTURE_COLOR_QUESTION: InteractionContent = {
   toolName: 'AskUserQuestion',
-  questions: [{ question: 'あなたの好きな色はどれですか？', multiSelect: false, options: [{ label: '赤' }, { label: '青' }, { label: '緑' }] }],
+  questions: [{ question: 'あなたの好きな色はどれですか？', multiSelect: false, options: [{ label: '赤', description: '情熱的で暖かい色' }, { label: '青', description: '落ち着いた涼しげな色' }, { label: '緑', description: '自然を感じる穏やかな色' }] }],
 };
-const OTHER_QUESTION = {
+const OTHER_QUESTION: InteractionContent = {
   toolName: 'AskUserQuestion',
   questions: [{ question: 'どの順番で進めますか？', multiSelect: false, options: [{ label: '先に実装' }, { label: '先にテスト' }] }],
 };
 
 describe('WindowInputService.verifyQuestionScreen', () => {
   const PICKER = fs.readFileSync(path.resolve(__dirname, '../../../../shared/src/__fixtures__/claude-2.1.263/blocked-ask-80x24.txt'), 'utf8');
-  const verify = (opts: Parameters<typeof buildDeps>[0] & { captureCode?: number; content?: typeof FIXTURE_COLOR_QUESTION } = {}) => {
+  const verify = (opts: Parameters<typeof buildDeps>[0] & { captureCode?: number; content?: InteractionContent } = {}) => {
     const { windowRepo, muxDriverRegistry, serverRepo } = buildDeps(opts);
     if (opts.captureCode !== undefined) {
       muxDriverRegistry.resolve(LOCAL_SERVER).captureScreen = async () => ({ code: opts.captureCode as number, stderr: '', stdout: '' });
@@ -504,6 +505,18 @@ describe('WindowInputService.verifyQuestionScreen', () => {
     expect(await verify({ screen: cut })).toBe('screen_unavailable');
   });
 
+  it('is a mismatch, not unreadable, when the picker is read but its options are in another order or another question has the same start', async () => {
+    const reordered = { toolName: 'AskUserQuestion', questions: [{ ...FIXTURE_COLOR_QUESTION.questions[0], options: [...FIXTURE_COLOR_QUESTION.questions[0].options].reverse() }] };
+    expect(await verify({ screen: PICKER, content: reordered })).toBe('question_screen_mismatch');
+    const sameStart = { toolName: 'AskUserQuestion', questions: [{ ...FIXTURE_COLOR_QUESTION.questions[0], question: 'あなたの好きな色はどれですか？（複数）' }] };
+    expect(await verify({ screen: PICKER, content: sameStart })).toBe('question_screen_mismatch');
+  });
+
+  it('is unavailable, not a mismatch, when the screen is a picker whose structure cannot be read (no top rule, a numbering that skips)', async () => {
+    expect(await verify({ screen: PICKER.replace(/─{10,}/g, '') })).toBe('screen_unavailable');
+    expect(await verify({ screen: PICKER.replace('3.\x1b[39m', '4.\x1b[39m') })).toBe('screen_unavailable');
+  });
+
   it('cannot be verified when the screen cannot be read', async () => {
     expect(await verify({ captureCode: 1 })).toBe('screen_unavailable');
   });
@@ -551,6 +564,14 @@ describe('WindowInputService.findQuestionPicker', () => {
     expect(await find({ screen: PICKER }, [OTHER_QUESTION, FIXTURE_COLOR_QUESTION])).toEqual({ kind: 'picker', matchIndex: 1, paneIndex: 0 });
   });
 
+  it('picks up nothing when two candidates read the same as the screen (it is not known which one the picker is)', async () => {
+    expect(await find({ screen: PICKER }, [FIXTURE_COLOR_QUESTION, structuredClone(FIXTURE_COLOR_QUESTION)])).toEqual({ kind: 'absent' });
+  });
+
+  it('picks up nothing when the screen is a picker whose structure cannot be read', async () => {
+    expect(await find({ screen: PICKER.replace('3.\x1b[39m', '4.\x1b[39m') })).toEqual({ kind: 'absent' });
+  });
+
   it('finds none when the picker is of a question that is not a candidate (an abandoned call, another question)', async () => {
     expect(await find({ screen: PICKER }, [OTHER_QUESTION])).toEqual({ kind: 'absent' });
   });
@@ -568,5 +589,38 @@ describe('WindowInputService.findQuestionPicker', () => {
 
   it('reports a window that does not exist', async () => {
     expect(await find({ findById: () => undefined })).toBe('window_not_found');
+  });
+});
+
+describe('WindowInputService.probeQuestionScreen', () => {
+  const PICKER = fs.readFileSync(path.resolve(__dirname, '../../../../shared/src/__fixtures__/claude-2.1.263/blocked-ask-80x24.txt'), 'utf8');
+  const probe = (opts: Parameters<typeof buildDeps>[0] = {}, content = FIXTURE_COLOR_QUESTION) => {
+    const { windowRepo, muxDriverRegistry, serverRepo } = buildDeps(opts);
+    return new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub).probeQuestionScreen(42, content);
+  };
+
+  it('is shown when a pane shows the picker of that question', async () => {
+    expect(await probe({ screen: PICKER })).toBe('shown');
+  });
+
+  it('is gone only when every pane certainly shows no picker (a bare shell, the agent idle)', async () => {
+    expect(await probe({ foreground: 'bash', screen: PICKER })).toBe('gone');
+    expect(await probe({ screen: CLAUDE_SCREEN })).toBe('gone');
+  });
+
+  it('is unknown for another question\'s picker, a picker that cannot be read, an unreadable screen, and a pane that is not known to be Claude', async () => {
+    expect(await probe({ screen: PICKER }, OTHER_QUESTION)).toBe('unknown');
+    expect(await probe({ screen: PICKER.replace('3.\x1b[39m', '4.\x1b[39m') })).toBe('unknown');
+    expect(await probe({ screen: PICKER.replace(/\s+$/, '').split('\n').slice(0, -1).concat('Enter to select · ↑/↓ to navi').join('\n') })).toBe('unknown');
+    expect(await probe({ foreground: 'python', screen: PICKER, findById: () => buildWindow({ workerType: null }) })).toBe('unknown');
+  });
+
+  it('is unknown when one pane is a shell and another cannot be told, and for a window with no panes', async () => {
+    expect(await probe({ screen: PICKER.replace('3.\x1b[39m', '4.\x1b[39m'), listAllPanes: async () => [buildPane(), buildPane({ paneId: '%2', paneIndex: 1 })] })).toBe('unknown');
+    expect(await probe({ listAllPanes: async () => [] })).toBe('unknown');
+  });
+
+  it('reports a window that does not exist', async () => {
+    expect(await probe({ findById: () => undefined })).toBe('window_not_found');
   });
 });

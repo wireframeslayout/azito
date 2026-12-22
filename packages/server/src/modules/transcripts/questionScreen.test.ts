@@ -1,8 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { classifyQuestionScreen, screenShowsQuestion } from './questionScreen';
-import type { InteractionContent } from '../notifications/interactionContent';
+import { classifyQuestionScreen, linesAboveKeyHint } from './questionScreen';
 
 const FIXTURE_DIR = path.resolve(__dirname, '../../../../shared/src/__fixtures__/claude-2.1.263');
 const fixture = (name: string): string => fs.readFileSync(path.join(FIXTURE_DIR, name), 'utf8');
@@ -149,64 +148,21 @@ describe('a picker with a line under its key hint', () => {
   });
 });
 
-describe('screenShowsQuestion', () => {
-  const PICKER = fixture('blocked-ask-80x24.txt');
-  const content = (question: string, labels: string[]): InteractionContent => ({ toolName: 'AskUserQuestion', questions: [{ question, multiSelect: false, options: labels.map((label) => ({ label })) }] });
-  const COLORS = content('あなたの好きな色はどれですか？', ['赤', '青', '緑']);
-
-  it('matches the picker of the real screen (Japanese question and labels)', () => {
-    expect(screenShowsQuestion(PICKER, COLORS)).toBe(true);
+describe('linesAboveKeyHint', () => {
+  it('returns the lines above the key hint of the real screen, hint excluded', () => {
+    const lines = linesAboveKeyHint(fixture('blocked-ask-80x24.txt')) as string[];
+    expect(lines.some((line) => line.includes('Chat about this'))).toBe(true);
+    expect(lines.join('\n')).not.toContain('Enter to select');
   });
 
-  it('does not match another question, though its labels occur in the text above the picker (the user\'s own prompt names 赤 青 緑)', () => {
-    expect(screenShowsQuestion(PICKER, content('どのくらいの量にしますか？', ['赤', '青', '緑']))).toBe(false);
+  it('takes a hint wrapped over several lines as one hint', () => {
+    const lines = linesAboveKeyHint(withWrappedHint(fixture('blocked-ask-80x24.txt'), 20)) as string[];
+    expect(lines.join('\n')).not.toMatch(/navigate|cancel/);
+    expect(lines.some((line) => line.includes('Chat about this'))).toBe(true);
   });
 
-  it('does not match when the question is the same but an option is not on the screen', () => {
-    expect(screenShowsQuestion(PICKER, content('あなたの好きな色はどれですか？', ['赤', '青', '黄']))).toBe(false);
-  });
-
-  it('does not match a question that only shares a label', () => {
-    expect(screenShowsQuestion(PICKER, content('どちらを使いますか？', ['赤', 'たまご']))).toBe(false);
-  });
-
-  it('matches when the screen wraps the question inside a Japanese sentence and splits a long label over lines', () => {
-    const rule = '─'.repeat(40);
-    const screen = [
-      'ユーザーの前の発言', rule, ' ☐ 方式', '',
-      'データの保存先をどのように決め', 'るか、方針を教えてください。', '',
-      '❯ 1. 既存のデータベースに保存す', '     るテーブルを追加する',
-      '  2. 新しいファイルとして保存する',
-      '  3. Type something.', rule, '  4. Chat about this', '',
-      'Enter to select · ↑/↓ to navigate · Esc to cancel',
-    ].join('\n');
-    const long = content('データの保存先をどのように決めるか、方針を教えてください。', ['既存のデータベースに保存するテーブルを追加する', '新しいファイルとして保存する']);
-    expect(screenShowsQuestion(screen, long)).toBe(true);
-  });
-
-  it('matches through markdown marks in the question and labels, and a cut-off tail of a long question', () => {
-    const rule = '─'.repeat(40);
-    const screen = [rule, ' ☐ Mode', '', 'Which `strategy` should the **importer** use for the large…', '', '❯ 1. Stream it', '  2. Batch (fast)', rule, '  4. Chat about this', '', 'Enter to select · ↑/↓ to navigate · Esc to cancel'].join('\n');
-    const q = content('Which `strategy` should the **importer** use for the large files, given the memory limit and the deadline?', ['Stream it', 'Batch (fast)']);
-    expect(screenShowsQuestion(screen, q)).toBe(true);
-  });
-
-  it('reads only the picker, not a same-looking picker left in the scrollback above it', () => {
-    const rule = '─'.repeat(40);
-    const old = [rule, ' ☐ 色', '', 'どれを選びますか？', '', '❯ 1. 赤', '  2. 青', rule, '  3. Chat about this', '', 'Enter to select · ↑/↓ to navigate · Esc to cancel'];
-    const current = [rule, ' ☐ 量', '', '何個にしますか？', '', '❯ 1. 一つ', '  2. 二つ', rule, '  3. Chat about this', '', 'Enter to select · ↑/↓ to navigate · Esc to cancel'];
-    const screen = [...old, '', ...current].join('\n');
-    expect(screenShowsQuestion(screen, content('どれを選びますか？', ['赤', '青']))).toBe(false);
-    expect(screenShowsQuestion(screen, content('何個にしますか？', ['一つ', '二つ']))).toBe(true);
-  });
-
-  it('cannot tell by a label or a question with no letters or digits, so it does not match', () => {
-    expect(screenShowsQuestion(PICKER, content('あなたの好きな色はどれですか？', ['赤', '👍']))).toBe(false);
-    expect(screenShowsQuestion(PICKER, content('？？？', ['赤']))).toBe(false);
-  });
-
-  it('is case-insensitive and ignores ANSI colors', () => {
-    const screen = '\x1b[1mPick A Mode\x1b[0m\n❯ 1. FAST\n  2. Slow\n';
-    expect(screenShowsQuestion(screen, content('pick a mode', ['fast', 'slow']))).toBe(true);
+  it('is null when the screen does not end with the whole hint', () => {
+    expect(linesAboveKeyHint('hello\nEnter to select · ↑/↓ to navigate · Esc to cancel\nuser@host:~$')).toBeNull();
+    expect(linesAboveKeyHint(fixture('idle-80x24.txt'))).toBeNull();
   });
 });

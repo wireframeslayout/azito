@@ -1,5 +1,6 @@
 import type { FastifyPluginCallback } from 'fastify';
 import type { TranscriptReader } from '../modules/transcripts/sources/TranscriptSource';
+import { toolUseIdSchema } from '../modules/notifications/interactionContent';
 import {
   AGENT_LIST_MAX_LIMIT,
   AGENT_SESSION_NOT_FOUND,
@@ -116,11 +117,14 @@ const transcriptRoutes: FastifyPluginCallback<AgentTranscriptRoutesOptions> = (f
     },
   );
 
-  fastify.get<{ Params: { agent: string; id: string } }>(`${prefix}/:id/tail`, async (request, reply) => {
+  fastify.get<{ Params: { agent: string; id: string }; Querystring: { held?: string } }>(`${prefix}/:id/tail`, async (request, reply) => {
     const reader = findReader(request.params.agent);
     if (!reader) return reply.status(404).send({ error: 'unknown_agent' });
+    // `held`: the AskUserQuestion call the hub holds a question for; its state is reported apart from the lists' caps.
+    const held = request.query.held;
+    if (held !== undefined && !toolUseIdSchema.safeParse(held).success) return reply.status(400).send({ error: 'invalid_held' });
     if (!reader.getSessionCwd(request.params.id)) return reply.status(404).send({ error: AGENT_SESSION_NOT_FOUND });
-    return reader.getSessionTailState(request.params.id);
+    return reader.getSessionTailState(request.params.id, held);
   });
 
   fastify.get<{ Params: { agent: string; id: string } }>(`${prefix}/:id/subagents`, async (request, reply) => {

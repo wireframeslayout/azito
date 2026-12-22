@@ -1076,7 +1076,7 @@ export class ClaudeTranscriptSource implements TranscriptReader {
    * 実セッションの末尾は attachment 等の大型 housekeeping レコードで埋まることが常態のため、
    * 単発の 16KB 窓では 'unknown' に落ちる（詳細は scanSessionTailState のコメント参照）。
    */
-  async getSessionTailState(sessionId: string): Promise<SessionTailState> {
+  async getSessionTailState(sessionId: string, heldToolUseId?: string): Promise<SessionTailState> {
     const file = this.findSessionFile(sessionId);
     if (!file) return { state: 'unknown', lastEntryTimestampMs: null };
 
@@ -1090,7 +1090,7 @@ export class ClaudeTranscriptSource implements TranscriptReader {
         // keepAskUserQuestionBlocks: 未回答の AskUserQuestion を除去すると直前の text が末尾とみなされ
         // terminal_final になり質問カードが出ないため、tool_use を残して in_progress と分類させる。
         const parseLine = buildParseLine(this.getAskUserQuestionCache(sessionId), { keepAskUserQuestionBlocks: true, keepSubagentHandBack: true });
-        return { ...scanSessionTailState(fd, size, parseLine), askUserQuestions: readAskUserQuestionTail(fd, size) };
+        return { ...scanSessionTailState(fd, size, parseLine), askUserQuestions: readAskUserQuestionTail(fd, size, heldToolUseId) };
       } finally {
         fs.closeSync(fd);
       }

@@ -1,5 +1,4 @@
 import { classifyScreen, splitPromptBox } from '@azito/shared';
-import type { InteractionContent } from '../notifications/interactionContent';
 
 /** The picker's key hint is the last thing it draws; only the last few lines are read so a picker left in the scrollback does not count. */
 const HINT_LOOKBACK_LINES = 3;
@@ -106,41 +105,18 @@ export function classifyQuestionScreen(output: string): PickerVerdict {
   return state === 'idle' || state === 'working' ? 'not_picker' : 'unknown';
 }
 
-/** How much of the question's text (letters and digits only) has to show on the screen. The whole text is not asked for: a long question can be cut or re-flowed. */
-const QUESTION_PREFIX_CHARS = 20;
-
-/** A rule the picker draws above itself and above its last rows; the lines after the second one from the bottom are the picker. */
-const RULE_LINE_RE = /^\s*─{10,}\s*$/;
-
-/** The picker's own lines when two rules are found (a picker left in the scrollback above is not read), otherwise the last lines. */
-const FALLBACK_PICKER_LINES = 40;
-
-/** Letters and digits only, lower-cased: line wraps (also inside a Japanese sentence), markdown marks, quotes, box characters and ellipses do not matter. */
-function lettersAndDigits(text: string): string {
-  return text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-}
-
-function pickerRegion(lines: string[]): string[] {
-  const rules = lines.flatMap((line, index) => (RULE_LINE_RE.test(line) ? [index] : []));
-  return rules.length >= 2 ? lines.slice(rules[rules.length - 2]) : lines.slice(-FALLBACK_PICKER_LINES);
-}
-
 /**
- * Whether the picker on `screen` shows the question `content` describes (its first question, the one the picker opens on): the start of
- * the question's text and every option's label are on the screen, compared as letters and digits so a wrap, a mark or a cut-off tail
- * does not matter. Only the picker's own lines are read. A question or a label with no letters or digits cannot be told by, so it does
- * not match. The caller has already judged the screen a picker (`classifyQuestionScreen`); this says which one, so a number is never
- * sent to another question's picker.
+ * The screen's lines above the key hint that ends it (blank lines kept, the hint's own lines left out), or null when the screen does not
+ * end with the whole hint. The hint is the shortest run of the last non-blank lines that reads as the whole hint once wraps are folded, so
+ * a picker's own text is never taken for part of it.
  */
-export function screenShowsQuestion(screen: string, content: InteractionContent): boolean {
-  const [question] = content.questions;
-  if (!question) return false;
-  const lines = stripAnsi(screen).split('\n').map((line) => line.replace(/\s+$/, ''));
-  const shown = lettersAndDigits(pickerRegion(lines).join('\n'));
-  const prefix = [...lettersAndDigits(question.question)].slice(0, QUESTION_PREFIX_CHARS).join('');
-  if (prefix === '' || !shown.includes(prefix)) return false;
-  return question.options.every((option) => {
-    const label = lettersAndDigits(option.label);
-    return label !== '' && shown.includes(label);
-  });
+export function linesAboveKeyHint(output: string): string[] | null {
+  const lines = stripAnsi(output).split('\n').map((line) => line.replace(/\s+$/, ''));
+  const filledIndexes = lines.flatMap((line, index) => (line.trim() === '' ? [] : [index]));
+  for (let count = 1; count <= WRAPPED_HINT_LOOKBACK_LINES && count <= filledIndexes.length; count += 1) {
+    const hintLines = filledIndexes.slice(-count).map((index) => lines[index]);
+    const text = flatten(hintLines);
+    if (hasFullHint(text)) return endsWithFullHint(text) ? lines.slice(0, filledIndexes[filledIndexes.length - count]) : null;
+  }
+  return null;
 }

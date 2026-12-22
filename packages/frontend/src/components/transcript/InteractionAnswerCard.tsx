@@ -25,6 +25,7 @@ const FAILURE_MESSAGE_KEYS: Record<AnswerFailure, string> = {
   stale: 'conversation.pendingQuestion.failedStale',
   screenGone: 'conversation.pendingQuestion.failedScreenGone',
   screenUnreadable: 'conversation.pendingQuestion.failedScreenUnreadable',
+  screenMismatch: 'conversation.pendingQuestion.failedScreenMismatch',
   request: 'conversation.pendingQuestion.failedRequest',
 };
 
@@ -36,7 +37,7 @@ const FAILURE_MESSAGE_KEYS: Record<AnswerFailure, string> = {
  * 送ったあとは「送信しました」を示し、一定時間（ANSWER_CONFIRM_TIMEOUT_MS）たってもカードが外れない
  * （= 端末の画面が進んだ証拠が会話の記録に現れない）ときは、成功のままにせず「確認できない」と伝えて
  * 端末へ誘導する。失敗（質問が既に閉じていた、端末が質問の画面でなかった、通信エラーなど）は理由つきで示し、再送は
- * させない（二重に数字を送ると次の入力欄へ混入する）。ただし画面を読めず何も送っていないと確かな失敗だけは、
+ * させない（二重に数字を送ると次の入力欄へ混入する）。ただし画面を読めない・別の質問が出ていて何も送っていないと確かな失敗だけは、
  * 選び直して再送できる（canRetryAnswer）。「送信」は押したあとも aria-disabled で押せなくするだけで、キーボードの
  * フォーカスを失わない。決着した対話の正典はトランスクリプト側の interaction
  * エントリで、取り込まれた時点でこのカードごと消える。

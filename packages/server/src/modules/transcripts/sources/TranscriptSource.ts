@@ -226,7 +226,7 @@ export interface TranscriptReader {
    * working と誤判定してしまう。呼び出し元は再新性の一次根拠として mtime ではなく
    * lastEntryTimestampMs を使うこと（null の場合のみ mtime にフォールバックする）。
    */
-  getSessionTailState(sessionId: string): Promise<SessionTailState>;
+  getSessionTailState(sessionId: string, heldToolUseId?: string): Promise<SessionTailState>;
 }
 
 export type TailState = 'in_progress' | 'terminal_interrupted' | 'terminal_local' | 'terminal_final' | 'unknown';
@@ -236,6 +236,9 @@ export const MAX_ANSWERED_IDS = 512;
 /** `AskUserQuestionTail.unanswered` の上限（新しい方を残す）。 */
 export const MAX_UNANSWERED_CALLS = 16;
 
+/** 注目した質問（呼び出し元が渡した tool_use ID）が窓の中でどう見えたか。`unknown`: 呼び出しも結果も窓の中に無い（窓より古い、または別の会話）。 */
+export type HeldQuestionState = 'answered' | 'unanswered' | 'unknown';
+
 /**
  * 会話ファイル末尾（生の行）にある AskUserQuestion の呼び出し（メインの会話の行だけ。サブエージェントの行は除く）。質問の識別子は
  * Claude Code の tool_use ID で、tool_use に付き、回答の tool_result が同じ ID（tool_use_id）を持つ。Claude のみ。窓より古い呼び出しは、
@@ -244,8 +247,15 @@ export const MAX_UNANSWERED_CALLS = 16;
 export interface AskUserQuestionTail {
   /** 窓の中で見た tool_result の tool_use_id（どのツールのものも含む。呼び出しの行が窓の外でも回答の行だけで分かるようにするため）。新しい方から上限まで。 */
   answeredIds: string[];
-  /** tool_result が窓の中に無い AskUserQuestion の呼び出し。実行の順（先頭が先に実行され、いま答えを待っているもの）。放棄された呼び出しも含みうる。入力は生の tool_input。 */
-  unanswered: Array<{ toolUseId: string; input: unknown }>;
+  /**
+   * tool_result が窓の中に無い AskUserQuestion の呼び出し。実行の順（先頭が先に実行され、いま答えを待っているもの）。放棄された呼び出しも含みうる。
+   * 入力は生の tool_input。null: 開いている呼び出しを伝えない古いエージェント（`answeredIds` だけが使える）。
+   */
+  unanswered: Array<{ toolUseId: string; input: unknown }> | null;
+  /** `answeredIds` か `unanswered` が上限（MAX_*）で打ち切られた。打ち切られた一覧に無いことは、質問が終わった証拠にならない。 */
+  truncated: boolean;
+  /** 読み取りの際に渡された質問の ID についての、上限と無関係な状態。ID を渡さなかった、または渡しても伝えない古いエージェントでは無い。 */
+  held?: HeldQuestionState;
 }
 
 export interface SessionTailState {
@@ -273,5 +283,5 @@ export interface TranscriptSource {
   sessionExists?(sessionId: string): Promise<boolean>;
   getSessionMtimeMs(sessionId: string): Promise<number | null>;
   getSessionCreatedMs(sessionId: string): Promise<number | null>;
-  getSessionTailState(sessionId: string): Promise<SessionTailState>;
+  getSessionTailState(sessionId: string, heldToolUseId?: string): Promise<SessionTailState>;
 }
