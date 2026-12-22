@@ -44,11 +44,7 @@
     "loadError": "Failed to load file. It may require re-authentication."
   },
   "storage": {
-    "uploadFile": "Upload file",
-    "download": "Download",
-    "copyUrl": "Copy API URL",
-    "copiedUrl": "API URL copied (for agents — requires an auth token)",
-    "dropToUpload": "Drop to upload"
+    "copiedUrl": "API URL copied (for agents — requires an auth token)"
   },
   "search": {
     "placeholder": "Search file names and content…",
@@ -98,7 +94,19 @@
     "pathCopied": "Path copied"
   },
   "editor": {
-    "languages": {"markdown": "Markdown", "typescript": "TypeScript", "javascript": "JavaScript", "json": "JSON", "css": "CSS", "html": "HTML", "python": "Python", "shell": "Shell", "yaml": "YAML", "sql": "SQL", "toml": "TOML"},
+    "languages": {
+      "markdown": "Markdown",
+      "typescript": "TypeScript",
+      "javascript": "JavaScript",
+      "json": "JSON",
+      "css": "CSS",
+      "html": "HTML",
+      "python": "Python",
+      "shell": "Shell",
+      "yaml": "YAML",
+      "sql": "SQL",
+      "toml": "TOML"
+    },
     "viewMode": "Markdown view mode",
     "saving": "Saving…",
     "save": "Save",

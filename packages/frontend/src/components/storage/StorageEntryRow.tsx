@@ -1,65 +1,74 @@
-import { useLongPress, longPressStyle } from '../../hooks/useLongPress';
+import type { HTMLAttributes, MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useBlobUrl } from '../../hooks/useBlobUrl';
-import { formatSize } from '../../utils/formatSize';
+import { longPressStyle } from '../../hooks/useLongPress';
+import { formatSizeCompact } from '../../utils/formatSize';
 import { formatRelativeTime } from '../../utils/time';
 import { fileIconFor } from '../files/fileIconFor';
-import { Icon } from '../ui/Icon';
-import { IconButton } from '../ui';
 import type { FileEntry } from '../files/backend/FilesBackend';
+import { Icon } from '../ui/Icon';
+import { describeEntry, entryTooltip } from './entryText';
+import { isImageName } from './storageFiles';
 
-const IMAGE_NAME = /\.(jpe?g|png|gif|webp|svg|bmp|ico)$/i;
-const THUMBNAIL_SIZE = 'var(--space-6)';
-
-function StorageThumbnail({ path }: { path: string }) {
-  const { url } = useBlobUrl(path);
-  return url
-    ? <img src={url} alt="" style={{ width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE, objectFit: 'cover', borderRadius: 'var(--radius-sm)', flexShrink: 0 }} />
-    : <Icon name="image" size={16} />;
-}
-
-interface StorageEntryRowProps {
+export interface StorageEntryRowProps {
   entry: FileEntry;
+  /** Where an image's thumbnail is read from. */
   rawPath: string;
   isSelected: boolean;
-  isActive: boolean;
+  /** Its tab is the one on screen. */
+  isOpen: boolean;
+  /** Holds the list's one tab stop. */
+  isTabStop: boolean;
+  /** The phone's select mode: every row shows its checkbox beside the icon, and a tap selects. */
+  isSelecting: boolean;
+  isDropTarget: boolean;
+  isDragged: boolean;
+  /** Shows when it was updated instead of its size. */
+  showDate: boolean;
   mobile: boolean;
-  selectionMode: boolean;
-  onToggle: () => void;
-  onRangeSelect: () => void;
-  onOpen: () => void;
-  onDownload: () => void;
-  onCopyUrl: () => void;
+  onPress: (event: MouseEvent) => void;
+  onToggle: (withShift: boolean) => void;
+  onMenu: (x: number, y: number, anchor?: HTMLElement) => void;
+  onFocus: () => void;
+  /** Drag and long-press handlers. */
+  gestures: HTMLAttributes<HTMLDivElement>;
 }
 
-export function StorageEntryRow({ entry, rawPath, isSelected, isActive, mobile, selectionMode, onToggle, onRangeSelect, onOpen, onDownload, onCopyUrl }: StorageEntryRowProps) {
-  const { t } = useTranslation('storage');
-  const { t: filesT } = useTranslation('files');
-  const bindLongPress = useLongPress();
-  const fileIcon = fileIconFor(entry.name);
-  const touchSize = mobile ? 'calc(var(--space-6) + var(--space-5))' : undefined;
-  const meta = entry.type === 'file'
-    ? [entry.size !== undefined ? formatSize(entry.size) : null, entry.lastModified ? formatRelativeTime(entry.lastModified) : null].filter(Boolean).join(' · ')
-    : '';
-  return <div className={`row-hover${isSelected || isActive ? ' row-selected' : ''}`}
-    style={{ display: 'flex', alignItems: 'center', minHeight: 'calc(var(--space-6) + var(--space-5))', gap: 'var(--space-2)', padding: '0 var(--space-2)', minWidth: 0 }}>
-    <label style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: touchSize, minHeight: touchSize }}><input type="checkbox" aria-label={t('list.select', { name: entry.name })} checked={isSelected} onChange={onToggle} /></label>
-    {entry.type === 'directory' ? <Icon name="files" size={16} /> : IMAGE_NAME.test(entry.name) ? <StorageThumbnail path={rawPath} /> : <Icon name={fileIcon.icon} size={16} style={{ color: fileIcon.color }} />}
-    <button type="button" className="icon-btn"
-      {...bindLongPress(onToggle)}
-      style={{ ...longPressStyle, flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', background: 'none', border: 'none', padding: 'var(--space-1) 0', color: 'var(--text)', cursor: 'pointer', textAlign: 'left' }}
-      onClick={(event) => {
-        if (mobile && selectionMode) onToggle();
-        else if (event.shiftKey) onRangeSelect();
-        else if (event.ctrlKey || event.metaKey) onToggle();
-        else onOpen();
-      }}>
-      <span style={{ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 'var(--font-sm)' }}>{entry.name}</span>
-      {meta && <span style={{ fontSize: 'var(--font-2xs)', color: 'var(--text-dim)' }}>{meta}</span>}
-    </button>
-    {entry.type === 'file' && <>
-      <IconButton size="sm" style={{ minWidth: touchSize, minHeight: touchSize }} type="button" aria-label={filesT('storage.download')} title={filesT('storage.download')} onClick={onDownload}><Icon name="download" size={16} /></IconButton>
-      <IconButton size="sm" style={{ minWidth: touchSize, minHeight: touchSize }} type="button" aria-label={filesT('storage.copyUrl')} title={filesT('storage.copyUrl')} onClick={onCopyUrl}><Icon name="external-link" size={16} /></IconButton>
-    </>}
-  </div>;
+export function StorageEntryRow({ entry, rawPath, isSelected, isOpen, isTabStop, isSelecting, isDropTarget, isDragged, showDate, mobile, onPress, onToggle, onMenu, onFocus, gestures }: StorageEntryRowProps) {
+  const { t, i18n } = useTranslation('storage');
+  const tail = showDate ? (entry.lastModified ? formatRelativeTime(entry.lastModified) : '') : (entry.size === undefined ? '' : formatSizeCompact(entry.size));
+  const className = ['storage-row row-hover', isSelected && 'row-selected', isOpen && 'is-open', isSelecting && 'is-selecting', isDropTarget && 'is-drop-target', isDragged && 'is-dragged'].filter(Boolean).join(' ');
+  return (
+    <div {...gestures} role="row" aria-selected={isSelected} aria-current={isOpen || undefined} aria-label={describeEntry(entry, t)} title={mobile ? undefined : entryTooltip(entry, t, i18n.language)}
+      data-path={entry.path} tabIndex={isTabStop ? 0 : -1} className={className} style={longPressStyle}
+      onFocus={onFocus} onClick={onPress}
+      onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); onMenu(event.clientX, event.clientY); }}>
+      <span role="gridcell" className="storage-row-lead">
+        {(!mobile || isSelecting) && <input type="checkbox" className="check-box storage-row-check" tabIndex={-1} checked={isSelected} aria-label={t('list.select', { name: entry.name })}
+          onClick={(event) => event.stopPropagation()} onChange={(event) => onToggle((event.nativeEvent as globalThis.MouseEvent).shiftKey === true)} />}
+        <span className="storage-row-icon"><EntryIcon entry={entry} rawPath={rawPath} /></span>
+      </span>
+      <span role="gridcell" className="storage-row-name">{entry.name}</span>
+      <span role="gridcell" className="storage-row-tail">
+        <span className="storage-row-meta">{tail}</span>
+        {!isSelecting && <button type="button" tabIndex={-1} className="icon-btn storage-row-more" aria-label={t('menu.for', { name: entry.name })} aria-haspopup="menu"
+          onClick={(event) => { event.stopPropagation(); const rect = event.currentTarget.getBoundingClientRect(); onMenu(rect.left, rect.bottom, event.currentTarget); }}>
+          <Icon name="more" size={16} />
+        </button>}
+      </span>
+    </div>
+  );
+}
+
+export function EntryIcon({ entry, rawPath }: { entry: FileEntry; rawPath: string }) {
+  if (entry.type === 'directory') return <Icon name="files" size={16} style={{ color: 'var(--accent)' }} />;
+  if (isImageName(entry.name)) return <Thumbnail rawPath={rawPath} name={entry.name} />;
+  const { icon, color } = fileIconFor(entry.name);
+  return <Icon name={icon} size={16} style={{ color }} />;
+}
+
+function Thumbnail({ rawPath, name }: { rawPath: string; name: string }) {
+  const { url } = useBlobUrl(rawPath);
+  const { icon, color } = fileIconFor(name);
+  return url ? <img src={url} alt="" draggable={false} className="storage-row-thumbnail" /> : <Icon name={icon} size={16} style={{ color }} />;
 }

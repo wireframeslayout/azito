@@ -3,7 +3,7 @@ import { apiWithStatus } from '../../api/client';
 import { canCreateBucket } from './bucketAction';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { Button } from '../ui';
+import { Button, CompactState } from '../ui';
 import { paths } from '../../paths';
 
 interface Props { projectId: number; reason: string; onRetry: () => void; }
@@ -21,14 +21,13 @@ export function StorageUnreachable({ projectId, reason, onRetry }: Props) {
       onRetry();
     } catch { setError(true); } finally { setBusy(false); }
   };
-  return <div style={{ padding: 'var(--space-4)', display: 'grid', gap: 'var(--space-3)' }} role="status">
-    <h2 style={{ fontSize: 'var(--font-md)' }}>{t('unreachable.title')}</h2>
-    <p style={{ color: 'var(--text-dim)', fontSize: 'var(--font-sm)', overflowWrap: 'anywhere' }}>{t(`unreachable.reasons.${reason}`, { defaultValue: t('unreachable.reasons.unknown') })}</p>
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
-      {canCreateBucket(reason) && <Button onClick={() => void createBucket()} disabled={busy}>{busy ? t('unreachable.creatingBucket') : t('unreachable.createBucket')}</Button>}
-      <Button onClick={onRetry} disabled={busy}>{t('retry')}</Button>
-      <Button onClick={() => navigate(paths.settings('storage'))}>{t('openSettings')}</Button>
-    </div>
-    {error && <p role="alert" style={{ color: 'var(--danger)' }}>{t('unreachable.createBucketError')}</p>}
+  return <div role="status">
+    <CompactState icon="warning" tone="warning" title={t('unreachable.title')} description={t(`unreachable.reasons.${reason}`, { defaultValue: t('unreachable.reasons.unknown') })}
+      action={<>
+        {canCreateBucket(reason) && <Button size="sm" variant="primary" onClick={() => void createBucket()} disabled={busy}>{busy ? t('unreachable.creatingBucket') : t('unreachable.createBucket')}</Button>}
+        <Button size="sm" variant={canCreateBucket(reason) ? 'default' : 'primary'} onClick={onRetry} disabled={busy}>{t('unreachable.retry')}</Button>
+        <Button size="sm" onClick={() => navigate(paths.settings('storage'))}>{t('unreachable.settings')}</Button>
+      </>} />
+    {error && <p role="alert" className="storage-message is-error">{t('unreachable.createBucketError')}</p>}
   </div>;
 }

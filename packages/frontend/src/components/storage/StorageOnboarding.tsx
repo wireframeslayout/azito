@@ -38,13 +38,13 @@ export function StorageOnboarding({ onboarding, onConfigured, onLater }: Props) 
   const text = getOnboardingText(onboarding, t);
   return <div style={{ padding: 'var(--space-4)', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 'var(--space-3)', minWidth: 0, overflowY: 'auto', overflowWrap: 'anywhere' }}>
     <div style={{ display: 'grid', gap: 'var(--space-1)' }}>
-      <h2 style={{ fontSize: 'var(--font-md)' }}>{text.heading}</h2>
+      <h3 style={{ fontSize: 'var(--font-lg)' }}>{text.heading}</h3>
       <p style={{ color: 'var(--text-dim)', fontSize: 'var(--font-sm)' }}>{text.body}</p>
     </div>
-    <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+    <ul className="storage-options">
       {onboarding.options.map((option) => {
         const { title, description } = getOptionText(onboarding, option, t);
-        return <ListRow key={option.id} icon={<Icon name={option.kind === 'local-minio' ? 'servers' : option.kind === 'link' ? 'link' : 'storage'} />}
+        return <ListRow key={option.id} iconTone={option.kind === 'connect-s3' || option.kind === 'managed' ? 'accent' : 'plain'} icon={<Icon name={option.kind === 'local-minio' ? 'servers' : option.kind === 'link' ? 'link' : 'storage'} />}
           title={<span style={wrappedTextStyle}>{title}</span>} description={description ? <span style={wrappedTextStyle}>{description}</span> : undefined} showChevron href={option.kind === 'link' ? option.href : undefined}
           onClick={option.kind === 'link' ? undefined : () => void select(option)} disabled={saving} />;
       })}
@@ -56,7 +56,7 @@ export function StorageOnboarding({ onboarding, onConfigured, onLater }: Props) 
     </div>}
     {saving && <p role="status">{t('saving')}</p>}
     {error && <p role="alert" style={{ color: 'var(--danger)' }}>{t('saveError')}</p>}
-    <p style={{ color: 'var(--text-dim)', fontSize: 'var(--font-xs)' }}>{t('onboarding.later')}</p>
+    <p style={{ color: 'var(--text-dim)', fontSize: 'var(--font-sm)' }}>{t('onboarding.later')}</p>
     {onboarding.dismissible && <Button variant="ghost" onClick={onLater}>{t('onboarding.configureLater')}</Button>}
   </div>;
 }

@@ -26,7 +26,8 @@ export function useStorageEntries(backend: StorageFilesBackend, path: string) {
     const generation = ++request.current.generation;
     request.current.pending = true;
     request.current.cursor = null;
-    setState(initialState(key));
+    // Reading the same folder again keeps its rows until the answer is here, so the list does not blink.
+    setState((previous) => previous.key === key && previous.entries.length ? { ...previous, loadingMore: false, error: null } : initialState(key));
     try {
       const page = await backend.listPage(path, null);
       if (request.current.generation !== generation || request.current.key !== key) return;
@@ -35,7 +36,7 @@ export function useStorageEntries(backend: StorageFilesBackend, path: string) {
       return page.entries;
     } catch (error) {
       if (request.current.generation !== generation || request.current.key !== key) return;
-      setState({ ...initialState(key), loading: false, error: error instanceof Error ? error.message : 'Failed to load directory' });
+      setState((previous) => ({ ...(previous.key === key ? previous : initialState(key)), nextCursor: null, loading: false, error: error instanceof Error ? error.message : 'Failed to load directory' }));
     } finally {
       if (request.current.generation === generation && request.current.key === key) request.current.pending = false;
     }

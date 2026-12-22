@@ -24,7 +24,8 @@ export class StorageApiError extends Error {
 }
 
 export interface StoragePage { entries: FileEntry[]; nextCursor: string | null }
-export interface StorageStat { count: number; totalSize: number }
+/** `truncated`: counting stopped at the server's limit, so the numbers are "at least". */
+export interface StorageStat { count: number; totalSize: number; truncated: boolean }
 
 export class StorageFilesBackend implements FilesBackend {
   constructor(private readonly projectId: number) {}
@@ -60,7 +61,7 @@ export class StorageFilesBackend implements FilesBackend {
   async stat(prefix: string): Promise<StorageStat> {
     const { status, body } = await apiWithStatus<StorageStat & StorageResponse>(`${this.root}/stat?${new URLSearchParams({ prefix })}`);
     if (status >= 400 || body.error) throw new Error(body.error || 'Failed to inspect folder');
-    return { count: body.count, totalSize: body.totalSize };
+    return { count: body.count, totalSize: body.totalSize, truncated: body.truncated };
   }
   private selection(entries: FileEntry[]): { keys: string[]; prefixes: string[] } {
     return { keys: entries.filter((entry) => entry.type === 'file').map((entry) => this.key(entry.path)), prefixes: entries.filter((entry) => entry.type === 'directory').map((entry) => entry.path) };
