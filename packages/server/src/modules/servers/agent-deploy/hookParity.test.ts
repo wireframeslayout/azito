@@ -1,4 +1,4 @@
-import { execFile } from 'child_process';
+import { execFile, execFileSync } from 'child_process';
 import fs from 'fs';
 import http from 'http';
 import os from 'os';
@@ -200,9 +200,59 @@ describeOnPosix('azito-hook.mjs sends what the bash hooks send', () => {
     await expectSame({ hook: 'question', stdin: JSON.stringify({ tool_name: 'Bash' }), env: { ...fullEnv(), TMUX_PANE: '%3' }, expectNone: true });
   });
 
-  it('question: a card over 32 KB is dropped and the plain open event is sent', async () => {
-    const [req] = await expectSame({ hook: 'question', stdin: question({ question: 'x'.repeat(40000), options: [] }), env: { ...fullEnv(), MISAO_PANE_ID: MISAO_PANE } });
-    expect(JSON.parse(req.body)).toEqual({ serverName: 'srv one', misaoPaneId: MISAO_PANE, event: 'open' });
+  it('question: 4 questions, multi select, many options and a preview flag go through whole', async () => {
+    const questions = Array.from({ length: 4 }, (_, i) => ({
+      question: `質問${i}`, header: `H${i}`, multiSelect: i % 2 === 1,
+      options: Array.from({ length: 12 }, (_, j) => ({ label: `L${i}-${j}`, ...(j === 0 ? { description: `d"${j}"` } : {}), ...(i === 0 && j === 1 ? { preview: '<pre>x</pre>' } : {}) })),
+    }));
+    const [req] = await expectSame({
+      hook: 'question',
+      stdin: JSON.stringify({ tool_name: 'AskUserQuestion', tool_input: { questions } }),
+      env: { ...fullEnv(), MISAO_PANE_ID: MISAO_PANE },
+    });
+    const sent = JSON.parse(req.body).content.questions;
+    expect(sent).toHaveLength(4);
+    expect(sent.map((q: { multiSelect: boolean }) => q.multiSelect)).toEqual([false, true, false, true]);
+    expect(sent[0].options).toHaveLength(12);
+    expect(sent[0].options[1]).toEqual({ label: 'L0-1', hasPreview: true });
+    expect(sent[0].options[0]).toEqual({ label: 'L0-0', description: 'd"0"', hasPreview: false });
+    expect(JSON.parse(req.body)).not.toHaveProperty('contentDropped');
+  });
+
+  it('question: a card over the hook limit is reported as too_large, not sent and not silent', async () => {
+    const [req] = await expectSame({ hook: 'question', stdin: question({ question: 'x'.repeat(300000), options: [] }), env: { ...fullEnv(), MISAO_PANE_ID: MISAO_PANE } });
+    expect(JSON.parse(req.body)).toEqual({ serverName: 'srv one', misaoPaneId: MISAO_PANE, event: 'open', contentDropped: 'too_large' });
+  }, 15_000);
+
+  it('question: a tool input that is not the AskUserQuestion shape is reported as invalid_shape', async () => {
+    const env = { ...fullEnv(), TMUX_PANE: '%3' };
+    for (const stdin of [
+      JSON.stringify({ tool_name: 'AskUserQuestion', tool_input: {} }),
+      JSON.stringify({ tool_name: 'AskUserQuestion', tool_input: { questions: [] } }),
+      JSON.stringify({ tool_name: 'AskUserQuestion', tool_input: { questions: 'nope' } }),
+      '{"tool_name":"AskUserQuestion", broken',
+    ]) {
+      const [req] = await expectSame({ hook: 'question', stdin, env });
+      expect(JSON.parse(req.body)).toMatchObject({ event: 'open', contentDropped: 'invalid_shape' });
+      expect(JSON.parse(req.body)).not.toHaveProperty('content');
+    }
+  }, 30_000);
+
+  it('question: the POSIX hook without node reports no_node and still sends the open event', async () => {
+    const noNodeBin = path.join(home, 'no-node-bin');
+    fs.mkdirSync(noNodeBin);
+    for (const tool of ['bash', 'curl', 'grep', 'head', 'sed', 'cat']) {
+      const found = execFileSync('sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).trim();
+      fs.symlinkSync(found, path.join(noNodeBin, tool));
+    }
+    fs.copyFileSync(path.join(binDir, 'tmux'), path.join(noNodeBin, 'tmux'));
+    fs.chmodSync(path.join(noNodeBin, 'tmux'), 0o755);
+    received = [];
+    await run(path.join(noNodeBin, 'bash'), [path.join(HOOKS_DIR, 'azito-question.sh')], question({ question: 'q', options: [{ label: 'a' }] }),
+      { PATH: noNodeBin, HOME: home, ...fullEnv(), MISAO_PANE_ID: MISAO_PANE });
+    await waitForRequest(false);
+    expect(received).toHaveLength(1);
+    expect(JSON.parse(received[0].body)).toEqual({ serverName: 'srv one', misaoPaneId: MISAO_PANE, event: 'open', contentDropped: 'no_node' });
   });
 
   it('notify (Stop) posts agent-done with the env file values', async () => {

@@ -7,7 +7,7 @@
 #
 # Why this event: PermissionRequest fires the instant AskUserQuestion opens its picker (it
 # fires even under bypassPermissions) and its stdin payload carries the complete `tool_input`
-# (`questions: [{question, header, multiSelect, options: [{label, description}]}]`). The
+# (`questions: [{question, header, multiSelect, options: [{label, description, preview}]}]`, 1-4 questions). The
 # Notification hook, by contrast, only reports *that* input is being waited on and only about
 # a minute later. Both signals open the same pending state; InteractionMonitor keeps whichever
 # one carried content, regardless of arrival order.
@@ -117,21 +117,25 @@ else
     "$AZITO_SERVER_NAME" "$SESSION_NAME" "$WINDOW_INDEX" "$WINDOW_NAME" "$PANE_INDEX" "${TMUX_PANE:-}")
 fi
 
-# ── content（任意）──
+# ── content ──
 # 質問文・選択肢は自由文字列（改行・引用符・非 ASCII を含みうる）なので、bash の文字列操作で
-# JSON を組み立てるのは安全に行えない。ここだけは node に委ね、node が無い環境では content
-# なしで送る（＝チャットはバナー表示に退化するが、シグナル自体は失わない）。標準入力経由で
-# 渡すのは、質問文が argv に載って `ps` から読めるのを避けるため。
-CONTENT_JSON=""
+# JSON を組み立てるのは安全に行えない。ここだけは node に委ね、node が出力する 1 つの JSON
+# フィールド（"content":{...} か、送れない理由を示す "contentDropped":"..."）を payload へ足す。
+# 内容を黙って捨てることはしない: node が無い（no_node）、tool_input が AskUserQuestion の形でない
+# （invalid_shape）、大きすぎる（too_large）は、いずれも理由つきで送り、ハブが記録してバナーに
+# 理由を出す。1〜4 問・複数選択・多数の選択肢はそのまま送る（形の検証と上限はハブ側 = 境界）。
+# 標準入力経由で渡すのは、質問文が argv に載って `ps` から読めるのを避けるため。
+CONTENT_FIELD='"contentDropped":"no_node"'
 if command -v node >/dev/null 2>&1; then
-  CONTENT_JSON="$(printf '%s' "$STDIN_JSON" | node -e '
+  CONTENT_FIELD="$(printf '%s' "$STDIN_JSON" | node -e '
     let raw = "";
     process.stdin.on("data", (c) => { raw += c; });
     process.stdin.on("end", () => {
+      const dropped = (reason) => process.stdout.write(JSON.stringify({ contentDropped: reason }).slice(1, -1));
       try {
         const payload = JSON.parse(raw);
         const questions = payload && payload.tool_input && payload.tool_input.questions;
-        if (!Array.isArray(questions) || questions.length === 0) return;
+        if (!Array.isArray(questions) || questions.length === 0) return dropped("invalid_shape");
         const normalized = questions.map((q) => ({
           question: String((q && q.question) || ""),
           header: q && q.header != null ? String(q.header) : undefined,
@@ -139,31 +143,27 @@ if command -v node >/dev/null 2>&1; then
           options: (q && Array.isArray(q.options) ? q.options : []).map((o) => ({
             label: String((o && o.label) || ""),
             description: o && o.description != null ? String(o.description) : undefined,
+            hasPreview: !!(o && o.preview != null && o.preview !== ""),
           })),
         }));
-        process.stdout.write(JSON.stringify({ toolName: String(payload.tool_name), questions: normalized }));
+        process.stdout.write(JSON.stringify({ content: { toolName: String(payload.tool_name), questions: normalized } }).slice(1, -1));
       } catch {
-        /* 壊れた/想定外のペイロードは content なしで送る（サーバー側も不正 content を捨てて受理する） */
+        dropped("invalid_shape");
       }
     });
   ' 2>/dev/null || true)"
+  [[ -n "$CONTENT_FIELD" ]] || CONTENT_FIELD='"contentDropped":"invalid_shape"'
 fi
 
-# 32KB 上限ガード: 巨大な質問（長い description 等）でハブ側のボディ上限や余計な転送コストに
-# 当たるくらいなら、content を落としてバナーに退化させる方が確実に届く。
-if [[ -n "$CONTENT_JSON" ]]; then
-  if [[ -z "${TMUX_PANE:-}" ]]; then
-    # misao pane (the only way to get here without $TMUX_PANE; see the identity block above)
-    CANDIDATE=$(printf '{"serverName":"%s","misaoPaneId":"%s","event":"open","content":%s}' \
-      "$AZITO_SERVER_NAME" "$MISAO_PANE_ID" "$CONTENT_JSON")
-  else
-    CANDIDATE=$(printf '{"serverName":"%s","sessionName":"%s","windowIndex":%s,"windowName":"%s","paneIndex":%s,"event":"open","muxPaneRef":"%s","content":%s}' \
-      "$AZITO_SERVER_NAME" "$SESSION_NAME" "$WINDOW_INDEX" "$WINDOW_NAME" "$PANE_INDEX" "${TMUX_PANE:-}" "$CONTENT_JSON")
-  fi
-  if [[ ${#CANDIDATE} -le 32768 ]]; then
-    PAYLOAD="$CANDIDATE"
-  fi
+# 大きさの上限ガード: 巨大な質問で余計な転送コストに当たるくらいなら、content を落として理由
+# （too_large）を送る方が確実に届く。ハブ側にも別に上限がある（interactionContent.ts）。
+# PAYLOAD の末尾の `}` を外してフィールドを足す（misao / tmux のどちらの形でも同じ）。
+PAYLOAD_HEAD="${PAYLOAD%\}}"
+CANDIDATE="${PAYLOAD_HEAD},${CONTENT_FIELD}}"
+if [[ ${#CANDIDATE} -gt 262144 ]]; then
+  CANDIDATE="${PAYLOAD_HEAD},\"contentDropped\":\"too_large\"}"
 fi
+PAYLOAD="$CANDIDATE"
 
 # Fire-and-forget in the background so this never blocks Claude's turn.
 #

@@ -27,7 +27,8 @@ const DEFAULT_URL = 'http://localhost:3001';
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MISAO_PANE_ID = /^p_[0-9A-Z]{26}$/;
 const TMUX_FORMAT = '#{?session_grouped,#{session_group},#{session_name}}|#{window_index}|#{window_name}|#{pane_index}';
-const MAX_QUESTION_PAYLOAD_CHARS = 32768;
+// A question larger than this is reported as `too_large` instead of being sent (the hub has its own, smaller limits per field).
+const MAX_QUESTION_PAYLOAD_CHARS = 262144;
 const DELIVER_TIMEOUT_MS = 3000;
 const NOTIFY_TIMEOUT_MS = 5000;
 const TMUX_TIMEOUT_MS = 3000;
@@ -157,7 +158,7 @@ export async function resolveIdentity({ env, serverName, tmux }) {
 }
 
 /** The request body for an identified pane. Key order is the one of the bash `printf` templates (the parity test compares the text). */
-export function buildBody({ serverName, identity, event, sessionId, content, claudeConfigDir, claudeConfigDirExplicit, hookTimestamp }) {
+export function buildBody({ serverName, identity, event, sessionId, content, contentDropped, claudeConfigDir, claudeConfigDirExplicit, hookTimestamp }) {
   const head = 'misaoPaneId' in identity
     ? { serverName, misaoPaneId: identity.misaoPaneId, event }
     : {
@@ -169,15 +170,19 @@ export function buildBody({ serverName, identity, event, sessionId, content, cla
         event,
         muxPaneRef: identity.muxPaneRef,
       };
-  return JSON.stringify({ ...head, ...(sessionId ? { sessionId } : {}), ...(claudeConfigDir !== undefined ? { claudeConfigDir } : {}), ...(claudeConfigDirExplicit !== undefined ? { claudeConfigDirExplicit } : {}), ...(hookTimestamp !== undefined ? { hookTimestamp } : {}), ...(content !== undefined ? { content } : {}) });
+  return JSON.stringify({ ...head, ...(sessionId ? { sessionId } : {}), ...(claudeConfigDir !== undefined ? { claudeConfigDir } : {}), ...(claudeConfigDirExplicit !== undefined ? { claudeConfigDirExplicit } : {}), ...(hookTimestamp !== undefined ? { hookTimestamp } : {}), ...(content !== undefined ? { content } : {}), ...(contentDropped !== undefined ? { contentDropped } : {}) });
 }
 
-/** The question card of an AskUserQuestion permission request, or undefined for a body that has none (azito-question.sh). */
+/**
+ * The question of an AskUserQuestion permission request (azito-question.sh): `{ content }`, or `{ contentDropped }` naming why it
+ * cannot be sent. Nothing is dropped silently, and 1 to 4 questions, multi select and many options go through whole; the shape check
+ * and the limits are the hub's (its webhook is the boundary).
+ */
 export function buildQuestionContent(stdinText) {
   try {
     const payload = JSON.parse(stdinText);
     const questions = payload && payload.tool_input && payload.tool_input.questions;
-    if (!Array.isArray(questions) || questions.length === 0) return undefined;
+    if (!Array.isArray(questions) || questions.length === 0) return { contentDropped: 'invalid_shape' };
     const normalized = questions.map((q) => ({
       question: String((q && q.question) || ''),
       header: q && q.header != null ? String(q.header) : undefined,
@@ -185,11 +190,12 @@ export function buildQuestionContent(stdinText) {
       options: (q && Array.isArray(q.options) ? q.options : []).map((o) => ({
         label: String((o && o.label) || ''),
         description: o && o.description != null ? String(o.description) : undefined,
+        hasPreview: !!(o && o.preview != null && o.preview !== ''),
       })),
     }));
-    return { toolName: String(payload.tool_name), questions: normalized };
+    return { content: { toolName: String(payload.tool_name), questions: normalized } };
   } catch {
-    return undefined;
+    return { contentDropped: 'invalid_shape' };
   }
 }
 
@@ -232,12 +238,12 @@ export async function planHook({ args, env, homeDir, stdinText, readFile = (p) =
   else if (!configDir.startsWith('/')) configDir = `${cwd()}/${configDir}`;
   let body = buildBody({ serverName, identity, event: hookEvent, sessionId, claudeConfigDir: kind === 'session' && platform !== 'win32' ? configDir : undefined, claudeConfigDirExplicit: kind === 'session' && platform !== 'win32' ? Boolean(env.CLAUDE_CONFIG_DIR) : undefined, hookTimestamp: kind === 'session' && platform !== 'win32' ? `${now()}000000` : undefined });
   if (kind === 'question') {
-    const content = buildQuestionContent(stdinText);
-    if (content !== undefined) {
-      const candidate = buildBody({ serverName, identity, event: hookEvent, content });
-      // Too large a question would only be cut by the hub; the banner without the card still gets through.
-      if (Array.from(candidate).length <= MAX_QUESTION_PAYLOAD_CHARS) body = candidate;
-    }
+    const { content, contentDropped } = buildQuestionContent(stdinText);
+    const candidate = buildBody({ serverName, identity, event: hookEvent, content, contentDropped });
+    // Too large a question is reported as such (the hub logs it and the chat banner says so) instead of being cut silently.
+    body = Array.from(candidate).length <= MAX_QUESTION_PAYLOAD_CHARS
+      ? candidate
+      : buildBody({ serverName, identity, event: hookEvent, contentDropped: 'too_large' });
   }
   const route = kind === 'subagent' ? 'agent-subagent' : kind === 'activity' || kind === 'session' ? 'agent-activity' : 'agent-interaction';
   return { url: `${url}/api/webhooks/${route}`, token, body, timeoutMs: DELIVER_TIMEOUT_MS };
