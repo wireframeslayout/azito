@@ -73,7 +73,7 @@ Dropping files on the tab area of the Workspace (the terminal or chat view) also
 
 ### Upload progress
 
-While files are being sent, a card shows how far it is, with a **Stop** button (it stops after the file being sent). What could not be sent stays listed with the reason, and can be sent again one by one or all together.
+While files are being sent, a card shows how far it is, with a **Stop** button (it stops after the file being sent). What could not be sent stays listed with the reason, and what a stop left out as "Not sent"; both can be sent again to the folder first chosen, one by one or all together. No other change (move, delete, rename, create) can start while an upload runs.
 
 ## Managing Files
 
@@ -115,6 +115,8 @@ Right-click a row, or press **…** at its end.
 ### On a phone
 
 **…** at the end of a row, or a long press, opens the same actions in a sheet. **Select** starts the select mode: tap rows to select them, then move, download or delete them from the bar at the bottom; **×** ends it. Dragging rows is not available.
+
+On a wide tablet, **…** or a long press opens the same menu as on a computer; its first item, **Select**, starts the same select mode.
 
 ### Downloads and URLs
 
