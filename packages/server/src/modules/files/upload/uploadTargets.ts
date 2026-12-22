@@ -1,7 +1,7 @@
-import type { IFileOps } from '../../../shared/fs/fileOps';
+import { FileOpsError, type IFileOps } from '../../../shared/fs/fileOps';
 import { pathApiFor } from '../../../shared/os/hostPath';
 import { assertDirectoryContained, assertNewPathContained, assertPathContained } from '../../git/PathContainment';
-import { UploadError } from './uploadErrors';
+import { toUploadError, UploadError } from './uploadErrors';
 import { rejectedSegment, uploadSegments } from './uploadNames';
 
 /** The folder an upload goes into: its real path, and the real path of the project's working directory it has to stay in. */
@@ -12,6 +12,9 @@ async function contained<T>(check: () => Promise<T>): Promise<T> {
   try {
     return await check();
   } catch (err) {
+    // Only a verdict is "outside": a host that could not be asked says why itself.
+    const cause = err instanceof Error ? err.cause : undefined;
+    if (cause !== undefined) throw toUploadError(cause) ?? cause;
     throw new UploadError(400, 'outside', err instanceof Error ? err.message : String(err));
   }
 }
@@ -48,7 +51,12 @@ export async function resolveTarget(ops: IFileOps, { root, dir }: UploadDestinat
 
 /** Makes the folder if it is missing and checks again where it really is: a link may have been in the way. */
 export async function ensureFolder(ops: IFileOps, { root }: UploadDestination, folder: string): Promise<string> {
-  await ops.create(folder, 'directory', { recursive: true });
+  try {
+    await ops.create(folder, 'directory', { recursive: true });
+  } catch (err) {
+    if (err instanceof FileOpsError && err.code === 'ALREADY_EXISTS') throw new UploadError(400, 'not_directory', err.message);
+    throw err;
+  }
   const resolved = await contained(() => assertDirectoryContained(ops, { target: folder, allowedRoot: root }, 'destination'));
   assertOutsideGit(ops, root, resolved);
   return resolved;

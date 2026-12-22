@@ -82,6 +82,7 @@ import { SqliteExecutionLogRepository } from '../modules/tasks/SqliteExecutionLo
 import { SqliteProjectServerRepository } from '../modules/projects/SqliteProjectServerRepository';
 import { SqliteProjectSecretRepository } from '../modules/projects/SqliteProjectSecretRepository';
 import { SqliteStorageSettingsRepository } from '../modules/files/SqliteStorageSettingsRepository';
+import { SqliteUploadStagingRepository } from '../modules/files/upload/SqliteUploadStagingRepository';
 import { SqliteFileUploadSettingsRepository } from '../modules/files/upload/SqliteFileUploadSettingsRepository';
 import { SqlitePushSubscriptionRepository } from '../modules/notifications/SqlitePushSubscriptionRepository';
 import { SqliteAgentWatchRepository } from '../modules/notifications/SqliteAgentWatchRepository';
@@ -198,6 +199,7 @@ export interface Repositories {
   projectSecretRepo: SqliteProjectSecretRepository;
   storageSettingsRepo: SqliteStorageSettingsRepository;
   uploadSettingsRepo: SqliteFileUploadSettingsRepository;
+  uploadStagingRepo: SqliteUploadStagingRepository;
   pushSubRepo: SqlitePushSubscriptionRepository;
   agentTurnRepo: SqliteAgentTurnRepository;
   agentWatchRepo: SqliteAgentWatchRepository;
@@ -388,6 +390,7 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
   const projectSecretRepo = new SqliteProjectSecretRepository(db);
   const storageSettingsRepo = new SqliteStorageSettingsRepository(db);
   const uploadSettingsRepo = new SqliteFileUploadSettingsRepository(db);
+  const uploadStagingRepo = new SqliteUploadStagingRepository(db);
   const pushSubRepo = new SqlitePushSubscriptionRepository(db);
   const agentTurnRepo = new SqliteAgentTurnRepository(db);
   const agentWatchRepo = new SqliteAgentWatchRepository(db);
@@ -410,6 +413,7 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
     projectSecretRepo,
     storageSettingsRepo,
     uploadSettingsRepo,
+    uploadStagingRepo,
     pushSubRepo,
     agentTurnRepo,
     agentWatchRepo,

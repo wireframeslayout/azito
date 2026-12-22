@@ -101,7 +101,7 @@ export type FileOpRequest = z.infer<typeof fileOpRequestSchema>;
 
 const entryKind = z.enum(['file', 'directory', 'symlink', 'other']);
 const fileStatSchema = z.object({ kind: entryKind, size: z.number(), mtimeMs: z.number(), mode: z.number(), ageMs: z.number().optional() });
-const errorCode = z.enum(['NOT_FOUND', 'NOT_A_DIRECTORY', 'NOT_A_FILE', 'ALREADY_EXISTS', 'PERMISSION_DENIED', 'TOO_LARGE', 'CONFLICT', 'SYMLINK_REFUSED', 'INVALID_PATH', 'NO_SPACE', 'UNSUPPORTED', 'FAILED']);
+const errorCode = z.enum(['NOT_FOUND', 'NOT_A_DIRECTORY', 'NOT_A_FILE', 'ALREADY_EXISTS', 'PERMISSION_DENIED', 'TOO_LARGE', 'CONFLICT', 'SYMLINK_REFUSED', 'INVALID_PATH', 'NO_SPACE', 'RESTORE_FAILED', 'UNSUPPORTED', 'FAILED']);
 
 /** The body of a response: the result, or the {@link FileOpsError} the operation ended with (HTTP 200 for both; a bad request is 400). */
 const fileOpResponseSchema = z.discriminatedUnion('ok', [
@@ -110,7 +110,7 @@ const fileOpResponseSchema = z.discriminatedUnion('ok', [
     ok: z.literal(false),
     code: errorCode,
     message: z.string(),
-    details: z.object({ size: z.number().optional(), currentMtimeMs: z.number().nullable().optional(), hashUnavailable: z.boolean().optional() }),
+    details: z.object({ size: z.number().optional(), currentMtimeMs: z.number().nullable().optional(), hashUnavailable: z.boolean().optional(), backupPath: z.string().optional(), stagedPath: z.string().optional() }),
   }),
 ]);
 export type FileOpResponse = z.infer<typeof fileOpResponseSchema>;
@@ -199,10 +199,11 @@ export async function executeFileOp(ops: IFileOps, request: FileOpRequest): Prom
  * request and returns the response body (it throws for an agent that cannot be reached or that answered with an HTTP error).
  */
 export class RemoteFileOps implements IFileOps {
-  constructor(readonly platform: HostPlatform, private readonly send: (request: FileOpRequest) => Promise<unknown>) {}
+  /** `workBytes`: how much the host has to read or write to answer, for operations whose time grows with a file. */
+  constructor(readonly platform: HostPlatform, private readonly send: (request: FileOpRequest, workBytes?: number) => Promise<unknown>) {}
 
-  private async call<K extends keyof typeof resultSchemas>(op: K, request: FileOpRequest): Promise<z.infer<(typeof resultSchemas)[K]>> {
-    const response = fileOpResponseSchema.parse(await this.send(request));
+  private async call<K extends keyof typeof resultSchemas>(op: K, request: FileOpRequest, workBytes?: number): Promise<z.infer<(typeof resultSchemas)[K]>> {
+    const response = fileOpResponseSchema.parse(await this.send(request, workBytes));
     if (!response.ok) throw new FileOpsError(response.code, response.message, response.details);
     return resultSchemas[op].parse(response.result) as z.infer<(typeof resultSchemas)[K]>;
   }
@@ -264,10 +265,10 @@ export class RemoteFileOps implements IFileOps {
   }
 
   commitUpload(staging: string, target: string, options: CommitUploadOptions): Promise<{ mtimeMs: number; size: number }> {
-    return this.call('commitUpload', { op: 'commitUpload', staging, target, overwrite: options.overwrite, expect: options.expect });
+    return this.call('commitUpload', { op: 'commitUpload', staging, target, overwrite: options.overwrite, expect: options.expect }, options.size);
   }
 
-  hashFile(path: string): Promise<string> {
-    return this.call('hashFile', { op: 'hashFile', path });
+  hashFile(path: string, size?: number): Promise<string> {
+    return this.call('hashFile', { op: 'hashFile', path }, size);
   }
 }

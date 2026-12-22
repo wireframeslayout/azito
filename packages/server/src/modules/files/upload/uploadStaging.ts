@@ -1,32 +1,69 @@
 import { randomBytes } from 'crypto';
-import { isUploadStagingName, type DirEntry, type IFileOps } from '../../../shared/fs/fileOps';
+import { FileOpsError, type IFileOps } from '../../../shared/fs/fileOps';
 import { pathApiFor } from '../../../shared/os/hostPath';
+import { AgentUnreachableError } from '../../servers/transport/AgentUnreachableError';
+import type { SqliteUploadStagingRepository } from './SqliteUploadStagingRepository';
 
 /** A staged file that nothing has written to for this long belongs to an upload that is gone (the hub or the link went down). */
 export const STALE_STAGING_MS = 60 * 60 * 1000;
 
 export interface UploadLog { warn: (details: object, message: string) => void }
 
-export function stagingPath(ops: IFileOps, folder: string): string {
-  return pathApiFor(ops.platform).join(folder, `.azito-upload-${randomBytes(8).toString('hex')}.part`);
-}
+/**
+ * The staging files of one server. Each is recorded before it is made and forgotten once it is gone, and only a recorded one
+ * is ever removed as a leftover: a name alone proves nothing about whose file it is.
+ */
+export class UploadStaging {
+  constructor(
+    readonly ops: IFileOps,
+    private readonly serverName: string,
+    private readonly records: SqliteUploadStagingRepository,
+    private readonly log: UploadLog,
+  ) {}
 
-/** Removes a staged file. A failure is logged and left to the next cleanup: it must not replace the reason the upload ended. */
-export async function discardStaging(ops: IFileOps, staging: string, log: UploadLog): Promise<void> {
-  try {
-    await ops.unlink(staging);
-  } catch (err) {
-    log.warn({ err, staging }, 'could not remove an upload staging file');
+  /** Makes an empty staging file in `folder`; this is also where a host that cannot take an upload says so. */
+  async create(folder: string, options: { ownerOnly: boolean }): Promise<string> {
+    const staging = pathApiFor(this.ops.platform).join(folder, `.azito-upload-${randomBytes(8).toString('hex')}.part`);
+    this.records.add(this.serverName, staging);
+    try {
+      await this.ops.writeUploadChunk(staging, 0, Buffer.alloc(0), options);
+    } catch (err) {
+      // Without an answer the file may be there: its record stays for the next sweep.
+      if (!(err instanceof AgentUnreachableError)) this.forget(staging);
+      throw err;
+    }
+    return staging;
   }
-}
 
-/** Removes the leftovers of uploads that never finished from a folder that was just listed. */
-export async function removeStaleStaging(ops: IFileOps, folder: string, entries: DirEntry[], log: UploadLog): Promise<void> {
-  const api = pathApiFor(ops.platform);
-  for (const entry of entries) {
-    if (entry.kind !== 'file' || !isUploadStagingName(entry.name)) continue;
-    const staging = api.join(folder, entry.name);
-    const age = (await ops.stat(staging, { followLinks: false, withAge: true }))?.ageMs;
-    if (age !== undefined && age > STALE_STAGING_MS) await discardStaging(ops, staging, log);
+  /** The file is no longer this feature's to remove: it was put in place, or it has to be kept for the user. */
+  forget(staging: string): void {
+    this.records.remove(this.serverName, staging);
+  }
+
+  /** Removes a staged file. A failure is logged and left to the next sweep: it must not replace the reason the upload ended. */
+  async discard(staging: string): Promise<void> {
+    try {
+      await this.ops.unlink(staging);
+    } catch (err) {
+      if (!(err instanceof FileOpsError && err.code === 'NOT_FOUND')) {
+        this.log.warn({ err, staging }, 'could not remove an upload staging file');
+        return;
+      }
+    }
+    this.forget(staging);
+  }
+
+  /** Removes the leftovers of uploads that never finished. */
+  async sweep(): Promise<void> {
+    for (const staging of this.records.list(this.serverName)) {
+      try {
+        const stat = await this.ops.stat(staging, { followLinks: false, withAge: true });
+        if (stat === null) this.forget(staging);
+        else if (stat.kind === 'file' && stat.ageMs !== undefined && stat.ageMs > STALE_STAGING_MS) await this.discard(staging);
+      } catch (err) {
+        this.log.warn({ err, staging }, 'could not look at an upload staging file');
+        if (err instanceof AgentUnreachableError) return;
+      }
+    }
   }
 }

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync, chmodSync } from 'fs';
+import { existsSync, truncateSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync, chmodSync } from 'fs';
 import { request as httpRequest } from 'http';
 import { homedir, tmpdir } from 'os';
 import path from 'path';
@@ -15,7 +15,10 @@ import { AgentFileOpOutdatedError } from '../../servers/transport/agentFileOpsPr
 import { ShellFileOps } from '../../servers/transport/ShellFileOps';
 import { fileUploadRoutes } from './fileUploadRoutes';
 import { SqliteFileUploadSettingsRepository } from './SqliteFileUploadSettingsRepository';
+import { SqliteUploadStagingRepository } from './SqliteUploadStagingRepository';
 import { STALE_STAGING_MS } from './uploadStaging';
+import { FileOpsError } from '../../../shared/fs/fileOps';
+import { AgentUnreachableError } from '../../servers/transport/AgentUnreachableError';
 
 const MB = 1024 * 1024;
 const local = new LocalFileOps(localFileOpsHost({ platform: process.platform, homeDir: homedir() }));
@@ -34,6 +37,7 @@ let base: string;
 let root: string;
 let app: FastifyInstance;
 let settings: SqliteFileUploadSettingsRepository;
+let records: SqliteUploadStagingRepository;
 let ops: IFileOps;
 
 beforeEach(async () => {
@@ -43,6 +47,7 @@ beforeEach(async () => {
   const db = new Database(':memory:');
   createSettings(db);
   settings = new SqliteFileUploadSettingsRepository(db);
+  records = new SqliteUploadStagingRepository(db);
   ops = local;
   app = Fastify();
   app.decorateRequest('principal', undefined);
@@ -53,6 +58,7 @@ beforeEach(async () => {
     projectServerRepo: { find: (id: number) => (id === 1 ? { workingDirectory: root } : null) } as never,
     transportFactory: { getFileOps: () => ops },
     uploadSettingsRepo: settings,
+    stagingRepo: records,
   });
   await app.listen({ port: 0, host: '127.0.0.1' });
 });
@@ -82,7 +88,7 @@ async function check(paths: string[], fields: Record<string, unknown> = {}) {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ projectId: 1, destination: path.join(root, 'docs'), paths, ...fields }),
   });
-  return { status: response.status, body: await response.json() as { code?: string; maxFileSize: number; conflicts: Array<{ path: string; mtimeMs: number; sha256: string }>; rejected: Array<{ path: string; code: string }> } };
+  return { status: response.status, body: await response.json() as { code?: string; maxFileSize: number; conflicts: Array<{ path: string; mtimeMs: number; sha256?: string }>; rejected: Array<{ path: string; code: string }> } };
 }
 
 const staged = (dir: string): string[] => readdirSync(dir).filter((name) => name.endsWith('.part'));
@@ -159,7 +165,7 @@ describe('POST /api/servers/:name/files/upload', () => {
     chmodSync(docs('s.sh'), 0o750);
     const [conflict] = (await check(['s.sh'])).body.conflicts;
     expect(conflict.sha256).toBe(sha(Buffer.from('old')));
-    const expectation = { conflict: 'overwrite', expectMtimeMs: String(conflict.mtimeMs), expectSha256: conflict.sha256 };
+    const expectation = { conflict: 'overwrite', expectMtimeMs: String(conflict.mtimeMs), expectSha256: conflict.sha256! };
     expect((await upload('s.sh', Buffer.from('new'), expectation)).status).toBe(200);
     expect(readFileSync(docs('s.sh'), 'utf8')).toBe('new');
     expect(statSync(docs('s.sh')).mode & 0o777).toBe(0o750);
@@ -188,7 +194,7 @@ describe('POST /api/servers/:name/files/upload', () => {
     const [conflict] = (await check(['link.txt'])).body.conflicts;
     expect(conflict).toMatchObject({ kind: 'symlink' });
     expect(await upload('link.txt', Buffer.from('1'))).toMatchObject({ body: { code: 'exists' } });
-    expect(await upload('link.txt', Buffer.from('1'), { conflict: 'overwrite', expectMtimeMs: '1' })).toMatchObject({ body: { code: 'symlink' } });
+    expect(await upload('link.txt', Buffer.from('1'), { conflict: 'overwrite', expectMtimeMs: '1', expectSha256: '0'.repeat(64) })).toMatchObject({ body: { code: 'symlink' } });
     expect(readdirSync(outside)).toEqual(['secret']);
     expect(readFileSync(path.join(outside, 'secret'), 'utf8')).toBe('keep');
     expect(readdirSync(path.join(root, '.git'))).toEqual([]);
@@ -206,22 +212,85 @@ describe('POST /api/servers/:name/files/upload', () => {
 });
 
 describe('POST /api/servers/:name/files/upload/check', () => {
-  it('lists what is already there, what cannot be sent, the limit, and cleans up old leftovers', async () => {
+  it('lists what is already there, what cannot be sent and the limit', async () => {
     mkdirSync(docs('sub'));
     writeFileSync(docs('sub/a.txt'), 'a');
-    const stale = docs('sub/.azito-upload-0123456789abcdef.part');
-    const fresh = docs('sub/.azito-upload-fedcba9876543210.part');
-    writeFileSync(stale, '');
-    writeFileSync(fresh, '');
-    const old = new Date(Date.now() - STALE_STAGING_MS - 60_000);
-    utimesSync(stale, old, old);
     const { body } = await check(['sub/a.txt', 'sub/b.txt', '.git/HEAD', 'new/c.txt']);
     expect(body.conflicts.map((conflict) => conflict.path)).toEqual(['sub/a.txt']);
     expect(body.rejected).toEqual([{ path: '.git/HEAD', code: 'git' }]);
     expect(body.maxFileSize).toBe(100 * MB);
-    expect(existsSync(stale)).toBe(false);
-    expect(existsSync(fresh)).toBe(true);
     expect(existsSync(docs('new'))).toBe(false);
+    expect(records.list('host')).toEqual([]);
+  });
+
+  it('removes only the leftovers this hub recorded, never a file that merely has such a name', async () => {
+    const mine = docs('.azito-upload-0123456789abcdef.part');
+    const fresh = docs('.azito-upload-1123456789abcdef.part');
+    const theirs = docs('.azito-upload-fedcba9876543210.part');
+    const old = new Date(Date.now() - STALE_STAGING_MS - 60_000);
+    for (const file of [mine, fresh, theirs]) writeFileSync(file, 'x');
+    utimesSync(mine, old, old);
+    utimesSync(theirs, old, old);
+    records.add('host', mine);
+    records.add('host', fresh);
+    records.add('host', docs('.azito-upload-2123456789abcdef.part'));
+    await check([]);
+    expect([mine, fresh, theirs].map((file) => existsSync(file))).toEqual([false, true, true]);
+    expect(records.list('host')).toEqual([fresh]);
+    expect(await upload('.azito-upload-00000000000000aa.part', Buffer.from('1'))).toMatchObject({ body: { code: 'invalid_name' } });
+    expect((await check(['.AZITO-UPLOAD-00000000000000AA.PART'])).body.rejected).toMatchObject([{ code: 'invalid_name' }]);
+  });
+
+  it('treats one unreadable file as that file’s matter', async () => {
+    writeFileSync(docs('locked'), 'x');
+    writeFileSync(docs('open'), 'y');
+    chmodSync(docs('locked'), 0o000);
+    const { status, body } = await check(['locked', 'open', 'new']);
+    expect(status).toBe(200);
+    expect(body.conflicts).toMatchObject([{ path: 'locked', unverifiable: 'permission' }, { path: 'open', sha256: sha(Buffer.from('y')) }]);
+    chmodSync(docs('locked'), 0o600);
+  });
+
+  it('does not offer to overwrite a file too large to check, and the upload needs the hash', async () => {
+    writeFileSync(docs('huge.bin'), '');
+    truncateSync(docs('huge.bin'), 1024 * MB + 1);
+    const [conflict] = (await check(['huge.bin'])).body.conflicts;
+    expect(conflict).toMatchObject({ unverifiable: 'too_large' });
+    expect(conflict.sha256).toBeUndefined();
+    expect(await upload('huge.bin', Buffer.from('1'), { conflict: 'overwrite', expectMtimeMs: String(conflict.mtimeMs) })).toMatchObject({ status: 400 });
+    expect(statSync(docs('huge.bin')).size).toBe(1024 * MB + 1);
+  });
+
+  it('says why a host could not be asked instead of calling it outside the folder', async () => {
+    ops = remote([], () => new AgentUnreachableError('host', 'refused'));
+    expect(await check(['a'])).toMatchObject({ status: 503, body: { code: 'unreachable' } });
+    expect(await upload('a', Buffer.from('1'))).toMatchObject({ status: 503, body: { code: 'unreachable' } });
+  });
+
+  it('says a file is in the way of a folder', async () => {
+    writeFileSync(docs('f'), 'x');
+    const { rejected } = (await check(['f/a', 'f/b/c', 'ok'])).body;
+    expect(rejected.sort((a, b) => a.path.localeCompare(b.path))).toEqual([{ path: 'f/a', code: 'not_directory' }, { path: 'f/b/c', code: 'not_directory' }]);
+    expect(await upload('f/a', Buffer.from('1'))).toMatchObject({ body: { code: 'not_directory' } });
+    expect(await upload('f/b/c', Buffer.from('1'))).toMatchObject({ body: { code: 'not_directory' } });
+  });
+
+  it('refuses a name that is too long before anything is sent, and numbers a longest one', async () => {
+    expect((await check(['a'.repeat(256)])).body.rejected).toMatchObject([{ code: 'invalid_name' }]);
+    const longest = `${'あ'.repeat(83)}.tx`;
+    writeFileSync(docs(longest), 'x');
+    const result = await upload(longest, Buffer.from('1'), { conflict: 'keepBoth' });
+    expect(result.status).toBe(200);
+    expect(result.body.file?.name).toMatch(/ \(2\)\.tx$/);
+  });
+
+  it('keeps what was sent when it may be the only copy, or when the commit was not answered', async () => {
+    ops = remote([], (request) => (request.op === 'commitUpload' ? new FileOpsError('RESTORE_FAILED', 'old at A, new at B') : undefined));
+    expect(await upload('a', Buffer.from('sent'))).toMatchObject({ status: 500, body: { code: 'restore_failed' } });
+    ops = remote([], (request) => (request.op === 'commitUpload' ? new AgentUnreachableError('host', 'timeout') : undefined));
+    expect(await upload('b', Buffer.from('sent'))).toMatchObject({ status: 504, body: { code: 'outcome_unknown' } });
+    expect(staged(path.join(root, 'docs'))).toHaveLength(2);
+    expect(records.list('host')).toEqual([]);
   });
 
   it('makes an empty folder of a sent tree', async () => {

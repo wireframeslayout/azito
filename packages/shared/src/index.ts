@@ -62,3 +62,4 @@ export { pickTaskExecutionServer } from './taskServer';
 export { type HostPathApi, hostPathFor } from './hostPath';
 export { resolveWindowTitle, formatWindowTitleLine, resolvePaneDisplayTitle } from './windowTitle';
 export type { WindowTitleInput, WindowTitle } from './windowTitle';
+export { UPLOAD_LIMIT_MIN_MB, STORAGE_UPLOAD_LIMIT_MAX_MB, FILE_UPLOAD_LIMIT_MAX_MB } from './uploadLimits';

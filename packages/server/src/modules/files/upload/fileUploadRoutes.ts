@@ -9,7 +9,9 @@ import { requireOperator } from '../../../shared/auth/requireOperator';
 import { checkUpload } from './checkUpload';
 import { receiveUpload } from './receiveUpload';
 import { MAX_UPLOAD_FILE_SIZE, MIN_UPLOAD_FILE_SIZE, type SqliteFileUploadSettingsRepository } from './SqliteFileUploadSettingsRepository';
+import type { SqliteUploadStagingRepository } from './SqliteUploadStagingRepository';
 import { toUploadError, UploadError } from './uploadErrors';
+import { UploadStaging, type UploadLog } from './uploadStaging';
 import { ensureFolder, resolveDestination, resolveTarget, type UploadDestination } from './uploadTargets';
 
 export interface FileUploadRouteOptions {
@@ -17,6 +19,7 @@ export interface FileUploadRouteOptions {
   projectServerRepo: Pick<IProjectServerRepository, 'find'>;
   transportFactory: Pick<TransportFactory, 'getFileOps'>;
   uploadSettingsRepo: SqliteFileUploadSettingsRepository;
+  stagingRepo: SqliteUploadStagingRepository;
 }
 
 const MAX_CHECKED_PATHS = 10_000;
@@ -30,7 +33,9 @@ const fileSchema = whereSchema.extend({
   conflict: z.enum(['fail', 'keepBoth', 'overwrite']),
   expectMtimeMs: z.coerce.number().optional(),
   expectSha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
-}).refine((body) => body.conflict !== 'overwrite' || body.expectMtimeMs !== undefined, { message: 'expectMtimeMs is required to overwrite' });
+}).refine((body) => body.conflict !== 'overwrite' || (body.expectMtimeMs !== undefined && body.expectSha256 !== undefined), {
+  message: 'expectMtimeMs and expectSha256 are required to overwrite',
+});
 const settingsSchema = z.object({ maxFileSize: z.number().int().min(MIN_UPLOAD_FILE_SIZE).max(MAX_UPLOAD_FILE_SIZE) });
 
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
@@ -52,20 +57,23 @@ function refuse(reply: FastifyReply, err: unknown): FastifyReply {
 export const fileUploadRoutes: FastifyPluginCallback<FileUploadRouteOptions> = (fastify, opts, done) => {
   const { uploadSettingsRepo } = opts;
 
-  async function locate(serverName: string, where: { projectId: number; destination: string }): Promise<{ ops: IFileOps; destination: UploadDestination }> {
+  async function locate(
+    serverName: string, where: { projectId: number; destination: string }, log: UploadLog,
+  ): Promise<{ ops: IFileOps; staging: UploadStaging; destination: UploadDestination }> {
     const server = opts.serverRepo.findByName(serverName);
     if (!server) throw new UploadError(404, 'not_found', 'Server not found');
     const workingDirectory = opts.projectServerRepo.find(where.projectId, server.name)?.workingDirectory;
     if (!workingDirectory) throw new UploadError(400, 'outside', 'Project server has no working directory');
     const ops = opts.transportFactory.getFileOps(server);
-    return { ops, destination: await resolveDestination(ops, workingDirectory, where.destination) };
+    const staging = new UploadStaging(ops, server.name, opts.stagingRepo, log);
+    return { ops, staging, destination: await resolveDestination(ops, workingDirectory, where.destination) };
   }
 
   fastify.post<{ Params: { name: string } }>('/api/servers/:name/files/upload/check', { bodyLimit: 8 * 1024 * 1024 }, async (request, reply) => {
     try {
       const body = parse(checkSchema, request.body);
-      const { ops, destination } = await locate(request.params.name, body);
-      return { ...(await checkUpload(ops, destination, body.paths, request.log)), maxFileSize: uploadSettingsRepo.get().maxFileSize };
+      const { staging, destination } = await locate(request.params.name, body, request.log);
+      return { ...(await checkUpload(staging, destination, body.paths)), maxFileSize: uploadSettingsRepo.get().maxFileSize };
     } catch (err) {
       return refuse(reply, err);
     }
@@ -74,7 +82,7 @@ export const fileUploadRoutes: FastifyPluginCallback<FileUploadRouteOptions> = (
   fastify.post<{ Params: { name: string } }>('/api/servers/:name/files/upload/directory', async (request, reply) => {
     try {
       const body = parse(directorySchema, request.body);
-      const { ops, destination } = await locate(request.params.name, body);
+      const { ops, destination } = await locate(request.params.name, body, request.log);
       const { parent, name } = await resolveTarget(ops, destination, body.path);
       await ensureFolder(ops, destination, pathApiFor(ops.platform).join(parent, name));
       return { ok: true };
@@ -96,8 +104,8 @@ export const fileUploadRoutes: FastifyPluginCallback<FileUploadRouteOptions> = (
       try {
         const body = parse(fileSchema, fields);
         if (body.size > maxFileSize) throw new UploadError(413, 'too_large', 'The file is over the upload size limit');
-        const { ops, destination } = await locate(request.params.name, body);
-        const uploaded = await receiveUpload(ops, destination, {
+        const { staging, destination } = await locate(request.params.name, body, request.log);
+        const uploaded = await receiveUpload(staging, destination, {
           relativePath: body.path,
           size: body.size,
           conflict: body.conflict,
@@ -106,7 +114,7 @@ export const fileUploadRoutes: FastifyPluginCallback<FileUploadRouteOptions> = (
           content: part.file.iterator({ destroyOnReturn: false }),
           isTruncated: () => part.file.truncated,
           isAborted: () => request.raw.aborted,
-        }, request.log);
+        });
         return { ok: true, file: uploaded };
       } catch (err) {
         part.file.resume();

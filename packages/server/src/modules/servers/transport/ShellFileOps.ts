@@ -300,7 +300,7 @@ export class ShellFileOps implements IFileOps {
     throw uploadUnsupported();
   }
 
-  async hashFile(_path: string): Promise<string> {
+  async hashFile(_path: string, _size?: number): Promise<string> {
     throw uploadUnsupported();
   }
 

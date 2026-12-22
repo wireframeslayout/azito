@@ -5,7 +5,11 @@ import { AgentUnreachableError } from '../../servers/transport/AgentUnreachableE
 /** Why an upload did not happen, as the screen is told it. */
 export type UploadErrorCode =
   | 'too_large' | 'incomplete' | 'exists' | 'changed' | 'symlink' | 'permission' | 'no_space' | 'agent_outdated' | 'unreachable'
-  | 'outside' | 'git' | 'invalid_name' | 'not_directory' | 'not_file' | 'not_found' | 'failed';
+  | 'outside' | 'git' | 'invalid_name' | 'not_directory' | 'not_file' | 'not_found' | 'failed'
+  /** The old file could not be put back after a failed overwrite; the message says where the copies are. */
+  | 'restore_failed'
+  /** The request to put the file in place got no answer: it may or may not have happened. */
+  | 'outcome_unknown';
 
 export class UploadError extends Error {
   constructor(readonly status: number, readonly code: UploadErrorCode, message: string) {
@@ -21,6 +25,7 @@ const FILE_OPS_ANSWERS: Record<FileOpsErrorCode, [number, UploadErrorCode]> = {
   PERMISSION_DENIED: [403, 'permission'],
   NO_SPACE: [507, 'no_space'],
   UNSUPPORTED: [501, 'agent_outdated'],
+  RESTORE_FAILED: [500, 'restore_failed'],
   NOT_A_DIRECTORY: [400, 'not_directory'],
   NOT_A_FILE: [400, 'not_file'],
   NOT_FOUND: [404, 'not_found'],

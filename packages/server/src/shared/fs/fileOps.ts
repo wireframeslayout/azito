@@ -80,8 +80,8 @@ export interface IFileOps {
    * file keeps its permission bits (as with {@link IFileOps.write}). On any failure the staging file stays.
    */
   commitUpload(staging: string, target: string, options: CommitUploadOptions): Promise<{ mtimeMs: number; size: number }>;
-  /** The sha256 (hex) of a regular file, read as a stream on the host (no size limit). */
-  hashFile(path: string): Promise<string>;
+  /** The sha256 (hex) of a regular file, read as a stream on the host (no size limit). `size` lets a remote call wait long enough. */
+  hashFile(path: string, size?: number): Promise<string>;
   /** The real path of an existing entry (symbolic links and junctions followed, notation made the filesystem's own). A leading `~` is the host's home directory. */
   realpath(path: string): Promise<string>;
 }
@@ -96,6 +96,8 @@ export function isUploadStagingName(name: string): boolean {
 export interface CommitUploadOptions {
   overwrite: boolean;
   expect?: { mtimeMs?: number; sha256?: string };
+  /** The size of the staged content, so that a remote call waits long enough for it. */
+  size?: number;
 }
 
 export interface CreateOptions {
@@ -228,6 +230,8 @@ export type FileOpsErrorCode =
   | 'SYMLINK_REFUSED'
   | 'INVALID_PATH'
   | 'NO_SPACE'
+  /** An overwrite failed and the old content could not be put back: it, and what was sent, stay in the files the details name. */
+  | 'RESTORE_FAILED'
   /** The host cannot do this operation at all (an agent too old to have it). */
   | 'UNSUPPORTED'
   | 'FAILED';
@@ -239,6 +243,9 @@ export interface FileOpsErrorDetails {
   currentMtimeMs?: number | null;
   /** CONFLICT: the hash could not be computed, so the lock could not be checked (it fails closed). */
   hashUnavailable?: boolean;
+  /** RESTORE_FAILED: where the old content and the staged content are. */
+  backupPath?: string;
+  stagedPath?: string;
 }
 
 /** An operation that did not happen for a reason the caller can act on. Anything else is an unexpected error and propagates as it is. */

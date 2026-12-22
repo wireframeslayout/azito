@@ -3,6 +3,9 @@ import { registerStorageOperationRoutes } from './storage/storageOperationRoutes
 import { validateStoragePath } from './storage/storageOperations';
 import type { StorageStatusService } from './storage/StorageStatusService';
 import type { FastifyPluginCallback } from 'fastify';
+import { z } from 'zod';
+import { STORAGE_UPLOAD_LIMIT_MAX_MB, UPLOAD_LIMIT_MIN_MB } from '@azito/shared';
+import { withStorageUpload } from './storage/receiveStorageUpload';
 import type { IProjectRepository } from '../projects/Project';
 import type { IStorageSettingsRepository } from './SqliteStorageSettingsRepository';
 import type { MinioStorageClient } from './storage/MinioStorageClient';
@@ -34,6 +37,8 @@ export interface StorageRouteOptions {
    */
   uploadAuth?: RouteAuthRequirement;
 }
+
+const storageMaxFileSize = z.number().int().min(UPLOAD_LIMIT_MIN_MB * 1024 * 1024).max(STORAGE_UPLOAD_LIMIT_MAX_MB * 1024 * 1024).optional();
 
 const storageRoutes: FastifyPluginCallback<StorageRouteOptions> = (fastify, opts, done) => {
   const { projectRepo, storageSettingsRepo, storageClient } = opts;
@@ -80,43 +85,22 @@ const storageRoutes: FastifyPluginCallback<StorageRouteOptions> = (fastify, opts
 
       const settings = storageSettingsRepo.get();
 
-      let file: { filename: string; mimetype: string; buffer: Buffer } | undefined;
-      let rawPrefix: unknown = (request.query as { prefix?: unknown }).prefix;
-      let hasPrefixField = false;
-      try {
-        // The configured limit is this request's own: the plugin's (lower) default would cut a file the settings allow.
-        for await (const part of request.parts({ limits: { fileSize: settings.maxFileSize } })) {
-          if (part.type === 'file') {
-            if (file) return reply.status(400).send({ error: 'Only one file is supported' });
-            file = { filename: part.filename, mimetype: part.mimetype, buffer: await part.toBuffer() };
-          } else if (part.fieldname === 'prefix') {
-            if (hasPrefixField) return reply.status(400).send({ error: 'Invalid prefix', code: 'invalid_path' });
-            hasPrefixField = true;
-            rawPrefix = part.value;
-          }
-        }
-      } catch (err: unknown) {
-        if ((err as { code?: unknown }).code !== 'FST_REQ_FILE_TOO_LARGE') throw err;
-        return reply.status(413).send({ error: `File too large. Max ${Math.round(settings.maxFileSize / 1024 / 1024)}MB` });
-      }
-      if (!file) return reply.status(400).send({ error: 'No file uploaded' });
-      const buffer = file.buffer;
-      if (rawPrefix !== undefined && typeof rawPrefix !== 'string') return reply.status(400).send({ error: 'Invalid prefix', code: 'invalid_path' });
-      const prefix = rawPrefix ?? '';
-      try { validateStoragePath(prefix, true, true); } catch { return reply.status(400).send({ error: 'Invalid prefix', code: 'invalid_path' }); }
-      const timestamp = Date.now();
-      const safeName = sanitizeFileName(file.filename);
-      const storedName = `${timestamp}_${safeName}`;
+      return withStorageUpload(request, settings.maxFileSize, async (body) => {
+        if ('refusal' in body) return reply.status(body.refusal.status).send(body.refusal.body);
+        const { file, prefix: rawPrefix } = body;
+        if (rawPrefix !== undefined && typeof rawPrefix !== 'string') return reply.status(400).send({ error: 'Invalid prefix', code: 'invalid_path' });
+        const prefix = rawPrefix ?? '';
+        try { validateStoragePath(prefix, true, true); } catch { return reply.status(400).send({ error: 'Invalid prefix', code: 'invalid_path' }); }
+        const storedName = `${Date.now()}_${sanitizeFileName(file.filename)}`;
 
-      try {
-        await storageClient.ensureBucket(settings);
-        const storedFile = await storageClient.upload(
-          settings, projectId, storedName, buffer, file.mimetype, prefix,
-        );
-        return { ok: true, file: storedFile };
-      } catch (err: unknown) {
-        return reply.status(502).send({ error: (err as Error).message, code: classifyStorageError(err).code });
-      }
+        try {
+          await storageClient.ensureBucket(settings);
+          const storedFile = await storageClient.upload(settings, projectId, storedName, file, file.mimetype, prefix);
+          return { ok: true, file: storedFile };
+        } catch (err: unknown) {
+          return reply.status(502).send({ error: (err as Error).message, code: classifyStorageError(err).code });
+        }
+      });
     },
   );
 
@@ -208,8 +192,12 @@ const storageRoutes: FastifyPluginCallback<StorageRouteOptions> = (fastify, opts
   });
 
   // ── PUT /api/storage/settings ──
-  fastify.put('/api/storage/settings', async (request) => {
+  fastify.put('/api/storage/settings', async (request, reply) => {
     const body = request.body as Record<string, unknown>;
+    // The limit decides how much one upload may put on this machine's disk, so it is checked, not only the screen's field.
+    if (!storageMaxFileSize.safeParse(body.max_file_size).success) {
+      return reply.status(400).send({ error: `max_file_size must be a whole number of bytes from ${UPLOAD_LIMIT_MIN_MB} to ${STORAGE_UPLOAD_LIMIT_MAX_MB} MB` });
+    }
     storageSettingsRepo.update({
       endpoint: body.endpoint as string | undefined,
       accessKey: body.access_key as string | undefined,

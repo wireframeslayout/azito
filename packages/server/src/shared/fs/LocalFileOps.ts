@@ -24,6 +24,7 @@ import {
 } from './fileOps';
 import { compileGlob, compileSearchPathFilter, walkExcludeNames } from './glob';
 import { CONTENT_SEARCH_MAX_FILES, scanFilesForContent } from './contentSearch';
+import { overwriteInPlace } from './overwriteInPlace';
 
 /** What a {@link LocalFileOps} needs to know of the host it runs on, resolved once at the process's entry point. */
 export interface LocalFileOpsHost {
@@ -62,6 +63,7 @@ function toFileOpsError(err: unknown): unknown {
     case 'EEXIST': return new FileOpsError('ALREADY_EXISTS', err.message);
     case 'EACCES':
     case 'EPERM': return new FileOpsError('PERMISSION_DENIED', err.message);
+    case 'ENAMETOOLONG': return new FileOpsError('INVALID_PATH', 'Invalid path: a name is too long');
     case 'ENOSPC':
     case 'EDQUOT': return new FileOpsError('NO_SPACE', err.message);
     default: return err;
@@ -107,6 +109,13 @@ async function adoptAttributes(handle: fs.promises.FileHandle, existing: fs.Stat
     });
   }
   await handle.chmod(existing.mode & 0o7777);
+}
+
+/** `name.azito-backup-<8 hex>`, the name cut so that the whole stays within what a filesystem takes. */
+function backupName(name: string): string {
+  let stem = name;
+  while (Buffer.byteLength(stem) > 200) stem = stem.slice(0, -1);
+  return `${stem}.azito-backup-${randomBytes(4).toString('hex')}`;
 }
 
 /** The OS's own resolution (`fs.promises.realpath` is Node's JS one): it follows junctions and returns the filesystem's notation. */
@@ -398,8 +407,9 @@ export class LocalFileOps implements IFileOps {
     if (existing) await fs.promises.access(target, fs.constants.W_OK);
     await this.assertUnchanged(target, existing, expect ?? {});
     if (existing && this.host.platform === 'win32') {
-      // As in `write`: rewritten where it is, so the file keeps its ACL.
-      await this.copyInPlace(staging, target);
+      // As in `write`, rewritten where it is so that the file keeps its ACL; unlike it, the old content is kept until the new is whole.
+      const backup = this.api.join(this.api.dirname(target), backupName(this.api.basename(target)));
+      await overwriteInPlace(target, staging, backup);
       await fs.promises.unlink(staging).catch(() => undefined);
       return;
     }
@@ -411,24 +421,6 @@ export class LocalFileOps implements IFileOps {
       await handle.close();
     }
     await fs.promises.rename(staging, target);
-  }
-
-  private async copyInPlace(source: string, target: string): Promise<void> {
-    const handle = await fs.promises.open(target, 'r+');
-    try {
-      await handle.truncate(0);
-      let position = 0;
-      for await (const chunk of fs.createReadStream(source)) {
-        const data = chunk as Buffer;
-        for (let written = 0; written < data.length;) {
-          written += (await handle.write(data, written, data.length - written, position + written)).bytesWritten;
-        }
-        position += data.length;
-      }
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
   }
 
   async hashFile(path: string): Promise<string> {

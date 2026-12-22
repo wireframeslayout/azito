@@ -1,3 +1,4 @@
+import { createReadStream } from 'fs';
 import {
   S3Client,
   PutObjectCommand,
@@ -46,6 +47,8 @@ export class MinioStorageClient {
         secretAccessKey: settings.secretKey,
       },
       forcePathStyle: true,
+      // The SDK's default wraps a streamed body in `aws-chunked` with a trailing checksum, which not every S3-compatible store takes.
+      requestChecksumCalculation: 'WHEN_REQUIRED',
     });
     this.currentConfig = config;
     return this.client;
@@ -83,24 +86,31 @@ export class MinioStorageClient {
     settings: StorageSettings,
     projectId: number,
     fileName: string,
-    data: Buffer,
+    file: { path: string; size: number },
     contentType: string,
     prefix = '',
   ): Promise<StoredFile> {
     const s3 = this.getClient(settings);
     const key = `projects/${projectId}/${prefix}${fileName}`;
 
-    await s3.send(new PutObjectCommand({
-      Bucket: settings.bucket,
-      Key: key,
-      Body: data,
-      ContentType: contentType,
-    }));
+    // Streamed from disk with its length, so that no more than a piece of it is in memory.
+    const body = createReadStream(file.path);
+    try {
+      await s3.send(new PutObjectCommand({
+        Bucket: settings.bucket,
+        Key: key,
+        Body: body,
+        ContentLength: file.size,
+        ContentType: contentType,
+      }));
+    } finally {
+      body.destroy();
+    }
 
     return {
       key,
       originalName: fileName.replace(/^\d+_/, ''),
-      size: data.length,
+      size: file.size,
       lastModified: new Date().toISOString(),
     };
   }
