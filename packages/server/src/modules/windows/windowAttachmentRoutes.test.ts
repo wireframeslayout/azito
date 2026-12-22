@@ -299,7 +299,7 @@ describe('POST /api/windows/:id/attachments', () => {
 
       const res = await upload(7, 'a.txt', Buffer.from('x'));
       expect(res.statusCode).toBe(409);
-      expect(res.json()).toMatchObject({ error: 'unsafe_folder', detail: expect.stringContaining('is a link'), problem: 'link' });
+      expect(res.json()).toEqual({ error: 'unsafe_folder', problem: 'link' });
       expect(readdirSync(elsewhere)).toEqual(['1700000000000_aabbccdd_victim.txt']);
       expect(readFileSync(victim, 'utf8')).toBe('keep me');
     });
@@ -312,7 +312,7 @@ describe('POST /api/windows/:id/attachments', () => {
 
       const res = await upload(7, 'a.txt', Buffer.from('x'));
       expect(res.statusCode).toBe(409);
-      expect(res.json()).toMatchObject({ error: 'unsafe_folder', detail: expect.stringContaining('is a link'), problem: 'link' });
+      expect(res.json()).toEqual({ error: 'unsafe_folder', problem: 'link' });
       expect(readdirSync(path.join(elsewhere, 'w7'))).toEqual([]);
     });
 
@@ -322,16 +322,43 @@ describe('POST /api/windows/:id/attachments', () => {
       chmodSync(dir, 0o755);
       const res = await upload(7, 'a.txt', Buffer.from('x'));
       expect(res.statusCode).toBe(409);
-      expect(res.json()).toMatchObject({ error: 'unsafe_folder', detail: expect.stringContaining('open to other users'), problem: 'open_permissions' });
+      expect(res.json()).toEqual({ error: 'unsafe_folder', problem: 'open_permissions' });
+      expect(JSON.stringify(res.json())).not.toContain(hubHome);
       expect(readdirSync(dir)).toEqual([]);
     });
 
-    it('refuses a window folder that is not a directory', async () => {
+    it('refuses a window folder that is a file of the same name, as not_directory, without the path in the answer', async () => {
       mkdirSync(path.join(hubHome, '.azito', 'attachments'), { recursive: true, mode: 0o700 });
       writeFileSync(attachmentsOf(hubHome, 7), 'a file');
       const res = await upload(7, 'a.txt', Buffer.from('x'));
-      expect(res.statusCode).toBeGreaterThanOrEqual(400);
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toEqual({ error: 'unsafe_folder', problem: 'not_directory' });
+      expect(JSON.stringify(res.json())).not.toContain(hubHome);
       expect(readFileSync(attachmentsOf(hubHome, 7), 'utf8')).toBe('a file');
+    });
+
+    it('refuses an attachments folder that is a file of the same name, as not_directory', async () => {
+      mkdirSync(path.join(hubHome, '.azito'), { recursive: true });
+      writeFileSync(path.join(hubHome, '.azito', 'attachments'), 'a file');
+      const res = await upload(7, 'a.txt', Buffer.from('x'));
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toEqual({ error: 'unsafe_folder', problem: 'not_directory' });
+    });
+
+    posixOnly('turns a folder the host would not let us make into permission_denied, without the host\'s own words in the answer', async () => {
+      mkdirSync(path.join(hubHome, '.azito'), { recursive: true });
+      chmodSync(path.join(hubHome, '.azito'), 0o500);
+      try {
+        const res = await upload(7, 'a.txt', Buffer.from('x'));
+        // A superuser can make it anyway; for anyone else it is a refusal with a code, not a 500 with the host's text.
+        if (res.statusCode !== 200) {
+          expect(res.statusCode).toBe(409);
+          expect(res.json()).toEqual({ error: 'unsafe_folder', problem: 'permission_denied' });
+          expect(JSON.stringify(res.json())).not.toContain(hubHome);
+        }
+      } finally {
+        chmodSync(path.join(hubHome, '.azito'), 0o700);
+      }
     });
   });
 });

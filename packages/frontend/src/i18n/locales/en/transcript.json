@@ -52,7 +52,9 @@
         "multi_select": "A multiple-choice question cannot be answered from the chat. Answer it in the terminal.",
         "preview": "A question with previews cannot be answered from the chat. Answer it in the terminal.",
         "option_count": "A question with this many options cannot be answered from the chat. Answer it in the terminal.",
-        "not_ask_user_question": "This kind of question cannot be answered from the chat. Answer it in the terminal."
+        "not_ask_user_question": "This kind of question cannot be answered from the chat. Answer it in the terminal.",
+        "unidentified": "This question reached the hub without an ID (an older hook), so it cannot be answered from the chat. Answer it in the terminal. Reinstalling the harness enables answering from the chat.",
+        "pane_unknown": "The pane that asked this question could not be determined, so it cannot be answered from the chat. Answer it in the terminal."
       },
       "sendButton": "Send",
       "sendButtonSent": "Sent",
@@ -130,13 +132,15 @@
         "window_not_found": "The window was not found",
         "agent_unreachable": "The agent server cannot be reached",
         "agent_outdated": "Update the agent (this version cannot report its home folder)",
-        "unsafe_folder": "The attachment folder cannot be used ({{detail}})",
-        "unsafe_folder_link": "The attachment folder is a link, so it is not used ({{detail}}). Make it a regular folder",
-        "unsafe_folder_not_directory": "The attachment path is not a folder, so it is not used ({{detail}}). Move the file that has the same name",
-        "unsafe_folder_missing": "The attachment folder could not be created ({{detail}}). Check the write permission of the home folder",
-        "unsafe_folder_open_permissions": "Nothing was saved: the home folder's permissions look open to other users ({{detail}}). A home on a Windows drive mounted into WSL (such as /mnt/c) always looks that way. Put the home on the Linux file system, or make the folder owner-only (700)",
-        "unsafe_folder_outside": "The attachment folder's real location is outside the attachments folder, so it is not used ({{detail}}). Remove the link or the extra mount",
-        "network": "Upload failed ({{message}})"
+        "unsafe_folder": "The attachment folder (~/.azito/attachments) cannot be used",
+        "unsafe_folder_link": "The attachment folder (~/.azito/attachments) is a link, so it is not used. Make it a regular folder",
+        "unsafe_folder_not_directory": "A file that is not a folder sits where the attachment folder (~/.azito/attachments) should be, so it is not used. Move the file that has the same name",
+        "unsafe_folder_missing": "The attachment folder (~/.azito/attachments) was not found right after it was created. Another process may have removed it; try again",
+        "unsafe_folder_open_permissions": "Nothing was saved: the permissions of the attachment folder (~/.azito/attachments) look open to other users. When the home is on a Windows drive mounted into WSL (such as /mnt/c), a mount without the metadata option ignores chmod, so the folder always looks that way. Put the home on the Linux file system (/home/…); a folder there is fixed with chmod 700 ~/.azito/attachments",
+        "unsafe_folder_outside": "The attachment folder (~/.azito/attachments)'s real location is outside the attachments folder, so it is not used. Remove the link or the extra mount",
+        "network": "Upload failed ({{message}})",
+        "unsafe_folder_permission_denied": "You do not have permission to create the attachment folder (~/.azito/attachments). Check the write permission of the home folder",
+        "unsafe_folder_cannot_create": "The attachment folder (~/.azito/attachments) could not be created. Check the write permission of the home folder and the free disk space"
       }
     }
   },

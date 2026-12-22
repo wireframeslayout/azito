@@ -25,6 +25,27 @@ async function assertOwnDirectory(files: IFileOps, folder: string): Promise<void
   }
 }
 
+/** An unsafe-folder refusal for a folder that could not be made, by what the host said. Anything the host's own error does not name is `cannot_create`. */
+function creationFailure(folder: string, err: FileOpsError): AttachmentError {
+  const why = `could not be created (${err.code})`;
+  switch (err.code) {
+    case 'ALREADY_EXISTS':
+    case 'NOT_A_DIRECTORY': return unsafe(folder, why, 'not_directory');
+    case 'PERMISSION_DENIED': return unsafe(folder, why, 'permission_denied');
+    case 'SYMLINK_REFUSED': return unsafe(folder, why, 'link');
+    default: return unsafe(folder, why, 'cannot_create');
+  }
+}
+
+async function createOwnDirectory(files: IFileOps, folder: string): Promise<void> {
+  try {
+    await files.create(folder, 'directory', { recursive: true, ownerOnly: true });
+  } catch (err) {
+    if (err instanceof FileOpsError) throw creationFailure(folder, err);
+    throw err;
+  }
+}
+
 /**
  * Makes `<home>/.azito/attachments/w<window id>` on the host (owner-only where the host has such bits; on Windows the folder takes the ACL
  * of the user's own profile) and verifies it before anything is written or removed there: both `attachments` and `w<id>` are real
@@ -35,9 +56,9 @@ async function assertOwnDirectory(files: IFileOps, folder: string): Promise<void
 export async function prepareWindowAttachmentDir(files: IFileOps, home: string, windowId: number): Promise<string> {
   const root = attachmentRoot(files.platform, home);
   const dir = windowAttachmentDir(files.platform, root, windowId);
-  await files.create(root, 'directory', { recursive: true, ownerOnly: true });
+  await createOwnDirectory(files, root);
   await assertOwnDirectory(files, root);
-  await files.create(dir, 'directory', { recursive: true, ownerOnly: true });
+  await createOwnDirectory(files, dir);
   await assertOwnDirectory(files, dir);
   try {
     return await assertPathContained(files, { target: dir, allowedRoot: root }, 'The attachment folder');

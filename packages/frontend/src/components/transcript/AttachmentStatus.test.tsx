@@ -14,17 +14,16 @@ function renderFailure(error: WindowAttachmentError): HTMLElement {
 }
 
 describe('AttachmentStatus: a refused attachment folder', () => {
-  it.each(['link', 'not_directory', 'missing', 'open_permissions', 'outside'])('says why for the problem %s, with the folder detail', (problem) => {
-    const alert = renderFailure(new WindowAttachmentError('unsafe_folder', undefined, '/home/me/.azito is open to other users (mode 777)', problem));
+  it.each(['link', 'not_directory', 'missing', 'open_permissions', 'outside', 'permission_denied', 'cannot_create'])('says why for the problem %s', (problem) => {
+    const alert = renderFailure(new WindowAttachmentError('unsafe_folder', undefined, problem));
     expect(alert).toHaveTextContent(`promptBar.attach.error.unsafe_folder_${problem}`);
-    expect(alert).toHaveTextContent('/home/me/.azito is open to other users (mode 777)');
   });
 
   it('falls back to the general text for a problem it does not know (a newer server)', () => {
-    expect(renderFailure(new WindowAttachmentError('unsafe_folder', undefined, 'x', 'something_new'))).toHaveTextContent('promptBar.attach.error.unsafe_folder {');
+    expect(renderFailure(new WindowAttachmentError('unsafe_folder', undefined, 'something_new'))).toHaveTextContent('promptBar.attach.error.unsafe_folder');
   });
 
   it('falls back to the general text when the server gave no problem code (an older hub)', () => {
-    expect(renderFailure(new WindowAttachmentError('unsafe_folder', undefined, 'x'))).toHaveTextContent('promptBar.attach.error.unsafe_folder {');
+    expect(renderFailure(new WindowAttachmentError('unsafe_folder'))).toHaveTextContent('promptBar.attach.error.unsafe_folder');
   });
 });

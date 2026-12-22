@@ -11,15 +11,13 @@ export interface WindowAttachment {
 interface WindowAttachmentErrorBody {
   error: string;
   maxBytes?: number;
-  /** `unsafe_folder`: which folder was refused and why, in words. */
-  detail?: string;
-  /** `unsafe_folder`: why, as a code (`link`, `not_directory`, `missing`, `open_permissions`, `outside`). */
+  /** `unsafe_folder`: why, as a code (`link`, `not_directory`, `missing`, `open_permissions`, `outside`, `permission_denied`, `cannot_create`). */
   problem?: string;
 }
 
-/** An upload the server (or the network) refused. `code` is the server's `error`; `maxBytes` accompanies `too_large`, `detail` and `problem` `unsafe_folder`. */
+/** An upload the server (or the network) refused. `code` is the server's `error`; `maxBytes` accompanies `too_large`, `problem` `unsafe_folder`. */
 export class WindowAttachmentError extends Error {
-  constructor(readonly code: string, readonly maxBytes?: number, readonly detail?: string, readonly problem?: string) {
+  constructor(readonly code: string, readonly maxBytes?: number, readonly problem?: string) {
     super(code);
     this.name = 'WindowAttachmentError';
   }
@@ -32,7 +30,7 @@ function isStored(body: WindowAttachment | WindowAttachmentErrorBody): body is W
 /** Uploads one file to the host of a window (`POST /api/windows/:id/attachments`) and returns where it was put. Rejects with {@link WindowAttachmentError}. */
 export async function uploadWindowAttachment(windowId: number, file: File): Promise<WindowAttachment> {
   const body = await uploadFile<WindowAttachment | WindowAttachmentErrorBody>(`/windows/${windowId}/attachments`, file);
-  if (!isStored(body)) throw new WindowAttachmentError(body.error, body.maxBytes, body.detail, body.problem);
+  if (!isStored(body)) throw new WindowAttachmentError(body.error, body.maxBytes, body.problem);
   return body;
 }
 

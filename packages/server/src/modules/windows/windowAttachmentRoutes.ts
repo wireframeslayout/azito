@@ -1,4 +1,4 @@
-import type { FastifyPluginCallback, FastifyReply } from 'fastify';
+import type { FastifyBaseLogger, FastifyPluginCallback, FastifyReply } from 'fastify';
 import { requireOperator } from '../../shared/auth/requireOperator';
 import { AttachmentError } from './AttachmentError';
 import { MAX_ATTACHMENT_BYTES, type AttachmentTarget, type WindowAttachmentService } from './WindowAttachmentService';
@@ -7,7 +7,7 @@ export interface WindowAttachmentRouteOptions {
   attachmentService: WindowAttachmentService;
 }
 
-function replyForAttachmentError(reply: FastifyReply, err: unknown): FastifyReply {
+function replyForAttachmentError(reply: FastifyReply, err: unknown, log: Pick<FastifyBaseLogger, 'warn'>): FastifyReply {
   if (!(err instanceof AttachmentError)) throw err;
   switch (err.reason) {
     case 'window_not_found': return reply.status(404).send({ error: 'window_not_found' });
@@ -15,7 +15,10 @@ function replyForAttachmentError(reply: FastifyReply, err: unknown): FastifyRepl
     case 'too_large': return reply.status(413).send({ error: 'too_large', maxBytes: MAX_ATTACHMENT_BYTES });
     // The agent cannot say where its user's home is: it has to be updated, and nothing is guessed.
     case 'agent_outdated': return reply.status(501).send({ error: 'agent_outdated' });
-    case 'unsafe_folder': return reply.status(409).send({ error: 'unsafe_folder', detail: err.detail, problem: err.problem });
+    case 'unsafe_folder':
+      // The paths and the host's own wording stay in the log: the client gets the problem as a code and words of its own.
+      log.warn({ detail: err.detail, problem: err.problem }, 'attachment folder refused');
+      return reply.status(409).send({ error: 'unsafe_folder', problem: err.problem });
   }
 }
 
@@ -31,7 +34,7 @@ const windowAttachmentRoutes: FastifyPluginCallback<WindowAttachmentRouteOptions
     try {
       target = opts.attachmentService.resolveTarget(windowId);
     } catch (err) {
-      return replyForAttachmentError(reply, err);
+      return replyForAttachmentError(reply, err, request.log);
     }
 
     const part = await request.file({ limits: { fileSize: MAX_ATTACHMENT_BYTES } });
@@ -48,7 +51,7 @@ const windowAttachmentRoutes: FastifyPluginCallback<WindowAttachmentRouteOptions
     try {
       return await opts.attachmentService.store(target, part.filename, data, request.log);
     } catch (err) {
-      return replyForAttachmentError(reply, err);
+      return replyForAttachmentError(reply, err, request.log);
     }
   });
 
