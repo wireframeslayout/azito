@@ -17,7 +17,7 @@ interface StorageUploadStatusProps {
 export function StorageUploadStatus({ progress, previews, failures, onCancel, onRetry, onDismissFailures }: StorageUploadStatusProps) {
   return <>
     {progress && <RunningUpload progress={progress} previews={previews} onCancel={onCancel} />}
-    {failures.length > 0 && <FailedUpload failures={failures} onRetry={onRetry} onDismiss={onDismissFailures} />}
+    {failures.length > 0 && <FailedUpload failures={failures} isSending={progress !== null} onRetry={onRetry} onDismiss={onDismissFailures} />}
   </>;
 }
 
@@ -38,8 +38,10 @@ function RunningUpload({ progress, previews, onCancel }: { progress: UploadProgr
   );
 }
 
-function FailedUpload({ failures, onRetry, onDismiss }: { failures: UploadFailure[]; onRetry: (failures: UploadFailure[]) => void; onDismiss: () => void }) {
+function FailedUpload({ failures, isSending, onRetry, onDismiss }: { failures: UploadFailure[]; isSending: boolean; onRetry: (failures: UploadFailure[]) => void; onDismiss: () => void }) {
   const { t } = useTranslation('storage');
+  // The folder only matters once the list holds failures of uploads to different ones.
+  const isMixed = new Set(failures.map((failure) => failure.destination)).size > 1;
   const retryable = failures.filter((failure) => failure.item.type !== 'error');
   return (
     <div role="alert" className="upload-card">
@@ -50,11 +52,11 @@ function FailedUpload({ failures, onRetry, onDismiss }: { failures: UploadFailur
       </div>
       <ul className="upload-failures">
         {failures.map((failure, index) => <li key={index}>
-          <div>{failure.item.path}<small>{failure.error}</small></div>
-          {failure.item.type !== 'error' && <ToolbarButton icon="refresh" label={t('list.retryOne', { name: failure.item.path })} onClick={() => onRetry([failure])} />}
+          <div>{isMixed ? `/${failure.destination}` : ''}{failure.item.path}<small>{failure.error}</small></div>
+          {failure.item.type !== 'error' && <ToolbarButton icon="refresh" disabled={isSending} label={t('list.retryOne', { name: failure.item.path })} onClick={() => onRetry([failure])} />}
         </li>)}
       </ul>
-      {retryable.length > 1 && <div className="dialog-actions"><Button size="sm" type="button" onClick={() => onRetry(retryable)}>{t('list.retryAll')}</Button></div>}
+      {retryable.length > 1 && <div className="dialog-actions"><Button size="sm" type="button" disabled={isSending} onClick={() => onRetry(retryable)}>{t('list.retryAll')}</Button></div>}
     </div>
   );
 }

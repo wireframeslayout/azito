@@ -405,6 +405,18 @@ describe('StoragePanel', () => {
       fireEvent.click(dialog.getByRole('button', { name: 'retry' }));
       await waitFor(() => expect(dialog.getByRole('status')).toHaveTextContent('info.contentsValue 2'));
     });
+    it('explains in the dialog why a folder could not be made', async () => {
+      const { StorageApiError } = await import('../files/backend/StorageFilesBackend');
+      create.mockRejectedValue(new StorageApiError('Folder already exists', 409, 'exists'));
+      render(); fireEvent.contextMenu(await findRow('a.txt'));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'menu.move' }));
+      const dialog = within(screen.getByRole('dialog', { name: 'move.titleOne a.txt' }));
+      await dialog.findByRole('button', { name: 'folder' });
+      fireEvent.click(dialog.getByRole('button', { name: 'menu.newFolder' }));
+      fireEvent.change(dialog.getByRole('textbox'), { target: { value: 'new' } });
+      fireEvent.keyDown(dialog.getByRole('textbox'), { key: 'Enter' });
+      expect(await dialog.findByRole('alert')).toHaveTextContent('list.errors.exists');
+    });
     it('moves the selection to the folder chosen in the dialog and focuses what stays', async () => {
       render();
       await focusRow('a.txt');
@@ -539,6 +551,52 @@ describe('StoragePanel', () => {
       await waitFor(() => expect(empty.getAllByRole('button')[0]).toBeEnabled());
       expect(uploadFile).toHaveBeenCalledTimes(1);
     });
+    it('keeps earlier failures when another upload starts, and drops one that it sent to the same place', async () => {
+      uploadFile.mockRejectedValue(new Error('down'));
+      const { container } = render(); await findRow('folder');
+      choose(container, [new File(['a'], 'x.txt'), new File(['a'], 'y.txt')]);
+      await waitFor(() => expect(screen.getByText('y.txt')).toBeInTheDocument());
+      await waitFor(() => expect(screen.getByRole('button', { name: 'menu.refresh' })).toBeEnabled());
+      uploadFile.mockReset().mockResolvedValue({});
+      choose(container, [new File(['a'], 'x.txt'), new File(['a'], 'z.txt')]);
+      await waitFor(() => expect(screen.queryByText('x.txt')).toBeNull());
+      expect(screen.getByText('y.txt')).toHaveTextContent('down');
+      expect(screen.queryByText('z.txt')).toBeNull();
+      await waitFor(() => expect(screen.getByRole('button', { name: 'list.dismissFailures' })).toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: 'list.dismissFailures' }));
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+    it('names the folders once they differ, and sends each failure to its own', async () => {
+      const upload = async (container: HTMLElement, target: string, name: string) => {
+        fireEvent.contextMenu(row(target)); fireEvent.click(screen.getByRole('menuitem', { name: 'menu.uploadHere' }));
+        choose(container, [new File(['a'], name)]);
+        await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(name));
+        await waitFor(() => expect(screen.getByRole('button', { name: 'menu.refresh' })).toBeEnabled());
+      };
+      listPage.mockResolvedValue({ entries: [FOLDER, { name: 'other', path: 'other/', type: 'directory' }], nextCursor: null });
+      uploadFile.mockRejectedValue(new Error('down'));
+      const { container } = render(); await findRow('folder');
+      await upload(container, 'folder', 'same.txt');
+      await upload(container, 'other', 'same.txt');
+      expect(screen.getByRole('alert')).toHaveTextContent('/folder/same.txt');
+      expect(screen.getByRole('alert')).toHaveTextContent('/other/same.txt');
+      uploadFile.mockReset().mockResolvedValue({});
+      fireEvent.click(screen.getByRole('button', { name: 'list.retryAll' }));
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+      expect(uploadFile.mock.calls.map(([url]) => url)).toEqual(['/projects/1/storage/upload?prefix=folder%2F', '/projects/1/storage/upload?prefix=other%2F']);
+    });
+    it('keeps the reason of an item that could not be read when the upload is stopped before it', async () => {
+      let finish!: (value: object) => void;
+      uploadFile.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+      const { container } = render(); await findRow('folder');
+      const item = (file: File | null) => ({ kind: 'file', getAsFile: () => file });
+      fireEvent.drop(container.querySelector('.storage-panel')!, { dataTransfer: { types: ['Files'], items: [item(new File(['a'], 'x.txt')), item(null), item(new File(['b'], 'y.txt'))] } });
+      fireEvent.click(await screen.findByRole('button', { name: 'list.cancelUpload' }));
+      await act(async () => finish({}));
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('Unable to read dropped item');
+      expect(screen.getByText('y.txt')).toHaveTextContent('list.unsent');
+    });
     it('keeps a typed name that cannot be used while an upload runs', async () => {
       let finish!: (value: object) => void;
       uploadFile.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
@@ -613,6 +671,16 @@ describe('StoragePanel', () => {
       fireEvent.click(screen.getByRole('button', { name: 'menu.clearSelection' }));
       fireEvent.click(row('b.txt'));
       expect(preview).toHaveBeenCalledOnce();
+    });
+    it('leaves the select mode with Escape also when nothing is selected', async () => {
+      render();
+      fireEvent.click(within(await findRow('a.txt')).getByRole('button'));
+      fireEvent.click(screen.getByRole('button', { name: 'menu.select' }));
+      fireEvent.click(row('a.txt'));
+      expect(screen.getByText('selection.count 0')).toBeInTheDocument();
+      await focusRow('a.txt'); press('Escape');
+      expect(screen.queryByRole('group', { name: 'selection.label' })).toBeNull();
+      expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
     });
     it('focuses the sheet, keeps Tab inside, and returns the focus on cancel', async () => {
       render();

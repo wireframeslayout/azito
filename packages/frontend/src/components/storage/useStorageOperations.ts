@@ -66,11 +66,13 @@ export function useStorageOperations({ projectId, backend, runExclusive, reload,
 
   return {
     createFolder: (prefix: string, name: string) => run(async () => { await backend.create(`${prefix}${name}/`, 'directory'); }, t('done.created', { name })),
-    /** For a dialog that shows the folder and its errors itself: `null` when something else is running. */
+    /** For a dialog that shows the folder and its errors itself: `null` when something else is running; fails with the explained reason. */
     makeFolder: (path: string) => runExclusive(async () => {
-      const created = await backend.create(path, 'directory');
-      await reload();
-      return created;
+      try {
+        const created = await backend.create(path, 'directory');
+        await reload();
+        return created;
+      } catch (error) { throw new Error(explain(error)); }
     }),
     /** Resolves to the new file's path, or `null` when it could not be made. */
     createFile: async (prefix: string, name: string): Promise<string | null> => {

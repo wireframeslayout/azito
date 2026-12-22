@@ -16,6 +16,8 @@ export interface StorageListKeyActions {
 interface KeyContext {
   entries: FileEntry[];
   selection: StorageSelection;
+  /** The select mode is on, also with nothing selected. */
+  selectMode: boolean;
   actions: StorageListKeyActions;
 }
 
@@ -68,7 +70,7 @@ function actOnRow(event: KeyboardEvent, entry: FileEntry, { selection, actions }
 }
 
 function handle(event: KeyboardEvent, context: KeyContext): boolean {
-  const { entries, selection, actions } = context;
+  const { entries, selection, selectMode, actions } = context;
   if (event.key === 'Backspace' || (event.altKey && event.key === 'ArrowUp')) { actions.goToParent(); return true; }
   if (event.altKey) return false;
   if (event.ctrlKey || event.metaKey) {
@@ -76,7 +78,7 @@ function handle(event: KeyboardEvent, context: KeyContext): boolean {
     selection.selectAll();
     return true;
   }
-  if (event.key === 'Escape') { if (!selection.hasAny) return false; actions.clearSelection(); return true; }
+  if (event.key === 'Escape') { if (!selection.hasAny && !selectMode) return false; actions.clearSelection(); return true; }
   const entry = rowUnder(event, entries);
   return moveTo(event, context)
     || actOnTargets(event, entry ? targetsOf(entry, selection) : selection.chosen, actions)

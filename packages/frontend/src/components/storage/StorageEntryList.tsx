@@ -96,7 +96,7 @@ export function StorageEntryList({ projectId, entries, selection, drag, selectMo
 
   return (
     <div ref={region} className={`storage-list${isUploadTarget ? ' is-drop-target' : ''}`} tabIndex={-1}
-      onKeyDown={(event) => handleStorageListKey(event, { entries, selection, actions: { ...actions, openMenu: openMenuByKey, focusRow: (path) => rowOf(path)?.focus() } })}
+      onKeyDown={(event) => handleStorageListKey(event, { entries, selection, selectMode, actions: { ...actions, openMenu: openMenuByKey, focusRow: (path) => rowOf(path)?.focus() } })}
       onClick={(event) => { if (event.target === event.currentTarget && !selectMode) selection.clear(); }}
       onContextMenu={(event) => { if ((event.target as HTMLElement).closest('input')) return; event.preventDefault(); onAreaMenu(event.clientX, event.clientY); }}>
       {before}

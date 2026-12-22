@@ -11,6 +11,9 @@ export interface UploadProgress { completed: number; total: number; current: str
 /** What was not sent (it failed, or the upload was stopped before it), why, and where it was going, so it can be sent again. */
 export interface UploadFailure { item: StorageDropItem; destination: string; error: string }
 
+/** Items going to one folder. */
+interface UploadBatch { items: StorageDropItem[]; destination: string }
+
 interface UseStorageUploadOptions {
   projectId: number;
   backend: StorageFilesBackend;
@@ -24,6 +27,17 @@ function previewImages(items: StorageDropItem[]): UploadPreview[] {
 
 function withItems(failures: StorageDropFailure[], items: StorageDropItem[], destination: string): UploadFailure[] {
   return failures.map(({ path, error }) => ({ item: items.find((item) => item.path === path) ?? { type: 'error', path, error }, destination, error }));
+}
+
+/** The failures that `batches` did not send anew. What was tried again counts with its new outcome, whichever way it got here. */
+function untried(failures: UploadFailure[], batches: UploadBatch[]): UploadFailure[] {
+  const tried = new Set(batches.flatMap(({ items, destination }) => items.filter((item) => item.path).map((item) => destination + item.path)));
+  return failures.filter(({ item, destination }) => !tried.has(destination + item.path));
+}
+
+function byDestination(failures: UploadFailure[]): UploadBatch[] {
+  return [...new Set(failures.map((failure) => failure.destination))]
+    .map((destination) => ({ destination, items: failures.filter((failure) => failure.destination === destination).map((failure) => failure.item) }));
 }
 
 /** Sends files and folders one after another, showing how far it is; what could not be sent can be tried again. */
@@ -40,28 +54,44 @@ export function useStorageUpload({ projectId, backend, runExclusive, reload }: U
     if (response.error) throw new Error(response.error);
   }
 
-  async function send(items: StorageDropItem[], destination: string): Promise<UploadFailure[]> {
+  async function send({ items, destination }: UploadBatch, onProgress: (completed: number) => void): Promise<UploadFailure[]> {
     const result = await uploadStorageDrop(items, destination, {
       createFolder: (folder) => backend.ensureFolder(folder),
       uploadFile: sendFile,
-      onProgress: (completed, total) => setProgress({ completed, total, current: items[completed]?.path ?? null, isCancelled: cancelled.current }),
+      onProgress,
       isCancelled: () => cancelled.current,
     });
-    const unsent = result.unsent.map((item) => ({ item, destination, error: t('list.unsent') }));
+    // An item that could not be read keeps its own reason: sending it again would not help.
+    const unsent = result.unsent.map((item) => ({ item, destination, error: item.type === 'error' ? item.error : t('list.unsent') }));
     return [...withItems(result.failures, items, destination), ...unsent];
   }
 
-  /** `collect` is called at once when nothing else is running: the files of a drop can only be read during its event. */
-  async function upload(collect: () => Promise<StorageDropItem[]>, destination: string, kept: UploadFailure[] = []): Promise<void> {
+  async function sendAll(batches: UploadBatch[]): Promise<UploadFailure[]> {
+    const all = batches.flatMap((batch) => batch.items);
+    const failed: UploadFailure[] = [];
+    let sent = 0;
+    for (const batch of batches) {
+      const before = sent;
+      failed.push(...await send(batch, (completed) => setProgress({ completed: before + completed, total: all.length, current: all[before + completed]?.path ?? null, isCancelled: cancelled.current })));
+      sent += batch.items.length;
+    }
+    return failed;
+  }
+
+  /**
+   * `collect` is called at once when nothing else is running: the files of a drop can only be read during its event.
+   * Earlier failures stay listed until they are sent or dismissed.
+   */
+  async function run(collect: () => Promise<UploadBatch[]>): Promise<void> {
     await runExclusive(async () => {
-      setFailures(kept);
       cancelled.current = false;
       let images: UploadPreview[] = [];
       try {
-        const items = await collect();
-        images = previewImages(items);
+        const batches = await collect();
+        images = previewImages(batches.flatMap((batch) => batch.items));
         setPreviews(images);
-        setFailures([...kept, ...await send(items, destination)]);
+        const failed = await sendAll(batches);
+        setFailures((previous) => [...untried(previous, batches), ...failed]);
       } catch (error) {
         showToast(error instanceof Error ? error.message : t('list.operationError'));
       } finally {
@@ -77,9 +107,9 @@ export function useStorageUpload({ projectId, backend, runExclusive, reload }: U
     progress,
     failures,
     previews,
-    upload,
-    /** To where they were going, whatever folder is shown now; every failure of one list was going to the same place. */
-    retry: (again: UploadFailure[]) => upload(async () => again.map((failure) => failure.item), again[0].destination, failures.filter((failure) => !again.includes(failure))),
+    upload: (collect: () => Promise<StorageDropItem[]>, destination: string) => run(async () => [{ items: await collect(), destination }]),
+    /** To where each was going, whatever folder is shown now. */
+    retry: (again: UploadFailure[]) => run(async () => byDestination(again)),
     cancel: () => { cancelled.current = true; setProgress((previous) => previous && { ...previous, isCancelled: true }); },
     dismissFailures: () => setFailures([]),
   };
