@@ -59,3 +59,8 @@ export { Tooltip } from './Tooltip';
 export type { TooltipProps } from './Tooltip';
 export { DocsLink } from './DocsLink';
 export { Overlay } from './Overlay';
+export { ActionSheet } from './ActionSheet';
+export { FilterField } from './FilterField';
+export { MenuButton } from './MenuButton';
+export { ResponsiveDialog } from './ResponsiveDialog';
+export { ToolbarButton } from './ToolbarButton';

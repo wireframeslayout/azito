@@ -1,7 +1,7 @@
-import { useCallback, useState } from 'react';
-import { Icon } from './ui/Icon';
-import type { ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 import { useClickOutside } from '../hooks/useClickOutside';
+import { MenuItemContent } from './ui/MenuItemContent';
 
 export interface ContextMenuItem {
   label: string;
@@ -11,30 +11,39 @@ export interface ContextMenuItem {
   disabled?: boolean;
   title?: string;
   separator?: boolean;
+  /** The key that does the same thing without the menu, shown at the end of the row. */
+  shortcut?: string;
   onClick: () => void;
 }
 
-interface ContextMenuState {
+export interface ContextMenuOptions {
+  /** A line under the items, outside the scrolling part (what the menu is about). */
+  footer?: ReactNode;
+  /** Accessible name of the menu. */
+  label?: string;
+  /** The element that opened the menu: a press on it does not count as "outside", so the element itself can close the menu again. */
+  anchor?: HTMLElement;
+}
+
+interface ContextMenuState extends ContextMenuOptions {
   x: number;
   y: number;
   items: ContextMenuItem[];
 }
 
+const VIEWPORT_MARGIN = 8;
+
 export function useContextMenu() {
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
 
-  const show = useCallback((e: React.MouseEvent, items: ContextMenuItem[]) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const x = Math.max(8, Math.min(e.clientX, window.innerWidth - 180));
-    const y = Math.max(8, Math.min(e.clientY, window.innerHeight - items.length * 36 - 16));
-    setMenu({ x, y, items });
+  const showAt = useCallback((x: number, y: number, items: ContextMenuItem[], options: ContextMenuOptions = {}) => {
+    setMenu({ x, y, items, ...options });
   }, []);
 
-  const showAt = useCallback((x: number, y: number, items: ContextMenuItem[]) => {
-    const adjustedX = Math.max(8, Math.min(x, window.innerWidth - 180));
-    const adjustedY = Math.max(8, Math.min(y, window.innerHeight - items.length * 36 - 16));
-    setMenu({ x: adjustedX, y: adjustedY, items });
+  const show = useCallback((e: React.MouseEvent, items: ContextMenuItem[], options: ContextMenuOptions = {}) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setMenu({ x: e.clientX, y: e.clientY, items, ...options });
   }, []);
 
   const hide = useCallback(() => setMenu(null), []);
@@ -42,38 +51,96 @@ export function useContextMenu() {
   return { menu, show, showAt, hide };
 }
 
+/** A touch device keeps the focus where it is: taking it from a text field would close the on-screen keyboard. */
+function shouldTakeFocus(): boolean {
+  return typeof window.matchMedia !== 'function' || !window.matchMedia('(pointer: coarse)').matches;
+}
+
+/** Keeps the measured menu inside the viewport, moving it back by as much as it would stick out. */
+function placeInViewport(element: HTMLElement, x: number, y: number): void {
+  const { width, height } = element.getBoundingClientRect();
+  const left = Math.max(VIEWPORT_MARGIN, Math.min(x, window.innerWidth - width - VIEWPORT_MARGIN));
+  const top = Math.max(VIEWPORT_MARGIN, Math.min(y, window.innerHeight - height - VIEWPORT_MARGIN));
+  element.style.left = `${left}px`;
+  element.style.top = `${top}px`;
+}
+
+function enabledItems(element: HTMLElement): HTMLButtonElement[] {
+  return Array.from(element.querySelectorAll<HTMLButtonElement>('[data-menu-item]:not(:disabled)'));
+}
+
+function nextIndex(key: string, current: number, count: number): number | null {
+  switch (key) {
+    case 'ArrowDown': return (current + 1) % count;
+    case 'ArrowUp': return current <= 0 ? count - 1 : current - 1;
+    case 'Home': return 0;
+    case 'End': return count - 1;
+    default: return null;
+  }
+}
+
 export default function ContextMenu({ menu, onClose }: { menu: ContextMenuState; onClose: () => void }) {
-  const ref = useClickOutside<HTMLDivElement>(onClose);
+  const ref = useClickOutside<HTMLDivElement>(onClose, menu.anchor);
+  const opener = useRef<HTMLElement | null>(null);
+  const [takesFocus] = useState(shouldTakeFocus);
+
+  useLayoutEffect(() => {
+    if (ref.current) placeInViewport(ref.current, menu.x, menu.y);
+  }, [ref, menu.x, menu.y, menu.items.length]);
+
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element || !takesFocus) return;
+    if (!element.contains(document.activeElement)) opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    (enabledItems(element)[0] ?? element).focus({ preventScroll: true });
+  }, [ref, menu.x, menu.y, takesFocus]);
+
+  /** Before the menu goes away and before an item acts, so a dialog the item opens returns the focus to the right place too. */
+  function restoreFocus() {
+    if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    // The page behind (a list, a terminal, a dialog) must not act on the keys of the menu.
+    event.stopPropagation();
+    if (event.key === 'Escape' || event.key === 'Tab') {
+      event.preventDefault();
+      event.nativeEvent.stopImmediatePropagation();
+      restoreFocus();
+      onClose();
+      return;
+    }
+    const items = enabledItems(event.currentTarget);
+    if (items.length === 0) return;
+    const index = nextIndex(event.key, items.findIndex((item) => item === document.activeElement), items.length);
+    if (index === null) return;
+    event.preventDefault();
+    items[index].focus();
+  }
 
   return (
-    <div ref={ref} style={{
-      position: 'fixed', top: menu.y, left: menu.x, zIndex: 310,
-      background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)',
-      boxShadow: '0 4px 16px rgba(0,0,0,0.4)', padding: '4px 0', minWidth: 160,
-      maxHeight: 'min(320px, calc(100vh - 16px))', overflowY: 'auto',
-    }}>
-      {menu.items.map((item, i) => (
-        item.separator ? (
-          <div key={i} style={{ borderTop: '1px solid var(--border)', margin: '4px 0' }} />
-        ) : (
-        <button key={i}
-          disabled={item.disabled}
-          title={item.title}
-          onClick={() => { if (item.disabled) return; item.onClick(); onClose(); }}
-          className={`row-hover${item.selected ? ' row-selected' : ''}`}
-          style={{
-            display: 'flex', alignItems: 'center', gap: 8, width: '100%',
-            padding: '8px 14px', fontSize: 'var(--font-md)', cursor: item.disabled ? 'not-allowed' : 'pointer',
-            border: 'none', textAlign: 'left', opacity: item.disabled ? 0.5 : 1,
-            color: item.danger ? 'var(--danger)' : item.selected ? 'var(--accent)' : 'var(--text)',
-          }}
-        >
-          {item.icon && <span style={{ width: 16, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{item.icon}</span>}
-          <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.label}</span>
-          {item.selected && <span style={{ color: 'var(--accent)', flexShrink: 0, display: 'inline-flex' }}><Icon name="check" size={14} /></span>}
-        </button>
-        )
-      ))}
+    <div ref={ref} role="menu" aria-label={menu.label} tabIndex={-1} className="context-menu"
+      onKeyDown={handleKeyDown} onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); }}
+      style={{ top: menu.y, left: menu.x }}>
+      <div className="context-menu-items" role="none">
+        {menu.items.map((item, i) => item.separator
+          ? <div key={i} role="separator" className="menu-separator" />
+          : (
+            <button key={i} type="button" data-menu-item
+              role={item.selected === undefined ? 'menuitem' : 'menuitemradio'}
+              aria-checked={item.selected}
+              tabIndex={-1}
+              disabled={item.disabled}
+              title={item.title}
+              onMouseEnter={takesFocus ? (event) => event.currentTarget.focus({ preventScroll: true }) : undefined}
+              onClick={() => { restoreFocus(); item.onClick(); onClose(); }}
+              className={`menu-item row-hover${item.selected ? ' row-selected' : ''}${item.danger ? ' is-danger' : ''}`}
+            >
+              <MenuItemContent item={item} />
+            </button>
+          ))}
+      </div>
+      {menu.footer && <div className="menu-footer">{menu.footer}</div>}
     </div>
   );
 }

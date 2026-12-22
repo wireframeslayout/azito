@@ -6,10 +6,12 @@ interface BottomSheetProps {
   open: boolean;
   onClose: () => void;
   title?: string;
+  /** Accessible name when the content has its own heading instead of `title`. */
+  ariaLabel?: string;
   children: React.ReactNode;
 }
 
-export function BottomSheet({ open, onClose, title, children }: BottomSheetProps) {
+export function BottomSheet({ open, onClose, title, ariaLabel, children }: BottomSheetProps) {
   const ref = useRef<HTMLDivElement>(null);
   const { id, isTop } = useOverlayStack(open, ref);
   useHotkey({ action: 'local:overlay-close', spec: parseKeySpec('Escape'), scope: 'overlay', overlayId: id, handler: onClose }, open);
@@ -42,6 +44,7 @@ export function BottomSheet({ open, onClose, title, children }: BottomSheetProps
         ref={ref}
         role="dialog"
         aria-modal="true"
+        aria-label={ariaLabel ?? title}
         inert={!open}
         style={{
           position: 'fixed',

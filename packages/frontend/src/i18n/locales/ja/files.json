@@ -1,4 +1,7 @@
 {
+  "breadcrumb": {
+    "folded": "途中のフォルダ"
+  },
   "explorer": {
     "refresh": "更新",
     "serverMissing": "このファイルのサーバー「{{server}}」はもう存在しないため、開けません。",

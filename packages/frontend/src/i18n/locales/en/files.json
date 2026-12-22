@@ -1,4 +1,7 @@
 {
+  "breadcrumb": {
+    "folded": "Folders in between"
+  },
   "explorer": {
     "refresh": "Refresh",
     "serverMissing": "The server \"{{server}}\" of this file no longer exists, so it cannot be opened.",
