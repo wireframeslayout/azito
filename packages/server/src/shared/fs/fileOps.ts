@@ -65,8 +65,39 @@ export interface IFileOps {
    * An expression that cannot be compiled has no hits.
    */
   searchContent(root: string, options: ContentSearchOptions): Promise<ContentSearchResult>;
+  /**
+   * One piece of an upload that is staged in a file of its own, beside where it will end up, so that a large file never has to be
+   * held in memory or in one request. `offset` 0 creates the staging file if it is missing; every piece is written only when
+   * the file is exactly `offset` bytes long, so a lost or repeated piece is `CONFLICT`, not a corrupt file.
+   * `staging` must be an {@link isUploadStagingName | upload staging name}. With `ownerOnly` the file is created 0600 (used when
+   * it will replace an existing file, whose permissions are applied at the commit). Delete it with `unlink` to give up.
+   */
+  writeUploadChunk(staging: string, offset: number, data: Buffer, options?: { ownerOnly?: boolean }): Promise<void>;
+  /**
+   * Puts a staged upload at `target` (same directory) and removes the staging file. Without `overwrite` an existing `target`
+   * (of any kind) is `ALREADY_EXISTS`, decided by the filesystem in one step. With `overwrite`, `expect` must still match the
+   * regular file that is there (`CONFLICT` otherwise, also when it is gone), a symbolic link is `SYMLINK_REFUSED`, and the
+   * file keeps its permission bits (as with {@link IFileOps.write}). On any failure the staging file stays.
+   */
+  commitUpload(staging: string, target: string, options: CommitUploadOptions): Promise<{ mtimeMs: number; size: number }>;
+  /** The sha256 (hex) of a regular file, read as a stream on the host (no size limit). `size` lets a remote call wait long enough. */
+  hashFile(path: string, size?: number): Promise<string>;
   /** The real path of an existing entry (symbolic links and junctions followed, notation made the filesystem's own). A leading `~` is the host's home directory. */
   realpath(path: string): Promise<string>;
+}
+
+const UPLOAD_STAGING_NAME = /^\.azito-upload-[0-9a-f]{16}\.part$/;
+
+/** Whether `name` is the name of a staged upload (`.azito-upload-<16 hex>.part`); leftovers of this shape may be cleaned up. */
+export function isUploadStagingName(name: string): boolean {
+  return UPLOAD_STAGING_NAME.test(name);
+}
+
+export interface CommitUploadOptions {
+  overwrite: boolean;
+  expect?: { mtimeMs?: number; sha256?: string };
+  /** The size of the staged content, so that a remote call waits long enough for it. */
+  size?: number;
 }
 
 export interface CreateOptions {
@@ -198,6 +229,11 @@ export type FileOpsErrorCode =
   | 'CONFLICT'
   | 'SYMLINK_REFUSED'
   | 'INVALID_PATH'
+  | 'NO_SPACE'
+  /** An overwrite failed and the old content could not be put back: it, and what was sent, stay in the files the details name. */
+  | 'RESTORE_FAILED'
+  /** The host cannot do this operation at all (an agent too old to have it). */
+  | 'UNSUPPORTED'
   | 'FAILED';
 
 export interface FileOpsErrorDetails {
@@ -207,6 +243,9 @@ export interface FileOpsErrorDetails {
   currentMtimeMs?: number | null;
   /** CONFLICT: the hash could not be computed, so the lock could not be checked (it fails closed). */
   hashUnavailable?: boolean;
+  /** RESTORE_FAILED: where the old content and the staged content are. */
+  backupPath?: string;
+  stagedPath?: string;
 }
 
 /** An operation that did not happen for a reason the caller can act on. Anything else is an unexpected error and propagates as it is. */

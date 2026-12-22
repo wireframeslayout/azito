@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { STORAGE_UPLOAD_LIMIT_MAX_MB, UPLOAD_LIMIT_MIN_MB } from '@azito/shared';
 import { api } from '../../../api/client';
 import FormField from '../../FormField';
+import { FileUploadLimitField } from './FileUploadLimitField';
 import { FormInput, Button, LoadingState } from '../../ui';
 
 interface StorageSettingsData {
@@ -19,7 +21,7 @@ export default function StorageSection() {
   const [secretKey, setSecretKey] = useState('');
   const [bucket, setBucket] = useState('');
   const [region, setRegion] = useState('');
-  const [maxFileSize, setMaxFileSize] = useState('50');
+  const [maxFileSize, setMaxFileSize] = useState('100');
   const [useSsl, setUseSsl] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -31,7 +33,7 @@ export default function StorageSection() {
         setEndpoint(data.endpoint || '');
         setBucket(data.bucket || '');
         setRegion(data.region || '');
-        setMaxFileSize(String(Math.round((data.maxFileSize || 52428800) / (1024 * 1024))));
+        setMaxFileSize(String(Math.round((data.maxFileSize || 104857600) / (1024 * 1024))));
         setUseSsl(data.useSsl || false);
       })
       .catch(() => {})
@@ -92,7 +94,7 @@ export default function StorageSection() {
         <FormInput value={region} onChange={(e) => setRegion(e.target.value)} placeholder="us-east-1" />
       </FormField>
       <FormField label={t('storage.maxFileSize')}>
-        <FormInput value={maxFileSize} onChange={(e) => setMaxFileSize(e.target.value)} type="number" min="1" max="500" />
+        <FormInput value={maxFileSize} onChange={(e) => setMaxFileSize(e.target.value)} type="number" min={UPLOAD_LIMIT_MIN_MB} max={STORAGE_UPLOAD_LIMIT_MAX_MB} />
       </FormField>
       <div style={{ marginBottom: 16 }}>
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--font-md)', cursor: 'pointer' }}>
@@ -113,6 +115,7 @@ export default function StorageSection() {
           </span>
         )}
       </div>
+      <FileUploadLimitField />
     </div>
   );
 }

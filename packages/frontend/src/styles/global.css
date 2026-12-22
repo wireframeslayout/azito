@@ -1453,6 +1453,32 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
 .upload-failures li { display: flex; align-items: center; gap: var(--space-2); overflow-wrap: anywhere; }
 .upload-failures li > div { flex: 1; min-width: 0; }
 .upload-failures li small { display: block; color: var(--text-dim); font-size: var(--font-sm); }
+.upload-card-count { color: var(--text-dim); font-size: var(--font-sm); font-variant-numeric: tabular-nums; }
+.upload-card-status { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+
+/* ---- Settings: the file explorer's upload limit ---- */
+.file-upload-limit { margin-top: var(--space-6); }
+.file-upload-limit h3 { font-size: var(--font-base); margin-bottom: var(--space-3); }
+.file-upload-limit-actions { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-3); color: var(--success); font-size: var(--font-md); }
+
+/* ---- Upload into the file tree ---- */
+.file-add-btn { border: none; color: var(--text-dim); cursor: pointer; padding: 2px 6px; }
+.row-hover.is-drop-target, .row-hover.is-drop-target:hover { background: var(--accent-a15); outline: 1px solid var(--accent); outline-offset: -1px; }
+.row-hover.is-drop-inside, .row-hover.is-uploaded { background: var(--selected-bg); }
+.file-tree-area.is-drop-target { background: var(--selected-bg); outline: 1px solid var(--accent); outline-offset: -1px; border-radius: var(--radius-md); }
+.tree-drop-hint { position: fixed; z-index: 100; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-3); border: 1px solid var(--accent); border-radius: var(--radius-md); background: var(--bg-elevated); color: var(--text); font-size: var(--font-sm); white-space: nowrap; pointer-events: none; }
+.tree-upload-row { display: flex; align-items: center; gap: var(--space-1); min-height: 26px; padding: 3px var(--space-2); font-size: var(--font-md); color: var(--text-dim); white-space: nowrap; }
+.tree-upload-chevron { width: 16px; flex-shrink: 0; }
+.tree-upload-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-mono); }
+.tree-upload-state { margin-left: auto; flex-shrink: 0; color: var(--accent); font-size: var(--font-2xs); font-variant-numeric: tabular-nums; }
+.upload-conflict-place { margin: 0 0 var(--space-2); color: var(--floating-text); font-size: var(--font-sm); overflow-wrap: anywhere; }
+.upload-conflicts { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; padding: var(--space-3); max-height: 40vh; overflow-y: auto; list-style: none; border-radius: var(--radius-md); background: var(--bg-solid); }
+.upload-conflicts li { display: flex; align-items: flex-start; gap: var(--space-2); }
+.upload-conflicts li > svg { flex-shrink: 0; margin-top: 2px; }
+.upload-conflicts li > div { min-width: 0; overflow-wrap: anywhere; font-size: var(--font-md); }
+.upload-conflicts small { display: block; color: var(--floating-text); font-size: var(--font-sm); }
+.upload-conflict-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-3); }
+.upload-conflict-actions > :first-child { margin-right: auto; }
 
 .compact-state { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-6) var(--space-4); text-align: center; overflow-wrap: anywhere; }
 .compact-state > svg { color: var(--text-dim); margin-bottom: var(--space-1); }
@@ -1497,6 +1523,8 @@ ul.storage-options:has(> li > .list-row) { box-shadow: none; }
 @media (max-width: 768px) {
   /* The sheet around the panel has the title; it is lighter than the sidebar, so the dim text is the floating one. */
   .storage-panel { padding-bottom: var(--mobile-status-height); --text-dim: var(--floating-text); }
+  /* The upload status sits at the bottom of the file panel: above the status bar, not under it. */
+  .files-panel { padding-bottom: var(--mobile-status-height); }
   .storage-header { display: none; }
   .storage-toolbar { min-height: var(--touch-target); gap: 0; }
   .storage-row, .folder-choice { height: var(--touch-target); }

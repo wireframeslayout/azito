@@ -3,7 +3,8 @@ import type { ReactNode, RefObject } from 'react';
 import { itemsFromFolderInput, type StorageDropItem } from './storageDrop';
 
 export interface UploadPickers {
-  pickFiles: (destination: string) => void;
+  /** `accept` narrows the dialog (`image/*,video/*` offers a phone's photos). */
+  pickFiles: (destination: string, accept?: string) => void;
   pickFolder: (destination: string) => void;
 }
 
@@ -24,7 +25,10 @@ export function useUploadPickers(onPick: (items: StorageDropItem[], destination:
   }
 
   return {
-    pickFiles: (into) => open(files, into),
+    pickFiles: (into, accept = '') => {
+      if (files.current) files.current.accept = accept;
+      open(files, into);
+    },
     pickFolder: (into) => open(folder, into),
     inputs: <>
       <input ref={files} type="file" multiple hidden data-upload="files" onChange={(event) => picked(event.currentTarget, (list) => list.map((file) => ({ type: 'file', path: file.name, file })))} />

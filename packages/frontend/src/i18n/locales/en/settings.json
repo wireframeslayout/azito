@@ -272,5 +272,14 @@
       "24 hours",
       "7 days"
     ]
+  },
+  "fileUpload": {
+    "heading": "Uploads from the file explorer",
+    "maxFileSize": "Largest file (MB)",
+    "hint": "{{min}}–{{max}} MB. The default is 100 MB.",
+    "save": "Save limit",
+    "saved": "Saved",
+    "saveFailed": "Could not save",
+    "loadFailed": "Could not load the limit"
   }
 }

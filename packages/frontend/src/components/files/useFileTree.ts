@@ -32,6 +32,12 @@ export function useFileTree(backend: FilesBackend, rootPath: string) {
   const [error, setError] = useState<string | null>(null);
   const treeRef = useRef(tree);
   treeRef.current = tree;
+  // What is listed for one server and root must never be put into the tree of another: the component stays when they change,
+  // and a listing (or an upload that finishes) can answer after that.
+  const scope = `${backend.source}\n${rootPath}`;
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
+  const isStale = useCallback(() => scopeRef.current !== scope, [scope]);
 
   const loadDir = useCallback(async (dirPath: string): Promise<TreeNode[]> => {
     const entries = await backend.list(dirPath);
@@ -44,16 +50,19 @@ export function useFileTree(backend: FilesBackend, rootPath: string) {
   }, [backend]);
 
   const loadRoot = useCallback(async () => {
+    if (isStale()) return;
     setLoading(true);
     setError(null);
     try {
       const nodes = await loadDir(rootPath);
+      if (isStale()) return;
       setTree(nodes);
     } catch (error) {
+      if (isStale()) return;
       setError(error instanceof Error ? error.message : 'Failed to load directory');
     }
     setLoading(false);
-  }, [rootPath, loadDir]);
+  }, [rootPath, loadDir, isStale]);
 
   useEffect(() => { loadRoot(); }, [loadRoot]);
 
@@ -66,12 +75,15 @@ export function useFileTree(backend: FilesBackend, rootPath: string) {
       }
       return { ...node, expanded: !node.expanded };
     });
+      if (isStale()) return;
+      treeRef.current = updated;
       setTree(updated);
       setError(null);
     } catch (error) {
+      if (isStale()) return;
       setError(error instanceof Error ? error.message : 'Failed to load directory');
     }
-  }, [loadDir]);
+  }, [loadDir, isStale]);
 
   const expandDir = useCallback(async (dirPath: string) => {
     try {
@@ -83,12 +95,15 @@ export function useFileTree(backend: FilesBackend, rootPath: string) {
       if (!node.expanded) return { ...node, expanded: true };
       return node;
     });
+      if (isStale()) return;
+      treeRef.current = updated;
       setTree(updated);
       setError(null);
     } catch (error) {
+      if (isStale()) return;
       setError(error instanceof Error ? error.message : 'Failed to load directory');
     }
-  }, [loadDir]);
+  }, [loadDir, isStale]);
 
   const refreshDir = useCallback(async (dirPath: string) => {
     try {
@@ -96,12 +111,52 @@ export function useFileTree(backend: FilesBackend, rootPath: string) {
       const children = await loadDir(node.path);
       return { ...node, loaded: true, children };
     });
+      if (isStale()) return;
+      treeRef.current = updated;
       setTree(updated);
       setError(null);
     } catch (error) {
+      if (isStale()) return;
       setError(error instanceof Error ? error.message : 'Failed to load directory');
     }
-  }, [loadDir]);
+  }, [loadDir, isStale]);
+
+  /**
+   * Lists these folders again without closing what is open below them. Only the root and folders that have been read are
+   * listed: what is shown is what was read.
+   */
+  const syncDirs = useCallback(async (dirPaths: ReadonlySet<string>) => {
+    if (isStale()) return;
+    const read = new Set<string>(dirPaths.has(rootPath) ? [rootPath] : []);
+    const collect = (nodes: TreeNode[]) => nodes.forEach((node) => {
+      if (node.loaded && dirPaths.has(node.path)) read.add(node.path);
+      if (node.children) collect(node.children);
+    });
+    collect(treeRef.current);
+    const listings = new Map<string, TreeNode[]>();
+    await Promise.all([...read].map(async (dirPath) => {
+      try {
+        listings.set(dirPath, await loadDir(dirPath));
+      } catch (error) {
+        if (dirPath === rootPath && !isStale()) setError(error instanceof Error ? error.message : 'Failed to load directory');
+      }
+    }));
+    if (isStale()) return;
+    const merge = (previous: TreeNode[], fresh: TreeNode[]): TreeNode[] => fresh.map((node) => {
+      const old = previous.find((item) => item.path === node.path && item.type === node.type);
+      return old ? { ...node, children: old.children, loaded: old.loaded, expanded: old.expanded } : node;
+    });
+    const apply = (nodes: TreeNode[]): TreeNode[] => nodes.map((node) => {
+      if (!node.children) return node;
+      const fresh = node.loaded ? listings.get(node.path) : undefined;
+      return { ...node, children: apply(fresh ? merge(node.children, fresh) : node.children) };
+    });
+    // Applied to the tree as it is then, so that a folder opened while this was listing is updated too.
+    setTree((current) => {
+      const root = listings.get(rootPath);
+      return apply(root ? merge(current, root) : current);
+    });
+  }, [rootPath, loadDir, isStale]);
 
   const getSiblingNames = useCallback((parentPath: string): string[] => {
     const currentTree = treeRef.current;
@@ -121,5 +176,5 @@ export function useFileTree(backend: FilesBackend, rootPath: string) {
     return findChildren(currentTree);
   }, [rootPath]);
 
-  return { tree, loading, error, loadRoot, toggleDir, expandDir, refreshDir, getSiblingNames };
+  return { tree, loading, error, loadRoot, toggleDir, expandDir, refreshDir, syncDirs, getSiblingNames };
 }

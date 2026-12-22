@@ -49,7 +49,7 @@ docker compose up -d
 | Secret Key | `minioadmin` | MinIO のシークレットキー |
 | Bucket Name | `azito-files` | ファイル保存先バケット名（自動作成） |
 | Region | `us-east-1` | リージョン（MinIO ではデフォルト値で可） |
-| Max File Size | `50` MB | アップロード可能な最大ファイルサイズ |
+| Max File Size | `100` MB | アップロード可能な最大ファイルサイズ（1〜500 MB）。新しく入れた環境の初期値が 100 MB で、以前からの環境は保存されている値のままです |
 | Use SSL | オフ | ローカル環境ではオフ |
 
 4. **保存** ボタンをクリック

@@ -49,7 +49,7 @@ Once MinIO is running, configure AZITO to connect to it:
 | Secret Key | `minioadmin` | MinIO root password |
 | Bucket | `azito` | Bucket name (created automatically) |
 | Region | `us-east-1` | Default region |
-| Max File Size | `52428800` | Maximum upload size in bytes (default: 50 MB) |
+| Max File Size | `100` MB | Maximum upload size (1–500 MB). New installations start at 100 MB; an existing one keeps the value it has |
 
 AZITO will automatically create the bucket if it does not exist on first upload.
 
