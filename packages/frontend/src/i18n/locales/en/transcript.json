@@ -131,6 +131,11 @@
         "agent_unreachable": "The agent server cannot be reached",
         "agent_outdated": "Update the agent (this version cannot report its home folder)",
         "unsafe_folder": "The attachment folder cannot be used ({{detail}})",
+        "unsafe_folder_link": "The attachment folder is a link, so it is not used ({{detail}}). Make it a regular folder",
+        "unsafe_folder_not_directory": "The attachment path is not a folder, so it is not used ({{detail}}). Move the file that has the same name",
+        "unsafe_folder_missing": "The attachment folder could not be created ({{detail}}). Check the write permission of the home folder",
+        "unsafe_folder_open_permissions": "Nothing was saved: the home folder's permissions look open to other users ({{detail}}). A home on a Windows drive mounted into WSL (such as /mnt/c) always looks that way. Put the home on the Linux file system, or make the folder owner-only (700)",
+        "unsafe_folder_outside": "The attachment folder's real location is outside the attachments folder, so it is not used ({{detail}}). Remove the link or the extra mount",
         "network": "Upload failed ({{message}})"
       }
     }

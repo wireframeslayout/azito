@@ -1,13 +1,13 @@
 import { FileOpsError, type IFileOps } from '../../shared/fs/fileOps';
 import { assertPathContained } from '../git/PathContainment';
-import { AttachmentError } from './AttachmentError';
+import { AttachmentError, type UnsafeFolderProblem } from './AttachmentError';
 import { attachmentRoot, windowAttachmentDir } from './windowAttachmentPath';
 
 /** Permission bits of group and others. A POSIX folder with any of them set is usable by someone else. */
 const OTHERS_MASK = 0o077;
 
-function unsafe(folder: string, why: string): AttachmentError {
-  return new AttachmentError('unsafe_folder', `${folder} ${why}`);
+function unsafe(folder: string, why: string, problem: UnsafeFolderProblem): AttachmentError {
+  return new AttachmentError('unsafe_folder', `${folder} ${why}`, problem);
 }
 
 /**
@@ -17,11 +17,11 @@ function unsafe(folder: string, why: string): AttachmentError {
  */
 async function assertOwnDirectory(files: IFileOps, folder: string): Promise<void> {
   const stat = await files.stat(folder, { followLinks: false });
-  if (stat === null) throw unsafe(folder, 'does not exist after it was created');
-  if (stat.kind === 'symlink') throw unsafe(folder, 'is a link');
-  if (stat.kind !== 'directory') throw unsafe(folder, 'is not a directory');
+  if (stat === null) throw unsafe(folder, 'does not exist after it was created', 'missing');
+  if (stat.kind === 'symlink') throw unsafe(folder, 'is a link', 'link');
+  if (stat.kind !== 'directory') throw unsafe(folder, 'is not a directory', 'not_directory');
   if (files.platform !== 'win32' && (stat.mode & OTHERS_MASK) !== 0) {
-    throw unsafe(folder, `is open to other users (mode ${(stat.mode & 0o7777).toString(8)})`);
+    throw unsafe(folder, `is open to other users (mode ${(stat.mode & 0o7777).toString(8)})`, 'open_permissions');
   }
 }
 
@@ -43,6 +43,6 @@ export async function prepareWindowAttachmentDir(files: IFileOps, home: string, 
     return await assertPathContained(files, { target: dir, allowedRoot: root }, 'The attachment folder');
   } catch (err) {
     if (err instanceof FileOpsError) throw err;
-    throw unsafe(dir, err instanceof Error ? err.message : String(err));
+    throw unsafe(dir, err instanceof Error ? err.message : String(err), 'outside');
   }
 }

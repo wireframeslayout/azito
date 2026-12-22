@@ -299,7 +299,7 @@ describe('POST /api/windows/:id/attachments', () => {
 
       const res = await upload(7, 'a.txt', Buffer.from('x'));
       expect(res.statusCode).toBe(409);
-      expect(res.json()).toMatchObject({ error: 'unsafe_folder', detail: expect.stringContaining('is a link') });
+      expect(res.json()).toMatchObject({ error: 'unsafe_folder', detail: expect.stringContaining('is a link'), problem: 'link' });
       expect(readdirSync(elsewhere)).toEqual(['1700000000000_aabbccdd_victim.txt']);
       expect(readFileSync(victim, 'utf8')).toBe('keep me');
     });
@@ -312,7 +312,7 @@ describe('POST /api/windows/:id/attachments', () => {
 
       const res = await upload(7, 'a.txt', Buffer.from('x'));
       expect(res.statusCode).toBe(409);
-      expect(res.json()).toMatchObject({ error: 'unsafe_folder', detail: expect.stringContaining('is a link') });
+      expect(res.json()).toMatchObject({ error: 'unsafe_folder', detail: expect.stringContaining('is a link'), problem: 'link' });
       expect(readdirSync(path.join(elsewhere, 'w7'))).toEqual([]);
     });
 
@@ -322,7 +322,7 @@ describe('POST /api/windows/:id/attachments', () => {
       chmodSync(dir, 0o755);
       const res = await upload(7, 'a.txt', Buffer.from('x'));
       expect(res.statusCode).toBe(409);
-      expect(res.json()).toMatchObject({ error: 'unsafe_folder', detail: expect.stringContaining('open to other users') });
+      expect(res.json()).toMatchObject({ error: 'unsafe_folder', detail: expect.stringContaining('open to other users'), problem: 'open_permissions' });
       expect(readdirSync(dir)).toEqual([]);
     });
 

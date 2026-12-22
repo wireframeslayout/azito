@@ -15,7 +15,7 @@ function replyForAttachmentError(reply: FastifyReply, err: unknown): FastifyRepl
     case 'too_large': return reply.status(413).send({ error: 'too_large', maxBytes: MAX_ATTACHMENT_BYTES });
     // The agent cannot say where its user's home is: it has to be updated, and nothing is guessed.
     case 'agent_outdated': return reply.status(501).send({ error: 'agent_outdated' });
-    case 'unsafe_folder': return reply.status(409).send({ error: 'unsafe_folder', detail: err.detail });
+    case 'unsafe_folder': return reply.status(409).send({ error: 'unsafe_folder', detail: err.detail, problem: err.problem });
   }
 }
 
