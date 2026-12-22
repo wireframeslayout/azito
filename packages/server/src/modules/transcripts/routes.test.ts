@@ -83,7 +83,7 @@ function buildApp(
     getOpenedAt: () => undefined,
     getPendingContent: () => undefined,
     getPendingContentIssue: () => undefined,
-    isDigitKeyAnswerable: () => false,
+    getDigitKeyBlocker: () => undefined,
     consumePendingAnswer: () => false,
     clear: () => {},
     ...windowOverrides.interactionMonitor,
@@ -291,7 +291,7 @@ describe('GET /api/transcripts/:agent/:id', () => {
         isPending: () => true,
         getOpenedAt: () => openedAt,
         getPendingContent: () => ({ toolName: 'AskUserQuestion', questions }),
-        isDigitKeyAnswerable: () => true,
+        getDigitKeyBlocker: () => null,
       },
     });
     const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
@@ -308,10 +308,10 @@ describe('GET /api/transcripts/:agent/:id', () => {
       { question: 'b?', multiSelect: true, options: [{ label: 'y' }, { label: 'z' }] },
     ];
     const app = buildApp([claude], {}, {
-      interactionMonitor: { isPending: () => true, getOpenedAt: () => 5, getPendingContent: () => ({ toolName: 'AskUserQuestion', questions }), isDigitKeyAnswerable: () => false },
+      interactionMonitor: { isPending: () => true, getOpenedAt: () => 5, getPendingContent: () => ({ toolName: 'AskUserQuestion', questions }), getDigitKeyBlocker: () => 'multiple_questions' as const },
     });
     const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
-    expect(res.json().pendingQuestion).toEqual({ questions, openedAt: 5, answerable: false });
+    expect(res.json().pendingQuestion).toEqual({ questions, openedAt: 5, answerable: false, terminalOnlyReason: 'multiple_questions' });
     await app.close();
   });
 

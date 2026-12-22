@@ -97,11 +97,26 @@ export interface ReadSessionResult {
    * 内容なし（Notification hook のみ）のときは undefined のまま＝従来どおりバナーに退化する。
    */
   pendingQuestion?: PendingQuestion;
+  /** pendingInteraction が true で質問内容が無いとき、その理由が分かっていれば設定される（バナーに添える）。 */
+  pendingContentIssue?: PendingContentIssue;
 }
+
+/** サーバー側 interactionContent.ts の DigitKeyBlocker と同じ値。 */
+export type TerminalOnlyReason = 'not_ask_user_question' | 'multiple_questions' | 'multi_select' | 'preview' | 'option_count';
+
+/** サーバー側 interactionContent.ts の InteractionContentIssue と同じ値。 */
+export type PendingContentIssue = 'too_large' | 'invalid_shape' | 'no_node';
 
 /** オープン中の AskUserQuestion（サーバー側 InteractionMonitor の pending state 由来）。 */
 export interface PendingQuestion {
   questions: PendingQuestionItem[];
+  /**
+   * 数字キー1発でチャットから答えられる形か（サーバー側 isDigitKeyAnswerable の判定そのもの。回答の受け付けも同じ判定）。
+   * false の質問は内容を表示するだけで、端末での回答へ誘導する。
+   */
+  answerable: boolean;
+  /** answerable が false のとき、その理由（サーバー側 DigitKeyBlocker）。端末への案内文を選ぶ。 */
+  terminalOnlyReason?: TerminalOnlyReason;
   /** シグナルを受け取った時刻（epoch ms）。質問が差し替わったことをフロントが検知する鍵に使う。 */
   openedAt: number;
 }
@@ -116,6 +131,8 @@ export interface PendingQuestionItem {
 export interface PendingQuestionOption {
   label: string;
   description?: string;
+  /** プレビューつきの選択肢（横並びのピッカー）。プレビュー本文は運ばない。 */
+  hasPreview?: boolean;
 }
 
 /** GET /api/transcripts/:agent/:id?before=<offset> のレスポンス型（上方向ページング）。 */

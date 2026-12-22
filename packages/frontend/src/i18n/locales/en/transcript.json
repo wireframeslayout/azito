@@ -29,11 +29,32 @@
     "questionDeclinedNote": "Not answered from the options (answered in chat, or cancelled)",
     "pendingInteraction": {
       "message": "The agent is waiting for input — please answer in the terminal.",
-      "openTerminal": "Open terminal"
+      "openTerminal": "Open terminal",
+      "issue": {
+        "too_large": "(The question was too large to show in the chat.)",
+        "invalid_shape": "(The question's shape could not be read, so it cannot be shown in the chat.)",
+        "no_node": "(The hook host has no node, so the question cannot be shown in the chat.)"
+      }
     },
     "pendingQuestion": {
       "sent": "Answer sent…",
-      "otherAnswersNote": "For free-form or other answers, use the terminal"
+      "otherAnswersNote": "For free-form or other answers, use the terminal",
+      "announce": "The agent has a question ({{count}})",
+      "questionOf": "Question {{index}} of {{total}}",
+      "selectOne": "Choose one",
+      "selectMany": "Choose any",
+      "tapToSend": "Choosing an option sends it as the answer right away",
+      "unconfirmed": "The answer was sent, but the terminal screen has not been seen to move on. Check the terminal.",
+      "failedStale": "The answer could not be sent: the question is already closed. Check the terminal.",
+      "failedRequest": "The answer could not be sent. The request may have failed. Check the terminal.",
+      "terminalOnly": {
+        "generic": "This question cannot be answered from the chat. Answer it in the terminal.",
+        "multiple_questions": "This has several questions, so it cannot be answered from the chat. Answer it in the terminal.",
+        "multi_select": "A multiple-choice question cannot be answered from the chat. Answer it in the terminal.",
+        "preview": "A question with previews cannot be answered from the chat. Answer it in the terminal.",
+        "option_count": "A question with this many options cannot be answered from the chat. Answer it in the terminal.",
+        "not_ask_user_question": "This kind of question cannot be answered from the chat. Answer it in the terminal."
+      }
     },
     "toolRun_one": "{{count}} tool call",
     "toolRun_other": "{{count}} tool calls",

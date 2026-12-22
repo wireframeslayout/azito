@@ -1,11 +1,15 @@
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../ui/Icon';
 import type { WindowViewMode } from '../../lib/windowViewMode';
+import { OpenTerminalButton } from './OpenTerminalButton';
+import type { PendingContentIssue } from './transcriptTypes';
 
 interface InteractionPendingBannerProps {
   /** ターミナル⇄チャットの表示切替（TerminalChatToggle と共有、Issue #69 S8）。省略時は
    * ボタン自体を出さない（デスクトップ等、WindowChatPanel 経由で viewMode 管理されない経路）。 */
   onChangeViewMode?: (mode: WindowViewMode) => void;
+  /** 質問の内容を運べなかった理由が分かっているとき、その理由を添える（黙って内容なしに見せない）。 */
+  issue?: PendingContentIssue;
 }
 
 /**
@@ -16,7 +20,7 @@ interface InteractionPendingBannerProps {
  * 左ボーダーによる強調はこのプロジェクトでは禁止（AI slop として却下済み）のため、アイコンを
  * チップ状の塗り面（--accent-a15 背景）に載せて強調する。
  */
-export function InteractionPendingBanner({ onChangeViewMode }: InteractionPendingBannerProps) {
+export function InteractionPendingBanner({ onChangeViewMode, issue }: InteractionPendingBannerProps) {
   const { t } = useTranslation('transcript');
 
   return (
@@ -26,9 +30,10 @@ export function InteractionPendingBanner({ onChangeViewMode }: InteractionPendin
       style={{
         display: 'flex',
         alignItems: 'center',
-        gap: 10,
-        margin: '6px 0',
-        padding: '8px 10px',
+        flexWrap: 'wrap',
+        gap: 'var(--space-3)',
+        margin: 'var(--space-2) 0',
+        padding: 'var(--space-2) var(--space-3)',
         borderRadius: 'var(--radius-md)',
         background: 'var(--bg-elevated)',
       }}
@@ -49,19 +54,16 @@ export function InteractionPendingBanner({ onChangeViewMode }: InteractionPendin
       >
         <Icon name="question" size={14} />
       </span>
-      <span style={{ flex: 1, fontSize: 'var(--font-sm)', color: 'var(--text-dim)' }}>
+      <span style={{ flex: 1, minWidth: 0, fontSize: 'var(--font-sm)', color: 'var(--text-dim)', overflowWrap: 'anywhere' }}>
         {t('conversation.pendingInteraction.message')}
+        {issue !== undefined && (
+          <>
+            {' '}
+            {t(`conversation.pendingInteraction.issue.${issue}`)}
+          </>
+        )}
       </span>
-      {onChangeViewMode && (
-        <button
-          type="button"
-          className="btn btn-primary btn-sm"
-          onClick={() => onChangeViewMode('terminal')}
-        >
-          <Icon name="terminal" size={14} />
-          {t('conversation.pendingInteraction.openTerminal')}
-        </button>
-      )}
+      {onChangeViewMode && <OpenTerminalButton onOpen={() => onChangeViewMode('terminal')} />}
     </div>
   );
 }

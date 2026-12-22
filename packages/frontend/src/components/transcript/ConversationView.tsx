@@ -10,6 +10,7 @@ import { decideOlderPageContinuation } from './olderPaging';
 import { deriveContextHistory } from './inputHistory';
 import { InteractionAnswerCard } from './InteractionAnswerCard';
 import { InteractionPendingBanner } from './InteractionPendingBanner';
+import { PendingQuestionTerminalCard } from './PendingQuestionTerminalCard';
 import { LiveStatusRow } from './LiveStatusRow';
 import { deriveLiveStatus } from './liveStatus';
 import { answerableQuestion } from './pendingQuestion';
@@ -24,6 +25,7 @@ import type { StyleGroupProps } from './styles/types';
 import { dateKeyOf, formatDateSeparator, isErrorResponse } from './transcriptFormat';
 import { useTranscriptStyle, type TranscriptStyle } from './transcriptStyle';
 import type {
+  PendingContentIssue,
   PendingQuestion,
   PendingQuestionItem,
   ReadSessionBeforeResult,
@@ -78,13 +80,11 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
   const [newCount, setNewCount] = useState(0);
   const [pendingInteraction, setPendingInteraction] = useState(false);
   const [pendingQuestion, setPendingQuestion] = useState<PendingQuestion | null>(null);
-  // 送信に失敗した質問の openedAt。同じ質問ではカードを出し直さずバナーへ倒し、次の質問
-  // （openedAt が変わる）では再びカードを出す。
-  const [failedQuestionOpenedAt, setFailedQuestionOpenedAt] = useState<number | null>(null);
-  // 回答送信後の余韻。サーバー側の pending は送信時点で消費されるので、次のポーリングで
+  const [pendingContentIssue, setPendingContentIssue] = useState<PendingContentIssue | null>(null);
+  // 回答送信後（成功も失敗も）の余韻。サーバー側の pending は送信時点で消費されるので、次のポーリングで
   // pendingQuestion は消える — そこでカードごと消すと、回答が届いてからログに反映されるまでの
-  // 数秒間「送ったのに何も起きていない」画面になる。送った質問と、その時点のエントリ件数を
-  // 覚えておき、新しいエントリが1件でも届くまでは送信済みの姿でカードを据え置く。
+  // 数秒間「送ったのに何も起きていない」画面になり、失敗の理由も読めない。送った質問と、その時点の
+  // エントリ件数を覚えておき、新しいエントリが1件でも届くまでは送信後の姿でカードを据え置く。
   const [answeredQuestion, setAnsweredQuestion] = useState<{ question: PendingQuestionItem; openedAt: number; entryCount: number } | null>(null);
   const [style] = useTranscriptStyle();
   const EntryComponent = STYLE_ENTRY_COMPONENTS[style];
@@ -123,12 +123,14 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
   // entries が更新されるたびに再計算する（新しい発話をすぐ履歴に反映するため）。
   const contextHistory = useMemo(() => deriveContextHistory(entries), [entries]);
 
-  // 回答カードに出す質問。オープン中の質問（v1 対応形かつ未失敗）を優先し、無ければ送信直後の
-  // 余韻ぶんを出す。どちらも無く pendingInteraction だけが立っている場合は従来のバナーへ倒す。
+  // 回答カードに出す質問。オープン中の質問（サーバーが答えられると判定した形）を優先し、無ければ
+  // 送信直後の余韻ぶんを出す。答えられない形の質問は内容を出して端末へ誘導し（terminalQuestion）、
+  // 内容が無く pendingInteraction だけが立っている場合は、理由つきのバナーへ倒す。
   const answerable = answerableQuestion(pendingQuestion);
-  const liveCardQuestion = answerable !== null && pendingQuestion !== null && failedQuestionOpenedAt !== pendingQuestion.openedAt
+  const liveCardQuestion = answerable !== null && pendingQuestion !== null
     ? { question: answerable, openedAt: pendingQuestion.openedAt }
     : null;
+  const terminalQuestion = answerable === null && pendingQuestion !== null ? pendingQuestion : null;
   const lingeringCardQuestion = answeredQuestion !== null && entries.length <= answeredQuestion.entryCount ? answeredQuestion : null;
   const cardQuestion = liveCardQuestion ?? lingeringCardQuestion;
 
@@ -207,7 +209,7 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
     setNewCount(0);
     setPendingInteraction(false);
     setPendingQuestion(null);
-    setFailedQuestionOpenedAt(null);
+    setPendingContentIssue(null);
     setAnsweredQuestion(null);
     setLoadingOlder(false);
     nextOffsetRef.current = null;
@@ -242,6 +244,7 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
         hasOlderRef.current = body.hasOlder;
         setPendingInteraction(body.pendingInteraction ?? false);
         setPendingQuestion(body.pendingQuestion ?? null);
+        setPendingContentIssue(body.pendingContentIssue ?? null);
         setLoading(false);
         pendingInitialScrollRef.current = true;
       })
@@ -286,6 +289,7 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
         nextOffsetRef.current = body.nextOffset;
         setPendingInteraction(body.pendingInteraction ?? false);
         setPendingQuestion(body.pendingQuestion ?? null);
+        setPendingContentIssue(body.pendingContentIssue ?? null);
         if (body.entries.length > 0) {
           setEntries((prev) => [...prev, ...body.entries]);
           if (nearBottomRef.current) {
@@ -484,9 +488,9 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
                   stopTarget={{ windowId, paneId }}
                 />
               )}
-              {/* 質問内容が届いていて（PermissionRequest hook 由来）v1 対応形なら回答カード、
-                  それ以外（内容なし・複数質問・複数選択・選択肢が多すぎる・送信失敗済み）は
-                  従来のバナー。key に openedAt を入れて、質問が差し替わったら送信済み表示を
+              {/* 質問内容が届いていて（PermissionRequest hook 由来）チャットから答えられる形なら回答カード、
+                  答えられない形（複数の質問・複数選択など）は内容を出して端末へ誘導するカード、内容が無い
+                  ときは理由つきのバナー。key に openedAt を入れて、質問が差し替わったら送信後の表示を
                   持ち越さずカードを作り直す（同じ質問の間は据え置き、内部の送信状態を保つ）。 */}
               {!subagentId && cardQuestion !== null ? (
                 <InteractionAnswerCard
@@ -495,11 +499,18 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
                   paneId={paneId}
                   question={cardQuestion.question}
                   openedAt={cardQuestion.openedAt}
-                  onAnswered={() => setAnsweredQuestion({ ...cardQuestion, entryCount: entries.length })}
-                  onAnswerFailed={() => setFailedQuestionOpenedAt(cardQuestion.openedAt)}
+                  onSettled={() => setAnsweredQuestion({ ...cardQuestion, entryCount: entries.length })}
+                  onOpenTerminal={onChangeViewMode ? () => onChangeViewMode('terminal') : undefined}
+                />
+              ) : !subagentId && terminalQuestion !== null ? (
+                <PendingQuestionTerminalCard
+                  key={terminalQuestion.openedAt}
+                  questions={terminalQuestion.questions}
+                  reason={terminalQuestion.terminalOnlyReason}
+                  onOpenTerminal={onChangeViewMode ? () => onChangeViewMode('terminal') : undefined}
                 />
               ) : !subagentId && pendingInteraction ? (
-                <InteractionPendingBanner onChangeViewMode={onChangeViewMode} />
+                <InteractionPendingBanner onChangeViewMode={onChangeViewMode} issue={pendingContentIssue ?? undefined} />
               ) : null}
             </div>
           )}

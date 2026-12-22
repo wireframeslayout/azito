@@ -29,11 +29,32 @@
     "questionDeclinedNote": "選択肢からは未回答（チャットで回答またはキャンセル）",
     "pendingInteraction": {
       "message": "エージェントが入力を待っています — ターミナルで回答してください",
-      "openTerminal": "端末を開く"
+      "openTerminal": "端末を開く",
+      "issue": {
+        "too_large": "（質問が大きすぎて、内容をチャットに運べませんでした）",
+        "invalid_shape": "（質問の形を読み取れず、内容をチャットに運べませんでした）",
+        "no_node": "（フックを動かす環境に node が無く、内容をチャットに運べませんでした）"
+      }
     },
     "pendingQuestion": {
       "sent": "回答を送信しました…",
-      "otherAnswersNote": "自由入力・その他の回答はターミナルで"
+      "otherAnswersNote": "自由入力・その他の回答はターミナルで",
+      "announce": "エージェントから質問があります（{{count}} 問）",
+      "questionOf": "{{index}} / {{total}} 問目",
+      "selectOne": "1 つ選択",
+      "selectMany": "複数選択可",
+      "tapToSend": "選ぶとすぐ回答として送信されます",
+      "unconfirmed": "回答を送りましたが、端末の画面が進んだことを確認できません。端末で状態を確認してください。",
+      "failedStale": "回答を送れませんでした。質問がすでに閉じています。端末で状態を確認してください。",
+      "failedRequest": "回答を送れませんでした。通信に失敗した可能性があります。端末で状態を確認してください。",
+      "terminalOnly": {
+        "generic": "この質問はチャットからは答えられません。端末で答えてください。",
+        "multiple_questions": "質問が複数あるため、チャットからは答えられません。端末で答えてください。",
+        "multi_select": "複数選択の質問は、チャットからは答えられません。端末で答えてください。",
+        "preview": "プレビューつきの質問は、チャットからは答えられません。端末で答えてください。",
+        "option_count": "選択肢の数が多い質問は、チャットからは答えられません。端末で答えてください。",
+        "not_ask_user_question": "この種類の質問は、チャットからは答えられません。端末で答えてください。"
+      }
     },
     "toolRun_one": "ツール {{count}} 件",
     "toolRun_other": "ツール {{count}} 件",

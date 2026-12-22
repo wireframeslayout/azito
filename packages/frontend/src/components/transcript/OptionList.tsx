@@ -4,8 +4,19 @@ export interface OptionListItem {
   description?: string;
 }
 
+/**
+ * 選択肢の意味づけ。'listbox' は従来どおり（コマンドパレット・決着済みカード）。'radio' / 'checkbox' は質問の
+ * 選択肢用で、単一選択・複数選択をスクリーンリーダーと見た目（○ / ☐）の両方で区別する。
+ */
+export type OptionListKind = 'listbox' | 'radio' | 'checkbox';
+
 interface OptionListProps {
   options: OptionListItem[];
+  kind?: OptionListKind;
+  /** グループ名を与える要素の id（質問文など）。 */
+  ariaLabelledBy?: string;
+  /** 操作を受け付けない（送信中など）。見た目と aria-disabled に出す。 */
+  disabled?: boolean;
   /** 選択済み option の value 集合。 */
   selectedValues: Set<string>;
   /**
@@ -30,21 +41,45 @@ interface OptionListProps {
  * コマンドパレット（Issue #338 フェーズC）でも再利用するため、onSelect/activeValue を渡した場合のみ
  * 対話可能なリストとして振る舞う（省略時は従来どおり表示専用、transcript 固有の状態は持たせない）。
  */
-export function OptionList({ options, selectedValues, activeValue, onSelect, focusable = false }: OptionListProps) {
+const CHOICE_MARKERS = { radio: { off: '○', on: '●' }, checkbox: { off: '☐', on: '☑' } } as const;
+
+function groupRole(kind: OptionListKind, interactive: boolean): string | undefined {
+  if (kind === 'listbox') return interactive ? 'listbox' : undefined;
+  if (!interactive) return 'list';
+  return kind === 'radio' ? 'radiogroup' : 'group';
+}
+
+function rowRole(kind: OptionListKind, interactive: boolean): string | undefined {
+  if (kind === 'listbox') return interactive ? 'option' : undefined;
+  return interactive ? kind : 'listitem';
+}
+
+export function OptionList({ options, kind = 'listbox', ariaLabelledBy, disabled = false, selectedValues, activeValue, onSelect, focusable = false }: OptionListProps) {
   const interactive = onSelect !== undefined;
+  const isChoice = kind !== 'listbox';
+  const operable = interactive && !disabled;
   return (
-    <div role={interactive ? 'listbox' : undefined} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+    <div
+      role={groupRole(kind, interactive)}
+      aria-labelledby={ariaLabelledBy}
+      aria-disabled={interactive && disabled ? true : undefined}
+      style={{ display: 'flex', flexDirection: 'column', gap: isChoice ? 'var(--space-1)' : 2 }}
+    >
       {options.map((option) => {
         const isSelected = selectedValues.has(option.value);
         const isActive = activeValue === option.value;
+        const marker = isChoice ? CHOICE_MARKERS[kind][isSelected ? 'on' : 'off'] : '✓';
         return (
           <div
             key={option.value}
-            role={interactive ? 'option' : undefined}
-            aria-selected={interactive ? isActive : undefined}
-            onClick={interactive ? () => onSelect(option.value) : undefined}
-            tabIndex={interactive && focusable ? 0 : undefined}
-            onKeyDown={interactive && focusable ? (e) => {
+            role={rowRole(kind, interactive)}
+            className={isChoice ? `option-row-choice${operable ? ' is-operable' : ''}` : undefined}
+            aria-selected={interactive && !isChoice ? isActive : undefined}
+            aria-checked={interactive && isChoice ? isSelected : undefined}
+            aria-disabled={interactive && disabled ? true : undefined}
+            onClick={operable ? () => onSelect(option.value) : undefined}
+            tabIndex={operable && focusable ? 0 : undefined}
+            onKeyDown={operable && focusable ? (e) => {
               if (e.key !== 'Enter' && e.key !== ' ') return;
               e.preventDefault(); // Space によるスクロールを抑える
               onSelect(option.value);
@@ -52,11 +87,12 @@ export function OptionList({ options, selectedValues, activeValue, onSelect, foc
             style={{
               display: 'flex',
               alignItems: 'flex-start',
-              gap: 8,
-              padding: '5px 8px',
+              gap: 'var(--space-2)',
+              padding: isChoice ? 'var(--space-2)' : '5px 8px',
               borderRadius: 'var(--radius-sm)',
-              background: isSelected ? 'var(--accent-a15)' : isActive ? 'var(--bg-hover)' : 'transparent',
-              cursor: interactive ? 'pointer' : undefined,
+              // 質問の選択肢（choice）は hover を CSS 側で付けるので、既定の背景は指定しない。
+              background: isSelected ? 'var(--accent-a15)' : isActive ? 'var(--bg-hover)' : isChoice ? undefined : 'transparent',
+              cursor: operable ? 'pointer' : undefined,
             }}
           >
             <span
@@ -67,12 +103,12 @@ export function OptionList({ options, selectedValues, activeValue, onSelect, foc
                 lineHeight: 'var(--font-sm)',
                 fontSize: 'var(--font-sm)',
                 fontWeight: 700,
-                color: isSelected ? 'var(--accent)' : 'transparent',
+                color: isSelected ? 'var(--accent)' : isChoice ? 'var(--text-dim)' : 'transparent',
               }}
             >
-              ✓
+              {marker}
             </span>
-            <div style={{ minWidth: 0 }}>
+            <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
               <div
                 style={{
                   fontSize: 'var(--font-sm)',

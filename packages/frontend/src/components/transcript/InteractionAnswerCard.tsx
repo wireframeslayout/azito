@@ -1,15 +1,26 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiWithStatus } from '../../api/client';
-import { OptionList } from './OptionList';
+import { PendingQuestionCard } from './PendingQuestionCard';
+import { OpenTerminalButton } from './OpenTerminalButton';
 import { Spinner } from '../ui/Spinner';
 import { isErrorResponse } from './transcriptFormat';
 import type { PendingQuestionItem, TranscriptErrorResponse } from './transcriptTypes';
 
+/** 回答を送ってから、端末の画面が進んだ（会話の記録に新しい行が現れてカードが外れる）ことを待つ時間。 */
+export const ANSWER_CONFIRM_TIMEOUT_MS = 20_000;
+
+type AnswerState =
+  | { phase: 'idle' }
+  | { phase: 'sending'; optionIndex: number }
+  | { phase: 'sent'; optionIndex: number }
+  | { phase: 'unconfirmed'; optionIndex: number }
+  | { phase: 'failed'; optionIndex: number; reason: 'stale' | 'request' };
+
 interface InteractionAnswerCardProps {
   windowId: number;
   paneId: string;
-  /** v1 対応形と判定済みの質問1件（判定は answerableQuestion() が行う）。 */
+  /** チャットから答えられる形と判定済みの質問 1 件（判定はサーバーの answerable、answerableQuestion() が取り出す）。 */
   question: PendingQuestionItem;
   /**
    * いま表示している質問の世代識別子（pendingQuestion.openedAt）。回答リクエストに添えて、
@@ -18,116 +29,96 @@ interface InteractionAnswerCardProps {
    */
   openedAt: number;
   /**
-   * 送信に失敗したことを親へ伝える。親はこのカードを畳んで従来のバナーへ切り替える —
-   * 失敗の主因は「質問が既に決着していた」(409) で、その場合カードを出し続けると存在しない
-   * 質問に回答できるように見えてしまう。
+   * 送信が受理された、または失敗したことを親へ伝える。サーバー側の pending は送信時点で消費される
+   * ため、ポーリング応答からは質問が即座に消える — ログに回答済みエントリが現れるまで、親がこの
+   * カードを据え置く（結果の表示が消えないようにする）ための合図。
    */
-  onAnswerFailed: () => void;
-  /**
-   * 送信が受理されたことを親へ伝える。サーバー側の pending は送信時点で消費されるため、
-   * ポーリング応答からは質問が即座に消える — ログに回答済みエントリが現れるまでの数秒、親が
-   * このカードを据え置くための合図（親側の「余韻」判定を参照）。
-   */
-  onAnswered: () => void;
+  onSettled: () => void;
+  /** 端末の表示へ切り替える。省略時（切り替えの無い経路）は導線を出さない。 */
+  onOpenTerminal?: () => void;
 }
 
 /**
- * チャット内で回答できる、オープン中の AskUserQuestion カード（Issue #338）。決着済みの対話を
- * 描く InteractionCard と見た目を揃えつつ（? チップ → 質問文 → OptionList）、選択肢が押せる点だけ
- * が違う。押すと選択肢の並び順に対応する数字キー（index+1）をペインへ送出する — 実ピッカーは
- * 数字キー1発で確定するため、これがチャットからの最短の回答手段になる。
+ * チャット内で答えられる、オープン中の AskUserQuestion カード（Issue #338）。押すと選択肢の並び順に
+ * 対応する数字キー（index+1）をペインへ送る — 実ピッカーは数字キー 1 発で確定するため、これが
+ * チャットからの最短の回答手段になる。
  *
- * 送信後はこのカードを「送信しました」の待ち表示に置き換えるだけで、回答内容の描画は行わない。
- * 決着した対話の正典はトランスクリプト側の interaction エントリ（✓ 付きの answered カード）で、
- * ポーリングがそれを拾った時点でこのカードごと消える（サーバー側の pending も消費済み）。
+ * 送ったあとは「送信しました」を示し、一定時間（ANSWER_CONFIRM_TIMEOUT_MS）たってもカードが外れない
+ * （= 端末の画面が進んだ証拠が会話の記録に現れない）ときは、成功のままにせず「確認できない」と伝えて
+ * 端末へ誘導する。失敗（質問が既に閉じていた 409、通信エラーなど）は理由つきで示し、再送はさせない
+ * （サーバー側で質問を消費済みのことがあり、二重に数字を送ると次の入力欄へ混入する）。
+ * 決着した対話の正典はトランスクリプト側の interaction エントリで、取り込まれた時点でこのカードごと消える。
  */
-export function InteractionAnswerCard({ windowId, paneId, question, openedAt, onAnswerFailed, onAnswered }: InteractionAnswerCardProps) {
+export function InteractionAnswerCard({ windowId, paneId, question, openedAt, onSettled, onOpenTerminal }: InteractionAnswerCardProps) {
   const { t } = useTranslation('transcript');
-  const [sentValue, setSentValue] = useState<string | null>(null);
+  const [state, setState] = useState<AnswerState>({ phase: 'idle' });
 
-  const sendAnswer = useCallback(async (value: string) => {
-    if (sentValue !== null) return; // 二重タップ（サーバー側も 409 で弾くが、往復を待たせない）
-    setSentValue(value);
+  const sendAnswer = useCallback(async (optionIndex: number) => {
+    if (state.phase !== 'idle') return; // 二重タップ（サーバー側も 409 で弾くが、往復を待たせない）
+    setState({ phase: 'sending', optionIndex });
     try {
       const { status, body } = await apiWithStatus<{ ok: true } | TranscriptErrorResponse>(
         '/transcripts/window-signal',
-        { method: 'POST', body: JSON.stringify({ windowId, paneId, action: 'answer', key: value, openedAt }) },
+        { method: 'POST', body: JSON.stringify({ windowId, paneId, action: 'answer', key: String(optionIndex + 1), openedAt }) },
       );
-      if (status !== 200 || isErrorResponse(body)) onAnswerFailed();
-      else onAnswered();
+      if (status === 200 && !isErrorResponse(body)) setState({ phase: 'sent', optionIndex });
+      else setState({ phase: 'failed', optionIndex, reason: status === 409 ? 'stale' : 'request' });
     } catch {
-      onAnswerFailed();
+      setState({ phase: 'failed', optionIndex, reason: 'request' });
     }
-  }, [sentValue, windowId, paneId, openedAt, onAnswerFailed, onAnswered]);
+    onSettled();
+  }, [state.phase, windowId, paneId, openedAt, onSettled]);
 
-  const options = question.options.map((option, index) => ({
-    // value = 送出する数字キー。ピッカーの並び順がそのまま 1..N の番号になる。
-    value: String(index + 1),
-    label: option.label,
-    description: option.description,
-  }));
+  const sentOptionIndex = state.phase === 'sent' ? state.optionIndex : null;
+  useEffect(() => {
+    if (sentOptionIndex === null) return undefined;
+    const timer = setTimeout(() => setState({ phase: 'unconfirmed', optionIndex: sentOptionIndex }), ANSWER_CONFIRM_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [sentOptionIndex]);
+
+  const terminalButton = onOpenTerminal !== undefined ? <OpenTerminalButton onOpen={onOpenTerminal} /> : null;
+  const selectedIndex = state.phase === 'idle' ? null : state.optionIndex;
 
   return (
-    <div style={{ display: 'flex', justifyContent: 'center', margin: '10px 0' }}>
-      <div
-        style={{
-          maxWidth: '90%',
-          width: '100%',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 10,
-          padding: '10px 14px',
-          borderRadius: 'var(--radius-md)',
-          background: 'var(--bg-card)',
-        }}
-      >
-        <span
-          style={{
-            alignSelf: 'flex-start',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 4,
-            padding: '2px 8px',
-            borderRadius: 'var(--radius-sm)',
-            background: 'var(--accent-a15)',
-            color: 'var(--accent)',
-            fontSize: 'var(--font-2xs)',
-            fontWeight: 600,
-            textTransform: 'uppercase',
-            letterSpacing: '0.04em',
-          }}
-        >
-          <span aria-hidden="true">?</span>
-          {question.header ?? t('conversation.question')}
-        </span>
-
-        <div style={{ fontSize: 'var(--font-base)', lineHeight: 1.5, color: 'var(--text)', fontWeight: 600 }}>
-          {question.question}
+    <PendingQuestionCard
+      questions={[question]}
+      choice={{ selectedIndex, disabled: state.phase !== 'idle', onSelect: (optionIndex) => void sendAnswer(optionIndex) }}
+      footer={(
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', fontSize: 'var(--font-xs)', lineHeight: 1.5, color: 'var(--text-dim)' }}>
+          {state.phase === 'idle' && (
+            <>
+              <span>{t('conversation.pendingQuestion.tapToSend')}</span>
+              <span>{t('conversation.pendingQuestion.otherAnswersNote')}</span>
+            </>
+          )}
+          {(state.phase === 'sending' || state.phase === 'sent') && (
+            <div role="status" aria-live="polite" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+              <Spinner size={12} color="var(--text-dim)" />
+              {t('conversation.pendingQuestion.sent')}
+            </div>
+          )}
+          {state.phase === 'unconfirmed' && (
+            <FooterProblem message={t('conversation.pendingQuestion.unconfirmed')} action={terminalButton} />
+          )}
+          {state.phase === 'failed' && (
+            <FooterProblem
+              message={t(state.reason === 'stale' ? 'conversation.pendingQuestion.failedStale' : 'conversation.pendingQuestion.failedRequest')}
+              action={terminalButton}
+            />
+          )}
         </div>
+      )}
+    />
+  );
+}
 
-        <OptionList
-          options={options}
-          selectedValues={sentValue === null ? new Set() : new Set([sentValue])}
-          onSelect={sentValue === null ? (value) => void sendAnswer(value) : () => undefined}
-          focusable={sentValue === null}
-        />
-
-        {sentValue !== null ? (
-          <div
-            role="status"
-            aria-live="polite"
-            style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--font-xs)', lineHeight: 1.5, color: 'var(--text-dim)' }}
-          >
-            <Spinner size={12} color="var(--text-dim)" />
-            {t('conversation.pendingQuestion.sent')}
-          </div>
-        ) : (
-          <div style={{ fontSize: 'var(--font-xs)', lineHeight: 1.5, color: 'var(--text-dim)' }}>
-            {t('conversation.pendingQuestion.otherAnswersNote')}
-          </div>
-        )}
-      </div>
-    </div>
+/** 理由つきの問題表示（role="alert"）と、端末へ移る導線。 */
+function FooterProblem({ message, action }: { message: string; action: ReactNode }) {
+  return (
+    <>
+      <div role="alert" style={{ color: 'var(--danger)', fontSize: 'var(--font-sm)', overflowWrap: 'anywhere' }}>{message}</div>
+      {action}
+    </>
   );
 }
 

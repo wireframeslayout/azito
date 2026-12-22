@@ -302,17 +302,17 @@ describe('InteractionMonitor', () => {
       };
       monitor.recordSignal(makeSignal({ timestamp: T0, content: big }));
       expect(monitor.getPendingContent(1)).toEqual(big);
-      expect(monitor.isDigitKeyAnswerable(1)).toBe(false);
+      expect(monitor.getDigitKeyBlocker(1)).toBe('multiple_questions');
     });
 
-    it('isDigitKeyAnswerable: 1 問・単一選択・9 個以下・プレビューなしのときだけ true', () => {
+    it('getDigitKeyBlocker: 1 問・単一選択・9 個以下・プレビューなしのときだけ true', () => {
       const single = (options: { label: string; hasPreview?: boolean }[], multiSelect = false) => ({ toolName: 'AskUserQuestion', questions: [{ question: 'q', multiSelect, options }] });
-      const check = (c: ReturnType<typeof single>): boolean => { monitor.recordSignal(makeSignal({ timestamp: T0, content: c })); return monitor.isDigitKeyAnswerable(1); };
-      expect(check(single([{ label: 'a' }]))).toBe(true);
-      expect(check(single(Array.from({ length: 9 }, () => ({ label: 'a' }))))).toBe(true);
-      expect(check(single(Array.from({ length: 10 }, () => ({ label: 'a' }))))).toBe(false);
-      expect(check(single([{ label: 'a' }], true))).toBe(false);
-      expect(check(single([{ label: 'a', hasPreview: true }]))).toBe(false);
+      const check = (c: ReturnType<typeof single>) => { monitor.recordSignal(makeSignal({ timestamp: T0, content: c })); return monitor.getDigitKeyBlocker(1); };
+      expect(check(single([{ label: 'a' }]))).toBeNull();
+      expect(check(single(Array.from({ length: 9 }, () => ({ label: 'a' }))))).toBeNull();
+      expect(check(single(Array.from({ length: 10 }, () => ({ label: 'a' }))))).toBe('option_count');
+      expect(check(single([{ label: 'a' }], true))).toBe('multi_select');
+      expect(check(single([{ label: 'a', hasPreview: true }]))).toBe('preview');
     });
   });
 

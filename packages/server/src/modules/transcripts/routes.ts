@@ -10,7 +10,7 @@ import type { WindowSessionResolver } from './WindowSessionResolver';
 import type { AnswerKey, WindowInputService } from './WindowInputService';
 import type { IWindowRepository, Window } from '../windows/Window';
 import type { InteractionMonitor } from '../notifications/InteractionMonitor';
-import type { InteractionContentIssue, InteractionQuestion } from '../notifications/interactionContent';
+import type { DigitKeyBlocker, InteractionContentIssue, InteractionQuestion } from '../notifications/interactionContent';
 import type { ReadSessionBeforeResult, ReadSessionResult, TranscriptEntry } from './sources/TranscriptSource';
 import { getAgentTranscriptProfile, type InterruptKey } from './sources/profiles';
 import { sessionIdSchema, subagentIdSchema } from './sources/agentTranscriptProtocol';
@@ -188,7 +188,7 @@ async function handleReadSession(
   }
 
   let pendingInteraction = false;
-  let pendingQuestion: { questions: InteractionQuestion[]; openedAt: number; answerable: boolean } | undefined;
+  let pendingQuestion: { questions: InteractionQuestion[]; openedAt: number; answerable: boolean; terminalOnlyReason?: DigitKeyBlocker } | undefined;
   let pendingContentIssue: InteractionContentIssue | undefined;
   if (interactionMonitor.isPending(windowId)) {
     const tailState = await source.getSessionTailState(sessionId);
@@ -200,7 +200,8 @@ async function handleReadSession(
       const content = interactionMonitor.getPendingContent(windowId);
       const openedAt = interactionMonitor.getOpenedAt(windowId);
       if (content && openedAt !== undefined) {
-        pendingQuestion = { questions: content.questions, openedAt, answerable: interactionMonitor.isDigitKeyAnswerable(windowId) };
+        const blocker = interactionMonitor.getDigitKeyBlocker(windowId);
+        pendingQuestion = { questions: content.questions, openedAt, answerable: blocker === null, ...(blocker ? { terminalOnlyReason: blocker } : {}) };
       } else {
         // 内容が無い理由が分かっていれば（フックが送れなかった・形が不正・大きすぎる）バナーに添える。
         pendingContentIssue = interactionMonitor.getPendingContentIssue(windowId);

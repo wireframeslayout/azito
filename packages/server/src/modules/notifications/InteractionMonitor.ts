@@ -4,7 +4,7 @@ import { windowSpecMatches } from '../tmux/types';
 import { parseWindowTarget } from '../operations/AgentActivityMonitor';
 import { asPaneHandle } from '@azito/shared';
 import type { PaneHandleResolver } from '../operations/PaneHandleResolver';
-import { isDigitKeyAnswerable, type InteractionContent, type InteractionContentIssue } from './interactionContent';
+import { digitKeyBlocker, isDigitKeyAnswerable, type DigitKeyBlocker, type InteractionContent, type InteractionContentIssue } from './interactionContent';
 
 /**
  * Event-driven pending-answer signal delivered by a Claude Code Notification hook
@@ -227,10 +227,13 @@ export class InteractionMonitor {
     return this.getValidState(windowId)?.contentIssue;
   }
 
-  /** Whether a digit key answers `windowId`'s live question (the same rule `consumePendingAnswer` applies). */
-  isDigitKeyAnswerable(windowId: number): boolean {
+  /**
+   * Why a digit key cannot answer `windowId`'s live question (the rule `consumePendingAnswer` applies), or
+   * null when it can. Undefined when there is no live question content.
+   */
+  getDigitKeyBlocker(windowId: number): DigitKeyBlocker | null | undefined {
     const content = this.getValidState(windowId)?.content;
-    return content !== undefined && isDigitKeyAnswerable(content);
+    return content === undefined ? undefined : digitKeyBlocker(content);
   }
 
   /**

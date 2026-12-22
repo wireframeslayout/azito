@@ -76,21 +76,30 @@ export function parseInteractionContent(content: unknown, contentDropped: unknow
   return { status: 'dropped', issue: tooLarge ? 'too_large' : 'invalid_shape' };
 }
 
+/** Why a question cannot be answered by one digit key from the chat (it is answered in the terminal instead). */
+export const digitKeyBlockerSchema = z.enum(['not_ask_user_question', 'multiple_questions', 'multi_select', 'preview', 'option_count']);
+export type DigitKeyBlocker = z.infer<typeof digitKeyBlockerSchema>;
+
 /**
- * True when one digit key answers the question: AskUserQuestion, a single question, single select, 1 to 9
- * options, none with a preview. A previewed question is drawn by the side-by-side picker, whose digit
- * handler only moves the cursor while Enter confirms (read from the Claude Code 2.1.332 bundle), so a
- * digit alone would not answer it and it is left to the terminal.
+ * Null when one digit key answers the question: AskUserQuestion, a single question, single select, 1 to 9
+ * options, none with a preview. Otherwise the first reason it does not. A previewed question is drawn by
+ * the side-by-side picker, whose digit handler only moves the cursor while Enter confirms (read from the
+ * Claude Code 2.1.332 bundle), so a digit alone would not answer it.
  *
  * Multiple questions (tabs and a Submit step) and multi select (toggles, then a confirm) need key
  * sequences with no screen sample or documented behavior to check against in this repository, so
  * they are shown in the chat and answered in the terminal.
  */
-export function isDigitKeyAnswerable(content: InteractionContent): boolean {
-  if (content.toolName !== ASK_USER_QUESTION_TOOL_NAME) return false;
-  if (content.questions.length !== 1) return false;
+export function digitKeyBlocker(content: InteractionContent): DigitKeyBlocker | null {
+  if (content.toolName !== ASK_USER_QUESTION_TOOL_NAME) return 'not_ask_user_question';
+  if (content.questions.length !== 1) return 'multiple_questions';
   const [question] = content.questions;
-  if (question.multiSelect) return false;
-  if (question.options.length < 1 || question.options.length > MAX_DIGIT_KEY_OPTIONS) return false;
-  return !question.options.some((option) => option.hasPreview === true);
+  if (question.multiSelect) return 'multi_select';
+  if (question.options.some((option) => option.hasPreview === true)) return 'preview';
+  if (question.options.length < 1 || question.options.length > MAX_DIGIT_KEY_OPTIONS) return 'option_count';
+  return null;
+}
+
+export function isDigitKeyAnswerable(content: InteractionContent): boolean {
+  return digitKeyBlocker(content) === null;
 }

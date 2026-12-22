@@ -457,6 +457,14 @@ button:focus-within .diff-open-btn {
   outline-offset: -2px;
 }
 
+/* 質問の選択肢（OptionList kind=radio|checkbox）。選択済みの背景はインラインで付くので、ここは hover とフォーカスだけ。 */
+.option-row-choice.is-operable:hover { background: var(--bg-hover); }
+.option-row-choice.is-operable:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.option-row-choice[aria-disabled="true"] { opacity: 0.6; }
+@media (prefers-reduced-motion: no-preference) {
+  .option-row-choice { transition: background 0.13s ease; }
+}
+
 /* ---- Buttons ---- */
 /* 操作要素: 塗り + 触感（ハイライト/押し込み）。輪郭線は使わず、面の明度差と
    上端ハイライト(--edge-hi)/落ち影で押せる面であることを示す */
