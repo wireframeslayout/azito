@@ -39,29 +39,40 @@ function hasFullHint(text: string): boolean {
   return text.includes('enter to select') && text.includes('esc to cancel');
 }
 
+/** `Enter to select · ↑/↓ to navigate · Esc to cancel` in full, and nothing after it: the picker draws it as the last thing on the screen. */
+function endsWithFullHint(text: string): boolean {
+  return hasFullHint(text) && text.endsWith('esc to cancel');
+}
+
 /**
  * Whether a Claude Code pane shows an AskUserQuestion picker right now, read from `capture-pane` text. The answer route types a
  * digit into the pane, so it must be sure there is a picker to take it: after the agent dies without a Stop hook the pane is a shell
  * (or anything else) and the digit would be typed into that.
  *
  * The picker's key hint `Enter to select · ↑/↓ to navigate · Esc to cancel` is the last thing on the screen (fixtures
- * `claude-2.1.263/blocked-ask-*`). It is read after folding line wraps, because a narrow pane can break it between words; the shared
- * `blocked_form` rule is not used for that reason (it searches the unfolded text). A permission prompt, whose digits answer something
- * else, is not the picker. Only a screen that positively shows something else is `not_picker`; a hint that is partly there or cannot be
- * read is `unknown`.
+ * `claude-2.1.263/blocked-ask-*`), so it counts only as the end of the screen: a hint with a shell prompt under it is a picker left
+ * behind. It is read after folding line wraps, because a narrow pane can break it between words; the shared `blocked_form` rule is not
+ * used for that reason (it searches the unfolded text). The whole hint decides before any option list does: a picker whose options are
+ * Yes and No is still a picker, and only a screen without the hint is judged by its options as a permission prompt (whose digits
+ * answer something else). Only a screen that positively shows something else is `not_picker`; a hint that is partly there or cannot
+ * be read is `unknown`.
  */
 export function classifyQuestionScreen(output: string): PickerVerdict {
   const lines = stripAnsi(output).split('\n').map((line) => line.replace(/\s+$/, ''));
   const filled = lines.filter((line) => line.trim() !== '');
   const tail = flatten(filled.slice(-HINT_LOOKBACK_LINES));
+  const wrappedTail = flatten(filled.slice(-WRAPPED_HINT_LOOKBACK_LINES));
 
   const hasOptionRow = lines.some((line) => OPTION_ROW_RE.test(line));
+  const pickerVerdict = (): PickerVerdict => (hasOptionRow ? 'picker' : 'unknown');
 
   if (tail.includes('showing detailed transcript')) return 'unknown';
   if (tail.includes('do you want to proceed')) return 'not_picker';
-  if (hasFullHint(tail)) return hasOptionRow ? 'picker' : 'unknown';
-  if (PERMISSION_RE.test(flatten(filled.slice(-PERMISSION_LOOKBACK_LINES)))) return 'not_picker';
-  if (HINT_FRAGMENT_RE.test(tail)) return hasFullHint(flatten(filled.slice(-WRAPPED_HINT_LOOKBACK_LINES))) && hasOptionRow ? 'picker' : 'unknown';
+  if (hasFullHint(tail)) return endsWithFullHint(tail) ? pickerVerdict() : 'not_picker';
+  if (HINT_FRAGMENT_RE.test(tail) && hasFullHint(wrappedTail)) return endsWithFullHint(wrappedTail) ? pickerVerdict() : 'not_picker';
+  const permissionPrompt = PERMISSION_RE.test(flatten(filled.slice(-PERMISSION_LOOKBACK_LINES)));
+  if (HINT_FRAGMENT_RE.test(tail)) return permissionPrompt && !tail.includes('enter to select') ? 'not_picker' : 'unknown';
+  if (permissionPrompt) return 'not_picker';
   if (hasFullHint(flatten(filled.slice(0, -HINT_LOOKBACK_LINES)))) return 'not_picker';
   const state = classifyScreen('claude', splitPromptBox(lines));
   return state === 'idle' || state === 'working' ? 'not_picker' : 'unknown';

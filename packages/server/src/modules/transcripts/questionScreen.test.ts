@@ -74,4 +74,42 @@ describe('classifyQuestionScreen', () => {
   it('is unknown for a bare key hint with no picker around it', () => {
     expect(classifyQuestionScreen('Enter to select · Esc to cancel')).toBe('unknown');
   });
+
+  describe('a picker whose options are Yes and No', () => {
+    const yesNo = (hint: string[]): string => ['☐ 確認', '', '進めますか？', '', '❯ 1. Yes', '  2. No', '  3. Chat about this', '', ...hint].join('\n');
+
+    it('is a picker when its key hint is wrapped over four lines (the options alone are not a permission prompt)', () => {
+      expect(classifyQuestionScreen(yesNo(['Enter to', 'select · ↑/↓', 'to navigate ·', 'Esc to cancel']))).toBe('picker');
+    });
+
+    it('is a picker with the whole hint on one line', () => {
+      expect(classifyQuestionScreen(yesNo(['Enter to select · ↑/↓ to navigate · Esc to cancel']))).toBe('picker');
+    });
+
+    it('is unknown, not a permission prompt, when its hint was cut short', () => {
+      expect(classifyQuestionScreen(yesNo(['Enter to select · ↑/↓ to navi']))).toBe('unknown');
+    });
+
+    it('is still not a picker when it is the permission prompt (its own footer, no select hint)', () => {
+      const permission = ['Do you want to proceed?', '❯ 1. Yes', '  2. No', '', 'Esc to cancel · Tab to amend'].join('\n');
+      expect(classifyQuestionScreen(permission)).toBe('not_picker');
+    });
+  });
+
+  describe('a picker left behind by an agent that is gone', () => {
+    const PICKER = fixture('blocked-ask-80x24.txt').replace(/\s+$/, '');
+
+    it('is not a picker when a shell prompt follows its key hint (a cmd prompt on a host that cannot tell the foreground command)', () => {
+      expect(classifyQuestionScreen(`${PICKER}\nC:\\work>`)).toBe('not_picker');
+      expect(classifyQuestionScreen(`${PICKER}\n\nuser@host:~/work$ `)).toBe('not_picker');
+    });
+
+    it('is not a picker when a wrapped hint is followed by a prompt', () => {
+      expect(classifyQuestionScreen(`${withWrappedHint(fixture('blocked-ask-80x24.txt'), 20)}\nC:\\work>`)).toBe('not_picker');
+    });
+
+    it('is still a picker when only blank lines follow its hint', () => {
+      expect(classifyQuestionScreen(`${PICKER}\n\n\n`)).toBe('picker');
+    });
+  });
 });
