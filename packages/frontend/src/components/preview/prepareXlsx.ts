@@ -65,7 +65,7 @@ export async function prepareXlsx(data: ArrayBuffer): Promise<{ data: ArrayBuffe
           const type = cell.getAttribute('t');
           const raw = cell.getElementsByTagNameNS('*', 'v')[0]?.textContent;
           const name = sheetNames.get(path);
-          if (name && raw != null && (type === null || type === 'n' || type === 'b')) {
+          if (name && raw != null && raw !== '' && (type === null || type === 'n' || type === 'b')) {
             const value = Number(raw);
             if (Number.isFinite(value)) (values[name] ??= {})[`${index - 1}:${column - 1}`] = type === 'b' ? value !== 0 : value;
           }
