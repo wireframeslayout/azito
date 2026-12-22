@@ -52,48 +52,48 @@ describe('InteractionMonitor', () => {
   it('a signal naming an already-resolved window id opens that window without matching tmux coordinates', () => {
     findAll.mockReturnValue([]);
     monitor.recordSignal(makeSignal({ target: { windowId: 1, paneIndex: 1 }, timestamp: T0 }));
-    expect(monitor.isPending(1)).toBe(true);
+    expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
   });
 
   it('a resolved window id that no longer exists is not pending', () => {
     findById.mockReturnValue(undefined);
     monitor.recordSignal(makeSignal({ target: { windowId: 1, paneIndex: 1 }, timestamp: T0 }));
-    expect(monitor.isPending(1)).toBe(false);
+    expect(monitor.getPendingSnapshot(1) !== undefined).toBe(false);
   });
 
   it('is not pending before any signal', () => {
-    expect(monitor.isPending(1)).toBe(false);
+    expect(monitor.getPendingSnapshot(1) !== undefined).toBe(false);
   });
 
   it('open -> pending, resolved against the windows table', () => {
     monitor.recordSignal(makeSignal({ timestamp: T0 }));
-    expect(monitor.isPending(1)).toBe(true);
+    expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
   });
 
   it('is ignored when window resolution fails (no matching window)', () => {
     findAll.mockReturnValue([]);
     monitor.recordSignal(makeSignal({ timestamp: T0 }));
-    expect(monitor.isPending(1)).toBe(false);
+    expect(monitor.getPendingSnapshot(1) !== undefined).toBe(false);
   });
 
   it('is ignored when the signal names a different server', () => {
     monitor.recordSignal(makeSignal({ serverName: 'other', timestamp: T0 }));
-    expect(monitor.isPending(1)).toBe(false);
+    expect(monitor.getPendingSnapshot(1) !== undefined).toBe(false);
   });
 
   it('is ignored when the pane suffix does not match', () => {
     monitor.recordSignal(makeSignal({ target: { sessionName: 'azito', windowIndex: 1, windowName: 'agent-1', paneIndex: 2 }, timestamp: T0 }));
-    expect(monitor.isPending(1)).toBe(false);
+    expect(monitor.getPendingSnapshot(1) !== undefined).toBe(false);
   });
 
   it('does not expire by the clock: a question open for a day is still pending', () => {
     monitor.recordSignal(makeSignal({ timestamp: T0 }));
-    expect(monitor.isPending(1)).toBe(true);
+    expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
     vi.useFakeTimers();
     try {
       vi.setSystemTime(T0 + 24 * 60 * 60 * 1000);
-      expect(monitor.isPending(1)).toBe(true);
-      expect(monitor.getOpenedAt(1)).toBe(T0);
+      expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
+      expect(monitor.getPendingSnapshot(1)?.openedAt).toBe(T0);
     } finally {
       vi.useRealTimers();
     }
@@ -109,34 +109,34 @@ describe('InteractionMonitor', () => {
     findAll.mockReturnValue([makeWindow({ id: 1 }), makeWindow({ id: 2, tmuxTarget: 'azito:agent-2.1' })]);
     findById.mockImplementation((id) => makeWindow({ id }));
     monitor.recordSignal(makeSignal({ timestamp: T0 }));
-    expect(monitor.isPending(1)).toBe(true);
+    expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
 
     findById.mockImplementation((id) => (id === 1 ? undefined : makeWindow({ id })));
     monitor.recordSignal(makeSignal({ target: { sessionName: 'azito', windowIndex: 2, windowName: 'agent-2', paneIndex: 1 }, timestamp: T0 + 1 }));
 
     // window 1 is gone: its entry was dropped by the sweep, not just hidden by the read
     findById.mockImplementation((id) => makeWindow({ id }));
-    expect(monitor.isPending(1)).toBe(false);
+    expect(monitor.getPendingSnapshot(1) !== undefined).toBe(false);
   });
 
   describe('releaseOnAgentProgress', () => {
     it('closes the question of the pane that made progress', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0 }));
       expect(monitor.releaseOnAgentProgress({ serverName: 'local', target: { sessionName: 'azito', windowIndex: 1, windowName: 'agent-1', paneIndex: 1 } })).toBe(1);
-      expect(monitor.isPending(1)).toBe(false);
+      expect(monitor.getPendingSnapshot(1) !== undefined).toBe(false);
     });
 
     it('leaves the question alone when another pane of the window made progress', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0 }));
       findAll.mockReturnValue([makeWindow({ tmuxTarget: 'azito:agent-1' })]);
       expect(monitor.releaseOnAgentProgress({ serverName: 'local', target: { sessionName: 'azito', windowIndex: 1, windowName: 'agent-1', paneIndex: 2 } })).toBe(0);
-      expect(monitor.isPending(1)).toBe(true);
+      expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
     });
 
     it('closes by resolved window id (misao)', () => {
       monitor.recordSignal(makeSignal({ target: { windowId: 1, paneIndex: 1 }, timestamp: T0 }));
       monitor.releaseOnAgentProgress({ serverName: 'local', target: { windowId: 1, paneIndex: 1 } });
-      expect(monitor.isPending(1)).toBe(false);
+      expect(monitor.getPendingSnapshot(1) !== undefined).toBe(false);
     });
 
     it('releases every sibling row of the window', () => {
@@ -144,37 +144,76 @@ describe('InteractionMonitor', () => {
       findById.mockImplementation((id) => makeWindow({ id }));
       monitor.recordSignal(makeSignal({ timestamp: T0 }));
       monitor.releaseOnAgentProgress({ serverName: 'local', target: { sessionName: 'azito', windowIndex: 1, windowName: 'agent-1', paneIndex: 1 } });
-      expect(monitor.isPending(1)).toBe(false);
-      expect(monitor.isPending(2)).toBe(false);
+      expect(monitor.getPendingSnapshot(1) !== undefined).toBe(false);
+      expect(monitor.getPendingSnapshot(2) !== undefined).toBe(false);
     });
 
     it('does nothing when nothing is open', () => {
       expect(monitor.releaseOnAgentProgress({ serverName: 'local', target: { windowId: 1, paneIndex: 1 } })).toBe(0);
     });
+
+    describe('the time the hooks fired at', () => {
+      const progress = (occurredAtMs?: number) => ({ serverName: 'local', target: { windowId: 1, paneIndex: 1 }, ...(occurredAtMs === undefined ? {} : { occurredAtMs }) });
+      const open = (occurredAtMs?: number) => monitor.recordSignal(makeSignal({ target: { windowId: 1, paneIndex: 1 }, timestamp: T0, ...(occurredAtMs === undefined ? {} : { occurredAtMs }) }));
+
+      it('keeps a question open when the progress signal happened before it opened and only arrived after (reverse arrival)', () => {
+        open(5_000);
+        expect(monitor.releaseOnAgentProgress(progress(4_990))).toBe(0);
+        expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
+      });
+
+      it('closes the question when the progress signal happened after it opened', () => {
+        open(5_000);
+        expect(monitor.releaseOnAgentProgress(progress(5_010))).toBe(1);
+        expect(monitor.getPendingSnapshot(1) !== undefined).toBe(false);
+      });
+
+      it('closes the question when both happened in the same millisecond', () => {
+        open(5_000);
+        expect(monitor.releaseOnAgentProgress(progress(5_000))).toBe(1);
+      });
+
+      it('an untimed signal from an older hook closes the question as it always did', () => {
+        open(5_000);
+        expect(monitor.releaseOnAgentProgress(progress())).toBe(1);
+      });
+
+      it('a question opened by an older hook (untimed) is closed by a timed signal', () => {
+        open();
+        expect(monitor.releaseOnAgentProgress(progress(1))).toBe(1);
+      });
+
+      it('a later contentless signal keeps the time of the question it joined', () => {
+        open(5_000);
+        monitor.recordSignal(makeSignal({ target: { windowId: 1, paneIndex: 1 }, timestamp: T0 + 60_000, occurredAtMs: 65_000 }));
+        expect(monitor.releaseOnAgentProgress(progress(4_990))).toBe(0);
+        expect(monitor.releaseOnAgentProgress(progress(30_000))).toBe(1);
+      });
+    });
   });
 
   it('clear() authoritatively closes a pending signal', () => {
     monitor.recordSignal(makeSignal({ timestamp: T0 }));
-    expect(monitor.isPending(1)).toBe(true);
+    expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
 
     monitor.clear(1);
-    expect(monitor.isPending(1)).toBe(false);
+    expect(monitor.getPendingSnapshot(1) !== undefined).toBe(false);
   });
 
   it('a cancel signal closes a pending open', () => {
     monitor.recordSignal(makeSignal({ event: 'open', timestamp: T0 }));
-    expect(monitor.isPending(1)).toBe(true);
+    expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
 
     monitor.recordSignal(makeSignal({ event: 'cancel', timestamp: T0 }));
-    expect(monitor.isPending(1)).toBe(false);
+    expect(monitor.getPendingSnapshot(1) !== undefined).toBe(false);
   });
 
   it('is not pending once the window disappears from the windows table', () => {
     monitor.recordSignal(makeSignal({ timestamp: T0 }));
-    expect(monitor.isPending(1)).toBe(true);
+    expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
 
     findById.mockReturnValue(undefined);
-    expect(monitor.isPending(1)).toBe(false);
+    expect(monitor.getPendingSnapshot(1) !== undefined).toBe(false);
   });
 
   describe('sibling windows sharing the same tmux target', () => {
@@ -196,8 +235,8 @@ describe('InteractionMonitor', () => {
 
       monitor.recordSignal(makeSignal({ timestamp: T0 }));
 
-      expect(monitor.isPending(1)).toBe(true);
-      expect(monitor.isPending(2)).toBe(true);
+      expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
+      expect(monitor.getPendingSnapshot(2) !== undefined).toBe(true);
     });
 
     it('clear(windowId) also clears sibling window IDs sharing the same tmux target', () => {
@@ -205,13 +244,13 @@ describe('InteractionMonitor', () => {
       findById.mockImplementation((id: number) => makeSiblingWindows().find((w) => w.id === id));
 
       monitor.recordSignal(makeSignal({ timestamp: T0 }));
-      expect(monitor.isPending(1)).toBe(true);
-      expect(monitor.isPending(2)).toBe(true);
+      expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
+      expect(monitor.getPendingSnapshot(2) !== undefined).toBe(true);
 
       monitor.clear(1);
 
-      expect(monitor.isPending(1)).toBe(false);
-      expect(monitor.isPending(2)).toBe(false);
+      expect(monitor.getPendingSnapshot(1) !== undefined).toBe(false);
+      expect(monitor.getPendingSnapshot(2) !== undefined).toBe(false);
     });
 
     it('clear(windowId) with no live pending entry is a no-op (falls back to clearing just that id)', () => {
@@ -219,25 +258,25 @@ describe('InteractionMonitor', () => {
       findById.mockImplementation((id: number) => makeSiblingWindows().find((w) => w.id === id));
 
       expect(() => monitor.clear(1)).not.toThrow();
-      expect(monitor.isPending(1)).toBe(false);
-      expect(monitor.isPending(2)).toBe(false);
+      expect(monitor.getPendingSnapshot(1) !== undefined).toBe(false);
+      expect(monitor.getPendingSnapshot(2) !== undefined).toBe(false);
     });
   });
 
   describe('getOpenedAt', () => {
     it('is undefined before any signal', () => {
-      expect(monitor.getOpenedAt(1)).toBeUndefined();
+      expect(monitor.getPendingSnapshot(1)?.openedAt).toBeUndefined();
     });
 
     it('returns the signal timestamp while pending', () => {
       monitor.recordSignal(makeSignal({ timestamp: 1_000_000 }));
-      expect(monitor.getOpenedAt(1)).toBe(1_000_000);
+      expect(monitor.getPendingSnapshot(1)?.openedAt).toBe(1_000_000);
     });
 
     it('is undefined after clear()', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0 }));
       monitor.clear(1);
-      expect(monitor.getOpenedAt(1)).toBeUndefined();
+      expect(monitor.getPendingSnapshot(1)?.openedAt).toBeUndefined();
     });
   });
   describe('質問内容（content）', () => {
@@ -248,25 +287,25 @@ describe('InteractionMonitor', () => {
 
     it('content 付きシグナルの内容を保持する', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0, content }));
-      expect(monitor.getPendingContent(1)).toEqual(content);
+      expect(monitor.getPendingSnapshot(1)?.content).toEqual(content);
     });
 
     it('content なしシグナルでは内容を持たない（バナーへ退化）', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0 }));
-      expect(monitor.getPendingContent(1)).toBeUndefined();
+      expect(monitor.getPendingSnapshot(1)?.content).toBeUndefined();
     });
 
     it('後から来た content なしシグナルは保持済み content を消さない', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0, content }));
       monitor.recordSignal(makeSignal({ timestamp: T0 + 60_000 }));
-      expect(monitor.getPendingContent(1)).toEqual(content);
-      expect(monitor.getOpenedAt(1)).toBe(T0 + 60_000);
+      expect(monitor.getPendingSnapshot(1)?.content).toEqual(content);
+      expect(monitor.getPendingSnapshot(1)?.openedAt).toBe(T0 + 60_000);
     });
 
     it('content なしの後に content 付きが来たら内容で更新する', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0 }));
       monitor.recordSignal(makeSignal({ timestamp: T0, content }));
-      expect(monitor.getPendingContent(1)).toEqual(content);
+      expect(monitor.getPendingSnapshot(1)?.content).toEqual(content);
     });
 
     it('消えた窓の content は引き継がない', () => {
@@ -274,22 +313,22 @@ describe('InteractionMonitor', () => {
       findById.mockReturnValue(undefined);
       monitor.recordSignal(makeSignal({ timestamp: T0 + 1 }));
       findById.mockReturnValue(makeWindow());
-      expect(monitor.getPendingContent(1)).toBeUndefined();
+      expect(monitor.getPendingSnapshot(1)?.content).toBeUndefined();
     });
 
     it('content が無い理由を保持し、後から来た bare な通知では消さない', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0, contentIssue: 'too_large' }));
       monitor.recordSignal(makeSignal({ timestamp: T0 + 60_000 }));
-      expect(monitor.getPendingContentIssue(1)).toBe('too_large');
+      expect(monitor.getPendingSnapshot(1)?.contentIssue).toBe('too_large');
     });
 
     it('新しい質問を名指すシグナルは、前の質問の content も理由も引き継がない', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0, content }));
       monitor.recordSignal(makeSignal({ timestamp: T0 + 1, contentIssue: 'invalid_shape' }));
-      expect(monitor.getPendingContent(1)).toBeUndefined();
-      expect(monitor.getPendingContentIssue(1)).toBe('invalid_shape');
+      expect(monitor.getPendingSnapshot(1)?.content).toBeUndefined();
+      expect(monitor.getPendingSnapshot(1)?.contentIssue).toBe('invalid_shape');
       monitor.recordSignal(makeSignal({ timestamp: T0 + 2, content }));
-      expect(monitor.getPendingContentIssue(1)).toBeUndefined();
+      expect(monitor.getPendingSnapshot(1)?.contentIssue).toBeUndefined();
     });
 
     it('1〜4 問・複数選択・多数の選択肢の content を、そのまま保持する', () => {
@@ -301,13 +340,13 @@ describe('InteractionMonitor', () => {
         })),
       };
       monitor.recordSignal(makeSignal({ timestamp: T0, content: big }));
-      expect(monitor.getPendingContent(1)).toEqual(big);
-      expect(monitor.getDigitKeyBlocker(1)).toBe('multiple_questions');
+      expect(monitor.getPendingSnapshot(1)?.content).toEqual(big);
+      expect(monitor.getPendingSnapshot(1)?.blocker).toBe('multiple_questions');
     });
 
     it('getDigitKeyBlocker: 1 問・単一選択・9 個以下・プレビューなしのときだけ true', () => {
       const single = (options: { label: string; hasPreview?: boolean }[], multiSelect = false) => ({ toolName: 'AskUserQuestion', questions: [{ question: 'q', multiSelect, options }] });
-      const check = (c: ReturnType<typeof single>) => { monitor.recordSignal(makeSignal({ timestamp: T0, content: c })); return monitor.getDigitKeyBlocker(1); };
+      const check = (c: ReturnType<typeof single>) => { monitor.recordSignal(makeSignal({ timestamp: T0, content: c })); return monitor.getPendingSnapshot(1)?.blocker; };
       expect(check(single([{ label: 'a' }]))).toBeNull();
       expect(check(single(Array.from({ length: 9 }, () => ({ label: 'a' }))))).toBeNull();
       expect(check(single(Array.from({ length: 10 }, () => ({ label: 'a' }))))).toBe('option_count');
@@ -326,26 +365,26 @@ describe('InteractionMonitor', () => {
 
     it('content 付き pending を1回だけ消費できる', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0, content }));
-      expect(monitor.consumePendingAnswer(1, claimFor(T0))).toBe(true);
-      expect(monitor.consumePendingAnswer(1, claimFor(T0))).toBe(false);
-      expect(monitor.isPending(1)).toBe(false);
+      expect(monitor.claimPendingAnswer(1, claimFor(T0))).not.toBeNull();
+      expect(monitor.claimPendingAnswer(1, claimFor(T0))).toBeNull();
+      expect(monitor.getPendingSnapshot(1) !== undefined).toBe(false);
     });
 
     it('content なしの pending は消費できない（数字キーを送る根拠が無い）', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0 }));
-      expect(monitor.consumePendingAnswer(1, claimFor(T0))).toBe(false);
-      expect(monitor.isPending(1)).toBe(true);
+      expect(monitor.claimPendingAnswer(1, claimFor(T0))).toBeNull();
+      expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
     });
 
     it('pending が無ければ false', () => {
-      expect(monitor.consumePendingAnswer(1, claimFor(T0))).toBe(false);
+      expect(monitor.claimPendingAnswer(1, claimFor(T0))).toBeNull();
     });
 
     it('世代（openedAt）が一致しない claim は消費できず、pending も消さない', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0, content }));
-      expect(monitor.consumePendingAnswer(1, claimFor(T0 - 1))).toBe(false);
-      expect(monitor.isPending(1)).toBe(true);
-      expect(monitor.getPendingContent(1)).toEqual(content);
+      expect(monitor.claimPendingAnswer(1, claimFor(T0 - 1))).toBeNull();
+      expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
+      expect(monitor.getPendingSnapshot(1)?.content).toEqual(content);
     });
 
     it('質問が差し替わった後に、古い世代の claim が新しい質問を消費してしまわない', () => {
@@ -357,21 +396,21 @@ describe('InteractionMonitor', () => {
       };
       monitor.recordSignal(makeSignal({ timestamp: firstOpenedAt + 5_000, content: secondContent }));
 
-      expect(monitor.consumePendingAnswer(1, claimFor(firstOpenedAt))).toBe(false);
-      expect(monitor.getPendingContent(1)).toEqual(secondContent);
-      expect(monitor.consumePendingAnswer(1, claimFor(firstOpenedAt + 5_000))).toBe(true);
+      expect(monitor.claimPendingAnswer(1, claimFor(firstOpenedAt))).toBeNull();
+      expect(monitor.getPendingSnapshot(1)?.content).toEqual(secondContent);
+      expect(monitor.claimPendingAnswer(1, claimFor(firstOpenedAt + 5_000))).not.toBeNull();
     });
 
     it('シグナル元と違うペインへの送出は消費できず、pending も消さない', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0, content }));
-      expect(monitor.consumePendingAnswer(1, { openedAt: T0, optionNumber: 1, paneIndex: 2 })).toBe(false);
-      expect(monitor.isPending(1)).toBe(true);
+      expect(monitor.claimPendingAnswer(1, { openedAt: T0, optionNumber: 1, paneIndex: 2 })).toBeNull();
+      expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
     });
 
     it.each([[0], [3], [1.5]])('選択肢の範囲外・非整数の番号 %p は消費できない', (optionNumber) => {
       monitor.recordSignal(makeSignal({ timestamp: T0, content }));
-      expect(monitor.consumePendingAnswer(1, claimFor(T0, optionNumber))).toBe(false);
-      expect(monitor.isPending(1)).toBe(true);
+      expect(monitor.claimPendingAnswer(1, claimFor(T0, optionNumber))).toBeNull();
+      expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
     });
 
     it('multiSelect の質問は消費できない（数字キー1発では確定しない）', () => {
@@ -379,8 +418,8 @@ describe('InteractionMonitor', () => {
         timestamp: T0,
         content: { toolName: 'AskUserQuestion', questions: [{ ...content.questions[0], multiSelect: true }] },
       }));
-      expect(monitor.consumePendingAnswer(1, claimFor(T0))).toBe(false);
-      expect(monitor.isPending(1)).toBe(true);
+      expect(monitor.claimPendingAnswer(1, claimFor(T0))).toBeNull();
+      expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
     });
 
     it('質問が複数ある content は消費できない', () => {
@@ -388,7 +427,7 @@ describe('InteractionMonitor', () => {
         timestamp: T0,
         content: { toolName: 'AskUserQuestion', questions: [content.questions[0], content.questions[0]] },
       }));
-      expect(monitor.consumePendingAnswer(1, claimFor(T0))).toBe(false);
+      expect(monitor.claimPendingAnswer(1, claimFor(T0))).toBeNull();
     });
 
     it('AskUserQuestion 以外の tool の content は消費できない', () => {
@@ -396,15 +435,43 @@ describe('InteractionMonitor', () => {
         timestamp: T0,
         content: { ...content, toolName: 'SomeOtherTool' },
       }));
-      expect(monitor.consumePendingAnswer(1, claimFor(T0))).toBe(false);
+      expect(monitor.claimPendingAnswer(1, claimFor(T0))).toBeNull();
+    });
+
+    it('isAnswerClaimable は消費せずに同じ判定を返す', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0, content }));
+      expect(monitor.isAnswerClaimable(1, claimFor(T0 - 1))).toBe(false);
+      expect(monitor.isAnswerClaimable(1, claimFor(T0))).toBe(true);
+      expect(monitor.getPendingSnapshot(1) !== undefined).toBe(true);
+    });
+
+    it('送れなかったときは restore() で質問が元に戻り、同じ世代でもう一度消費できる', () => {
+      findAll.mockReturnValue([makeWindow(), makeWindow({ id: 2, ownerType: 'task', taskId: 5 })]);
+      findById.mockImplementation((id) => makeWindow({ id }));
+      monitor.recordSignal(makeSignal({ timestamp: T0, content }));
+      const ticket = monitor.claimPendingAnswer(1, claimFor(T0));
+      expect(ticket).not.toBeNull();
+      expect(monitor.getPendingSnapshot(1) !== undefined).toBe(false);
+      ticket?.restore();
+      expect(monitor.getPendingSnapshot(1)?.content).toEqual(content);
+      expect(monitor.getPendingSnapshot(2) !== undefined).toBe(true);
+      expect(monitor.claimPendingAnswer(1, claimFor(T0))).not.toBeNull();
+    });
+
+    it('restore() は、その間に開いた新しい質問を上書きしない', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0, content }));
+      const ticket = monitor.claimPendingAnswer(1, claimFor(T0));
+      monitor.recordSignal(makeSignal({ timestamp: T0 + 9, content }));
+      ticket?.restore();
+      expect(monitor.getPendingSnapshot(1)?.openedAt).toBe(T0 + 9);
     });
 
     it('同じ tmux ターゲットを指す兄弟ウィンドウ行もまとめて消費する', () => {
       findAll.mockReturnValue([makeWindow(), makeWindow({ id: 2, ownerType: 'task', taskId: 5 })]);
       findById.mockImplementation((id) => makeWindow({ id }));
       monitor.recordSignal(makeSignal({ timestamp: T0, content }));
-      expect(monitor.consumePendingAnswer(1, claimFor(T0))).toBe(true);
-      expect(monitor.isPending(2)).toBe(false);
+      expect(monitor.claimPendingAnswer(1, claimFor(T0))).not.toBeNull();
+      expect(monitor.getPendingSnapshot(2) !== undefined).toBe(false);
     });
   });
 });

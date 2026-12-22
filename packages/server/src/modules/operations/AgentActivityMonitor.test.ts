@@ -594,6 +594,48 @@ describe('AgentActivityMonitor', () => {
     });
   });
 
+  describe('onAgentExitedToShell (the agent died without a Stop hook)', () => {
+    let onExited: ReturnType<typeof vi.fn<(windowId: number) => void>>;
+
+    beforeEach(() => {
+      onExited = vi.fn<(windowId: number) => void>();
+      monitor = new AgentActivityMonitor(
+        { getRunning } as unknown as ExecuteTaskUseCase,
+        windowRepoOf(findAll),
+        mockRegistry(listSessions, captureScreen),
+        { findByName } as unknown as IServerRepository,
+        { emit } as unknown as NotificationBus,
+        undefined, undefined, undefined, undefined, undefined,
+        onExited,
+      );
+      findAll.mockReturnValue([makeWindow({ id: 31, taskId: 7, tmuxTarget: 'azito:agent-1' })]);
+    });
+
+    it('reports the window once its pane is a bare shell', async () => {
+      const base = Math.floor(Date.now() / 1000) - 5;
+      listSessions.mockResolvedValue(makeSessions('azito', 'agent-1', 3, base, [makePane({ command: 'claude' })]));
+      await monitor.tick();
+      expect(onExited).not.toHaveBeenCalled();
+
+      listSessions.mockResolvedValue(makeSessions('azito', 'agent-1', 3, base, [makePane({ command: 'bash' })]));
+      await monitor.tick();
+      expect(onExited).toHaveBeenCalledWith(31);
+    });
+
+    it('does not report a window whose server could not be listed', async () => {
+      listSessions.mockRejectedValue(new Error('server down'));
+      await monitor.tick();
+      expect(onExited).not.toHaveBeenCalled();
+    });
+
+    it('does not report a pane whose foreground command is unknown (it is not known to be a shell)', async () => {
+      const base = Math.floor(Date.now() / 1000) - 5;
+      listSessions.mockResolvedValue(makeSessions('azito', 'agent-1', 3, base, [makePane({ command: 'cmd.exe', commandKnown: false })]));
+      await monitor.tick();
+      expect(onExited).not.toHaveBeenCalled();
+    });
+  });
+
   describe('recordHookSignal (Tier 1 event-driven detection)', () => {
     function baseSignal(overrides: Partial<Parameters<AgentActivityMonitor['recordHookSignal']>[0]> = {}) {
       return {

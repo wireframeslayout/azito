@@ -15,6 +15,7 @@ export const MAX_QUESTION_TEXT_CHARS = 4000;
 export const MAX_HEADER_CHARS = 200;
 export const MAX_OPTION_LABEL_CHARS = 500;
 export const MAX_OPTION_DESCRIPTION_CHARS = 4000;
+export const MAX_TOOL_NAME_CHARS = 100;
 
 /** The only tool whose picker the chat knows how to describe. */
 export const ASK_USER_QUESTION_TOOL_NAME = 'AskUserQuestion';
@@ -46,7 +47,7 @@ const questionSchema = z.object({
 });
 
 export const interactionContentSchema = z.object({
-  toolName: z.string().min(1),
+  toolName: z.string().min(1).max(MAX_TOOL_NAME_CHARS),
   questions: z.array(questionSchema).min(1).max(ASK_USER_QUESTION_MAX_QUESTIONS),
 });
 

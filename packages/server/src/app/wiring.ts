@@ -695,6 +695,7 @@ function buildAgentActivityMonitor(
   processProbe: WindowActivityStatusService,
   paneHandleResolver: PaneHandleResolver,
   muxDriverRegistry: MuxDriverRegistry,
+  interactionMonitor: InteractionMonitor,
 ): AgentActivityMonitor {
   return new AgentActivityMonitor(
     executeTaskUseCase,
@@ -719,6 +720,8 @@ function buildAgentActivityMonitor(
       console.log(`[session-update] window=${windowId} ${(from ?? 'null').slice(0, 8)}→${to.slice(0, 8)} event=${event} server=${serverName} target=${target}`);
     },
     repos.taskRepo,
+    // An agent that dies without a Stop hook leaves its question open; the pane falling back to a shell is what closes it.
+    (windowId) => interactionMonitor.clear(windowId),
   );
 }
 
@@ -805,9 +808,9 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const resourceGuard = new ResourceGuard(infra.transportFactory, repos.resourceGuardSettingsRepo);
   const executeTaskUseCase = buildExecuteTaskUseCase(infra, repos, appServices, resourceGuard, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, dataPaths, hubGitSupport, hubGitIdentity, harnessPrefix);
   const paneHandleResolver = new PaneHandleResolver(infra.muxDriverRegistry, repos.windowRepo, repos.serverRepo);
-  const agentActivityMonitor = buildAgentActivityMonitor(infra, repos, executeTaskUseCase, appServices.sessionCaptureService, appServices.windowActivityStatusService, paneHandleResolver, infra.muxDriverRegistry);
-  executeTaskUseCase.setActivitySource(agentActivityMonitor);
   const interactionMonitor = new InteractionMonitor(repos.windowRepo, paneHandleResolver);
+  const agentActivityMonitor = buildAgentActivityMonitor(infra, repos, executeTaskUseCase, appServices.sessionCaptureService, appServices.windowActivityStatusService, paneHandleResolver, infra.muxDriverRegistry, interactionMonitor);
+  executeTaskUseCase.setActivitySource(agentActivityMonitor);
   const systemUpdateModule = buildSystemUpdateModule(dataPaths, repos, infra.misao, hostEnv, secretFileGuard, launchedByTaskScheduler);
 
   return {

@@ -13,9 +13,13 @@ import type { TranscriptPaneService } from './TranscriptPaneService';
 import type { WindowSessionResolver } from './WindowSessionResolver';
 import type { WindowInputService } from './WindowInputService';
 import type { IWindowRepository, Window } from '../windows/Window';
-import type { InteractionMonitor } from '../notifications/InteractionMonitor';
+import type { InteractionMonitor, PendingSnapshot } from '../notifications/InteractionMonitor';
 
 const SID = '11111111-1111-1111-1111-111111111111';
+
+/** What `InteractionMonitor.getPendingSnapshot` gives for a live signal that carried no content. */
+const ticket = () => ({ restore: vi.fn() });
+const snapshot = (overrides: Partial<PendingSnapshot> = {}): PendingSnapshot => ({ openedAt: Date.now(), content: undefined, contentIssue: undefined, blocker: undefined, ...overrides });
 const PANE_ID = '%3';
 const LOCAL_SERVER = { name: 'local', type: 'local' } as unknown as ServerConfig;
 const noAgentTransports = { getAgentTransport: (): never => { throw new Error('no agent transport in this test'); } };
@@ -75,16 +79,14 @@ function buildApp(
     sendInput: async () => 'ok' as const,
     sendSignal: async () => 'ok' as const,
     resolvePaneIndex: async () => 0,
+    verifyQuestionScreen: async () => 'question_screen' as const,
     ...windowOverrides.windowInputService,
   } as unknown as WindowInputService;
 
   const interactionMonitor = {
-    isPending: () => false,
-    getOpenedAt: () => undefined,
-    getPendingContent: () => undefined,
-    getPendingContentIssue: () => undefined,
-    getDigitKeyBlocker: () => undefined,
-    consumePendingAnswer: () => false,
+    getPendingSnapshot: () => undefined,
+    isAnswerClaimable: () => false,
+    claimPendingAnswer: () => null,
     clear: () => {},
     ...windowOverrides.interactionMonitor,
   } as unknown as InteractionMonitor;
@@ -275,7 +277,7 @@ describe('GET /api/transcripts/:agent/:id', () => {
 
   it('includes pendingInteraction:true when the monitor is pending AND tailState is in_progress', async () => {
     const claude = buildClaudeSource({ getSessionTailState: async () => ({ state: 'in_progress' as const, lastEntryTimestampMs: null }) });
-    const app = buildApp([claude], {}, { interactionMonitor: { isPending: () => true } });
+    const app = buildApp([claude], {}, { interactionMonitor: { getPendingSnapshot: () => snapshot() } });
     const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
     expect(res.statusCode).toBe(200);
     expect(res.json().pendingInteraction).toBe(true);
@@ -287,12 +289,7 @@ describe('GET /api/transcripts/:agent/:id', () => {
     const openedAt = Date.parse('2026-01-01T00:00:00.000Z');
     const questions = [{ question: 'どれ?', header: '選択', multiSelect: false, options: [{ label: 'はい' }, { label: 'いいえ', description: 'やめる' }] }];
     const app = buildApp([claude], {}, {
-      interactionMonitor: {
-        isPending: () => true,
-        getOpenedAt: () => openedAt,
-        getPendingContent: () => ({ toolName: 'AskUserQuestion', questions }),
-        getDigitKeyBlocker: () => null,
-      },
+      interactionMonitor: { getPendingSnapshot: () => snapshot({ openedAt, content: { toolName: 'AskUserQuestion', questions }, blocker: null }) },
     });
     const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
     expect(res.statusCode).toBe(200);
@@ -308,7 +305,7 @@ describe('GET /api/transcripts/:agent/:id', () => {
       { question: 'b?', multiSelect: true, options: [{ label: 'y' }, { label: 'z' }] },
     ];
     const app = buildApp([claude], {}, {
-      interactionMonitor: { isPending: () => true, getOpenedAt: () => 5, getPendingContent: () => ({ toolName: 'AskUserQuestion', questions }), getDigitKeyBlocker: () => 'multiple_questions' as const },
+      interactionMonitor: { getPendingSnapshot: () => snapshot({ openedAt: 5, content: { toolName: 'AskUserQuestion', questions }, blocker: 'multiple_questions' as const }) },
     });
     const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
     expect(res.json().pendingQuestion).toEqual({ questions, openedAt: 5, answerable: false, terminalOnlyReason: 'multiple_questions' });
@@ -318,7 +315,7 @@ describe('GET /api/transcripts/:agent/:id', () => {
   it('reports why the content is missing next to the banner signal', async () => {
     const claude = buildClaudeSource({ getSessionTailState: async () => ({ state: 'in_progress' as const, lastEntryTimestampMs: null }) });
     const app = buildApp([claude], {}, {
-      interactionMonitor: { isPending: () => true, getOpenedAt: () => 5, getPendingContentIssue: () => 'too_large' as const },
+      interactionMonitor: { getPendingSnapshot: () => snapshot({ openedAt: 5, contentIssue: 'too_large' as const }) },
     });
     const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
     expect(res.json().pendingInteraction).toBe(true);
@@ -329,7 +326,7 @@ describe('GET /api/transcripts/:agent/:id', () => {
 
   it('omits pendingQuestion when the pending signal carried no content (banner fallback)', async () => {
     const claude = buildClaudeSource({ getSessionTailState: async () => ({ state: 'in_progress' as const, lastEntryTimestampMs: null }) });
-    const app = buildApp([claude], {}, { interactionMonitor: { isPending: () => true, getOpenedAt: () => Date.now() } });
+    const app = buildApp([claude], {}, { interactionMonitor: { getPendingSnapshot: () => snapshot() } });
     const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
     expect(res.statusCode).toBe(200);
     expect(res.json().pendingInteraction).toBe(true);
@@ -339,19 +336,27 @@ describe('GET /api/transcripts/:agent/:id', () => {
 
   it('omits pendingQuestion when tailState is terminal (same gate as pendingInteraction)', async () => {
     const claude = buildClaudeSource({ getSessionTailState: async () => ({ state: 'terminal_final' as const, lastEntryTimestampMs: null }) });
-    const getPendingContent = vi.fn(() => ({ toolName: 'AskUserQuestion', questions: [{ question: 'q', multiSelect: false, options: [{ label: 'a' }] }] }));
-    const app = buildApp([claude], {}, { interactionMonitor: { isPending: () => true, getOpenedAt: () => Date.now(), getPendingContent } });
+    const app = buildApp([claude], {}, { interactionMonitor: { getPendingSnapshot: () => snapshot({ content: { toolName: 'AskUserQuestion', questions: [{ question: 'q', multiSelect: false, options: [{ label: 'a' }] }] }, blocker: null }) } });
     const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
     expect(res.statusCode).toBe(200);
     expect(res.json().pendingInteraction).toBe(false);
     expect(res.json().pendingQuestion).toBeUndefined();
-    expect(getPendingContent).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it('looks at the monitor once per read: the question and its generation come from the same snapshot', async () => {
+    const claude = buildClaudeSource({ getSessionTailState: async () => ({ state: 'in_progress' as const, lastEntryTimestampMs: null }) });
+    const getPendingSnapshot = vi.fn(() => snapshot({ openedAt: 9, content: { toolName: 'AskUserQuestion', questions: [{ question: 'q', multiSelect: false, options: [{ label: 'a' }] }] }, blocker: null }));
+    const app = buildApp([claude], {}, { interactionMonitor: { getPendingSnapshot } });
+    const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
+    expect(res.json().pendingQuestion.openedAt).toBe(9);
+    expect(getPendingSnapshot).toHaveBeenCalledTimes(1);
     await app.close();
   });
 
   it('reports pendingInteraction:false when the monitor is pending but tailState is terminal_final (idle-notification noise)', async () => {
     const claude = buildClaudeSource({ getSessionTailState: async () => ({ state: 'terminal_final' as const, lastEntryTimestampMs: null }) });
-    const app = buildApp([claude], {}, { interactionMonitor: { isPending: () => true } });
+    const app = buildApp([claude], {}, { interactionMonitor: { getPendingSnapshot: () => snapshot() } });
     const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
     expect(res.statusCode).toBe(200);
     expect(res.json().pendingInteraction).toBe(false);
@@ -361,7 +366,7 @@ describe('GET /api/transcripts/:agent/:id', () => {
   it('does not read tailState when the monitor reports no pending signal (short-circuit)', async () => {
     const getSessionTailState = vi.fn(async () => ({ state: 'in_progress' as const, lastEntryTimestampMs: null }));
     const claude = buildClaudeSource({ getSessionTailState });
-    const app = buildApp([claude], {}, { interactionMonitor: { isPending: () => false } });
+    const app = buildApp([claude], {}, { interactionMonitor: { getPendingSnapshot: () => undefined } });
     const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
     expect(res.statusCode).toBe(200);
     expect(res.json().pendingInteraction).toBe(false);
@@ -370,8 +375,7 @@ describe('GET /api/transcripts/:agent/:id', () => {
   });
 
   it('never reports pendingInteraction / never queries the monitor for a codex window (interactionSignal:"none")', async () => {
-    const isPending = vi.fn(() => true);
-    const getOpenedAt = vi.fn(() => Date.now());
+    const getPendingSnapshot = vi.fn(() => snapshot());
     const clear = vi.fn();
     const getSessionTailState = vi.fn(async () => ({ state: 'in_progress' as const, lastEntryTimestampMs: null }));
     const codex = buildCodexSource({ getSessionTailState });
@@ -398,13 +402,12 @@ describe('GET /api/transcripts/:agent/:id', () => {
     const app = buildApp(
       [codex],
       {},
-      { windowRepo: { findById: () => codexWindow }, interactionMonitor: { isPending, getOpenedAt, clear } },
+      { windowRepo: { findById: () => codexWindow }, interactionMonitor: { getPendingSnapshot, clear } },
     );
     const res = await app.inject({ method: 'GET', url: `/api/transcripts/codex/${SID}?windowId=7` });
     expect(res.statusCode).toBe(200);
     expect(res.json().pendingInteraction).toBe(false);
-    expect(isPending).not.toHaveBeenCalled();
-    expect(getOpenedAt).not.toHaveBeenCalled();
+    expect(getPendingSnapshot).not.toHaveBeenCalled();
     expect(clear).not.toHaveBeenCalled();
     expect(getSessionTailState).not.toHaveBeenCalled();
     await app.close();
@@ -424,7 +427,7 @@ describe('GET /api/transcripts/:agent/:id', () => {
     const app = buildApp(
       [claude],
       {},
-      { interactionMonitor: { clear, getOpenedAt: () => Date.parse('2026-01-01T00:00:00.000Z'), isPending: () => false } },
+      { interactionMonitor: { clear, getPendingSnapshot: () => snapshot({ openedAt: Date.parse('2026-01-01T00:00:00.000Z') }) } },
     );
     const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
     expect(res.statusCode).toBe(200);
@@ -446,7 +449,7 @@ describe('GET /api/transcripts/:agent/:id', () => {
     const app = buildApp(
       [claude],
       {},
-      { interactionMonitor: { clear, getOpenedAt: () => Date.parse('2026-01-01T00:00:00.000Z'), isPending: () => false } },
+      { interactionMonitor: { clear, getPendingSnapshot: () => snapshot({ openedAt: Date.parse('2026-01-01T00:00:00.000Z') }) } },
     );
     const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?offset=1&windowId=7` });
     expect(res.statusCode).toBe(200);
@@ -469,7 +472,7 @@ describe('GET /api/transcripts/:agent/:id', () => {
     const app = buildApp(
       [claude],
       {},
-      { interactionMonitor: { clear, getOpenedAt: () => Date.parse('2026-01-01T00:00:00.000Z'), isPending: () => true } },
+      { interactionMonitor: { clear, getPendingSnapshot: () => snapshot({ openedAt: Date.parse('2026-01-01T00:00:00.000Z') }) } },
     );
     const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
     expect(res.statusCode).toBe(200);
@@ -493,7 +496,7 @@ describe('GET /api/transcripts/:agent/:id', () => {
     const app = buildApp(
       [claude],
       {},
-      { interactionMonitor: { clear, getOpenedAt: () => Date.parse('2026-01-01T00:00:00.000Z'), isPending: () => true } },
+      { interactionMonitor: { clear, getPendingSnapshot: () => snapshot({ openedAt: Date.parse('2026-01-01T00:00:00.000Z') }) } },
     );
     const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
     expect(res.statusCode).toBe(200);
@@ -1127,16 +1130,16 @@ describe('POST /api/transcripts/window-signal', () => {
   const OPENED_AT = 1_700_000_000_000;
 
   it.each([['0'], ['10'], ['Enter'], [1], [undefined]])('rejects action:"answer" with key %p with 400, without consuming the pending question', async (key) => {
-    const consumePendingAnswer = vi.fn(() => true);
+    const claimPendingAnswer = vi.fn(() => ticket());
     const sendSignal = vi.fn(async () => 'ok' as const);
-    const app = buildApp([buildClaudeSource()], {}, { windowInputService: { sendSignal }, interactionMonitor: { consumePendingAnswer } });
+    const app = buildApp([buildClaudeSource()], {}, { windowInputService: { sendSignal }, interactionMonitor: { isAnswerClaimable: () => true, claimPendingAnswer } });
     const res = await app.inject({
       method: 'POST',
       url: '/api/transcripts/window-signal',
       payload: { windowId: 42, paneId: PANE_ID_WINDOW, action: 'answer', key, openedAt: OPENED_AT },
     });
     expect(res.statusCode).toBe(400);
-    expect(consumePendingAnswer).not.toHaveBeenCalled();
+    expect(claimPendingAnswer).not.toHaveBeenCalled();
     expect(sendSignal).not.toHaveBeenCalled();
     await app.close();
   });
@@ -1144,28 +1147,28 @@ describe('POST /api/transcripts/window-signal', () => {
   it.each([['missing', undefined], ['non-numeric', 'now'], ['non-integer', 1.5], ['non-positive', 0]])(
     'rejects action:"answer" with a %s openedAt with 400, without consuming the pending question',
     async (_label, openedAt) => {
-      const consumePendingAnswer = vi.fn(() => true);
+      const claimPendingAnswer = vi.fn(() => ticket());
       const sendSignal = vi.fn(async () => 'ok' as const);
-      const app = buildApp([buildClaudeSource()], {}, { windowInputService: { sendSignal }, interactionMonitor: { consumePendingAnswer } });
+      const app = buildApp([buildClaudeSource()], {}, { windowInputService: { sendSignal }, interactionMonitor: { isAnswerClaimable: () => true, claimPendingAnswer } });
       const res = await app.inject({
         method: 'POST',
         url: '/api/transcripts/window-signal',
         payload: { windowId: 42, paneId: PANE_ID_WINDOW, action: 'answer', key: '1', openedAt },
       });
       expect(res.statusCode).toBe(400);
-      expect(consumePendingAnswer).not.toHaveBeenCalled();
+      expect(claimPendingAnswer).not.toHaveBeenCalled();
       expect(sendSignal).not.toHaveBeenCalled();
       await app.close();
     },
   );
 
   it('claims the pending answer with the generation and the resolved origin pane, then sends the digit', async () => {
-    const consumePendingAnswer = vi.fn(() => true);
+    const claimPendingAnswer = vi.fn(() => ticket());
     const sendSignal = vi.fn(async () => 'ok' as const);
     const resolvePaneIndex = vi.fn(async () => 2);
     const app = buildApp([buildClaudeSource()], {}, {
       windowInputService: { sendSignal, resolvePaneIndex },
-      interactionMonitor: { consumePendingAnswer },
+      interactionMonitor: { isAnswerClaimable: () => true, claimPendingAnswer },
     });
     const res = await app.inject({
       method: 'POST',
@@ -1174,16 +1177,16 @@ describe('POST /api/transcripts/window-signal', () => {
     });
     expect(res.statusCode).toBe(200);
     expect(resolvePaneIndex).toHaveBeenCalledWith(42, PANE_ID_WINDOW);
-    expect(consumePendingAnswer).toHaveBeenCalledWith(42, { openedAt: OPENED_AT, optionNumber: 3, paneIndex: 2 });
+    expect(claimPendingAnswer).toHaveBeenCalledWith(42, { openedAt: OPENED_AT, optionNumber: 3, paneIndex: 2 });
     expect(sendSignal).toHaveBeenCalledWith(42, PANE_ID_WINDOW, 'key', '3');
     await app.close();
   });
 
-  it('returns 409 without sending anything when the claim is rejected (stale generation, wrong pane, out-of-range digit)', async () => {
+  it('returns 409 without reading the screen or sending anything when the claim is rejected (stale generation, wrong pane, out-of-range digit)', async () => {
     const sendSignal = vi.fn(async () => 'ok' as const);
     const app = buildApp([buildClaudeSource()], {}, {
       windowInputService: { sendSignal },
-      interactionMonitor: { consumePendingAnswer: () => false },
+      interactionMonitor: { isAnswerClaimable: () => false },
     });
     const res = await app.inject({
       method: 'POST',
@@ -1195,14 +1198,79 @@ describe('POST /api/transcripts/window-signal', () => {
     await app.close();
   });
 
+  const answerPayload = { windowId: 42, paneId: PANE_ID_WINDOW, action: 'answer', key: '1', openedAt: OPENED_AT };
+
+  it('closes the question and sends nothing when the pane no longer shows the picker (the agent ended without a Stop)', async () => {
+    const claimPendingAnswer = vi.fn(() => ticket());
+    const sendSignal = vi.fn(async () => 'ok' as const);
+    const app = buildApp([buildClaudeSource()], {}, {
+      windowInputService: { sendSignal, verifyQuestionScreen: async () => 'not_question_screen' as const },
+      interactionMonitor: { isAnswerClaimable: () => true, claimPendingAnswer },
+    });
+    const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: answerPayload });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: 'question_screen_gone' });
+    expect(claimPendingAnswer).toHaveBeenCalledTimes(1);
+    expect(sendSignal).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it('keeps the question and sends nothing when the screen cannot be read', async () => {
+    const claimPendingAnswer = vi.fn(() => ticket());
+    const sendSignal = vi.fn(async () => 'ok' as const);
+    const app = buildApp([buildClaudeSource()], {}, {
+      windowInputService: { sendSignal, verifyQuestionScreen: async () => 'screen_unavailable' as const },
+      interactionMonitor: { isAnswerClaimable: () => true, claimPendingAnswer },
+    });
+    const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: answerPayload });
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toEqual({ error: 'question_screen_unreadable' });
+    expect(claimPendingAnswer).not.toHaveBeenCalled();
+    expect(sendSignal).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it('puts the question back when the key could not be sent because the pane is gone', async () => {
+    const issued = ticket();
+    const app = buildApp([buildClaudeSource()], {}, {
+      windowInputService: { sendSignal: async () => 'pane_not_found' as const },
+      interactionMonitor: { isAnswerClaimable: () => true, claimPendingAnswer: () => issued },
+    });
+    const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: answerPayload });
+    expect(res.statusCode).toBe(404);
+    expect(issued.restore).toHaveBeenCalledTimes(1);
+    await app.close();
+  });
+
+  it('puts the question back when sending throws, and does not hide the error', async () => {
+    const issued = ticket();
+    const app = buildApp([buildClaudeSource()], {}, {
+      windowInputService: { sendSignal: async () => { throw new Error('tmux gone'); } },
+      interactionMonitor: { isAnswerClaimable: () => true, claimPendingAnswer: () => issued },
+    });
+    const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: answerPayload });
+    expect(res.statusCode).toBe(500);
+    expect(issued.restore).toHaveBeenCalledTimes(1);
+    await app.close();
+  });
+
+  it('does not put the question back after a successful send', async () => {
+    const issued = ticket();
+    const app = buildApp([buildClaudeSource()], {}, { interactionMonitor: { isAnswerClaimable: () => true, claimPendingAnswer: () => issued } });
+    const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: answerPayload });
+    expect(res.statusCode).toBe(200);
+    expect(issued.restore).not.toHaveBeenCalled();
+    await app.close();
+  });
+
   it.each([['window_not_found' as const], ['pane_not_found' as const]])(
     'returns 404 without claiming when the send target pane cannot be resolved (%s)',
     async (reason) => {
-      const consumePendingAnswer = vi.fn(() => true);
+      const claimPendingAnswer = vi.fn(() => ticket());
       const sendSignal = vi.fn(async () => 'ok' as const);
       const app = buildApp([buildClaudeSource()], {}, {
         windowInputService: { sendSignal, resolvePaneIndex: async () => reason },
-        interactionMonitor: { consumePendingAnswer },
+        interactionMonitor: { isAnswerClaimable: () => true, claimPendingAnswer },
       });
       const res = await app.inject({
         method: 'POST',
@@ -1210,7 +1278,7 @@ describe('POST /api/transcripts/window-signal', () => {
         payload: { windowId: 42, paneId: PANE_ID_WINDOW, action: 'answer', key: '1', openedAt: OPENED_AT },
       });
       expect(res.statusCode).toBe(404);
-      expect(consumePendingAnswer).not.toHaveBeenCalled();
+      expect(claimPendingAnswer).not.toHaveBeenCalled();
       expect(sendSignal).not.toHaveBeenCalled();
       await app.close();
     },
@@ -1306,16 +1374,16 @@ describe('window routes: pane handle format follows the window mux kind', () => 
   it('window-signal answer resolves the misao pane ordinal, consumes the question and sends the digit', async () => {
     const resolvePaneIndex = vi.fn(async () => 2);
     const sendSignal = vi.fn(async () => 'ok' as const);
-    const consumePendingAnswer = vi.fn(() => true);
+    const claimPendingAnswer = vi.fn(() => ticket());
     const app = buildApp([buildClaudeSource()], {}, {
       windowRepo: { findById: () => misaoWindow as never },
       windowInputService: { resolvePaneIndex, sendSignal },
-      interactionMonitor: { consumePendingAnswer },
+      interactionMonitor: { isAnswerClaimable: () => true, claimPendingAnswer },
     });
     const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: { windowId: 42, paneId: MISAO_PANE, action: 'answer', key: '2', openedAt: 1000 } });
     expect(res.statusCode).toBe(200);
     expect(resolvePaneIndex).toHaveBeenCalledWith(42, MISAO_PANE);
-    expect(consumePendingAnswer).toHaveBeenCalledWith(42, { openedAt: 1000, optionNumber: 2, paneIndex: 2 });
+    expect(claimPendingAnswer).toHaveBeenCalledWith(42, { openedAt: 1000, optionNumber: 2, paneIndex: 2 });
     expect(sendSignal).toHaveBeenCalledWith(42, MISAO_PANE, 'key', '2');
     await app.close();
   });
@@ -1374,7 +1442,7 @@ describe('GET /api/transcripts/:agent/:id for a window on another server', () =>
       windowSessionResolver: {} as unknown as WindowSessionResolver,
       windowInputService: {} as unknown as WindowInputService,
       windowRepo: { findById: (id: number) => windows[id] } as unknown as IWindowRepository,
-      interactionMonitor: { isPending: () => false, getOpenedAt: () => undefined, clear: () => {} } as unknown as InteractionMonitor,
+      interactionMonitor: { getPendingSnapshot: () => undefined, clear: () => {} } as unknown as InteractionMonitor,
     });
     return app;
   }

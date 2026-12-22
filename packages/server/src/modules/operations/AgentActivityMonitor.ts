@@ -730,6 +730,8 @@ export class AgentActivityMonitor {
     private paneHandleResolver?: PaneHandleResolver,
     private onSessionIdUpdated?: (serverName: string, target: string, windowId: number, from: string | null, to: string, event: AgentHookSignal['event']) => void,
     private taskRepo?: Pick<ITaskRepository, 'findById'>,
+    /** An agent window whose pane fell back to a bare shell: the agent is gone, so a question it had open is not waiting on anyone. */
+    private onAgentExitedToShell?: (windowId: number) => void,
   ) {}
 
   start(): void {
@@ -845,6 +847,21 @@ export class AgentActivityMonitor {
     }
 
     this.requestTick();
+  }
+
+  /**
+   * Tells `onAgentExitedToShell` about every agent window whose live panes are all bare shells. An agent that dies (kill, OOM,
+   * a dropped connection) fires no Stop hook, and the pane it leaves behind is the only evidence. Independent of the tier that
+   * decides the window's activity: a window whose server could not be listed (no live window) says nothing.
+   */
+  private reportAgentsExitedToShell(candidates: AgentWindow[], sessionsByServer: Map<string, TmuxSession[]>): void {
+    if (!this.onAgentExitedToShell) return;
+    for (const w of candidates) {
+      const live = findLiveWindow(sessionsByServer.get(w.serverName) ?? [], w.tmuxTarget, w.muxRef);
+      if (!live) continue;
+      const { windowSpec } = parseWindowTarget(w.tmuxTarget);
+      if (!hasNonShellForegroundPane(live.panes, extractPaneIndex(windowSpec, live.index, live.name))) this.onAgentExitedToShell(w.id);
+    }
   }
 
   /** Hold early SessionStart events until the window is registered; ignore older deliveries. */
@@ -1398,6 +1415,8 @@ export class AgentActivityMonitor {
         if (decision) decisions.set(key, { ...decision, state: 'blocked' });
       }
     }
+
+    this.reportAgentsExitedToShell(filteredCandidates, sessionsByServer);
 
     const nowSec = Math.floor(Date.now() / 1000);
     for (const w of filteredCandidates) {

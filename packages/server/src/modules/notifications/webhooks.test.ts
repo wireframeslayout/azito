@@ -4,6 +4,8 @@ import webhookRoutes, { type WebhookRouteOptions, type MisaoWebhookOptions } fro
 import { createTokenVerifier } from '../servers/auth/tokenAuth';
 import type { SqliteTaskRepository } from '../tasks/SqliteTaskRepository';
 import type { ResolvedWindow } from '../operations/PaneHandleResolver';
+import { InteractionMonitor } from './InteractionMonitor';
+import type { IWindowRepository, Window } from '../windows/Window';
 import { ASK_USER_QUESTION_MAX_QUESTIONS, MAX_OPTIONS_PER_QUESTION, MAX_OPTION_DESCRIPTION_CHARS, MAX_QUESTION_TEXT_CHARS } from './interactionContent';
 
 const TOKEN = 'test-webhook-token';
@@ -797,5 +799,99 @@ describe('agent-activity sessionId handling', () => {
 
     expect(res.statusCode).toBe(200);
     expect(misao.recordAgentActivity).toHaveBeenCalledWith('local', resolved.tmuxTarget, 'session', SESSION_ID, undefined, 1, undefined);
+  });
+});
+
+// The routes wired to a real InteractionMonitor, the way buildServer.ts wires them: what the hooks send is what closes (or keeps) a question.
+describe('a question and the hook signals that follow it, through the routes', () => {
+  const PANE_ID = 'p_0123456789ABCDEFGHJKMNPQRS';
+  const SESSION = '0f8fad5b-d9cb-469f-a165-70867728950e';
+  const content = { toolName: 'AskUserQuestion', questions: [{ question: 'どれ?', options: [{ label: 'はい' }, { label: 'いいえ' }] }] };
+  let app: FastifyInstance;
+  let monitor: InteractionMonitor;
+  let heldSessionHook: boolean;
+  let misaoOptions: MisaoWebhookOptions;
+
+  const agentWindow = { id: 7, serverName: 'local', tmuxTarget: 'azito:agent-1', ownerType: 'project', windowType: 'agent', workerType: 'claude', muxRef: null } as unknown as Window;
+
+  async function build(): Promise<void> {
+    heldSessionHook = false;
+    const windowRepo = { findAll: () => [agentWindow], findById: (id: number) => (id === 7 ? agentWindow : undefined) } as unknown as IWindowRepository;
+    monitor = new InteractionMonitor(windowRepo);
+    misaoOptions = {
+      resolvePane: vi.fn().mockResolvedValue({ windowId: 7, tmuxTarget: 'w_01J8ZK3M5N7P9Q2R4S6T8V0WXY', ordinal: 1 } as ResolvedWindow),
+      recordAgentActivity: vi.fn(),
+      recordClaudeSessionHook: () => heldSessionHook,
+    };
+    app = await buildApp(buildOptions({
+      misao: misaoOptions,
+      recordInteractionSignal: (signal) => monitor.recordSignal(signal),
+      releaseInteraction: (signal) => { monitor.releaseOnAgentProgress(signal); },
+    }));
+  }
+
+  const post = (url: string, payload: Record<string, unknown>) => app.inject({ method: 'POST', url, headers: { authorization: `Bearer ${TOKEN}` }, payload });
+  const openMisao = (occurredAtMs?: number) => post('/api/webhooks/agent-interaction', { serverName: 'local', misaoPaneId: PANE_ID, event: 'open', content, ...(occurredAtMs === undefined ? {} : { occurredAtMs }) });
+  const isOpen = (): boolean => monitor.getPendingSnapshot(7) !== undefined;
+
+  afterEach(async () => { await app.close(); });
+
+  it('a SessionStart the activity monitor holds (early return) still closes the question of its pane', async () => {
+    await build();
+    await openMisao();
+    expect(isOpen()).toBe(true);
+    heldSessionHook = true;
+
+    const res = await post('/api/webhooks/agent-activity', {
+      serverName: 'local', misaoPaneId: PANE_ID, event: 'session', sessionId: SESSION,
+      claudeConfigDir: '/home/u/.claude', claudeConfigDirExplicit: false, hookTimestamp: '1700000000000000000',
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(isOpen()).toBe(false);
+  });
+
+  it('a SessionStart the activity monitor holds does not also record the activity itself', async () => {
+    await build();
+    heldSessionHook = true;
+    await post('/api/webhooks/agent-activity', {
+      serverName: 'local', misaoPaneId: PANE_ID, event: 'session', sessionId: SESSION,
+      claudeConfigDir: '/home/u/.claude', claudeConfigDirExplicit: false, hookTimestamp: '1700000000000000000',
+    });
+    expect(misaoOptions.recordAgentActivity).not.toHaveBeenCalled();
+  });
+
+  it('a start that happened before the question opened does not close it when it arrives after, and one that happened after does', async () => {
+    await build();
+    await openMisao(5_000);
+
+    await post('/api/webhooks/agent-activity', { serverName: 'local', misaoPaneId: PANE_ID, event: 'start', occurredAtMs: 4_990 });
+    expect(isOpen()).toBe(true);
+
+    await post('/api/webhooks/agent-activity', { serverName: 'local', misaoPaneId: PANE_ID, event: 'stop', occurredAtMs: 5_010 });
+    expect(isOpen()).toBe(false);
+  });
+
+  it('the same for a tmux pane', async () => {
+    await build();
+    const pane = { serverName: 'local', sessionName: 'azito', windowIndex: 1, windowName: 'agent-1', paneIndex: 1 };
+    await post('/api/webhooks/agent-interaction', { ...pane, event: 'open', content, occurredAtMs: 5_000 });
+    expect(isOpen()).toBe(true);
+
+    await post('/api/webhooks/agent-activity', { ...pane, event: 'start', occurredAtMs: 4_000 });
+    expect(isOpen()).toBe(true);
+    await post('/api/webhooks/agent-activity', { ...pane, event: 'start', occurredAtMs: 6_000 });
+    expect(isOpen()).toBe(false);
+  });
+
+  it('a hook without a time (an older hook) closes the question as before, and an invalid time counts as no time', async () => {
+    await build();
+    await openMisao(5_000);
+    await post('/api/webhooks/agent-activity', { serverName: 'local', misaoPaneId: PANE_ID, event: 'start' });
+    expect(isOpen()).toBe(false);
+
+    await openMisao(5_000);
+    await post('/api/webhooks/agent-activity', { serverName: 'local', misaoPaneId: PANE_ID, event: 'start', occurredAtMs: 'yesterday' });
+    expect(isOpen()).toBe(false);
   });
 });

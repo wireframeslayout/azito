@@ -157,7 +157,7 @@ describe('chat API over a real agent process', () => {
       windowSessionResolver: resolver,
       windowInputService: {} as unknown as WindowInputService,
       windowRepo: { findById: (id: number) => windows[id] } as unknown as IWindowRepository,
-      interactionMonitor: { isPending: () => false, getOpenedAt: () => undefined, clear: () => {} } as unknown as InteractionMonitor,
+      interactionMonitor: { getPendingSnapshot: () => undefined, clear: () => {} } as unknown as InteractionMonitor,
     });
     await app.ready();
   }, 60_000);

@@ -32,6 +32,12 @@ export interface InteractionSignal {
   };
   event: 'open' | 'cancel';
   timestamp: number;
+  /**
+   * When the hook fired, in epoch ms of the host it ran on (the hook's own clock, not the hub's). Hooks post in the
+   * background, so a signal can reach the hub after a later one; compared only with another hook's time from the same
+   * host (`AgentProgressSignal.occurredAtMs`). Absent from a hook older than this field.
+   */
+  occurredAtMs?: number;
   muxPaneRef?: string;
   /**
    * The question itself, when the signal source could supply it (PermissionRequest hook,
@@ -49,10 +55,12 @@ export interface InteractionSignal {
  * The agent made progress in a pane (UserPromptSubmit / Stop / SessionStart hook): whatever question
  * that pane had open is no longer open. Same addressing as an open signal.
  */
-export type AgentProgressSignal = Pick<InteractionSignal, 'serverName' | 'target' | 'muxPaneRef'>;
+export type AgentProgressSignal = Pick<InteractionSignal, 'serverName' | 'target' | 'muxPaneRef' | 'occurredAtMs'>;
 
 interface PendingState {
   openedAt: number;
+  /** The hook's time of the signal that opened the question (see `InteractionSignal.occurredAtMs`); a progress signal older than it does not close the question. */
+  occurredAtMs?: number;
   /**
    * Every window ID resolved from the same signal (a project-owned window row
    * and a task-owned window row can both point at the same tmux target — same
@@ -91,6 +99,19 @@ export interface PendingAnswerClaim {
   paneIndex: number;
 }
 
+/** `getPendingSnapshot`'s answer. */
+export interface PendingSnapshot {
+  openedAt: number;
+  content: InteractionContent | undefined;
+  contentIssue: InteractionContentIssue | undefined;
+  blocker: DigitKeyBlocker | null | undefined;
+}
+
+/** What `claimPendingAnswer` hands back: the question was taken, and `restore()` gives it back (the key was not sent). */
+export interface PendingAnswerTicket {
+  restore(): void;
+}
+
 /**
  * Extract the pane index named by a `windowSpec[.pane]` target, if any — mirrors
  * the identically named private helper in AgentActivityMonitor.ts (duplicated
@@ -115,12 +136,15 @@ function extractPaneIndex(windowSpec: string, windowIndex: number, windowName: s
  *
  * "open" is best-effort (a hook signal naming no known window is dropped; `recordSignal` reports
  * how many windows it matched so the webhook can log the drop). "close" is any of:
- * - the chat answered it (`consumePendingAnswer`)
+ * - the chat answered it (`claimPendingAnswer`)
  * - a transcript entry newer than the signal appeared (the polling read path calls `clear()`;
  *   the answer's tool_result is such an entry — see modules/transcripts/routes.ts)
  * - the agent made progress in the same pane (`releaseOnAgentProgress`: UserPromptSubmit, Stop,
  *   SessionStart hooks), which also covers a question that was cancelled or whose transcript
- *   entry never arrives
+ *   entry never arrives. A signal that happened (by the hook's own clock) before the question opened does
+ *   not close it: hooks post in the background, so it can arrive late
+ * - the agent's pane fell back to a bare shell (the agent died without a Stop; `AgentActivityMonitor` notices,
+ *   `app/wiring.ts` calls `clear()`)
  * - the window disappearing from the `windows` table (checked on read, and swept on every open
  *   signal so the map cannot keep windows that no one reads again)
  * - a newer open signal for the same window, which replaces it
@@ -166,6 +190,7 @@ export class InteractionMonitor {
       const namesQuestion = signal.content !== undefined || signal.contentIssue !== undefined;
       this.pending.set(windowId, {
         openedAt: signal.timestamp,
+        occurredAtMs: namesQuestion ? signal.occurredAtMs : previous?.occurredAtMs ?? signal.occurredAtMs,
         siblingIds: windowIds,
         paneIndex: signal.target.paneIndex,
         content: namesQuestion ? signal.content : previous?.content,
@@ -177,8 +202,10 @@ export class InteractionMonitor {
 
   /**
    * The agent moved on in `signal`'s pane, so a question that pane had open is over. Only the pane
-   * that asked releases it: a split pane's Stop must not close the first pane's picker. Returns the
-   * number of windows released.
+   * that asked releases it: a split pane's Stop must not close the first pane's picker. A signal that
+   * happened before the question opened (hooks post in the background, so it can arrive after it) does not
+   * release it; both times are the hooks' own, from the same host. A signal or a question without a time
+   * (a hook older than the field) releases as it always did. Returns the number of windows released.
    */
   releaseOnAgentProgress(signal: AgentProgressSignal): number {
     if (this.pending.size === 0) return 0;
@@ -186,6 +213,7 @@ export class InteractionMonitor {
     for (const windowId of this.resolveWindowIds(signal)) {
       const state = this.pending.get(windowId);
       if (!state || state.paneIndex !== signal.target.paneIndex) continue;
+      if (signal.occurredAtMs !== undefined && state.occurredAtMs !== undefined && signal.occurredAtMs < state.occurredAtMs) continue;
       this.clear(windowId);
       released += 1;
     }
@@ -193,54 +221,39 @@ export class InteractionMonitor {
   }
 
   /**
-   * True while `windowId` has a live pending-answer signal: not yet cleared
-   * and the window still exists. Lazily clears the entry of a vanished window
-   * as a side effect of the check.
+   * One consistent look at `windowId`'s live pending-answer signal (not cleared, window still exists; a vanished
+   * window's entry is dropped as a side effect), or `undefined` when there is none. The read route takes this once per
+   * poll instead of asking field by field, so what it reports belongs to a single moment.
+   * - `openedAt` (epoch ms) lets the caller compare a transcript entry's time against the moment the signal opened.
+   * - `content` is the question when the signal carried one, which lets the chat offer a question card instead of the
+   *   "waiting for an answer" banner; `contentIssue` says why it has none, when that is known.
+   * - `blocker` is why a digit key cannot answer that question (the rule `claimPendingAnswer` applies), `null` when it can;
+   *   undefined without content.
    */
-  isPending(windowId: number): boolean {
-    return this.getValidState(windowId) !== undefined;
+  getPendingSnapshot(windowId: number): PendingSnapshot | undefined {
+    const state = this.getValidState(windowId);
+    if (!state) return undefined;
+    return {
+      openedAt: state.openedAt,
+      content: state.content,
+      contentIssue: state.contentIssue,
+      blocker: state.content === undefined ? undefined : digitKeyBlocker(state.content),
+    };
   }
 
   /**
-   * The `openedAt` (epoch ms) of `windowId`'s live pending-answer signal, or
-   * `undefined` if there isn't one — same liveness rules as `isPending()`
-   * (not cleared, window still exists). Lets callers (routes.ts)
-   * compare a transcript entry's timestamp against the moment the signal opened,
-   * to decide whether that entry counts as "newer than the open signal".
+   * Whether `claimPendingAnswer` would take this claim right now, without taking it. The answer route asks first, so a
+   * stale claim is turned away before the pane's screen is read.
    */
-  getOpenedAt(windowId: number): number | undefined {
-    return this.getValidState(windowId)?.openedAt;
+  isAnswerClaimable(windowId: number, claim: PendingAnswerClaim): boolean {
+    return this.claimableState(windowId, claim) !== undefined;
   }
 
   /**
-   * The question carried by `windowId`'s live pending-answer signal, or `undefined` when there
-   * is no live signal or the signal never carried content. Same liveness rules as
-   * `isPending()`. Lets the chat read path offer an answerable question card instead of the
-   * "waiting for an answer" banner.
-   */
-  getPendingContent(windowId: number): InteractionContent | undefined {
-    return this.getValidState(windowId)?.content;
-  }
-
-  /** Why `windowId`'s live pending signal has no question content, when that is known. */
-  getPendingContentIssue(windowId: number): InteractionContentIssue | undefined {
-    return this.getValidState(windowId)?.contentIssue;
-  }
-
-  /**
-   * Why a digit key cannot answer `windowId`'s live question (the rule `consumePendingAnswer` applies), or
-   * null when it can. Undefined when there is no live question content.
-   */
-  getDigitKeyBlocker(windowId: number): DigitKeyBlocker | null | undefined {
-    const content = this.getValidState(windowId)?.content;
-    return content === undefined ? undefined : digitKeyBlocker(content);
-  }
-
-  /**
-   * Claim `windowId`'s pending question for answering. Returns true exactly once per open
-   * question, clearing the pending state (and every sibling, like `clear()`) as it does; false
-   * leaves the state untouched and the caller (the `answer` window-signal route) turns it into
-   * a 409 without sending anything.
+   * Claim `windowId`'s pending question for answering. Returns a ticket exactly once per open question, clearing the
+   * pending state (and every sibling, like `clear()`) as it does; `null` leaves the state untouched and the caller (the
+   * `answer` window-signal route) turns it into a 409 without sending anything. The ticket's `restore()` puts the
+   * question back when the key could not be sent after all.
    *
    * Every condition an answer depends on is checked *here*, in the same synchronous step that
    * clears the state, because each one is a race the caller cannot close on its own:
@@ -255,24 +268,25 @@ export class InteractionMonitor {
    *   and `optionNumber` must index an option that exists. The read route tells the client the
    *   same verdict, but a client is free to ignore it.
    *
-   * Consuming before the key is sent, rather than after, is deliberate: the digit answers a
+   * Claiming before the key is sent, rather than after, is deliberate: the digit answers a
    * modal picker, and a second digit arriving once the picker closed would go straight into the
    * agent's prompt. Everything that can reject the answer is checked before the state is
    * cleared, so a rejected claim never costs the pending question.
    */
-  consumePendingAnswer(windowId: number, claim: PendingAnswerClaim): boolean {
-    const state = this.getValidState(windowId);
-    if (!state) return false;
-    if (state.openedAt !== claim.openedAt) return false;
-    if (state.paneIndex !== claim.paneIndex) return false;
-
-    const content = state.content;
-    if (!content || !isDigitKeyAnswerable(content)) return false;
-    if (!Number.isInteger(claim.optionNumber)) return false;
-    if (claim.optionNumber < 1 || claim.optionNumber > content.questions[0].options.length) return false;
-
+  claimPendingAnswer(windowId: number, claim: PendingAnswerClaim): PendingAnswerTicket | null {
+    const state = this.claimableState(windowId, claim);
+    if (!state) return null;
+    const siblingIds = state.siblingIds;
+    const taken = siblingIds.flatMap((id): Array<[number, PendingState]> => {
+      const sibling = this.pending.get(id);
+      return sibling ? [[id, sibling]] : [];
+    });
     this.clear(windowId);
-    return true;
+    return {
+      restore: () => {
+        for (const [id, previous] of taken) if (!this.pending.has(id)) this.pending.set(id, previous);
+      },
+    };
   }
 
   /**
@@ -289,7 +303,21 @@ export class InteractionMonitor {
     for (const id of siblingIds) this.pending.delete(id);
   }
 
-  /** Shared liveness check backing isPending()/getOpenedAt(): validates window existence, lazily clearing a vanished window's entry. */
+  /** The live state `claim` would take, or undefined: the checks `claimPendingAnswer` documents. */
+  private claimableState(windowId: number, claim: PendingAnswerClaim): PendingState | undefined {
+    const state = this.getValidState(windowId);
+    if (!state) return undefined;
+    if (state.openedAt !== claim.openedAt) return undefined;
+    if (state.paneIndex !== claim.paneIndex) return undefined;
+
+    const content = state.content;
+    if (!content || !isDigitKeyAnswerable(content)) return undefined;
+    if (!Number.isInteger(claim.optionNumber)) return undefined;
+    if (claim.optionNumber < 1 || claim.optionNumber > content.questions[0].options.length) return undefined;
+    return state;
+  }
+
+  /** Shared liveness check behind `getPendingSnapshot()`: validates window existence, lazily clearing a vanished window's entry. */
   private getValidState(windowId: number): PendingState | undefined {
     const state = this.pending.get(windowId);
     if (!state) return undefined;

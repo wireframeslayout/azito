@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect, vi } from 'vitest';
 import { asPaneHandle, type MuxPaneInfo } from '@azito/shared';
 import { WindowInputService } from './WindowInputService';
@@ -420,5 +422,42 @@ describe('WindowInputService on a server holding tmux and misao windows (#311)',
     expect(await service.sendInput(42, MISAO_PANE, 'rm -rf')).toBe('pane_not_found');
     expect(await service.sendSignal(42, MISAO_PANE, 'interrupt')).toBe('pane_not_found');
     expect(sent).toEqual([]);
+  });
+});
+
+describe('WindowInputService.verifyQuestionScreen', () => {
+  const PICKER = fs.readFileSync(path.resolve(__dirname, '../../../../shared/src/__fixtures__/claude-2.1.263/blocked-ask-80x24.txt'), 'utf8');
+  const verify = (opts: Parameters<typeof buildDeps>[0] & { captureCode?: number } = {}) => {
+    const { windowRepo, muxDriverRegistry, serverRepo } = buildDeps(opts);
+    if (opts.captureCode !== undefined) {
+      muxDriverRegistry.resolve(LOCAL_SERVER).captureScreen = async () => ({ code: opts.captureCode as number, stderr: '', stdout: '' });
+    }
+    return new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub).verifyQuestionScreen(42, asPaneHandle('%1'));
+  };
+
+  it('is a question screen when the pane shows the picker', async () => {
+    expect(await verify({ screen: PICKER })).toBe('question_screen');
+  });
+
+  it('is not a question screen when the pane shows something else', async () => {
+    expect(await verify({ screen: CLAUDE_SCREEN })).toBe('not_question_screen');
+  });
+
+  it('is not a question screen when the pane fell back to a shell, even with the picker still on its screen', async () => {
+    expect(await verify({ foreground: 'bash', screen: PICKER })).toBe('not_question_screen');
+  });
+
+  it('cannot be verified when the screen cannot be read', async () => {
+    expect(await verify({ captureCode: 1 })).toBe('screen_unavailable');
+  });
+
+  it('cannot be verified for a pane that is not an agent whose screen is known', async () => {
+    const { windowRepo, muxDriverRegistry, serverRepo } = buildDeps({ screen: PICKER, findById: () => buildWindow({ workerType: 'codex' }) });
+    expect(await new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub).verifyQuestionScreen(42, asPaneHandle('%1'))).toBe('screen_unavailable');
+  });
+
+  it('reports a window or pane that does not exist', async () => {
+    expect(await verify({ findById: () => undefined })).toBe('window_not_found');
+    expect(await verify({ listAllPanes: async () => [] })).toBe('pane_not_found');
   });
 });

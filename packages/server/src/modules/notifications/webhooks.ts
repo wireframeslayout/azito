@@ -58,6 +58,17 @@ function readMisaoPaneId(body: HookSignalBody): string | null | undefined {
   return typeof body.misaoPaneId === 'string' && isPaneHandleLike(body.misaoPaneId, 'misao') ? body.misaoPaneId : null;
 }
 
+/**
+ * The hook's own clock reading (epoch ms) a hook body carries as `occurredAtMs`, or `undefined` when the hook is older
+ * than the field or sent something that is not one (logged: the request still counts, as an untimed one).
+ */
+function readOccurredAtMs(body: { occurredAtMs?: unknown }, log: { warn: (msg: string) => void }): number | undefined {
+  if (body.occurredAtMs === undefined) return undefined;
+  if (typeof body.occurredAtMs === 'number' && Number.isSafeInteger(body.occurredAtMs) && body.occurredAtMs >= 0) return body.occurredAtMs;
+  log.warn('Ignoring invalid occurredAtMs; treating the signal as untimed');
+  return undefined;
+}
+
 const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts, done) => {
   const { taskRepo, verifyToken, resolveServerName, recordAgentActivity, recordInteractionSignal, releaseInteraction, misao } = opts;
 
@@ -136,7 +147,9 @@ const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts
       claudeConfigDir?: unknown;
       claudeConfigDirExplicit?: unknown;
       hookTimestamp?: unknown;
+      occurredAtMs?: unknown;
     };
+    const occurredAtMs = readOccurredAtMs(body, request.log);
 
     const invalidConfig = body.claudeConfigDir !== undefined && (typeof body.claudeConfigDir !== 'string' || body.claudeConfigDir.length === 0 || body.claudeConfigDir.length > 4096 || body.claudeConfigDir.includes('\0') || !path.posix.isAbsolute(body.claudeConfigDir));
     const invalidExplicit = body.claudeConfigDirExplicit !== undefined && typeof body.claudeConfigDirExplicit !== 'boolean';
@@ -159,14 +172,16 @@ const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts
       if (body.event !== 'start' && body.event !== 'stop' && body.event !== 'session') {
         return reply.status(400).send({ error: 'event must be "start", "stop" or "session"' });
       }
-      if (body.event === 'session' && sessionId && claudeConfigDir && hookTimestamp && claudeConfigDirExplicit !== undefined && misao.recordClaudeSessionHook) {
-        if (misao.recordClaudeSessionHook(resolveServerName(body.serverName), misaoPaneId, sessionId, claudeConfigDir, hookTimestamp, claudeConfigDirExplicit)) return { ok: true };
-      }
-      const resolved = await misao.resolvePane(resolveServerName(body.serverName), misaoPaneId);
+      const serverName = resolveServerName(body.serverName);
+      // A SessionStart the activity monitor takes over (it holds an early one until the window is registered) still ends a question its pane had open.
+      const sessionHookHeld = body.event === 'session' && sessionId && claudeConfigDir && hookTimestamp && claudeConfigDirExplicit !== undefined && misao.recordClaudeSessionHook
+        ? misao.recordClaudeSessionHook(serverName, misaoPaneId, sessionId, claudeConfigDir, hookTimestamp, claudeConfigDirExplicit)
+        : false;
+      const resolved = await misao.resolvePane(serverName, misaoPaneId);
       // Only the first pane carries the window's agent state; a split pane's hook must not stand in for it.
-      if (resolved && (resolved.ordinal === 1 || body.event === 'session')) misao.recordAgentActivity(resolveServerName(body.serverName), resolved.tmuxTarget, body.event, sessionId, claudeConfigDir, resolved.ordinal, claudeConfigDirExplicit);
+      if (!sessionHookHeld && resolved && (resolved.ordinal === 1 || body.event === 'session')) misao.recordAgentActivity(serverName, resolved.tmuxTarget, body.event, sessionId, claudeConfigDir, resolved.ordinal, claudeConfigDirExplicit);
       // The pane that made progress closes its own open question, whichever pane it is.
-      if (resolved) releaseInteraction({ serverName: resolveServerName(body.serverName), target: { windowId: resolved.windowId, paneIndex: resolved.ordinal } });
+      if (resolved) releaseInteraction({ serverName, target: { windowId: resolved.windowId, paneIndex: resolved.ordinal }, occurredAtMs });
       return { ok: true };
     }
 
@@ -209,6 +224,7 @@ const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts
       serverName: resolveServerName(body.serverName),
       target: { sessionName: body.sessionName, windowIndex: body.windowIndex, windowName: body.windowName, paneIndex: body.paneIndex },
       muxPaneRef,
+      occurredAtMs,
     });
 
     return { ok: true };
@@ -243,7 +259,9 @@ const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts
       contentDropped?: unknown;
       muxPaneRef?: unknown;
       misaoPaneId?: unknown;
+      occurredAtMs?: unknown;
     };
+    const occurredAtMs = readOccurredAtMs(body, request.log);
 
     const misaoPaneId = readMisaoPaneId(body);
     if (misaoPaneId !== undefined) {
@@ -268,6 +286,7 @@ const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts
         target: { windowId: resolved.windowId, paneIndex: resolved.ordinal },
         event: body.event,
         timestamp: Date.now(),
+        occurredAtMs,
         ...contentFields,
       });
       return { ok: true, recorded: true };
@@ -308,6 +327,7 @@ const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts
       },
       event: body.event,
       timestamp: Date.now(),
+      occurredAtMs,
       ...contentFields,
       muxPaneRef: interactionMuxPaneRef,
     });

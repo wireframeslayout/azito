@@ -7,7 +7,7 @@ import { AgentUnreachableError } from '../servers/transport/AgentUnreachableErro
 import { TranscriptAgentBadResponseError, TranscriptAgentOutdatedError } from './sources/AgentTranscriptSource';
 import type { TranscriptPaneService } from './TranscriptPaneService';
 import type { WindowSessionResolver } from './WindowSessionResolver';
-import type { AnswerKey, WindowInputService } from './WindowInputService';
+import type { AnswerKey, WindowInputService, WindowSignalResult } from './WindowInputService';
 import type { IWindowRepository, Window } from '../windows/Window';
 import type { InteractionMonitor } from '../notifications/InteractionMonitor';
 import type { DigitKeyBlocker, InteractionContentIssue, InteractionQuestion } from '../notifications/interactionContent';
@@ -129,7 +129,7 @@ function findLastEntryTimestampMs(entries: TranscriptEntry[]): number | undefine
  * の有無では判定を分岐しない。
  *
  * pendingInteraction 判定（Bug 1 修正）: Notification hook の 'open' シグナルは通常アイドル後にも
- * 発火するノイズを含むため、`InteractionMonitor.isPending()` 単体では「本当に応答待ちか」を判別
+ * 発火するノイズを含むため、`InteractionMonitor.getPendingSnapshot()` の有無だけでは「本当に応答待ちか」を判別
  * できない。isPending が true の場合のみ（tailState 読み取りは小さくないコストがあるため無条件には
  * 読まない）`source.getSessionTailState()` を追加で確認し、'in_progress'（トランスクリプト末尾がまだ
  * 回答を含まない = 本当に質問オープン中）の場合だけ pendingInteraction を true にする。
@@ -179,32 +179,31 @@ async function handleReadSession(
     return { ...result, pendingInteraction: false };
   }
 
-  const openedAt = interactionMonitor.getOpenedAt(windowId);
-  if (openedAt !== undefined) {
+  // 1 回の取得にまとめる: 以降の判定はこの時点の状態だけを見る（途中で別の質問へ入れ替わっても内容と世代が食い違わない）。
+  let pending = interactionMonitor.getPendingSnapshot(windowId);
+  if (pending) {
     const lastEntryMs = findLastEntryTimestampMs(result.entries);
-    if (lastEntryMs !== undefined && lastEntryMs > openedAt) {
+    if (lastEntryMs !== undefined && lastEntryMs > pending.openedAt) {
       interactionMonitor.clear(windowId);
+      pending = undefined;
     }
   }
 
   let pendingInteraction = false;
   let pendingQuestion: { questions: InteractionQuestion[]; openedAt: number; answerable: boolean; terminalOnlyReason?: DigitKeyBlocker } | undefined;
   let pendingContentIssue: InteractionContentIssue | undefined;
-  if (interactionMonitor.isPending(windowId)) {
+  if (pending) {
     const tailState = await source.getSessionTailState(sessionId);
     pendingInteraction = tailState.state === 'in_progress';
     if (pendingInteraction) {
       // 同じゲート（tailState === 'in_progress'）の内側でのみ質問内容を出す。pendingQuestion は
       // pendingInteraction の「内容付き」版であって、別の判定ではない — バナーが出ない状況で
       // 質問カードだけが出る余地を作らないため、判定を分岐させず入れ子にする。
-      const content = interactionMonitor.getPendingContent(windowId);
-      const openedAt = interactionMonitor.getOpenedAt(windowId);
-      if (content && openedAt !== undefined) {
-        const blocker = interactionMonitor.getDigitKeyBlocker(windowId);
-        pendingQuestion = { questions: content.questions, openedAt, answerable: blocker === null, ...(blocker ? { terminalOnlyReason: blocker } : {}) };
+      if (pending.content) {
+        pendingQuestion = { questions: pending.content.questions, openedAt: pending.openedAt, answerable: pending.blocker === null, ...(pending.blocker ? { terminalOnlyReason: pending.blocker } : {}) };
       } else {
         // 内容が無い理由が分かっていれば（フックが送れなかった・形が不正・大きすぎる）バナーに添える。
-        pendingContentIssue = interactionMonitor.getPendingContentIssue(windowId);
+        pendingContentIssue = pending.contentIssue;
       }
     }
   }
@@ -365,6 +364,42 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
     return { ok: true };
   });
 
+  /**
+   * チャットからの回答（window-signal の action: 'answer'）。クレームの検証 → 送る直前の画面確認 → 質問の確保 → 数字キー送出。
+   * 送出が例外で終わった・ペインが見つからなかったときは、質問を元に戻す（キーが届いていないのに閉じた扱いにしない）。
+   */
+  async function answerQuestion(reply: FastifyReply, windowId: number, paneId: string, key: AnswerKey, openedAt: number): Promise<FastifyReply | { ok: true }> {
+    const paneIndex = await windowInputService.resolvePaneIndex(windowId, paneId);
+    if (paneIndex === 'window_not_found') return reply.status(404).send({ error: 'Window not found' });
+    if (paneIndex === 'pane_not_found') return reply.status(404).send({ error: 'Pane not found' });
+
+    const claim = { openedAt, optionNumber: Number(key), paneIndex };
+    if (!interactionMonitor.isAnswerClaimable(windowId, claim)) return reply.status(409).send({ error: 'No pending question for this request' });
+
+    const screen = await windowInputService.verifyQuestionScreen(windowId, asPaneHandle(paneId));
+    if (screen === 'window_not_found') return reply.status(404).send({ error: 'Window not found' });
+    if (screen === 'pane_not_found') return reply.status(404).send({ error: 'Pane not found' });
+    if (screen === 'screen_unavailable') return reply.status(503).send({ error: 'question_screen_unreadable' });
+    if (screen === 'not_question_screen') {
+      interactionMonitor.claimPendingAnswer(windowId, claim);
+      return reply.status(409).send({ error: 'question_screen_gone' });
+    }
+
+    const ticket = interactionMonitor.claimPendingAnswer(windowId, claim);
+    if (!ticket) return reply.status(409).send({ error: 'No pending question for this request' });
+    let result: WindowSignalResult;
+    try {
+      result = await windowInputService.sendSignal(windowId, asPaneHandle(paneId), 'key', key);
+    } catch (err) {
+      ticket.restore();
+      throw err;
+    }
+    if (result !== 'ok') ticket.restore();
+    if (result === 'window_not_found') return reply.status(404).send({ error: 'Window not found' });
+    if (result === 'pane_not_found') return reply.status(404).send({ error: 'Pane not found' });
+    return { ok: true };
+  }
+
   // ── POST /api/transcripts/window-signal ── ウィンドウの pane へ制御キーを送出する
   // （Issue #69 仕様調整3）。interruptKey の解決は WindowInputService 側（workerType プロファイル、
   // 未対応時は 'C-c' 既定）。
@@ -379,7 +414,12 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
   // から（resolvePaneIndex）シグナル発火元ペインと突合する — 複数ペインのウィンドウでは、
   // クライアントが名指しするペインがピッカーを開いているペインとは限らず、別ペインへ digit が
   // 飛べばそこで動いているプロンプトへ文字が混入する。世代・ペイン・質問の形の検証はすべて
-  // 消費と同じ1ステップ（consumePendingAnswer）で行い、成立しなかった場合は pending を消さない。
+  // 消費と同じ1ステップ（claimPendingAnswer）で行い、成立しなかった場合は pending を消さない。
+  //
+  // 送る直前にペインの画面を読み、いまも質問のピッカーが出ていることを確かめる。エージェントが Stop を出さずに終わる
+  // （kill・OOM・切断）と質問の状態だけが残り、数字がペインのシェルなどに打たれるため。ピッカーでなければ質問を閉じて
+  // 409（question_screen_gone）、画面を読めなければ質問はそのままで 503（question_screen_unreadable）を返し、どちらも送らない。
+  // 受理したあとペインが見つからず送れなかったときは、質問を元に戻して 404 を返す（キーが届いていないのに閉じた扱いにしない）。
   // サービス側は「キーを送る」だけの責務に留め、回答としての意味づけはこのルートに閉じる。
   fastify.post<{ Body: { windowId?: unknown; paneId?: unknown; action?: unknown; key?: unknown; openedAt?: unknown } }>(
     '/api/transcripts/window-signal',
@@ -397,31 +437,16 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
         return reply.status(400).send({ error: 'Invalid action' });
       }
 
-      let resolvedKey: InterruptKey | AnswerKey | undefined;
-      if (action === 'key') {
-        if (!isInterruptKey(key)) return reply.status(400).send({ error: 'Invalid key' });
-        resolvedKey = key;
-      }
       if (action === 'answer') {
         if (!isAnswerKey(key)) return reply.status(400).send({ error: 'Invalid key' });
         if (typeof openedAt !== 'number' || !Number.isSafeInteger(openedAt) || openedAt <= 0) {
           return reply.status(400).send({ error: 'Invalid openedAt' });
         }
-
-        const paneIndex = await windowInputService.resolvePaneIndex(windowId, paneId);
-        if (paneIndex === 'window_not_found') return reply.status(404).send({ error: 'Window not found' });
-        if (paneIndex === 'pane_not_found') return reply.status(404).send({ error: 'Pane not found' });
-
-        const claimed = interactionMonitor.consumePendingAnswer(windowId, {
-          openedAt,
-          optionNumber: Number(key),
-          paneIndex,
-        });
-        if (!claimed) return reply.status(409).send({ error: 'No pending question for this request' });
-        resolvedKey = key;
+        return answerQuestion(reply, windowId, paneId, key, openedAt);
       }
+      if (action === 'key' && !isInterruptKey(key)) return reply.status(400).send({ error: 'Invalid key' });
 
-      const result = await windowInputService.sendSignal(windowId, asPaneHandle(paneId), action === 'answer' ? 'key' : action, resolvedKey);
+      const result = await windowInputService.sendSignal(windowId, asPaneHandle(paneId), action, action === 'key' ? (key as InterruptKey) : undefined);
       if (result === 'window_not_found') return reply.status(404).send({ error: 'Window not found' });
       if (result === 'pane_not_found') return reply.status(404).send({ error: 'Pane not found' });
       return { ok: true };
