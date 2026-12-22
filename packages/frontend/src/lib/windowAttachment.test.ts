@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { insertAtSelection, isFileDrag } from './windowAttachment';
+import { appendPaths, insertAtSelection } from './windowAttachment';
 
 describe('insertAtSelection', () => {
   it('inserts into empty text without spaces', () => {
@@ -27,10 +27,11 @@ describe('insertAtSelection', () => {
   });
 });
 
-describe('isFileDrag', () => {
-  it('takes a drag of files and leaves a tab drag alone', () => {
-    expect(isFileDrag({ types: ['Files'] })).toBe(true);
-    expect(isFileDrag({ types: ['Files', 'application/x-azito-tab'] })).toBe(false);
-    expect(isFileDrag({ types: ['text/plain'] })).toBe(false);
+describe('appendPaths', () => {
+  it('adds each path after the text, one word apart', () => {
+    expect(appendPaths('', ['/a', '/b'])).toBe('/a /b');
+    expect(appendPaths('see', ['/a'])).toBe('see /a');
+    expect(appendPaths('see\n', ['/a'])).toBe('see\n/a');
+    expect(appendPaths('x', [])).toBe('x');
   });
 });

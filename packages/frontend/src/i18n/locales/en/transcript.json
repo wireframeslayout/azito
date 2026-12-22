@@ -102,6 +102,8 @@
         "no_file": "No file was chosen",
         "window_not_found": "The window was not found",
         "agent_unreachable": "The agent server cannot be reached",
+        "agent_outdated": "Update the agent (this version cannot report its home folder)",
+        "unsafe_folder": "The attachment folder cannot be used ({{detail}})",
         "network": "Upload failed ({{message}})"
       }
     }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { uploadWindowAttachment, WindowAttachmentError } from '../lib/windowAttachment';
 
 export interface AttachmentFailure {
@@ -8,7 +8,11 @@ export interface AttachmentFailure {
 
 interface UseWindowAttachmentsOptions {
   windowId: number;
-  /** Called with the absolute path of each file once it is stored, in the order the files were given. */
+  /**
+   * Called with the absolute path of each file once it is stored, in the order the files were given. It is called also after the
+   * component that started the upload is gone (the file is on the host by then: the caller decides where its path goes); only this
+   * hook's own state is left alone from then on.
+   */
   onStored: (path: string) => void;
 }
 
@@ -25,7 +29,15 @@ export function useWindowAttachments({ windowId, onStored }: UseWindowAttachment
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [failures, setFailures] = useState<AttachmentFailure[]>([]);
 
-  const finishOne = () => setProgress((p) => (p.done + 1 >= p.total ? { done: 0, total: 0 } : { ...p, done: p.done + 1 }));
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  const finishOne = () => {
+    if (mounted.current) setProgress((p) => (p.done + 1 >= p.total ? { done: 0, total: 0 } : { ...p, done: p.done + 1 }));
+  };
 
   const attach = async (files: File[]): Promise<void> => {
     if (files.length === 0) return;
@@ -37,7 +49,7 @@ export function useWindowAttachments({ windowId, onStored }: UseWindowAttachment
         onStored(stored.path);
       } catch (err) {
         const error = err instanceof Error ? err : new Error(String(err));
-        setFailures((list) => [...list, { fileName: file.name, error }]);
+        if (mounted.current) setFailures((list) => [...list, { fileName: file.name, error }]);
       } finally {
         finishOne();
       }

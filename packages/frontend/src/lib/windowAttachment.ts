@@ -11,11 +11,13 @@ export interface WindowAttachment {
 interface WindowAttachmentErrorBody {
   error: string;
   maxBytes?: number;
+  /** `unsafe_folder`: which folder was refused and why, in words. */
+  detail?: string;
 }
 
-/** An upload the server (or the network) refused. `code` is the server's `error`; `maxBytes` accompanies `too_large`. */
+/** An upload the server (or the network) refused. `code` is the server's `error`; `maxBytes` accompanies `too_large`, `detail` `unsafe_folder`. */
 export class WindowAttachmentError extends Error {
-  constructor(readonly code: string, readonly maxBytes?: number) {
+  constructor(readonly code: string, readonly maxBytes?: number, readonly detail?: string) {
     super(code);
     this.name = 'WindowAttachmentError';
   }
@@ -28,14 +30,8 @@ function isStored(body: WindowAttachment | WindowAttachmentErrorBody): body is W
 /** Uploads one file to the host of a window (`POST /api/windows/:id/attachments`) and returns where it was put. Rejects with {@link WindowAttachmentError}. */
 export async function uploadWindowAttachment(windowId: number, file: File): Promise<WindowAttachment> {
   const body = await uploadFile<WindowAttachment | WindowAttachmentErrorBody>(`/windows/${windowId}/attachments`, file);
-  if (!isStored(body)) throw new WindowAttachmentError(body.error, body.maxBytes);
+  if (!isStored(body)) throw new WindowAttachmentError(body.error, body.maxBytes, body.detail);
   return body;
-}
-
-/** The files a drag carries; a tab being dragged (`application/x-azito-tab`) is not one. */
-export function isFileDrag(dataTransfer: Pick<DataTransfer, 'types'>): boolean {
-  const types = Array.from(dataTransfer.types);
-  return types.includes('Files') && !types.includes('application/x-azito-tab');
 }
 
 export interface InsertedText {
@@ -57,4 +53,9 @@ export function insertAtSelection(text: string, start: number, end: number, inse
   const trail = after !== '' && !isWhitespace(after[0]) ? ' ' : '';
   const insertion = lead + inserted + trail;
   return { text: before + insertion + after, caret: before.length + lead.length + inserted.length + trail.length };
+}
+
+/** Appends `paths` after `text`, separated like {@link insertAtSelection} separates them (for paths that arrived while the input could not take them). */
+export function appendPaths(text: string, paths: readonly string[]): string {
+  return paths.reduce((acc, path) => insertAtSelection(acc, acc.length, acc.length, path).text, text);
 }

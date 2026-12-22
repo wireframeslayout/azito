@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PromptInputBar from './PromptInputBar';
+import { loadDraft } from './transcriptDrafts';
 
-const { uploadFile } = vi.hoisted(() => ({ uploadFile: vi.fn() }));
-vi.mock('../../api/client', () => ({ uploadFile, apiWithStatus: vi.fn() }));
+const { uploadFile, apiWithStatus } = vi.hoisted(() => ({ uploadFile: vi.fn(), apiWithStatus: vi.fn() }));
+vi.mock('../../api/client', () => ({ uploadFile, apiWithStatus }));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...await importOriginal<typeof import('react-i18next')>(),
   useTranslation: () => ({ t: (key: string, options?: Record<string, unknown>) => (options ? `${key} ${JSON.stringify(options)}` : key) }),
@@ -146,5 +147,85 @@ describe('PromptInputBar attachments', () => {
     expect(button).toHaveAttribute('aria-disabled', 'false');
     fireEvent.click(button);
     expect(click).toHaveBeenCalled();
+  });
+
+  describe('an upload that ends while the message is being sent', () => {
+    type Sent = { status: number; body: unknown };
+    const startSend = (textarea: HTMLTextAreaElement, text: string): { settle: (answer: Sent) => Promise<void> } => {
+      let settle: (answer: Sent) => void = () => {};
+      apiWithStatus.mockReturnValue(new Promise<Sent>((resolve) => { settle = resolve; }));
+      fireEvent.change(textarea, { target: { value: text } });
+      fireEvent.keyDown(textarea, { key: 'Enter', ctrlKey: true });
+      return { settle: async (answer) => { await act(async () => { settle(answer); }); } };
+    };
+    const startUpload = (picker: HTMLInputElement): { finish: (path: string) => Promise<void> } => {
+      let finish: (value: unknown) => void = () => {};
+      uploadFile.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+      fireEvent.change(picker, { target: { files: [file('a.png')] } });
+      return { finish: async (path) => { await act(async () => { finish(stored(path)); }); } };
+    };
+
+    it('keeps its path in the input and the draft when the send succeeds', async () => {
+      const { textarea, picker } = renderBar();
+      const upload = startUpload(picker);
+      const send = startSend(textarea, 'look');
+      await waitFor(() => expect(apiWithStatus).toHaveBeenCalled());
+      await upload.finish('/p/late.png');
+      expect(textarea.value).toBe('look'); // nothing is put into the message being sent, nor into the disabled input yet
+      await send.settle({ status: 200, body: { ok: true } });
+      await waitFor(() => expect(textarea.value).toBe('/p/late.png'));
+      expect(JSON.parse(apiWithStatus.mock.calls[0][1].body).text).toBe('look');
+      await waitFor(() => expect(loadDraft('k')).toBe('/p/late.png'));
+    });
+
+    it('keeps its path after the text that stays when the send fails', async () => {
+      const { textarea, picker } = renderBar();
+      const upload = startUpload(picker);
+      const send = startSend(textarea, 'look');
+      await waitFor(() => expect(apiWithStatus).toHaveBeenCalled());
+      await upload.finish('/p/late.png');
+      await send.settle({ status: 500, body: { error: 'boom' } });
+      await waitFor(() => expect(textarea.value).toBe('look /p/late.png'));
+      await waitFor(() => expect(loadDraft('k')).toBe('look /p/late.png'));
+      expect(screen.getByText('boom')).toBeInTheDocument();
+    });
+
+    it('puts the paths of several uploads in order', async () => {
+      uploadFile.mockResolvedValueOnce(stored('/p/one.png')).mockResolvedValueOnce(stored('/p/two.png'));
+      const { textarea, picker } = renderBar();
+      const send = startSend(textarea, 'go');
+      fireEvent.change(picker, { target: { files: [file('one.png'), file('two.png')] } });
+      await waitFor(() => expect(uploadFile).toHaveBeenCalledTimes(2));
+      await send.settle({ status: 200, body: { ok: true } });
+      await waitFor(() => expect(textarea.value).toBe('/p/one.png /p/two.png'));
+    });
+  });
+
+  describe('an upload that ends after the bar was left', () => {
+    it('puts the path into the draft of the conversation it was started in, and touches nothing of the bar that is gone', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      let finish: (value: unknown) => void = () => {};
+      uploadFile.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+      const { picker } = renderBar();
+      fireEvent.change(picker, { target: { files: [file('a.png')] } });
+      cleanup();
+      await act(async () => { finish(stored('/p/gone.png')); });
+      expect(loadDraft('k')).toBe('/p/gone.png');
+      expect(error).not.toHaveBeenCalled();
+      error.mockRestore();
+    });
+
+    it('does not put the path into the input of another conversation the bar moved to', async () => {
+      let finish: (value: unknown) => void = () => {};
+      uploadFile.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+      const view = render(<PromptInputBar windowId={5} paneId="pane" draftKey="k" agentDetected contextHistory={[]} onSent={vi.fn()} />);
+      const picker = view.container.querySelector('input[type="file"]') as HTMLInputElement;
+      fireEvent.change(picker, { target: { files: [file('a.png')] } });
+      view.rerender(<PromptInputBar windowId={5} paneId="pane" draftKey="other" agentDetected contextHistory={[]} onSent={vi.fn()} />);
+      await act(async () => { finish(stored('/p/first.png')); });
+      expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('');
+      expect(loadDraft('k')).toBe('/p/first.png');
+      expect(loadDraft('other')).toBe('');
+    });
   });
 });

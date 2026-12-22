@@ -13,11 +13,12 @@ interface AttachmentStatusProps {
 }
 
 /** Codes the server answers that have their own text; any other `error` (a host that is not supported, ...) is already the reason in words. */
-const KNOWN_CODES = ['too_large', 'empty', 'no_file', 'window_not_found', 'agent_unreachable'];
+const KNOWN_CODES = ['too_large', 'empty', 'no_file', 'window_not_found', 'agent_unreachable', 'agent_outdated', 'unsafe_folder'];
 
 function reasonOf({ error }: AttachmentFailure, t: TFunction<'transcript'>): string {
   if (!(error instanceof WindowAttachmentError)) return t('promptBar.attach.error.network', { message: error.message });
   if (error.code === 'too_large' && error.maxBytes !== undefined) return t('promptBar.attach.error.too_large', { size: formatSize(error.maxBytes) });
+  if (error.code === 'unsafe_folder') return t('promptBar.attach.error.unsafe_folder', { detail: error.detail ?? '' });
   return KNOWN_CODES.includes(error.code) ? t(`promptBar.attach.error.${error.code}`) : error.code;
 }
 
@@ -26,11 +27,11 @@ export function AttachmentStatus({ progress, failures, onDismissFailures }: Atta
   const { t } = useTranslation('transcript');
   return (
     <>
-      <div role="status" aria-live="polite" style={progress.total > 0 ? { marginTop: 6, fontSize: 'var(--font-xs)', color: 'var(--text-dim)' } : undefined}>
+      <div role="status" aria-live="polite" style={progress.total > 0 ? { marginTop: 'var(--space-2)', fontSize: 'var(--font-xs)', color: 'var(--text-dim)' } : undefined}>
         {progress.total > 0 && t('promptBar.attach.uploading', { done: progress.done, total: progress.total })}
       </div>
       {failures.length > 0 && (
-        <div role="alert" style={{ marginTop: 6, display: 'flex', alignItems: 'flex-start', gap: 'var(--space-2)', fontSize: 'var(--font-xs)', color: 'var(--danger)' }}>
+        <div role="alert" style={{ marginTop: 'var(--space-2)', display: 'flex', alignItems: 'flex-start', gap: 'var(--space-2)', fontSize: 'var(--font-xs)', color: 'var(--danger)' }}>
           <ul style={{ flex: 1, minWidth: 0, margin: 0, padding: 0, listStyle: 'none', overflowWrap: 'anywhere' }}>
             {failures.map((failure, i) => (
               <li key={`${failure.fileName}-${i}`}>{t('promptBar.attach.failed', { name: failure.fileName, reason: reasonOf(failure, t) })}</li>

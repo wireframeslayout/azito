@@ -102,6 +102,8 @@
         "no_file": "ファイルが選ばれていません",
         "window_not_found": "ウィンドウが見つかりません",
         "agent_unreachable": "エージェントサーバーに接続できません",
+        "agent_outdated": "エージェントを更新してください（ホームフォルダを報告できない古いバージョンです）",
+        "unsafe_folder": "保存先のフォルダを使えません（{{detail}}）",
         "network": "アップロードに失敗しました（{{message}}）"
       }
     }

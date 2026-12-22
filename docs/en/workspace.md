@@ -118,7 +118,7 @@ A section that stays docked at the bottom of the sidebar, listing windows an age
 
 ## Attaching Files in Chat
 
-The chat input bar can hand files to the agent (Claude Code / Codex). The file is saved in the **temporary folder of the server that hosts the window**, under `azito-attachments/w<window id>/`, and its absolute path is inserted at the caret of the input. The agent reads that path. No storage (MinIO / S3) setup is needed, and it works for windows that belong to no project. The file is never placed in a working directory, so it does not show up as a git change.
+The chat input bar can hand files to the agent (Claude Code / Codex). The file is saved in the **home folder of the user that runs AZITO on the server that hosts the window**, under `.azito/attachments/w<window id>/` (on Windows `%USERPROFILE%\.azito\attachments\w<window id>\`), and its absolute path is inserted at the caret of the input. The agent reads that path. No storage (MinIO / S3) setup is needed, and it works for windows that belong to no project. The file is never placed in a working directory, so it does not show up as a git change. The folder is created usable by its owner only (0700 on POSIX); a folder that is a link, is open to other users, or really lies outside the home is not written to and is reported with its reason. An agent too old to report its home folder is refused with a request to update it.
 
 There are three ways in:
 
@@ -126,10 +126,10 @@ There are three ways in:
 - **Paste** -- paste into the input while the clipboard holds files (a screenshot, for example). Pasting text works as usual.
 - **Drag and drop** -- drop files on the input bar (desktop only).
 
-When several files are given, their paths are inserted one by one, separated by spaces. While uploading, "Uploading 1 / 3" is shown below the input. A file that fails is listed with its name and the reason; the files that succeeded are inserted as usual. Sending is still possible during an upload, but the path of an unfinished attachment is not part of the message being sent.
+When several files are given, their paths are inserted one by one, separated by spaces. While uploading, "Uploading 1 / 3" is shown below the input. A file that fails is listed with its name and the reason; the files that succeeded are inserted as usual. Sending is still possible during an upload, but the path of an unfinished attachment is not part of the message being sent. The path of an attachment that finishes during the send goes into the emptied input when the send succeeds, and after the text that stays when it fails. One that finishes after the input bar was left or the conversation was switched goes into the draft of the conversation the upload was started in.
 
 - **Limit** -- 25 MiB per file. A larger file is refused with an error that names the limit. An empty file cannot be attached.
-- **Retention** -- the next time a file is attached to the same window, files older than 7 days in that window's folder are deleted. Deleting a window does not remove its folder by itself (the temporary folder's own cleanup handles it).
+- **Retention** -- the next time a file is attached to the same window, files in that window's folder that are named like a stored attachment (`<time>_<random>_<name>`) and are older than 7 days are deleted. Age is measured by the server's own clock, and files with other names are left alone. Deleting a window does not remove its folder by itself.
 - **Phones** -- dropping is not available; use the attach button or paste.
 - **When unavailable** -- in a read-only input (a subagent's conversation, for example) the button is disabled and the tooltip says why.
 
