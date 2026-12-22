@@ -25,7 +25,7 @@ const local = new LocalFileOps(localFileOpsHost({ platform: process.platform, ho
 
 /** An agent server: every operation crosses the wire (schema, base64, the agent's own executor). */
 function remote(sent: FileOpRequest[], fail?: (request: FileOpRequest) => Error | undefined): IFileOps {
-  return new RemoteFileOps('linux', async (request) => {
+  return new RemoteFileOps(local.platform, async (request) => {
     const error = fail?.(request);
     if (error) throw error;
     sent.push(request);
@@ -41,7 +41,7 @@ let records: SqliteUploadStagingRepository;
 let ops: IFileOps;
 
 beforeEach(async () => {
-  base = realpathSync(mkdtempSync(path.join(tmpdir(), 'azito-upload-')));
+  base = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'azito-upload-')));
   root = path.join(base, 'work');
   mkdirSync(path.join(root, 'docs'), { recursive: true });
   const db = new Database(':memory:');
@@ -163,12 +163,13 @@ describe('POST /api/servers/:name/files/upload', () => {
   it('overwrites only what was there when asked, keeping its permissions', async () => {
     writeFileSync(docs('s.sh'), 'old');
     chmodSync(docs('s.sh'), 0o750);
+    const mode = statSync(docs('s.sh')).mode;
     const [conflict] = (await check(['s.sh'])).body.conflicts;
     expect(conflict.sha256).toBe(sha(Buffer.from('old')));
     const expectation = { conflict: 'overwrite', expectMtimeMs: String(conflict.mtimeMs), expectSha256: conflict.sha256! };
     expect((await upload('s.sh', Buffer.from('new'), expectation)).status).toBe(200);
     expect(readFileSync(docs('s.sh'), 'utf8')).toBe('new');
-    expect(statSync(docs('s.sh')).mode & 0o777).toBe(0o750);
+    expect(statSync(docs('s.sh')).mode).toBe(mode);
     expect(await upload('s.sh', Buffer.from('again'), expectation)).toMatchObject({ status: 409, body: { code: 'changed' } });
     expect(await upload('s.sh', Buffer.from('x'), { conflict: 'overwrite' })).toMatchObject({ status: 400 });
     expect(readFileSync(docs('s.sh'), 'utf8')).toBe('new');
@@ -250,7 +251,8 @@ describe('POST /api/servers/:name/files/upload/check', () => {
     expect(records.list('host')).toEqual([docs(staged(root + '/docs')[0])]);
   });
 
-  it('treats one unreadable file as that file’s matter', async () => {
+  // `chmod` cannot take reading away on Windows.
+  it.skipIf(process.platform === 'win32')('treats one unreadable file as that file’s matter', async () => {
     writeFileSync(docs('locked'), 'x');
     writeFileSync(docs('open'), 'y');
     chmodSync(docs('locked'), 0o000);
@@ -281,6 +283,22 @@ describe('POST /api/servers/:name/files/upload/check', () => {
     const { rejected } = (await check(['f/a', 'f/b/c', 'ok'])).body;
     expect(rejected.sort((a, b) => a.path.localeCompare(b.path))).toEqual([{ path: 'f/a', code: 'not_directory' }, { path: 'f/b/c', code: 'not_directory' }]);
     expect(await upload('f/a', Buffer.from('1'))).toMatchObject({ body: { code: 'not_directory' } });
+    expect(await upload('f/b/c', Buffer.from('1'))).toMatchObject({ body: { code: 'not_directory' } });
+  });
+
+  it('says so as well when the host answers "not found" below a file, as Windows does', async () => {
+    writeFileSync(docs('f'), 'x');
+    const notFound = async <T>(work: () => Promise<T>): Promise<T> => {
+      try { return await work(); } catch (err) {
+        throw err instanceof FileOpsError && err.code === 'NOT_A_DIRECTORY' ? new FileOpsError('NOT_FOUND', err.message) : err;
+      }
+    };
+    ops = Object.assign(Object.create(local) as IFileOps, {
+      realpath: (target: string) => notFound(() => local.realpath(target)),
+      stat: (target: string) => notFound(() => local.stat(target)).catch(() => null),
+      create: (...args: Parameters<IFileOps['create']>) => notFound(() => local.create(...args)),
+    });
+    expect((await check(['f/b/c'])).body.rejected).toEqual([{ path: 'f/b/c', code: 'not_directory' }]);
     expect(await upload('f/b/c', Buffer.from('1'))).toMatchObject({ body: { code: 'not_directory' } });
   });
 

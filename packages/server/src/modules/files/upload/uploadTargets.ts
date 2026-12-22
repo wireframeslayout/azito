@@ -49,12 +49,26 @@ export async function resolveTarget(ops: IFileOps, { root, dir }: UploadDestinat
   return { parent, name };
 }
 
+/**
+ * Whether the folder is there; refuses one that cannot be made because a file is where it, or a folder above it, should be. Windows answers "not
+ * found" for a path below a file (Unix says it is not a directory), so a missing folder is followed up to what exists.
+ */
+export async function isFolderThere(ops: IFileOps, folder: string): Promise<boolean> {
+  const api = pathApiFor(ops.platform);
+  for (let at = folder; ; at = api.dirname(at)) {
+    const found = await ops.stat(at);
+    if (found && found.kind !== 'directory') throw new UploadError(400, 'not_directory', `Not a directory: ${at}`);
+    if (found || api.dirname(at) === at) return found !== null && at === folder;
+  }
+}
+
 /** Makes the folder if it is missing and checks again where it really is: a link may have been in the way. */
 export async function ensureFolder(ops: IFileOps, { root }: UploadDestination, folder: string): Promise<string> {
   try {
     await ops.create(folder, 'directory', { recursive: true });
   } catch (err) {
     if (err instanceof FileOpsError && err.code === 'ALREADY_EXISTS') throw new UploadError(400, 'not_directory', err.message);
+    if (err instanceof FileOpsError && err.code === 'NOT_FOUND') await isFolderThere(ops, folder);
     throw err;
   }
   const resolved = await contained(() => assertDirectoryContained(ops, { target: folder, allowedRoot: root }, 'destination'));

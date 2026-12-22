@@ -5,7 +5,7 @@ import { MAX_UPLOAD_FILE_SIZE } from './SqliteFileUploadSettingsRepository';
 import { toUploadError, UploadError, type UploadErrorCode } from './uploadErrors';
 import { rejectedSegment, sameNameKey } from './uploadNames';
 import type { UploadStaging } from './uploadStaging';
-import { resolveTarget, type UploadDestination, type UploadTarget } from './uploadTargets';
+import { isFolderThere, resolveTarget, type UploadDestination, type UploadTarget } from './uploadTargets';
 
 export interface UploadConflict {
   /** As asked, relative to the destination. */
@@ -43,10 +43,7 @@ async function conflictOf(ops: IFileOps, asked: Asked, entry: DirEntry): Promise
 
 /** The entries of a folder the files would go into; a folder that is not there yet has none. */
 async function entriesOf(ops: IFileOps, folder: string): Promise<DirEntry[]> {
-  const found = await ops.stat(folder);
-  if (found === null) return [];
-  if (found.kind !== 'directory') throw new UploadError(400, 'not_directory', `Not a directory: ${folder}`);
-  return ops.list(folder);
+  return await isFolderThere(ops, folder) ? ops.list(folder) : [];
 }
 
 /** Where each file would go, by folder; the ones that cannot go anywhere are collected apart. */
