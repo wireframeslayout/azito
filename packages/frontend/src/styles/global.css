@@ -525,15 +525,16 @@ button:focus-within .diff-open-btn {
   background: var(--bg-hover);
 }
 /* 無効: 薄くして押せないことを示し、hover / 押下の反応を止める */
-.btn:disabled {
+.btn:disabled,
+.btn[aria-disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
   box-shadow: none;
 }
-.btn:disabled:hover { background: var(--bg-hover); }
-.btn-primary:disabled:hover { background: var(--accent-a15); }
-.btn-danger:disabled:hover { background: var(--danger-a15); }
-.btn-ghost:disabled:hover { background: transparent; }
+.btn:disabled:hover, .btn[aria-disabled="true"]:hover { background: var(--bg-hover); }
+.btn-primary:disabled:hover, .btn-primary[aria-disabled="true"]:hover { background: var(--accent-a15); }
+.btn-danger:disabled:hover, .btn-danger[aria-disabled="true"]:hover { background: var(--danger-a15); }
+.btn-ghost:disabled:hover, .btn-ghost[aria-disabled="true"]:hover { background: transparent; }
 @media (prefers-reduced-motion: reduce) {
   .btn { transition: none; }
 }

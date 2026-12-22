@@ -29,6 +29,14 @@ export type AnswerSubmission = SubmissionBase & (
   | { phase: 'failed'; reason: AnswerFailure }
 );
 
+/**
+ * もう一度送れる送信か。画面を読めず何も送っていないと確かな失敗（503）だけが対象。ほかの失敗（質問が閉じた・画面が違った・
+ * 通信の失敗で送れたか分からない）は、再送すると数字が次の入力欄へ混入しうるので再送させない。
+ */
+export function canRetryAnswer(submission: AnswerSubmission): boolean {
+  return submission.phase === 'failed' && submission.reason === 'screenUnreadable';
+}
+
 export interface AnswerRequest {
   question: PendingQuestionItem;
   openedAt: number;
@@ -39,7 +47,7 @@ export interface AnswerRequest {
 interface AnswerSubmissionApi {
   /** この窓・ペインの送信。無ければ null。 */
   submission: AnswerSubmission | null;
-  /** 回答を送る。送信中・送信済みの間は何もしない（二重送信しない）。 */
+  /** 回答を送る。送信中・送信済みの間は何もしない（二重送信しない）。送れなかったと確かな失敗（canRetryAnswer）のあとだけ、もう一度送れる。 */
   submit: (request: AnswerRequest) => void;
   /** 別の会話に切り替わったとき、前の会話の送信を捨てる。 */
   reset: () => void;
@@ -77,7 +85,7 @@ export function useAnswerSubmission(windowId: number, paneId: string): AnswerSub
   };
 
   const submit = (request: AnswerRequest): void => {
-    if (submission !== null && submission.openedAt === request.openedAt) return;
+    if (submission !== null && submission.openedAt === request.openedAt && !canRetryAnswer(submission)) return;
     const base: SubmissionBase = { windowId, paneId, ...request };
     setStored({ ...base, phase: 'sending' });
     void (async () => {

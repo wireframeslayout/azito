@@ -4,7 +4,7 @@ import { PendingQuestionCard } from './PendingQuestionCard';
 import { OpenTerminalButton } from './OpenTerminalButton';
 import { Button } from '../ui/Button';
 import { Spinner } from '../ui/Spinner';
-import type { AnswerFailure, AnswerSubmission } from './useAnswerSubmission';
+import { canRetryAnswer, type AnswerFailure, type AnswerSubmission } from './useAnswerSubmission';
 import type { PendingQuestionItem } from './transcriptTypes';
 
 interface InteractionAnswerCardProps {
@@ -36,7 +36,9 @@ const FAILURE_MESSAGE_KEYS: Record<AnswerFailure, string> = {
  * 送ったあとは「送信しました」を示し、一定時間（ANSWER_CONFIRM_TIMEOUT_MS）たってもカードが外れない
  * （= 端末の画面が進んだ証拠が会話の記録に現れない）ときは、成功のままにせず「確認できない」と伝えて
  * 端末へ誘導する。失敗（質問が既に閉じていた、端末が質問の画面でなかった、通信エラーなど）は理由つきで示し、再送は
- * させない（二重に数字を送ると次の入力欄へ混入する）。決着した対話の正典はトランスクリプト側の interaction
+ * させない（二重に数字を送ると次の入力欄へ混入する）。ただし画面を読めず何も送っていないと確かな失敗だけは、
+ * 選び直して再送できる（canRetryAnswer）。「送信」は押したあとも aria-disabled で押せなくするだけで、キーボードの
+ * フォーカスを失わない。決着した対話の正典はトランスクリプト側の interaction
  * エントリで、取り込まれた時点でこのカードごと消える。
  */
 export function InteractionAnswerCard({ question, submission, onSubmit, onOpenTerminal }: InteractionAnswerCardProps) {
@@ -44,15 +46,18 @@ export function InteractionAnswerCard({ question, submission, onSubmit, onOpenTe
   const [chosenIndex, setChosenIndex] = useState<number | null>(null);
   const hintId = useId();
 
-  const selectedIndex = submission !== null ? submission.optionIndex : chosenIndex;
+  const retryable = submission !== null && canRetryAnswer(submission);
+  const locked = submission !== null && !retryable;
+  const selectedIndex = submission === null ? chosenIndex : retryable ? chosenIndex ?? submission.optionIndex : submission.optionIndex;
   const sending = submission?.phase === 'sending';
-  const showsSendButton = submission === null || submission.phase === 'sending' || submission.phase === 'sent';
+  const showsSendButton = submission === null || retryable || submission.phase === 'sending' || submission.phase === 'sent';
+  const sendBlocked = locked || selectedIndex === null;
   const terminalButton = onOpenTerminal !== undefined ? <OpenTerminalButton onOpen={onOpenTerminal} /> : null;
 
   return (
     <PendingQuestionCard
       questions={[question]}
-      choice={{ selectedIndex, disabled: submission !== null, onSelect: setChosenIndex }}
+      choice={{ selectedIndex, disabled: locked, onSelect: setChosenIndex }}
       footer={(
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', fontSize: 'var(--font-xs)', lineHeight: 1.5, color: 'var(--text-dim)' }}>
           {showsSendButton && (
@@ -61,21 +66,21 @@ export function InteractionAnswerCard({ question, submission, onSubmit, onOpenTe
                 type="button"
                 variant="primary"
                 size="sm"
-                disabled={submission !== null || selectedIndex === null}
-                aria-describedby={submission === null ? hintId : undefined}
-                onClick={() => { if (selectedIndex !== null) onSubmit(selectedIndex); }}
+                aria-disabled={sendBlocked || undefined}
+                aria-describedby={submission === null || retryable ? hintId : undefined}
+                onClick={() => { if (!sendBlocked) onSubmit(selectedIndex); }}
               >
                 {sending && <Spinner size={12} color="currentColor" />}
                 {t(sending ? 'conversation.pendingQuestion.sending' : submission !== null ? 'conversation.pendingQuestion.sendButtonSent' : 'conversation.pendingQuestion.sendButton')}
               </Button>
-              {submission === null && (
+              {(submission === null || retryable) && (
                 <span id={hintId}>
                   {t(selectedIndex === null ? 'conversation.pendingQuestion.chooseToSend' : 'conversation.pendingQuestion.pressToSend')}
                 </span>
               )}
             </div>
           )}
-          {submission === null && <span>{t('conversation.pendingQuestion.otherAnswersNote')}</span>}
+          {(submission === null || retryable) && <span>{t('conversation.pendingQuestion.otherAnswersNote')}</span>}
           {(submission?.phase === 'sending' || submission?.phase === 'sent') && (
             <div role="status" aria-live="polite" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
               {submission.phase === 'sent' && <Spinner size={12} color="var(--text-dim)" />}

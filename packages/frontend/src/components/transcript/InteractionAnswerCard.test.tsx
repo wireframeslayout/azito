@@ -63,7 +63,7 @@ describe('InteractionAnswerCard: choosing does not send', () => {
 
   it('keeps Send disabled while nothing is chosen, and says why', () => {
     render(<Harness />);
-    expect(sendButton()).toBeDisabled();
+    expect(sendButton()).toHaveAttribute('aria-disabled', 'true');
     expect(sendButton()).toHaveAccessibleDescription('conversation.pendingQuestion.chooseToSend');
     fireEvent.click(radio(/春/));
     expect(sendButton()).toBeEnabled();
@@ -84,7 +84,7 @@ describe('InteractionAnswerCard: sending', () => {
       body: JSON.stringify({ windowId: 7, paneId: '%3', action: 'answer', key: '2', openedAt: OPENED_AT }),
     });
     expect(radio(/夏/)).toHaveAttribute('aria-checked', 'true');
-    expect(sendButton()).toBeDisabled();
+    expect(sendButton()).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('shows the busy state while the request is in flight, and cannot be sent twice or changed', async () => {
@@ -93,7 +93,7 @@ describe('InteractionAnswerCard: sending', () => {
     render(<Harness />);
     fireEvent.click(radio(/春/));
     fireEvent.click(sendButton());
-    expect(sendButton()).toBeDisabled();
+    expect(sendButton()).toHaveAttribute('aria-disabled', 'true');
     expect(sendButton()).toHaveTextContent('conversation.pendingQuestion.sending');
     fireEvent.click(sendButton());
     fireEvent.click(radio(/夏/));
@@ -115,7 +115,6 @@ describe('InteractionAnswerCard: failures', () => {
   it.each([
     [409, { error: 'No pending question for this request' }, 'failedStale'],
     [409, { error: 'question_screen_gone' }, 'failedScreenGone'],
-    [503, { error: 'question_screen_unreadable' }, 'failedScreenUnreadable'],
     [500, { error: 'boom' }, 'failedRequest'],
   ])('reports status %i %j with its own reason, a terminal button, and no retry', async (status, body, key) => {
     vi.mocked(apiWithStatus).mockResolvedValue({ status, body });
@@ -130,6 +129,51 @@ describe('InteractionAnswerCard: failures', () => {
     expect(radio(/夏/)).toHaveAttribute('aria-checked', 'false');
     expect(screen.queryByRole('button', { name: /sendButton/ })).not.toBeInTheDocument();
     expect(apiWithStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the focus on Send after it is pressed (it is only aria-disabled), and does not send twice', async () => {
+    vi.mocked(apiWithStatus).mockResolvedValue({ status: 200, body: { ok: true } });
+    render(<Harness />);
+    fireEvent.click(radio(/春/));
+    sendButton().focus();
+    fireEvent.click(sendButton());
+    expect(sendButton()).toHaveFocus();
+    fireEvent.click(sendButton());
+    await screen.findByText('conversation.pendingQuestion.sent');
+    expect(sendButton()).toHaveFocus();
+    expect(apiWithStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets the answer be chosen again and sent again after a 503 (nothing was sent), with its own reason', async () => {
+    vi.mocked(apiWithStatus).mockResolvedValueOnce({ status: 503, body: { error: 'question_screen_unreadable' } });
+    const onOpenTerminal = vi.fn();
+    render(<Harness onOpenTerminal={onOpenTerminal} />);
+    fireEvent.click(radio(/春/));
+    fireEvent.click(sendButton());
+    expect(await screen.findByRole('alert')).toHaveTextContent('conversation.pendingQuestion.failedScreenUnreadable');
+    expect(screen.getByRole('button', { name: /openTerminal/ })).toBeInTheDocument();
+    expect(radio(/春/)).toHaveAttribute('aria-checked', 'true');
+    expect(sendButton()).not.toHaveAttribute('aria-disabled');
+
+    fireEvent.click(radio(/秋/));
+    expect(radio(/秋/)).toHaveAttribute('aria-checked', 'true');
+    vi.mocked(apiWithStatus).mockResolvedValueOnce({ status: 200, body: { ok: true } });
+    fireEvent.click(sendButton());
+    await screen.findByText('conversation.pendingQuestion.sent');
+    expect(apiWithStatus).toHaveBeenCalledTimes(2);
+    expect(JSON.parse((vi.mocked(apiWithStatus).mock.calls[1][1] as { body: string }).body).key).toBe('3');
+  });
+
+  it.each([
+    [409, { error: 'question_screen_gone' }],
+    [500, { error: 'boom' }],
+  ])('does not allow a second send after status %i (it may have been sent)', async (status, body) => {
+    vi.mocked(apiWithStatus).mockResolvedValue({ status, body });
+    render(<Harness />);
+    fireEvent.click(radio(/春/));
+    fireEvent.click(sendButton());
+    await screen.findByRole('alert');
+    expect(screen.queryByRole('button', { name: /sendButton/ })).not.toBeInTheDocument();
   });
 
   it('reports a failed request distinctly from a closed question', async () => {
@@ -178,7 +222,7 @@ describe('InteractionAnswerCard: the confirmation survives the question closing'
 
     rerender(<Harness live={false} />);
     expect(radio(/夏/)).toHaveAttribute('aria-checked', 'true');
-    expect(sendButton()).toBeDisabled();
+    expect(sendButton()).toHaveAttribute('aria-disabled', 'true');
 
     await act(async () => { resolve({ status: 200, body: { ok: true } }); });
     expect(screen.getByText('conversation.pendingQuestion.sent')).toBeInTheDocument();
