@@ -103,17 +103,22 @@ const askUserQuestionTailSchema = z.object({
   held: z.enum(['answered', 'unanswered', 'unknown']).optional(),
 }) satisfies z.ZodType<AskUserQuestionTail>;
 
+/** What the version before `truncated` reported: the lists, but not whether they were cut. Read like a cut list (an absence from it ends nothing). */
+const uncutUnknownAskUserQuestionTailSchema = askUserQuestionTailSchema.omit({ truncated: true });
+
 /** What an agent from before `unanswered` reported (`open`, the last call without a result): only the answered IDs are of use. */
 const legacyAskUserQuestionTailSchema = z.object({ answeredIds: z.array(z.string().max(200)).max(MAX_ANSWERED_IDS) });
 
 /**
- * The `askUserQuestions` of an agent's tail, read as the current shape, or as the older one with only `answeredIds` (they still close a
+ * The `askUserQuestions` of an agent's tail, read as the current shape, or as the previous one (the lists without `truncated`, read as cut), or as the older one with only `answeredIds` (they still close a
  * question; nothing is opened or recovered from the older `open`, so `unanswered` is null). Anything else, including a current-shaped
  * answer that does not validate, is `null` and the caller says so rather than going on as if the agent had said nothing.
  */
 export function parseAskUserQuestionTail(raw: unknown): AskUserQuestionTail | null {
   const current = askUserQuestionTailSchema.safeParse(raw);
   if (current.success) return current.data;
+  const previous = uncutUnknownAskUserQuestionTailSchema.safeParse(raw);
+  if (previous.success && !(typeof raw === 'object' && raw !== null && 'truncated' in raw)) return { ...previous.data, truncated: true };
   if (typeof raw !== 'object' || raw === null || 'unanswered' in raw) return null;
   const legacy = legacyAskUserQuestionTailSchema.safeParse(raw);
   return legacy.success ? { answeredIds: legacy.data.answeredIds, unanswered: null, truncated: true } : null;

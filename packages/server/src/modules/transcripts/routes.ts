@@ -244,7 +244,7 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
     }
     return current === sessionId;
   }
-  const readDeps: ReadSessionDeps = { interactionMonitor, windowInputService, windowRepo, recoveryThrottle: new RecoveryThrottle(), screenWatchThrottle: new RecoveryThrottle(), now: Date.now, isWindowSession };
+  const readDeps: ReadSessionDeps = { interactionMonitor, windowInputService, windowRepo, recoveryThrottle: new RecoveryThrottle(), screenWatchThrottle: new RecoveryThrottle(), now: Date.now, warn: (context, message) => fastify.log.warn(context, message), isWindowSession };
 
   /**
    * 読み取りの対象にする会話ログ。windowId が指すウィンドウのサーバーのもの（リモートはエージェント上）。

@@ -618,11 +618,21 @@ describe('InteractionMonitor', () => {
       expect(monitor.getPendingSnapshot(1)).toBeUndefined();
     });
 
-    it('gone: a question whose picker was never seen is kept until UNSEEN_PICKER_GRACE_MS have passed since the hub heard of it', () => {
+    it('gone: a question whose picker was never seen is never closed by time; after UNSEEN_PICKER_GRACE_MS the card only stops offering the chat answer, and the picker showing brings it back', () => {
       open();
       expect(monitor.applyScreenProbe(1, 'toolu_A', 'gone', T0 + UNSEEN_PICKER_GRACE_MS - 1)).toBe(false);
-      expect(monitor.getPendingSnapshot(1)).toBeDefined();
-      expect(monitor.applyScreenProbe(1, 'toolu_A', 'gone', T0 + UNSEEN_PICKER_GRACE_MS)).toBe(true);
+      expect(monitor.getPendingSnapshot(1)?.blocker).toBeNull();
+      expect(monitor.applyScreenProbe(1, 'toolu_A', 'gone', T0 + UNSEEN_PICKER_GRACE_MS)).toBe(false);
+      expect(monitor.applyScreenProbe(1, 'toolu_A', 'gone', T0 + 100 * UNSEEN_PICKER_GRACE_MS)).toBe(false);
+      expect(monitor.getPendingSnapshot(1)?.blocker).toBe('picker_unseen');
+      expect(monitor.isAnswerClaimable(1, { toolUseId: 'toolu_A', optionNumber: 1, paneIndex: 1 })).toBe(false);
+      expect(monitor.applyScreenProbe(1, 'toolu_A', 'shown', T0 + 101 * UNSEEN_PICKER_GRACE_MS)).toBe(false);
+      expect(monitor.getPendingSnapshot(1)?.blocker).toBeNull();
+    });
+
+    it('ended: every pane is a bare shell, so the question closes even though its picker was never seen', () => {
+      open();
+      expect(monitor.applyScreenProbe(1, 'toolu_A', 'ended', T0 + 1)).toBe(true);
       expect(monitor.getPendingSnapshot(1)).toBeUndefined();
     });
 
@@ -637,7 +647,7 @@ describe('InteractionMonitor', () => {
       open();
       expect(monitor.applyScreenProbe(1, 'toolu_OTHER', 'gone', T0 + 10 * UNSEEN_PICKER_GRACE_MS)).toBe(false);
       expect(monitor.getPendingSnapshot(1)).toBeDefined();
-      monitor.applyScreenProbe(1, 'toolu_A', 'gone', T0 + 10 * UNSEEN_PICKER_GRACE_MS);
+      monitor.applyScreenProbe(1, 'toolu_A', 'ended', T0 + 10 * UNSEEN_PICKER_GRACE_MS);
       expect(monitor.recordRecoveredQuestion(1, { toolUseId: 'toolu_A', content, paneIndex: 1 }, T0 + 20 * UNSEEN_PICKER_GRACE_MS)).toBe(false);
     });
 

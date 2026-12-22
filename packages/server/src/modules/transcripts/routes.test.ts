@@ -21,7 +21,7 @@ const SID = '11111111-1111-1111-1111-111111111111';
 const ticket = () => ({ restore: vi.fn() });
 const ANSWER_CONTENT = { toolName: 'AskUserQuestion', questions: [{ question: 'q', multiSelect: false, options: [{ label: 'a' }, { label: 'b' }] }] };
 const answerSnapshot = () => snapshot({ openedAt: 3, toolUseId: 'toolu_01ABC', content: ANSWER_CONTENT, blocker: null });
-const snapshot = (overrides: Partial<PendingSnapshot> = {}): PendingSnapshot => ({ openedAt: Date.now(), toolUseId: undefined, content: undefined, contentIssue: undefined, blocker: undefined, ...overrides });
+const snapshot = (overrides: Partial<PendingSnapshot> = {}): PendingSnapshot => ({ openedAt: Date.now(), toolUseId: undefined, content: undefined, contentIssue: undefined, blocker: undefined, paneIndex: null, ...overrides });
 const PANE_ID = '%3';
 const LOCAL_SERVER = { name: 'local', type: 'local' } as unknown as ServerConfig;
 const noAgentTransports = { getAgentTransport: (): never => { throw new Error('no agent transport in this test'); } };

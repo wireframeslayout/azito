@@ -165,9 +165,14 @@ describe('AgentTranscriptSource', () => {
         warn.mockRestore();
       });
 
+      it('reads the previous version\'s answer (the lists without `truncated`) as a cut one: its answered IDs count and an absence from its list ends nothing', async () => {
+        const tail = await tailOf({ answeredIds: ['toolu_A'], unanswered: [{ toolUseId: 'toolu_B', input: {} }] });
+        expect(tail.askUserQuestions).toEqual({ answeredIds: ['toolu_A'], unanswered: [{ toolUseId: 'toolu_B', input: {} }], truncated: true });
+      });
+
       it.each([
         ['a current-shaped answer with a wrong type', { answeredIds: [], unanswered: [{ toolUseId: 1 }], truncated: false }],
-        ['an `unanswered` without `truncated`', { answeredIds: [], unanswered: [] }],
+        ['a `truncated` of the wrong type', { answeredIds: [], unanswered: [], truncated: 'no' }],
         ['not an object', 'x'],
         ['answeredIds over the cap', { answeredIds: Array.from({ length: 600 }, (_, i) => `t${i}`), unanswered: [], truncated: false }],
       ])('does not use %s, and says so in the log once instead of going on silently', async (_name, body) => {

@@ -1,5 +1,8 @@
 import type { InteractionMonitor, PendingSnapshot } from '../notifications/InteractionMonitor';
 import { interactionContentFromToolInput } from '../notifications/interactionContent';
+import { MuxDriverUnavailableError } from '../tmux/MuxCapabilityError';
+import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
+import { CommandError } from '../../shared/exec/commandSpec';
 import type { SessionTailState } from './sources/TranscriptSource';
 import type { WindowInputService } from './WindowInputService';
 import type { Window } from '../windows/Window';
@@ -34,8 +37,26 @@ export interface QuestionSyncDeps {
   interactionMonitor: InteractionMonitor;
   windowInputService: WindowInputService;
   now: () => number;
+  /** Where a screen look that failed is recorded (the look is then "unknown" and the conversation is still returned). */
+  warn: (context: Record<string, unknown>, message: string) => void;
   /** Whether `sessionId` is the conversation `window` is in now (the one its own agent writes). A transcript of another conversation says nothing about the window's question. */
   isWindowSession: (window: Window, sessionId: string) => Promise<boolean>;
+}
+
+/** The failures a look at a pane's screen can have in the ordinary course: the mux or the agent host is unreachable, or a command on it failed. Anything else is a bug and propagates. */
+function isScreenLookFailure(err: unknown): boolean {
+  return err instanceof MuxDriverUnavailableError || err instanceof AgentUnreachableError || err instanceof CommandError;
+}
+
+/** Runs a look at the window's screen; an expected failure is logged and gives `fallback` (the look found nothing), so the conversation read still succeeds. */
+async function lookAtScreen<T>(deps: Pick<QuestionSyncDeps, 'warn'>, windowId: number, look: () => Promise<T>, fallback: T): Promise<T> {
+  try {
+    return await look();
+  } catch (err) {
+    if (!isScreenLookFailure(err)) throw err;
+    deps.warn({ windowId, err }, 'question screen look failed');
+    return fallback;
+  }
 }
 
 /**
@@ -92,7 +113,7 @@ export async function syncQuestionWithTranscript(
     return content ? [{ toolUseId: call.toolUseId, content }] : [];
   });
   if (candidates.length === 0 || !(await isInSession())) return current;
-  const lookup = await windowInputService.findQuestionPicker(window.id, candidates.map((candidate) => candidate.content));
+  const lookup = await lookAtScreen(deps, window.id, () => windowInputService.findQuestionPicker(window.id, candidates.map((candidate) => candidate.content)), { kind: 'absent' as const });
   if (lookup === 'window_not_found' || lookup.kind === 'absent') return current;
   const matched = candidates[lookup.matchIndex];
   interactionMonitor.recordRecoveredQuestion(window.id, { ...matched, paneIndex: lookup.paneIndex }, now());
@@ -102,18 +123,20 @@ export async function syncQuestionWithTranscript(
 /**
  * Looks at the window's screen for the question the monitor holds (an ID and its content), at most once per throttle interval, and tells the
  * monitor what it found (`InteractionMonitor.applyScreenProbe`): the picker shows (it has been seen, so a later "no picker" can close the
- * question), or certainly no picker shows (the question closes once its picker was seen, or after `UNSEEN_PICKER_GRACE_MS`). A screen
- * that cannot be told changes nothing. Returns the question as it stands afterwards.
+ * question), no pane shows one (the question closes only if its picker was seen; otherwise, after `UNSEEN_PICKER_GRACE_MS`, the card stops
+ * offering the chat answer), or every pane is a bare shell (the agent ended: the question closes). A screen that cannot be told, or a look that
+ * failed in an expected way (logged), changes nothing. Returns the question as it stands afterwards.
  */
 export async function watchQuestionScreen(
-  deps: Pick<QuestionSyncDeps, 'interactionMonitor' | 'windowInputService' | 'now'>,
+  deps: Pick<QuestionSyncDeps, 'interactionMonitor' | 'windowInputService' | 'now' | 'warn'>,
   throttle: RecoveryThrottle,
   window: Window,
   pending: PendingSnapshot,
 ): Promise<PendingSnapshot | undefined> {
   const { interactionMonitor, windowInputService, now } = deps;
   if (pending.toolUseId === undefined || pending.content === undefined || !throttle.tryAcquire(window.id, now())) return pending;
-  const probe = await windowInputService.probeQuestionScreen(window.id, pending.content);
+  const content = pending.content;
+  const probe = await lookAtScreen(deps, window.id, () => windowInputService.probeQuestionScreen(window.id, content, pending.paneIndex), 'unknown' as const);
   if (probe === 'window_not_found') return pending;
   interactionMonitor.applyScreenProbe(window.id, pending.toolUseId, probe, now());
   return interactionMonitor.getPendingSnapshot(window.id);

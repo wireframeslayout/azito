@@ -84,23 +84,25 @@ export function parseInteractionContent(content: unknown, contentDropped: unknow
  * Why a question cannot be answered by one digit key from the chat (it is answered in the terminal instead). The first five are about
  * the question's shape (`digitKeyBlocker`); `unidentified` is a question whose signal carried no `tool_use` ID (an older hook), so an
  * answer could not be tied to it, and `pane_unknown` is one read back from the transcript whose pane could not be established.
- * `unmatchable` is one whose question text or a label has no characters to compare (see `screenMatchText`), so the screen could never be
+ * `picker_unseen` is one whose picker the hub has not seen on screen for `UNSEEN_PICKER_GRACE_MS` (it may still be coming: it answers again once the picker shows).
+ * `unmatchable` is one whose question text or a label is only whitespace (see `screenMatchText`), so the screen could never be
  * checked to show it.
  */
-export const digitKeyBlockerSchema = z.enum(['not_ask_user_question', 'multiple_questions', 'multi_select', 'preview', 'option_count', 'unmatchable', 'unidentified', 'pane_unknown']);
+export const digitKeyBlockerSchema = z.enum(['not_ask_user_question', 'multiple_questions', 'multi_select', 'preview', 'option_count', 'unmatchable', 'unidentified', 'pane_unknown', 'picker_unseen']);
 export type DigitKeyBlocker = z.infer<typeof digitKeyBlockerSchema>;
 
 /**
- * The text of a question or an option as it is compared with the picker on screen: Unicode-normalized with every whitespace run removed
- * (a wrap point, indentation and the spacing around it are not part of what was asked). Letters, digits, marks and emoji all stay.
+ * The text of a question or an option as it is compared with the picker on screen: Unicode-normalized, trimmed, and every whitespace run
+ * (a space, a line break, a full-width space) made one space. Where the whitespace is stays part of the text (`/ab` and `/a b` differ);
+ * the screen's side joins its wrapped lines the same way before it is compared (`joinDrawnLines`). Letters, digits, marks and emoji all stay.
  */
 export function screenMatchText(text: string): string {
-  return text.normalize('NFC').replace(/\s+/gu, '');
+  return text.normalize('NFC').trim().replace(/\s+/gu, ' ');
 }
 
 /**
  * Null when one digit key answers the question: AskUserQuestion, a single question, single select, 1 to 9
- * options, none with a preview, and a question text and labels the screen check can compare (not empty once whitespace is removed). Otherwise the first reason it does not. A previewed question is drawn by
+ * options, none with a preview, and a question text and labels the screen check can compare (not whitespace only). Otherwise the first reason it does not. A previewed question is drawn by
  * the side-by-side picker, whose digit handler only moves the cursor while Enter confirms (read from the
  * Claude Code 2.1.332 bundle), so a digit alone would not answer it.
  *

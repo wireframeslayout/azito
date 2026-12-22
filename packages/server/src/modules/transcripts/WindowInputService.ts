@@ -33,10 +33,11 @@ export type QuestionScreenResult = 'question_screen' | 'not_question_screen' | '
  */
 export type QuestionPickerLookup = { kind: 'picker'; matchIndex: number; paneIndex: number | null } | { kind: 'absent' };
 /**
- * `probeQuestionScreen` の結果。`shown`: いずれかのペインが、その質問のピッカーを出している。`gone`: どのペインも確かにピッカーを出していない
- * （エージェントが終わってシェルに戻った、別の画面になったなど）。`unknown`: それ以外（画面を読めない、別の質問のピッカー、構造を読めない、など）。
+ * `probeQuestionScreen` の結果。`shown`: いずれかのペインが、その質問のピッカーを出している。`gone`: 窓のすべてのペインを調べ、どれも確かに
+ * ピッカーを出していない（別の画面になった、シェルに戻ったなど）。`ended`: すべてのペインを調べ、どれも前面が素のシェル（エージェントが終わった）。
+ * `unknown`: それ以外（画面を読めない、別の質問のピッカー、構造を読めない、調べていないペインがある、など）。
  */
-export type QuestionScreenProbe = 'shown' | 'gone' | 'unknown';
+export type QuestionScreenProbe = 'shown' | 'gone' | 'ended' | 'unknown';
 /** `resolvePaneIndex` の結果。解決できた場合はそのペインの tmux ペイン index。 */
 export type PaneIndexResult = number | 'window_not_found' | 'pane_not_found';
 
@@ -47,8 +48,14 @@ export type PaneIndexResult = number | 'window_not_found' | 'pane_not_found';
  */
 export type AnswerKey = '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9';
 
-/** A window with more panes than this is not searched pane by pane for a picker. */
+/** A window with more panes than this is searched only as far as this many panes (a question's own pane first); a search that left panes out never says a picker is gone. */
 const MAX_PICKER_LOOKUP_PANES = 8;
+
+interface PaneScreen {
+  pane: { paneIndex: number };
+  kind: 'picker' | 'shell' | 'not_picker' | 'unreadable';
+  reading: PickerReading | null;
+}
 
 // ─── Helpers ───
 
@@ -132,8 +139,8 @@ export class WindowInputService {
     if (!(await this.paneBelongsToWindow(driver, server, window, handle))) return 'pane_not_found';
 
     await this.preparePaneForInput(server, handle);
-    const screen = await this.readPickerScreen(driver, server, window, handle);
-    if (screen.kind !== 'picker') return screen.kind === 'not_picker' ? 'not_question_screen' : 'screen_unavailable';
+    const screen = await this.readPickerScreen(driver, server, handle, this.lazyWorkerType(driver, server, window));
+    if (screen.kind !== 'picker') return screen.kind === 'not_picker' || screen.kind === 'shell' ? 'not_question_screen' : 'screen_unavailable';
     const reading = readQuestionPicker(screen.text);
     if (!reading) return 'screen_unavailable';
     return pickerShowsQuestion(reading, content) ? 'question_screen' : 'question_screen_mismatch';
@@ -147,7 +154,7 @@ export class WindowInputService {
    * （どのペインかは決めない）。調べるだけで、ペインの状態は変えない。
    */
   async findQuestionPicker(windowId: number, candidates: InteractionContent[]): Promise<QuestionPickerLookup | 'window_not_found'> {
-    const scanned = await this.readWindowPickers(windowId);
+    const scanned = await this.readWindowPickers(windowId, null);
     if (scanned === 'window_not_found') return scanned;
     const hits = scanned.screens.flatMap(({ reading }) => (reading ? candidates.flatMap((candidate, index) => (pickerShowsQuestion(reading, candidate) ? [index] : [])) : []));
     const matched = [...new Set(hits)];
@@ -157,28 +164,35 @@ export class WindowInputService {
 
   /**
    * ハブが持つ質問 `content` のピッカーがいま窓に出ているかを画面で確かめる（質問を持ったまま、エージェントが終わったことを送る前に知るための確認）。
-   * 調べるだけで、ペインの状態は変えない。`gone` は、窓のどのペインも確かにピッカーを出していないときだけ。
+   * `paneIndex` は質問の出たペインで、分かっていれば先に調べる。調べるだけで、ペインの状態は変えない。`gone` / `ended` は、窓のすべてのペインを調べたときだけ。
    */
-  async probeQuestionScreen(windowId: number, content: InteractionContent): Promise<QuestionScreenProbe | 'window_not_found'> {
-    const scanned = await this.readWindowPickers(windowId);
+  async probeQuestionScreen(windowId: number, content: InteractionContent, paneIndex: number | null): Promise<QuestionScreenProbe | 'window_not_found'> {
+    const scanned = await this.readWindowPickers(windowId, paneIndex);
     if (scanned === 'window_not_found') return scanned;
     if (scanned.screens.some(({ reading }) => reading !== null && pickerShowsQuestion(reading, content))) return 'shown';
-    return scanned.screens.length > 0 && scanned.screens.every(({ kind }) => kind === 'not_picker') ? 'gone' : 'unknown';
+    if (!scanned.complete || scanned.screens.length === 0) return 'unknown';
+    if (scanned.screens.every(({ kind }) => kind === 'shell')) return 'ended';
+    return scanned.screens.every(({ kind }) => kind === 'shell' || kind === 'not_picker') ? 'gone' : 'unknown';
   }
 
-  /** 窓の各ペイン（先頭から `MAX_PICKER_LOOKUP_PANES` 個）の画面を、ピッカーとして読んだ結果。`reading` はピッカーの構造を読めたときだけ。 */
-  private async readWindowPickers(windowId: number): Promise<{ screens: Array<{ pane: { paneIndex: number }; kind: 'picker' | 'not_picker' | 'unreadable'; reading: PickerReading | null }> } | 'window_not_found'> {
+  /**
+   * 窓の各ペイン（`firstPaneIndex` のペインを先頭に、`MAX_PICKER_LOOKUP_PANES` 個まで）の画面を、ピッカーとして読んだ結果。`reading` はピッカーの構造を
+   * 読めたときだけ。`complete` は、窓のすべてのペインを調べたとき。エージェントの種類は、窓に無ければ 1 回だけ決める。
+   */
+  private async readWindowPickers(windowId: number, firstPaneIndex: number | null): Promise<{ screens: PaneScreen[]; complete: boolean } | 'window_not_found'> {
     const target = this.resolveWindowServer(windowId);
     if (target === 'window_not_found') return target;
     const { window, server } = target;
     const driver = this.muxDriverRegistry.resolve(server);
-    const panes = (await this.listWindowPanes(driver, server, window)).slice(0, MAX_PICKER_LOOKUP_PANES);
-    const screens = [];
+    const all = await this.listWindowPanes(driver, server, window);
+    const panes = [...all.filter((pane) => pane.paneIndex === firstPaneIndex), ...all.filter((pane) => pane.paneIndex !== firstPaneIndex)].slice(0, MAX_PICKER_LOOKUP_PANES);
+    const workerType = this.lazyWorkerType(driver, server, window);
+    const screens: PaneScreen[] = [];
     for (const pane of panes) {
-      const screen = await this.readPickerScreen(driver, server, window, pane.paneId as PaneHandle);
+      const screen = await this.readPickerScreen(driver, server, pane.paneId as PaneHandle, workerType);
       screens.push({ pane, kind: screen.kind, reading: screen.kind === 'picker' ? readQuestionPicker(screen.text) : null });
     }
-    return { screens };
+    return { screens, complete: panes.length === all.length };
   }
 
   /**
@@ -198,17 +212,22 @@ export class WindowInputService {
     return window && server ? { window, server } : 'window_not_found';
   }
 
-  /** The pane's screen read as an AskUserQuestion picker would be: `picker` (with the text), `not_picker` (certainly something else, or a bare shell), or `unreadable`. */
-  private async readPickerScreen(driver: IMuxClient, server: ServerConfig, window: Window, handle: PaneHandle): Promise<{ kind: 'picker'; text: string } | { kind: 'not_picker' | 'unreadable' }> {
+  /** The pane's screen read as an AskUserQuestion picker would be: `picker` (with the text), `shell` (its foreground command is a bare shell), `not_picker` (certainly something else), or `unreadable`. */
+  private async readPickerScreen(driver: IMuxClient, server: ServerConfig, handle: PaneHandle, workerType: () => Promise<string | null>): Promise<{ kind: 'picker'; text: string } | { kind: 'shell' | 'not_picker' | 'unreadable' }> {
     const foreground = await driver.paneCommandByHandle(server, handle);
-    if (foreground && isBareShellCommand(foreground)) return { kind: 'not_picker' };
-    const workerType = window.workerType ?? await this.detectWorkerType(driver, server, window);
-    if (!this.mayShowClaudePicker(workerType, foreground)) return { kind: 'unreadable' };
+    if (foreground && isBareShellCommand(foreground)) return { kind: 'shell' };
+    if (!this.mayShowClaudePicker(await workerType(), foreground)) return { kind: 'unreadable' };
     const screen = await driver.captureScreen(server, handle, SCREEN_CAPTURE_LINES);
     if (screen.code !== 0) return { kind: 'unreadable' };
     const verdict = classifyQuestionScreen(screen.stdout);
     if (verdict === 'picker') return { kind: 'picker', text: screen.stdout };
     return { kind: verdict === 'not_picker' ? 'not_picker' : 'unreadable' };
+  }
+
+  /** The window's worker type: the window's own, else detected from its processes. Decided at most once per call of the function returned. */
+  private lazyWorkerType(driver: IMuxClient, server: ServerConfig, window: Window): () => Promise<string | null> {
+    let detected: Promise<string | null> | undefined;
+    return async () => window.workerType ?? (await (detected ??= this.detectWorkerType(driver, server, window)));
   }
 
   /** The pane can be read as Claude's: its worker type says so, or the type is unknown while the foreground command is too (the question itself came from Claude's hook). */

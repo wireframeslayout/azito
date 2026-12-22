@@ -594,17 +594,18 @@ describe('WindowInputService.findQuestionPicker', () => {
 
 describe('WindowInputService.probeQuestionScreen', () => {
   const PICKER = fs.readFileSync(path.resolve(__dirname, '../../../../shared/src/__fixtures__/claude-2.1.263/blocked-ask-80x24.txt'), 'utf8');
-  const probe = (opts: Parameters<typeof buildDeps>[0] = {}, content = FIXTURE_COLOR_QUESTION) => {
+  const probe = (opts: Parameters<typeof buildDeps>[0] = {}, content = FIXTURE_COLOR_QUESTION, paneIndex: number | null = null, transport = transportStub) => {
     const { windowRepo, muxDriverRegistry, serverRepo } = buildDeps(opts);
-    return new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub).probeQuestionScreen(42, content);
+    return new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transport).probeQuestionScreen(42, content, paneIndex);
   };
+  const panes = (count: number) => async () => Array.from({ length: count }, (_, index) => buildPane({ paneId: `%${index + 1}`, paneIndex: index }));
 
   it('is shown when a pane shows the picker of that question', async () => {
     expect(await probe({ screen: PICKER })).toBe('shown');
   });
 
-  it('is gone only when every pane certainly shows no picker (a bare shell, the agent idle)', async () => {
-    expect(await probe({ foreground: 'bash', screen: PICKER })).toBe('gone');
+  it('is ended when every pane is a bare shell, and gone when the panes certainly show no picker but are not all shells', async () => {
+    expect(await probe({ foreground: 'bash', screen: PICKER })).toBe('ended');
     expect(await probe({ screen: CLAUDE_SCREEN })).toBe('gone');
   });
 
@@ -618,6 +619,22 @@ describe('WindowInputService.probeQuestionScreen', () => {
   it('is unknown when one pane is a shell and another cannot be told, and for a window with no panes', async () => {
     expect(await probe({ screen: PICKER.replace('3.\x1b[39m', '4.\x1b[39m'), listAllPanes: async () => [buildPane(), buildPane({ paneId: '%2', paneIndex: 1 })] })).toBe('unknown');
     expect(await probe({ listAllPanes: async () => [] })).toBe('unknown');
+  });
+
+  it('is never gone or ended when some panes were not looked at (a ninth pane may hold the picker), and finds a picker in the question\'s own pane first', async () => {
+    expect(await probe({ foreground: 'bash', listAllPanes: panes(9) })).toBe('unknown');
+    expect(await probe({ screen: CLAUDE_SCREEN, listAllPanes: panes(9) })).toBe('unknown');
+    const { windowRepo, muxDriverRegistry, serverRepo } = buildDeps({ listAllPanes: panes(9) });
+    const driver = muxDriverRegistry.resolve({} as ServerConfig);
+    driver.captureScreen = async (_server, handle) => ({ code: 0, stderr: '', stdout: handle === '%9' ? PICKER : CLAUDE_SCREEN });
+    expect(await new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub).probeQuestionScreen(42, FIXTURE_COLOR_QUESTION, 8)).toBe('shown');
+  });
+
+  it('decides the worker type once for the whole look, not once per pane', async () => {
+    const listProcesses = vi.fn(async () => []);
+    const transport = { getTransport: () => ({ listProcesses }) } as unknown as typeof transportStub;
+    expect(await probe({ foreground: null, screen: PICKER, listAllPanes: panes(3), findById: () => buildWindow({ workerType: null }) }, OTHER_QUESTION, null, transport)).toBe('unknown');
+    expect(listProcesses).toHaveBeenCalledTimes(1);
   });
 
   it('reports a window that does not exist', async () => {

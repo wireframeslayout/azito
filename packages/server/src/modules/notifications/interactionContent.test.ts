@@ -49,8 +49,9 @@ describe('digitKeyBlocker: a question the screen could never be checked against'
 });
 
 describe('screenMatchText', () => {
-  it('removes every whitespace run (a wrap point, indentation, full-width space) and keeps every other character', () => {
-    expect(screenMatchText('  a b\n c\u3000d ')).toBe('abcd');
-    expect(screenMatchText('👍 *x* `y` …')).toBe('👍*x*`y`…');
+  it('trims and makes every whitespace run (a line break, a full-width space) one space, keeping where it is and every other character', () => {
+    expect(screenMatchText('  a b\n c\u3000d ')).toBe('a b c d');
+    expect(screenMatchText('/ab')).not.toBe(screenMatchText('/a b'));
+    expect(screenMatchText('👍 *x* `y` …')).toBe('👍 *x* `y` …');
   });
 });

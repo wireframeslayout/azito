@@ -39,13 +39,13 @@ function read(screen: string): PickerReading {
 }
 
 describe('readQuestionPicker on real screens', () => {
-  it('reads the 80x24 fixture: question, three options with their descriptions, and drops the two items Claude Code adds', () => {
+  it('reads the 80x24 fixture: the question, three labels with their descriptions kept apart, and drops the two items Claude Code adds', () => {
     expect(read(fixture('blocked-ask-80x24.txt'))).toEqual({
       question: 'あなたの好きな色はどれですか？',
       options: [
-        { number: 1, text: '赤 情熱的で暖かい色' },
-        { number: 2, text: '青 落ち着いた涼しげな色' },
-        { number: 3, text: '緑 自然を感じる穏やかな色' },
+        { number: 1, label: '赤', description: '情熱的で暖かい色' },
+        { number: 2, label: '青', description: '落ち着いた涼しげな色' },
+        { number: 3, label: '緑', description: '自然を感じる穏やかな色' },
       ],
     });
   });
@@ -53,7 +53,7 @@ describe('readQuestionPicker on real screens', () => {
   it('reads the 120x50 fixture whose scrollback holds earlier prompts, answers and a declined question', () => {
     const reading = read(fixture('blocked-ask-120x50.txt'));
     expect(reading.question).toBe('あなたの好きな季節はどれですか？');
-    expect(reading.options.map((option) => option.text)).toEqual(['春 桜や新緑の季節', '夏 海や祭りの季節', '秋 紅葉や実りの季節']);
+    expect(reading.options.map((option) => [option.label, option.description])).toEqual([['春', '桜や新緑の季節'], ['夏', '海や祭りの季節'], ['秋', '紅葉や実りの季節']]);
   });
 
   it('matches the held question by its labels and descriptions, and not by labels alone when the screen shows a description the held option lacks', () => {
@@ -64,7 +64,7 @@ describe('readQuestionPicker on real screens', () => {
     expect(pickerShowsQuestion(reading, content('あなたの好きな色はどれですか？', ['赤', '青', '緑']))).toBe(false);
   });
 
-  it('does not match when a description differs, an option is another, or the question is another', () => {
+  it('does not match when a description is missing from the held option, differs, an option is another, or the question is another', () => {
     const reading = read(fixture('blocked-ask-80x24.txt'));
     expect(pickerShowsQuestion(reading, content('あなたの好きな色はどれですか？', [{ label: '赤', description: '別の説明' }, { label: '青', description: '落ち着いた涼しげな色' }, { label: '緑', description: '自然を感じる穏やかな色' }]))).toBe(false);
     expect(pickerShowsQuestion(reading, content('あなたの好きな色はどれですか？', [{ label: '赤', description: '情熱的で暖かい色' }, { label: '青', description: '落ち着いた涼しげな色' }, { label: '黄', description: '自然を感じる穏やかな色' }]))).toBe(false);
@@ -79,11 +79,32 @@ describe('readQuestionPicker on real screens', () => {
 describe('readQuestionPicker shapes', () => {
   const colors = { options: [['Red'], ['Blue']] };
 
-  it('joins a wrapped question and a wrapped label, and tells the description apart only by joining it', () => {
-    const screen = pickerScreen(['データの保存先をどのように決め', 'るか、方針を教えてください。'], { options: [['既存のデータベースに保存す', 'るテーブルを追加する'], ['新しいファイルとして保存する']] });
-    const reading = read(screen);
-    expect(reading.question).toBe('データの保存先をどのように決め るか、方針を教えてください。');
-    expect(pickerShowsQuestion(reading, content('データの保存先をどのように決めるか、方針を教えてください。', ['既存のデータベースに保存するテーブルを追加する', '新しいファイルとして保存する']))).toBe(true);
+  const WIDE_LINE = '日'.repeat(30); // 60 columns: as wide as the rule
+  const WORDS = 'alpha beta gamma delta epsilon zeta eta theta iota kappa'; // 55 columns, a cut between words
+
+  it('joins a question wrapped between words with a space, and one wrapped inside a run of wide characters with nothing', () => {
+    const wide = read(pickerScreen([WIDE_LINE, '日本語です。'], { options: [['はい'], ['いいえ']] }));
+    expect(wide.question).toBe(`${WIDE_LINE}日本語です。`);
+    expect(pickerShowsQuestion(wide, content(`${WIDE_LINE}日本語です。`, ['はい', 'いいえ']))).toBe(true);
+    expect(pickerShowsQuestion(wide, content(`${WIDE_LINE} 日本語です。`, ['はい', 'いいえ']))).toBe(false);
+    const words = read(pickerScreen([WORDS, 'lambda mu'], { options: [['Yes'], ['No']] }));
+    expect(pickerShowsQuestion(words, content(`${WORDS} lambda mu`, ['Yes', 'No']))).toBe(true);
+    expect(pickerShowsQuestion(words, content(`${WORDS}lambda mu`, ['Yes', 'No']))).toBe(false);
+  });
+
+  it('is not readable when a line runs to the edge inside a word of narrow characters (a cut and a break between words look the same)', () => {
+    expect(readQuestionPicker(pickerScreen(['x'.repeat(60), 'tail'], { options: [['Yes'], ['No']] }))).toBeNull();
+    expect(readQuestionPicker(pickerScreen(['Which?'], { options: [['Yes', 'y'.repeat(54), 'more'], ['No']] }))).toBeNull();
+  });
+
+  it('keeps a label and its description apart by the row they are drawn on, and joins a wrapped description', () => {
+    const reading = read(pickerScreen(['Which?'], { options: [['Short', 'first part of the text', 'second part'], ['Other']] }));
+    expect(reading.options).toEqual([{ number: 1, label: 'Short', description: 'first part of the text second part' }, { number: 2, label: 'Other', description: null }]);
+  });
+
+  it('is not readable when a label might have wrapped onto the next line (the indent is the same as a description\'s)', () => {
+    expect(readQuestionPicker(pickerScreen(['Which?'], { options: [['日'.repeat(28), '本'], ['No']] }))).toBeNull();
+    expect(readQuestionPicker(pickerScreen(['Which?'], { options: [['word '.repeat(11).trim(), 'tail'], ['No']] }))).toBeNull();
   });
 
   it('reads the items added after the options in every form Claude Code might draw them', () => {
@@ -92,7 +113,7 @@ describe('readQuestionPicker shapes', () => {
 
   it('strips ANSI colors and the cursor mark on any row', () => {
     const screen = pickerScreen(['Which?'], colors).replace('❯ 1. Red', '  1. \x1b[38;5;153mRed\x1b[39m').replace('  2. Blue', '❯ 2. Blue');
-    expect(read(screen).options.map((option) => option.text)).toEqual(['Red', 'Blue']);
+    expect(read(screen).options.map((option) => option.label)).toEqual(['Red', 'Blue']);
   });
 
   it('keeps a numbered line inside the question text out of the options', () => {
@@ -198,24 +219,44 @@ describe('pickerShowsQuestion does not take another question for the held one (t
   });
 });
 
-describe('pickerShowsQuestion when the screen cuts the question short', () => {
-  const LONG = 'Which strategy should the importer use for the large files, given the memory limit and the deadline?';
-  const shownAs = (text: string): PickerReading => read(pickerScreen([text], { options: [['Stream'], ['Batch']] }));
+describe('pickerShowsQuestion keeps whitespace and the label / description line (the review examples)', () => {
+  const yesNo = [['Yes'], ['No']];
 
-  it('matches the start of the question once it is 40 characters or 80% of it', () => {
-    expect(pickerShowsQuestion(shownAs(`${LONG.slice(0, 60)}…`), content(LONG, ['Stream', 'Batch']))).toBe(true);
-    const shortQuestion = 'Which mode should the importer use now?';
-    expect(pickerShowsQuestion(shownAs(`${shortQuestion.slice(0, 33)}…`), content(shortQuestion, ['Stream', 'Batch']))).toBe(true);
+  it('whitespace inside a label is part of it: /ab and /a b are different options', () => {
+    const reading = read(pickerScreen(['Choose path'], { options: [['/a b'], ['/ab']] }));
+    expect(pickerShowsQuestion(reading, content('Choose path', ['/ab', '/a b']))).toBe(false);
+    expect(pickerShowsQuestion(reading, content('Choose path', ['/a b', '/ab']))).toBe(true);
+    expect(pickerShowsQuestion(read(pickerScreen(['Choose  the\u3000path '], { options: yesNo })), content('Choose the path', ['Yes', 'No']))).toBe(true);
   });
 
-  it('does not match a short stub, a start that differs, or a cut question that is not the start of the held one', () => {
-    expect(pickerShowsQuestion(shownAs(`${LONG.slice(0, 15)}…`), content(LONG, ['Stream', 'Batch']))).toBe(false);
-    expect(pickerShowsQuestion(shownAs(`${LONG.slice(0, 50).replace('strategy', 'method  ')}…`), content(LONG, ['Stream', 'Batch']))).toBe(false);
-    expect(pickerShowsQuestion(shownAs(`${LONG.slice(10, 70)}…`), content(LONG, ['Stream', 'Batch']))).toBe(false);
-    expect(pickerShowsQuestion(shownAs('…'), content(LONG, ['Stream', 'Batch']))).toBe(false);
+  it('a label cut from its description is another option: Delete + backups is not Delete backups', () => {
+    const reading = read(pickerScreen(['Which action?'], { options: [['Delete', 'backups'], ['Keep']] }));
+    expect(pickerShowsQuestion(reading, content('Which action?', ['Delete backups', 'Keep']))).toBe(false);
+    expect(pickerShowsQuestion(reading, content('Which action?', [{ label: 'Delete', description: 'backups' }, 'Keep']))).toBe(true);
   });
 
-  it('does not match a text with no ellipsis that is only a prefix', () => {
-    expect(pickerShowsQuestion(shownAs(LONG.slice(0, 80)), content(LONG, ['Stream', 'Batch']))).toBe(false);
+  it('a description the held option has must be on screen, and one the held option lacks must not be', () => {
+    expect(pickerShowsQuestion(read(pickerScreen(['Proceed?'], { options: yesNo })), content('Proceed?', [{ label: 'Yes', description: 'Only staging' }, 'No']))).toBe(false);
+    expect(pickerShowsQuestion(read(pickerScreen(['Proceed?'], { options: [['Yes', 'Only staging'], ['No']] })), content('Proceed?', ['Yes', 'No']))).toBe(false);
+  });
+
+  it('a question that ends in an ellipsis is its own text: no cut-short reading, however much of the held question it starts', () => {
+    const long = 'Should we delete the archived database backups for staging or production?';
+    expect(pickerShowsQuestion(read(pickerScreen(['Deploy to production…'], { options: yesNo })), content('Deploy to production?', ['Yes', 'No']))).toBe(false);
+    expect(pickerShowsQuestion(read(pickerScreen(['Deploy to production...'], { options: yesNo })), content('Deploy to production?', ['Yes', 'No']))).toBe(false);
+    expect(pickerShowsQuestion(read(pickerScreen([`${long.slice(0, 55)}…`], { options: yesNo })), content(long, ['Yes', 'No']))).toBe(false);
+    expect(pickerShowsQuestion(read(pickerScreen([long.slice(0, 50)], { options: yesNo })), content(long, ['Yes', 'No']))).toBe(false);
+    expect(pickerShowsQuestion(read(pickerScreen([`${long.slice(0, 55)}…`], { options: yesNo })), content(`${long.slice(0, 55)}…`, ['Yes', 'No']))).toBe(true);
+  });
+
+  it('is not readable when the question text holds a rule and a header mark (the range cannot be fixed)', () => {
+    const screen = [RULE, ' ☐ h', '', 'Old question?', RULE, ' ☐ Fake', 'Different?', '', '❯ 1. Yes', '  2. No', '  3. Type something.', RULE, '  4. Chat about this', '', HINT].join('\n');
+    expect(readQuestionPicker(screen)).toBeNull();
+    expect(readQuestionPicker([RULE, ' ☐ h', '', ' ☐ Fake', 'Different?', '', '❯ 1. Yes', '  2. No', RULE, HINT].join('\n'))).toBeNull();
+  });
+
+  it('is not readable with a repeated option number inside the options', () => {
+    expect(readQuestionPicker([RULE, ' ☐ h', '', 'Pick?', '', '❯ 1. Original', '  1. Red', '  2. Blue', RULE, HINT].join('\n'))).toBeNull();
   });
 });
+

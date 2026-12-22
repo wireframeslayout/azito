@@ -52,10 +52,11 @@
         "multi_select": "A multiple-choice question cannot be answered from the chat. Answer it in the terminal.",
         "preview": "A question with previews cannot be answered from the chat. Answer it in the terminal.",
         "option_count": "A question with this many options cannot be answered from the chat. Answer it in the terminal.",
-        "unmatchable": "The question text or an option has no characters to check against the terminal screen, so it cannot be answered from the chat. Answer it in the terminal.",
+        "unmatchable": "The question text or an option is only whitespace, which cannot be checked against the terminal screen, so it cannot be answered from the chat. Answer it in the terminal.",
         "not_ask_user_question": "This kind of question cannot be answered from the chat. Answer it in the terminal.",
         "unidentified": "This question reached the hub without an ID (an older hook), so it cannot be answered from the chat for now. Answer it in the terminal. If the conversation record confirms it is the same question (windows with one pane only), it may become answerable after a moment. Reinstalling the harness enables answering from the chat reliably.",
-        "pane_unknown": "The pane that asked this question could not be determined, so it cannot be answered from the chat. Answer it in the terminal."
+        "pane_unknown": "The pane that asked this question could not be determined, so it cannot be answered from the chat. Answer it in the terminal.",
+        "picker_unseen": "The question's picker has not been seen on the terminal screen, so it cannot be answered from the chat for now. Answer it in the terminal. If the picker appears, answering from the chat becomes available again."
       },
       "sendButton": "Send",
       "sendButtonSent": "Sent",
