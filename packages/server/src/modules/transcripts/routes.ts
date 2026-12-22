@@ -9,9 +9,9 @@ import type { TranscriptPaneService } from './TranscriptPaneService';
 import type { WindowSessionResolver } from './WindowSessionResolver';
 import type { AnswerKey, WindowInputService, WindowSignalResult } from './WindowInputService';
 import type { IWindowRepository, Window } from '../windows/Window';
-import type { InteractionMonitor } from '../notifications/InteractionMonitor';
+import type { InteractionMonitor, TranscriptMark } from '../notifications/InteractionMonitor';
 import type { DigitKeyBlocker, InteractionContentIssue, InteractionQuestion } from '../notifications/interactionContent';
-import type { ReadSessionBeforeResult, ReadSessionResult, TranscriptEntry } from './sources/TranscriptSource';
+import type { ReadSessionBeforeResult, ReadSessionResult } from './sources/TranscriptSource';
 import { getAgentTranscriptProfile, type InterruptKey } from './sources/profiles';
 import { sessionIdSchema, subagentIdSchema } from './sources/agentTranscriptProtocol';
 import { ParentSessionCache } from './ParentSessionCache';
@@ -100,19 +100,9 @@ function toReadBeforeResponse(result: ReadSessionBeforeResult): ReadSessionBefor
   return { entries: result.entries, prevOffset: result.prevOffset, hasOlder: result.hasOlder };
 }
 
-/**
- * `entries` を末尾から走査し、timestamp を持つ最初のエントリの epoch ms を返す。timestamp なしの
- * エントリ（null）や不正な日時文字列は「新着の証拠なし」として無視し、次(=より古い方)を見る —
- * 欠落を新着とみなさない。全件 timestamp なしなら undefined。
- */
-function findLastEntryTimestampMs(entries: TranscriptEntry[]): number | undefined {
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const raw = entries[i].timestamp;
-    if (!raw) continue;
-    const parsed = Date.parse(raw);
-    if (!Number.isNaN(parsed)) return parsed;
-  }
-  return undefined;
+/** 質問を最初に見たときの位置から、同じ会話の記録が先へ進んだか（回答の tool_result など、質問のあとの行が増えた）。別の会話（セッション）の位置とは比べない。 */
+function transcriptAdvancedPast(mark: TranscriptMark, sessionId: string, nextOffset: number): boolean {
+  return mark.sessionId === sessionId && nextOffset > mark.offset;
 }
 
 /**
@@ -122,11 +112,10 @@ function findLastEntryTimestampMs(entries: TranscriptEntry[]): number | undefine
  * windowId（任意）が渡された場合のみ `pendingInteraction` を応答に含める（Phase B
  * リアルタイム未回答検出）。
  *
- * clear 判定（Bug 2 修正）: offset 指定の有無に関わらず、応答に含まれる最後の timestamp 付きエントリが
- * pending シグナルの openedAt より新しければ authoritative に clear する — 「トランスクリプトへの
- * 新着到達」が close 条件の一つ（InteractionMonitor のクラスコメント参照）。offset 省略の初回読み込み
- * （全履歴）でも、既に回答済みの古い pending シグナルが残っているケースを拾えるようにするため、offset
- * の有無では判定を分岐しない。
+ * clear 判定: 質問を最初に見た時点の会話の記録の位置（`nextOffset`）より先へ記録が進んだら authoritative に clear する —
+ * 「トランスクリプトへの新着到達」が close 条件の一つ（InteractionMonitor のクラスコメント参照）。エントリの時刻はエージェントの
+ * ホストの時計、`openedAt` はハブの時計なので比べない（ずれると質問自身の行で閉じる・回答しても閉じない）。位置は offset の
+ * 有無によらず同じ `nextOffset` で、基準が無い（最初の 1 回の読み取り）ときはその位置を基準に覚えるだけで閉じない。
  *
  * pendingInteraction 判定（Bug 1 修正）: Notification hook の 'open' シグナルは通常アイドル後にも
  * 発火するノイズを含むため、`InteractionMonitor.getPendingSnapshot()` の有無だけでは「本当に応答待ちか」を判別
@@ -180,14 +169,17 @@ async function handleReadSession(
   }
 
   // 1 回の取得にまとめる: 以降の判定はこの時点の状態だけを見る（途中で別の質問へ入れ替わっても内容と世代が食い違わない）。
+  // 閉じる条件は「質問が最初に見えた時点の会話の記録の位置（nextOffset）より先へ進んだ」こと。エントリの時刻
+  // （エージェントのホストの時計）とハブの時計の openedAt は比べない。
   let pending = interactionMonitor.getPendingSnapshot(windowId);
-  if (pending) {
-    const lastEntryMs = findLastEntryTimestampMs(result.entries);
-    if (lastEntryMs !== undefined && lastEntryMs > pending.openedAt) {
-      interactionMonitor.clear(windowId);
-      pending = undefined;
-    }
+  if (pending?.transcriptMark && transcriptAdvancedPast(pending.transcriptMark, sessionId, result.nextOffset)) {
+    interactionMonitor.clear(windowId);
+    pending = undefined;
   }
+
+  // 質問を最初に見た時点の位置を基準として覚える（最初の 1 回だけ）。質問の行は合図より前に書かれているので、これより先の行は
+  // 質問への回答かその後の進行。すでに回答済みの質問を初めて見た場合も、回答の行の後ろが基準になる。
+  if (pending && !pending.transcriptMark) interactionMonitor.recordTranscriptMark(windowId, pending.openedAt, { sessionId, offset: result.nextOffset });
 
   let pendingInteraction = false;
   let pendingQuestion: { questions: InteractionQuestion[]; openedAt: number; answerable: boolean; terminalOnlyReason?: DigitKeyBlocker } | undefined;
@@ -381,7 +373,7 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
     if (screen === 'pane_not_found') return reply.status(404).send({ error: 'Pane not found' });
     if (screen === 'screen_unavailable') return reply.status(503).send({ error: 'question_screen_unreadable' });
     if (screen === 'not_question_screen') {
-      interactionMonitor.claimPendingAnswer(windowId, claim);
+      interactionMonitor.closeIfCurrent(windowId, claim);
       return reply.status(409).send({ error: 'question_screen_gone' });
     }
 

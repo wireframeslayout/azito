@@ -595,10 +595,10 @@ describe('AgentActivityMonitor', () => {
   });
 
   describe('onAgentExitedToShell (the agent died without a Stop hook)', () => {
-    let onExited: ReturnType<typeof vi.fn<(windowId: number) => void>>;
+    let onExited: ReturnType<typeof vi.fn<(windowId: number, observedAt: number) => void>>;
 
     beforeEach(() => {
-      onExited = vi.fn<(windowId: number) => void>();
+      onExited = vi.fn<(windowId: number, observedAt: number) => void>();
       monitor = new AgentActivityMonitor(
         { getRunning } as unknown as ExecuteTaskUseCase,
         windowRepoOf(findAll),
@@ -619,7 +619,22 @@ describe('AgentActivityMonitor', () => {
 
       listSessions.mockResolvedValue(makeSessions('azito', 'agent-1', 3, base, [makePane({ command: 'bash' })]));
       await monitor.tick();
-      expect(onExited).toHaveBeenCalledWith(31);
+      expect(onExited).toHaveBeenCalledWith(31, expect.any(Number));
+    });
+
+    it('stamps the report with the time before the panes were listed, so a question opened while the tick ran is not closed by it', async () => {
+      const base = Math.floor(Date.now() / 1000) - 5;
+      let listedAt = 0;
+      listSessions.mockImplementation(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        listedAt = Date.now();
+        return makeSessions('azito', 'agent-1', 3, base, [makePane({ command: 'bash' })]);
+      });
+      const before = Date.now();
+      await monitor.tick();
+      const observedAt = onExited.mock.calls[0][1];
+      expect(observedAt).toBeGreaterThanOrEqual(before);
+      expect(observedAt).toBeLessThan(listedAt);
     });
 
     it('does not report a window whose server could not be listed', async () => {

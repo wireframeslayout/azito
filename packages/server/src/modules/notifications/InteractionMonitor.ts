@@ -57,8 +57,19 @@ export interface InteractionSignal {
  */
 export type AgentProgressSignal = Pick<InteractionSignal, 'serverName' | 'target' | 'muxPaneRef' | 'occurredAtMs'>;
 
+/** Where in a session's transcript the question was first seen, as the read route's `nextOffset` (the same position the chat polls with). */
+export interface TranscriptMark {
+  sessionId: string;
+  offset: number;
+}
+
 interface PendingState {
+  /** The hub's time (epoch ms) the question opened; kept by a bare signal for the same question, so the chat card stays the same card. */
   openedAt: number;
+  /** The hub's time of the latest signal for this state, a bare one included. `clearUnlessSignaledSince` compares against this. */
+  lastSignalAt: number;
+  /** The transcript position when the question was first seen in the read path; entries past it are the question's answer. Unset until a poll sees it. */
+  transcriptMark?: TranscriptMark;
   /** The hook's time of the signal that opened the question (see `InteractionSignal.occurredAtMs`); a progress signal older than it does not close the question. */
   occurredAtMs?: number;
   /**
@@ -105,6 +116,7 @@ export interface PendingSnapshot {
   content: InteractionContent | undefined;
   contentIssue: InteractionContentIssue | undefined;
   blocker: DigitKeyBlocker | null | undefined;
+  transcriptMark: TranscriptMark | undefined;
 }
 
 /** What `claimPendingAnswer` hands back: the question was taken, and `restore()` gives it back (the key was not sent). */
@@ -137,17 +149,19 @@ function extractPaneIndex(windowSpec: string, windowIndex: number, windowName: s
  * "open" is best-effort (a hook signal naming no known window is dropped; `recordSignal` reports
  * how many windows it matched so the webhook can log the drop). "close" is any of:
  * - the chat answered it (`claimPendingAnswer`)
- * - a transcript entry newer than the signal appeared (the polling read path calls `clear()`;
- *   the answer's tool_result is such an entry — see modules/transcripts/routes.ts)
+ * - the transcript moved past where it stood when the question was first seen (`recordTranscriptMark`; the polling
+ *   read path calls `clear()`; the answer's tool_result is such an entry — see modules/transcripts/routes.ts). A position,
+ *   not a time: the entries carry the agent host's clock, the question the hub's
  * - the agent made progress in the same pane (`releaseOnAgentProgress`: UserPromptSubmit, Stop,
  *   SessionStart hooks), which also covers a question that was cancelled or whose transcript
  *   entry never arrives. A signal that happened (by the hook's own clock) before the question opened does
  *   not close it: hooks post in the background, so it can arrive late
  * - the agent's pane fell back to a bare shell (the agent died without a Stop; `AgentActivityMonitor` notices,
- *   `app/wiring.ts` calls `clear()`)
+ *   `app/wiring.ts` calls `clearUnlessSignaledSince` with the time the look was taken, so a question opened after it stays)
+ * - the pane no longer shows the picker when an answer is sent (`closeIfCurrent`)
  * - the window disappearing from the `windows` table (checked on read, and swept on every open
  *   signal so the map cannot keep windows that no one reads again)
- * - a newer open signal for the same window, which replaces it
+ * - a newer open signal for the same window that names a question, which replaces it (a bare one keeps the question as it was)
  */
 export class InteractionMonitor {
   private pending = new Map<number, PendingState>();
@@ -186,11 +200,16 @@ export class InteractionMonitor {
       // state carries over: one whose window is gone is treated as absent, same as everywhere else.
       // A signal that names the question's content, or why it has none, is about a newer question and
       // replaces both; a bare signal keeps what is known.
-      const previous = this.getValidState(windowId);
+      // A bare signal for the pane that already has a question open is a reminder of that question, so it keeps its
+      // identity (`openedAt`, the transcript mark); a signal that names a question replaces it.
       const namesQuestion = signal.content !== undefined || signal.contentIssue !== undefined;
+      const existing = this.getValidState(windowId);
+      const previous = !namesQuestion && existing?.paneIndex === signal.target.paneIndex ? existing : undefined;
       this.pending.set(windowId, {
-        openedAt: signal.timestamp,
-        occurredAtMs: namesQuestion ? signal.occurredAtMs : previous?.occurredAtMs ?? signal.occurredAtMs,
+        openedAt: previous?.openedAt ?? signal.timestamp,
+        lastSignalAt: signal.timestamp,
+        transcriptMark: previous?.transcriptMark,
+        occurredAtMs: previous?.occurredAtMs ?? signal.occurredAtMs,
         siblingIds: windowIds,
         paneIndex: signal.target.paneIndex,
         content: namesQuestion ? signal.content : previous?.content,
@@ -238,7 +257,41 @@ export class InteractionMonitor {
       content: state.content,
       contentIssue: state.contentIssue,
       blocker: state.content === undefined ? undefined : digitKeyBlocker(state.content),
+      transcriptMark: state.transcriptMark,
     };
+  }
+
+  /**
+   * Remember where the transcript stood when the question `openedAt` was first seen as open. Only the first call for a
+   * question counts, and a call for a question that has been replaced is ignored. The read path closes the question once the
+   * transcript moves past this position (see `handleReadSession`), so no clock of the agent's host is involved.
+   */
+  recordTranscriptMark(windowId: number, openedAt: number, mark: TranscriptMark): void {
+    const state = this.getValidState(windowId);
+    if (state && state.openedAt === openedAt && state.transcriptMark === undefined) state.transcriptMark = mark;
+  }
+
+  /**
+   * Close the question when it was last signalled before `observedAt` (the hub's time at which the caller took the observation
+   * that says the agent is gone). A question that opened, or was reminded of, after the observation is a newer one and stays.
+   * Returns whether it closed.
+   */
+  clearUnlessSignaledSince(windowId: number, observedAt: number): boolean {
+    const state = this.getValidState(windowId);
+    if (!state || state.lastSignalAt >= observedAt) return false;
+    this.clear(windowId);
+    return true;
+  }
+
+  /**
+   * Close the question `claim` names because the pane no longer shows it (nothing was sent). A different question (newer
+   * `openedAt`) or another pane is left alone. Returns whether it closed.
+   */
+  closeIfCurrent(windowId: number, claim: Pick<PendingAnswerClaim, 'openedAt' | 'paneIndex'>): boolean {
+    const state = this.getValidState(windowId);
+    if (!state || state.openedAt !== claim.openedAt || state.paneIndex !== claim.paneIndex) return false;
+    this.clear(windowId);
+    return true;
   }
 
   /**

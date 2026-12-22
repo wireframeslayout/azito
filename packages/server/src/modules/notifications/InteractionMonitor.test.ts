@@ -299,7 +299,26 @@ describe('InteractionMonitor', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0, content }));
       monitor.recordSignal(makeSignal({ timestamp: T0 + 60_000 }));
       expect(monitor.getPendingSnapshot(1)?.content).toEqual(content);
-      expect(monitor.getPendingSnapshot(1)?.openedAt).toBe(T0 + 60_000);
+    });
+
+    it('同じペインの内容つきの質問への content なしシグナルは openedAt を引き継ぐ（カードの世代が変わらない）', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0, content, occurredAtMs: 500 }));
+      monitor.recordSignal(makeSignal({ timestamp: T0 + 60_000, occurredAtMs: 900 }));
+      const snapshot = monitor.getPendingSnapshot(1);
+      expect(snapshot?.openedAt).toBe(T0);
+      expect(monitor.claimPendingAnswer(1, { openedAt: T0, optionNumber: 1, paneIndex: 1 })).not.toBeNull();
+    });
+
+    it('content なしシグナルは、別のペインの質問の openedAt も内容も引き継がない', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0, content }));
+      monitor.recordSignal(makeSignal({ timestamp: T0 + 5, target: { windowId: 1, paneIndex: 2 } }));
+      expect(monitor.getPendingSnapshot(1)).toMatchObject({ openedAt: T0 + 5, content: undefined });
+    });
+
+    it('内容のある別の質問は openedAt ごと置き換える', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0, content }));
+      monitor.recordSignal(makeSignal({ timestamp: T0 + 9, content: { ...content, questions: [{ ...content.questions[0], question: '次は?' }] } }));
+      expect(monitor.getPendingSnapshot(1)).toMatchObject({ openedAt: T0 + 9 });
     });
 
     it('content なしの後に content 付きが来たら内容で更新する', () => {
@@ -344,7 +363,7 @@ describe('InteractionMonitor', () => {
       expect(monitor.getPendingSnapshot(1)?.blocker).toBe('multiple_questions');
     });
 
-    it('getDigitKeyBlocker: 1 問・単一選択・9 個以下・プレビューなしのときだけ true', () => {
+    it('getPendingSnapshot の blocker: 1 問・単一選択・9 個以下・プレビューなしのときだけ true', () => {
       const single = (options: { label: string; hasPreview?: boolean }[], multiSelect = false) => ({ toolName: 'AskUserQuestion', questions: [{ question: 'q', multiSelect, options }] });
       const check = (c: ReturnType<typeof single>) => { monitor.recordSignal(makeSignal({ timestamp: T0, content: c })); return monitor.getPendingSnapshot(1)?.blocker; };
       expect(check(single([{ label: 'a' }]))).toBeNull();
@@ -472,6 +491,71 @@ describe('InteractionMonitor', () => {
       monitor.recordSignal(makeSignal({ timestamp: T0, content }));
       expect(monitor.claimPendingAnswer(1, claimFor(T0))).not.toBeNull();
       expect(monitor.getPendingSnapshot(2) !== undefined).toBe(false);
+    });
+  });
+
+  describe('clearUnlessSignaledSince', () => {
+    it('観測より前に開いた質問は閉じる', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0 }));
+      expect(monitor.clearUnlessSignaledSince(1, T0 + 1)).toBe(true);
+      expect(monitor.getPendingSnapshot(1)).toBeUndefined();
+    });
+
+    it('観測のあとに開いた質問は閉じない', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0 + 5 }));
+      expect(monitor.clearUnlessSignaledSince(1, T0)).toBe(false);
+      expect(monitor.getPendingSnapshot(1)).toBeDefined();
+    });
+
+    it('観測より前に開き、観測のあとに内容なしの合図で念押しされた質問は閉じない（再起動した新しい質問かもしれない）', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0 }));
+      monitor.recordSignal(makeSignal({ timestamp: T0 + 10 }));
+      expect(monitor.clearUnlessSignaledSince(1, T0 + 5)).toBe(false);
+      expect(monitor.getPendingSnapshot(1)?.openedAt).toBe(T0);
+    });
+
+    it('質問が無ければ何もしない', () => {
+      expect(monitor.clearUnlessSignaledSince(1, T0)).toBe(false);
+    });
+  });
+
+  describe('closeIfCurrent', () => {
+    it('その質問・そのペインなら閉じる', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0 }));
+      expect(monitor.closeIfCurrent(1, { openedAt: T0, paneIndex: 1 })).toBe(true);
+      expect(monitor.getPendingSnapshot(1)).toBeUndefined();
+    });
+
+    it('待っている間に別の質問へ替わっていれば閉じない', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0 + 3 }));
+      expect(monitor.closeIfCurrent(1, { openedAt: T0, paneIndex: 1 })).toBe(false);
+      expect(monitor.getPendingSnapshot(1)).toBeDefined();
+    });
+  });
+
+  describe('recordTranscriptMark', () => {
+    const mark = { sessionId: 's1', offset: 10 };
+
+    it('最初の 1 回だけ覚え、質問が替われば忘れる', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0 }));
+      monitor.recordTranscriptMark(1, T0, mark);
+      monitor.recordTranscriptMark(1, T0, { sessionId: 's1', offset: 99 });
+      expect(monitor.getPendingSnapshot(1)?.transcriptMark).toEqual(mark);
+      monitor.recordSignal(makeSignal({ timestamp: T0 + 9, content: { toolName: 'AskUserQuestion', questions: [{ question: 'q', multiSelect: false, options: [{ label: 'a' }] }] } }));
+      expect(monitor.getPendingSnapshot(1)?.transcriptMark).toBeUndefined();
+    });
+
+    it('世代の違う質問の位置は覚えない', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0 }));
+      monitor.recordTranscriptMark(1, T0 - 1, mark);
+      expect(monitor.getPendingSnapshot(1)?.transcriptMark).toBeUndefined();
+    });
+
+    it('内容なしの合図で念押しされても位置を保つ', () => {
+      monitor.recordSignal(makeSignal({ timestamp: T0 }));
+      monitor.recordTranscriptMark(1, T0, mark);
+      monitor.recordSignal(makeSignal({ timestamp: T0 + 60_000 }));
+      expect(monitor.getPendingSnapshot(1)?.transcriptMark).toEqual(mark);
     });
   });
 });

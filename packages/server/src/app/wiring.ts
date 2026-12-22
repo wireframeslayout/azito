@@ -720,8 +720,9 @@ function buildAgentActivityMonitor(
       console.log(`[session-update] window=${windowId} ${(from ?? 'null').slice(0, 8)}→${to.slice(0, 8)} event=${event} server=${serverName} target=${target}`);
     },
     repos.taskRepo,
-    // An agent that dies without a Stop hook leaves its question open; the pane falling back to a shell is what closes it.
-    (windowId) => interactionMonitor.clear(windowId),
+    // An agent that dies without a Stop hook leaves its question open; the pane falling back to a shell is what closes it
+    // (a question that opened after that look was taken is a newer one and stays).
+    (windowId, observedAt) => { interactionMonitor.clearUnlessSignaledSince(windowId, observedAt); },
   );
 }
 
