@@ -68,6 +68,8 @@ function DefaultFileTree({
     const fileIcon = fileIconFor(node.name);
     const isSelected = node.path === selectedPath;
     const isRenaming = pendingRename?.path === node.path;
+    const arriving = upload?.pending.get(node.path);
+    const sending = arriving && !arriving.isDone ? arriving : null;
 
     if (isRenaming) {
       const parentPath = parentOrRoot(pathApi, node.path, rootPath);
@@ -119,7 +121,7 @@ function DefaultFileTree({
             <Icon name={isDir ? (node.expanded ? 'folder-open' : 'files') : fileIcon.icon} size={14} style={{ color: isDir ? 'var(--accent)' : fileIcon.color }} />
           </span>
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', fontFamily: 'var(--font-mono)' }}>{node.name}</span>
-          {upload?.pending.has(node.path) ? <UploadRowState percent={upload.pending.get(node.path)!.percent} /> : !isDir && node.size != null && (
+          {sending ? <UploadRowState percent={sending.percent} /> : !isDir && node.size != null && (
             <span style={{ marginLeft: 'auto', fontSize: 'var(--font-2xs)', color: 'var(--text-dim)', flexShrink: 0 }}>
               {node.size < 1024 ? node.size + 'B' : Math.round(node.size / 1024) + 'KB'}
             </span>

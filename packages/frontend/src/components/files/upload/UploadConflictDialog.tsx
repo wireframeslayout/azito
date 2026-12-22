@@ -5,14 +5,14 @@ import { formatSizeCompact } from '../../../utils/formatSize';
 import { Button, ResponsiveDialog } from '../../ui';
 import { Icon } from '../../ui/Icon';
 import { fileIconFor } from '../fileIconFor';
-import type { ConflictQuestion } from './useFileUpload';
+import type { ConflictQuestion } from './FileUploadProvider';
 
 /** The one question of an upload: what to do with the names already taken. Closing it sends nothing. */
 export function UploadConflictDialog({ question }: { question: ConflictQuestion }) {
   const { t, i18n } = useTranslation('files');
   const mobile = useIsMobile();
   const keepBoth = useRef<HTMLButtonElement>(null);
-  const { items, answer } = question;
+  const { items, answer, origin } = question;
   const describe = (time: number | undefined, size: number | undefined): string => [
     time === undefined ? null : new Intl.DateTimeFormat(i18n.language, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(time),
     size === undefined ? null : formatSizeCompact(size),
@@ -20,6 +20,7 @@ export function UploadConflictDialog({ question }: { question: ConflictQuestion 
 
   return (
     <ResponsiveDialog mobile={mobile} title={t('upload.conflict.title', { count: items.length })} onClose={() => answer(null)} initialFocusRef={keepBoth} maxWidth={480}>
+      <p className="upload-conflict-place">{origin.serverName} · {origin.destination}</p>
       <ul className="upload-conflicts">
         {items.map(({ path, existing, file }) => {
           const { icon, color } = fileIconFor(file.name);
@@ -29,6 +30,7 @@ export function UploadConflictDialog({ question }: { question: ConflictQuestion 
               <div>
                 <div className="upload-conflict-name">{path}</div>
                 <small>{t('upload.conflict.compare', { now: describe(existing.mtimeMs, existing.size) || t(`upload.conflict.kinds.${existing.kind}`), next: describe(file.lastModified, file.size) })}</small>
+                {existing.unverifiable && <small>{t(`upload.reasons.unverifiable_${existing.unverifiable}`)}</small>}
               </div>
             </li>
           );

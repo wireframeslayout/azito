@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { FILE_UPLOAD_LIMIT_MAX_MB, UPLOAD_LIMIT_MIN_MB } from '@azito/shared';
 import { apiWithStatus } from '../../../api/client';
 import FormField from '../../FormField';
 import { Button, FormInput, LoadingState, Notice } from '../../ui';
 
 const MB = 1024 * 1024;
-const MIN_MB = 1;
-const MAX_MB = 1024;
+const MIN_MB = UPLOAD_LIMIT_MIN_MB;
+const MAX_MB = FILE_UPLOAD_LIMIT_MAX_MB;
 
 type Status = 'loading' | 'ready' | 'saving' | 'saved';
 

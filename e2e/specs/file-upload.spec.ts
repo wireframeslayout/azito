@@ -137,3 +137,40 @@ test('offers a sheet with photos on a phone', async ({ app, harness }) => {
   await choose(app, () => app.getByRole('button', { name: '写真・動画をアップロード' }).click(), [file('photo.png', 'png')]);
   await expect(app.getByText('photo.png', { exact: true })).toBeVisible();
 });
+
+/** Holds the hub's answer to the uploads until released. */
+async function holdUploads(app: Page): Promise<() => void> {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await app.route('**/files/upload', async (route) => { await held; await route.continue().catch(() => undefined); });
+  return release;
+}
+
+test('keeps the upload while the search view is shown', async ({ app, harness }) => {
+  const dir = await openFiles(app, harness, 'upload-switch');
+  const release = await holdUploads(app);
+  await choose(app, () => fromAddMenu(app, 'ファイルをアップロード…'), [file('late.txt', 'late')]);
+  await expect(app.getByText(/に送信中/)).toBeVisible();
+  await app.getByRole('button', { name: 'ファイルを検索' }).click();
+  await expect(app.getByText(/に送信中/)).toHaveCount(0);
+  release();
+  await expect(app.getByText('1 件を送りました')).toBeVisible();
+  await arrives(dir, 'late.txt', 'late');
+  await app.getByRole('button', { name: 'ファイルツリー' }).click();
+  await expect(app.getByText('late.txt', { exact: true })).toBeVisible();
+});
+
+test('stops a running upload and sends it again', async ({ app, harness }) => {
+  const dir = await openFiles(app, harness, 'upload-cancel');
+  const release = await holdUploads(app);
+  await choose(app, () => fromAddMenu(app, 'ファイルをアップロード…'), [file('one.txt', 'one'), file('two.txt', 'two')]);
+  await app.getByRole('button', { name: 'アップロードを中止' }).click();
+  const failed = app.getByRole('alert').filter({ hasText: '2 件を送れませんでした' });
+  await expect(failed).toContainText('未送信（中止しました）');
+  expect(fs.readdirSync(dir)).toEqual(['docs']);
+  release();
+  await app.unroute('**/files/upload');
+  await failed.getByRole('button', { name: 'すべてもう一度' }).click();
+  await arrives(dir, 'two.txt', 'two');
+  await expect(failed).toHaveCount(0);
+});

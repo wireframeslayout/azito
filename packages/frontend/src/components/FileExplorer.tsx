@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
 import type { HostPathApi } from '@azito/shared';
 import { useTranslation } from 'react-i18next';
@@ -22,7 +22,8 @@ import DeleteConfirmModal from './files/DeleteConfirmModal';
 import type { FileAddActions } from './files/FileSidebarHeader';
 import { collectStorageDrop } from './storage/storageDrop';
 import { useUploadPickers } from './storage/StorageUploadInputs';
-import { useFileUpload } from './files/upload/useFileUpload';
+import { useFileUploadView } from './files/upload/FileUploadProvider';
+import type { UploadOrigin } from './files/upload/uploadItems';
 import { useTreeDrop } from './files/upload/useTreeDrop';
 import { treeUploadState } from './files/upload/treeUploadState';
 import { FileUploadStatus } from './files/upload/FileUploadStatus';
@@ -71,13 +72,27 @@ function FileExplorerTree({ serverName, rootPath, projectId, onFileSelect, onRef
     },
   });
 
-  const upload = useFileUpload({ serverName, projectId, pathApi, expandDir, syncDirs });
-  const pickers = useUploadPickers((items, destination) => void upload.upload(async () => items, destination));
+  const upload = useFileUploadView({ serverName, rootPath }, { syncDirs, expandDir });
+  /** Everything about where an upload goes, fixed when it is started. */
+  const originOf = useCallback((destination: string): UploadOrigin | null => (
+    projectId === undefined ? null : { serverName, projectId, rootPath, destination, pathApi }
+  ), [serverName, projectId, rootPath, pathApi]);
+  const send = (collect: Parameters<typeof upload.upload>[0], destination: string) => {
+    const origin = originOf(destination);
+    if (origin) void upload.upload(collect, origin);
+  };
+  // The dialog's answer comes later: the origin is taken when the dialog is opened.
+  const picking = useRef<UploadOrigin | null>(null);
+  const inputs = useUploadPickers((items) => { if (picking.current) void upload.upload(async () => items, picking.current); });
+  const pickers = useMemo(() => ({
+    pickFiles: (destination: string, accept?: string) => { picking.current = originOf(destination); inputs.pickFiles(destination, accept); },
+    pickFolder: (destination: string) => { picking.current = originOf(destination); inputs.pickFolder(destination); },
+  }), [originOf, inputs]);
   const drop = useTreeDrop({
     rootPath,
     enabled: projectId !== undefined,
     expandDir,
-    onDrop: (transfer, folder) => void upload.upload(() => collectStorageDrop(transfer), folder),
+    onDrop: (transfer, folder) => send(() => collectStorageDrop(transfer), folder),
   });
 
   useEffect(() => {
@@ -190,7 +205,7 @@ function FileExplorerTree({ serverName, rootPath, projectId, onFileSelect, onRef
         />
       </div>
 
-      <FileUploadStatus batch={upload.batch} failures={upload.failures} onCancel={upload.cancel} onRetry={(again) => void upload.retry(again)} onDismiss={upload.dismissFailures} />
+      <FileUploadStatus viewing={{ serverName, rootPath }} batch={upload.batch} failures={upload.failures} onCancel={upload.cancel} onRetry={(again) => void upload.retry(again)} onDismiss={upload.dismissFailures} />
       {drop.target && drop.target.count > 0 && (
         <div className="tree-drop-hint" style={{ left: drop.target.x + 12, top: drop.target.y + 12 }}>
           <Icon name="upload" size={14} style={{ color: 'var(--accent)' }} />
@@ -198,7 +213,7 @@ function FileExplorerTree({ serverName, rootPath, projectId, onFileSelect, onRef
         </div>
       )}
       {upload.question && <UploadConflictDialog question={upload.question} />}
-      {pickers.inputs}
+      {inputs.inputs}
 
       {contextMenu && <ContextMenu menu={contextMenu} onClose={hideContextMenu} />}
       <DeleteConfirmModal

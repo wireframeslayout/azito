@@ -8,6 +8,7 @@ import { WorkspaceTargetsProvider } from '../hooks/useWorkspaceTargets';
 import { AgentActivityProvider } from '../hooks/useAgentActivity';
 import { NotificationCenterProvider } from '../hooks/useNotificationCenter';
 import { ToastProvider } from '../hooks/useToast';
+import { FileUploadProvider } from './files/upload/FileUploadProvider';
 import { ConfirmProvider } from '../hooks/useConfirm';
 import { HotkeyProvider } from '../hooks/useHotkeys';
 import { LeftBehindProvider } from '../hooks/useLeftBehind';
@@ -35,6 +36,8 @@ export default function Layout() {
   return (
     <TerminalThemeProvider>
     <ToastProvider>
+    {/* Above the panels: an upload goes on when the file panel is closed. */}
+    <FileUploadProvider>
     {/* ConfirmDialog is rendered by ConfirmProvider and shares the same overlay stack. */}
     <HotkeyProvider>
     <ConfirmProvider>
@@ -119,6 +122,7 @@ export default function Layout() {
     </LeftBehindProvider>
     </ConfirmProvider>
     </HotkeyProvider>
+    </FileUploadProvider>
     </ToastProvider>
     </TerminalThemeProvider>
   );

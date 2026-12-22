@@ -594,7 +594,9 @@ packages/
   - `POST /api/servers/:name/files/upload` (multipart, streamed; `/upload/check`, `/upload/directory`; `modules/files/upload/`):
     the file is written in pieces (`IFileOps.writeUploadChunk` → `commitUpload`) to `.azito-upload-*.part` beside its destination,
     on local and agent hosts alike. Limit: `GET/PUT /api/files/upload-settings` (default 100 MB, 1–1024 MB). Each multipart route
-    passes its own `fileSize` limit; the plugin default (50 MB) is not raised
+    passes its own `fileSize` limit; the plugin default (50 MB) is not raised. Staging files are recorded in `upload_staging` and only recorded ones are
+    ever swept. Upload state on screen lives above the panels (`FileUploadProvider`, in `Layout`); an upload keeps the server / root / destination it was started with.
+    Storage uploads go through a temporary file (`storage/receiveStorageUpload.ts`), not memory; its limit is validated to 1–500 MB (`@azito/shared` `uploadLimits`)
   - `PUT /api/servers/:name/files/content` (save; requires `projectId`; optimistic-lock via `baseMtime`/`baseHash`
     unless `force: true`)
   - `POST /api/servers/:name/files` (create file/directory), `DELETE /api/servers/:name/files` (delete),

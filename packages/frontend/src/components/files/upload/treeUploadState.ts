@@ -1,5 +1,5 @@
 import type { HostPathApi } from '@azito/shared';
-import type { PendingUpload } from './useFileUpload';
+import type { PendingUpload } from './uploadBatch';
 import type { TreeDropTarget } from './useTreeDrop';
 
 /** What an upload has to show on the rows of the tree. */

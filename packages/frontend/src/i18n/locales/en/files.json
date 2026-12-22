@@ -220,13 +220,28 @@
       "network": "The connection to the hub was lost",
       "outside": "Nothing is saved outside the working folder",
       "git": "Nothing is saved inside .git",
-      "invalid_name": "This server cannot use that name",
+      "invalid_name": "This server cannot use that name (too long, or shaped like an upload's temporary file)",
       "not_directory": "A file has this name, so the folder cannot be made",
       "not_file": "A folder has this name",
       "not_found": "The destination was not found",
       "unreadable": "The file could not be read",
       "cancelled": "Not sent (stopped)",
-      "failed": "Could not be sent"
+      "failed": "Could not be sent",
+      "unverifiable_too_large": "Too large to check, so it cannot be overwritten. Keep both, or delete it first",
+      "unverifiable_permission": "No permission to read it, so it cannot be overwritten. Keep both, or fix the permission",
+      "unverifiable_timeout": "Checking it took too long, so it cannot be overwritten. Keep both, or delete it first",
+      "unverifiable_failed": "Its content could not be checked, so it cannot be overwritten. Keep both, or delete it first",
+      "restore_failed": "The overwrite failed and the old file could not be put back.",
+      "outcome_unknown": "Could not confirm that the file was put in place. Check the list",
+      "cancelled_late": "Stopped, but the file may already have been put in place. Check the list"
+    },
+    "checking": "Checking the destination",
+    "toast": {
+      "question": "A name is already taken and an upload is waiting. Open the file panel",
+      "failed_one": "{{count}} item was not sent. The file panel says why",
+      "failed_other": "{{count}} items were not sent. The file panel says why",
+      "done_one": "{{count}} file sent",
+      "done_other": "{{count}} files sent"
     }
   }
 }

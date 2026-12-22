@@ -8,6 +8,8 @@ export interface UploadConflict {
   size?: number;
   mtimeMs?: number;
   sha256?: string;
+  /** A file without `sha256`: why it could not be checked, so it cannot be overwritten. */
+  unverifiable?: 'too_large' | 'permission' | 'timeout' | 'failed';
 }
 
 export interface UploadCheck {
