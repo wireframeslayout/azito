@@ -183,10 +183,41 @@ AZITO is optimized for mobile browsers with the following features:
 - **Kanban multi-line titles** -- Task titles on the kanban board wrap to 2 lines instead of truncating to a single line.
 - **PWA support** -- Use "Add to Home Screen" in the browser to use AZITO as a native-like app (HTTPS required).
 
+## Global Search
+
+One palette finds and opens windows, tasks and projects across all projects.
+
+### Opening it
+
+- Key: **Space twice** by default. It does not respond while you are typing in a terminal, an input field or the chat. Space twice also does not open it while a button (or a tab, checkbox, menu item and other controls that Space operates) has focus, which includes right after clicking a button with the mouse; click an empty area first. Ctrl+K and Ctrl+R still work there.
+- Desktop: the "Search" button in the status bar at the bottom of the screen.
+- Phone: "Search" at the top of the workspace's ≡ menu.
+
+### What you can find
+
+| Kind | Matched against |
+|---|---|
+| Window | Display name, `W-123` (also `w123` or the bare number), server name, project name, the linked task's title and `#number` |
+| Task | Title, `#number`, project name, status, source reference |
+| Project | Name |
+
+Items whose own number or name (or the start of the name) is what you typed come first, ahead of the usual order of kinds; a bare number lists the task with that number, then the window. Words separated by spaces must all match. Case and full-width / half-width forms are ignored. With an empty query the palette lists running windows, recently opened tasks and recent projects.
+
+Opening a result from another project switches to that project's workspace first. If the sessions of a server cannot be read, the palette says so and offers a retry; windows are marked "Sleeping" or "Offline" where that applies.
+
+### Keys inside the palette
+
+`Tab` / `Shift+Tab` switches the kind, `↑` `↓` selects, `Enter` opens, `Esc` closes. Closing returns focus to where it was.
+
+### Changing the key
+
+In Settings → Keyboard choose **Space twice / Ctrl+K / Ctrl+R / Disabled** (on macOS ⌘ works in place of Ctrl). With Space twice you can also set the double-press interval (0.2 / 0.3 / 0.5 s). The setting is stored per browser. With Ctrl+K or Ctrl+R the same key also closes the palette.
+
 ## Keyboard Shortcuts
 
 | Shortcut | Action |
 |---|---|
+| `Space` `Space` (configurable) | Open Global Search |
 | `Ctrl+B` | Toggle sidebar visibility |
 
 ## Sidebar Resize

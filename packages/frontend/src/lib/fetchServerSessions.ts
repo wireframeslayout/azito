@@ -74,8 +74,8 @@ function isSessionListing<S>(body: unknown): body is SessionListing<S> {
 }
 
 /** `GET /sessions?detail=1`. Throws when the reply is not a listing (an error body), so callers never read "no windows". */
-export async function fetchSessionListing<S extends Session | ListedSession = Session>(serverName: string): Promise<SessionListing<S>> {
-  const body = await api<unknown>(`/servers/${encodeURIComponent(serverName)}/sessions?detail=1`);
+export async function fetchSessionListing<S extends Session | ListedSession = Session>(serverName: string, options?: RequestInit): Promise<SessionListing<S>> {
+  const body = await api<unknown>(`/servers/${encodeURIComponent(serverName)}/sessions?detail=1`, options);
   if (!isSessionListing<S>(body)) throw new Error(`sessions of ${serverName} unavailable`);
   return body;
 }

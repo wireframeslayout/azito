@@ -1,1 +1,27 @@
-{}
+{
+  "globalSearch": {
+    "title": "検索",
+    "close": "閉じる",
+    "placeholder": "ウィンドウ・タスク・プロジェクトを検索",
+    "categories": "種類",
+    "all": "すべて",
+    "window": "ウィンドウ",
+    "task": "タスク",
+    "project": "プロジェクト",
+    "results": "検索結果",
+    "error": "カタログを取得できませんでした。",
+    "retry": "再取得",
+    "failed": "一部のサーバーに接続できないため、結果が足りない場合があります: {{servers}}",
+    "loading": "読み込み中…",
+    "noResults": "「{{query}}」に一致する結果はありません",
+    "empty": "最近の項目はありません",
+    "more": "ほか {{count}} 件（Tab で絞り込み）",
+    "moreTouch": "ほか {{count}} 件",
+    "count": "{{count}} 件",
+        "sleeping": "スリープ中",
+    "offline": "オフライン",
+    "categoryHint": "種類切替",
+    "selectHint": "選択",
+    "openHint": "開く"
+  }
+}
