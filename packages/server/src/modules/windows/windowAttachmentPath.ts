@@ -1,0 +1,52 @@
+import { randomBytes } from 'node:crypto';
+import type { HostPlatform } from '../../shared/os/hostEnv';
+import { isHostPathContained, pathApiFor } from '../../shared/os/hostPath';
+import { sanitizeFileName } from '../files/routes';
+
+/** Longest stored base name in UTF-8 bytes. A file name is limited to 255 bytes on most filesystems; the time and random prefix take 24. */
+const MAX_NAME_BYTES = 150;
+const WIN32_FORBIDDEN = /[<>:"|?*]/g;
+const WIN32_TRAILING = /[. ]+$/;
+const MAX_EXTENSION_LENGTH = 16;
+
+function byteLength(text: string): number {
+  return Buffer.byteLength(text, 'utf8');
+}
+
+function truncateToBytes(text: string, maxBytes: number): string {
+  let out = '';
+  for (const ch of text) {
+    if (byteLength(out + ch) > maxBytes) break;
+    out += ch;
+  }
+  return out;
+}
+
+/**
+ * The uploaded name as it may be part of a stored file name on `platform`: no separator, control character or leading dot
+ * (`sanitizeFileName`), none of the characters a Windows host refuses (`:` is an alternate data stream there), no trailing dot or
+ * space on Windows, and short enough for a file name (the extension is kept).
+ */
+export function attachmentDisplayName(raw: string, platform: HostPlatform): string {
+  let name = sanitizeFileName(raw);
+  if (platform === 'win32') name = name.replace(WIN32_FORBIDDEN, '_').replace(WIN32_TRAILING, '') || 'file';
+  if (byteLength(name) <= MAX_NAME_BYTES) return name;
+  const dot = name.lastIndexOf('.');
+  const extension = dot > 0 && name.length - dot <= MAX_EXTENSION_LENGTH ? name.slice(dot) : '';
+  const stem = extension ? name.slice(0, dot) : name;
+  return truncateToBytes(stem, MAX_NAME_BYTES - byteLength(extension)) + extension;
+}
+
+/**
+ * The path of a new attachment: `<dir>/<time>_<random>_<name>` by the host's own path rules. The result must be a direct child of
+ * `dir` (checked with the host's `relative()`, never a string prefix); anything else throws, so a name can never leave the folder.
+ */
+export function buildAttachmentPath(platform: HostPlatform, dir: string, displayName: string, now: number): string {
+  const api = pathApiFor(platform);
+  const storedName = `${now}_${randomBytes(4).toString('hex')}_${displayName}`;
+  const target = api.join(dir, storedName);
+  if (api.relative(dir, target) !== storedName || !isHostPathContained(platform, { target, allowedRoot: dir })) {
+    throw new Error(`Attachment name ${JSON.stringify(displayName)} would leave the attachment folder`);
+  }
+  return target;
+}

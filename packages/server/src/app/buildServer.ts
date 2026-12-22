@@ -39,6 +39,8 @@ import usageRoutes from '../modules/usage/routes';
 import webhookRoutes from '../modules/notifications/webhooks';
 import agentSignalRoutes from '../modules/tasks/turns/agentSignalRoutes';
 import windowsRoutes from '../modules/windows/routes';
+import windowAttachmentRoutes from '../modules/windows/windowAttachmentRoutes';
+import { WindowAttachmentService } from '../modules/windows/WindowAttachmentService';
 import { AmbiguousWindowKindError, rawTargetProbeOf } from '../modules/tmux/storedWindowKind';
 import { MuxDriverUnavailableError } from '../modules/tmux/MuxCapabilityError';
 import { resolveTerminalTarget, terminalPaneOrdinal } from './resolveTerminalTarget';
@@ -631,6 +633,9 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
         supervisorRegistry.expireResolvedLaunch(launchId);
       });
     },
+  });
+  await app.register(windowAttachmentRoutes, {
+    attachmentService: new WindowAttachmentService(windowRepo, serverRepo, transportFactory, wiring.taskTempFiles),
   });
   await app.register(providersRoutes, { providerRepo: wiring.providerRepo });
   const renderSkillPromptUseCase = new RenderSkillPromptUseCase(
