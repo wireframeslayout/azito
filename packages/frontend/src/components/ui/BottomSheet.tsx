@@ -5,13 +5,12 @@ import { useEffect, useRef, useState } from 'react';
 interface BottomSheetProps {
   open: boolean;
   onClose: () => void;
-  title?: string;
-  /** Accessible name when the content has its own heading instead of `title`. */
-  ariaLabel?: string;
+  /** Accessible name of the dialog; the content shows its own heading. */
+  label: string;
   children: React.ReactNode;
 }
 
-export function BottomSheet({ open, onClose, title, ariaLabel, children }: BottomSheetProps) {
+export function BottomSheet({ open, onClose, label, children }: BottomSheetProps) {
   const ref = useRef<HTMLDivElement>(null);
   const { id, isTop } = useOverlayStack(open, ref);
   useHotkey({ action: 'local:overlay-close', spec: parseKeySpec('Escape'), scope: 'overlay', overlayId: id, handler: onClose }, open);
@@ -44,25 +43,22 @@ export function BottomSheet({ open, onClose, title, ariaLabel, children }: Botto
         ref={ref}
         role="dialog"
         aria-modal="true"
-        aria-label={ariaLabel ?? title}
+        aria-label={label}
         inert={!open}
+        className="floating-surface"
         style={{
           position: 'fixed',
           bottom: 0,
           left: 0,
           right: 0,
-          background: 'rgba(22, 27, 34, 0.92)',
-          backdropFilter: 'blur(16px) saturate(1.3)',
-          WebkitBackdropFilter: 'blur(16px) saturate(1.3)',
+          background: 'var(--bg-elevated)',
           borderRadius: '16px 16px 0 0',
           boxShadow: '0 -8px 32px rgba(0, 0, 0, 0.5)',
           padding: 6,
-          paddingBottom: 'calc(6px + env(safe-area-inset-bottom))',
+          paddingBottom: 'calc(6px + var(--mobile-status-height))',
           zIndex: 130,
-          maxHeight: '70vh',
+          maxHeight: '85vh',
           overflowY: 'auto',
-          border: '1px solid rgba(139, 148, 158, 0.25)',
-          borderBottom: 'none',
           transform: open ? 'translateY(0)' : 'translateY(100%)',
           opacity: open ? 1 : 0,
           visibility: open ? 'visible' : 'hidden',
@@ -70,11 +66,6 @@ export function BottomSheet({ open, onClose, title, ariaLabel, children }: Botto
           transition: 'transform 0.25s ease, opacity 0.2s ease, visibility 0.25s ease',
         }}
       >
-        {title && (
-          <div style={{ fontSize: 'var(--font-2xs)', letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--text-dim)', padding: '6px 10px 4px' }}>
-            {title}
-          </div>
-        )}
         {shouldRender ? children : null}
       </div>
     </>

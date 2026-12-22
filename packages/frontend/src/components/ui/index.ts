@@ -4,7 +4,7 @@ export { FormInput, FormTextarea, FormSelect, baseInputStyle } from './FormInput
 export { ModelSelect } from './ModelSelect';
 export { LoadingState } from './LoadingState';
 export { Spinner } from './Spinner';
-export { EmptyState } from './EmptyState';
+export { CompactState, EmptyState } from './EmptyState';
 export { IconButton } from './IconButton';
 export { FilePickButton } from './FilePickButton';
 export { SegmentedToggle } from './SegmentedToggle';

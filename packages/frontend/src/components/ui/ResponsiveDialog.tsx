@@ -1,7 +1,9 @@
 import { useId } from 'react';
 import type { ReactNode, RefObject } from 'react';
+import { useTranslation } from 'react-i18next';
 import { BottomSheet } from './BottomSheet';
 import { Overlay } from './Overlay';
+import { ToolbarButton } from './ToolbarButton';
 
 interface ResponsiveDialogProps {
   mobile: boolean;
@@ -14,12 +16,16 @@ interface ResponsiveDialogProps {
 
 /** A small dialog: centred on a wide screen, a bottom sheet on a phone. It is open for as long as it is mounted. */
 export function ResponsiveDialog({ mobile, title, onClose, initialFocusRef, maxWidth = 400, children }: ResponsiveDialogProps) {
+  const { t } = useTranslation('common');
   const titleId = useId();
-  const content = <div className="responsive-dialog">
-    <h2 id={titleId} className="responsive-dialog-title">{title}</h2>
+  const content = <div className="responsive-dialog floating-surface">
+    <div className="responsive-dialog-head">
+      <h2 id={titleId} className="responsive-dialog-title">{title}</h2>
+      <ToolbarButton icon="close" label={t('actions.close')} onClick={onClose} />
+    </div>
     {children}
   </div>;
   return mobile
-    ? <BottomSheet open onClose={onClose} ariaLabel={title}>{content}</BottomSheet>
+    ? <BottomSheet open onClose={onClose} label={title}>{content}</BottomSheet>
     : <Overlay open onClose={onClose} labelledBy={titleId} initialFocusRef={initialFocusRef} maxWidth={maxWidth}>{content}</Overlay>;
 }

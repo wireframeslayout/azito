@@ -119,7 +119,7 @@ export default function ContextMenu({ menu, onClose }: { menu: ContextMenuState;
   }
 
   return (
-    <div ref={ref} role="menu" aria-label={menu.label} tabIndex={-1} className="context-menu"
+    <div ref={ref} role="menu" aria-label={menu.label} tabIndex={-1} className="context-menu floating-surface"
       onKeyDown={handleKeyDown} onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); }}
       style={{ top: menu.y, left: menu.x }}>
       <div className="context-menu-items" role="none">
