@@ -15,4 +15,16 @@ describe('binding storage', () => {
     expect(formatKeySpec(loadBindings()['search.open']!)).toBe('Ctrl+K');
   });
   it('reports inaccessible storage', () => { vi.stubGlobal('localStorage', { setItem: () => { throw Error('denied'); } }); vi.spyOn(console, 'warn').mockImplementation(() => {}); expect(saveChordMs(300)).toBe(false); vi.restoreAllMocks(); });
+  it.each([
+    'null', '[]', '"Ctrl+K"',
+    '{"search.open":"Ctrl+K"}', '{"search.open":{}}', '{"search.open":{"text":"Banana"}}',
+    '{"search.open":{"text":"Ctrl+K","extra":1}}', '{"search.open":{"text":"Ctrl+K","windowMs":-1}}', '{"search.open":{"text":"Ctrl+K","windowMs":"1"}}',
+  ])('restores the default for the stored value %s', (raw) => {
+    const s = storage(); s.setItem('azito-hotkeys', raw); vi.stubGlobal('localStorage', s); vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(formatKeySpec(loadBindings()['search.open']!)).toBe('Space Space'); vi.restoreAllMocks();
+  });
+  it.each(['250', '"300"', 'null', '{'])('restores the default interval for the stored value %s', (raw) => {
+    const s = storage(); s.setItem('azito-hotkeys-chord-ms', raw); vi.stubGlobal('localStorage', s); vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(loadChordMs()).toBe(300); vi.restoreAllMocks();
+  });
 });
