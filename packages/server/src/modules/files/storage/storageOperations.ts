@@ -28,7 +28,7 @@ export class StorageOperations {
   }
   private async exists(prefix: string): Promise<boolean> {
     const page = await this.s3.send(new ListObjectsV2Command({ Bucket: this.bucket, Prefix: this.key(prefix), MaxKeys: 1 }));
-    return (page.Contents ?? []).length > 0;
+    return (page.Contents ?? []).length > 0 || (await this.head(this.key(prefix))) !== null;
   }
   private async scan(prefix: string, max?: number): Promise<string[]> {
     const keys: string[] = [];
@@ -41,6 +41,24 @@ export class StorageOperations {
       if (page.IsTruncated && !token) throw new Error('Missing continuation token');
     } while (token);
     return keys;
+  }
+  /** Folder marker keys (`<prefix>` and every sub-folder found through CommonPrefixes). S3-compatible stores such as SeaweedFS do not list the marker objects themselves. */
+  private async folderMarkers(prefix: string, max?: number): Promise<string[]> {
+    const markers: string[] = [];
+    const queue = [this.key(prefix)];
+    while (queue.length) {
+      const current = queue.shift()!;
+      markers.push(current);
+      if (max !== undefined && markers.length > max) throw new StorageOperationError(413, 'folder_too_large', 'Folder contains more than 1000 objects');
+      let token: string | undefined;
+      do {
+        const page = await this.s3.send(new ListObjectsV2Command({ Bucket: this.bucket, Prefix: current, Delimiter: '/', ContinuationToken: token }));
+        for (const p of page.CommonPrefixes ?? []) if (p.Prefix) queue.push(p.Prefix);
+        token = page.IsTruncated ? page.NextContinuationToken : undefined;
+        if (page.IsTruncated && !token) throw new Error('Missing continuation token');
+      } while (token);
+    }
+    return markers;
   }
   async listPage(prefix: string, limit: number, cursor?: string) {
     validateStoragePath(prefix, true, true);
@@ -105,7 +123,7 @@ export class StorageOperations {
     const keys: string[] = [];
     for (const path of paths) {
       validateStoragePath(path, path.endsWith('/'));
-      keys.push(...(path.endsWith('/') ? await this.scan(path) : [this.key(path)]));
+      keys.push(...(path.endsWith('/') ? [...await this.scan(path), ...await this.folderMarkers(path)] : [this.key(path)]));
     }
     await this.remove([...new Set(keys)]);
   }
@@ -119,15 +137,19 @@ export class StorageOperations {
     validateStoragePath(destination, true, true);
     const mapping = new Map<string, string>();
     const destinations = new Set<string>();
+    const markerOnly = new Set<string>();
     for (const path of paths) {
       const folder = path.endsWith('/'); validateStoragePath(path, folder);
       if (folder && destination.startsWith(path)) throw new StorageOperationError(400, 'invalid_path', 'Cannot move a folder into itself');
       const leaf = (folder ? path.slice(0, -1) : path).split('/').pop()! + (folder ? '/' : '');
       const target = destination + (rename ? rename + (folder ? '/' : '') : leaf);
       if (folder && await this.exists(target)) throw new StorageOperationError(409, 'exists', 'Destination already exists');
-      const keys = folder ? await this.scan(path, 1000) : [this.key(path)];
-      if (!keys.length || (!folder && !(await this.head(keys[0])))) throw new StorageOperationError(404, 'not_found', 'Source not found');
-      for (const key of keys) {
+      const scanned = folder ? await this.scan(path, 1000) : [this.key(path)];
+      const markers = folder ? await this.folderMarkers(path, 1000) : [];
+      if (folder ? !scanned.length && markers.length === 1 && !(await this.head(markers[0])) : !(await this.head(scanned[0]))) throw new StorageOperationError(404, 'not_found', 'Source not found');
+      const unlisted = markers.filter((marker) => !scanned.includes(marker));
+      for (const marker of unlisted) markerOnly.add(marker);
+      for (const key of [...scanned, ...unlisted]) {
         const dest = this.key(target + key.slice(this.key(path).length));
         if (mapping.has(key) || destinations.has(dest)) throw new StorageOperationError(400, 'duplicate', 'Duplicate selection');
         mapping.set(key, dest); destinations.add(dest);
@@ -138,7 +160,9 @@ export class StorageOperations {
     const copied: string[] = [];
     try {
       for (const [source, dest] of mapping) {
-        await this.s3.send(new CopyObjectCommand({ Bucket: this.bucket, Key: dest, CopySource: copySource(this.bucket, source) })); copied.push(dest);
+        if (markerOnly.has(source)) await this.s3.send(new PutObjectCommand({ Bucket: this.bucket, Key: dest, Body: Buffer.alloc(0) }));
+        else await this.s3.send(new CopyObjectCommand({ Bucket: this.bucket, Key: dest, CopySource: copySource(this.bucket, source) }));
+        copied.push(dest);
       }
     } catch (error) {
       try { await this.remove(copied); } catch { throw new StorageOperationError(502, 'partial_failure', 'Copy failed and destination cleanup partially failed'); }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CopyObjectCommand, DeleteObjectsCommand, HeadObjectCommand, ListObjectsV2Command, type S3Client } from '@aws-sdk/client-s3';
+import { CopyObjectCommand, DeleteObjectsCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, type S3Client } from '@aws-sdk/client-s3';
 import { StorageOperations, validateStoragePath } from './storageOperations';
 
 const bucket = 'bucket';
@@ -98,14 +98,62 @@ describe('storage operations', () => {
     const send = vi.fn(async (command: unknown) => {
       if (command instanceof ListObjectsV2Command) {
         const prefix = command.input.Prefix!;
-        if (command.input.MaxKeys === 1) return { Contents: [] };
+        if (command.input.MaxKeys === 1 || command.input.Delimiter) return { Contents: [] };
         listed.push(prefix);
         return { Contents: Array.from({ length: 600 }, (_, n) => ({ Key: `${prefix}${n}` })) };
       }
+      if (command instanceof HeadObjectCommand) throw Object.assign(new Error('missing'), { name: 'NotFound' });
       throw new Error(`unexpected ${String(command)}`);
     });
     const ops = new StorageOperations({ send } as unknown as S3Client, bucket, 1);
     await expect(ops.moveObjects(['a/', 'b/', 'c/'], 'dest/')).rejects.toMatchObject({ status: 413, code: 'folder_too_large' });
     expect(listed).toEqual(['projects/1/a/', 'projects/1/b/']);
+  });
+
+  // SeaweedFS: marker objects are never listed as Contents; folders only appear as CommonPrefixes.
+  function seaweedFake(markers: string[], files: string[]) {
+    const store = new Set([...markers, ...files]);
+    const send = vi.fn(async (command: unknown) => {
+      if (command instanceof ListObjectsV2Command) {
+        const { Prefix = '', Delimiter } = command.input;
+        const under = [...store].filter((k) => k.startsWith(Prefix) && k !== Prefix);
+        if (!Delimiter) return { Contents: under.filter((k) => !k.endsWith('/')).map((Key) => ({ Key })) };
+        const direct = under.filter((k) => !k.slice(Prefix.length).includes('/')).filter((k) => !k.endsWith('/'));
+        const dirs = new Set(under.map((k) => k.slice(Prefix.length)).filter((r) => r.includes('/')).map((r) => Prefix + r.split('/')[0] + '/'));
+        return { Contents: direct.map((Key) => ({ Key })), CommonPrefixes: [...dirs].map((Prefix) => ({ Prefix })) };
+      }
+      if (command instanceof HeadObjectCommand) { if (store.has(command.input.Key!)) return {}; throw Object.assign(new Error('missing'), { name: 'NotFound' }); }
+      if (command instanceof PutObjectCommand) { store.add(command.input.Key!); return {}; }
+      if (command instanceof CopyObjectCommand) {
+        const src = decodeURIComponent(command.input.CopySource!.replace(/^\/bucket\//, '').split('/').map(decodeURIComponent).join('/'));
+        if (!store.has(src)) throw Object.assign(new Error('nosuchkey'), { name: 'NoSuchKey' });
+        store.add(command.input.Key!); return {};
+      }
+      if (command instanceof DeleteObjectsCommand) { for (const o of command.input.Delete!.Objects!) store.delete(o.Key!); return {}; }
+      throw new Error('unexpected command');
+    });
+    return { store, ops: new StorageOperations({ send } as unknown as S3Client, bucket, 1) };
+  }
+  it('deletes folder markers that the store does not list', async () => {
+    const { store, ops } = seaweedFake(['projects/1/archive/', 'projects/1/archive/sub/', 'projects/1/archive/empty/'], ['projects/1/archive/sub/f']);
+    await ops.deletePaths(['archive/']);
+    expect([...store]).toEqual([]);
+  });
+  it('moves and renames folders including unlisted markers', async () => {
+    const { store, ops } = seaweedFake(['projects/1/a/', 'projects/1/a/empty/'], ['projects/1/a/f']);
+    await ops.moveObjects(['a/'], 'dest/');
+    expect([...store].sort()).toEqual(['projects/1/dest/a/', 'projects/1/dest/a/empty/', 'projects/1/dest/a/f']);
+    await ops.renameFolder('dest/a/', 'b');
+    expect([...store].sort()).toEqual(['projects/1/dest/b/', 'projects/1/dest/b/empty/', 'projects/1/dest/b/f']);
+  });
+  it('moves an empty folder whose marker is not listed', async () => {
+    const { store, ops } = seaweedFake(['projects/1/a/'], []);
+    await ops.moveObjects(['a/'], 'dest/');
+    expect([...store]).toEqual(['projects/1/dest/a/']);
+  });
+  it('reports a failed marker deletion as a partial failure', async () => {
+    const send = vi.fn(async (command: unknown) => command instanceof DeleteObjectsCommand ? { Errors: [{ Key: 'projects/1/a/' }] } : {});
+    const ops = new StorageOperations({ send } as unknown as S3Client, bucket, 1);
+    await expect(ops.deletePaths(['a/'])).rejects.toMatchObject({ status: 502, code: 'partial_failure' });
   });
 });
