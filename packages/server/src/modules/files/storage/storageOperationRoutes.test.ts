@@ -71,7 +71,7 @@ describe('storage operation routes', () => {
     const operations = {
       listPage: vi.fn(async () => ({ prefix: 'a/', folders: [], files: [], nextCursor: null })),
       createFolder: vi.fn(async () => {}), renameFolder: vi.fn(async () => {}), renameFile: vi.fn(async () => {}),
-      moveObjects: vi.fn(async () => {}), deletePaths: vi.fn(async () => {}), statPrefix: vi.fn(async () => ({ count: 2, totalSize: 12 })),
+      moveObjects: vi.fn(async () => {}), deletePaths: vi.fn(async () => {}), statPrefix: vi.fn(async () => ({ count: 2, totalSize: 12, truncated: false })),
     };
     const app = Fastify();
     const opts = {
@@ -96,7 +96,9 @@ describe('storage operation routes', () => {
       expect(operations.moveObjects).toHaveBeenCalledWith(['a/file', 'b/'], 'c/');
       expect((await app.inject({ method: 'POST', url: `${root}/delete`, payload: { keys: ['projects/1/a/file'], prefixes: ['b/'] } })).statusCode).toBe(200);
       expect(operations.deletePaths).toHaveBeenCalledWith(['a/file', 'b/']);
-      expect((await app.inject({ method: 'GET', url: `${root}/stat?prefix=a%2F` })).json()).toEqual({ count: 2, totalSize: 12 });
+      expect((await app.inject({ method: 'GET', url: `${root}/stat?prefix=a%2F` })).json()).toEqual({ count: 2, totalSize: 12, truncated: false });
+      expect((await app.inject({ method: 'GET', url: `${root}/stat?prefix=` })).statusCode).toBe(200);
+      expect(operations.statPrefix).toHaveBeenLastCalledWith('');
       for (const key of ['projects/2/file', 'projects/1/../file', 'projects/1/a//file']) {
         expect((await app.inject({ method: 'POST', url: `${root}/delete`, payload: { keys: [key], prefixes: [] } })).statusCode).toBe(400);
       }

@@ -1,5 +1,10 @@
 import { CopyObjectCommand, DeleteObjectsCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, type S3Client } from '@aws-sdk/client-s3';
 
+/** How many objects `statPrefix` looks at before it stops and answers `truncated`: 10 list requests. */
+export const STAT_OBJECT_LIMIT = 10_000;
+
+export interface StorageStat { count: number; totalSize: number; truncated: boolean }
+
 export class StorageOperationError extends Error {
   constructor(public status: number, public code: string, message: string) { super(message); }
 }
@@ -102,16 +107,21 @@ export class StorageOperations {
     if (!head) throw new StorageOperationError(404, 'not_found', 'File not found');
     await this.s3.send(new CopyObjectCommand({ Bucket: this.bucket, Key: key, CopySource: copySource(this.bucket, key), MetadataDirective: 'REPLACE', Metadata: { ...head.Metadata, 'display-name': encodeURIComponent(name) }, ContentType: head.ContentType }));
   }
-  async statPrefix(path: string): Promise<{ count: number; totalSize: number }> {
-    validateStoragePath(path, true);
-    let token: string | undefined; let count = 0; let totalSize = 0;
+  /** Files under a prefix (`''` = the whole project) and their size. Folder markers are not files. `truncated` means "at least this much". */
+  async statPrefix(path: string): Promise<StorageStat> {
+    validateStoragePath(path, true, true);
+    let token: string | undefined; let seen = 0; let count = 0; let totalSize = 0;
     do {
       const page = await this.s3.send(new ListObjectsV2Command({ Bucket: this.bucket, Prefix: this.key(path), ContinuationToken: token }));
-      for (const object of page.Contents ?? []) { count++; totalSize += object.Size ?? 0; }
+      for (const object of page.Contents ?? []) {
+        seen++;
+        if (object.Key?.endsWith('/')) continue;
+        count++; totalSize += object.Size ?? 0;
+      }
       token = page.IsTruncated ? page.NextContinuationToken : undefined;
       if (page.IsTruncated && !token) throw new Error('Missing continuation token');
-    } while (token);
-    return { count, totalSize };
+    } while (token && seen < STAT_OBJECT_LIMIT);
+    return { count, totalSize, truncated: token !== undefined };
   }
   private async remove(keys: string[]): Promise<void> {
     for (let i = 0; i < keys.length; i += 1000) {

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CopyObjectCommand, DeleteObjectsCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, type S3Client } from '@aws-sdk/client-s3';
-import { StorageOperations, validateStoragePath } from './storageOperations';
+import { STAT_OBJECT_LIMIT, StorageOperations, validateStoragePath } from './storageOperations';
 
 const bucket = 'bucket';
 
@@ -22,11 +22,27 @@ describe('storage operations', () => {
     });
     const ops = new StorageOperations({ send } as unknown as S3Client, bucket, 1);
     expect(await ops.listPage('a/', 200)).toEqual({ prefix: 'a/', folders: [{ name: 'folder', prefix: 'a/folder/' }], files: [{ key: 'projects/1/a/123_file', displayName: '日本語.txt', size: 5, lastModified: '2024-01-01T00:00:00.000Z', etag: 'etag' }], nextCursor: 'next' });
-    expect(await ops.statPrefix('a/')).toEqual({ count: 2, totalSize: 12 });
+    expect(await ops.statPrefix('a/')).toEqual({ count: 2, totalSize: 12, truncated: false });
     await ops.renameFile('a/123_file', '変更.txt');
     const copy = send.mock.calls.map(([command]) => command).find((command) => command instanceof CopyObjectCommand) as CopyObjectCommand;
     expect(copy.input.Metadata?.['display-name']).toBe(encodeURIComponent('変更.txt'));
     expect(copy.input.ContentType).toBe('text/plain');
+  });
+  it('stops counting at the limit and says the result is truncated', async () => {
+    const page = Array.from({ length: 1000 }, (_, i) => ({ Key: `projects/1/${i}`, Size: 1 }));
+    const send = vi.fn(async () => ({ Contents: page, IsTruncated: true, NextContinuationToken: 'more' }));
+    const ops = new StorageOperations({ send } as unknown as S3Client, bucket, 1);
+    expect(await ops.statPrefix('')).toEqual({ count: STAT_OBJECT_LIMIT, totalSize: STAT_OBJECT_LIMIT, truncated: true });
+    expect(send).toHaveBeenCalledTimes(STAT_OBJECT_LIMIT / 1000);
+  });
+  it('is not truncated when the last page ends exactly at the limit, and leaves folder markers out', async () => {
+    let calls = 0;
+    const send = vi.fn(async () => {
+      const last = ++calls === STAT_OBJECT_LIMIT / 1000;
+      return { Contents: Array.from({ length: 1000 }, (_, i) => ({ Key: `projects/1/${i}${i === 0 ? '/' : ''}`, Size: 1 })), IsTruncated: !last, NextContinuationToken: last ? undefined : 'more' };
+    });
+    const ops = new StorageOperations({ send } as unknown as S3Client, bucket, 1);
+    expect(await ops.statPrefix('')).toEqual({ count: STAT_OBJECT_LIMIT - 10, totalSize: STAT_OBJECT_LIMIT - 10, truncated: false });
   });
   it('returns a client error for a rejected cursor', async () => {
     const send = vi.fn(async () => { throw Object.assign(new Error('bad cursor'), { $metadata: { httpStatusCode: 400 } }); });
