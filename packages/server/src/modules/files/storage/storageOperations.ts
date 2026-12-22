@@ -1,4 +1,4 @@
-import { CopyObjectCommand, DeleteObjectsCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, type S3Client } from '@aws-sdk/client-s3';
+import { CopyObjectCommand, DeleteObjectsCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, type PutObjectCommandInput, type S3Client } from '@aws-sdk/client-s3';
 
 /** How many objects `statPrefix` looks at before it stops and answers `truncated`: 10 list requests. */
 export const STAT_OBJECT_LIMIT = 10_000;
@@ -98,7 +98,7 @@ export class StorageOperations {
   async createFolder(path: string): Promise<void> {
     validateStoragePath(path, true);
     if (await this.exists(path)) throw new StorageOperationError(409, 'exists', 'Folder already exists');
-    await this.s3.send(new PutObjectCommand({ Bucket: this.bucket, Key: this.key(path), Body: Buffer.alloc(0) }));
+    await this.putMarker(this.key(path));
   }
   async renameFile(path: string, name: string): Promise<void> {
     validateStoragePath(path, false); validateStoragePath(name, false);
@@ -131,11 +131,17 @@ export class StorageOperations {
       if (result.Errors?.length) throw new StorageOperationError(502, 'partial_failure', `Storage deletion partially failed (${result.Errors.length} objects)`);
     }
   }
-  /** An empty folder marker is made anew: SeaweedFS lists the marker of an empty folder but cannot copy it (`NoSuchKey`). */
+  private async putMarker(key: string, attributes: Pick<PutObjectCommandInput, 'ContentType' | 'Metadata'> = {}): Promise<void> {
+    await this.s3.send(new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: Buffer.alloc(0), ...attributes }));
+  }
+  /** SeaweedFS lists the marker of an empty folder but cannot copy it (`NoSuchKey`): it is made anew, with the attributes of the old one. */
   private async copy(source: string, dest: string): Promise<void> {
-    const isEmptyMarker = source.endsWith('/') && !(await this.head(source))?.ContentLength;
-    if (isEmptyMarker) await this.s3.send(new PutObjectCommand({ Bucket: this.bucket, Key: dest, Body: Buffer.alloc(0) }));
-    else await this.s3.send(new CopyObjectCommand({ Bucket: this.bucket, Key: dest, CopySource: copySource(this.bucket, source) }));
+    try { await this.s3.send(new CopyObjectCommand({ Bucket: this.bucket, Key: dest, CopySource: copySource(this.bucket, source) })); }
+    catch (error) {
+      const marker = source.endsWith('/') && isMissing(error) ? await this.head(source) : null;
+      if (!marker || marker.ContentLength) throw error;
+      await this.putMarker(dest, { ContentType: marker.ContentType, Metadata: marker.Metadata });
+    }
   }
   async deletePaths(paths: string[]): Promise<void> {
     const keys: string[] = [];
@@ -155,6 +161,7 @@ export class StorageOperations {
     validateStoragePath(destination, true, true);
     const mapping = new Map<string, string>();
     const destinations = new Set<string>();
+    const markerOnly = new Set<string>();
     for (const path of paths) {
       const folder = path.endsWith('/'); validateStoragePath(path, folder);
       if (folder && destination.startsWith(path)) throw new StorageOperationError(400, 'invalid_path', 'Cannot move a folder into itself');
@@ -165,6 +172,7 @@ export class StorageOperations {
       const markers = folder ? await this.folderMarkers(path, 1000) : [];
       if (folder ? !scanned.length && markers.length === 1 && !(await this.head(markers[0])) : !(await this.head(scanned[0]))) throw new StorageOperationError(404, 'not_found', 'Source not found');
       const unlisted = markers.filter((marker) => !scanned.includes(marker));
+      for (const marker of unlisted) markerOnly.add(marker);
       for (const key of [...scanned, ...unlisted]) {
         const dest = this.key(target + key.slice(this.key(path).length));
         if (mapping.has(key) || destinations.has(dest)) throw new StorageOperationError(400, 'duplicate', 'Duplicate selection');
@@ -176,7 +184,7 @@ export class StorageOperations {
     const copied: string[] = [];
     try {
       for (const [source, dest] of mapping) {
-        await this.copy(source, dest);
+        await (markerOnly.has(source) ? this.putMarker(dest) : this.copy(source, dest));
         copied.push(dest);
       }
     } catch (error) {

@@ -168,16 +168,32 @@ describe('storage operations', () => {
     await ops.moveObjects(['a/'], 'dest/');
     expect([...store]).toEqual(['projects/1/dest/a/']);
   });
-  it('copies a marker that holds data instead of emptying it', async () => {
+  function markerStore(head: object, copyFails: boolean) {
     const send = vi.fn(async (command: unknown) => {
-      if (command instanceof HeadObjectCommand) { if (command.input.Key === 'projects/1/a/') return { ContentLength: 3 }; throw Object.assign(new Error('missing'), { name: 'NotFound' }); }
+      if (command instanceof HeadObjectCommand) { if (command.input.Key === 'projects/1/a/') return head; throw Object.assign(new Error('missing'), { name: 'NotFound' }); }
       if (command instanceof ListObjectsV2Command) return { Contents: command.input.Prefix === 'projects/1/a/' ? [{ Key: 'projects/1/a/' }] : [] };
+      if (command instanceof CopyObjectCommand && copyFails) throw Object.assign(new Error('nosuchkey'), { name: 'NoSuchKey' });
       return {};
     });
-    await new StorageOperations({ send } as unknown as S3Client, bucket, 1).moveObjects(['a/'], 'dest/');
-    const commands = send.mock.calls.map(([command]) => command);
-    expect(commands.filter((command) => command instanceof CopyObjectCommand)).toHaveLength(1);
-    expect(commands.filter((command) => command instanceof PutObjectCommand)).toHaveLength(0);
+    const sent = <T>(type: abstract new (...args: never[]) => T) => send.mock.calls.map(([command]) => command).filter((command): command is T => command instanceof type);
+    return { sent, ops: new StorageOperations({ send } as unknown as S3Client, bucket, 1) };
+  }
+  it('copies a marker where the store can, so that its attributes stay', async () => {
+    const { sent, ops } = markerStore({ ContentLength: 0 }, false);
+    await ops.moveObjects(['a/'], 'dest/');
+    expect(sent(CopyObjectCommand)).toHaveLength(1);
+    expect(sent(PutObjectCommand)).toHaveLength(0);
+  });
+  it('gives a marker made anew the type and metadata of the old one', async () => {
+    const { sent, ops } = markerStore({ ContentLength: 0, ContentType: 'application/x-directory', Metadata: { owner: 'x' } }, true);
+    await ops.moveObjects(['a/'], 'dest/');
+    expect(sent(PutObjectCommand)[0].input).toMatchObject({ Key: 'projects/1/dest/a/', ContentType: 'application/x-directory', Metadata: { owner: 'x' } });
+  });
+  it('fails, and deletes nothing, rather than emptying a marker that holds data', async () => {
+    const { sent, ops } = markerStore({ ContentLength: 3 }, true);
+    await expect(ops.moveObjects(['a/'], 'dest/')).rejects.toMatchObject({ name: 'NoSuchKey' });
+    expect(sent(PutObjectCommand)).toHaveLength(0);
+    expect(sent(DeleteObjectsCommand)).toHaveLength(0);
   });
   it('reports a failed marker deletion as a partial failure', async () => {
     const send = vi.fn(async (command: unknown) => command instanceof DeleteObjectsCommand ? { Errors: [{ Key: 'projects/1/a/' }] } : {});
