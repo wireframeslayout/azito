@@ -26,6 +26,6 @@ export function ResponsiveDialog({ mobile, title, onClose, initialFocusRef, maxW
     {children}
   </div>;
   return mobile
-    ? <BottomSheet open onClose={onClose} label={title}>{content}</BottomSheet>
+    ? <BottomSheet open onClose={onClose} label={title} initialFocusRef={initialFocusRef}>{content}</BottomSheet>
     : <Overlay open onClose={onClose} labelledBy={titleId} initialFocusRef={initialFocusRef} maxWidth={maxWidth}>{content}</Overlay>;
 }

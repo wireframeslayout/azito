@@ -1,6 +1,7 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { useClickOutside } from '../hooks/useClickOutside';
+import { lastInputModality } from '../lib/inputModality';
 import { MenuItemContent } from './ui/MenuItemContent';
 
 export interface ContextMenuItem {
@@ -32,6 +33,7 @@ interface ContextMenuState extends ContextMenuOptions {
 }
 
 const VIEWPORT_MARGIN = 8;
+const ENTER_KEYS = ['Tab', 'ArrowDown', 'ArrowUp', 'Home', 'End'];
 
 export function useContextMenu() {
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
@@ -51,9 +53,9 @@ export function useContextMenu() {
   return { menu, show, showAt, hide };
 }
 
-/** A touch device keeps the focus where it is: taking it from a text field would close the on-screen keyboard. */
+/** Opened by touch, the menu leaves the focus where it is: taking it from a text field would close the on-screen keyboard. */
 function shouldTakeFocus(): boolean {
-  return typeof window.matchMedia !== 'function' || !window.matchMedia('(pointer: coarse)').matches;
+  return lastInputModality() === 'keyboard' || typeof window.matchMedia !== 'function' || !window.matchMedia('(pointer: coarse)').matches;
 }
 
 /** Keeps the measured menu inside the viewport, moving it back by as much as it would stick out. */
@@ -90,10 +92,26 @@ export default function ContextMenu({ menu, onClose }: { menu: ContextMenuState;
 
   useLayoutEffect(() => {
     const element = ref.current;
-    if (!element || !takesFocus) return;
-    if (!element.contains(document.activeElement)) opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    (enabledItems(element)[0] ?? element).focus({ preventScroll: true });
+    if (element && takesFocus) enter(element, 'first');
   }, [ref, menu.x, menu.y, takesFocus]);
+
+  // A menu opened by touch can still be entered from a keyboard: its first Tab or arrow key goes to the items.
+  useEffect(() => {
+    function handleKey(event: globalThis.KeyboardEvent) {
+      const element = ref.current;
+      if (!element || element.contains(document.activeElement) || !ENTER_KEYS.includes(event.key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      enter(element, event.key === 'ArrowUp' || event.key === 'End' || event.shiftKey ? 'last' : 'first');
+    }
+    document.addEventListener('keydown', handleKey, true);
+    return () => document.removeEventListener('keydown', handleKey, true);
+  }, [ref]);
+
+  function enter(element: HTMLElement, end: 'first' | 'last') {
+    if (!element.contains(document.activeElement)) opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    (enabledItems(element).at(end === 'first' ? 0 : -1) ?? element).focus({ preventScroll: true });
+  }
 
   /** Before the menu goes away and before an item acts, so a dialog the item opens returns the focus to the right place too. */
   function restoreFocus() {

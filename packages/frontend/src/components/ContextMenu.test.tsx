@@ -72,10 +72,29 @@ describe('ContextMenu', () => {
   });
   it('leaves the focus alone on a touch device (the on-screen keyboard stays) and still closes on Escape', () => {
     window.matchMedia = vi.fn().mockReturnValue({ matches: true });
+    fireEvent.touchStart(document.body);
     const target = open(items());
     expect(target).toHaveFocus();
     fireEvent.keyDown(target, { key: 'Escape' });
     expect(screen.queryByRole('menu')).toBeNull();
+  });
+  it.each([['Tab', 'open'], ['ArrowDown', 'open'], ['ArrowUp', 'delete']])('lets a keyboard into a menu opened by touch with %s', (key, name) => {
+    window.matchMedia = vi.fn().mockReturnValue({ matches: true });
+    const behind = vi.fn();
+    fireEvent.touchStart(document.body);
+    const target = open(items(), undefined, behind);
+    fireEvent.keyDown(target, { key });
+    expect(screen.getByRole('menuitem', { name })).toHaveFocus();
+    expect(behind).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(target).toHaveFocus();
+  });
+  it('focuses the first item on a touch device when a key opened it', () => {
+    window.matchMedia = vi.fn().mockReturnValue({ matches: true });
+    fireEvent.touchStart(document.body);
+    fireEvent.keyDown(document.body, { key: 'Enter' });
+    open(items());
+    expect(screen.getByRole('menuitem', { name: 'open' })).toHaveFocus();
   });
   it('shows a check on the selected item, the shortcut and the footer', () => {
     open([{ label: 'name', selected: true, onClick: vi.fn() }, { label: 'size', selected: false, shortcut: 'F2', onClick: vi.fn() }], { footer: 'a.txt · 4 B', label: 'sort' });

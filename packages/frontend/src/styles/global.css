@@ -1256,6 +1256,27 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
 .action-sheet-title { font-size: var(--font-base); font-weight: 600; overflow-wrap: anywhere; }
 .action-sheet-description { margin-top: var(--space-1); color: var(--text-dim); font-size: var(--font-sm); }
 
+/* ---- Bottom sheet ---- */
+.bottom-sheet-backdrop { position: fixed; inset: 0; z-index: 129; background: var(--overlay); }
+.bottom-sheet {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 130;
+  max-height: 85vh;
+  padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  background: var(--bg-elevated);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  box-shadow: inset 0 1px 0 var(--edge-hi), var(--shadow-3);
+  transform: translateY(100%);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: transform 0.25s ease, opacity 0.2s ease, visibility 0.25s ease;
+}
+.bottom-sheet.is-open { transform: none; opacity: 1; visibility: visible; pointer-events: auto; }
+.bottom-sheet:focus { outline: none; }
+
 /* ---- Small dialog that is a bottom sheet on a phone ---- */
 .responsive-dialog { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; font-family: var(--font-prose); }
 .responsive-dialog .btn, .storage-panel .btn { font-family: inherit; }
@@ -1457,6 +1478,8 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
 
 .responsive-dialog .breadcrumb-nav { padding: 0; }
 .move-picker-list { height: min(40vh, 240px); overflow-y: auto; border-radius: var(--radius-sm); background: var(--surface-base); padding: var(--space-1); }
+.move-picker-list:focus { outline: none; }
+.move-picker-list:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .move-picker-list ul { list-style: none; }
 .move-picker-reason { min-height: 1.5em; margin: calc(-1 * var(--space-1)) 0; color: var(--text-dim); font-size: var(--font-sm); }
 .dialog-actions > :first-child:not(:last-child) { margin-right: auto; }

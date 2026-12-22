@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { hasOpenOverlay, isInOverlay } from '../ui/overlayLogic';
 
 interface LocalMenuPopoverProps {
   open: boolean;
@@ -15,10 +16,12 @@ export default function LocalMenuPopover({ open, onClose, anchorY, children }: L
   useEffect(() => {
     if (!open) return;
     const handlePointerDown = (e: PointerEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+      // A dialog opened from here is drawn over the page (Overlay), outside this element, but is not "elsewhere".
+      if (ref.current && !ref.current.contains(e.target as Node) && !isInOverlay(e.target)) onClose();
     };
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      // Escape goes to what is nearest: a field or menu that handled it, or a dialog over the popover.
+      if (e.key === 'Escape' && !e.defaultPrevented && !hasOpenOverlay()) onClose();
     };
     document.addEventListener('pointerdown', handlePointerDown);
     document.addEventListener('keydown', handleKeyDown);
