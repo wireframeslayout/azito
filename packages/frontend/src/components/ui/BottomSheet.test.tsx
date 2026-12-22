@@ -17,7 +17,26 @@ function Nested() {
     </BottomSheet></>;
 }
 
+/** As the storage uses it: the outer sheet is mounted open, with the closed inner one already in it. */
+function MountedOpen() {
+  const [inner, setInner] = useState(false);
+  return <BottomSheet open onClose={() => {}} label="outer"><button onClick={() => setInner(true)}>open inner</button>
+    <BottomSheet open={inner} onClose={() => setInner(false)} label="inner"><button>item</button></BottomSheet>
+  </BottomSheet>;
+}
+const depthOf = (element: Element) => Number((element as HTMLElement).style.getPropertyValue('--sheet-depth'));
+
 describe('BottomSheet', () => {
+  it('puts the inner sheet and its backdrop over the outer one, whichever comes first in the page', () => {
+    render(<HotkeyProvider><MountedOpen /></HotkeyProvider>, { container: root.appendChild(document.createElement('div')) });
+    fireEvent.click(screen.getByRole('button', { name: 'open inner' }));
+    const outer = screen.getByRole('dialog', { name: 'outer' });
+    const inner = screen.getByRole('dialog', { name: 'inner' });
+    // The case the depth is for: the page order alone would draw the outer sheet last.
+    expect(inner.compareDocumentPosition(outer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect([depthOf(outer), depthOf(inner)]).toEqual([0, 1]);
+    expect([...document.querySelectorAll('.bottom-sheet-backdrop')].map(depthOf).sort()).toEqual([0, 1]);
+  });
   it('draws a sheet opened from a sheet beside it, not inside it, and returns the focus step by step', async () => {
     render(<HotkeyProvider><Nested /></HotkeyProvider>, { container: root.appendChild(document.createElement('div')) });
     const press = (name: string) => { const button = screen.getByRole('button', { name }); act(() => button.focus()); fireEvent.click(button); };

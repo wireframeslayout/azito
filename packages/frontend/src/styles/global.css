@@ -1256,12 +1256,13 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
 .action-sheet-title { font-size: var(--font-base); font-weight: 600; overflow-wrap: anywhere; }
 .action-sheet-description { margin-top: var(--space-1); color: var(--text-dim); font-size: var(--font-sm); }
 
-/* ---- Bottom sheet ---- */
-.bottom-sheet-backdrop { position: fixed; inset: 0; z-index: 129; background: var(--overlay); }
+/* ---- Bottom sheet ----
+   Always parent, then the child's backdrop, then the child: two layers for each step of depth, under Overlay (150). */
+.bottom-sheet-backdrop { position: fixed; inset: 0; z-index: calc(129 + 2 * var(--sheet-depth)); background: var(--overlay); }
 .bottom-sheet {
   position: fixed;
   inset: auto 0 0;
-  z-index: 130;
+  z-index: calc(130 + 2 * var(--sheet-depth));
   max-height: 85vh;
   padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
   overflow-y: auto;

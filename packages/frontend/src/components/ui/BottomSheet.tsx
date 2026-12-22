@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ReactNode, RefObject } from 'react';
+import type { CSSProperties, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useHotkey, useOverlayStack } from '../../hooks/useHotkeys';
 import { parseKeySpec } from '../../lib/hotkeys/keySpec';
@@ -58,7 +58,9 @@ function useSheetFocus(open: boolean, isTop: boolean, ref: RefObject<HTMLDivElem
 /** Drawn in the application's root and not where it is used: a sheet opened from a sheet covers the screen, not its parent. */
 export function BottomSheet({ open, onClose, label, initialFocusRef, children }: BottomSheetProps) {
   const ref = useRef<HTMLDivElement>(null);
-  const { id, isTop } = useOverlayStack(open, ref);
+  const { id, isTop, depth } = useOverlayStack(open, ref);
+  // The order in the page is the order of mounting, not of opening (a closed inner sheet can come before its parent).
+  const layer = { '--sheet-depth': depth } as CSSProperties;
   useHotkey({ action: 'local:overlay-close', spec: parseKeySpec('Escape'), scope: 'overlay', overlayId: id, handler: (event) => { if (shouldCloseOnKey(event)) onClose(); } }, open);
   useSheetFocus(open, isTop, ref, initialFocusRef);
   const [shouldRender, setShouldRender] = useState(open);
@@ -74,8 +76,8 @@ export function BottomSheet({ open, onClose, label, initialFocusRef, children }:
 
   return createPortal(
     <>
-      {open && <div className="bottom-sheet-backdrop" onClick={() => { if (isTop) onClose(); }} />}
-      <div ref={ref} role="dialog" aria-modal="true" aria-label={label} inert={!open} tabIndex={-1}
+      {open && <div className="bottom-sheet-backdrop" style={layer} onClick={() => { if (isTop) onClose(); }} />}
+      <div ref={ref} role="dialog" aria-modal="true" aria-label={label} inert={!open} tabIndex={-1} style={layer}
         className={`bottom-sheet floating-surface${open ? ' is-open' : ''}`}>
         {open || shouldRender ? children : null}
       </div>

@@ -8,14 +8,20 @@ test.use({ serviceWorkers: 'block' });
 
 const FILES = ['a.txt', 'b.txt', 'c.txt'];
 
-async function openStorage(app: Page, harness: Harness, name: string, collapsed = false): Promise<void> {
+/** `nested` is one folder inside the other, from the root. */
+function childOf(prefix: string, nested: string[]): Array<{ name: string; prefix: string }> {
+  const name = nested[prefix.split('/').length - 1];
+  return name ? [{ name, prefix: `${prefix}${name}/` }] : [];
+}
+
+async function openStorage(app: Page, harness: Harness, name: string, collapsed = false, nested: string[] = ['folder']): Promise<void> {
   const projectId = await harness.createProject(name);
   const root = `**/api/projects/${projectId}/storage`;
   const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   await app.route(`${root}/status`, (route) => route.fulfill(json({ state: 'ready' })));
   await app.route(`${root}/stat?**`, (route) => route.fulfill(json({ count: 3, totalSize: 3072, truncated: false })));
   await app.route(`${root}/entries?**`, (route) => route.fulfill(json({
-    folders: new URL(route.request().url()).searchParams.get('prefix') === '' ? [{ name: 'folder', prefix: 'folder/' }] : [],
+    folders: childOf(new URL(route.request().url()).searchParams.get('prefix') ?? '', nested),
     files: FILES.map((file) => ({ key: `projects/${projectId}/${file}`, displayName: file, size: 1024, lastModified: '2026-10-24T09:00:00.000Z' })),
     nextCursor: null,
   })));
@@ -61,6 +67,39 @@ test('畳んだサイドバーから開いた移動先の中を押しても、�
   await app.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect(rowOf(app, 'a.txt')).toBeVisible();
+});
+
+test.describe('スマホ', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
+
+  test('深いフォルダで開いた移動先でも、パンくずのシートが手前に出て押せる', async ({ app, harness }) => {
+    await openStorage(app, harness, 'storage-nested-sheet', false, ['one', 'two', 'three', 'four']);
+    await app.getByRole('button', { name: 'メニュー' }).first().tap();
+    await app.getByText('ストレージ', { exact: true }).last().tap();
+    for (const name of ['one', 'two', 'three', 'four']) await rowOf(app, name).tap();
+    await rowOf(app, 'a.txt').getByRole('button').tap();
+    await app.getByRole('button', { name: '移動…' }).tap();
+    const parent = app.getByRole('dialog', { name: /を移動/ });
+    await parent.getByRole('button', { name: '途中のフォルダ' }).tap();
+    const sheet = app.getByRole('dialog', { name: '途中のフォルダ' });
+    const item = sheet.getByRole('button', { name: 'one' });
+    await expect(item).toBeVisible();
+    // The slide-in is over once the sheet stands on the lower edge.
+    await expect.poll(async () => { const box = await sheet.boundingBox(); return box && Math.round(box.y + box.height); }).toBe(800);
+    const topAt = (x: number, y: number) => app.evaluate(([px, py]) => {
+      const element = document.elementFromPoint(px, py);
+      return element?.closest('[role="dialog"]')?.getAttribute('aria-label') ?? element?.className ?? null;
+    }, [x, y] as const);
+    const box = await item.boundingBox();
+    const heading = await parent.getByRole('heading').boundingBox();
+    if (!box || !heading) throw new Error('sheets are not visible');
+    expect(await topAt(box.x + 40, box.y + box.height / 2)).toBe('途中のフォルダ');
+    // The parent is behind the inner sheet's backdrop.
+    expect(await topAt(heading.x + 10, heading.y + 10)).toBe('bottom-sheet-backdrop');
+    await item.tap();
+    await expect(sheet).toBeHidden();
+    await expect(parent.getByRole('button', { name: 'one' })).toHaveAttribute('aria-current', 'location');
+  });
 });
 
 test.describe('タブレット', () => {
