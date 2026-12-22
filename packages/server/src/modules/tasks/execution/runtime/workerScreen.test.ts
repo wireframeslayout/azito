@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { fixture } from './fixtures/readFixture';
-import { blockingWorkerDialog, hasUserMessageAbove, detectWorkerDialog, inputHoldsLine, isWorkerBusy, isWorkerScreenReady, readInputBox, screenAboveInput, showsTurnEnd, tuiAgentKindOf, tuiAgentKindOfWorkerType } from './workerScreen';
+import { blockingWorkerDialog, hasUserMessageAbove, detectWorkerDialog, inputHoldsLine, isWorkerBusy, isWorkerScreenReady, readInputBox, screenAboveInput, showsTurnEnd, tuiAgentKindOfWorkerType } from './workerScreen';
 
 it('records indistinguishable Claude suggestion and same-text draft at the start cursor', () => {
   const suggestion = fixture('claude-2.1.319-tmux-ghost.ansi');
@@ -10,13 +10,7 @@ it('records indistinguishable Claude suggestion and same-text draft at the start
   expect(readInputBox('claude', suggestion)).toEqual({ state: 'filled', text: 'give another tip' });
 });
 
-describe('tuiAgentKindOf', () => {
-  it('reads the agent from the launch line', () => {
-    expect(tuiAgentKindOf('claude --dangerously-skip-permissions')).toBe('claude');
-    expect(tuiAgentKindOf('codex --dangerously-bypass-approvals-and-sandbox -c check_for_update_on_startup=false')).toBe('codex');
-    expect(tuiAgentKindOf('/usr/bin/some-generic-tool')).toBeNull();
-    expect(tuiAgentKindOf('codex exec claude-notes')).toBeNull();
-  });
+describe('tuiAgentKindOfWorkerType', () => {
   it('reads the agent from the worker type', () => {
     expect(tuiAgentKindOfWorkerType('claude')).toBe('claude');
     expect(tuiAgentKindOfWorkerType('codex')).toBe('codex');

@@ -15,15 +15,6 @@ export function tuiAgentKindOfWorkerType(workerType: string | null): TuiAgentKin
   return workerType === 'claude' || workerType === 'codex' ? workerType : null;
 }
 
-/** The agent a launch line starts. */
-export function tuiAgentKindOf(launchCommand: string): TuiAgentKind | null {
-  const isCodex = /\bcodex\b/i.test(launchCommand);
-  const isClaude = /\bclaude\b/i.test(launchCommand);
-  if (isClaude && !isCodex) return 'claude';
-  if (isCodex && !isClaude) return 'codex';
-  return null;
-}
-
 function stripAnsi(output: string): string {
   return output.replace(/\x1B\[[0-9;]*[a-zA-Z]/g, '');
 }

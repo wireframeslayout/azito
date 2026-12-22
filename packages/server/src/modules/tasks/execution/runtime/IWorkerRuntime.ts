@@ -22,6 +22,8 @@ export interface WorkerLaunchContext {
   windowType: string;
   workerExecutionMode: WorkerExecutionMode;
   effectiveLaunchCommand: string;
+  /** The agent whose screen is waited for; null for a generic worker, whatever its command line is called. */
+  agentKind: TuiAgentKind | null;
   childEnv?: Readonly<Record<string, string>>;
   /** The shell of the launched pane (the target host's), for the supervisor wrapper. */
   dialect: ShellDialect;
