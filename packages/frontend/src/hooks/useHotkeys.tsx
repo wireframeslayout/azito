@@ -139,7 +139,7 @@ export function useOverlayStack(open: boolean, elementRef: RefObject<HTMLElement
   const wasOpen = useRef(false);
   const opener = useRef<HTMLElement | null>(null);
   // Captured while rendering: a child's autoFocus moves focus before any effect of this hook runs.
-  if (open && !wasOpen.current) opener.current = returnFocus && document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  if (open && !wasOpen.current) opener.current = returnFocus && document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
   wasOpen.current = open;
   useEffect(() => {
     if (!open || !elementRef.current) return;

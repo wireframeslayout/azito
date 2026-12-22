@@ -89,6 +89,23 @@ describe('global search', () => {
     fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
     expect(mocks.navigate).toHaveBeenCalledWith('/workspace/1');
   });
+  it.each([{ isComposing: true }, { keyCode: 229 }])('does not decide while the IME is composing (%o)', (composing) => {
+    setup(); fireEvent.click(screen.getByText('Open'));
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: '#371' } });
+    fireEvent.keyDown(input, { key: 'Enter', ...composing });
+    expect(mocks.openTask).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+  it('focuses the fallback when nothing but the body had focus', async () => {
+    const fallback = document.body.appendChild(document.createElement('button'));
+    function OpenWithFallback() { const open = useOpenGlobalSearch(); return <button onClick={() => open(fallback)}>Fallback</button>; }
+    render(<HotkeyProvider><GlobalSearchProvider><OpenWithFallback /></GlobalSearchProvider></HotkeyProvider>);
+    fireEvent.click(screen.getByText('Fallback'));
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Escape', code: 'Escape' });
+    await waitFor(() => expect(document.activeElement).toBe(fallback));
+    fallback.remove();
+  });
   it('opens with the chord, ignores editable targets, and restores focus', async () => {
     setup();
     const opener = screen.getByText('Open'); opener.focus();

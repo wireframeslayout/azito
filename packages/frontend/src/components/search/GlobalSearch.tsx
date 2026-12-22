@@ -105,6 +105,8 @@ function GlobalSearchPalette({ onClose, fallbackFocusTo }: { onClose: () => void
   return <Overlay open onClose={onClose} fallbackFocusTo={fallbackFocusTo} labelledBy="global-search-title" surface="solid" initialFocusRef={input} toggleAction="search.open" maxWidth={680} style={{ padding: 0, overflow: 'hidden', ...(isMobile && viewportHeight ? { height: viewportHeight, maxHeight: viewportHeight } : {}) }}>
     <div className="global-search" onKeyDown={event => {
       if (event.target !== input.current) return;
+      // IME の変換中のキー（確定の Enter、候補移動の矢印・Tab）は入力の操作。Safari は確定の Enter を keyCode 229 で送る。
+      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
       if (event.key === 'F6') { event.preventDefault(); closeButton.current?.focus(); }
       if (event.key === 'Tab') { event.preventDefault(); const i = categories.indexOf(category); changeCategory(categories[(i + (event.shiftKey ? categories.length - 1 : 1)) % categories.length]); }
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); setSelected(shown.length ? (current + (event.key === 'ArrowDown' ? 1 : shown.length - 1)) % shown.length : 0); }
