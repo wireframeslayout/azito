@@ -215,6 +215,20 @@ describe('PromptInputBar attachments', () => {
       error.mockRestore();
     });
 
+    it('puts the path into the new bar of the same conversation when the bar was remounted, and it is not lost on the next draft save', async () => {
+      let finish: (value: unknown) => void = () => {};
+      uploadFile.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+      const first = renderBar();
+      fireEvent.change(first.picker, { target: { files: [file('a.png')] } });
+      cleanup();
+
+      const second = renderBar();
+      fireEvent.change(second.textarea, { target: { value: 'look' } });
+      await act(async () => { finish(stored('/p/late.png')); });
+      expect(second.textarea.value).toBe('look /p/late.png');
+      await waitFor(() => expect(loadDraft('k')).toBe('look /p/late.png'));
+    });
+
     it('does not put the path into the input of another conversation the bar moved to', async () => {
       let finish: (value: unknown) => void = () => {};
       uploadFile.mockReturnValue(new Promise((resolve) => { finish = resolve; }));

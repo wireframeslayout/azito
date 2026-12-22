@@ -1,6 +1,8 @@
 // 会話ビューの入力バー下書きを localStorage に永続化するユーティリティ（F2）。
 // セッション毎にキーを分け、300msデバウンス保存は呼び出し側（PromptInputBar）の責務とする。
 
+import { appendPaths } from '../../lib/windowAttachment';
+
 const DRAFT_KEY_PREFIX = 'azito.transcript.draft.';
 
 function draftKey(sessionId: string): string {
@@ -38,6 +40,37 @@ export function clearDraft(sessionId: string): void {
   } catch {
     // 上記と同様。
   }
+}
+
+type DraftAppendListener = (paths: readonly string[]) => void;
+const appendListeners = new Map<string, Set<DraftAppendListener>>();
+
+/**
+ * その会話（`sessionId` = draftKey）の下書きへ後から足されるパス（`appendToDraft`）を、いまマウントしている入力欄が受け取る。
+ * 入力欄が作り直されても、古い入力欄で始めたアップロードのパスを新しい入力欄へ渡すための経路。戻り値は購読の解除。
+ */
+export function subscribeToDraftAppends(sessionId: string, listener: DraftAppendListener): () => void {
+  const listeners = appendListeners.get(sessionId) ?? new Set<DraftAppendListener>();
+  listeners.add(listener);
+  appendListeners.set(sessionId, listeners);
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) appendListeners.delete(sessionId);
+  };
+}
+
+/**
+ * 入力欄に差し込めないパス（アップロード中に会話を切り替えた・その入力欄が外れた）を、その会話の下書きの末尾へ足す。
+ * その会話の入力欄がいまマウントしていれば、そこへ渡す（入力欄の文字が正で、あとからデバウンス保存される。ここで保存すると
+ * 保留中の保存に上書きされて消える）。無ければ保存済みの下書きへ足す。
+ */
+export function appendToDraft(sessionId: string, paths: readonly string[]): void {
+  const listeners = appendListeners.get(sessionId);
+  if (listeners && listeners.size > 0) {
+    for (const listener of [...listeners]) listener(paths);
+    return;
+  }
+  saveDraft(sessionId, appendPaths(loadDraft(sessionId), paths));
 }
 
 export interface DebouncedDraftSaver {

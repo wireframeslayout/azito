@@ -7,7 +7,7 @@ import { FilePickButton } from '../ui/FilePickButton';
 import { Spinner } from '../ui/Spinner';
 import { TerminalChatToggle } from '../ui/TerminalChatToggle';
 import type { WindowViewMode } from '../../lib/windowViewMode';
-import { clearDraft, createDebouncedDraftSaver, loadDraft, saveDraft } from './transcriptDrafts';
+import { appendToDraft, clearDraft, createDebouncedDraftSaver, loadDraft, subscribeToDraftAppends } from './transcriptDrafts';
 import { loadHistory, pushHistory } from './inputHistory';
 import { HistoryPopover } from './HistoryPopover';
 import { StyleSwitcher } from './StyleSwitcher';
@@ -22,11 +22,6 @@ import { useIsMobile } from '../../hooks/useIsMobile';
 import { useWindowAttachments } from '../../hooks/useWindowAttachments';
 import { appendPaths, insertAtSelection } from '../../lib/windowAttachment';
 import { extractCommandQuery, filterChatCommands, expandCommandOutput, textCommandInsertion, type ChatCommand } from './chatCommands';
-
-/** 入力欄に差し込めないパス（アップロード中に会話を切り替えた・この入力欄が外れた）は、始めた会話の下書きの末尾へ入れる。 */
-function appendToDraft(targetKey: string, paths: readonly string[]): void {
-  saveDraft(targetKey, appendPaths(loadDraft(targetKey), paths));
-}
 
 const TEXTAREA_MIN_HEIGHT = 38;
 const TEXTAREA_MAX_HEIGHT = 120;
@@ -106,6 +101,17 @@ export default function PromptInputBar({ readOnlyReason, windowId, paneId, draft
     mountedRef.current = true;
     return () => { mountedRef.current = false; };
   }, []);
+
+  // 入力欄が作り直された（アンマウントして再マウント）あとに、古い入力欄で始めたアップロードが終わると、パスは appendToDraft で
+  // この会話の下書きへ足される。マウント中のこの入力欄へはその通知で届く（送信中なら結果が出るまで取っておく）。
+  useEffect(() => subscribeToDraftAppends(draftKey, (paths) => {
+    if (sendingRef.current) {
+      for (const path of paths) queuedPathsRef.current.push({ draftKey, path });
+      return;
+    }
+    setText((cur) => appendPaths(cur, paths));
+    setHistoryIndex(-1);
+  }), [draftKey]);
 
   // この関数はアップロードを始めた描画のもの（draftKey はそのときの会話）。終わるまでに状況が変わっても、そのまま呼ばれる。
   const insertAttachedPath = (path: string) => {
