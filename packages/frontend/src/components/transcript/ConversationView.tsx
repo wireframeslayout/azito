@@ -14,7 +14,7 @@ import { InteractionPendingBanner } from './InteractionPendingBanner';
 import { PendingQuestionTerminalCard } from './PendingQuestionTerminalCard';
 import { LiveStatusRow } from './LiveStatusRow';
 import { deriveLiveStatus } from './liveStatus';
-import { answerableCardQuestion, terminalCardQuestions } from './pendingQuestion';
+import { selectCard, terminalCardQuestions } from './pendingQuestion';
 import { isNearBottom, nextNearBottom } from './scrollFollow';
 import PromptInputBar from './PromptInputBar';
 import type { WindowViewMode } from '../../lib/windowViewMode';
@@ -125,12 +125,9 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
   // 回答カードに出す質問。オープン中の質問（サーバーが答えられると判定した形）を優先し、無ければ
   // 送信直後の余韻ぶんを出す。答えられない形の質問は内容を出して端末へ誘導し（terminalQuestion）、
   // 内容が無く pendingInteraction だけが立っている場合は、理由つきのバナーへ倒す。
-  const liveCardQuestion = answerableCardQuestion(pendingQuestion);
-  const terminalQuestion = liveCardQuestion === null && pendingQuestion !== null ? pendingQuestion : null;
-  // 送ったあとは、会話の記録に新しいエントリが 1 件でも届くまで（端末が進んだ証拠が出るまで）、送信後の姿でカードを据え置く。
-  // 質問が閉じても、失敗の理由も読めるようにするため。
-  const lingeringCardQuestion = submission !== null && entries.length <= submission.entryCount ? submission : null;
-  const cardQuestion = liveCardQuestion ?? lingeringCardQuestion;
+  // 送ったあとは、会話の記録に新しいエントリが 1 件でも届くまで（端末が進んだ証拠が出るまで）、送信後の姿でカードを据え置く
+  // （質問が閉じても失敗の理由も読めるようにするため。再送できる失敗の据え置きは、いまの質問が端末への誘導なら出さない）。
+  const { card: cardQuestion, terminalQuestion } = selectCard(pendingQuestion, submission, entries.length);
 
   const hostUnavailable = hostUnavailableReason(error ?? undefined);
 
@@ -494,6 +491,7 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
                 <InteractionAnswerCard
                   key={`${cardQuestion.questionKey}:${cardQuestion.fingerprint}`}
                   question={cardQuestion.question}
+                  fingerprint={cardQuestion.fingerprint}
                   submission={submission !== null && submission.questionKey === cardQuestion.questionKey ? submission : null}
                   onSubmit={(optionIndex) => submitAnswer({ question: cardQuestion.question, questionKey: cardQuestion.questionKey, toolUseId: cardQuestion.toolUseId, fingerprint: cardQuestion.fingerprint, optionIndex, entryCount: entries.length })}
                   onOpenTerminal={onChangeViewMode ? () => onChangeViewMode('terminal') : undefined}

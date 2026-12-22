@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { InteractionAnswerCard } from './InteractionAnswerCard';
 import { ANSWER_CONFIRM_TIMEOUT_MS, useAnswerSubmission } from './useAnswerSubmission';
-import { answerableCardQuestion } from './pendingQuestion';
+import { selectCard } from './pendingQuestion';
 import { apiWithStatus } from '../../api/client';
 import type { PendingQuestion, PendingQuestionScreen } from './transcriptTypes';
 
@@ -44,24 +44,28 @@ interface HarnessProps {
   onOpenTerminal?: () => void;
   /** 質問の識別子を持つか（古いフックの質問は持たない）。 */
   withId?: boolean;
+  /** 「再読み取り」ボタンで、ポーリングが返す質問に差し替える（端末の表示が、送ったあとに変わる場合）。 */
+  polled?: PendingQuestion;
 }
 
 /** ConversationView と同じ組み合わせ: 送信の経過はカードの外のフックが持ち、質問が閉じても据え置く。端末の表示が変わったら、サーバーが返した質問に差し替える。 */
-function Harness({ live = true, entryCount = 0, onOpenTerminal, withId = true }: HarnessProps) {
+function Harness({ live = true, entryCount = 0, onOpenTerminal, withId = true, polled }: HarnessProps) {
   const [pending, setPending] = useState<PendingQuestion>(pendingOf(seasonScreen, withId ? TOOL_USE_ID : null));
   const { submission, submit } = useAnswerSubmission(7, '%3', setPending);
-  const liveCard = live ? answerableCardQuestion(pending) : null;
-  const lingering = submission !== null && entryCount <= submission.entryCount ? submission : null;
-  const card = liveCard ?? lingering;
+  const { card } = selectCard(live ? pending : null, submission, entryCount);
   if (card === null) return null;
   return (
-    <InteractionAnswerCard
+    <>
+      {polled !== undefined && <button type="button" onClick={() => setPending(polled)}>poll</button>}
+      <InteractionAnswerCard
       key={`${card.questionKey}:${card.fingerprint}`}
       question={card.question}
+      fingerprint={card.fingerprint}
       submission={submission !== null && submission.questionKey === card.questionKey ? submission : null}
       onSubmit={(optionIndex) => submit({ question: card.question, questionKey: card.questionKey, toolUseId: card.toolUseId, fingerprint: card.fingerprint, optionIndex, entryCount })}
       onOpenTerminal={onOpenTerminal}
-    />
+      />
+    </>
   );
 }
 
@@ -231,6 +235,33 @@ describe('InteractionAnswerCard: failures', () => {
     expect(JSON.parse((vi.mocked(apiWithStatus).mock.calls[1][1] as { body: string }).body)).toEqual({ windowId: 7, paneId: '%3', action: 'answer', key: '2', fingerprint: NEW_FINGERPRINT, toolUseId: TOOL_USE_ID });
   });
 
+  it('does not keep the previous choice when the terminal changed after a 503 and the poll brings the card again with another order (it must be chosen again, and cannot be sent before)', async () => {
+    vi.mocked(apiWithStatus).mockResolvedValueOnce({ status: 503, body: { error: 'question_screen_unreadable' } });
+    const reordered: PendingQuestionScreen = { ...seasonScreen, options: [seasonScreen.options[2], seasonScreen.options[1], seasonScreen.options[0]], fingerprint: NEW_FINGERPRINT };
+    render(<Harness polled={pendingOf(reordered)} />);
+    fireEvent.click(radio(/春/));
+    fireEvent.click(sendButton());
+    await screen.findByRole('alert');
+    expect(radio(/春/)).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'poll' }));
+    expect(screen.getAllByRole('radio').map((element) => element.textContent?.replace('○', ''))).toEqual(['秋', '夏', '春']);
+    expect(screen.getAllByRole('radio').every((element) => element.getAttribute('aria-checked') === 'false')).toBe(true);
+    expect(sendButton()).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(sendButton());
+    expect(apiWithStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows no old choice on a card rebuilt for another fingerprint after a failure that cannot be sent again', async () => {
+    vi.mocked(apiWithStatus).mockResolvedValue({ status: 500, body: { error: 'boom' } });
+    render(<Harness polled={pendingOf(colorScreen)} />);
+    fireEvent.click(radio(/春/));
+    fireEvent.click(sendButton());
+    await screen.findByRole('alert');
+    fireEvent.click(screen.getByRole('button', { name: 'poll' }));
+    expect(screen.getByText('好きな色は?')).toBeInTheDocument();
+    expect(screen.getAllByRole('radio').every((element) => element.getAttribute('aria-checked') === 'false')).toBe(true);
+  });
+
   it('does not keep the previous choice across a changed terminal, even if the new picker has an option at the same place', async () => {
     vi.mocked(apiWithStatus).mockResolvedValueOnce({ status: 409, body: { error: 'question_screen_changed', pendingQuestion: pendingOf(colorScreen) } as never });
     render(<Harness />);
@@ -371,5 +402,43 @@ describe('InteractionAnswerCard: the confirmation survives the question closing'
     expect(screen.getByText('conversation.pendingQuestion.sent')).toBeInTheDocument();
     rerender(<Harness live={false} entryCount={6} />);
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+  });
+});
+
+describe('useAnswerSubmission: an answer that comes back after the conversation was switched', () => {
+  const request = { question: { question: 'q', multiSelect: false, options: [{ label: 'a' }] }, questionKey: TOOL_USE_ID, toolUseId: TOOL_USE_ID, fingerprint: FINGERPRINT, optionIndex: 0, entryCount: 0 };
+  const changedBody = { error: 'question_screen_changed', pendingQuestion: pendingOf(colorScreen) } as never;
+
+  it('replaces the card with the question the server read when the conversation is still the one the answer was sent from', async () => {
+    vi.mocked(apiWithStatus).mockResolvedValueOnce({ status: 409, body: changedBody });
+    const onQuestionChanged = vi.fn();
+    const { result } = renderHook(() => useAnswerSubmission(7, '%3', onQuestionChanged));
+    act(() => result.current.submit(request));
+    await waitFor(() => expect(onQuestionChanged).toHaveBeenCalledWith(pendingOf(colorScreen)));
+  });
+
+  it.each([
+    ['another window', (rerender: (props: { windowId: number; paneId: string }) => void) => rerender({ windowId: 8, paneId: '%3' })],
+    ['another pane', (rerender: (props: { windowId: number; paneId: string }) => void) => rerender({ windowId: 7, paneId: '%4' })],
+  ])('does not hand the old question to the new conversation (%s)', async (_name, switchConversation) => {
+    let respond: (value: { status: number; body: never }) => void = () => {};
+    vi.mocked(apiWithStatus).mockReturnValueOnce(new Promise((resolve) => { respond = resolve as typeof respond; }));
+    const onQuestionChanged = vi.fn();
+    const { result, rerender } = renderHook(({ windowId, paneId }) => useAnswerSubmission(windowId, paneId, onQuestionChanged), { initialProps: { windowId: 7, paneId: '%3' } });
+    act(() => result.current.submit(request));
+    switchConversation(rerender);
+    await act(async () => { respond({ status: 409, body: changedBody }); });
+    expect(onQuestionChanged).not.toHaveBeenCalled();
+  });
+
+  it('does not hand it over after reset() either (the same window and pane, another conversation)', async () => {
+    let respond: (value: { status: number; body: never }) => void = () => {};
+    vi.mocked(apiWithStatus).mockReturnValueOnce(new Promise((resolve) => { respond = resolve as typeof respond; }));
+    const onQuestionChanged = vi.fn();
+    const { result } = renderHook(() => useAnswerSubmission(7, '%3', onQuestionChanged));
+    act(() => result.current.submit(request));
+    act(() => result.current.reset());
+    await act(async () => { respond({ status: 409, body: changedBody }); });
+    expect(onQuestionChanged).not.toHaveBeenCalled();
   });
 });

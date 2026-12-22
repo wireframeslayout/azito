@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiWithStatus } from '../../api/client';
 import { isErrorResponse } from './transcriptFormat';
 import type { PendingQuestion, PendingQuestionItem, TranscriptErrorResponse } from './transcriptTypes';
@@ -83,6 +83,12 @@ function failureOf(status: number, body: { ok: true } | TranscriptErrorResponse)
  */
 export function useAnswerSubmission(windowId: number, paneId: string, onQuestionChanged: (pendingQuestion: PendingQuestion) => void): AnswerSubmissionApi {
   const [stored, setStored] = useState<AnswerSubmission | null>(null);
+  // 会話（窓・ペイン）の世代。切り替え・reset のたびに進め、送信を始めたときの世代と違う応答は、カードの差し替えに使わない
+  // （切り替えたあとに届いた古い応答が、切り替え先の会話へ前の会話の質問を入れてしまう）。
+  const conversationEpochRef = useRef(0);
+  useEffect(() => {
+    conversationEpochRef.current += 1;
+  }, [windowId, paneId]);
   const submission = stored !== null && stored.windowId === windowId && stored.paneId === paneId ? stored : null;
 
   const confirmBy = submission?.phase === 'sent' ? submission.confirmBy : null;
@@ -102,6 +108,7 @@ export function useAnswerSubmission(windowId: number, paneId: string, onQuestion
   const submit = (request: AnswerRequest): void => {
     if (submission !== null && submission.questionKey === request.questionKey && !canRetryAnswer(submission)) return;
     const base: SubmissionBase = { windowId, paneId, ...request };
+    const startedIn = conversationEpochRef.current;
     setStored({ ...base, phase: 'sending' });
     void (async () => {
       let failure: AnswerFailure | null;
@@ -112,7 +119,7 @@ export function useAnswerSubmission(windowId: number, paneId: string, onQuestion
         );
         failure = status === 200 && !isErrorResponse(body) ? null : failureOf(status, body);
         // 端末の表示が変わっていたら、サーバーが読み直した内容でカードを差し替える（選択は外れ、選び直させる）。
-        if (failure === 'screenChanged' && 'pendingQuestion' in body && body.pendingQuestion !== undefined) onQuestionChanged(body.pendingQuestion);
+        if (failure === 'screenChanged' && conversationEpochRef.current === startedIn && 'pendingQuestion' in body && body.pendingQuestion !== undefined) onQuestionChanged(body.pendingQuestion);
       } catch {
         failure = 'request';
       }
@@ -123,7 +130,10 @@ export function useAnswerSubmission(windowId: number, paneId: string, onQuestion
   };
 
   // 会話の切り替えで走る effect の依存に入るので、参照を保つ。
-  const reset = useCallback(() => setStored(null), []);
+  const reset = useCallback(() => {
+    conversationEpochRef.current += 1;
+    setStored(null);
+  }, []);
 
   return { submission, submit, reset };
 }

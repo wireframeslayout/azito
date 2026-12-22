@@ -1,3 +1,4 @@
+import { canRetryAnswer, type AnswerSubmission } from './useAnswerSubmission';
 import type { PendingQuestion, PendingQuestionItem, PendingQuestionScreen } from './transcriptTypes';
 
 /** 回答カードに出す質問（画面から読んだピッカー）と、回答に添えるもの。 */
@@ -39,6 +40,26 @@ export function answerableCardQuestion(pendingQuestion: PendingQuestion | null):
     questionKey: questionKeyOf(pendingQuestion),
     ...(pendingQuestion.toolUseId === undefined ? {} : { toolUseId: pendingQuestion.toolUseId }),
   };
+}
+
+/** 会話に出すカード: 答えられる質問か、送ったあとの据え置き（送信の経過が持つ質問）か、端末への誘導か、無いか。 */
+export interface CardSelection {
+  /** 回答カードに出すもの（質問の鍵・指紋・質問そのもの）。 */
+  card: AnswerCardQuestion | AnswerSubmission | null;
+  /** 答えられない形の質問があるとき、その質問（回答カードが無いときに、端末への誘導として出す）。 */
+  terminalQuestion: PendingQuestion | null;
+}
+
+/**
+ * 会話に出すカードを決める。オープン中の質問のうち答えられる形のもの（サーバーの判定）を優先し、無ければ送信直後の据え置き
+ * （会話の記録に新しいエントリが届くまで、送信後の姿を残し、失敗の理由も読めるようにする）。ただし、再送できる失敗（画面を読めない・表示が変わった）の据え置きは、
+ * いまの質問が端末への誘導になったとき（読めない状態が続いた・複数の質問に替わったなど）は出さない: 再送しても答えられないカードで、誘導を隠さないため。
+ */
+export function selectCard(pendingQuestion: PendingQuestion | null, submission: AnswerSubmission | null, entryCount: number): CardSelection {
+  const live = answerableCardQuestion(pendingQuestion);
+  const terminalQuestion = live === null && pendingQuestion !== null ? pendingQuestion : null;
+  const lingers = submission !== null && entryCount <= submission.entryCount && !(terminalQuestion !== null && canRetryAnswer(submission));
+  return { card: live ?? (lingers ? submission : null), terminalQuestion };
 }
 
 /** 端末への誘導のカードに出す質問。ハブが持つ内容を優先し（複数の質問は全部）、無ければ画面から読んだピッカー。 */

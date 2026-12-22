@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { answerableCardQuestion, questionKeyOf, screenQuestionItem, terminalCardQuestions } from './pendingQuestion';
+import { answerableCardQuestion, questionKeyOf, screenQuestionItem, selectCard, terminalCardQuestions } from './pendingQuestion';
+import type { AnswerSubmission } from './useAnswerSubmission';
 import type { PendingQuestion, PendingQuestionScreen } from './transcriptTypes';
 
 const screen: PendingQuestionScreen = {
@@ -68,5 +69,33 @@ describe('questionKeyOf', () => {
   it('is the ID when there is one, else the time the hub learned of the question', () => {
     expect(questionKeyOf(makePending())).toBe('toolu_01ABC');
     expect(questionKeyOf(makePending({ toolUseId: undefined }))).toBe('open:1000');
+  });
+});
+
+describe('selectCard', () => {
+  const submissionOf = (overrides: Partial<AnswerSubmission> = {}): AnswerSubmission => ({
+    windowId: 7, paneId: '%3', questionKey: 'toolu_01ABC', toolUseId: 'toolu_01ABC', fingerprint: 'f'.repeat(64), question: screenQuestionItem(screen), optionIndex: 0, entryCount: 5, phase: 'failed', reason: 'screenUnreadable',
+    ...overrides,
+  } as AnswerSubmission);
+  const terminalOnly = makePending({ answerable: false, terminalOnlyReason: 'screen_unreadable', screen: undefined });
+
+  it('shows the live card for a question that can be answered, whatever was sent before', () => {
+    expect(selectCard(makePending(), submissionOf(), 5).card).toMatchObject({ fingerprint: 'f'.repeat(64), questionKey: 'toolu_01ABC' });
+  });
+
+  it('keeps the card of what was sent while the log has not moved on and the question is gone, and drops it once an entry arrived', () => {
+    expect(selectCard(null, submissionOf({ phase: 'sent', confirmBy: 1 } as Partial<AnswerSubmission>), 5).card).not.toBeNull();
+    expect(selectCard(null, submissionOf({ phase: 'sent', confirmBy: 1 } as Partial<AnswerSubmission>), 6).card).toBeNull();
+  });
+
+  it('shows the terminal guidance instead of a failed card that can be sent again, when the question now is one that cannot be answered from the chat (the screen stayed unreadable)', () => {
+    const selection = selectCard(terminalOnly, submissionOf(), 5);
+    expect(selection.card).toBeNull();
+    expect(selection.terminalQuestion).toBe(terminalOnly);
+    expect(selectCard(terminalOnly, submissionOf({ reason: 'screenChanged' } as Partial<AnswerSubmission>), 5).card).toBeNull();
+  });
+
+  it('still keeps a failure that cannot be sent again (it may have been sent) in front of the terminal guidance', () => {
+    expect(selectCard(terminalOnly, submissionOf({ reason: 'request' } as Partial<AnswerSubmission>), 5).card).not.toBeNull();
   });
 });

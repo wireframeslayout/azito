@@ -10,6 +10,8 @@ import type { PendingQuestionItem } from './transcriptTypes';
 interface InteractionAnswerCardProps {
   /** チャットから答えられる形と判定済みの質問 1 件（端末の画面から読んだピッカー。判定はサーバーの answerable、answerableCardQuestion() が取り出す）。選択肢の並び順 = 画面の番号順。 */
   question: PendingQuestionItem;
+  /** 画面から読んだピッカーの指紋（`question` の読み取り元）。送信の経過の選択は、同じ指紋の画面で選んだものだけを引き継ぐ。 */
+  fingerprint: string;
   /**
    * この質問への回答の送信の経過（useAnswerSubmission）。送信を始めてからの状態は呼び出し側が持つので、
    * 質問が閉じてカードが作り直されても、送った答えと確認の期限は消えない。まだ送っていなければ null。
@@ -42,16 +44,18 @@ const FAILURE_MESSAGE_KEYS: Record<AnswerFailure, string> = {
  * フォーカスを失わない。決着した対話の正典はトランスクリプト側の interaction
  * エントリで、取り込まれた時点でこのカードごと消える。
  */
-export function InteractionAnswerCard({ question, submission, onSubmit, onOpenTerminal }: InteractionAnswerCardProps) {
+export function InteractionAnswerCard({ question, fingerprint, submission, onSubmit, onOpenTerminal }: InteractionAnswerCardProps) {
   const { t } = useTranslation('transcript');
   const [chosenIndex, setChosenIndex] = useState<number | null>(null);
   const hintId = useId();
 
   const retryable = submission !== null && canRetryAnswer(submission);
   const locked = submission !== null && !retryable;
-  // 端末の表示が変わって送らなかった失敗のあとは、前の選択を持ち越さない（見せている選択肢が変わっているので、選び直させる）。
+  // 送信の経過の選択番号は、いま見せているのと同じ指紋の画面で選んだものだけを引き継ぐ。端末の表示が変わった（指紋が違う）あとは、
+  // 選択肢の並びが変わっているので前の番号を使わず、選び直させる（選ぶまで送れない）。
+  const previousChoice = submission !== null && submission.fingerprint === fingerprint ? submission.optionIndex : null;
   const keepsPreviousChoice = submission?.phase === 'failed' && submission.reason === 'screenUnreadable';
-  const selectedIndex = submission === null ? chosenIndex : retryable ? chosenIndex ?? (keepsPreviousChoice ? submission.optionIndex : null) : submission.optionIndex;
+  const selectedIndex = submission === null ? chosenIndex : retryable ? chosenIndex ?? (keepsPreviousChoice ? previousChoice : null) : previousChoice;
   const sending = submission?.phase === 'sending';
   const showsSendButton = submission === null || retryable || submission.phase === 'sending' || submission.phase === 'sent';
   const sendBlocked = locked || selectedIndex === null;

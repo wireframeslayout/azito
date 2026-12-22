@@ -54,7 +54,8 @@
         "option_count": "A question with this many options cannot be answered from the chat. Answer it in the terminal.",
         "not_ask_user_question": "This kind of question cannot be answered from the chat. Answer it in the terminal.",
         "pane_unknown": "The pane that asked this question could not be determined, so it cannot be answered from the chat. Answer it in the terminal.",
-        "screen_unreadable": "The options could not be read from the terminal screen for certain, so this cannot be answered from the chat for now. Answer it in the terminal. If they become readable, answering from the chat becomes available again."
+        "screen_unreadable": "The options could not be read from the terminal screen for certain, so this cannot be answered from the chat for now. Answer it in the terminal. If they become readable, answering from the chat becomes available again.",
+        "cursor_on_free_input": "In the terminal the cursor is on a free-input row such as \"Type something.\", so this cannot be answered from the chat for now. Answer it in the terminal, or move the cursor back to one of the options. Once it is, answering from the chat becomes available again."
       },
       "sendButton": "Send",
       "sendButtonSent": "Sent",
