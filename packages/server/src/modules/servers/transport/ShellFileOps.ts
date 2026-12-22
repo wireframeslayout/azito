@@ -5,6 +5,7 @@ import { shellQuote as sq } from '../../../shared/shellQuote';
 import { stripTerminalArtifacts } from '../../../shared/utils/stripTerminalArtifacts';
 import {
   FileOpsError,
+  type CommitUploadOptions,
   type ContentSearchOptions,
   type ContentSearchResult,
   type CreateOptions,
@@ -290,6 +291,19 @@ export class ShellFileOps implements IFileOps {
     throw new FileOpsError('FAILED', 'agent_outdated: the built-in content search needs an agent that supports /api/fileops (update the agent)');
   }
 
+  /** Not offered: an upload in pieces needs `/api/fileops` (the agent update that brings it records the host too). No second route. */
+  async writeUploadChunk(_staging: string, _offset: number, _data: Buffer, _options?: { ownerOnly?: boolean }): Promise<void> {
+    throw uploadUnsupported();
+  }
+
+  async commitUpload(_staging: string, _target: string, _options: CommitUploadOptions): Promise<{ mtimeMs: number; size: number }> {
+    throw uploadUnsupported();
+  }
+
+  async hashFile(_path: string): Promise<string> {
+    throw uploadUnsupported();
+  }
+
   /**
    * POSIX-portable (BSD/macOS `readlink` has no `-f`): follows up to 20 links with `readlink`, then resolves the directory part
    * with `cd -- … && pwd -P`. A leading `~` is the home directory: quoting the path whole would keep the shell from expanding it,
@@ -321,6 +335,10 @@ export class ShellFileOps implements IFileOps {
     if (!resolved) throw new FileOpsError('NOT_FOUND', `realpath failed for '${path}'`);
     return resolved;
   }
+}
+
+function uploadUnsupported(): FileOpsError {
+  return new FileOpsError('UNSUPPORTED', 'agent_outdated: uploading needs an agent that supports /api/fileops (update the agent)');
 }
 
 /** Whether `files` is the shell implementation, i.e. the agent behind it predates `/api/fileops` (a route fixed before the call). */

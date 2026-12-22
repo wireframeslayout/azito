@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { HostPlatform } from '../os/hostEnv';
 import {
   FileOpsError,
+  type CommitUploadOptions,
   type ContentSearchOptions,
   type ContentSearchResult,
   type CreateOptions,
@@ -86,12 +87,21 @@ export const fileOpRequestSchema = z.discriminatedUnion('op', [
     timeBudgetMs: z.number().int().positive().max(MAX_WALK_TIME_BUDGET_MS),
   }),
   z.object({ op: z.literal('realpath'), path: filePath }),
+  z.object({ op: z.literal('writeUploadChunk'), path: filePath, offset: z.number().int().nonnegative(), dataBase64: z.string(), ownerOnly: z.boolean().optional() }),
+  z.object({
+    op: z.literal('commitUpload'),
+    staging: filePath,
+    target: filePath,
+    overwrite: z.boolean(),
+    expect: z.object({ mtimeMs: z.number().optional(), sha256: sha256.optional() }).optional(),
+  }),
+  z.object({ op: z.literal('hashFile'), path: filePath }),
 ]);
 export type FileOpRequest = z.infer<typeof fileOpRequestSchema>;
 
 const entryKind = z.enum(['file', 'directory', 'symlink', 'other']);
 const fileStatSchema = z.object({ kind: entryKind, size: z.number(), mtimeMs: z.number(), mode: z.number(), ageMs: z.number().optional() });
-const errorCode = z.enum(['NOT_FOUND', 'NOT_A_DIRECTORY', 'NOT_A_FILE', 'ALREADY_EXISTS', 'PERMISSION_DENIED', 'TOO_LARGE', 'CONFLICT', 'SYMLINK_REFUSED', 'INVALID_PATH', 'FAILED']);
+const errorCode = z.enum(['NOT_FOUND', 'NOT_A_DIRECTORY', 'NOT_A_FILE', 'ALREADY_EXISTS', 'PERMISSION_DENIED', 'TOO_LARGE', 'CONFLICT', 'SYMLINK_REFUSED', 'INVALID_PATH', 'NO_SPACE', 'UNSUPPORTED', 'FAILED']);
 
 /** The body of a response: the result, or the {@link FileOpsError} the operation ended with (HTTP 200 for both; a bad request is 400). */
 const fileOpResponseSchema = z.discriminatedUnion('ok', [
@@ -126,6 +136,9 @@ const resultSchemas = {
     timedOut: z.boolean(),
   }),
   realpath: z.string(),
+  writeUploadChunk: z.null(),
+  commitUpload: z.object({ mtimeMs: z.number(), size: z.number() }),
+  hashFile: z.string(),
 };
 
 async function perform(ops: IFileOps, request: FileOpRequest): Promise<unknown> {
@@ -160,6 +173,14 @@ async function perform(ops: IFileOps, request: FileOpRequest): Promise<unknown> 
       return ops.searchContent(path, { query, caseSensitive, wholeWord, regex, include, exclude, maxHits, timeBudgetMs });
     }
     case 'realpath': return ops.realpath(request.path);
+    case 'writeUploadChunk': {
+      const data = Buffer.from(request.dataBase64, 'base64');
+      if (data.length > MAX_FILE_OPS_BYTES) throw new FileOpsError('TOO_LARGE', `Content too large (${data.length} bytes, limit ${MAX_FILE_OPS_BYTES})`, { size: data.length });
+      await ops.writeUploadChunk(request.path, request.offset, data, { ownerOnly: request.ownerOnly });
+      return null;
+    }
+    case 'commitUpload': return ops.commitUpload(request.staging, request.target, { overwrite: request.overwrite, expect: request.expect });
+    case 'hashFile': return ops.hashFile(request.path);
   }
 }
 
@@ -236,5 +257,17 @@ export class RemoteFileOps implements IFileOps {
 
   realpath(path: string): Promise<string> {
     return this.call('realpath', { op: 'realpath', path });
+  }
+
+  async writeUploadChunk(staging: string, offset: number, data: Buffer, options: { ownerOnly?: boolean } = {}): Promise<void> {
+    await this.call('writeUploadChunk', { op: 'writeUploadChunk', path: staging, offset, dataBase64: data.toString('base64'), ownerOnly: options.ownerOnly });
+  }
+
+  commitUpload(staging: string, target: string, options: CommitUploadOptions): Promise<{ mtimeMs: number; size: number }> {
+    return this.call('commitUpload', { op: 'commitUpload', staging, target, overwrite: options.overwrite, expect: options.expect });
+  }
+
+  hashFile(path: string): Promise<string> {
+    return this.call('hashFile', { op: 'hashFile', path });
   }
 }

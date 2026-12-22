@@ -6,6 +6,8 @@ import type { HostEnv, HostPlatform } from '../os/hostEnv';
 import { invalidHostPathReason, pathApiFor, type HostPathApi } from '../os/hostPath';
 import {
   FileOpsError,
+  isUploadStagingName,
+  type CommitUploadOptions,
   type ContentSearchOptions,
   type ContentSearchResult,
   type CreateOptions,
@@ -60,6 +62,8 @@ function toFileOpsError(err: unknown): unknown {
     case 'EEXIST': return new FileOpsError('ALREADY_EXISTS', err.message);
     case 'EACCES':
     case 'EPERM': return new FileOpsError('PERMISSION_DENIED', err.message);
+    case 'ENOSPC':
+    case 'EDQUOT': return new FileOpsError('NO_SPACE', err.message);
     default: return err;
   }
 }
@@ -93,6 +97,18 @@ async function readHead(target: string, count: number): Promise<Buffer> {
   }
 }
 
+/** Gives a staged file the owner, group and permission bits of the file it is about to replace. */
+async function adoptAttributes(handle: fs.promises.FileHandle, existing: fs.Stats, target: string): Promise<void> {
+  const created = await handle.stat();
+  if (created.uid !== existing.uid || created.gid !== existing.gid) {
+    await handle.chown(existing.uid, existing.gid).catch((err: NodeJS.ErrnoException) => {
+      if (err.code === 'EPERM') throw new FileOpsError('PERMISSION_DENIED', `Cannot keep the owner and group of ${target}; the file was not changed`);
+      throw err;
+    });
+  }
+  await handle.chmod(existing.mode & 0o7777);
+}
+
 /** The OS's own resolution (`fs.promises.realpath` is Node's JS one): it follows junctions and returns the filesystem's notation. */
 const realpathNative = promisify(fs.realpath.native);
 
@@ -105,6 +121,13 @@ const pathLocks = new KeyedMutex();
 
 function sha256Of(data: Buffer): string {
   return createHash('sha256').update(data).digest('hex');
+}
+
+/** The same hash, read in pieces: a large file is not held in memory. */
+async function sha256OfFile(target: string): Promise<string> {
+  const hash = createHash('sha256');
+  for await (const chunk of fs.createReadStream(target)) hash.update(chunk as Buffer);
+  return hash.digest('hex');
 }
 
 /** {@link IFileOps} with Node's `fs` on the machine this code runs on: the hub for its own (local) server, the agent for the requests it receives. */
@@ -297,16 +320,7 @@ export class LocalFileOps implements IFileOps {
       const handle = await fs.promises.open(staging, 'wx', existing || ownerOnly ? 0o600 : 0o666);
       try {
         await handle.writeFile(data);
-        if (existing) {
-          const created = await handle.stat();
-          if (created.uid !== existing.uid || created.gid !== existing.gid) {
-            await handle.chown(existing.uid, existing.gid).catch((err: NodeJS.ErrnoException) => {
-              if (err.code === 'EPERM') throw new FileOpsError('PERMISSION_DENIED', `Cannot keep the owner and group of ${target}; the file was not changed`);
-              throw err;
-            });
-          }
-          await handle.chmod(existing.mode & 0o7777);
-        }
+        if (existing) await adoptAttributes(handle, existing, target);
         await handle.sync();
       } finally {
         await handle.close();
@@ -323,7 +337,106 @@ export class LocalFileOps implements IFileOps {
     if (!current) throw new FileOpsError('CONFLICT', 'The file no longer exists', { currentMtimeMs: null });
     const conflict = (): FileOpsError => new FileOpsError('CONFLICT', 'The file changed since it was read', { currentMtimeMs: current.mtimeMs });
     if (expect.mtimeMs !== undefined && current.mtimeMs !== expect.mtimeMs) throw conflict();
-    if (expect.sha256 !== undefined && sha256Of(await fs.promises.readFile(target)) !== expect.sha256) throw conflict();
+    if (expect.sha256 !== undefined && (await sha256OfFile(target)) !== expect.sha256) throw conflict();
+  }
+
+  private checkedStaging(staging: string): string {
+    const target = this.checked(staging);
+    if (!isUploadStagingName(this.api.basename(target))) throw new FileOpsError('INVALID_PATH', 'Invalid path: not an upload staging file');
+    return target;
+  }
+
+  async writeUploadChunk(staging: string, offset: number, data: Buffer, options: { ownerOnly?: boolean } = {}): Promise<void> {
+    const target = this.checkedStaging(staging);
+    return guarded(async () => {
+      // Never through a link (Windows has no such flag; the name is random). The file is only ever extended at its own end.
+      const flags = fs.constants.O_RDWR | (fs.constants.O_NOFOLLOW ?? 0) | (offset === 0 ? fs.constants.O_CREAT : 0);
+      const handle = await fs.promises.open(target, flags, options.ownerOnly ? 0o600 : 0o666);
+      try {
+        if ((await handle.stat()).size !== offset) throw new FileOpsError('CONFLICT', 'The upload is not at the expected position', { currentMtimeMs: null });
+        for (let written = 0; written < data.length;) {
+          written += (await handle.write(data, written, data.length - written, offset + written)).bytesWritten;
+        }
+      } finally {
+        await handle.close();
+      }
+    });
+  }
+
+  async commitUpload(staging: string, target: string, options: CommitUploadOptions): Promise<{ mtimeMs: number; size: number }> {
+    const from = this.checkedStaging(staging);
+    const to = this.checked(target);
+    if (this.api.dirname(from) !== this.api.dirname(to)) throw new FileOpsError('INVALID_PATH', 'Invalid path: an upload is committed beside its staging file');
+    return this.withPathLocks([to], () => guarded(async () => {
+      if (options.overwrite) await this.replaceWithUpload(from, to, options.expect);
+      else await this.placeUpload(from, to);
+      const { mtimeMs, size } = await fs.promises.stat(to);
+      return { mtimeMs, size };
+    }));
+  }
+
+  /**
+   * A new name, refused when taken in the same step that takes it: `link` (the staged content appears complete or not at all);
+   * on a filesystem without hard links, an exclusive copy (refuses the name just as atomically, content appears as it is written).
+   */
+  private async placeUpload(staging: string, target: string): Promise<void> {
+    try {
+      await fs.promises.link(staging, target);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== 'EPERM' && code !== 'ENOTSUP' && code !== 'ENOSYS' && code !== 'EISDIR') throw err;
+      await fs.promises.copyFile(staging, target, fs.constants.COPYFILE_EXCL);
+    }
+    // The file is in place; a staging name that cannot be removed is picked up by the next cleanup.
+    await fs.promises.unlink(staging).catch(() => undefined);
+  }
+
+  private async replaceWithUpload(staging: string, target: string, expect: CommitUploadOptions['expect']): Promise<void> {
+    const existing = await statOrNull(target, false);
+    if (existing?.isSymbolicLink()) throw new FileOpsError('SYMLINK_REFUSED', 'Refusing to write through a symlink');
+    if (existing && !existing.isFile()) throw new FileOpsError('NOT_A_FILE', `Not a regular file: ${target}`);
+    if (existing) await fs.promises.access(target, fs.constants.W_OK);
+    await this.assertUnchanged(target, existing, expect ?? {});
+    if (existing && this.host.platform === 'win32') {
+      // As in `write`: rewritten where it is, so the file keeps its ACL.
+      await this.copyInPlace(staging, target);
+      await fs.promises.unlink(staging).catch(() => undefined);
+      return;
+    }
+    const handle = await fs.promises.open(staging, 'r+');
+    try {
+      if (existing) await adoptAttributes(handle, existing, target);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await fs.promises.rename(staging, target);
+  }
+
+  private async copyInPlace(source: string, target: string): Promise<void> {
+    const handle = await fs.promises.open(target, 'r+');
+    try {
+      await handle.truncate(0);
+      let position = 0;
+      for await (const chunk of fs.createReadStream(source)) {
+        const data = chunk as Buffer;
+        for (let written = 0; written < data.length;) {
+          written += (await handle.write(data, written, data.length - written, position + written)).bytesWritten;
+        }
+        position += data.length;
+      }
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+  }
+
+  async hashFile(path: string): Promise<string> {
+    const target = this.checked(path);
+    return guarded(async () => {
+      if (!(await fs.promises.stat(target)).isFile()) throw new FileOpsError('NOT_A_FILE', `Not a regular file: ${target}`);
+      return sha256OfFile(target);
+    });
   }
 
   async create(path: string, kind: 'file' | 'directory', options: CreateOptions = {}): Promise<{ created: boolean }> {

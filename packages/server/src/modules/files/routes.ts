@@ -83,23 +83,24 @@ const storageRoutes: FastifyPluginCallback<StorageRouteOptions> = (fastify, opts
       let file: { filename: string; mimetype: string; buffer: Buffer } | undefined;
       let rawPrefix: unknown = (request.query as { prefix?: unknown }).prefix;
       let hasPrefixField = false;
-      for await (const part of request.parts()) {
-        if (part.type === 'file') {
-          if (file) return reply.status(400).send({ error: 'Only one file is supported' });
-          file = { filename: part.filename, mimetype: part.mimetype, buffer: await part.toBuffer() };
-        } else if (part.fieldname === 'prefix') {
-          if (hasPrefixField) return reply.status(400).send({ error: 'Invalid prefix', code: 'invalid_path' });
-          hasPrefixField = true;
-          rawPrefix = part.value;
+      try {
+        // The configured limit is this request's own: the plugin's (lower) default would cut a file the settings allow.
+        for await (const part of request.parts({ limits: { fileSize: settings.maxFileSize } })) {
+          if (part.type === 'file') {
+            if (file) return reply.status(400).send({ error: 'Only one file is supported' });
+            file = { filename: part.filename, mimetype: part.mimetype, buffer: await part.toBuffer() };
+          } else if (part.fieldname === 'prefix') {
+            if (hasPrefixField) return reply.status(400).send({ error: 'Invalid prefix', code: 'invalid_path' });
+            hasPrefixField = true;
+            rawPrefix = part.value;
+          }
         }
+      } catch (err: unknown) {
+        if ((err as { code?: unknown }).code !== 'FST_REQ_FILE_TOO_LARGE') throw err;
+        return reply.status(413).send({ error: `File too large. Max ${Math.round(settings.maxFileSize / 1024 / 1024)}MB` });
       }
       if (!file) return reply.status(400).send({ error: 'No file uploaded' });
       const buffer = file.buffer;
-      if (buffer.length > settings.maxFileSize) {
-        return reply.status(413).send({
-          error: `File too large. Max ${Math.round(settings.maxFileSize / 1024 / 1024)}MB`,
-        });
-      }
       if (rawPrefix !== undefined && typeof rawPrefix !== 'string') return reply.status(400).send({ error: 'Invalid prefix', code: 'invalid_path' });
       const prefix = rawPrefix ?? '';
       try { validateStoragePath(prefix, true, true); } catch { return reply.status(400).send({ error: 'Invalid prefix', code: 'invalid_path' }); }
