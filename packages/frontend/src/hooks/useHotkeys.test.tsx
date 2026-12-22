@@ -2,11 +2,11 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { memo, useRef, useState } from 'react';
-import { HotkeyProvider, useHotkey, useHotkeyDispatch, useOverlayStack } from './useHotkeys';
-import { parseKeySpec } from '../lib/hotkeys/keySpec';
+import { HotkeyProvider, useHotkey, useHotkeyBindings, useHotkeyDispatch, useOverlayStack } from './useHotkeys';
+import { formatKeySpec, parseKeySpec } from '../lib/hotkeys/keySpec';
 afterEach(() => { localStorage.clear(); vi.restoreAllMocks(); });
 function Global({ handler }: { handler: () => void }) {
-  useHotkey({ action: 'local:global', spec: parseKeySpec('Space Space'), scope: 'global', when: 'not-editable', handler });
+  useHotkey({ action: 'search.open', scope: 'global', when: 'not-editable', handler });
   return <input aria-label="input" />;
 }
 function Layer({ handler }: { handler: () => void }) {
@@ -14,10 +14,11 @@ function Layer({ handler }: { handler: () => void }) {
   useHotkey({ action: 'local:escape', spec: parseKeySpec('Escape'), scope: 'overlay', overlayId: id, handler });
   return <div ref={ref} />;
 }
-it('suppresses global keys in editable targets', () => {
-  const handler = vi.fn(); render(<HotkeyProvider><Global handler={handler} /></HotkeyProvider>);
+function Change() { const { setBinding } = useHotkeyBindings(); return <button onClick={() => setBinding('search.open', parseKeySpec('Ctrl+K'))}>Change</button>; }
+it('suppresses global keys in editable targets and updates bindings', () => {
+  const handler = vi.fn(); render(<HotkeyProvider><Global handler={handler} /><Change /></HotkeyProvider>);
   fireEvent.keyDown(screen.getByLabelText('input'), { key: ' ' }); fireEvent.keyDown(screen.getByLabelText('input'), { key: ' ' }); expect(handler).not.toHaveBeenCalled();
-  fireEvent.keyDown(document.body, { key: ' ' }); fireEvent.keyDown(document.body, { key: ' ' }); expect(handler).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByText('Change')); fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true }); expect(handler).toHaveBeenCalledOnce();
 });
 it('only dispatches escape to the top layer and suppresses global keys', async () => {
   const global = vi.fn(); const first = vi.fn(); const second = vi.fn();
@@ -40,10 +41,23 @@ it('decides escape after propagation even when microtasks run between listeners'
 });
 it('does not rerender hotkey and terminal consumers when overlays open or close', async () => {
   const renderHotkey = vi.fn(); const renderTerminal = vi.fn();
-  const HotkeyConsumer = memo(() => { renderHotkey(); useHotkey({ action: 'local:global', spec: parseKeySpec('Space Space'), scope: 'global', handler: () => {} }); return null; });
+  const HotkeyConsumer = memo(() => { renderHotkey(); useHotkey({ action: 'search.open', scope: 'global', handler: () => {} }); return null; });
   const TerminalConsumer = memo(() => { renderTerminal(); useHotkeyDispatch(); return null; });
   function App() { const [open, setOpen] = useState(false); return <><button onClick={() => setOpen(value => !value)}>Toggle</button><HotkeyConsumer /><TerminalConsumer />{open && <Layer handler={() => {}} />}</>; }
   const user = userEvent.setup(); render(<HotkeyProvider><App /></HotkeyProvider>);
   await user.click(screen.getByText('Toggle')); await user.click(screen.getByText('Toggle'));
   expect(renderHotkey).toHaveBeenCalledTimes(1); expect(renderTerminal).toHaveBeenCalledTimes(1);
+});
+
+it('prevents Ctrl+R only when the configured shortcut is handled', () => {
+  function AssignReload() { const { setBinding } = useHotkeyBindings(); return <button onClick={() => setBinding('search.open', parseKeySpec('Ctrl+R'))}>Assign reload</button>; }
+  const handler = vi.fn(); render(<HotkeyProvider><Global handler={handler} /><AssignReload /></HotkeyProvider>);
+  fireEvent.click(screen.getByText('Assign reload'));
+  const editable = new KeyboardEvent('keydown', { key: 'r', ctrlKey: true, bubbles: true, cancelable: true });
+  screen.getByLabelText('input').dispatchEvent(editable);
+  expect(editable.defaultPrevented).toBe(false);
+  const global = new KeyboardEvent('keydown', { key: 'r', ctrlKey: true, bubbles: true, cancelable: true });
+  document.body.dispatchEvent(global);
+  expect(global.defaultPrevented).toBe(true);
+  expect(handler).toHaveBeenCalledOnce();
 });

@@ -1,3 +1,4 @@
+import { useOpenGlobalSearch } from './search/GlobalSearch';
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWorkspaceTargets } from '../hooks/useWorkspaceTargets';
@@ -9,6 +10,8 @@ import { UpdateDropdown } from './system/UpdateDropdown';
 import { getHealthLevel } from '../hooks/useServerResources';
 import type { ServerResourceEntry } from '../hooks/useServerResources';
 import { useSystemUpdate } from '../hooks/useSystemUpdate';
+import { useHotkeyBindings } from '../hooks/useHotkeys';
+import { formatKeySpec } from '../lib/hotkeys/keySpec';
 import { useToast } from '../hooks/useToast';
 import { useActivityDiagnostics, DIAGNOSTICS_POLL_INTERVAL_MS } from '../hooks/useActivityDiagnostics';
 import { activityDotState } from '../lib/activityDiagnostics';
@@ -35,6 +38,9 @@ interface RegistryItem {
 
 export function StatusBar({ servers }: StatusBarProps) {
   const { t } = useTranslation('common');
+  const { t: tn } = useTranslation('navigation');
+  const openSearch = useOpenGlobalSearch();
+  const { bindings } = useHotkeyBindings();
   const { focusedTarget } = useWorkspaceTargets();
   const { status: updateStatus, startUpdate, checkNow } = useSystemUpdate();
   const { showToast } = useToast();
@@ -194,6 +200,7 @@ export function StatusBar({ servers }: StatusBarProps) {
           </span>
         )}
         <span style={{ flex: 1 }} />
+        <button type="button" aria-label={tn('globalSearch.title')} onClick={() => openSearch()} className="row-hover" style={{ padding: 'var(--space-1) var(--space-2)', borderRadius: 'var(--radius-sm)', color: 'var(--text)', border: '1px solid var(--border)', cursor: 'pointer', fontSize: 'var(--font-xs)' }}>{tn('globalSearch.title')} {bindings['search.open'] && <kbd>{formatKeySpec(bindings['search.open'])}</kbd>}</button>
         {registry.map((item) => (
           <StatusBarItem
             key={item.id}

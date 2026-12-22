@@ -14,6 +14,10 @@ export function parseKeySpec(text: string): KeySpec {
   return { steps };
 }
 
+export function formatKeySpec(spec: KeySpec): string {
+  return spec.steps.map(step => [step.ctrl && 'Ctrl', step.shift && 'Shift', step.alt && 'Alt', step.key === 'space' ? 'Space' : step.key.length === 1 ? step.key.toUpperCase() : step.key[0].toUpperCase() + step.key.slice(1)].filter(Boolean).join('+')).join(' ');
+}
+
 export function stepMatches(step: KeyStep, e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>): boolean {
   const key = e.key === ' ' ? 'space' : e.key.toLowerCase();
   return step.key.toLowerCase() === key && step.ctrl === (e.ctrlKey || e.metaKey) && step.shift === e.shiftKey && step.alt === e.altKey;
