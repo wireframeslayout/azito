@@ -212,7 +212,7 @@ function FileExplorerTree({ serverName, rootPath, projectId, onFileSelect, onRef
           {t('upload.dropHint', { count: drop.target.count, name: pathApi.basename(drop.target.folder) })}
         </div>
       )}
-      {upload.question && <UploadConflictDialog question={upload.question} />}
+      {upload.question && <UploadConflictDialog question={upload.question} viewing={{ serverName, rootPath }} />}
       {inputs.inputs}
 
       {contextMenu && <ContextMenu menu={contextMenu} onClose={hideContextMenu} />}

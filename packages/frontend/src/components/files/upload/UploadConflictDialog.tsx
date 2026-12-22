@@ -6,9 +6,10 @@ import { Button, ResponsiveDialog } from '../../ui';
 import { Icon } from '../../ui/Icon';
 import { fileIconFor } from '../fileIconFor';
 import type { ConflictQuestion } from './FileUploadProvider';
+import { isSameScope, type UploadScope } from './uploadItems';
 
 /** The one question of an upload: what to do with the names already taken. Closing it sends nothing. */
-export function UploadConflictDialog({ question }: { question: ConflictQuestion }) {
+export function UploadConflictDialog({ question, viewing }: { question: ConflictQuestion; viewing: UploadScope }) {
   const { t, i18n } = useTranslation('files');
   const mobile = useIsMobile();
   const keepBoth = useRef<HTMLButtonElement>(null);
@@ -20,7 +21,7 @@ export function UploadConflictDialog({ question }: { question: ConflictQuestion 
 
   return (
     <ResponsiveDialog mobile={mobile} title={t('upload.conflict.title', { count: items.length })} onClose={() => answer(null)} initialFocusRef={keepBoth} maxWidth={480}>
-      <p className="upload-conflict-place">{origin.serverName} · {origin.destination}</p>
+      {!isSameScope(origin, viewing) && <p className="upload-conflict-place">{origin.serverName} · {origin.destination}</p>}
       <ul className="upload-conflicts">
         {items.map(({ path, existing, file }) => {
           const { icon, color } = fileIconFor(file.name);
