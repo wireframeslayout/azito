@@ -22,10 +22,13 @@ test('an openpyxl workbook shows its numbers, and saving keeps numbers and formu
   // Viewing: only the table and the sheet tabs, and no save button.
   await expect(app.locator('.luckysheet-cell-sheettable')).toBeVisible();
   await expect(app.locator('.fortune-toolbar')).toHaveCount(0);
+  // Nothing opens a sheet's menu here: its arrow shows only while editing.
+  await expect(app.locator('.luckysheet-sheets-item-function').first()).toBeHidden();
   await expect(app.getByRole('button', { name: '保存', exact: true })).toHaveCount(0);
 
   await app.getByRole('button', { name: '編集', exact: true }).click();
   await expect(app.locator('.fortune-toolbar')).toBeVisible();
+  await expect(app.locator('.luckysheet-sheets-item-function').first()).toBeVisible();
   await expect(app.getByRole('button', { name: '編集を終える' })).toBeVisible();
   await expect(app.getByRole('button', { name: '保存', exact: true })).toHaveCount(0);
 

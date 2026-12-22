@@ -182,6 +182,16 @@ describe('array formulas', () => {
     expect(doubtfulCells(loaded.source.book, loaded.source.baseline, sheets).map((cell) => cell.key).sort()).toEqual(['0:3', '1:3', '2:3', '2:4']);
   });
 
+  it('adds no cells for a long array the file holds no results for', async () => {
+    const long = parts(false);
+    long['xl/worksheets/sheet1.xml'] = long['xl/worksheets/sheet1.xml'].replace('ref="D1:D2"', 'ref="D1:D3000"').replace(/<c r="[DE]3">.*?<\/c>/g, '');
+    const loaded = await loadXlsx(await bytesOf(long));
+    const started = performance.now();
+    const xml = await xmlOf(await save(loaded, edit(loaded.source.baseline, '明細', 0, 1, { v: 20, m: '20', ct: { fa: 'General', t: 'n' } })), 'xl/worksheets/sheet1.xml');
+    expect(performance.now() - started).toBeLessThan(3000);
+    expect(xml).not.toContain('r="D2999"');
+  });
+
   it('keeps them when nothing they read changed, and does not take a missing result for an empty cell', async () => {
     const loaded = await loadXlsx(await bytesOf(parts(true)));
     const xml = await xmlOf(await save(loaded, edit(loaded.source.baseline, '明細', 8, 0, { v: 1, m: '1', ct: { fa: 'General', t: 'n' } })), 'xl/worksheets/sheet1.xml');

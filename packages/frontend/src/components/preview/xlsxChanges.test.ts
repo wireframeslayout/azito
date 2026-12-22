@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formulaStates } from './xlsxChanges';
+import { doubtfulCells, formulaStates } from './xlsxChanges';
 import type { SourceCell } from './xlsxBook';
 import type { Sheets } from './xlsxSheets';
 
@@ -31,6 +31,13 @@ describe('formulas affected by an edit', () => {
     const formula = '=sheet1!A1*2';
     const [state] = formulaStates(before(formula, 2), named('Sheet1', { v: 1, ct: { t: 'n' } }, formula), named('Sheet1', { v: 3, ct: { t: 'n' } }, formula));
     expect(state).toMatchObject({ untouched: false, value: 6 });
+  });
+
+  it('does not vouch for a shown value that is off by a digit that shows', () => {
+    const shown = (value: number): Sheets => [{ name: 'Sheet1', celldata: [{ r: 0, c: 0, v: { v: 1000000000000.01, ct: { t: 'n' } } }, { r: 0, c: 1, v: { f: '=A1*1', v: value } }] }] as Sheets;
+    const loaded = named('Sheet1', { v: 1000000000000, ct: { t: 'n' } }, '=A1*1');
+    expect(doubtfulCells(before('A1*1', 1000000000000), loaded, shown(1000000000000))).toHaveLength(1);
+    expect(doubtfulCells(before('A1*1', 1000000000000), loaded, shown(1000000000000.01))).toEqual([]);
   });
 
   it('stays fast when thousands of cells change beside thousands of unrelated formulas', () => {

@@ -5,7 +5,7 @@
 export const xlsxThemeStyles = `
 .fortune-container { color: #222; background: #fff; }
 .fortune-stat-area { display: none; }
-.is-viewing .luckysheet-sheets-item-function { display: none; }
+:scope.is-viewing .luckysheet-sheets-item-function { display: none; }
 .fortune-fx-icon, .fortune-fx-editor, .fortune-zoom-container, .fortune-zoom-button, .fortune-context-menu .luckysheet-cols-menuitem, .fortune-context-menu .luckysheet-cols-menuitem .luckysheet-cols-menuitem-content, .fortune-context-menu *, .fortune-toolbar-select *, .fortune-toolbar-more-container *, .fortune-sheet-list * { color: var(--surface-fg); }
 .fortune-fx-icon svg, .fortune-fx-editor svg, .fortune-zoom-button svg { fill: currentColor; }
 .fortune-toolbar, .fortune-fx-editor, .luckysheet-sheet-area { background-color: var(--bg-card); color: var(--surface-fg); border-color: transparent; }

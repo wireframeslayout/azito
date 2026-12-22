@@ -26,7 +26,9 @@ function cellFinder(doc: Document) {
   const data = elements(doc, 'sheetData')[0];
   const rows = new Map(elements(data, 'row').map((row) => [Number(row.getAttribute('r')), row]));
   const cells = new Map(elements(data, 'c').map((cell) => [cell.getAttribute('r'), cell]));
-  return (key: string): Element => {
+  /** The cell only if the sheet has it. */
+  const existing = (key: string): Element | undefined => cells.get(address(key).ref);
+  const find = (key: string): Element => {
     const { row, column, ref } = address(key);
     const known = cells.get(ref);
     if (known) return known;
@@ -43,6 +45,7 @@ function cellFinder(doc: Document) {
     cells.set(ref, cell);
     return cell;
   };
+  return { find, existing };
 }
 
 /** Replaces the content of a cell with a formula (or none) and a value (or none); the style stays. */
@@ -126,11 +129,15 @@ export async function finishXlsx(exported: ArrayBuffer, source: SaveSource, curr
   const states = formulaStates(source.book, source.baseline, current);
   for (const part of await sheetParts(zip)) {
     const doc = parseXml(await zip.file(part.path)!.async('string'));
-    const find = cellFinder(doc);
+    const { find, existing } = cellFinder(doc);
     const cells = source.book.get(part.name);
     for (const state of states.filter((item) => item.sheet === part.name)) {
       // Its old result no longer holds, and the array formula fills it again when the file is opened.
-      if (state.member) { writeCell(find(state.key), null, undefined); continue; }
+      if (state.member) {
+        const cell = existing(state.key);
+        if (cell) writeCell(cell, null, undefined);
+        continue;
+      }
       const before = cells?.get(state.key);
       const loaded = source.baseline.find((sheet) => sheet.name === part.name)?.celldata?.find((cell) => cellKey(cell.r, cell.c) === state.key)?.v;
       const sameText = loaded?.f === state.cell.f;

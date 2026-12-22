@@ -102,9 +102,9 @@ export function formulaStates(source: Book, baseline: Sheets, current: Sheets, t
   return states.map((state) => state.untouched ? state : { ...state, value: evaluator.evaluate(state.sheet, state.key) });
 }
 
-/** The grid computes as this does, up to the last digits of a double. */
+/** The grid computes with doubles as this does: only the last bit may differ, never a digit that shows. */
 const isSameValue = (shown: unknown, expected: CellScalar): boolean => typeof expected === 'number'
-  ? shown !== '' && shown !== null && Math.abs(Number(shown) - expected) <= 1e-13 * Math.abs(expected)
+  ? shown !== '' && shown !== null && Math.abs(Number(shown) - expected) <= 2 * Number.EPSILON * Math.abs(expected)
   : String(shown) === String(isError(expected) ? expected.error : expected);
 
 /** The edited formulas whose value on screen (the grid's own recalculation) cannot be vouched for. */
