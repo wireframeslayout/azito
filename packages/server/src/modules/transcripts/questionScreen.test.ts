@@ -1,30 +1,77 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { showsAskUserQuestionPicker } from './questionScreen';
+import { classifyQuestionScreen } from './questionScreen';
 
 const FIXTURE_DIR = path.resolve(__dirname, '../../../../shared/src/__fixtures__/claude-2.1.263');
 const fixture = (name: string): string => fs.readFileSync(path.join(FIXTURE_DIR, name), 'utf8');
 
-describe('showsAskUserQuestionPicker', () => {
-  it.each(['blocked-ask-80x24.txt', 'blocked-ask-120x50.txt'])('is true for the real AskUserQuestion screen %s', (name) => {
-    expect(showsAskUserQuestionPicker(fixture(name))).toBe(true);
+/** The fixture's last line (the key hint) broken at word boundaries into lines no wider than `width`. */
+function withWrappedHint(screen: string, width: number): string {
+  const rows = screen.replace(/\s+$/, '').split('\n');
+  const hint = rows.pop() as string;
+  const wrapped: string[] = [];
+  let current = '';
+  for (const word of hint.trim().split(/\s+/)) {
+    if (current !== '' && `${current} ${word}`.length > width) { wrapped.push(current); current = word; } else current = current === '' ? word : `${current} ${word}`;
+  }
+  return [...rows, ...wrapped, current].join('\n');
+}
+
+describe('classifyQuestionScreen', () => {
+  it.each(['blocked-ask-80x24.txt', 'blocked-ask-120x50.txt'])('is picker for the real AskUserQuestion screen %s', (name) => {
+    expect(classifyQuestionScreen(fixture(name))).toBe('picker');
   });
 
-  it.each(['blocked-perm-80x24.txt', 'blocked-perm-120x50.txt', 'idle-80x24.txt', 'idle-120x50.txt', 'working-80x24.txt', 'working-120x50.txt'])('is false for %s', (name) => {
-    expect(showsAskUserQuestionPicker(fixture(name))).toBe(false);
+  it.each(['blocked-perm-80x24.txt', 'blocked-perm-120x50.txt', 'idle-80x24.txt', 'idle-120x50.txt', 'working-80x24.txt', 'working-120x50.txt'])('is not_picker for %s', (name) => {
+    expect(classifyQuestionScreen(fixture(name))).toBe('not_picker');
   });
 
-  it('is false for a shell prompt', () => {
-    expect(showsAskUserQuestionPicker('user@host:~/work$ ')).toBe(false);
+  it.each([30, 20, 14])('is still picker when the key hint is wrapped to %i columns (the hint breaks between "Esc to" and "cancel")', (width) => {
+    const wrapped = withWrappedHint(fixture('blocked-ask-80x24.txt'), width);
+    expect(wrapped.split('\n').length).toBeGreaterThan(fixture('blocked-ask-80x24.txt').replace(/\s+$/, '').split('\n').length);
+    expect(classifyQuestionScreen(wrapped)).toBe('picker');
   });
 
-  it('is false when the picker is only in the scrollback above something else', () => {
+  it('is picker for a Japanese picker whose hint is wrapped', () => {
+    const screen = [
+      '────────────────────────────────',
+      '☐ 進め方',
+      '',
+      'どちらで進めますか？',
+      '',
+      '❯ 1. 案A',
+      '     速い',
+      '  2. 案B',
+      '     安全',
+      '',
+      'Enter to select · ↑/↓ to navigate · Esc to',
+      'cancel',
+    ].join('\n');
+    expect(classifyQuestionScreen(screen)).toBe('picker');
+  });
+
+  it('is unknown (not not_picker) when the hint was cut short', () => {
+    const screen = fixture('blocked-ask-80x24.txt').replace(/\s+$/, '').split('\n').slice(0, -1).concat('Enter to select · ↑/↓ to navi').join('\n');
+    expect(classifyQuestionScreen(screen)).toBe('unknown');
+  });
+
+  it('is unknown when the screen shows options but no key hint at all', () => {
+    const rows = fixture('blocked-ask-80x24.txt').replace(/\s+$/, '').split('\n').slice(0, -1);
+    expect(classifyQuestionScreen(rows.join('\n'))).toBe('unknown');
+  });
+
+  it('is unknown for a blank screen and for a shell prompt alone (nothing says which agent screen it was)', () => {
+    expect(classifyQuestionScreen('')).toBe('unknown');
+    expect(classifyQuestionScreen('user@host:~/work$ ')).toBe('unknown');
+  });
+
+  it('is not_picker when the picker is only in the scrollback above something else', () => {
     const picker = fixture('blocked-ask-80x24.txt');
-    expect(showsAskUserQuestionPicker(`${picker}\nuser@host:~/work$ ls\nfile-a  file-b\nuser@host:~/work$ `)).toBe(false);
+    expect(classifyQuestionScreen(`${picker}\nuser@host:~/work$ ls\nfile-a  file-b\nuser@host:~/work$ `)).toBe('not_picker');
   });
 
-  it('is false for a bare key hint with no picker around it', () => {
-    expect(showsAskUserQuestionPicker('Enter to select · Esc to cancel')).toBe(false);
+  it('is unknown for a bare key hint with no picker around it', () => {
+    expect(classifyQuestionScreen('Enter to select · Esc to cancel')).toBe('unknown');
   });
 });

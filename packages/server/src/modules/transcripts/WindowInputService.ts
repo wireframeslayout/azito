@@ -11,7 +11,7 @@ import { findAgentProcessTypes } from './agentProcessDetection';
 import { getAgentTranscriptProfile, type InterruptKey } from './sources/profiles';
 import { isBareShellCommand } from '../../shared/os/shellCommands';
 import { SCREEN_CAPTURE_LINES, tuiAgentKindOfWorkerType } from '../tasks/execution/runtime/workerScreen';
-import { showsAskUserQuestionPicker } from './questionScreen';
+import { classifyQuestionScreen } from './questionScreen';
 
 // ─── Types ───
 
@@ -19,7 +19,8 @@ export type WindowInputResult = 'ok' | 'window_not_found' | 'pane_not_found' | C
 export type WindowSignalResult = 'ok' | 'window_not_found' | 'pane_not_found';
 /**
  * `verifyQuestionScreen` の結果。`question_screen`: ペインはいま質問のピッカーを出している。`not_question_screen`: 出していない
- * （エージェントが終わった・別の画面）。`screen_unavailable`: 画面を読めない・読んで確かめられない種類のペイン（安全側で送らない）。
+ * （エージェントが終わった・別の画面と確かに言える）。`screen_unavailable`: 画面を読めない・読んでも確かに言えない（案内が欠けているなど）・
+ * 読んで確かめられない種類のペイン（安全側で送らず、質問は閉じない）。
  */
 export type QuestionScreenResult = 'question_screen' | 'not_question_screen' | 'screen_unavailable' | 'window_not_found' | 'pane_not_found';
 /** `resolvePaneIndex` の結果。解決できた場合はそのペインの tmux ペイン index。 */
@@ -98,8 +99,9 @@ export class WindowInputService {
   /**
    * 数字キーを送る直前の確認: そのペインはいま AskUserQuestion のピッカーを出しているか。ピッカーが開いたまま
    * エージェントが Stop を出さずに終わると質問の状態だけが残り、数字がペインのシェルなどに打たれるため、送出の都度
-   * 画面で確かめる。前面のコマンドが素のシェルなら質問の画面ではない。画面や前面のコマンドを読めない、または
-   * Claude 以外のペインは確かめられないので `screen_unavailable`（送らない）。
+   * 画面で確かめる。前面のコマンドが素のシェルなら質問の画面ではない。前面のコマンドが不明（Windows の misao など、
+   * 取れないのが普通のホスト）でも、それを理由には止めず画面の判定で決める。画面を読めない、画面が「ピッカーである」とも
+   * 「確かに違う」とも言えない、または Claude 以外のペインは確かめられないので `screen_unavailable`（送らない）。
    */
   async verifyQuestionScreen(windowId: number, handle: PaneHandle): Promise<QuestionScreenResult> {
     const window = this.windowRepo.findById(windowId);
@@ -112,13 +114,20 @@ export class WindowInputService {
     if (!(await this.paneBelongsToWindow(driver, server, window, handle))) return 'pane_not_found';
 
     const foreground = await driver.paneCommandByHandle(server, handle);
-    if (!foreground) return 'screen_unavailable';
-    if (isBareShellCommand(foreground)) return 'not_question_screen';
+    if (foreground && isBareShellCommand(foreground)) return 'not_question_screen';
     const workerType = window.workerType ?? await this.detectWorkerType(driver, server, window);
-    if (tuiAgentKindOfWorkerType(workerType) !== 'claude') return 'screen_unavailable';
+    if (!this.mayShowClaudePicker(workerType, foreground)) return 'screen_unavailable';
     const screen = await driver.captureScreen(server, handle, SCREEN_CAPTURE_LINES);
     if (screen.code !== 0) return 'screen_unavailable';
-    return showsAskUserQuestionPicker(screen.stdout) ? 'question_screen' : 'not_question_screen';
+    const verdict = classifyQuestionScreen(screen.stdout);
+    if (verdict === 'picker') return 'question_screen';
+    return verdict === 'not_picker' ? 'not_question_screen' : 'screen_unavailable';
+  }
+
+  /** The pane can be read as Claude's: its worker type says so, or the type is unknown while the foreground command is too (the question itself came from Claude's hook). */
+  private mayShowClaudePicker(workerType: string | null, foreground: string | null): boolean {
+    if (workerType === null) return !foreground;
+    return tuiAgentKindOfWorkerType(workerType) === 'claude';
   }
 
   /**

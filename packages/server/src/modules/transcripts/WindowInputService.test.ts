@@ -72,7 +72,8 @@ function buildDeps(opts: {
   sendTextToHandle?: IMuxClient['sendTextToHandle'];
   sendKeysToHandle?: IMuxClient['sendKeysToHandle'];
   isPaneInModeByHandle?: IMuxClient['isPaneInModeByHandle'];
-  foreground?: string;
+  /** The pane's foreground command; `null` = the host cannot tell (a Windows misao pane). */
+  foreground?: string | null;
   screen?: string;
   copyMode?: boolean;
   servers?: ServerConfig[];
@@ -85,7 +86,8 @@ function buildDeps(opts: {
     { sendTextToHandle: [], sendKeysToHandle: [], wait: [], cancelPaneModeByHandle: [] };
 
   const driver = {
-    paneCommandByHandle: async () => opts.foreground ?? 'node',
+    paneCommandByHandle: async () => (opts.foreground === undefined ? 'node' : opts.foreground),
+    panePidByHandle: async () => null,
     captureScreen: async () => ({ code: 0, stderr: '', stdout: opts.screen ?? CLAUDE_SCREEN }),
     caps: { copyMode: opts.copyMode ?? true },
     listAllPanes: opts.listAllPanes ?? (async () => [buildPane()]),
@@ -445,6 +447,35 @@ describe('WindowInputService.verifyQuestionScreen', () => {
 
   it('is not a question screen when the pane fell back to a shell, even with the picker still on its screen', async () => {
     expect(await verify({ foreground: 'bash', screen: PICKER })).toBe('not_question_screen');
+  });
+
+  describe('when the pane cannot tell its foreground command (a Windows misao pane)', () => {
+    it('reads the screen: the picker is a question screen', async () => {
+      expect(await verify({ foreground: null, screen: PICKER })).toBe('question_screen');
+    });
+
+    it('reads the screen: another Claude screen is not a question screen', async () => {
+      expect(await verify({ foreground: null, screen: CLAUDE_SCREEN })).toBe('not_question_screen');
+    });
+
+    it('still cannot be verified when the screen cannot be read', async () => {
+      expect(await verify({ foreground: null, captureCode: 1 })).toBe('screen_unavailable');
+    });
+
+    it('does not read a pane known to run another agent', async () => {
+      const { windowRepo, muxDriverRegistry, serverRepo } = buildDeps({ foreground: null, screen: PICKER, findById: () => buildWindow({ workerType: 'codex' }) });
+      expect(await new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub).verifyQuestionScreen(42, asPaneHandle('%1'))).toBe('screen_unavailable');
+    });
+  });
+
+  it('cannot be verified when the foreground command is known and the pane is not known to be Claude', async () => {
+    const { windowRepo, muxDriverRegistry, serverRepo } = buildDeps({ foreground: 'python', screen: PICKER, findById: () => buildWindow({ workerType: null }) });
+    expect(await new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub).verifyQuestionScreen(42, asPaneHandle('%1'))).toBe('screen_unavailable');
+  });
+
+  it('does not close the question for a screen that neither shows the picker nor shows something else for certain (a cut-off key hint)', async () => {
+    const cut = PICKER.replace(/\s+$/, '').split('\n').slice(0, -1).concat('Enter to select · ↑/↓ to navi').join('\n');
+    expect(await verify({ screen: cut })).toBe('screen_unavailable');
   });
 
   it('cannot be verified when the screen cannot be read', async () => {
