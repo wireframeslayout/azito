@@ -15,7 +15,7 @@ describe('window Claude configuration migration', () => {
     try {
       const db = openDatabase(dbPath, { secretFileGuard });
       db.exec('ALTER TABLE windows DROP COLUMN claude_config_dir; ALTER TABLE windows DROP COLUMN claude_pane_sessions; ALTER TABLE windows DROP COLUMN claude_config_dir_explicit; DELETE FROM _migrations WHERE version = 83');
-      if (has082) db.prepare("INSERT INTO _migrations (version, description) VALUES (82, 'other series')").run();
+      if (has082) db.prepare("INSERT OR IGNORE INTO _migrations (version, description) VALUES (82, 'other series')").run();
       db.close();
       const migrated = openDatabase(dbPath, { secretFileGuard });
       expect(migrated.prepare('SELECT version FROM _migrations WHERE version = 83').get()).toEqual({ version: 83 });
