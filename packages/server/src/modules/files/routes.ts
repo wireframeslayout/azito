@@ -17,15 +17,7 @@ import { isHostPathContained, isSameHostPath, pathApiFor } from '../../shared/os
 import { MAX_SEARCH_GLOBS, MAX_SEARCH_GLOB_LENGTH } from '../../shared/fs/fileOpsWire';
 import { isGitDirectoryName } from '../git/gitPath';
 import { isBase64 } from './validateBase64';
-
-export function sanitizeFileName(raw: string): string {
-  const nfc = raw.normalize('NFC');
-  return nfc
-    .replace(/[/\\]/g, '_')
-    .replace(/[\x00-\x1f\x7f]/g, '')
-    .replace(/^\.+/, '')
-    .trim() || 'file';
-}
+import { sanitizeFileName } from '../../shared/fs/sanitizeFileName';
 
 export interface StorageRouteOptions {
   projectRepo: IProjectRepository;
