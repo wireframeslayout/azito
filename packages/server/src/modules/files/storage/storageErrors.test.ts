@@ -10,4 +10,8 @@ describe('storage error classification', () => {
     expect(result.code).toBe(expected);
     expect(result.error).not.toContain('secret');
   });
+  it('does not call a missing object a missing bucket', () => {
+    expect(classifyStorageError({ name: 'NoSuchKey', $metadata: { httpStatusCode: 404 } }).code).toBe('unknown');
+    expect(classifyStorageError({ name: 'NoSuchBucket', $metadata: { httpStatusCode: 404 } }).code).toBe('bucket');
+  });
 });

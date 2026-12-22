@@ -123,11 +123,19 @@ export class StorageOperations {
     } while (token && seen < STAT_OBJECT_LIMIT);
     return { count, totalSize, truncated: token !== undefined };
   }
+  /** Children before their folder: SeaweedFS answers that it deleted the marker of a folder that still holds something, and keeps it. */
   private async remove(keys: string[]): Promise<void> {
-    for (let i = 0; i < keys.length; i += 1000) {
-      const result = await this.s3.send(new DeleteObjectsCommand({ Bucket: this.bucket, Delete: { Objects: keys.slice(i, i + 1000).map((Key) => ({ Key })) } }));
+    const ordered = [...keys].sort().reverse();
+    for (let i = 0; i < ordered.length; i += 1000) {
+      const result = await this.s3.send(new DeleteObjectsCommand({ Bucket: this.bucket, Delete: { Objects: ordered.slice(i, i + 1000).map((Key) => ({ Key })) } }));
       if (result.Errors?.length) throw new StorageOperationError(502, 'partial_failure', `Storage deletion partially failed (${result.Errors.length} objects)`);
     }
+  }
+  /** An empty folder marker is made anew: SeaweedFS lists the marker of an empty folder but cannot copy it (`NoSuchKey`). */
+  private async copy(source: string, dest: string): Promise<void> {
+    const isEmptyMarker = source.endsWith('/') && !(await this.head(source))?.ContentLength;
+    if (isEmptyMarker) await this.s3.send(new PutObjectCommand({ Bucket: this.bucket, Key: dest, Body: Buffer.alloc(0) }));
+    else await this.s3.send(new CopyObjectCommand({ Bucket: this.bucket, Key: dest, CopySource: copySource(this.bucket, source) }));
   }
   async deletePaths(paths: string[]): Promise<void> {
     const keys: string[] = [];
@@ -147,7 +155,6 @@ export class StorageOperations {
     validateStoragePath(destination, true, true);
     const mapping = new Map<string, string>();
     const destinations = new Set<string>();
-    const markerOnly = new Set<string>();
     for (const path of paths) {
       const folder = path.endsWith('/'); validateStoragePath(path, folder);
       if (folder && destination.startsWith(path)) throw new StorageOperationError(400, 'invalid_path', 'Cannot move a folder into itself');
@@ -158,7 +165,6 @@ export class StorageOperations {
       const markers = folder ? await this.folderMarkers(path, 1000) : [];
       if (folder ? !scanned.length && markers.length === 1 && !(await this.head(markers[0])) : !(await this.head(scanned[0]))) throw new StorageOperationError(404, 'not_found', 'Source not found');
       const unlisted = markers.filter((marker) => !scanned.includes(marker));
-      for (const marker of unlisted) markerOnly.add(marker);
       for (const key of [...scanned, ...unlisted]) {
         const dest = this.key(target + key.slice(this.key(path).length));
         if (mapping.has(key) || destinations.has(dest)) throw new StorageOperationError(400, 'duplicate', 'Duplicate selection');
@@ -170,8 +176,7 @@ export class StorageOperations {
     const copied: string[] = [];
     try {
       for (const [source, dest] of mapping) {
-        if (markerOnly.has(source)) await this.s3.send(new PutObjectCommand({ Bucket: this.bucket, Key: dest, Body: Buffer.alloc(0) }));
-        else await this.s3.send(new CopyObjectCommand({ Bucket: this.bucket, Key: dest, CopySource: copySource(this.bucket, source) }));
+        await this.copy(source, dest);
         copied.push(dest);
       }
     } catch (error) {

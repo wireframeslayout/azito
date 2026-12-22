@@ -15,7 +15,7 @@ export function classifyStorageError(error: unknown): { code: StorageErrorCode; 
   const status = value?.$metadata?.httpStatusCode;
   let reason: StorageErrorCode = 'unknown';
   if (status === 401 || status === 403 || code === 'AccessDenied' || code === 'InvalidAccessKeyId' || code === 'SignatureDoesNotMatch') reason = 'auth';
-  else if (status === 404 || code === 'NotFound' || code === 'NoSuchBucket') reason = 'bucket';
+  else if (code !== 'NoSuchKey' && (status === 404 || code === 'NotFound' || code === 'NoSuchBucket')) reason = 'bucket';
   else if (code === 'TimeoutError' || code === 'AbortError' || code === 'ETIMEDOUT') reason = 'timeout';
   else if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') reason = 'dns';
   else if (code === 'ECONNREFUSED') reason = 'refused';
