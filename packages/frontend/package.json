@@ -33,7 +33,7 @@
     "lucide-react": "^1.28.0",
     "marked": "^18.0.4",
     "mermaid": "^11.16.1",
-    "papaparse": "^5.7.0",
+    "papaparse": "^5.7.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-i18next": "^17.0.11",
