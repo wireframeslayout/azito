@@ -1,0 +1,164 @@
+{
+  "retry": "Try again",
+  "openSettings": "Open storage settings",
+  "saving": "Saving settings…",
+  "saveError": "Could not save storage settings. Please try again.",
+  "statusError": "Could not check storage status.",
+  "unreachable": {
+    "title": "Cannot reach storage",
+    "reasons": {
+      "timeout": "The connection timed out. Check the endpoint and try again.",
+      "unknown": "Storage is unavailable. Check the connection settings and try again.",
+      "auth": "Authentication failed. Check the access key and secret key.",
+      "bucket": "The storage bucket was not found. Check the bucket name.",
+      "dns": "Storage hostname could not be resolved.",
+      "refused": "Storage connection was refused."
+    },
+    "createBucket": "Create bucket",
+    "creatingBucket": "Creating…",
+    "createBucketError": "Could not create the bucket. Please try again.",
+    "retry": "Connect again",
+    "settings": "Storage settings"
+  },
+  "onboarding": {
+    "title": "Connect storage",
+    "description": "Store project documents and images and share their paths with your agents.",
+    "later": "You can also connect storage later in Settings › Storage.",
+    "settings": {
+      "title": "Connect S3-compatible storage",
+      "description": "MinIO, Amazon S3, Cloudflare R2, and more"
+    },
+    "minio": {
+      "title": "Run MinIO on this machine",
+      "description": "Show Docker Compose instructions",
+      "instructions": "From the AZITO repository, start MinIO with Docker Compose, then configure its connection in storage settings. Set MINIO_ROOT_USER and MINIO_ROOT_PASSWORD in the repository .env first."
+    },
+    "configureLater": "Set up later"
+  },
+  "list": {
+    "loading": "Loading…",
+    "loadMore": "Load more",
+    "moveHere": "Move here",
+    "cancel": "Cancel",
+    "operationError": "Could not complete the operation",
+    "deleteTitle": "Delete selected items?",
+    "deleteMessage": "Delete {{names}}? Folders contain {{count}} files ({{size}}). This cannot be undone.",
+    "filter": "Filter this folder",
+    "path": "Path",
+    "moreAvailable": "More items are available",
+    "uploadProgress": "Uploading {{completed}} / {{total}}",
+    "empty": "This folder is empty",
+    "select": "Select {{name}}",
+    "uploadFailures": "{{count}} items could not be uploaded",
+    "root": "Storage",
+    "deleteMessageFiles": "Delete {{names}}? This cannot be undone.",
+    "busy": "An operation is in progress. Try again when it finishes.",
+    "errors": {
+      "exists": "An item with that name already exists.",
+      "folder_too_large": "An operation is limited to 1,000 objects.",
+      "partial_failure": "The operation partially failed. Check the list before retrying.",
+      "invalid_path": "The name or path is invalid."
+    },
+    "contents": "Folder contents",
+    "untitled": "Untitled",
+    "noMatch": "Nothing matches “{{filter}}”",
+    "emptyHint": "Drop files here to add them.",
+    "dropInto": "Upload to “{{folder}}”",
+    "dismissFailures": "Dismiss",
+    "deleteMessageAtLeast": "Delete {{names}}? Folders contain at least {{count}} files (at least {{size}}). This cannot be undone.",
+    "noMatchHint": "Only names in this folder are searched.",
+    "loadError": "Could not load the list",
+    "reload": "Load again",
+    "dropIntoHint": "Hold over a folder’s row to put them inside it.",
+    "cancelUpload": "Stop",
+    "cancelling": "Stopping…",
+    "retryAll": "Retry all",
+    "retryOne": "Retry {{name}}",
+    "unsent": "Not sent (stopped)"
+  },
+  "menu": {
+    "open": "Open",
+    "download": "Download",
+    "copyUrl": "Copy URL (for agents)",
+    "uploadHere": "Upload here",
+    "rename": "Rename",
+    "move": "Move…",
+    "info": "Info",
+    "delete": "Delete",
+    "clearSelection": "Clear selection",
+    "select": "Select",
+    "newFolder": "New folder",
+    "newFile": "New file",
+    "uploadFiles": "Upload files",
+    "uploadFolder": "Upload folder",
+    "selectAll": "Select all",
+    "refresh": "Refresh",
+    "for": "Actions for {{name}}"
+  },
+  "toolbar": {
+    "label": "Storage actions",
+    "upload": "Upload"
+  },
+  "sort": {
+    "label": "Sort: {{key}}, {{direction}}",
+    "name": "Name",
+    "date": "Updated",
+    "size": "Size",
+    "asc": "Ascending",
+    "desc": "Descending"
+  },
+  "selection": {
+    "label": "Actions for the selected items",
+    "count": "{{count}} selected",
+    "items": "{{count}} items"
+  },
+  "usage": {
+    "label": "Storage used by this project",
+    "atLeast": "{{size}} or more",
+    "error": "Could not measure the storage used"
+  },
+  "kinds": {
+    "folder": "Folder",
+    "image": "Image",
+    "file-spreadsheet": "Spreadsheet",
+    "presentation": "Presentation",
+    "file-type": "PDF",
+    "file-text": "Document",
+    "file-code": "Code",
+    "file": "File"
+  },
+  "info": {
+    "title": "Info",
+    "location": "Location",
+    "kind": "Kind",
+    "size": "Size",
+    "modified": "Updated",
+    "contents": "Contents",
+    "counting": "Counting…",
+    "countError": "Could not count the contents.",
+    "contentsValue": "{{count}} files ({{size}})",
+    "contentsAtLeast": "At least {{count}} files (at least {{size}})",
+    "unknown": "Unknown",
+    "sizeValue": "{{size}} ({{bytes}} bytes)",
+    "kindValue": "{{kind}} ({{extension}})"
+  },
+  "move": {
+    "title": "Move {{count}} items",
+    "titleOne": "Move “{{name}}”",
+    "destination": "Destination",
+    "folders": "Folders",
+    "noFolders": "There are no folders in here",
+    "itself": "Being moved",
+    "blocked": {
+      "same": "Already in this folder",
+      "inside": "A folder cannot be moved into itself"
+    },
+    "creating": "Creating the folder…"
+  },
+  "done": {
+    "created": "Created “{{name}}”",
+    "renamed": "Renamed to “{{name}}”",
+    "moved": "Moved {{count}} items to “{{folder}}”",
+    "deleted": "Deleted {{count}} items"
+  }
+}

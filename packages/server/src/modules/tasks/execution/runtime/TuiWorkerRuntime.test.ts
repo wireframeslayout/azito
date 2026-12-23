@@ -47,7 +47,7 @@ function makeLaunchCtx(tmux: any) {
 describe('TuiWorkerRuntime.launch — waitForTuiReady', () => {
   it('passes the worker environment to the supervisor and keeps the child command clean', async () => {
     const { runtime, tmux } = makeRuntime(['bypass permissions on (shift+tab to cycle)']);
-    const ctx = { ...makeLaunchCtx(tmux), effectiveLaunchCommand: 'claude --resume abc', childEnv: { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'false' } };
+    const ctx = { ...makeLaunchCtx(tmux), agentKind: 'claude' as const, effectiveLaunchCommand: 'claude --resume abc', childEnv: { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'false' } };
     await runtime.launch(ctx);
     const command = tmux.sendKeysToHandle.mock.calls[0][2][0];
     expect(command).toContain("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION='false'");
@@ -55,20 +55,20 @@ describe('TuiWorkerRuntime.launch — waitForTuiReady', () => {
   });
   it('returns immediately after polling when TUI shows ready indicators (claude worker)', async () => {
     const { runtime, tmux } = makeRuntime(['bypass permissions on (shift+tab to cycle)']);
-    const ctx = { ...makeLaunchCtx(tmux), effectiveLaunchCommand: 'claude --dangerously-skip-permissions' };
+    const ctx = { ...makeLaunchCtx(tmux), agentKind: 'claude' as const, effectiveLaunchCommand: 'claude --dangerously-skip-permissions' };
     await expect(runtime.launch(ctx)).resolves.toBeDefined();
   }, 15_000);
 
   it('polls until TUI is ready (claude worker)', async () => {
     const { runtime, tmux } = makeRuntime(['', '', 'shift+tab to cycle']);
-    const ctx = { ...makeLaunchCtx(tmux), effectiveLaunchCommand: 'claude --dangerously-skip-permissions' };
+    const ctx = { ...makeLaunchCtx(tmux), agentKind: 'claude' as const, effectiveLaunchCommand: 'claude --dangerously-skip-permissions' };
     await expect(runtime.launch(ctx)).resolves.toBeDefined();
     expect(tmux.captureScreen.mock.calls.length).toBeGreaterThanOrEqual(3);
   }, 15_000);
 
   it('waits for the composer of a codex worker (rust-v0.149 / v0.164 placeholder and footer)', async () => {
     const { runtime, tmux } = makeRuntime(['', '› Ask Codex to do anything\n  ? for shortcuts                100% context left'], 'codex');
-    const ctx = { ...makeLaunchCtx(tmux), effectiveLaunchCommand: 'codex --dangerously-bypass-approvals-and-sandbox -c check_for_update_on_startup=false' };
+    const ctx = { ...makeLaunchCtx(tmux), agentKind: 'codex' as const, effectiveLaunchCommand: 'codex --dangerously-bypass-approvals-and-sandbox -c check_for_update_on_startup=false' };
     await expect(runtime.launch(ctx)).resolves.toBeDefined();
     expect(tmux.captureScreen.mock.calls.length).toBeGreaterThanOrEqual(2);
   }, 15_000);
@@ -81,7 +81,7 @@ describe('TuiWorkerRuntime.launch — waitForTuiReady', () => {
       '3. Skip until next version',
       'Press enter to continue',
     ].join('\n')], 'codex');
-    const ctx = { ...makeLaunchCtx(tmux), effectiveLaunchCommand: 'codex --dangerously-bypass-approvals-and-sandbox' };
+    const ctx = { ...makeLaunchCtx(tmux), agentKind: 'codex' as const, effectiveLaunchCommand: 'codex --dangerously-bypass-approvals-and-sandbox' };
     await expect(runtime.launch(ctx)).rejects.toMatchObject({ name: 'TuiNotReadyError', reason: 'codex_update_prompt' });
   }, 15_000);
 
@@ -90,19 +90,19 @@ describe('TuiWorkerRuntime.launch — waitForTuiReady', () => {
     ['rust-v0.164', '  Folder access\n  Trust this folder? Codex can read, edit, and run files here, subject to your permission settings.\n› 1. Trust and continue\n  2. Quit'],
   ])('stops on the codex folder trust screen (%s)', async (_version, screen) => {
     const { runtime, tmux } = makeRuntime([screen], 'codex');
-    const ctx = { ...makeLaunchCtx(tmux), effectiveLaunchCommand: 'codex --dangerously-bypass-approvals-and-sandbox' };
+    const ctx = { ...makeLaunchCtx(tmux), agentKind: 'codex' as const, effectiveLaunchCommand: 'codex --dangerously-bypass-approvals-and-sandbox' };
     await expect(runtime.launch(ctx)).rejects.toMatchObject({ name: 'TuiNotReadyError', reason: 'codex_trust_prompt' });
   }, 15_000);
 
   it('stops with worker_exited_to_shell when the agent ended and the pane is back at a shell', async () => {
     const { runtime, tmux } = makeRuntime(['user@host:~/wt$ '], 'bash');
-    const ctx = { ...makeLaunchCtx(tmux), effectiveLaunchCommand: 'codex --dangerously-bypass-approvals-and-sandbox' };
+    const ctx = { ...makeLaunchCtx(tmux), agentKind: 'codex' as const, effectiveLaunchCommand: 'codex --dangerously-bypass-approvals-and-sandbox' };
     await expect(runtime.launch(ctx)).rejects.toMatchObject({ name: 'TuiNotReadyError', reason: 'worker_exited_to_shell' });
   }, 15_000);
 
   it('does NOT poll or throw for generic worker', async () => {
     const { runtime, tmux } = makeRuntime([]);
-    const ctx = { ...makeLaunchCtx(tmux), effectiveLaunchCommand: '/usr/bin/some-generic-tool' };
+    const ctx = { ...makeLaunchCtx(tmux), agentKind: null, effectiveLaunchCommand: '/home/me/.claude/tools/some-generic-tool' };
     await expect(runtime.launch(ctx)).resolves.toBeDefined();
     expect(tmux.captureScreen).not.toHaveBeenCalled();
   }, 10_000);
@@ -111,7 +111,7 @@ describe('TuiWorkerRuntime.launch — waitForTuiReady', () => {
 describe('TuiWorkerRuntime.launch — a worker started as the pane\'s program (Windows)', () => {
   it('types nothing into the pane, only waits for the TUI, and names the launch it was started with', async () => {
     const { runtime, tmux } = makeRuntime(['bypass permissions on (shift+tab to cycle)']);
-    const ctx = { ...makeLaunchCtx(tmux), startedAsProgram: true, effectiveLaunchCommand: 'claude --session-id 7a8b0f9c-1d2e-4f30-8a45-6b7c8d9e0f12' };
+    const ctx = { ...makeLaunchCtx(tmux), startedAsProgram: true, agentKind: 'claude' as const, effectiveLaunchCommand: 'claude --session-id 7a8b0f9c-1d2e-4f30-8a45-6b7c8d9e0f12' };
     await expect(runtime.launch(ctx)).resolves.toBe(ctx.effectiveLaunchCommand);
     expect(tmux.sendKeysToHandle).not.toHaveBeenCalled();
     expect(tmux.captureScreen).toHaveBeenCalled();
@@ -119,7 +119,7 @@ describe('TuiWorkerRuntime.launch — a worker started as the pane\'s program (W
 
   it('still stops on the trust dialog of a Claude worker', async () => {
     const { runtime, tmux } = makeRuntime(['Do you trust this folder?']);
-    const ctx = { ...makeLaunchCtx(tmux), startedAsProgram: true, effectiveLaunchCommand: 'claude' };
+    const ctx = { ...makeLaunchCtx(tmux), startedAsProgram: true, agentKind: 'claude' as const, effectiveLaunchCommand: 'claude' };
     await expect(runtime.launch(ctx)).rejects.toMatchObject({ name: 'TuiNotReadyError', reason: 'trust_dialog' });
     expect(tmux.sendKeysToHandle).not.toHaveBeenCalled();
   }, 15_000);
@@ -137,14 +137,14 @@ describe('TuiWorkerRuntime.launch — the Bypass Permissions mode dialog (Claude
 
   it('is not taken for a ready TUI: fails with the reason, and types nothing into the dialog', async () => {
     const { runtime, tmux } = makeRuntime([dialog]);
-    const ctx = { ...makeLaunchCtx(tmux), effectiveLaunchCommand: 'claude --dangerously-skip-permissions' };
+    const ctx = { ...makeLaunchCtx(tmux), agentKind: 'claude' as const, effectiveLaunchCommand: 'claude --dangerously-skip-permissions' };
     await expect(runtime.launch(ctx)).rejects.toMatchObject({ name: 'TuiNotReadyError', reason: 'bypass_permissions_dialog' });
     expect(tmux.sendKeysToHandle).toHaveBeenCalledTimes(1);
   }, 15_000);
 
   it('is recognised when the pane wraps the title across lines', async () => {
     const { runtime, tmux } = makeRuntime(['│ WARNING: Claude Code running in      │\n│ Bypass Permissions mode              │\n│ ❯ 1. No,   │\n│ exit  2. Yes, I accept │\n']);
-    const ctx = { ...makeLaunchCtx(tmux), startedAsProgram: true, effectiveLaunchCommand: 'claude --dangerously-skip-permissions' };
+    const ctx = { ...makeLaunchCtx(tmux), startedAsProgram: true, agentKind: 'claude' as const, effectiveLaunchCommand: 'claude --dangerously-skip-permissions' };
     await expect(runtime.launch(ctx)).rejects.toMatchObject({ reason: 'bypass_permissions_dialog' });
   }, 15_000);
 
@@ -155,13 +155,13 @@ describe('TuiWorkerRuntime.launch — the Bypass Permissions mode dialog (Claude
       'The dialog is titled "WARNING: Claude Code running in Bypass Permissions mode" and offers "No, exit".',
       'bypass permissions on (shift+tab to cycle)',
     ].join('\n')]);
-    const ctx = { ...makeLaunchCtx(tmux), effectiveLaunchCommand: 'claude --resume 7a8b0f9c-1d2e-4f30-8a45-6b7c8d9e0f12 --dangerously-skip-permissions' };
+    const ctx = { ...makeLaunchCtx(tmux), agentKind: 'claude' as const, effectiveLaunchCommand: 'claude --resume 7a8b0f9c-1d2e-4f30-8a45-6b7c8d9e0f12 --dangerously-skip-permissions' };
     await expect(runtime.launch(ctx)).resolves.toBeDefined();
   }, 15_000);
 
   it('still treats the status line of a running TUI as ready', async () => {
     const { runtime, tmux } = makeRuntime(['bypass permissions on (shift+tab to cycle)']);
-    const ctx = { ...makeLaunchCtx(tmux), effectiveLaunchCommand: 'claude --dangerously-skip-permissions' };
+    const ctx = { ...makeLaunchCtx(tmux), agentKind: 'claude' as const, effectiveLaunchCommand: 'claude --dangerously-skip-permissions' };
     await expect(runtime.launch(ctx)).resolves.toBeDefined();
   }, 15_000);
 });

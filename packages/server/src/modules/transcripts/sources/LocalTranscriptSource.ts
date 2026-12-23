@@ -60,7 +60,7 @@ export class LocalTranscriptSource implements TranscriptSource {
     return this.reader.getSessionCreatedMs(sessionId);
   }
 
-  getSessionTailState(sessionId: string): Promise<SessionTailState> {
-    return this.reader.getSessionTailState(sessionId);
+  getSessionTailState(sessionId: string, heldToolUseId?: string): Promise<SessionTailState> {
+    return this.reader.getSessionTailState(sessionId, heldToolUseId);
   }
 }

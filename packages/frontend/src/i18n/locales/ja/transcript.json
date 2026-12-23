@@ -29,12 +29,49 @@
     "questionDeclinedNote": "選択肢からは未回答（チャットで回答またはキャンセル）",
     "pendingInteraction": {
       "message": "エージェントが入力を待っています — ターミナルで回答してください",
-      "openTerminal": "端末を開く"
+      "openTerminal": "端末を開く",
+      "issue": {
+        "too_large": "（質問が大きすぎて、内容をチャットに運べませんでした）",
+        "invalid_shape": "（質問の形を読み取れず、内容をチャットに運べませんでした）",
+        "no_node": "（フックを動かす環境に node が無く、内容をチャットに運べませんでした）"
+      }
     },
     "pendingQuestion": {
       "sent": "回答を送信しました…",
-      "otherAnswersNote": "自由入力・その他の回答はターミナルで"
-    }
+      "otherAnswersNote": "自由入力・その他の回答はターミナルで",
+      "announce": "エージェントから質問があります（{{count}} 問）",
+      "questionOf": "{{index}} / {{total}} 問目",
+      "selectOne": "1 つ選択",
+      "selectMany": "複数選択可",
+      "unconfirmed": "回答を送りましたが、端末の画面が進んだことを確認できません。端末で状態を確認してください。",
+      "failedStale": "回答を送れませんでした。質問がすでに閉じています。端末で状態を確認してください。",
+      "failedRequest": "回答を送れませんでした。通信に失敗した可能性があります。端末で状態を確認してください。",
+      "terminalOnly": {
+        "generic": "この質問はチャットからは答えられません。端末で答えてください。",
+        "multiple_questions": "この版の Claude Code では、質問が複数あるとチャットからは答えられません。端末で答えるか、Claude Code を 2.1.355 以降に更新してください。",
+        "multi_select": "この版の Claude Code では、複数選択の質問にチャットからは答えられません。端末で答えるか、Claude Code を 2.1.355 以降に更新してください。",
+        "preview": "プレビューつきの質問は、チャットからは答えられません。端末で答えてください。",
+        "option_count": "選択肢の数が多い質問は、チャットからは答えられません。端末で答えてください。",
+        "not_ask_user_question": "この種類の質問は、チャットからは答えられません。端末で答えてください。",
+        "pane_unknown": "質問がどのペインのものか特定できないため、チャットからは答えられません。端末で答えてください。",
+        "screen_unreadable": "端末の画面から質問の選択肢を確かに読み取れないため、いまはチャットから答えられません。端末で答えてください。読み取れるようになれば、チャットから答えられる状態に戻ります。",
+        "cursor_on_free_input": "端末でカーソルが「Type something.」などの自由入力の行にあるため、いまはチャットから答えられません。端末で答えるか、カーソルを選択肢の行に戻してください。戻ると、チャットから答えられる状態に戻ります。"
+      },
+      "sendButton": "送信",
+      "sendButtonSent": "送信済み",
+      "sending": "送信中…",
+      "chooseToSend": "選択肢を選ぶと、「送信」で回答を送れます",
+      "pressToSend": "選択は選び直せます。「送信」を押すと回答として送られます",
+      "failedScreenGone": "回答を送りませんでした。端末がすでに質問の画面ではなくなっていました。端末で状態を確認してください。",
+      "failedScreenUnreadable": "回答は送っていません。端末の画面を読めない、または質問の画面か判断できませんでした。もう一度「送信」するか、端末で状態を確認してください。",
+      "failedScreenChanged": "端末の表示が変わりました。選び直してください（回答は送っていません）。",
+      "chooseAllToSend": "すべての質問で選択肢を選ぶと、「送信」で回答を送れます",
+      "failedIncomplete": "端末の画面が途中で想定と変わったため、回答を確定せずに止めました。もう一度「送信」すると最初の質問から入れ直します。端末で続けることもできます。"
+    },
+    "toolRun_one": "ツール {{count}} 件",
+    "toolRun_other": "ツール {{count}} 件",
+    "toolRunErrors_one": "失敗 {{count}} 件",
+    "toolRunErrors_other": "失敗 {{count}} 件"
   },
   "liveStatus": {
     "stop": "停止",
@@ -85,6 +122,30 @@
     "commandPalette": {
       "ariaLabel": "コマンドパレット",
       "empty": "一致するコマンドがありません"
+    },
+    "attach": {
+      "label": "ファイルを添付",
+      "uploading": "アップロード中 {{done}} / {{total}}",
+      "dropHint": "ドロップして添付",
+      "dismiss": "エラーを閉じる",
+      "failed": "{{name}}: {{reason}}",
+      "error": {
+        "too_large": "ファイルが大きすぎます（上限 {{size}}）",
+        "empty": "空のファイルは添付できません",
+        "no_file": "ファイルが選ばれていません",
+        "window_not_found": "ウィンドウが見つかりません",
+        "agent_unreachable": "エージェントサーバーに接続できません",
+        "agent_outdated": "エージェントを更新してください（ホームフォルダを報告できない古いバージョンです）",
+        "unsafe_folder": "保存先のフォルダ（~/.azito/attachments）を使えません",
+        "unsafe_folder_link": "保存先のフォルダ（~/.azito/attachments）がリンクになっているため使えません。リンクではない通常のフォルダにしてください",
+        "unsafe_folder_not_directory": "保存先のフォルダ（~/.azito/attachments）の場所に、フォルダではないファイルがあるため使えません。同じ名前のファイルを移動してください",
+        "unsafe_folder_missing": "保存先のフォルダ（~/.azito/attachments）を作った直後に見つかりませんでした。別の処理が消した可能性があります。もう一度試してください",
+        "unsafe_folder_open_permissions": "保存先のフォルダ（~/.azito/attachments）の権限が本人以外にも開いて見えるため、安全のため保存しませんでした。WSL でホームが /mnt/c のような Windows 側のドライブにある場合は、metadata オプションのないマウントでは chmod が効かず、権限が常に開いて見えます。ホームを Linux 側のファイルシステム（/home/…）に置いてください。Linux 側のフォルダなら、chmod 700 ~/.azito/attachments で直ります",
+        "unsafe_folder_outside": "保存先のフォルダ（~/.azito/attachments）の実体が、添付用のフォルダの外を指しているため使えません。リンクや別のマウントを外してください",
+        "network": "アップロードに失敗しました（{{message}}）",
+        "unsafe_folder_permission_denied": "保存先のフォルダ（~/.azito/attachments）を作る権限がありません。ホームフォルダの書き込み権限を確認してください",
+        "unsafe_folder_cannot_create": "保存先のフォルダ（~/.azito/attachments）を作れませんでした。ホームフォルダの書き込み権限とディスクの空きを確認してください"
+      }
     }
   },
   "windowChat": {
@@ -97,6 +158,7 @@
       "agent_outdated": "このサーバーのエージェントが古いため、チャット表示には更新が必要です",
       "agent_bad_response": "エージェントサーバーから想定外の応答が返りました"
     },
+    "openTerminal": "端末で開く",
     "retry": "再試行",
     "empty": {
       "title": "まだ会話がありません",

@@ -9,13 +9,15 @@ import { hostUnavailableReason } from './hostUnavailable';
 import { decideOlderPageContinuation } from './olderPaging';
 import { deriveContextHistory } from './inputHistory';
 import { InteractionAnswerCard } from './InteractionAnswerCard';
+import { useAnswerSubmission } from './useAnswerSubmission';
 import { InteractionPendingBanner } from './InteractionPendingBanner';
+import { PendingQuestionTerminalCard } from './PendingQuestionTerminalCard';
 import { LiveStatusRow } from './LiveStatusRow';
 import { deriveLiveStatus } from './liveStatus';
-import { answerableQuestion } from './pendingQuestion';
+import { selectCard, terminalCardQuestions } from './pendingQuestion';
 import { isNearBottom, nextNearBottom } from './scrollFollow';
 import PromptInputBar from './PromptInputBar';
-import type { WindowViewMode } from '../ui/TerminalChatToggle';
+import type { WindowViewMode } from '../../lib/windowViewMode';
 import BubbleEntry from './styles/BubbleEntry';
 import FlowEntry from './styles/FlowEntry';
 import RailEntry from './styles/RailEntry';
@@ -24,8 +26,8 @@ import type { StyleGroupProps } from './styles/types';
 import { dateKeyOf, formatDateSeparator, isErrorResponse } from './transcriptFormat';
 import { useTranscriptStyle, type TranscriptStyle } from './transcriptStyle';
 import type {
+  PendingContentIssue,
   PendingQuestion,
-  PendingQuestionItem,
   ReadSessionBeforeResult,
   ReadSessionResult,
   TranscriptEntry,
@@ -78,14 +80,11 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
   const [newCount, setNewCount] = useState(0);
   const [pendingInteraction, setPendingInteraction] = useState(false);
   const [pendingQuestion, setPendingQuestion] = useState<PendingQuestion | null>(null);
-  // 送信に失敗した質問の openedAt。同じ質問ではカードを出し直さずバナーへ倒し、次の質問
-  // （openedAt が変わる）では再びカードを出す。
-  const [failedQuestionOpenedAt, setFailedQuestionOpenedAt] = useState<number | null>(null);
-  // 回答送信後の余韻。サーバー側の pending は送信時点で消費されるので、次のポーリングで
-  // pendingQuestion は消える — そこでカードごと消すと、回答が届いてからログに反映されるまでの
-  // 数秒間「送ったのに何も起きていない」画面になる。送った質問と、その時点のエントリ件数を
-  // 覚えておき、新しいエントリが1件でも届くまでは送信済みの姿でカードを据え置く。
-  const [answeredQuestion, setAnsweredQuestion] = useState<{ question: PendingQuestionItem; openedAt: number; entryCount: number } | null>(null);
+  const [pendingContentIssue, setPendingContentIssue] = useState<PendingContentIssue | null>(null);
+  // 回答の送信の経過（送った質問・選んだ答え・確認の期限）。サーバー側の pending は回答を受け付けた時点で閉じるので、
+  // 送信の応答より先にポーリングが「質問は無くなった」と返すことがある — カードの中に持つと、そのアンマウントで
+  // 消えて、作り直されたカードがもう一度選べる状態に戻る。送信を始めた時点からここで持つ。
+  const { submission, submit: submitAnswer, reset: resetSubmission } = useAnswerSubmission(windowId, paneId, setPendingQuestion);
   const [style] = useTranscriptStyle();
   const EntryComponent = STYLE_ENTRY_COMPONENTS[style];
   // assistant 見出しラベル: サーバー側 IAgentProvider の displayName と重複定義しないよう、
@@ -123,14 +122,12 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
   // entries が更新されるたびに再計算する（新しい発話をすぐ履歴に反映するため）。
   const contextHistory = useMemo(() => deriveContextHistory(entries), [entries]);
 
-  // 回答カードに出す質問。オープン中の質問（v1 対応形かつ未失敗）を優先し、無ければ送信直後の
-  // 余韻ぶんを出す。どちらも無く pendingInteraction だけが立っている場合は従来のバナーへ倒す。
-  const answerable = answerableQuestion(pendingQuestion);
-  const liveCardQuestion = answerable !== null && pendingQuestion !== null && failedQuestionOpenedAt !== pendingQuestion.openedAt
-    ? { question: answerable, openedAt: pendingQuestion.openedAt }
-    : null;
-  const lingeringCardQuestion = answeredQuestion !== null && entries.length <= answeredQuestion.entryCount ? answeredQuestion : null;
-  const cardQuestion = liveCardQuestion ?? lingeringCardQuestion;
+  // 回答カードに出す質問。オープン中の質問（サーバーが答えられると判定した形）を優先し、無ければ
+  // 送信直後の余韻ぶんを出す。答えられない形の質問は内容を出して端末へ誘導し（terminalQuestion）、
+  // 内容が無く pendingInteraction だけが立っている場合は、理由つきのバナーへ倒す。
+  // 送ったあとは、会話の記録に新しいエントリが 1 件でも届くまで（端末が進んだ証拠が出るまで）、送信後の姿でカードを据え置く
+  // （質問が閉じても失敗の理由も読めるようにするため。再送できる失敗の据え置きは、いまの質問が端末への誘導なら出さない）。
+  const { card: cardQuestion, terminalQuestion } = selectCard(pendingQuestion, pendingInteraction, submission, entries.length);
 
   const hostUnavailable = hostUnavailableReason(error ?? undefined);
 
@@ -207,8 +204,8 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
     setNewCount(0);
     setPendingInteraction(false);
     setPendingQuestion(null);
-    setFailedQuestionOpenedAt(null);
-    setAnsweredQuestion(null);
+    setPendingContentIssue(null);
+    resetSubmission();
     setLoadingOlder(false);
     nextOffsetRef.current = null;
     startOffsetRef.current = null;
@@ -242,6 +239,7 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
         hasOlderRef.current = body.hasOlder;
         setPendingInteraction(body.pendingInteraction ?? false);
         setPendingQuestion(body.pendingQuestion ?? null);
+        setPendingContentIssue(body.pendingContentIssue ?? null);
         setLoading(false);
         pendingInitialScrollRef.current = true;
       })
@@ -255,7 +253,7 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
       // アンマウント/次セッションへの切替直前にも世代を進め、直後にまだ飛行中の応答を確実に破棄する。
       generationRef.current += 1;
     };
-  }, [entriesPath, queryPrefix, retryTick, subagentId, onParentChanged]);
+  }, [entriesPath, queryPrefix, retryTick, subagentId, onParentChanged, resetSubmission]);
 
   // ライブ追従: 2秒間隔でoffset以降を取得し追記する。タブが非表示の間は取得しない。
   useEffect(() => {
@@ -286,6 +284,7 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
         nextOffsetRef.current = body.nextOffset;
         setPendingInteraction(body.pendingInteraction ?? false);
         setPendingQuestion(body.pendingQuestion ?? null);
+        setPendingContentIssue(body.pendingContentIssue ?? null);
         if (body.entries.length > 0) {
           setEntries((prev) => [...prev, ...body.entries]);
           if (nearBottomRef.current) {
@@ -409,6 +408,7 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
       <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
         <div
           ref={containerRef}
+          className={style === 'rail' ? 'transcript-rail' : style === 'bubble' ? 'transcript-bubble' : undefined}
           role="region"
           aria-label={t('conversation.logLabel')}
           onScroll={handleScroll}
@@ -438,10 +438,6 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
               {(() => {
                 const groups = groupEntries(entries);
 
-                // グループを「日付コンテナ」単位にまとめ直す（Minor #5）: sticky 日付チップの
-                // containing block を1グループの高さに閉じ込めず、その日の全グループを包む
-                // コンテナに広げることで、スクロール中その日の間ずっとチップが上端に留まるようにする。
-                // content-visibility は個々のグループ側に残す（仮想化の粒度は変えない）。
                 interface DayContainer {
                   key: string;
                   dateLabel: string | null;
@@ -487,22 +483,28 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
                   stopTarget={{ windowId, paneId }}
                 />
               )}
-              {/* 質問内容が届いていて（PermissionRequest hook 由来）v1 対応形なら回答カード、
-                  それ以外（内容なし・複数質問・複数選択・選択肢が多すぎる・送信失敗済み）は
-                  従来のバナー。key に openedAt を入れて、質問が差し替わったら送信済み表示を
-                  持ち越さずカードを作り直す（同じ質問の間は据え置き、内部の送信状態を保つ）。 */}
+              {/* 端末の画面から読み取ったピッカーがあって、チャットから答えられる形なら回答カード（複数の質問・複数選択はまとめて答える）、答えられない形
+                  （プレビューつき・画面を読めないなど）は内容を出して端末へ誘導するカード、質問の内容も画面も無いときは
+                  理由つきのバナー。key に質問の鍵と画面の指紋を入れて、質問が差し替わったとき・端末の表示が変わったときは
+                  選択と送信後の表示を持ち越さずカードを作り直す（同じ質問・同じ表示の間は据え置き、内部の選択を保つ）。 */}
               {!subagentId && cardQuestion !== null ? (
                 <InteractionAnswerCard
-                  key={cardQuestion.openedAt}
-                  windowId={windowId}
-                  paneId={paneId}
-                  question={cardQuestion.question}
-                  openedAt={cardQuestion.openedAt}
-                  onAnswered={() => setAnsweredQuestion({ ...cardQuestion, entryCount: entries.length })}
-                  onAnswerFailed={() => setFailedQuestionOpenedAt(cardQuestion.openedAt)}
+                  key={`${cardQuestion.questionKey}:${cardQuestion.fingerprint ?? 'set'}`}
+                  questions={cardQuestion.questions}
+                  fingerprint={cardQuestion.fingerprint}
+                  submission={submission !== null && submission.questionKey === cardQuestion.questionKey ? submission : null}
+                  onSubmit={(choices) => submitAnswer({ questions: cardQuestion.questions, questionKey: cardQuestion.questionKey, toolUseId: cardQuestion.toolUseId, fingerprint: cardQuestion.fingerprint, choices, entryCount: entries.length })}
+                  onOpenTerminal={onChangeViewMode ? () => onChangeViewMode('terminal') : undefined}
+                />
+              ) : !subagentId && terminalQuestion !== null ? (
+                <PendingQuestionTerminalCard
+                  key={terminalQuestion.openedAt}
+                  questions={terminalCardQuestions(terminalQuestion)}
+                  reason={terminalQuestion.terminalOnlyReason}
+                  onOpenTerminal={onChangeViewMode ? () => onChangeViewMode('terminal') : undefined}
                 />
               ) : !subagentId && pendingInteraction ? (
-                <InteractionPendingBanner onChangeViewMode={onChangeViewMode} />
+                <InteractionPendingBanner onChangeViewMode={onChangeViewMode} issue={pendingContentIssue ?? undefined} />
               ) : null}
             </div>
           )}

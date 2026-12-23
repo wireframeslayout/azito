@@ -220,6 +220,7 @@ packages/
         projects/                 # [upper] Project, ProjectServer, SqliteProjectRepository/SqliteProjectServerRepository
         files/                    # [upper] FileBrowseService (browse/read/write/create/delete/rename), FileSearchService
                                   #       (rg-preferred, grep fallback), SqliteStorageSettingsRepository
+                                  # Storage onboarding is resolved once from an optional validated `distribution.json` at startup; `--distribution` includes it in a hub build. Storage status probes the bucket and distinguishes unconfigured, unreachable and ready. Project storage operations use validated relative paths and folder markers; folder moves copy before deletion and are limited to 1,000 objects. See `docs/en/storage.md` and `docs/ja/storage.md` for the API and configuration.
           storage/, ws/            # MinioStorageClient + file-tail WS handler
         usage/                    # [upper] UsageService, Claude/CodexUsageCollector (token usage aggregation)
         notifications/            # [upper] NotificationBus, webhooks (agent-done), push subscriptions
@@ -232,7 +233,7 @@ packages/
         health/                   # [upper] GET /api/health (hub-wide flags: scopedAuthEnabled)
       shared/
         fs/                       # IFileOps, LocalFileOps (Node fs on the host), fileOpsWire (agent /api/fileops request/response)
-        db/                       # Database.ts (SQLite/WAL) + migrations/ (001-079)
+        db/                       # Database.ts (SQLite/WAL) + migrations/ (001-083)
   frontend/                        # React 19 + Vite + TypeScript
     src/
       components/                  # Layout, Terminal, Modal, FileExplorer, TaskLogView, etc.
@@ -443,8 +444,20 @@ packages/
   flips that key's state immediately (Tier 1), bypassing the sliding-window heuristic (Tier 2) until either a crash-failsafe
   (foreground pane reverts to a bare shell without a Stop signal) or the window disappears clears the hook state
 - `POST /api/webhooks/agent-interaction` receives pending-answer signals (`azito-interaction.sh` = Notification hook, no question
-  text; `azito-question.sh` = PermissionRequest hook, with the AskUserQuestion `tool_input`), which drive `InteractionMonitor`
-  and the chat question card. Full spec of the activity tiers, hook profile resolution (`AZITO_PREFIX`) and the question
+  text, no ID; `azito-question.sh` = PreToolUse hook (matcher `AskUserQuestion`), with the AskUserQuestion `tool_input` and the call's
+  `tool_use_id` as `toolUseId`), which drive `InteractionMonitor` and the chat question card. **The screen is the truth for what the chat
+  answers.** The window's screen is read on a timer (`watchQuestionScreen`, every 4 s per window holding a question) and the picker the
+  question's pane shows now is read as a structure (`transcripts/pickerReader.ts` `readQuestionPicker`: header, question text, the numbered options between the last top rule and the key hint, and a
+  fingerprint: a SHA-256 of the raw lines from the top rule to the key hint, cursor mark `❯ ` of the option rows being the only thing left out). The card shows that picker (the hook's content is only the fallback when the screen cannot be read, and
+  for several questions), and the number sent is the number the screen draws. The answer (`window-signal` `action: 'answer'`) carries the key, the picker's `fingerprint` and the question's `toolUseId` (when it has one); just before the digit the pane is
+  read again and the digit is sent only when the fingerprint of the picker shown now equals the one received and the number is within that picker's options (`WindowInputService.verifyAnswerScreen`); otherwise nothing is sent: 409 `question_screen_changed`
+  (carries the picker read again, the card is replaced and the user chooses again), 503 `question_screen_unreadable`, 400 `option_out_of_range`. The question is answerable only when the screen's picker is one question, single select
+  (`shape: single_select`: a lone `☐` header, no check-box rows, both items Claude Code adds - `Type something.` / `Chat about this`, which are never options; several questions, check boxes, other forms are shown and answered in the terminal) and the pane is known;
+  the hub's content only vetoes (several questions, multi select, previews). **The ID does not decide where a digit goes**: it tracks and closes the question (a `tool_result` with the ID in the transcript - `getSessionTailState().askUserQuestions`,
+  main conversation only, and only when the transcript is the window's current conversation - closes it; absence from a list, a cut list or `held: unknown` never does) and the chat's answer must match the monitor's question by ID (409 `question_not_current`); a question with no ID
+  (an older hook) is answerable once its picker is read and its pane known. A picker never seen is not closed by a screen that is not the picker, nor by time; a picker seen and now certainly gone, or every pane being a bare shell (no Stop), closes it; a screen that cannot be read never closes
+  one, and after 3 unreadable looks the card turns into a pointer to the terminal (`screen_unreadable`). After a hub restart the one unanswered `tool_use` at the end of the transcript is tied to the one pane that shows a picker (`questionTranscriptSync.ts`; several waiting calls or panes: not taken up).
+  What remains: the race between the check and the key, and two different questions drawn exactly alike. Full spec of the activity tiers, hook profile resolution (`AZITO_PREFIX`) and the question
   lifecycle: `docs/ja/activity-detection.md` (canonical) / `docs/en/activity-detection.md`
 
 ### Worker
@@ -494,7 +507,7 @@ packages/
 - SQLite (better-sqlite3) with WAL mode
 - Migration files in `packages/server/src/shared/db/migrations/`
 - DB path: `<project-root>/data.db`
-- Current migrations: 001-081, 083 (083 window Claude configuration directories, 081 window label source, 080 server host profile `host_platform`/`host_arch`, 023 worker extra args, 024 subagent config, 025 inject prompt modules, 026 task target branch, 027 pushing target branch, 028 deduplicate project windows, 029 task summary, 030 agent session id, 031 task skip pr, 032 task working directory, 033 pushing prompt skip pr template vars, 036-038 Sidekick redesign split/rename, 039-041 Sidekick package export/phase-config/tags, 042 merge Operation+WorkerProfile into Unit, 043 agent turns, 044 agent watches, 045 server mux runtime, 046 remove orchestrator mode, 047 task current phase, 048 unit type column, 049 worker runtime, 050 window supervised, 051 resource guard settings, 052 project secrets, 053 browser tab snapshots, 054 ssh host fingerprint, 069 window mux ref, 070 supervisor launch pane ref and watch normalize, 071 agent watches window_id, 072-073 mux_ref kind fixes, 074 herdr navigation lock, 075 remove herdr remnants, 076 pending follow-up, 077 server default mux (servers.default_mux split from mux_runtime), 078 normalize misao window rows (mux_ref kind misao, tmux_target `<workspace>:<window id>`, duplicate rows merged), 079 merge duplicate `type=local` servers into one (rows re-pointed, `server_aliases` keeps the old names for webhooks / saved tabs for one release, #313))
+- Current migrations: 001-083 (082 storage_settings.configured, 083 window Claude configuration directories, 081 window label source, 080 server host profile `host_platform`/`host_arch`, 023 worker extra args, 024 subagent config, 025 inject prompt modules, 026 task target branch, 027 pushing target branch, 028 deduplicate project windows, 029 task summary, 030 agent session id, 031 task skip pr, 032 task working directory, 033 pushing prompt skip pr template vars, 036-038 Sidekick redesign split/rename, 039-041 Sidekick package export/phase-config/tags, 042 merge Operation+WorkerProfile into Unit, 043 agent turns, 044 agent watches, 045 server mux runtime, 046 remove orchestrator mode, 047 task current phase, 048 unit type column, 049 worker runtime, 050 window supervised, 051 resource guard settings, 052 project secrets, 053 browser tab snapshots, 054 ssh host fingerprint, 069 window mux ref, 070 supervisor launch pane ref and watch normalize, 071 agent watches window_id, 072-073 mux_ref kind fixes, 074 herdr navigation lock, 075 remove herdr remnants, 076 pending follow-up, 077 server default mux (servers.default_mux split from mux_runtime), 078 normalize misao window rows (mux_ref kind misao, tmux_target `<workspace>:<window id>`, duplicate rows merged), 079 merge duplicate `type=local` servers into one (rows re-pointed, `server_aliases` keeps the old names for webhooks / saved tabs for one release, #313))
 
 ### SSH (Tailscale)
 - Persistent shell pool with `\x02AGENTMGR_B/E` markers for command execution
@@ -515,6 +528,9 @@ packages/
 - Tab dropdown menu (▾) always visible for quick navigation
 - Active tab auto-scrolls into visible area (100ms delay for group expand)
 - Drag & drop reordering within and between groups
+
+### Global Search
+- `components/search/GlobalSearch.tsx` (palette) + `lib/globalSearch/` (index); data comes from `useWorkspaceCatalog`, opening goes through `useCrossProjectNavigation` (both mounted in `Layout`). The only user-configurable key is `search.open` (`lib/hotkeys/bindingsStorage.ts`, Settings → Keyboard). See `docs/{ja,en}/workspace.md`
 
 ### Terminal Mode (xterm.js)
 - Dynamic import of @xterm/xterm
@@ -575,6 +591,12 @@ packages/
   - `GET /api/servers/:name/files?path=&showHidden=` (listing)
   - `GET /api/servers/:name/files/content?path=` (content, returns sha256 hash)
   - `GET /api/servers/:name/files/download?path=` (download)
+  - `POST /api/servers/:name/files/upload` (multipart, streamed; `/upload/check`, `/upload/directory`; `modules/files/upload/`):
+    the file is written in pieces (`IFileOps.writeUploadChunk` → `commitUpload`) to `.azito-upload-*.part` beside its destination,
+    on local and agent hosts alike. Limit: `GET/PUT /api/files/upload-settings` (default 100 MB, 1–1024 MB). Each multipart route
+    passes its own `fileSize` limit; the plugin default (50 MB) is not raised. Staging files are recorded in `upload_staging` and only recorded ones are
+    ever swept. Upload state on screen lives above the panels (`FileUploadProvider`, in `Layout`); an upload keeps the server / root / destination it was started with.
+    Storage uploads go through a temporary file (`storage/receiveStorageUpload.ts`), not memory; its limit is validated to 1–500 MB (`@azito/shared` `uploadLimits`)
   - `PUT /api/servers/:name/files/content` (save; requires `projectId`; optimistic-lock via `baseMtime`/`baseHash`
     unless `force: true`)
   - `POST /api/servers/:name/files` (create file/directory), `DELETE /api/servers/:name/files` (delete),
@@ -595,6 +617,7 @@ packages/
 - Install status: `/api/servers/:name/install-status` (dependency install detection for ServerDetailPanel)
 - Branch search: `GET /api/servers/:name/branches?working_directory=` (optional working directory override for branch listing)
 - Units: `/api/units` CRUD + `execute`/`follow-up`/`stop`/`approve-plan`/`logs` (merged Operation+WorkerProfile — behavior + runtime; Issue #263 Refine B)
+- Chat attachments: `POST /api/windows/:id/attachments` (multipart, one file; `preHandler: requireOperator('windows.attachment')`, so a task token is refused in compat mode too; `modules/windows/WindowAttachmentService`): the window is looked up before the body is read (404), then the file is written to `<host user's home>/.azito/attachments/w<windowId>/<time>_<random>_<name>` (whitespace in the name becomes `_`) through the window's server `files()`. The home is `TransportFactory.hostHomeDir(server)`, resolved at the service's entry: the hub's `HostEnv.homeDir` for a local server, `GET /api/host` `homeDir` for an agent (`AgentTransport.fetchHomeDir`; an agent that cannot report it, or has no owner-only `createOwnerOnly` file op, is 501 `{ error: 'agent_outdated' }`, never a guessed folder). `windowAttachmentFolder.ts` makes `attachments` and `w<id>` owner-only (`IFileOps.create(..., { ownerOnly })`: 0700 on POSIX, the profile's ACL on Windows; a separate `createOwnerOnly` wire op, like `writeOwnerOnly`) and, before anything is written or removed, refuses (409 `{ error: 'unsafe_folder', problem }` (`problem`: `link` / `not_directory` / `missing` / `open_permissions` / `outside` / `permission_denied` / `cannot_create`; the paths and the host's wording go to the log only)) a folder that is a link / junction (`stat` without following), not a directory, open to group/others (POSIX), or whose real path (`assertPathContained`) is not inside `attachments`; the real path of the window folder is what is written and cleaned. Answers `{ path, name, size }` (`path` is the host's absolute path, for the chat input). 25 MiB limit (413 `{ error: 'too_large', maxBytes }`), empty file 400 `{ error: 'empty' }`; on each upload, files of that window's folder named like a stored attachment (`<time>_<8 hex>_<name>`) and older than 7 days by the host's own clock (the written file's mtime is the reference; failure is only logged) are removed, nothing else. Not removed when the window is deleted
 - Window operations (5-A): `DELETE /api/windows/:id/kill`, `PUT /api/windows/:id/rename`, `POST /api/windows/:id/panes`,
   `GET /api/windows/:id/panes/:ordinal/capture`, `POST .../send-keys`, `POST .../zoom`, `POST .../unzoom`,
   `PUT .../rename`, `DELETE /api/windows/:id/panes/:ordinal` — windowId-based pane routes
@@ -662,6 +685,7 @@ existing tmux specs and `fixtures/test.ts` are unaffected. Docs: `docs/{ja,en}/m
 1. Create `packages/server/src/shared/db/migrations/NNN_description.ts`
 2. Import in `Database.ts` and add to `migrations` array
 3. Export: `version`, `description`, `up(db)` function
+4. 084〜088 は v0.13.0 の RC（開発ブランチ）を入れた DB に別の意味で適用済みのため使わない。次の migration は 089 から使う
 
 ### E2E Test Task (State Machine Flow)
 ```bash

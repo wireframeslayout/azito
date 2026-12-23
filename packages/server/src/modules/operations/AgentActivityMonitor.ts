@@ -13,6 +13,7 @@ import { windowKey, asPaneHandle, isSameWindowTarget, muxRefFromTmuxTarget, type
 import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
 import { MuxDriverUnavailableError } from '../tmux/MuxCapabilityError';
 import { resolveInterval } from '../../shared/testIntervals';
+import { RenamedTargets } from '../../shared/renamedTargets';
 import type { PaneHandleResolver } from './PaneHandleResolver';
 import { isBareShellCommand } from '../../shared/os/shellCommands';
 import { serverSupportsMux } from '../servers/muxKinds';
@@ -564,6 +565,12 @@ const COMPLETION_SYNTHESIS_MAX_AGE_MS = 30_000;
 const OPERATION_ATTRIBUTION_TTL_MS = 90_000;
 
 /**
+ * Keys that left this tick's inventory, with their window. `announce` is false when the window still exists under
+ * another key or asleep: its cached state is dropped, but nobody is told it was deleted.
+ */
+type DeletedKeys = Map<string, { windowId: number; announce: boolean }>;
+
+/**
  * How long a key's last announced transition is kept for the diagnostics panel.
  * Purely a display memo — nothing in the judgment path reads it.
  */
@@ -574,7 +581,7 @@ interface CollectResult {
   /** Why each key that could have been running is not — see collect(). */
   reasons: Map<string, AgentActivityStopReason>;
   /** `windows` rows that vanished on this tick (one-shot; see emitTransitions). */
-  deletedKeys: Set<string>;
+  deletedKeys: DeletedKeys;
   /**
    * Which rung decided each key, for diagnostics only. Written at the same
    * rungs that already record `reasons`, read by nothing in the judgment path.
@@ -674,7 +681,8 @@ export class AgentActivityMonitor {
   // "this key stopped running" apart from "this window no longer exists"
   // (reason 'deleted') — including for keys that were already idle, whose
   // disappearance emits no transition of its own.
-  private previousCandidateKeys = new Set<string>();
+  private previousCandidateKeys = new Map<string, number>();
+  private readonly renamed = new RenamedTargets();
   // Candidate keys whose tmux window was found alive on the previous tick. A
   // key leaving this set while its `windows` row survives is a window
   // disappearance, announced once (see collect()'s `window === null` branch).
@@ -730,6 +738,8 @@ export class AgentActivityMonitor {
     private paneHandleResolver?: PaneHandleResolver,
     private onSessionIdUpdated?: (serverName: string, target: string, windowId: number, from: string | null, to: string, event: AgentHookSignal['event']) => void,
     private taskRepo?: Pick<ITaskRepository, 'findById'>,
+    /** An agent window whose pane fell back to a bare shell: the agent is gone, so a question it had open is not waiting on anyone. */
+    private onAgentExitedToShell?: (windowId: number, observedAt: number) => void,
   ) {}
 
   start(): void {
@@ -847,6 +857,23 @@ export class AgentActivityMonitor {
     this.requestTick();
   }
 
+  /**
+   * Tells `onAgentExitedToShell` about every agent window whose live panes are all bare shells. An agent that dies (kill, OOM,
+   * a dropped connection) fires no Stop hook, and the pane it leaves behind is the only evidence. Independent of the tier that
+   * decides the window's activity: a window whose server could not be listed (no live window) says nothing. `observedAt` is the
+   * hub's time just before the panes were listed: the report is about that moment, so the receiver must not close a question that
+   * opened after it.
+   */
+  private reportAgentsExitedToShell(candidates: AgentWindow[], sessionsByServer: Map<string, TmuxSession[]>, observedAt: number): void {
+    if (!this.onAgentExitedToShell) return;
+    for (const w of candidates) {
+      const live = findLiveWindow(sessionsByServer.get(w.serverName) ?? [], w.tmuxTarget, w.muxRef);
+      if (!live) continue;
+      const { windowSpec } = parseWindowTarget(w.tmuxTarget);
+      if (!hasNonShellForegroundPane(live.panes, extractPaneIndex(windowSpec, live.index, live.name))) this.onAgentExitedToShell(w.id, observedAt);
+    }
+  }
+
   /** Hold early SessionStart events until the window is registered; ignore older deliveries. */
   recordClaudeSessionHook(serverName: string, paneHandle: string, sessionId: string, configDir: string, timestamp: string, explicit: boolean, onUnresolved?: () => void): boolean {
     if (!this.paneHandleResolver || this.serverRepo.findByName(serverName)?.type !== 'local' || process.platform === 'win32') return false;
@@ -917,6 +944,38 @@ export class AgentActivityMonitor {
     this.onSessionIdUpdated?.(w.serverName, w.tmuxTarget, w.id, w.agentSessionId, sessionId, event);
   }
 
+  /** A supervisor registered under `target`: that is the name it will report from here on. */
+  recordSupervisorStart(serverName: string, target: string): void {
+    this.renamed.startedAs(serverName, target);
+  }
+
+  /**
+   * A registered window was renamed: everything known about it moves to its new key, so it goes on running (or idle)
+   * without a stop or a deletion being announced.
+   */
+  recordRename(serverName: string, from: string, to: string): void {
+    this.renamed.record(serverName, from, to);
+    const oldKey = windowKey(serverName, from);
+    const newKey = windowKey(serverName, to);
+    if (oldKey === newKey) return;
+    const move = <T>(map: Map<string, T>, change: (value: T) => T = (value) => value): void => {
+      const value = map.get(oldKey);
+      if (value === undefined) return;
+      map.delete(oldKey);
+      map.set(newKey, change(value));
+    };
+    move(this.state, (entry) => ({ ...entry, target: to }));
+    move(this.supervisorStates, (entry) => ({ ...entry, target: to }));
+    move(this.processStates, (entry) => ({ ...entry, target: to }));
+    move(this.activityHistory);
+    move(this.hookStates);
+    move(this.hookMatchedBy);
+    move(this.windowIdByKey);
+    move(this.emittedCompletions);
+    move(this.recentOperationMeta);
+    if (this.previousLiveKeys.delete(oldKey)) this.previousLiveKeys.add(newKey);
+  }
+
   /**
    * Record a Tier 0 supervisor signal for a `${serverName}::${target}` key,
    * then tick immediately so the UI reflects the transition without waiting
@@ -948,6 +1007,8 @@ export class AgentActivityMonitor {
     label: string | null = null,
     agentStatus?: 'working' | 'blocked',
   ): void {
+    // A window renamed after its supervisor started is still reported under its first name.
+    if (!this.windowIdByKey.has(windowKey(serverName, target))) target = this.renamed.currentOf(serverName, target);
     const key = windowKey(serverName, target);
     if (state === 'exited') {
       this.supervisorStates.delete(key);
@@ -1137,7 +1198,7 @@ export class AgentActivityMonitor {
     }
     const next = new Map<string, AgentActivityEntry>();
     const reasons = new Map<string, AgentActivityStopReason>();
-    const deletedKeys = new Set<string>();
+    const deletedKeys: DeletedKeys = new Map();
     const decisions = new Map<string, ActivityDecision>();
     /** Diagnostics bookkeeping — deliberately never read back by this method. */
     const decide = (
@@ -1174,7 +1235,10 @@ export class AgentActivityMonitor {
     const running = this.executeTaskUseCase.getRunning();
     const operationKeys = new Set<string>();
     for (const executions of Object.values(running)) {
-      for (const e of executions) {
+      for (const execution of executions) {
+        // The run keeps the target it started with; its window may have been renamed since.
+        const e = windowByKey.has(windowKey(execution.serverName, execution.target)) ? execution
+          : { ...execution, target: allWindows.find((w) => w.taskId === execution.taskId && w.isPrimary && w.serverName === execution.serverName)?.tmuxTarget ?? execution.target };
         const key = windowKey(e.serverName, e.target);
         operationKeys.add(key);
         this.recentOperationMeta.set(key, { taskId: e.taskId, at: Date.now() });
@@ -1259,7 +1323,14 @@ export class AgentActivityMonitor {
     // Drop debounce history and hook state for keys no longer among this
     // tick's candidates (window removed/retyped) so the Maps cannot grow
     // without bound.
-    const candidateKeys = new Set(candidates.map((w) => windowKey(w.serverName, w.tmuxTarget)));
+    const candidateKeys = new Map(candidates.map((w) => [windowKey(w.serverName, w.tmuxTarget), w.id]));
+    const registeredIds = new Set(allWindows.map((w) => w.id));
+    // A sleeping window is no candidate, but its row can still be deleted: it stays tracked until then.
+    const trackedKeys = new Map(candidateKeys);
+    for (const w of allWindows) {
+      const key = windowKey(w.serverName, w.tmuxTarget);
+      if (w.sleeping && isAgentWindow(w) && !trackedKeys.has(key)) trackedKeys.set(key, w.id);
+    }
     // Keys whose `windows` row vanished since the previous tick (window deleted
     // in the UI, or its tmux window destroyed and the row cleaned up). These
     // never reach the ladder below, so their reason has to be recorded here —
@@ -1267,12 +1338,14 @@ export class AgentActivityMonitor {
     // emitTransitions() announces those too (a finished row for a deleted
     // window must disappear immediately, and that is the only signal that can
     // carry it).
-    for (const key of this.previousCandidateKeys) {
+    for (const [key, windowId] of this.previousCandidateKeys) {
       if (candidateKeys.has(key) || operationKeys.has(key)) continue;
-      reasons.set(key, 'deleted');
-      deletedKeys.add(key);
+      // The row is still there: the window was renamed (its key changed) or put to sleep, not deleted.
+      const removed = !registeredIds.has(windowId);
+      if (removed) reasons.set(key, 'deleted');
+      deletedKeys.set(key, { windowId, announce: removed });
     }
-    this.previousCandidateKeys = candidateKeys;
+    this.previousCandidateKeys = trackedKeys;
     for (const key of this.activityHistory.keys()) {
       if (!candidateKeys.has(key)) this.activityHistory.delete(key);
     }
@@ -1346,6 +1419,7 @@ export class AgentActivityMonitor {
     // queried in parallel so one slow/offline server cannot stretch the tick past
     // the poll interval.
     const sessionsByServer = new Map<string, LiveSession[]>();
+    const observedAt = Date.now();
     // Servers whose listing *failed*, as opposed to legitimately returning no
     // sessions. Only the Tier 0 idle refinement reads this, to tell "this pane
     // is gone" apart from "this tick could not look" (see refinedStatusFor).
@@ -1398,6 +1472,8 @@ export class AgentActivityMonitor {
         if (decision) decisions.set(key, { ...decision, state: 'blocked' });
       }
     }
+
+    this.reportAgentsExitedToShell(filteredCandidates, sessionsByServer, observedAt);
 
     const nowSec = Math.floor(Date.now() / 1000);
     for (const w of filteredCandidates) {
@@ -1605,7 +1681,7 @@ export class AgentActivityMonitor {
         // candidate-inventory diff above cannot see this. Announce it on the
         // live→gone edge only (previousLiveKeys), never on every later tick:
         // a stale row would otherwise re-announce its deletion every 5s.
-        if (this.previousLiveKeys.has(key)) deletedKeys.add(key);
+        if (this.previousLiveKeys.has(key)) deletedKeys.set(key, { windowId: w.id, announce: true });
         continue;
       }
       liveKeys.add(key);
@@ -2210,7 +2286,7 @@ export class AgentActivityMonitor {
    */
   private collectPureSupervisedEntries(
     operationKeys: Set<string>,
-    candidateKeys: Set<string>,
+    candidateKeys: ReadonlyMap<string, number>,
     next: Map<string, AgentActivityEntry>,
     decisions: Map<string, ActivityDecision>,
   ): void {
@@ -2270,8 +2346,8 @@ export class AgentActivityMonitor {
    * looking `working` for 120s so the client can observe a working→idle edge"
    * hack (P3).
    */
-  private emitSynthesizedCompletions(next: Map<string, AgentActivityEntry>, deletedKeys: Set<string>): void {
-    for (const key of deletedKeys) {
+  private emitSynthesizedCompletions(next: Map<string, AgentActivityEntry>, deletedKeys: DeletedKeys): void {
+    for (const key of deletedKeys.keys()) {
       // The window is gone: its cached probe answer (taken while it still
       // existed) must not resurrect it as a completion right after the
       // deletion was announced — the client would rebuild the very finished
@@ -2320,7 +2396,7 @@ export class AgentActivityMonitor {
   private emitTransitions(
     next: Map<string, AgentActivityEntry>,
     reasons: Map<string, AgentActivityStopReason>,
-    deletedKeys: Set<string>,
+    deletedKeys: DeletedKeys,
   ): void {
     for (const [key, entry] of next) {
       const previous = this.state.get(key);
@@ -2357,8 +2433,10 @@ export class AgentActivityMonitor {
         }
       }
     }
+    const runningIds = new Set([...next.values()].flatMap((entry) => entry.windowId ?? []));
     for (const [key, entry] of this.state) {
-      if (!next.has(key)) {
+      // A renamed window runs on under its new key, announced above: a stop for the same window id would end it.
+      if (!next.has(key) && !(entry.windowId !== undefined && runningIds.has(entry.windowId))) {
         const reason = this.stopReason(key, entry, reasons);
         // Remember an announced completion so the synthesis pass below cannot
         // announce the same ending a second time.
@@ -2397,13 +2475,13 @@ export class AgentActivityMonitor {
     // in `state`), yet consumers must drop its finished row immediately. This is
     // one-shot by construction: `deletedKeys` holds only rows that vanished from
     // the candidate inventory on *this* tick.
-    for (const key of deletedKeys) {
-      if (this.state.has(key) || next.has(key)) continue;
+    for (const [key, { windowId, announce }] of deletedKeys) {
+      if (!announce || this.state.has(key) || next.has(key)) continue;
       const [serverName, target] = splitWindowKey(key);
       this.lastTransitions.set(key, { running: false, reason: 'deleted', at: Date.now() });
       this.notificationBus.emit({
         type: 'agent:activity',
-        payload: { serverName, target, running: false, source: 'manual', operation: false, reason: 'deleted' },
+        payload: { serverName, target, running: false, source: 'manual', operation: false, reason: 'deleted', windowId },
       });
     }
 

@@ -1,1 +1,28 @@
-{}
+{
+  "globalSearch": {
+    "title": "検索",
+    "close": "閉じる",
+    "window": "ウィンドウ",
+    "task": "タスク",
+    "project": "プロジェクト",
+    "results": "検索結果",
+    "error": "カタログを取得できませんでした。",
+    "retry": "再取得",
+    "failed": "つながらないサーバーがあるため、一部の状態が古いことがあります: {{servers}}",
+    "loading": "読み込み中…",
+    "noResults": "「{{query}}」は見つかりません",
+    "empty": "最近の項目はありません",
+    "count": "{{count}} 件",
+    "sleeping": "スリープ中",
+    "offline": "オフライン",
+    "recent": "最近",
+    "help": "矢印で選び、Enter で開きます。Tab で種類を絞ります。",
+    "clearCategory": "{{kind}}での絞り込みをやめる",
+    "showAll": {
+      "window": "ウィンドウをすべて表示（{{count}}）",
+      "task": "タスクをすべて表示（{{count}}）",
+      "project": "プロジェクトをすべて表示（{{count}}）"
+    },
+    "moreHidden": "ほか {{count}} 件。語を足すと絞れます"
+  }
+}

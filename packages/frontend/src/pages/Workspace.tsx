@@ -6,6 +6,7 @@ import { paths, matchWorkspacePath, isGlobalPagePath } from '../paths';
 import { useMobileShellPortalNode, useMobileStatusPortalNode } from '../hooks/useMobileShellPortalNode';
 import { api } from '../api/client';
 import ContextMenu, { useContextMenu, type ContextMenuItem } from '../components/ContextMenu';
+import { fileIconFor } from '../components/files/fileIconFor';
 import { useProjectSettings, type SettingsSection } from '../components/ProjectSettings';
 import { LoadingState, TabBar, Button, EmptyState, IconButton } from '../components/ui';
 import type { TabItem } from '../components/ui';
@@ -61,7 +62,8 @@ import { ACTIVE_PROJECT_KEY, getProjectColorFallback } from './workspace/types';
 import { buildObjectSections } from '../lib/workspaceObjects';
 import { GlobalFocusProvider, useGlobalFocus } from '../hooks/useGlobalFocus';
 import { parseTerminalTabId, terminalRefDisplayLabel, type TerminalRef } from '../lib/terminalRef';
-import { resolveWindowTitle, formatWindowTitleLine } from '@azito/shared';
+import { resolveWindowTitle, formatWindowTitleLine, parseMuxRef, tmuxTargetFromMuxRef } from '@azito/shared';
+import { activityKey } from '../lib/finishedWindows';
 import { buildWindowIndex } from '../lib/windowDisplay';
 import { findTaskByTarget as findTaskByTargetLib } from '../lib/findTaskByTarget';
 import { describeUnsupportedOs, isUnsupportedOsAnswer } from '../lib/hostFeature';
@@ -104,7 +106,15 @@ function WorkspaceInner() {
     setThemeProjectId(activeProjectId || null);
   }, [activeProjectId, setThemeProjectId]);
 
-  const { tabs, activeTabId, setActiveTabId, connectPane: connectPaneRaw, connectTarget: connectTargetRaw, migrateSavedTabs, closeTab, retargetTabs: retargetTabsRaw, retargetTabPane: retargetTabPaneRaw, openFile: openFileRaw, openUnit: openUnitRaw, openTask: openTaskRaw, openTaskForm: openTaskFormRaw, openUnitForm, openSidekickForm, openIssue: openIssueRaw, openIssueList: openIssueListRaw, openServer: _openServerTab, openBrowser, updateBrowserActiveTab, openStorageFile: openStorageFileRaw, openDiff: openDiffRaw, openProjectTasks, openSettings: openSettingsRaw, togglePin, setTabDirty } = useTabPersistence();
+  const confirm = useConfirm();
+  // Every way of opening a tab replaces the unpinned ones; unsaved edits among them go only after this agrees.
+  const confirmDiscardDirtyTabs = useCallback((discarded: PersistedTab[]): Promise<boolean> => confirm({
+    title: t('workspace:tab.replaceDirtyTitle'),
+    message: t('workspace:tab.replaceDirtyMessage', { name: discarded.map((tab) => tab.label).join(', ') }),
+    confirmLabel: t('workspace:tab.replaceDirtyConfirm'),
+    danger: true,
+  }), [confirm, t]);
+  const { tabs, activeTabId, setActiveTabId, connectPane: connectPaneRaw, connectTarget: connectTargetRaw, migrateSavedTabs, closeTab, retargetTabs: retargetTabsRaw, retargetTabPane: retargetTabPaneRaw, openFile: openFileRaw, openUnit: openUnitRaw, openTask: openTaskRaw, openTaskForm: openTaskFormRaw, openUnitForm, openSidekickForm, openIssue: openIssueRaw, openIssueList: openIssueListRaw, openServer: _openServerTab, openBrowser, updateBrowserActiveTab, openStorageFile: openStorageFileRaw, openDiff: openDiffRaw, openProjectTasks, openSettings: openSettingsRaw, togglePin, setTabDirty } = useTabPersistence(undefined, { confirmDiscard: confirmDiscardDirtyTabs });
 
   const openServer = useCallback((serverName: string) => {
     navigate(paths.server(serverName, 'overview'));
@@ -197,7 +207,6 @@ function WorkspaceInner() {
   const { menu: contextMenu, show: showContextMenu, showAt: showContextMenuAt, hide: hideContextMenu } = useContextMenu();
 
   const { showToast } = useToast();
-  const confirm = useConfirm();
   const { recordOpened: recordTaskOpened } = useRecentTasks();
 
   useNotificationChannel({
@@ -510,11 +519,17 @@ function WorkspaceInner() {
     const parsed = parseTerminalTabId(focusedActiveTabId);
     if (!parsed) return;
     if (parsed.kind === 'legacy') {
-      setFocusedTarget(`${parsed.serverName}::${parsed.target}`);
+      setFocusedTarget(activityKey(parsed.serverName, parsed.target), { serverName: parsed.serverName, label: parsed.target });
     } else if (parsed.kind === 'windowId') {
-      setFocusedTarget(`${parsed.serverName}::w${parsed.windowId}`);
+      setFocusedTarget(activityKey(parsed.serverName, '', parsed.windowId), { serverName: parsed.serverName, label: `w${parsed.windowId}` });
     } else {
-      setFocusedTarget(`${parsed.serverName}::ref:${parsed.ref}`);
+      try {
+        const ref = parseMuxRef(parsed.ref);
+        const target = ref.kind === 'tmux' ? tmuxTargetFromMuxRef(ref) : `${ref.workspace}:${ref.window}`;
+        setFocusedTarget(activityKey(parsed.serverName, target), { serverName: parsed.serverName, label: `ref:${parsed.ref}` });
+      } catch {
+        setFocusedTarget(null);
+      }
     }
     return () => setFocusedTarget(null);
   }, [focusedActiveTabId, setFocusedTarget]);
@@ -560,7 +575,7 @@ function WorkspaceInner() {
   }, [openTaskRaw, currentProjectId, allTasks]);
 
   useEffect(() => {
-    setOnOpenTask((taskId) => openTask(taskId, t('tasks:detail.taskRef', { id: taskId })));
+    setOnOpenTask((taskId, projectId) => openTask(taskId, t('tasks:detail.taskRef', { id: taskId }), projectId));
     return () => setOnOpenTask(null);
   }, [openTask, setOnOpenTask]);
 
@@ -1039,7 +1054,7 @@ function WorkspaceInner() {
 
   const buildTabItem = useCallback((tab: PersistedTab): TabItem => {
     const iconName: IconName | null = tab.type === 'terminal' ? 'terminal'
-      : tab.type === 'file' ? 'files'
+      : tab.type === 'file' ? fileIconFor(tab.label).icon
       : tab.type === 'unit' ? 'units'
       : tab.type === 'task' ? 'tasks'
       : tab.type === 'task-form' ? 'edit'
@@ -1050,12 +1065,12 @@ function WorkspaceInner() {
       : tab.type === 'project-tasks' ? 'tasks'
       : tab.type === 'server' ? 'servers'
       : tab.type === 'settings' ? 'settings'
-      : tab.type === 'storage-file' ? (tab.storageFileData?.originalName?.toLowerCase().endsWith('.pdf') ? 'files' : 'image')
+      : tab.type === 'storage-file' ? fileIconFor(tab.label).icon
       : tab.type === 'diff' ? 'kanban'
       : tab.type === 'browser' ? 'browser'
       : null;
     const icon = iconName
-      ? <span style={{ display: 'inline-flex', verticalAlign: '-2px' }}><Icon name={iconName} size={14} /></span>
+      ? <span style={{ display: 'inline-flex', verticalAlign: '-2px', color: tab.type === 'file' || tab.type === 'storage-file' ? fileIconFor(tab.label).color : undefined }}><Icon name={iconName} size={14} /></span>
       : '•';
     const terminalInfo = tab.type === 'terminal' && tab.serverName && tab.target
       ? getTerminalTabLabel(tab.serverName, tab.target, tab.terminalRef, tab.id)

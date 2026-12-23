@@ -78,3 +78,35 @@ export function persistRenamedWindowLabel(update: () => void, notify: () => void
     return false;
   }
 }
+
+/** The persisted values after a successful rename. A tmux window is identified by its name, misao's window id stays. */
+export function renamedWindowUpdate(win: Pick<WindowRowIdentity, 'muxRef' | 'tmuxTarget'>, name: string): { label: string; labelSource: 'user'; tmuxTarget?: string } {
+  const ref = windowRefOf(win, windowKindOf(win));
+  return ref.kind === 'tmux'
+    ? { label: name, labelSource: 'user', tmuxTarget: `${ref.workspace}:${name}` }
+    : { label: name, labelSource: 'user' };
+}
+
+/**
+ * Why a registered window cannot take `name`, checked before the mux is renamed so the row never falls behind.
+ * A tmux row keeps the name in `tmux_target` (`<session>:<name>`), and tmux reads that window part before it looks for
+ * a name: all digits = an index, a leading `@` / `%` = an id, `+` / `-` / `!` / `^` / `$` / `{` / `=` = a relative or
+ * special window, and a `.` starts the pane. Such a name would address another window (kill / send-keys / capture).
+ */
+export function renameRefusalReason(win: Pick<WindowRowIdentity, 'muxRef'>, name: string): string | null {
+  if (windowKindOf(win) !== 'tmux') return null;
+  return /^\d+$/.test(name) || /^[@%+\-!^${=]/.test(name) || name.includes('.')
+    ? 'A tmux window name must not be only digits, start with one of @ % + - ! ^ $ { =, or contain "."'
+    : null;
+}
+
+/** The answer when a registered window cannot be renamed to `name`, or null when it can. */
+export function refuseWindowRename<T extends WindowRowIdentity & { id: number }>(
+  win: T, name: string, findByTarget: (tmuxTarget: string) => { id: number } | undefined,
+): { status: 400 | 409; error: string } | null {
+  const reason = renameRefusalReason(win, name);
+  if (reason) return { status: 400, error: reason };
+  const { tmuxTarget } = renamedWindowUpdate(win, name);
+  const other = tmuxTarget === undefined ? undefined : findByTarget(tmuxTarget);
+  return other && other.id !== win.id ? { status: 409, error: `Another window is already named "${name}"` } : null;
+}

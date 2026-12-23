@@ -242,7 +242,7 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('MisaoMuxClient against a real misao 
     expect(await service.resolvePaneIndex(7, firstPane)).toBe(1);
     expect(await service.sendInput(7, otherPane, 'echo must-not-arrive')).toBe('pane_not_found');
     expect(await service.resolvePaneIndex(7, otherPane)).toBe('pane_not_found');
-    expect(await service.sendSignal(7, firstPane, 'key', '1')).toBe('ok');
+    expect(await service.sendSignal(7, firstPane, 'key', 'Escape')).toBe('ok');
     expect((await client.captureScreen(server, otherPane)).stdout).not.toContain('must-not-arrive');
   });
 

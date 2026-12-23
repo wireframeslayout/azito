@@ -60,6 +60,7 @@ describe('AgentTransport.files: the route is chosen by whether the agent host is
 
       it.each([
         ['an owner-only write', () => make().files().write('/work/a.md', Buffer.from('x'), { ownerOnly: true })],
+        ['an owner-only create', () => make().files().create('/home/u/.azito/attachments', 'directory', { recursive: true, ownerOnly: true })],
         ['an unlink', () => make().files().unlink('/work/azito-prompt-1-a.md')],
       ])('says agent_outdated for %s too, so that nothing is written readable by others or removed recursively', async (_name, run) => {
         fetchSpy.mockResolvedValue(json({ error: 'invalid_file_op', message: issues(['op'], 'Invalid discriminator value') }, 400));

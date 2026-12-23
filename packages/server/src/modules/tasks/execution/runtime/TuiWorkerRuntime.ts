@@ -3,7 +3,7 @@ import type { IMuxClient } from '../../../tmux/IMuxClient';
 import { WorkerNotRunningError, type WorkerInputService } from '../WorkerInputService';
 import type { PromptFileDelivery } from '../PromptFileDelivery';
 import { getAgentTranscriptProfile } from '../../../transcripts/sources/profiles';
-import { SCREEN_CAPTURE_LINES, blockingWorkerDialog, detectWorkerDialog, inputHoldsLine, type InputBox, isWorkerBusy, isWorkerScreenReady, readInputBox, hasUserMessageAbove, screenAboveInput, showsTurnEnd, tuiAgentKindOf, type TuiAgentKind, type WorkerDialog } from './workerScreen';
+import { SCREEN_CAPTURE_LINES, blockingWorkerDialog, detectWorkerDialog, inputHoldsLine, type InputBox, isWorkerBusy, isWorkerScreenReady, readInputBox, hasUserMessageAbove, screenAboveInput, showsTurnEnd, type TuiAgentKind, type WorkerDialog } from './workerScreen';
 import type { WorkerWaiter } from '../WorkerWaiter';
 import type { HttpSignalTurnCoordinator } from '../HttpSignalTurnCoordinator';
 import type { ServerConfig } from '../../../servers/Server';
@@ -124,7 +124,7 @@ export class TuiWorkerRuntime implements IWorkerRuntime {
   async launch(ctx: WorkerLaunchContext): Promise<string> {
     if (ctx.startedAsProgram) {
       // The window was created with the worker as its pane: there is nothing to type, only the TUI to wait for.
-      await this.waitForTuiReady(ctx.driver, ctx.server, ctx.handle, tuiAgentKindOf(ctx.effectiveLaunchCommand));
+      await this.waitForTuiReady(ctx.driver, ctx.server, ctx.handle, ctx.agentKind);
       return ctx.effectiveLaunchCommand;
     }
     const sendCommand = shouldSupervise(ctx.server.type, ctx.windowType, ctx.windowKind)
@@ -150,7 +150,7 @@ export class TuiWorkerRuntime implements IWorkerRuntime {
         })
       : ctx.childEnv ? ctx.dialect.withEnv(ctx.childEnv, ctx.effectiveLaunchCommand) : ctx.effectiveLaunchCommand;
     await ctx.driver.sendKeysToHandle(ctx.server, ctx.handle, [sendCommand, 'Enter']);
-    await this.waitForTuiReady(ctx.driver, ctx.server, ctx.handle, tuiAgentKindOf(ctx.effectiveLaunchCommand));
+    await this.waitForTuiReady(ctx.driver, ctx.server, ctx.handle, ctx.agentKind);
     return sendCommand;
   }
 

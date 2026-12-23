@@ -1,9 +1,11 @@
 import { z } from 'zod';
-import type {
-  ReadSessionBeforeResult,
-  ReadSessionResult,
-  SessionSummary,
-  SessionTailState,
+import {
+  MAX_ANSWERED_IDS,
+  MAX_UNANSWERED_CALLS,
+  type ReadSessionBeforeResult,
+  type ReadSessionResult,
+  type SessionSummary,
+  type AskUserQuestionTail,
 } from './TranscriptSource';
 
 // ハブ（AgentTranscriptSource）とエージェント（agent/transcriptRoutes.ts）の間の会話ログ API の取り決め。
@@ -94,10 +96,40 @@ export const readSessionBeforeResultSchema = z.object({
   hasOlder: z.boolean(),
 }) satisfies z.ZodType<ReadSessionBeforeResult>;
 
+const askUserQuestionTailSchema = z.object({
+  answeredIds: z.array(z.string().max(200)).max(MAX_ANSWERED_IDS),
+  unanswered: z.array(z.object({ toolUseId: z.string().max(200), input: z.unknown() })).max(MAX_UNANSWERED_CALLS),
+  truncated: z.boolean(),
+  held: z.enum(['answered', 'unanswered', 'unknown']).optional(),
+}) satisfies z.ZodType<AskUserQuestionTail>;
+
+/** What the version before `truncated` reported: the lists, but not whether they were cut. Read like a cut list (an absence from it ends nothing). */
+const uncutUnknownAskUserQuestionTailSchema = askUserQuestionTailSchema.omit({ truncated: true });
+
+/** What an agent from before `unanswered` reported (`open`, the last call without a result): only the answered IDs are of use. */
+const legacyAskUserQuestionTailSchema = z.object({ answeredIds: z.array(z.string().max(200)).max(MAX_ANSWERED_IDS) });
+
+/**
+ * The `askUserQuestions` of an agent's tail, read as the current shape, or as the previous one (the lists without `truncated`, read as cut), or as the older one with only `answeredIds` (they still close a
+ * question; nothing is opened or recovered from the older `open`, so `unanswered` is null). Anything else, including a current-shaped
+ * answer that does not validate, is `null` and the caller says so rather than going on as if the agent had said nothing.
+ */
+export function parseAskUserQuestionTail(raw: unknown): AskUserQuestionTail | null {
+  const current = askUserQuestionTailSchema.safeParse(raw);
+  if (current.success) return current.data;
+  const previous = uncutUnknownAskUserQuestionTailSchema.safeParse(raw);
+  if (previous.success && !(typeof raw === 'object' && raw !== null && 'truncated' in raw)) return { ...previous.data, truncated: true };
+  if (typeof raw !== 'object' || raw === null || 'unanswered' in raw) return null;
+  const legacy = legacyAskUserQuestionTailSchema.safeParse(raw);
+  return legacy.success ? { answeredIds: legacy.data.answeredIds, unanswered: null, truncated: true } : null;
+}
+
 export const sessionTailStateSchema = z.object({
   state: z.enum(['in_progress', 'terminal_interrupted', 'terminal_local', 'terminal_final', 'unknown']),
   lastEntryTimestampMs: epochMsSchema.nullable(),
-}) satisfies z.ZodType<SessionTailState>;
+  // Read by `parseAskUserQuestionTail`: a bad one must be reported, not thrown away with the whole tail state.
+  askUserQuestions: z.unknown().optional(),
+});
 
 /** `GET .../sessions/:id/meta`。TranscriptReader の getSessionCwd / getSessionMtimeMs / getSessionCreatedMs を1往復にまとめたもの。 */
 export const agentSessionMetaSchema = z.object({

@@ -1,8 +1,22 @@
 import { useTranslation } from 'react-i18next';
-import { Icon } from '../ui/Icon';
+import { Icon, type IconName } from '../ui/Icon';
 import { Badge } from '../ui/Badge';
+import { MenuButton } from '../ui/MenuButton';
+import type { ContextMenuItem } from '../ContextMenu';
+import { useIsMobile } from '../../hooks/useIsMobile';
+
+export interface FileAddActions {
+  createFile: () => void;
+  createFolder: () => void;
+  uploadFiles: () => void;
+  uploadFolder: () => void;
+  /** A phone's photos and videos. */
+  uploadMedia: () => void;
+}
 
 interface FileSidebarHeaderProps {
+  /** The "add" button; absent where nothing can be added (no project, the search view). */
+  onAdd?: (action: keyof FileAddActions) => void;
   onSearch: () => void;
   onDiff: () => void;
   onRefresh: () => void;
@@ -22,6 +36,7 @@ export function FileSidebarHeader({
   serverCount,
   allServerNames,
   onSelectServer,
+  onAdd,
 }: FileSidebarHeaderProps) {
   const { t } = useTranslation('files');
   const { t: tw } = useTranslation('workspace');
@@ -89,6 +104,7 @@ export function FileSidebarHeader({
           </Badge>
         )}
       </span>
+      {onAdd && <AddMenu onAdd={onAdd} />}
       <button
         type="button"
         onClick={onSearch}
@@ -133,5 +149,21 @@ export function FileSidebarHeader({
         <Icon name="refresh" size={14} />
       </button>
     </div>
+  );
+}
+
+/** New entries and uploads, into the top folder. A phone gets a sheet, with its photos instead of a folder dialog. */
+function AddMenu({ onAdd }: { onAdd: (action: keyof FileAddActions) => void }) {
+  const { t } = useTranslation('files');
+  const mobile = useIsMobile();
+  const item = (action: keyof FileAddActions, label: string, icon: IconName): ContextMenuItem => ({ label, icon: <Icon name={icon} size={14} />, onClick: () => onAdd(action) });
+  const create = [item('createFile', t('explorer.newFile'), 'file-plus'), item('createFolder', t('explorer.newFolder'), 'folder-plus')];
+  const items: ContextMenuItem[] = mobile
+    ? [...create, item('uploadFiles', t('upload.files'), 'upload'), item('uploadMedia', t('upload.media'), 'image')]
+    : [...create, { separator: true, label: '', onClick: () => {} }, item('uploadFiles', t('upload.filesDialog'), 'upload'), item('uploadFolder', t('upload.folderDialog'), 'folder-open')];
+  return (
+    <MenuButton label={t('upload.add')} items={items} asSheet={mobile} className="icon-btn file-add-btn">
+      <Icon name="plus" size={14} />
+    </MenuButton>
   );
 }

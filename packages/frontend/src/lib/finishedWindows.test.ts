@@ -1,11 +1,12 @@
 import { mergeFinishedEntry } from "./finishedWindows";
 import { describe, it, expect } from 'vitest';
+import { DEFAULT_FINISHED_RETENTION } from './finishedRetentionSettings';
 import {
   activityKey,
   activityKeyForEntry,
-  FINISHED_TTL_MS,
+  markSeen,
   pruneFinished,
-  removeFinished,
+  removeDeletedFinished,
   upsertFinished,
   type FinishedEntry,
 } from './finishedWindows';
@@ -16,14 +17,14 @@ function entry(overrides: Partial<FinishedEntry> = {}): FinishedEntry {
 
 describe('pruneFinished', () => {
   it('drops entries older than the TTL and keeps the rest', () => {
-    const now = 10 * FINISHED_TTL_MS;
+    const now = 10 * DEFAULT_FINISHED_RETENTION.retentionMs;
     const fresh = entry({ target: 'azito:fresh', finishedAt: now - 60_000 });
-    const stale = entry({ target: 'azito:stale', finishedAt: now - FINISHED_TTL_MS - 1 });
+    const stale = entry({ target: 'azito:stale', finishedAt: now - DEFAULT_FINISHED_RETENTION.retentionMs - 1 });
     expect(pruneFinished([fresh, stale], now)).toEqual([fresh]);
   });
 
   it('returns the same reference when nothing expired (no needless re-render)', () => {
-    const now = 10 * FINISHED_TTL_MS;
+    const now = 10 * DEFAULT_FINISHED_RETENTION.retentionMs;
     const list = [entry({ finishedAt: now - 1 })];
     expect(pruneFinished(list, now)).toBe(list);
   });
@@ -50,19 +51,6 @@ describe('upsertFinished', () => {
     const first = entry({ serverName: 'local', target: 'azito:win--a', finishedAt: 1_000 });
     const otherServer = entry({ serverName: 'remote', target: 'azito:win--a', finishedAt: 2_000 });
     expect(upsertFinished([first], otherServer)).toHaveLength(2);
-  });
-});
-
-describe('removeFinished', () => {
-  it('removes the row for a key and leaves the others', () => {
-    const a = entry({ target: 'azito:win--a' });
-    const b = entry({ target: 'azito:win--b' });
-    expect(removeFinished([a, b], activityKey('local', 'azito:win--a'))).toEqual([b]);
-  });
-
-  it('returns the same reference when the key is absent', () => {
-    const list = [entry()];
-    expect(removeFinished(list, activityKey('local', 'azito:nope'))).toBe(list);
   });
 });
 
@@ -103,11 +91,56 @@ describe('upsertFinished with windowId', () => {
   });
 });
 
+describe('removeDeletedFinished', () => {
+  it('uses IDs when both exist and server and target otherwise', () => {
+    const rows = [entry({ windowId: 1 }), entry({ windowId: 2 }), entry(),
+      entry({ serverName: 'remote' }), entry({ target: 'other' })];
+    expect(removeDeletedFinished(rows, { serverName: 'local', target: 'azito:win--a', windowId: 1 }))
+      .toEqual([rows[1], rows[3], rows[4]]);
+    expect(removeDeletedFinished(rows, { serverName: 'local', target: 'azito:win--a' }))
+      .toEqual([rows[3], rows[4]]);
+    expect(removeDeletedFinished(rows, { serverName: 'remote', target: 'other', windowId: 1 }))
+      .toEqual([rows[1], rows[2], rows[3], rows[4]]);
+  });
+});
+
+describe('removeDeletedFinished pane targets', () => {
+  it.each([['azito:win--a.1', 'azito:win--a'], ['azito:win--a', 'azito:win--a.2']])('matches %s with %s when an ID is missing', (rowTarget, deletedTarget) => {
+    expect(removeDeletedFinished([entry({ target: rowTarget, windowId: 1 })], { serverName: 'local', target: deletedTarget })).toEqual([]);
+    expect(removeDeletedFinished([entry({ target: rowTarget })], { serverName: 'local', target: deletedTarget, windowId: 1 })).toEqual([]);
+  });
+});
+
 describe('mergeFinishedEntry', () => {
   it('retains prior display metadata when completion omits it', () => {
     const previous = { serverName: 'local', target: 's:w', paneName: 'Latest', taskTitle: 'Task', paneTitle: 'Pane' };
     const result = mergeFinishedEntry({ serverName: 'local', target: 's:w', paneName: '', finishedAt: 1 }, previous);
     expect(result).toMatchObject({ paneName: 'Latest', taskTitle: 'Task', paneTitle: 'Pane' });
     expect(JSON.parse(JSON.stringify(result))).toEqual(result);
+  });
+});
+
+describe('confirmed history retention', () => {
+  it('keeps unread entries and the newest confirmed entries, then expires both', () => {
+    const rows = [
+      { serverName: 's', target: 's:1', finishedAt: 100, seenAt: 101 },
+      { serverName: 's', target: 's:2', finishedAt: 200, seenAt: 201 },
+      { serverName: 's', target: 's:3', finishedAt: 300 },
+    ];
+    expect(pruneFinished(rows, 400, { maxCount: 1, retentionMs: 1000 }).map((r) => r.target)).toEqual(['s:2', 's:3']);
+    expect(pruneFinished(rows, 400, { maxCount: 0, retentionMs: 1000 }).map((r) => r.target)).toEqual(['s:3']);
+    expect(pruneFinished(rows, 400, { maxCount: 10, retentionMs: 150 }).map((r) => r.target)).toEqual(['s:3']);
+  });
+});
+
+
+describe('markSeen', () => {
+  it('only marks matching unread entries and preserves the reference when unchanged', () => {
+    const rows = [entry({ seenAt: 20 }), entry({ target: 's:other' })];
+    expect(markSeen(rows, 30, () => false)).toBe(rows);
+    const seen = markSeen(rows, 30, () => true);
+    expect(seen[0]).toBe(rows[0]);
+    expect(seen[1].seenAt).toBe(30);
+    expect(markSeen(seen, 40, () => true)).toBe(seen);
   });
 });

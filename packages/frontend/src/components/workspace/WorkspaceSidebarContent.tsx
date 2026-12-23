@@ -1,4 +1,5 @@
 import type { ActivityTitleData } from '../../lib/windowDisplay';
+import { storageRelativeKey } from '../files/storageKey';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SidebarMode, Project, Session, Window, Task } from '../../pages/workspace/types';
@@ -10,7 +11,8 @@ import type { ContextMenuItem } from '../ContextMenu';
 import FileExplorer from '../FileExplorer';
 import { FileSearchPanel } from '../files/FileSearchPanel';
 import { RootSwitcher, type WorktreeItem } from '../files/RootSwitcher';
-import { FileSidebarHeader } from '../files/FileSidebarHeader';
+import { FileSidebarHeader, type FileAddActions } from '../files/FileSidebarHeader';
+import { useServerPath } from '../../hooks/useServerPath';
 import { PathBreadcrumb } from '../files/PathBreadcrumb';
 import { Notice } from '../ui/Notice';
 import RepoSidebar from '../RepoSidebar';
@@ -138,6 +140,8 @@ export default function WorkspaceSidebarContent({
     setSelectedWorktreePath(null);
   }, [project?.id, selectedFileServer]);
 
+  const fileActionsRef = useRef<FileAddActions | null>(null);
+
   const handleRefresh = useCallback(() => {
     fileRefreshRef.current?.();
   }, []);
@@ -211,7 +215,7 @@ export default function WorkspaceSidebarContent({
         />
       )}
       {sidebarMode === 'files' && (
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+        <div className="files-panel" style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           {(() => {
             const ps = projectServers.find((s) => s.serverName === selectedFileServer);
             const rootPath = ps?.workingDirectory;
@@ -229,6 +233,7 @@ export default function WorkspaceSidebarContent({
             return (
               <>
                 <FileSidebarHeader
+                  onAdd={project && filesView !== 'search' ? (action) => fileActionsRef.current?.[action]() : undefined}
                   onSearch={() => setFilesView(filesView === 'search' ? 'tree' : 'search')}
                   onDiff={() => { onOpenDiff(selectedFileServer, effectiveRoot); if (mobile) onCloseMobileSidebar(); }}
                   onRefresh={handleRefresh}
@@ -247,7 +252,7 @@ export default function WorkspaceSidebarContent({
                     onWorktreeChange={setCurrentWorktree}
                   />
                 )}
-                <PathBreadcrumb path={effectiveRoot} />
+                <ServerPathBreadcrumb path={effectiveRoot} serverName={selectedFileServer} />
                 {currentWorktree?.orphaned && (
                   <div style={{ padding: '0 12px 4px', flexShrink: 0 }}>
                     <Notice tone="warning">{tf('rootSwitcher.orphanedNotice')}</Notice>
@@ -271,6 +276,7 @@ export default function WorkspaceSidebarContent({
                     projectId={project?.id}
                     onFileSelect={onFileSelect}
                     onRefreshRef={handleRefreshRef}
+                    actionsRef={fileActionsRef}
                   />
                 )}
               </>
@@ -284,7 +290,7 @@ export default function WorkspaceSidebarContent({
       )}
       {sidebarMode === 'storage' && project && (
         <StoragePanel projectId={project.id} activeTabId={activeTabId} onFilePreview={(f) => {
-          const fn = f.key.split('/').pop() || '';
+          const fn = storageRelativeKey(project.id, f.key);
           openStorageFileRaw(project.id, fn, f.originalName, f.size);
           if (mobile) onCloseMobileSidebar();
         }} />
@@ -294,4 +300,9 @@ export default function WorkspaceSidebarContent({
       )}
     </>
   );
+}
+
+function ServerPathBreadcrumb({ path, serverName }: { path: string; serverName: string }) {
+  const pathApi = useServerPath(serverName);
+  return pathApi ? <PathBreadcrumb path={path} separator={pathApi.sep} /> : null;
 }

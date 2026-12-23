@@ -1,0 +1,40 @@
+
+           Claude Code v2.1.356
+ ▐▛███▛█   Opus 5.6 with medium effort
+▝▜██████▀  Claude Ultra
+ ▝▝   ▝▝   ~/project/repo
+
+
+❯ Bashで touch hook-check.tmp               
+  を実行してください。                      
+
+  空ファイルを作成
+  ⎿  $ touch hook-check.tmp
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────
+ Bash command
+ 空ファイルを作成
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ touch hook-check.tmp
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and always allow access to /home
+      /user/project/repo
+      from this project
+   3. Yes, and switch to auto mode · auto 
+      mode handles these prompts for you
+   4. No
+
+ tab to amend · esc to cancel

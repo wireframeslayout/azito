@@ -1,4 +1,11 @@
+import { classifyStorageError } from './storage/storageErrors';
+import { registerStorageOperationRoutes } from './storage/storageOperationRoutes';
+import { validateStoragePath } from './storage/storageOperations';
+import type { StorageStatusService } from './storage/StorageStatusService';
 import type { FastifyPluginCallback } from 'fastify';
+import { z } from 'zod';
+import { STORAGE_UPLOAD_LIMIT_MAX_MB, UPLOAD_LIMIT_MIN_MB } from '@azito/shared';
+import { removeAbandonedStorageUploads, withStorageUpload } from './storage/receiveStorageUpload';
 import type { IProjectRepository } from '../projects/Project';
 import type { IStorageSettingsRepository } from './SqliteStorageSettingsRepository';
 import type { MinioStorageClient } from './storage/MinioStorageClient';
@@ -12,20 +19,14 @@ import { assertDirectoryContained, assertNewPathContained } from '../git/PathCon
 import { isHostPathContained, isSameHostPath, pathApiFor } from '../../shared/os/hostPath';
 import { MAX_SEARCH_GLOBS, MAX_SEARCH_GLOB_LENGTH } from '../../shared/fs/fileOpsWire';
 import { isGitDirectoryName } from '../git/gitPath';
-
-export function sanitizeFileName(raw: string): string {
-  const nfc = raw.normalize('NFC');
-  return nfc
-    .replace(/[/\\]/g, '_')
-    .replace(/[\x00-\x1f\x7f]/g, '')
-    .replace(/^\.+/, '')
-    .trim() || 'file';
-}
+import { isBase64 } from './validateBase64';
+import { sanitizeFileName } from '../../shared/fs/sanitizeFileName';
 
 export interface StorageRouteOptions {
   projectRepo: IProjectRepository;
   storageSettingsRepo: IStorageSettingsRepository;
   storageClient: MinioStorageClient;
+  storageStatusService: StorageStatusService;
   /**
    * Issue #28 Phase E requirement 5: scopes `POST /api/projects/:id/storage/
    * upload` (the route `browser-ops` uses to save screenshots/assets) to a
@@ -37,8 +38,26 @@ export interface StorageRouteOptions {
   uploadAuth?: RouteAuthRequirement;
 }
 
+const storageMaxFileSize = z.number().int().min(UPLOAD_LIMIT_MIN_MB * 1024 * 1024).max(STORAGE_UPLOAD_LIMIT_MAX_MB * 1024 * 1024).optional();
+
 const storageRoutes: FastifyPluginCallback<StorageRouteOptions> = (fastify, opts, done) => {
   const { projectRepo, storageSettingsRepo, storageClient } = opts;
+
+  registerStorageOperationRoutes(fastify, opts);
+  fastify.get<{ Params: { id: string } }>('/api/projects/:id/storage/status', async (request, reply) => {
+    const id = Number(request.params.id);
+    if (!Number.isSafeInteger(id) || !projectRepo.findById(id)) return reply.status(404).send({ error: 'Project not found' });
+    return opts.storageStatusService.getStatus();
+  });
+
+  fastify.post<{ Params: { id: string } }>('/api/projects/:id/storage/bucket', async (request, reply) => {
+    const id = Number(request.params.id);
+    if (!Number.isSafeInteger(id) || !projectRepo.findById(id)) return reply.status(404).send({ error: 'Project not found' });
+    try { await opts.storageStatusService.createBucket(); return { ok: true }; }
+    catch (error) { return reply.status(502).send(classifyStorageError(error)); }
+  });
+
+  removeAbandonedStorageUploads().catch((err: unknown) => fastify.log.warn({ err }, 'could not remove abandoned storage uploads'));
 
   // ── GET /api/projects/:id/storage ──
   fastify.get<{ Params: { id: string } }>(
@@ -52,7 +71,7 @@ const storageRoutes: FastifyPluginCallback<StorageRouteOptions> = (fastify, opts
         const files = await storageClient.list(settings, projectId);
         return { files };
       } catch (err: unknown) {
-        return reply.status(502).send({ error: (err as Error).message });
+        return reply.status(502).send({ error: (err as Error).message, code: classifyStorageError(err).code });
       }
     },
   );
@@ -68,29 +87,22 @@ const storageRoutes: FastifyPluginCallback<StorageRouteOptions> = (fastify, opts
 
       const settings = storageSettingsRepo.get();
 
-      const data = await request.file();
-      if (!data) return reply.status(400).send({ error: 'No file uploaded' });
+      return withStorageUpload(request, settings.maxFileSize, async (body) => {
+        if ('refusal' in body) return reply.status(body.refusal.status).send(body.refusal.body);
+        const { file, prefix: rawPrefix } = body;
+        if (rawPrefix !== undefined && typeof rawPrefix !== 'string') return reply.status(400).send({ error: 'Invalid prefix', code: 'invalid_path' });
+        const prefix = rawPrefix ?? '';
+        try { validateStoragePath(prefix, true, true); } catch { return reply.status(400).send({ error: 'Invalid prefix', code: 'invalid_path' }); }
+        const storedName = `${Date.now()}_${sanitizeFileName(file.filename)}`;
 
-      const buffer = await data.toBuffer();
-      if (buffer.length > settings.maxFileSize) {
-        return reply.status(413).send({
-          error: `File too large. Max ${Math.round(settings.maxFileSize / 1024 / 1024)}MB`,
-        });
-      }
-
-      const timestamp = Date.now();
-      const safeName = sanitizeFileName(data.filename);
-      const storedName = `${timestamp}_${safeName}`;
-
-      try {
-        await storageClient.ensureBucket(settings);
-        const file = await storageClient.upload(
-          settings, projectId, storedName, buffer, data.mimetype,
-        );
-        return { ok: true, file };
-      } catch (err: unknown) {
-        return reply.status(502).send({ error: (err as Error).message });
-      }
+        try {
+          await storageClient.ensureBucket(settings);
+          const storedFile = await storageClient.upload(settings, projectId, storedName, file, file.mimetype, prefix);
+          return { ok: true, file: storedFile };
+        } catch (err: unknown) {
+          return reply.status(502).send({ error: (err as Error).message, code: classifyStorageError(err).code });
+        }
+      });
     },
   );
 
@@ -103,11 +115,13 @@ const storageRoutes: FastifyPluginCallback<StorageRouteOptions> = (fastify, opts
         return reply.status(404).send({ error: 'Project not found' });
 
       const settings = storageSettingsRepo.get();
+      const filename = request.params.filename;
+      try { validateStoragePath(filename, false); } catch { return reply.status(400).send({ error: 'Invalid path', code: 'invalid_path' }); }
       try {
-        await storageClient.delete(settings, projectId, decodeURIComponent(request.params.filename));
+        await storageClient.delete(settings, projectId, filename);
         return { ok: true };
       } catch (err: unknown) {
-        return reply.status(502).send({ error: (err as Error).message });
+        return reply.status(502).send({ error: (err as Error).message, code: classifyStorageError(err).code });
       }
     },
   );
@@ -121,12 +135,13 @@ const storageRoutes: FastifyPluginCallback<StorageRouteOptions> = (fastify, opts
         return reply.status(404).send({ error: 'Project not found' });
 
       const settings = storageSettingsRepo.get();
-      const filename = decodeURIComponent(request.params.filename);
+      const filename = request.params.filename;
+      try { validateStoragePath(filename, false); } catch { return reply.status(400).send({ error: 'Invalid path', code: 'invalid_path' }); }
       try {
         const url = await storageClient.getPresignedUrl(settings, projectId, filename);
         return { url };
       } catch (err: unknown) {
-        return reply.status(502).send({ error: (err as Error).message });
+        return reply.status(502).send({ error: (err as Error).message, code: classifyStorageError(err).code });
       }
     },
   );
@@ -140,13 +155,14 @@ const storageRoutes: FastifyPluginCallback<StorageRouteOptions> = (fastify, opts
         return reply.status(404).send({ error: 'Project not found' });
 
       const settings = storageSettingsRepo.get();
-      const filename = decodeURIComponent(request.params.filename);
+      const filename = request.params.filename;
+      try { validateStoragePath(filename, false); } catch { return reply.status(400).send({ error: 'Invalid path', code: 'invalid_path' }); }
       try {
         const url = await storageClient.getPresignedUrl(settings, projectId, filename);
         const res = await fetch(url);
         if (!res.ok) {
           if (res.status === 404) return reply.status(404).send({ error: 'File not found' });
-          return reply.status(502).send({ error: 'Storage access denied' });
+          return reply.status(502).send({ error: 'Storage access denied', code: classifyStorageError({ $metadata: { httpStatusCode: res.status } }).code });
         }
         const contentType = res.headers.get('content-type') || 'application/octet-stream';
         reply.header('Content-Type', contentType);
@@ -160,7 +176,7 @@ const storageRoutes: FastifyPluginCallback<StorageRouteOptions> = (fastify, opts
         const buffer = Buffer.from(await res.arrayBuffer());
         return reply.send(buffer);
       } catch (err: unknown) {
-        return reply.status(502).send({ error: (err as Error).message });
+        return reply.status(502).send({ error: (err as Error).message, code: classifyStorageError(err).code });
       }
     },
   );
@@ -178,8 +194,14 @@ const storageRoutes: FastifyPluginCallback<StorageRouteOptions> = (fastify, opts
   });
 
   // ── PUT /api/storage/settings ──
-  fastify.put('/api/storage/settings', async (request) => {
+  fastify.put('/api/storage/settings', async (request, reply) => {
     const body = request.body as Record<string, unknown>;
+    // The limit decides how much one upload may put on this machine's disk, so it is checked, not only the screen's field.
+    // A limit saved before this range existed may stay: the screen sends it along with every other change.
+    const isUnchanged = body.max_file_size === storageSettingsRepo.get().maxFileSize;
+    if (!isUnchanged && !storageMaxFileSize.safeParse(body.max_file_size).success) {
+      return reply.status(400).send({ error: `max_file_size must be a whole number of bytes from ${UPLOAD_LIMIT_MIN_MB} to ${STORAGE_UPLOAD_LIMIT_MAX_MB} MB` });
+    }
     storageSettingsRepo.update({
       endpoint: body.endpoint as string | undefined,
       accessKey: body.access_key as string | undefined,
@@ -253,8 +275,32 @@ export const fileBrowseRoutes: FastifyPluginCallback<FileBrowseRouteOptions> = (
       try {
         return await fileBrowseService.getFileContent(srv, filePath);
       } catch (err: unknown) {
-        if (err instanceof FileBrowseError) return reply.status(err.status).send({ error: err.message });
+        if (err instanceof FileBrowseError) return reply.status(err.status).send(err.code ? { error: err.message, code: err.code } : { error: err.message });
         return reply.status(500).send({ error: (err as Error).message });
+      }
+    },
+  );
+
+  // ── GET /api/servers/:name/files/binary ──
+  fastify.get<{ Params: { name: string }; Querystring: { path?: string; projectId?: string } }>(
+    '/api/servers/:name/files/binary', async (request, reply) => {
+      const srv = serverRepo.findByName(request.params.name);
+      if (!srv) return reply.status(404).send({ error: 'Server not found' });
+      const path = request.query.path;
+      const projectId = Number(request.query.projectId);
+      if (!path || /[\x00-\x1f]/.test(path) || !Number.isSafeInteger(projectId) || projectId <= 0) return reply.status(400).send({ error: 'Invalid path or project' });
+      const projectServer = projectServerRepo.find(projectId, srv.name);
+      if (!projectServer?.workingDirectory) return reply.status(400).send({ error: 'Project server has no working directory' });
+      try {
+        const ops = transportFactory.getFileOps(srv);
+        const target = await ops.realpath(path);
+        const root = await ops.realpath(projectServer.workingDirectory);
+        if (!isHostPathContained(ops.platform, { target, allowedRoot: root })) return reply.status(400).send({ error: 'target path escapes the allowed directory' });
+        const result = await fileBrowseService.readBinary(srv, target);
+        return { content: result.data.toString('base64'), mtime: result.mtime, hash: result.hash };
+      } catch (err: unknown) {
+        if (err instanceof FileBrowseError) return reply.status(err.status).send({ error: err.message, code: err.code });
+        return reply.status(500).send({ error: 'Unable to read file' });
       }
     },
   );
@@ -282,9 +328,10 @@ export const fileBrowseRoutes: FastifyPluginCallback<FileBrowseRouteOptions> = (
     },
   );
 
-  // ── PUT /api/servers/:name/files/content ──
-  fastify.put<{ Params: { name: string } }>(
-    '/api/servers/:name/files/content',
+  // ── PUT /api/servers/:name/files/content or binary ──
+  for (const kind of ['content', 'binary'] as const) fastify.put<{ Params: { name: string } }>(
+    `/api/servers/:name/files/${kind}`,
+    { bodyLimit: kind === 'binary' ? 28 * 1024 * 1024 : 1024 * 1024 },
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -294,6 +341,9 @@ export const fileBrowseRoutes: FastifyPluginCallback<FileBrowseRouteOptions> = (
       if (/[\x00-\x1f]/.test(filePath)) return reply.status(400).send({ error: 'Invalid path' });
       if (typeof body.content !== 'string') return reply.status(400).send({ error: 'content is required' });
       const content = body.content;
+      if (kind === 'binary' && (content.length > 28 * 1024 * 1024 || !isBase64(content))) {
+        return reply.status(400).send({ error: 'Invalid binary content' });
+      }
       const force = body.force === true;
       // Optimistic-lock inputs are required unless the caller explicitly opts into `force`. Previously
       // any missing/malformed baseMtime or baseHash silently became `undefined` (typeof-narrowing to
@@ -362,13 +412,9 @@ export const fileBrowseRoutes: FastifyPluginCallback<FileBrowseRouteOptions> = (
       }
 
       try {
-        const result = await fileBrowseService.writeFileContent(
-          srv,
-          writeTargetPath,
-          content,
-          baseMtime,
-          baseHash,
-        );
+        const result = kind === 'binary'
+          ? await fileBrowseService.writeBinary(srv, writeTargetPath, Buffer.from(content, 'base64'), baseMtime, baseHash)
+          : await fileBrowseService.writeFileContent(srv, writeTargetPath, content, baseMtime, baseHash);
         return { ok: true, mtime: result.mtime, hash: result.hash };
       } catch (err: unknown) {
         if (err instanceof FileBrowseError) {

@@ -119,14 +119,11 @@ test.describe('misao ドライバ', () => {
   });
 
   test('端末 attach: ブラウザ端末への入力が misao のペインへ届き、出力が返る', async ({ app, harness }) => {
-    const { label } = await createRegisteredWindow(harness, projectId, 'attach');
+    const { windowId } = await createRegisteredWindow(harness, projectId, 'attach');
 
     await app.goto(`${harness.baseUrl}/workspace/${projectId}`);
-    // 起動中のエージェントが無い窓は「オフライン」に入る。折りたたまれているので開いてから探す。
-    const offline = app.getByRole('button', { name: /^オフライン \d+$/ });
-    await expect(offline).toBeVisible();
-    if ((await offline.getAttribute('aria-expanded')) === 'false') await offline.click();
-    await app.getByText(label).first().click();
+    // 窓の状態が届くと「オフライン」から「待機中」へ移り、名前もペインのタイトルに変わるので、変わらない番号で探す。
+    await app.locator('.row-hover').filter({ hasText: new RegExp(`W-${windowId}(?!\\d)`) }).first().click();
     const xterm = app.locator('.xterm').first();
     await expect(xterm).toBeVisible();
     await xterm.click();

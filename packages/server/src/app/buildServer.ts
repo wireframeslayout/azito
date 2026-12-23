@@ -1,4 +1,6 @@
-import { formatWindowTitleLine, resolveWindowTitle } from '@azito/shared';
+import { formatWindowTitleLine, isSameWindowTarget, resolveWindowTitle } from '@azito/shared';
+import type { SupervisorRegisteredEvent } from '../modules/supervisors/SupervisorRegistry';
+import { windowKindOf } from '../modules/tmux/windowIdentity';
 // ─── Fastify instance assembly ───
 //
 // Registers plugins, HTTP routes, WebSocket handlers, static files, and the
@@ -31,12 +33,17 @@ import tasksRoutes from '../modules/tasks/routes';
 import providersRoutes from '../modules/agents/routes';
 import phasePromptsRoutes from '../modules/prompt/routes';
 import storageRoutes, { fileBrowseRoutes } from '../modules/files/routes';
+import { fileUploadRoutes } from '../modules/files/upload/fileUploadRoutes';
+import { MediaService } from '../modules/files/mediaService';
+import { registerMediaRoutes } from '../modules/files/mediaRoutes';
 import { FileSearchService } from '../modules/files/FileSearchService';
 import notificationRoutes from '../modules/notifications/routes';
 import usageRoutes from '../modules/usage/routes';
 import webhookRoutes from '../modules/notifications/webhooks';
 import agentSignalRoutes from '../modules/tasks/turns/agentSignalRoutes';
 import windowsRoutes from '../modules/windows/routes';
+import windowAttachmentRoutes from '../modules/windows/windowAttachmentRoutes';
+import { WindowAttachmentService } from '../modules/windows/WindowAttachmentService';
 import { AmbiguousWindowKindError, rawTargetProbeOf } from '../modules/tmux/storedWindowKind';
 import { MuxDriverUnavailableError } from '../modules/tmux/MuxCapabilityError';
 import { resolveTerminalTarget, terminalPaneOrdinal } from './resolveTerminalTarget';
@@ -102,7 +109,7 @@ export interface ServerHandles {
 export async function buildServer(app: FastifyInstance, wiring: Wiring, port: number): Promise<ServerHandles> {
   const {
     serverRepo, serverAliasRepo, windowRepo, projectRepo, projectServerRepo, unitRepo, taskRepo, taskTokenRepo, logRepo,
-    projectSecretRepo, storageSettingsRepo, pushSubRepo, agentWatchRepo, resourceGuardSettingsRepo, resourceGuard,
+    projectSecretRepo, storageSettingsRepo, storageStatusService, pushSubRepo, agentWatchRepo, resourceGuardSettingsRepo, resourceGuard,
     tmuxClient, transportFactory, worktreeServiceFactory, gitProvider, storageClient,
     agentInstaller, agentBundler, harnessInstaller, tmuxInstaller, muxDriverRegistry,
     executeTaskUseCase, agentActivityMonitor, interactionMonitor, paneHandleResolver, windowRespawnService, windowSleepService, taskRestoreService, sessionStrategyFactory, sessionCaptureService, usageService,
@@ -129,6 +136,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   // ─── UI token (resolved by main.ts, passed through wiring) ───
 
   const verifyUiToken = createTokenVerifier(wiring.uiToken);
+  const mediaService = new MediaService({ projectRepo, projectServerRepo, serverRepo, transportFactory, storageSettingsRepo, storageClient, key: wiring.mediaSigningKey });
 
   const { harnessPrefix } = wiring;
 
@@ -266,11 +274,28 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     });
   });
   supervisorRegistry.on('registered', (event) => {
+    agentActivityMonitor.recordSupervisorStart(event.serverName, event.target);
     if (event.muxPaneRef) {
       paneHandleResolver.warm(event.serverName, event.muxPaneRef);
     }
-    const win = windowRepo.findByServerAndTarget(event.serverName, event.target);
-    if (win) supervisorRegistry.setWindowId(event.serverName, event.target, win.id);
+    // Its window may have been renamed since the launch; after a hub restart only the launch still tells which one it was.
+    const win = windowRepo.findByServerAndTarget(event.serverName, event.target) ?? (event.bound ? launchedWindow(event) : undefined);
+    if (!win) return;
+    if (!isSameWindowTarget(win.tmuxTarget, event.target)) recordWindowRename(event.serverName, event.target, win.tmuxTarget);
+    supervisorRegistry.setWindowId(event.serverName, event.target, win.id);
+  });
+  const launchedWindow = (event: SupervisorRegisteredEvent) => {
+    const win = event.launchWindowId !== null ? windowRepo.findById(event.launchWindowId)
+      : event.taskId !== null ? windowRepo.findByTask(event.taskId).find((w) => w.isPrimary) : undefined;
+    return win?.serverName === event.serverName && windowKindOf(win) === 'tmux' ? win : undefined;
+  };
+  const recordWindowRename = (serverName: string, from: string, to: string): void => {
+    supervisorRegistry.recordRename(serverName, from, to);
+    agentActivityMonitor.recordRename(serverName, from, to);
+  };
+  notificationBus.on((event) => {
+    if (event.type !== 'window:renamed' || event.payload.newTarget === undefined) return;
+    recordWindowRename(event.payload.serverName, event.payload.target, event.payload.newTarget);
   });
 
   const misaoObservers = buildMisaoObservers(wiring.misao, {
@@ -411,6 +436,11 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     if (request.url.startsWith('/api/webhooks/')) return;
     if (request.url.startsWith('/api/hooks/')) return;
     if (request.url.startsWith('/api/agent-signal')) return;
+    if (request.method === 'GET' && request.routeOptions.url === '/api/media/*') {
+      const token = (request.params as { '*': string })['*'];
+      if (mediaService.parse(token)) return;
+      return reply.status(401).send({ error: 'Unauthorized' });
+    }
 
     const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo });
     if (!principal) {
@@ -591,6 +621,8 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   });
   const fileSearchService = new FileSearchService(transportFactory);
   await app.register(fileBrowseRoutes, { serverRepo, projectServerRepo, transportFactory, searchService: fileSearchService });
+  await app.register(fileUploadRoutes, { serverRepo, projectServerRepo, transportFactory, uploadSettingsRepo: wiring.uploadSettingsRepo, stagingRepo: wiring.uploadStagingRepo });
+  registerMediaRoutes(app, mediaService);
   await app.register(gitRoutes, { serverRepo, transportFactory, taskRepo, projectServerRepo, worktreeServiceFactory, projectRepo, gitProvider });
   await app.register(projectsRoutes, { projectRepo, projectServerRepo, taskRepo, gitProvider, tmux: tmuxClient, muxDriverRegistry, serverRepo, transportFactory, projectSecretRepo, originationService, serverIsolationMutex, repoDiscovery, localRepoCloneService, distributionStateRepo, fetchDistributionService });
   await app.register(unitsRoutes, { unitRepo, taskRepo, logRepo, executeTaskUseCase, projectRepo, projectServerRepo, serverRepo, sidekickLoader: sidekickPackageLoader, unitTypeLoader, muxDriverRegistry });
@@ -623,6 +655,9 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
       });
     },
   });
+  await app.register(windowAttachmentRoutes, {
+    attachmentService: new WindowAttachmentService(windowRepo, serverRepo, transportFactory),
+  });
   await app.register(providersRoutes, { providerRepo: wiring.providerRepo });
   const renderSkillPromptUseCase = new RenderSkillPromptUseCase(
     taskRepo,
@@ -637,7 +672,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   );
 
   await app.register(phasePromptsRoutes, { sidekickLoader: sidekickPackageLoader, renderSkillPromptUseCase, unitTypeLoader });
-  await app.register(storageRoutes, { projectRepo, storageSettingsRepo, storageClient, uploadAuth: storageUploadAuth });
+  await app.register(storageRoutes, { projectRepo, storageSettingsRepo, storageClient, storageStatusService, uploadAuth: storageUploadAuth });
   await app.register(resourceGuardRoutes, { settingsRepo: resourceGuardSettingsRepo, resourceGuard, serverRepo, transportFactory, muxDriverRegistry });
   await app.register(notificationRoutes, { pushSubRepo, pushService, vapidKeys, agentWatchRepo, windowRepo });
   await app.register(usageRoutes, { usageService });
@@ -647,6 +682,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     resolveServerName: (name) => serverAliasRepo.resolve(name),
     recordAgentActivity: (signal) => agentActivityMonitor.recordHookSignal(signal),
     recordInteractionSignal: (signal) => interactionMonitor.recordSignal(signal),
+    releaseInteraction: (signal) => { interactionMonitor.releaseOnAgentProgress(signal); },
     recordSubagentSignal: async (serverName, paneId, sessionId) => {
       try {
         const resolved = await paneHandleResolver.resolveWindowByPaneHandle(serverName, asPaneHandle(paneId));

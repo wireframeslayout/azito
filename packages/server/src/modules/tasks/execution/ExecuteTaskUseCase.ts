@@ -1418,6 +1418,7 @@ export class ExecuteTaskUseCase {
           effectiveLaunchCommand: renderLaunchLine({ ...effectiveLaunch, env: undefined }, this.dialectOf(server)),
           childEnv: effectiveLaunch.env,
           dialect: this.dialectOf(server),
+          agentKind: tuiAgentKindOfWorkerType(unit.workerType),
           startedAsProgram,
         });
         this.appendLog(taskId, unitId, 'command', { type: 'worker_launch', command: actualCommand });
@@ -1957,6 +1958,7 @@ export class ExecuteTaskUseCase {
             effectiveLaunchCommand: renderLaunchLine({ ...effectiveFollowUpLaunch, env: undefined }, this.dialectOf(server)),
             childEnv: effectiveFollowUpLaunch.env,
             dialect: this.dialectOf(server),
+            agentKind: tuiAgentKindOfWorkerType(unit.workerType),
             startedAsProgram,
           });
           this.appendLog(taskId, unitId, 'command', { type: 'worker_launch', command: actualCommand });

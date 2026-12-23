@@ -187,9 +187,13 @@ export interface SupervisorRegisteredEvent {
   target: string;
   muxPaneRef: string | null;
   bound: boolean;
+  /** What the launch was issued for, verified only when `bound`. */
+  taskId: number | null;
+  launchWindowId: number | null;
 }
 
 import { windowKey, stripPaneSuffix } from '@azito/shared';
+import { RenamedTargets } from '../../shared/renamedTargets';
 import type { PaneHandle } from '@azito/shared';
 
 function keyFor(serverName: string, target: string): string {
@@ -233,6 +237,7 @@ export class SupervisorRegistry extends EventEmitter {
   }
 
   private connections = new Map<string, SupervisorConnection>();
+  private readonly renamed = new RenamedTargets();
   private socketKeys = new WeakMap<WebSocket, string>();
   private pingTimers = new Map<string, NodeJS.Timeout>();
   /**
@@ -576,6 +581,7 @@ export class SupervisorRegistry extends EventEmitter {
       windowId: undefined,
     };
     this.connections.set(key, conn);
+    this.renamed.startedAs(conn.serverName, conn.target);
     this.socketKeys.set(socket, key);
 
     socket.on('pong', () => {
@@ -593,6 +599,8 @@ export class SupervisorRegistry extends EventEmitter {
       target: conn.target,
       muxPaneRef: conn.muxPaneRef,
       bound: conn.bound,
+      taskId: conn.taskId,
+      launchWindowId: this.launchRepo?.findActiveByTarget(conn.serverName, conn.target)?.windowId ?? null,
     } satisfies SupervisorRegisteredEvent);
   }
 
@@ -727,8 +735,19 @@ export class SupervisorRegistry extends EventEmitter {
     this.emit('disconnected', { serverName: conn.serverName, target: conn.target, bound: conn.bound } satisfies SupervisorDisconnectedEvent);
   }
 
+  /** A window was renamed: its supervisor keeps registering and reporting under the target it was started with. */
+  recordRename(serverName: string, from: string, to: string): void {
+    this.renamed.record(serverName, from, to);
+  }
+
+  /** The key a window's connection is held under, which is the original one for a renamed window. */
+  private lookupKey(serverName: string, target: string): string {
+    const key = keyFor(serverName, target);
+    return this.connections.has(key) ? key : keyFor(serverName, this.renamed.originalOf(serverName, target));
+  }
+
   isConnected(serverName: string, target: string): boolean {
-    return this.connections.has(keyFor(serverName, target));
+    return this.connections.has(this.lookupKey(serverName, target));
   }
 
   /**
@@ -744,14 +763,14 @@ export class SupervisorRegistry extends EventEmitter {
    * scoped auth.
    */
   isBoundConnected(serverName: string, target: string): boolean {
-    return this.connections.get(keyFor(serverName, target))?.bound === true;
+    return this.connections.get(this.lookupKey(serverName, target))?.bound === true;
   }
 
   /** True if this key's supervisor child exited (within EXITED_KEY_TTL_MS) and no new connection
    * has registered for it since. A stale (expired) entry is deleted here rather than left for the
    * next child_exit-triggered sweep — this is the more frequently-called path in practice. */
   hasRecentChildExit(serverName: string, target: string): boolean {
-    const key = keyFor(serverName, target);
+    const key = this.lookupKey(serverName, target);
     const exitedAt = this.exitedKeys.get(key);
     if (exitedAt === undefined) return false;
     if (Date.now() - exitedAt >= EXITED_KEY_TTL_MS) {
@@ -773,7 +792,7 @@ export class SupervisorRegistry extends EventEmitter {
    * newly-typed, not-yet-wrapped-looking raw launch command would otherwise be visible to the user.
    */
   clearExitMarker(serverName: string, target: string): void {
-    this.exitedKeys.delete(keyFor(serverName, target));
+    this.exitedKeys.delete(this.lookupKey(serverName, target));
   }
 
   findByPaneHandle(serverName: string, handle: PaneHandle): SupervisorEntry | undefined {
@@ -809,7 +828,7 @@ export class SupervisorRegistry extends EventEmitter {
   }
 
   setWindowId(serverName: string, target: string, windowId: number): void {
-    const key = keyFor(serverName, target);
+    const key = this.lookupKey(serverName, target);
     const conn = this.connections.get(key);
     if (conn) conn.windowId = windowId;
   }
@@ -844,7 +863,7 @@ export class SupervisorRegistry extends EventEmitter {
    * applied).
    */
   sendCommand(serverName: string, target: string, cmd: SupervisorCommand): Promise<void> {
-    const key = keyFor(serverName, target);
+    const key = this.lookupKey(serverName, target);
     const conn = this.connections.get(key);
     if (!conn) {
       return Promise.reject(new SupervisorCommandError(`supervisor not connected: ${key}`, 'not_sent'));

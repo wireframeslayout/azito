@@ -606,6 +606,29 @@ describe('LocalFileOps.write ownerOnly (#532)', () => {
   });
 });
 
+describe('LocalFileOps.create ownerOnly', () => {
+  it.skipIf(process.platform === 'win32')('makes every directory it creates 0700 and a file 0600 under a permissive umask, and leaves an existing directory alone', async () => {
+    const root = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'azito-createowner-')));
+    const ops = new LocalFileOps(localFileOpsHost({ platform: process.platform, homeDir: root }));
+    const previous = process.umask(0o000);
+    try {
+      expect(await ops.create(path.join(root, 'a', 'b'), 'directory', { recursive: true, ownerOnly: true })).toEqual({ created: true });
+      expect(await ops.create(path.join(root, 'c'), 'directory', { ownerOnly: true })).toEqual({ created: true });
+      await ops.create(path.join(root, 'f.txt'), 'file', { ownerOnly: true });
+      mkdirSync(path.join(root, 'open'), { mode: 0o755 });
+      expect(await ops.create(path.join(root, 'open'), 'directory', { recursive: true, ownerOnly: true })).toEqual({ created: false });
+    } finally {
+      process.umask(previous);
+    }
+    expect(statSync(path.join(root, 'a')).mode & 0o777).toBe(0o700);
+    expect(statSync(path.join(root, 'a', 'b')).mode & 0o777).toBe(0o700);
+    expect(statSync(path.join(root, 'c')).mode & 0o777).toBe(0o700);
+    expect(statSync(path.join(root, 'f.txt')).mode & 0o777).toBe(0o600);
+    expect(statSync(path.join(root, 'open')).mode & 0o777).toBe(0o755);
+    rmSync(root, { recursive: true, force: true });
+  });
+});
+
 describe('LocalFileOps.unlink (#532)', () => {
   let root: string;
   let ops: LocalFileOps;

@@ -594,6 +594,63 @@ describe('AgentActivityMonitor', () => {
     });
   });
 
+  describe('onAgentExitedToShell (the agent died without a Stop hook)', () => {
+    let onExited: ReturnType<typeof vi.fn<(windowId: number, observedAt: number) => void>>;
+
+    beforeEach(() => {
+      onExited = vi.fn<(windowId: number, observedAt: number) => void>();
+      monitor = new AgentActivityMonitor(
+        { getRunning } as unknown as ExecuteTaskUseCase,
+        windowRepoOf(findAll),
+        mockRegistry(listSessions, captureScreen),
+        { findByName } as unknown as IServerRepository,
+        { emit } as unknown as NotificationBus,
+        undefined, undefined, undefined, undefined, undefined,
+        onExited,
+      );
+      findAll.mockReturnValue([makeWindow({ id: 31, taskId: 7, tmuxTarget: 'azito:agent-1' })]);
+    });
+
+    it('reports the window once its pane is a bare shell', async () => {
+      const base = Math.floor(Date.now() / 1000) - 5;
+      listSessions.mockResolvedValue(makeSessions('azito', 'agent-1', 3, base, [makePane({ command: 'claude' })]));
+      await monitor.tick();
+      expect(onExited).not.toHaveBeenCalled();
+
+      listSessions.mockResolvedValue(makeSessions('azito', 'agent-1', 3, base, [makePane({ command: 'bash' })]));
+      await monitor.tick();
+      expect(onExited).toHaveBeenCalledWith(31, expect.any(Number));
+    });
+
+    it('stamps the report with the time before the panes were listed, so a question opened while the tick ran is not closed by it', async () => {
+      const base = Math.floor(Date.now() / 1000) - 5;
+      let listedAt = 0;
+      listSessions.mockImplementation(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        listedAt = Date.now();
+        return makeSessions('azito', 'agent-1', 3, base, [makePane({ command: 'bash' })]);
+      });
+      const before = Date.now();
+      await monitor.tick();
+      const observedAt = onExited.mock.calls[0][1];
+      expect(observedAt).toBeGreaterThanOrEqual(before);
+      expect(observedAt).toBeLessThan(listedAt);
+    });
+
+    it('does not report a window whose server could not be listed', async () => {
+      listSessions.mockRejectedValue(new Error('server down'));
+      await monitor.tick();
+      expect(onExited).not.toHaveBeenCalled();
+    });
+
+    it('does not report a pane whose foreground command is unknown (it is not known to be a shell)', async () => {
+      const base = Math.floor(Date.now() / 1000) - 5;
+      listSessions.mockResolvedValue(makeSessions('azito', 'agent-1', 3, base, [makePane({ command: 'cmd.exe', commandKnown: false })]));
+      await monitor.tick();
+      expect(onExited).not.toHaveBeenCalled();
+    });
+  });
+
   describe('recordHookSignal (Tier 1 event-driven detection)', () => {
     function baseSignal(overrides: Partial<Parameters<AgentActivityMonitor['recordHookSignal']>[0]> = {}) {
       return {
@@ -1915,6 +1972,84 @@ describe('AgentActivityMonitor', () => {
         await settleProbe();
         await monitor.tick();
         expect(lastStopPayload('azito:agent-1')?.reason).toBe('completed');
+      });
+
+      it('carries the window id when a window is deleted', async () => {
+        monitor = makeMonitorWithProbe(async () => []);
+        findAll.mockReturnValue([makeWindow({ id: 7, tmuxTarget: 'azito:agent-1', workerType: 'claude' })]);
+        listSessions.mockResolvedValue(makeSessions('azito', 'agent-1', 3, Math.floor(Date.now() / 1000), [makePane({ command: 'claude', title: '✳ idle' })]));
+        await monitor.tick();
+        emit.mockClear();
+        findAll.mockReturnValue([]);
+        await monitor.tick();
+        expect(lastStopPayload('azito:agent-1')).toEqual(expect.objectContaining({ reason: 'deleted', windowId: 7 }));
+      });
+
+      it.each([
+        ['renamed', { tmuxTarget: 'azito:renamed' }], ['put to sleep', { sleeping: true }],
+      ])('does not announce an idle window that was %s as deleted', async (_name, change) => {
+        monitor = makeMonitorWithProbe(async () => []);
+        const now = Math.floor(Date.now() / 1000);
+        findAll.mockReturnValue([makeWindow({ id: 7, tmuxTarget: 'azito:agent-1', workerType: 'claude' })]);
+        listSessions.mockResolvedValue(makeSessions('azito', 'agent-1', 3, now, [makePane({ command: 'claude', title: '✳ idle' })]));
+        await monitor.tick();
+        emit.mockClear();
+        findAll.mockReturnValue([makeWindow({ id: 7, tmuxTarget: 'azito:agent-1', workerType: 'claude', ...change })]);
+        listSessions.mockResolvedValue(makeSessions('azito', 'renamed', 3, now, [makePane({ command: 'claude', title: '✳ idle' })]));
+        await monitor.tick();
+        expect(lastStopPayload('azito:agent-1')).toBeUndefined();
+      });
+
+      it('keeps a working window running through a rename', async () => {
+        monitor = makeMonitorWithProbe(async () => []);
+        const now = Math.floor(Date.now() / 1000);
+        findAll.mockReturnValue([makeWindow({ id: 7, tmuxTarget: 'azito:agent-1', workerType: 'claude' })]);
+        listSessions.mockResolvedValue(makeSessions('azito', 'agent-1', 3, now, [makePane({ command: 'claude', title: '⠐ working' })]));
+        await monitor.tick();
+        emit.mockClear();
+        findAll.mockReturnValue([makeWindow({ id: 7, tmuxTarget: 'azito:renamed', workerType: 'claude' })]);
+        listSessions.mockResolvedValue(makeSessions('azito', 'renamed', 3, now, [makePane({ command: 'claude', title: '⠐ working' })]));
+        await monitor.tick();
+        expect(monitor.snapshot()).toEqual([expect.objectContaining({ target: 'azito:renamed', running: true, windowId: 7 })]);
+        expect(lastStopPayload('azito:agent-1')).toBeUndefined();
+      });
+
+      it('keeps one row for a supervised window renamed while it runs, and follows it to its completion', async () => {
+        monitor = makeMonitorWithProbe(async () => []);
+        const now = Math.floor(Date.now() / 1000);
+        findAll.mockReturnValue([makeWindow({ id: 7, tmuxTarget: 'azito:agent-1', workerType: 'claude' })]);
+        listSessions.mockResolvedValue(makeSessions('azito', 'agent-1', 3, now, [makePane({ command: 'claude', title: '⠐ working' })]));
+        monitor.recordSupervisorSignal('local', 'azito:agent-1', 'active', null, 'claude', 'working');
+        await settleProbe(); await monitor.tick();
+        emit.mockClear();
+        findAll.mockReturnValue([makeWindow({ id: 7, tmuxTarget: 'azito:renamed', workerType: 'claude' })]);
+        listSessions.mockResolvedValue(makeSessions('azito', 'renamed', 3, now, [makePane({ command: 'claude', title: '✳ idle' })]));
+        monitor.recordRename('local', 'azito:agent-1', 'azito:renamed');
+        await monitor.tick();
+        expect(monitor.snapshot()).toEqual([expect.objectContaining({ target: 'azito:renamed', running: true, windowId: 7 })]);
+        expect(emit).not.toHaveBeenCalled();
+        // The supervisor still reports the name it was started with.
+        monitor.recordSupervisorSignal('local', 'azito:agent-1', 'active', null, 'claude', 'blocked');
+        await settleProbe(); await monitor.tick();
+        expect(monitor.snapshot()).toEqual([expect.objectContaining({ target: 'azito:renamed', status: 'blocked' })]);
+        monitor.recordSupervisorSignal('local', 'azito:agent-1', 'idle', null, 'claude');
+        await settleProbe(); await monitor.tick();
+        expect(monitor.snapshot()).toEqual([]);
+        expect(lastStopPayload('azito:renamed')).toEqual(expect.objectContaining({ reason: 'completed', windowId: 7 }));
+      });
+
+      it('announces the deletion of a window that was asleep for a while', async () => {
+        monitor = makeMonitorWithProbe(async () => []);
+        const row = { id: 7, tmuxTarget: 'azito:agent-1', workerType: 'claude' as const };
+        listSessions.mockResolvedValue(makeSessions('azito', 'agent-1', 3, Math.floor(Date.now() / 1000), [makePane({ command: 'claude', title: '✳ idle' })]));
+        findAll.mockReturnValue([makeWindow(row)]);
+        await monitor.tick();
+        findAll.mockReturnValue([makeWindow({ ...row, sleeping: true })]);
+        await monitor.tick(); await monitor.tick();
+        emit.mockClear();
+        findAll.mockReturnValue([]);
+        await monitor.tick();
+        expect(lastStopPayload('azito:agent-1')).toEqual(expect.objectContaining({ reason: 'deleted', windowId: 7 }));
       });
 
       it("labels a vanished window as 'deleted' and does not repeat the announcement", async () => {

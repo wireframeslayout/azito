@@ -29,12 +29,49 @@
     "questionDeclinedNote": "Not answered from the options (answered in chat, or cancelled)",
     "pendingInteraction": {
       "message": "The agent is waiting for input — please answer in the terminal.",
-      "openTerminal": "Open terminal"
+      "openTerminal": "Open terminal",
+      "issue": {
+        "too_large": "(The question was too large to show in the chat.)",
+        "invalid_shape": "(The question's shape could not be read, so it cannot be shown in the chat.)",
+        "no_node": "(The hook host has no node, so the question cannot be shown in the chat.)"
+      }
     },
     "pendingQuestion": {
       "sent": "Answer sent…",
-      "otherAnswersNote": "For free-form or other answers, use the terminal"
-    }
+      "otherAnswersNote": "For free-form or other answers, use the terminal",
+      "announce": "The agent has a question ({{count}})",
+      "questionOf": "Question {{index}} of {{total}}",
+      "selectOne": "Choose one",
+      "selectMany": "Choose any",
+      "unconfirmed": "The answer was sent, but the terminal screen has not been seen to move on. Check the terminal.",
+      "failedStale": "The answer could not be sent: the question is already closed. Check the terminal.",
+      "failedRequest": "The answer could not be sent. The request may have failed. Check the terminal.",
+      "terminalOnly": {
+        "generic": "This question cannot be answered from the chat. Answer it in the terminal.",
+        "multiple_questions": "With this version of Claude Code, several questions cannot be answered from the chat. Answer them in the terminal, or update Claude Code to 2.1.355 or later.",
+        "multi_select": "With this version of Claude Code, a multiple-choice question cannot be answered from the chat. Answer it in the terminal, or update Claude Code to 2.1.355 or later.",
+        "preview": "A question with previews cannot be answered from the chat. Answer it in the terminal.",
+        "option_count": "A question with this many options cannot be answered from the chat. Answer it in the terminal.",
+        "not_ask_user_question": "This kind of question cannot be answered from the chat. Answer it in the terminal.",
+        "pane_unknown": "The pane that asked this question could not be determined, so it cannot be answered from the chat. Answer it in the terminal.",
+        "screen_unreadable": "The options could not be read from the terminal screen for certain, so this cannot be answered from the chat for now. Answer it in the terminal. If they become readable, answering from the chat becomes available again.",
+        "cursor_on_free_input": "In the terminal the cursor is on a free-input row such as \"Type something.\", so this cannot be answered from the chat for now. Answer it in the terminal, or move the cursor back to one of the options. Once it is, answering from the chat becomes available again."
+      },
+      "sendButton": "Send",
+      "sendButtonSent": "Sent",
+      "sending": "Sending…",
+      "chooseToSend": "Choose an option, then press Send to answer",
+      "pressToSend": "You can change your choice. Press Send to send it as the answer",
+      "failedScreenGone": "The answer was not sent: the terminal no longer shows the question. Check the terminal.",
+      "failedScreenUnreadable": "Nothing was sent: the terminal screen could not be read, or it could not be told whether it shows the question. Press Send again, or check the terminal.",
+      "failedScreenChanged": "The terminal changed. Choose again (nothing was sent).",
+      "chooseAllToSend": "Choose an option for every question, then press Send to answer",
+      "failedIncomplete": "The terminal was not as expected partway through, so the answers were not submitted. Press Send to fill them in again from the first question, or continue in the terminal."
+    },
+    "toolRun_one": "{{count}} tool call",
+    "toolRun_other": "{{count}} tool calls",
+    "toolRunErrors_one": "{{count}} failed",
+    "toolRunErrors_other": "{{count}} failed"
   },
   "liveStatus": {
     "stop": "Stop",
@@ -85,6 +122,30 @@
     "commandPalette": {
       "ariaLabel": "Command palette",
       "empty": "No matching commands"
+    },
+    "attach": {
+      "label": "Attach file",
+      "uploading": "Uploading {{done}} / {{total}}",
+      "dropHint": "Drop to attach",
+      "dismiss": "Dismiss errors",
+      "failed": "{{name}}: {{reason}}",
+      "error": {
+        "too_large": "The file is too large (limit {{size}})",
+        "empty": "An empty file cannot be attached",
+        "no_file": "No file was chosen",
+        "window_not_found": "The window was not found",
+        "agent_unreachable": "The agent server cannot be reached",
+        "agent_outdated": "Update the agent (this version cannot report its home folder)",
+        "unsafe_folder": "The attachment folder (~/.azito/attachments) cannot be used",
+        "unsafe_folder_link": "The attachment folder (~/.azito/attachments) is a link, so it is not used. Make it a regular folder",
+        "unsafe_folder_not_directory": "A file that is not a folder sits where the attachment folder (~/.azito/attachments) should be, so it is not used. Move the file that has the same name",
+        "unsafe_folder_missing": "The attachment folder (~/.azito/attachments) was not found right after it was created. Another process may have removed it; try again",
+        "unsafe_folder_open_permissions": "Nothing was saved: the permissions of the attachment folder (~/.azito/attachments) look open to other users. When the home is on a Windows drive mounted into WSL (such as /mnt/c), a mount without the metadata option ignores chmod, so the folder always looks that way. Put the home on the Linux file system (/home/…); a folder there is fixed with chmod 700 ~/.azito/attachments",
+        "unsafe_folder_outside": "The attachment folder (~/.azito/attachments)'s real location is outside the attachments folder, so it is not used. Remove the link or the extra mount",
+        "network": "Upload failed ({{message}})",
+        "unsafe_folder_permission_denied": "You do not have permission to create the attachment folder (~/.azito/attachments). Check the write permission of the home folder",
+        "unsafe_folder_cannot_create": "The attachment folder (~/.azito/attachments) could not be created. Check the write permission of the home folder and the free disk space"
+      }
     }
   },
   "windowChat": {
@@ -97,6 +158,7 @@
       "agent_outdated": "The agent on this server is outdated — update it to use the chat view",
       "agent_bad_response": "The agent server returned an unexpected response"
     },
+    "openTerminal": "Open terminal",
     "retry": "Retry",
     "empty": {
       "title": "No conversation yet",

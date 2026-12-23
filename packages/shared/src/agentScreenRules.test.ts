@@ -18,6 +18,7 @@ function stripAnsi(s: string): string {
 }
 
 const FIXTURE_DIR = path.join(__dirname, '__fixtures__', 'claude-2.1.263');
+const FIXTURE_DIR_2_1_356 = path.join(__dirname, '__fixtures__', 'claude-2.1.356');
 
 const FIXTURE_CASES: Array<{ file: string; expected: PaneAgentState }> = [
   { file: 'working-80x24.txt', expected: 'working' },
@@ -32,6 +33,17 @@ const FIXTURE_CASES: Array<{ file: string; expected: PaneAgentState }> = [
 
 describe('agentScreenRules', () => {
   describe('fixture-based classifyScreen', () => {
+    it.each(fs.readdirSync(FIXTURE_DIR_2_1_356))('Claude Code 2.1.356: %s', (file) => {
+      const lines = fs.readFileSync(path.join(FIXTURE_DIR_2_1_356, file), 'utf8').split('\n');
+      expect(classifyScreen('claude', splitPromptBox(lines))).toBe(file.split('-')[0]);
+    });
+
+    it.each(['space to toggle · esc to cancel', 'enter to submit · esc to cancel'])('an agent that writes "%s" in its answer is not blocked', (hint) => {
+      const rule = '─'.repeat(60);
+      const lines = [`● The dialog uses ${hint}.`, `  ${hint}`, '', '✻ Thinking… (3s · ↓ 12 tokens)', '', rule, '❯ ', rule, '  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt'];
+      expect(classifyScreen('claude', splitPromptBox(lines))).toBe('working');
+    });
+
     for (const { file, expected } of FIXTURE_CASES) {
       it(`classifies ${file} as ${expected}`, () => {
         const filePath = path.join(FIXTURE_DIR, file);

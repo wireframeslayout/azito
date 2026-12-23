@@ -1,133 +1,133 @@
-import { useCallback, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiWithStatus } from '../../api/client';
-import { OptionList } from './OptionList';
+import { PendingQuestionCard } from './PendingQuestionCard';
+import { OpenTerminalButton } from './OpenTerminalButton';
+import { Button } from '../ui/Button';
 import { Spinner } from '../ui/Spinner';
-import { isErrorResponse } from './transcriptFormat';
-import type { PendingQuestionItem, TranscriptErrorResponse } from './transcriptTypes';
+import { canRetryAnswer, type AnswerFailure, type AnswerSubmission } from './useAnswerSubmission';
+import type { PendingQuestionItem } from './transcriptTypes';
 
 interface InteractionAnswerCardProps {
-  windowId: number;
-  paneId: string;
-  /** v1 対応形と判定済みの質問1件（判定は answerableQuestion() が行う）。 */
-  question: PendingQuestionItem;
+  /** チャットから答えられる形と判定済みの質問（判定はサーバーの answerable、answerableCardQuestion() が取り出す）。選択肢の並び順 = 画面の番号順。 */
+  questions: PendingQuestionItem[];
+  /** 1 問を画面のピッカーで答えるとき、その指紋（`questions` の読み取り元）。送信の経過の選択は、同じ指紋の画面で選んだものだけを引き継ぐ。まとめて答えるときは無い。 */
+  fingerprint?: string;
   /**
-   * いま表示している質問の世代識別子（pendingQuestion.openedAt）。回答リクエストに添えて、
-   * サーバー側が「この質問に対する回答か」を検証できるようにする — ポーリング間隔の間に
-   * 質問が別のものへ入れ替わっていた場合、数字だけでは無関係な質問を回答してしまうため。
+   * この質問への回答の送信の経過（useAnswerSubmission）。送信を始めてからの状態は呼び出し側が持つので、
+   * 質問が閉じてカードが作り直されても、送った答えと確認の期限は消えない。まだ送っていなければ null。
    */
-  openedAt: number;
-  /**
-   * 送信に失敗したことを親へ伝える。親はこのカードを畳んで従来のバナーへ切り替える —
-   * 失敗の主因は「質問が既に決着していた」(409) で、その場合カードを出し続けると存在しない
-   * 質問に回答できるように見えてしまう。
-   */
-  onAnswerFailed: () => void;
-  /**
-   * 送信が受理されたことを親へ伝える。サーバー側の pending は送信時点で消費されるため、
-   * ポーリング応答からは質問が即座に消える — ログに回答済みエントリが現れるまでの数秒、親が
-   * このカードを据え置くための合図（親側の「余韻」判定を参照）。
-   */
-  onAnswered: () => void;
+  submission: AnswerSubmission | null;
+  /** 質問ごとに選んだ選択肢（0 始まり）を送る。「送信」ボタンの操作でだけ呼ばれる。 */
+  onSubmit: (choices: number[][]) => void;
+  /** 端末の表示へ切り替える。省略時（切り替えの無い経路）は導線を出さない。 */
+  onOpenTerminal?: () => void;
+}
+
+const FAILURE_MESSAGE_KEYS: Record<AnswerFailure, string> = {
+  stale: 'conversation.pendingQuestion.failedStale',
+  screenGone: 'conversation.pendingQuestion.failedScreenGone',
+  screenUnreadable: 'conversation.pendingQuestion.failedScreenUnreadable',
+  screenChanged: 'conversation.pendingQuestion.failedScreenChanged',
+  incomplete: 'conversation.pendingQuestion.failedIncomplete',
+  request: 'conversation.pendingQuestion.failedRequest',
+};
+
+/**
+ * チャット内で答えられる、オープン中の AskUserQuestion カード（Issue #338）。選択肢は選ぶだけで（選び直せる）送らず、
+ * 「送信」ボタンでまとめて送る。1 問・単一選択は対応する数字キー 1 発で、複数の質問・複数選択はサーバーが画面を確かめながらキーを順に送って確定する。
+ * 選んでいない質問がある間は「送信」は無効で、その理由を見える文で示す。
+ *
+ * 送ったあとは「送信しました」を示し、一定時間（ANSWER_CONFIRM_TIMEOUT_MS）たってもカードが外れない
+ * （= 端末の画面が進んだ証拠が会話の記録に現れない）ときは、成功のままにせず「確認できない」と伝えて
+ * 端末へ誘導する。失敗（質問が既に閉じていた、端末が質問の画面でなかった、通信エラーなど）は理由つきで示し、再送は
+ * させない（二重に数字を送ると次の入力欄へ混入する）。ただし画面を読めない・端末の表示が変わっていて何も送っていないと確かな失敗だけは、
+ * 選び直して再送できる（canRetryAnswer）。表示が変わったときは、呼び出し側がカードを読み直した内容に差し替える（選択は外れる）。「送信」は押したあとも aria-disabled で押せなくするだけで、キーボードの
+ * フォーカスを失わない。決着した対話の正典はトランスクリプト側の interaction
+ * エントリで、取り込まれた時点でこのカードごと消える。
+ */
+export function InteractionAnswerCard({ questions, fingerprint, submission, onSubmit, onOpenTerminal }: InteractionAnswerCardProps) {
+  const { t } = useTranslation('transcript');
+  const [chosen, setChosen] = useState<number[][] | null>(null);
+  const hintId = useId();
+
+  const retryable = submission !== null && canRetryAnswer(submission);
+  const locked = submission !== null && !retryable;
+  // 送信の経過の選択番号は、いま見せているのと同じ指紋の画面で選んだものだけを引き継ぐ。端末の表示が変わった（指紋が違う）あとは、
+  // 選択肢の並びが変わっているので前の番号を使わず、選び直させる（選ぶまで送れない）。
+  const previousChoice = submission !== null && submission.fingerprint === fingerprint ? submission.choices : null;
+  const keepsPreviousChoice = locked || (submission?.phase === 'failed' && submission.reason !== 'screenChanged');
+  const selected = (locked ? null : chosen) ?? (keepsPreviousChoice ? previousChoice : null) ?? questions.map(() => []);
+  const isComplete = selected.every((chosenOptions) => chosenOptions.length > 0);
+  const select = (questionIndex: number, optionIndex: number): void => setChosen(selected.map((options, index) => {
+    if (index !== questionIndex) return options;
+    if (!questions[index].multiSelect) return [optionIndex];
+    return options.includes(optionIndex) ? options.filter((other) => other !== optionIndex) : [...options, optionIndex].sort((a, b) => a - b);
+  }));
+  const sending = submission?.phase === 'sending';
+  const showsSendButton = submission === null || retryable || submission.phase === 'sending' || submission.phase === 'sent';
+  const sendBlocked = locked || !isComplete;
+  const terminalButton = onOpenTerminal !== undefined ? <OpenTerminalButton onOpen={onOpenTerminal} /> : null;
+
+  return (
+    <PendingQuestionCard
+      questions={questions}
+      choice={{ selected, disabled: locked, onSelect: select }}
+      footer={(
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', fontSize: 'var(--font-xs)', lineHeight: 1.5, color: 'var(--text-dim)' }}>
+          {showsSendButton && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--space-2)' }}>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                aria-disabled={sendBlocked || undefined}
+                aria-describedby={submission === null || retryable ? hintId : undefined}
+                onClick={() => { if (!sendBlocked) onSubmit(selected); }}
+              >
+                {sending && <Spinner size={12} color="currentColor" />}
+                {t(sending ? 'conversation.pendingQuestion.sending' : locked ? 'conversation.pendingQuestion.sendButtonSent' : 'conversation.pendingQuestion.sendButton')}
+              </Button>
+              {(submission === null || retryable) && (
+                <span id={hintId}>
+                  {t(isComplete ? 'conversation.pendingQuestion.pressToSend' : questions.length > 1 ? 'conversation.pendingQuestion.chooseAllToSend' : 'conversation.pendingQuestion.chooseToSend')}
+                </span>
+              )}
+            </div>
+          )}
+          {(submission === null || retryable) && <span>{t('conversation.pendingQuestion.otherAnswersNote')}</span>}
+          {(submission?.phase === 'sending' || submission?.phase === 'sent') && (
+            <div role="status" aria-live="polite" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+              {submission.phase === 'sent' && <Spinner size={12} color="var(--text-dim)" />}
+              {t(submission.phase === 'sent' ? 'conversation.pendingQuestion.sent' : 'conversation.pendingQuestion.sending')}
+            </div>
+          )}
+          {submission?.phase === 'unconfirmed' && (
+            <FooterProblem message={t('conversation.pendingQuestion.unconfirmed')} action={terminalButton} />
+          )}
+          {submission?.phase === 'failed' && (
+            <FooterProblem message={t(FAILURE_MESSAGE_KEYS[submission.reason])} action={terminalButton} />
+          )}
+        </div>
+      )}
+    />
+  );
 }
 
 /**
- * チャット内で回答できる、オープン中の AskUserQuestion カード（Issue #338）。決着済みの対話を
- * 描く InteractionCard と見た目を揃えつつ（? チップ → 質問文 → OptionList）、選択肢が押せる点だけ
- * が違う。押すと選択肢の並び順に対応する数字キー（index+1）をペインへ送出する — 実ピッカーは
- * 数字キー1発で確定するため、これがチャットからの最短の回答手段になる。
- *
- * 送信後はこのカードを「送信しました」の待ち表示に置き換えるだけで、回答内容の描画は行わない。
- * 決着した対話の正典はトランスクリプト側の interaction エントリ（✓ 付きの answered カード）で、
- * ポーリングがそれを拾った時点でこのカードごと消える（サーバー側の pending も消費済み）。
+ * 理由つきの問題表示（role="alert"）と、端末へ移る導線。「送信」ボタンはこの表示と入れ替わりで外れるので、フォーカスがそこに
+ * あったなら行き場を失う（body に落ちる）。それを防ぐため、現れたときに行き場が無ければ（フォーカスが body にある）表示へ移す。
+ * 入力欄など、ほかの場所にフォーカスがあるときは奪わない。
  */
-export function InteractionAnswerCard({ windowId, paneId, question, openedAt, onAnswerFailed, onAnswered }: InteractionAnswerCardProps) {
-  const { t } = useTranslation('transcript');
-  const [sentValue, setSentValue] = useState<string | null>(null);
-
-  const sendAnswer = useCallback(async (value: string) => {
-    if (sentValue !== null) return; // 二重タップ（サーバー側も 409 で弾くが、往復を待たせない）
-    setSentValue(value);
-    try {
-      const { status, body } = await apiWithStatus<{ ok: true } | TranscriptErrorResponse>(
-        '/transcripts/window-signal',
-        { method: 'POST', body: JSON.stringify({ windowId, paneId, action: 'answer', key: value, openedAt }) },
-      );
-      if (status !== 200 || isErrorResponse(body)) onAnswerFailed();
-      else onAnswered();
-    } catch {
-      onAnswerFailed();
-    }
-  }, [sentValue, windowId, paneId, openedAt, onAnswerFailed, onAnswered]);
-
-  const options = question.options.map((option, index) => ({
-    // value = 送出する数字キー。ピッカーの並び順がそのまま 1..N の番号になる。
-    value: String(index + 1),
-    label: option.label,
-    description: option.description,
-  }));
-
+function FooterProblem({ message, action }: { message: string; action: ReactNode }) {
+  const alertRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (document.activeElement === null || document.activeElement === document.body) alertRef.current?.focus({ preventScroll: true });
+  }, []);
   return (
-    <div style={{ display: 'flex', justifyContent: 'center', margin: '10px 0' }}>
-      <div
-        style={{
-          maxWidth: '90%',
-          width: '100%',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 10,
-          padding: '10px 14px',
-          borderRadius: 'var(--radius-md)',
-          background: 'var(--bg-card)',
-        }}
-      >
-        <span
-          style={{
-            alignSelf: 'flex-start',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 4,
-            padding: '2px 8px',
-            borderRadius: 'var(--radius-sm)',
-            background: 'var(--accent-a15)',
-            color: 'var(--accent)',
-            fontSize: 'var(--font-2xs)',
-            fontWeight: 600,
-            textTransform: 'uppercase',
-            letterSpacing: '0.04em',
-          }}
-        >
-          <span aria-hidden="true">?</span>
-          {question.header ?? t('conversation.question')}
-        </span>
-
-        <div style={{ fontSize: 'var(--font-base)', lineHeight: 1.5, color: 'var(--text)', fontWeight: 600 }}>
-          {question.question}
-        </div>
-
-        <OptionList
-          options={options}
-          selectedValues={sentValue === null ? new Set() : new Set([sentValue])}
-          onSelect={sentValue === null ? (value) => void sendAnswer(value) : () => undefined}
-          focusable={sentValue === null}
-        />
-
-        {sentValue !== null ? (
-          <div
-            role="status"
-            aria-live="polite"
-            style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--font-xs)', lineHeight: 1.5, color: 'var(--text-dim)' }}
-          >
-            <Spinner size={12} color="var(--text-dim)" />
-            {t('conversation.pendingQuestion.sent')}
-          </div>
-        ) : (
-          <div style={{ fontSize: 'var(--font-xs)', lineHeight: 1.5, color: 'var(--text-dim)' }}>
-            {t('conversation.pendingQuestion.otherAnswersNote')}
-          </div>
-        )}
-      </div>
-    </div>
+    <>
+      <div ref={alertRef} tabIndex={-1} role="alert" style={{ color: 'var(--danger)', fontSize: 'var(--font-sm)', overflowWrap: 'anywhere' }}>{message}</div>
+      {action}
+    </>
   );
 }
 

@@ -1,6 +1,7 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { uploadAndGetUrl } from '../StoragePanel';
+import { isFileDrag } from '../../lib/fileDrag';
 
 interface FileDropZoneProps {
   style: React.CSSProperties;
@@ -11,9 +12,6 @@ interface FileDropZoneProps {
   mobile: boolean;
   children: React.ReactNode;
 }
-
-const isFileDrag = (e: React.DragEvent) =>
-  e.dataTransfer.types.includes('Files') && !e.dataTransfer.types.includes('application/x-azito-tab');
 
 export default function FileDropZone({
   style,
@@ -29,7 +27,7 @@ export default function FileDropZone({
   const dragCounterRef = useRef(0);
 
   const onDragEnter = useCallback((e: React.DragEvent) => {
-    if (mobile || !isFileDrag(e)) return;
+    if (mobile || !isFileDrag(e.dataTransfer)) return;
     e.preventDefault();
     e.stopPropagation();
     dragCounterRef.current++;
@@ -37,13 +35,13 @@ export default function FileDropZone({
   }, [mobile]);
 
   const onDragOver = useCallback((e: React.DragEvent) => {
-    if (mobile || !isFileDrag(e)) return;
+    if (mobile || !isFileDrag(e.dataTransfer)) return;
     e.preventDefault();
     e.stopPropagation();
   }, [mobile]);
 
   const onDragLeave = useCallback((e: React.DragEvent) => {
-    if (mobile || !isFileDrag(e)) return;
+    if (mobile || !isFileDrag(e.dataTransfer)) return;
     e.stopPropagation();
     dragCounterRef.current--;
     if (dragCounterRef.current <= 0) {

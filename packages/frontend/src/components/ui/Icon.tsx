@@ -52,9 +52,14 @@ import {
   Eye,
   File,
   FileCode,
+  FileText,
+  FileSpreadsheet,
+  Presentation,
+  FileType,
   FilePlus2,
   FolderOpen,
   FolderPlus,
+  SquareCheck,
   Upload,
   Download,
   Copy,
@@ -71,6 +76,7 @@ import {
   Info,
   CircleCheck,
   Moon,
+  Paperclip,
   type LucideIcon,
 } from 'lucide-react';
 import { SidekickBot, UnitsSquad } from './custom-icons';
@@ -131,9 +137,14 @@ const ICONS = {
   watch: Eye,
   file: File,
   'file-code': FileCode,
+  'file-text': FileText,
+  'file-spreadsheet': FileSpreadsheet,
+  presentation: Presentation,
+  'file-type': FileType,
   'file-plus': FilePlus2,
   'folder-open': FolderOpen,
   'folder-plus': FolderPlus,
+  'select-all': SquareCheck,
   clipboard: ClipboardCopy,
   upload: Upload,
   download: Download,
@@ -152,6 +163,7 @@ const ICONS = {
   info: Info,
   'circle-check': CircleCheck,
   moon: Moon,
+  attach: Paperclip,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

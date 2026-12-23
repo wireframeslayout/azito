@@ -99,4 +99,17 @@ describe('TransportFactory', () => {
     const outcome = await transport.execMux({ kind: 'tmux', args: ['-V'] }).then(() => null, (err: unknown) => err);
     expect(outcome).not.toBeInstanceOf(HostProfileError);
   });
+
+  describe('hostHomeDir', () => {
+    it("is the hub's own home folder for a local server, and asks the agent for an agent server", async () => {
+      const factory = new TransportFactory('http://hub:3001', testLocalHost({ homeDir: '/home/hubuser' }), new TaskTempFiles('/tmp', 'linux'), { platform: 'linux', arch: 'x64' });
+      expect(await factory.hostHomeDir({ name: 'local', type: 'local' as const, host: null, hostProfile: null, agentPort: null, agentToken: null, muxRuntime: 'system' as const })).toBe('/home/hubuser');
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ platform: 'linux', arch: 'x64', shell: null, homeDir: '/home/agentuser', tmpDir: '/tmp' }), { status: 200 }));
+      try {
+        expect(await factory.hostHomeDir(baseServer)).toBe('/home/agentuser');
+      } finally {
+        fetchSpy.mockRestore();
+      }
+    });
+  });
 });

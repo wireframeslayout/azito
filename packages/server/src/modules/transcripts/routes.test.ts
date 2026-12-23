@@ -13,9 +13,26 @@ import type { TranscriptPaneService } from './TranscriptPaneService';
 import type { WindowSessionResolver } from './WindowSessionResolver';
 import type { WindowInputService } from './WindowInputService';
 import type { IWindowRepository, Window } from '../windows/Window';
-import type { InteractionMonitor } from '../notifications/InteractionMonitor';
+import type { InteractionMonitor, PendingSnapshot } from '../notifications/InteractionMonitor';
+import type { PickerScreen } from '../notifications/pickerScreen';
 
 const SID = '11111111-1111-1111-1111-111111111111';
+
+/** What `InteractionMonitor.getPendingSnapshot` gives for a live signal that carried no content. */
+const ticket = () => ({ restore: vi.fn() });
+const ANSWER_CONTENT = { toolName: 'AskUserQuestion', questions: [{ question: 'q', multiSelect: false, options: [{ label: 'a' }, { label: 'b' }] }] };
+const FINGERPRINT = 'f'.repeat(64);
+/** A picker as the pane showed it (what the monitor hands the read route). */
+const picker = (overrides: Partial<PickerScreen> = {}): PickerScreen => ({
+  header: '選択',
+  question: 'q',
+  options: [{ number: 1, label: 'a', description: null }, { number: 2, label: 'b', description: 'bee' }],
+  shape: 'single_select',
+  fingerprint: FINGERPRINT,
+  ...overrides,
+});
+const answerSnapshot = () => snapshot({ openedAt: 3, toolUseId: 'toolu_01ABC', content: ANSWER_CONTENT, screen: picker(), blocker: null });
+const snapshot = (overrides: Partial<PendingSnapshot> = {}): PendingSnapshot => ({ generation: 5, openedAt: Date.now(), toolUseId: undefined, content: undefined, contentIssue: undefined, screen: null, blocker: 'screen_unreadable', isAnswerSet: false, paneIndex: null, ...overrides });
 const PANE_ID = '%3';
 const LOCAL_SERVER = { name: 'local', type: 'local' } as unknown as ServerConfig;
 const noAgentTransports = { getAgentTransport: (): never => { throw new Error('no agent transport in this test'); } };
@@ -75,15 +92,23 @@ function buildApp(
     sendInput: async () => 'ok' as const,
     sendSignal: async () => 'ok' as const,
     resolvePaneIndex: async () => 0,
+    verifyAnswerScreen: async () => ({ kind: 'ok' as const }),
+    sendAnswerKey: async () => 'ok' as const,
+    findPickerScreen: async () => ({ kind: 'absent' as const }),
+    probeQuestionScreen: async () => ({ kind: 'unknown' as const }),
     ...windowOverrides.windowInputService,
   } as unknown as WindowInputService;
 
   const interactionMonitor = {
-    isPending: () => false,
-    getOpenedAt: () => undefined,
-    getPendingContent: () => undefined,
-    consumePendingAnswer: () => false,
+    getPendingSnapshot: () => undefined,
+    isAnswerClaimable: () => false,
+    claimPendingAnswer: () => null,
     clear: () => {},
+    closeQuestion: () => true,
+    recordRecoveredQuestion: () => true,
+    closeIfPickerSeen: () => 'closed' as const,
+    notePickerSeen: () => true,
+    applyScreenProbe: () => false,
     ...windowOverrides.interactionMonitor,
   } as unknown as InteractionMonitor;
 
@@ -273,7 +298,7 @@ describe('GET /api/transcripts/:agent/:id', () => {
 
   it('includes pendingInteraction:true when the monitor is pending AND tailState is in_progress', async () => {
     const claude = buildClaudeSource({ getSessionTailState: async () => ({ state: 'in_progress' as const, lastEntryTimestampMs: null }) });
-    const app = buildApp([claude], {}, { interactionMonitor: { isPending: () => true } });
+    const app = buildApp([claude], {}, { interactionMonitor: { getPendingSnapshot: () => snapshot() } });
     const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
     expect(res.statusCode).toBe(200);
     expect(res.json().pendingInteraction).toBe(true);
@@ -285,22 +310,62 @@ describe('GET /api/transcripts/:agent/:id', () => {
     const openedAt = Date.parse('2026-01-01T00:00:00.000Z');
     const questions = [{ question: 'どれ?', header: '選択', multiSelect: false, options: [{ label: 'はい' }, { label: 'いいえ', description: 'やめる' }] }];
     const app = buildApp([claude], {}, {
-      interactionMonitor: {
-        isPending: () => true,
-        getOpenedAt: () => openedAt,
-        getPendingContent: () => ({ toolName: 'AskUserQuestion', questions }),
-      },
+      interactionMonitor: { getPendingSnapshot: () => snapshot({ openedAt, toolUseId: 'toolu_01ABC', content: { toolName: 'AskUserQuestion', questions }, screen: picker(), blocker: null }) },
     });
     const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
     expect(res.statusCode).toBe(200);
     expect(res.json().pendingInteraction).toBe(true);
-    expect(res.json().pendingQuestion).toEqual({ questions, openedAt });
+    // The card is made from the picker read from the screen (its fingerprint is what an answer carries); the hook's questions are carried beside it.
+    expect(res.json().pendingQuestion).toEqual({ questions, screen: { header: '選択', question: 'q', options: picker().options, fingerprint: FINGERPRINT }, openedAt, toolUseId: 'toolu_01ABC', answerable: true });
+    await app.close();
+  });
+
+  it('reports a question the chat cannot answer by digit as answerable:false, with every question carried', async () => {
+    const claude = buildClaudeSource({ getSessionTailState: async () => ({ state: 'in_progress' as const, lastEntryTimestampMs: null }) });
+    const questions = [
+      { question: 'a?', multiSelect: false, options: [{ label: 'x' }] },
+      { question: 'b?', multiSelect: true, options: [{ label: 'y' }, { label: 'z' }] },
+    ];
+    const app = buildApp([claude], {}, {
+      interactionMonitor: { getPendingSnapshot: () => snapshot({ openedAt: 5, content: { toolName: 'AskUserQuestion', questions }, blocker: 'multiple_questions' as const }) },
+    });
+    const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
+    expect(res.json().pendingQuestion).toEqual({ questions, openedAt: 5, answerable: false, terminalOnlyReason: 'multiple_questions' });
+    await app.close();
+  });
+
+  it('reports why the content is missing next to the banner signal', async () => {
+    const claude = buildClaudeSource({ getSessionTailState: async () => ({ state: 'in_progress' as const, lastEntryTimestampMs: null }) });
+    const app = buildApp([claude], {}, {
+      interactionMonitor: { getPendingSnapshot: () => snapshot({ openedAt: 5, contentIssue: 'too_large' as const }) },
+    });
+    const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
+    expect(res.json().pendingInteraction).toBe(true);
+    expect(res.json().pendingQuestion).toBeUndefined();
+    expect(res.json().pendingContentIssue).toBe('too_large');
+    await app.close();
+  });
+
+  it('makes a question of the picker read from the screen alone when the signal carried no content and no ID (an older hook)', async () => {
+    const claude = buildClaudeSource({ getSessionTailState: async () => ({ state: 'in_progress' as const, lastEntryTimestampMs: null }) });
+    const app = buildApp([claude], {}, { interactionMonitor: { getPendingSnapshot: () => snapshot({ openedAt: 4, screen: picker(), blocker: null, paneIndex: 1 }) } });
+    const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
+    expect(res.json().pendingQuestion).toEqual({ questions: [], screen: { header: '選択', question: 'q', options: picker().options, fingerprint: FINGERPRINT }, openedAt: 4, answerable: true });
+    await app.close();
+  });
+
+  it('does not tell the shape of the screen\'s picker, only that it cannot be answered and why', async () => {
+    const claude = buildClaudeSource({ getSessionTailState: async () => ({ state: 'in_progress' as const, lastEntryTimestampMs: null }) });
+    const app = buildApp([claude], {}, { interactionMonitor: { getPendingSnapshot: () => snapshot({ openedAt: 4, screen: picker({ shape: 'multi_select' }), blocker: 'multi_select', paneIndex: 1 }) } });
+    const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
+    expect(res.json().pendingQuestion).toMatchObject({ answerable: false, terminalOnlyReason: 'multi_select' });
+    expect(res.json().pendingQuestion.screen).not.toHaveProperty('shape');
     await app.close();
   });
 
   it('omits pendingQuestion when the pending signal carried no content (banner fallback)', async () => {
     const claude = buildClaudeSource({ getSessionTailState: async () => ({ state: 'in_progress' as const, lastEntryTimestampMs: null }) });
-    const app = buildApp([claude], {}, { interactionMonitor: { isPending: () => true, getOpenedAt: () => Date.now() } });
+    const app = buildApp([claude], {}, { interactionMonitor: { getPendingSnapshot: () => snapshot() } });
     const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
     expect(res.statusCode).toBe(200);
     expect(res.json().pendingInteraction).toBe(true);
@@ -310,39 +375,47 @@ describe('GET /api/transcripts/:agent/:id', () => {
 
   it('omits pendingQuestion when tailState is terminal (same gate as pendingInteraction)', async () => {
     const claude = buildClaudeSource({ getSessionTailState: async () => ({ state: 'terminal_final' as const, lastEntryTimestampMs: null }) });
-    const getPendingContent = vi.fn(() => ({ toolName: 'AskUserQuestion', questions: [{ question: 'q', multiSelect: false, options: [{ label: 'a' }] }] }));
-    const app = buildApp([claude], {}, { interactionMonitor: { isPending: () => true, getOpenedAt: () => Date.now(), getPendingContent } });
+    const app = buildApp([claude], {}, { interactionMonitor: { getPendingSnapshot: () => snapshot({ content: { toolName: 'AskUserQuestion', questions: [{ question: 'q', multiSelect: false, options: [{ label: 'a' }] }] }, blocker: null }) } });
     const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
     expect(res.statusCode).toBe(200);
     expect(res.json().pendingInteraction).toBe(false);
     expect(res.json().pendingQuestion).toBeUndefined();
-    expect(getPendingContent).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it('looks at the monitor once per read: the question and its generation come from the same snapshot', async () => {
+    const claude = buildClaudeSource({ getSessionTailState: async () => ({ state: 'in_progress' as const, lastEntryTimestampMs: null }) });
+    const getPendingSnapshot = vi.fn(() => snapshot({ openedAt: 9, content: { toolName: 'AskUserQuestion', questions: [{ question: 'q', multiSelect: false, options: [{ label: 'a' }] }] }, blocker: null }));
+    const app = buildApp([claude], {}, { interactionMonitor: { getPendingSnapshot } });
+    const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
+    expect(res.json().pendingQuestion.openedAt).toBe(9);
+    // Once before the transcript is read, and once more after the look at the screen (which can change the question): never a third.
+    expect(getPendingSnapshot).toHaveBeenCalledTimes(2);
     await app.close();
   });
 
   it('reports pendingInteraction:false when the monitor is pending but tailState is terminal_final (idle-notification noise)', async () => {
     const claude = buildClaudeSource({ getSessionTailState: async () => ({ state: 'terminal_final' as const, lastEntryTimestampMs: null }) });
-    const app = buildApp([claude], {}, { interactionMonitor: { isPending: () => true } });
+    const app = buildApp([claude], {}, { interactionMonitor: { getPendingSnapshot: () => snapshot() } });
     const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
     expect(res.statusCode).toBe(200);
     expect(res.json().pendingInteraction).toBe(false);
     await app.close();
   });
 
-  it('does not read tailState when the monitor reports no pending signal (short-circuit)', async () => {
+  it('looks at the transcript tail for a question the monitor does not know, but at most once per interval for a window', async () => {
     const getSessionTailState = vi.fn(async () => ({ state: 'in_progress' as const, lastEntryTimestampMs: null }));
-    const claude = buildClaudeSource({ getSessionTailState });
-    const app = buildApp([claude], {}, { interactionMonitor: { isPending: () => false } });
-    const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
-    expect(res.statusCode).toBe(200);
-    expect(res.json().pendingInteraction).toBe(false);
-    expect(getSessionTailState).not.toHaveBeenCalled();
+    const app = buildApp([buildClaudeSource({ getSessionTailState })], {}, { interactionMonitor: { getPendingSnapshot: () => undefined } });
+    const first = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
+    const second = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
+    expect(first.json().pendingInteraction).toBe(false);
+    expect(second.json().pendingInteraction).toBe(false);
+    expect(getSessionTailState).toHaveBeenCalledTimes(1);
     await app.close();
   });
 
   it('never reports pendingInteraction / never queries the monitor for a codex window (interactionSignal:"none")', async () => {
-    const isPending = vi.fn(() => true);
-    const getOpenedAt = vi.fn(() => Date.now());
+    const getPendingSnapshot = vi.fn(() => snapshot());
     const clear = vi.fn();
     const getSessionTailState = vi.fn(async () => ({ state: 'in_progress' as const, lastEntryTimestampMs: null }));
     const codex = buildCodexSource({ getSessionTailState });
@@ -369,108 +442,319 @@ describe('GET /api/transcripts/:agent/:id', () => {
     const app = buildApp(
       [codex],
       {},
-      { windowRepo: { findById: () => codexWindow }, interactionMonitor: { isPending, getOpenedAt, clear } },
+      { windowRepo: { findById: () => codexWindow }, interactionMonitor: { getPendingSnapshot, clear } },
     );
     const res = await app.inject({ method: 'GET', url: `/api/transcripts/codex/${SID}?windowId=7` });
     expect(res.statusCode).toBe(200);
     expect(res.json().pendingInteraction).toBe(false);
-    expect(isPending).not.toHaveBeenCalled();
-    expect(getOpenedAt).not.toHaveBeenCalled();
+    expect(getPendingSnapshot).not.toHaveBeenCalled();
     expect(clear).not.toHaveBeenCalled();
     expect(getSessionTailState).not.toHaveBeenCalled();
     await app.close();
   });
 
-  it('clears the interaction monitor on an initial (offset-less) load when the last timestamped entry is newer than openedAt', async () => {
-    const clear = vi.fn();
-    const claude = buildClaudeSource({
-      readSession: () => ({
-        entries: [{ uuid: 'a', type: 'assistant', timestamp: '2026-01-01T00:00:10.000Z', blocks: [] }],
-        nextOffset: 5,
-        truncated: false,
-        startOffset: 0,
-        hasOlder: false,
-      }),
+  /** The window is in conversation SID (what `WindowSessionResolver` resolves). */
+  const inSession = (sessionId: string = SID) => ({ resolve: async () => ({ resolved: true as const, agentType: 'claude', sessionId, paneId: '%1', agentDetected: true }) });
+
+  describe('closing a question by its ID (not by positions or clocks)', () => {
+    const questions = [{ question: 'q', multiSelect: false, options: [{ label: 'a' }, { label: 'b' }] }];
+    const content = { toolName: 'AskUserQuestion', questions };
+    const call = (toolUseId: string) => ({ toolUseId, input: { questions } });
+    type Tail = { answeredIds: string[]; unanswered: Array<{ toolUseId: string; input: unknown }> | null; truncated: boolean; held?: 'answered' | 'unanswered' | 'unknown' };
+    const sourceWith = (askUserQuestions?: Tail, nextOffset = 9) => buildClaudeSource({
+      readSession: () => ({ entries: [], nextOffset, truncated: false, startOffset: 0, hasOlder: false }),
+      getSessionTailState: async () => ({ state: 'in_progress' as const, lastEntryTimestampMs: null, ...(askUserQuestions ? { askUserQuestions } : {}) }),
     });
-    const app = buildApp(
-      [claude],
-      {},
-      { interactionMonitor: { clear, getOpenedAt: () => Date.parse('2026-01-01T00:00:00.000Z'), isPending: () => false } },
-    );
-    const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
-    expect(res.statusCode).toBe(200);
-    expect(clear).toHaveBeenCalledWith(7);
-    await app.close();
+    const known = () => snapshot({ openedAt: 3, toolUseId: 'toolu_A', content, screen: picker(), blocker: null });
+    const get = (app: ReturnType<typeof buildApp>, query = '') => app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7${query}` });
+    const appFor = (tail: Tail | undefined, monitor: Partial<InteractionMonitor>, resolver: Partial<WindowSessionResolver> = inSession(), nextOffset?: number) =>
+      buildApp([sourceWith(tail, nextOffset)], {}, { windowSessionResolver: resolver, interactionMonitor: { getPendingSnapshot: known, ...monitor } });
+
+    it('closes the question when the transcript holds the tool_result of its ID', async () => {
+      const closeQuestion = vi.fn(() => true);
+      const app = appFor({ answeredIds: ['toolu_A'], unanswered: [], truncated: false }, { closeQuestion });
+      const res = await get(app);
+      expect(closeQuestion).toHaveBeenCalledWith(7, 'toolu_A');
+      expect(res.json().pendingInteraction).toBe(false);
+      expect(res.json().pendingQuestion).toBeUndefined();
+      await app.close();
+    });
+
+    it('closes it by the answer line alone: the call line is not in the window, and other tools\' results are around it', async () => {
+      const closeQuestion = vi.fn(() => true);
+      const app = appFor({ answeredIds: ['toolu_X', 'toolu_A', 'toolu_Y'], unanswered: [], truncated: false }, { closeQuestion });
+      await get(app);
+      expect(closeQuestion).toHaveBeenCalledWith(7, 'toolu_A');
+      await app.close();
+    });
+
+    it('keeps the question when the transcript only grew (the read position moved, nothing answered it)', async () => {
+      const closeQuestion = vi.fn(() => true);
+      const app = appFor({ answeredIds: [], unanswered: [call('toolu_A')], truncated: false }, { closeQuestion }, inSession(), 9_999_999);
+      const res = await get(app, '&offset=5');
+      expect(closeQuestion).not.toHaveBeenCalled();
+      expect(res.json().pendingQuestion).toMatchObject({ toolUseId: 'toolu_A', answerable: true });
+      await app.close();
+    });
+
+    it('keeps the question when the transcript says nothing about it (not yet written, or older than the window)', async () => {
+      const closeQuestion = vi.fn(() => true);
+      const app = appFor({ answeredIds: [], unanswered: [], truncated: false }, { closeQuestion });
+      const res = await get(app);
+      expect(closeQuestion).not.toHaveBeenCalled();
+      expect(res.json().pendingInteraction).toBe(true);
+      await app.close();
+    });
+
+    it('keeps the question when the transcript shows other questions waiting and not it (absence from a list is not an end: the call may be outside the part that was read)', async () => {
+      const closeQuestion = vi.fn(() => true);
+      const app = appFor({ answeredIds: [], unanswered: [call('toolu_B')], truncated: false }, { closeQuestion });
+      const res = await get(app);
+      expect(closeQuestion).not.toHaveBeenCalled();
+      expect(res.json().pendingQuestion).toMatchObject({ toolUseId: 'toolu_A' });
+      await app.close();
+    });
+
+    it('keeps the question while it is among the waiting ones, whichever is first: two asked in one message (A running, B next)', async () => {
+      const closeQuestion = vi.fn(() => true);
+      const app = appFor({ answeredIds: [], unanswered: [call('toolu_A'), call('toolu_B')], truncated: false }, { closeQuestion });
+      const res = await get(app);
+      expect(closeQuestion).not.toHaveBeenCalled();
+      expect(res.json().pendingQuestion).toMatchObject({ toolUseId: 'toolu_A' });
+      await app.close();
+    });
+
+    it('keeps the question when an abandoned call comes before it and it is among the waiting ones', async () => {
+      const closeQuestion = vi.fn(() => true);
+      const app = appFor({ answeredIds: [], unanswered: [call('toolu_OLD'), call('toolu_A')], truncated: false }, { closeQuestion });
+      await get(app);
+      expect(closeQuestion).not.toHaveBeenCalled();
+      await app.close();
+    });
+
+    it('changes nothing when the tail does not say (an older agent, another agent type)', async () => {
+      const closeQuestion = vi.fn(() => true);
+      const app = appFor(undefined, { closeQuestion });
+      const res = await get(app);
+      expect(closeQuestion).not.toHaveBeenCalled();
+      expect(res.json().pendingQuestion).toMatchObject({ toolUseId: 'toolu_A' });
+      await app.close();
+    });
+
+    describe('a list cut short, and an older agent', () => {
+      it('uses the answered IDs of an older agent (no open calls reported) to close the question', async () => {
+        const closeQuestion = vi.fn(() => true);
+        const app = appFor({ answeredIds: ['toolu_A'], unanswered: null, truncated: true }, { closeQuestion });
+        await get(app);
+        expect(closeQuestion).toHaveBeenCalledWith(7, 'toolu_A');
+        await app.close();
+      });
+
+      it('does not replace or take up anything from an older agent that reports no open calls', async () => {
+        const closeQuestion = vi.fn(() => true);
+        const recordRecoveredQuestion = vi.fn(() => true);
+        const app = appFor({ answeredIds: [], unanswered: null, truncated: true }, { closeQuestion, recordRecoveredQuestion });
+        const res = await get(app);
+        expect(closeQuestion).not.toHaveBeenCalled();
+        expect(recordRecoveredQuestion).not.toHaveBeenCalled();
+        expect(res.json().pendingQuestion).toMatchObject({ toolUseId: 'toolu_A' });
+        await app.close();
+      });
+
+      it('does not close the question for being missing from an open list that was cut (the oldest of 17 waiting calls)', async () => {
+        const closeQuestion = vi.fn(() => true);
+        const app = appFor({ answeredIds: [], unanswered: [call('toolu_B'), call('toolu_C')], truncated: true }, { closeQuestion });
+        const res = await get(app);
+        expect(closeQuestion).not.toHaveBeenCalled();
+        expect(res.json().pendingQuestion).toMatchObject({ toolUseId: 'toolu_A' });
+        await app.close();
+      });
+
+      it('does not close the question the transcript itself says is still open (held), though the cut list does not name it', async () => {
+        const closeQuestion = vi.fn(() => true);
+        const app = appFor({ answeredIds: [], unanswered: [call('toolu_B')], truncated: true, held: 'unanswered' }, { closeQuestion });
+        await get(app);
+        expect(closeQuestion).not.toHaveBeenCalled();
+        await app.close();
+      });
+
+      it.each([[true], [false]])('does not close the question for held: unknown (the transcript cannot place its call: it may be outside the part that was read), whether or not the list was cut (%s)', async (truncated) => {
+        const closeQuestion = vi.fn(() => true);
+        const app = appFor({ answeredIds: [], unanswered: [call('toolu_B')], truncated, held: 'unknown' }, { closeQuestion });
+        const res = await get(app);
+        expect(closeQuestion).not.toHaveBeenCalled();
+        expect(res.json().pendingQuestion).toMatchObject({ toolUseId: 'toolu_A' });
+        await app.close();
+      });
+
+      it('closes an answered question whose answer fell out of the cut list of answered IDs (held: answered)', async () => {
+        const closeQuestion = vi.fn(() => true);
+        const app = appFor({ answeredIds: ['toolu_Z'], unanswered: [], truncated: true, held: 'answered' }, { closeQuestion });
+        await get(app);
+        expect(closeQuestion).toHaveBeenCalledWith(7, 'toolu_A');
+        await app.close();
+      });
+
+      it('asks the transcript about the question the hub holds', async () => {
+        const getSessionTailState = vi.fn(async () => ({ state: 'in_progress' as const, lastEntryTimestampMs: null }));
+        const app = buildApp([buildClaudeSource({ getSessionTailState })], {}, { windowSessionResolver: inSession(), interactionMonitor: { getPendingSnapshot: known } });
+        await get(app);
+        expect(getSessionTailState).toHaveBeenCalledWith(SID, 'toolu_A');
+        await app.close();
+      });
+    });
+
+    describe('only by the conversation the window is in now', () => {
+      it.each([
+        ['another conversation', inSession('another-session')],
+        ['a window whose conversation cannot be resolved', { resolve: async () => ({ resolved: false as const, reason: 'no_recent_session' as const, agentDetected: false }) }],
+      ])('does not close an answered question on the transcript of %s', async (_name, resolver) => {
+        const closeQuestion = vi.fn(() => true);
+        const app = appFor({ answeredIds: ['toolu_A'], unanswered: [], truncated: false }, { closeQuestion }, resolver);
+        const res = await get(app);
+        expect(closeQuestion).not.toHaveBeenCalled();
+        expect(res.json().pendingQuestion).toMatchObject({ toolUseId: 'toolu_A' });
+        await app.close();
+      });
+
+      it('does not close a question as replaced on the transcript of an old conversation (its abandoned call)', async () => {
+        const closeQuestion = vi.fn(() => true);
+        const app = appFor({ answeredIds: [], unanswered: [call('toolu_OLD')], truncated: false }, { closeQuestion }, inSession('another-session'));
+        await get(app);
+        expect(closeQuestion).not.toHaveBeenCalled();
+        await app.close();
+      });
+
+      it('does not resolve a conversation it could not resolve again for a few seconds (the poll comes every 2 s)', async () => {
+        const resolve = vi.fn(async () => ({ resolved: false as const, reason: 'no_recent_session' as const, agentDetected: false }));
+        const app = appFor({ answeredIds: ['toolu_A'], unanswered: [], truncated: false }, {}, { resolve });
+        await get(app);
+        await get(app);
+        await get(app);
+        expect(resolve).toHaveBeenCalledTimes(1);
+        await app.close();
+      });
+
+      it('does not resolve the conversation when nothing would change', async () => {
+        const resolve = vi.fn(async () => ({ resolved: true as const, agentType: 'claude', sessionId: SID, paneId: '%1', agentDetected: true }));
+        const app = appFor({ answeredIds: [], unanswered: [call('toolu_A')], truncated: false }, {}, { resolve });
+        await get(app);
+        expect(resolve).not.toHaveBeenCalled();
+        await app.close();
+      });
+    });
+
+    it('tells a question whose picker could not be read as terminal-only (the card points to the terminal), with the hook\'s content to show', async () => {
+      const app = appFor(undefined, { getPendingSnapshot: () => snapshot({ openedAt: 3, toolUseId: 'toolu_A', content, blocker: 'screen_unreadable' }) });
+      const res = await get(app);
+      expect(res.json().pendingQuestion).toEqual({ questions, openedAt: 3, toolUseId: 'toolu_A', answerable: false, terminalOnlyReason: 'screen_unreadable' });
+      await app.close();
+    });
   });
 
-  it('clears the interaction monitor on an offset-based poll when the last timestamped entry is newer than openedAt', async () => {
-    const clear = vi.fn();
-    const claude = buildClaudeSource({
-      readSession: () => ({
-        entries: [{ uuid: 'a', type: 'assistant', timestamp: '2026-01-01T00:00:10.000Z', blocks: [] }],
-        nextOffset: 5,
-        truncated: false,
-        startOffset: 0,
-        hasOlder: false,
-      }),
+  describe('taking up a question from the transcript (the hub does not know it)', () => {
+    const questions = [{ question: 'どれ?', multiSelect: false, options: [{ label: 'a' }, { label: 'b' }] }];
+    const otherQuestions = [{ question: 'どの順で?', multiSelect: false, options: [{ label: 'c' }, { label: 'd' }] }];
+    type Tail = { answeredIds: string[]; unanswered: Array<{ toolUseId: string; input: unknown }>; truncated: boolean; held?: 'answered' | 'unanswered' | 'unknown' };
+    const open: Tail = { answeredIds: [], unanswered: [{ toolUseId: 'toolu_A', input: { questions } }], truncated: false };
+    const source = (askUserQuestions: Tail) => buildClaudeSource({
+      getSessionTailState: async () => ({ state: 'in_progress' as const, lastEntryTimestampMs: null, askUserQuestions }),
     });
-    const app = buildApp(
-      [claude],
-      {},
-      { interactionMonitor: { clear, getOpenedAt: () => Date.parse('2026-01-01T00:00:00.000Z'), isPending: () => false } },
-    );
-    const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?offset=1&windowId=7` });
-    expect(res.statusCode).toBe(200);
-    expect(clear).toHaveBeenCalledWith(7);
-    await app.close();
-  });
+    const content = { toolName: 'AskUserQuestion', questions: [{ question: 'どれ?', multiSelect: false, options: [{ label: 'a', hasPreview: false }, { label: 'b', hasPreview: false }] }] };
+    const get = (app: ReturnType<typeof buildApp>) => app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
+    const withWindow = (monitor: Partial<InteractionMonitor>, input: Partial<WindowInputService>, tail: Tail = open, resolver: Partial<WindowSessionResolver> = inSession()) =>
+      buildApp([source(tail)], {}, { windowSessionResolver: resolver, windowInputService: input, interactionMonitor: monitor });
+    const shown = (paneIndex: number | null) => ({ kind: 'screen' as const, screen: picker(), paneIndex });
 
-  it('does not clear the interaction monitor when only entries older than openedAt are present, and pending stays true', async () => {
-    const clear = vi.fn();
-    const claude = buildClaudeSource({
-      readSession: () => ({
-        entries: [{ uuid: 'a', type: 'assistant', timestamp: '2025-12-31T23:59:00.000Z', blocks: [] }],
-        nextOffset: 5,
-        truncated: false,
-        startOffset: 0,
-        hasOlder: false,
-      }),
-      getSessionTailState: async () => ({ state: 'in_progress' as const, lastEntryTimestampMs: null }),
+    it('ties the one waiting call to the picker on the screen, with the pane when the window has one pane, and the picker read goes with it', async () => {
+      const recorded = snapshot({ openedAt: 1, toolUseId: 'toolu_A', content, screen: picker(), blocker: null });
+      let state: PendingSnapshot | undefined;
+      const recordRecoveredQuestion = vi.fn(() => { state = recorded; return true; });
+      const app = withWindow({ getPendingSnapshot: () => state, recordRecoveredQuestion }, { findPickerScreen: async () => shown(0) });
+      const res = await get(app);
+      expect(recordRecoveredQuestion).toHaveBeenCalledWith(7, { toolUseId: 'toolu_A', content, screen: picker(), paneIndex: 0 }, expect.any(Number));
+      expect(res.json().pendingQuestion).toMatchObject({ toolUseId: 'toolu_A', answerable: true, screen: { fingerprint: FINGERPRINT } });
+      await app.close();
     });
-    const app = buildApp(
-      [claude],
-      {},
-      { interactionMonitor: { clear, getOpenedAt: () => Date.parse('2026-01-01T00:00:00.000Z'), isPending: () => true } },
-    );
-    const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
-    expect(res.statusCode).toBe(200);
-    expect(clear).not.toHaveBeenCalled();
-    expect(res.json().pendingInteraction).toBe(true);
-    await app.close();
-  });
 
-  it('ignores entries with a missing timestamp when deciding whether to clear (does not treat a missing timestamp as newness)', async () => {
-    const clear = vi.fn();
-    const claude = buildClaudeSource({
-      readSession: () => ({
-        entries: [{ uuid: 'a', type: 'user', timestamp: null, blocks: [] }],
-        nextOffset: 5,
-        truncated: false,
-        startOffset: 0,
-        hasOlder: false,
-      }),
-      getSessionTailState: async () => ({ state: 'in_progress' as const, lastEntryTimestampMs: null }),
+    it('does not compare the call\'s input with the picker: whatever the screen shows is what the card shows (the ID only follows the question)', async () => {
+      const recordRecoveredQuestion = vi.fn(() => true);
+      const app = withWindow({ recordRecoveredQuestion }, { findPickerScreen: async () => ({ kind: 'screen' as const, screen: picker({ question: 'まったく別の質問' }), paneIndex: 0 }) });
+      await get(app);
+      expect(recordRecoveredQuestion).toHaveBeenCalledWith(7, expect.objectContaining({ toolUseId: 'toolu_A', screen: expect.objectContaining({ question: 'まったく別の質問' }) }), expect.any(Number));
+      await app.close();
     });
-    const app = buildApp(
-      [claude],
-      {},
-      { interactionMonitor: { clear, getOpenedAt: () => Date.parse('2026-01-01T00:00:00.000Z'), isPending: () => true } },
-    );
-    const res = await app.inject({ method: 'GET', url: `/api/transcripts/claude/${SID}?windowId=7` });
-    expect(res.statusCode).toBe(200);
-    expect(clear).not.toHaveBeenCalled();
-    expect(res.json().pendingInteraction).toBe(true);
-    await app.close();
+
+    it('records a multi-pane window\'s question without a pane (terminal-only), even if a signal without an ID named a pane', async () => {
+      const recordRecoveredQuestion = vi.fn(() => true);
+      const app = withWindow({ recordRecoveredQuestion, getPendingSnapshot: () => snapshot({ openedAt: 1, content: undefined }) }, { findPickerScreen: async () => shown(null) });
+      await get(app);
+      expect(recordRecoveredQuestion).toHaveBeenCalledWith(7, expect.objectContaining({ paneIndex: null }), expect.any(Number));
+      await app.close();
+    });
+
+    it('records the call even when its input is not a usable AskUserQuestion input (the card is made from the screen alone)', async () => {
+      const recordRecoveredQuestion = vi.fn(() => true);
+      const app = withWindow({ recordRecoveredQuestion }, { findPickerScreen: async () => shown(0) }, { answeredIds: [], unanswered: [{ toolUseId: 'toolu_A', input: { questions: [] } }], truncated: false });
+      await get(app);
+      expect(recordRecoveredQuestion).toHaveBeenCalledWith(7, { toolUseId: 'toolu_A', screen: picker(), paneIndex: 0 }, expect.any(Number));
+      await app.close();
+    });
+
+    it('takes up nothing when several calls wait (A and B in one message, or an abandoned one): the screen cannot say which the ID is, and the screen is not even looked at', async () => {
+      const recordRecoveredQuestion = vi.fn(() => true);
+      const findPickerScreen = vi.fn(async () => shown(0));
+      const tail: Tail = { answeredIds: [], unanswered: [{ toolUseId: 'toolu_A', input: { questions } }, { toolUseId: 'toolu_B', input: { questions: otherQuestions } }], truncated: false };
+      const app = withWindow({ recordRecoveredQuestion }, { findPickerScreen }, tail);
+      await get(app);
+      expect(findPickerScreen).not.toHaveBeenCalled();
+      expect(recordRecoveredQuestion).not.toHaveBeenCalled();
+      await app.close();
+    });
+
+    it('takes up nothing when the list of waiting calls was cut short (there may be more than one)', async () => {
+      const recordRecoveredQuestion = vi.fn(() => true);
+      const app = withWindow({ recordRecoveredQuestion }, { findPickerScreen: async () => shown(0) }, { ...open, truncated: true });
+      await get(app);
+      expect(recordRecoveredQuestion).not.toHaveBeenCalled();
+      await app.close();
+    });
+
+    it('does not record a question whose picker is gone from the window (the agent abandoned it)', async () => {
+      const recordRecoveredQuestion = vi.fn(() => true);
+      const app = withWindow({ recordRecoveredQuestion }, { findPickerScreen: async () => ({ kind: 'absent' as const }) });
+      const res = await get(app);
+      expect(recordRecoveredQuestion).not.toHaveBeenCalled();
+      expect(res.json().pendingInteraction).toBe(false);
+      await app.close();
+    });
+
+    it('does not record from the transcript of another conversation (the old one\'s abandoned call), nor look at the screen for it', async () => {
+      const recordRecoveredQuestion = vi.fn(() => true);
+      const findPickerScreen = vi.fn(async () => shown(0));
+      const app = withWindow({ recordRecoveredQuestion }, { findPickerScreen }, open, inSession('another-session'));
+      await get(app);
+      expect(findPickerScreen).not.toHaveBeenCalled();
+      expect(recordRecoveredQuestion).not.toHaveBeenCalled();
+      await app.close();
+    });
+
+    it('does not record anything when the transcript has no waiting question', async () => {
+      const recordRecoveredQuestion = vi.fn(() => true);
+      const app = withWindow({ recordRecoveredQuestion }, {}, { answeredIds: ['toolu_A'], unanswered: [], truncated: false });
+      await get(app);
+      expect(recordRecoveredQuestion).not.toHaveBeenCalled();
+      await app.close();
+    });
+
+    it('looks at the window\'s screen at most once per interval, however often the chat polls', async () => {
+      const findPickerScreen = vi.fn(async () => ({ kind: 'absent' as const }));
+      const app = withWindow({}, { findPickerScreen });
+      await get(app);
+      await get(app);
+      expect(findPickerScreen).toHaveBeenCalledTimes(1);
+      await app.close();
+    });
   });
 });
 
@@ -1095,93 +1379,282 @@ describe('POST /api/transcripts/window-signal', () => {
     await app.close();
   });
 
-  const OPENED_AT = 1_700_000_000_000;
+  const TOOL_USE_ID = 'toolu_01ABC';
 
   it.each([['0'], ['10'], ['Enter'], [1], [undefined]])('rejects action:"answer" with key %p with 400, without consuming the pending question', async (key) => {
-    const consumePendingAnswer = vi.fn(() => true);
-    const sendSignal = vi.fn(async () => 'ok' as const);
-    const app = buildApp([buildClaudeSource()], {}, { windowInputService: { sendSignal }, interactionMonitor: { consumePendingAnswer } });
+    const claimPendingAnswer = vi.fn(() => ticket());
+    const sendAnswerKey = vi.fn(async () => 'ok' as const);
+    const app = buildApp([buildClaudeSource()], {}, { windowInputService: { sendAnswerKey }, interactionMonitor: { isAnswerClaimable: () => true, getPendingSnapshot: answerSnapshot, claimPendingAnswer } });
     const res = await app.inject({
       method: 'POST',
       url: '/api/transcripts/window-signal',
-      payload: { windowId: 42, paneId: PANE_ID_WINDOW, action: 'answer', key, openedAt: OPENED_AT },
+      payload: { windowId: 42, paneId: PANE_ID_WINDOW, action: 'answer', key, toolUseId: TOOL_USE_ID, fingerprint: FINGERPRINT },
     });
     expect(res.statusCode).toBe(400);
-    expect(consumePendingAnswer).not.toHaveBeenCalled();
-    expect(sendSignal).not.toHaveBeenCalled();
+    expect(claimPendingAnswer).not.toHaveBeenCalled();
+    expect(sendAnswerKey).not.toHaveBeenCalled();
     await app.close();
   });
 
-  it.each([['missing', undefined], ['non-numeric', 'now'], ['non-integer', 1.5], ['non-positive', 0]])(
-    'rejects action:"answer" with a %s openedAt with 400, without consuming the pending question',
-    async (_label, openedAt) => {
-      const consumePendingAnswer = vi.fn(() => true);
-      const sendSignal = vi.fn(async () => 'ok' as const);
-      const app = buildApp([buildClaudeSource()], {}, { windowInputService: { sendSignal }, interactionMonitor: { consumePendingAnswer } });
+  it.each([['numeric', 5], ['empty', ''], ['with a space', 'toolu A'], ['too long', 'x'.repeat(201)], ['null', null]])(
+    'rejects action:"answer" with a %s toolUseId with 400, without consuming the pending question',
+    async (_label, toolUseId) => {
+      const claimPendingAnswer = vi.fn(() => ticket());
+      const sendAnswerKey = vi.fn(async () => 'ok' as const);
+      const app = buildApp([buildClaudeSource()], {}, { windowInputService: { sendAnswerKey }, interactionMonitor: { isAnswerClaimable: () => true, getPendingSnapshot: answerSnapshot, claimPendingAnswer } });
       const res = await app.inject({
         method: 'POST',
         url: '/api/transcripts/window-signal',
-        payload: { windowId: 42, paneId: PANE_ID_WINDOW, action: 'answer', key: '1', openedAt },
+        payload: { windowId: 42, paneId: PANE_ID_WINDOW, action: 'answer', key: '1', toolUseId, fingerprint: FINGERPRINT },
       });
       expect(res.statusCode).toBe(400);
-      expect(consumePendingAnswer).not.toHaveBeenCalled();
-      expect(sendSignal).not.toHaveBeenCalled();
+      expect(claimPendingAnswer).not.toHaveBeenCalled();
+      expect(sendAnswerKey).not.toHaveBeenCalled();
       await app.close();
     },
   );
 
-  it('claims the pending answer with the generation and the resolved origin pane, then sends the digit', async () => {
-    const consumePendingAnswer = vi.fn(() => true);
-    const sendSignal = vi.fn(async () => 'ok' as const);
+  it.each([['missing', undefined], ['numeric', 5], ['too short', 'f'.repeat(63)], ['not hex', 'g'.repeat(64)], ['upper case', 'F'.repeat(64)]])(
+    'rejects action:"answer" with a %s fingerprint with 400, without reading the screen or consuming the pending question',
+    async (_label, fingerprint) => {
+      const claimPendingAnswer = vi.fn(() => ticket());
+      const verifyAnswerScreen = vi.fn(async () => ({ kind: 'ok' as const }));
+      const app = buildApp([buildClaudeSource()], {}, { windowInputService: { verifyAnswerScreen }, interactionMonitor: { isAnswerClaimable: () => true, getPendingSnapshot: answerSnapshot, claimPendingAnswer } });
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/transcripts/window-signal',
+        payload: { windowId: 42, paneId: PANE_ID_WINDOW, action: 'answer', key: '1', toolUseId: TOOL_USE_ID, fingerprint },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toEqual({ error: 'Invalid fingerprint' });
+      expect(claimPendingAnswer).not.toHaveBeenCalled();
+      expect(verifyAnswerScreen).not.toHaveBeenCalled();
+      await app.close();
+    },
+  );
+
+  it('claims the pending answer with the question ID and the resolved origin pane, then sends the digit', async () => {
+    const claimPendingAnswer = vi.fn(() => ticket());
+    const sendAnswerKey = vi.fn(async () => 'ok' as const);
     const resolvePaneIndex = vi.fn(async () => 2);
     const app = buildApp([buildClaudeSource()], {}, {
-      windowInputService: { sendSignal, resolvePaneIndex },
-      interactionMonitor: { consumePendingAnswer },
+      windowInputService: { sendAnswerKey, resolvePaneIndex },
+      interactionMonitor: { isAnswerClaimable: () => true, getPendingSnapshot: answerSnapshot, claimPendingAnswer },
     });
     const res = await app.inject({
       method: 'POST',
       url: '/api/transcripts/window-signal',
-      payload: { windowId: 42, paneId: PANE_ID_WINDOW, action: 'answer', key: '3', openedAt: OPENED_AT },
+      payload: { windowId: 42, paneId: PANE_ID_WINDOW, action: 'answer', key: '3', toolUseId: TOOL_USE_ID, fingerprint: FINGERPRINT },
     });
     expect(res.statusCode).toBe(200);
     expect(resolvePaneIndex).toHaveBeenCalledWith(42, PANE_ID_WINDOW);
-    expect(consumePendingAnswer).toHaveBeenCalledWith(42, { openedAt: OPENED_AT, optionNumber: 3, paneIndex: 2 });
-    expect(sendSignal).toHaveBeenCalledWith(42, PANE_ID_WINDOW, 'key', '3');
+    expect(claimPendingAnswer).toHaveBeenCalledWith(42, { toolUseId: TOOL_USE_ID, optionNumber: 3, paneIndex: 2 }, 5);
+    expect(sendAnswerKey).toHaveBeenCalledWith(42, PANE_ID_WINDOW, '3');
     await app.close();
   });
 
-  it('returns 409 without sending anything when the claim is rejected (stale generation, wrong pane, out-of-range digit)', async () => {
-    const sendSignal = vi.fn(async () => 'ok' as const);
+  it('returns 409 without reading the screen or sending anything when the claim is rejected (another ID, wrong pane, out-of-range digit)', async () => {
+    const sendAnswerKey = vi.fn(async () => 'ok' as const);
     const app = buildApp([buildClaudeSource()], {}, {
-      windowInputService: { sendSignal },
-      interactionMonitor: { consumePendingAnswer: () => false },
+      windowInputService: { sendAnswerKey },
+      interactionMonitor: { isAnswerClaimable: () => false },
     });
     const res = await app.inject({
       method: 'POST',
       url: '/api/transcripts/window-signal',
-      payload: { windowId: 42, paneId: PANE_ID_WINDOW, action: 'answer', key: '1', openedAt: OPENED_AT },
+      payload: { windowId: 42, paneId: PANE_ID_WINDOW, action: 'answer', key: '1', toolUseId: TOOL_USE_ID, fingerprint: FINGERPRINT },
     });
     expect(res.statusCode).toBe(409);
-    expect(sendSignal).not.toHaveBeenCalled();
+    expect(res.json()).toEqual({ error: 'question_not_current' });
+    expect(sendAnswerKey).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  const answerPayload = { windowId: 42, paneId: PANE_ID_WINDOW, action: 'answer', key: '1', toolUseId: TOOL_USE_ID, fingerprint: FINGERPRINT };
+
+  it('answers a question that has no ID (an older hook) without one: the claim carries none, the screen\'s fingerprint decides', async () => {
+    const claimPendingAnswer = vi.fn(() => ticket());
+    const sendAnswerKey = vi.fn(async () => 'ok' as const);
+    const app = buildApp([buildClaudeSource()], {}, { windowInputService: { sendAnswerKey }, interactionMonitor: { isAnswerClaimable: () => true, getPendingSnapshot: () => snapshot(), claimPendingAnswer } });
+    const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: { windowId: 42, paneId: PANE_ID_WINDOW, action: 'answer', key: '2', fingerprint: FINGERPRINT } });
+    expect(res.statusCode).toBe(200);
+    expect(claimPendingAnswer).toHaveBeenCalledWith(42, { toolUseId: undefined, optionNumber: 2, paneIndex: 0 }, 5);
+    expect(sendAnswerKey).toHaveBeenCalledWith(42, PANE_ID_WINDOW, '2');
+    await app.close();
+  });
+
+  it('checks the screen against the fingerprint the card was shown with and the digit, before it claims anything', async () => {
+    const order: string[] = [];
+    const verifyAnswerScreen = vi.fn(async () => { order.push('verify'); return { kind: 'ok' as const }; });
+    const claimPendingAnswer = vi.fn(() => { order.push('claim'); return ticket(); });
+    const app = buildApp([buildClaudeSource()], {}, { windowInputService: { verifyAnswerScreen }, interactionMonitor: { isAnswerClaimable: () => true, getPendingSnapshot: answerSnapshot, claimPendingAnswer } });
+    await app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: { ...answerPayload, key: '2' } });
+    expect(verifyAnswerScreen).toHaveBeenCalledWith(42, PANE_ID_WINDOW, FINGERPRINT, 2);
+    expect(order).toEqual(['verify', 'claim']);
+    await app.close();
+  });
+
+  it('records that the picker was seen once the screen shows it', async () => {
+    const notePickerSeen = vi.fn(() => true);
+    const app = buildApp([buildClaudeSource()], {}, { interactionMonitor: { isAnswerClaimable: () => true, getPendingSnapshot: answerSnapshot, claimPendingAnswer: () => ticket(), notePickerSeen } });
+    await app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: answerPayload });
+    expect(notePickerSeen).toHaveBeenCalledWith(42, { generation: 5, paneIndex: 0 });
+    await app.close();
+  });
+
+  it('sends nothing and answers 409 question_not_current when another question opened while the screen was checked (the generation no longer matches)', async () => {
+    const claimPendingAnswer = vi.fn(() => ticket());
+    const sendAnswerKey = vi.fn(async () => 'ok' as const);
+    const app = buildApp([buildClaudeSource()], {}, { windowInputService: { sendAnswerKey }, interactionMonitor: { isAnswerClaimable: () => true, getPendingSnapshot: answerSnapshot, claimPendingAnswer, notePickerSeen: () => false } });
+    const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: { windowId: 42, paneId: PANE_ID_WINDOW, action: 'answer', key: '1', fingerprint: FINGERPRINT } });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ error: 'question_not_current' });
+    expect(claimPendingAnswer).not.toHaveBeenCalled();
+    expect(sendAnswerKey).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it('closes the question and sends nothing when the pane no longer shows the picker that it had shown (the agent ended without a Stop)', async () => {
+    const claimPendingAnswer = vi.fn(() => ticket());
+    const closeIfPickerSeen = vi.fn(() => 'closed' as const);
+    const sendAnswerKey = vi.fn(async () => 'ok' as const);
+    const app = buildApp([buildClaudeSource()], {}, {
+      windowInputService: { sendAnswerKey, verifyAnswerScreen: async () => ({ kind: 'not_question_screen' as const }) },
+      interactionMonitor: { isAnswerClaimable: () => true, getPendingSnapshot: answerSnapshot, claimPendingAnswer, closeIfPickerSeen },
+    });
+    const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: answerPayload });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: 'question_screen_gone' });
+    expect(closeIfPickerSeen).toHaveBeenCalledWith(42, { generation: 5, paneIndex: 0 });
+    expect(claimPendingAnswer).not.toHaveBeenCalled();
+    expect(sendAnswerKey).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it('keeps the question and says to try again (503) when the picker has not been seen yet: it may not be drawn yet', async () => {
+    const claimPendingAnswer = vi.fn(() => ticket());
+    const sendAnswerKey = vi.fn(async () => 'ok' as const);
+    const app = buildApp([buildClaudeSource()], {}, {
+      windowInputService: { sendAnswerKey, verifyAnswerScreen: async () => ({ kind: 'not_question_screen' as const }) },
+      interactionMonitor: { isAnswerClaimable: () => true, getPendingSnapshot: answerSnapshot, claimPendingAnswer, closeIfPickerSeen: () => 'not_seen' as const },
+    });
+    const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: answerPayload });
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toEqual({ error: 'question_screen_unreadable' });
+    expect(claimPendingAnswer).not.toHaveBeenCalled();
+    expect(sendAnswerKey).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it('sends nothing, keeps the question and hands back the picker it read (409 question_screen_changed) when the screen is not the picker the card was shown with', async () => {
+    const claimPendingAnswer = vi.fn(() => ticket());
+    const closeIfPickerSeen = vi.fn(() => 'closed' as const);
+    const sendAnswerKey = vi.fn(async () => 'ok' as const);
+    const applyScreenProbe = vi.fn(() => false);
+    const fresh = picker({ question: '別の質問', fingerprint: 'e'.repeat(64) });
+    const app = buildApp([buildClaudeSource()], {}, {
+      windowInputService: { sendAnswerKey, verifyAnswerScreen: async () => ({ kind: 'changed' as const, screen: fresh }) },
+      interactionMonitor: {
+        isAnswerClaimable: () => true,
+        claimPendingAnswer,
+        closeIfPickerSeen,
+        applyScreenProbe,
+        getPendingSnapshot: () => snapshot({ openedAt: 3, toolUseId: TOOL_USE_ID, content: ANSWER_CONTENT, screen: fresh, blocker: null }),
+      },
+    });
+    const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: answerPayload });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({
+      error: 'question_screen_changed',
+      pendingQuestion: { questions: ANSWER_CONTENT.questions, screen: { header: '選択', question: '別の質問', options: fresh.options, fingerprint: 'e'.repeat(64) }, openedAt: 3, toolUseId: TOOL_USE_ID, answerable: true },
+    });
+    // What was read is kept as the picker the monitor shows, so the next poll says the same.
+    expect(applyScreenProbe).toHaveBeenCalledWith(42, 5, { kind: 'shown', screen: fresh });
+    expect(closeIfPickerSeen).not.toHaveBeenCalled();
+    expect(claimPendingAnswer).not.toHaveBeenCalled();
+    expect(sendAnswerKey).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it('refuses a number outside the options of the picker on the screen with 400, sending nothing', async () => {
+    const claimPendingAnswer = vi.fn(() => ticket());
+    const sendAnswerKey = vi.fn(async () => 'ok' as const);
+    const app = buildApp([buildClaudeSource()], {}, {
+      windowInputService: { sendAnswerKey, verifyAnswerScreen: async () => ({ kind: 'option_out_of_range' as const }) },
+      interactionMonitor: { isAnswerClaimable: () => true, getPendingSnapshot: answerSnapshot, claimPendingAnswer },
+    });
+    const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: { ...answerPayload, key: '9' } });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({ error: 'option_out_of_range' });
+    expect(claimPendingAnswer).not.toHaveBeenCalled();
+    expect(sendAnswerKey).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it('keeps the question and sends nothing when the screen cannot be read', async () => {
+    const claimPendingAnswer = vi.fn(() => ticket());
+    const sendAnswerKey = vi.fn(async () => 'ok' as const);
+    const app = buildApp([buildClaudeSource()], {}, {
+      windowInputService: { sendAnswerKey, verifyAnswerScreen: async () => ({ kind: 'screen_unavailable' as const }) },
+      interactionMonitor: { isAnswerClaimable: () => true, getPendingSnapshot: answerSnapshot, claimPendingAnswer },
+    });
+    const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: answerPayload });
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toEqual({ error: 'question_screen_unreadable' });
+    expect(claimPendingAnswer).not.toHaveBeenCalled();
+    expect(sendAnswerKey).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it('puts the question back when the key could not be sent because the window is gone', async () => {
+    const issued = ticket();
+    const app = buildApp([buildClaudeSource()], {}, {
+      windowInputService: { sendAnswerKey: async () => 'window_not_found' as const },
+      interactionMonitor: { isAnswerClaimable: () => true, getPendingSnapshot: answerSnapshot, claimPendingAnswer: () => issued },
+    });
+    const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: answerPayload });
+    expect(res.statusCode).toBe(404);
+    expect(issued.restore).toHaveBeenCalledTimes(1);
+    await app.close();
+  });
+
+  it('puts the question back when sending throws, and does not hide the error', async () => {
+    const issued = ticket();
+    const app = buildApp([buildClaudeSource()], {}, {
+      windowInputService: { sendAnswerKey: async () => { throw new Error('tmux gone'); } },
+      interactionMonitor: { isAnswerClaimable: () => true, getPendingSnapshot: answerSnapshot, claimPendingAnswer: () => issued },
+    });
+    const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: answerPayload });
+    expect(res.statusCode).toBe(500);
+    expect(issued.restore).toHaveBeenCalledTimes(1);
+    await app.close();
+  });
+
+  it('does not put the question back after a successful send', async () => {
+    const issued = ticket();
+    const app = buildApp([buildClaudeSource()], {}, { interactionMonitor: { isAnswerClaimable: () => true, getPendingSnapshot: answerSnapshot, claimPendingAnswer: () => issued } });
+    const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: answerPayload });
+    expect(res.statusCode).toBe(200);
+    expect(issued.restore).not.toHaveBeenCalled();
     await app.close();
   });
 
   it.each([['window_not_found' as const], ['pane_not_found' as const]])(
     'returns 404 without claiming when the send target pane cannot be resolved (%s)',
     async (reason) => {
-      const consumePendingAnswer = vi.fn(() => true);
+      const claimPendingAnswer = vi.fn(() => ticket());
       const sendSignal = vi.fn(async () => 'ok' as const);
       const app = buildApp([buildClaudeSource()], {}, {
         windowInputService: { sendSignal, resolvePaneIndex: async () => reason },
-        interactionMonitor: { consumePendingAnswer },
+        interactionMonitor: { isAnswerClaimable: () => true, getPendingSnapshot: answerSnapshot, claimPendingAnswer },
       });
       const res = await app.inject({
         method: 'POST',
         url: '/api/transcripts/window-signal',
-        payload: { windowId: 42, paneId: PANE_ID_WINDOW, action: 'answer', key: '1', openedAt: OPENED_AT },
+        payload: { windowId: 42, paneId: PANE_ID_WINDOW, action: 'answer', key: '1', toolUseId: TOOL_USE_ID, fingerprint: FINGERPRINT },
       });
       expect(res.statusCode).toBe(404);
-      expect(consumePendingAnswer).not.toHaveBeenCalled();
+      expect(claimPendingAnswer).not.toHaveBeenCalled();
       expect(sendSignal).not.toHaveBeenCalled();
       await app.close();
     },
@@ -1276,18 +1749,18 @@ describe('window routes: pane handle format follows the window mux kind', () => 
 
   it('window-signal answer resolves the misao pane ordinal, consumes the question and sends the digit', async () => {
     const resolvePaneIndex = vi.fn(async () => 2);
-    const sendSignal = vi.fn(async () => 'ok' as const);
-    const consumePendingAnswer = vi.fn(() => true);
+    const sendAnswerKey = vi.fn(async () => 'ok' as const);
+    const claimPendingAnswer = vi.fn(() => ticket());
     const app = buildApp([buildClaudeSource()], {}, {
       windowRepo: { findById: () => misaoWindow as never },
-      windowInputService: { resolvePaneIndex, sendSignal },
-      interactionMonitor: { consumePendingAnswer },
+      windowInputService: { resolvePaneIndex, sendAnswerKey },
+      interactionMonitor: { isAnswerClaimable: () => true, getPendingSnapshot: answerSnapshot, claimPendingAnswer },
     });
-    const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: { windowId: 42, paneId: MISAO_PANE, action: 'answer', key: '2', openedAt: 1000 } });
+    const res = await app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: { windowId: 42, paneId: MISAO_PANE, action: 'answer', key: '2', toolUseId: 'toolu_01ABC', fingerprint: FINGERPRINT } });
     expect(res.statusCode).toBe(200);
     expect(resolvePaneIndex).toHaveBeenCalledWith(42, MISAO_PANE);
-    expect(consumePendingAnswer).toHaveBeenCalledWith(42, { openedAt: 1000, optionNumber: 2, paneIndex: 2 });
-    expect(sendSignal).toHaveBeenCalledWith(42, MISAO_PANE, 'key', '2');
+    expect(claimPendingAnswer).toHaveBeenCalledWith(42, { toolUseId: 'toolu_01ABC', optionNumber: 2, paneIndex: 2 }, 5);
+    expect(sendAnswerKey).toHaveBeenCalledWith(42, MISAO_PANE, '2');
     await app.close();
   });
 
@@ -1345,7 +1818,7 @@ describe('GET /api/transcripts/:agent/:id for a window on another server', () =>
       windowSessionResolver: {} as unknown as WindowSessionResolver,
       windowInputService: {} as unknown as WindowInputService,
       windowRepo: { findById: (id: number) => windows[id] } as unknown as IWindowRepository,
-      interactionMonitor: { isPending: () => false, getOpenedAt: () => undefined, clear: () => {} } as unknown as InteractionMonitor,
+      interactionMonitor: { getPendingSnapshot: () => undefined, clear: () => {} } as unknown as InteractionMonitor,
     });
     return app;
   }

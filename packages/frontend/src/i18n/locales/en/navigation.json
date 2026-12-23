@@ -1,1 +1,28 @@
-{}
+{
+  "globalSearch": {
+    "title": "Search",
+    "close": "Close",
+    "window": "Windows",
+    "task": "Tasks",
+    "project": "Projects",
+    "results": "Results",
+    "error": "Could not load the catalog.",
+    "retry": "Retry",
+    "failed": "Some states may be out of date: cannot reach {{servers}}",
+    "loading": "Loading…",
+    "noResults": "Nothing found for \"{{query}}\"",
+    "empty": "No recent items",
+    "count": "{{count}} results",
+    "sleeping": "Sleeping",
+    "offline": "Offline",
+    "recent": "Recent",
+    "help": "Arrow keys select, Enter opens, Tab filters by kind.",
+    "clearCategory": "Stop filtering by {{kind}}",
+    "showAll": {
+      "window": "Show all windows ({{count}})",
+      "task": "Show all tasks ({{count}})",
+      "project": "Show all projects ({{count}})"
+    },
+    "moreHidden": "{{count}} more. Add a word to narrow the results"
+  }
+}

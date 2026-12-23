@@ -1,23 +1,24 @@
 #!/bin/bash
-# Claude Code PermissionRequest hook — forward an *open* AskUserQuestion, question text and
+# Claude Code PreToolUse hook (matcher `AskUserQuestion`) — forward an *open* AskUserQuestion, question text and
 # all, to AZITO so the chat view can render an answerable question card instead of the bare
 # "waiting for an answer" banner. Sibling script to azito-interaction.sh: same destination
 # profile resolution, same fire-and-forget curl, same POST /api/webhooks/agent-interaction
 # with event "open" — the only difference is that this one can also fill in `content`.
 #
-# Why this event: PermissionRequest fires the instant AskUserQuestion opens its picker (it
-# fires even under bypassPermissions) and its stdin payload carries the complete `tool_input`
-# (`questions: [{question, header, multiSelect, options: [{label, description}]}]`). The
-# Notification hook, by contrast, only reports *that* input is being waited on and only about
-# a minute later. Both signals open the same pending state; InteractionMonitor keeps whichever
-# one carried content, regardless of arrival order.
+# Why this event: PreToolUse fires before the picker opens, under every permission mode (bypassPermissions included),
+# and its stdin payload carries both the complete `tool_input` (`questions: [{question, header, multiSelect, options: [{label,
+# description, preview}]}]`, 1-4 questions) and `tool_use_id`, the call's ID. That ID is the question's identity: the
+# transcript's `tool_use` carries it and the answer's `tool_result` repeats it, which is how the hub knows which question an
+# answer belongs to and when it was answered. PermissionRequest (which this hook used before) has no `tool_use_id`, and the
+# Notification hook, by contrast, only reports *that* input is being waited on, about a minute later, without any ID. A signal
+# without an ID still shows the banner, but the chat cannot answer it.
 #
-# ── This hook MUST NOT influence the permission decision ──
-# A PermissionRequest hook can steer Claude Code's allow/deny by what it prints on stdout.
+# ── This hook MUST NOT influence the tool call ──
+# A PreToolUse hook can steer Claude Code's allow/deny/input by what it prints on stdout.
 # This hook is a pure observer: it writes NOTHING to stdout on any path (the curl runs in the
 # background with stdout redirected to /dev/null; the JSON helper's output is captured into a
-# shell variable, never echoed) and always exits 0. Every non-AskUserQuestion permission
-# request returns immediately, before any work — no output, no delay, no side effects.
+# shell variable, never echoed) and always exits 0. Every tool call that is not an AskUserQuestion
+# returns immediately, before any work — no output, no delay, no side effects.
 set -euo pipefail
 
 # Read stdin once, up front: every exit path below must consume it (a hook that leaves the
@@ -29,9 +30,21 @@ STDIN_JSON="$(cat 2>/dev/null || true)"
 TOOL_NAME="$(grep -o '"tool_name"[[:space:]]*:[[:space:]]*"[^"]*"' <<< "$STDIN_JSON" 2>/dev/null | head -1 | sed -E 's/.*:[[:space:]]*"([^"]*)"/\1/' || true)"
 
 # Everything that is not an AskUserQuestion is none of this hook's business — see the
-# "MUST NOT influence the permission decision" note above.
+# "MUST NOT influence the tool call" note above.
 if [[ "$TOOL_NAME" != "AskUserQuestion" ]]; then
   exit 0
+fi
+
+# When this hook fired (epoch ms of this host's clock), so the hub can tell a signal that happened before another
+# from one that merely arrived after it (hooks post in the background). GNU date has %3N; BSD date prints a literal
+# "3N", so perl is the fallback. With neither, the field is left out and the hub treats the signal as untimed.
+HOOK_AT_MS="$(date +%s%3N 2>/dev/null || true)"
+if [[ ! "$HOOK_AT_MS" =~ ^[0-9]{13,}$ ]]; then
+  HOOK_AT_MS="$(perl -MTime::HiRes -e 'printf "%.0f", Time::HiRes::time() * 1000' 2>/dev/null || true)"
+fi
+TIME_FIELD=""
+if [[ "$HOOK_AT_MS" =~ ^[0-9]{13,}$ ]]; then
+  TIME_FIELD=",\"occurredAtMs\":$HOOK_AT_MS"
 fi
 
 # ── Destination profile resolution (keep in sync with azito-activity.sh) ──
@@ -80,8 +93,8 @@ if [[ -z "${TMUX_PANE:-}" && "${MISAO_PANE_ID:-}" =~ ^p_[0-9A-Z]{26}$ ]]; then
   if [[ "$AZITO_SERVER_NAME" == *'"'* || "$AZITO_SERVER_NAME" == *'\'* ]]; then
     exit 0
   fi
-  PAYLOAD=$(printf '{"serverName":"%s","misaoPaneId":"%s","event":"open"}' \
-    "$AZITO_SERVER_NAME" "$MISAO_PANE_ID")
+  PAYLOAD=$(printf '{"serverName":"%s","misaoPaneId":"%s","event":"open"%s}' \
+    "$AZITO_SERVER_NAME" "$MISAO_PANE_ID" "$TIME_FIELD")
 else
   if [[ -z "${TMUX_PANE:-}" ]] || ! command -v tmux >/dev/null 2>&1; then
     exit 0
@@ -113,25 +126,32 @@ else
     fi
   done
 
-  PAYLOAD=$(printf '{"serverName":"%s","sessionName":"%s","windowIndex":%s,"windowName":"%s","paneIndex":%s,"event":"open","muxPaneRef":"%s"}' \
-    "$AZITO_SERVER_NAME" "$SESSION_NAME" "$WINDOW_INDEX" "$WINDOW_NAME" "$PANE_INDEX" "${TMUX_PANE:-}")
+  PAYLOAD=$(printf '{"serverName":"%s","sessionName":"%s","windowIndex":%s,"windowName":"%s","paneIndex":%s,"event":"open","muxPaneRef":"%s"%s}' \
+    "$AZITO_SERVER_NAME" "$SESSION_NAME" "$WINDOW_INDEX" "$WINDOW_NAME" "$PANE_INDEX" "${TMUX_PANE:-}" "$TIME_FIELD")
 fi
 
-# ── content（任意）──
+# ── content ──
 # 質問文・選択肢は自由文字列（改行・引用符・非 ASCII を含みうる）なので、bash の文字列操作で
-# JSON を組み立てるのは安全に行えない。ここだけは node に委ね、node が無い環境では content
-# なしで送る（＝チャットはバナー表示に退化するが、シグナル自体は失わない）。標準入力経由で
-# 渡すのは、質問文が argv に載って `ps` から読めるのを避けるため。
-CONTENT_JSON=""
+# JSON を組み立てるのは安全に行えない。ここだけは node に委ね、node が出力する 1 つの JSON
+# フィールド（"content":{...} か、送れない理由を示す "contentDropped":"..."。あれば質問の ID "toolUseId" も）を payload へ足す。
+# 内容を黙って捨てることはしない: node が無い（no_node）、tool_input が AskUserQuestion の形でない
+# （invalid_shape）、大きすぎる（too_large）は、いずれも理由つきで送り、ハブが記録してバナーに
+# 理由を出す。1〜4 問・複数選択・多数の選択肢はそのまま送る（形の検証と上限はハブ側 = 境界）。
+# 標準入力経由で渡すのは、質問文が argv に載って `ps` から読めるのを避けるため。
+CONTENT_FIELD='"contentDropped":"no_node"'
 if command -v node >/dev/null 2>&1; then
-  CONTENT_JSON="$(printf '%s' "$STDIN_JSON" | node -e '
+  CONTENT_FIELD="$(printf '%s' "$STDIN_JSON" | node -e '
     let raw = "";
     process.stdin.on("data", (c) => { raw += c; });
     process.stdin.on("end", () => {
+      let id = {};
+      const emit = (fields) => process.stdout.write(JSON.stringify({ ...fields, ...id }).slice(1, -1));
+      const dropped = (reason) => emit({ contentDropped: reason });
       try {
         const payload = JSON.parse(raw);
+        if (typeof payload.tool_use_id === "string" && /^[A-Za-z0-9_.:-]{1,200}$/.test(payload.tool_use_id)) id = { toolUseId: payload.tool_use_id };
         const questions = payload && payload.tool_input && payload.tool_input.questions;
-        if (!Array.isArray(questions) || questions.length === 0) return;
+        if (!Array.isArray(questions) || questions.length === 0) return dropped("invalid_shape");
         const normalized = questions.map((q) => ({
           question: String((q && q.question) || ""),
           header: q && q.header != null ? String(q.header) : undefined,
@@ -139,31 +159,29 @@ if command -v node >/dev/null 2>&1; then
           options: (q && Array.isArray(q.options) ? q.options : []).map((o) => ({
             label: String((o && o.label) || ""),
             description: o && o.description != null ? String(o.description) : undefined,
+            hasPreview: !!(o && o.preview != null && o.preview !== ""),
           })),
         }));
-        process.stdout.write(JSON.stringify({ toolName: String(payload.tool_name), questions: normalized }));
+        emit({ content: { toolName: String(payload.tool_name), questions: normalized } });
       } catch {
-        /* 壊れた/想定外のペイロードは content なしで送る（サーバー側も不正 content を捨てて受理する） */
+        dropped("invalid_shape");
       }
     });
   ' 2>/dev/null || true)"
+  [[ -n "$CONTENT_FIELD" ]] || CONTENT_FIELD='"contentDropped":"invalid_shape"'
 fi
 
-# 32KB 上限ガード: 巨大な質問（長い description 等）でハブ側のボディ上限や余計な転送コストに
-# 当たるくらいなら、content を落としてバナーに退化させる方が確実に届く。
-if [[ -n "$CONTENT_JSON" ]]; then
-  if [[ -z "${TMUX_PANE:-}" ]]; then
-    # misao pane (the only way to get here without $TMUX_PANE; see the identity block above)
-    CANDIDATE=$(printf '{"serverName":"%s","misaoPaneId":"%s","event":"open","content":%s}' \
-      "$AZITO_SERVER_NAME" "$MISAO_PANE_ID" "$CONTENT_JSON")
-  else
-    CANDIDATE=$(printf '{"serverName":"%s","sessionName":"%s","windowIndex":%s,"windowName":"%s","paneIndex":%s,"event":"open","muxPaneRef":"%s","content":%s}' \
-      "$AZITO_SERVER_NAME" "$SESSION_NAME" "$WINDOW_INDEX" "$WINDOW_NAME" "$PANE_INDEX" "${TMUX_PANE:-}" "$CONTENT_JSON")
-  fi
-  if [[ ${#CANDIDATE} -le 32768 ]]; then
-    PAYLOAD="$CANDIDATE"
-  fi
+# 大きさの上限ガード: 巨大な質問で余計な転送コストに当たるくらいなら、content を落として理由
+# （too_large）を送る方が確実に届く。ハブ側にも別に上限がある（interactionContent.ts）。
+# PAYLOAD の末尾の `}` を外してフィールドを足す（misao / tmux のどちらの形でも同じ）。
+PAYLOAD_HEAD="${PAYLOAD%\}}"
+CANDIDATE="${PAYLOAD_HEAD},${CONTENT_FIELD}}"
+if [[ ${#CANDIDATE} -gt 262144 ]]; then
+  # The question's ID is the last field node wrote; keep it, since an answer is tied to it.
+  ID_FIELD="$(grep -oE ',"toolUseId":"[A-Za-z0-9_.:-]{1,200}"$' <<< "$CONTENT_FIELD" 2>/dev/null | head -1 || true)"
+  CANDIDATE="${PAYLOAD_HEAD},\"contentDropped\":\"too_large\"${ID_FIELD}}"
 fi
+PAYLOAD="$CANDIDATE"
 
 # Fire-and-forget in the background so this never blocks Claude's turn.
 #

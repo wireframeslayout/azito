@@ -2,7 +2,7 @@ import { describeUnavailable } from '../RoutingMuxClient';
 import { tmuxErrorReason, tmuxFailureReason } from '../tmuxFailureReason';
 import { misaoFailureReason } from '../misao/misaoFailureReason';
 import { directionBody, nameBody, titleBody, keysBody, paneBody, refBody, workspaceRenameBody } from './actionBodies';
-import { persistRenamedWindowLabel } from '../windowIdentity';
+import { persistRenamedWindowLabel, refuseWindowRename, renamedWindowUpdate } from '../windowIdentity';
 import type { FastifyPluginCallback, FastifyReply } from 'fastify';
 import { resourceCheckBody, type ResourceGuard, type ResourceUnavailable } from '../../servers/resources/ResourceGuard';
 import type { IServerRepository, ServerConfig } from '../../servers/Server';
@@ -840,13 +840,16 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
       const target = decodeURIComponent(request.params.target);
       const windowRow = opts.windowRepo?.findByServerAndTarget(request.params.name, target);
       try {
+        const refusal = windowRow && refuseWindowRename(windowRow, name, (next) => opts.windowRepo!.findByServerAndTarget(request.params.name, next));
+        if (refusal) return reply.status(refusal.status).send({ error: refusal.error });
         const result = await tmux.renameWindow(srv, target, name);
         const err = execResultError(result);
         if (err) return reply.status(err.status).send({ error: err.error });
-        if (!persistRenamedWindowLabel(() => { if (windowRow) opts.windowRepo!.update(windowRow.id, { label: name, labelSource: 'user' }); }, () => notifySessionsChanged(request.params.name), request.log, windowRow?.id)) {
+        if (!persistRenamedWindowLabel(() => { if (windowRow) opts.windowRepo!.update(windowRow.id, renamedWindowUpdate(windowRow, name)); }, () => notifySessionsChanged(request.params.name), request.log, windowRow?.id)) {
           return reply.status(500).send({ error: 'Window renamed, but saving its label failed' });
         }
         notifySessionsChanged(request.params.name);
+        opts.notificationBus?.emit({ type: 'window:renamed', payload: { serverName: request.params.name, target, newName: name, windowId: windowRow?.id, newTarget: windowRow && renamedWindowUpdate(windowRow, name).tmuxTarget } });
         return { ok: true };
       } catch (err: unknown) {
         return replyRouteError(reply, err);
@@ -1008,13 +1011,16 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
       if (!name) return reply.status(400).send({ error: 'New name required' });
       const windowRow = opts.windowRepo?.findByServerAndRef(request.params.name, ref);
       const muxClient = opts.muxDriverRegistry?.resolve(srv) ?? tmux;
+      const refusal = windowRow && refuseWindowRename(windowRow, name, (target) => opts.windowRepo!.findByServerAndTarget(request.params.name, target));
+      if (refusal) return reply.status(refusal.status).send({ error: refusal.error });
       const result = await muxClient.renameWindowByRef(srv, ref, name);
       const err = execResultError(result);
       if (err) return reply.status(err.status).send({ error: err.error });
-      if (!persistRenamedWindowLabel(() => { if (windowRow) opts.windowRepo!.update(windowRow.id, { label: name, labelSource: 'user' }); }, () => notifySessionsChanged(request.params.name), request.log, windowRow?.id)) {
+      if (!persistRenamedWindowLabel(() => { if (windowRow) opts.windowRepo!.update(windowRow.id, renamedWindowUpdate(windowRow, name)); }, () => notifySessionsChanged(request.params.name), request.log, windowRow?.id)) {
         return reply.status(500).send({ error: 'Window renamed, but saving its label failed' });
       }
       notifySessionsChanged(request.params.name);
+      opts.notificationBus?.emit({ type: 'window:renamed', payload: { serverName: request.params.name, target: muxWindowTarget(ref), newName: name, windowId: windowRow?.id, newTarget: windowRow && renamedWindowUpdate(windowRow, name).tmuxTarget } });
       return { ok: true };
     },
   );

@@ -644,7 +644,7 @@ elif command -v node >/dev/null 2>&1; then
     // already exists but differs (e.g. token/URL/server-name changed on a
     // later setup.sh run) — otherwise re-running setup.sh after rotating the
     // token would silently keep serving the stale one.
-    function upsertHook(eventName, scriptMatch, command, label) {
+    function upsertHook(eventName, scriptMatch, command, label, matcher) {
       if (!settings.hooks) settings.hooks = {};
       if (!settings.hooks[eventName]) settings.hooks[eventName] = [];
       const entries = settings.hooks[eventName];
@@ -653,7 +653,9 @@ elif command -v node >/dev/null 2>&1; then
         if (!entry.hooks) continue;
         const hook = entry.hooks.find(h => h.command && h.command.includes(scriptMatch));
         if (hook) {
-          if (hook.command === command) {
+          const matcherDiffers = matcher !== undefined && entry.matcher !== matcher;
+          if (matcherDiffers) entry.matcher = matcher;
+          if (hook.command === command && !matcherDiffers) {
             messages.push('  ' + label + ': OK (設定済み)');
           } else {
             hook.command = command;
@@ -664,9 +666,26 @@ elif command -v node >/dev/null 2>&1; then
         }
       }
 
-      entries.push({ hooks: [{ type: 'command', command }] });
+      entries.push(matcher === undefined ? { hooks: [{ type: 'command', command }] } : { matcher, hooks: [{ type: 'command', command }] });
       changed = true;
       messages.push('  ' + label + ': 追加しました');
+    }
+
+    // Takes a hook this script registered under an event it no longer uses back out (an entry left with no hook goes with it).
+    function removeHook(eventName, scriptMatch, label) {
+      const entries = settings.hooks && settings.hooks[eventName];
+      if (!entries) return;
+      let removed = false;
+      for (const entry of entries) {
+        if (!entry.hooks) continue;
+        const kept = entry.hooks.filter(h => !(h.command && h.command.includes(scriptMatch)));
+        if (kept.length !== entry.hooks.length) { entry.hooks = kept; removed = true; }
+      }
+      if (!removed) return;
+      settings.hooks[eventName] = entries.filter(e => !e.hooks || e.hooks.length > 0);
+      if (settings.hooks[eventName].length === 0) delete settings.hooks[eventName];
+      changed = true;
+      messages.push('  ' + label + ': 取り除きました');
     }
 
     // Issue #29 review (10th pass), Important finding 2: hook upsert is
@@ -698,13 +717,15 @@ elif command -v node >/dev/null 2>&1; then
         messages.push('  未回答検出フック: スキップ (hook スクリプトが見つかりません)');
       }
 
-      // PermissionRequest hook (Issue #338 チャット内回答): AskUserQuestion がピッカーを
-      // 開いた瞬間に発火し、質問文と選択肢そのものを agent-interaction webhook へ送る。
-      // これによりチャットビューがバナーではなく回答可能な質問カードを出せる。
-      // AskUserQuestion 以外の PermissionRequest には一切干渉しない（hook スクリプト冒頭の
-      // 注記を参照 — 許可判断に影響し得る stdout を出さず即 exit 0 する）。
+      // PreToolUse hook (matcher AskUserQuestion; Issue #338 チャット内回答): AskUserQuestion のピッカーが
+      // 開く前に発火し、質問文と選択肢そのもの、そして呼び出しの ID（tool_use_id = 質問の識別子）を
+      // agent-interaction webhook へ送る。これによりチャットビューがバナーではなく回答可能な質問カードを
+      // 出せ、会話ファイルの tool_result との ID 一致で回答済みを判定できる。以前の PermissionRequest 登録は
+      // tool_use_id を持たないため取り除く。AskUserQuestion 以外のツール呼び出しには一切干渉しない
+      // （hook スクリプト冒頭の注記を参照 — ツール呼び出しに影響し得る stdout を出さず即 exit 0 する）。
       if (questionHookExists) {
-        upsertHook('PermissionRequest', questionHookPath, questionCmd, 'PermissionRequest hook (質問内容取得)');
+        upsertHook('PreToolUse', questionHookPath, questionCmd, 'PreToolUse hook (質問内容取得)', 'AskUserQuestion');
+        removeHook('PermissionRequest', questionHookPath, 'PermissionRequest hook (質問内容取得、旧登録)');
       } else {
         messages.push('  質問内容取得フック: スキップ (hook スクリプトが見つかりません)');
       }
@@ -826,8 +847,8 @@ else
     fi
     if [[ -f "$QUESTION_HOOK_SCRIPT" ]]; then
       echo '    ,'
-      echo '    "PermissionRequest": ['
-      echo "      { \"hooks\": [{ \"type\": \"command\", \"command\": \"$QUESTION_CMD\" }] }"
+      echo '    "PreToolUse": ['
+      echo "      { \"matcher\": \"AskUserQuestion\", \"hooks\": [{ \"type\": \"command\", \"command\": \"$QUESTION_CMD\" }] }"
       echo '    ]'
     fi
     if [[ -f "$SESSION_HOOK_SCRIPT" ]]; then

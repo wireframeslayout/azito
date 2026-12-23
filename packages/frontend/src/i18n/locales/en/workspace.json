@@ -1,8 +1,12 @@
 {
+  "navigation": { "taskOpenFailed": "Could not open the task." },
   "tab": {
     "closeDirtyTitle": "Close tab with unsaved changes?",
     "closeDirtyMessage": "\"{{name}}\" has unsaved changes. Closing this tab will discard them.",
-    "closeDirtyConfirm": "Discard and close"
+    "closeDirtyConfirm": "Discard and close",
+    "replaceDirtyTitle": "Replace tabs with unsaved changes?",
+    "replaceDirtyMessage": "Opening the new tab discards the unsaved changes in \"{{name}}\". To keep them, cancel and save or pin the tab.",
+    "replaceDirtyConfirm": "Discard and open"
   },
   "pane": {
     "splitRight": "Split right",
@@ -30,7 +34,10 @@
     "overflowFull": "Active Windows (+{{count}})",
     "done": "Done",
     "planReview": "Plan Review",
-    "noActive": "No active windows"
+    "noActive": "No active windows",
+    "history": "Confirmed {{count}} / {{max}}",
+    "clearHistory": "Clear history",
+    "deleteHistory": "Remove from history"
   },
   "activityPill": {
     "ariaLabel": "Activity status",

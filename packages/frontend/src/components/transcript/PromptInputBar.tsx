@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { apiWithStatus } from '../../api/client';
 import { Icon } from '../ui/Icon';
+import { FilePickButton } from '../ui/FilePickButton';
 import { Spinner } from '../ui/Spinner';
-import { TerminalChatToggle, type WindowViewMode } from '../ui/TerminalChatToggle';
-import { clearDraft, createDebouncedDraftSaver, loadDraft } from './transcriptDrafts';
+import { TerminalChatToggle } from '../ui/TerminalChatToggle';
+import type { WindowViewMode } from '../../lib/windowViewMode';
+import { appendToDraft, clearDraft, createDebouncedDraftSaver, loadDraft, subscribeToDraftAppends } from './transcriptDrafts';
 import { loadHistory, pushHistory } from './inputHistory';
 import { HistoryPopover } from './HistoryPopover';
 import { StyleSwitcher } from './StyleSwitcher';
@@ -12,7 +15,12 @@ import { useTranscriptStyle } from './transcriptStyle';
 import { isErrorResponse } from './transcriptFormat';
 import type { TranscriptErrorResponse } from './transcriptTypes';
 import { CommandPalette, type CommandPaletteStage } from './CommandPalette';
+import { AttachmentStatus } from './AttachmentStatus';
 import { useChatCommands } from './useChatCommands';
+import { useFileDropTarget } from '../../hooks/useFileDropTarget';
+import { useIsMobile } from '../../hooks/useIsMobile';
+import { useWindowAttachments } from '../../hooks/useWindowAttachments';
+import { appendPaths, insertAtSelection } from '../../lib/windowAttachment';
 import { extractCommandQuery, filterChatCommands, expandCommandOutput, textCommandInsertion, type ChatCommand } from './chatCommands';
 
 const TEXTAREA_MIN_HEIGHT = 38;
@@ -77,6 +85,67 @@ export default function PromptInputBar({ readOnlyReason, windowId, paneId, draft
   const [showRestoredHint, setShowRestoredHint] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const draftSaverRef = useRef(createDebouncedDraftSaver(DRAFT_SAVE_DEBOUNCE_MS));
+
+  // ─── ファイル添付: ホストの利用者のホーム（~/.azito/attachments）へ置き、その絶対パスをカーソル位置へ差し込む ───
+  const isMobile = useIsMobile();
+  // 送信中に終わったアップロードのパスは、送信の結果が出るまで取っておく（成功で入力欄ごと消されるのを避ける）。
+  const sendingRef = useRef(false);
+  const queuedPathsRef = useRef<{ draftKey: string; path: string }[]>([]);
+  // アップロードを始めた時点の会話（draftKey）と、いまの会話・マウント状態を比べるための最新値。
+  const currentDraftKeyRef = useRef(draftKey);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    currentDraftKeyRef.current = draftKey;
+  }, [draftKey]);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
+  // 入力欄が作り直された（アンマウントして再マウント）あとに、古い入力欄で始めたアップロードが終わると、パスは appendToDraft で
+  // この会話の下書きへ足される。マウント中のこの入力欄へはその通知で届く（送信中なら結果が出るまで取っておく）。
+  useEffect(() => subscribeToDraftAppends(draftKey, (paths) => {
+    if (sendingRef.current) {
+      for (const path of paths) queuedPathsRef.current.push({ draftKey, path });
+      return;
+    }
+    setText((cur) => appendPaths(cur, paths));
+    setHistoryIndex(-1);
+  }), [draftKey]);
+
+  // この関数はアップロードを始めた描画のもの（draftKey はそのときの会話）。終わるまでに状況が変わっても、そのまま呼ばれる。
+  const insertAttachedPath = (path: string) => {
+    if (!mountedRef.current || currentDraftKeyRef.current !== draftKey) {
+      appendToDraft(draftKey, [path]);
+      return;
+    }
+    if (sendingRef.current) {
+      queuedPathsRef.current.push({ draftKey, path });
+      return;
+    }
+    const el = textareaRef.current;
+    if (!el) {
+      appendToDraft(draftKey, [path]);
+      return;
+    }
+    const inserted = insertAtSelection(el.value, el.selectionStart, el.selectionEnd, path);
+    // 同期で反映する: 続けて届く次のファイルのパスが、更新前の入力値へ差し込まれないようにする。
+    flushSync(() => {
+      setText(inserted.text);
+      setHistoryIndex(-1);
+    });
+    el.focus();
+    el.setSelectionRange(inserted.caret, inserted.caret);
+  };
+  const attachments = useWindowAttachments({ windowId, onStored: insertAttachedPath });
+  // スマホではドロップを無効にする（ボタンと貼り付けのみ）。FileDropZone 側も mobile では何もしない。
+  const dropTarget = useFileDropTarget({ enabled: !isMobile && !readOnlyReason, onFiles: (files) => { void attachments.attach(files); } });
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = Array.from(e.clipboardData.files);
+    if (files.length === 0) return; // テキストの貼り付けは既定の動きのまま
+    e.preventDefault();
+    void attachments.attach(files);
+  };
 
   // ─── 設定駆動コマンドパレット（Issue #338 フェーズC）───
   const availableCommands = useChatCommands(agentType);
@@ -158,6 +227,23 @@ export default function PromptInputBar({ readOnlyReason, windowId, paneId, draft
     el.style.height = Math.min(el.scrollHeight, TEXTAREA_MAX_HEIGHT) + 'px';
   }, [text]);
 
+  // 送信中に届いたパスを、送信の結果が出たところで入力欄へ渡す。成功なら送った文は消えているので空の入力欄へ、失敗なら残っている文の末尾へ。
+  // 送信中に会話が切り替わっていた分は、始めた会話の下書きへ入れる。
+  const releaseQueuedPaths = useCallback((sent: boolean) => {
+    const queued = queuedPathsRef.current.splice(0);
+    if (queued.length === 0) return;
+    const here = queued.filter((q) => q.draftKey === currentDraftKeyRef.current).map((q) => q.path);
+    for (const key of new Set(queued.filter((q) => q.draftKey !== currentDraftKeyRef.current).map((q) => q.draftKey))) {
+      appendToDraft(key, queued.filter((q) => q.draftKey === key).map((q) => q.path));
+    }
+    if (here.length === 0 || !mountedRef.current) {
+      if (here.length > 0) appendToDraft(currentDraftKeyRef.current, here);
+      return;
+    }
+    setText((cur) => appendPaths(sent ? '' : cur, here));
+    setHistoryIndex(-1);
+  }, []);
+
   // value を明示指定できる送信本体（コマンドパレットの option 選択時は textarea の内容ではなく
   // 展開済みの output テキストを直接送るため、text state 経由にしない）。
   const sendText = useCallback(async (value: string) => {
@@ -165,7 +251,9 @@ export default function PromptInputBar({ readOnlyReason, windowId, paneId, draft
     if (!trimmed || sending || readOnlyReason) return;
 
     setSending(true);
+    sendingRef.current = true;
     setSendError(null);
+    let sent = false;
     try {
       const { status, body } = await apiWithStatus<{ ok: true } | TranscriptErrorResponse>(
         '/transcripts/window-input',
@@ -182,13 +270,16 @@ export default function PromptInputBar({ readOnlyReason, windowId, paneId, draft
       setActiveCommand(null);
       setPaletteDismissed(false);
       setHighlightIndex(0);
+      sent = true;
       onSent();
     } catch (err) {
       setSendError(err instanceof Error ? err.message : t('promptBar.sendError'));
     } finally {
+      sendingRef.current = false;
       setSending(false);
+      releaseQueuedPaths(sent);
     }
-  }, [sending, readOnlyReason, windowId, paneId, draftKey, onSent, t]);
+  }, [sending, readOnlyReason, windowId, paneId, draftKey, onSent, releaseQueuedPaths, t]);
 
   const handleSend = useCallback(() => sendText(text), [sendText, text]);
 
@@ -295,7 +386,31 @@ export default function PromptInputBar({ readOnlyReason, windowId, paneId, draft
         // safe-area は下段の MobileStatusBar が一括確保する（Issue #338 T13）
         padding: '8px 16px',
       }}
+      {...dropTarget.handlers}
     >
+      {dropTarget.isDragging && (
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            zIndex: 1,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 'var(--space-2)',
+            background: 'var(--accent-a08)',
+            border: '2px dashed var(--accent)',
+            borderRadius: 'var(--radius-md)',
+            color: 'var(--accent)',
+            fontSize: 'var(--font-xs)',
+            pointerEvents: 'none',
+          }}
+        >
+          <Icon name="attach" size={16} />
+          {t('promptBar.attach.dropHint')}
+        </div>
+      )}
       {/* 設定駆動コマンドパレット（Issue #338 フェーズC）。「/」入力かつ定義済みコマンドに前方一致
           するとき、入力欄上部にポップオーバー表示する（浮遊UIのため --bg-elevated 必須）。 */}
       {!readOnlyReason && paletteStage !== 'closed' && (
@@ -392,6 +507,13 @@ export default function PromptInputBar({ readOnlyReason, windowId, paneId, draft
 
       {readOnlyReason && <div role="note" style={{ color: 'var(--text-dim)', fontSize: 'var(--font-xs)', marginBottom: 'var(--space-1)' }}>{readOnlyReason}</div>}
       <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
+        <FilePickButton
+          label={t('promptBar.attach.label')}
+          onFiles={(files) => { void attachments.attach(files); }}
+          disabledReason={readOnlyReason}
+          busy={attachments.progress.total > 0}
+          size={TEXTAREA_MIN_HEIGHT}
+        />
         <textarea
           ref={textareaRef}
           value={text}
@@ -405,6 +527,7 @@ export default function PromptInputBar({ readOnlyReason, windowId, paneId, draft
             setHighlightIndex(0);
           }}
           onKeyDown={handleKeyDown}
+          onPaste={handlePaste}
           rows={1}
           disabled={sending || !!readOnlyReason}
           placeholder={t('promptBar.placeholder')}
@@ -489,6 +612,8 @@ export default function PromptInputBar({ readOnlyReason, windowId, paneId, draft
           {sending ? <Spinner size={14} color={canSend ? 'var(--bg-solid)' : undefined} /> : <Icon name="arrow-up" size={16} />}
         </button>
       </div>
+
+      <AttachmentStatus progress={attachments.progress} failures={attachments.failures} onDismissFailures={attachments.dismissFailures} />
 
       {sendError && (
         <div role="alert" style={{ marginTop: 6, fontSize: 'var(--font-xs)', color: 'var(--danger)' }}>{sendError}</div>

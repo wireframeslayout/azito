@@ -87,6 +87,29 @@ describe('SupervisorRegistry', () => {
     expect(registry.isBoundConnected('local', 'test:0.1')).toBe(true);
   });
 
+  it('finds the connection of a renamed window under its new name and the one it was started with', async () => {
+    const socket = new MockSocket();
+    registry.register(asSocket(socket), registerMessage({ target: 'test:old' }));
+    registry.recordRename('local', 'test:old', 'test:new');
+    expect(registry.isBoundConnected('local', 'test:new')).toBe(true);
+    expect(registry.isBoundConnected('local', 'test:old')).toBe(true);
+    registry.handleSocketClosed(asSocket(socket));
+    expect(registry.isConnected('local', 'test:new')).toBe(false);
+    // It reconnects under the name it was started with.
+    registry.register(asSocket(new MockSocket()), registerMessage({ target: 'test:old' }));
+    expect(registry.isConnected('local', 'test:new')).toBe(true);
+  });
+
+  it('follows a window renamed again after its supervisor was started anew', () => {
+    const first = new MockSocket();
+    registry.register(asSocket(first), registerMessage({ target: 'test:a' }));
+    registry.recordRename('local', 'test:a', 'test:b');
+    registry.handleSocketClosed(asSocket(first));
+    registry.register(asSocket(new MockSocket()), registerMessage({ target: 'test:b' }));
+    registry.recordRename('local', 'test:b', 'test:c');
+    expect(registry.isBoundConnected('local', 'test:c')).toBe(true);
+  });
+
   it('isBoundConnected is false for a key with no connection at all', () => {
     expect(registry.isBoundConnected('local', 'nope:0')).toBe(false);
   });

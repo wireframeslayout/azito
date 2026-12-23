@@ -93,17 +93,66 @@ export interface ReadSessionResult {
   pendingInteraction?: boolean;
   /**
    * pendingInteraction が true で、かつシグナルが質問内容そのものを伴っていた場合のみ設定
-   * （PermissionRequest hook 由来）。バナーの代わりに回答可能な質問カードを出すための材料。
+   * （PreToolUse hook または会話ファイルからの復元に由来）。バナーの代わりに回答可能な質問カードを出すための材料。
    * 内容なし（Notification hook のみ）のときは undefined のまま＝従来どおりバナーに退化する。
    */
   pendingQuestion?: PendingQuestion;
+  /** pendingInteraction が true で質問内容が無いとき、その理由が分かっていれば設定される（バナーに添える）。 */
+  pendingContentIssue?: PendingContentIssue;
+}
+
+/** サーバー側 interactionContent.ts の DigitKeyBlocker と同じ値。 */
+export type TerminalOnlyReason = 'not_ask_user_question' | 'multiple_questions' | 'multi_select' | 'preview' | 'option_count' | 'pane_unknown' | 'screen_unreadable' | 'cursor_on_free_input';
+
+/** サーバー側 interactionContent.ts の InteractionContentIssue と同じ値。 */
+export type PendingContentIssue = 'too_large' | 'invalid_shape' | 'no_node';
+
+/** 端末の画面から読み取ったピッカーの選択肢。number は画面に描かれた番号（送る数字キーそのもの）。 */
+export interface PendingQuestionScreenOption {
+  number: number;
+  label: string;
+  description: string | null;
+}
+
+/**
+ * 端末の画面から読み取った、いまのピッカー（サーバー側 PickerScreenView）。カードに出して答えさせるのはこちらで、番号は画面のものなので、
+ * 利用者が見ている選択肢と送る番号は必ず一致する。折り返しのつなぎ方の違いは文の見た目にだけ出る。
+ */
+export interface PendingQuestionScreen {
+  /** 見出し（チップの文）。 */
+  header: string;
+  question: string;
+  /** 1..n の選択肢。Claude Code が足す末尾の項目（Type something. / Chat about this）は含まない。 */
+  options: PendingQuestionScreenOption[];
+  /** 読み取ったときの画面の指紋。回答に添え、送る直前の画面が同じと確かめられたときだけ番号が送られる。 */
+  fingerprint: string;
 }
 
 /** オープン中の AskUserQuestion（サーバー側 InteractionMonitor の pending state 由来）。 */
 export interface PendingQuestion {
+  /** ハブが持つ質問の内容（フックの内容）。無いときは空。画面のピッカーを読めないとき・答えられない形のときの表示に使う。 */
   questions: PendingQuestionItem[];
-  /** シグナルを受け取った時刻（epoch ms）。質問が差し替わったことをフロントが検知する鍵に使う。 */
+  /** 端末の画面から読み取ったピッカー。読めていないときは無い。 */
+  screen?: PendingQuestionScreen;
+  /**
+   * チャットから答えられる形か（サーバー側の判定そのもの。回答の受け付けも同じ判定）。画面のピッカーを読めていて、1 問・単一選択の形か、
+   * まとめて答えられる形（`answersAsSet`）のときだけ true。false の質問は内容を表示するだけで、端末での回答へ誘導する。
+   */
+  answerable: boolean;
+  /**
+   * 全部の質問にまとめて答える形か（複数の質問・複数選択）。true のとき、カードには `questions`（フックの内容）を出し、質問ごとの選択をまとめて送る。
+   * サーバーが端末の画面と照らしながらキーを順に送る。無いときは、`screen` の選択肢 1 つを送る。
+   */
+  answersAsSet?: true;
+  /** answerable が false のとき、その理由（サーバー側 DigitKeyBlocker）。端末への案内文を選ぶ。 */
+  terminalOnlyReason?: TerminalOnlyReason;
+  /** ハブが質問を知った時刻（epoch ms）。 */
   openedAt: number;
+  /**
+   * 質問の識別子（Claude Code の AskUserQuestion の tool_use ID）。質問の追跡と、質問が差し替わったことの検知に使い、回答に添える。
+   * どのピッカーに送るかは識別子ではなく画面の指紋が決める。識別子を持たない質問（古いフック）でも、画面を読めていれば答えられる。
+   */
+  toolUseId?: string;
 }
 
 export interface PendingQuestionItem {
@@ -116,6 +165,8 @@ export interface PendingQuestionItem {
 export interface PendingQuestionOption {
   label: string;
   description?: string;
+  /** プレビューつきの選択肢（横並びのピッカー）。プレビュー本文は運ばない。 */
+  hasPreview?: boolean;
 }
 
 /** GET /api/transcripts/:agent/:id?before=<offset> のレスポンス型（上方向ページング）。 */

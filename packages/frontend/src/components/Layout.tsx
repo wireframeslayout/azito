@@ -1,3 +1,6 @@
+import { GlobalSearchProvider } from './search/GlobalSearch';
+import { WorkspaceCatalogProvider } from '../hooks/useWorkspaceCatalog';
+import { CrossProjectNavigationProvider } from '../hooks/useCrossProjectNavigation';
 import { Suspense, lazy } from 'react';
 import { useLocation } from 'react-router-dom';
 import ProjectSidebar from './ProjectSidebar';
@@ -5,7 +8,9 @@ import { WorkspaceTargetsProvider } from '../hooks/useWorkspaceTargets';
 import { AgentActivityProvider } from '../hooks/useAgentActivity';
 import { NotificationCenterProvider } from '../hooks/useNotificationCenter';
 import { ToastProvider } from '../hooks/useToast';
+import { FileUploadProvider } from './files/upload/FileUploadProvider';
 import { ConfirmProvider } from '../hooks/useConfirm';
+import { HotkeyProvider } from '../hooks/useHotkeys';
 import { LeftBehindProvider } from '../hooks/useLeftBehind';
 import { TerminalThemeProvider } from '../hooks/useTerminalTheme';
 import TerminalBackdrop from './TerminalBackdrop';
@@ -31,11 +36,18 @@ export default function Layout() {
   return (
     <TerminalThemeProvider>
     <ToastProvider>
+    {/* Above the panels: an upload goes on when the file panel is closed. */}
+    <FileUploadProvider>
+    {/* ConfirmDialog is rendered by ConfirmProvider and shares the same overlay stack. */}
+    <HotkeyProvider>
     <ConfirmProvider>
     <LeftBehindProvider>
+    <WorkspaceCatalogProvider>
     <WorkspaceTargetsProvider>
+    <CrossProjectNavigationProvider>
       <AgentActivityProvider>
       <NotificationCenterProvider>
+      <GlobalSearchProvider>
       <ServerResourcesProvider servers={servers}>
       <ServerStatusProvider>
       <SystemUpdateProvider>
@@ -101,11 +113,16 @@ export default function Layout() {
       </SystemUpdateProvider>
       </ServerStatusProvider>
       </ServerResourcesProvider>
+      </GlobalSearchProvider>
       </NotificationCenterProvider>
       </AgentActivityProvider>
+    </CrossProjectNavigationProvider>
     </WorkspaceTargetsProvider>
+    </WorkspaceCatalogProvider>
     </LeftBehindProvider>
     </ConfirmProvider>
+    </HotkeyProvider>
+    </FileUploadProvider>
     </ToastProvider>
     </TerminalThemeProvider>
   );

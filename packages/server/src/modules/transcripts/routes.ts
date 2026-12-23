@@ -9,12 +9,17 @@ import type { TranscriptPaneService } from './TranscriptPaneService';
 import type { WindowSessionResolver } from './WindowSessionResolver';
 import type { AnswerKey, WindowInputService } from './WindowInputService';
 import type { IWindowRepository, Window } from '../windows/Window';
-import type { InteractionMonitor, InteractionQuestion } from '../notifications/InteractionMonitor';
-import type { ReadSessionBeforeResult, ReadSessionResult, TranscriptEntry } from './sources/TranscriptSource';
+import type { InteractionMonitor } from '../notifications/InteractionMonitor';
+import { answerSetSchema, toolUseIdSchema, type InteractionContentIssue } from '../notifications/interactionContent';
+import type { ReadSessionBeforeResult, ReadSessionResult } from './sources/TranscriptSource';
 import { getAgentTranscriptProfile, type InterruptKey } from './sources/profiles';
 import { sessionIdSchema, subagentIdSchema } from './sources/agentTranscriptProtocol';
 import { ParentSessionCache } from './ParentSessionCache';
 import { configDirForSession } from './windowConfigDir';
+import { RecoveryThrottle, createScreenWatchThrottle, syncQuestionWithTranscript, watchQuestionScreen, type QuestionSyncDeps } from './questionTranscriptSync';
+import { answerQuestion } from './answerQuestion';
+import { answerQuestionSet } from './answerQuestionSet';
+import { pendingQuestionView, type PendingQuestionView } from './pendingQuestionView';
 
 export interface TranscriptsRouteOptions {
   /** ハブ自身のマシン（local）の会話ログ。windowId の無い読み取り・一覧・旧ルートの対象。 */
@@ -58,6 +63,9 @@ const SUBAGENT_CAPABLE_AGENT_TYPE = 'claude';
  */
 const PARENT_SESSION_TTLS = { linkedMs: 30_000, unlinkedMs: 5000 };
 
+/** 会話を特定できなかった窓について、特定をやり直さない時間（質問の読み取りは 2 秒ごとに来る）。 */
+const UNRESOLVED_RECHECK_MS = 5000;
+
 type SubagentTranscriptSource = TranscriptSource & Required<Pick<TranscriptSource, 'listSubagents' | 'readSubagent'>>;
 
 function findSource(sources: TranscriptSource[], agentType: string): TranscriptSource | undefined {
@@ -100,54 +108,47 @@ function toReadBeforeResponse(result: ReadSessionBeforeResult): ReadSessionBefor
 }
 
 /**
- * `entries` を末尾から走査し、timestamp を持つ最初のエントリの epoch ms を返す。timestamp なしの
- * エントリ（null）や不正な日時文字列は「新着の証拠なし」として無視し、次(=より古い方)を見る —
- * 欠落を新着とみなさない。全件 timestamp なしなら undefined。
- */
-function findLastEntryTimestampMs(entries: TranscriptEntry[]): number | undefined {
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const raw = entries[i].timestamp;
-    if (!raw) continue;
-    const parsed = Date.parse(raw);
-    if (!Number.isNaN(parsed)) return parsed;
-  }
-  return undefined;
-}
-
-/**
  * 単一セッション読み取りの GET ハンドラ本体。offset（差分読み・初回読み）と before（後方ページング）
  * は排他: 同時指定は 400。
  *
  * windowId（任意）が渡された場合のみ `pendingInteraction` を応答に含める（Phase B
  * リアルタイム未回答検出）。
  *
- * clear 判定（Bug 2 修正）: offset 指定の有無に関わらず、応答に含まれる最後の timestamp 付きエントリが
- * pending シグナルの openedAt より新しければ authoritative に clear する — 「トランスクリプトへの
- * 新着到達」が close 条件の一つ（InteractionMonitor のクラスコメント参照）。offset 省略の初回読み込み
- * （全履歴）でも、既に回答済みの古い pending シグナルが残っているケースを拾えるようにするため、offset
- * の有無では判定を分岐しない。
+ * 質問の特定と clear 判定: 質問は Claude Code の tool_use ID で特定する。会話ファイルの末尾（getSessionTailState の
+ * askUserQuestions）にその ID の tool_result があれば回答済みとして閉じ、別の ID の質問が開いていれば古い質問として閉じる。
+ * 読み取りの位置（`nextOffset`）やエントリの時刻（エージェントのホストの時計）は使わない: 位置は表示されない管理用の行でも進み、
+ * 時刻はハブの時計とずれる。ハブが知らない（再起動・合図の取りこぼし）未回答の質問が末尾にあれば、画面にピッカーが残って
+ * いることを確かめたうえで拾い上げる（questionTranscriptSync.ts）。質問を持っている窓は、画面も一定の間隔で確かめる（`watchQuestionScreen`）:
+ * ピッカーが出ていれば「見た」印を立て、見たあとで確かにピッカーでなくなれば（エージェントがシェルに戻ったなど）、答えが送られるのを待たずに閉じる。
  *
  * pendingInteraction 判定（Bug 1 修正）: Notification hook の 'open' シグナルは通常アイドル後にも
- * 発火するノイズを含むため、`InteractionMonitor.isPending()` 単体では「本当に応答待ちか」を判別
- * できない。isPending が true の場合のみ（tailState 読み取りは小さくないコストがあるため無条件には
+ * 発火するノイズを含むため、`InteractionMonitor.getPendingSnapshot()` の有無だけでは「本当に応答待ちか」を判別
+ * できない。pending が存在する場合のみ（tailState 読み取りは小さくないコストがあるため無条件には
  * 読まない）`source.getSessionTailState()` を追加で確認し、'in_progress'（トランスクリプト末尾がまだ
  * 回答を含まない = 本当に質問オープン中）の場合だけ pendingInteraction を true にする。
  *
  * interactionSignal:'none' の早期スキップ（Minor 3 修正）: windowId が渡された場合でも、その
  * ウィンドウの workerType が interactionSignal:'none'（例: codex）なプロファイルに解決される場合は
  * InteractionMonitor への問い合わせ自体を行わない（pendingInteraction は false のまま）。'none' な
- * エージェントは Notification hook 自体を持たず理論上シグナルが存在し得ないため、以降の openedAt
- * 比較・clear・isPending 呼び出しはすべて意味を持たない。ウィンドウが見つからない場合は判定材料が
- * ないため、この早期スキップは行わず既存の isPending 経由の判定（内部で存在チェック済み）に委ねる。
+ * エージェントは Notification hook 自体を持たず理論上シグナルが存在し得ないため、以降の質問の
+ * 照合・clear・取得はすべて意味を持たない。ウィンドウが見つからない場合は判定材料が
+ * ないため、この早期スキップは行わず既存の getPendingSnapshot 経由の判定（内部で存在チェック済み）に委ねる。
  */
+interface ReadSessionDeps extends QuestionSyncDeps {
+  windowRepo: IWindowRepository;
+  recoveryThrottle: RecoveryThrottle;
+  /** 持っている質問の画面を確かめる間隔（窓ごと）。復元の試行と同じ間隔。 */
+  screenWatchThrottle: RecoveryThrottle;
+}
+
 async function handleReadSession(
   source: TranscriptSource,
   sessionId: string,
   query: { offset?: string; before?: string; windowId?: string },
   reply: FastifyReply,
-  interactionMonitor: InteractionMonitor,
-  windowRepo: IWindowRepository,
+  deps: ReadSessionDeps,
 ) {
+  const { interactionMonitor, windowRepo } = deps;
   const { offset: offsetRaw, before: beforeRaw, windowId: windowIdRaw } = query;
   if (offsetRaw !== undefined && beforeRaw !== undefined) {
     return reply.status(400).send({ error: 'Cannot specify both offset and before' });
@@ -178,29 +179,35 @@ async function handleReadSession(
     return { ...result, pendingInteraction: false };
   }
 
-  const openedAt = interactionMonitor.getOpenedAt(windowId);
-  if (openedAt !== undefined) {
-    const lastEntryMs = findLastEntryTimestampMs(result.entries);
-    if (lastEntryMs !== undefined && lastEntryMs > openedAt) {
-      interactionMonitor.clear(windowId);
-    }
-  }
+  // 1 回の取得にまとめる: 以降の判定はこの時点の状態だけを見る（途中で別の質問へ入れ替わっても内容と識別子が食い違わない）。
+  const known = interactionMonitor.getPendingSnapshot(windowId);
+  const wantsRecovery = known?.toolUseId === undefined && deps.recoveryThrottle.tryAcquire(windowId, deps.now());
+  const tailState = known || wantsRecovery ? await source.getSessionTailState(sessionId, known?.toolUseId) : undefined;
+  const synced = tailState && window ? await syncQuestionWithTranscript(deps, window, sessionId, tailState, known, wantsRecovery) : undefined;
+  const pending = synced && window ? await watchQuestionScreen(deps, deps.screenWatchThrottle, window, synced) : synced;
 
   let pendingInteraction = false;
-  let pendingQuestion: { questions: InteractionQuestion[]; openedAt: number } | undefined;
-  if (interactionMonitor.isPending(windowId)) {
-    const tailState = await source.getSessionTailState(sessionId);
+  let pendingQuestion: PendingQuestionView | undefined;
+  let pendingContentIssue: InteractionContentIssue | undefined;
+  if (pending && tailState) {
     pendingInteraction = tailState.state === 'in_progress';
     if (pendingInteraction) {
       // 同じゲート（tailState === 'in_progress'）の内側でのみ質問内容を出す。pendingQuestion は
       // pendingInteraction の「内容付き」版であって、別の判定ではない — バナーが出ない状況で
-      // 回答カードだけが出る余地を作らないため、判定を分岐させず入れ子にする。
-      const content = interactionMonitor.getPendingContent(windowId);
-      const openedAt = interactionMonitor.getOpenedAt(windowId);
-      if (content && openedAt !== undefined) pendingQuestion = { questions: content.questions, openedAt };
+      // 質問カードだけが出る余地を作らないため、判定を分岐させず入れ子にする。
+      pendingQuestion = pendingQuestionView(pending);
+      if (pendingQuestion === undefined) {
+        // 内容が無い理由が分かっていれば（フックが送れなかった・形が不正・大きすぎる）バナーに添える。
+        pendingContentIssue = pending.contentIssue;
+      }
     }
   }
-  return { ...result, pendingInteraction, ...(pendingQuestion === undefined ? {} : { pendingQuestion }) };
+  return {
+    ...result,
+    pendingInteraction,
+    ...(pendingQuestion === undefined ? {} : { pendingQuestion }),
+    ...(pendingContentIssue === undefined ? {} : { pendingContentIssue }),
+  };
 }
 
 /** 窓が見つかる場合、その窓の mux 種別（muxRef 無しは tmux）と handle の形式が一致するか。窓が無ければ判定せず true（404 はサービス側）。 */
@@ -212,6 +219,28 @@ function paneHandleMatchesWindow(windowRepo: IWindowRepository, windowId: number
 const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fastify, opts, done) => {
   const { sources, sourceProvider, serverRepo, transcriptPaneService, windowSessionResolver, windowInputService, windowRepo, interactionMonitor } = opts;
   const parentSessions = new ParentSessionCache(PARENT_SESSION_TTLS);
+  const questionSessions = new ParentSessionCache(PARENT_SESSION_TTLS);
+  /** Windows whose conversation could not be resolved, and until when that is not asked again (the resolution is heavy and the question poll runs every 2 s). */
+  const unresolvedUntil = new Map<number, number>();
+  /** `sessionId` is the conversation the window is in now (the question of a window is judged only by its own conversation's transcript). An unresolved window is not. */
+  async function isWindowSession(window: Window, sessionId: string): Promise<boolean> {
+    let current = questionSessions.get(window);
+    if (current === undefined) {
+      if ((unresolvedUntil.get(window.id) ?? 0) > Date.now()) return false;
+      const resolved = await windowSessionResolver.resolve(window);
+      if (!resolved.resolved) {
+        const now = Date.now();
+        for (const [id, until] of unresolvedUntil) if (until <= now) unresolvedUntil.delete(id);
+        unresolvedUntil.set(window.id, now + UNRESOLVED_RECHECK_MS);
+        return false;
+      }
+      unresolvedUntil.delete(window.id);
+      current = resolved.sessionId;
+      questionSessions.set(window, current);
+    }
+    return current === sessionId;
+  }
+  const readDeps: ReadSessionDeps = { interactionMonitor, windowInputService, windowRepo, recoveryThrottle: new RecoveryThrottle(), screenWatchThrottle: createScreenWatchThrottle(), now: Date.now, warn: (context, message) => fastify.log.warn(context, message), isWindowSession };
 
   /**
    * 読み取りの対象にする会話ログ。windowId が指すウィンドウのサーバーのもの（リモートはエージェント上）。
@@ -358,20 +387,22 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
   //
   // action: 'answer' はチャットからの AskUserQuestion 回答（Issue #338 選択肢タップ）。選択肢の
   // 並び順そのままの数字キー1発でピッカーが確定するため、送出するのは '1'〜'9' の1文字に限る。
-  // 'key' との違いは「送るキーの集合」ではなく前後の責務: 数字キーは「いま開いているその質問」に
-  // 対してしか意味を持たないので、送出前に openedAt（表示していた質問の世代）と送出先ペインを
-  // 添えて InteractionMonitor の pending を消費し、成立しなければ 409 で何も送らない。
+  // 'key' との違いは「送るキーの集合」ではなく前後の責務: 数字キーは「いま画面に出ているそのピッカー」に
+  // 対してしか意味を持たないので、表示していたピッカーの指紋（fingerprint。画面から読んだもの）と、質問の識別子（toolUseId。あれば）、
+  // 送出先ペインを添えて InteractionMonitor の pending を消費し、成立しなければ 409 で何も送らない。
+  // 識別子は質問の追跡（回答済み・閉じる判定）のためのもので、どのピッカーに送るかは指紋が決める。
   //
   // 送出先ペインはクライアント指定の paneId をそのまま信用せず、一度 tmux のペイン index へ解決して
   // から（resolvePaneIndex）シグナル発火元ペインと突合する — 複数ペインのウィンドウでは、
   // クライアントが名指しするペインがピッカーを開いているペインとは限らず、別ペインへ digit が
-  // 飛べばそこで動いているプロンプトへ文字が混入する。世代・ペイン・質問の形の検証はすべて
-  // 消費と同じ1ステップ（consumePendingAnswer）で行い、成立しなかった場合は pending を消さない。
-  // サービス側は「キーを送る」だけの責務に留め、回答としての意味づけはこのルートに閉じる。
-  fastify.post<{ Body: { windowId?: unknown; paneId?: unknown; action?: unknown; key?: unknown; openedAt?: unknown } }>(
+  // 飛べばそこで動いているプロンプトへ文字が混入する。質問の識別子・ペインの検証は
+  // 消費と同じ1ステップ（claimPendingAnswer）で行い、成立しなかった場合は pending を消さない。
+  // 送る直前の画面の確認（指紋の一致）と、その結果の扱いは answerQuestion.ts。
+  // サービス側は「画面を調べる」「キーを送る」だけの責務に留め、回答としての意味づけはルート側に閉じる。
+  fastify.post<{ Body: { windowId?: unknown; paneId?: unknown; action?: unknown; key?: unknown; toolUseId?: unknown; fingerprint?: unknown; answers?: unknown } }>(
     '/api/transcripts/window-signal',
     async (request, reply) => {
-      const { windowId, paneId, action, key, openedAt } = request.body ?? {};
+      const { windowId, paneId, action, key, toolUseId, fingerprint, answers } = request.body ?? {};
 
       if (typeof windowId !== 'number' || !Number.isSafeInteger(windowId) || windowId <= 0) {
         return reply.status(400).send({ error: 'Invalid windowId' });
@@ -380,35 +411,26 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
         return reply.status(400).send({ error: 'Invalid paneId' });
       }
       if (!paneHandleMatchesWindow(windowRepo, windowId, paneId)) return reply.status(400).send({ error: 'Invalid paneId' });
-      if (action !== 'interrupt' && action !== 'key' && action !== 'answer') {
+      if (action !== 'interrupt' && action !== 'key' && action !== 'answer' && action !== 'answer_set') {
         return reply.status(400).send({ error: 'Invalid action' });
       }
 
-      let resolvedKey: InterruptKey | AnswerKey | undefined;
-      if (action === 'key') {
-        if (!isInterruptKey(key)) return reply.status(400).send({ error: 'Invalid key' });
-        resolvedKey = key;
+      if (action === 'answer_set') {
+        const id = toolUseIdSchema.safeParse(toolUseId);
+        if (!id.success) return reply.status(400).send({ error: 'Invalid toolUseId' });
+        const parsed = answerSetSchema.safeParse(answers);
+        if (!parsed.success) return reply.status(400).send({ error: 'Invalid answers' });
+        return answerQuestionSet(reply, { interactionMonitor, windowInputService }, { windowId, paneId, toolUseId: id.data, answers: parsed.data });
       }
       if (action === 'answer') {
         if (!isAnswerKey(key)) return reply.status(400).send({ error: 'Invalid key' });
-        if (typeof openedAt !== 'number' || !Number.isSafeInteger(openedAt) || openedAt <= 0) {
-          return reply.status(400).send({ error: 'Invalid openedAt' });
-        }
-
-        const paneIndex = await windowInputService.resolvePaneIndex(windowId, paneId);
-        if (paneIndex === 'window_not_found') return reply.status(404).send({ error: 'Window not found' });
-        if (paneIndex === 'pane_not_found') return reply.status(404).send({ error: 'Pane not found' });
-
-        const claimed = interactionMonitor.consumePendingAnswer(windowId, {
-          openedAt,
-          optionNumber: Number(key),
-          paneIndex,
-        });
-        if (!claimed) return reply.status(409).send({ error: 'No pending question for this request' });
-        resolvedKey = key;
+        if (toolUseId !== undefined && !toolUseIdSchema.safeParse(toolUseId).success) return reply.status(400).send({ error: 'Invalid toolUseId' });
+        if (typeof fingerprint !== 'string' || !FINGERPRINT_RE.test(fingerprint)) return reply.status(400).send({ error: 'Invalid fingerprint' });
+        return answerQuestion(reply, { interactionMonitor, windowInputService }, { windowId, paneId, fingerprint, key, toolUseId: toolUseId as string | undefined });
       }
+      if (action === 'key' && !isInterruptKey(key)) return reply.status(400).send({ error: 'Invalid key' });
 
-      const result = await windowInputService.sendSignal(windowId, asPaneHandle(paneId), action === 'answer' ? 'key' : action, resolvedKey);
+      const result = await windowInputService.sendSignal(windowId, asPaneHandle(paneId), action, action === 'key' ? (key as InterruptKey) : undefined);
       if (result === 'window_not_found') return reply.status(404).send({ error: 'Window not found' });
       if (result === 'pane_not_found') return reply.status(404).send({ error: 'Pane not found' });
       return { ok: true };
@@ -436,7 +458,7 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
       if (!source) return reply.status(404).send({ error: 'Unknown agent type' });
 
       try {
-        return await handleReadSession(source, request.params.id, request.query, reply, interactionMonitor, windowRepo);
+        return await handleReadSession(source, request.params.id, request.query, reply, readDeps);
       } catch (err) {
         return replyHostReadError(err, reply);
       }
@@ -484,7 +506,7 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
       const source = findSource(sources, PANE_CAPABLE_AGENT_TYPE);
       if (!source) return reply.status(404).send({ error: 'Unknown agent type' });
 
-      return handleReadSession(source, request.params.sessionId, request.query, reply, interactionMonitor, windowRepo);
+      return handleReadSession(source, request.params.sessionId, request.query, reply, readDeps);
     },
   );
 
@@ -527,6 +549,9 @@ async function handleSendInput(
 function isInterruptKey(value: unknown): value is InterruptKey {
   return value === 'Escape' || value === 'C-c';
 }
+
+/** A picker's fingerprint (`pickerReader.ts`): a SHA-256 in hex. */
+const FINGERPRINT_RE = /^[0-9a-f]{64}$/;
 
 /**
  * AskUserQuestion ピッカーの選択肢番号キー（'1'〜'9'）。ピッカーは数字キー1発で該当選択肢を

@@ -6,7 +6,8 @@
     "resources": "Resource Guard",
     "notifications": "Notifications",
     "security": "Security",
-    "system": "System"
+    "system": "System",
+    "keyboard": "Keyboard"
   },
   "auditLog": {
     "description": "The {{count}} most recent security audit events (task token issuance/revocation, denied requests, approvals, supervisor registration, etc.). This is an operational record, not tamper-evident.",
@@ -175,7 +176,12 @@
     "region": "Region",
     "maxFileSize": "Max File Size (MB)",
     "useSsl": "Use SSL",
-    "keepCurrentHint": "Leave empty to keep current value"
+    "keepCurrentHint": "Leave empty to keep current value",
+    "unchangedPlaceholder": "(unchanged)",
+    "save": "Save",
+    "saving": "Saving…",
+    "saved": "Settings saved",
+    "saveFailed": "Could not save the settings"
   },
   "updateOverlay": {
     "ariaLabel": "System update",
@@ -241,5 +247,39 @@
     "emptyActive": "No active windows.",
     "offlineHidden": "Offline windows ({{count}}) are hidden — see them all in Settings → System",
     "supervisorConnected": "connected"
+  },
+  "keyboard": {
+    "search": "Open search",
+    "shiftTwice": "Shift twice",
+    "spaceTwice": "Space twice",
+    "disabled": "Disabled",
+    "interval": "Double-press interval",
+    "intervalDescription": "A shorter interval makes accidental activation less likely.",
+    "seconds": "{{value}} sec",
+    "notice": "Shift twice also works in a terminal or input field. The other shortcuts do not respond while typing in a terminal or input field. Space twice also does not respond while a button or another control has focus.",
+    "storageError": "Could not save the settings.",
+    "intervalOnlyDouble": "Available when Shift twice or Space twice is selected."
+  },
+  "history": {
+    "description": "These settings apply only to this device.",
+    "title": "Window history",
+    "maxCount": "Maximum confirmed entries",
+    "period": "Retention period",
+    "periods": [
+      "30 minutes",
+      "1 hour",
+      "6 hours",
+      "24 hours",
+      "7 days"
+    ]
+  },
+  "fileUpload": {
+    "heading": "Uploads from the file explorer",
+    "maxFileSize": "Largest file (MB)",
+    "hint": "{{min}}–{{max}} MB. The default is 100 MB.",
+    "save": "Save limit",
+    "saved": "Saved",
+    "saveFailed": "Could not save",
+    "loadFailed": "Could not load the limit"
   }
 }

@@ -1,16 +1,18 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
-import type { AgentActivityPayload } from '../types/notification';
-import { stripPaneSuffix, isSameWindowTarget } from '@azito/shared';
-import { parseTerminalTabId, refTabMatchesTarget } from '../lib/terminalRef';
+import type { AgentActivityPayload, WindowRenamedPayload } from '../types/notification';
+import { isSameWindowTarget, stripPaneSuffix } from '@azito/shared';
+import { isWatchedWindow } from '../lib/isWatched';
+import { matchesRename, renameActivity } from '../lib/renameActivity';
+import { DEFAULT_FINISHED_RETENTION, loadFinishedRetention, saveFinishedRetention, type FinishedRetentionSettings } from '../lib/finishedRetentionSettings';
 import { useNotificationChannel } from './useNotificationChannel';
 import { useWorkspaceTargets } from './useWorkspaceTargets';
 import {
   activityKey,
   activityKeyForEntry,
-  FINISHED_TTL_MS,
   pruneFinished,
-  removeFinished,
+  markSeen,
+  removeDeletedFinished,
   upsertFinished,
   mergeFinishedEntry,
   type FinishedEntry,
@@ -18,7 +20,7 @@ import {
 
 // 完了行のキー規約・寿命・リスト操作は lib/finishedWindows.ts に集約してある（純関数としてテスト
 // されている）。ここからの re-export は既存の import 経路（useActiveWindowRows 等）を保つため。
-export { activityKey, activityKeyForEntry, FINISHED_TTL_MS };
+export { activityKey, activityKeyForEntry };
 export type { FinishedEntry };
 
 export interface AgentActivityInfo {
@@ -66,7 +68,7 @@ interface AgentActivityContextValue {
   isRunning: (serverName: string, target: string) => boolean;
   shouldShowActivity: (serverName: string, target: string) => boolean;
   shouldShowTaskActivity: (taskId: number) => boolean;
-  isWatched: (serverName: string, target: string, taskId?: number, windowId?: number) => boolean;
+  isWatched: (serverName: string, target: string, windowId?: number) => boolean;
   windowIndicator: (serverName: string, target: string) => ActivityIndicator;
   /**
    * Raw running/blocked status, with no "currently watched window" suppression and with
@@ -82,6 +84,10 @@ interface AgentActivityContextValue {
    * タスクウィンドウ（`session:win.1`）が引けないため、完了表示の照合は必ずこれを使う。
    */
   findFinished: (serverName: string, target: string, windowId?: number) => FinishedEntry | undefined;
+  retention: FinishedRetentionSettings;
+  setRetention: (settings: FinishedRetentionSettings) => void;
+  markFinishedSeen: (serverName: string, target: string, windowId?: number) => void;
+  clearSeenFinished: () => void;
   dismissFinished: (serverName: string, target: string, windowId?: number) => void;
 }
 
@@ -95,53 +101,52 @@ const AgentActivityContext = createContext<AgentActivityContextValue>({
   activityStatus: () => null,
   finishedEntries: [],
   findFinished: () => undefined,
+  retention: DEFAULT_FINISHED_RETENTION,
+  setRetention: () => {},
+  markFinishedSeen: () => {},
+  clearSeenFinished: () => {},
   dismissFinished: () => {},
 });
 
 export function snapshotToMap(snapshot: AgentActivitySnapshotEntry[]): Map<string, AgentActivityInfo> {
   const map = new Map<string, AgentActivityInfo>();
-  for (const e of snapshot) {
-    if (!e.running) continue;
-    map.set(activityKey(e.serverName, e.target, e.windowId), {
-      serverName: e.serverName,
-      target: e.target,
-      running: true,
-      source: e.source,
-      taskId: e.taskId,
-      windowId: e.windowId,
-      projectId: e.projectId,
-      label: e.label,
-      labelSource: e.labelSource,
-      taskTitle: e.taskTitle,
-      workerType: e.workerType,
-      windowType: e.windowType,
-      paneTitle: e.paneTitle,
-      paneCommand: e.paneCommand,
-      status: e.status ?? 'working',
-      paneName: e.paneName,
-    });
-  }
+  for (const entry of snapshot) applyActivity(map, entry);
   return map;
 }
 
+function applyActivity(map: Map<string, AgentActivityInfo>, payload: AgentActivitySnapshotEntry): void {
+  const key = activityKey(payload.serverName, payload.target, payload.windowId);
+  if (!payload.running) {
+    map.delete(key);
+    return;
+  }
+  map.set(key, {
+    serverName: payload.serverName,
+    target: payload.target,
+    running: true,
+    source: payload.source,
+    taskId: payload.taskId,
+    windowId: payload.windowId,
+    projectId: payload.projectId,
+    label: payload.label,
+    labelSource: payload.labelSource,
+    taskTitle: payload.taskTitle,
+    workerType: payload.workerType,
+    windowType: payload.windowType,
+    paneTitle: payload.paneTitle,
+    paneCommand: payload.paneCommand,
+    status: payload.status ?? 'working',
+    paneName: payload.paneName,
+  });
+}
+
+/** One event applied to a copy of `entries`, with the entry it replaced (used to keep a finished row's title). */
 export function transitionActivityEntries(
   entries: Map<string, AgentActivityInfo>, payload: AgentActivityPayload,
 ): { entries: Map<string, AgentActivityInfo>; previous?: AgentActivityInfo } {
-  const key = activityKey(payload.serverName, payload.target, payload.windowId);
-  const previous = entries.get(key);
+  const previous = entries.get(activityKey(payload.serverName, payload.target, payload.windowId));
   const next = new Map(entries);
-  if (payload.running) {
-    next.set(key, {
-      serverName: payload.serverName, target: payload.target, running: true, source: payload.source,
-      taskId: payload.taskId, windowId: payload.windowId, projectId: payload.projectId,
-      label: payload.label, labelSource: payload.labelSource, taskTitle: payload.taskTitle,
-      workerType: payload.workerType, windowType: payload.windowType,
-      paneTitle: payload.paneTitle, paneCommand: payload.paneCommand,
-      status: payload.status ?? 'working', paneName: payload.paneName,
-    });
-  } else {
-    next.delete(key);
-  }
+  applyActivity(next, payload);
   return { entries: next, previous };
 }
 
@@ -170,7 +175,7 @@ const FINISHED_STORAGE_KEY = 'active-windows-finished';
 /** TTL の定期掃除間隔（タブを開きっぱなしでも完了行が寿命を超えて残らないようにする）。 */
 const FINISHED_PRUNE_INTERVAL_MS = 5 * 60 * 1000;
 
-function loadFinishedEntries(): FinishedEntry[] {
+function loadFinishedEntries(settings: FinishedRetentionSettings): FinishedEntry[] {
   try {
     const raw = localStorage.getItem(FINISHED_STORAGE_KEY);
     if (!raw) return [];
@@ -180,9 +185,10 @@ function loadFinishedEntries(): FinishedEntry[] {
       typeof e === 'object' && e !== null &&
       typeof (e as FinishedEntry).serverName === 'string' &&
       typeof (e as FinishedEntry).target === 'string' &&
-      typeof (e as FinishedEntry).finishedAt === 'number',
+      typeof (e as FinishedEntry).finishedAt === 'number' && Number.isFinite((e as FinishedEntry).finishedAt) &&
+      ((e as FinishedEntry).seenAt == null || (typeof (e as FinishedEntry).seenAt === 'number' && Number.isFinite((e as FinishedEntry).seenAt))),
     );
-    return pruneFinished(valid, Date.now());
+    return pruneFinished(valid, Date.now(), settings);
   } catch {
     return [];
   }
@@ -205,40 +211,117 @@ export function AgentActivityProvider({ children }: { children: React.ReactNode 
   const entriesRef = useRef(entries);
   const { activeTabId, focusedTarget } = useWorkspaceTargets();
   const browserFocused = useBrowserFocused();
-  const [finished, setFinished] = useState<FinishedEntry[]>(loadFinishedEntries);
+  const [retention, setRetentionState] = useState(loadFinishedRetention);
+  const [finished, setFinished] = useState<FinishedEntry[]>(() => loadFinishedEntries(retention));
+  const setRetention = useCallback((settings: FinishedRetentionSettings) => {
+    setRetentionState(settings);
+    saveFinishedRetention(settings);
+    setFinished((cur) => pruneFinished(cur, Date.now(), settings));
+  }, []);
 
   // WS ハンドラは ref 経由で最新の isWatched を読む（ハンドラ自体は購読時に固定されるため）。
-  const isWatchedRef = useRef<(serverName: string, target: string, taskId: number | undefined) => boolean>(() => false);
+  const isWatchedRef = useRef<(serverName: string, target: string, windowId?: number) => boolean>(() => false);
+
+  const snapshotGeneration = useRef(0);
+  const pendingEvents = useRef<AgentActivityPayload[] | null>(null);
+  const pendingRenames = useRef<Array<{ event: WindowRenamedPayload; after: number }> | null>(null);
+
+  const activeRenames = useRef<WindowRenamedPayload[]>([]);
+  const applyRenames = <T extends { serverName: string; target: string; windowId?: number; label?: string; labelSource?: 'auto' | 'user' }>(entry: T): T =>
+    activeRenames.current.reduce((current, event) => renameActivity(current, event), entry);
+  const rememberRename = (event: WindowRenamedPayload, current: Map<string, AgentActivityInfo>) => {
+    if (![...current.values()].some((entry) => matchesRename(entry, event))) return;
+    activeRenames.current = activeRenames.current.filter((old) => old.serverName !== event.serverName || !isSameWindowTarget(old.target, event.target));
+    activeRenames.current.push(event);
+  };
+
+  const pruneActiveRenames = (current: Map<string, AgentActivityInfo>) => {
+    activeRenames.current = activeRenames.current.filter((event) => [...current.values()].some((entry) => matchesRename(entry, event)));
+  };
 
   const fetchSnapshot = () => {
+    const generation = ++snapshotGeneration.current;
+    pendingEvents.current = [];
+    pendingRenames.current = [];
     api<AgentActivitySnapshotEntry[]>('/agent-activity')
       .then((snapshot) => {
+        if (generation !== snapshotGeneration.current) return;
         const next = snapshotToMap(snapshot);
+        for (const [key, entry] of next) next.set(key, applyRenames(entry));
+        const buffered = pendingEvents.current ?? [];
+        const renames = pendingRenames.current ?? [];
+        for (let i = 0; i <= buffered.length; i++) {
+          for (const { event } of renames.filter((rename) => rename.after === i)) {
+            rememberRename(event, next);
+            for (const [key, entry] of next) next.set(key, renameActivity(entry, event));
+          }
+          if (i === buffered.length) break;
+          applyActivity(next, applyRenames(buffered[i]));
+          // As in the live path: a stopped window's rename must not reach a new window at the same target.
+          if (!buffered[i].running) pruneActiveRenames(next);
+        }
+        pruneActiveRenames(next);
+        pendingEvents.current = null;
+        pendingRenames.current = null;
         entriesRef.current = next;
         setEntries(next);
       })
-      .catch(() => { /* WS events will still keep state converging */ });
+      .catch(() => {
+        if (generation !== snapshotGeneration.current) return;
+        pendingEvents.current = null;
+        pendingRenames.current = null;
+      });
   };
 
   useEffect(() => {
     fetchSnapshot();
+    return () => {
+      snapshotGeneration.current++;
+      pendingEvents.current = null;
+      pendingRenames.current = null;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useNotificationChannel({
-    onAgentActivity: (payload: AgentActivityPayload) => {
-      const key = activityKey(payload.serverName, payload.target, payload.windowId);
+    onWindowRenamed: (event) => {
+      if (event.windowId != null) {
+        // A registered window shows its row's title; only the target it is found by changes.
+        const { windowId, newTarget } = event;
+        if (newTarget === undefined) return;
+        setFinished((cur) => cur.some((entry) => entry.windowId === windowId) ? cur.map((entry) => entry.windowId === windowId ? { ...entry, target: newTarget } : entry) : cur);
+        fetchSnapshot();
+        return;
+      }
+      pendingRenames.current?.push({ event, after: pendingEvents.current?.length ?? 0 });
+      rememberRename(event, entriesRef.current);
+      const current = entriesRef.current;
+      const changed = [...current].map(([key, entry]) => [key, renameActivity(entry, event)] as const);
+      if (changed.some(([key, entry]) => current.get(key) !== entry)) {
+        const next = new Map(changed);
+        entriesRef.current = next;
+        setEntries(next);
+      }
+      setFinished((cur) => {
+        const next = cur.map((entry) => renameActivity(entry, event));
+        return next.some((entry, i) => entry !== cur[i]) ? next : cur;
+      });
+    },
+    onAgentActivity: (rawPayload: AgentActivityPayload) => {
+      const payload = applyRenames(rawPayload);
+      pendingEvents.current?.push(payload);
       const { entries: next, previous } = transitionActivityEntries(entriesRef.current, payload);
       entriesRef.current = next;
       setEntries(next);
       if (payload.running) return;
+      pruneActiveRenames(next);
 
       if (payload.reason === 'deleted') {
-        setFinished((cur) => removeFinished(cur, key));
+        setFinished((cur) => removeDeletedFinished(cur, payload));
         return;
       }
       if (payload.reason !== 'completed') return;
-      if (isWatchedRef.current(payload.serverName, payload.target, payload.taskId)) return;
+      const seenAt = isWatchedRef.current(payload.serverName, payload.target, payload.windowId) ? Date.now() : undefined;
       setFinished((cur) => upsertFinished(cur, mergeFinishedEntry({
         serverName: payload.serverName,
         target: payload.target,
@@ -253,29 +336,15 @@ export function AgentActivityProvider({ children }: { children: React.ReactNode 
         taskId: payload.taskId,
         projectId: payload.projectId,
         finishedAt: Date.now(),
+        seenAt,
         paneName: payload.paneName,
       }, previous)));
     },
     onConnected: fetchSnapshot,
   });
 
-  const isWatched = useCallback((serverName: string, target: string, _taskId: number | undefined, windowId?: number): boolean => {
-    if (!browserFocused) return false;
-    if (activeTabId) {
-      const parsed = parseTerminalTabId(activeTabId);
-      if (parsed) {
-        if (windowId != null && parsed.kind === 'windowId' && parsed.windowId === windowId) return true;
-        if (parsed.kind === 'legacy' && isSameWindowTarget(parsed.target, target)) return true;
-        if (parsed.kind === 'ref') {
-          if (refTabMatchesTarget(parsed.ref, target)) return true;
-        }
-      }
-    }
-    if (focusedTarget) {
-      if (windowId != null && focusedTarget === `wid:${windowId}`) return true;
-      if (focusedTarget === activityKey(serverName, target)) return true;
-    }
-    return false;
+  const isWatched = useCallback((serverName: string, target: string, windowId?: number): boolean => {
+    return isWatchedWindow(browserFocused, activeTabId, focusedTarget, serverName, target, windowId);
   }, [browserFocused, activeTabId, focusedTarget]);
   isWatchedRef.current = isWatched;
 
@@ -287,23 +356,29 @@ export function AgentActivityProvider({ children }: { children: React.ReactNode 
   // TTL の定期適用。読み込み時（loadFinishedEntries）と保存時（下の effect）にも同じ規則が効く。
   useEffect(() => {
     const timer = setInterval(() => {
-      setFinished((cur) => pruneFinished(cur, Date.now()));
+      setFinished((cur) => pruneFinished(cur, Date.now(), retention));
     }, FINISHED_PRUNE_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, []);
+  }, [retention]);
 
   useEffect(() => {
-    const watchedFinished = finished.filter((e) => isWatched(e.serverName, e.target, e.taskId, e.windowId));
-    if (watchedFinished.length > 0) {
-      const watchedKeys = new Set(watchedFinished.map(activityKeyForEntry));
-      setFinished((cur) => cur.filter((e) => !watchedKeys.has(activityKeyForEntry(e))));
-    }
-  }, [finished, isWatched]);
+    setFinished((cur) => {
+      const now = Date.now();
+      return pruneFinished(markSeen(cur, now, (e) => isWatched(e.serverName, e.target, e.windowId)), now, retention);
+    });
+  }, [finished, isWatched, retention]);
 
   useEffect(() => {
-    saveFinishedEntries(pruneFinished(finished, Date.now()));
-  }, [finished]);
+    const pruned = pruneFinished(finished, Date.now(), retention);
+    saveFinishedEntries(pruned);
+    if (pruned !== finished) setFinished(pruned);
+  }, [finished, retention]);
 
+  const markFinishedSeen = useCallback((serverName: string, target: string, windowId?: number) => {
+    const key = activityKey(serverName, target, windowId);
+    setFinished((cur) => pruneFinished(markSeen(cur, Date.now(), (e) => activityKeyForEntry(e) === key), Date.now(), retention));
+  }, [retention]);
+  const clearSeenFinished = useCallback(() => setFinished((cur) => cur.filter((e) => e.seenAt == null)), []);
   const dismissFinished = useCallback((serverName: string, target: string, windowId?: number) => {
     const key = activityKey(serverName, target, windowId);
     setFinished((cur) => cur.filter((e) => activityKeyForEntry(e) !== key));
@@ -327,7 +402,9 @@ export function AgentActivityProvider({ children }: { children: React.ReactNode 
       return finished.find((e) => e.windowId === windowId);
     }
     const normalized = stripPaneSuffix(target);
-    return finished.find((e) => e.serverName === serverName && stripPaneSuffix(e.target) === normalized);
+    const matches = finished.filter((e) => e.serverName === serverName && stripPaneSuffix(e.target) === normalized);
+    // A confirmed row of the same window (kept from before it was registered) must not hide a newer unread one.
+    return matches.find((e) => e.seenAt == null) ?? matches.sort((a, b) => b.finishedAt - a.finishedAt)[0];
   }, [finished]);
 
   const isRunning = (serverName: string, target: string): boolean =>
@@ -341,23 +418,24 @@ export function AgentActivityProvider({ children }: { children: React.ReactNode 
   const shouldShowActivity = (serverName: string, target: string): boolean => {
     const info = findEntry(serverName, target);
     if (!info?.running) return false;
-    return !isWatched(serverName, target, info.taskId);
+    return !isWatched(serverName, target, info.windowId);
   };
 
   const shouldShowTaskActivity = (taskId: number): boolean => {
     for (const info of entries.values()) {
       if (!info.running || info.taskId !== taskId) continue;
-      if (!isWatched(info.serverName, info.target, info.taskId)) return true;
+      if (!isWatched(info.serverName, info.target, info.windowId)) return true;
     }
     return false;
   };
 
   const windowIndicator = useCallback((serverName: string, target: string): ActivityIndicator => {
     const info = findEntry(serverName, target);
-    if (info?.running && !isWatched(serverName, target, info.taskId)) {
+    if (info?.running && !isWatched(serverName, target, info.windowId)) {
       return info.status;
     }
-    if (findFinished(serverName, target)) {
+    const finishedEntry = findFinished(serverName, target);
+    if (finishedEntry && finishedEntry.seenAt == null) {
       return 'finished';
     }
     return null;
@@ -376,6 +454,7 @@ export function AgentActivityProvider({ children }: { children: React.ReactNode 
         finishedEntries: finished,
         findFinished,
         dismissFinished,
+        retention, setRetention, markFinishedSeen, clearSeenFinished,
       }}
     >
       {children}

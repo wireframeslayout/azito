@@ -6,6 +6,10 @@ import { isLaunchdHub } from '../modules/servers/launchdHub';
 // main.ts; grouped into per-module factory functions for readability.
 
 import { execFileSync } from 'child_process';
+import { hkdfSync } from 'node:crypto';
+import { getDistributionInfo } from '../shared/distributionInfo';
+import { resolveStorageOnboarding } from '../modules/files/storageOnboarding';
+import { StorageStatusService } from '../modules/files/storage/StorageStatusService';
 import { EventEmitter } from 'events';
 import type { HostEnv } from '../shared/os/hostEnv';
 import { TaskTempFiles } from '../shared/os/taskTempFiles';
@@ -78,6 +82,8 @@ import { SqliteExecutionLogRepository } from '../modules/tasks/SqliteExecutionLo
 import { SqliteProjectServerRepository } from '../modules/projects/SqliteProjectServerRepository';
 import { SqliteProjectSecretRepository } from '../modules/projects/SqliteProjectSecretRepository';
 import { SqliteStorageSettingsRepository } from '../modules/files/SqliteStorageSettingsRepository';
+import { SqliteUploadStagingRepository } from '../modules/files/upload/SqliteUploadStagingRepository';
+import { SqliteFileUploadSettingsRepository } from '../modules/files/upload/SqliteFileUploadSettingsRepository';
 import { SqlitePushSubscriptionRepository } from '../modules/notifications/SqlitePushSubscriptionRepository';
 import { SqliteAgentWatchRepository } from '../modules/notifications/SqliteAgentWatchRepository';
 import { SqliteWindowRepository } from '../modules/windows/SqliteWindowRepository';
@@ -192,6 +198,8 @@ export interface Repositories {
   projectServerRepo: SqliteProjectServerRepository;
   projectSecretRepo: SqliteProjectSecretRepository;
   storageSettingsRepo: SqliteStorageSettingsRepository;
+  uploadSettingsRepo: SqliteFileUploadSettingsRepository;
+  uploadStagingRepo: SqliteUploadStagingRepository;
   pushSubRepo: SqlitePushSubscriptionRepository;
   agentTurnRepo: SqliteAgentTurnRepository;
   agentWatchRepo: SqliteAgentWatchRepository;
@@ -244,7 +252,9 @@ export interface SystemUpdateModule {
 }
 
 export interface Wiring extends SharedInfra, Repositories, PushNotificationModule, ApplicationServices, SystemUpdateModule {
+  storageStatusService: StorageStatusService;
   uiToken: string;
+  mediaSigningKey: Buffer;
   webhookToken: string;
   agentBundler: AgentBundler;
   agentUpdater: AgentUpdater;
@@ -379,6 +389,8 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
   const projectServerRepo = new SqliteProjectServerRepository(db);
   const projectSecretRepo = new SqliteProjectSecretRepository(db);
   const storageSettingsRepo = new SqliteStorageSettingsRepository(db);
+  const uploadSettingsRepo = new SqliteFileUploadSettingsRepository(db);
+  const uploadStagingRepo = new SqliteUploadStagingRepository(db);
   const pushSubRepo = new SqlitePushSubscriptionRepository(db);
   const agentTurnRepo = new SqliteAgentTurnRepository(db);
   const agentWatchRepo = new SqliteAgentWatchRepository(db);
@@ -400,6 +412,8 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
     projectServerRepo,
     projectSecretRepo,
     storageSettingsRepo,
+    uploadSettingsRepo,
+    uploadStagingRepo,
     pushSubRepo,
     agentTurnRepo,
     agentWatchRepo,
@@ -689,6 +703,7 @@ function buildAgentActivityMonitor(
   processProbe: WindowActivityStatusService,
   paneHandleResolver: PaneHandleResolver,
   muxDriverRegistry: MuxDriverRegistry,
+  interactionMonitor: InteractionMonitor,
 ): AgentActivityMonitor {
   return new AgentActivityMonitor(
     executeTaskUseCase,
@@ -713,6 +728,9 @@ function buildAgentActivityMonitor(
       console.log(`[session-update] window=${windowId} ${(from ?? 'null').slice(0, 8)}→${to.slice(0, 8)} event=${event} server=${serverName} target=${target}`);
     },
     repos.taskRepo,
+    // An agent that dies without a Stop hook leaves its question open; the pane falling back to a shell is what closes it
+    // (a question that opened after that look was taken is a newer one and stays).
+    (windowId, observedAt) => { interactionMonitor.clearUnlessSignaledSince(windowId, observedAt); },
   );
 }
 
@@ -773,6 +791,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   // '' = no prefix. Resolved once here and handed to everything that names the harness folder (install, prompt azitoctl path).
   const harnessPrefix = resolveHarnessPrefix(process.env.AZITO_HARNESS_PREFIX);
   const infra = buildSharedInfra(agentBundler, publicUrl, localUrl, dataPaths, uiToken, webhookToken, scopedAuthEnabled, harnessPrefix, misaoRuntime, hostEnv, secretFileGuard, hubHost, resolveWindowsAgentOptions(process.env), (name) => repos.serverRepo.findByName(name), db, fingerprintStore, repos.auditLogService);
+  const storageStatusService = new StorageStatusService(repos.storageSettingsRepo, infra.storageClient, resolveStorageOnboarding(getDistributionInfo()));
   const pushNotification = buildPushNotificationModule(repos.pushSubRepo);
   const agentHostRecorder = new AgentHostRecorder(repos.serverRepo, infra.transportFactory, Date.now, console);
   const agentUpdater = buildAgentUpdater(agentBundler, infra, repos, agentHostRecorder);
@@ -798,14 +817,16 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const resourceGuard = new ResourceGuard(infra.transportFactory, repos.resourceGuardSettingsRepo);
   const executeTaskUseCase = buildExecuteTaskUseCase(infra, repos, appServices, resourceGuard, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, dataPaths, hubGitSupport, hubGitIdentity, harnessPrefix);
   const paneHandleResolver = new PaneHandleResolver(infra.muxDriverRegistry, repos.windowRepo, repos.serverRepo);
-  const agentActivityMonitor = buildAgentActivityMonitor(infra, repos, executeTaskUseCase, appServices.sessionCaptureService, appServices.windowActivityStatusService, paneHandleResolver, infra.muxDriverRegistry);
+  const interactionMonitor = new InteractionMonitor(repos.windowRepo, paneHandleResolver);
+  const agentActivityMonitor = buildAgentActivityMonitor(infra, repos, executeTaskUseCase, appServices.sessionCaptureService, appServices.windowActivityStatusService, paneHandleResolver, infra.muxDriverRegistry, interactionMonitor);
   executeTaskUseCase.setActivitySource(agentActivityMonitor);
-  const interactionMonitor = new InteractionMonitor(repos.windowRepo, Date.now, paneHandleResolver);
   const systemUpdateModule = buildSystemUpdateModule(dataPaths, repos, infra.misao, hostEnv, secretFileGuard, launchedByTaskScheduler);
 
   return {
     uiToken,
+    mediaSigningKey: Buffer.from(hkdfSync('sha256', uiToken, 'azito', 'media-url', 32)),
     webhookToken,
+    storageStatusService,
     agentBundler,
     ...infra,
     ...repos,

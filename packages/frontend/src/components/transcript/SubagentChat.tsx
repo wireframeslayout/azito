@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { apiWithStatus } from '../../api/client';
 import { useNotificationChannel } from '../../hooks/useNotificationChannel';
 import { Button } from '../ui';
-import type { WindowViewMode } from '../ui/TerminalChatToggle';
+import type { WindowViewMode } from '../../lib/windowViewMode';
 import ConversationView from './ConversationView';
 import { hostUnavailableReason, type HostUnavailableReason } from './hostUnavailable';
 

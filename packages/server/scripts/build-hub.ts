@@ -5,6 +5,7 @@ import * as path from 'path';
 import { fileURLToPath } from 'url';
 import esbuild from 'esbuild';
 import { hostTar, listArchive } from './archive';
+import { readDistributionInfo } from '../src/shared/distributionInfo';
 import { stageNodeWin32 } from './nodeAssets';
 import { assertAgentBundleComplete } from '../src/modules/servers/agent-deploy/agentBundleCheck';
 import { MISAO_RELEASE, misaoExecutableName, misaoReleaseFileName, stageMisao, type MisaoManifest, type MisaoReleaseFile } from './misaoAssets';
@@ -24,6 +25,7 @@ interface Args {
   arch: 'x64' | 'arm64';
   repo: string;
   nodeVersion: string;
+  distribution?: string;
 }
 
 function parseArgs(): Args {
@@ -37,6 +39,7 @@ function parseArgs(): Args {
       case '--arch': args.arch = argv[++i] as Args['arch']; break;
       case '--repo': args.repo = argv[++i]; break;
       case '--node-version': args.nodeVersion = argv[++i]; break;
+      case '--distribution': args.distribution = argv[++i]; if (!args.distribution) throw new Error('--distribution requires a path'); break;
     }
   }
 
@@ -57,6 +60,7 @@ function parseArgs(): Args {
     arch: args.arch,
     repo: args.repo || process.env.AZITO_RELEASE_REPO || DEFAULT_REPO,
     nodeVersion: args.nodeVersion || DEFAULT_NODE_VERSION,
+    distribution: args.distribution,
   };
 }
 
@@ -234,6 +238,8 @@ function assertStageContents(platform: Args['platform']): void {
     'version.txt',
     ...(isWin32 ? ['node.exe', 'run.ps1', 'node_modules/better-sqlite3/build/Release/better_sqlite3.node'] : UNIX_ONLY_FILES),
     'public/index.html',
+    'THIRD-PARTY-LICENSES.txt',
+    'NOTICE',
     'harness/chat-commands.json',
     // The Windows route of the harness install (setup.mjs, the Node hook and the modules setup.mjs imports).
     'harness/setup.mjs',
@@ -323,6 +329,7 @@ function assertNoDataDir(archive: string): void {
 
 async function main(): Promise<void> {
   const args = parseArgs();
+  if (args.distribution) readDistributionInfo(args.distribution);
   const commit = getGitSha();
   console.log(`[build-hub] Building hub bundle v${args.version} (${args.platform}-${args.arch}, commit: ${commit})`);
 
@@ -377,6 +384,9 @@ async function main(): Promise<void> {
   const publicDir = path.join(REPO_ROOT, 'public');
   if (fs.existsSync(publicDir)) {
     copyDir(publicDir, path.join(STAGE, 'public'));
+  }
+  for (const name of ['THIRD-PARTY-LICENSES.txt', 'NOTICE']) {
+    fs.copyFileSync(path.join(REPO_ROOT, name), path.join(STAGE, name));
   }
 
   // 5. Stage harness/
@@ -463,6 +473,7 @@ async function main(): Promise<void> {
   }
 
   // 10. Content hash (before writing version metadata)
+  if (args.distribution) fs.copyFileSync(args.distribution, path.join(STAGE, 'distribution.json'));
   const bundleHash = hashDirContents(STAGE);
 
   // 11. Write release.json

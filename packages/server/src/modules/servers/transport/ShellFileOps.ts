@@ -5,8 +5,10 @@ import { shellQuote as sq } from '../../../shared/shellQuote';
 import { stripTerminalArtifacts } from '../../../shared/utils/stripTerminalArtifacts';
 import {
   FileOpsError,
+  type CommitUploadOptions,
   type ContentSearchOptions,
   type ContentSearchResult,
+  type CreateOptions,
   type DirEntry,
   type EntryKind,
   type FileContent,
@@ -187,12 +189,14 @@ export class ShellFileOps implements IFileOps {
     }
   }
 
-  async create(path: string, kind: 'file' | 'directory', options: { recursive?: boolean } = {}): Promise<{ created: boolean }> {
+  async create(path: string, kind: 'file' | 'directory', options: CreateOptions = {}): Promise<{ created: boolean }> {
     const q = sq(this.checked(path));
     const state = (await this.out(`if [ -d ${q} ]; then echo dir; elif [ -e ${q} ]; then echo other; else echo none; fi`)).trim();
     if (state === 'dir' && kind === 'directory' && options.recursive) return { created: false };
     if (state !== 'none') throw new FileOpsError('ALREADY_EXISTS', `Already exists: ${path}`);
-    await this.transport.exec(kind === 'directory' ? `mkdir ${options.recursive ? '-p ' : ''}${q}` : `set -C; : > ${q}`);
+    const command = kind === 'directory' ? `mkdir ${options.recursive ? '-p ' : ''}${q}` : `set -C; : > ${q}`;
+    // A subshell, so the umask is the creation's own: what is made is owner-only from the first moment.
+    await this.transport.exec(options.ownerOnly ? `(umask 077; ${command})` : command);
     if ((await this.out(`test -e ${q} && echo ok || echo ng`)).trim() !== 'ok') throw new FileOpsError('FAILED', 'Create failed');
     return { created: true };
   }
@@ -287,6 +291,19 @@ export class ShellFileOps implements IFileOps {
     throw new FileOpsError('FAILED', 'agent_outdated: the built-in content search needs an agent that supports /api/fileops (update the agent)');
   }
 
+  /** Not offered: an upload in pieces needs `/api/fileops` (the agent update that brings it records the host too). No second route. */
+  async writeUploadChunk(_staging: string, _offset: number, _data: Buffer, _options?: { ownerOnly?: boolean }): Promise<void> {
+    throw uploadUnsupported();
+  }
+
+  async commitUpload(_staging: string, _target: string, _options: CommitUploadOptions): Promise<{ mtimeMs: number; size: number }> {
+    throw uploadUnsupported();
+  }
+
+  async hashFile(_path: string, _size?: number): Promise<string> {
+    throw uploadUnsupported();
+  }
+
   /**
    * POSIX-portable (BSD/macOS `readlink` has no `-f`): follows up to 20 links with `readlink`, then resolves the directory part
    * with `cd -- … && pwd -P`. A leading `~` is the home directory: quoting the path whole would keep the shell from expanding it,
@@ -318,6 +335,10 @@ export class ShellFileOps implements IFileOps {
     if (!resolved) throw new FileOpsError('NOT_FOUND', `realpath failed for '${path}'`);
     return resolved;
   }
+}
+
+function uploadUnsupported(): FileOpsError {
+  return new FileOpsError('UNSUPPORTED', 'agent_outdated: uploading needs an agent that supports /api/fileops (update the agent)');
 }
 
 /** Whether `files` is the shell implementation, i.e. the agent behind it predates `/api/fileops` (a route fixed before the call). */

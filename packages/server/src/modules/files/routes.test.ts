@@ -4,7 +4,7 @@ import { createHash } from 'crypto';
 import Fastify from 'fastify';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import path from 'path';
-import { sanitizeFileName, fileBrowseRoutes } from './routes';
+import { fileBrowseRoutes } from './routes';
 import { isGitDirectoryName } from '../git/gitPath';
 import storageRoutes from './routes';
 import { isHostPathContained } from '../../shared/os/hostPath';
@@ -19,50 +19,6 @@ import type { IProjectRepository } from '../projects/Project';
 import type { IProjectServerRepository } from '../projects/ProjectServer';
 import type { IStorageSettingsRepository } from './SqliteStorageSettingsRepository';
 import type { MinioStorageClient } from './storage/MinioStorageClient';
-
-describe('sanitizeFileName', () => {
-  it('preserves Japanese filename', () => {
-    expect(sanitizeFileName('日本語の画像.png')).toBe('日本語の画像.png');
-  });
-
-  it('preserves ASCII filename', () => {
-    expect(sanitizeFileName('image.png')).toBe('image.png');
-  });
-
-  it('replaces forward slash with underscore', () => {
-    expect(sanitizeFileName('a/b.txt')).toBe('a_b.txt');
-  });
-
-  it('replaces backslash with underscore', () => {
-    expect(sanitizeFileName('a\\b.txt')).toBe('a_b.txt');
-  });
-
-  it('removes control characters', () => {
-    expect(sanitizeFileName('file\x00name.txt')).toBe('filename.txt');
-  });
-
-  it('removes leading dots', () => {
-    expect(sanitizeFileName('.hidden')).toBe('hidden');
-  });
-
-  it('returns file fallback for empty string', () => {
-    expect(sanitizeFileName('')).toBe('file');
-  });
-
-  it('returns file fallback for whitespace only', () => {
-    expect(sanitizeFileName('   ')).toBe('file');
-  });
-
-  it('preserves emoji', () => {
-    expect(sanitizeFileName('\u{1F389}test.txt')).toBe('\u{1F389}test.txt');
-  });
-
-  it('normalizes decomposed dakuten to NFC', () => {
-    const decomposed = 'が.txt';
-    const composed = 'が.txt';
-    expect(sanitizeFileName(decomposed)).toBe(composed);
-  });
-});
 
 describe('file CRUD route guards', () => {
   it('rejects .git basename', () => {
@@ -194,6 +150,20 @@ describe('PUT /api/servers/:name/files/content — baseMtime/baseHash enforcemen
   const validHash = () => createHash('sha256').update('original\n', 'utf-8').digest('hex');
   const currentMtime = () => fs.statSync(filePath).mtimeMs;
 
+  it('GET content reports why a file cannot be edited as text with a code', async () => {
+    const cases: Array<[string, Buffer, string]> = [
+      ['nul.txt', Buffer.from([0x61, 0x00]), 'binary'],
+      ['latin1.txt', Buffer.from([0x63, 0xe9]), 'invalid_utf8'],
+      ['big.txt', Buffer.alloc(500 * 1024 + 1, 0x61), 'too_large'],
+    ];
+    for (const [name, bytes, code] of cases) {
+      fs.writeFileSync(path.join(tmpDir, name), bytes);
+      const res = await app.inject({ method: 'GET', url: `/api/servers/test-local/files/content?path=${encodeURIComponent(path.join(tmpDir, name))}` });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toMatchObject({ code });
+    }
+  });
+
   it('rejects with 400 when baseMtime and baseHash are both omitted (no force)', async () => {
     const res = await app.inject({
       method: 'PUT',
@@ -252,6 +222,13 @@ describe('PUT /api/servers/:name/files/content — baseMtime/baseHash enforcemen
     expect(res.statusCode).toBe(200);
     expect(fs.readFileSync(filePath, 'utf-8')).toBe('forced\n');
   });
+
+  it('writes a multi-megabyte base64 binary through the file route', async () => {
+    const content = Buffer.alloc(4 * 1024 * 1024, 0xa5);
+    const res = await app.inject({ method: 'PUT', url: '/api/servers/test-local/files/binary', payload: { path: filePath, content: content.toString('base64'), projectId: 1, force: true } });
+    expect(res.statusCode).toBe(200);
+    expect(fs.readFileSync(filePath).equals(content)).toBe(true);
+  }, 30000);
 });
 
 describe('storage /raw and /url routes — presigned URL usage', () => {
@@ -289,6 +266,7 @@ describe('storage /raw and /url routes — presigned URL usage', () => {
       projectRepo: projectRepo as IProjectRepository,
       storageSettingsRepo: storageSettingsRepo as IStorageSettingsRepository,
       storageClient: mockStorageClient as unknown as MinioStorageClient,
+      storageStatusService: { getStatus: vi.fn() } as unknown as import('./storage/StorageStatusService').StorageStatusService,
     });
     await app.ready();
   });
@@ -326,7 +304,7 @@ describe('storage /raw and /url routes — presigned URL usage', () => {
 
     const res = await app.inject({ method: 'GET', url: '/api/projects/1/storage/denied.png/raw' });
     expect(res.statusCode).toBe(502);
-    expect(res.json()).toEqual({ error: 'Storage access denied' });
+    expect(res.json()).toEqual({ error: 'Storage access denied', code: 'auth' });
   });
 
   it('/url returns a presigned URL', async () => {
@@ -343,7 +321,7 @@ describe('storage /raw and /url routes — presigned URL usage', () => {
 
     const res = await app.inject({ method: 'GET', url: '/api/projects/1/storage/img.png/url' });
     expect(res.statusCode).toBe(502);
-    expect(res.json()).toEqual({ error: 'signing failed' });
+    expect(res.json()).toEqual({ error: 'signing failed', code: 'unknown' });
   });
 
   it('/raw returns 502 when presigning fails', async () => {
@@ -351,7 +329,7 @@ describe('storage /raw and /url routes — presigned URL usage', () => {
 
     const res = await app.inject({ method: 'GET', url: '/api/projects/1/storage/img.png/raw' });
     expect(res.statusCode).toBe(502);
-    expect(res.json()).toEqual({ error: 'signing failed' });
+    expect(res.json()).toEqual({ error: 'signing failed', code: 'unknown' });
   });
 });
 

@@ -99,7 +99,8 @@ A section that stays docked at the bottom of the sidebar, listing windows an age
 
 - Running rows show a neon shimmer (a pink -> purple -> blue gradient sheen) and a braille spinner.
 - Blocked rows (waiting for approval) show an orange ripple animation and an "Approval Required" label.
-- After an agent finishes, the entry stays in the list as an "unacknowledged completion" (green checkmark + elapsed time) until you view it.
+- After an agent finishes, the entry stays in the list as an "unacknowledged completion" (green checkmark + elapsed time). Opening the row or viewing its window confirms it: it then stays below, in grey, as history. History rows can be removed one by one or all at once.
+- Settings → Notifications sets how many confirmed rows are kept (0–50, default 10) and for how long (30 minutes to 7 days, default 1 hour), per device. With 0, a confirmed row disappears at once. Unacknowledged completions do not count toward that number and only expire with the period. Badges count running windows and unacknowledged completions only.
 - Rows belonging to a task open that terminal inside the task detail tab when tapped (rows with no task open a plain terminal tab instead).
 - Tapping a row also moves the workspace focus to the project the window belongs to.
 - Watched-state is tracked per pane: only panes actually being displayed count as watched, so blocked/finished states of hidden windows in multi-window tasks show up correctly.
@@ -115,6 +116,25 @@ A section that stays docked at the bottom of the sidebar, listing windows an age
 - **Right-click** a tab to open a context menu (close, close others, close all).
 - Tabs are persisted in localStorage per project, so they survive page reloads.
 - **Activity indicator** -- Tabs with an active agent show a neon comet (pink -> purple -> blue gradient) animation and a braille spinner along their bottom edge (falls back to a static indicator when `prefers-reduced-motion` is set).
+
+## Attaching Files in Chat
+
+The chat input bar can hand files to the agent (Claude Code / Codex). The file is saved in the **home folder of the user that runs AZITO on the server that hosts the window**, under `.azito/attachments/w<window id>/` (on Windows `%USERPROFILE%\.azito\attachments\w<window id>\`), and its absolute path is inserted at the caret of the input. The agent reads that path. No storage (MinIO / S3) setup is needed, and it works for windows that belong to no project. The file is never placed in a working directory, so it does not show up as a git change. The folder is created usable by its owner only (0700 on POSIX); a folder that is a link, is open to other users, or really lies outside the attachments folder (`~/.azito/attachments`) is not written to and is reported with its reason. A folder that could not be made (a file with the same name, no permission, ...) is reported the same way. The answer's `problem` is `link`, `not_directory`, `missing`, `open_permissions`, `outside`, `permission_denied` or `cannot_create`, and the screen gives a text and a remedy for each. **Neither the answer nor the screen carries an absolute path of the host or a raw exception text** (they go to the server's log only). **An agent whose home is on a Windows drive under WSL (such as `/mnt/c`) cannot use `chmod` on a mount without the metadata option and so always looks open to other users; it is refused with `open_permissions` every time.** Refusing is correct and is not relaxed; put the home on the Linux file system (`/home/...`; a folder there is fixed with `chmod 700 ~/.azito/attachments`). An agent too old to report its home folder is refused with a request to update it.
+
+There are three ways in:
+
+- **Attach button** -- the paperclip button to the left of the input. The file picker accepts several files.
+- **Paste** -- paste into the input while the clipboard holds files (a screenshot, for example). Pasting text works as usual.
+- **Drag and drop** -- drop files on the input bar (desktop only).
+
+When several files are given, their paths are inserted one by one, separated by spaces. While uploading, "Uploading 1 / 3" is shown below the input. A file that fails is listed with its name and the reason; the files that succeeded are inserted as usual. Sending is still possible during an upload, but the path of an unfinished attachment is not part of the message being sent. The path of an attachment that finishes during the send goes into the emptied input when the send succeeds, and after the text that stays when it fails. One that finishes after the input bar was left or the conversation was switched goes into the draft of the conversation the upload was started in.
+
+- **Limit** -- 25 MiB per file. A larger file is refused with an error that names the limit. An empty file cannot be attached.
+- **Retention** -- the next time a file is attached to the same window, files in that window's folder that are named like a stored attachment (`<time>_<random>_<name>`) and are older than 7 days are deleted. Age is measured by the server's own clock, and files with other names are left alone. Deleting a window does not remove its folder by itself.
+- **Phones** -- dropping is not available; use the attach button or paste.
+- **When unavailable** -- in a read-only input (a subagent's conversation, for example) the button is disabled and the tooltip says why.
+
+> Dropping files on a window's tab area (upload to storage and copy the URL) is a separate feature; see the [Storage Guide](storage.md#drag-and-drop).
 
 ## Theme and Appearance
 
@@ -164,10 +184,41 @@ AZITO is optimized for mobile browsers with the following features:
 - **Kanban multi-line titles** -- Task titles on the kanban board wrap to 2 lines instead of truncating to a single line.
 - **PWA support** -- Use "Add to Home Screen" in the browser to use AZITO as a native-like app (HTTPS required).
 
+## Global Search
+
+One palette finds and opens windows, tasks and projects across all projects.
+
+### Opening it
+
+- Key: **Shift twice** by default (tap Shift alone, twice). It also works while a terminal, an input field or the chat has focus; capitals and Shift+click do not trigger it. The other choices do not respond while you are typing there. Space twice also does not open it while a button (or a tab, checkbox, menu item and other controls that Space operates) has focus, which includes right after clicking a button with the mouse; click an empty area first. Ctrl+K and Ctrl+R still work there.
+- Desktop: the "Search" button in the status bar at the bottom of the screen.
+- Phone: "Search" at the top of the workspace's ≡ menu.
+
+### What you can find
+
+| Kind | Matched against |
+|---|---|
+| Window | Display name, `W-123` (also `w123` or the bare number), server name, project name, the linked task's title and `#number` |
+| Task | Title, `#number`, project name, status, source reference |
+| Project | Name |
+
+Items whose own number or name (or the start of the name) is what you typed come first, ahead of the usual order of kinds; a bare number lists the task with that number, then the window. Words separated by spaces must all match. Case and full-width / half-width forms are ignored. With an empty query the palette lists running windows, recently opened tasks and recent projects.
+
+Opening a result from another project switches to that project's workspace first. If the sessions of a server cannot be read, the palette says so at the bottom and offers a retry. Each result is one line with its name and project; a state is shown only when somebody has to act (approval or input needed). Point at a row to see its number, server and other states.
+
+### Keys inside the palette
+
+`Tab` / `Shift+Tab` filters by kind (shown in the field; `Backspace` or its button removes it), `↑` `↓` selects, `Enter` opens, `Esc` closes. Closing returns focus to where it was.
+
+### Changing the key
+
+In Settings → Keyboard choose **Shift twice / Space twice / Ctrl+K / Ctrl+R / Disabled** (on macOS ⌘ works in place of Ctrl). With Shift twice or Space twice you can also set the double-press interval (0.2 / 0.3 / 0.5 s). The setting is stored per browser. With Shift twice, Ctrl+K or Ctrl+R the same key also closes the palette.
+
 ## Keyboard Shortcuts
 
 | Shortcut | Action |
 |---|---|
+| `Shift` `Shift` (configurable) | Open Global Search |
 | `Ctrl+B` | Toggle sidebar visibility |
 
 ## Sidebar Resize

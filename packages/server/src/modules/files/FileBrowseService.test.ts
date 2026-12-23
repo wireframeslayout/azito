@@ -109,13 +109,18 @@ describe('FileBrowseService on a real directory', () => {
       });
     });
 
-    it('hashes the bytes of the file, so the hash a save sends back is the one the host computes (even for bytes that are not valid UTF-8)', async () => {
+    it('rejects invalid UTF-8 without replacing bytes', async () => {
       const file = path.join(tmpDir, 'latin1.txt');
-      const bytes = Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]);
-      fs.writeFileSync(file, bytes);
-      const read = await svc.getFileContent(localSrv, file);
-      expect('hash' in read && read.hash).toBe(sha256(bytes));
-      await expect(svc.writeFileContent(localSrv, file, 'replaced', ('mtime' in read ? read.mtime : 0), ('hash' in read ? read.hash : ''))).resolves.toBeTruthy();
+      fs.writeFileSync(file, Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]));
+      await expect(svc.getFileContent(localSrv, file)).rejects.toThrow('File is not valid UTF-8');
+    });
+
+    it('preserves the UTF-8 BOM and accepts an empty file', async () => {
+      const file = path.join(tmpDir, 'bom.txt');
+      fs.writeFileSync(file, Buffer.from([0xef, 0xbb, 0xbf, 0x61]));
+      expect(await svc.getFileContent(localSrv, file)).toMatchObject({ content: '\ufeffa' });
+      fs.writeFileSync(file, '');
+      expect(await svc.getFileContent(localSrv, file)).toMatchObject({ content: '' });
     });
 
     it('returns an image and a PDF as base64', async () => {
@@ -164,6 +169,12 @@ describe('FileBrowseService on a real directory', () => {
   });
 
   describe('writeFileContent', () => {
+    it('rejects NUL content before modifying a file', async () => {
+      const filePath = path.join(tmpDir, 'nul-save.txt');
+      fs.writeFileSync(filePath, 'original');
+      await expect(svc.writeFileContent(localSrv, filePath, 'bad\0text')).rejects.toThrow('File contains NUL bytes');
+      expect(fs.readFileSync(filePath, 'utf8')).toBe('original');
+    });
     it('writes file and returns mtime and the hash of the new content', async () => {
       const filePath = path.join(tmpDir, 'test.txt');
       fs.writeFileSync(filePath, 'original');
@@ -391,7 +402,7 @@ describe('FileBrowseService with a host whose operations refuse', () => {
   /** File operations that all fail the same way: what the service makes of each refusal is what is under test. */
   function refusing(error: FileOpsError): IFileOps {
     const fail = async (): Promise<never> => { throw error; };
-    return { platform: 'linux', list: fail, stat: fail, read: fail, write: fail, create: fail, remove: fail, unlink: fail, rename: fail, replaceDirectory: fail, walk: fail, searchContent: fail, realpath: fail };
+    return { platform: 'linux', list: fail, stat: fail, read: fail, write: fail, create: fail, remove: fail, unlink: fail, rename: fail, replaceDirectory: fail, walk: fail, searchContent: fail, realpath: fail, writeUploadChunk: fail, commitUpload: fail, hashFile: fail };
   }
   const srv = { type: 'agent', name: 'a' } as unknown as ServerConfig;
 
@@ -440,6 +451,9 @@ describe('FileBrowseService on a host with Windows path rules', () => {
       replaceDirectory: async () => undefined,
       walk: async () => ({ entries: [], truncated: false }),
       searchContent: async () => ({ hits: [], truncated: false, timedOut: false }),
+      writeUploadChunk: async () => { throw new Error('unused'); },
+      commitUpload: async () => { throw new Error('unused'); },
+      hashFile: async () => { throw new Error('unused'); },
       realpath: async (p) => p,
     };
     return { ops, seen };

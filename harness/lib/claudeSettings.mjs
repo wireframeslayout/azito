@@ -1,17 +1,17 @@
 // ~/.claude/settings.json: the azt-mcp MCP server and the AZITO hooks (Stop / UserPromptSubmit / Notification /
-// PermissionRequest / SessionStart). The same entries as setup.sh writes, with the Node hook instead of the bash scripts.
+// PreToolUse / SessionStart). The same entries as setup.sh writes, with the Node hook instead of the bash scripts.
 import fs from 'node:fs';
 import path from 'node:path';
 
 export const MCP_ENTRY_KEY = 'azt-mcp';
 
-/** The hooks, as [Claude Code event, hook kind, hook event (activity only), label]. */
+/** The hooks, as [Claude Code event, hook kind, hook event (activity only), label, matcher (when the event is filtered by tool name)]. */
 const HOOKS = [
   ['Stop', 'notify', '', 'Stop hook (通知)'],
   ['UserPromptSubmit', 'activity', 'start', 'UserPromptSubmit hook (稼働検出開始)'],
   ['Stop', 'activity', 'stop', 'Stop hook (稼働検出終了)'],
   ['Notification', 'interaction', '', 'Notification hook (未回答検出)'],
-  ['PermissionRequest', 'question', '', 'PermissionRequest hook (質問内容取得)'],
+  ['PreToolUse', 'question', '', 'PreToolUse hook (質問内容取得)', 'AskUserQuestion'],
   ['SessionStart', 'session', '', 'SessionStart hook (セッション更新)'],
   ['SubagentStart', 'subagent', '', 'SubagentStart hook'],
   ['SubagentStop', 'subagent', '', 'SubagentStop hook'],
@@ -82,24 +82,48 @@ function upsertMcp(settings, { mcpServerPath, azitoUrl, uiToken }, messages) {
 }
 
 /** One entry per (kind, event, prefix): a second hub's prefix adds its own entry, a re-run with new values replaces the path. */
-function upsertHook(settings, eventName, kind, event, prefix, command, label, messages) {
+function upsertHook(settings, eventName, kind, event, prefix, command, label, matcher, messages) {
   if (!settings.hooks) settings.hooks = {};
   if (!settings.hooks[eventName]) settings.hooks[eventName] = [];
   for (const entry of settings.hooks[eventName]) {
     for (const hook of entry.hooks ?? []) {
       const d = describeHookCommand(hook.command);
       if (!d || d.kind !== kind || d.event !== event || d.prefix !== prefix) continue;
-      if (hook.command === command) {
+      const matcherDiffers = matcher !== undefined && entry.matcher !== matcher;
+      if (hook.command === command && !matcherDiffers) {
         messages.push(`  ${label}: OK (設定済み)`);
         return false;
       }
       hook.command = command;
+      if (matcherDiffers) entry.matcher = matcher;
       messages.push(`  ${label}: 更新しました`);
       return true;
     }
   }
-  settings.hooks[eventName].push({ hooks: [{ type: 'command', command }] });
+  settings.hooks[eventName].push(matcher === undefined ? { hooks: [{ type: 'command', command }] } : { matcher, hooks: [{ type: 'command', command }] });
   messages.push(`  ${label}: 追加しました`);
+  return true;
+}
+
+/** Takes the hook of (kind, prefix) back out of an event it is no longer registered for (an entry left with no hook goes with it). */
+function removeHook(settings, eventName, kind, prefix, label, messages) {
+  const entries = settings.hooks?.[eventName];
+  if (!entries) return false;
+  let removed = false;
+  for (const entry of entries) {
+    const kept = (entry.hooks ?? []).filter((hook) => {
+      const d = describeHookCommand(hook.command);
+      return !(d && d.kind === kind && d.prefix === prefix);
+    });
+    if (kept.length !== (entry.hooks ?? []).length) {
+      entry.hooks = kept;
+      removed = true;
+    }
+  }
+  if (!removed) return false;
+  settings.hooks[eventName] = entries.filter((entry) => (entry.hooks ?? []).length > 0);
+  if (settings.hooks[eventName].length === 0) delete settings.hooks[eventName];
+  messages.push(`  ${label}: 取り除きました`);
   return true;
 }
 
@@ -121,9 +145,11 @@ export function mergeClaudeSettings({ settingsPath, hookScript, mcpServerPath, a
     messages.push('  azt-mcp: スキップ (MCP サーバーが見つかりません)');
   }
   if (fs.existsSync(hookScript)) {
-    for (const [eventName, kind, event, label] of HOOKS) {
-      changed = upsertHook(settings, eventName, kind, event, prefix, hookCommand(hookScript, kind, event, prefix), label, messages) || changed;
+    for (const [eventName, kind, event, label, matcher] of HOOKS) {
+      changed = upsertHook(settings, eventName, kind, event, prefix, hookCommand(hookScript, kind, event, prefix), label, matcher, messages) || changed;
     }
+    // The question hook used to be registered for PermissionRequest, whose input has no tool_use_id.
+    changed = removeHook(settings, 'PermissionRequest', 'question', prefix, 'PermissionRequest hook (質問内容取得、旧登録)', messages) || changed;
   } else {
     messages.push('  hooks: スキップ (hook スクリプトが見つかりません)');
   }

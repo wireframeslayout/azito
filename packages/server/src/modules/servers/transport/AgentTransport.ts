@@ -43,6 +43,14 @@ const TRANSCRIPT_TIMEOUT_MS = 10_000;
 const MISAO_UPLOAD_TIMEOUT_MS = 120_000;
 /** One file operation (a read or write of up to the size limit) over a tailnet link. */
 const FILE_OPS_TIMEOUT_MS = 60_000;
+/** A commit or a hash of a large file takes time in proportion to it: this much per byte is added to the deadline. */
+const FILE_OPS_SLOWEST_BYTES_PER_MS = 4 * 1024;
+/** `fetch` gives up on a response header after 300 s by itself, so the deadline stays below that. */
+const FILE_OPS_MAX_TIMEOUT_MS = 290_000;
+function fileOpDeadlineMs(workBytes: number | undefined): number {
+  return Math.min(FILE_OPS_MAX_TIMEOUT_MS, FILE_OPS_TIMEOUT_MS + Math.ceil((workBytes ?? 0) / FILE_OPS_SLOWEST_BYTES_PER_MS));
+}
+
 /** A Windows host's CIM query can take several seconds. */
 const PROCESS_LIST_TIMEOUT_MS = 30_000;
 
@@ -182,7 +190,7 @@ export class AgentTransport implements IServerTransport, IMuxTransport, IHostBou
   files(): IFileOps {
     if (this.hostProfile === null) return (this.fileOps ??= new ShellFileOps(this));
     const platform = this.hostProfile.platform;
-    return (this.fileOps ??= new RemoteFileOps(platform, (request) => this.sendFileOp(request)));
+    return (this.fileOps ??= new RemoteFileOps(platform, (request, workBytes) => this.sendFileOp(request, workBytes)));
   }
 
   /**
@@ -218,13 +226,13 @@ export class AgentTransport implements IServerTransport, IMuxTransport, IHostBou
   }
 
   /** Performs one file operation on the agent's host (`POST /api/fileops`) and returns the response body, which says how it ended (see `RemoteFileOps`). */
-  private async sendFileOp(request: FileOpRequest): Promise<unknown> {
+  private async sendFileOp(request: FileOpRequest, workBytes?: number): Promise<unknown> {
     this.assertCircuitClosed();
     const { status, text } = await this.send(AGENT_FILE_OPS_PATH, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: this.authHeader },
       body: JSON.stringify(request),
-    }, FILE_OPS_TIMEOUT_MS);
+    }, fileOpDeadlineMs(workBytes), { isSlowWork: workBytes !== undefined });
     // An agent that has /api/fileops but not this operation rejects the request because its schema has no such `op`; any other 400 is a request it understood and refused.
     if (status === 400 && FILE_OPS_ADDED_LATER.has(request.op) && rejectsOperationName(text)) throw new AgentFileOpOutdatedError(this.serverName, request.op);
     if (status < 200 || status >= 300) throw new Error(`Agent ${AGENT_FILE_OPS_PATH} failed (${status}): ${text}`);
@@ -322,6 +330,17 @@ export class AgentTransport implements IServerTransport, IMuxTransport, IHostBou
       throw new Error(`Agent server "${this.serverName}" did not report its node executable (GET /api/host execPath); update the agent`);
     }
     return info.execPath;
+  }
+
+  /**
+   * The agent process's own home folder in the host's notation (`GET /api/host` homeDir), asked each time (it is cheap and never stored).
+   * An agent that cannot report it (no endpoint, or an endpoint from before the home folder was reported) is `AgentHostOutdatedError`: the
+   * caller must not guess a home folder.
+   */
+  async fetchHomeDir(): Promise<string> {
+    const info = await this.fetchHostInfo();
+    if (info.homeDir === undefined) throw new AgentHostOutdatedError(this.serverName);
+    return info.homeDir;
   }
 
   private async fetchTaskTempHost(): Promise<AgentTempHost> {
@@ -511,7 +530,7 @@ export class AgentTransport implements IServerTransport, IMuxTransport, IHostBou
    * or failure, whatever the breaker state) updates the breaker only if it is newer than the last applied outcome,
    * so a late result of an older request never overrides a newer one.
    */
-  private async send(path: string, init: RequestInit, deadlineMs: number): Promise<{ status: number; text: string }> {
+  private async send(path: string, init: RequestInit, deadlineMs: number, { isSlowWork = false } = {}): Promise<{ status: number; text: string }> {
     const seq = ++this.nextSeq;
     try {
       const res = await fetch(`${this.baseUrl}${path}`, { ...init, signal: AbortSignal.timeout(deadlineMs) });
@@ -525,6 +544,8 @@ export class AgentTransport implements IServerTransport, IMuxTransport, IHostBou
     } catch (err) {
       const reason = classifyFetchError(err);
       if (!reason) throw err;
+      // A deadline passed on work that grows with a file says nothing about the agent: the breaker stays closed.
+      if (isSlowWork && reason === 'timeout') throw new AgentUnreachableError(this.serverName, reason);
       const diagnosis = this.diagnosisHost
         ? diagnoseLocalNetworkError(err, this.diagnosisHost.platform, this.diagnosisHost.isLaunchd)
         : err;

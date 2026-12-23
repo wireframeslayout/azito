@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useIsMobile } from '../../hooks/useIsMobile';
+import { ActionSheet } from '../ui/ActionSheet';
 import { Icon } from '../ui/Icon';
 import { TRANSCRIPT_STYLES, type TranscriptStyle } from './transcriptStyle';
+
+/** The height the list needs under the button (one row per style, with its padding and the gap). */
+const PANEL_SPACE = TRANSCRIPT_STYLES.length * 36 + 16;
 
 interface StyleSwitcherProps {
   value: TranscriptStyle;
@@ -12,17 +17,19 @@ interface StyleSwitcherProps {
 
 /**
  * トランスクリプト表示スタイルの切替ドロップダウン。ConversationView のヘッダー右側に置く。
- * 位置決め・外側クリック/Esc で閉じる挙動は UsageDropdown の慣習に合わせている。
+ * 位置決め・外側クリック/Esc で閉じる挙動は UsageDropdown の慣習に合わせている。スマホでは入力欄が画面の下端に
+ * あって下に開けないので、シートで出す。PC でも下に入りきらなければ上に開く。
  */
 export function StyleSwitcher({ value, onChange, compact = false }: StyleSwitcherProps) {
   const { t } = useTranslation('transcript');
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
-  const [panelPos, setPanelPos] = useState<{ top: number; right: number }>({ top: 0, right: 0 });
+  const [panelPos, setPanelPos] = useState<{ top?: number; bottom?: number; right: number }>({ top: 0, right: 0 });
+  const isMobile = useIsMobile();
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || isMobile) return;
     const handlePointerDown = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) setOpen(false);
     };
@@ -35,12 +42,14 @@ export function StyleSwitcher({ value, onChange, compact = false }: StyleSwitche
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [open]);
+  }, [open, isMobile]);
 
   const toggle = () => {
     if (!open && btnRef.current) {
       const rect = btnRef.current.getBoundingClientRect();
-      setPanelPos({ top: rect.bottom + 4, right: window.innerWidth - rect.right });
+      const right = window.innerWidth - rect.right;
+      const opensUp = window.innerHeight - rect.bottom < PANEL_SPACE && rect.top > window.innerHeight - rect.bottom;
+      setPanelPos(opensUp ? { bottom: window.innerHeight - rect.top + 4, right } : { top: rect.bottom + 4, right });
     }
     setOpen((o) => !o);
   };
@@ -51,7 +60,7 @@ export function StyleSwitcher({ value, onChange, compact = false }: StyleSwitche
         ref={btnRef}
         type="button"
         onClick={toggle}
-        aria-haspopup="listbox"
+        aria-haspopup={isMobile ? 'dialog' : 'listbox'}
         aria-expanded={open}
         aria-label={t('styleSwitcher.ariaLabel')}
         title={compact ? t(`styleSwitcher.option.${value}`) : undefined}
@@ -81,14 +90,18 @@ export function StyleSwitcher({ value, onChange, compact = false }: StyleSwitche
         )}
       </button>
 
-      {open && (
+      {isMobile && (
+        <ActionSheet open={open} onClose={() => setOpen(false)} title={t('styleSwitcher.ariaLabel')}
+          items={TRANSCRIPT_STYLES.map((style) => ({ label: t(`styleSwitcher.option.${style}`), selected: style === value, onClick: () => onChange(style) }))} />
+      )}
+
+      {open && !isMobile && (
         <div
           role="listbox"
           aria-label={t('styleSwitcher.ariaLabel')}
           style={{
             position: 'fixed',
-            top: panelPos.top,
-            right: panelPos.right,
+            ...panelPos,
             zIndex: 300,
             minWidth: 150,
             borderRadius: 'var(--radius-md)',

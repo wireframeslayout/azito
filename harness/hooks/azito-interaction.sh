@@ -80,6 +80,17 @@ fi
 # `set -e`-fatal failure if the field or stdin body is absent/malformed —
 # STDIN_JSON simply stays empty and NOTIFICATION_TYPE resolves to "").
 STDIN_JSON="$(cat 2>/dev/null || true)"
+# When this hook fired (epoch ms of this host's clock), so the hub can tell a signal that happened before another
+# from one that merely arrived after it (hooks post in the background). GNU date has %3N; BSD date prints a literal
+# "3N", so perl is the fallback. With neither, the field is left out and the hub treats the signal as untimed.
+HOOK_AT_MS="$(date +%s%3N 2>/dev/null || true)"
+if [[ ! "$HOOK_AT_MS" =~ ^[0-9]{13,}$ ]]; then
+  HOOK_AT_MS="$(perl -MTime::HiRes -e 'printf "%.0f", Time::HiRes::time() * 1000' 2>/dev/null || true)"
+fi
+TIME_FIELD=""
+if [[ "$HOOK_AT_MS" =~ ^[0-9]{13,}$ ]]; then
+  TIME_FIELD=",\"occurredAtMs\":$HOOK_AT_MS"
+fi
 NOTIFICATION_TYPE="$(grep -o '"notification_type"[[:space:]]*:[[:space:]]*"[^"]*"' <<< "$STDIN_JSON" 2>/dev/null | head -1 | sed -E 's/.*:[[:space:]]*"([^"]*)"/\1/' || true)"
 
 case "$NOTIFICATION_TYPE" in
@@ -95,8 +106,8 @@ if [[ -z "${TMUX_PANE:-}" && "${MISAO_PANE_ID:-}" =~ ^p_[0-9A-Z]{26}$ ]]; then
   if [[ "$AZITO_SERVER_NAME" == *'"'* || "$AZITO_SERVER_NAME" == *'\'* ]]; then
     exit 0
   fi
-  PAYLOAD=$(printf '{"serverName":"%s","misaoPaneId":"%s","event":"open"}' \
-    "$AZITO_SERVER_NAME" "$MISAO_PANE_ID")
+  PAYLOAD=$(printf '{"serverName":"%s","misaoPaneId":"%s","event":"open"%s}' \
+    "$AZITO_SERVER_NAME" "$MISAO_PANE_ID" "$TIME_FIELD")
 else
   if [[ -z "${TMUX_PANE:-}" ]] || ! command -v tmux >/dev/null 2>&1; then
     exit 0
@@ -130,8 +141,8 @@ else
     fi
   done
 
-  PAYLOAD=$(printf '{"serverName":"%s","sessionName":"%s","windowIndex":%s,"windowName":"%s","paneIndex":%s,"event":"open","muxPaneRef":"%s"}' \
-    "$AZITO_SERVER_NAME" "$SESSION_NAME" "$WINDOW_INDEX" "$WINDOW_NAME" "$PANE_INDEX" "${TMUX_PANE:-}")
+  PAYLOAD=$(printf '{"serverName":"%s","sessionName":"%s","windowIndex":%s,"windowName":"%s","paneIndex":%s,"event":"open","muxPaneRef":"%s"%s}' \
+    "$AZITO_SERVER_NAME" "$SESSION_NAME" "$WINDOW_INDEX" "$WINDOW_NAME" "$PANE_INDEX" "${TMUX_PANE:-}" "$TIME_FIELD")
 fi
 
 # Fire-and-forget in the background so this never blocks Claude's turn.

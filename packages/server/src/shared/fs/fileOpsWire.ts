@@ -2,8 +2,10 @@ import { z } from 'zod';
 import type { HostPlatform } from '../os/hostEnv';
 import {
   FileOpsError,
+  type CommitUploadOptions,
   type ContentSearchOptions,
   type ContentSearchResult,
+  type CreateOptions,
   type DirEntry,
   type FileContent,
   type FileStat,
@@ -58,6 +60,8 @@ export const fileOpRequestSchema = z.discriminatedUnion('op', [
     expect: z.object({ mtimeMs: z.number().optional(), sha256: sha256.optional() }).optional(),
   }),
   z.object({ op: z.literal('create'), path: filePath, kind: z.enum(['file', 'directory']), recursive: z.boolean().optional() }),
+  // Not a flag on `create`: an agent that predates it rejects the request instead of ignoring the flag and creating a folder others can use.
+  z.object({ op: z.literal('createOwnerOnly'), path: filePath, kind: z.enum(['file', 'directory']), recursive: z.boolean().optional() }),
   z.object({ op: z.literal('remove'), path: filePath }),
   // Not a flag on `remove`: an agent that predates it rejects the request instead of ignoring the flag and removing a directory tree.
   z.object({ op: z.literal('unlink'), path: filePath }),
@@ -83,12 +87,21 @@ export const fileOpRequestSchema = z.discriminatedUnion('op', [
     timeBudgetMs: z.number().int().positive().max(MAX_WALK_TIME_BUDGET_MS),
   }),
   z.object({ op: z.literal('realpath'), path: filePath }),
+  z.object({ op: z.literal('writeUploadChunk'), path: filePath, offset: z.number().int().nonnegative(), dataBase64: z.string(), ownerOnly: z.boolean().optional() }),
+  z.object({
+    op: z.literal('commitUpload'),
+    staging: filePath,
+    target: filePath,
+    overwrite: z.boolean(),
+    expect: z.object({ mtimeMs: z.number().optional(), sha256: sha256.optional() }).optional(),
+  }),
+  z.object({ op: z.literal('hashFile'), path: filePath }),
 ]);
 export type FileOpRequest = z.infer<typeof fileOpRequestSchema>;
 
 const entryKind = z.enum(['file', 'directory', 'symlink', 'other']);
 const fileStatSchema = z.object({ kind: entryKind, size: z.number(), mtimeMs: z.number(), mode: z.number(), ageMs: z.number().optional() });
-const errorCode = z.enum(['NOT_FOUND', 'NOT_A_DIRECTORY', 'NOT_A_FILE', 'ALREADY_EXISTS', 'PERMISSION_DENIED', 'TOO_LARGE', 'CONFLICT', 'SYMLINK_REFUSED', 'INVALID_PATH', 'FAILED']);
+const errorCode = z.enum(['NOT_FOUND', 'NOT_A_DIRECTORY', 'NOT_A_FILE', 'ALREADY_EXISTS', 'PERMISSION_DENIED', 'TOO_LARGE', 'CONFLICT', 'SYMLINK_REFUSED', 'INVALID_PATH', 'NO_SPACE', 'RESTORE_FAILED', 'UNSUPPORTED', 'FAILED']);
 
 /** The body of a response: the result, or the {@link FileOpsError} the operation ended with (HTTP 200 for both; a bad request is 400). */
 const fileOpResponseSchema = z.discriminatedUnion('ok', [
@@ -97,7 +110,7 @@ const fileOpResponseSchema = z.discriminatedUnion('ok', [
     ok: z.literal(false),
     code: errorCode,
     message: z.string(),
-    details: z.object({ size: z.number().optional(), currentMtimeMs: z.number().nullable().optional(), hashUnavailable: z.boolean().optional() }),
+    details: z.object({ size: z.number().optional(), currentMtimeMs: z.number().nullable().optional(), hashUnavailable: z.boolean().optional(), backupPath: z.string().optional(), stagedPath: z.string().optional() }),
   }),
 ]);
 export type FileOpResponse = z.infer<typeof fileOpResponseSchema>;
@@ -109,6 +122,7 @@ const resultSchemas = {
   write: z.object({ mtimeMs: z.number(), sha256 }),
   writeOwnerOnly: z.object({ mtimeMs: z.number(), sha256 }),
   create: z.object({ created: z.boolean() }),
+  createOwnerOnly: z.object({ created: z.boolean() }),
   remove: z.null(),
   unlink: z.null(),
   rename: z.null(),
@@ -122,6 +136,9 @@ const resultSchemas = {
     timedOut: z.boolean(),
   }),
   realpath: z.string(),
+  writeUploadChunk: z.null(),
+  commitUpload: z.object({ mtimeMs: z.number(), size: z.number() }),
+  hashFile: z.string(),
 };
 
 async function perform(ops: IFileOps, request: FileOpRequest): Promise<unknown> {
@@ -145,6 +162,7 @@ async function perform(ops: IFileOps, request: FileOpRequest): Promise<unknown> 
       return ops.write(request.path, data, { expect: request.expect, ownerOnly: true });
     }
     case 'create': return ops.create(request.path, request.kind, { recursive: request.recursive });
+    case 'createOwnerOnly': return ops.create(request.path, request.kind, { recursive: request.recursive, ownerOnly: true });
     case 'remove': await ops.remove(request.path); return null;
     case 'unlink': await ops.unlink(request.path); return null;
     case 'rename': await ops.rename(request.from, request.to); return null;
@@ -155,6 +173,14 @@ async function perform(ops: IFileOps, request: FileOpRequest): Promise<unknown> 
       return ops.searchContent(path, { query, caseSensitive, wholeWord, regex, include, exclude, maxHits, timeBudgetMs });
     }
     case 'realpath': return ops.realpath(request.path);
+    case 'writeUploadChunk': {
+      const data = Buffer.from(request.dataBase64, 'base64');
+      if (data.length > MAX_FILE_OPS_BYTES) throw new FileOpsError('TOO_LARGE', `Content too large (${data.length} bytes, limit ${MAX_FILE_OPS_BYTES})`, { size: data.length });
+      await ops.writeUploadChunk(request.path, request.offset, data, { ownerOnly: request.ownerOnly });
+      return null;
+    }
+    case 'commitUpload': return ops.commitUpload(request.staging, request.target, { overwrite: request.overwrite, expect: request.expect });
+    case 'hashFile': return ops.hashFile(request.path);
   }
 }
 
@@ -173,10 +199,11 @@ export async function executeFileOp(ops: IFileOps, request: FileOpRequest): Prom
  * request and returns the response body (it throws for an agent that cannot be reached or that answered with an HTTP error).
  */
 export class RemoteFileOps implements IFileOps {
-  constructor(readonly platform: HostPlatform, private readonly send: (request: FileOpRequest) => Promise<unknown>) {}
+  /** `workBytes`: how much the host has to read or write to answer, for operations whose time grows with a file. */
+  constructor(readonly platform: HostPlatform, private readonly send: (request: FileOpRequest, workBytes?: number) => Promise<unknown>) {}
 
-  private async call<K extends keyof typeof resultSchemas>(op: K, request: FileOpRequest): Promise<z.infer<(typeof resultSchemas)[K]>> {
-    const response = fileOpResponseSchema.parse(await this.send(request));
+  private async call<K extends keyof typeof resultSchemas>(op: K, request: FileOpRequest, workBytes?: number): Promise<z.infer<(typeof resultSchemas)[K]>> {
+    const response = fileOpResponseSchema.parse(await this.send(request, workBytes));
     if (!response.ok) throw new FileOpsError(response.code, response.message, response.details);
     return resultSchemas[op].parse(response.result) as z.infer<(typeof resultSchemas)[K]>;
   }
@@ -200,7 +227,8 @@ export class RemoteFileOps implements IFileOps {
     return this.call('write', { op: 'write', path, dataBase64, expect: options.expect });
   }
 
-  create(path: string, kind: 'file' | 'directory', options: { recursive?: boolean } = {}): Promise<{ created: boolean }> {
+  create(path: string, kind: 'file' | 'directory', options: CreateOptions = {}): Promise<{ created: boolean }> {
+    if (options.ownerOnly) return this.call('createOwnerOnly', { op: 'createOwnerOnly', path, kind, recursive: options.recursive });
     return this.call('create', { op: 'create', path, kind, recursive: options.recursive });
   }
 
@@ -230,5 +258,17 @@ export class RemoteFileOps implements IFileOps {
 
   realpath(path: string): Promise<string> {
     return this.call('realpath', { op: 'realpath', path });
+  }
+
+  async writeUploadChunk(staging: string, offset: number, data: Buffer, options: { ownerOnly?: boolean } = {}): Promise<void> {
+    await this.call('writeUploadChunk', { op: 'writeUploadChunk', path: staging, offset, dataBase64: data.toString('base64'), ownerOnly: options.ownerOnly });
+  }
+
+  commitUpload(staging: string, target: string, options: CommitUploadOptions): Promise<{ mtimeMs: number; size: number }> {
+    return this.call('commitUpload', { op: 'commitUpload', staging, target, overwrite: options.overwrite, expect: options.expect }, options.size);
+  }
+
+  hashFile(path: string, size?: number): Promise<string> {
+    return this.call('hashFile', { op: 'hashFile', path }, size);
   }
 }

@@ -25,8 +25,9 @@ export interface PathContainmentPair {
  * Node's `fs` does not have; the residual is accepted and documented rather than hidden behind a partial mitigation.
  */
 
-function cannotVerify(label: string, reason: string): Error {
-  return new Error(`Cannot verify ${label} stays within the allowed directory (${reason})`);
+/** `cause` keeps the failure behind the verdict (an unreachable host is not the same as an escape). */
+function cannotVerify(label: string, reason: string, cause?: unknown): Error {
+  return new Error(`Cannot verify ${label} stays within the allowed directory (${reason})`, { cause });
 }
 
 function describe(err: unknown): string {
@@ -57,7 +58,7 @@ export async function assertPathContained(fileOps: IFileOps, { target, allowedRo
   try {
     [resolvedTarget, resolvedRoot] = await Promise.all([fileOps.realpath(target), fileOps.realpath(allowedRoot)]);
   } catch (err) {
-    throw cannotVerify(label, describe(err));
+    throw cannotVerify(label, describe(err), err);
   }
   if (!isHostPathContained(fileOps.platform, { target: resolvedTarget, allowedRoot: resolvedRoot })) {
     throw new Error(`${label} escapes the allowed directory`);
@@ -93,7 +94,7 @@ export async function assertNewPathContained(fileOps: IFileOps, { target, allowe
     }
     resolvedRoot = await fileOps.realpath(allowedRoot);
   } catch (err) {
-    throw cannotVerify(label, describe(err));
+    throw cannotVerify(label, describe(err), err);
   }
   if (!isHostPathContained(fileOps.platform, { target: resolvedTarget, allowedRoot: resolvedRoot })) {
     throw new Error(`${label} escapes the allowed directory`);
