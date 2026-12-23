@@ -4,9 +4,15 @@ on:
   push:
     tags:
       - 'v*'
+  # A trial of the builds (e.g. of a new macOS runner): everything but the release itself, as version v0.0.0-test.
+  workflow_dispatch:
 
+# The builds run npm packages' code, some of them on our own Mac: only the job that publishes may write.
 permissions:
-  contents: write
+  contents: read
+
+env:
+  BUILD_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.0.0-test' }}
 
 jobs:
   # The agent is a Linux x86-64 program whichever OS (and CPU) the hub that ships it runs on, and node-pty's Linux binary can only be built
@@ -53,7 +59,9 @@ jobs:
             platform: win32
             arch: x64
 
-    runs-on: ${{ matrix.os }}
+    # The repository variable MACOS_RUNNER names another runner for the macOS build, as JSON:
+    # ["self-hosted","azito-release-macos"] is the one scripts/release/start-macos-runner.sh starts. Unset, GitHub's own is used.
+    runs-on: ${{ matrix.platform == 'darwin' && vars.MACOS_RUNNER && fromJSON(vars.MACOS_RUNNER) || matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
@@ -80,7 +88,7 @@ jobs:
         env:
           AZITO_AGENT_NODE_PTY_LINUX: ${{ runner.temp }}/node-pty-linux
         # One line, so it runs the same in bash and in the Windows runner's default PowerShell.
-        run: npx -w packages/server tsx scripts/build-hub.ts --version ${{ github.ref_name }} --platform ${{ matrix.platform }} --arch ${{ matrix.arch }} --repo ${{ github.repository }}
+        run: npx -w packages/server tsx scripts/build-hub.ts --version ${{ env.BUILD_VERSION }} --platform ${{ matrix.platform }} --arch ${{ matrix.arch }} --repo ${{ github.repository }}
 
       # Runs the bundled misao binary that fits this runner the way the installed service does (a mode-700 data dir, no node),
       # checks that server.info reports both versions and that a pane opens, and stops it — a broken or mismatched binary fails the release here.
@@ -104,7 +112,7 @@ jobs:
       - name: Run the bundled x86_64 macOS misao under Rosetta
         if: matrix.platform == 'darwin' && matrix.arch == 'arm64'
         run: |
-          softwareupdate --install-rosetta --agree-to-license || true
+          arch -x86_64 /usr/bin/true 2>/dev/null || softwareupdate --install-rosetta --agree-to-license || true
           SMOKE=$(mktemp -d)
           tar xzf packages/server/dist-hub/azito-hub-*.tar.gz -C "$SMOKE"
           arch -x86_64 "$SMOKE/misao/x86_64-apple-darwin/misao" --version
@@ -142,7 +150,10 @@ jobs:
 
   release:
     needs: build
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 

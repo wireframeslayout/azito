@@ -108,6 +108,10 @@ npx -w packages/server tsx scripts/build-hub.ts --version v0.3.0 --platform linu
 - Releases are cut by tagging `v*`; `.github/workflows/release.yml` builds linux-x64/arm64,
   darwin-arm64 and win32-x64 and publishes them with `SHA256SUMS` and `install.sh`. Tags containing a hyphen
   (`v0.3.0-rc1`) are published as pre-releases.
+- **macOS release builds on our own Mac**: the repository variable `MACOS_RUNNER` (JSON, `["self-hosted","azito-release-macos"]`) sends the darwin build of `release.yml` to a self-hosted runner;
+  delete the variable to go back to GitHub's `macos-15`. `scripts/release/setup-macos-runner.sh` prepares a Mac once (the user `azito-builder`, which cannot log in, and one `sudo` command), and
+  `scripts/release/start-macos-runner.sh <user@mac>` registers a runner for **one** job, waits for it and removes it: start it after tagging. No workflow that a pull request can start may use this
+  label (the repository is public), and only the job that publishes has `contents: write`. `release.yml` run by hand (`workflow_dispatch`) builds `v0.0.0-test` and publishes nothing.
 - **win32-x64** (#380 B1): `--platform win32 --arch x64` produces `azito-hub-<ver>-win32-x64.zip` and must run on a Windows host
   (better-sqlite3 / node-pty come from that host's `node_modules`, never cross-built). `node.exe` is the official zip checked
   against `SHASUMS256.txt` (`scripts/nodeAssets.ts`, not `download-node.sh`: a Windows runner has no guaranteed curl / unzip);
