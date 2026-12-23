@@ -1,0 +1,24 @@
+     GitHub Actions の workflow を見直し、`lint` 
+     と型チェックとテストを並列に実行して, Pull Request 
+     ごとの待ち時間をできるだけ短縮できるようにする)
+     
+❯ AskUserQuestionで2問同時に。1問目は1つ選択（はい/いいえ）、2問目は            
+  multiSelect: true で選択肢は次の名前そのまま: 「a, b」「plain」「say "hi",    
+  ok」「x"y」。                                                                 
+     
+────────────────────────────────────────────────────────────────────────────────
+  Ask  はい/いいえ ✔   複数選択 ✔   Submit 
+
+  はい/いいえ:  はい
+  複数選択:     "a, b", plain, "say \"hi\", ok", "x\"y"
+           
+  ❯ 1. Submit answers
+    2. Cancel
+    
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel
+    
+           
+  
+       
+
+

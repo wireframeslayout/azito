@@ -1,0 +1,40 @@
+     、必要な環境変数の一覧を `.env.example`
+     に追記して, 新しい Developer 
+     が迷わず起動できるようにする / GitHub 
+     Actions の workflow を見直し、`lint` 
+     と型チェックとテストを並列に実行して, 
+     Pull Request ごとの待ち時間をできるだけ
+     短縮できるようにする)
+
+❯ AskUserQuestionで2問同時に。1問目は1つ選  
+  択（はい/いいえ）、2問目は multiSelect:   
+  true で選択肢は次の名前そのまま: 「a,     
+  b」「plain」「say "hi", ok」「x"y」。     
+
+● Declined to answer Claude's questions:
+  ⎿  · はい、いいえのどちらにしますか？ 
+     (はい / いいえ)
+     · どれを選びますか？（複数選択可） (a, 
+     b / plain / say "hi", ok / x"y)
+
+❯ AskUserQuestionで4問同時に。headerは「デ  
+  ータベース移行」「エラー処理方針」「リリ  
+  ース時期」「通知先チーム」。1問目と3問目  
+  は1つ選択、2問目と4問目は multiSelect:    
+  true。選択肢は各2つ、短い説明付き。       
+
+────────────────────────────────────────────
+  Ask  データベース移行 ✔
+   エラー処理方針   リリース時期
+   通知先チーム   Submit
+
+  │ エラー処理方針はどれを採用しますか？（
+  │ 複数選択可）
+  ❯ 1. [ ] 自動リトライ
+           一時的な失敗を再試行する
+    2. [ ] 即時アラート
+           失敗をすぐに通知する
+    3. [ ] Type something else
+       Next
+
+  space to toggle · esc to cancel

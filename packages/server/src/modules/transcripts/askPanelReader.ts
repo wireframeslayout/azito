@@ -1,4 +1,4 @@
-import { squash, type AskStep } from '../notifications/askStep';
+import { squash, squashHeader, type AskStep } from '../notifications/askStep';
 import type { PickerOption, PickerScreen, PickerShape } from '../notifications/pickerScreen';
 import type { AskPanel } from './askPanel';
 import { joinDrawnLines } from './screenWrap';
@@ -56,13 +56,14 @@ const REVIEW_LABELS = ['Submit answers', 'Cancel'];
 
 function stepOf(panel: AskPanel, question: string[], rows: Row[], hasAddedItem: boolean): AskStep {
   if (panel.hasTabs && rows.length === REVIEW_LABELS.length && rows.every((row, index) => row.label === REVIEW_LABELS[index])) {
-    return { kind: 'review', summary: squash(question.join('')) };
+    return { kind: 'review', header: squashHeader(panel.header), summary: squash(question.join('')) };
   }
   const added = hasAddedItem ? rows[rows.length - 1] : undefined;
   const cursor = rows.find((row) => row.hasCursor);
   const isOnButton = panel.lines[panel.lines.length - 1].startsWith('  ❯ ') && BUTTON_ROW_RE.test(panel.lines[panel.lines.length - 1]);
   return {
     kind: 'question',
+    header: squashHeader(panel.header),
     text: squash(question.map((line) => line.replace(QUESTION_BAR_RE, '')).join('')),
     options: (hasAddedItem ? rows.slice(0, -1) : rows).map((row) => ({ text: squash(row.label.replace(CHECK_BOX_RE, '') + (row.description ?? '')), isChecked: CHECKED_BOX_RE.test(row.label) })),
     isMultiSelect: rows.some((row) => row.hasCheckBox),
@@ -88,6 +89,6 @@ export function readAskPanel(panel: AskPanel, hash: (lines: string[]) => string)
   return {
     header: panel.header, question: readQuestion(question, width), options, shape: shapeOf(panel, rows, hasAddedItem), step: stepOf(panel, question, rows, hasAddedItem),
     // Neither the cursor mark nor the key hint (which changes with the row under the cursor) says anything about the question.
-    fingerprint: hash([panel.topRule, panel.headerLine, ...panel.lines.map((line) => line.replace(CURSOR_ROW_RE, '    '))]),
+    fingerprint: hash([panel.topRule, ...panel.headerLines, ...panel.lines.map((line) => line.replace(CURSOR_ROW_RE, '    '))]),
   };
 }

@@ -14,8 +14,8 @@ export interface AnswerSetRequest {
 }
 
 /**
- * The chat's answer to all of a panel's questions (window-signal's `answer_set`): the question is taken, then `runAnswerSequence` presses the keys, each
- * on a screen checked just before. Anything short of the submitting key gives the question back: 503 `question_screen_unreadable` when no key was pressed,
+ * The chat's answer to all of a panel's questions (window-signal's `answer_set`): the question is held for this answer, then `runAnswerSequence` presses the keys, each
+ * on a screen checked just before. Anything short of the submitting key lets the question go again: 503 `question_screen_unreadable` when no key was pressed,
  * 409 `question_answer_incomplete` when some were (sending again starts over from the first question), with what the screen shows now.
  */
 export async function answerQuestionSet(reply: FastifyReply, deps: AnswerQuestionDeps, request: AnswerSetRequest): Promise<FastifyReply | { ok: true }> {
@@ -26,20 +26,25 @@ export async function answerQuestionSet(reply: FastifyReply, deps: AnswerQuestio
   if (paneIndex === 'pane_not_found') return reply.status(404).send({ error: 'Pane not found' });
 
   const snapshot = interactionMonitor.getPendingSnapshot(windowId);
-  // Taken before the first key: nothing else answers this question while its keys are pressed.
-  const ticket = snapshot?.content && interactionMonitor.claimPendingAnswer(windowId, { toolUseId, paneIndex, answers }, snapshot.generation);
-  if (!snapshot?.content || !ticket) return reply.status(409).send({ error: 'question_not_current' });
+  // Held from before the first key: nothing else answers this question while its keys are pressed, and no key is pressed once it is over.
+  const hold = snapshot?.content && interactionMonitor.holdForAnswer(windowId, { toolUseId, paneIndex, answers }, snapshot.generation);
+  if (!snapshot?.content || !hold) return reply.status(409).send({ error: 'question_not_current' });
 
   let result: SequenceResult | 'window_not_found';
   try {
-    result = await windowInputService.sendAnswerSequence(windowId, asPaneHandle(paneId), snapshot.content, answers);
+    result = await windowInputService.sendAnswerSequence(windowId, asPaneHandle(paneId), snapshot.content, answers, hold.isCurrent);
   } catch (err) {
-    ticket.restore();
+    hold.release();
     throw err;
   }
-  if (result !== 'window_not_found' && result.kind === 'sent') return { ok: true };
-  ticket.restore();
+  if (result !== 'window_not_found' && result.kind === 'sent') {
+    hold.close();
+    return { ok: true };
+  }
+  const wasCurrent = hold.isCurrent();
+  hold.release();
   if (result === 'window_not_found') return reply.status(404).send({ error: 'Window not found' });
+  if (!wasCurrent) return reply.status(409).send({ error: 'question_not_current' });
 
   const probe = await windowInputService.probeQuestionScreen(windowId, paneIndex);
   if (probe !== 'window_not_found') interactionMonitor.applyScreenProbe(windowId, snapshot.generation, probe);

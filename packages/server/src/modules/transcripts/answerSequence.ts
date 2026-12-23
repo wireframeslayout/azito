@@ -1,13 +1,15 @@
 import { askStepIndex, isReviewOf, type AskStep } from '../notifications/askStep';
 import type { InteractionContent } from '../notifications/interactionContent';
 
-/** The keys a sequence presses: an option's digit, the arrows between questions, and Enter on the `Submit` button of a lone multi-select question. */
-export type SequenceKey = '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | 'Left' | 'Right' | 'Enter';
+/** The keys a sequence presses: an option's digit, the arrows between questions, Up from the rows under the options, and Enter on the `Submit` button of a lone multi-select question. */
+export type SequenceKey = '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | 'Left' | 'Right' | 'Up' | 'Enter';
 
 export interface SequencePane {
   /** What the pane shows now; null when it is not an Ask panel that can be read. */
   read: () => Promise<AskStep | null>;
   press: (key: SequenceKey) => Promise<void>;
+  /** Whether the question is still open and this answer is still the one being given. Asked before every key. */
+  isCurrent: () => boolean;
   wait: (ms: number) => Promise<void>;
 }
 
@@ -37,7 +39,11 @@ const digit = (number: number): SequenceKey => String(number) as SequenceKey;
  */
 export async function runAnswerSequence(pane: SequencePane, content: InteractionContent, answers: number[][]): Promise<SequenceResult> {
   let hasPressed = false;
-  const press = async (key: SequenceKey): Promise<void> => { hasPressed = true; await pane.press(key); };
+  const press = async (key: SequenceKey): Promise<void> => {
+    if (!pane.isCurrent()) throw new Stopped();
+    hasPressed = true;
+    await pane.press(key);
+  };
 
   /** The first screen that `accepts`, or a stop: a key whose effect is not seen is never followed by another. */
   const until = async (accepts: (step: AskStep) => boolean): Promise<AskStep> => {
@@ -52,37 +58,49 @@ export async function runAnswerSequence(pane: SequencePane, content: Interaction
   const untilQuestion = async (index: number, accepts: (step: QuestionStep) => boolean = () => true): Promise<QuestionStep> =>
     await until((step) => isAt(index)(step) && step.kind === 'question' && accepts(step)) as QuestionStep;
 
+  const isOnOption = (step: QuestionStep): boolean => step.cursor === 'option' && step.isFreeInputEmpty;
+
+  /** The question with the cursor on an option. Digits do nothing on the button and are typed into the free input; Up leaves both as they are. */
+  const onOption = async (index: number): Promise<QuestionStep> => {
+    let step = await untilQuestion(index);
+    while (!isOnOption(step)) {
+      const { cursor } = step;
+      if (cursor === 'unknown' || cursor === 'option' || !step.isFreeInputEmpty) throw new Stopped();
+      await press('Up');
+      step = await untilQuestion(index, (next) => next.cursor === (cursor === 'button' ? 'free_input' : 'option'));
+    }
+    return step;
+  };
+
   const goToFirst = async (): Promise<void> => {
     const step = await pane.read();
     let index = step && askStepIndex(step, content);
     if (index === null) throw new Stopped();
     for (; index > 0; index -= 1) {
-      const here = await until(isAt(index));
-      if (here.kind === 'question' && here.cursor === 'free_input') throw new Stopped();
+      if (index < content.questions.length) await onOption(index);
       await press('Left');
       await until(isAt(index - 1));
     }
   };
 
-  const setCheckBoxes = async (index: number, chosen: number[]): Promise<void> => {
-    let boxes = (await untilQuestion(index)).options.map((option) => option.isChecked);
+  const setCheckBoxes = async (index: number, step: QuestionStep, chosen: number[]): Promise<void> => {
+    let boxes = step.options.map((option) => option.isChecked);
     for (let place = 0; place < boxes.length; place += 1) {
       if (boxes[place] === chosen.includes(place + 1)) continue;
       const wanted = boxes.map((isChecked, other) => (other === place ? !isChecked : isChecked));
       await press(digit(place + 1));
-      await untilQuestion(index, (step) => step.options.every((option, other) => option.isChecked === wanted[other]));
+      await untilQuestion(index, (next) => isOnOption(next) && next.options.every((option, other) => option.isChecked === wanted[other]));
       boxes = wanted;
     }
   };
 
   const answerQuestion = async (index: number): Promise<void> => {
-    const step = await untilQuestion(index);
-    if (step.cursor === 'free_input' || step.cursor === 'unknown' || !step.isFreeInputEmpty) throw new Stopped();
+    const step = await onOption(index);
     if (!step.isMultiSelect) {
       await press(digit(answers[index][0]));
       return;
     }
-    await setCheckBoxes(index, answers[index]);
+    await setCheckBoxes(index, step, answers[index]);
     await press('Right');
   };
 

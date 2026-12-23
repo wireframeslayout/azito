@@ -368,6 +368,29 @@ describe('a question\'s identity from the hook to the answer', () => {
         expect(panel.submitted).toBeNull();
       }, 15_000);
 
+      it('is given once at a time: a second send, a repeated signal and a poll meanwhile change nothing', async () => {
+        const panel = await openSet();
+        const press = onKey;
+        const during: Array<Promise<{ statusCode: number }>> = [];
+        onKey = (key) => { if (during.length === 0) during.push(hook({ content: set, toolUseId: 'toolu_S' }).then(() => read()).then(() => answerSet({ answers: [[1], [2]] }))); press(key); };
+        expect((await answerSet({ answers: [[2], [1, 3]] })).statusCode).toBe(200);
+        expect((await during[0]).statusCode).toBe(409);
+        expect(panel.submitted).toEqual([[2], [1, 3]]);
+        expect(keys).toHaveLength(5);
+      });
+
+      it('stops when another question opens meanwhile, and leaves that one open', async () => {
+        const panel = await openSet();
+        const press = onKey;
+        const during: Array<Promise<unknown>> = [];
+        // The new signal is in before the key's effect is seen.
+        onKey = (key) => { if (during.length > 0) return; during.push(hook({ content, toolUseId: 'toolu_NEW' }).then(() => press(key))); };
+        const stopped = await answerSet({ answers: [[2], [1]] });
+        expect([stopped.statusCode, stopped.json()]).toEqual([409, { error: 'question_not_current' }]);
+        expect([keys.length, panel.submitted]).toEqual([1, null]);
+        expect(monitor.getPendingSnapshot(WINDOW.id)?.toolUseId).toBe('toolu_NEW');
+      });
+
       it('is sent again from the start after a key was swallowed', async () => {
         const panel = await openSet();
         panel.onKey = (key) => key !== 'Right';

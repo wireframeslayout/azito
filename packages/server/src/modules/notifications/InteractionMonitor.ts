@@ -134,6 +134,8 @@ interface PendingState {
    * them all, without needing to re-resolve against the windows table.
    */
   siblingIds: number[];
+  /** The answer being given to all of its questions (`holdForAnswer`), kept by a signal for the same question. */
+  heldBy?: symbol;
   /**
    * The tmux pane index the signal fired from. A window can hold several panes, and only the
    * one the agent is blocked in has a picker open — a digit delivered to any other pane lands
@@ -188,6 +190,16 @@ export interface PendingSnapshot {
   paneIndex: number | null;
 }
 
+/** What `holdForAnswer` hands back. */
+export interface PendingAnswerHold {
+  /** Whether the question is still open and held by this answer. */
+  isCurrent(): boolean;
+  /** The answer was not submitted: the question can be answered again. */
+  release(): void;
+  /** The answer was submitted: the question is over. */
+  close(): void;
+}
+
 /** What `claimPendingAnswer` hands back: the question was taken, and `restore()` gives it back (the key was not sent). */
 export interface PendingAnswerTicket {
   restore(): void;
@@ -209,10 +221,10 @@ function extractPaneIndex(windowSpec: string, windowIndex: number, windowName: s
   return specMatchesWindow(stripped) ? parseInt(m[1], 10) : null;
 }
 
-/** Why the panel on the screen cannot be answered as a set: it is not one of the questions the hook reported, or a key would be typed into its free input. */
+/** Why the panel on the screen cannot be answered as a set: it is not one of the questions the hook reported, or something was put in its free input. */
 function answerSetBlocker(content: InteractionContent, step: AskStep): DigitKeyBlocker | null {
   if (askStepIndex(step, content) === null) return 'screen_unreadable';
-  return step.kind === 'question' && (step.cursor === 'free_input' || !step.isFreeInputEmpty) ? 'cursor_on_free_input' : null;
+  return step.kind === 'question' && !step.isFreeInputEmpty ? 'cursor_on_free_input' : null;
 }
 
 /** Whether the question is answered as a set now (`isAnswerSet`, on the panel that takes the sequence of keys). */
@@ -325,6 +337,7 @@ export class InteractionMonitor {
       paneIndex: signal.target.paneIndex,
       content: namesQuestion ? signal.content : kept?.content,
       contentIssue: namesQuestion ? signal.contentIssue : kept?.contentIssue,
+      heldBy: kept?.heldBy,
     });
   }
 
@@ -527,6 +540,32 @@ export class InteractionMonitor {
   }
 
   /**
+   * Holds `windowId`'s question while all of its questions are answered by a sequence of keys; null when `claim` cannot be taken (the checks of
+   * `claimPendingAnswer`) or another answer holds it. Unlike a single digit, which is over once it is sent, the sequence takes seconds: the question stays
+   * open and known meanwhile, so a repeated signal does not open it anew, and another question, or its end, ends the hold.
+   */
+  holdForAnswer(windowId: number, claim: PendingAnswerClaim & { answers: number[][] }, generation: number): PendingAnswerHold | null {
+    const state = this.claimableState(windowId, claim);
+    if (!state || state.generation !== generation) return null;
+    const holder = Symbol('answer');
+    const { siblingIds } = state;
+    const held = (): PendingState[] => siblingIds.flatMap((id) => {
+      const sibling = this.pending.get(id);
+      return sibling?.heldBy === holder ? [sibling] : [];
+    });
+    for (const id of siblingIds) {
+      const sibling = this.pending.get(id);
+      if (sibling && sibling.toolUseId === state.toolUseId) sibling.heldBy = holder;
+    }
+    const isCurrent = (): boolean => this.getValidState(windowId)?.heldBy === holder;
+    return {
+      isCurrent,
+      release: () => { for (const sibling of held()) delete sibling.heldBy; },
+      close: () => { if (isCurrent()) this.clear(windowId); },
+    };
+  }
+
+  /**
    * Authoritative close: called once the polling read path observes a newer
    * transcript record. Symmetric with recordSignal(): also clears every
    * sibling window ID recorded alongside `windowId` at signal time (same
@@ -555,7 +594,7 @@ export class InteractionMonitor {
   private claimableState(windowId: number, claim: PendingAnswerClaim): PendingState | undefined {
     const state = this.getValidState(windowId);
     if (!state) return undefined;
-    if (state.toolUseId !== claim.toolUseId) return undefined;
+    if (state.toolUseId !== claim.toolUseId || state.heldBy !== undefined) return undefined;
     if (state.paneIndex === null || state.paneIndex !== claim.paneIndex) return undefined;
 
     // The picker on the screen is checked when the key is sent (against the fingerprint the chat holds), so a picker not read yet here is no reason to refuse.

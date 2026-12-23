@@ -106,12 +106,14 @@ export function contentBlocker(content: InteractionContent): DigitKeyBlocker | n
 
 /**
  * Whether the question is answered as a set (several questions, or several options of one) by a sequence of keys (`transcripts/answerSequence.ts`)
- * instead of one digit. Every option needs a digit key, and the review names each question by its header.
+ * instead of one digit. Every option needs a digit key, options that differ only in white
+ * space could not be told apart on the screen, and the review names each question by its header.
  */
 export function isAnswerSet(content: InteractionContent): boolean {
   const { questions } = content;
+  const areDistinct = (labels: string[]): boolean => new Set(labels.map((label) => label.replace(/\s/gu, ''))).size === labels.length;
   return content.toolName === ASK_USER_QUESTION_TOOL_NAME && (questions.length > 1 || questions[0].multiSelect)
-    && questions.every(({ header, options }) => options.length <= MAX_DIGIT_KEY_OPTIONS && !options.some((option) => option.hasPreview === true) && (questions.length === 1 || Boolean(header)));
+    && questions.every(({ header, options }) => options.length <= MAX_DIGIT_KEY_OPTIONS && areDistinct(options.map((option) => option.label)) && !options.some((option) => option.hasPreview === true) && (questions.length === 1 || Boolean(header)));
 }
 
 /** A chat's answers to a set, as sent; `isCompleteAnswerSet` checks them against the questions. */

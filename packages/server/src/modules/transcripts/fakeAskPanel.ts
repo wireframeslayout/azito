@@ -7,6 +7,8 @@ export class FakeAskPanel {
   tab = 0;
   /** The row under the cursor: an option, then the free input, then the button. */
   row = 0;
+  /** What was typed into the free input. */
+  typed = '';
   submitted: number[][] | null = null;
   readonly chosen: number[][];
   /** Called before a key takes effect; false swallows the key. */
@@ -27,6 +29,10 @@ export class FakeAskPanel {
       if (key === 'Left') this.moveTo(this.tab - 1);
       return;
     }
+    const { length } = this.question.options;
+    if (key === 'Up') { this.row = Math.max(0, this.row - 1); return; }
+    if (this.row === length) { if (/\d/.test(key)) this.typed += key; return; }
+    if (this.row > length && key !== 'Enter' && key !== 'Left') return;
     if (key === 'Left') { if (this.tab > 0) this.moveTo(this.tab - 1); return; }
     if (key === 'Right') { if (this.hasTabs) this.moveTo(this.tab + 1); else this.row = this.question.options.length + 1; return; }
     if (key === 'Enter') { if (this.row === this.question.options.length + 1) this.submitted = this.chosen.map((numbers) => [...numbers]); return; }
@@ -67,7 +73,7 @@ export class FakeAskPanel {
         const isChosen = chosen.includes(index + 1);
         return [`${mark(index)}${index + 1}. ${multiSelect ? `[${isChosen ? '✔' : ' '}] ` : ''}${label}${!multiSelect && isChosen ? ' ✔' : ''}`, ...(description ? this.wrap(description, multiSelect ? '           ' : '       ') : [])];
       }),
-      `${mark(options.length)}${options.length + 1}. ${multiSelect ? '[ ] ' : ''}Type something else`,
+      `${mark(options.length)}${options.length + 1}. ${multiSelect ? '[ ] ' : ''}${this.typed || 'Type something else'}`,
       ...(multiSelect ? [`${mark(options.length + 1)}   ${this.hasTabs ? 'Next' : 'Submit'}`] : []),
     ], multiSelect ? 'space to toggle' : 'enter to select');
   }

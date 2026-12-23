@@ -213,7 +213,7 @@ export class WindowInputService {
    * 全部の質問への回答を、画面を確かめながらキーで送る（`runAnswerSequence`）。ペインが窓に属すこと・copy-mode の解除・前面が Claude であることは、
    * 始める前に 1 回確かめる。途中の画面は毎回読み直し、質問の画面でなければそこで止まる。
    */
-  async sendAnswerSequence(windowId: number, handle: PaneHandle, content: InteractionContent, answers: number[][]): Promise<SequenceResult | 'window_not_found'> {
+  async sendAnswerSequence(windowId: number, handle: PaneHandle, content: InteractionContent, answers: number[][], isCurrent: () => boolean): Promise<SequenceResult | 'window_not_found'> {
     const target = this.resolveWindowServer(windowId);
     if (target === 'window_not_found') return target;
     const { window, server } = target;
@@ -227,6 +227,7 @@ export class WindowInputService {
         return screen.kind === 'picker' ? readQuestionPicker(screen.text)?.step ?? null : null;
       },
       press: async (key) => { await driver.sendKeysToHandle(server, handle, [key]); },
+      isCurrent,
       wait: this.wait,
     }, content, answers);
   }

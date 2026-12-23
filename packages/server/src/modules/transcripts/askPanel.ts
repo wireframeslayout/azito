@@ -3,7 +3,7 @@
  * `claude-2.1.356/blocked-ask-*`; the earlier picker is read by `pickerReader.ts` itself):
  *
  *     ──────────────              top rule, from the first column across the pane
- *       Ask · 好きな色              one question; several: `Ask  季節 ✔   飲み物   Submit`
+ *       Ask · 好きな色              one question; several: `Ask  季節 ✔   飲み物   Submit`, over more lines in a narrow pane
  *                                 blank
  *       好きな色は？                the question; one that wraps carries a bar on every line (`  │ `)
  *       ❯ 1. 赤                   option rows: four columns of indent, the cursor mark in the third
@@ -31,7 +31,7 @@ export interface AskPanel {
   /** The pane's width in columns. */
   columns: number;
   topRule: string;
-  headerLine: string;
+  headerLines: string[];
   /** The lines between the header and the key hint, without the blank ones around them. */
   lines: string[];
   /** The key hint as one line, lower-cased. */
@@ -63,5 +63,12 @@ export function findAskPanel(output: string): AskPanel | null {
   const headerLine = above[top + 1];
   const header = top < 0 || headerLine === undefined ? null : HEADER_RE.exec(headerLine);
   if (!header) return null;
-  return { header: header[1], hasTabs: !headerLine.startsWith('  Ask ·'), columns: above[top].length, topRule: above[top], headerLine, lines: trimBlank(above.slice(top + 2)), hint: hint.text };
+  // The header runs to the blank line under it.
+  const headerEnd = above.indexOf('', top + 1);
+  if (headerEnd < 0) return null;
+  const headerLines = above.slice(top + 1, headerEnd);
+  return {
+    header: [header[1], ...headerLines.slice(1).map((line) => line.trim())].join('   '), hasTabs: !headerLine.startsWith('  Ask ·'),
+    columns: above[top].length, topRule: above[top], headerLines, lines: trimBlank(above.slice(headerEnd)), hint: hint.text,
+  };
 }
