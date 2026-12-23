@@ -34,7 +34,7 @@ export class FakeAskPanel {
     if (number > this.question.options.length) return;
     const chosen = this.chosen[this.tab];
     if (!this.question.multiSelect) { this.chosen[this.tab] = [number]; this.moveTo(this.tab + 1); }
-    else this.chosen[this.tab] = chosen.includes(number) ? chosen.filter((other) => other !== number) : [...chosen, number].sort((a, b) => a - b);
+    else this.chosen[this.tab] = chosen.includes(number) ? chosen.filter((other) => other !== number) : [...chosen, number];
   }
 
   private moveTo(tab: number): void {

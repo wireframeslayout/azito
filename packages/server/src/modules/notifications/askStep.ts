@@ -38,10 +38,25 @@ export function askStepIndex(step: AskStep, content: InteractionContent): number
   return matches.length === 1 ? matches[0] : null;
 }
 
-/** What the review lists for `answers` (option numbers from 1, per question). */
-export function reviewSummaryOf(content: InteractionContent, answers: number[][]): string {
-  return content.questions.map((question, index) => {
-    const chosen = [...answers[index]].sort((a, b) => a - b).map((number) => question.options[number - 1].label);
-    return squash(`${question.header ?? ''}:${chosen.join(',')}`);
-  }).join('');
+/** The places in `text` where a list of exactly `labels`, in any order, can end when it starts at `from`. */
+function listEnds(text: string, from: number, labels: string[]): number[] {
+  return labels.flatMap((label, index) => {
+    if (!text.startsWith(label, from)) return [];
+    const end = from + label.length;
+    if (labels.length === 1) return [end];
+    return text[end] === ',' ? listEnds(text, end + 1, labels.filter((_, other) => other !== index)) : [];
+  });
+}
+
+/**
+ * Whether the review lists exactly `answers` (option numbers from 1, per question). The options of a multi-select question are listed in the order they
+ * were checked, which is whatever it was in the terminal, so their order says nothing.
+ */
+export function isReviewOf(summary: string, content: InteractionContent, answers: number[][]): boolean {
+  const ends = content.questions.reduce<number[]>((starts, question, index) => {
+    const name = `${squash(question.header ?? '')}:`;
+    const labels = answers[index].map((number) => squash(question.options[number - 1].label));
+    return [...new Set(starts.flatMap((start) => (summary.startsWith(name, start) ? listEnds(summary, start + name.length, labels) : [])))];
+  }, [0]);
+  return ends.includes(summary.length);
 }

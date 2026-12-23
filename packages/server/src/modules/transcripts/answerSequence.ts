@@ -1,4 +1,4 @@
-import { askStepIndex, reviewSummaryOf, type AskStep } from '../notifications/askStep';
+import { askStepIndex, isReviewOf, type AskStep } from '../notifications/askStep';
 import type { InteractionContent } from '../notifications/interactionContent';
 
 /** The keys a sequence presses: an option's digit, the arrows between questions, and Enter on the `Submit` button of a lone multi-select question. */
@@ -93,8 +93,7 @@ export async function runAnswerSequence(pane: SequencePane, content: Interaction
       await press('Enter');
       return;
     }
-    const summary = reviewSummaryOf(content, answers);
-    await until((step) => step.kind === 'review' && step.summary === summary);
+    await until((step) => step.kind === 'review' && isReviewOf(step.summary, content, answers));
     await press('1');
   };
 

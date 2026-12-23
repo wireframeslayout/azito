@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { askStepIndex, reviewSummaryOf } from '../notifications/askStep';
+import { askStepIndex, isReviewOf } from '../notifications/askStep';
 import type { InteractionContent } from '../notifications/interactionContent';
 import { runAnswerSequence } from './answerSequence';
 import { FakeAskPanel } from './fakeAskPanel';
@@ -31,7 +31,13 @@ describe('the steps of real screens (Claude Code 2.1.356)', () => {
     expect(fixture('tabs-2-checked-80')).toMatchObject({ options: [{ isChecked: false }, { isChecked: true }, { isChecked: true }], cursor: 'option', isFreeInputEmpty: true, hasTabs: true });
     expect(fixture('multiselect-button-80')).toMatchObject({ options: [{ isChecked: true }, { isChecked: false }, { isChecked: true }], cursor: 'button', hasTabs: false });
     expect(fixture('multiselect-cursor-added-100')).toMatchObject({ cursor: 'free_input' });
-    expect(fixture('tabs-review-80')).toEqual({ kind: 'review', summary: reviewSummaryOf(three, [[2], [3, 2], [2]]) });
+    expect(fixture('tabs-review-80')).toEqual({ kind: 'review', summary: '季節:夏飲み物:お茶,水時間帯:夜' });
+  });
+
+  it('takes the review for the answers it lists, in whatever order the boxes were checked, and for no others', () => {
+    const summary = '季節:夏飲み物:水,コーヒー時間帯:夜';
+    expect(isReviewOf(summary, three, [[2], [1, 3], [2]])).toBe(true);
+    for (const answers of [[[1], [1, 3], [2]], [[2], [1], [2]], [[2], [3], [2]], [[2], [1, 2, 3], [2]], [[2], [1, 2], [2]], [[2], [1, 3], [1]]]) expect(isReviewOf(summary, three, answers)).toBe(false);
   });
 
   it('does not take a question for another whose text, options or kind differ', () => {
@@ -53,10 +59,11 @@ describe('runAnswerSequence', () => {
 
   it('starts over from the first question wherever the terminal was left, and undoes what was checked there', async () => {
     const panel = new FakeAskPanel(three);
-    for (const key of ['3', '1', '2', 'Right', '2'] as const) panel.press(key);
+    for (const key of ['3', '3', '1', 'Right', '2'] as const) panel.press(key);
     expect(panel.tab).toBe(3);
     expect(await run(panel, [[1], [2, 3], [2]])).toEqual({ kind: 'sent' });
-    expect(panel.submitted).toEqual([[1], [2, 3], [2]]);
+    // 3 was checked before the run and 2 by it: the terminal lists them in that order.
+    expect(panel.submitted).toEqual([[1], [3, 2], [2]]);
   });
 
   it('answers a lone multi-select question by its Submit button', async () => {
