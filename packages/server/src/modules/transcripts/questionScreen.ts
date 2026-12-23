@@ -1,4 +1,5 @@
 import { classifyScreen, splitPromptBox } from '@azito/shared';
+import { findAskPanel } from './askPanel';
 
 /** The picker's key hint is the last thing it draws; only the last few lines are read so a picker left in the scrollback does not count. */
 const HINT_LOOKBACK_LINES = 3;
@@ -31,7 +32,7 @@ const HINT_FRAGMENT_RE = /enter to select|to navigate|to cancel|↑\/↓/;
  */
 export type PickerVerdict = 'picker' | 'not_picker' | 'unknown';
 
-function stripAnsi(output: string): string {
+export function stripAnsi(output: string): string {
   return output.replace(/\x1B\[[0-9;]*[a-zA-Z]/g, '');
 }
 
@@ -86,7 +87,10 @@ function verdictForLinesAfterHint(lines: string[]): PickerVerdict {
  * be read is `unknown`.
  */
 export function classifyQuestionScreen(output: string): PickerVerdict {
-  const lines = stripAnsi(output).split('\n').map((line) => line.replace(/\s+$/, ''));
+  const plain = stripAnsi(output);
+  // Claude Code 2.1.355 and later: the panel's own frame tells it from every other prompt, whatever keys its hint lists.
+  if (findAskPanel(plain)) return 'picker';
+  const lines = plain.split('\n').map((line) => line.replace(/\s+$/, ''));
   const filled = lines.filter((line) => line.trim() !== '');
   const tail = flatten(filled.slice(-HINT_LOOKBACK_LINES));
 

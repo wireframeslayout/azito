@@ -1,11 +1,14 @@
 import { createHash } from 'node:crypto';
 import type { PickerOption, PickerScreen, PickerShape } from '../notifications/pickerScreen';
-import { hasKeyHintLine, splitAtKeyHint } from './questionScreen';
+import { findAskPanel } from './askPanel';
+import { readAskPanel } from './askPanelReader';
+import { hasKeyHintLine, splitAtKeyHint, stripAnsi } from './questionScreen';
 import { displayWidth, joinDrawnLines } from './screenWrap';
 
 /**
  * Reads the AskUserQuestion picker a Claude Code pane shows now, as a structure (the header, the question text and the numbered options) and a
- * fingerprint of how it is drawn. The shape is the one in the fixtures `claude-2.1.263/blocked-ask-*`:
+ * fingerprint of how it is drawn. Claude Code 2.1.355 and later draw another panel (`askPanel.ts`); servers still run earlier versions, whose
+ * shape is the one in the fixtures `claude-2.1.263/blocked-ask-*`:
  *
  *     ──────────────            top rule (as wide as the pane)
  *      ☐ 好きな季節              header (a check box mark and the header text)
@@ -97,9 +100,10 @@ function pickerBody(above: string[], hint: string[]): PickerBody | null {
  * Anything else that changes (another question, another option text, another count, another width) is another fingerprint.
  */
 function pickerFingerprint(drawn: string[]): string {
-  const normalized = drawn.map((line) => line.replace(CURSOR_ROW_RE, '  $1'));
-  return createHash('sha256').update(normalized.join('\n')).digest('hex');
+  return hashLines(drawn.map((line) => line.replace(CURSOR_ROW_RE, '  $1')));
 }
+
+const hashLines = (lines: string[]): string => createHash('sha256').update(lines.join('\n')).digest('hex');
 
 /** The options from the first row to the end, numbered 1, 2, 3... in order with nothing else between them; null when the rows do not form that. */
 function readOptions(lines: string[], columns: number): PickerOption[] | null {
@@ -170,6 +174,8 @@ function firstOptionIndex(lines: string[]): number {
 
 /** The picker `screen` (a `capture-pane` text the caller has judged to be a picker) shows as a structure, or null when its shape cannot be read with certainty. */
 export function readQuestionPicker(screen: string): PickerScreen | null {
+  const panel = findAskPanel(stripAnsi(screen));
+  if (panel) return readAskPanel(panel, hashLines);
   const split = splitAtKeyHint(screen);
   const body = split && pickerBody(split.above, split.hint);
   if (!split || !body) return null;

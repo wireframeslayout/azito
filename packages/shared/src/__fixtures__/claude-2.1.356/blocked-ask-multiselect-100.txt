@@ -1,0 +1,42 @@
+
+ ▐▛███▛█   Claude Code v2.1.356
+▝▜██████▀  Opus 5.6 with medium effort · Claude Ultra
+ ▝▝   ▝▝   ~/project/repo
+
+  Dream even bigger with Opus 5.6 and Sonnet 5.6. /model to switch
+
+❯ AskUserQuestionツールで、1問だけ・1つだけ選ぶ質問をしてください。質問は「好きな色は？」、選択肢は 
+  赤・青・緑で、短い説明も付けてください。答えを受け取ったら、その色だけを返してください。          
+
+● Answered Claude's questions:
+  ⎿  · 好きな色は？ → 青
+
+● 青
+
+✻ Brewed for 3s · done 11:02 AM
+
+❯ もう一度AskUserQuestionで1問。今度は複数選択(multiSelect:                                         
+  true)で「好きな飲み物は？」、選択肢はコーヒー・お茶・水。説明は無しでよいです。                   
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · 飲み物
+
+  好きな飲み物は？
+  ❯ 1. [ ] コーヒー
+    2. [ ] お茶
+    3. [ ] 水
+    4. [ ] Type something else
+       Submit
+
+  ↑/↓ to navigate · space to toggle · esc to cancel

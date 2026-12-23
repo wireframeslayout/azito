@@ -1,0 +1,42 @@
+
+ ▐▛███▛█   Claude Code v2.1.356
+▝▜██████▀  Opus 5.6 with medium effort · Claude Ultra
+ ▝▝   ▝▝   ~/project/repo
+
+  Dream even bigger with Opus 5.6 and Sonnet 5.6. /model to switch
+
+❯ AskUserQuestionツールで、1問だけ・1つだけ選ぶ質問をしてください。質問は「好きな色は？」、選択肢は 
+  赤・青・緑で、短い説明も付けてください。答えを受け取ったら、その色だけを返してください。          
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · 好きな色
+
+  好きな色は？
+    1. 赤
+       情熱的で力強い、暖かみのある色
+    2. 青
+       落ち着きと清涼感のある色
+    3. 緑
+       自然を思わせる、安らぎのある色
+  ❯ 4. Type something else
+
+  ↑/↓ to navigate · enter to submit · ctrl+g to edit in Vim · esc to cancel

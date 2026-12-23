@@ -54,7 +54,7 @@ export const CLAUDE_SCREEN_RULES: ScreenRule[] = [
       const t = text(ls);
       return (
         t.includes('esc to cancel') &&
-        (t.includes('enter to confirm') || t.includes('enter to select'))
+        ['enter to confirm', 'enter to select', 'enter to submit', 'space to toggle'].some((hint) => t.includes(hint))
       );
     },
   },
