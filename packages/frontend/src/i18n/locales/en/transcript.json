@@ -48,8 +48,8 @@
       "failedRequest": "The answer could not be sent. The request may have failed. Check the terminal.",
       "terminalOnly": {
         "generic": "This question cannot be answered from the chat. Answer it in the terminal.",
-        "multiple_questions": "This has several questions, so it cannot be answered from the chat. Answer it in the terminal.",
-        "multi_select": "A multiple-choice question cannot be answered from the chat. Answer it in the terminal.",
+        "multiple_questions": "With this version of Claude Code, several questions cannot be answered from the chat. Answer them in the terminal, or update Claude Code to 2.1.355 or later.",
+        "multi_select": "With this version of Claude Code, a multiple-choice question cannot be answered from the chat. Answer it in the terminal, or update Claude Code to 2.1.355 or later.",
         "preview": "A question with previews cannot be answered from the chat. Answer it in the terminal.",
         "option_count": "A question with this many options cannot be answered from the chat. Answer it in the terminal.",
         "not_ask_user_question": "This kind of question cannot be answered from the chat. Answer it in the terminal.",
@@ -64,7 +64,9 @@
       "pressToSend": "You can change your choice. Press Send to send it as the answer",
       "failedScreenGone": "The answer was not sent: the terminal no longer shows the question. Check the terminal.",
       "failedScreenUnreadable": "Nothing was sent: the terminal screen could not be read, or it could not be told whether it shows the question. Press Send again, or check the terminal.",
-      "failedScreenChanged": "The terminal changed. Choose again (nothing was sent)."
+      "failedScreenChanged": "The terminal changed. Choose again (nothing was sent).",
+      "chooseAllToSend": "Choose an option for every question, then press Send to answer",
+      "failedIncomplete": "The terminal was not as expected partway through, so the answers were not submitted. Press Send to fill them in again from the first question, or continue in the terminal."
     },
     "toolRun_one": "{{count}} tool call",
     "toolRun_other": "{{count}} tool calls",

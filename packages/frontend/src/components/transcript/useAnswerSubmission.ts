@@ -8,9 +8,10 @@ export const ANSWER_CONFIRM_TIMEOUT_MS = 20_000;
 
 /**
  * 送れなかった理由。'stale' は質問がすでに閉じていた、'screenGone' は端末がもう質問の画面ではなかった、'screenUnreadable' は画面を読めず送らなかった、
- * 'screenChanged' は端末の表示が見せていたものから変わっていて送らなかった（読み直した内容にカードを差し替える）。
+ * 'screenChanged' は端末の表示が見せていたものから変わっていて送らなかった（読み直した内容にカードを差し替える）、
+ * 'incomplete' はまとめて答える途中で端末の画面が想定と違い、確定せずに止めた（もう一度送ると、最初の質問から入れ直す）。
  */
-export type AnswerFailure = 'stale' | 'screenGone' | 'screenUnreadable' | 'screenChanged' | 'request';
+export type AnswerFailure = 'stale' | 'screenGone' | 'screenUnreadable' | 'screenChanged' | 'incomplete' | 'request';
 
 interface SubmissionBase {
   windowId: number;
@@ -19,11 +20,12 @@ interface SubmissionBase {
   questionKey: string;
   /** 答えた質問の識別子。サーバーはいまの質問の識別子と照合し、違えば何も送らない。古いフックの質問は無い。 */
   toolUseId?: string;
-  /** 答えたときのカードが出していた画面のピッカーの指紋。サーバーは送る直前の画面がこれと同じと確かめてから番号を送る。 */
-  fingerprint: string;
-  /** カードを据え置くために、答えた質問そのもの（画面から読んだもの）を持つ。 */
-  question: PendingQuestionItem;
-  optionIndex: number;
+  /** 1 問に答えたときのカードが出していた画面のピッカーの指紋。サーバーは送る直前の画面がこれと同じと確かめてから番号を送る。まとめて答えたときは無い。 */
+  fingerprint?: string;
+  /** カードを据え置くために、答えた質問そのものを持つ。 */
+  questions: PendingQuestionItem[];
+  /** 質問ごとに選んだ選択肢（0 始まり）。 */
+  choices: number[][];
   /** 送信を始めたときの会話エントリ件数。これより増えたら端末が進んだとみなして据え置きを終える。 */
   entryCount: number;
 }
@@ -37,19 +39,19 @@ export type AnswerSubmission = SubmissionBase & (
 );
 
 /**
- * もう一度送れる送信か。画面を読めない・端末の表示が変わっていて何も送っていないと確かな失敗だけが対象。ほかの失敗（質問が閉じた・端末が質問の画面でなかった・
+ * もう一度送れる送信か。画面を読めない・端末の表示が変わっていて何も送っていないと確かな失敗と、まとめて答える途中で確定せずに止めた失敗だけが対象。ほかの失敗（質問が閉じた・端末が質問の画面でなかった・
  * 通信の失敗で送れたか分からない）は、再送すると数字が次の入力欄へ混入しうるので再送させない。
  */
 export function canRetryAnswer(submission: AnswerSubmission): boolean {
-  return submission.phase === 'failed' && (submission.reason === 'screenUnreadable' || submission.reason === 'screenChanged');
+  return submission.phase === 'failed' && (submission.reason === 'screenUnreadable' || submission.reason === 'screenChanged' || submission.reason === 'incomplete');
 }
 
 export interface AnswerRequest {
-  question: PendingQuestionItem;
+  questions: PendingQuestionItem[];
   questionKey: string;
   toolUseId?: string;
-  fingerprint: string;
-  optionIndex: number;
+  fingerprint?: string;
+  choices: number[][];
   entryCount: number;
 }
 
@@ -67,10 +69,18 @@ interface AnswerSubmissionApi {
   reset: () => void;
 }
 
+/** 1 問は画面のピッカーの番号と指紋、まとめて答えるときは質問ごとの番号。番号は 1 始まり。 */
+function answerPayload({ fingerprint, choices }: AnswerRequest) {
+  return fingerprint === undefined
+    ? { action: 'answer_set', answers: choices.map((chosen) => chosen.map((index) => index + 1)) }
+    : { action: 'answer', key: String(choices[0][0] + 1), fingerprint };
+}
+
 function failureOf(status: number, body: { ok: true } | TranscriptErrorResponse): AnswerFailure {
   const error = isErrorResponse(body) ? body.error : undefined;
   if (status === 409 && error === 'question_screen_gone') return 'screenGone';
   if (status === 409 && error === 'question_screen_changed') return 'screenChanged';
+  if (status === 409 && error === 'question_answer_incomplete') return 'incomplete';
   if (status === 503 && error === 'question_screen_unreadable') return 'screenUnreadable';
   return status === 409 ? 'stale' : 'request';
 }
@@ -115,11 +125,11 @@ export function useAnswerSubmission(windowId: number, paneId: string, onQuestion
       try {
         const { status, body } = await apiWithStatus<{ ok: true } | ScreenChangedBody>(
           '/transcripts/window-signal',
-          { method: 'POST', body: JSON.stringify({ windowId, paneId, action: 'answer', key: String(request.optionIndex + 1), fingerprint: request.fingerprint, ...(request.toolUseId === undefined ? {} : { toolUseId: request.toolUseId }) }) },
+          { method: 'POST', body: JSON.stringify({ windowId, paneId, ...answerPayload(request), ...(request.toolUseId === undefined ? {} : { toolUseId: request.toolUseId }) }) },
         );
         failure = status === 200 && !isErrorResponse(body) ? null : failureOf(status, body);
         // 端末の表示が変わっていたら、サーバーが読み直した内容でカードを差し替える（選択は外れ、選び直させる）。
-        if (failure === 'screenChanged' && conversationEpochRef.current === startedIn && 'pendingQuestion' in body && body.pendingQuestion !== undefined) onQuestionChanged(body.pendingQuestion);
+        if ((failure === 'screenChanged' || failure === 'incomplete') && conversationEpochRef.current === startedIn && 'pendingQuestion' in body && body.pendingQuestion !== undefined) onQuestionChanged(body.pendingQuestion);
       } catch {
         failure = 'request';
       }

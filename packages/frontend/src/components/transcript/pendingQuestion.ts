@@ -3,10 +3,10 @@ import type { PendingQuestion, PendingQuestionItem, PendingQuestionScreen } from
 
 /** 回答カードに出す質問（画面から読んだピッカー）と、回答に添えるもの。 */
 export interface AnswerCardQuestion {
-  /** カードに出す質問。選択肢の並びは画面の番号順（index + 1 が送る数字キー）。 */
-  question: PendingQuestionItem;
-  /** 画面のピッカーの指紋。回答に添える。 */
-  fingerprint: string;
+  /** カードに出す質問。選択肢の並びは画面の番号順（index + 1 がその選択肢の数字キー）。 */
+  questions: PendingQuestionItem[];
+  /** 1 問を画面のピッカーで答えるとき、その指紋（回答に添える）。まとめて答えるときは無い（サーバーが質問の内容と画面を照らす）。 */
+  fingerprint?: string;
   /** 質問の追跡の鍵（識別子があればそれ、無ければ質問を知った時刻）。回答の送信の経過をこの質問に結びつける。 */
   questionKey: string;
   /** 質問の識別子。古いフックの質問は無い。 */
@@ -30,13 +30,14 @@ export function questionKeyOf(pendingQuestion: PendingQuestion): string {
 
 /**
  * チャットから答えられる質問を取り出す。判定そのものはサーバーが行い（`answerable`。回答の受け付けも同じ判定）、答えられるのは画面から読み取れた
- * ピッカーだけ。答えられない形（複数の質問・複数選択・プレビューつき・画面を読めない）は null で、呼び出し側は質問を表示したうえで端末での回答へ誘導する。
+ * ピッカーだけ。答えられない形（プレビューつき・画面を読めない・古い版の複数の質問など）は null で、呼び出し側は質問を表示したうえで端末での回答へ誘導する。
  */
 export function answerableCardQuestion(pendingQuestion: PendingQuestion | null): AnswerCardQuestion | null {
   if (pendingQuestion === null || !pendingQuestion.answerable || pendingQuestion.screen === undefined) return null;
   return {
-    question: screenQuestionItem(pendingQuestion.screen),
-    fingerprint: pendingQuestion.screen.fingerprint,
+    ...(pendingQuestion.answersAsSet
+      ? { questions: pendingQuestion.questions }
+      : { questions: [screenQuestionItem(pendingQuestion.screen)], fingerprint: pendingQuestion.screen.fingerprint }),
     questionKey: questionKeyOf(pendingQuestion),
     ...(pendingQuestion.toolUseId === undefined ? {} : { toolUseId: pendingQuestion.toolUseId }),
   };

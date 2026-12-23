@@ -8,17 +8,17 @@ import { canRetryAnswer, type AnswerFailure, type AnswerSubmission } from './use
 import type { PendingQuestionItem } from './transcriptTypes';
 
 interface InteractionAnswerCardProps {
-  /** チャットから答えられる形と判定済みの質問 1 件（端末の画面から読んだピッカー。判定はサーバーの answerable、answerableCardQuestion() が取り出す）。選択肢の並び順 = 画面の番号順。 */
-  question: PendingQuestionItem;
-  /** 画面から読んだピッカーの指紋（`question` の読み取り元）。送信の経過の選択は、同じ指紋の画面で選んだものだけを引き継ぐ。 */
-  fingerprint: string;
+  /** チャットから答えられる形と判定済みの質問（判定はサーバーの answerable、answerableCardQuestion() が取り出す）。選択肢の並び順 = 画面の番号順。 */
+  questions: PendingQuestionItem[];
+  /** 1 問を画面のピッカーで答えるとき、その指紋（`questions` の読み取り元）。送信の経過の選択は、同じ指紋の画面で選んだものだけを引き継ぐ。まとめて答えるときは無い。 */
+  fingerprint?: string;
   /**
    * この質問への回答の送信の経過（useAnswerSubmission）。送信を始めてからの状態は呼び出し側が持つので、
    * 質問が閉じてカードが作り直されても、送った答えと確認の期限は消えない。まだ送っていなければ null。
    */
   submission: AnswerSubmission | null;
-  /** 選んだ選択肢（0 始まり）を送る。「送信」ボタンの操作でだけ呼ばれる。 */
-  onSubmit: (optionIndex: number) => void;
+  /** 質問ごとに選んだ選択肢（0 始まり）を送る。「送信」ボタンの操作でだけ呼ばれる。 */
+  onSubmit: (choices: number[][]) => void;
   /** 端末の表示へ切り替える。省略時（切り替えの無い経路）は導線を出さない。 */
   onOpenTerminal?: () => void;
 }
@@ -28,13 +28,14 @@ const FAILURE_MESSAGE_KEYS: Record<AnswerFailure, string> = {
   screenGone: 'conversation.pendingQuestion.failedScreenGone',
   screenUnreadable: 'conversation.pendingQuestion.failedScreenUnreadable',
   screenChanged: 'conversation.pendingQuestion.failedScreenChanged',
+  incomplete: 'conversation.pendingQuestion.failedIncomplete',
   request: 'conversation.pendingQuestion.failedRequest',
 };
 
 /**
  * チャット内で答えられる、オープン中の AskUserQuestion カード（Issue #338）。選択肢は選ぶだけで（選び直せる）送らず、
- * 「送信」ボタンで選択肢の並び順に対応する数字キー（index+1）をペインへ送る — 実ピッカーは数字キー 1 発で確定する。
- * 何も選んでいない間は「送信」は無効で、その理由を見える文で示す。
+ * 「送信」ボタンでまとめて送る。1 問・単一選択は対応する数字キー 1 発で、複数の質問・複数選択はサーバーが画面を確かめながらキーを順に送って確定する。
+ * 選んでいない質問がある間は「送信」は無効で、その理由を見える文で示す。
  *
  * 送ったあとは「送信しました」を示し、一定時間（ANSWER_CONFIRM_TIMEOUT_MS）たってもカードが外れない
  * （= 端末の画面が進んだ証拠が会話の記録に現れない）ときは、成功のままにせず「確認できない」と伝えて
@@ -44,27 +45,33 @@ const FAILURE_MESSAGE_KEYS: Record<AnswerFailure, string> = {
  * フォーカスを失わない。決着した対話の正典はトランスクリプト側の interaction
  * エントリで、取り込まれた時点でこのカードごと消える。
  */
-export function InteractionAnswerCard({ question, fingerprint, submission, onSubmit, onOpenTerminal }: InteractionAnswerCardProps) {
+export function InteractionAnswerCard({ questions, fingerprint, submission, onSubmit, onOpenTerminal }: InteractionAnswerCardProps) {
   const { t } = useTranslation('transcript');
-  const [chosenIndex, setChosenIndex] = useState<number | null>(null);
+  const [chosen, setChosen] = useState<number[][] | null>(null);
   const hintId = useId();
 
   const retryable = submission !== null && canRetryAnswer(submission);
   const locked = submission !== null && !retryable;
   // 送信の経過の選択番号は、いま見せているのと同じ指紋の画面で選んだものだけを引き継ぐ。端末の表示が変わった（指紋が違う）あとは、
   // 選択肢の並びが変わっているので前の番号を使わず、選び直させる（選ぶまで送れない）。
-  const previousChoice = submission !== null && submission.fingerprint === fingerprint ? submission.optionIndex : null;
-  const keepsPreviousChoice = submission?.phase === 'failed' && submission.reason === 'screenUnreadable';
-  const selectedIndex = submission === null ? chosenIndex : retryable ? chosenIndex ?? (keepsPreviousChoice ? previousChoice : null) : previousChoice;
+  const previousChoice = submission !== null && submission.fingerprint === fingerprint ? submission.choices : null;
+  const keepsPreviousChoice = locked || (submission?.phase === 'failed' && submission.reason !== 'screenChanged');
+  const selected = (locked ? null : chosen) ?? (keepsPreviousChoice ? previousChoice : null) ?? questions.map(() => []);
+  const isComplete = selected.every((chosenOptions) => chosenOptions.length > 0);
+  const select = (questionIndex: number, optionIndex: number): void => setChosen(selected.map((options, index) => {
+    if (index !== questionIndex) return options;
+    if (!questions[index].multiSelect) return [optionIndex];
+    return options.includes(optionIndex) ? options.filter((other) => other !== optionIndex) : [...options, optionIndex].sort((a, b) => a - b);
+  }));
   const sending = submission?.phase === 'sending';
   const showsSendButton = submission === null || retryable || submission.phase === 'sending' || submission.phase === 'sent';
-  const sendBlocked = locked || selectedIndex === null;
+  const sendBlocked = locked || !isComplete;
   const terminalButton = onOpenTerminal !== undefined ? <OpenTerminalButton onOpen={onOpenTerminal} /> : null;
 
   return (
     <PendingQuestionCard
-      questions={[question]}
-      choice={{ selectedIndex, disabled: locked, onSelect: setChosenIndex }}
+      questions={questions}
+      choice={{ selected, disabled: locked, onSelect: select }}
       footer={(
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', fontSize: 'var(--font-xs)', lineHeight: 1.5, color: 'var(--text-dim)' }}>
           {showsSendButton && (
@@ -75,14 +82,14 @@ export function InteractionAnswerCard({ question, fingerprint, submission, onSub
                 size="sm"
                 aria-disabled={sendBlocked || undefined}
                 aria-describedby={submission === null || retryable ? hintId : undefined}
-                onClick={() => { if (!sendBlocked) onSubmit(selectedIndex); }}
+                onClick={() => { if (!sendBlocked) onSubmit(selected); }}
               >
                 {sending && <Spinner size={12} color="currentColor" />}
                 {t(sending ? 'conversation.pendingQuestion.sending' : locked ? 'conversation.pendingQuestion.sendButtonSent' : 'conversation.pendingQuestion.sendButton')}
               </Button>
               {(submission === null || retryable) && (
                 <span id={hintId}>
-                  {t(selectedIndex === null ? 'conversation.pendingQuestion.chooseToSend' : 'conversation.pendingQuestion.pressToSend')}
+                  {t(isComplete ? 'conversation.pendingQuestion.pressToSend' : questions.length > 1 ? 'conversation.pendingQuestion.chooseAllToSend' : 'conversation.pendingQuestion.chooseToSend')}
                 </span>
               )}
             </div>

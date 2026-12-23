@@ -47,23 +47,23 @@ describe('PendingQuestionCard', () => {
 
   it('makes the first question a radio group named by its text, selected by click and by keyboard', () => {
     const onSelect = vi.fn();
-    render(<PendingQuestionCard questions={[single]} choice={{ selectedIndex: null, disabled: false, onSelect }} />);
+    render(<PendingQuestionCard questions={[single]} choice={{ selected: [[], []], disabled: false, onSelect }} />);
     const group = screen.getByRole('radiogroup', { name: '好きな季節は?' });
     const radios = within(group).getAllByRole('radio');
     expect(radios).toHaveLength(3);
     expect(radios.every((radio) => radio.getAttribute('aria-checked') === 'false')).toBe(true);
     fireEvent.click(radios[1]);
-    expect(onSelect).toHaveBeenLastCalledWith(1);
+    expect(onSelect).toHaveBeenLastCalledWith(0, 1);
     radios[2].focus();
     fireEvent.keyDown(radios[2], { key: 'Enter' });
-    expect(onSelect).toHaveBeenLastCalledWith(2);
+    expect(onSelect).toHaveBeenLastCalledWith(0, 2);
     fireEvent.keyDown(radios[0], { key: ' ' });
-    expect(onSelect).toHaveBeenLastCalledWith(0);
+    expect(onSelect).toHaveBeenLastCalledWith(0, 0);
   });
 
   it('marks the chosen option and stops accepting input while disabled', () => {
     const onSelect = vi.fn();
-    render(<PendingQuestionCard questions={[single]} choice={{ selectedIndex: 1, disabled: true, onSelect }} />);
+    render(<PendingQuestionCard questions={[single]} choice={{ selected: [[1]], disabled: true, onSelect }} />);
     const radios = screen.getAllByRole('radio');
     expect(radios[1]).toHaveAttribute('aria-checked', 'true');
     expect(radios.every((radio) => radio.getAttribute('aria-disabled') === 'true')).toBe(true);
@@ -73,10 +73,14 @@ describe('PendingQuestionCard', () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
-  it('makes only the first question operable when several are shown', () => {
-    render(<PendingQuestionCard questions={[single, multi]} choice={{ selectedIndex: null, disabled: false, onSelect: vi.fn() }} />);
+  it('makes every question operable when several are shown, each with its own choices', () => {
+    const onSelect = vi.fn();
+    render(<PendingQuestionCard questions={[single, multi]} choice={{ selected: [[], [0]], disabled: false, onSelect }} />);
     expect(screen.getAllByRole('radio')).toHaveLength(3);
-    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    const boxes = screen.getAllByRole('checkbox');
+    expect(boxes[0]).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(boxes[1]);
+    expect(onSelect).toHaveBeenLastCalledWith(1, 1);
   });
 
   it('renders the footer', () => {

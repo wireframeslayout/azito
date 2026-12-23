@@ -46,11 +46,13 @@ interface HarnessProps {
   withId?: boolean;
   /** 「再読み取り」ボタンで、ポーリングが返す質問に差し替える（端末の表示が、送ったあとに変わる場合）。 */
   polled?: PendingQuestion;
+  /** はじめに開いている質問（省略時は 1 問・単一選択）。 */
+  initial?: PendingQuestion;
 }
 
 /** ConversationView と同じ組み合わせ: 送信の経過はカードの外のフックが持ち、質問が閉じても据え置く。端末の表示が変わったら、サーバーが返した質問に差し替える。 */
-function Harness({ live = true, entryCount = 0, onOpenTerminal, withId = true, polled }: HarnessProps) {
-  const [pending, setPending] = useState<PendingQuestion>(pendingOf(seasonScreen, withId ? TOOL_USE_ID : null));
+function Harness({ live = true, entryCount = 0, onOpenTerminal, withId = true, polled, initial }: HarnessProps) {
+  const [pending, setPending] = useState<PendingQuestion>(initial ?? pendingOf(seasonScreen, withId ? TOOL_USE_ID : null));
   const { submission, submit } = useAnswerSubmission(7, '%3', setPending);
   const { card } = selectCard(live ? pending : null, live, submission, entryCount);
   if (card === null) return null;
@@ -59,10 +61,10 @@ function Harness({ live = true, entryCount = 0, onOpenTerminal, withId = true, p
       {polled !== undefined && <button type="button" onClick={() => setPending(polled)}>poll</button>}
       <InteractionAnswerCard
       key={`${card.questionKey}:${card.fingerprint}`}
-      question={card.question}
+      questions={card.questions}
       fingerprint={card.fingerprint}
       submission={submission !== null && submission.questionKey === card.questionKey ? submission : null}
-      onSubmit={(optionIndex) => submit({ question: card.question, questionKey: card.questionKey, toolUseId: card.toolUseId, fingerprint: card.fingerprint, optionIndex, entryCount })}
+      onSubmit={(choices) => submit({ questions: card.questions, questionKey: card.questionKey, toolUseId: card.toolUseId, fingerprint: card.fingerprint, choices, entryCount })}
       onOpenTerminal={onOpenTerminal}
       />
     </>
@@ -406,7 +408,7 @@ describe('InteractionAnswerCard: the confirmation survives the question closing'
 });
 
 describe('useAnswerSubmission: an answer that comes back after the conversation was switched', () => {
-  const request = { question: { question: 'q', multiSelect: false, options: [{ label: 'a' }] }, questionKey: TOOL_USE_ID, toolUseId: TOOL_USE_ID, fingerprint: FINGERPRINT, optionIndex: 0, entryCount: 0 };
+  const request = { questions: [{ question: 'q', multiSelect: false, options: [{ label: 'a' }] }], questionKey: TOOL_USE_ID, toolUseId: TOOL_USE_ID, fingerprint: FINGERPRINT, choices: [[0]], entryCount: 0 };
   const changedBody = { error: 'question_screen_changed', pendingQuestion: pendingOf(colorScreen) } as never;
 
   it('replaces the card with the question the server read when the conversation is still the one the answer was sent from', async () => {
@@ -440,5 +442,42 @@ describe('useAnswerSubmission: an answer that comes back after the conversation 
     act(() => result.current.reset());
     await act(async () => { respond({ status: 409, body: changedBody }); });
     expect(onQuestionChanged).not.toHaveBeenCalled();
+  });
+});
+
+describe('InteractionAnswerCard: several questions at once', () => {
+  const set: PendingQuestion = {
+    ...pendingOf(seasonScreen), answersAsSet: true,
+    questions: [
+      { question: '好きな季節は?', header: '季節', multiSelect: false, options: [{ label: '春' }, { label: '夏' }] },
+      { question: '好きな飲み物は?', header: '飲み物', multiSelect: true, options: [{ label: '水' }, { label: 'お茶' }, { label: 'コーヒー' }] },
+    ],
+  };
+  const box = (name: RegExp) => screen.getByRole('checkbox', { name });
+  const choose = () => { fireEvent.click(radio(/夏/)); fireEvent.click(box(/コーヒー/)); fireEvent.click(box(/水/)); };
+
+  it('can be sent once every question has a choice, and sends the numbers of all of them', async () => {
+    vi.mocked(apiWithStatus).mockResolvedValueOnce({ status: 200, body: { ok: true } as never });
+    render(<Harness initial={set} />);
+    fireEvent.click(radio(/夏/));
+    expect(sendButton()).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByText('conversation.pendingQuestion.chooseAllToSend')).toBeInTheDocument();
+    fireEvent.click(box(/コーヒー/)); fireEvent.click(box(/お茶/)); fireEvent.click(box(/水/)); fireEvent.click(box(/お茶/));
+    fireEvent.click(sendButton());
+    expect(JSON.parse(vi.mocked(apiWithStatus).mock.calls[0][1]!.body as string)).toEqual({ windowId: 7, paneId: '%3', action: 'answer_set', answers: [[2], [1, 3]], toolUseId: TOOL_USE_ID });
+    await waitFor(() => expect(screen.getByText('conversation.pendingQuestion.sent')).toBeInTheDocument());
+    expect(box(/水/)).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('keeps the choices, and can be sent again, when it was stopped partway', async () => {
+    vi.mocked(apiWithStatus).mockResolvedValueOnce({ status: 409, body: { error: 'question_answer_incomplete', pendingQuestion: set } as never }).mockResolvedValueOnce({ status: 200, body: { ok: true } as never });
+    render(<Harness initial={set} />);
+    choose();
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('conversation.pendingQuestion.failedIncomplete'));
+    expect([radio(/夏/), box(/水/), box(/コーヒー/)].map((row) => row.getAttribute('aria-checked'))).toEqual(['true', 'true', 'true']);
+    fireEvent.click(box(/水/));
+    fireEvent.click(sendButton());
+    expect(JSON.parse(vi.mocked(apiWithStatus).mock.calls[1][1]!.body as string).answers).toEqual([[2], [3]]);
   });
 });

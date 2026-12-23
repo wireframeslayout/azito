@@ -31,7 +31,7 @@ describe('screenQuestionItem', () => {
 
 describe('answerableCardQuestion', () => {
   it('returns the screen\'s question with its fingerprint and the ID', () => {
-    expect(answerableCardQuestion(makePending())).toEqual({ question: screenQuestionItem(screen), fingerprint: 'f'.repeat(64), questionKey: 'toolu_01ABC', toolUseId: 'toolu_01ABC' });
+    expect(answerableCardQuestion(makePending())).toEqual({ questions: [screenQuestionItem(screen)], fingerprint: 'f'.repeat(64), questionKey: 'toolu_01ABC', toolUseId: 'toolu_01ABC' });
   });
 
   it('answers a question that has no ID (an older hook) too, keyed by when the hub learned of it', () => {
@@ -47,9 +47,14 @@ describe('answerableCardQuestion', () => {
     expect(answerableCardQuestion(null)).toBeNull();
   });
 
-  it('does not take the hook\'s content for the card: only what the screen shows is answered', () => {
+  it('takes the questions of the hook, and no fingerprint, when they are answered all at once', () => {
+    const questions = [{ question: 'a?', multiSelect: false, options: [{ label: 'x' }] }, { question: 'b?', multiSelect: true, options: [{ label: 'y' }] }];
+    expect(answerableCardQuestion(makePending({ questions, answersAsSet: true }))).toEqual({ questions, questionKey: 'toolu_01ABC', toolUseId: 'toolu_01ABC' });
+  });
+
+  it('does not take the hook\'s content for a single question: only what the screen shows is answered', () => {
     const hook = { question: 'フックの質問', multiSelect: false, options: [{ label: 'x' }] };
-    expect(answerableCardQuestion(makePending({ questions: [hook] }))?.question.question).toBe('好きな季節は?');
+    expect(answerableCardQuestion(makePending({ questions: [hook] }))?.questions[0].question).toBe('好きな季節は?');
   });
 });
 
@@ -74,7 +79,7 @@ describe('questionKeyOf', () => {
 
 describe('selectCard', () => {
   const submissionOf = (overrides: Partial<AnswerSubmission> = {}): AnswerSubmission => ({
-    windowId: 7, paneId: '%3', questionKey: 'toolu_01ABC', toolUseId: 'toolu_01ABC', fingerprint: 'f'.repeat(64), question: screenQuestionItem(screen), optionIndex: 0, entryCount: 5, phase: 'failed', reason: 'screenUnreadable',
+    windowId: 7, paneId: '%3', questionKey: 'toolu_01ABC', toolUseId: 'toolu_01ABC', fingerprint: 'f'.repeat(64), questions: [screenQuestionItem(screen)], choices: [[0]], entryCount: 5, phase: 'failed', reason: 'screenUnreadable',
     ...overrides,
   } as AnswerSubmission);
   const terminalOnly = makePending({ answerable: false, terminalOnlyReason: 'screen_unreadable', screen: undefined });

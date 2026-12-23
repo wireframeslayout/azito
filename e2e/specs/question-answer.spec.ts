@@ -11,6 +11,7 @@
 // 頼らないので、tmux の描画タイミングに左右されない。
 
 import { test, expect } from '../fixtures/test';
+import { FakeAskPanel } from '../../packages/server/src/modules/transcripts/fakeAskPanel';
 import { createTranscriptFixture } from '../fixtures/transcript';
 
 const TMUX_SESSION = 'e2e-qa';
@@ -82,5 +83,48 @@ test('チャットの選択肢タップで AskUserQuestion に回答できる', 
   await expect(app.getByText('回答を送信しました…')).toHaveCount(0);
   await expect(app.getByText(QUESTION)).toBeVisible();
 
+  await harness.deleteWindow(windowId);
+});
+
+// Claude Code 2.1.355 以降の画面: 複数の質問・複数選択を、チャットでまとめて選んで 1 回で送る。画面は、届いたキーのとおりに進む。
+test('チャットで複数の質問にまとめて回答できる', async ({ app, harness }) => {
+  const label = 'e2e-answer-set';
+  const projectId = await harness.createProject('e2e-chat-answer-set');
+  const agent = await harness.startFakeAgent('e2e-qa-set', 'answer-set', { supervised: false, recordInput: true });
+  const fixture = createTranscriptFixture(harness.claudeConfigDir, '-e2e-answer-set');
+  fixture.write('in_progress');
+  const windowId = await harness.registerAgentWindow(projectId, agent.target, { label, agentSessionId: fixture.sessionId });
+  const content = { toolName: 'AskUserQuestion', questions: [
+    { question: '好きな季節は？', header: '季節', multiSelect: false, options: [{ label: '春', description: '暖かい' }, { label: '夏', description: '暑い' }] },
+    { question: '好きな飲み物は？', header: '飲み物', multiSelect: true, options: [{ label: '水' }, { label: 'お茶' }, { label: 'コーヒー' }] },
+  ] };
+  const panel = new FakeAskPanel(content, 60);
+  agent.showScreen(panel.render());
+  let handled = 0;
+  const terminal = setInterval(() => {
+    const keys = agent.readInput().match(/\x1b[[O][CD]|[1-9]/g) ?? [];
+    if (keys.length === handled) return;
+    for (const key of keys.slice(handled)) panel.press(key.endsWith('C') ? 'Right' : key.endsWith('D') ? 'Left' : key as '1');
+    handled = keys.length;
+    agent.showScreen(panel.submitted ? '回答を受け取りました' : panel.render());
+  }, 50);
+  try {
+    await harness.sendInteractionSignal(agent.target, content, 'toolu_e2e_set');
+    await app.addInitScript(([id]) => { localStorage.setItem(`azito.windowView.${id}`, 'chat'); }, [windowId]);
+    await app.goto(`${harness.baseUrl}/workspace/${projectId}`);
+    await app.getByPlaceholder('タイトル・ID・ブランチで検索…').fill(label);
+    await app.locator('.row-hover').filter({ hasText: new RegExp(`W-${windowId}(?!\\d)`) }).first().click();
+
+    const send = app.getByRole('button', { name: '送信', exact: true }).first();
+    await app.getByRole('radio', { name: /夏/ }).click();
+    await expect(send).toHaveAttribute('aria-disabled', 'true');
+    await app.getByRole('checkbox', { name: /水/ }).click();
+    await app.getByRole('checkbox', { name: /コーヒー/ }).click();
+    await send.click();
+    await expect(app.getByText('回答を送信しました…')).toBeVisible();
+    await expect.poll(() => panel.submitted, { timeout: KEYSTROKE_BUDGET_MS }).toEqual([[2], [1, 3]]);
+  } finally {
+    clearInterval(terminal);
+  }
   await harness.deleteWindow(windowId);
 });

@@ -483,17 +483,17 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
                   stopTarget={{ windowId, paneId }}
                 />
               )}
-              {/* 端末の画面から読み取ったピッカーがあって、チャットから答えられる形（1 問・単一選択）なら回答カード、答えられない形
-                  （複数の質問・複数選択・画面を読めないなど）は内容を出して端末へ誘導するカード、質問の内容も画面も無いときは
+              {/* 端末の画面から読み取ったピッカーがあって、チャットから答えられる形なら回答カード（複数の質問・複数選択はまとめて答える）、答えられない形
+                  （プレビューつき・画面を読めないなど）は内容を出して端末へ誘導するカード、質問の内容も画面も無いときは
                   理由つきのバナー。key に質問の鍵と画面の指紋を入れて、質問が差し替わったとき・端末の表示が変わったときは
                   選択と送信後の表示を持ち越さずカードを作り直す（同じ質問・同じ表示の間は据え置き、内部の選択を保つ）。 */}
               {!subagentId && cardQuestion !== null ? (
                 <InteractionAnswerCard
-                  key={`${cardQuestion.questionKey}:${cardQuestion.fingerprint}`}
-                  question={cardQuestion.question}
+                  key={`${cardQuestion.questionKey}:${cardQuestion.fingerprint ?? 'set'}`}
+                  questions={cardQuestion.questions}
                   fingerprint={cardQuestion.fingerprint}
                   submission={submission !== null && submission.questionKey === cardQuestion.questionKey ? submission : null}
-                  onSubmit={(optionIndex) => submitAnswer({ question: cardQuestion.question, questionKey: cardQuestion.questionKey, toolUseId: cardQuestion.toolUseId, fingerprint: cardQuestion.fingerprint, optionIndex, entryCount: entries.length })}
+                  onSubmit={(choices) => submitAnswer({ questions: cardQuestion.questions, questionKey: cardQuestion.questionKey, toolUseId: cardQuestion.toolUseId, fingerprint: cardQuestion.fingerprint, choices, entryCount: entries.length })}
                   onOpenTerminal={onChangeViewMode ? () => onChangeViewMode('terminal') : undefined}
                 />
               ) : !subagentId && terminalQuestion !== null ? (

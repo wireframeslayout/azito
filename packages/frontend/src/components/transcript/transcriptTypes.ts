@@ -135,10 +135,15 @@ export interface PendingQuestion {
   /** 端末の画面から読み取ったピッカー。読めていないときは無い。 */
   screen?: PendingQuestionScreen;
   /**
-   * 数字キー1発でチャットから答えられる形か（サーバー側の判定そのもの。回答の受け付けも同じ判定）。画面のピッカーを読めていて、
-   * 1 問・単一選択の形のときだけ true。false の質問は内容を表示するだけで、端末での回答へ誘導する。
+   * チャットから答えられる形か（サーバー側の判定そのもの。回答の受け付けも同じ判定）。画面のピッカーを読めていて、1 問・単一選択の形か、
+   * まとめて答えられる形（`answersAsSet`）のときだけ true。false の質問は内容を表示するだけで、端末での回答へ誘導する。
    */
   answerable: boolean;
+  /**
+   * 全部の質問にまとめて答える形か（複数の質問・複数選択）。true のとき、カードには `questions`（フックの内容）を出し、質問ごとの選択をまとめて送る。
+   * サーバーが端末の画面と照らしながらキーを順に送る。無いときは、`screen` の選択肢 1 つを送る。
+   */
+  answersAsSet?: true;
   /** answerable が false のとき、その理由（サーバー側 DigitKeyBlocker）。端末への案内文を選ぶ。 */
   terminalOnlyReason?: TerminalOnlyReason;
   /** ハブが質問を知った時刻（epoch ms）。 */
