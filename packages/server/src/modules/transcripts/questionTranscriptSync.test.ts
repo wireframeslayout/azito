@@ -6,7 +6,7 @@ import type { Window } from '../windows/Window';
 
 const WINDOW = { id: 7 } as unknown as Window;
 const CONTENT = { toolName: 'AskUserQuestion', questions: [{ question: 'q', multiSelect: false, options: [{ label: 'a' }] }] };
-const PENDING: PendingSnapshot = { generation: 11, openedAt: 0, toolUseId: 'toolu_A', content: CONTENT, contentIssue: undefined, screen: null, blocker: 'screen_unreadable', paneIndex: 2 };
+const PENDING: PendingSnapshot = { generation: 11, openedAt: 0, toolUseId: 'toolu_A', content: CONTENT, contentIssue: undefined, screen: null, blocker: 'screen_unreadable', isAnswerSet: false, paneIndex: 2 };
 
 function build(probe: () => Promise<ScreenProbe | 'window_not_found'>) {
   const probeQuestionScreen = vi.fn(probe);

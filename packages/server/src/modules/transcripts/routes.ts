@@ -10,7 +10,7 @@ import type { WindowSessionResolver } from './WindowSessionResolver';
 import type { AnswerKey, WindowInputService } from './WindowInputService';
 import type { IWindowRepository, Window } from '../windows/Window';
 import type { InteractionMonitor } from '../notifications/InteractionMonitor';
-import { toolUseIdSchema, type InteractionContentIssue } from '../notifications/interactionContent';
+import { answerSetSchema, toolUseIdSchema, type InteractionContentIssue } from '../notifications/interactionContent';
 import type { ReadSessionBeforeResult, ReadSessionResult } from './sources/TranscriptSource';
 import { getAgentTranscriptProfile, type InterruptKey } from './sources/profiles';
 import { sessionIdSchema, subagentIdSchema } from './sources/agentTranscriptProtocol';
@@ -18,6 +18,7 @@ import { ParentSessionCache } from './ParentSessionCache';
 import { configDirForSession } from './windowConfigDir';
 import { RecoveryThrottle, createScreenWatchThrottle, syncQuestionWithTranscript, watchQuestionScreen, type QuestionSyncDeps } from './questionTranscriptSync';
 import { answerQuestion } from './answerQuestion';
+import { answerQuestionSet } from './answerQuestionSet';
 import { pendingQuestionView, type PendingQuestionView } from './pendingQuestionView';
 
 export interface TranscriptsRouteOptions {
@@ -398,10 +399,10 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
   // 消費と同じ1ステップ（claimPendingAnswer）で行い、成立しなかった場合は pending を消さない。
   // 送る直前の画面の確認（指紋の一致）と、その結果の扱いは answerQuestion.ts。
   // サービス側は「画面を調べる」「キーを送る」だけの責務に留め、回答としての意味づけはルート側に閉じる。
-  fastify.post<{ Body: { windowId?: unknown; paneId?: unknown; action?: unknown; key?: unknown; toolUseId?: unknown; fingerprint?: unknown } }>(
+  fastify.post<{ Body: { windowId?: unknown; paneId?: unknown; action?: unknown; key?: unknown; toolUseId?: unknown; fingerprint?: unknown; answers?: unknown } }>(
     '/api/transcripts/window-signal',
     async (request, reply) => {
-      const { windowId, paneId, action, key, toolUseId, fingerprint } = request.body ?? {};
+      const { windowId, paneId, action, key, toolUseId, fingerprint, answers } = request.body ?? {};
 
       if (typeof windowId !== 'number' || !Number.isSafeInteger(windowId) || windowId <= 0) {
         return reply.status(400).send({ error: 'Invalid windowId' });
@@ -410,10 +411,17 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
         return reply.status(400).send({ error: 'Invalid paneId' });
       }
       if (!paneHandleMatchesWindow(windowRepo, windowId, paneId)) return reply.status(400).send({ error: 'Invalid paneId' });
-      if (action !== 'interrupt' && action !== 'key' && action !== 'answer') {
+      if (action !== 'interrupt' && action !== 'key' && action !== 'answer' && action !== 'answer_set') {
         return reply.status(400).send({ error: 'Invalid action' });
       }
 
+      if (action === 'answer_set') {
+        const id = toolUseIdSchema.safeParse(toolUseId);
+        if (!id.success) return reply.status(400).send({ error: 'Invalid toolUseId' });
+        const parsed = answerSetSchema.safeParse(answers);
+        if (!parsed.success) return reply.status(400).send({ error: 'Invalid answers' });
+        return answerQuestionSet(reply, { interactionMonitor, windowInputService }, { windowId, paneId, toolUseId: id.data, answers: parsed.data });
+      }
       if (action === 'answer') {
         if (!isAnswerKey(key)) return reply.status(400).send({ error: 'Invalid key' });
         if (toolUseId !== undefined && !toolUseIdSchema.safeParse(toolUseId).success) return reply.status(400).send({ error: 'Invalid toolUseId' });

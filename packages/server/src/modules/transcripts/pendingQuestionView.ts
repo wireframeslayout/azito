@@ -13,6 +13,8 @@ export interface PendingQuestionView {
   openedAt: number;
   toolUseId?: string;
   answerable: boolean;
+  /** Set when it is answered for all of `questions` at once (`answer_set`); otherwise by one option of `screen` (`answer`). */
+  answersAsSet?: true;
   terminalOnlyReason?: DigitKeyBlocker;
 }
 
@@ -25,6 +27,7 @@ export function pendingQuestionView(pending: PendingSnapshot): PendingQuestionVi
     openedAt: pending.openedAt,
     ...(pending.toolUseId === undefined ? {} : { toolUseId: pending.toolUseId }),
     answerable: pending.blocker === null,
+    ...(pending.isAnswerSet ? { answersAsSet: true as const } : {}),
     ...(pending.blocker ? { terminalOnlyReason: pending.blocker } : {}),
   };
 }

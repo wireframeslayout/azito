@@ -91,8 +91,8 @@ export type DigitKeyBlocker = z.infer<typeof digitKeyBlockerSchema>;
 /**
  * Null when what the hook sent does not rule out one digit key: AskUserQuestion, a single question, single select, no preview. Otherwise the first
  * reason it does. A previewed question is drawn by the side-by-side picker, whose digit handler only moves the cursor while Enter confirms (read
- * from the Claude Code 2.1.332 bundle), so a digit alone would not answer it. Multiple questions (tabs and a Submit step) and multi select
- * (toggles, then a confirm) need key sequences with no screen sample or documented behavior to check against in this repository.
+ * from the Claude Code 2.1.332 bundle), so a digit alone would not answer it. Multiple questions and multi select take a sequence of keys:
+ * see `isAnswerSet`.
  * This only vetoes: that the picker on the screen is answerable is decided from the screen.
  */
 export function contentBlocker(content: InteractionContent): DigitKeyBlocker | null {
@@ -102,6 +102,28 @@ export function contentBlocker(content: InteractionContent): DigitKeyBlocker | n
   if (question.multiSelect) return 'multi_select';
   if (question.options.some((option) => option.hasPreview === true)) return 'preview';
   return null;
+}
+
+/**
+ * Whether the question is answered as a set (several questions, or several options of one) by a sequence of keys (`transcripts/answerSequence.ts`)
+ * instead of one digit. Every option needs a digit key, and the review names each question by its header.
+ */
+export function isAnswerSet(content: InteractionContent): boolean {
+  const { questions } = content;
+  return content.toolName === ASK_USER_QUESTION_TOOL_NAME && (questions.length > 1 || questions[0].multiSelect)
+    && questions.every(({ header, options }) => options.length <= MAX_DIGIT_KEY_OPTIONS && !options.some((option) => option.hasPreview === true) && (questions.length === 1 || Boolean(header)));
+}
+
+/** A chat's answers to a set, as sent; `isCompleteAnswerSet` checks them against the questions. */
+export const answerSetSchema = z.array(z.array(z.number().int().min(1).max(MAX_DIGIT_KEY_OPTIONS)).max(MAX_DIGIT_KEY_OPTIONS)).max(ASK_USER_QUESTION_MAX_QUESTIONS);
+
+/** Whether `answers` (option numbers from 1, per question) answers every question of `content` with options it has. */
+export function isCompleteAnswerSet(content: InteractionContent, answers: number[][]): boolean {
+  return answers.length === content.questions.length && content.questions.every(({ multiSelect, options }, index) => {
+    const chosen = answers[index];
+    return chosen.length > 0 && (multiSelect || chosen.length === 1) && new Set(chosen).size === chosen.length
+      && chosen.every((number) => Number.isInteger(number) && number >= 1 && number <= options.length);
+  });
 }
 
 const rawOptionSchema = z.object({

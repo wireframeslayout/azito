@@ -4,7 +4,8 @@ import { windowSpecMatches } from '../tmux/types';
 import { parseWindowTarget } from '../operations/AgentActivityMonitor';
 import { asPaneHandle } from '@azito/shared';
 import type { PaneHandleResolver } from '../operations/PaneHandleResolver';
-import { contentBlocker, MAX_DIGIT_KEY_OPTIONS, type DigitKeyBlocker, type InteractionContent, type InteractionContentIssue } from './interactionContent';
+import { askStepIndex, type AskStep } from './askStep';
+import { contentBlocker, isAnswerSet, isCompleteAnswerSet, MAX_DIGIT_KEY_OPTIONS, type DigitKeyBlocker, type InteractionContent, type InteractionContentIssue } from './interactionContent';
 import { pickerBlocker, type PickerScreen } from './pickerScreen';
 
 /** How many closed question IDs are remembered, so a transcript that still shows a closed question open does not bring it back. */
@@ -155,8 +156,10 @@ interface PendingState {
 export interface PendingAnswerClaim {
   /** 表示していた質問の識別子（pendingQuestion.toolUseId）。いまの質問と一致しなければ回答は成立しない。識別子の無い質問（古いフック）は識別子なしで答える（どちらかだけが無いと成立しない）。 */
   toolUseId?: string;
-  /** 選択肢の番号（1 始まり、= 送出する数字キー）。 */
-  optionNumber: number;
+  /** 数字キー 1 つの回答: 選択肢の番号（1 始まり、= 送出する数字キー）。全部の質問への回答（`answers`）とはどちらか一方。 */
+  optionNumber?: number;
+  /** 全部の質問への回答: 質問ごとの選択肢の番号（1 始まり）。 */
+  answers?: number[][];
   /** 送出先として解決済みのペイン index。シグナル元と一致しなければ回答は成立しない。 */
   paneIndex: number;
 }
@@ -179,6 +182,8 @@ export interface PendingSnapshot {
   screen: PickerScreen | null;
   /** Why a digit key cannot answer the question, `null` when it can. */
   blocker: DigitKeyBlocker | null;
+  /** Whether it is answered for all of its questions at once instead of by one digit. */
+  isAnswerSet: boolean;
   /** The pane the question was signalled from (null when not known); the screen look reads it first. */
   paneIndex: number | null;
 }
@@ -204,6 +209,17 @@ function extractPaneIndex(windowSpec: string, windowIndex: number, windowName: s
   return specMatchesWindow(stripped) ? parseInt(m[1], 10) : null;
 }
 
+/** Why the panel on the screen cannot be answered as a set: it is not one of the questions the hook reported, or a key would be typed into its free input. */
+function answerSetBlocker(content: InteractionContent, step: AskStep): DigitKeyBlocker | null {
+  if (askStepIndex(step, content) === null) return 'screen_unreadable';
+  return step.kind === 'question' && (step.cursor === 'free_input' || !step.isFreeInputEmpty) ? 'cursor_on_free_input' : null;
+}
+
+/** Whether the question is answered as a set now (`isAnswerSet`, on the panel that takes the sequence of keys). */
+function answersAsSet(state: PendingState): boolean {
+  return state.toolUseId !== undefined && state.content !== undefined && isAnswerSet(state.content) && state.screen?.step !== undefined;
+}
+
 /**
  * Why a digit key cannot answer `state`'s question: its pane is not known, what the hook sent rules it out, or the picker the screen showed last
  * is not a plain single-select one (or has not been read at all). Whether the picker is on the screen when the key is sent is checked then,
@@ -211,6 +227,9 @@ function extractPaneIndex(windowSpec: string, windowIndex: number, windowName: s
  */
 function questionBlocker(state: PendingState): DigitKeyBlocker | null {
   if (state.paneIndex === null) return 'pane_unknown';
+  if (state.content !== undefined && answersAsSet(state) && state.screen?.step) return answerSetBlocker(state.content, state.screen.step);
+  // Which picker it is (and so whether it takes a set) is known once the screen has been read.
+  if (state.content !== undefined && state.toolUseId !== undefined && isAnswerSet(state.content) && !state.screen) return 'screen_unreadable';
   const vetoed = state.content === undefined ? null : contentBlocker(state.content);
   if (vetoed) return vetoed;
   const { screen } = state;
@@ -388,6 +407,7 @@ export class InteractionMonitor {
       generation: state.generation,
       screen: state.screen,
       blocker: questionBlocker(state),
+      isAnswerSet: answersAsSet(state),
       paneIndex: state.paneIndex,
     };
   }
@@ -541,7 +561,11 @@ export class InteractionMonitor {
     // The picker on the screen is checked when the key is sent (against the fingerprint the chat holds), so a picker not read yet here is no reason to refuse.
     const blocker = questionBlocker(state);
     if (blocker !== null && blocker !== 'screen_unreadable') return undefined;
-    if (!Number.isInteger(claim.optionNumber) || claim.optionNumber < 1 || claim.optionNumber > MAX_DIGIT_KEY_OPTIONS) return undefined;
+    // One digit never answers a set, whatever the screen was last seen to show.
+    if (state.content !== undefined && isAnswerSet(state.content)) {
+      return blocker === null && answersAsSet(state) && claim.answers !== undefined && isCompleteAnswerSet(state.content, claim.answers) ? state : undefined;
+    }
+    if (claim.optionNumber === undefined || !Number.isInteger(claim.optionNumber) || claim.optionNumber < 1 || claim.optionNumber > MAX_DIGIT_KEY_OPTIONS) return undefined;
     return state;
   }
 

@@ -17,6 +17,8 @@ import type { TransportFactory } from '../servers/transport/TransportFactory';
 import type { IMuxClient } from '../tmux/IMuxClient';
 import type { MuxPaneInfo } from '@azito/shared';
 import { readQuestionPicker } from './pickerReader';
+import type { SequenceKey } from './answerSequence';
+import { FakeAskPanel } from './fakeAskPanel';
 
 /**
  * The question end to end, with the real monitor behind both routes: the hook's body (webhook) -> the monitor -> the look at the screen -> the chat's
@@ -58,6 +60,8 @@ describe('a question\'s identity from the hook to the answer', () => {
   let keys: Array<{ paneId: string; key: string }>;
   /** The foreground command of every pane (the agent, or a shell once it died). */
   let foreground: string;
+  /** What a key does to the screen. */
+  let onKey: (key: string) => void;
   /** The conversation the window is in now. */
   let currentSession: string;
 
@@ -69,6 +73,7 @@ describe('a question\'s identity from the hook to the answer', () => {
     screens = Object.fromEntries(paneList.map((p) => [p.paneId, pickerScreen(questions)]));
     keys = [];
     foreground = 'claude';
+    onKey = () => undefined;
     currentSession = SID;
     const windowRepo = { findAll: () => [WINDOW], findById: (id: number) => (id === WINDOW.id ? WINDOW : undefined) } as unknown as IWindowRepository;
     monitor = new InteractionMonitor(windowRepo);
@@ -80,7 +85,9 @@ describe('a question\'s identity from the hook to the answer', () => {
       panePidByHandle: async () => null,
       captureScreen: async (_server: unknown, handle: string) => ({ code: 0, stderr: '', stdout: screens[handle] ?? '' }),
       isPaneInModeByHandle: async () => false,
-      sendKeysToHandle: async (_server: unknown, handle: string, sent: string[]) => { for (const key of sent) keys.push({ paneId: handle, key }); },
+      sendKeysToHandle: async (_server: unknown, handle: string, sent: string[]) => {
+        for (const key of sent) { keys.push({ paneId: handle, key }); onKey(key); }
+      },
     } as unknown as IMuxClient;
     const windowInputService = new WindowInputService(
       windowRepo, { resolve: () => driver, resolveKind: () => driver } as unknown as MuxDriverRegistry,
@@ -308,10 +315,68 @@ describe('a question\'s identity from the hook to the answer', () => {
       expect((await read()).pendingQuestion).toMatchObject({ answerable: false, terminalOnlyReason: 'multi_select' });
       expect((await answer('toolu_A', '1', fingerprintOf(screens[PANE]))).statusCode).toBe(409);
 
-      await hook({ content: { ...content, questions: [{ ...questions[0], multiSelect: true }] }, toolUseId: 'toolu_B' });
+      await start();
       screens[PANE] = pickerScreen(questions);
+      await hook({ content: { ...content, questions: [{ ...questions[0], multiSelect: true }] }, toolUseId: 'toolu_B' });
       expect((await read()).pendingQuestion).toMatchObject({ toolUseId: 'toolu_B', answerable: false, terminalOnlyReason: 'multi_select' });
       expect(keys).toEqual([]);
+    });
+
+    describe('all of the questions at once (the panel of Claude Code 2.1.355 and later)', () => {
+      const set = { toolName: 'AskUserQuestion', questions: [
+        { question: 'どの季節?', header: '季節', multiSelect: false, options: [{ label: '春' }, { label: '夏', description: '暑い' }] },
+        { question: 'どの飲み物?', header: '飲み物', multiSelect: true, options: [{ label: '水' }, { label: 'お茶' }, { label: 'コーヒー' }] },
+      ] };
+      const answerSet = (payload: Record<string, unknown>) => app.inject({ method: 'POST', url: '/api/transcripts/window-signal', payload: { windowId: WINDOW.id, paneId: PANE, action: 'answer_set', toolUseId: 'toolu_S', ...payload } });
+
+      async function openSet(): Promise<FakeAskPanel> {
+        tail = { state: 'in_progress', lastEntryTimestampMs: null };
+        await start();
+        const panel = new FakeAskPanel(set);
+        const draw = () => { screens[PANE] = panel.submitted ? WORKING_SCREEN : panel.render(); };
+        onKey = (key) => { panel.press(key as SequenceKey); draw(); };
+        draw();
+        await hook({ content: set, toolUseId: 'toolu_S' });
+        expect((await read()).pendingQuestion).toMatchObject({ toolUseId: 'toolu_S', answerable: true, answersAsSet: true, questions: set.questions });
+        return panel;
+      }
+
+      it('answers them all, submits, and closes the question; a second send is refused', async () => {
+        const panel = await openSet();
+        expect((await answerSet({ answers: [[2], [1, 3]] })).statusCode).toBe(200);
+        expect(panel.submitted).toEqual([[2], [1, 3]]);
+        expect((await read()).pendingInteraction).toBe(false);
+        expect((await answerSet({ answers: [[2], [1, 3]] })).statusCode).toBe(409);
+      });
+
+      it('presses nothing for answers that do not fit the questions, another question, or a single digit', async () => {
+        await openSet();
+        for (const answers of [[[1]], [[1], []], [[1, 2], [1]], [[3], [1]], [[1], [1, 1]]]) expect((await answerSet({ answers })).statusCode).toBe(409);
+        for (const answers of [undefined, 'x', [['1'], [1]], [[0], [1]]]) expect((await answerSet({ answers })).statusCode).toBe(400);
+        expect((await answerSet({ toolUseId: undefined, answers: [[1], [1]] })).statusCode).toBe(400);
+        expect((await answerSet({ toolUseId: 'toolu_X', answers: [[1], [1]] })).statusCode).toBe(409);
+        expect((await answer('toolu_S', '1', fingerprintOf(screens[PANE]))).statusCode).toBe(409);
+        expect(keys).toEqual([]);
+      });
+
+      it('gives the question back when the panel is left halfway, and says whether keys were pressed', async () => {
+        const panel = await openSet();
+        const press = onKey;
+        onKey = (key) => { press(key); if (key === '2') screens[PANE] = IDLE_SCREEN; };
+        const stopped = await answerSet({ answers: [[2], [1]] });
+        expect([stopped.statusCode, stopped.json().error]).toEqual([409, 'question_screen_gone']);
+        expect(panel.submitted).toBeNull();
+      }, 15_000);
+
+      it('is sent again from the start after a key was swallowed', async () => {
+        const panel = await openSet();
+        panel.onKey = (key) => key !== 'Right';
+        const stopped = await answerSet({ answers: [[1], [2]] });
+        expect([stopped.statusCode, stopped.json().error, stopped.json().pendingQuestion.answersAsSet]).toEqual([409, 'question_answer_incomplete', true]);
+        panel.onKey = () => true;
+        expect((await answerSet({ answers: [[1], [2]] })).statusCode).toBe(200);
+        expect(panel.submitted).toEqual([[1], [2]]);
+      }, 15_000);
     });
 
     it('answers a question whose text and description wrap in an 80-column pane (long Japanese: the shape that could not be matched against the hub\'s text)', async () => {

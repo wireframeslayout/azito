@@ -1,0 +1,24 @@
+                                  
+ ▐▛███▛█   Claude Code v2.1.356
+▝▜██████▀  Opus 5.6 · Claude Ultra
+ ▝▝   ▝▝   ~/project/repo
+
+
+❯ AskUserQuestionで1問だけ、multiSelect: true で「好きな飲み物は？」、選択肢は  
+  コーヒー・お茶・水。答えたら選んだものだけ返して。                            
+
+
+────────────────────────────────────────────────────────────────────────────────
+  Ask · 飲み物
+
+  好きな飲み物は？
+    1. [✔] コーヒー
+           コーヒーを選ぶ
+    2. [ ] お茶
+           お茶を選ぶ
+    3. [✔] 水                                               
+           水を選ぶ
+    4. [ ] Type something else
+  ❯    Submit
+
+  ↑/↓ to navigate · enter to confirm · esc to cancel

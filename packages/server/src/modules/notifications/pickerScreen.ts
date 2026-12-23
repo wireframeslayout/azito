@@ -1,3 +1,4 @@
+import type { AskStep } from './askStep';
 import { MAX_DIGIT_KEY_OPTIONS, type DigitKeyBlocker } from './interactionContent';
 
 /**
@@ -34,10 +35,12 @@ export interface PickerScreen {
   shape: PickerShape;
   /** What the picker looked like when it was read (see `pickerFingerprint`). An answer is sent only while the screen still has this fingerprint. */
   fingerprint: string;
+  /** The same screen for answering all of the questions at once; absent for the picker of earlier versions, which is answered by one digit or in the terminal. */
+  step?: AskStep;
 }
 
 /** The part of a `PickerScreen` the chat gets (the shape is told as the reason it cannot be answered). */
-export type PickerScreenView = Omit<PickerScreen, 'shape'>;
+export type PickerScreenView = Omit<PickerScreen, 'shape' | 'step'>;
 
 export function pickerScreenView({ header, question, options, fingerprint }: PickerScreen): PickerScreenView {
   return { header, question, options, fingerprint };

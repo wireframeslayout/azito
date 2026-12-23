@@ -1,3 +1,4 @@
+import { squash, type AskStep } from '../notifications/askStep';
 import type { PickerOption, PickerScreen, PickerShape } from '../notifications/pickerScreen';
 import type { AskPanel } from './askPanel';
 import { joinDrawnLines } from './screenWrap';
@@ -7,6 +8,7 @@ import { joinDrawnLines } from './screenWrap';
 const OPTION_ROW_RE = /^(?: {2}❯ | {4})(\d{1,2})\. (\S.*)$/;
 const CURSOR_ROW_RE = /^ {2}❯ (?=\d{1,2}\. )/;
 const DESCRIPTION_LINE_RE = /^ {7,}\S/;
+const CHECKED_BOX_RE = /^\[[✔✓xX]\] /;
 const CHECK_BOX_RE = /^\[[ ✔✓xX]\] /;
 /** The button under the rows of a multi-select question (`❯` when the cursor is on it). */
 const BUTTON_ROW_RE = /^ {2}[ ❯] {4}(?:Submit|Next)$/;
@@ -50,6 +52,26 @@ function readQuestion(lines: string[], columns: number): string {
   return joinDrawnLines(lines.map((line) => line.replace(QUESTION_BAR_RE, '')), columns - (QUESTION_BAR_RE.test(lines[0]) ? 4 : 0));
 }
 
+const REVIEW_LABELS = ['Submit answers', 'Cancel'];
+
+function stepOf(panel: AskPanel, question: string[], rows: Row[], hasAddedItem: boolean): AskStep {
+  if (panel.hasTabs && rows.length === REVIEW_LABELS.length && rows.every((row, index) => row.label === REVIEW_LABELS[index])) {
+    return { kind: 'review', summary: squash(question.join('')) };
+  }
+  const added = hasAddedItem ? rows[rows.length - 1] : undefined;
+  const cursor = rows.find((row) => row.hasCursor);
+  const isOnButton = panel.lines[panel.lines.length - 1].startsWith('  ❯ ') && BUTTON_ROW_RE.test(panel.lines[panel.lines.length - 1]);
+  return {
+    kind: 'question',
+    text: squash(question.map((line) => line.replace(QUESTION_BAR_RE, '')).join('')),
+    options: (hasAddedItem ? rows.slice(0, -1) : rows).map((row) => ({ text: squash(row.label.replace(CHECK_BOX_RE, '') + (row.description ?? '')), isChecked: CHECKED_BOX_RE.test(row.label) })),
+    isMultiSelect: rows.some((row) => row.hasCheckBox),
+    hasTabs: panel.hasTabs,
+    cursor: rows.filter((row) => row.hasCursor).length + Number(isOnButton) !== 1 ? 'unknown' : isOnButton ? 'button' : cursor === added ? 'free_input' : 'option',
+    isFreeInputEmpty: added !== undefined && !CHECKED_BOX_RE.test(added.label),
+  };
+}
+
 export function readAskPanel(panel: AskPanel, hash: (lines: string[]) => string): PickerScreen | null {
   const first = panel.lines.findIndex((line) => OPTION_ROW_RE.exec(line)?.[1] === '1');
   if (first < 0) return null;
@@ -64,7 +86,7 @@ export function readAskPanel(panel: AskPanel, hash: (lines: string[]) => string)
   const options = (hasAddedItem ? rows.slice(0, -1) : rows).map(({ number, label, description }) => ({ number, label, description }));
   if (options.length === 0) return null;
   return {
-    header: panel.header, question: readQuestion(question, width), options, shape: shapeOf(panel, rows, hasAddedItem),
+    header: panel.header, question: readQuestion(question, width), options, shape: shapeOf(panel, rows, hasAddedItem), step: stepOf(panel, question, rows, hasAddedItem),
     // Neither the cursor mark nor the key hint (which changes with the row under the cursor) says anything about the question.
     fingerprint: hash([panel.topRule, panel.headerLine, ...panel.lines.map((line) => line.replace(CURSOR_ROW_RE, '    '))]),
   };

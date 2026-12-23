@@ -32,7 +32,7 @@ const picker = (overrides: Partial<PickerScreen> = {}): PickerScreen => ({
   ...overrides,
 });
 const answerSnapshot = () => snapshot({ openedAt: 3, toolUseId: 'toolu_01ABC', content: ANSWER_CONTENT, screen: picker(), blocker: null });
-const snapshot = (overrides: Partial<PendingSnapshot> = {}): PendingSnapshot => ({ generation: 5, openedAt: Date.now(), toolUseId: undefined, content: undefined, contentIssue: undefined, screen: null, blocker: 'screen_unreadable', paneIndex: null, ...overrides });
+const snapshot = (overrides: Partial<PendingSnapshot> = {}): PendingSnapshot => ({ generation: 5, openedAt: Date.now(), toolUseId: undefined, content: undefined, contentIssue: undefined, screen: null, blocker: 'screen_unreadable', isAnswerSet: false, paneIndex: null, ...overrides });
 const PANE_ID = '%3';
 const LOCAL_SERVER = { name: 'local', type: 'local' } as unknown as ServerConfig;
 const noAgentTransports = { getAgentTransport: (): never => { throw new Error('no agent transport in this test'); } };
