@@ -38,6 +38,12 @@ describe('agentScreenRules', () => {
       expect(classifyScreen('claude', splitPromptBox(lines))).toBe(file.split('-')[0]);
     });
 
+    it.each(['space to toggle · esc to cancel', 'enter to submit · esc to cancel'])('an agent that writes "%s" in its answer is not blocked', (hint) => {
+      const rule = '─'.repeat(60);
+      const lines = [`● The dialog uses ${hint}.`, `  ${hint}`, '', '✻ Thinking… (3s · ↓ 12 tokens)', '', rule, '❯ ', rule, '  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt'];
+      expect(classifyScreen('claude', splitPromptBox(lines))).toBe('working');
+    });
+
     for (const { file, expected } of FIXTURE_CASES) {
       it(`classifies ${file} as ${expected}`, () => {
         const filePath = path.join(FIXTURE_DIR, file);

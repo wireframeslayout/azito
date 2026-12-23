@@ -45,7 +45,8 @@ function trimBlank(lines: string[]): string[] {
 
 /** The key hint that ends `lines` (blank lines at the end already gone), as its text and the index of its first line. */
 function endingHint(lines: string[]): { text: string; start: number } | null {
-  for (let count = 1; count <= MAX_HINT_LINES && count <= lines.length; count += 1) {
+  // The longest run first: the last line of a broken hint reads as a whole one by itself.
+  for (let count = Math.min(MAX_HINT_LINES, lines.length); count >= 1; count -= 1) {
     const text = lines.slice(-count).map((line) => line.trim()).join(' ');
     if (HINT_RE.test(text)) return { text: text.toLowerCase(), start: lines.length - count };
   }

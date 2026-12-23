@@ -59,7 +59,8 @@ export function readAskPanel(panel: AskPanel, hash: (lines: string[]) => string)
   const rows = readRows(isButtonLast ? panel.lines.slice(first, -1) : panel.lines.slice(first), width);
   if (question.length === 0 || !rows) return null;
   const last = rows[rows.length - 1];
-  const hasAddedItem = last.description === null && last.label.replace(CHECK_BOX_RE, '') === ADDED_ITEM;
+  // In a very narrow pane the item's own name wraps, and a wrapped name is drawn where a description is.
+  const hasAddedItem = [last.label.replace(CHECK_BOX_RE, ''), last.description].filter(Boolean).join(' ') === ADDED_ITEM;
   const options = (hasAddedItem ? rows.slice(0, -1) : rows).map(({ number, label, description }) => ({ number, label, description }));
   if (options.length === 0) return null;
   return {

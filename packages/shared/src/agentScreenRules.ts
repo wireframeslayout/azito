@@ -37,6 +37,14 @@ const lower = (lines: string[]) => lines.map((l) => l.toLowerCase());
 const anyLine = (lines: string[], re: RegExp) => lines.some((l) => re.test(l));
 const text = (lines: string[]) => lower(lines).join('\n');
 
+/**
+ * The key hint of Claude Code 2.1.355's question panel on a row that is not picked with Enter alone (a check box, the free input). The words are
+ * ordinary enough to be in an agent's own text, so they count only as the hint that ends the screen, where a live screen has its input box.
+ */
+const PANEL_HINT_RE = /(?:space to toggle|enter to submit) · (?:[^·]+ · )?esc to cancel$/;
+const endsWithPanelHint = (lines: string[]): boolean =>
+  PANEL_HINT_RE.test(lower(lines).map((l) => l.trim()).filter(Boolean).slice(-3).join(' '));
+
 export const CLAUDE_SCREEN_RULES: ScreenRule[] = [
   {
     id: 'transcript_viewer',
@@ -53,8 +61,8 @@ export const CLAUDE_SCREEN_RULES: ScreenRule[] = [
     test: (ls) => {
       const t = text(ls);
       return (
-        t.includes('esc to cancel') &&
-        ['enter to confirm', 'enter to select', 'enter to submit', 'space to toggle'].some((hint) => t.includes(hint))
+        (t.includes('esc to cancel') && (t.includes('enter to confirm') || t.includes('enter to select'))) ||
+        endsWithPanelHint(ls)
       );
     },
   },

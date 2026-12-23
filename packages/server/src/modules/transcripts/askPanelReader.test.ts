@@ -49,6 +49,11 @@ describe('the Ask panel of Claude Code 2.1.356 (real screens)', () => {
     expect(read(fixture(name)).blocker).toBe(blocker);
   });
 
+  it('reads a key hint and an added item that a narrow pane broke over two lines', () => {
+    const screen = fixture('blocked-ask-100').replace('navigate · enter', 'navigate ·\n  enter').replace('Type something else', 'Type something\n       else');
+    expect(read(screen)).toMatchObject({ blocker: null, options: [{ label: '赤' }, { label: '青' }, { label: '緑', description: '自然を思わせる、安らぎのある色' }] });
+  });
+
   it('is not a picker on a permission prompt or an idle screen, nor once a shell is under it', () => {
     for (const name of ['blocked-perm-44', 'idle-100']) {
       expect(classifyQuestionScreen(fixture(name))).toBe('not_picker');
