@@ -8,6 +8,8 @@
 # account run one command as it (`azito-release-runner`, below) without a password. That command runs one GitHub Actions
 # job in a new folder and removes the folder. No runner is left registered or running. To undo: see the end of this file.
 set -euo pipefail
+# sudo may hand down a PATH without the system's own sbin.
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 
 RUNNER_VERSION=2.339.1
 RUNNER_SHA256=7858ee3f0b31047857e4d2a5ab1858ac57dc585152033cc3c806434376826962
