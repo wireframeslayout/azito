@@ -465,9 +465,9 @@ export class WindowsAgentDeployer {
     }
     await this.endTask(client, this.options.taskName);
     if (launcherCommand) {
-      await this.script(sshHost, 'Ending the agent launcher', compressPowerShellScript(buildEndProcessesScript({ image: 'powershell.exe', argument: launcherCommand, label: 'agent launcher', endParentConhost: false, hashEncodedCommand: true })), QUICK_MS);
+      await this.scriptOfAnyLength(sshHost, host.home, 'Ending the agent launcher', compressPowerShellScript(buildEndProcessesScript({ image: 'powershell.exe', argument: launcherCommand, label: 'agent launcher', endParentConhost: false, hashEncodedCommand: true })), QUICK_MS);
     }
-    await this.endStrayProcesses(sshHost, envFile);
+    await this.endStrayProcesses(sshHost, envFile, host);
   }
 
   /** Ends the running instance of a task (if there is one) and waits until the Task Scheduler no longer reports it running. */
@@ -495,8 +495,8 @@ export class WindowsAgentDeployer {
    * (the task hands its arguments to the conhost, so they are in its command line). A process is identified by its id AND its
    * creation time: the time is checked again just before it is ended, and "has it ended?" asks the same question.
    */
-  private async endStrayProcesses(sshHost: string, envFile: string): Promise<void> {
-    await this.script(sshHost, 'Ending the agent processes', compressPowerShellScript(buildEndProcessesScript({ image: 'node.exe', argument: `--env-file=${envFile}`, label: 'agent', endParentConhost: true })), QUICK_MS);
+  private async endStrayProcesses(sshHost: string, envFile: string, host: WindowsPreflightInfo): Promise<void> {
+    await this.scriptOfAnyLength(sshHost, host.home, 'Ending the agent processes', compressPowerShellScript(buildEndProcessesScript({ image: 'node.exe', argument: `--env-file=${envFile}`, label: 'agent', endParentConhost: true })), QUICK_MS);
   }
 
   /** Runs a PowerShell script on the host; a non-zero exit is an error carrying the script's own message. */
@@ -509,7 +509,7 @@ export class WindowsAgentDeployer {
     return result.stdout;
   }
 
-  /** Runs a script that may be too long for a command line over SSH: such a one goes as a file. */
+  /** Runs a script that may be too long for a command line over SSH (the removal's, the sweeps of a stop): such a one goes as a file. */
   private async scriptOfAnyLength(sshHost: string, home: string, what: string, body: string, timeoutMs?: number): Promise<string> {
     return needsTransferredScript(body)
       ? this.transferredScript(sshHost, home, what, body, timeoutMs)

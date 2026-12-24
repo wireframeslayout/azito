@@ -330,6 +330,12 @@ packages/
   A host with no recorded OS is a Unix one. Their Windows versions are separate functions (#369 / #380); what stays closed on a Windows agent is the `hostFeatureSupport` table (tmux, code distribution and isolation #464, browser runtime #500), and removing an agent from a Linux / macOS host is #499.
 - Windows agent docs (#372): `docs/{en,ja}/windows-agent.md` is the one page for it (prepare, add, what works, update, remove, limits, troubleshooting); `install-and-update.md` and the area docs link to it instead of repeating it.
 
+- A process that is ending (#735): an ending `powershell.exe` of the user is still listed while its command line or token can no longer be read. `Test-Ended`
+  (`shared/os/windowsProcessInfo.ts` `WINDOWS_PROCESS_ENDED`) leaves such a process out only when it is shown to have ended (no process has the id, or the one with the same start time has an
+  exit code; looked at again for up to 2 s); anything else unreadable stops the script as before. Used by the sweeps and presence check (`windowsProcessSweep.ts`), the process records of the
+  agent removal (`WINDOWS_PROCESS_RECORDS`), the hub process search (`findHubProcesses`) and the old-version tidying (`findHubVersionsInUse`). The launcher sweep is close to 8191 characters, so
+  `WindowsAgentDeployer` sends a sweep that does not fit as a file, like the removal's scripts. Real-Windows cases: `windowsProcessSweep.windows.test.ts`.
+
 ### File operations (IFileOps, #379 P7)
 - `IServerTransport.files()` returns the host's `IFileOps` (list / stat / read / write / create / remove / rename / realpath): Node `fs` on the machine that owns the files, no shell,
   the same code on every OS. `LocalFileOps` (`shared/fs/`) is the hub's own and what the agent runs for each request; an agent server gets `RemoteFileOps` over `POST /api/fileops`

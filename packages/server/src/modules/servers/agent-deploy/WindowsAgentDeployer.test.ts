@@ -163,7 +163,7 @@ describe('the process sweep script', () => {
     expect(script).toContain('(Test-Mine $parent)');
     expect(script).toContain('if ($owner -ne $me) { return }; $n = try { Read-Node $candidate }');
     expect(script).toContain('if (-not $owner)');
-    expect(script).toContain('-or -not $elevated) { return }');
+    expect(script).toContain('if (-not $elevated -or (Test-Ended $candidate.Id $since)) { return }');
   });
 
   it('keeps each target with its creation time, and checks it again before ending it and when asking whether it has ended', async () => {
