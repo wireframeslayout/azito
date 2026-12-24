@@ -1,3 +1,4 @@
+import { MAX_WINDOWS_COMMAND_LINE } from '../../../shared/os/shellDialect';
 import { describe, expect, it, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { powershellEncodedArgs } from '../../../shared/os/shellDialect';
@@ -135,9 +136,9 @@ describe('the scripts', () => {
   it.each([
     ['the default path', NODE],
     ['a 260-character path', `C:\\${'a'.repeat(250)}\\node.exe`.slice(0, 260)],
-  ])('fits one cmd.exe command line (8191 characters) with %s', (_name, nodePath) => {
-    expect(buildFirewallDumpCommand('100.64.255.255').length).toBeLessThanOrEqual(8191);
-    expect(buildFirewallAddCommand(65535, nodePath, '100.64.255.255').length).toBeLessThanOrEqual(8191);
+  ])('fits one command line cmd.exe takes with %s', (_name, nodePath) => {
+    expect(buildFirewallDumpCommand('100.64.255.255').length).toBeLessThanOrEqual(MAX_WINDOWS_COMMAND_LINE);
+    expect(buildFirewallAddCommand(65535, nodePath, '100.64.255.255').length).toBeLessThanOrEqual(MAX_WINDOWS_COMMAND_LINE);
   });
 
   it('never uses two spellings of one variable (PowerShell variables are case-insensitive)', () => {

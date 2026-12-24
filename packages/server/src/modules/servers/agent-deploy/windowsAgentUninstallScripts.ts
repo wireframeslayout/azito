@@ -163,8 +163,11 @@ export function leftoverProcessesScript(root: string, home: string): string {
     `$root = ${q(root)}; $tail = ${q(tailBelow(home, root))}`,
     ...USES_FOLDER,
     'function Find-Left { @(All | Where-Object { Uses $_ }) }',
+    // Looked at again and again below: no waiting for an unreadable process until the last look (see WINDOWS_PROCESS_RECORDS).
+    '$patient = $false',
     '$left = Find-Left',
     'for ($i = 0; $i -lt 20 -and $left.Count -gt 0; $i++) { Start-Sleep -Milliseconds 500; $left = Find-Left }',
+    '$patient = $true',
     '$unclear = @(All | Where-Object { (Blind $_) -and -not (Uses $_) -and (Owner $_) -eq \'mine\' })',
     '$blind = @($unclear | Where-Object { Matters $_ }); $hidden = @($unclear | Where-Object { -not (Matters $_) -and (Owner $_) -eq \'mine\' })',
     'function Clean($t) { "$t" -replace \'[\\r\\n|]+\', \' \' }',

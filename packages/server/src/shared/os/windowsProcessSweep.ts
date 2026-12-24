@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { powershellDialect } from './shellDialect';
-import { WINDOWS_PROCESS_INFO } from './windowsProcessInfo';
+import { WINDOWS_PROCESS_ENDED, WINDOWS_PROCESS_INFO } from './windowsProcessInfo';
 
 export interface ProcessSweepInput {
   /** The program's image name, e.g. `node.exe`. */
@@ -27,11 +27,15 @@ export interface ProcessSweepInput {
  * process has ended, so a parent is taken only if it is a conhost.exe of the same user, created no later than the child, and has
  * the same argument (the task hands its arguments to the conhost, so they are in its command line). A process is identified by its
  * id AND its creation time: the time is checked again just before it is ended, and "has it ended?" asks the same question.
+ *
+ * A process of the image whose owner or command line cannot be read stops the script, unless {@link WINDOWS_PROCESS_ENDED} shows that it
+ * has ended or is ending.
  */
 export function buildEndProcessesScript(input: ProcessSweepInput): string {
   const q = powershellDialect.quote;
   return [
     WINDOWS_PROCESS_INFO,
+    ...WINDOWS_PROCESS_ENDED,
     ...(input.hashEncodedCommand ? [
       `$expectedHash = '${createHash('sha256').update(input.argument, 'ascii').digest('hex')}'`,
       "$pattern = '(?:^|\\s)-EncodedCommand\\s+([A-Za-z0-9+/=]+)(?:\\s|$)'",
@@ -47,14 +51,14 @@ export function buildEndProcessesScript(input: ProcessSweepInput): string {
     input.hashEncodedCommand
       ? "function Test-Argument($process) { if (-not $process.CommandLine) { return $false }; if ($process.CommandLine -match $pattern) { $hash = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes($Matches[1]))).Replace('-', ''); return $hash -eq $expectedHash }; return $false }"
       : 'function Test-Argument($process) { $process.CommandLine -and ($process.CommandLine -match $pattern) }',
-    `function Get-AgentNodes { @(Get-Process -Name ${q(input.image.replace(/\.exe$/i, ''))} -ErrorAction SilentlyContinue | ForEach-Object { $candidate = $_; $owner = [AzitoProcessList]::Owner($candidate.Id); if (-not $owner) { if (-not (Get-Process -Id $candidate.Id -ErrorAction SilentlyContinue) -or -not $elevated) { return }; throw "Cannot identify process $($_.Id)" }; if ($owner -ne $me) { return }; $n = try { Read-Node $candidate } catch { if (-not (Get-Process -Id $candidate.Id -ErrorAction SilentlyContinue)) { return }; throw }; if (-not $n.Owner -or -not $n.CommandLine) { throw "Cannot identify process $($n.ProcessId)" }; if ((Test-Argument $n) -and (Test-Mine $n)) { $n } }) }`,
+    `function Get-AgentNodes { @(Get-Process -Name ${q(input.image.replace(/\.exe$/i, ''))} -ErrorAction SilentlyContinue | ForEach-Object { $candidate = $_; $since = Start-Of $candidate; $owner = [AzitoProcessList]::Owner($candidate.Id); if (-not $owner) { if (-not $elevated -or (Test-Ended $candidate.Id $since)) { return }; throw "Cannot identify process $($_.Id)" }; if ($owner -ne $me) { return }; $n = try { Read-Node $candidate } catch { if (Test-Ended $candidate.Id $since) { return }; throw }; if (-not $n.Owner -or -not $n.CommandLine) { if (Test-Ended $candidate.Id $since) { return }; throw "Cannot identify process $($n.ProcessId)" }; if ((Test-Argument $n) -and (Test-Mine $n)) { $n } }) }`,
     'function Get-Same($target) { $p = Get-Process -Id $target.Id -ErrorAction SilentlyContinue; if (-not $p) { return }; try { $started = $p.StartTime.ToUniversalTime() } catch { if (-not (Get-Process -Id $target.Id -ErrorAction SilentlyContinue)) { return }; throw }; if ($started -eq $target.Created) { $p } }',
 
     '$targets = @()',
     'foreach ($node in Get-AgentNodes) {',
     '  $targets += [pscustomobject]@{ Id = $node.ProcessId; Created = $node.CreationDate }',
     ...(input.endParentConhost ? [
-      '  $p = Get-Process -Id $node.ParentProcessId -ErrorAction SilentlyContinue; $parent = if ($p -and [AzitoProcessList]::Owner($p.Id) -eq $me) { Read-Node $p } else { $null }',
+      '  $p = Get-Process -Id $node.ParentProcessId -ErrorAction SilentlyContinue; $parent = if ($p -and [AzitoProcessList]::Owner($p.Id) -eq $me) { try { Read-Node $p } catch { $since = Start-Of $p; if (-not (Test-Ended $p.Id $since)) { throw } } } else { $null }',
       "  if ($parent -and $parent.Name -eq 'conhost.exe' -and $parent.CreationDate -le $node.CreationDate -and (Test-Argument $parent) -and (Test-Mine $parent)) {",
       '    $targets += [pscustomobject]@{ Id = $parent.ProcessId; Created = $parent.CreationDate }',
       '  }',
@@ -77,16 +81,18 @@ export function buildProcessPresentScript(image: string, argument: string): stri
     "$pattern = '(^|[\\s\"])' + [regex]::Escape($arg) + '([\\s\"]|$)'",
     '$me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value',
     WINDOWS_PROCESS_INFO,
+    ...WINDOWS_PROCESS_ENDED,
     '$elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)',
     `$ps = @(Get-Process -Name ${q(image.replace(/\.exe$/i, ''))} -ErrorAction SilentlyContinue)`,
     'foreach ($p in $ps) {',
+    '  $since = Start-Of $p',
     '  $owner = [AzitoProcessList]::Owner($p.Id)',
-    '  if (-not $owner) { if (-not (Get-Process -Id $p.Id -ErrorAction SilentlyContinue) -or -not $elevated) { continue }; throw "Cannot identify process $($p.Id)" }',
+    '  if (-not $owner) { if (-not $elevated -or (Test-Ended $p.Id $since)) { continue }; throw "Cannot identify process $($p.Id)" }',
     '  if ($owner -ne $me) { continue }',
-    '  $started = $p.StartTime.ToUniversalTime(); $data = [AzitoProcessList]::Read($p.Id)',
+    '  $data = [AzitoProcessList]::Read($p.Id)',
     '  $current = Get-Process -Id $p.Id -ErrorAction SilentlyContinue; if (-not $current) { continue }',
-    '  if ($current.StartTime.ToUniversalTime() -ne $started) { throw "Process changed while inspected" }',
-    '  if (-not $data[1]) { throw "Cannot read process command line" }',
+    '  if (-not $since -or $since -ne (Start-Of $current)) { if (Test-Ended $p.Id $since) { continue }; throw "Process changed while inspected" }',
+    '  if (-not $data[1]) { if (Test-Ended $p.Id $since) { continue }; throw "Cannot read process command line" }',
     '  if ($data[1] -match $pattern) { Write-Output "present"; exit 0 }',
     '}',
     'Write-Output "absent"',

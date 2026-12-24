@@ -1,4 +1,5 @@
 import path from 'path';
+import { WINDOWS_PROCESS_ENDED } from '../../shared/os/windowsProcessInfo';
 import { buildCommandSpec } from '../../shared/exec/commandSpec';
 import { powershellDialect, powershellEncodedArgs } from '../../shared/os/shellDialect';
 import { isHubPointerVersion } from './hubVersion';
@@ -145,7 +146,7 @@ public static class AzitoImage {
  *    version later with no handle open; any other program is skipped, as is one whose image is also unknown.
  * Its image path is asked again with the least right (`QueryFullProcessImageName`); when that is known and is not a program that runs files it
  * is given (`INTERPRETERS`), the missing command line does not matter (protected system and antivirus components have none). One that is gone by
- * the time it is looked at is not counted. PowerShell prints only version names (ASCII), so a code page cannot garble them.
+ * the time it is looked at, or that would stop the tidying but is shown to be ending (`WINDOWS_PROCESS_ENDED`), is not counted. PowerShell prints only version names (ASCII), so a code page cannot garble them.
  */
 export async function findHubVersionsInUse(run: SpecRunner, systemRoot: string, hubRoots: readonly string[]): Promise<Set<string>> {
   const q = powershellDialect.quote;
@@ -153,6 +154,7 @@ export async function findHubVersionsInUse(run: SpecRunner, systemRoot: string, 
   const script = [
     "$ProgressPreference = 'SilentlyContinue'",
     IMAGE_HELPER,
+    ...WINDOWS_PROCESS_ENDED,
     `$pattern = ${q(pattern)}`,
     `$interpreters = @(${INTERPRETERS.map((n) => q(n)).join(', ')})`,
     '$me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value',
@@ -181,6 +183,9 @@ export async function findHubVersionsInUse(run: SpecRunner, systemRoot: string, 
     '  $ownerSid = if ($owner -and $owner.ReturnValue -eq 0) { $owner.Sid } else { $null }',
     '  if ($ownerSid -and $ownerSid -ne $me) { continue }',
     '  if (-not $ownerSid -and -not $image) { continue }',
+    // One that is ending has no readable image or command line either: it is left out only when it is shown to have ended.
+    '  $since = Start-Of $live',
+    '  if (Test-Ended $p.ProcessId $since) { continue }',
     "  $name = ($p.Name -replace '[^A-Za-z0-9._-]', '_')",
     '  "unknown $($p.ProcessId) $name"',
     '}',

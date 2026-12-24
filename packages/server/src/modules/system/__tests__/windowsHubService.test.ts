@@ -231,7 +231,9 @@ describe('findHubProcesses', () => {
     expect(script).toContain('$r = Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid');
     expect(script).toContain('if ($r.ReturnValue -ne 0) { return [pscustomobject]@{ Mine = $null; Reason = "ReturnValue $($r.ReturnValue)" } }');
     expect(script).toContain("Reason = 'ReturnValue 0 but no SID'");
-    expect(script).toContain('throw "Cannot tell whose hub process $($p.Id) is (GetOwnerSid: $($owner.Reason))"');
+    // One that is ending is left out instead, and only when it is shown to have ended.
+    expect(script).toContain('if ($null -eq $owner.Mine) { if (Test-Ended $p.Id $since) { continue }; throw "Cannot tell whose hub process $($p.Id) is (GetOwnerSid: $($owner.Reason))"');
+    expect(script).toContain('if ($openError) { if (Test-Ended $p.Id $since) { continue }; throw');
     // The owner is looked at only after the command line matched this hub, so an unrelated node.exe never raises it.
     expect(script.indexOf('$cim.CommandLine -notmatch $pattern')).toBeLessThan(script.indexOf('Get-Owner $cim'));
   });

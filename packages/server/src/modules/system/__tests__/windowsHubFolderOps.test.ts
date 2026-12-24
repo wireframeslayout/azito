@@ -57,7 +57,10 @@ describe('findHubVersionsInUse script: whose unreadable processes stop the tidyi
     expect(unknown).toBeGreaterThan(noOwnerNoImage);
     // Nothing between the last skip and the report: no further "continue" lets an interpreter of an unreadable owner (an external node.exe that read a
     // version's script and loads another module from it later) or this user's process through.
-    expect(script.slice(noOwnerNoImage + 'if (-not $ownerSid -and -not $image) { continue }'.length, unknown)).not.toContain('continue');
+    // The one exception is a process that is shown to have ended (Test-Ended).
+    const rest = script.slice(noOwnerNoImage + 'if (-not $ownerSid -and -not $image) { continue }'.length, unknown);
+    expect(rest).toContain('if (Test-Ended $p.ProcessId $since) { continue }');
+    expect(rest.replace('if (Test-Ended $p.ProcessId $since) { continue }', '')).not.toContain('continue');
   });
 
   it('still matches a version in the path or command line of any account before the owner is looked at', async () => {

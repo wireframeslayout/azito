@@ -41,16 +41,55 @@ public static class AzitoProcessList {
 }
 '@`;
 
-/** Enumerate processes with the field names consumed by Windows uninstall guards. */
+/**
+ * `Start-Of <process>`: its start time in UTC, read once; nothing when it cannot be read. A process that goes away while it is looked at
+ * gives `$null` there, and a method on that stops the whole script (`$ErrorActionPreference` is `Stop`).
+ *
+ * `Test-Ended <id> <start time, UTC> [tries]`: has the process that was found under this id ended, or is it ending? An ending
+ * `powershell.exe` of the user is still listed, but its command line (or its token) can no longer be read, and that must not be taken for a
+ * process that hides them. `$true` only when that is shown: no process has the id, or the one that has it started at the given time and has
+ * an exit code (`HasExited`). It looks again for up to `tries` x 100 ms, since a process can be unreadable a moment before its exit code is
+ * set, or go away between two reads. Anything that cannot be told (no start time, another start time, no right to ask) is `$false` for as
+ * long as the id is taken, so the caller stops as before.
+ */
+export const WINDOWS_PROCESS_ENDED = [
+  'function Start-Of($process) { try { $s = $process.StartTime; if ($s) { $s.ToUniversalTime() } } catch { } }',
+  'function Test-Ended($id, $at, $max = 20) {',
+  '  for ($i = 0; ; $i++) {',
+  '    $q = Get-Process -Id $id -ErrorAction SilentlyContinue',
+  '    if (-not $q) { return $true }',
+  // A read that fails tells nothing by itself: the look below says whether the process has gone meanwhile, and the next round asks again.
+  '    try { $s = Start-Of $q; if ($at -and $s -eq $at -and $q.HasExited) { return $true } } catch { }',
+  '    if (-not (Get-Process -Id $id -ErrorAction SilentlyContinue)) { return $true }',
+  '    if ($i -ge $max) { return $false }',
+  '    Start-Sleep -Milliseconds 100',
+  '  }',
+  '}',
+];
+
+/**
+ * Enumerate processes with the field names consumed by Windows uninstall guards. A process whose program or command line cannot be read
+ * is left out only when {@link WINDOWS_PROCESS_ENDED} shows that it has ended; otherwise it is listed with what could be read. It is
+ * waited for only when it is one the guards would stop for (the user's own, or unknown to an elevated session, of a program that runs from
+ * an install) and `$patient` is set: a script that calls `All` again and again clears it until its last look, or one process that stays
+ * unreadable would cost 2 s on every call. The script that uses this sets `$me` and `$elevated` before it calls `All`.
+ */
 export const WINDOWS_PROCESS_RECORDS = [
   WINDOWS_PROCESS_INFO,
+  ...WINDOWS_PROCESS_ENDED,
+  '$patient = $true',
   'function Read-Process($p) {',
   '  $started = $null; try { $started = $p.StartTime.ToUniversalTime() } catch { }',
   '  $info = [AzitoProcessList]::Read($p.Id); $exe = $null',
   '  try { $exe = $p.Path } catch { }',
   '  $owner = [AzitoProcessList]::Owner($p.Id); $current = Get-Process -Id $p.Id -ErrorAction SilentlyContinue',
-  '  if (-not $current) { return }; if ($started -and $current.StartTime.ToUniversalTime() -ne $started) { throw "Process changed while inspected" }',
+  '  if (-not $current) { return }',
+  '  if ($started -and $started -ne (Start-Of $current)) { if (Test-Ended $p.Id $started) { return }; throw "Process changed while inspected" }',
   '  if (-not $started) { $info = @(0, $null); $exe = $null; if ($owner -ne $me) { $owner = $null } }',
+  '  if (-not $exe -or -not $info[1]) {',
+  "    $max = if ($patient -and ($owner -eq $me -or (-not $owner -and $elevated)) -and @('node', 'misao', 'conhost', 'cmd', 'powershell', 'pwsh') -contains $p.ProcessName) { 20 } else { 0 }",
+  '    if (Test-Ended $p.Id $started $max) { return }',
+  '  }',
   "  [pscustomobject]@{ ProcessId = $p.Id; ParentProcessId = $info[0]; Name = $p.ProcessName + '.exe'; ExecutablePath = $exe; CommandLine = $info[1]; CreationDate = $started; OwnerSid = $owner }",
   '}',
   'function All { @(Get-Process -ErrorAction Stop | Where-Object { $_.Id -ne $PID } | ForEach-Object { Read-Process $_ }) }',

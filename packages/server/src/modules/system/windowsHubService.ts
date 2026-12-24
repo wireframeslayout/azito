@@ -1,5 +1,6 @@
 import * as path from 'path';
 import { buildCommandSpec, type CommandResult, type CommandSpec } from '../../shared/exec/commandSpec';
+import { WINDOWS_PROCESS_ENDED } from '../../shared/os/windowsProcessInfo';
 import { powershellDialect, powershellEncodedArgs } from '../../shared/os/shellDialect';
 import { buildTaskXml } from '../../shared/os/taskScheduler/taskDefinition';
 import { hubRootOfScript } from '../../shared/os/taskScheduler/taskXmlRead';
@@ -382,12 +383,13 @@ export async function findHubProcesses(run: SpecRunner, systemRoot: string, hubR
   // something is wrong (a protected process, a changed security setup) and the stop must not claim success.
   const script = [
     ...PROCESS_PREAMBLE,
+    ...WINDOWS_PROCESS_ENDED,
     ...(onlyWithArgument === undefined ? [] : [ARGV_HELPER]),
     `$roots = ${alternatives}`,
     "$pattern = '(^|[\\s\"])(' + $roots + ')[^\\\\\"\\s]+\\\\azito-hub\\.cjs([\\s\"]|$)'",
     `foreach ($p in @(Get-Process -Name node -ErrorAction SilentlyContinue)) {`,
     `  if ($p.Id -eq ${Math.trunc(excludePid)}) { continue }`,
-    '  $openError = $null',
+    '  $openError = $null; $started = $null',
     '  try { $null = $p.Handle; $started = $p.StartTime } catch { $openError = $_.Exception.Message }',
     '  $cim = Get-CimInstance Win32_Process -Filter "ProcessId = $($p.Id)"',
     '  if (-not $cim -or -not $cim.CommandLine -or $cim.CommandLine -notmatch $pattern) { continue }',
@@ -401,9 +403,13 @@ export async function findHubProcesses(run: SpecRunner, systemRoot: string, hubR
     ]),
     // Only a process whose command line is this hub's gets its owner looked at: an unrelated node.exe of another user is skipped above.
     '  $owner = Get-Owner $cim',
-    '  if ($null -eq $owner.Mine) { throw "Cannot tell whose hub process $($p.Id) is (GetOwnerSid: $($owner.Reason))" }',
+    // A hub process that is ending may answer neither: it is left out only when it is shown to have ended (Test-Ended).
+    '  $since = if (-not $openError -and $started) { $started.ToUniversalTime() } else { $null }',
+    '  if ($null -eq $owner.Mine) { if (Test-Ended $p.Id $since) { continue }; throw "Cannot tell whose hub process $($p.Id) is (GetOwnerSid: $($owner.Reason))" }',
     '  if (-not $owner.Mine) { continue }',
-    '  if ($openError) { throw "Cannot open hub process $($p.Id) to verify it: $openError" }',
+    '  if ($openError) { if (Test-Ended $p.Id $since) { continue }; throw "Cannot open hub process $($p.Id) to verify it: $openError" }',
+    // Its start time could not be read: it is going away, or something is wrong.
+    '  if (-not $started) { if (Test-Ended $p.Id $null) { continue }; throw "Cannot read the start time of hub process $($p.Id)" }',
     '  if ([Math]::Abs($cim.CreationDate.ToFileTimeUtc() - $started.ToFileTimeUtc()) -gt 10000) { throw "Hub process $($p.Id) is not the process that was read (the start time differs)" }',
     '  "$($p.Id) $($started.ToFileTimeUtc())"',
     '}',

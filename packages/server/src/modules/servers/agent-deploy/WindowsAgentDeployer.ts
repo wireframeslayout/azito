@@ -390,9 +390,7 @@ export class WindowsAgentDeployer {
       {
         tasks: client,
         endTask: (taskName) => this.endTask(client, taskName),
-        script: (what, body, timeoutMs) => needsTransferredScript(body)
-          ? this.transferredScript(sshHost, host.home, what, body, timeoutMs)
-          : this.script(sshHost, what, body, timeoutMs),
+        script: (what, body, timeoutMs) => this.script(sshHost, what, body, timeoutMs),
       },
       { home: host.home, systemRoot: host.systemRoot, nodePath: host.nodePath, userId: host.userId },
       this.options,
@@ -501,8 +499,17 @@ export class WindowsAgentDeployer {
     await this.script(sshHost, 'Ending the agent processes', compressPowerShellScript(buildEndProcessesScript({ image: 'node.exe', argument: `--env-file=${envFile}`, label: 'agent', endParentConhost: true })), QUICK_MS);
   }
 
-  /** Runs a PowerShell script on the host; a non-zero exit is an error carrying the script's own message. */
+  /**
+   * Runs a PowerShell script on the host; a non-zero exit is an error carrying the script's own message. A script too long for a command
+   * line goes as a file.
+   */
   private async script(sshHost: string, what: string, body: string, timeoutMs = QUICK_MS): Promise<string> {
+    return needsTransferredScript(body)
+      ? this.transferredScript(sshHost, what, body, timeoutMs)
+      : this.commandScript(sshHost, what, body, timeoutMs);
+  }
+
+  private async commandScript(sshHost: string, what: string, body: string, timeoutMs: number): Promise<string> {
     const result = await this.sshExec(sshHost, powershellDialect.wrapScript(`$ProgressPreference = 'SilentlyContinue'\n${body}`), timeoutMs);
     if (result.code !== 0) {
       const reason = powershellErrorText(result.stderr) || result.stdout.trim();
@@ -511,16 +518,17 @@ export class WindowsAgentDeployer {
     return result.stdout;
   }
 
-  private async transferredScript(sshHost: string, home: string, what: string, body: string, timeoutMs = QUICK_MS): Promise<string> {
+  private async transferredScript(sshHost: string, what: string, body: string, timeoutMs: number): Promise<string> {
     const name = `.azito-script-${randomUUID()}.tmp`;
-    const remote = path.win32.join(home, name);
+    // SFTP starts in the user's home, which is what the session calls USERPROFILE.
+    const remote = `(Join-Path $env:USERPROFILE ${powershellDialect.quote(name)})`;
     const bytes = Buffer.from(body, 'utf8');
     const hash = createHash('sha256').update(bytes).digest('hex');
     const q = powershellDialect.quote;
     try {
       await this.transfer.putBuffer(sshHost, bytes, name);
-      return await this.script(sshHost, what, [
-        `$file = ${q(remote)}`,
+      return await this.commandScript(sshHost, what, [
+        `$file = ${remote}`,
         '$bytes = [IO.File]::ReadAllBytes($file)',
         `$hash = ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes))).Replace('-', '').ToLowerInvariant()`,
         `if ($hash -ne ${q(hash)}) { throw 'The uploaded script failed its SHA256 check' }`,
@@ -528,7 +536,7 @@ export class WindowsAgentDeployer {
         'Invoke-Expression ([Text.Encoding]::UTF8.GetString($bytes))',
       ].join('\n'), timeoutMs);
     } finally {
-      await this.script(sshHost, 'Removing the temporary script', `Remove-Item -LiteralPath ${q(remote)} -Force -ErrorAction SilentlyContinue`, QUICK_MS)
+      await this.commandScript(sshHost, 'Removing the temporary script', `Remove-Item -LiteralPath ${remote} -Force -ErrorAction SilentlyContinue`, QUICK_MS)
         .catch((error: unknown) => console.warn(`Could not remove the temporary Windows script: ${redactSecretText(String(error))}`));
     }
   }

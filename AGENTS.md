@@ -311,7 +311,7 @@ packages/
   into a pane — never for ordinary commands (those are a `CommandSpec`). `shellDialectFor(hostProfile)` is the one chooser (NULL / linux / darwin → POSIX, win32 → PowerShell). `shellQuote` is the POSIX
   `quote`. Pane lines (`renderLaunchLine` / `buildWorkerLaunchCommand`, `wrapWithSupervisor`, the `cd` before a launch) take the server's dialect; a Windows worker is not a line (see Panes above)
   (`shellDialectFor(transportFactory.hostProfileFor(server))`). PowerShell `wrapScript` is the fixed `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand <UTF-16LE base64>`
-  (≤ 8191 characters, cmd.exe's limit); a native program with arbitrary arguments is `invoke`d through a fixed `node -e` launcher given `{ file, args }` as base64 JSON (nothing is placed on the host; `node` must be on PATH).
+  (≤ 8000 characters, `MAX_WINDOWS_COMMAND_LINE`: cmd.exe's 8191 less what starts it); a native program with arbitrary arguments is `invoke`d through a fixed `node -e` launcher given `{ file, args }` as base64 JSON (nothing is placed on the host; `node` must be on PATH).
   A Windows agent's bare cmd.exe pane works (`paneShell.ts`); a worker is started as the window's first pane (#371).
 - Tasks on Windows (#371 T6; `hostFeatureSupport` has no `taskExecution` row any more). The worker is the window's first pane, so the task's worktree must exist before the window: `ExecuteTaskUseCase.execute` runs
   `createTaskWorktree` (`tasks/execution/TaskWorktreeSetup.ts`, the same step POSIX runs after the window) inside the old-window-closed / new-window span and passes `programFor(launchPlan.launch, worktree)` to `openWindow`
@@ -329,6 +329,13 @@ packages/
   `assertPosixHost(transport.hostProfile, label, operation)` and a win32 server gets `HostProfileError('unsupported_os')`, which `mapAppError` answers as 501 `{ error: <reason>, code }` (the UI shows `error`).
   A host with no recorded OS is a Unix one. Their Windows versions are separate functions (#369 / #380); what stays closed on a Windows agent is the `hostFeatureSupport` table (tmux, code distribution and isolation #464, browser runtime #500), and removing an agent from a Linux / macOS host is #499.
 - Windows agent docs (#372): `docs/{en,ja}/windows-agent.md` is the one page for it (prepare, add, what works, update, remove, limits, troubleshooting); `install-and-update.md` and the area docs link to it instead of repeating it.
+
+- A process that is ending (#735): an ending `powershell.exe` of the user is still listed while its command line or token can no longer be read. `Test-Ended`
+  (`shared/os/windowsProcessInfo.ts` `WINDOWS_PROCESS_ENDED`) leaves such a process out only when it is shown to have ended (no process has the id, or the one with the same start time has an
+  exit code; looked at again for up to 2 s); anything else unreadable stops the script as before. Used by the sweeps and presence check (`windowsProcessSweep.ts`), the process records of the
+  agent removal (`WINDOWS_PROCESS_RECORDS`), the hub process search (`findHubProcesses`) and the old-version tidying (`findHubVersionsInUse`). A start time is read once (`Start-Of`): a
+  process that goes away meanwhile gives `$null`, and a method on it stops the script. A command line sent over SSH may have 8000 characters (`MAX_WINDOWS_COMMAND_LINE`; cmd.exe's 8191
+  includes what starts it); `WindowsAgentDeployer.script` sends a longer script as a file. Real-Windows cases: `windowsProcessSweep.windows.test.ts`.
 
 ### File operations (IFileOps, #379 P7)
 - `IServerTransport.files()` returns the host's `IFileOps` (list / stat / read / write / create / remove / rename / realpath): Node `fs` on the machine that owns the files, no shell,
