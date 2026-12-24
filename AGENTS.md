@@ -333,8 +333,9 @@ packages/
 - A process that is ending (#735): an ending `powershell.exe` of the user is still listed while its command line or token can no longer be read. `Test-Ended`
   (`shared/os/windowsProcessInfo.ts` `WINDOWS_PROCESS_ENDED`) leaves such a process out only when it is shown to have ended (no process has the id, or the one with the same start time has an
   exit code; looked at again for up to 2 s); anything else unreadable stops the script as before. Used by the sweeps and presence check (`windowsProcessSweep.ts`), the process records of the
-  agent removal (`WINDOWS_PROCESS_RECORDS`), the hub process search (`findHubProcesses`) and the old-version tidying (`findHubVersionsInUse`). The launcher sweep is close to 8191 characters, so
-  `WindowsAgentDeployer` sends a sweep that does not fit as a file, like the removal's scripts. Real-Windows cases: `windowsProcessSweep.windows.test.ts`.
+  agent removal (`WINDOWS_PROCESS_RECORDS`), the hub process search (`findHubProcesses`) and the old-version tidying (`findHubVersionsInUse`). A start time is read once (`Start-Of`): a
+  process that goes away meanwhile gives `$null`, and a method on it stops the script. A command line sent over SSH may have 8000 characters (`MAX_WINDOWS_COMMAND_LINE`; cmd.exe's 8191
+  includes what starts it); `WindowsAgentDeployer.script` sends a longer script as a file. Real-Windows cases: `windowsProcessSweep.windows.test.ts`.
 
 ### File operations (IFileOps, #379 P7)
 - `IServerTransport.files()` returns the host's `IFileOps` (list / stat / read / write / create / remove / rename / realpath): Node `fs` on the machine that owns the files, no shell,

@@ -184,7 +184,7 @@ export async function findHubVersionsInUse(run: SpecRunner, systemRoot: string, 
     '  if ($ownerSid -and $ownerSid -ne $me) { continue }',
     '  if (-not $ownerSid -and -not $image) { continue }',
     // One that is ending has no readable image or command line either: it is left out only when it is shown to have ended.
-    '  $since = if ($live.StartTime) { $live.StartTime.ToUniversalTime() } else { $null }',
+    '  $since = Start-Of $live',
     '  if (Test-Ended $p.ProcessId $since) { continue }',
     "  $name = ($p.Name -replace '[^A-Za-z0-9._-]', '_')",
     '  "unknown $($p.ProcessId) $name"',

@@ -389,7 +389,7 @@ export async function findHubProcesses(run: SpecRunner, systemRoot: string, hubR
     "$pattern = '(^|[\\s\"])(' + $roots + ')[^\\\\\"\\s]+\\\\azito-hub\\.cjs([\\s\"]|$)'",
     `foreach ($p in @(Get-Process -Name node -ErrorAction SilentlyContinue)) {`,
     `  if ($p.Id -eq ${Math.trunc(excludePid)}) { continue }`,
-    '  $openError = $null',
+    '  $openError = $null; $started = $null',
     '  try { $null = $p.Handle; $started = $p.StartTime } catch { $openError = $_.Exception.Message }',
     '  $cim = Get-CimInstance Win32_Process -Filter "ProcessId = $($p.Id)"',
     '  if (-not $cim -or -not $cim.CommandLine -or $cim.CommandLine -notmatch $pattern) { continue }',
@@ -408,6 +408,8 @@ export async function findHubProcesses(run: SpecRunner, systemRoot: string, hubR
     '  if ($null -eq $owner.Mine) { if (Test-Ended $p.Id $since) { continue }; throw "Cannot tell whose hub process $($p.Id) is (GetOwnerSid: $($owner.Reason))" }',
     '  if (-not $owner.Mine) { continue }',
     '  if ($openError) { if (Test-Ended $p.Id $since) { continue }; throw "Cannot open hub process $($p.Id) to verify it: $openError" }',
+    // Its start time could not be read: it is going away, or something is wrong.
+    '  if (-not $started) { if (Test-Ended $p.Id $null) { continue }; throw "Cannot read the start time of hub process $($p.Id)" }',
     '  if ([Math]::Abs($cim.CreationDate.ToFileTimeUtc() - $started.ToFileTimeUtc()) -gt 10000) { throw "Hub process $($p.Id) is not the process that was read (the start time differs)" }',
     '  "$($p.Id) $($started.ToFileTimeUtc())"',
     '}',

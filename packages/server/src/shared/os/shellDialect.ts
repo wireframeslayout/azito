@@ -34,8 +34,12 @@ export interface ShellDialect {
   wrapScript(script: string): string;
 }
 
-/** The longest command line cmd.exe takes (Windows OpenSSH's default shell may be cmd.exe). */
-export const MAX_WINDOWS_COMMAND_LINE = 8191;
+/**
+ * The longest command line {@link PowerShellDialect.wrapScript} hands to a login shell. cmd.exe (Windows OpenSSH's default shell) takes
+ * 8191 characters INCLUDING what starts it: `C:\Windows\system32\cmd.exe /d /s /c "` and the closing quote are 39 of them (a line of 8154
+ * was refused with "The command line is too long"). 8000 leaves 191 for that prefix, so that a longer ComSpec path still fits.
+ */
+export const MAX_WINDOWS_COMMAND_LINE = 8000;
 
 function assertEnvName(name: string): void {
   if (!ENV_NAME_PATTERN.test(name)) throw new Error(`Invalid environment variable name: ${name}`);

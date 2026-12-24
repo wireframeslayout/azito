@@ -906,11 +906,14 @@ describe('the scripts it sends', () => {
     expect(needsTransferredScript(body)).toBe(true);
     expect(needsTransferredScript('x'.repeat(100))).toBe(false);
   });
-  it('fits the MCP commands with a long non-ASCII home path', () => {
+  it('sends the MCP commands, on the command line or as a file, with a long non-ASCII home path', () => {
     const home = 'C:\\Users\\佐藤花子開発環境東京横浜大阪京都札幌名古屋神戸福岡仙台広島長崎熊本金沢岡山松山';
     const expected = `${home}\\.azito\\harness\\skills\\azt-mcp\\mcp-server\\index.js`;
     for (const kind of ['claude', 'codex'] as const) {
-      expect(() => powershellDialect.wrapScript(`$ProgressPreference = 'SilentlyContinue'\n${harnessMcpScript(kind, NODE, home, expected)}`)).not.toThrow();
+      const body = harnessMcpScript(kind, NODE, home, expected);
+      const wrap = () => powershellDialect.wrapScript(`$ProgressPreference = 'SilentlyContinue'\n${body}`);
+      if (needsTransferredScript(body)) expect(wrap).toThrow(/too long/);
+      else expect(wrap).not.toThrow();
     }
   });
   it('each fits one command line (8191 characters once encoded) for a long user folder', async () => {
@@ -974,6 +977,17 @@ describe('the scripts it sends', () => {
     expect(script).not.toContain('-Recurse');
   });
 
+  it('the leftover look waits for an unreadable process only at its last look, not on every round', () => {
+    const script = leftoverProcessesScript(AGENT_ROOT, HOME);
+    const off = script.indexOf('$patient = $false');
+    const rounds = script.indexOf('for ($i = 0; $i -lt 20');
+    const on = script.lastIndexOf('$patient = $true');
+    expect(off).toBeGreaterThan(-1);
+    expect(rounds).toBeGreaterThan(off);
+    expect(on).toBeGreaterThan(rounds);
+    expect(script.indexOf('$unclear = @(All')).toBeGreaterThan(on);
+  });
+
   it('the leftover look touches nothing and fails on a list it cannot read', () => {
     const script = leftoverProcessesScript(AGENT_ROOT, HOME);
     expect(script).not.toMatch(/Stop-Process|Kill|taskkill/i);
@@ -1009,7 +1023,7 @@ describe('WindowsAgentDeployer.uninstall', () => {
     const loader = commands.find((command) => command.includes('[IO.File]::ReadAllBytes'))!;
     expect(loader).toContain(createHash('sha256').update(bytes).digest('hex'));
     expect(loader.indexOf('Remove-Item -LiteralPath $file')).toBeLessThan(loader.indexOf('Invoke-Expression'));
-    expect(commands.some((command) => command.includes(`Remove-Item -LiteralPath '${HOME}\\${file}'`))).toBe(true);
+    expect(commands.some((command) => command.includes(`Remove-Item -LiteralPath (Join-Path $env:USERPROFILE '${file}')`))).toBe(true);
     const verbs = fake.calls.filter((c) => c.kind === 'schtasks').map((c) => c.schtasksArgs![0]);
     expect(verbs).toContain('/End');
     expect(verbs).toContain('/Delete');

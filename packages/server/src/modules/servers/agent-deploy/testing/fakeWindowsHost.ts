@@ -10,7 +10,11 @@ import { legacyAgentTaskAction } from '../windowsAgentTask';
 export function decodeEncodedCommand(line: string): string {
   const match = /-EncodedCommand ([A-Za-z0-9+/=]+)$/.exec(line);
   if (!match) throw new Error(`not an EncodedCommand line: ${line}`);
-  const script = decodedTaskScript(match[1]!) ?? '';
+  return unpack(decodedTaskScript(match[1]!) ?? '');
+}
+
+/** The script a `compressPowerShellScript` one carries; any other script as it is. */
+function unpack(script: string): string {
   const packed = /\$packed = \[Convert\]::FromBase64String\('([^']+)'\)/.exec(script);
   return packed ? gunzipSync(Buffer.from(packed[1]!, 'base64')).toString('utf8') : script;
 }
@@ -104,8 +108,9 @@ export class FakeWindowsHost {
       return { stdout: 'AZITO_OS:Windows_NT:$?\r\n', stderr: '', code: 0 };
     }
     const unpacked = decodeEncodedCommand(command);
-    const staged = /\$file = '([^']+\\(\.azito-script-[^']+))'/.exec(unpacked);
-    const script = staged && this.uploaded.has(staged[2]!) ? this.uploaded.get(staged[2]!)!.toString('utf8') : unpacked;
+    const staged = /\$file = \(Join-Path \$env:USERPROFILE '(\.azito-script-[^']+)'\)/.exec(unpacked);
+    // A transferred script may itself be a compressed one.
+    const script = staged && this.uploaded.has(staged[1]!) ? unpack(this.uploaded.get(staged[1]!)!.toString('utf8')) : unpacked;
     const failing = this.options.failScript;
     if (failing && script.includes(failing.containing)) {
       this.calls.push({ kind: 'script', text: script });

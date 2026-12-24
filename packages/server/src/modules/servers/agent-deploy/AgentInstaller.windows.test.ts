@@ -58,7 +58,8 @@ describe('AgentInstaller on a Windows host', () => {
 
     // Files go over SFTP into the owner-only folder under the home: the bundle, the settings, the task XML.
     // The settings are written into agent.env.new, which was created owner-only first, and swapped in after its ACL was checked.
-    expect(uploads).toEqual([`.azito/agent/azito-agent-${VERSION}.tar.gz`, '.azito/agent/agent.env.new', '.azito/agent/AzitoAgent.task.xml']);
+    // (A script too long for a command line is also sent as a file, in the home; it is not one of the install's files.)
+    expect(uploads.filter((u) => !u.startsWith('.azito-script-'))).toEqual([`.azito/agent/azito-agent-${VERSION}.tar.gz`, '.azito/agent/agent.env.new', '.azito/agent/AzitoAgent.task.xml']);
     const env = host.uploaded.get('.azito/agent/agent.env.new')!.toString('utf8');
     expect(env).toBe(`AZITO_AGENT_TOKEN="${result.token}"\nAZITO_AGENT_BIND="100.64.0.9"\nPORT="3002"\nAZITO_AGENT_LOG_FILE="C:\\Users\\dev\\.azito\\agent\\agent.log"\nAZITO_AGENT_EXIT_WITH_PARENT="1"\n`);
 
@@ -151,7 +152,7 @@ describe('AgentInstaller on a Windows host', () => {
     const { installer, host, uploads } = make({ firewall: { ruleFound: false, elevated: true, created: true, problem: null } }, { taskName: 'w806-AzitoAgent', dir: 'w806-agent', port: 3902, misaoTaskName: 'w806-AzitoMisao', misaoDir: 'w806-misao' });
     const result = await installer.install('user@win');
     expect(result).toMatchObject({ success: true, port: 3902 });
-    expect(uploads).toEqual([`w806-agent/azito-agent-${VERSION}.tar.gz`, 'w806-agent/agent.env.new', 'w806-agent/w806-AzitoAgent.task.xml']);
+    expect(uploads.filter((u) => !u.startsWith('.azito-script-'))).toEqual([`w806-agent/azito-agent-${VERSION}.tar.gz`, 'w806-agent/agent.env.new', 'w806-agent/w806-AzitoAgent.task.xml']);
     expect(host.uploaded.get('w806-agent/agent.env.new')!.toString('utf8')).toContain('PORT="3902"\n');
     expect(host.calls.filter((c) => c.kind === 'schtasks').some((c) => c.schtasksArgs!.includes('w806-AzitoAgent'))).toBe(true);
     expect(host.calls.filter((c) => c.kind === 'firewall').some((c) => c.text.includes('-LocalPort 3902'))).toBe(true);

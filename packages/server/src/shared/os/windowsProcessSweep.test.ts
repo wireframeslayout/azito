@@ -1,6 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { powershellDialect } from './shellDialect';
-import { compressPowerShellScript } from './compressPowerShellScript';
 import { WINDOWS_PROCESS_ENDED, WINDOWS_PROCESS_RECORDS } from './windowsProcessInfo';
 import { buildEndProcessesScript, buildProcessPresentScript } from './windowsProcessSweep';
 
@@ -11,9 +9,19 @@ const present = buildProcessPresentScript('misao.exe', `\\\\.\\pipe\\misao-${'a'
 describe('a process that is ending does not stop the Windows process scripts', () => {
   it('says a process has ended only when nothing has its id, or the one with its start time has exited', () => {
     const body = WINDOWS_PROCESS_ENDED.join('\n');
-    expect(body).toContain('if (-not $q -or ($at -and $q.HasExited -and $q.StartTime.ToUniversalTime() -eq $at)) { return $true }');
+    expect(body).toContain('if (-not $q) { return $true }');
+    expect(body).toContain('try { $s = Start-Of $q; if ($at -and $s -eq $at -and $q.HasExited) { return $true } } catch { }');
+    expect(body).toContain('if (-not (Get-Process -Id $id -ErrorAction SilentlyContinue)) { return $true }');
     expect(body).toContain('if ($i -ge $max) { return $false }');
-    expect(body.match(/return \$true/g)).toHaveLength(1);
+  });
+
+  it('never calls a method on a start time that may be $null', () => {
+    for (const script of [present, WINDOWS_PROCESS_RECORDS.join('\n')]) {
+      // Read-Node and Get-Same are inside a `try` that asks whether the process has ended.
+      const outside = script.split('\n').filter((line) => !/^function (Read-Node|Get-Same)/.test(line)).join('\n');
+      expect(outside).not.toMatch(/\$(current|live|q|candidate)\.StartTime\./);
+      expect(script).toContain('Start-Of $current');
+    }
   });
 
   it('asks that before every stop for an unreadable process in the sweep, and still stops otherwise', () => {
@@ -33,10 +41,6 @@ describe('a process that is ending does not stop the Windows process scripts', (
     const body = WINDOWS_PROCESS_RECORDS.join('\n');
     expect(body).toContain('if (-not $exe -or -not $info[1]) {');
     expect(body).toContain('if (Test-Ended $p.Id $started $max) { return }');
+    expect(body).toContain('$max = if ($patient -and (');
   });
-
-  it.each([['launcher', launcher], ['agent', agent], ['presence', present]])('the %s script still fits one command line', (_name, script) => {
-    expect(powershellDialect.wrapScript(`$ProgressPreference = 'SilentlyContinue'\n${compressPowerShellScript(script)}`).length).toBeLessThanOrEqual(8191);
-  });
-
 });

@@ -472,8 +472,8 @@ describe.skipIf(process.platform !== 'win32')('harness MCP removal on Windows', 
       const registration = { command: 'node', args: [path.join(linked, 'index.js')], env: { TOKEN: 'do-not-print' } };
       // The way the removal itself sends it: a script too long for a command line (the lines added here for the test can make it so, with a
       // long temporary folder) goes as a file.
-      const run = new WindowsAgentDeployer(cmdExec, homeTransfer, OPTIONS) as unknown as { scriptOfAnyLength(host: string, home: string, what: string, body: string, timeoutMs: number): Promise<string> };
-      const runMcp = (kind: 'claude' | 'codex', env = '') => run.scriptOfAnyLength('ci', os.homedir(), 'Checking the MCP registration', `${env}${harnessMcpScript(kind, process.execPath, home, target)}`, 120_000);
+      const run = new WindowsAgentDeployer(cmdExec, homeTransfer, OPTIONS) as unknown as { script(host: string, what: string, body: string, timeoutMs: number): Promise<string> };
+      const runMcp = (kind: 'claude' | 'codex', env = '') => run.script('ci', 'Checking the MCP registration', `${env}${harnessMcpScript(kind, process.execPath, home, target)}`, 120_000);
       fs.writeFileSync(settings, JSON.stringify({ mcpServers: { 'azt-mcp': registration, other: { command: 'keep' } }, other: true }));
       const claude = await runMcp('claude');
       expect(parseHarnessMcpOutput(claude).outcome).toBe('done');

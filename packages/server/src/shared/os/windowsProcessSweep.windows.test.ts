@@ -5,13 +5,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { powershellEncodedArgs } from './shellDialect';
-import { WINDOWS_PROCESS_RECORDS } from './windowsProcessInfo';
+import { WINDOWS_PROCESS_ENDED, WINDOWS_PROCESS_RECORDS } from './windowsProcessInfo';
 import { buildEndProcessesScript, buildProcessPresentScript } from './windowsProcessSweep';
 
 /**
  * A living process of this user whose command line cannot be read, on a real Windows: a copy of powershell.exe under a name of its own
  * (so that no other suite's script, which looks for `powershell.exe`, meets it) that empties its own command line in its PEB. "Ending" is
- * that process stopped at the moment the script has found its command line unreadable, by a line put into the generated script there.
+ * that process stopped while the script waits for it: the script's `Start-Sleep` is replaced by one that stops it, so the first look finds
+ * it alive and unreadable, and a later one must find it ended.
  */
 const NAME = `azito-ci-blank-${randomBytes(4).toString('hex')}`;
 const POWERSHELL = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
@@ -42,14 +43,16 @@ function run(script: string): Promise<{ code: number; output: string }> {
   });
 }
 
-/**
- * `script` with the blank process stopped just before the line that starts with `at`; `looking` is the id of the process that line is
- * looking at, so that it is stopped after it has been read and not before.
- */
-function stoppedBefore(script: string, at: string, looking: string, pid: number): string {
-  expect(script).toContain(at);
-  return script.replace(at, () => `if (${looking} -eq ${pid}) { Stop-Process -Id ${pid} -Force; Wait-Process -Id ${pid} -ErrorAction SilentlyContinue }; ${at}`);
+/** `script`, where the first wait of the script stops the process: it is alive when first looked at and has ended at a later look. */
+function endingWhileWaited(script: string, pid: number): string {
+  return `function Start-Sleep { param($Milliseconds) Stop-Process -Id ${pid} -Force -ErrorAction SilentlyContinue; Wait-Process -Id ${pid} -ErrorAction SilentlyContinue }\n${script}`;
 }
+
+const preamble = [
+  '$me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value',
+  '$elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)',
+  ...WINDOWS_PROCESS_RECORDS,
+];
 
 describe.skipIf(process.platform !== 'win32' || process.arch !== 'x64')('a process whose command line cannot be read, on a real Windows', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'azito-ci-blank-'));
@@ -59,9 +62,7 @@ describe.skipIf(process.platform !== 'win32' || process.arch !== 'x64')('a proce
   const alive = (): boolean => { try { process.kill(child.pid!, 0); return true; } catch { return false; } };
   const sweep = (): string => buildEndProcessesScript({ image: `${NAME}.exe`, argument: '--azito-ci-nothing', label: 'ci', endParentConhost: false });
   const records = (): string => [
-    '$me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value',
-    '$elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)',
-    ...WINDOWS_PROCESS_RECORDS,
+    ...preamble,
     `$found = @(All | Where-Object { $_.ProcessId -eq ${child.pid} })`,
     'Write-Output ("found " + $found.Count + " [" + ($found | ForEach-Object { $_.CommandLine }) + "]")',
   ].join('\n');
@@ -92,7 +93,7 @@ describe.skipIf(process.platform !== 'win32' || process.arch !== 'x64')('a proce
     expect(living.output).toContain(`Cannot identify process ${child.pid}`);
     expect(alive()).toBe(true);
 
-    const ending = await run(stoppedBefore(sweep(), 'if (-not $n.Owner -or -not $n.CommandLine)', '$candidate.Id', child.pid!));
+    const ending = await run(endingWhileWaited(sweep(), child.pid!));
     expect(ending.code, ending.output).toBe(0);
   }, 180_000);
 
@@ -102,18 +103,63 @@ describe.skipIf(process.platform !== 'win32' || process.arch !== 'x64')('a proce
     expect(living.code, living.output).not.toBe(0);
     expect(living.output).toContain('Cannot read process command line');
 
-    const ending = await run(stoppedBefore(script, 'if (-not $data[1])', '$p.Id', child.pid!));
+    const ending = await run(endingWhileWaited(script, child.pid!));
     expect(ending.code, ending.output).toBe(0);
     expect(ending.output.trim()).toBe('absent');
   }, 180_000);
 
-  it('is in the process records while it lives, and not when it has ended', async () => {
+  it('is in the process records while it lives, and is waited for and left out when it ends, if it is of a program the guards look at', async () => {
     const living = await run(records());
     expect(living.code, living.output).toBe(0);
     expect(living.output.trim()).toBe('found 1 []');
 
-    const ending = await run(stoppedBefore(records(), 'if (-not $exe -or -not $info[1])', '$p.Id', child.pid!));
+    // The copy's own name is not one the records wait for, so the blank process is read here as the powershell.exe it is a copy of.
+    const readAs = [
+      ...preamble,
+      `$real = Get-Process -Id ${child.pid}`,
+      '$read = @(Read-Process ([pscustomobject]@{ Id = $real.Id; ProcessName = \'powershell\'; StartTime = $real.StartTime; Path = $real.Path }))',
+      'Write-Output ("read " + $read.Count)',
+    ].join('\n');
+    const stillThere = await run(readAs);
+    expect(stillThere.code, stillThere.output).toBe(0);
+    expect(stillThere.output.trim()).toBe('read 1');
+
+    const ending = await run(endingWhileWaited(readAs, child.pid!));
     expect(ending.code, ending.output).toBe(0);
-    expect(ending.output.trim()).toBe('found 0 []');
+    expect(ending.output.trim()).toBe('read 0');
   }, 180_000);
+});
+
+/**
+ * `Test-Ended` itself, each way the process under an id can answer. `Get-Process` is replaced by one that hands out the given answers in
+ * turn (the last one stays): real process objects where Windows can make them (a living one; an ended one whose handle is held), and made
+ * ones for what cannot be arranged (a start time that is gone while the id is still taken).
+ */
+describe.skipIf(process.platform !== 'win32')('whether a process has ended, on a real Windows', () => {
+  it('is yes only for an id nobody has, or the same process with an exit code', async () => {
+    const script = [
+      ...WINDOWS_PROCESS_ENDED,
+      "$living = Get-Process -Id $PID; $since = Start-Of $living",
+      "$child = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\\ping.exe') -ArgumentList '-n', '60', '127.0.0.1' -WindowStyle Hidden -PassThru",
+      '$ended = Microsoft.PowerShell.Management\\Get-Process -Id $child.Id; $null = $ended.Handle; $endedSince = Start-Of $ended',
+      'Stop-Process -Id $child.Id -Force; $ended.WaitForExit()',
+      '$unread = [pscustomobject]@{ StartTime = $null; HasExited = $true }',
+      'function Get-Process { param($Id, $ErrorAction) $a = $script:answers[[Math]::Min($script:asked, $script:answers.Count - 1)]; $script:asked++; $a }',
+      'function Ask($name, $at, [object[]]$sequence) { $script:answers = $sequence; $script:asked = 0; Write-Output ($name + " " + (Test-Ended 1 $at 3)) }',
+      "Ask 'exited' $endedSince @($ended)",
+      "Ask 'exited-other-start' $since @($ended)",
+      "Ask 'living' $since @($living)",
+      "Ask 'living-then-exited' $endedSince @($living, $living, $ended)",
+      "Ask 'start-unknown' $null @($ended)",
+      "Ask 'no-such-id' $since @($null)",
+      "Ask 'gone-between-reads' $since @($unread, $null)",
+      "Ask 'unreadable' $since @($unread)",
+    ].join('\n');
+    const result = await run(script);
+    expect(result.code, result.output).toBe(0);
+    expect(result.output.trim().split(/\r?\n/)).toEqual([
+      'exited True', 'exited-other-start False', 'living False', 'living-then-exited True',
+      'start-unknown False', 'no-such-id True', 'gone-between-reads True', 'unreadable False',
+    ]);
+  }, 120_000);
 });
