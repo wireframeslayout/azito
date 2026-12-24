@@ -133,6 +133,7 @@ export function TerminalQuickKeyBar({ onSendKey, keyboardOpen, onToggleKeyboard,
       )}
 
       <button
+        className={keyboardOpen ? 'raised-surface' : undefined}
         type="button"
         onClick={onToggleKeyboard}
         aria-pressed={keyboardOpen}

@@ -109,7 +109,7 @@ export default function TaskListView({
           <button
             onClick={() => toggleView('list')}
             title={t('list.listView')}
-            className="icon-btn"
+            className={['icon-btn', viewMode === 'list' ? 'raised-surface' : undefined].filter(Boolean).join(' ')}
             style={{
               background: viewMode === 'list' ? 'var(--bg-hover)' : 'none',
               border: '1px solid',
@@ -125,7 +125,7 @@ export default function TaskListView({
           <button
             onClick={() => toggleView('kanban')}
             title={t('list.kanbanView')}
-            className="icon-btn"
+            className={['icon-btn', viewMode === 'kanban' ? 'raised-surface' : undefined].filter(Boolean).join(' ')}
             style={{
               background: viewMode === 'kanban' ? 'var(--bg-hover)' : 'none',
               border: '1px solid',

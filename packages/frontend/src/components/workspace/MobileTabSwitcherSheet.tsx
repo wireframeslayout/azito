@@ -109,7 +109,7 @@ export function MobileTabSwitcherSheet({
         key={tab.id}
         type="button"
         onClick={() => { onSelectTab(tab.id); onClose(); }}
-        className="row-hover"
+        className={['row-hover', isActive ? 'raised-surface' : undefined].filter(Boolean).join(' ')}
         style={{
           position: 'relative',
           display: 'flex',
@@ -158,7 +158,7 @@ export function MobileTabSwitcherSheet({
         key={tab.id}
         type="button"
         onClick={() => { onSelectTab(tab.id); onClose(); }}
-        className="row-hover"
+        className={['row-hover', isActive ? 'raised-surface' : undefined].filter(Boolean).join(' ')}
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -292,6 +292,7 @@ export function MobileTabSwitcherSheet({
 
       <div style={{ padding: '10px 12px calc(10px + env(safe-area-inset-bottom))', borderTop: '1px solid var(--border)', flexShrink: 0 }}>
         <button
+          className="raised-surface"
           type="button"
           onClick={() => { onOpenAddTab(); onClose(); }}
           style={{

@@ -158,6 +158,7 @@ export default function ProjectSidebar() {
       }}
     >
       <button
+        className={menuOpen ? 'raised-surface' : undefined}
         onClick={() => setMenuOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
@@ -270,6 +271,7 @@ export default function ProjectSidebar() {
           const active = isActiveGlobalPath(item.path);
           return (
             <button
+              className="raised-hover"
               key={item.path}
               onClick={() => navigate(item.path)}
               title={t(item.labelKey)}
@@ -327,6 +329,7 @@ export default function ProjectSidebar() {
 
           return (
             <button
+              className="raised-hover"
               key={project.id}
               onClick={() => {
                 navigate(paths.workspace(project.id));

@@ -39,6 +39,7 @@ export function InteractionPendingBanner({ onChangeViewMode, issue }: Interactio
       }}
     >
       <span
+        className="raised-surface"
         aria-hidden="true"
         style={{
           display: 'inline-flex',

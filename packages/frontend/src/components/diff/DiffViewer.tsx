@@ -165,6 +165,7 @@ export default function DiffViewer({ serverName, path, baseBranch, commit: commi
             const label = s === 'commit' ? `${scopeLabel(s)} ▾` : scopeLabel(s);
             return (
               <span
+                className={isActive ? 'raised-surface' : undefined}
                 key={s}
                 role="tab"
                 tabIndex={0}

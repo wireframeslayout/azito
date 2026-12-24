@@ -73,6 +73,7 @@ export default function DiffHunkView({ hunk, language }: DiffHunkViewProps) {
   return (
     <div>
       <div
+        className="raised-surface"
         style={{
           background: 'rgba(56, 139, 253, 0.1)',
           color: 'var(--text-dim)',
@@ -90,6 +91,7 @@ export default function DiffHunkView({ hunk, language }: DiffHunkViewProps) {
         return (
           <div
             key={i}
+            className={line.type === 'context' ? undefined : 'raised-surface'}
             style={{
               display: 'flex',
               alignItems: 'stretch',

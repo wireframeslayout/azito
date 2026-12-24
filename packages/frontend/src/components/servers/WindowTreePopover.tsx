@@ -266,6 +266,7 @@ function TreeRow({
 }) {
   return (
     <div
+      className={[selected ? 'raised-surface' : undefined, 'raised-hover'].filter(Boolean).join(' ')}
       role="button"
       tabIndex={0}
       onClick={onClick}

@@ -179,7 +179,7 @@ export default function TaskKanbanBoard({
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     <StatusBadge status={task.status} currentPhase={task.currentPhase} />
                     {task.priority > 0 && (
-                      <span style={{
+                      <span className="raised-surface" style={{
                         fontSize: 'var(--font-2xs)',
                         padding: '1px 6px',
                         borderRadius: 'var(--radius-md)',

@@ -731,7 +731,7 @@ export default function ProjectWizard({ mode, projectId, existingServerNames, on
       <StepIndicator visibleSteps={visibleSteps} currentStep={currentStep} isMobile={isMobile} t={t} />
 
       {runError && (
-        <div role="alert" style={{
+        <div className="raised-surface" role="alert" style={{
           padding: '8px 12px', margin: inModal ? 'var(--space-3) 0 0' : 'var(--space-4) var(--space-4) 0', borderRadius: 'var(--radius-sm)',
           background: 'var(--danger-a15)', border: '1px solid var(--danger-a35)', color: 'var(--danger)', fontSize: 'var(--font-md)',
         }}>

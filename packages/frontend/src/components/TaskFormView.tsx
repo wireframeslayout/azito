@@ -441,6 +441,7 @@ function UntrustedImportBanner({ title, description, unitName, serverName, worki
   const { t } = useTranslation(['tasks', 'common']);
   return (
     <div
+      className="raised-surface"
       role="region"
       aria-label={t('untrustedImport.bannerTitle')}
       style={{

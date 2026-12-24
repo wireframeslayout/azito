@@ -64,7 +64,7 @@ export function StyleSwitcher({ value, onChange, compact = false }: StyleSwitche
         aria-expanded={open}
         aria-label={t('styleSwitcher.ariaLabel')}
         title={compact ? t(`styleSwitcher.option.${value}`) : undefined}
-        className="icon-btn"
+        className={['icon-btn', open ? 'raised-surface' : undefined].filter(Boolean).join(' ')}
         style={{
           display: 'flex',
           alignItems: 'center',

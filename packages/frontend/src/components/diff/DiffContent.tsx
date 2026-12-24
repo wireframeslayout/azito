@@ -157,6 +157,7 @@ export default function DiffContent({ files, activeFile, fileRefs }: DiffContent
               </span>
               {f.group === 'untracked' && (
                 <span
+                  className="raised-surface"
                   style={{
                     fontSize: 'var(--font-2xs)',
                     borderRadius: 'var(--radius-sm)',

@@ -184,6 +184,7 @@ export default function BrowserSection({
           sub={`${serverName}: ${message}`}
           action={
             <button
+              className="raised-surface"
               type="button"
               onClick={onRefresh}
               style={{

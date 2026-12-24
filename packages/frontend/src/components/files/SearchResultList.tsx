@@ -40,7 +40,7 @@ function HighlightedText({ text, matchStart, matchEnd }: { text: string; matchSt
   return (
     <span>
       {text.slice(0, matchStart)}
-      <span style={{ background: 'var(--accent-a35)', borderRadius: 2 }}>
+      <span className="raised-surface" style={{ background: 'var(--accent-a35)', borderRadius: 2 }}>
         {text.slice(matchStart, matchEnd)}
       </span>
       {text.slice(matchEnd)}
@@ -97,7 +97,7 @@ export function SearchResultList({
 
       {/* Truncation warning */}
       {truncated && (
-        <div style={{
+        <div className="raised-surface" style={{
           padding: '6px 12px',
           fontSize: 'var(--font-xs)',
           color: 'var(--warning)',

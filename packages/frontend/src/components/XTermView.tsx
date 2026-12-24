@@ -480,6 +480,7 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
           </span>
           {loadingOverlay.phase === 'launching' && loadingOverlay.agentToken && (
             <span
+              className="raised-surface"
               style={{
                 color: 'var(--purple)',
                 background: 'var(--purple-a15)',

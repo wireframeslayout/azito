@@ -84,7 +84,7 @@ export function UpdateDropdown({ onStartUpdate, onCheckNow }: UpdateDropdownProp
       )}
 
       {status.runningTasks > 0 && (
-        <div style={{
+        <div className="raised-surface" style={{
           margin: '10px 14px',
           padding: '8px 10px',
           borderRadius: 'var(--radius-sm)',

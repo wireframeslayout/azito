@@ -1203,7 +1203,10 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
   .list-row:hover:not(:disabled), .data-table tr:hover, .log-entry, .storage-row.is-open,
   .storage-list.is-drop-target, .file-tree-area.is-drop-target, .tool-run > summary:hover, .tool-run[open] > summary,
   .azt-settings-row:hover, .hf-card:hover, .option-row-choice.is-operable:hover, .azito-segmented,
-  input:hover, input:focus, select:hover, select:focus, textarea:hover, textarea:focus
+  input:hover, input:focus, select:hover, select:focus, textarea:hover, textarea:focus,
+  .btn, .icon-btn:hover, .file-pick-btn:hover, .file-pick-btn:active, .kbd-key, .toolbar-btn[aria-expanded="true"],
+  .toolbar-text-btn[aria-expanded="true"], .notification-bell-btn:hover, .notification-row:hover,
+  .storage-row.is-drop-target, .storage-info-name, .cm-activeLineGutter
 ) { --text-dim: var(--floating-text); }
 
 /* Surfaces that stay dark whatever the theme: they keep the default text colors. */

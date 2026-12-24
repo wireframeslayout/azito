@@ -94,6 +94,7 @@ export function CollapsibleBlock({ icon, label, expandedLabel, tone = 'default',
         )}
       </summary>
       <div
+        className={tone === 'danger' ? 'raised-surface' : undefined}
         style={{
           marginTop: 4,
           padding: '8px 10px',

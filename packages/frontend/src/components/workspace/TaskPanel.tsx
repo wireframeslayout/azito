@@ -1788,6 +1788,7 @@ export default function TaskPanel({
           impersonates AZITO's own UI. */}
       {task.status === 'pending_approval' && (
         <div
+          className="raised-surface"
           role="region"
           aria-label={t('executionApproval.regionLabel')}
           style={{ borderBottom: '1px solid var(--border)', background: 'var(--danger-a08)', flexShrink: 0, maxHeight: '60%', overflowY: 'auto' }}

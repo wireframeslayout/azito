@@ -11,6 +11,7 @@ interface InlineToggleProps {
 export function InlineToggle({ active, onClick, title, children, style }: InlineToggleProps) {
   return (
     <button
+      className={active ? 'raised-surface' : undefined}
       type="button"
       role="checkbox"
       aria-checked={active}

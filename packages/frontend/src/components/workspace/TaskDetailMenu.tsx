@@ -431,6 +431,7 @@ export default function TaskDetailMenu({
 
             <div style={{ display: 'flex', gap: 'var(--space-2)', padding: '8px 16px 4px' }}>
               <button
+                className="raised-surface"
                 type="button"
                 onClick={() => { onClose(); onExecute(); }}
                 disabled={!canExecute}

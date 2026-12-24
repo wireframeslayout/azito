@@ -1330,6 +1330,7 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
           aria-label="URL"
         />
         <button
+          className="raised-surface"
           onClick={handleNavigate}
           style={{
             background: 'var(--accent-a15)', border: '1px solid var(--accent)',
@@ -1516,7 +1517,7 @@ function BrowserStartPage({ serverName, onQuickLink }: BrowserStartPageProps) {
       background: 'var(--bg)', color: 'var(--text)', padding: 'var(--space-6)', textAlign: 'center',
       overflowY: 'auto',
     }}>
-      <div style={{
+      <div className="raised-surface" style={{
         width: 52, height: 52, borderRadius: 'var(--radius-lg)',
         background: 'var(--accent-a15)', border: '1px solid var(--accent-a35)',
         display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
@@ -1540,6 +1541,7 @@ function BrowserStartPage({ serverName, onQuickLink }: BrowserStartPageProps) {
       <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', justifyContent: 'center' }}>
         {QUICK_LINKS.map((link) => (
           <button
+            className="raised-hover"
             key={link.url}
             onClick={() => onQuickLink(link.url)}
             style={{
@@ -1652,6 +1654,7 @@ function BrowserHistoryDropdown({ history, onSelect, onClose }: BrowserHistoryDr
     >
       {reversed.map((item, i) => (
         <button
+          className="raised-hover"
           key={`${item}-${i}`}
           role="menuitem"
           onClick={() => onSelect(item)}

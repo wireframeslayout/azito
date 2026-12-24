@@ -61,7 +61,7 @@ export function StepIndicator({ visibleSteps, currentStep, isMobile, t }: { visi
         const state = i < idx ? 'done' : i === idx ? 'current' : 'upcoming';
         return (
           <div key={step} style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-            <span style={{
+            <span className={state === 'done' ? 'raised-surface' : undefined} style={{
               display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 22, height: 22,
               borderRadius: 'var(--radius-full)', fontSize: 'var(--font-2xs)', fontWeight: 600,
               background: state === 'done' ? 'var(--success-a08)' : state === 'current' ? 'var(--accent)' : 'var(--input-bg)',
@@ -104,7 +104,7 @@ function OptionCard({ id, name, checked, onChange, disabled, title, description 
   return (
     <label
       htmlFor={id}
-      className="wizard-option-card"
+      className={['wizard-option-card', checked ? 'raised-surface' : undefined].filter(Boolean).join(' ')}
       style={{
         display: 'grid', gridTemplateColumns: '18px 1fr', gap: 'var(--space-3)', alignItems: 'start',
         padding: 'var(--space-3)', borderRadius: 'var(--radius-md)', marginBottom: 8,
@@ -169,7 +169,7 @@ export function EnvironmentStep({ t, serverList, selectedServer, setSelectedServ
     return (
       <>
         <p style={{ fontSize: 'var(--font-md)', color: 'var(--text-dim)', marginTop: 0 }}>{t('wizard.environment.description')}</p>
-        <div role="alert" style={{
+        <div className="raised-surface" role="alert" style={{
           padding: '10px 12px', borderRadius: 'var(--radius-md)', background: 'var(--danger-a15)',
           border: '1px solid var(--danger-a35)', color: 'var(--danger)', fontSize: 'var(--font-md)',
         }}>
@@ -329,7 +329,7 @@ export function CodeStep({
             )}
           </FormField>
           {!clonesNow && reusableRepo && (
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '10px 12px', borderRadius: 'var(--radius-md)', background: 'var(--accent-a08)', marginBottom: 14 }}>
+            <div className="raised-surface" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '10px 12px', borderRadius: 'var(--radius-md)', background: 'var(--accent-a08)', marginBottom: 14 }}>
               <Badge tone="accent">{t('wizard.code.repoReusedBadge')}</Badge>
               <span style={{ fontSize: 'var(--font-sm)', color: 'var(--text-dim)' }}>{t('wizard.code.repoReusedHint')}</span>
             </div>

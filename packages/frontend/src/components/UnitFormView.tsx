@@ -261,7 +261,7 @@ export default function UnitFormView({ mode, unitId, onSaved, onCancel, backLabe
         />
       </FormField>
       {agentDefsError && (
-        <div role="alert" style={{
+        <div className="raised-surface" role="alert" style={{
           padding: '8px 12px', marginBottom: 16, borderRadius: 'var(--radius-sm)',
           background: 'var(--danger-a15)', border: '1px solid var(--danger-a35)',
           color: 'var(--danger)', fontSize: 'var(--font-md)',

@@ -44,6 +44,7 @@ export function TerminalChatToggle({ value, onChange, disabled }: TerminalChatTo
         const active = value === opt.mode;
         return (
           <button
+            className={active ? 'raised-surface' : undefined}
             key={opt.mode}
             type="button"
             role="tab"

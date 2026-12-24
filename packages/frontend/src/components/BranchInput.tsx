@@ -129,6 +129,7 @@ export default function BranchInput({ value, onChange, serverName, projectId, wo
 
     return (
       <div
+        className={idx === highlightIdx ? 'raised-surface' : undefined}
         key={item}
         onMouseDown={(e) => { e.preventDefault(); selectItem(item); }}
         onMouseEnter={() => setHighlightIdx(idx)}

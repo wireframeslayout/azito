@@ -82,7 +82,7 @@ export default function FileDropZone({
     >
       {children}
       {fileHover && !mobile && (
-        <div style={{
+        <div className="raised-surface" style={{
           position: 'absolute', inset: 0, zIndex: 100,
           background: hasProject ? 'var(--accent-a08)' : 'var(--orange-a15)',
           border: `2px dashed ${hasProject ? 'var(--accent)' : 'var(--orange)'}`,

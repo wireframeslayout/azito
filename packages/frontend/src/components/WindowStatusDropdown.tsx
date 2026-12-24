@@ -243,6 +243,7 @@ export function WindowStatusDropdown({ serverName, target, sessions, muxKind, te
   return (
     <div ref={ref}>
       <button
+        className={open ? 'raised-surface' : undefined}
         ref={btnRef}
         onClick={handleToggle}
         aria-expanded={open}

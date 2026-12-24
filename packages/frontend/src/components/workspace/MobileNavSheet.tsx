@@ -242,7 +242,7 @@ function MobileProjectSwitchList({
             type="button"
             onClick={() => onSelect(p.id)}
             aria-current={isCurrent ? 'true' : undefined}
-            className="glass-popover-item"
+            className={['glass-popover-item', isCurrent ? 'raised-surface' : undefined].filter(Boolean).join(' ')}
             style={{
               display: 'flex', alignItems: 'center', gap: 10, width: '100%', minHeight: 44,
               padding: '0 10px', border: 'none', background: isCurrent ? 'var(--bg-hover)' : 'none',

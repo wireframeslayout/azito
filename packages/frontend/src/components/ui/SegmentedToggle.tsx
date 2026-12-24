@@ -73,7 +73,7 @@ export function SegmentedToggle<T extends string>({ options, value, onChange, si
             key={opt.value}
             type="button"
             role="tab"
-            className="segmented-toggle-btn"
+            className={['segmented-toggle-btn', active ? 'raised-surface' : undefined].filter(Boolean).join(' ')}
             aria-selected={active}
             title={opt.disabled && opt.disabledReason ? `${opt.label}: ${opt.disabledReason}` : opt.label}
             disabled={isDisabled}
