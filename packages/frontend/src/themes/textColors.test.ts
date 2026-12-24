@@ -34,6 +34,7 @@ const cssMixes = {
   input: fgShare('--input-bg'),
   solid: fgShare('--bg-solid'),
   elevated: fgShare('--bg-elevated'),
+  inputActive: fgShare('--input-bg-active'),
   hover: Number(appScope.match(/--bg-hover:\s*color-mix\(in srgb, var\(--surface-fg\) (\d+)%, transparent\)/)![1]) / 100,
   accent: cssShare(/--accent-a15:\s*color-mix\(in srgb, var\(--surface-accent\) (\d+)%, transparent\)/),
 };
@@ -45,12 +46,13 @@ function surfacesOf(background: string, foreground: string, accent: string) {
   const lit = (surface: number[]) => [blend(surface, fg, cssMixes.hover), blend(surface, rgb(accent), cssMixes.accent)];
   return {
     resting: [tone(cssMixes.bg), card, tone(cssMixes.input)],
-    raised: [tone(cssMixes.solid), elevated, ...lit(card), ...lit(elevated)],
+    raised: [tone(cssMixes.inputActive), tone(cssMixes.solid), elevated, ...lit(card), ...lit(elevated)],
   };
 }
 
 it('mixes the surfaces as global.css does', () => {
-  expect(mixes).toEqual(cssMixes);
+  const { inputActive, ...declared } = cssMixes;
+  expect(mixes).toEqual(declared);
 });
 
 describe('appTextColors', () => {
@@ -78,6 +80,21 @@ describe('appTextColors', () => {
   it('leaves other CSS colors to the CSS tokens', () => {
     expect(appTextColors('black', 'white', '#000')).toBeNull();
   });
+});
+
+/** The selectors global.css switches to the floating dim text in a whole-app theme. */
+const raisedSelectors = css
+  .match(/:root\[data-bg-scope="app"\] :where\(([^{]*)\)\s*\{\s*--text-dim:\s*var\(--floating-text\);\s*\}/)![1]
+  .split(',')
+  .map(selector => selector.trim());
+
+// appTextColors reads only on resting surfaces, so every lighter one has to be listed.
+it.each([
+  '.raised-surface', '.raised-hover:hover', '.row-hover:hover', '.row-selected', '.list-row:hover:not(:disabled)',
+  'input:hover', 'input:focus', 'select:hover', 'select:focus', 'textarea:hover', 'textarea:focus',
+  '.option-row-choice.is-operable:hover', '.azito-segmented',
+])('switches the dim text on %s', (selector) => {
+  expect(raisedSelectors).toContain(selector);
 });
 
 describe('floatingTextColor', () => {

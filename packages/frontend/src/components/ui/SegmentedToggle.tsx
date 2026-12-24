@@ -48,6 +48,7 @@ export function SegmentedToggle<T extends string>({ options, value, onChange, si
 
   return (
     <div
+      className="raised-surface"
       role="tablist"
       aria-label={ariaLabel}
       aria-disabled={disabled || undefined}

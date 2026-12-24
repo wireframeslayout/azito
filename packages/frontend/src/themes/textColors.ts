@@ -65,7 +65,7 @@ function themeSurfaces(base: Rgb, fg: Rgb, accent: Rgb) {
   const selected = (surface: Rgb) => mix(surface, accent, SURFACE_MIX.accent);
   const card = tone(SURFACE_MIX.card), elevated = tone(SURFACE_MIX.elevated);
   return {
-    // At rest only: hovered and selected rows switch their dim text to --floating-text (global.css).
+    // At rest only: hovered and selected rows and lit fields switch their dim text to --floating-text (global.css).
     page: [tone(SURFACE_MIX.bg), card, tone(SURFACE_MIX.input)],
     floating: [tone(SURFACE_MIX.solid), elevated, hovered(elevated), selected(elevated)],
   };

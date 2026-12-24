@@ -1194,7 +1194,7 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
 .floating-surface { --text-dim: var(--floating-text); --danger: var(--danger-text); }
 
 /* In a whole-app theme --text-dim is computed for surfaces at rest (themes/textColors.ts). On the lighter ones
-   (raised containers, hovered and selected rows) the dim text is the floating one.
+   (raised containers, hovered and selected rows, hovered and focused fields) the dim text is the floating one.
    .raised-surface / .raised-hover mark the places whose background is set inline.
    :where() keeps this weak, so that .fixed-dark-surface below wins. */
 :root[data-bg-scope="app"] :where(
@@ -1202,7 +1202,8 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
   .row-hover:hover, .row-selected, .row-hover.is-drop-target, .row-hover.is-drop-inside, .row-hover.is-uploaded,
   .list-row:hover:not(:disabled), .data-table tr:hover, .log-entry, .storage-row.is-open,
   .storage-list.is-drop-target, .file-tree-area.is-drop-target, .tool-run > summary:hover, .tool-run[open] > summary,
-  .azt-settings-row:hover, .hf-card:hover
+  .azt-settings-row:hover, .hf-card:hover, .option-row-choice.is-operable:hover, .azito-segmented,
+  input:hover, input:focus, select:hover, select:focus, textarea:hover, textarea:focus
 ) { --text-dim: var(--floating-text); }
 
 /* Surfaces that stay dark whatever the theme: they keep the default text colors. */
