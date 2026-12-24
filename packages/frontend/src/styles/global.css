@@ -99,6 +99,10 @@
   --warning-a08: var(--orange-a08); --warning-a15: var(--orange-a15); --warning-a35: var(--orange-a35);
   --danger-a08: var(--red-a08);     --danger-a15: var(--red-a15);     --danger-a35: var(--red-a35);
 
+  /* segmented controls: the track, and the selected segment of SegmentedToggle */
+  --segment-track: var(--bg-hover);
+  --segment-selected: var(--bg-solid);
+
   --selected-bg: var(--accent-a08);
   --selected-bg-strong: var(--accent-a15);
   --overlay: rgba(0, 0, 0, 0.6);
@@ -160,6 +164,9 @@
   --bg-card:         color-mix(in srgb, color-mix(in srgb, var(--surface-fg) 9%, var(--surface-base)) 66%, transparent);
   --bg-hover:        color-mix(in srgb, var(--surface-fg) 13%, transparent);
   --ws-content: transparent;
+  /* A resting track: the unselected labels keep --text-dim, well below the selected one (themes/textColors.ts). */
+  --segment-track: var(--input-bg);
+  --segment-selected: var(--bg-elevated);
   /* 不透明を保つ面: 浮遊UI・記入面（可読性の不変則） */
 }
 
@@ -984,7 +991,7 @@ button:focus-within .diff-open-btn {
 /* ---- Segmented control ---- */
 .azito-segmented {
   display: flex;
-  background: var(--bg-hover);
+  background: var(--segment-track);
   border: none;
   border-radius: 9px;
   padding: 2px;
@@ -1202,7 +1209,7 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
   .row-hover:hover, .row-selected, .row-hover.is-drop-target, .row-hover.is-drop-inside, .row-hover.is-uploaded,
   .list-row:hover:not(:disabled), .data-table tr:hover, .log-entry, .storage-row.is-open,
   .storage-list.is-drop-target, .file-tree-area.is-drop-target, .tool-run > summary:hover, .tool-run[open] > summary,
-  .azt-settings-row:hover, .hf-card:hover, .option-row-choice.is-operable:hover, .azito-segmented,
+  .azt-settings-row:hover, .hf-card:hover, .option-row-choice.is-operable:hover,
   input:hover, input:focus, select:hover, select:focus, textarea:hover, textarea:focus,
   .btn, .icon-btn:hover, .file-pick-btn:hover, .file-pick-btn:active, .kbd-key, .toolbar-btn[aria-expanded="true"],
   .toolbar-text-btn[aria-expanded="true"], .notification-bell-btn:hover, .notification-row:hover,

@@ -7,6 +7,8 @@ import { expect, it } from 'vitest';
 /*
  * --text-dim of a whole-app theme reads only on resting surfaces (textColors.ts). This reads the sources and
  * fails on a lighter background that nothing switches to the floating dim text.
+ * Not detected: a class whose condition is the reverse of the background's, a dim color inherited from an ancestor
+ * (a class further down does not change it), and a surface painted with color-mix (or rgba / hex) directly.
  */
 const SRC = fileURLToPath(new URL('..', import.meta.url));
 const LIGHT = /var\(--(bg-hover|bg-elevated|bg-solid|bg-active|input-bg-active|selected-bg(-strong)?|(accent|red|green|orange|purple|success|warning|danger)-a(08|15|35))\b/;
@@ -30,6 +32,8 @@ const EXCEPTIONS: Record<string, string> = {
   'styles/global.css .transcript-bubble .md-content :not(pre) > code': 'sets color: var(--text); markdown has no dim text',
   'styles/global.css .transcript-bubble .md-content pre': 'sets color: var(--text); markdown has no dim text',
   'styles/global.css .transcript-bubble .md-content th': 'sets color: var(--text); markdown has no dim text',
+  'styles/global.css .azito-segmented button:hover': 'sets color: var(--text) on a single label',
+  'styles/global.css .azito-segmented button[aria-pressed="true"]': 'sets color: var(--accent) on a single label',
   'styles/global.css .context-menu': 'ContextMenu puts .floating-surface on it',
   'styles/global.css .menu-item:focus:not(.row-selected)': 'only inside .context-menu / .bottom-sheet, both .floating-surface',
   'styles/global.css .bottom-sheet': 'BottomSheet puts .floating-surface on it',
@@ -166,7 +170,11 @@ it('switches the dim text on every lighter background', () => {
       return path.endsWith('.css') ? cssFindings(file, text) : sourceFindings(file, text);
     });
   const matches = (place: string, key: string) => place === key || (!key.includes(' ') && !key.includes('#') && place.startsWith(`${key} `));
-  expect([...new Set(found)].filter(place => !Object.keys(EXCEPTIONS).some(key => matches(place, key)))).toEqual([]);
+  expect(
+    [...new Set(found)].filter(place => !Object.keys(EXCEPTIONS).some(key => matches(place, key))),
+    'Lighter backgrounds without a switch. Put raised-surface (raised-hover for a hover-only background) directly in the '
+      + "element's className, or list the CSS selector in global.css; if there is no dim text there, add it to EXCEPTIONS with the reason.",
+  ).toEqual([]);
   // An exception that no longer matches anything is stale.
   expect(Object.keys(EXCEPTIONS).filter(key => !found.some(place => matches(place, key)))).toEqual([]);
 });

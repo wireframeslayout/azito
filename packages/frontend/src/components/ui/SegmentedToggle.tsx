@@ -26,7 +26,7 @@ interface SegmentedToggleProps<T extends string> {
 
 /**
  * 2〜3択の面切替トグル（例: 端末⇄チャット）。タブ相当だが独立したビューを排他表示する用途向けに、
- * 面（--bg-hover の背景に選択セグメントを --bg-solid で載せる）で階層を作る。既存の下線タブ
+ * 面（--segment-track の土台に選択セグメントを --segment-selected で載せる）で階層を作る。既存の下線タブ
  * （MiniTabBar）とは用途が異なる: あちらは複数タブの並列表示、こちらは同一領域の表示モード切替。
  * デザイン方針によりボーダーは使わない（--bg-* トークンのみで階層表現）。
  */
@@ -48,7 +48,6 @@ export function SegmentedToggle<T extends string>({ options, value, onChange, si
 
   return (
     <div
-      className="raised-surface"
       role="tablist"
       aria-label={ariaLabel}
       aria-disabled={disabled || undefined}
@@ -59,7 +58,7 @@ export function SegmentedToggle<T extends string>({ options, value, onChange, si
         gap: 'var(--space-1)',
         padding: 'var(--space-1)',
         borderRadius: 'var(--radius-md)',
-        background: 'var(--bg-hover)',
+        background: 'var(--segment-track)',
         flexShrink: 0,
         flexWrap: wrap ? 'wrap' : undefined,
         maxWidth: wrap ? '100%' : undefined,
@@ -89,7 +88,7 @@ export function SegmentedToggle<T extends string>({ options, value, onChange, si
               fontFamily: 'inherit',
               border: 'none',
               borderRadius: 'var(--radius-sm)',
-              background: active ? 'var(--bg-solid)' : 'transparent',
+              background: active ? 'var(--segment-selected)' : 'transparent',
               color: active ? 'var(--text)' : 'var(--text-dim)',
               cursor: isDisabled ? 'not-allowed' : 'pointer',
               opacity: isDisabled && !active ? 0.5 : 1,

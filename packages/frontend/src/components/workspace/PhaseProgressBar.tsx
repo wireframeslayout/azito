@@ -53,7 +53,7 @@ export default function PhaseProgressBar({ status, currentPhase, phases, selfRev
               </>
             )}
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, flexShrink: 0 }}>
-              <div className="raised-surface" style={{
+              <div className={state === 'pending' ? undefined : 'raised-surface'} style={{
                 width: 24, height: 24, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
                 fontSize: 'var(--font-xs)', fontWeight: 600,
                 ...(state === 'completed' ? { background: 'var(--success-a15)', color: 'var(--success)', border: '2px solid var(--success)' } :

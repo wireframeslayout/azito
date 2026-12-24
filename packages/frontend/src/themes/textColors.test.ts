@@ -92,9 +92,23 @@ const raisedSelectors = css
 it.each([
   '.raised-surface', '.raised-hover:hover', '.row-hover:hover', '.row-selected', '.list-row:hover:not(:disabled)',
   'input:hover', 'input:focus', 'select:hover', 'select:focus', 'textarea:hover', 'textarea:focus',
-  '.option-row-choice.is-operable:hover', '.azito-segmented',
+  '.option-row-choice.is-operable:hover',
 ])('switches the dim text on %s', (selector) => {
   expect(raisedSelectors).toContain(selector);
+});
+
+describe('segmented controls in a whole-app theme', () => {
+  it('put a resting track under the segments', () => {
+    expect(appScope).toContain('--segment-track: var(--input-bg);');
+    expect(appScope).toContain('--segment-selected: var(--bg-elevated);');
+    expect(css).toMatch(/\.azito-segmented \{[^}]*background: var\(--segment-track\);/);
+  });
+  it.each(PRESET_THEMES)('$name: the unselected label reads on the track and stays well below the selected one', ({ palette }) => {
+    const colors = appTextColors(palette.background, palette.foreground, pickUiAccent(palette))!;
+    const track = blend(rgb(palette.background), rgb(palette.foreground), cssMixes.input);
+    expect(ratio(channels(colors.textDim), track)).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(channels(colors.text), channels(colors.textDim))).toBeGreaterThanOrEqual(1.5);
+  });
 });
 
 describe('floatingTextColor', () => {
