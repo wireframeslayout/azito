@@ -237,7 +237,7 @@ packages/
         health/                   # [upper] GET /api/health (hub-wide flags: scopedAuthEnabled)
       shared/
         fs/                       # IFileOps, LocalFileOps (Node fs on the host), fileOpsWire (agent /api/fileops request/response)
-        db/                       # Database.ts (SQLite/WAL) + migrations/ (001-083)
+        db/                       # Database.ts (SQLite/WAL) + migrations/ (001-083, 089; 084-088 are not used)
   frontend/                        # React 19 + Vite + TypeScript
     src/
       components/                  # Layout, Terminal, Modal, FileExplorer, TaskLogView, etc.
@@ -511,7 +511,7 @@ packages/
 - SQLite (better-sqlite3) with WAL mode
 - Migration files in `packages/server/src/shared/db/migrations/`
 - DB path: `<project-root>/data.db`
-- Current migrations: 001-083 (082 storage_settings.configured, 083 window Claude configuration directories, 081 window label source, 080 server host profile `host_platform`/`host_arch`, 023 worker extra args, 024 subagent config, 025 inject prompt modules, 026 task target branch, 027 pushing target branch, 028 deduplicate project windows, 029 task summary, 030 agent session id, 031 task skip pr, 032 task working directory, 033 pushing prompt skip pr template vars, 036-038 Sidekick redesign split/rename, 039-041 Sidekick package export/phase-config/tags, 042 merge Operation+WorkerProfile into Unit, 043 agent turns, 044 agent watches, 045 server mux runtime, 046 remove orchestrator mode, 047 task current phase, 048 unit type column, 049 worker runtime, 050 window supervised, 051 resource guard settings, 052 project secrets, 053 browser tab snapshots, 054 ssh host fingerprint, 069 window mux ref, 070 supervisor launch pane ref and watch normalize, 071 agent watches window_id, 072-073 mux_ref kind fixes, 074 herdr navigation lock, 075 remove herdr remnants, 076 pending follow-up, 077 server default mux (servers.default_mux split from mux_runtime), 078 normalize misao window rows (mux_ref kind misao, tmux_target `<workspace>:<window id>`, duplicate rows merged), 079 merge duplicate `type=local` servers into one (rows re-pointed, `server_aliases` keeps the old names for webhooks / saved tabs for one release, #313))
+- Current migrations: 001-083, 089 (089 file upload settings and staging records, 082 storage_settings.configured, 083 window Claude configuration directories, 081 window label source, 080 server host profile `host_platform`/`host_arch`, 023 worker extra args, 024 subagent config, 025 inject prompt modules, 026 task target branch, 027 pushing target branch, 028 deduplicate project windows, 029 task summary, 030 agent session id, 031 task skip pr, 032 task working directory, 033 pushing prompt skip pr template vars, 036-038 Sidekick redesign split/rename, 039-041 Sidekick package export/phase-config/tags, 042 merge Operation+WorkerProfile into Unit, 043 agent turns, 044 agent watches, 045 server mux runtime, 046 remove orchestrator mode, 047 task current phase, 048 unit type column, 049 worker runtime, 050 window supervised, 051 resource guard settings, 052 project secrets, 053 browser tab snapshots, 054 ssh host fingerprint, 069 window mux ref, 070 supervisor launch pane ref and watch normalize, 071 agent watches window_id, 072-073 mux_ref kind fixes, 074 herdr navigation lock, 075 remove herdr remnants, 076 pending follow-up, 077 server default mux (servers.default_mux split from mux_runtime), 078 normalize misao window rows (mux_ref kind misao, tmux_target `<workspace>:<window id>`, duplicate rows merged), 079 merge duplicate `type=local` servers into one (rows re-pointed, `server_aliases` keeps the old names for webhooks / saved tabs for one release, #313))
 
 ### SSH (Tailscale)
 - Persistent shell pool with `\x02AGENTMGR_B/E` markers for command execution
@@ -689,7 +689,7 @@ existing tmux specs and `fixtures/test.ts` are unaffected. Docs: `docs/{ja,en}/m
 1. Create `packages/server/src/shared/db/migrations/NNN_description.ts`
 2. Import in `Database.ts` and add to `migrations` array
 3. Export: `version`, `description`, `up(db)` function
-4. 084〜088 は v0.13.0 の RC（開発ブランチ）を入れた DB に別の意味で適用済みのため使わない。次の migration は 089 から使う
+4. 084〜088 は v0.13.0 の RC（開発ブランチ）を入れた DB に別の意味で適用済みのため使わない（089 は使用済み）。番号は `migrations/` にある一番大きい番号の次にする。この節を書いた時点では 090
 
 ### E2E Test Task (State Machine Flow)
 ```bash
