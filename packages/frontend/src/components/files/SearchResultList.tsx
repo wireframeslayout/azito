@@ -154,6 +154,7 @@ export function SearchResultList({
                   <button
                     key={`${hit.line}:${i}`}
                     onClick={() => onSelect(hit.path, hit.line)}
+                    className={isActive ? 'raised-surface' : 'raised-hover'}
                     style={{
                       width: '100%',
                       display: 'flex',
@@ -187,6 +188,7 @@ export function SearchResultList({
               {!isCollapsed && group.isNameMatch && group.hits.length === 0 && (
                 <button
                   onClick={() => onSelect(group.path, 1)}
+                  className="raised-hover"
                   style={{
                     width: '100%',
                     padding: '4px 12px 4px 24px',

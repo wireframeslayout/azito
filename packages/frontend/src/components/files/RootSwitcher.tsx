@@ -222,7 +222,7 @@ function RootSwitcherReady({ serverName, projectId, selectedPath, onSelect, onWo
 
       {/* Picker popover */}
       {open && (
-        <div
+        <div className="raised-surface"
           style={{
             position: 'absolute',
             top: '100%',

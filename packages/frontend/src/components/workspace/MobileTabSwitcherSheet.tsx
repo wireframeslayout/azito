@@ -232,7 +232,7 @@ export function MobileTabSwitcherSheet({
           type="button"
           onClick={onClose}
           aria-label={t('mobile.tabSwitcherClose')}
-          className="icon-btn"
+          className="icon-btn raised-surface"
           style={{
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             width: 36, height: 36, border: '1px solid var(--border)', borderRadius: 'var(--radius-md)',

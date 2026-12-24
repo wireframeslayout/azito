@@ -248,7 +248,7 @@ export default function DiffViewer({ serverName, path, baseBranch, commit: commi
             position: 'relative',
           }}
         >
-          <div
+          <div className="raised-surface"
             style={{
               position: 'absolute',
               top: 0,

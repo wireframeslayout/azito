@@ -24,7 +24,7 @@ export function InteractionPendingBanner({ onChangeViewMode, issue }: Interactio
   const { t } = useTranslation('transcript');
 
   return (
-    <div
+    <div className="raised-surface"
       role="status"
       aria-live="polite"
       style={{

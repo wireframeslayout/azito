@@ -42,7 +42,7 @@ export function UpdateOverlay() {
         justifyContent: 'center',
       }}
     >
-      <div style={{
+      <div className="raised-surface" style={{
         width: 480,
         maxWidth: 'calc(100vw - 32px)',
         maxHeight: 'calc(100vh - 64px)',
@@ -77,7 +77,7 @@ export function UpdateOverlay() {
         )}
 
         {progress && progress.log.length > 0 && (
-          <div style={{
+          <div className="raised-surface" style={{
             flex: 1,
             minHeight: 80,
             maxHeight: 200,

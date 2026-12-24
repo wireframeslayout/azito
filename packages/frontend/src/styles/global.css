@@ -40,8 +40,10 @@
   --border: transparent;
 
   /* app スコープでは useTerminalTheme がテーマから計算した値で上書きする（themes/textColors.ts） */
-  --text: #e6edf3;
-  --text-dim: #8b949e;
+  --text-default: #e6edf3;
+  --text-dim-default: #8b949e;
+  --text: var(--text-default);
+  --text-dim: var(--text-dim-default);
 
   /* 浮遊UI（--bg-elevated）の上の文字。--text-dim と --danger はそこでは 4.5:1 に届かない */
   --floating-text: color-mix(in srgb, var(--surface-fg) 80%, var(--surface-base));
@@ -1190,6 +1192,26 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
 
 /* On a floating surface the dim and the danger text are the ones that can be read there. */
 .floating-surface { --text-dim: var(--floating-text); --danger: var(--danger-text); }
+
+/* In a whole-app theme --text-dim is computed for surfaces at rest (themes/textColors.ts). On the lighter ones
+   (raised containers, hovered and selected rows) the dim text is the floating one.
+   .raised-surface / .raised-hover mark the places whose background is set inline.
+   :where() keeps this weak, so that .fixed-dark-surface below wins. */
+:root[data-bg-scope="app"] :where(
+  .raised-surface, .raised-hover:hover, .overlay-panel, .upload-conflicts, .storage-selection-bar,
+  .row-hover:hover, .row-selected, .row-hover.is-drop-target, .row-hover.is-drop-inside, .row-hover.is-uploaded,
+  .list-row:hover:not(:disabled), .data-table tr:hover, .log-entry, .storage-row.is-open,
+  .storage-list.is-drop-target, .file-tree-area.is-drop-target, .tool-run > summary:hover, .tool-run[open] > summary,
+  .azt-settings-row:hover, .hf-card:hover
+) { --text-dim: var(--floating-text); }
+
+/* Surfaces that stay dark whatever the theme: they keep the default text colors. */
+:root[data-bg-scope="app"] :is(.glass-popover, .fixed-dark-surface),
+:root[data-bg-scope="app"] :is(.glass-popover, .fixed-dark-surface) :where(*) {
+  --text: var(--text-default);
+  --text-dim: var(--text-dim-default);
+}
+:root[data-bg-scope="app"] :is(.glass-popover, .fixed-dark-surface) { color: var(--text); }
 
 @media (prefers-reduced-motion: reduce) { .floating-surface { transition: none !important; } }
 

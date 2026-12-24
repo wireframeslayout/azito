@@ -31,25 +31,32 @@ function contrast(a: Rgb, b: Rgb): number {
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 }
 
-/** The color nearest `from` on the way to `foreground` that reads on every surface; past `foreground`, on to black or white. */
-function readableColor(surfaces: Rgb[], from: Rgb, foreground: Rgb): string {
+/**
+ * The color nearest `from` on the way to `foreground` that reads on every surface (and satisfies `accept`);
+ * past `foreground`, on to black or white.
+ */
+function readableColor(surfaces: Rgb[], from: Rgb, foreground: Rgb, accept: (color: Rgb) => boolean = () => true): Rgb {
   const minimumContrast = (color: Rgb) => Math.min(...surfaces.map(surface => contrast(color, surface)));
-  const passes = (color: Rgb) => minimumContrast(color) >= 4.6;
+  const passes = (color: Rgb) => minimumContrast(color) >= 4.6 && accept(color);
   const black: Rgb = [0, 0, 0], white: Rgb = [255, 255, 255];
   const start = passes(foreground) ? from : foreground;
   const target = passes(foreground) ? foreground : minimumContrast(white) > minimumContrast(black) ? white : black;
-  if (passes(start)) return toCss(start);
+  if (passes(start)) return start;
   let low = 0, high = 1;
   for (let i = 0; i < 20; i++) {
     const mid = (low + high) / 2;
     if (passes(mix(start, target, mid))) high = mid;
     else low = mid;
   }
-  return toCss(mix(start, target, high));
+  return mix(start, target, high);
+}
+
+function round(color: Rgb): Rgb {
+  return color.map(Math.round) as Rgb;
 }
 
 function toCss(color: Rgb): string {
-  return `rgb(${color.map(Math.round).join(', ')})`;
+  return `rgb(${round(color).join(', ')})`;
 }
 
 function themeSurfaces(base: Rgb, fg: Rgb, accent: Rgb) {
@@ -58,7 +65,8 @@ function themeSurfaces(base: Rgb, fg: Rgb, accent: Rgb) {
   const selected = (surface: Rgb) => mix(surface, accent, SURFACE_MIX.accent);
   const card = tone(SURFACE_MIX.card), elevated = tone(SURFACE_MIX.elevated);
   return {
-    page: [tone(SURFACE_MIX.bg), card, tone(SURFACE_MIX.input), hovered(card), selected(card)],
+    // At rest only: hovered and selected rows switch their dim text to --floating-text (global.css).
+    page: [tone(SURFACE_MIX.bg), card, tone(SURFACE_MIX.input)],
     floating: [tone(SURFACE_MIX.solid), elevated, hovered(elevated), selected(elevated)],
   };
 }
@@ -69,22 +77,25 @@ function parseTheme(background: string, foreground: string, accent: string) {
   return { base, fg, ...themeSurfaces(base, fg, accentRgb) };
 }
 
-/** A muted theme color that remains readable on both opaque floating surfaces. */
+/** A muted theme color that remains readable on floating surfaces and on hovered or selected rows. */
 export function floatingTextColor(background: string, foreground: string, accent: string): string | null {
   const theme = parseTheme(background, foreground, accent);
-  return theme && readableColor(theme.floating, theme.base, theme.fg);
+  return theme && toCss(readableColor(theme.floating, theme.base, theme.fg));
 }
+
+/** How much stronger (ratio of the two contrasts) body text is than dim text, so the hierarchy stays visible. */
+const BODY_OVER_DIM = 1.5;
 
 /**
  * --text and --text-dim for a theme that paints the whole app.
- * Surfaces are taken as opaque: a backdrop image behind the translucent ones can lower the real contrast.
+ * Surfaces are taken as opaque: an image or gradient behind the translucent ones can lower the real contrast.
  */
 export function appTextColors(background: string, foreground: string, accent: string): { text: string; textDim: string } | null {
   const theme = parseTheme(background, foreground, accent);
   if (!theme) return null;
-  return {
-    // Body text is also written on floating surfaces, and must not end up fainter than their dim text.
-    text: readableColor([...theme.page, ...theme.floating], theme.fg, theme.fg),
-    textDim: readableColor(theme.page, theme.base, theme.fg),
-  };
+  const dim = round(readableColor(theme.page, theme.base, theme.fg));
+  // Body text is also written on floating surfaces and hovered rows.
+  const text = readableColor([...theme.page, ...theme.floating], theme.fg, theme.fg,
+    color => contrast(round(color), dim) >= BODY_OVER_DIM);
+  return { text: toCss(text), textDim: toCss(dim) };
 }

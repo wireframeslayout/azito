@@ -994,7 +994,7 @@ function ServerSelectMenu({ serverNames, onSelect, children }: {
             style={{ position: 'fixed', inset: 0, zIndex: 100 }}
             onClick={() => setOpen(false)}
           />
-          <div
+          <div className="raised-surface"
             role="menu"
             style={{
               position: 'absolute',

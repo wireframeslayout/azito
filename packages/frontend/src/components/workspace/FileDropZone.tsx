@@ -89,7 +89,7 @@ export default function FileDropZone({
           display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
           gap: 6, pointerEvents: 'none',
         }}>
-          <span style={{
+          <span className="raised-surface" style={{
             background: 'var(--bg-solid)', padding: '10px 20px', borderRadius: 'var(--radius-md)',
             fontSize: 'var(--font-base)', fontWeight: 600,
             color: hasProject ? 'var(--accent)' : 'var(--orange)',

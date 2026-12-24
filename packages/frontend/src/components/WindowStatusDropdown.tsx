@@ -95,7 +95,7 @@ function ActionButton({ label, icon, onClick, loading, disabled, title }: { labe
       onClick={onClick}
       disabled={inactive}
       title={title}
-      className={inactive ? undefined : 'row-hover'}
+      className={inactive ? 'raised-surface' : 'raised-surface row-hover'}
       style={{
         display: 'flex', alignItems: 'center', gap: 6,
         padding: '6px 10px', borderRadius: 'var(--radius-sm)', fontSize: 'var(--font-sm)',

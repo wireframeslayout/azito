@@ -226,7 +226,7 @@ function MobileBrowserContentHeader({
         </div>
       </div>
       {open && hasMultiple && (
-        <div role="listbox" style={{
+        <div className="raised-surface" role="listbox" style={{
           position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 40,
           background: 'var(--bg-elevated)', borderBottom: '1px solid var(--border)',
           boxShadow: 'var(--shadow-2)', maxHeight: '50vh', overflowY: 'auto',
@@ -1123,6 +1123,7 @@ export default function TaskPanel({
       <span style={{ position: 'relative' }}>
         <span
           onClick={(e) => { e.stopPropagation(); setWindowDropdownPaneId(isOpen ? null : pane.id); }}
+          className={isOpen ? 'raised-surface' : undefined}
           role="button"
           tabIndex={0}
           aria-label={t('workspace:windows.windowList')}
@@ -1206,6 +1207,7 @@ export default function TaskPanel({
       <span style={{ position: 'relative', flexShrink: 0 }}>
         <span
           onClick={(e) => { e.stopPropagation(); setWindowDropdownPaneId(isOpen ? null : pane.id); }}
+          className="raised-surface"
           role="button"
           tabIndex={0}
           aria-label={t('workspace:windows.windowList')}
@@ -1915,7 +1917,7 @@ export default function TaskPanel({
               )}
 
               {approvalData.pendingFollowUpPreview && (
-                <div style={{
+                <div className="raised-surface" style={{
                   padding: '8px 12px',
                   marginTop: 8,
                   background: 'var(--bg-elevated)',
@@ -2146,7 +2148,7 @@ export default function TaskPanel({
 
       {windowActions.confirmDialog && (
         <div style={{ position: 'fixed', inset: 0, background: 'var(--overlay)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 300, padding: 16 }}>
-          <div style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: 20, maxWidth: 400, width: '100%' }}>
+          <div className="raised-surface" style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: 20, maxWidth: 400, width: '100%' }}>
             <h3 style={{ fontSize: 'var(--font-lg)', marginBottom: 12 }}>{windowActions.confirmDialog.title}</h3>
             <p style={{ fontSize: 'var(--font-md)', color: 'var(--text-dim)', lineHeight: 1.5, marginBottom: 20 }}>{windowActions.confirmDialog.message}</p>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>

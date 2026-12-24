@@ -19,6 +19,7 @@ export function CommandRow({ entry }: { entry: TranscriptEntry }) {
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4, margin: '10px 0' }}>
       {entry.commandName && (
         <span
+          className="raised-surface"
           style={{
             display: 'inline-flex',
             padding: '2px 8px',

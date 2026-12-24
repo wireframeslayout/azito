@@ -451,7 +451,7 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
       {loadingOverlay.mounted && (
         <div
           role="status"
-          className="terminal-loading-overlay"
+          className="terminal-loading-overlay raised-surface"
           onTransitionEnd={loadingOverlay.handleTransitionEnd}
           style={{
             position: 'absolute',

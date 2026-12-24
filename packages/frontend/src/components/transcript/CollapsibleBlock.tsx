@@ -47,6 +47,7 @@ export function CollapsibleBlock({ icon, label, expandedLabel, tone = 'default',
       style={{ margin: '2px 0' }}
     >
       <summary
+        className="raised-surface"
         style={{
           display: 'inline-flex',
           alignItems: 'center',

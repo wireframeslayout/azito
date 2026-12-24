@@ -96,7 +96,7 @@ export function StyleSwitcher({ value, onChange, compact = false }: StyleSwitche
       )}
 
       {open && !isMobile && (
-        <div
+        <div className="raised-surface"
           role="listbox"
           aria-label={t('styleSwitcher.ariaLabel')}
           style={{

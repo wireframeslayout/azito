@@ -1630,7 +1630,7 @@ function BrowserHistoryDropdown({ history, onSelect, onClose }: BrowserHistoryDr
   const reversed = [...history].reverse();
 
   return (
-    <div
+    <div className="raised-surface"
       ref={ref}
       role="menu"
       aria-label={t('historyAriaLabel')}

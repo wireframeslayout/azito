@@ -277,7 +277,7 @@ export default function UnitFormView({ mode, unitId, onSaved, onCancel, backLabe
         />
       </FormField>
       <FormField label={t('runtime.launchCommand')}>
-        <code style={{
+        <code className="fixed-dark-surface" style={{
           display: 'block', padding: '8px 10px',
           background: 'var(--bg-secondary, var(--bg-alt, #1e1e1e))',
           border: '1px solid var(--border)',

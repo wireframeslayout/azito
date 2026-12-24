@@ -69,6 +69,7 @@ export default function CommitList({ serverName, path, baseBranch, selectedHash,
             key={c.hash}
             role="listitem"
             onClick={() => onSelectCommit(c.hash)}
+            className={isSelected ? 'raised-surface' : 'raised-hover'}
             style={{
               display: 'flex',
               alignItems: 'baseline',

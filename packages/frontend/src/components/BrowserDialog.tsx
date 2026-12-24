@@ -115,7 +115,7 @@ export default function BrowserDialog({ dialog, onResponse, onAuthResponse }: Br
       aria-modal="true"
       aria-label={title}
     >
-      <div
+      <div className="raised-surface"
         style={{
           background: 'var(--bg-elevated)',
           border: '1px solid var(--border)',

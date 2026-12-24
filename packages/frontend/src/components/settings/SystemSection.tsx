@@ -251,7 +251,7 @@ function VersionRow({ entry, isCurrent, hasBorder, onInstall, disabled }: {
 }) {
   const { t } = useTranslation('settings');
   return (
-    <div style={{
+    <div className={isCurrent ? 'raised-surface' : undefined} style={{
       display: 'flex', alignItems: 'center', justifyContent: 'space-between',
       padding: '8px 12px',
       borderBottom: hasBorder ? '1px solid var(--border)' : 'none',

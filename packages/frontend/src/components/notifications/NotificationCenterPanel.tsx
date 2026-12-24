@@ -104,7 +104,7 @@ export function NotificationCenterPanel({ anchor, onClose }: NotificationCenterP
   }, [isFullscreen, onClose]);
 
   return (
-    <div
+    <div className="raised-surface"
       role="dialog"
       aria-label={t('center.ariaLabel')}
       style={{

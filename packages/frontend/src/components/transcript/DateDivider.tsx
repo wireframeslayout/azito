@@ -11,7 +11,7 @@ export function DateDivider({ label }: { label: string }) {
         pointerEvents: 'none',
       }}
     >
-      <span
+      <span className="raised-surface"
         style={{
           padding: 'var(--space-1) var(--space-3)',
           borderRadius: 'var(--radius-full)',

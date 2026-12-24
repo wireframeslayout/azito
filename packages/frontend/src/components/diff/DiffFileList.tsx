@@ -97,6 +97,7 @@ export default function DiffFileList({ files, activeFile, onFileClick, onOpenFil
                   key={f.file}
                   role="option"
                   aria-selected={isActive}
+                  className={isActive ? 'raised-surface' : 'raised-hover'}
                   onClick={() => onFileClick(f.file)}
                   style={{
                     display: 'flex',

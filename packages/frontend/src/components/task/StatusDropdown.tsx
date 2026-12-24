@@ -81,6 +81,7 @@ export default function StatusDropdown({ status, onChange, disabled, showDot }: 
   return (
     <div ref={ref} style={{ position: 'relative', display: 'inline-block' }}>
       <button
+        className="raised-surface"
         onClick={handleToggle}
         disabled={isDisabled}
         aria-haspopup="listbox"
@@ -113,7 +114,7 @@ export default function StatusDropdown({ status, onChange, disabled, showDot }: 
         )}
       </button>
       {open && (
-        <div
+        <div className="raised-surface"
           role="listbox"
           style={{
             position: 'absolute',

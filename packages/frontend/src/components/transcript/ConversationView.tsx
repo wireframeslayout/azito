@@ -511,7 +511,7 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
         </div>
 
         {newCount > 0 && (
-          <button
+          <button className="raised-surface"
             type="button"
             onClick={() => scrollToBottom('smooth')}
             style={{

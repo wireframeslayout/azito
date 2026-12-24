@@ -160,7 +160,7 @@ export default function DirectoryInput({ value, onChange, serverName, placeholde
         autoComplete="off"
       />
       {open && suggestions.length > 0 && (
-        <div
+        <div className="raised-surface"
           ref={listRef}
           style={{
             position: 'absolute',

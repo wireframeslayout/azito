@@ -103,6 +103,7 @@ export function MobileKeyboardOverlay({ onSendKey, onClose }: MobileKeyboardOver
 
   return (
     <div
+      className="fixed-dark-surface"
       role="dialog"
       aria-label={t('mobileKeyboard.controls')}
       style={{
