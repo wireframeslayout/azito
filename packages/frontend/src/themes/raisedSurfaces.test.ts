@@ -33,7 +33,7 @@ const EXCEPTIONS: Record<string, string> = {
   'styles/global.css .transcript-bubble .md-content pre': 'sets color: var(--text); markdown has no dim text',
   'styles/global.css .transcript-bubble .md-content th': 'sets color: var(--text); markdown has no dim text',
   'styles/global.css .azito-segmented button:hover': 'sets color: var(--text) on a single label',
-  'styles/global.css .azito-segmented button[aria-pressed="true"]': 'sets color: var(--accent) on a single label',
+  'styles/global.css .azito-segmented button[aria-pressed="true"]': 'sets color: var(--segment-selected-text) on a single label',
   'styles/global.css .context-menu': 'ContextMenu puts .floating-surface on it',
   'styles/global.css .menu-item:focus:not(.row-selected)': 'only inside .context-menu / .bottom-sheet, both .floating-surface',
   'styles/global.css .bottom-sheet': 'BottomSheet puts .floating-surface on it',

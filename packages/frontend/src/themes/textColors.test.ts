@@ -101,6 +101,8 @@ describe('segmented controls in a whole-app theme', () => {
   it('put a resting track under the segments', () => {
     expect(appScope).toContain('--segment-track: var(--input-bg);');
     expect(appScope).toContain('--segment-selected: var(--bg-elevated);');
+    expect(appScope).toContain('--segment-selected-text: var(--text);');
+    expect(css).toMatch(/\.azito-segmented button\[aria-pressed="true"\] \{[^}]*color: var\(--segment-selected-text\);/);
     expect(css).toMatch(/\.azito-segmented \{[^}]*background: var\(--segment-track\);/);
   });
   it.each(PRESET_THEMES)('$name: the unselected label reads on the track and stays well below the selected one', ({ palette }) => {

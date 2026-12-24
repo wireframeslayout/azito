@@ -102,6 +102,7 @@
   /* segmented controls: the track, and the selected segment of SegmentedToggle */
   --segment-track: var(--bg-hover);
   --segment-selected: var(--bg-solid);
+  --segment-selected-text: var(--accent);
 
   --selected-bg: var(--accent-a08);
   --selected-bg-strong: var(--accent-a15);
@@ -167,6 +168,7 @@
   /* A resting track: the unselected labels keep --text-dim, well below the selected one (themes/textColors.ts). */
   --segment-track: var(--input-bg);
   --segment-selected: var(--bg-elevated);
+  --segment-selected-text: var(--text);
   /* 不透明を保つ面: 浮遊UI・記入面（可読性の不変則） */
 }
 
@@ -1010,7 +1012,7 @@ button:focus-within .diff-open-btn {
 }
 .azito-segmented button:hover { color: var(--text); background: var(--bg-hover); }
 .azito-segmented button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.azito-segmented button[aria-pressed="true"] { background: var(--accent-a15); color: var(--accent); font-weight: 600; }
+.azito-segmented button[aria-pressed="true"] { background: var(--accent-a15); color: var(--segment-selected-text); font-weight: 600; }
 
 /* ---- Shared browser: loading ring / tab favicon spinner / progress bar ---- */
 .browser-reload-ring {
