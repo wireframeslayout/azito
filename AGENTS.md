@@ -311,7 +311,7 @@ packages/
   into a pane — never for ordinary commands (those are a `CommandSpec`). `shellDialectFor(hostProfile)` is the one chooser (NULL / linux / darwin → POSIX, win32 → PowerShell). `shellQuote` is the POSIX
   `quote`. Pane lines (`renderLaunchLine` / `buildWorkerLaunchCommand`, `wrapWithSupervisor`, the `cd` before a launch) take the server's dialect; a Windows worker is not a line (see Panes above)
   (`shellDialectFor(transportFactory.hostProfileFor(server))`). PowerShell `wrapScript` is the fixed `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand <UTF-16LE base64>`
-  (≤ 8191 characters, cmd.exe's limit); a native program with arbitrary arguments is `invoke`d through a fixed `node -e` launcher given `{ file, args }` as base64 JSON (nothing is placed on the host; `node` must be on PATH).
+  (≤ 8000 characters, `MAX_WINDOWS_COMMAND_LINE`: cmd.exe's 8191 less what starts it); a native program with arbitrary arguments is `invoke`d through a fixed `node -e` launcher given `{ file, args }` as base64 JSON (nothing is placed on the host; `node` must be on PATH).
   A Windows agent's bare cmd.exe pane works (`paneShell.ts`); a worker is started as the window's first pane (#371).
 - Tasks on Windows (#371 T6; `hostFeatureSupport` has no `taskExecution` row any more). The worker is the window's first pane, so the task's worktree must exist before the window: `ExecuteTaskUseCase.execute` runs
   `createTaskWorktree` (`tasks/execution/TaskWorktreeSetup.ts`, the same step POSIX runs after the window) inside the old-window-closed / new-window span and passes `programFor(launchPlan.launch, worktree)` to `openWindow`

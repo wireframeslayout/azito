@@ -183,17 +183,25 @@ describe('the process sweep script', () => {
 
   it.each([
     ['a usual home', 'C:\\Users\\dev'],
-    ['a long home', `C:\\Users\\${'長いユーザー名の確認用の二十文字の名前です'}\\${'深いフォルダー\\'.repeat(20)}`],
+    ['a long home', `C:\\Users\\a-user-name-of-twenty${'\\another-deep-folder'.repeat(10)}`],
   ])('stops the agent of %s with every command within what cmd.exe takes, the long sweeps as files', async (_name, home) => {
-    const host = new FakeWindowsHost({ sha256: 'a'.repeat(64), existingTask: 'running' });
+    const host = new FakeWindowsHost({ sha256: 'a'.repeat(64), existingTask: 'stopped' });
+    const info = { nodePath: 'C:\\node.exe', nodeVersion: '24', arch: 'x64' as const, windowsVersion: null, buildNumber: 22631, cim: 'ok' as const, tailscaleIp: '100.64.0.9', tailscaleCli: 'ok' as const, tailscaleDetail: null, networkStatus: 'not_checked' as const, networkDetail: null, home, systemRoot: 'C:\\Windows', userId: 'PC\\dev' };
+    const layout = windowsAgentLayout(home, DEFAULT_WINDOWS_AGENT_OPTIONS, 'abc123');
+    const action = agentTaskAction(info.systemRoot, info.nodePath, layout.envFile, layout.entry, DEFAULT_WINDOWS_AGENT_OPTIONS.taskName);
+    host.registeredXml = buildTaskXml({ userId: info.userId, description: 'agent', executable: action.executable, args: action.args, workingDirectory: layout.versionDir, restartOnFailure: { intervalMinutes: 1, count: 999 } });
     const commands: string[] = [];
-    const putBuffer = vi.fn(async (_host: string, _data: Buffer, _path: string) => undefined);
     const exec = async (sshHost: string, command: string) => { commands.push(command); return host.exec(sshHost, command); };
-    const deployer = new WindowsAgentDeployer(exec, { putFile: async () => undefined, putBuffer }, DEFAULT_WINDOWS_AGENT_OPTIONS);
-    const run = deployer as unknown as { endStrayProcesses(host: string, envFile: string): Promise<void> };
-    await run.endStrayProcesses('h', `${home}\\.azito\\agent\\agent.env`);
+    const transfer = transferTo(host);
+    const putBuffer = vi.fn(transfer.putBuffer);
+    await new WindowsAgentDeployer(exec, { ...transfer, putBuffer }, DEFAULT_WINDOWS_AGENT_OPTIONS).stop('h', info);
     for (const command of commands) expect(command.length).toBeLessThanOrEqual(MAX_WINDOWS_COMMAND_LINE);
-    for (const [, data] of putBuffer.mock.calls) expect(data.toString('utf8')).toContain('FromBase64String');
+    // Both sweeps (the launcher's and the agent's) went as files, and the host ran what was uploaded.
+    expect(putBuffer).toHaveBeenCalledTimes(2);
+    const sweeps = host.calls.filter((call) => call.text.includes('function Get-AgentNodes')).map((call) => call.text);
+    expect(sweeps).toHaveLength(2);
+    expect(sweeps[0]).toContain("Get-Process -Name 'powershell'");
+    expect(sweeps[1]).toContain(`--env-file=${layout.envFile}`);
   });
 
   it('sends as a file a script whose command cmd.exe would refuse with its prefix (between 8000 and 8191 characters)', () => {
