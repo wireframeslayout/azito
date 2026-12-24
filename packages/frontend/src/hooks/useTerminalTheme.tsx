@@ -3,7 +3,7 @@ import type { TerminalPalette, TerminalThemeStore, ThemeDefinition, BackgroundSe
 import { loadStore, saveStore } from '../themes/defaults';
 import { PRESET_THEMES, findPreset } from '../themes/presets';
 import { buildGradientCss, buildOverlayCss } from '../themes/gradients';
-import { floatingTextColor } from '../themes/floatingText';
+import { appTextColors, floatingTextColor } from '../themes/textColors';
 import { loadImage, saveImage, deleteImage } from '../lib/imageStore';
 
 export interface BackdropRenderInfo {
@@ -158,7 +158,7 @@ export function TerminalThemeProvider({ children }: { children: React.ReactNode 
     // テーマドリブンで色が変わっても、面の相対関係（階層設計）は CSS が保証する。
     const clear = () => {
       delete root.dataset.bgScope;
-      for (const prop of ['--surface-base', '--surface-fg', '--floating-text']) {
+      for (const prop of ['--surface-base', '--surface-fg', '--floating-text', '--text', '--text-dim']) {
         root.style.removeProperty(prop);
       }
     };
@@ -172,6 +172,12 @@ export function TerminalThemeProvider({ children }: { children: React.ReactNode 
       root.dataset.bgScope = 'app';
       root.style.setProperty('--surface-base', resolvedTheme.palette.background);
       root.style.setProperty('--surface-fg', resolvedTheme.palette.foreground);
+      // 本文と補足の文字も、テーマの面の上で読める濃さにする（非対応の色指定なら CSS の既定値のまま）
+      const colors = appTextColors(resolvedTheme.palette.background, resolvedTheme.palette.foreground, accent);
+      if (colors) {
+        root.style.setProperty('--text', colors.text);
+        root.style.setProperty('--text-dim', colors.textDim);
+      }
     } else {
       clear();
     }

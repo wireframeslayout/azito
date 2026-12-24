@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PRESET_THEMES } from './presets';
-import { floatingTextColor, FLOATING_SURFACE_MIX as mixes } from './floatingText';
+import { appTextColors, floatingTextColor, SURFACE_MIX as mixes } from './textColors';
 import { pickUiAccent } from '../hooks/useTerminalTheme';
 import { readFileSync } from 'node:fs';
 const css = readFileSync(new URL('../styles/global.css', import.meta.url), 'utf8');
@@ -18,6 +18,30 @@ function ratio(a: number[], b: number[]): number {
   const x = luminance(a), y = luminance(b);
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 }
+
+const blend = (a: number[], b: number[], amount: number) => a.map((v, i) => v * (1 - amount) + b[i] * amount);
+const channels = (color: string) => color.match(/\d+/g)!.map(Number);
+
+describe('appTextColors', () => {
+  it.each(PRESET_THEMES)('$name: body and dim text read on every surface, dim no stronger than body', ({ palette }) => {
+    const accent = pickUiAccent(palette);
+    const colors = appTextColors(palette.background, palette.foreground, accent)!;
+    const text = channels(colors.text), dim = channels(colors.textDim);
+    const base = rgb(palette.background), fg = rgb(palette.foreground);
+    const card = blend(base, fg, mixes.card);
+    const surfaces = [blend(base, fg, mixes.bg), card, blend(base, fg, mixes.input), blend(card, fg, mixes.hover), blend(card, rgb(accent), mixes.accent)];
+    for (const surface of surfaces) {
+      expect(ratio(text, surface)).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(dim, surface)).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(dim, surface)).toBeLessThanOrEqual(ratio(text, surface));
+    }
+    const floating = channels(floatingTextColor(palette.background, palette.foreground, accent)!);
+    expect(ratio(floating, card)).toBeLessThanOrEqual(ratio(text, card));
+  });
+  it('leaves other CSS colors to the CSS tokens', () => {
+    expect(appTextColors('black', 'white', '#000')).toBeNull();
+  });
+});
 
 describe('floatingTextColor', () => {
   it('accepts short hex colors and leaves other CSS colors to the CSS token', () => {

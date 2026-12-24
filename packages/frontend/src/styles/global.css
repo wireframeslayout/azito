@@ -39,6 +39,7 @@
   /* [5] 箱の輪郭線は全廃 */
   --border: transparent;
 
+  /* app スコープでは useTerminalTheme がテーマから計算した値で上書きする（themes/textColors.ts） */
   --text: #e6edf3;
   --text-dim: #8b949e;
 
@@ -1359,8 +1360,6 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
 
 /* ---- Storage sidebar ---- */
 .storage-panel { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: hidden; font-family: var(--font-prose); }
-/* A theme's own surfaces are lighter than the default ones: the fixed dim text is too faint there. */
-:root[data-bg-scope="app"] .storage-panel { --text-dim: var(--floating-text); }
 .storage-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); height: 40px; padding: 0 var(--space-3); flex-shrink: 0; }
 .storage-header-title { font-size: var(--font-md); font-weight: 600; }
 .storage-usage { flex-shrink: 0; color: var(--text-dim); font-size: var(--font-sm); }
