@@ -8,6 +8,7 @@ import { compressPowerShellScript } from '../../../shared/os/compressPowerShellS
 import { powershellDialect } from '../../../shared/os/shellDialect';
 import { DEFAULT_WINDOWS_AGENT_OPTIONS } from './windowsAgentConfig';
 import { decodeEncodedCommand, FakeWindowsHost } from './testing/fakeWindowsHost';
+import { harnessMcpScript } from './windowsHarnessMcpUninstall';
 import { WindowsAgentDeployer, buildAgentEnvFile, powershellErrorText, quoteDotenvValue, windowsAgentLayout } from './WindowsAgentDeployer';
 
 describe('windowsAgentLayout', () => {
@@ -127,6 +128,22 @@ describe('transferred uninstall scripts', () => {
       expect(warn).toHaveBeenCalled();
     } finally { warn.mockRestore(); }
 
+  });
+
+  it.each([
+    ['a script that fits goes on the command line', '', 0],
+    ['one made too long by the lines before it goes as a file', `$env:PATH = 'C:\\${'a-long-folder\\'.repeat(300)}'\n`, 1],
+  ])('a script of any length: sends %s, each command within the limit', async (_name, before, uploads) => {
+    const host = new FakeWindowsHost({ sha256: 'a'.repeat(64) });
+    const commands: string[] = [];
+    const exec = async (sshHost: string, command: string) => { commands.push(command); return host.exec(sshHost, command); };
+    const putBuffer = vi.fn(async () => undefined);
+    const deployer = new WindowsAgentDeployer(exec, { putFile: async () => undefined, putBuffer }, DEFAULT_WINDOWS_AGENT_OPTIONS);
+    const run = deployer as unknown as { scriptOfAnyLength(host: string, home: string, what: string, body: string): Promise<string> };
+    const mcp = harnessMcpScript('codex', 'C:\\Program Files\\nodejs\\node.exe', 'C:\\Users\\dev', 'C:\\Users\\dev\\index.js');
+    await run.scriptOfAnyLength('h', 'C:\\Users\\dev', 'test', `${before}${mcp}`);
+    expect(putBuffer).toHaveBeenCalledTimes(uploads);
+    for (const command of commands) expect(command.length).toBeLessThanOrEqual(8191);
   });
 });
 

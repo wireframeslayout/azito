@@ -10,7 +10,7 @@ import { buildTaskXml, encodeTaskXml } from '../../../shared/os/taskScheduler/ta
 import { buildMisaoTaskXml, misaoWindowsLayout } from '../../system/misao/misaoWindowsTask';
 import { readSha256FromSumsFile } from './integrityVerifier';
 import { AgentBundler } from './AgentBundler';
-import { WindowsAgentDeployer, windowsAgentLayout, type WindowsDeployInput, type WindowsFileTransfer, type WindowsSshExec } from './WindowsAgentDeployer';
+import { needsTransferredScript, WindowsAgentDeployer, windowsAgentLayout, type WindowsDeployInput, type WindowsFileTransfer, type WindowsSshExec } from './WindowsAgentDeployer';
 import { checkFirewall, firewallRuleName } from './windowsFirewall';
 import { windowsMisaoPipe } from '../transport/agentMisaoSocket';
 import { buildWindowsPreflightCommand, parseWindowsPreflight, type WindowsPreflightInfo } from './windowsPreflight';
@@ -470,7 +470,10 @@ describe.skipIf(process.platform !== 'win32')('harness MCP removal on Windows', 
       fs.writeFileSync(target, '');
       fs.symlinkSync(harness, linked, 'junction');
       const registration = { command: 'node', args: [path.join(linked, 'index.js')], env: { TOKEN: 'do-not-print' } };
-      const runMcp = (kind: 'claude' | 'codex', env = '') => ps(`$ProgressPreference = 'SilentlyContinue'\n${env}${harnessMcpScript(kind, process.execPath, home, target)}`);
+      // The way the removal itself sends it: a script too long for a command line (the lines added here for the test can make it so, with a
+      // long temporary folder) goes as a file.
+      const run = new WindowsAgentDeployer(cmdExec, homeTransfer, OPTIONS) as unknown as { scriptOfAnyLength(host: string, home: string, what: string, body: string, timeoutMs: number): Promise<string> };
+      const runMcp = (kind: 'claude' | 'codex', env = '') => run.scriptOfAnyLength('ci', os.homedir(), 'Checking the MCP registration', `${env}${harnessMcpScript(kind, process.execPath, home, target)}`, 120_000);
       fs.writeFileSync(settings, JSON.stringify({ mcpServers: { 'azt-mcp': registration, other: { command: 'keep' } }, other: true }));
       const claude = await runMcp('claude');
       expect(parseHarnessMcpOutput(claude).outcome).toBe('done');
@@ -483,6 +486,11 @@ describe.skipIf(process.platform !== 'win32')('harness MCP removal on Windows', 
       const env = `$env:PATH = ${powershellDialect.quote(bin)}; $env:PATHEXT = '.COM;.EXE;.BAT;.CMD'; $env:CODEX_HOME = ${powershellDialect.quote(codexHome)};\n`;
       const codex = await runMcp('codex', env);
       expect(parseHarnessMcpOutput(codex).outcome).toBe('done');
+      // The same call by the file route, whatever the length of this runner's paths.
+      fs.writeFileSync(path.join(codexHome, 'registration.json'), JSON.stringify({ transport: registration }));
+      const tooLong = `${env}# ${'x'.repeat(8191)}\n`;
+      expect(needsTransferredScript(`${tooLong}${harnessMcpScript('codex', process.execPath, home, target)}`)).toBe(true);
+      expect(parseHarnessMcpOutput(await runMcp('codex', tooLong)).outcome).toBe('done');
       expect(codex).not.toContain('do-not-print');
       expect(fs.existsSync(path.join(codexHome, 'registration.json'))).toBe(false);
       const nativeBin = path.join(root, 'native');

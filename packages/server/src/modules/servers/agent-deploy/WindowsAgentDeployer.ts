@@ -390,9 +390,7 @@ export class WindowsAgentDeployer {
       {
         tasks: client,
         endTask: (taskName) => this.endTask(client, taskName),
-        script: (what, body, timeoutMs) => needsTransferredScript(body)
-          ? this.transferredScript(sshHost, host.home, what, body, timeoutMs)
-          : this.script(sshHost, what, body, timeoutMs),
+        script: (what, body, timeoutMs) => this.scriptOfAnyLength(sshHost, host.home, what, body, timeoutMs),
       },
       { home: host.home, systemRoot: host.systemRoot, nodePath: host.nodePath, userId: host.userId },
       this.options,
@@ -509,6 +507,13 @@ export class WindowsAgentDeployer {
       throw new Error(`${what} failed on the Windows host (exit ${result.code})${reason ? `: ${redactSecretText(reason).slice(0, 600)}` : ''}`);
     }
     return result.stdout;
+  }
+
+  /** Runs a script that may be too long for a command line over SSH: such a one goes as a file. */
+  private async scriptOfAnyLength(sshHost: string, home: string, what: string, body: string, timeoutMs?: number): Promise<string> {
+    return needsTransferredScript(body)
+      ? this.transferredScript(sshHost, home, what, body, timeoutMs)
+      : this.script(sshHost, what, body, timeoutMs);
   }
 
   private async transferredScript(sshHost: string, home: string, what: string, body: string, timeoutMs = QUICK_MS): Promise<string> {
