@@ -87,6 +87,7 @@ import { handleTerminalConnection } from '../modules/tmux/ws/terminalHandler';
 import { handleTaskLogStream } from '../modules/tasks/ws/taskLogHandler';
 import { handleNotificationStream } from '../modules/notifications/ws/notificationHandler';
 import sessionRoutes from '../modules/sessions/routes';
+import mcpRoutes from '../modules/mcp/routes';
 import { handleSessionStream } from '../modules/sessions/ws/sessionStreamHandler';
 import browserRoutes from '../modules/browser/routes';
 import devtoolsRoutes, { handleDevtoolsRelay } from '../modules/browser/devtools';
@@ -450,6 +451,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     verifyUiToken,
     taskTokenRepo,
     clients: clientService,
+    sessionKeys: wiring.mcp.keys,
     connections: clientConnections,
     isDevtoolsPath: (path) => devtoolsToken.accepts(path),
     isMediaToken: (token) => Boolean(mediaService.parse(token)),
@@ -709,6 +711,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     scopedAuthEnabled,
   });
   await app.register(sessionRoutes, { sessionService: wiring.sessions.service });
+  await app.register(mcpRoutes, { protocol: wiring.mcp.protocol, keys: wiring.mcp.keys });
   app.addHook('onClose', async () => wiring.sessions.stop());
   await app.register(chatCommandsRoutes, { chatCommandLoader });
   await app.register(supervisorsRoutes, { supervisorRegistry });

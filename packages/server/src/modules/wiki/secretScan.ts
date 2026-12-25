@@ -12,7 +12,7 @@ const CERTAIN: Rule[] = [
   ['aws_access_key', /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/],
   ['google_api_key', /\bAIza[0-9A-Za-z_-]{35}/],
   ['api_key', /\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]*[0-9][A-Za-z0-9_-]{19,}/],
-  ['azito_token', /\bazt\.(?:task|client)\.\d+\.[0-9a-f]{64}/],
+  ['azito_token', /\bazt\.(?:task|client|session)\.\d+\.[0-9a-f]{64}/],
 ];
 
 const NAMES = '(?:password|passwd|passphrase|secret|token|api[_ -]?key|private[_ -]?key|access[_ -]?key|(?<=_)key|パスワード|合言葉|トークン|秘密鍵|暗証番号)';
