@@ -1,5 +1,4 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { apiWithStatus } from '../api/client';
 import { callApiWithStatus } from '../api/contractClient';
 import { PROJECTS_CHANGED_EVENT } from '../lib/projectsChanged';
 import { withRequestTimeout } from '../lib/requestTimeout';
@@ -24,7 +23,7 @@ export function WorkspaceCatalogProvider({ children }: { children: React.ReactNo
   const load = useCallback(async () => {
     try {
       // Bounded: a request that never answers must not hold back the ones queued behind it.
-      const [projects, tasks] = await withRequestTimeout(signal => Promise.all([callApiWithStatus('GET /api/projects', undefined, { signal }), apiWithStatus<unknown>('/tasks', { signal })]));
+      const [projects, tasks] = await withRequestTimeout(signal => Promise.all([callApiWithStatus('GET /api/projects', undefined, { signal }), callApiWithStatus('GET /api/tasks', undefined, { signal })]));
       if (projects.status < 200 || projects.status >= 300 || tasks.status < 200 || tasks.status >= 300 || !Array.isArray(projects.body) || !Array.isArray(tasks.body)) throw new Error('Failed to load workspace catalog');
       if (mounted.current) setState(prev => ({ ...prev, allProjects: projects.body as ProjectListItem[], allTasks: tasks.body as Task[], projectsLoaded: true, loading: false, error: null }));
     } catch (error) {
