@@ -43,7 +43,7 @@ import { ServerConversations } from './ServerConversations';
 import { assertServerReady } from './serverReady';
 import { agentHostOf, agentServerOf, remoteSessionIds, storedOn, type AgentHostsDeps } from './runnersEverywhere';
 import { agentRecords } from './agentRecords';
-import { stopGate } from './stopGate';
+import { HubStoppingError, stopGate } from './stopGate';
 
 /** How often a conversation whose runner is gone or silent, with a message unfinished, is looked at again. */
 export const RECONCILE_INTERVAL_MS = 30_000;
@@ -128,10 +128,12 @@ export function createSessions(deps: SessionsDeps): Sessions {
     return machines.get(sessionId) ?? '';
   };
   // `connect` sees to it itself: a connection made too late has to be closed.
-  const host = gate.object(createRunnerHosts(deps, local, agentHosts, machines, machineOf), ['connect']);
+  const listed = gate.call((server: ServerConfig) => storedOn(agentHosts, server));
+  const host = gate.object(createRunnerHosts(deps, local, agentHosts, machines, machineOf, listed), ['connect']);
   const storedOnMachine = async (machine: string): Promise<number[]> => {
     const server = deps.serverRepo.findByName(machine);
-    const stored = server?.type === 'agent' ? await storedOn(agentHosts, server) : await local.storedSessionIds();
+    // Gated: the database is looked at with what comes back.
+    const stored = await gate.call(() => (server?.type === 'agent' ? storedOn(agentHosts, server) : local.storedSessionIds()))();
     for (const id of stored) if (!sessions.find(id)) machines.set(id, machine);
     const recorded = server?.type === 'agent' ? remoteSessionIds(agentHosts).filter((id) => machineOf(id) === machine) : [];
     const gone = [...machines].filter(([id, name]) => name === machine && !sessions.find(id)).map(([id]) => id);
@@ -158,7 +160,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     host, sessions, turns, locations, resourceGuard: gate.object(deps.resourceGuard), storedOnMachine, requests, tools: deps.tools, maxRunners: deps.maxRunners, warn: deps.warn, blocked: deps.blocked,
     machineOf,
     underServerLock: (server, work) => deps.serverLock.withLock(server.name, async () => {
-      if (stopped) throw new SessionError(409, 'hub_stopping', 'The hub is stopping');
+      if (stopped) throw new HubStoppingError();
       const now = deps.serverRepo.findByName(server.name);
       if (!now || now.type !== server.type) throw new SessionError(409, 'server_changed', `${server.name} was removed or changed: nothing was started`);
       if (now.isolationIntent) throw new SessionError(409, 'isolated_server', 'Chat is not available on an isolated server');
@@ -218,7 +220,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
   });
   const servers = new ServerConversations({
     sessions, turns, requests, ifFree: (id, work) => delivery.ifFree(id, work), hostOf: (server) => agentHostOf(agentHosts, server),
-    storedOn: (server) => storedOn(agentHosts, server), released: (name) => records.forget(name),
+    storedOn: listed, released: (name) => records.forget(name),
   });
   let timer: ReturnType<typeof setInterval> | null = null;
   return {
@@ -239,7 +241,11 @@ export function createSessions(deps: SessionsDeps): Sessions {
           deps.warn(`[sessions] conversation ${id}: its files are kept, its process could not be checked: ${err instanceof Error ? err.message : String(err)}`);
         }
       }
-      for (const server of deps.serverRepo.findAll()) await servers.sweep(server, deps.warn);
+      for (const server of deps.serverRepo.findAll()) {
+        if (stopped) return;
+        await servers.sweep(server, deps.warn);
+      }
+      if (stopped) return;
       const open = sessions.list({ archived: false });
       for (const session of open) if (session.runnerInstance > 0) reconnectLater(session.id);
       for (const session of open) {
@@ -299,6 +305,7 @@ const STOP_WAIT_MS = 10_000;
 /** The host of each conversation: this machine's, or the agent server's it is on. */
 function createRunnerHosts(
   deps: SessionsDeps, local: LocalRunnerHost, agents: AgentHostsDeps, machines: Map<number, string>, machineOf: (id: number) => string,
+  listed: (server: ServerConfig) => Promise<number[]>,
 ): RunnerHosts {
   return new RunnerHosts({
     local,
@@ -312,7 +319,10 @@ function createRunnerHosts(
     // that cannot be listed now starts nothing either.
     remoteSessionIds: async () => {
       for (const server of deps.serverRepo.findAll().filter((s) => s.type === 'agent')) {
-        const stored = await storedOn(agents, server).catch(() => []);
+        const stored = await listed(server).catch((err: unknown) => {
+          if (err instanceof HubStoppingError) throw err;
+          return []; // one that cannot be listed starts nothing either
+        });
         for (const id of stored) if (!agents.sessions.find(id)) machines.set(id, server.name);
       }
       const gone = [...machines].filter(([id]) => !agents.sessions.find(id)).map(([id]) => id);

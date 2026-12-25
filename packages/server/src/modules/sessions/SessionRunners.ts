@@ -1,4 +1,6 @@
 import { NO_WORK, type OutputRecord, type RunnerWork } from '../../shared/sessionRunner/protocol';
+import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
+import { HubStoppingError } from './stopGate';
 import type { RunnerDirRef } from '../../shared/sessionRunner/sessionFiles';
 import { ResourceExhaustedError, type ResourceGuard, type ResourceUnavailable } from '../servers/resources/ResourceGuard';
 import type { ServerConfig } from '../servers/Server';
@@ -384,8 +386,10 @@ export class SessionRunners {
         mcp: grant && { config: grant.mcpConfig, env: grant.env, directHost: grant.directHost },
       });
     } catch (err) {
+      if (err instanceof HubStoppingError) throw err; // nothing is written: the next start looks at what is there
       this.deps.tools.runnerEnded(current.id, instance);
       if (err instanceof SessionError) throw err; // it says why in words for the user
+      if (err instanceof AgentUnreachableError) throw err; // not a failed start: whether it started is looked at again
       this.deps.warn(`[sessions] conversation ${current.id}: the runner could not be started: ${err instanceof Error ? err.message : String(err)}`);
       throw new SessionError(502, 'start_failed', 'Claude Code could not be started on this machine (see the hub log)');
     }

@@ -1,12 +1,19 @@
 import { SessionError } from './Session';
 
+/** The hub began to stop while this was under way: it goes no further, and writes nothing. */
+export class HubStoppingError extends SessionError {
+  constructor() {
+    super(409, 'hub_stopping', 'The hub is stopping');
+  }
+}
+
 /**
  * The one place a stop of the hub is looked at when an answer from a machine or the disk comes back: what was asked before
  * the stop does not go on to the database after it, however late the answer is.
  */
 export function stopGate(isStopped: () => boolean) {
   const check = (): void => {
-    if (isStopped()) throw new SessionError(409, 'hub_stopping', 'The hub is stopping');
+    if (isStopped()) throw new HubStoppingError();
   };
   const after = <T>(answer: T): T => {
     if (!(answer instanceof Promise)) return answer;

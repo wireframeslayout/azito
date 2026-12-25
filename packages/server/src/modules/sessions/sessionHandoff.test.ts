@@ -15,6 +15,7 @@ import type { SessionError } from './Session';
 import { seenToken } from './SessionHandoff';
 import { RunnerLink } from './host/RunnerLink';
 import { SqliteSessionRepository } from './SqliteSessionRepository';
+import { SessionTerminal } from './terminal/SessionTerminal';
 import { FakeTerminal } from './testing/fakeTerminal';
 import {
   createFixture, destroyFixture, deliveries, isAlive, newConversation, runnerRecord, startHarness, until, type Fixture, type Harness,
@@ -56,9 +57,16 @@ const shown = (): string | null => {
   const { cliSessionId, cliConfigDir } = repo().find(session)!;
   return cliSessionId === null ? null : seenToken(cliSessionId, cliConfigDir);
 };
-const toChat = (end = false, conversation: 'terminal' | 'chat' | null = null, seen: string | null = shown()) => (
-  handoff().toChat(session, { end, conversation, seen })
-);
+/** As the screen does it: an `end` answers the question the hub asked, with what it asked about. */
+const toChat = async (end = false, conversation: 'terminal' | 'chat' | null = null, seen: string | null = shown()) => {
+  try {
+    await handoff().toChat(session, { end, endSeen: null, conversation, seen });
+  } catch (err) {
+    const { code, details } = err as SessionError;
+    if (!end || code !== 'terminal_running') throw err;
+    await handoff().toChat(session, { end, endSeen: details.running as string, conversation, seen });
+  }
+};
 const repo = () => new SqliteSessionRepository(hub.db);
 const gate = (mutex = new KeyedMutex()) => new ConversationGate({
     sessions: repo(), mutex, claudeCommand: ['claude'], claudeFolder: async () => ({ folder: path.join(fixture.root, '.claude'), named: null }), conversationExists: async (s) => fs.existsSync(path.join(fixture.fakeStore, `${s.harnessSessionId}.jsonl`)),
@@ -243,6 +251,50 @@ describe('going back to the chat', () => {
     await until(() => fs.existsSync(mark), 'the other work to finish');
   });
 
+  it('ends nothing for an agreement about what no longer runs there, and says what does', async () => {
+    const ask = (endSeen: string | null) => handoff().toChat(session, { end: true, endSeen, conversation: null, seen: shown() });
+    await open();
+    const first = await ask(null).catch((err: SessionError) => err.details.running as string);
+    // The same conversation, in another process than the one that was agreed to.
+    for (const pid of terminal.live()) process.kill(pid, 'SIGKILL');
+    await until(() => terminal.live().length === 0, 'the CLI to end');
+    terminal.type(terminal.windowNames()[0], terminal.command(`--resume ${view().harnessSessionId}`));
+    await until(() => terminal.live().length === 1, 'the other CLI to start');
+    const again = await ask(first as string).catch((err: SessionError) => err.details.running as string);
+    expect(again).toEqual(expect.any(String));
+    expect(again).not.toBe(first);
+    expect(terminal.live()).toHaveLength(1);
+    await ask(again as string);
+    expect(view().owner).toBe('chat');
+  });
+
+  it('takes an agreement for the same claude although other work in the window came and went', async () => {
+    await open();
+    const ask = (endSeen: string | null) => handoff().toChat(session, { end: true, endSeen, conversation: null, seen: shown() });
+    const first = await ask(null).catch((err: SessionError) => err.details.running as string) as string;
+    // Something short-lived is in another pane by the time the answer comes.
+    const find = SessionTerminal.prototype.find;
+    const look = vi.spyOn(SessionTerminal.prototype, 'find').mockImplementation(async function (this: SessionTerminal, ...args) {
+      const there = await find.apply(this, args);
+      return there && { ...there, others: [...there.others, 'make'] };
+    });
+    await ask(first);
+    look.mockRestore();
+    expect(view().owner).toBe('chat');
+    expect(terminal.live()).toEqual([]);
+    expect(terminal.windowNames()).toHaveLength(1);
+  });
+
+  it('does not take an agreement for another claude that got the same process ID', async () => {
+    await open();
+    const ask = (endSeen: string | null) => handoff().toChat(session, { end: true, endSeen, conversation: null, seen: shown() });
+    const first = await ask(null).catch((err: SessionError) => err.details.running as string) as string;
+    const older = first.replace(/-(\d+)$/, (_all, start) => `-${Number(start) - 60_000}`);
+    expect(older).not.toBe(first);
+    await expect(ask(older)).rejects.toMatchObject({ code: 'terminal_running' });
+    expect(terminal.live()).toHaveLength(1);
+  });
+
   it('does not end another claude that took its place, even when asked to end', async () => {
     await replaceCli(terminal.command(''));
     await until(() => terminal.live().length === 1, 'the other claude');
@@ -322,9 +374,11 @@ describe('going back to the chat', () => {
     const windowId = await open();
     const after = view().harnessSessionId;
     hook(windowId, after, '/config-b');
-    const asked = await handoff().toChat(session, { end: true, conversation: null, seen: null }).catch((err: SessionError) => err.details);
+    const asked = await handoff().toChat(session, { end: true, endSeen: null, conversation: null, seen: null }).catch((err: SessionError) => err.details);
+    const choice = { end: true, conversation: 'terminal' as const, seen: (asked as { seen: string }).seen };
+    const running = await handoff().toChat(session, { ...choice, endSeen: null }).catch((err: SessionError) => err.details.running as string);
     terminal.beforeClose = () => hook(windowId, after, '/config-c');
-    await expect(handoff().toChat(session, { end: true, conversation: 'terminal', seen: (asked as { seen: string }).seen }))
+    await expect(handoff().toChat(session, { ...choice, endSeen: running as string }))
       .rejects.toMatchObject({ code: 'conversation_changed' });
     expect(view()).toMatchObject({ owner: 'cli', configDir: null });
   });

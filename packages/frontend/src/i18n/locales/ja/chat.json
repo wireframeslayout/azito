@@ -59,7 +59,7 @@
     "unreachable": "サーバーに接続できません。つながると続きを送れます。",
     "archived": "アーカイブ済みのチャットです。",
     "earlier": "/clear より前の会話は読むだけです。",
-    "cli": "CLI で操作中のため、読むだけです。",
+    "cli": "CLI で使用中です。チャットは閲覧のみです。",
     "needsResolution": "途切れた発言をどうするか選んでください。"
   },
   "running": {
@@ -114,7 +114,22 @@
     "outcome_unknown": "送れたか分かりません。もう一度送ると、二重にならずに確かめます。",
     "earlier_unknown": "前の発言の結果を確認できません。つながってから送ってください。",
     "cannot_keep": "このブラウザーに保存できないため送れません。",
-    "unconfirmed_processes": "前の起動のプロセスが残っていないか確認できません。"
+    "unconfirmed_processes": "前の起動のプロセスが残っていないか確認できません。",
+    "busy_cli": "応答が終わるのを待つか、停止してから開いてください。",
+    "background_running_cli": "裏の作業が終わるのを待つか、停止してから開いてください。",
+    "waiting_input_cli": "質問か許可に答えてから開いてください。",
+    "waiting_input": "質問か許可に答えてください。",
+    "terminal_failed": "CLI のウィンドウを開けませんでした。チャットでそのまま続けられます。",
+    "terminal_failed_window": "CLI を開けませんでしたが、ウィンドウが残っています。「チャットに戻る」で片付けてください。",
+    "conversation_missing": "この会話の記録が見つからないため、再開できません（空の会話は始めません）。続けるには、新しいチャットを始めてください。",
+    "owned_by_terminal": "CLI で使用中です。「チャットに戻る」を押してから操作してください。",
+    "open_elsewhere": "この会話は別の claude が開いています。それを終了してから送ってください。",
+    "conversation_taken": "CLI の会話は別のチャットで使われています。「このチャットの会話」を選んでください。",
+    "conversation_held_chat": "この会話はチャットで使用中です。",
+    "conversation_held_cli": "この会話は CLI で使用中です。",
+    "terminal_occupied": "CLI のウィンドウで別の claude が動いています。CLI を開いて終了してから、戻ってください。",
+    "terminal_running": "CLI で実行中のものがあります。",
+    "conversation_unknown": "CLI の会話が分かりません。「このチャットの会話」で戻ってください。"
   },
   "firstMessage": "最初の発言",
   "firstMessagePlaceholder": "空のまま始めることもできます",
@@ -157,5 +172,23 @@
     "title": "残っていないことを確認しましたか",
     "message": "このマシンで、この会話の claude が動いていないことを確かめてください。確認しても何も止めません。",
     "confirm": "確認した"
-  }
+  },
+  "cli": {
+    "open": "CLI で開く",
+    "show": "CLI を開く",
+    "back": "チャットに戻る",
+    "inUse": "CLI で使用中",
+    "endTitle": "CLI で実行中のものを終了しますか",
+    "endMessage": "チャットに戻ると、CLI のウィンドウで実行中のものは終了します。",
+    "endConfirm": "終了して戻る",
+    "changedTitle": "どちらの会話を続けますか",
+    "changedMessage": "CLI では別の会話に切り替わっています（/clear や再開など）。",
+    "takeCli": "CLI の会話",
+    "keepChat": "このチャットの会話",
+    "unknownTitle": "このチャットの会話で戻りますか",
+    "oldHarness": "このマシンのハーネスを更新すると、CLI の会話を続けられます。",
+    "openSetup": "サーバーのセットアップを開く",
+    "unknownMessage": "CLI がどの会話にいるか分かりません。CLI で別の会話にした場合、その内容はチャットに引き継がれません。"
+  },
+  "openChat": "チャットを開く"
 }

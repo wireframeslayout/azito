@@ -116,6 +116,8 @@ A limit on Windows: descendants of claude are recorded every 5 seconds. A proces
 
 ## Between the chat and the CLI
 
+On screen: "Open in CLI" in the chat header. While the CLI has the conversation, "In use in the CLI. The chat is read-only." with "Show CLI" and "Back to chat" is shown above the input, and the list marks it. Going back asks before ending what runs in the CLI, and asks which conversation to continue when the CLI has moved to another one.
+
 Only one of the chat and a CLI window may write to a conversation (`owner`); each switch starts a new generation. A conversation is its ID together with its configuration folder.
 
 - **One way in**: waking, respawning, launch commands, adding a window and resuming a task are refused for anyone but the holding window (`conversation_held`). A launch command counts when a conversation ID of the ledger appears anywhere in it. Waking or respawning the holding CLI window starts it with the conversation's settings (model, effort, permission mode, configuration folder). A resume that names no ID (`claude --continue`) cannot be told apart here
@@ -125,7 +127,7 @@ Only one of the chat and a CLI window may write to a conversation (`owner`); eac
 - **Which conversation goes on**: asked when the CLI did `/clear` or resumed another one (`conversation_changed`), and when it never said which it is in, as on a machine without the azito hooks (`conversation_unknown`). Answer with `conversation` and `seen` (the `seen` of the refusal, given back as it is); it is compared again after the CLI has been seen to end
 - **When the configuration folder is not known** (including hosts whose hooks do not send it): the same ID is not assumed to be the same conversation. You are asked to go on with the chat's own, and the window is not respawned
 - **When the conversation's file is gone**: one that was seen before is not made anew under the same ID; the reason is answered (`conversation_missing`)
-- **A conversation on an agent server** cannot be opened in the CLI yet (`cli_not_on_agent`)
+- **A conversation on an agent server** opens in a window of that server (tmux or misao) the same way. What is ended there is checked by the agent: its pid and start time, and that it is a `claude` with this conversation
 - **Claude Code's trust prompt**: in a folder it does not trust, the CLI's claude asks by itself ("Trust this folder?"). AZITO's trust does not carry over; answer it in the window
 - **The process listing at each message**: while the chat's process is alive, each message first checks that the conversation is not open elsewhere. Measured: about 0.1 s on Linux (242 processes), 0.75 to 0.87 s on Windows 11 (254 processes)
 - **Going back to an earlier version**: it has no conversations, so a CLI window is an ordinary claude window (the rollback is refused while claude runs in it)

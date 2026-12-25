@@ -23,7 +23,9 @@ export default function SessionActivity({ detail, entries, stream, controls, onS
   const { t } = useTranslation('chat');
   const { session, turns } = detail;
   const written = useStreaming(stream);
-  const going = session.activity === 'running' || session.activity === 'waiting';
+  // While the CLI has the conversation the chat only reads it: nothing here operates.
+  const inCli = session.owner === 'cli';
+  const going = !inCli && (session.activity === 'running' || session.activity === 'waiting');
   const streaming = going ? written : NOTHING;
   const last = turns.at(-1);
   const waiting = waitingTurns(turns);
@@ -33,7 +35,7 @@ export default function SessionActivity({ detail, entries, stream, controls, onS
   return (
     <div className="chat-activity">
       {text && <div className="chat-streaming"><MarkdownRenderer content={text} /></div>}
-      <RequestCards sessionId={session.id} requests={detail.requests} latestTurnId={last?.id ?? null} onSettled={onSettled} />
+      {!inCli && <RequestCards sessionId={session.id} requests={detail.requests} latestTurnId={last?.id ?? null} onSettled={onSettled} />}
       {going && (
         <div className="chat-running">
           <Spinner size={14} />
@@ -51,7 +53,7 @@ export default function SessionActivity({ detail, entries, stream, controls, onS
           ))}
         </ul>
       )}
-      {session.background.length > 0 && (
+      {!inCli && session.background.length > 0 && (
         <section className="chat-background" aria-label={t('background.title')}>
           <span className="chat-field-label">{t('background.title')}</span>
           <ul>
@@ -64,7 +66,7 @@ export default function SessionActivity({ detail, entries, stream, controls, onS
           </ul>
         </section>
       )}
-      {broken && (
+      {!inCli && broken && (
         <Notice
           tone="warning"
           role="alert"
