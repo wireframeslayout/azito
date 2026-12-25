@@ -107,7 +107,7 @@ export const serverRouteContract = {
   'PUT /api/servers/:name': {
     summary: 'Change a server; a field left out keeps its value.',
     params: name,
-    body: z.object({ ...connectionFields, sshHost: z.string().optional(), isolationIntent: z.boolean().optional() }),
+    body: z.object({ ...connectionFields, type: serverTypeSchema.optional(), sshHost: z.string().optional(), isolationIntent: z.boolean().optional() }),
     response: z.object({ ok: z.literal(true), isolationCleanup: z.enum(['done', 'failed', 'skipped']).optional() }),
     errors: {
       400: apiErrorSchema, 404: apiErrorSchema, 500: apiErrorSchema,
