@@ -405,8 +405,8 @@ export function useAddWindowModal(
             if (firstPane) {
               // The server-reported windowId / ref identifies the window for every mux kind; no tmux ref is synthesised from the target.
               const termRef: TerminalRef = firstWin.windowId !== null
-                ? { kind: 'windowId', serverName: awServer, windowId: firstWin.windowId, pane: firstPane.index }
-                : { kind: 'ref', serverName: awServer, ref: firstWin.ref, pane: firstPane.index };
+                ? { kind: 'windowId', serverName: awServer, windowId: firstWin.windowId, pane: firstPane.ordinal }
+                : { kind: 'ref', serverName: awServer, ref: firstWin.ref, pane: firstPane.ordinal };
               onConnect?.(termRef, numericProjectId);
             }
           }

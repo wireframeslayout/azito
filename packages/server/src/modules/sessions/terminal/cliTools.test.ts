@@ -13,19 +13,26 @@ afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 const session = { id: 7 } as Session;
 const grant = { mcpConfig: '{}', allowedTools: ['a'], directHost: '127.0.0.1' };
 
-async function build(over: { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform; root?: string; write?: () => void; cliGrant?: () => typeof grant }) {
+async function build(over: { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform; root?: string; write?: () => void; cliGrant?: () => typeof grant; elsewhere?: { without: string } }) {
   const tools = { cliGrant: vi.fn(over.cliGrant ?? (() => grant)), handedBack: vi.fn() };
   const warn = vi.fn();
   const prepare = cliToolsFiles({
     tools, root: over.root ?? root, dbGeneration: 2, warn,
     host: () => ({ platform: over.platform ?? 'linux', env: over.env ?? {} }),
-    remote: async () => null,
+    remote: async () => over.elsewhere ?? null,
     guard: { writeSecretFile: over.write ?? (() => {}) } as never,
   });
   return { tools, warn, prepared: await prepare(session) };
 }
 
 describe('the hub\'s tools for a CLI', () => {
+  it('are left out, and no key is made, where the other machine cannot be given them', async () => {
+    const { prepared, tools, warn } = await build({ elsewhere: { without: 'hub_unreachable' } });
+    expect(prepared).toBeNull();
+    expect(tools.cliGrant).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('hub_unreachable'));
+  });
+
   it('are a config file and what may be used without asking', async () => {
     expect((await build({})).prepared).toMatchObject({ configFile: path.join(root, 'g2-7', 'cli-mcp.json'), allowedTools: ['a'] });
   });

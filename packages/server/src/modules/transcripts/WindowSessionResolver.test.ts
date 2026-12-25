@@ -431,8 +431,8 @@ describe('WindowSessionResolver', () => {
             active: true,
             activity: 0,
             panes: [
-              { index: 0, command: 'bash', title: '', width: 80, height: 24, active: false, pid: 1 },
-              { index: 1, command: 'vim', title: '', width: 80, height: 24, active: true, pid: 2 },
+              { index: 0, ordinal: 1, command: 'bash', title: '', width: 80, height: 24, active: false, pid: 1 },
+              { index: 1, ordinal: 2, command: 'vim', title: '', width: 80, height: 24, active: true, pid: 2 },
             ],
           },
         ],

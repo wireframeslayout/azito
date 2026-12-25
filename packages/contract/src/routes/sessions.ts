@@ -13,7 +13,7 @@ const target = z.object({ name: z.string(), target: z.string() });
 const workspace = z.object({ name: z.string(), workspace: z.string() });
 
 const paneSchema = z.object({
-  index: z.number(), handle: z.string().optional(), command: z.string(), title: z.string(), width: z.number(), height: z.number(),
+  index: z.number(), ordinal: z.number(), handle: z.string().optional(), command: z.string(), title: z.string(), width: z.number(), height: z.number(),
   active: z.boolean(), pid: z.number(), processState: z.enum(['running', 'exited', 'stopped', 'unknown']).optional(), commandKnown: z.boolean().optional(),
 });
 const listedSessionSchema = z.object({

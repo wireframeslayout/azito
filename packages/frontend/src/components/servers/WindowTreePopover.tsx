@@ -164,10 +164,10 @@ export default function WindowTreePopover({
                     </div>
                   )}
                   {win.panes.map((pane) => {
-                    const paneRef = terminalRefFromWindow(serverName, win.windowId, win.ref, pane.index);
+                    const paneRef = terminalRefFromWindow(serverName, win.windowId, win.ref, pane.ordinal);
                     return (
                       <TreeRow
-                        key={pane.index}
+                        key={pane.ordinal}
                         indent={2}
                         onClick={() => onSelect(paneRef)}
                         selected={selectedId === terminalTabId(paneRef)}
@@ -178,11 +178,11 @@ export default function WindowTreePopover({
                         {!isPaneLive(pane) && (
                           <IconButton
                             size="sm"
-                            title={t('windows.deletePane', { name: `${winLabel}.${pane.index}` })}
-                            aria-label={t('windows.deletePane', { name: `${winLabel}.${pane.index}` })}
+                            title={t('windows.deletePane', { name: `${winLabel}.${pane.ordinal}` })}
+                            aria-label={t('windows.deletePane', { name: `${winLabel}.${pane.ordinal}` })}
                             style={{ marginLeft: 'auto' }}
                             disabled={!actionable}
-                            onClick={(e) => { e.stopPropagation(); onDeletePane(paneRef, `${winLabel}.${pane.index}`, pane.handle); }}
+                            onClick={(e) => { e.stopPropagation(); onDeletePane(paneRef, `${winLabel}.${pane.ordinal}`, pane.handle); }}
                           >
                             <Icon name="trash" size={14} />
                           </IconButton>

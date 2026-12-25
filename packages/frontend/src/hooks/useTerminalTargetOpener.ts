@@ -4,6 +4,7 @@ import type { Session } from '../pages/workspace/types';
 import type { ConnectPaneFn, TerminalRef } from '../lib/terminalRef';
 import { connectResolvedTerminal, muxKindOfServer, PendingOpenQueue, type ServerMuxInfo, type TerminalOpenTarget } from '../lib/terminalTargetOpen';
 import { useServerStatuses } from './useServerStatuses';
+import { listedSessions } from '../lib/fetchServerSessions';
 
 /**
  * For components outside the workspace page: wraps `connectPane` so a row / target is opened by windowId, or by a
@@ -18,7 +19,7 @@ export function useOpenTerminalTarget(connect: ConnectPaneFn): (req: TerminalOpe
 async function fetchServerSessions(serverName: string): Promise<Session[]> {
   const sessions = await callApiAt('GET /api/servers/:name/sessions', `/servers/${encodeURIComponent(serverName)}/sessions`);
   if (!Array.isArray(sessions)) throw new Error(`sessions of ${serverName} unavailable`);
-  return sessions;
+  return listedSessions(sessions);
 }
 
 /**

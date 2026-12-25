@@ -23858,6 +23858,9 @@
                                       "index": {
                                         "type": "number"
                                       },
+                                      "ordinal": {
+                                        "type": "number"
+                                      },
                                       "handle": {
                                         "type": "string"
                                       },
@@ -23894,6 +23897,7 @@
                                     },
                                     "required": [
                                       "index",
+                                      "ordinal",
                                       "command",
                                       "title",
                                       "width",
@@ -23987,6 +23991,9 @@
                                           "index": {
                                             "type": "number"
                                           },
+                                          "ordinal": {
+                                            "type": "number"
+                                          },
                                           "handle": {
                                             "type": "string"
                                           },
@@ -24023,6 +24030,7 @@
                                         },
                                         "required": [
                                           "index",
+                                          "ordinal",
                                           "command",
                                           "title",
                                           "width",

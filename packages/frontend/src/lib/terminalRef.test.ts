@@ -53,13 +53,13 @@ describe('parseTerminalTabId', () => {
 
   it('parses legacy tab ID terminal:server/session:window.pane', () => {
     expect(parseTerminalTabId('terminal:local/azito:win--abc.1')).toEqual({
-      kind: 'legacy', serverName: 'local', target: 'azito:win--abc', pane: 1,
+      kind: 'legacy', serverName: 'local', target: 'azito:win--abc', paneNumber: 1,
     });
   });
 
   it('parses legacy tab ID without pane suffix', () => {
     expect(parseTerminalTabId('terminal:local/azito:win--abc')).toEqual({
-      kind: 'legacy', serverName: 'local', target: 'azito:win--abc', pane: 1,
+      kind: 'legacy', serverName: 'local', target: 'azito:win--abc', paneNumber: null,
     });
   });
 
@@ -138,16 +138,16 @@ describe('terminalRefFromTarget on a tmux server', () => {
   };
 
   it('produces a ref with parseMuxRef-valid JSON for a standard target', () => {
-    const ref = refOf('azito:win--abc.2');
+    const ref = refOf('azito:win--abc');
     expect(ref.kind).toBe('ref');
-    expect(ref.pane).toBe(2);
+    expect(ref.pane).toBe(1);
     if (ref.kind === 'ref') {
       expect(parseMuxRef(ref.ref)).toEqual({ kind: 'tmux', workspace: 'azito', window: 'win--abc' });
     }
   });
 
-  it('preserves pane number from target suffix', () => {
-    expect(refOf('main:0.3').pane).toBe(3);
+  it('waits for the listing where the target names a pane by its number', () => {
+    expect(resolveTerminalRefFromTarget('srv', 'main:0.3', tmux)).toEqual({ status: 'wait' });
   });
 
   it('defaults to pane 1 when no suffix', () => {
@@ -168,7 +168,7 @@ describe('terminalRefFromTarget on a tmux server', () => {
   });
 
   it('roundtrips through terminalTabId/parseTerminalTabId', () => {
-    const parsed = parseTerminalTabId(terminalTabId(refOf('azito:win--abc.1')));
+    const parsed = parseTerminalTabId(terminalTabId(refOf('azito:win--abc')));
     expect(parsed).not.toBeNull();
     expect(parsed!.kind).toBe('ref');
   });
@@ -213,7 +213,7 @@ describe('isValidTerminalRef', () => {
 
 describe('resolveTerminalTarget / terminalRefFromTabTarget (rc.7 follow-up)', () => {
   const sessions = [{ name: 'azito', windows: [
-    { index: 17, name: 'win--qvp6', ref: JSON.stringify({ kind: 'tmux', workspace: 'azito', window: 'win--qvp6' }), windowId: 729, panes: [] },
+    { index: 17, name: 'win--qvp6', ref: JSON.stringify({ kind: 'tmux', workspace: 'azito', window: 'win--qvp6' }), windowId: 729, panes: [{ index: 1, ordinal: 1 }] },
   ] }] as unknown as import('../pages/workspace/types').Session[];
 
   it('resolves a windowId ref to the live tmux target via sessions', () => {
@@ -223,13 +223,13 @@ describe('resolveTerminalTarget / terminalRefFromTabTarget (rc.7 follow-up)', ()
     expect(resolveTerminalTarget({ kind: 'windowId', serverName: 'server007', windowId: 1, pane: 1 }, sessions)).toBeNull();
     expect(resolveTerminalTarget({ kind: 'windowId', serverName: 'server007', windowId: 729, pane: 1 }, undefined)).toBeNull();
   });
-  it('resolves a ref form without sessions', () => {
-    expect(resolveTerminalTarget({ kind: 'ref', serverName: 's', ref: JSON.stringify({ kind: 'tmux', workspace: 'azito', window: 'x' }), pane: 2 }, undefined)).toBe('azito:x.2');
+  it('resolves a ref form without sessions to the window alone', () => {
+    expect(resolveTerminalTarget({ kind: 'ref', serverName: 's', ref: JSON.stringify({ kind: 'tmux', workspace: 'azito', window: 'x' }), pane: 2 }, undefined)).toBe('azito:x');
   });
   it('resolves a misao ref through the window name in sessions, never to its window id', () => {
     const windowId = 'w_0123456789ABCDEFGHJKMNPQRS';
     const ref = JSON.stringify({ kind: 'misao', workspace: 'default', window: windowId });
-    const misaoSessions = [{ name: 'default', windows: [{ index: 1, name: 'main', ref, windowId: null, panes: [] }] }] as unknown as import('../pages/workspace/types').Session[];
+    const misaoSessions = [{ name: 'default', windows: [{ index: 1, name: 'main', ref, windowId: null, panes: [{ index: 2, ordinal: 2 }] }] }] as unknown as import('../pages/workspace/types').Session[];
     expect(resolveTerminalTarget({ kind: 'ref', serverName: 's', ref, pane: 2 }, misaoSessions)).toBe('default:main.2');
     expect(resolveTerminalTarget({ kind: 'ref', serverName: 's', ref, pane: 2 }, undefined)).toBeNull();
     expect(resolveTerminalTarget({ kind: 'ref', serverName: 's', ref, pane: 2 }, sessions)).toBeNull();
@@ -237,7 +237,7 @@ describe('resolveTerminalTarget / terminalRefFromTabTarget (rc.7 follow-up)', ()
   it('recovers the windowId form from the w<id> placeholder target', () => {
     expect(terminalRefFromTabTarget('server007', 'w729')).toEqual({ kind: 'windowId', serverName: 'server007', windowId: 729, pane: 1 });
     expect(terminalRefFromTabTarget('server007', 'w729.2')).toEqual({ kind: 'windowId', serverName: 'server007', windowId: 729, pane: 2 });
-    expect(terminalRefFromTabTarget('server007', 'azito:win--qvp6.1', { muxKind: 'tmux' })?.kind).toBe('ref');
+    expect(terminalRefFromTabTarget('server007', 'azito:win--qvp6', { muxKind: 'tmux' })?.kind).toBe('ref');
     expect(terminalRefFromTabTarget('server007', 'w[object Object]')).toBeNull();
   });
 });
@@ -254,7 +254,7 @@ describe('windowKillRequest', () => {
 
 const win = (windowId: number, paneCount: number): Session => ({
   name: 's',
-  windows: [{ index: 0, name: 'w', ref: '', windowId, panes: Array.from({ length: paneCount }, (_, i) => ({ index: i, title: '', command: '', width: 1, height: 1, active: i === 0 })) }],
+  windows: [{ index: 0, name: 'w', ref: '', windowId, panes: Array.from({ length: paneCount }, (_, i) => ({ index: i as never, ordinal: i + 1, title: '', command: '', width: 1, height: 1, active: i === 0 })) }],
 });
 
 describe('retargetedTerminalRef', () => {

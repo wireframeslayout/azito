@@ -38,7 +38,8 @@ describe('opening a conversation in a terminal', () => {
     const { terminal, driver } = build('linux');
     await terminal.open({ ...session, configDir: null }, server, true, 'g2-chat-7-2', () => {});
     const [line] = driver.sendKeysToHandle.mock.calls[0][2];
-    expect(line).toBe(`cd -- '/work/it' && (unset CLAUDE_CONFIG_DIR; CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION='false' claude --resume ${ID} --permission-mode default --model 'opus[1m]' --effort high)`);
+    // The shell's one is taken away, and what keeps the hub out of a proxy and the tools' file are still given.
+    expect(line).toBe(`cd -- '/work/it' && (unset CLAUDE_CONFIG_DIR; CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION='false' NO_PROXY='127.0.0.1' no_proxy='127.0.0.1' claude --resume ${ID} --permission-mode default --model 'opus[1m]' --effort high --mcp-config '/data/it/cli-mcp.json' --allowedTools 'a,b')`);
   });
 
   it('types the resume, with the chat\'s settings, into the shell of a POSIX host once the window is written down', async () => {
