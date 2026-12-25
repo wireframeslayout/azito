@@ -29,12 +29,14 @@ export type TurnState = 'accepted' | 'running' | 'completed' | 'interrupted' | '
 /** A turn in one of these states is over and never changes state again. */
 export const FINISHED_TURN_STATES: readonly TurnState[] = ['completed', 'interrupted', 'broken', 'failed'];
 
-/** A request of the agent that could not be answered and was refused, kept so that the screen can say so. */
-export interface TurnNotice {
-  kind: 'request_refused';
-  requestId: string;
-  tool: string;
-}
+/** Something that happened during or after a turn that the screen has to say. */
+export type TurnNotice =
+  /** A request of the agent that could not be answered and was refused. */
+  | { kind: 'request_refused'; requestId: string; tool: string }
+  /** From here on it is a new conversation: what was said before is not part of it. */
+  | { kind: 'conversation_reset'; previousSessionId: string }
+  /** Background tasks that were still running when `claude` ended. */
+  | { kind: 'background_ended'; tasks: string[] };
 
 export interface SessionTurn {
   id: number;
@@ -51,7 +53,8 @@ export interface SessionTurn {
   endedAt: string | null;
 }
 
-export type CommandState = 'recorded' | 'sent' | 'received';
+/** `expired`: an interrupt that will not be delivered. */
+export type CommandState = 'recorded' | 'sent' | 'received' | 'expired';
 
 export interface SessionCommand {
   id: string;
@@ -62,6 +65,8 @@ export interface SessionCommand {
   body: string | null;
   bodyHash: string | null;
   state: CommandState;
+  targetCommandId: string | null;
+  runnerInstance: number | null;
 }
 
 /** A refusal the API answers with: `code` is what the screen branches on, `details` goes into the body. */

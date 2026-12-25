@@ -90,6 +90,21 @@ export class SqliteSessionRepository {
     this.db.prepare("UPDATE sessions SET archived_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(id);
   }
 
+  /** The harness gave the conversation a new ID: the row follows it and the old one is kept. False: another row has it. */
+  changeConversation(id: number, previous: string, next: string): boolean {
+    return this.db.transaction(() => {
+      const moved = this.db.prepare("UPDATE OR IGNORE sessions SET harness_session_id = ?, updated_at = datetime('now') WHERE id = ?")
+        .run(next, id).changes > 0;
+      if (moved) this.db.prepare('INSERT OR IGNORE INTO session_conversations (session_id, harness_session_id) VALUES (?, ?)').run(id, previous);
+      return moved;
+    })();
+  }
+
+  conversations(id: number): { harnessSessionId: string; endedAt: string }[] {
+    return this.db.prepare('SELECT harness_session_id AS harnessSessionId, ended_at AS endedAt FROM session_conversations WHERE session_id = ? ORDER BY rowid')
+      .all(id) as { harnessSessionId: string; endedAt: string }[];
+  }
+
   /** The number of the next runner of this conversation, saved before it is started. */
   nextRunnerInstance(id: number): number {
     const row = this.db.prepare('UPDATE sessions SET runner_instance = runner_instance + 1 WHERE id = ? RETURNING runner_instance')

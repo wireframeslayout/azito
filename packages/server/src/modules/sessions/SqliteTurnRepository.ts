@@ -24,6 +24,8 @@ interface CommandRow {
   body: string | null;
   body_hash: string | null;
   state: SessionCommand['state'];
+  target_command_id: string | null;
+  runner_instance: number | null;
 }
 
 const UNFINISHED = "state IN ('accepted', 'running')";
@@ -38,7 +40,10 @@ function toTurn(row: TurnRow): SessionTurn {
 }
 
 function toCommand(row: CommandRow): SessionCommand {
-  return { id: row.id, sessionId: row.session_id, generation: row.generation, kind: row.kind, body: row.body, bodyHash: row.body_hash, state: row.state };
+  return {
+    id: row.id, sessionId: row.session_id, generation: row.generation, kind: row.kind, body: row.body, bodyHash: row.body_hash,
+    state: row.state, targetCommandId: row.target_command_id, runnerInstance: row.runner_instance,
+  };
 }
 
 export function hashBody(body: string): string {
@@ -54,16 +59,35 @@ export class SqliteTurnRepository {
   }
 
   /** Writes a command down, with its turn for a message. This is what "accepted" means: before anything is sent. */
-  record(command: { id: string; sessionId: number; generation: number; kind: SessionCommand['kind']; body: string | null }): void {
+  record(command: {
+    id: string; sessionId: number; generation: number; kind: SessionCommand['kind']; body: string | null;
+    targetCommandId?: string | null; runnerInstance?: number | null;
+  }): void {
     this.transaction(() => {
       this.db.prepare(`
-        INSERT INTO session_commands (id, session_id, generation, kind, body, body_hash, state)
-        VALUES (@id, @sessionId, @generation, @kind, @body, @bodyHash, 'recorded')
-      `).run({ ...command, bodyHash: command.body === null ? null : hashBody(command.body) });
+        INSERT INTO session_commands (id, session_id, generation, kind, body, body_hash, state, target_command_id, runner_instance)
+        VALUES (@id, @sessionId, @generation, @kind, @body, @bodyHash, 'recorded', @targetCommandId, @runnerInstance)
+      `).run({
+        targetCommandId: null, runnerInstance: null, ...command, bodyHash: command.body === null ? null : hashBody(command.body),
+      });
       if (command.kind === 'user') {
         this.db.prepare("INSERT INTO session_turns (session_id, command_id, state) VALUES (?, ?, 'accepted')").run(command.sessionId, command.id);
       }
     });
+  }
+
+  /** What still has to be delivered or decided, in the order it was accepted: unfinished messages and interrupts. */
+  undelivered(sessionId: number): SessionCommand[] {
+    const rows = this.db.prepare(`
+      SELECT c.* FROM session_commands c LEFT JOIN session_turns t ON t.command_id = c.id
+      WHERE c.session_id = ? AND c.state IN ('recorded', 'sent') AND (c.kind = 'interrupt' OR t.state IN ('accepted', 'running'))
+      ORDER BY c.rowid
+    `).all(sessionId) as CommandRow[];
+    return rows.map(toCommand);
+  }
+
+  expire(id: string): void {
+    this.db.prepare("UPDATE session_commands SET state = 'expired' WHERE id = ? AND state != 'received'").run(id);
   }
 
   command(id: string): SessionCommand | null {
@@ -123,10 +147,14 @@ export class SqliteTurnRepository {
     this.db.prepare('UPDATE session_turns SET usage = ? WHERE command_id = ?').run(JSON.stringify(usage), commandId);
   }
 
+  latest(sessionId: number): SessionTurn | null {
+    return this.recent(sessionId, 1)[0] ?? null;
+  }
+
   addNotice(turnId: number, notice: TurnNotice): void {
     const row = this.db.prepare('SELECT * FROM session_turns WHERE id = ?').get(turnId) as TurnRow;
     const notices = toTurn(row).notices;
-    if (notices.some((n) => n.requestId === notice.requestId)) return;
+    if (notices.some((n) => JSON.stringify(n) === JSON.stringify(notice))) return;
     this.db.prepare('UPDATE session_turns SET notices = ? WHERE id = ?').run(JSON.stringify([...notices, notice]), turnId);
   }
 

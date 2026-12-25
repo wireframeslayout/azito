@@ -1,7 +1,7 @@
 import net from 'net';
 import { createLineReader } from '../../../shared/sessionRunner/ndjson';
 import { newNonce, proof, proofMatches } from '../../../shared/sessionRunner/handshake';
-import type { HubMessage, OutputRecord, ReceiptOutcome, RunnerCommand, RunnerMessage } from '../../../shared/sessionRunner/protocol';
+import type { HubMessage, OutputRecord, ReceiptOutcome, RunnerCommand, RunnerMessage, RunnerWork } from '../../../shared/sessionRunner/protocol';
 
 export type Welcome = Extract<RunnerMessage, { type: 'welcome' }>;
 
@@ -13,6 +13,7 @@ export interface Receipt {
 export interface RunnerLinkHandlers {
   onRecord(record: OutputRecord): void;
   onPartial(data: Record<string, unknown>): void;
+  onWork(work: RunnerWork): void;
   onClose(): void;
 }
 
@@ -113,6 +114,7 @@ export class RunnerLink {
   private receive(message: RunnerMessage, handlers: RunnerLinkHandlers): void {
     if (message.type === 'record') handlers.onRecord(message.record);
     else if (message.type === 'partial') handlers.onPartial(message.data);
+    else if (message.type === 'work') handlers.onWork(message.work);
     else if (message.type === 'receipt') {
       this.waiting.get(message.id)?.resolve({ outcome: message.outcome, reason: message.reason });
       this.waiting.delete(message.id);

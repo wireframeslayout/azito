@@ -33,7 +33,9 @@ const sessionSchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   archivedAt: z.string().nullable(),
-  activity: z.enum(['idle', 'running', 'needs_resolution']),
+  /** `background`: no turn is going on, but background tasks of the agent still run. */
+  activity: z.enum(['idle', 'running', 'background', 'needs_resolution']),
+  background: z.array(z.object({ id: z.string(), description: z.string() })),
 });
 
 const turnSchema = z.object({
@@ -45,7 +47,12 @@ const turnSchema = z.object({
   reason: z.string().nullable(),
   resolution: z.enum(['continued', 'ended']).nullable(),
   usage: z.record(z.string(), z.unknown()).nullable(),
-  notices: z.array(z.object({ kind: z.literal('request_refused'), requestId: z.string(), tool: z.string() })),
+  notices: z.array(z.union([
+    z.object({ kind: z.literal('request_refused'), requestId: z.string(), tool: z.string() }),
+    /** From this turn on it is a new conversation (`/clear`). */
+    z.object({ kind: z.literal('conversation_reset'), previousSessionId: z.string() }),
+    z.object({ kind: z.literal('background_ended'), tasks: z.array(z.string()) }),
+  ])),
   createdAt: z.string(),
   startedAt: z.string().nullable(),
   endedAt: z.string().nullable(),
@@ -104,7 +111,12 @@ export const sessionRouteContract = {
   'GET /api/sessions/:id': {
     summary: 'One conversation with its latest turns.',
     params,
-    response: z.object({ session: sessionSchema, turns: z.array(turnSchema) }),
+    response: z.object({
+      session: sessionSchema,
+      turns: z.array(turnSchema),
+      /** IDs the conversation had before: their text is read like the current one's. */
+      conversations: z.array(z.object({ harnessSessionId: z.string(), endedAt: z.string() })),
+    }),
     errors,
     validateInput: true,
   },
@@ -131,9 +143,17 @@ export const sessionRouteContract = {
     validateInput: true,
   },
   'POST /api/sessions/:id/interrupt': {
-    summary: 'Stop what the agent is doing now.',
+    summary: 'Stop the turn the agent is in. Background tasks may be stopped with it.',
     params,
     response: z.object({ interrupted: z.boolean() }),
+    errors,
+    validateInput: true,
+  },
+  'POST /api/sessions/:id/background/stop': {
+    summary: 'Stop one background task of the agent.',
+    params,
+    body: z.object({ taskId: z.string().min(1).max(200) }),
+    response: z.object({ stopped: z.boolean() }),
     errors,
     validateInput: true,
   },

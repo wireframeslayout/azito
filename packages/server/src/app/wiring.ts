@@ -38,6 +38,7 @@ import { getBundleRoot, getReleaseInfo } from '../shared/releaseInfo';
 import { createSessions, RECONCILE_INTERVAL_MS, type Sessions } from '../modules/sessions/createSessions';
 import { runnerCommand } from '../modules/sessions/host/runnerEntry';
 import { DEFAULT_RUNNER_TIMING } from '../modules/sessions/host/LocalRunnerHost';
+import { MAX_RUNNERS } from '../modules/sessions/SessionRunners';
 import { readMisaoBundle } from '../modules/system/misao/MisaoBundle';
 import { HUB_SERVICE, runCommand } from '../modules/system/serviceManager';
 import { createMisaoServiceManager, createServiceManager } from '../modules/system/createServiceManager';
@@ -842,6 +843,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     claudeCommand: ['claude'],
     timing: DEFAULT_RUNNER_TIMING,
     reconcileIntervalMs: RECONCILE_INTERVAL_MS,
+    maxRunners: MAX_RUNNERS,
     configDir: localAgentHomesFromEnv(process.env).claudeConfigDir,
     serverRepo: repos.serverRepo,
     projectServerRepo: repos.projectServerRepo,

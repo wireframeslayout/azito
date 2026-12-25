@@ -21,7 +21,7 @@ import type { WindowsTaskEnv } from './host/windowsLaunch';
 import { refuseRequest } from './refuseRequest';
 import { SessionDelivery } from './SessionDelivery';
 import { SessionEvents } from './SessionEvents';
-import { MAX_RUNNERS, SessionRunners } from './SessionRunners';
+import { SessionRunners } from './SessionRunners';
 import { SessionService } from './SessionService';
 import { SqliteSessionRepository } from './SqliteSessionRepository';
 import { SqliteTurnRepository } from './SqliteTurnRepository';
@@ -46,6 +46,8 @@ export interface SessionsDeps {
   claudeCommand: string[];
   timing: RunnerTiming;
   reconcileIntervalMs: number;
+  /** How many conversations may have a process at once. */
+  maxRunners: number;
   configDir: string | null;
   serverRepo: IServerRepository;
   projectServerRepo: IProjectServerRepository;
@@ -73,7 +75,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
   const locations = new StartLocationPolicy(deps);
   const events = new SessionEvents(deps.notify);
   const runners = new SessionRunners({
-    host, sessions, turns, locations, resourceGuard: deps.resourceGuard, answerRequest: refuseRequest, maxRunners: MAX_RUNNERS,
+    host, sessions, turns, locations, resourceGuard: deps.resourceGuard, answerRequest: refuseRequest, maxRunners: deps.maxRunners, warn: deps.warn,
     conversationExists: async (server, session) => {
       const source = deps.transcriptSourceProvider.forServer(server, session.configDir)?.find((s) => s.agentType === 'claude');
       if (!source?.sessionExists) throw new Error(`The conversation files of ${server.name} cannot be read`);
@@ -100,9 +102,14 @@ export function createSessions(deps: SessionsDeps): Sessions {
       // Files of conversations that are gone (removed with their project) or archived.
       for (const id of host.storedSessionIds()) {
         const session = sessions.find(id);
-        if (!session || session.archivedAt) host.remove(id);
+        if (session && !session.archivedAt) continue;
+        // Never while a process is still there: it is looked at again at the next start.
+        await host.stop(id);
+        if (await runners.waitUntilGone(id)) host.remove(id);
       }
-      for (const session of sessions.list({ archived: false })) await reconcile(session.id);
+      const open = sessions.list({ archived: false });
+      for (const session of open) await runners.countExisting(session.id);
+      for (const session of open) await reconcile(session.id);
       timer = setInterval(() => {
         for (const session of sessions.list({ archived: false })) {
           if (!runners.get(session.id) && turns.unfinished(session.id).length > 0) void reconcile(session.id);

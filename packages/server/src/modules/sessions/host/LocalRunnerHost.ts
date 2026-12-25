@@ -1,4 +1,5 @@
 import { randomBytes } from 'crypto';
+import { spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { readLedger, type LedgerPhase } from '../../../shared/sessionRunner/ledgerFile';
@@ -10,6 +11,7 @@ import type { SecretFileGuard } from '../../../shared/os/secretFileGuard';
 import type { IRunnerHost, LaunchRequest } from './IRunnerHost';
 import { buildClaudeEnv } from './runnerEnv';
 import { needsSystemdScope, scopeCommand, spawnDetached, type CgroupProbe } from './posixLaunch';
+import { isLocked } from './isLocked';
 import { runnerTaskName, startByTask, type WindowsTaskEnv } from './windowsLaunch';
 import { RunnerLink, RunnerUnreachableError, type RunnerLinkHandlers, type Welcome } from './RunnerLink';
 
@@ -53,7 +55,12 @@ export class LocalRunnerHost implements IRunnerHost {
     const specFile = path.join(dir, RUNNER_FILES.spec(request.instance));
     this.options.guard.writeSecretFile(specFile, JSON.stringify(this.spec(request, dir, key, name)));
     this.options.guard.writeSecretFile(path.join(dir, RUNNER_FILES.instance), String(request.instance));
-    await this.start([...this.options.runnerCommand, specFile], request.cwd, name);
+    try {
+      await this.start([...this.options.runnerCommand, specFile], request.cwd, name);
+    } catch (err) {
+      fs.rmSync(specFile, { force: true }); // it holds the environment of claude
+      throw err;
+    }
   }
 
   async connect(ref: RunnerDirRef, instance: number, afterSeq: number, handlers: RunnerLinkHandlers): Promise<{ link: RunnerLink; welcome: Welcome }> {
@@ -64,14 +71,15 @@ export class LocalRunnerHost implements IRunnerHost {
     return RunnerLink.connect(this.endpoint(dir, key, instance), auth, handlers);
   }
 
-  async isRunning(ref: RunnerDirRef, instance: number): Promise<boolean> {
-    const record = this.processRecord(ref, instance);
-    if (!record) return false;
-    const processes = await this.options.listProcesses();
-    const lives = (pid: number | null, startMs: number | null): boolean => processes.some((p) => (
-      p.pid === pid && startMs !== null && p.startMs !== null && Math.abs(p.startMs - startMs) <= START_TOLERANCE_MS
-    ));
-    return lives(record.pid, record.startMs) || lives(record.claudePid, record.claudeStartMs);
+  async isRunning(sessionId: number): Promise<boolean> {
+    return this.isHeld(sessionId) || (await this.liveClaudes(sessionId)).length > 0;
+  }
+
+  async endOrphans(sessionId: number): Promise<boolean> {
+    if (this.isHeld(sessionId)) return false;
+    const pids = await this.liveClaudes(sessionId);
+    for (const pid of pids) this.endTree(pid);
+    return pids.length > 0;
   }
 
   hasStarted(ref: RunnerDirRef, instance: number): boolean {
@@ -95,6 +103,22 @@ export class LocalRunnerHost implements IRunnerHost {
     fs.rmSync(sessionDir(this.options.root, this.options.dbGeneration, sessionId), { recursive: true, force: true });
   }
 
+  async stop(sessionId: number): Promise<void> {
+    const root = sessionDir(this.options.root, this.options.dbGeneration, sessionId);
+    const generations = fs.existsSync(root) ? fs.readdirSync(root).filter((entry) => /^[0-9]+$/.test(entry)).map(Number) : [];
+    for (const sessionGeneration of generations) {
+      const ref = { sessionId, sessionGeneration };
+      const instance = Number(fs.readFileSync(path.join(this.dir(ref), RUNNER_FILES.instance), 'utf8'));
+      const ignore = { onRecord: () => {}, onPartial: () => {}, onWork: () => {}, onClose: () => {} };
+      try {
+        const { link } = await this.connect(ref, instance, Number.MAX_SAFE_INTEGER, ignore);
+        link.shutdown();
+      } catch (err) {
+        if (!(err instanceof RunnerUnreachableError)) throw err; // none is listening
+      }
+    }
+  }
+
   storedSessionIds(): number[] {
     if (!fs.existsSync(this.options.root)) return [];
     const name = new RegExp(`^g${this.options.dbGeneration}-([0-9]+)$`);
@@ -102,6 +126,39 @@ export class LocalRunnerHost implements IRunnerHost {
       const id = name.exec(entry)?.[1];
       return id ? [Number(id)] : [];
     });
+  }
+
+  private isHeld(sessionId: number): boolean {
+    return isLocked(path.join(sessionDir(this.options.root, this.options.dbGeneration, sessionId), RUNNER_FILES.lock));
+  }
+
+  /** The `claude`s any runner of this conversation recorded that are still the same processes. */
+  private async liveClaudes(sessionId: number): Promise<number[]> {
+    const root = sessionDir(this.options.root, this.options.dbGeneration, sessionId);
+    if (!fs.existsSync(root)) return [];
+    const records = fs.readdirSync(root, { recursive: true, encoding: 'utf8' })
+      .filter((entry) => /runner-[0-9]+\.json$/.test(entry))
+      .map((entry) => JSON.parse(fs.readFileSync(path.join(root, entry), 'utf8')) as RunnerProcessRecord);
+    if (records.length === 0) return [];
+    const processes = await this.options.listProcesses();
+    return records.flatMap(({ claudePid, claudeStartMs }) => {
+      const same = processes.some((p) => (
+        p.pid === claudePid && claudeStartMs !== null && p.startMs !== null && Math.abs(p.startMs - claudeStartMs) <= START_TOLERANCE_MS
+      ));
+      return same && claudePid !== null ? [claudePid] : [];
+    });
+  }
+
+  private endTree(pid: number): void {
+    if (this.options.platform === 'win32') {
+      spawn('taskkill', ['/T', '/F', '/PID', String(pid)], { stdio: 'ignore', windowsHide: true }).on('error', () => undefined);
+      return;
+    }
+    try {
+      process.kill(-pid, 'SIGKILL'); // the runner starts claude as the leader of its group
+    } catch {
+      // It ended in between.
+    }
   }
 
   private dir(ref: RunnerDirRef): string {
@@ -159,6 +216,7 @@ export class LocalRunnerHost implements IRunnerHost {
       return startByTask(windows, taskName, command, cwd);
     }
     const scope = cgroup ? await needsSystemdScope(cgroup) : { scope: false as const };
-    return spawnDetached(scope.scope ? scopeCommand(command, scope.userManager) : command, cwd);
+    const env = buildClaudeEnv(platform, this.options.env, null);
+    return spawnDetached(scope.scope ? scopeCommand(command, scope.userManager) : command, cwd, env);
   }
 }

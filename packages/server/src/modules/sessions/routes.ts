@@ -58,6 +58,10 @@ const sessionRoutes: FastifyPluginCallback<SessionRouteOptions> = (fastify, { se
 
   registerRoute(fastify, 'POST /api/sessions/:id/interrupt', async (request, reply) => answer(reply, () => sessionService.interrupt(Number(request.params.id))), options);
 
+  registerRoute(fastify, 'POST /api/sessions/:id/background/stop', async (request, reply) => answer(reply, () => (
+    sessionService.stopBackground(Number(request.params.id), request.body.taskId)
+  )), options);
+
   registerRoute(fastify, 'POST /api/sessions/:id/archive', async (request, reply) => answer(reply, async () => {
     await sessionService.archive(Number(request.params.id));
     return { archived: true as const };

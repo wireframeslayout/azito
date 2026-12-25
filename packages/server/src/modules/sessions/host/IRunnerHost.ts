@@ -22,8 +22,13 @@ export interface IRunnerHost {
   launch(request: LaunchRequest): Promise<void>;
   /** Connects to the runner of `instance`; rejects with `RunnerUnreachableError` when nothing listens. */
   connect(ref: RunnerDirRef, instance: number, afterSeq: number, handlers: RunnerLinkHandlers): Promise<{ link: RunnerLink; welcome: Welcome }>;
-  /** True while that runner, or the `claude` it started, is still a process. */
-  isRunning(ref: RunnerDirRef, instance: number): Promise<boolean>;
+  /**
+   * True until it is certain that no runner holds this conversation and no `claude` a runner of it started is still a
+   * process. A connection that ended says nothing about this.
+   */
+  isRunning(sessionId: number): Promise<boolean>;
+  /** Ends the `claude`s whose runner is gone. False: a runner is there, or there was none to end. */
+  endOrphans(sessionId: number): Promise<boolean>;
   /** Whether that runner wrote down who it is (it does so as soon as `claude` is started). */
   hasStarted(ref: RunnerDirRef, instance: number): boolean;
   /** What the runners of this conversation wrote after `afterSeq`, read from the file. */
@@ -31,6 +36,8 @@ export interface IRunnerHost {
   readLedger(ref: RunnerDirRef): Map<string, LedgerPhase>;
   /** What a runner that could not start left behind. */
   errorText(ref: RunnerDirRef): string;
+  /** Asks whatever runner holds a conversation to end, for one whose record is gone (no generation or instance known). */
+  stop(sessionId: number): Promise<void>;
   remove(sessionId: number): void;
   /** The conversations that have files here (of this database generation). */
   storedSessionIds(): number[];

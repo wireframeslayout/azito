@@ -62,6 +62,9 @@ export interface HarnessOptions {
   timing?: Partial<RunnerTiming>;
   /** Start runners that end themselves at the point named in the fixture's `crash-runner` file. */
   crashableRunner?: boolean;
+  maxRunners?: number;
+  /** False: the hub has started and has not picked anything up yet. */
+  recover?: boolean;
 }
 
 export function runnerCommandOf(crashable: boolean): string[] {
@@ -81,6 +84,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     claudeCommand: [process.execPath, fixture.fakeClaude],
     timing: { idleMs: 60_000, hublessMs: 60_000, maxOutputBytes: 1024 * 1024, ...options.timing },
     reconcileIntervalMs: 200,
+    maxRunners: options.maxRunners ?? 8,
     configDir: null,
     serverRepo,
     projectServerRepo: new SqliteProjectServerRepository(db),
@@ -105,7 +109,7 @@ export interface Harness {
 export async function startHarness(fixture: Fixture, options: HarnessOptions = {}): Promise<Harness> {
   const db = openDb(fixture);
   const sessions = createSessions(sessionsDeps(fixture, db, options));
-  await sessions.recover();
+  if (options.recover !== false) await sessions.recover();
   return {
     db,
     sessions,
@@ -141,9 +145,29 @@ export async function until(condition: () => boolean, what: string, timeoutMs = 
   }
 }
 
+/** The claudes started so far that are still processes. */
+export function liveClaudes(fixture: Fixture): number[] {
+  return fakeLog(fixture).filter((entry) => entry.start).map((entry) => Number(entry.pid)).filter(isAlive);
+}
+
+export function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The process record a runner wrote. */
+export function runnerRecord(fixture: Fixture, session: number, instance = 1): { pid: number; claudePid: number } {
+  const file = path.join(fixture.dataDir, 'sessions', `g2-${session}`, '1', `runner-${instance}.json`);
+  return JSON.parse(fs.readFileSync(file, 'utf8')) as { pid: number; claudePid: number };
+}
+
 /** Ends the runners and claudes this fixture started (each wrote its own pid), then removes the folders. */
 export async function destroyFixture(fixture: Fixture): Promise<void> {
-  const pids = fakeLog(fixture).filter((entry) => entry.start).map((entry) => Number(entry.pid));
+  const pids = fakeLog(fixture).flatMap((entry) => (entry.start ? [Number(entry.pid)] : entry.orphanChild ? [Number(entry.orphanChild)] : []));
   const sessionsRoot = path.join(fixture.dataDir, 'sessions');
   for (const entry of fs.existsSync(sessionsRoot) ? fs.readdirSync(sessionsRoot, { recursive: true, encoding: 'utf8' }) : []) {
     if (/runner-\d+\.json$/.test(entry)) pids.push((JSON.parse(fs.readFileSync(path.join(sessionsRoot, entry), 'utf8')) as { pid: number }).pid);

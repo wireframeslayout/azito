@@ -226,7 +226,7 @@ describe('a conversation', () => {
     expect(fs.existsSync(path.join(dir, 'spec-1.json'))).toBe(false);
     const key = fs.readFileSync(path.join(dir, 'key'), 'utf8');
     const endpoint = runnerEndpoint(process.platform, dir, key, 1, process.getuid!());
-    const handlers = { onRecord: () => {}, onPartial: () => {}, onClose: () => {} };
+    const handlers = { onRecord: () => {}, onPartial: () => {}, onWork: () => {}, onClose: () => {} };
     const auth = { key, dbGeneration: 2, sessionGeneration: 1, afterSeq: 0 };
     await expect(RunnerLink.connect(endpoint, { ...auth, dbGeneration: 3 }, handlers)).rejects.toMatchObject({ reason: 'other_db_generation' });
     await expect(RunnerLink.connect(endpoint, { ...auth, key: 'x' }, handlers)).rejects.toBeInstanceOf(RunnerRefusedError);

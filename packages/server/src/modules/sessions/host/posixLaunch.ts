@@ -25,10 +25,13 @@ export function scopeCommand(command: string[], userManager: boolean): string[] 
   return ['systemd-run', ...(userManager ? ['--user'] : []), '--scope', '--collect', '--quiet', '--', ...command];
 }
 
-/** A detached child: enough on Linux with KillMode=process and on macOS (both measured). */
-export function spawnDetached(command: string[], cwd: string): Promise<void> {
+/**
+ * A detached child: enough on Linux with KillMode=process and on macOS (both measured). `env` is its whole environment:
+ * nothing of the hub's (its tokens would be readable from the runner by what `claude` runs).
+ */
+export function spawnDetached(command: string[], cwd: string, env: Record<string, string>): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command[0], command.slice(1), { cwd, detached: true, stdio: 'ignore' });
+    const child = spawn(command[0], command.slice(1), { cwd, env, detached: true, stdio: 'ignore' });
     child.once('error', reject);
     child.once('spawn', () => {
       child.unref();

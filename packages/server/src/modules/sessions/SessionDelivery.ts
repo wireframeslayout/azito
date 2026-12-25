@@ -1,7 +1,7 @@
 import type { KeyedMutex } from '../../shared/keyedMutex';
 import type { IRunnerHost } from './host/IRunnerHost';
 import { RunnerUnreachableError, type Receipt } from './host/RunnerLink';
-import { SessionError, type Session, type SessionCommand, type SessionTurn } from './Session';
+import { SessionError, type Session, type SessionCommand } from './Session';
 import type { LiveRunner, SessionRunners } from './SessionRunners';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import type { SqliteTurnRepository } from './SqliteTurnRepository';
@@ -32,7 +32,13 @@ export class SessionDelivery {
 
   /** Runs `work` alone among what touches this conversation's runner. */
   exclusive<T>(sessionId: number, work: () => Promise<T>): Promise<T> {
-    return this.deps.mutex.withLock(`session:${sessionId}`, work);
+    return this.deps.mutex.withLock(`session:${sessionId}`, async () => {
+      try {
+        return await work();
+      } finally {
+        this.deps.runners.slots.settle(sessionId);
+      }
+    });
   }
 
   /**
@@ -65,44 +71,69 @@ export class SessionDelivery {
   reconcile(sessionId: number): Promise<void> {
     return this.exclusive(sessionId, async () => {
       const session = this.deps.sessions.find(sessionId);
-      if (!session || session.archivedAt) return;
-      // Attach even when nothing is pending: a runner that hears from no hub ends itself.
-      const live = await this.deps.runners.attach(session);
-      if (this.deps.turns.unfinished(session.id).length === 0) return;
-      if (live) return this.resend(session, this.deps.turns.unfinished(session.id));
-      const ref = { sessionId: session.id, sessionGeneration: session.generation };
-      // A runner or a claude that is still a process may still deliver or finish: looked at again later.
-      if (session.runnerInstance > 0 && await this.deps.host.isRunning(ref, session.runnerInstance)) return;
-      this.deps.runners.drainFile(session);
-      await this.settleOrphans(session);
-      this.deps.changed(session.id);
+      if (session && !session.archivedAt) await this.catchUp(session);
     });
   }
 
-  /** The runner is gone. What it never wrote down is sent to a new one; the rest is broken. */
-  private async settleOrphans(session: Session): Promise<void> {
-    const ledger = this.deps.host.readLedger({ sessionId: session.id, sessionGeneration: session.generation });
-    const turns = this.deps.turns.unfinished(session.id);
-    let broken = false;
-    for (const turn of turns) {
-      const command = this.deps.turns.command(turn.commandId)!;
-      const phase = ledger.get(turn.commandId);
-      if (command.state === 'received' || phase !== undefined) {
-        this.deps.turns.finish(turn.commandId, 'broken', phase === 'accepted' ? 'delivery_unknown' : 'runner_lost');
-        broken = true;
-      }
+  /**
+   * What `reconcile` does, for a caller that already runs alone: what was accepted earlier is delivered or decided, in the
+   * order it was accepted, before anything new is sent.
+   */
+  async catchUp(session: Session): Promise<void> {
+    // Attach even when nothing is pending: a runner that hears from no hub ends itself.
+    const live = await this.deps.runners.attach(session);
+    if (this.deps.turns.unfinished(session.id).length === 0 && this.deps.turns.undelivered(session.id).length === 0) return;
+    if (!live) {
+      // A runner or a claude that is still a process may still deliver or finish: looked at again later.
+      if (session.runnerInstance > 0 && await this.deps.host.isRunning(session.id)) return;
+      this.deps.runners.drainFile(session);
+      this.settleOrphans(session);
+      this.deps.changed(session.id);
     }
-    const unsent = this.deps.turns.unfinished(session.id);
-    // What was queued behind a broken message is not sent into a conversation the user has not looked at.
-    if (broken) for (const turn of unsent) this.deps.turns.finish(turn.commandId, 'failed', 'not_sent_after_break');
-    else await this.resend(session, unsent);
+    await this.pump(session.id);
   }
 
-  private async resend(session: Session, turns: SessionTurn[]): Promise<void> {
-    for (const turn of turns) {
-      await this.deliver(session, turn.commandId).catch((err: unknown) => {
-        this.deps.warn(`[sessions] conversation ${session.id}: a message could not be sent again: ${reasonOf(err)}`);
-      });
+  /** Sends an interrupt to the runner and the turn it was meant for, or lets it expire: never to another one. */
+  async interrupt(session: Session, command: SessionCommand): Promise<void> {
+    const runner = this.deps.runners.get(session.id);
+    const target = command.targetCommandId;
+    const stillThere = target === null || this.deps.turns.unfinished(session.id).some((turn) => turn.commandId === target);
+    if (!runner || runner.instance !== command.runnerInstance || !stillThere) return this.deps.turns.expire(command.id);
+    this.deps.turns.markSent(command.id);
+    const receipt = await runner.link.command({ id: command.id, kind: 'interrupt', target }).catch((err: unknown) => {
+      if (!(err instanceof RunnerUnreachableError)) throw err;
+      return null; // decided at the next catch up
+    });
+    if (receipt?.outcome === 'delivered') this.deps.turns.markReceived(command.id);
+    else if (receipt) this.deps.turns.expire(command.id);
+  }
+
+  private async pump(sessionId: number): Promise<void> {
+    for (const command of this.deps.turns.undelivered(sessionId)) {
+      const session = this.deps.sessions.find(sessionId)!;
+      if (command.kind === 'interrupt') {
+        await this.interrupt(session, command);
+      } else if (this.deps.turns.unresolved(sessionId)) {
+        // What was queued behind a broken message is not sent into a conversation the user has not looked at.
+        this.deps.turns.finish(command.id, 'failed', 'not_sent_after_break');
+      } else {
+        await this.deliver(session, command.id).catch((err: unknown) => {
+          this.deps.warn(`[sessions] conversation ${sessionId}: a message could not be sent again: ${reasonOf(err)}`);
+        });
+        // Still undelivered: nothing behind it goes ahead of it.
+        if (this.deps.turns.undelivered(sessionId).some((c) => c.id === command.id)) return;
+      }
+    }
+  }
+
+  /** The runner is gone. What it wrote down or gave a receipt for is broken; interrupts meant for it expire. */
+  private settleOrphans(session: Session): void {
+    const ledger = this.deps.host.readLedger({ sessionId: session.id, sessionGeneration: session.generation });
+    for (const command of this.deps.turns.undelivered(session.id)) if (command.kind === 'interrupt') this.deps.turns.expire(command.id);
+    for (const turn of this.deps.turns.unfinished(session.id)) {
+      const phase = ledger.get(turn.commandId);
+      if (this.deps.turns.command(turn.commandId)!.state !== 'received' && phase === undefined) continue;
+      this.deps.turns.finish(turn.commandId, 'broken', phase === 'accepted' ? 'delivery_unknown' : 'runner_lost');
     }
   }
 

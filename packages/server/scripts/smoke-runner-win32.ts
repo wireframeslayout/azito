@@ -130,7 +130,7 @@ async function main(): Promise<void> {
     step(`after /End: WMI process ${others!.wmi > 0 && alive(others!.wmi) ? 'SURVIVED' : 'ended'}${others!.wmiError ? ` (${others!.wmiError.trim()})` : ''}`);
     step(`after /End: detached child ${alive(others!.detached) ? 'SURVIVED' : 'ended'}`);
 
-    const { link } = await host.connect(REF, 1, 0, { onRecord: (record) => records.push(record), onPartial: () => {}, onClose: () => {} });
+    const { link } = await host.connect(REF, 1, 0, { onRecord: (record) => records.push(record), onPartial: () => {}, onWork: () => {}, onClose: () => {} });
     const receipt = await link.command({ id: randomUUID(), kind: 'user', text: 'hi' });
     assert(receipt.outcome === 'delivered', `The runner did not take the message: ${JSON.stringify(receipt)}`);
     await until(() => records.some((r) => r.data.type === 'result'), `the result (${host.errorText(REF)})`);
