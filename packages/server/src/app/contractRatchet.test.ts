@@ -126,6 +126,7 @@ describe('route access', () => {
     let classes: string[] | undefined;
     if (task) classes = ['task'];
     if (client) classes = ['client'];
+    if (access.who === 'session-key') return { classes: ['session'], operation: 'mcp', condition: false, guards };
     return { classes, operation: task?.operation ?? client?.operation, condition: Boolean(task?.conditional), guards };
   }
 

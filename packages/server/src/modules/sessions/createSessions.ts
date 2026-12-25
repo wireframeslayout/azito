@@ -21,6 +21,7 @@ import { processInspector } from './host/processInspect';
 import { LocalRunnerHost, type LocalRunnerHostOptions, type RunnerTiming } from './host/LocalRunnerHost';
 import type { CgroupProbe } from './host/posixLaunch';
 import type { WindowsTaskEnv } from './host/windowsLaunch';
+import type { ConversationTools } from './ConversationTools';
 import { SessionRequests } from './requests/SessionRequests';
 import { SqliteRequestRepository } from './requests/SqliteRequestRepository';
 import { SessionDelivery } from './SessionDelivery';
@@ -67,6 +68,7 @@ export interface SessionsDeps {
   transcriptSourceProvider: TranscriptSourceProvider;
   taskBelongsTo(taskId: number, projectId: number): boolean;
   notify(sessionId: number): void;
+  tools: ConversationTools;
   /** A question or permission request started waiting for the user (a push notification goes out). */
   waiting(event: SessionWaiting): void;
   warn(message: string): void;
@@ -81,6 +83,8 @@ export interface Sessions {
   /** Picks up the conversations after a start of the hub, and keeps looking at the unfinished ones. */
   recover(): Promise<void>;
   stop(): void;
+  /** Whether a runner holds the conversation now (the key of a conversation works only then). */
+  holdsRunner(sessionId: number): boolean;
   /** What `azito rollback` asks of the conversations (the command builds its own from the same parts). */
   runningWork: ActiveWorkSource;
   stopRunners(): Promise<void>;
@@ -103,12 +107,12 @@ export function createSessions(deps: SessionsDeps): Sessions {
   };
   const conversationExists = conversationFiles({ transportFactory: deps.transportFactory, transcriptSourceProvider: deps.transcriptSourceProvider, homeDir: deps.hostEnv.homeDir });
   const runners = new SessionRunners({
-    host, sessions, turns, locations, resourceGuard: deps.resourceGuard, requests, maxRunners: deps.maxRunners, warn: deps.warn, blocked: deps.blocked,
+    host, sessions, turns, locations, resourceGuard: deps.resourceGuard, requests, tools: deps.tools, maxRunners: deps.maxRunners, warn: deps.warn, blocked: deps.blocked,
     conversationExists,
   });
   const delivery = new SessionDelivery({ host, runners, sessions, turns, requests, mutex: deps.mutex, changed, warn: deps.warn });
   const service = new SessionService({
-    sessions, turns, requests, runners, delivery, host, locations, configDir: deps.configDir, taskBelongsTo: deps.taskBelongsTo, changed,
+    sessions, turns, requests, runners, delivery, host, locations, tools: deps.tools, configDir: deps.configDir, taskBelongsTo: deps.taskBelongsTo, changed,
   });
   const handoff = new SessionHandoff({
     sessions, turns, requests, runners, delivery, conversationExists, changed, warn: deps.warn,
@@ -159,7 +163,9 @@ export function createSessions(deps: SessionsDeps): Sessions {
         if (runners.isBlocked) return;
         for (const session of sessions.list({ archived: false })) {
           // A connected runner needs only the answers held back while the gate was closed.
-          if (runners.get(session.id)) {
+          const runner = runners.get(session.id);
+          if (runner) {
+            deps.tools.runnerAlive(session.id, session.generation, runner.instance);
             runners.flushAnswers(session.id);
             if (turns.undelivered(session.id).length > 0) void reconcile(session.id);
             continue;
@@ -174,6 +180,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
       if (timer) clearInterval(timer);
       runners.close();
     },
+    holdsRunner: (id) => host.holdsRunner(id),
     runningWork: conversationWork(deps.db, host),
     stopRunners: () => stopRunners(deps.db, host),
   };

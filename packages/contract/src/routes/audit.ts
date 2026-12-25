@@ -5,7 +5,7 @@ import type { RouteDefinition } from '../route';
 const rowSchema = z.object({
   id: z.number(),
   ts: z.string(),
-  actorClass: z.enum(['operator', 'task', 'trigger', 'runtime', 'agent', 'client']),
+  actorClass: z.enum(['operator', 'task', 'trigger', 'runtime', 'agent', 'client', 'session']),
   actorId: z.number().nullable(),
   event: z.string(),
   detail: z.record(z.string(), z.unknown()).nullable(),

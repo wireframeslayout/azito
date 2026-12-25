@@ -45,7 +45,7 @@ function buildApp(uploadAuth: RouteAuthRequirement, db: SqliteDatabase): {
   // only 403s once AZITO_SCOPED_AUTH is on; this test exists to verify the
   // condition itself, independent of that rollout flag).
   app.addHook('onRequest', async (request, reply) => {
-    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo, clients });
+    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo, clients, sessionKeys: { authenticate: () => null } });
     if (!principal) return reply.status(401).send({ error: 'Unauthorized' });
     request.principal = principal;
     const { allowed, operation } = evaluateRouteAuth(principal, request);

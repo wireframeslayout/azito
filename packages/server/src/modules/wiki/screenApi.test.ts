@@ -52,6 +52,6 @@ describe('what taking one change back would do', () => {
   });
 
   it('is a person\'s to ask', async () => {
-    await expect(fx.wiki.queries.revertPreview({ role: 'session', projectId: 1 }, 1)).rejects.toMatchObject({ status: 403 });
+    await expect(fx.wiki.queries.revertPreview({ role: 'session', projectId: 1, sessionId: 1, isCurrent: () => true }, 1)).rejects.toMatchObject({ status: 403 });
   });
 });

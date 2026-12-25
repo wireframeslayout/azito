@@ -46,7 +46,7 @@ describe.each([false, true])('WebSocket tickets (AZITO_SCOPED_AUTH=%s)', (scoped
     app = Fastify({ logger: { serializers: { req: serializeRequestForLog }, stream: { write: (line: string) => { log += line; } } } });
     await app.register(websocket);
     registerAuthHook(app, {
-      verifyUiToken, taskTokenRepo: { verify: () => true }, clients, connections,
+      verifyUiToken, taskTokenRepo: { verify: () => true }, clients, connections, sessionKeys: { authenticate: () => null },
       isMediaToken: () => false,
       isDevtoolsPath: () => false, auditLogService, scopedAuthEnabled,
     });

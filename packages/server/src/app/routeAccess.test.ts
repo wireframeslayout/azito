@@ -47,6 +47,7 @@ describe('a task key with AZITO_SCOPED_AUTH off', () => {
       verifyUiToken: () => false,
       taskTokenRepo: { verify: () => true },
       clients: { authenticate: () => null },
+      sessionKeys: { authenticate: () => null },
       connections: {} as never,
       isMediaToken: () => false,
       isDevtoolsPath: () => false,

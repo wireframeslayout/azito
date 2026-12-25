@@ -6,7 +6,10 @@ import { randomUUID } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SqliteWindowRepository } from '../windows/SqliteWindowRepository';
 import { KeyedMutex } from '../../shared/keyedMutex';
+import { sessionKeyFormat } from '../../shared/auth/resolvePrincipal';
 import { ConversationHeldError } from '../agents/ConversationGate';
+import { SessionKeyService } from '../mcp/SessionKeyService';
+import { SqliteSessionKeyRepository } from '../mcp/SqliteSessionKeyRepository';
 import { ConversationGate } from './ConversationGate';
 import { RunnerLink } from './host/RunnerLink';
 import { SqliteSessionRepository } from './SqliteSessionRepository';
@@ -91,6 +94,20 @@ describe('handing a conversation to a terminal', () => {
       expect(deliveries(fixture, id)).toBe(1);
     }
     expect(turns().every((turn) => turn.state === 'completed')).toBe(true);
+  });
+
+  it('makes the key the chat\'s claude had for the hub\'s tools worthless, for good', async () => {
+    await run('one');
+    // A runner is said to be held whatever happens: what refuses the key is the hand-over itself.
+    const keys = new SessionKeyService({
+      keys: new SqliteSessionKeyRepository(hub.db), findSession: (id) => repo().find(id), serverExists: () => true, holdsRunner: () => true, now: () => new Date(),
+    });
+    const key = sessionKeyFormat.parseHeader(`Bearer ${keys.issue(repo().find(session)!, view().runnerInstance)}`)!;
+    expect(keys.authenticate(key.subjectId, key.secret)).not.toBeNull();
+    await open();
+    expect(keys.authenticate(key.subjectId, key.secret)).toBeNull();
+    await toChat(true);
+    expect(keys.authenticate(key.subjectId, key.secret)).toBeNull();
   });
 
   it('two devices asking at once get one window and one CLI', async () => {
