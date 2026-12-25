@@ -1,6 +1,6 @@
 # Wiki
 
-Knowledge that agents read and propose changes to, and that people apply. There is a global wiki and one per project. There is no screen yet (API: `/api/wiki/*`, operator only).
+Knowledge that agents read and propose changes to, and that people apply. There is a global wiki and one per project. The screen is Settings → Wiki; the API is `/api/wiki/*` (operator only).
 
 ## Where it lives
 
@@ -32,3 +32,12 @@ What only looks like a secret is passed to a person with its line and kind.
 - The limit counts from what a person last saw. Marking a page as seen without reading the difference starts the count again.
 
 When a person applies a proposal that touches the same or neighbouring lines as an automatic update nobody has seen, the difference starts from what was last seen and applying needs a confirmation.
+
+## The screen
+
+- **Pages**: list, search, read, create and edit. For a page with an unseen automatic update, look at the changes since it was last seen, then mark it as seen or revert to that state.
+- **Proposals**: open one, look at the difference, apply or reject. Those you have opened can be selected and applied together; a possible secret, an overlap with an unseen update or a reported conflict is decided one at a time. ↑ ↓ move between cards, Enter opens one.
+- **History**: automatic or by a person, from which conversation; each applied change can be reverted.
+- **Settings**: automatic apply on or off, and the line limit.
+
+What a person edits on the screen is never an automatic update.

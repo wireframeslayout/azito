@@ -1,0 +1,222 @@
+{
+  "loadFailed": "読み込めませんでした: {{error}}",
+  "conversation": "会話 {{id}}",
+  "reviewedOn": "{{date}} 確認",
+  "neverReviewed": "未確認",
+  "tabs": {
+    "label": "表示",
+    "pages": "ページ",
+    "proposals": "提案",
+    "proposalsCount": "提案 {{count}}",
+    "history": "履歴",
+    "settings": "設定"
+  },
+  "scope": {
+    "label": "範囲",
+    "all": "すべて",
+    "global": "全体"
+  },
+  "kind": {
+    "rule": "決まり",
+    "procedure": "手順",
+    "fact": "事実",
+    "caution": "注意"
+  },
+  "mark": {
+    "unseen": "自動更新・未確認",
+    "pending_one": "判断待ち {{count}}",
+    "pending_other": "判断待ち {{count}}",
+    "locked": "上書き不可",
+    "blocked": "自動反映は停止中"
+  },
+  "pages": {
+    "search": "検索",
+    "new": "新規ページ",
+    "empty": "ページがありません",
+    "emptyHint": "提案の反映か、新規作成で増えます",
+    "noHit": "一致なし",
+    "partial": "部分一致",
+    "count_one": "{{count}} 件",
+    "count_other": "{{count}} 件"
+  },
+  "page": {
+    "edit": "編集",
+    "source": "出所: {{source}}",
+    "sinceSeen": "前回の確認からの差分",
+    "markSeen": "確認済みにする",
+    "marked": "確認済みにしました",
+    "allowAuto": "自動反映を再開",
+    "blockedHint": "提案の却下か取り消しがあったため、このページは人が反映します",
+    "history": "このページの履歴"
+  },
+  "revert": {
+    "title": "確認した所まで戻す",
+    "summary": "消える行 {{removed}}・復活する行 {{restored}}",
+    "confirm": "戻す",
+    "done": "戻しました"
+  },
+  "diff": {
+    "add": "追加",
+    "remove": "削除",
+    "whitespaceOnly": "空白のみ",
+    "trailingWhitespace": "行末の空白",
+    "unusual": "紛らわしい文字",
+    "unchanged_one": "変更なし {{count}} 行",
+    "unchanged_other": "変更なし {{count}} 行",
+    "attributes": "属性",
+    "yes": "あり",
+    "attribute": {
+      "title": "題",
+      "kind": "種類",
+      "source": "出所",
+      "locked": "上書き不可",
+      "reviewed_on": "確認日"
+    }
+  },
+  "history": {
+    "kind": {
+      "apply": "反映",
+      "revert": "取り消し",
+      "review": "確認"
+    },
+    "auto": "自動",
+    "person": "人",
+    "reverted": "取り消し済み",
+    "conflict": "競合",
+    "revert": "戻す",
+    "revertOf": "「{{title}}」の {{when}} の変更を戻す",
+    "revertConfirm": "「{{title}}」の変更を戻しますか",
+    "revertMessage": "このページの自動反映は止まります",
+    "done": "戻しました",
+    "none": "履歴なし"
+  },
+  "proposal": {
+    "none": "判断待ちはありません",
+    "noneHint": "新しい提案はここに並びます",
+    "selected": "選択中",
+    "newPage": "新規",
+    "rebased": "新しい版に調整",
+    "external": "外部資料",
+    "stuck": "反映できない提案",
+    "stale": "元が変わりました。出し直しが必要",
+    "failed": "反映に失敗",
+    "dismiss": "閉じる",
+    "dismissOf": "「{{title}}」の提案を閉じる",
+    "conflict": {
+      "yes": "提案者: ほかのページと食い違う",
+      "unknown": "提案者: 食い違いは不明"
+    },
+    "secret": "秘密の疑い",
+    "finding": "{{field}} {{line}} 行目: {{type}}",
+    "field": {
+      "body": "本文",
+      "title": "題",
+      "source": "出所",
+      "provenance": "提案元"
+    },
+    "secretType": {
+      "password_or_token": "パスワード・トークン",
+      "url_credentials": "URL 内の認証情報",
+      "bearer_token": "Bearer トークン",
+      "long_random_string": "長い乱数列"
+    },
+    "unseen": "未確認の自動更新と重なります。下の範囲も反映で確認済みになります",
+    "diff": "差分",
+    "confirmSecrets": "表示の箇所を確認した",
+    "confirmUnseen": "未確認の更新を確認した",
+    "single": "1 件ずつ: {{reasons}}",
+    "blocker": {
+      "secret": "秘密の疑い",
+      "unseen": "未確認の更新",
+      "conflict": "食い違い",
+      "samePage": "同じページを選択中"
+    },
+    "select": "まとめて反映に選ぶ",
+    "reject": "断る",
+    "apply": "反映",
+    "applied_one": "{{count}} 件を反映しました",
+    "applied_other": "{{count}} 件を反映しました",
+    "rejected": "断りました",
+    "someFailed_one": "{{count}} 件を反映できません。{{first}}",
+    "someFailed_other": "{{count}} 件を反映できません。{{first}}",
+    "selection": "選択中の提案",
+    "selectedCount_one": "{{count}} 件を選択",
+    "selectedCount_other": "{{count}} 件を選択",
+    "clear": "解除",
+    "applyMany_one": "{{count}} 件を反映",
+    "applyMany_other": "{{count}} 件を反映"
+  },
+  "reason": {
+    "auto_apply_disabled": "自動反映は切",
+    "global_scope": "全体の Wiki",
+    "auto_blocked_on_page": "自動反映は停止中",
+    "other_proposal_pending": "同じページに判断待ち",
+    "same_title_exists": "同じ題のページ",
+    "conflict_reported": "食い違いの申告",
+    "conflict_unknown": "食い違いは不明",
+    "possible_secret": "秘密の疑い",
+    "new_page": "新しいページ",
+    "never_seen": "未確認のページ",
+    "not_a_fact_page": "事実以外",
+    "attributes_changed": "属性の変更",
+    "body_unchanged": "本文の変更なし",
+    "body_emptied": "本文が空",
+    "too_many_lines": "行数が上限超え",
+    "too_many_characters": "文字数が上限超え",
+    "manual_requested": "人の操作"
+  },
+  "editor": {
+    "editTitle": "ページを編集",
+    "title": "題",
+    "kind": "種類",
+    "source": "出所",
+    "locked": "上書き不可",
+    "body": "本文",
+    "write": "編集",
+    "preview": "プレビュー",
+    "saved": "保存しました",
+    "needsReview": "確認してから反映してください",
+    "discard": "変更を破棄しますか",
+    "discardConfirm": "破棄"
+  },
+  "settings": {
+    "auto": "自動反映",
+    "autoHint": "事実のページの小さな更新は、人を待たずに反映します",
+    "maxLines": "上限 (行)",
+    "maxLinesHint": "最後に確認した内容との差の合計",
+    "maxLinesError": "1〜{{max}} の整数",
+    "saved": "保存しました"
+  },
+  "conflict": {
+    "title_one": "競合した変更 {{count}} 件",
+    "title_other": "競合した変更 {{count}} 件",
+    "next": "履歴からページを開き、内容を確かめて「確認済みにする」"
+  },
+  "unavailable": {
+    "title": "Wiki を使えません",
+    "next": "ハブのマシンに Git を入れるか、表示の原因を直して再試行"
+  },
+  "error": {
+    "status": "失敗しました ({{status}})",
+    "page_changed": "ページが変わりました。読み直してください",
+    "proposal_changed": "提案が調整されました。差分を見直してください",
+    "secret_acknowledgement_required": "秘密の疑いを確認してください",
+    "unseen_updates_not_confirmed": "未確認の更新を確認してください",
+    "wiki_busy": "別の処理が書き込み中です。少し待って再試行",
+    "wiki_git_locked": "Git のロックがあります。git が動いていなければ削除して再試行",
+    "wiki_unavailable": "Wiki を使えません",
+    "hidden_characters": "見えない文字があります",
+    "secret_detected": "秘密の値があります",
+    "page_unreadable": "ページのファイルが壊れています。ファイルの先頭を直してください",
+    "unsafe_path": "Wiki の中にリンクがあります。取り除いてください",
+    "already_reverted": "取り消し済みです",
+    "nothing_to_revert": "戻す更新がありません",
+    "not_pending": "処理済みです",
+    "invalid_input": "入力を直してください",
+    "no_change": "変更がありません",
+    "page_exists": "同じ ID のページがあります",
+    "lock_not_allowed": "上書き不可は全体の決まりだけ",
+    "page_not_found": "ページがありません"
+  },
+  "manualEdit": "人の編集"
+}
