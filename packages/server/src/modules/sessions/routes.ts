@@ -58,7 +58,7 @@ const sessionRoutes: FastifyPluginCallback<SessionRouteOptions> = (fastify, { se
 
   registerRoute(fastify, 'POST /api/sessions/:id/chat', async (request, reply) => answer(reply, async () => {
     const id = Number(request.params.id);
-    await handoff.toChat(id, { end: request.body.end ?? false, conversation: request.body.conversation ?? null, seen: request.body.seen ?? null });
+    await handoff.toChat(id, { end: request.body.end ?? false, endSeen: request.body.endSeen ?? null, conversation: request.body.conversation ?? null, seen: request.body.seen ?? null });
     return sessionService.detail(id).session;
   }), options);
 

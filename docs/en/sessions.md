@@ -116,6 +116,8 @@ A limit on Windows: descendants of claude are recorded every 5 seconds. A proces
 
 ## Between the chat and the CLI
 
+On screen: "Open in CLI" in the chat header. While the CLI has the conversation, "In use in the CLI. The chat is read-only." with "Show CLI" and "Back to chat" is shown above the input, and the list marks it. Going back asks before ending what runs in the CLI, and asks which conversation to continue when the CLI has moved to another one.
+
 Only one of the chat and a CLI window may write to a conversation (`owner`); each switch starts a new generation. A conversation is its ID together with its configuration folder.
 
 - **One way in**: waking, respawning, launch commands, adding a window and resuming a task are refused for anyone but the holding window (`conversation_held`). A launch command counts when a conversation ID of the ledger appears anywhere in it. Waking or respawning the holding CLI window starts it with the conversation's settings (model, effort, permission mode, configuration folder). A resume that names no ID (`claude --continue`) cannot be told apart here

@@ -31,9 +31,18 @@ const execFileAsync = promisify(execFile);
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const FAKE_AGENT_SRC = path.join(__dirname, 'fake-agent', 'claude');
-const SUPERVISOR_DIST = path.join(REPO_ROOT, 'packages', 'tui-supervisor', 'dist', 'azito-supervisor.cjs');
-const SERVER_ENTRY = path.join(REPO_ROOT, 'packages', 'server', 'src', 'main.ts');
-const TSX_CLI = path.join(REPO_ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');
+
+/** What of a checkout the harness starts. Another checkout than this one: an earlier version, to compare with. */
+export function hubFilesOf(repoRoot: string) {
+  return {
+    root: repoRoot,
+    supervisorDist: path.join(repoRoot, 'packages', 'tui-supervisor', 'dist', 'azito-supervisor.cjs'),
+    serverEntry: path.join(repoRoot, 'packages', 'server', 'src', 'main.ts'),
+    tsxCli: path.join(repoRoot, 'node_modules', 'tsx', 'dist', 'cli.mjs'),
+  };
+}
+
+type HubFiles = ReturnType<typeof hubFilesOf>;
 
 const SERVER_READY_TIMEOUT_MS = 60_000;
 const SUPERVISOR_READY_TIMEOUT_MS = 30_000;
@@ -73,7 +82,7 @@ async function findFreePort(): Promise<number> {
   });
 }
 
-function assertPrerequisites(): void {
+function assertPrerequisites({ root: REPO_ROOT, supervisorDist: SUPERVISOR_DIST, tsxCli: TSX_CLI }: HubFiles): void {
   if (!fs.existsSync(path.join(REPO_ROOT, 'public', 'index.html'))) {
     throw new Error(
       `public/index.html not found. Run \`npm run build:web\` first (\`npm run e2e\` does this for you).`,
@@ -103,6 +112,7 @@ export class Harness {
     private readonly serverProcess: ChildProcess,
     private readonly childEnv: NodeJS.ProcessEnv,
     private readonly logPath: string,
+    private readonly files: HubFiles,
   ) {}
 
   /**
@@ -121,8 +131,9 @@ export class Harness {
    *
    * `path` を渡すと、ハブの PATH をそれに置き換える（tmux を引けないホストの再現: fixtures/tmuxlessPath.ts）。
    */
-  static async start(options: { misaoSocket?: string; path?: string } = {}): Promise<Harness> {
-    assertPrerequisites();
+  static async start(options: { misaoSocket?: string; path?: string; repoRoot?: string; ownHome?: boolean } = {}): Promise<Harness> {
+    const files = hubFilesOf(options.repoRoot ?? REPO_ROOT);
+    assertPrerequisites(files);
 
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'azito-e2e-'));
     const dataDir = path.join(root, 'data');
@@ -164,6 +175,13 @@ export class Harness {
       TMUX_TMPDIR: tmuxTmpDir,
       NODE_ENV: 'test',
     };
+    if (options.ownHome) {
+      // The hub and what it starts see an empty home.
+      childEnv.HOME = path.join(root, 'home');
+      fs.mkdirSync(childEnv.HOME);
+      delete childEnv.CODEX_HOME;
+      delete childEnv.XDG_CONFIG_HOME;
+    }
     childEnv.MISAO_SOCKET = options.misaoSocket ?? path.join(root, 'misao-none.sock');
     if (options.path !== undefined) childEnv.PATH = options.path;
     // 継承した TMUX を残すと、ハーネス自身が tmux 内から起動された場合に tmux CLI が
@@ -174,8 +192,8 @@ export class Harness {
     const logFd = fs.openSync(logPath, 'a');
     let serverProcess: ChildProcess;
     try {
-      serverProcess = spawn(process.execPath, [TSX_CLI, '--conditions=azito-source', SERVER_ENTRY], {
-        cwd: REPO_ROOT,
+      serverProcess = spawn(process.execPath, [files.tsxCli, '--conditions=azito-source', files.serverEntry], {
+        cwd: files.root,
         env: childEnv,
         stdio: ['ignore', logFd, logFd],
       });
@@ -187,7 +205,7 @@ export class Harness {
 
     const harness = new Harness(
       baseUrl, uiToken, webhookToken, root, dataDir, claudeConfigDir, tmuxTmpDir, fakeAgentPath,
-      serverProcess, childEnv, logPath,
+      serverProcess, childEnv, logPath, files,
     );
     try {
       await harness.waitUntilHealthy();
@@ -387,7 +405,7 @@ export class Harness {
       `${options.supervised ? '--titles' : '--silent'} ${shellQuote(stateFile)}` +
       `${options.recordInput ? ` ${shellQuote(inputFile)}` : ''}`;
     const command = options.supervised
-      ? `${shellQuote(process.execPath)} ${shellQuote(SUPERVISOR_DIST)} ` +
+      ? `${shellQuote(process.execPath)} ${shellQuote(this.files.supervisorDist)} ` +
         `--server local --target ${shellQuote(target)} -- ${shellQuote(agentCmd)}`
       : agentCmd;
 

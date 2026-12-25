@@ -36,7 +36,12 @@ export default function ChatList({ projectId, onOpen }: ChatListProps) {
       iconTone="plain"
       title={session.title ?? t('untitled', { id: session.id })}
       description={<span title={session.cwd}>{`${folderName(session.cwd, folders)} · ${relativeTime(session.updatedAt, i18n.language)}`}</span>}
-      chips={mark === 'idle' ? undefined : <Badge tone={MARK_TONES[mark]}>{t(`activity.${mark}`)}</Badge>}
+      chips={mark === 'idle' && session.owner !== 'cli' ? undefined : (
+        <>
+          {session.owner === 'cli' && <Badge tone="accent">{t('cli.inUse')}</Badge>}
+          {mark !== 'idle' && <Badge tone={MARK_TONES[mark]}>{t(`activity.${mark}`)}</Badge>}
+        </>
+      )}
       onClick={() => onOpen(session.id, session.title)}
     />
     );

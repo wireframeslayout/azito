@@ -31,6 +31,8 @@ const RESTORED_HINT_MS = 1500;
 export interface ChatComposerProps {
   /** Set: nothing can be typed or sent, and this says why. */
   readOnlyReason?: string;
+  /** What can be done about it, on the same line as the reason. */
+  readOnlyActions?: ReactNode;
   /** Which conversation the text being written belongs to (drafts and input history). */
   draftKey: string;
   /** Sends one message: null when it was taken, otherwise why not (the text then stays). */
@@ -67,7 +69,7 @@ export interface ChatComposerProps {
  * 送信内容自体は既存の JSONL ポーリングで会話に反映される（オプティミスティック表示はしない）。
  * textarea＋履歴🕘＋送信↑ の1行構成（SP実機の高さ節約のため）。
  */
-export default function ChatComposer({ readOnlyReason, draftKey, send, upload, commands: availableCommands, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
+export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey, send, upload, commands: availableCommands, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
   const { t } = useTranslation('transcript');
   const [style, setStyle] = useTranscriptStyle();
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -518,7 +520,12 @@ export default function ChatComposer({ readOnlyReason, draftKey, send, upload, c
         </div>
       )}
 
-      {readOnlyReason && <div role="note" style={{ color: 'var(--text-dim)', fontSize: 'var(--font-xs)', marginBottom: 'var(--space-1)' }}>{readOnlyReason}</div>}
+      {readOnlyReason && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-2)', marginBottom: 'var(--space-2)' }}>
+          <div role="note" style={{ color: 'var(--text-dim)', fontSize: 'var(--font-xs)' }}>{readOnlyReason}</div>
+          {readOnlyActions && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>{readOnlyActions}</div>}
+        </div>
+      )}
       <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
         <FilePickButton
           label={t('promptBar.attach.label')}
