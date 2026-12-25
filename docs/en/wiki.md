@@ -4,7 +4,7 @@ Knowledge that agents read and propose changes to, and that people apply. There 
 
 ## How to use it
 
-1. **Write a page**: under **Pages**, choose **New page** and give it a title, a kind (rule, procedure, fact, caution) and a body.
+1. **Write a page**: under **Pages**, choose **New page**, give it a scope (global or a project), a title, a kind (rule, procedure, fact, caution), a source and a body, and save.
 2. **Look at proposals**: what agents propose is listed under **Proposals**. Open one, check the difference, then **Apply** or **Reject**.
 3. **Check what was applied by itself**: a small change of a fact page is applied without waiting. For a page marked as not seen, look at the changes, then **Mark as seen** or **Revert to last seen**.
 4. **Undo**: revert single changes under **History**.

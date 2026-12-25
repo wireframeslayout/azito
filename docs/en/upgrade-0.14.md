@@ -27,8 +27,10 @@ After the update, **recovery of unfinished work and new runs are stopped until t
 
 ```bash
 azito rollback --yes                  # after an in-app update, goes back to the version before
-azito rollback --to <version> --yes   # a given version
+azito rollback --to v0.13.1 --yes     # after the installer or a start from source, name the version
 ```
+
+- If the hub does not run as a service, stop it first, then start it with `azito start`.
 
 - It is refused while tasks run, questions wait, agents are working in windows, or a chat is working. Finish them and run it again.
 - **What was added in v0.14.0 is not shown after going back.** Tasks and settings changed after the update, chats and registered devices do not appear in the earlier version. The data stays in `data.g2.db`.
@@ -37,4 +39,4 @@ azito rollback --to <version> --yes   # a given version
 
 ## Updating again after going back
 
-If you used the earlier version and update to v0.14.0 again, you are asked **which data to continue with**. The screen shows the last time and counts of both (on the command line: `azito db choose <n>`). The two are never merged, and the one not chosen is kept.
+If you used the earlier version and update to v0.14.0 again, you are asked **which data to continue with**. The screen shows the last time and counts of this version's data and the earlier one's; continue with the one you choose (on the command line: `azito db choose <n>`). The two are never merged, and the one not chosen is kept.
