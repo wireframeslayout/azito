@@ -127,7 +127,7 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('TuiWorkerRuntime.sendPrompt on a rea
     await runtime.sendPrompt(ctxFor(handle), HOSTILE_PROMPT);
     await vi.waitFor(() => expect(fs.existsSync(fed)).toBe(true), { timeout: 10000, interval: 100 });
     const line = fs.readFileSync(fed, 'utf8');
-    expect(line).toMatch(/^AZITO prompt file\. .*\/azito-prompt-4-[0-9a-f]{16}\.md$/);
+    expect(line).toMatch(/^AZITO prompt file\. .*\/azito-prompt-g2-4-[0-9a-f]{16}\.md$/);
     const promptFile = line.slice(line.lastIndexOf(' ') + 1);
     expect(fs.readFileSync(promptFile, 'utf8')).toBe(HOSTILE_PROMPT);
     expect(fs.statSync(promptFile).mode & 0o777).toBe(0o600);

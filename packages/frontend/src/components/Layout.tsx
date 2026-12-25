@@ -21,6 +21,7 @@ import { ServerStatusProvider } from '../hooks/useServerStatuses';
 import { SystemUpdateProvider } from '../hooks/useSystemUpdate';
 import { HealthProvider } from '../hooks/useHealth';
 import { UpdateOverlay } from './system/UpdateOverlay';
+import { UpgradeBanner } from './system/UpgradeBanner';
 import { LoadingState } from './ui';
 import ReadOnlyBanner from './ReadOnlyBanner';
 import { AuthSelfProvider } from '../hooks/useAuthSelf';
@@ -57,6 +58,7 @@ export default function Layout() {
       <HealthProvider>
       <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
         <ReadOnlyBanner />
+        <UpgradeBanner />
         <div style={{ flex: 1, overflow: 'hidden', display: 'flex', background: 'var(--bg-card)' }}>
           <div className="project-sidebar-desktop" style={{ height: '100%' }}>
             <ProjectSidebar />

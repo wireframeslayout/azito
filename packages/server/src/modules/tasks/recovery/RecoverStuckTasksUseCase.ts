@@ -22,6 +22,7 @@ import type { MuxDriverKind, PaneHandle } from '@azito/shared';
 import { isPrimaryTaskWindow, type IWindowRepository } from '../../windows/Window';
 import { muxWindowTarget } from '../../tmux/muxWindowTarget';
 import { taskWindowRef } from '../../tmux/windowIdentity';
+import { taskResourceName } from '../../../shared/resourceNames';
 import { TaskTempFiles } from '../../../shared/os/taskTempFiles';
 import { recordedSignalFilePath } from '../recordedTempFiles';
 import { AmbiguousWindowKindError, resolveStoredWindowKind } from '../../tmux/storedWindowKind';
@@ -220,7 +221,7 @@ export class RecoverStuckTasksUseCase {
     const primaryWin = this.windowRepo.findByTask(task.id).find((w) => isPrimaryTaskWindow(w));
     let windowKind: MuxDriverKind;
     try {
-      windowKind = await resolveStoredWindowKind(this.muxDriverRegistry, server, primaryWin, muxWorkspace, task.tmuxWindow || `task-${task.id}`);
+      windowKind = await resolveStoredWindowKind(this.muxDriverRegistry, server, primaryWin, muxWorkspace, task.tmuxWindow || taskResourceName(task.id));
     } catch (err) {
       if (err instanceof MuxDriverUnavailableError) { skipUnavailable(err); return; }
       if (err instanceof AmbiguousWindowKindError) { this.logger.warn(`Recovery skip: task ${task.id}: ${err.message}`); return; }
@@ -231,7 +232,7 @@ export class RecoverStuckTasksUseCase {
       skipUnavailable(new MuxDriverUnavailableError(windowKind, kindAvailability.reason));
       return;
     }
-    const ref = taskWindowRef({ tmuxWindow: task.tmuxWindow || `task-${task.id}` }, primaryWin, muxWorkspace, windowKind)!;
+    const ref = taskWindowRef({ tmuxWindow: task.tmuxWindow || taskResourceName(task.id) }, primaryWin, muxWorkspace, windowKind)!;
 
     let handle: PaneHandle;
     try {
@@ -455,11 +456,12 @@ export class RecoverStuckTasksUseCase {
     // Unix /tmp) cover phases started before the path was recorded.
     const recorded = recordedSignalFilePath(lastPrompt.parsed.signalFilePath, task.id);
     const candidates = recorded ? [recorded] : [];
-    const sigPrefix = TaskTempFiles.signalPrefixForTask(task.id);
+    // A file counts only if it holds this phase's marker (with its nonce), so reading the older form too is safe.
+    const sigPrefixes = TaskTempFiles.signalPrefixesForTask(task.id);
     for (const dir of this.taskTempFiles.hubScanDirs()) {
       try {
         for (const f of fs.readdirSync(dir)) {
-          if (f.startsWith(sigPrefix) && f.endsWith('.log')) candidates.push(path.join(dir, f));
+          if (sigPrefixes.some((prefix) => f.startsWith(prefix)) && f.endsWith('.log')) candidates.push(path.join(dir, f));
         }
       } catch (err) {
         this.logger.warn(`[recovery] Could not read ${dir} for signal files of task ${task.id}: ${(err as Error).message}`);

@@ -37,6 +37,19 @@ describe('handleTerminalConnection driver selection', () => {
     expect(f.resolve).toHaveBeenCalledWith(tmuxServer);
   });
 
+  it('asks at every input of an attached terminal whether it may be written', async () => {
+    const ws = fakeWs();
+    const f = fixtures();
+    let refusal: string | null = null;
+    handleTerminalConnection(ws as unknown as WebSocket, tmuxServer, ref, 1 as PaneOrdinal, 100, 30, f.registry, undefined, () => refusal);
+    await vi.waitFor(() => expect(ws.listenerCount('message')).toBe(1));
+    ws.emit('message', 'ls\r');
+    refusal = 'rolling back';
+    ws.emit('message', 'claude\r');
+    expect(f.stream.write.mock.calls).toEqual([['ls\r']]);
+    expect(ws.send).toHaveBeenCalledWith('\r\nrolling back\r\n');
+  });
+
   it('relays the stream both ways for a misao server', async () => {
     const f = fixtures();
     const ws = fakeWs();

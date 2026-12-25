@@ -34,7 +34,7 @@ import { TransportFactory } from '../modules/servers/transport/TransportFactory'
 import { TmuxClient } from '../modules/tmux/TmuxClient';
 import { MuxDriverRegistry } from '../modules/tmux/MuxDriverRegistry';
 import { probeMisaoDaemon, registerMisaoDriver, resolveMisaoRuntimeForHub, type MisaoHandle, type MisaoRuntime } from '../modules/tmux/misao/misaoDriver';
-import { getBundleRoot } from '../shared/releaseInfo';
+import { getBundleRoot, getReleaseInfo } from '../shared/releaseInfo';
 import { readMisaoBundle } from '../modules/system/misao/MisaoBundle';
 import { HUB_SERVICE, runCommand } from '../modules/system/serviceManager';
 import { createMisaoServiceManager, createServiceManager } from '../modules/system/createServiceManager';
@@ -140,6 +140,11 @@ import { localAgentHomesFromEnv } from '../modules/agents/agentHomes';
 import { UsageService } from '../modules/usage/UsageService';
 import { UpdateChannelResolver } from '../modules/system/UpdateChannelResolver';
 import { UpdateStateManager } from '../modules/system/UpdateStateManager';
+import { ConfirmationGate } from '../modules/system/generation/ConfirmationGate';
+import { inspectCliWrapper, type CliWrapperState } from '../modules/system/generation/cliWrapper';
+import { guardMuxClient } from '../modules/system/generation/guardMuxClient';
+import { createUpdateEvidence } from '../modules/system/generation/updateEvidence';
+import { isRollbackInProgress, isRollbackStoppingHub } from '../modules/system/generation/rollbackState';
 import { DeployModeDetector } from '../modules/system/DeployModeDetector';
 import { SystemUpdateService, resolveGithubApiBase, type WindowsUpdateHost } from '../modules/system/SystemUpdateService';
 import { runCommandSpec, runHostOf } from '../shared/exec/runCommandSpec';
@@ -266,6 +271,10 @@ export interface SystemUpdateModule {
 }
 
 export interface Wiring extends SharedInfra, Repositories, PushNotificationModule, ApplicationServices, SystemUpdateModule {
+  /** Holds startup recovery and new runs back until an upgrade to a new database generation is confirmed. */
+  confirmationGate: ConfirmationGate;
+  /** How the installed `azito` script stands ('absent' for a source checkout). */
+  cliWrapperState: () => CliWrapperState;
   storageStatusService: StorageStatusService;
   uiToken: string;
   mediaSigningKey: Buffer;
@@ -700,6 +709,17 @@ function buildMisaoService(misao: MisaoHandle, hostEnv: HostEnv, secretFileGuard
   });
 }
 
+function buildConfirmationGate(db: SqliteDatabase, dataPaths: DataPaths, hostEnv: HostEnv, secretFileGuard: SecretFileGuard): ConfirmationGate {
+  const appVersion = getReleaseInfo()?.version ?? null;
+  return new ConfirmationGate({
+    db,
+    appVersion,
+    evidence: createUpdateEvidence({ dataPaths, hostEnv, secretFileGuard, bundleRoot: getBundleRoot() }),
+    rollbackInProgress: () => isRollbackInProgress(dataPaths.dir, appVersion),
+    rollbackStoppingHub: () => isRollbackStoppingHub(dataPaths.dir, appVersion),
+  });
+}
+
 function buildSystemUpdateModule(dataPaths: DataPaths, repos: Repositories, misao: MisaoHandle, hostEnv: HostEnv, secretFileGuard: SecretFileGuard, launchedByTaskScheduler: boolean): SystemUpdateModule {
   const channelResolver = new UpdateChannelResolver(dataPaths.updateChannel, secretFileGuard);
   const stateManager = new UpdateStateManager(dataPaths.updateState, dataPaths.updateLog, secretFileGuard);
@@ -812,7 +832,12 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const scopedAuthEnabled = resolveScopedAuthEnabled();
   // '' = no prefix. Resolved once here and handed to everything that names the harness folder (install, prompt azitoctl path).
   const harnessPrefix = resolveHarnessPrefix(process.env.AZITO_HARNESS_PREFIX);
-  const infra = buildSharedInfra(agentBundler, publicUrl, localUrl, dataPaths, uiToken, webhookToken, scopedAuthEnabled, harnessPrefix, misaoRuntime, hostEnv, secretFileGuard, hubHost, resolveWindowsAgentOptions(process.env), (name) => repos.serverRepo.findByName(name), db, fingerprintStore, repos.auditLogService);
+  // Built first: every start and keystroke of the hub goes through the clients it guards.
+  const confirmationGate = buildConfirmationGate(db, dataPaths, hostEnv, secretFileGuard);
+  const built = buildSharedInfra(agentBundler, publicUrl, localUrl, dataPaths, uiToken, webhookToken, scopedAuthEnabled, harnessPrefix, misaoRuntime, hostEnv, secretFileGuard, hubHost, resolveWindowsAgentOptions(process.env), (name) => repos.serverRepo.findByName(name), db, fingerprintStore, repos.auditLogService);
+  const blocked = () => confirmationGate.blockedReason();
+  built.muxDriverRegistry.wrapDrivers((driver) => guardMuxClient(driver, blocked));
+  const infra = { ...built, tmuxClient: guardMuxClient(built.tmuxClient, blocked) };
   const storageStatusService = new StorageStatusService(repos.storageSettingsRepo, infra.storageClient, resolveStorageOnboarding(getDistributionInfo()));
   const pushNotification = buildPushNotificationModule(repos.pushSubRepo);
   const agentHostRecorder = new AgentHostRecorder(repos.serverRepo, infra.transportFactory, Date.now, console);
@@ -846,6 +871,11 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
 
   return {
     uiToken,
+    confirmationGate,
+    cliWrapperState: () => {
+      const bundleRoot = getBundleRoot();
+      return bundleRoot === null ? 'absent' : inspectCliWrapper({ platform: hostEnv.platform, homeDir: hostEnv.homeDir, bundleRoot });
+    },
     mediaSigningKey: Buffer.from(hkdfSync('sha256', uiToken, 'azito', 'media-url', 32)),
     webhookToken,
     storageStatusService,

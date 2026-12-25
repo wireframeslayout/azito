@@ -32,6 +32,11 @@ export class MuxDriverRegistry {
     this.drivers.set(kind, { driver, probe, hosted });
   }
 
+  /** Replaces every registered driver by `wrap(driver)`: for a check that has to sit in front of all of them. */
+  wrapDrivers(wrap: (driver: IMuxClient) => IMuxClient): void {
+    for (const [kind, entry] of this.drivers) this.drivers.set(kind, { ...entry, driver: wrap(entry.driver) });
+  }
+
   availabilityFor(kind: MuxDriverKind, server: MuxProbeTarget): MuxDriverAvailability {
     const entry = this.drivers.get(kind);
     if (!entry) return { available: false, reason: 'driver_not_registered' };

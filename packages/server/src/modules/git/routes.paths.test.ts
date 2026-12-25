@@ -88,6 +88,23 @@ describe('GET /api/servers/:name/git/worktrees: task link', () => {
     expect(taskOf(body, '/data/ws/repo')).toMatchObject({ taskId: null, orphaned: false });
   });
 
+  it('does not link a task-N folder to a task that records another name, and links g2 folders', async () => {
+    const built = await build(
+      linux,
+      [entry('/repo', true), entry('/repo/.worktrees/task-5'), entry('/repo/.worktrees/g2-5'), entry('/repo/.worktrees/task-6')],
+      [
+        { id: 5, projectId: 1, title: 't5', status: 'review', worktreePath: '/repo/.worktrees/g2-5' },
+        // nothing recorded: the older version may have made the folder for its own task 6
+        { id: 6, projectId: 1, title: 't6', status: 'open', worktreePath: null },
+      ],
+    );
+    app = built.app;
+    const body = (await app.inject({ method: 'GET', url: '/api/servers/srv/git/worktrees?project_id=1' })).json();
+    expect(taskOf(body, '/repo/.worktrees/g2-5')).toMatchObject({ taskId: 5 });
+    expect(taskOf(body, '/repo/.worktrees/task-5')).toMatchObject({ taskId: null, orphaned: false });
+    expect(taskOf(body, '/repo/.worktrees/task-6')).toMatchObject({ taskId: null, orphaned: false });
+  });
+
   it('marks a task-N worktree whose task no longer exists as orphaned', async () => {
     const built = await build(linux, [entry('/repo', true), entry('/repo/.worktrees/task-8')]);
     app = built.app;
