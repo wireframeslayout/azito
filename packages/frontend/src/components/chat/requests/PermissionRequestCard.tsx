@@ -27,7 +27,7 @@ export default function PermissionRequestCard({ sessionId, request, input, onSet
   return (
     <section className="chat-request" aria-labelledby={titleId}>
       <div className="sr-only" role="status" aria-live="polite">{locked ? '' : t('request.announcePermission', { tool: request.tool })}</div>
-      <h3 id={titleId}><VisibleText text={t('request.permission', { tool: request.tool })} /></h3>
+      <h3 id={titleId}><VisibleText text={t('request.permission', { tool: request.tool })} oneLine /></h3>
       {input && <ToolInput tool={request.tool} input={input} />}
       {!locked && (
         <>

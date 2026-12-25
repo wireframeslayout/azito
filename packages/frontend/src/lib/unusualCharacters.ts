@@ -21,7 +21,7 @@ export function splitAt(text: string, isMarked: (char: string) => boolean): Text
   return pieces;
 }
 
-/** Cut around the characters the eye cannot tell. */
-export function splitUnusual(text: string): TextPiece[] {
-  return splitAt(text, (char) => UNUSUAL.test(char));
+/** Cut around the characters the eye cannot tell. In a text shown on one line, a line break or a tab is one of them too. */
+export function splitUnusual(text: string, oneLine = false): TextPiece[] {
+  return splitAt(text, (char) => UNUSUAL.test(char) || (oneLine && (char === '\n' || char === '\t')));
 }
