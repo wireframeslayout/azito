@@ -96,8 +96,8 @@ export default function ProviderSection({ layout, open, onClose }: ProviderSecti
     const report = (kind: TestResult['kind'], message: string) => setTestResult((prev) => ({ ...prev, [pid]: { kind, message } }));
     report('testing', t('providers.testing'));
     try {
-      const res = await api<{ ok?: boolean; error?: string }>(`/providers/${pid}/test`, { method: 'POST' });
-      if (res.ok) report('success', t('providers.connectedSuccessfully'));
+      const res = await api<{ valid?: boolean; error?: string }>(`/providers/${pid}/test`, { method: 'POST' });
+      if (res.valid) report('success', t('providers.connectedSuccessfully'));
       else report('failure', res.error || t('providers.connectionFailed'));
     } catch {
       report('failure', t('providers.connectionFailed'));
