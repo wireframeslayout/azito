@@ -38,6 +38,7 @@ const sessionSchema = z.object({
   /** `background`: no turn is going on, but background tasks of the agent still run. */
   activity: z.enum(['idle', 'running', 'background', 'needs_resolution']),
   background: z.array(z.object({ id: z.string(), description: z.string() })),
+  lastTurn: z.enum(['accepted', 'running', 'completed', 'interrupted', 'broken', 'failed']).nullable(),
 });
 
 const turnSchema = z.object({
@@ -115,7 +116,8 @@ export const sessionRouteContract = {
     params,
     response: z.object({
       session: sessionSchema,
-      turns: z.array(turnSchema),
+      /** `text`: the message itself, while it is not answered yet. */
+      turns: z.array(turnSchema.extend({ text: z.string().nullable() })),
       /** IDs the conversation had before: their text is read like the current one's. */
       conversations: z.array(z.object({ harnessSessionId: z.string(), endedAt: z.string() })),
     }),

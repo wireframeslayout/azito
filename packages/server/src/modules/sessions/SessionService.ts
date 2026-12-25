@@ -2,7 +2,8 @@ import { randomUUID } from 'crypto';
 import type { ResourceUnavailable } from '../servers/resources/ResourceGuard';
 import type { RunnerWork } from '../../shared/sessionRunner/protocol';
 import { launchSignature } from './claudeArgs';
-import { SessionError, type Effort, type PermissionMode, type Session, type SessionTurn } from './Session';
+import { titleFromMessage } from './conversationTitle';
+import { SessionError, type Effort, type PermissionMode, type Session, type SessionTurn, type TurnState } from './Session';
 import type { SessionDelivery } from './SessionDelivery';
 import { assertNoProblem, type SessionRunners } from './SessionRunners';
 import type { IRunnerHost } from './host/IRunnerHost';
@@ -17,6 +18,8 @@ export type SessionActivity = 'idle' | 'running' | 'background' | 'needs_resolut
 
 export interface SessionView extends Session {
   activity: SessionActivity;
+  /** The state of the latest message, for a list to show what went wrong. Null before the first one. */
+  lastTurn: TurnState | null;
   background: RunnerWork['background'];
 }
 
@@ -62,9 +65,13 @@ export class SessionService {
     return this.deps.sessions.list(filter).map((session) => this.view(session));
   }
 
-  detail(id: number): { session: SessionView; turns: SessionTurn[]; conversations: { harnessSessionId: string; endedAt: string }[] } {
+  detail(id: number): { session: SessionView; turns: (SessionTurn & { text: string | null })[]; conversations: { harnessSessionId: string; endedAt: string }[] } {
     const session = this.require(id);
-    return { session: this.view(session), turns: this.deps.turns.recent(id, TURNS_SHOWN), conversations: this.deps.sessions.conversations(id) };
+    // The text of a message that is not answered yet, so that every screen can show what is waiting (it is dropped afterwards).
+    const turns = this.deps.turns.recent(id, TURNS_SHOWN).map((turn) => ({
+      ...turn, text: turn.state === 'accepted' || turn.state === 'running' ? this.deps.turns.command(turn.commandId)?.body ?? null : null,
+    }));
+    return { session: this.view(session), turns, conversations: this.deps.sessions.conversations(id) };
   }
 
   async create(input: CreateSessionInput): Promise<SessionView> {
@@ -207,6 +214,8 @@ export class SessionService {
   }
 
   private record(session: Session, id: string, text: string): void {
+    const title = this.deps.turns.latest(session.id) === null ? titleFromMessage(text) : null;
+    if (title !== null) this.deps.sessions.nameIfUnnamed(session.id, title);
     this.deps.turns.record({ id, sessionId: session.id, generation: session.generation, kind: 'user', body: text });
     this.deps.sessions.touch(session.id);
     this.deps.changed(session.id);
@@ -269,6 +278,6 @@ export class SessionService {
     const activity: SessionActivity = this.deps.turns.unresolved(session.id) ? 'needs_resolution'
       : selfTurn !== null || this.deps.turns.unfinished(session.id).length > 0 ? 'running'
         : background.length > 0 ? 'background' : 'idle';
-    return { ...session, activity, background };
+    return { ...session, activity, background, lastTurn: this.deps.turns.latest(session.id)?.state ?? null };
   }
 }

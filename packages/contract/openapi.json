@@ -1330,6 +1330,24 @@
                             "description"
                           ]
                         }
+                      },
+                      "lastTurn": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "accepted",
+                              "running",
+                              "completed",
+                              "interrupted",
+                              "broken",
+                              "failed"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -1353,7 +1371,8 @@
                       "updatedAt",
                       "archivedAt",
                       "activity",
-                      "background"
+                      "background",
+                      "lastTurn"
                     ]
                   }
                 }
@@ -1825,6 +1844,24 @@
                           "description"
                         ]
                       }
+                    },
+                    "lastTurn": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "accepted",
+                            "running",
+                            "completed",
+                            "interrupted",
+                            "broken",
+                            "failed"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -1848,7 +1885,8 @@
                     "updatedAt",
                     "archivedAt",
                     "activity",
-                    "background"
+                    "background",
+                    "lastTurn"
                   ]
                 }
               }
@@ -2278,6 +2316,24 @@
                               "description"
                             ]
                           }
+                        },
+                        "lastTurn": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "accepted",
+                                "running",
+                                "completed",
+                                "interrupted",
+                                "broken",
+                                "failed"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -2301,7 +2357,8 @@
                         "updatedAt",
                         "archivedAt",
                         "activity",
-                        "background"
+                        "background",
+                        "lastTurn"
                       ]
                     },
                     "turns": {
@@ -2439,6 +2496,12 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "text": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           }
                         },
                         "required": [
@@ -2452,7 +2515,8 @@
                           "notices",
                           "createdAt",
                           "startedAt",
-                          "endedAt"
+                          "endedAt",
+                          "text"
                         ]
                       }
                     },
@@ -2961,6 +3025,24 @@
                           "description"
                         ]
                       }
+                    },
+                    "lastTurn": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "accepted",
+                            "running",
+                            "completed",
+                            "interrupted",
+                            "broken",
+                            "failed"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -2984,7 +3066,8 @@
                     "updatedAt",
                     "archivedAt",
                     "activity",
-                    "background"
+                    "background",
+                    "lastTurn"
                   ]
                 }
               }
