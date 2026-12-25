@@ -1,4 +1,10 @@
 # <file under src/> <calls not yet typed by the contract>. See untypedCalls.test.ts. Counts are only ever lowered.
+# Why each is still here:
+#   one path out of several routes, chosen at run time (windowId / ref / session): WindowsSection, EmptyWindowActions,
+#     PaneUnavailableNotice, useWindowActions, useAddWindowModal, useSupervisedLoadingOverlay
+#   a helper or hook whose caller passes the path: WindowStatusDropdown, TaskPanel, useApi, useBlobUrl
+#   `fetch` by itself, on purpose: claimPairingCode (there is no token yet), FileSearchPanel (not yet converted)
+#   the route has no contract: GenerationChoiceGate (POST /api/system/db/choice)
 components/WindowStatusDropdown.tsx 1
 components/files/FileSearchPanel.tsx 1
 components/servers/sections/WindowsSection.tsx 3
