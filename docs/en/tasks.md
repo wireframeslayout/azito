@@ -50,6 +50,7 @@ A task can have one of the following statuses.
 | Status | Description |
 |---|---|
 | `open` | Created, not yet started |
+| `pending_approval` | Waiting for a person to approve the execution |
 | `running` | A phase is actively executing |
 | `phase_review` | Awaiting user approval of a phase result (e.g. plan approval) |
 | `waiting_input` | Agent is asking questions, awaiting user response |

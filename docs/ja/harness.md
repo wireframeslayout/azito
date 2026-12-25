@@ -99,6 +99,10 @@ azt-mcp は、Claude Code から AZITO の REST API を MCP ツールとして�
 
 > **注意:** Webhook 通知を有効にするには、AZITO サーバーと hook の双方で同じ `AZITO_WEBHOOK_TOKEN` を共有する必要があります。
 
+### チャットの会話
+
+[チャット](chat.md)のプロセス（`AZITO_HEADLESS_SESSION`）では、フックは完了の通知だけを送ります。フックがこれより古いエージェントのサーバーではチャットを始められません（`harness_outdated`）。サーバーの設定からハーネスを入れ直してください。
+
 ## セットアップ
 
 `harness/setup.sh` は、スキル・ルール・MCP サーバー・hook を Claude Code 環境（`~/.claude/`）へ一括で組み込みます。

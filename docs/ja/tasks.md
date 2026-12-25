@@ -50,6 +50,7 @@ AZITO が新たに起動する Claude Code では、入力欄の候補表示を�
 | ステータス | 説明 |
 |---|---|
 | `open` | 作成済み・未着手 |
+| `pending_approval` | 実行の承認待ち |
 | `running` | フェーズ実行中 |
 | `phase_review` | フェーズ成果物のユーザー承認待ち（例: 計画承認） |
 | `waiting_input` | エージェントが質問中・ユーザー回答待ち |

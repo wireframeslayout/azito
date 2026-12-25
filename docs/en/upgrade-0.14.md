@@ -11,24 +11,28 @@ v0.14.0 moves your data into a **new database file** (`data.g2.db`). The earlier
 
 ## Update
 
-Update from **Settings → System**, or run the installer again. At start, the hub copies and moves the data and checks it before it accepts requests.
+Update from **Settings → System**. Without the in-app updater, switch versions by hand (see [Install and update](install-and-update.md#updates)); running the installer again changes nothing. At start, the hub copies and moves the data and checks it before it accepts requests.
 
-If the move does not finish or the check fails, an in-app update puts the earlier version back. See [Install and update](install-and-update.md) for what to do then.
+If the move does not finish or the check fails, an in-app update puts the earlier version back. See [Install and update](install-and-update.md) for what to do then. The in-app update waits 30 seconds (Windows: 90) for the new version to answer, the migration included: with a database much over 100 MB, migrate by hand first.
 
 ## Nothing runs until you confirm
 
 After the update, **recovery of unfinished work and new runs are stopped until the version is confirmed**. Chat messages are not sent either.
 
 - An in-app update confirms by itself when it succeeds.
-- After the installer or a start from source, choose **Use this version** on screen, or run `azito db confirm` on the hub's machine (from source: `npx tsx packages/server/src/main.ts db confirm`).
+- After switching versions by hand or starting from source, choose **Use this version** on screen, or run `azito db confirm` on the hub's machine (from source: `npx tsx packages/server/src/main.ts db confirm`).
 
 `azito db status` shows the state.
 
+Until the version is confirmed, the installed `azito` command is still the old one and has no `db` command. Use `bash ~/.azito/hub/current/cli.sh db confirm` (Windows: `%USERPROFILE%\.azito\hub\<version>\cli.cmd db confirm`); the same applies to `db status` and `rollback`. See [When both databases changed](install-and-update.md#when-both-databases-changed).
+
 ## Going back
+
+A source checkout has no rollback command: stop the hub and check out the earlier version. On Windows, a later in-app update removes versions older than the one before it, v0.13 included; put that version back under `hub\<tag>` before rolling back. See [Rollback](install-and-update.md#rollback).
 
 ```bash
 azito rollback --yes                  # after an in-app update, goes back to the version before
-azito rollback --to v0.13.1 --yes     # after the installer or a start from source, name the version
+azito rollback --to v0.13.1 --yes     # after switching by hand, name the version
 ```
 
 - If the hub does not run as a service, stop it first, then start it with `azito start`.

@@ -109,7 +109,7 @@ import { TmuxHookManager, syncTmuxChangeHooks } from '../modules/tmux/TmuxHookMa
 import { AgentEventStream } from '../modules/servers/transport/AgentEventStream';
 import { notifyAgentWatchesOnIdle } from '../modules/notifications/agentWatchBridge';
 import { notifyFirewallPush } from '../modules/notifications/firewallPush';
-import { asPaneHandle, type PaneOrdinal } from '@azito/shared';
+import { asPaneHandle, TERMINAL_CLOSE, type PaneOrdinal } from '@azito/shared';
 import { agentMisaoUpdateAvailable } from '../modules/system/misao/agentMisaoUpdate';
 import { describeMisaoDaemon, syncMisaoNodes } from '../modules/tmux/misao/misaoDriver';
 import type { MisaoPaneStateEvents } from '../modules/tmux/misao/misaoPaneStateEvents';
@@ -874,6 +874,10 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
       }
       // Closed (revoked, or gone) while the target was being resolved: attaching now would leave a terminal nobody closes.
       if (socket.readyState !== socket.OPEN) return;
+      if (resolved === 'window_not_found') {
+        socket.close(TERMINAL_CLOSE.windowNotFound.code, TERMINAL_CLOSE.windowNotFound.reason);
+        return;
+      }
       if (!resolved) {
         socket.send(JSON.stringify({ error: 'Invalid server or target' }));
         socket.close();

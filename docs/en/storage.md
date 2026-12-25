@@ -14,14 +14,13 @@ AZITO includes a `docker-compose.yml` at the project root that defines a MinIO s
 docker compose up -d
 ```
 
-This starts MinIO with the following defaults:
+Before the first start, set `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD` in the `.env` file at the repository root (for example with `openssl rand -hex 24`); `docker compose up` refuses to start without them.
 
 | Setting | Value |
 |---|---|
 | API endpoint | `http://localhost:9000` |
 | Console (web UI) | `http://localhost:9001` |
-| Root user | `minioadmin` |
-| Root password | `minioadmin` |
+| Root user / password | the values in `.env` |
 | Data volume | `minio-data` (Docker managed) |
 
 The MinIO console at `http://localhost:9001` lets you browse buckets and objects directly if needed.
@@ -38,16 +37,16 @@ You should see the `azito-minio` container in a running state.
 
 Once MinIO is running, configure AZITO to connect to it:
 
-1. Open any project Workspace.
-2. Switch to **Settings** in the activity bar (gear icon).
-3. Find the **Storage** section and enter:
+1. Open **Settings** from the AZITO navigation.
+2. Choose **Storage**.
+3. Enter:
 
 | Field | Value | Description |
 |---|---|---|
 | Endpoint | `http://localhost:9000` | MinIO API URL |
-| Access Key | `minioadmin` | MinIO root user |
-| Secret Key | `minioadmin` | MinIO root password |
-| Bucket | `azito` | Bucket name (created automatically) |
+| Access Key | `MINIO_ROOT_USER` in `.env` | MinIO root user |
+| Secret Key | `MINIO_ROOT_PASSWORD` in `.env` | MinIO root password |
+| Bucket | `azito-files` | Bucket name (created automatically) |
 | Region | `us-east-1` | Default region |
 | Max File Size | `100` MB | Maximum upload size (1–500 MB). New installations start at 100 MB; an existing one keeps the value it has |
 
@@ -126,11 +125,21 @@ Downloads go through the AZITO server, so the storage itself does not have to be
 https://<host>/api/projects/<projectId>/storage/<filename>/raw
 ```
 
+## Storage paths
+
+Files are stored in MinIO under:
+
+```
+<bucket>/projects/<projectId>/[<folder>/]<timestamp>_<filename>
+```
+
+Each project has a directory of its own.
+
 ## Production Considerations
 
 For production use, consider the following changes:
 
-- **Change the default credentials** -- Update `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD` in `docker-compose.yml` and in the AZITO storage settings.
+- **Strong credentials** -- Change `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD` in the repository-root `.env` and in the AZITO storage settings.
 - **Persistent storage** -- The Docker volume `minio-data` persists data across container restarts. For backups, consider mounting a host directory instead.
 - **HTTPS** -- If MinIO is accessed over the network, configure TLS or place it behind a reverse proxy.
 

@@ -96,8 +96,9 @@ API の経路ごとに、使える相手を `packages/contract/src/access.ts` �
 | そのほか（操作者） | ○ | ○ | × | × | ○（記録あり） |
 
 - タスクに開いた経路: タスクの詳細、子タスクの作成、フェーズの指示文、プロジェクトのストレージへのアップロード、Sidekick の一覧と本文、共有ブラウザの open / close-group。一覧と open / close-group は「自分の分」の条件を経路の中で見ます。
-- 互換モードでも操作者だけ: ハブの更新（`POST /api/system/update`）、misao の導入・起動・更新、agent の削除、DB の世代の確認、アップロード上限の変更、チャットの添付、Wiki（`/api/wiki/*`）、WebSocket のチケット（`POST /api/ws-ticket`。経路の中で断ります）。
+- 互換モードでも操作者だけ: ハブの更新（`POST /api/system/update`）、misao の導入・起動・更新、agent の削除、DB の世代の確認、アップロード上限の変更、チャットの添付、チャットの会話（`/api/sessions*`）、Wiki（`/api/wiki/*`）、WebSocket のチケット（`POST /api/ws-ticket`。経路の中で断ります）。
 - `read` の端末は、参照のほかに自分が誰か（`GET /api/auth/me`）と、通知を受ける WebSocket のチケットを取れます。ペアリングコードの発行と確認（`/api/pairing-codes`）は端末の登録と同じく UI トークンだけです。
+- 会話の鍵（[Wiki](wiki.md)）で使えるのは `/api/mcp` だけです。この経路は、ほかの相手は使えません。
 - 「記録あり」は、有効にすると断られる呼び出しです。監査ログに `route_auth.would_deny` として残るので、有効にする前に確かめられます。
 - API トークンを使わない経路は、それぞれが自分で確かめます: webhook（webhook トークン）、agent-signals（ターンの nonce）、メディアと DevTools の画面ファイル（短命の署名付き URL。DevTools は 24 時間）、`/ws`（`ticket` または `token`。`read` の端末は通知だけ）、`/api/pairing/claim`（ペアリングコード）、`/api/health`（確認なし）。
 
@@ -138,7 +139,7 @@ azito client revoke <id>                                                        
 | 範囲 | できること |
 |---|---|
 | `operator` | UI トークンと同じ操作。端末の登録・取り消し・トークンの再発行だけは不可 |
-| `read` | 一覧・状態の参照と通知の受信のみ（端末・ファイル・会話・実行ログは不可） |
+| `read` | 一覧・状態の参照と、画面を開いている間の通知の受信のみ（プッシュ通知・端末・ファイル・会話・実行ログは不可） |
 
 ### ペアリングコードでの登録
 
@@ -165,7 +166,7 @@ UI トークンで使用中のブラウザーは、「端末」の「このブ�
 
 その端末で登録したプッシュ通知の購読は、取り消しと再発行で削除します（UI トークンで開いた画面で登録した購読は残ります）。
 
-**アプリ内の更新で上げた環境**では `azito` コマンドが古いままで、`azito client` が使えません（Linux / macOS の古いコマンドは、使い方を表示して終了コード 0 で終わります）。同梱の CLI を直接呼んでください。
+**アプリ内の更新**では、新しい版が確認されると `azito` コマンドも置き換わります。自分で書き換えたスクリプトはそのまま残り、`client` が使えないことがあります。その場合は同梱の CLI を直接呼んでください。
 
 ```bash
 ~/.azito/hub/current/node ~/.azito/hub/current/azito-hub.cjs client list
@@ -434,7 +435,7 @@ npm run dev
 
 `http://localhost:5173`（または `http://<tailscale-host>:3001`）を開くとトークン入力画面が表示されます。Step 2 で生成した `AZITO_UI_TOKEN` を入力してください。
 
-> トークンは `sessionStorage` に保存されるため、**ブラウザのセッションごと（タブを閉じるまで）** 有効です。新しいセッションでは再入力が必要です。
+> トークンはこのブラウザー（`localStorage`）に 60 日間保存され、使うたびに延びます。タブを閉じても消えません。
 
 ### Step 7. harness を再セットアップする（全サーバー）
 
@@ -673,7 +674,7 @@ systemctl --user start azito
 | UI トークンが分からない | 自動生成されたトークンの確認方法 | リリース版: `azito token show`。ソース版: `grep AZITO_UI_TOKEN packages/server/.env` または `cat data/ui-token` |
 | `AZITO_BIND must not be 0.0.0.0 or ::` で落ちる | 全インターフェース bind は明示的に禁止 | `127.0.0.1` か Tailscale IP を指定 |
 | ブラウザからアクセスできない（接続拒否） | `127.0.0.1` のみで待ち受けている | `AZITO_BIND` に Tailscale IP を設定して再起動 |
-| UI が API 401 のままループする | 入力トークンがサーバーの値と不一致 | `packages/server/.env` の値を確認。ブラウザのセッションを閉じて再入力 |
+| UI が API 401 のままループする | 入力トークンがサーバーの値と不一致 | `packages/server/.env` の値を確認。このサイトの保存データを消してトークンを再入力 |
 | ターミナルタブが即切断される（`1008 Unauthorized`） | WebSocket にトークンが載っていない | ブラウザをリロード。古いタブが残っている場合は閉じる |
 | ターミナルが `1008 Forbidden origin` で切断される | アクセス元オリジンが未許可 | `AZITO_ALLOWED_ORIGINS` にそのオリジンを追加して再起動 |
 | Vite が `Blocked request. This host is not allowed` を返す | `allowedHosts` に未登録 | `vite.config.ts` にホスト名を追加、または `:3001` を使う |
