@@ -5,6 +5,7 @@ import { mediaRouteContract } from './routes/media';
 import { notificationRouteContract } from './routes/notifications';
 import { phasePromptRouteContract } from './routes/phasePrompts';
 import { serverResourceRouteContract } from './routes/serverResources';
+import { sessionRouteContract, sessionWebSockets } from './routes/sessions';
 import { windowAttachmentRouteContract } from './routes/windowAttachments';
 
 export { apiErrorSchema, fileField, invalidRequestSchema, type ApiError, type InvalidRequest } from './common';
@@ -28,8 +29,9 @@ export const contract = {
   ...notificationRouteContract,
   ...phasePromptRouteContract,
   ...serverResourceRouteContract,
+  ...sessionRouteContract,
   ...windowAttachmentRouteContract,
 } satisfies Record<string, RouteDefinition>;
 
-/** The WebSockets written in the contract so far: none yet (they are added with the areas that move onto it). */
-export const webSockets = {} satisfies Record<string, WebSocketDefinition>;
+/** The WebSockets written in the contract so far (the others are added with the areas that move onto it). */
+export const webSockets = { ...sessionWebSockets } satisfies Record<string, WebSocketDefinition>;

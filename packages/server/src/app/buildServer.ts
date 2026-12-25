@@ -79,6 +79,8 @@ import type { RouteAuthRequirement } from '../shared/auth/routeAuth';
 import { handleTerminalConnection } from '../modules/tmux/ws/terminalHandler';
 import { handleTaskLogStream } from '../modules/tasks/ws/taskLogHandler';
 import { handleNotificationStream } from '../modules/notifications/ws/notificationHandler';
+import sessionRoutes from '../modules/sessions/routes';
+import { handleSessionStream } from '../modules/sessions/ws/sessionStreamHandler';
 import browserRoutes from '../modules/browser/routes';
 import devtoolsRoutes, { handleDevtoolsRelay } from '../modules/browser/devtools';
 import { handleBrowserConnection } from '../modules/browser/ws/browserHandler';
@@ -695,6 +697,8 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     resolveAssignedSidekickNames: resolveAssignedSidekickNamesForTask,
     scopedAuthEnabled,
   });
+  await app.register(sessionRoutes, { sessionService: wiring.sessions.service });
+  app.addHook('onClose', async () => wiring.sessions.stop());
   await app.register(chatCommandsRoutes, { chatCommandLoader });
   await app.register(supervisorsRoutes, { supervisorRegistry });
   await app.register(healthRoutes, { deployModeDetector, scopedAuthEnabled });
@@ -752,6 +756,11 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
 
       if (mode === 'events') {
         handleNotificationStream(socket, notificationBus);
+        return;
+      }
+
+      if (mode === 'session') {
+        handleSessionStream(socket, wiring.sessions.events, Number(wsUrl.searchParams.get('sessionId')));
         return;
       }
 

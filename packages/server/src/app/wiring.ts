@@ -34,7 +34,10 @@ import { TransportFactory } from '../modules/servers/transport/TransportFactory'
 import { TmuxClient } from '../modules/tmux/TmuxClient';
 import { MuxDriverRegistry } from '../modules/tmux/MuxDriverRegistry';
 import { probeMisaoDaemon, registerMisaoDriver, resolveMisaoRuntimeForHub, type MisaoHandle, type MisaoRuntime } from '../modules/tmux/misao/misaoDriver';
-import { getBundleRoot } from '../shared/releaseInfo';
+import { getBundleRoot, getReleaseInfo } from '../shared/releaseInfo';
+import { createSessions, RECONCILE_INTERVAL_MS, type Sessions } from '../modules/sessions/createSessions';
+import { runnerCommand } from '../modules/sessions/host/runnerEntry';
+import { DEFAULT_RUNNER_TIMING } from '../modules/sessions/host/LocalRunnerHost';
 import { readMisaoBundle } from '../modules/system/misao/MisaoBundle';
 import { HUB_SERVICE, runCommand } from '../modules/system/serviceManager';
 import { createMisaoServiceManager, createServiceManager } from '../modules/system/createServiceManager';
@@ -276,6 +279,8 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   interactionMonitor: InteractionMonitor;
   paneHandleResolver: PaneHandleResolver;
   resourceGuard: ResourceGuard;
+  /** Headless conversations (their runners are separate processes that outlive the hub). */
+  sessions: Sessions;
   /** Shared with FetchDistributionService (its writer) — also read by projectsRoutes to render each project server's last-distribution record (Issue #87 配信状態の可視化). */
   distributionStateRepo: SqliteDistributionStateRepository;
   /** Also handed to projectsRoutes, which only checks its presence (the `service_not_wired` prerequisite stage). */
@@ -827,6 +832,27 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const appServices = buildApplicationServices(infra, repos, uiToken, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, hubGitIdentity, harnessPrefix);
   const resourceGuard = new ResourceGuard(infra.transportFactory, repos.resourceGuardSettingsRepo);
   const executeTaskUseCase = buildExecuteTaskUseCase(infra, repos, appServices, resourceGuard, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, dataPaths, hubGitSupport, hubGitIdentity, harnessPrefix);
+  const sessions = createSessions({
+    db,
+    dataDir: dataPaths.dir,
+    hostEnv,
+    env: process.env,
+    secretFileGuard,
+    runnerCommand: runnerCommand(getReleaseInfo() ? getBundleRoot() : null),
+    claudeCommand: ['claude'],
+    timing: DEFAULT_RUNNER_TIMING,
+    reconcileIntervalMs: RECONCILE_INTERVAL_MS,
+    configDir: localAgentHomesFromEnv(process.env).claudeConfigDir,
+    serverRepo: repos.serverRepo,
+    projectServerRepo: repos.projectServerRepo,
+    transportFactory: infra.transportFactory,
+    worktreeServiceFactory: infra.worktreeServiceFactory,
+    resourceGuard,
+    transcriptSourceProvider: appServices.transcriptSourceProvider,
+    taskBelongsTo: (taskId, projectId) => repos.taskRepo.findById(taskId)?.projectId === projectId,
+    notify: (sessionId) => infra.notificationBus.emit({ type: 'agent-session:updated', payload: { sessionId } }),
+    warn: (message) => console.warn(message),
+  });
   const paneHandleResolver = new PaneHandleResolver(infra.muxDriverRegistry, repos.windowRepo, repos.serverRepo);
   const interactionMonitor = new InteractionMonitor(repos.windowRepo, paneHandleResolver);
   const agentActivityMonitor = buildAgentActivityMonitor(infra, repos, executeTaskUseCase, appServices.sessionCaptureService, appServices.windowActivityStatusService, paneHandleResolver, infra.muxDriverRegistry, interactionMonitor);
@@ -853,6 +879,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     interactionMonitor,
     paneHandleResolver,
     resourceGuard,
+    sessions,
     scopedAuthEnabled,
     harnessPrefix,
     hubGitSupport,

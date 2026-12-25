@@ -25,4 +25,5 @@ export type NotificationEvent =
   | { type: 'agent:activity'; payload: { serverName: string; target: string; running: boolean; source: 'operation' | 'manual' | 'supervised'; operation: boolean; taskId?: number; label?: string; labelSource?: 'auto' | 'user'; taskTitle?: string; workerType?: string; windowType?: string; paneTitle?: string; paneCommand?: string; projectId?: number; status?: 'working' | 'blocked'; paneName?: string; reason?: AgentActivityStopReason; windowId?: number } }
   | { type: 'supervisor:ready'; payload: { serverName: string; target: string; taskId?: number; windowId?: number } }
   | { type: 'browser:opened'; payload: { serverName: string; groupId: string; tabId: string; url: string | null; taskId?: number; label?: string } }
+  | { type: 'agent-session:updated'; payload: { sessionId: number } }
   | { type: 'workspace:refresh'; payload: Record<string, never> };

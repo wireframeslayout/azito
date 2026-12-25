@@ -277,6 +277,10 @@ async function main(): Promise<void> {
     }).catch(() => {});
   }
 
+  // ─── Startup: pick up the headless conversations whose runners outlived the hub ───
+
+  void wiring.sessions.recover().catch((err) => { app.log.warn(`Recovery of conversations failed: ${err}`); });
+
   // ─── Startup: recover stuck tasks ───
 
   const recoverStuckTasks = new RecoverStuckTasksUseCase(
