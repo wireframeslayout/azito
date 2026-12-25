@@ -19,7 +19,7 @@ export function buildCliLaunch(
   const [file, ...leading] = command;
   const configDir = session.configDir ?? folder.named;
   if (configDir === null && folder.asProgram && folder.inherited !== null) {
-    throw new SessionError(409, 'config_dir_differs', 'This conversation is kept in the default folder of Claude Code, but its CLI would get another one (CLAUDE_CONFIG_DIR): it is not opened');
+    throw new SessionError(409, 'config_dir_differs', 'This conversation is kept in the default folder of Claude Code, but its CLI would get another one (CLAUDE_CONFIG_DIR, set as an environment variable of the user or the machine, or where the hub or agent was started): it is not opened');
   }
   return {
     kind: 'program',

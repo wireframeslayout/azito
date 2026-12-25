@@ -56,7 +56,13 @@ export function cliToolsFiles(deps: CliToolsDeps): CliToolsFor {
       if ('without' in remote) return without(remote.without);
       try {
         const { mcpConfig, allowedTools, directHost } = deps.tools.cliGrant(session, remote.at);
-        return { configFile: await remote.write(mcpConfig), allowedTools, env: directHostEnv(host, directHost) };
+        const configFile = await remote.write(mcpConfig);
+        // As for this machine's own: cmd.exe runs a `.cmd` shim and would read such characters of the path again.
+        if (host.platform === 'win32' && !isSafeForCmd(configFile)) {
+          deps.tools.handedBack(session.id);
+          return without(`cmd.exe cannot be given the path ${configFile}`);
+        }
+        return { configFile, allowedTools, env: directHostEnv(host, directHost) };
       } catch (err) {
         deps.tools.handedBack(session.id);
         return without(err instanceof Error ? err.message : String(err));
