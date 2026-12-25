@@ -34,10 +34,12 @@ export function splitCommandLine(platform: NodeJS.Platform, line: string): strin
 
 const CLAUDE_PROGRAM = /(^|[\\/])claude(\.(exe|cmd|bat|js|mjs))?$|@anthropic-ai[\\/]claude-code|[\\/]claude[\\/]versions[\\/]/i;
 
-/** The program, or the script an interpreter runs (what comes before the first option), is Claude Code. */
+/**
+ * Some argument names Claude Code's program or package. Where it stands and what options an interpreter takes are not
+ * read: a wrong match only refuses a start, it never ends anything.
+ */
 export function isClaudeCommand(argv: string[]): boolean {
-  const firstOption = argv.findIndex((arg) => arg.startsWith('-'));
-  return argv.slice(0, firstOption < 0 ? argv.length : firstOption).some((arg) => CLAUDE_PROGRAM.test(arg));
+  return argv.some((arg) => CLAUDE_PROGRAM.test(arg));
 }
 
 /** Opened to create or continue one of these conversations. */

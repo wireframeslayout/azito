@@ -34,12 +34,16 @@ export interface RunnerSpec {
 
 /** Who the runner and its `claude` are, for the hub to see whether they are still there. */
 export interface RunnerProcessRecord {
-  pid: number;
-  startMs: number;
+  pid: number | null;
+  startMs: number | null;
   claudePid: number | null;
   claudeStartMs: number | null;
   /** Windows only: what was seen to descend from claude and may outlive it. */
   descendants?: { pid: number; startMs: number }[];
+  /** Written by the hub at the launch and not yet replaced by the runner: what this start did is not known. */
+  pending?: boolean;
+  /** The runner could not make its last look at what claude left running. */
+  unverified?: boolean;
 }
 
 export type RunnerCommand =

@@ -10,9 +10,10 @@ const STOP_WAIT_MS = 20_000;
 const POLL_MS = 100;
 
 async function describeRunner(runners: RunnerDirectory, id: number): Promise<string | null> {
-  if (!(await runners.isRunning(id))) return null;
+  const running = await runners.whatRuns(id);
+  if (!running) return null;
   const state = await runners.probe(id);
-  if (!state) return `conversation ${id}: its process is running but does not answer`;
+  if (!state) return `conversation ${id}: ${running.reason}`;
   if (!state.busy) return null;
   const tasks = state.work.background.map((task) => task.description).join(', ');
   return tasks ? `conversation ${id} has background work running: ${tasks}` : `conversation ${id} is working`;

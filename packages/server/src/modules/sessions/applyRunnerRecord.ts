@@ -43,6 +43,12 @@ function claudeGone(turns: SqliteTurnRepository, sessionId: number, data: Record
   return given.length > 0 || latest !== null;
 }
 
+function noteMaybeLeft(turns: SqliteTurnRepository, sessionId: number, data: Record<string, unknown>): boolean {
+  const latest = turns.latest(sessionId);
+  if (latest) turns.addNotice(latest.id, { kind: 'processes_maybe_left', pids: (data.pids as unknown[]).map(Number) });
+  return latest !== null;
+}
+
 /** The turn a notice belongs to: the one being worked on, else the latest. */
 function currentTurnId(turns: SqliteTurnRepository, sessionId: number): number | null {
   const turn = turns.unfinished(sessionId).find((t) => t.state === 'running') ?? turns.latest(sessionId);
@@ -78,6 +84,7 @@ function followConversation({ sessions, turns }: RecordStores, sessionId: number
 
 function applyData(stores: RecordStores, sessionId: number, record: OutputRecord): boolean {
   const { turns } = stores;
+  if (record.source === 'runner' && record.data.type === 'processes_maybe_left') return noteMaybeLeft(turns, sessionId, record.data);
   if (record.source === 'runner') return record.data.type === 'claude_exit' && claudeGone(turns, sessionId, record.data);
   if (requestIdOf(record.data)) return recordRefusal(turns, sessionId, record.data);
   return followConversation(stores, sessionId, record.data) || applyEvent(turns, readClaudeEvent(record.data));

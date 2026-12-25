@@ -6,7 +6,7 @@ import { readOutputRecords } from '../../../shared/sessionRunner/outputFile';
 import type { OutputRecord, RunnerProcessRecord, RunnerWork } from '../../../shared/sessionRunner/protocol';
 import { RUNNER_FILES, runnerDir, runnerEndpoint, sessionDir, type RunnerDirRef } from '../../../shared/sessionRunner/sessionFiles';
 import type { ProcessEntry } from '../../../shared/os/processList';
-import { followDescendants } from '../../../shared/sessionRunner/descendants';
+import { hangingFromDead, livingTree, type ProcessId } from '../../../shared/sessionRunner/processTree';
 import { isClaudeCommand, opensConversation, splitCommandLine } from './commandLine';
 import { isLocked } from './isLocked';
 import type { InspectProcesses, ProcessInfo } from './processInspect';
@@ -29,6 +29,13 @@ export interface RunnerDirectoryOptions {
   conversationIds(sessionId: number): string[];
 }
 
+/** Why a conversation cannot be said to have nothing running. */
+export interface Running {
+  reason: string;
+  /** The user may say they have checked it (`confirmStopped`): it is something that cannot be looked into. */
+  confirmable: boolean;
+}
+
 /** What a runner says it is doing. */
 export interface RunnerState {
   busy: boolean;
@@ -38,10 +45,7 @@ export interface RunnerState {
 const IGNORE: RunnerLinkHandlers = { onRecord: () => {}, onPartial: () => {}, onWork: () => {}, onClose: () => {} };
 
 /** A process without a readable command line that may be claude (which is `node` when installed with npm). */
-function mayBeClaude({ name, owner }: ProcessInfo): boolean {
-  if (owner === 'other') return false;
-  return /^claude(\.exe)?$/i.test(name) || (owner === 'mine' && /^node(\.exe)?$/i.test(name));
-}
+const mayBeClaude = ({ name }: ProcessInfo): boolean => /^(claude|node)(\.exe)?$/i.test(name);
 
 /**
  * The runners of this machine as their files and processes show them: for the hub, and for commands run while the hub is
@@ -60,15 +64,17 @@ export class RunnerDirectory {
 
   /**
    * Why this conversation cannot be said to have nothing running, or null when it has not: a runner holds its lock or is
-   * starting, a process a runner recorded is left, a claude of this user has one of its IDs open, or a process that may be
-   * one cannot be looked into.
+   * starting, a process a runner recorded (or one living below it) is left, a claude of this user has one of its IDs open,
+   * or, while a launch is unaccounted for, a process that may be claude cannot be looked into.
    */
-  async whatRuns(sessionId: number): Promise<string | null> {
-    if (this.isHeld(sessionId)) return 'its runner is running';
-    if (this.isStarting(sessionId)) return 'a runner is starting';
+  async whatRuns(sessionId: number): Promise<Running | null> {
+    const running = (reason: string): Running => ({ reason, confirmable: false });
+    if (this.isHeld(sessionId)) return running('its runner is running');
+    if (this.isStarting(sessionId)) return running('a runner is starting');
     const processes = await this.directory.listProcesses();
     const [ours] = this.recorded(sessionId, processes);
-    if (ours !== undefined) return `a process AZITO started for it is still running (pid ${ours})`;
+    if (ours !== undefined) return running(`a process AZITO started for it is still running (pid ${ours})`);
+    this.verify(sessionId, processes);
     return this.othersHaveItOpen(sessionId, processes);
   }
 
@@ -77,14 +83,21 @@ export class RunnerDirectory {
   }
 
   /**
-   * Ends what a runner of this conversation recorded, once that runner is gone. Nothing else is ever ended: a claude that
-   * only has the same conversation open (a user's terminal, say) blocks a start and is left alone.
+   * Ends what a runner of this conversation recorded and what lives below it, once that runner is gone. Nothing else is
+   * ever ended: a claude that only has the same conversation open (a user's terminal, say) blocks a start and is left alone.
    */
   async endOrphans(sessionId: number): Promise<boolean> {
     if (this.isHeld(sessionId)) return false;
     const pids = this.recorded(sessionId, await this.directory.listProcesses());
     for (const pid of pids) this.endTree(pid);
     return pids.length > 0;
+  }
+
+  /** The user's word that nothing is left of the launches that cannot be accounted for. Ends nothing. */
+  async confirmStopped(sessionId: number): Promise<void> {
+    for (const { file, record } of this.records(sessionId)) {
+      if (record.pending || record.unverified) this.write(file, { ...record, pending: false, unverified: false });
+    }
   }
 
   /** What the listening runner says it is doing; null when none answers. */
@@ -114,7 +127,8 @@ export class RunnerDirectory {
   }
 
   hasStarted(ref: RunnerDirRef, instance: number): boolean {
-    return fs.existsSync(path.join(this.dir(ref), RUNNER_FILES.process(instance)));
+    const file = path.join(this.dir(ref), RUNNER_FILES.process(instance));
+    return fs.existsSync(file) && !(JSON.parse(fs.readFileSync(file, 'utf8')) as RunnerProcessRecord).pending;
   }
 
   readOutput(ref: RunnerDirRef, afterSeq: number): OutputRecord[] {
@@ -174,35 +188,57 @@ export class RunnerDirectory {
     });
   }
 
-  /** The processes any runner of this conversation recorded (claude and what descends from it) that are still the same. */
+  private records(sessionId: number): { file: string; record: RunnerProcessRecord }[] {
+    return this.files(sessionId, /^runner-[0-9]+\.json$/)
+      .map((file) => ({ file, record: JSON.parse(fs.readFileSync(file, 'utf8')) as RunnerProcessRecord }));
+  }
+
+  private write(file: string, record: RunnerProcessRecord): void {
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify(record), { mode: 0o600 });
+    fs.renameSync(`${file}.tmp`, file);
+  }
+
+  private identities(record: RunnerProcessRecord): ProcessId[] {
+    const { claudePid, claudeStartMs, descendants = [] } = record;
+    return [...(claudePid !== null && claudeStartMs !== null ? [{ pid: claudePid, startMs: claudeStartMs }] : []), ...descendants];
+  }
+
+  /** What the runners of this conversation recorded that is still the same process, and what lives below it. */
   private recorded(sessionId: number, processes: ProcessEntry[]): number[] {
-    const same = (pid: number, startMs: number): boolean => processes.some((p) => (
-      p.pid === pid && p.startMs !== null && Math.abs(p.startMs - startMs) <= START_TOLERANCE_MS
-    ));
-    const records = this.files(sessionId, /^runner-[0-9]+\.json$/).map((file) => JSON.parse(fs.readFileSync(file, 'utf8')) as RunnerProcessRecord);
-    return records.flatMap(({ claudePid, claudeStartMs, descendants = [] }) => {
-      if (claudePid === null || claudeStartMs === null) return [];
-      const claude = same(claudePid, claudeStartMs) ? [claudePid] : [];
-      // Windows keeps a dead parent's ID on its children: they are looked for from all that was seen, dead or not.
-      if (this.directory.platform !== 'win32') return claude;
-      const known = new Map(descendants.map((d) => [d.pid, d.startMs]));
-      return [...claude, ...followDescendants(processes, claudePid, claudeStartMs, known).map((p) => p.pid)];
-    });
+    const roots = this.records(sessionId).flatMap(({ record }) => this.identities(record));
+    return livingTree(processes, roots, START_TOLERANCE_MS).map((p) => p.pid);
+  }
+
+  /**
+   * The check a runner could not make is made here: the processes were listed and none of what it recorded is left. What
+   * hangs from a dead one is only reported.
+   */
+  private verify(sessionId: number, processes: ProcessEntry[]): void {
+    for (const { file, record } of this.records(sessionId)) {
+      if (!record.unverified) continue;
+      const left = hangingFromDead(processes, this.identities(record), START_TOLERANCE_MS).map((p) => p.pid);
+      if (left.length > 0) console.warn(`[sessions] conversation ${sessionId}: processes that may have been left behind: ${left.join(', ')}`);
+      this.write(file, { ...record, unverified: false });
+    }
   }
 
   /** A claude of this user with one of the conversation's IDs, or a process that may be one and cannot be looked into. */
-  private async othersHaveItOpen(sessionId: number, processes: ProcessEntry[]): Promise<string | null> {
+  private async othersHaveItOpen(sessionId: number, processes: ProcessEntry[]): Promise<Running | null> {
     const ids = new Set(this.directory.conversationIds(sessionId));
-    if (ids.size === 0) return null;
+    // A process with no readable command line matters only while some launch of this conversation is unaccounted for:
+    // otherwise any elevated program would stop every chat.
+    const unaccounted = this.records(sessionId).some(({ record }) => record.pending);
     const candidates = processes.map((p) => ({ pid: p.pid, argv: splitCommandLine(this.directory.platform, p.commandLine) }))
-      .filter(({ argv }) => argv.length === 0 || (isClaudeCommand(argv) && opensConversation(argv, ids)));
+      .filter(({ argv }) => (argv.length === 0 ? unaccounted : isClaudeCommand(argv) && opensConversation(argv, ids)));
     if (candidates.length === 0) return null;
     const infos = await this.directory.inspect(candidates.map((c) => c.pid));
     for (const { pid, argv } of candidates) {
       const info = infos.get(pid);
       if (!info || info.owner === 'other') continue;
-      if (argv.length > 0) return `another claude has this conversation open (pid ${pid}): close it first`;
-      if (mayBeClaude(info)) return `cannot read the command line of process ${pid} (${info.name}): it may have this conversation open`;
+      if (argv.length > 0) return { reason: `another claude has this conversation open (pid ${pid}): close it first`, confirmable: false };
+      if (mayBeClaude(info)) {
+        return { reason: `cannot read the command line of process ${pid} (${info.name}), and an earlier start is unaccounted for: check it, then confirm`, confirmable: true };
+      }
     }
     return null;
   }
@@ -225,7 +261,8 @@ export class RunnerDirectory {
 
   private endTree(pid: number): void {
     if (this.directory.platform === 'win32') {
-      spawn('taskkill', ['/T', '/F', '/PID', String(pid)], { stdio: 'ignore', windowsHide: true }).on('error', () => undefined);
+      // One process at a time (what lives below was listed): `/T` follows parent IDs of processes that are gone.
+      spawn('taskkill', ['/F', '/PID', String(pid)], { stdio: 'ignore', windowsHide: true }).on('error', () => undefined);
       return;
     }
     // A runner starts claude as the leader of its group; a process that is not one is ended by itself.
