@@ -1,3 +1,4 @@
+import type { ActiveLevel } from '../../lib/windowMatch';
 import React, { useCallback } from 'react';
 import { WindowPaneTree, WindowActivityIndicator } from '../ui';
 import { useClickOutside } from '../../hooks/useClickOutside';
@@ -27,9 +28,9 @@ export default function TaskWindowDropdown({
   const ref = useClickOutside<HTMLDivElement>(onClose);
   const { windowIndicator, findFinished } = useAgentActivity();
 
-  const checkActive = (serverName: string, target: string, level: 'window' | 'pane', windowId?: number) =>
+  const checkActive = (serverName: string, target: string, level: ActiveLevel, windowId?: number) =>
     !!activeTarget && activeTarget.serverName === serverName
-    && (level === 'pane' ? activeTarget.target === target
+    && (level !== 'window' ? activeTarget.target === target
       : (activeTarget.windowId != null && windowId != null ? activeTarget.windowId === windowId
         : isSameWindowTarget(activeTarget.target, target)));
 

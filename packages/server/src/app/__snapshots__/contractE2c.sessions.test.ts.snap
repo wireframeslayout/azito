@@ -3,9 +3,9 @@
 exports[`mux session and browser routes > answer as recorded 1`] = `
 [
   "GET /api/servers/local/sessions  -> 200 application/json; charset=utf-8
-[{"name":"s","windowCount":1,"attached":false,"created":1,"windows":[{"index":0,"name":"w","active":true,"activity":2,"panes":[{"index":0,"command":"bash","title":"t","width":80,"height":24,"active":true,"pid":3,"handle":"%1","commandKnown":true}],"ref":"{\\"kind\\":\\"tmux\\",\\"workspace\\":\\"s\\",\\"window\\":\\"w\\"}","windowId":null}],"kind":"tmux"}]",
+[{"name":"s","windowCount":1,"attached":false,"created":1,"windows":[{"index":0,"name":"w","active":true,"activity":2,"panes":[{"index":0,"ordinal":1,"command":"bash","title":"t","width":80,"height":24,"active":true,"pid":3,"handle":"%1","commandKnown":true}],"ref":"{\\"kind\\":\\"tmux\\",\\"workspace\\":\\"s\\",\\"window\\":\\"w\\"}","windowId":null}],"kind":"tmux"}]",
   "GET /api/servers/local/sessions?detail=1  -> 200 application/json; charset=utf-8
-{"sessions":[{"name":"s","windowCount":1,"attached":false,"created":1,"windows":[{"index":0,"name":"w","active":true,"activity":2,"panes":[{"index":0,"command":"bash","title":"t","width":80,"height":24,"active":true,"pid":3,"handle":"%1","commandKnown":true}],"ref":"{\\"kind\\":\\"tmux\\",\\"workspace\\":\\"s\\",\\"window\\":\\"w\\"}","windowId":null}],"kind":"tmux"}],"unavailable":[],"listedKinds":["tmux"]}",
+{"sessions":[{"name":"s","windowCount":1,"attached":false,"created":1,"windows":[{"index":0,"name":"w","active":true,"activity":2,"panes":[{"index":0,"ordinal":1,"command":"bash","title":"t","width":80,"height":24,"active":true,"pid":3,"handle":"%1","commandKnown":true}],"ref":"{\\"kind\\":\\"tmux\\",\\"workspace\\":\\"s\\",\\"window\\":\\"w\\"}","windowId":null}],"kind":"tmux"}],"unavailable":[],"listedKinds":["tmux"]}",
   "GET /api/servers/none/sessions  -> 404 application/json; charset=utf-8
 {"error":"Server not found"}",
   "POST /api/servers/local/sessions {"name":"n","command":"c","windowName":"w"} -> 200 application/json; charset=utf-8
