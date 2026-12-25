@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode, type Ref } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, EmptyState, LoadingState } from '../ui';
 import { Icon } from '../ui/Icon';
@@ -192,6 +192,19 @@ export default function TranscriptLog({ ref, entries, loading, notFound, error, 
     }
   }, [followKey, scrollToBottom]);
 
+  // Kept while the entries are the same: a footer that grows many times a second would otherwise draw hundreds of entries each
+  // time (measured: seconds of blocked main thread while an answer streams).
+  const days = useMemo(() => groupByDay(entries, i18n.language).map((day) => (
+    <div key={day.key}>
+      {day.dateLabel && <DateDivider label={day.dateLabel} />}
+      {day.items.map(({ group, prevTimestamp }) => (
+        <div key={group.entries[0].uuid} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 200px' }}>
+          <EntryComponent group={group} prevTimestamp={prevTimestamp} agentLabel={agentLabel} />
+        </div>
+      ))}
+    </div>
+  )), [entries, i18n.language, EntryComponent, agentLabel]);
+
   return (
     <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
       <div
@@ -226,16 +239,7 @@ export default function TranscriptLog({ ref, entries, loading, notFound, error, 
                 </div>
               )}
             </div>
-            {groupByDay(entries, i18n.language).map((day) => (
-              <div key={day.key}>
-                {day.dateLabel && <DateDivider label={day.dateLabel} />}
-                {day.items.map(({ group, prevTimestamp }) => (
-                  <div key={group.entries[0].uuid} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 200px' }}>
-                    <EntryComponent group={group} prevTimestamp={prevTimestamp} agentLabel={agentLabel} />
-                  </div>
-                ))}
-              </div>
-            ))}
+            {days}
             {footer}
           </div>
         )}
