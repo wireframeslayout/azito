@@ -65,7 +65,7 @@ const toChat = (end = false, conversation: 'terminal' | 'chat' | null = null, se
 );
 const repo = () => new SqliteSessionRepository(hub.db);
 const gate = (mutex = new KeyedMutex()) => new ConversationGate({
-    sessions: repo(), mutex, claudeCommand: ['claude'], cliTools: terminal.cliTools, isRunning: async () => terminal.live().length > 0, defaultConfigDir: path.join(fixture.root, '.claude'), conversationExists: async (s) => fs.existsSync(path.join(fixture.fakeStore, `${s.harnessSessionId}.jsonl`)),
+    sessions: repo(), mutex, claudeCommand: ['claude'], cliTools: terminal.cliTools, revokeCliKeys: (id) => new SqliteSessionKeyRepository(hub.db).revoke(id, 'window_gone', new Date().toISOString(), 0), isRunning: async () => terminal.live().length > 0, defaultConfigDir: path.join(fixture.root, '.claude'), conversationExists: async (s) => fs.existsSync(path.join(fixture.fakeStore, `${s.harnessSessionId}.jsonl`)),
   });
 /** What the hooks record for a window: the conversation its CLI is in. */
 const hook = (windowId: number, conversation: string, configDir = path.join(fixture.root, '.claude')) => (
@@ -404,7 +404,10 @@ describe('the hub\'s tools in the CLI window', () => {
         return tools;
       },
     });
-    cliTools = cliToolsFiles({ tools: tools!, root: path.join(fixture.dataDir, 'sessions'), dbGeneration: 2, guard: createSecretFileGuard(process.platform, process.env) });
+    cliTools = cliToolsFiles({
+      tools: tools!, root: path.join(fixture.dataDir, 'sessions'), dbGeneration: 2, guard: createSecretFileGuard(process.platform, process.env),
+      platform: 'linux', warn: () => {},
+    });
     terminal.cliTools = cliTools;
   });
 
@@ -449,6 +452,51 @@ describe('the hub\'s tools in the CLI window', () => {
     await launch();
     expect(works(keyIn(configFile()))).toBe(true);
     expect(works(key)).toBe(false);
+  });
+
+  it('stops when the window is put to sleep', async () => {
+    const windowId = await open();
+    const key = keyIn(configFile());
+    gate().windowStopped(windowId);
+    expect(works(key)).toBe(false);
+  });
+
+  it('stops when the window is found to be gone from the mux', async () => {
+    await open();
+    const key = keyIn(configFile());
+    terminal.destroy();
+    await until(() => !works(key), 'the key to stop');
+  });
+
+  it('of a window the hub never saw made stops at the next start', async () => {
+    repo().setOwner(session, 'cli', 'g2-chat-none');
+    repo().setSwitching(session, 'cli_opening');
+    cliTools(repo().find(session)!);
+    const key = keyIn(configFile());
+    // While it is being opened the CLI may connect before its window is written down.
+    expect(works(key)).toBe(true);
+    hub.close();
+    hub = await startHarness(fixture, {
+      terminal: (db) => terminal.build(db),
+      tools: (db) => {
+        keys = new SessionKeyService({
+          keys: new SqliteSessionKeyRepository(db), findSession: (id) => new SqliteSessionRepository(db).find(id), serverExists: () => true,
+          holdsRunner: () => true, now: () => new Date(),
+        });
+        return createConversationTools(keys, () => ({ url: 'http://127.0.0.1:1', host: '127.0.0.1' }));
+      },
+    });
+    expect(works(key)).toBe(false);
+  });
+
+  it('is left out, and the CLI opened all the same, when it cannot be prepared', async () => {
+    terminal.cliTools = cliToolsFiles({
+      tools: { cliGrant: () => { throw new Error('no address'); }, handedBack: () => {} }, root: path.join(fixture.dataDir, 'sessions'),
+      dbGeneration: 2, guard: createSecretFileGuard(process.platform, process.env), platform: 'linux', warn: () => {},
+    });
+    await open();
+    expect(terminal.starts()).toHaveLength(1);
+    expect(terminal.starts()[0].argv).not.toContain('--mcp-config');
   });
 
   it('stops with the window', async () => {

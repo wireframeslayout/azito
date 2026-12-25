@@ -8,12 +8,12 @@ import type { CliToolsFiles } from './cliTools';
  * The interactive `claude` that continues a conversation in a terminal, with the settings the chat had. `resume`: the
  * conversation's file exists. `command` is the program that is Claude Code.
  */
-export function buildCliLaunch(session: Session, resume: boolean, command: string[], tools: CliToolsFiles): ProgramLaunch {
+export function buildCliLaunch(session: Session, resume: boolean, command: string[], tools: CliToolsFiles | null): ProgramLaunch {
   const [file, ...leading] = command;
   return {
     kind: 'program',
     file,
-    env: { ...CLAUDE_LAUNCH_ENV, ...(session.configDir ? { CLAUDE_CONFIG_DIR: session.configDir } : {}), ...directHostEnv(tools.directHost) },
+    env: { ...CLAUDE_LAUNCH_ENV, ...(session.configDir ? { CLAUDE_CONFIG_DIR: session.configDir } : {}), ...(tools ? directHostEnv(tools.directHost) : {}) },
     args: [
       ...leading.map(value),
       flag(resume ? '--resume' : '--session-id'),
@@ -24,10 +24,7 @@ export function buildCliLaunch(session: Session, resume: boolean, command: strin
       ...(session.model ? [flag('--model'), value(session.model)] : []),
       ...(session.effort ? [flag('--effort'), flag(session.effort)] : []),
       // Added to the user's own servers. Both options take a list: each is followed by a flag or nothing.
-      flag('--mcp-config'),
-      value(tools.configFile),
-      flag('--allowedTools'),
-      value(tools.allowedTools.join(',')),
+      ...(tools ? [flag('--mcp-config'), value(tools.configFile), flag('--allowedTools'), value(tools.allowedTools.join(','))] : []),
     ],
   };
 }

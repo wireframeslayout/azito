@@ -17,6 +17,7 @@ import type { TranscriptSourceProvider } from '../../transcripts/sources/Transcr
 import { createSessions, type Sessions, type SessionsDeps } from '../createSessions';
 import { KeyedMutex } from '../../../shared/keyedMutex';
 import type { ConversationTools } from '../ConversationTools';
+import type { SecretFileGuard } from '../../../shared/os/secretFileGuard';
 import type { ISessionTerminal } from '../terminal/ISessionTerminal';
 import type { CgroupProbe } from '../host/posixLaunch';
 import type { RunnerTiming } from '../host/LocalRunnerHost';
@@ -79,6 +80,7 @@ export interface HarnessOptions {
   duringStartCheck?: () => void;
   mutex?: KeyedMutex;
   tools?: (db: ReturnType<typeof openDatabase>) => ConversationTools;
+  secretFileGuard?: SecretFileGuard;
   terminal?: (db: ReturnType<typeof openDatabase>) => ISessionTerminal;
   /** What holds runs back (an upgrade not confirmed yet). */
   blocked?: () => BlockedReason | null;
@@ -99,7 +101,7 @@ const NO_TOOLS: ConversationTools = {
 };
 
 const unused = async (): Promise<never> => { throw new Error('This test has no terminal'); };
-const NO_TERMINAL: ISessionTerminal = { open: unused, locate: unused, find: unused, end: unused, close: unused };
+const NO_TERMINAL: ISessionTerminal = { open: unused, locate: unused, exists: unused, find: unused, end: unused, close: unused };
 
 export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabase>, options: HarnessOptions = {}): SessionsDeps {
   // A home of its own, where Claude Code has been run before: nothing here depends on this machine's ~/.claude.
@@ -111,7 +113,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     cgroup: options.cgroup ?? null,
     hostEnv,
     env: process.env,
-    secretFileGuard: createSecretFileGuard(hostEnv.platform, process.env),
+    secretFileGuard: options.secretFileGuard ?? createSecretFileGuard(hostEnv.platform, process.env),
     runnerCommand: runnerCommandOf(options.crashableRunner ?? false),
     claudeCommand: [process.execPath, fixture.fakeClaude],
     mutex: options.mutex ?? new KeyedMutex(),

@@ -85,9 +85,12 @@ export class SessionKeyService implements SessionKeyVerifier {
     return session.owner === 'chat' && session.runnerInstance === instance && this.deps.holdsRunner(session.id);
   }
 
-  /** From the hand-over (the CLI may connect before its window is written down) until the window is gone. */
+  /**
+   * While the window is being made (the CLI may connect before its row is written), then while the window has a row. A
+   * window that was put to sleep or found gone has its keys revoked then.
+   */
   private windowHolds(session: Session): boolean {
-    return session.owner === 'cli' && (session.windowId !== null || !session.cliOpened);
+    return session.owner === 'cli' && (session.opening || session.windowId !== null);
   }
 }
 

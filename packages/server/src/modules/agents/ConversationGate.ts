@@ -30,6 +30,8 @@ export interface IConversationGate {
   assert(target: ResumeTarget): void;
   /** `assert`, then `run`, with no conversation changing hands in between. */
   launching<T>(target: ResumeTarget, run: (held: HeldConversation | null) => Promise<T>): Promise<T>;
+  /** The window was put to sleep or closed: what was given to what ran in it stops. */
+  windowStopped(windowId: number): void;
 }
 
 /** Two writers would fork the conversation. */

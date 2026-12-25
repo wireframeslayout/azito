@@ -44,6 +44,7 @@ export class WindowSleepService {
     }
 
     this.windowRepo.update(winId, { sleeping: true });
+    this.sessionStrategyFactory.conversations.windowStopped(winId);
   }
 
   async sleepTaskWindows(taskId: number): Promise<number[]> {

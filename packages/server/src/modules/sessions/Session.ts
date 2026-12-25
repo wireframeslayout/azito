@@ -28,6 +28,8 @@ export interface Session {
   cliWindow: string | null;
   /** The conversations (`conversationKey`) known to have had a file. */
   seenConversations: string[];
+  /** A CLI window is being made right now (written down, so that a hub that ends meanwhile knows). */
+  opening: boolean;
   /** A CLI was in that window: what it did is not known unless it said so. */
   cliOpened: boolean;
   title: string | null;

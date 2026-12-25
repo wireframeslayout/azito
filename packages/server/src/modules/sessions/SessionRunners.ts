@@ -8,7 +8,7 @@ import type { IRunnerHost } from './host/IRunnerHost';
 import { RunnerUnreachableError, type RunnerLink, type RunnerLinkHandlers, type Welcome } from './host/RunnerLink';
 import { applyRunnerRecord } from './applyRunnerRecord';
 import { buildClaudeArgs, launchSignature } from './claudeArgs';
-import type { ConversationTools } from './ConversationTools';
+import type { ConversationTools, ToolsGrant } from './ConversationTools';
 import { RunnerSlots } from './RunnerSlots';
 import type { SessionRequests } from './requests/SessionRequests';
 import { resumesConversation } from './startMode';
@@ -326,16 +326,27 @@ export class SessionRunners {
     this.deps.requests.forgetLaunches(session.id);
     // Asked again after everything that took time: the gate may have closed meanwhile.
     this.assertNotBlocked();
-    const grant = this.deps.tools.grant(current, instance);
+    // The hub's tools are never why a conversation does not start.
+    const without = (reason: string): void => {
+      this.deps.tools.runnerEnded(session.id, instance);
+      this.deps.warn(`[sessions] conversation ${session.id}: started without the hub's tools: ${reason}`);
+    };
+    let grant: ToolsGrant | null = null;
+    try {
+      grant = this.deps.tools.grant(current, instance);
+    } catch (err) {
+      without(err instanceof Error ? err.message : String(err));
+    }
     try {
       await this.deps.host.launch({
         ref: ref(current),
         instance,
         cwd: current.cwd,
-        args: buildClaudeArgs(current, resume, grant.allowedTools),
+        args: buildClaudeArgs(current, resume, grant?.allowedTools ?? []),
         configDir: current.configDir,
         launchSignature: launchSignature(current),
-        mcp: { config: grant.mcpConfig, env: grant.env, directHost: grant.directHost },
+        mcp: grant && { config: grant.mcpConfig, env: grant.env, directHost: grant.directHost },
+        toolsUnavailable: without,
       });
     } catch (err) {
       this.deps.tools.runnerEnded(session.id, instance);

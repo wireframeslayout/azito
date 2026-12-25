@@ -18,6 +18,8 @@ export interface ConversationGateDeps {
   conversationExists(session: Session): Promise<boolean>;
   /** Whether a `claude` of the conversation is a process (`IRunnerHost.isRunning`: rejects when it cannot be told). */
   isRunning(sessionId: number): Promise<boolean>;
+  /** Ends the hub-tool keys of the conversation's CLI window. */
+  revokeCliKeys(sessionId: number): void;
 }
 
 interface Named {
@@ -41,6 +43,12 @@ export class ConversationGate implements IConversationGate {
 
   assert(target: ResumeTarget): void {
     for (const named of this.named(target)) this.assertHolder(named, target.windowId);
+  }
+
+  windowStopped(windowId: number): void {
+    for (const { session } of this.deps.sessions.held()) {
+      if (session.owner === 'cli' && session.windowId === windowId) this.deps.revokeCliKeys(session.id);
+    }
   }
 
   async launching<T>(target: ResumeTarget, run: (held: HeldConversation | null) => Promise<T>): Promise<T> {

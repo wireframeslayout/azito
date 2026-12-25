@@ -88,6 +88,11 @@ export class SessionTerminal implements ISessionTerminal {
     return windowId;
   }
 
+  async exists(server: ServerConfig, windowId: number): Promise<boolean> {
+    const window = this.deps.windowRepo.findById(windowId);
+    return window !== undefined && window !== null && !window.sleeping && this.driver(server).windowExists(server, refOf(window));
+  }
+
   async find(server: ServerConfig, windowId: number, conversationIds: readonly string[]): Promise<TerminalWindow | null> {
     const window = this.deps.windowRepo.findById(windowId);
     if (!window) return null;

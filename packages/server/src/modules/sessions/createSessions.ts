@@ -164,7 +164,12 @@ export function createSessions(deps: SessionsDeps): Sessions {
       timer = setInterval(() => {
         if (runners.isBlocked) return;
         for (const session of sessions.list({ archived: false })) {
-          if (session.owner === 'cli') deps.tools.cliAlive(session.id, session.generation);
+          if (session.owner === 'cli') {
+            void handoff.watchWindow(session.id).catch((err: unknown) => {
+              deps.warn(`[sessions] conversation ${session.id}: its CLI window could not be looked at: ${err instanceof Error ? err.message : String(err)}`);
+            });
+            continue;
+          }
           // A connected runner needs only the answers held back while the gate was closed.
           const runner = runners.get(session.id);
           if (runner) {
