@@ -14,6 +14,14 @@ import type { SupervisorEntry } from '../modules/supervisors/SupervisorRegistry'
 import type { UpdateProgressResponse, UpdateStatusResponse, VersionEntry } from '../modules/system/SystemUpdateService';
 import type { ExecutionLog } from '../modules/tasks/ExecutionLog';
 import type { Unit } from '../modules/units/Unit';
+import type { Task } from '../modules/tasks/Task';
+import type { Window } from '../modules/windows/Window';
+import type { SessionSummary, SubagentSummary, TranscriptEntry } from '../modules/transcripts/sources/TranscriptSource';
+import type { PaneCandidatesResult } from '../modules/transcripts/TranscriptPaneService';
+import type { PendingQuestionView } from '../modules/transcripts/pendingQuestionView';
+import type { WindowActivityStatusEntry } from '../modules/windows/WindowActivityStatusService';
+import type { LlmProvider } from '../modules/llm/Provider';
+import type { AgentDefinition } from '../modules/agents/AgentProvider';
 import type { AuditLogRow } from '../shared/audit/AuditLogRepository';
 import type { BrowserClientMessage, BrowserServerMessage } from '@azito/contract';
 import type {
@@ -105,5 +113,26 @@ describe('contract types against the domain types', () => {
     expectTypeOf<NotificationEventMessage['type']>().toEqualTypeOf<NotificationEvent['type']>();
     expectTypeOf<KeysByType<NotificationEventMessage>>().toEqualTypeOf<KeysByType<NotificationEvent>>();
     expectTypeOf<NotificationEvent>().toExtend<NotificationEventMessage>();
+  });
+});
+
+describe('contract types against the domain types (tasks, agents)', () => {
+  it('have the same fields', () => {
+    type Detail = Task & { windows: Window[]; paneAlive: boolean | null; unitType: { name: string; phases: { name: string; label: string }[] } | null };
+    expectTypeOf<Keys<RouteResponse<'GET /api/tasks/:id'>>>().toEqualTypeOf<Keys<Detail>>();
+    expectTypeOf<RouteResponse<'GET /api/tasks/:id'>['status']>().toEqualTypeOf<Task['status']>();
+    expectTypeOf<RouteResponse<'GET /api/tasks/:id'>['pendingOperation']>().toEqualTypeOf<Task['pendingOperation']>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/tasks'>>>().toEqualTypeOf<Keys<(Omit<Task, 'planMarkdown' | 'description' | 'summaryJson' | 'changedFiles'> & { windows: Window[] })[]>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/tasks/:id/logs'>>>().toEqualTypeOf<Keys<ExecutionLog[]>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/providers'>>>().toEqualTypeOf<Keys<LlmProvider[]>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/agents'>>>().toEqualTypeOf<Keys<(AgentDefinition & { launchCommand: string | null })[]>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/projects/:id/windows'>>>().toEqualTypeOf<Keys<Window[]>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/windows/activity-status'>>>().toEqualTypeOf<Keys<WindowActivityStatusEntry[]>>();
+    type Read = Extract<RouteResponse<'GET /api/transcripts/:agent/:id'>, { nextOffset: number }>;
+    expectTypeOf<Keys<Read['entries']>>().toEqualTypeOf<Keys<TranscriptEntry[]>>();
+    expectTypeOf<Keys<NonNullable<Read['pendingQuestion']>>>().toEqualTypeOf<Keys<PendingQuestionView>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/transcripts'>['sessions']>>().toEqualTypeOf<Keys<SessionSummary[]>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/transcripts/windows/:windowId/subagents'>['subagents']>>().toEqualTypeOf<Keys<SubagentSummary[]>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/transcripts/:agent/:id/panes'>>>().toEqualTypeOf<Keys<PaneCandidatesResult>>();
   });
 });

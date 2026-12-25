@@ -71,16 +71,16 @@ export function useWindowActions(
   }, [refreshWorkspace, showToast, t]);
 
   // Closes every terminal tab that addressed the deleted window: by windowId, by ref, or by a target in
-  // name form ("sess:win--xxxx") / index form ("sess:3") — every form the window was known under.
+  // name form ("sess:win--xxxx"). The answer of the kill names the window; it has no index.
   const closeDeletedWindowTabs = useCallback((
     serverName: string,
     tmuxTarget: string,
     windowId: number,
-    identity: { sessionName: string; windowIndex: number; windowName: string } | null,
+    identity: { sessionName: string; windowName: string } | null,
   ) => {
     const bases = [tmuxTarget.replace(/\.\d+$/, '')];
     if (identity) {
-      bases.push(`${identity.sessionName}:${identity.windowName}`, `${identity.sessionName}:${identity.windowIndex}`);
+      bases.push(`${identity.sessionName}:${identity.windowName}`);
     }
     const matchesDeletedTarget = (target: string) =>
       bases.some((b) => target === b || target.startsWith(`${b}.`));
@@ -104,9 +104,9 @@ export function useWindowActions(
           // otherwise survive, and pane-index bases vary across servers). The server
           // route also removes matching DB rows; the /windows/:id call below is the
           // fallback cleanup when the tmux window is already gone.
-          let identity: { sessionName: string; windowIndex: number; windowName: string } | null = null;
+          let identity: { sessionName: string; windowName: string } | null = null;
           // Use windowId kill route (5-A) which also removes the tmux window and DB rows.
-          const failure = await failureOf(api<{ ok: boolean; identity?: { sessionName: string; windowIndex: number; windowName: string } | null }>(
+          const failure = await failureOf(api<{ ok: boolean; identity?: { sessionName: string; windowName: string } }>(
             `/windows/${windowId}/kill`, { method: 'DELETE' },
           ).then((res) => {
             identity = res.identity ?? null;

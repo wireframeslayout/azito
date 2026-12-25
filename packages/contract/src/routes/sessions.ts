@@ -34,6 +34,7 @@ const resourceCheck = { resourceCheck: resourceCheckSchema.optional() };
 /** `insufficient_resources` carries the measurement, `mux_kind_unavailable` the kind, `window_exists` the name. */
 const createError = apiErrorSchema.extend({
   kind: muxKindSchema.optional(), reason: z.string().optional(), resources: z.unknown().optional(), windowName: z.string().optional(),
+  sessionId: z.string().optional(), holder: z.string().optional(),
 });
 /** A strict body: `unknown_fields` names them and what is accepted; `invalid_body` carries the issues. */
 const bodyError = apiErrorSchema.extend({
