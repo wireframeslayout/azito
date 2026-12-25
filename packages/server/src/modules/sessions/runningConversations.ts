@@ -10,9 +10,10 @@ const STOP_WAIT_MS = 20_000;
 const POLL_MS = 100;
 
 async function describeRunner(runners: RunnerDirectory, id: number): Promise<string | null> {
-  if (!(await runners.isRunning(id))) return null;
+  const running = await runners.whatRuns(id);
+  if (!running) return null;
   const state = await runners.probe(id);
-  if (!state) return `conversation ${id}: its process is running but does not answer`;
+  if (!state) return `conversation ${id}: ${running.reason}`;
   if (!state.busy) return null;
   const tasks = state.work.background.map((task) => task.description).join(', ');
   return tasks ? `conversation ${id} has background work running: ${tasks}` : `conversation ${id} is working`;
@@ -26,7 +27,7 @@ export function conversationWork(db: SqliteDatabase, runners: RunnerDirectory): 
       const lines = new Map<number, string>();
       const unfinished = db.prepare("SELECT DISTINCT session_id AS id FROM session_turns WHERE state IN ('accepted', 'running')").all() as { id: number }[];
       for (const { id } of unfinished) lines.set(id, `conversation ${id} has a message that has not ended`);
-      for (const id of runners.storedSessionIds()) {
+      for (const id of await runners.storedSessionIds()) {
         const line = await describeRunner(runners, id);
         if (line) lines.set(id, line);
       }
@@ -35,11 +36,14 @@ export function conversationWork(db: SqliteDatabase, runners: RunnerDirectory): 
   };
 }
 
-/** Ends the runners that are left (all idle: the caller has checked). Throws when one stays. */
+/**
+ * Ends the runners that are left. Each is asked to end only if it is idle (the look before may be out of date), and one
+ * that does not end makes this throw: the version is not switched then.
+ */
 export async function stopRunners(runners: RunnerDirectory): Promise<void> {
-  for (const id of runners.storedSessionIds()) {
+  for (const id of await runners.storedSessionIds()) {
     if (!(await runners.isRunning(id))) continue;
-    await runners.stop(id);
+    await runners.stop(id, true);
     const deadline = Date.now() + STOP_WAIT_MS;
     while (await runners.isRunning(id)) {
       if (Date.now() > deadline) throw new Error(`The process of conversation ${id} did not end`);

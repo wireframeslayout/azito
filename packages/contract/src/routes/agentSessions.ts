@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { apiErrorSchema, invalidRequestSchema } from '../common';
-import type { RouteDefinition, WebSocketDefinition } from '../route';
+import type { RouteDefinition } from '../route';
 
 // Headless conversations (chat with an agent that has no terminal). All operator only. The text of a conversation is not
 // here: it is read from the harness's own transcript (`GET /api/transcripts/claude/:harnessSessionId`).
@@ -35,8 +35,8 @@ const sessionSchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   archivedAt: z.string().nullable(),
-  /** `background`: no turn is going on, but background tasks of the agent still run. */
-  activity: z.enum(['idle', 'running', 'background', 'needs_resolution']),
+  /** `waiting`: a question or permission request is for the user. `background`: only background tasks of the agent run. */
+  activity: z.enum(['idle', 'running', 'waiting', 'background', 'needs_resolution']),
   background: z.array(z.object({ id: z.string(), description: z.string() })),
   /** What the running agent process was started with; null when none is known to run. */
   applied: z.object({ model: z.string().nullable(), effort: effort.nullable(), permissionMode }).nullable(),
@@ -53,15 +53,42 @@ const turnSchema = z.object({
   resolution: z.enum(['continued', 'ended']).nullable(),
   usage: z.record(z.string(), z.unknown()).nullable(),
   notices: z.array(z.union([
-    z.object({ kind: z.literal('request_refused'), requestId: z.string(), tool: z.string() }),
     /** From this turn on it is a new conversation (`/clear`). */
     z.object({ kind: z.literal('conversation_reset'), previousSessionId: z.string() }),
     z.object({ kind: z.literal('background_ended'), tasks: z.array(z.string()) }),
+    /** Processes that may have been left running; they are not ended, since nothing says they are the agent's. */
+    z.object({ kind: z.literal('processes_maybe_left'), pids: z.array(z.number()) }),
   ])),
   createdAt: z.string(),
   startedAt: z.string().nullable(),
   endedAt: z.string().nullable(),
 });
+
+export const sessionRequestSchema = z.object({
+  id: z.number(),
+  turnId: z.number().nullable(),
+  kind: z.enum(['question', 'permission']),
+  tool: z.string(),
+  /** A question's `{ questions: [{ question, header, multiSelect, options: [{ label, description, preview? }] }] }`, or the tool's input. Null once closed. */
+  input: z.record(z.string(), z.unknown()).nullable(),
+  /** `answered`: taken, not yet known to be with the agent. */
+  state: z.enum(['open', 'answered', 'delivered', 'expired']),
+  /** Why it expired: `cancelled`, `claude_exited`, `runner_lost`, `delivery_unknown`, `no_hub`, `not_waiting`. */
+  reason: z.string().nullable(),
+  canAllowForSession: z.boolean(),
+  createdAt: z.string(),
+  answeredAt: z.string().nullable(),
+});
+
+/** `answer` (a question: one entry per question, in order), `allow` (a permission request) or `deny` (either). */
+const answerSchema = z.union([
+  z.object({
+    action: z.literal('answer'),
+    answers: z.array(z.object({ selected: z.array(z.string().max(1000)).max(20), text: z.string().max(10_000).optional() })).min(1).max(10),
+  }),
+  z.object({ action: z.literal('allow'), scope: z.enum(['once', 'session']) }),
+  z.object({ action: z.literal('deny'), message: z.string().max(2000).optional() }),
+]);
 
 const sentSchema = z.object({
   turn: turnSchema,
@@ -69,8 +96,11 @@ const sentSchema = z.object({
   resourceCheck: z.object({ skipped: z.object({ reason: z.enum(['agent_outdated', 'unreachable', 'timeout', 'failed']) }) }).optional(),
 });
 
-/** `code` says why; `path` is the folder to trust (`trust_required`). */
-const refusalSchema = apiErrorSchema.extend({ path: z.string().optional() });
+/** One start of the agent process. */
+const launchSchema = z.object({ generation: z.number().int().nonnegative(), instance: z.number().int().nonnegative() });
+
+/** `code` says why; `path` is the folder to trust (`trust_required`), `launches` what to confirm, `reason` why a request expired. */
+const refusalSchema = apiErrorSchema.extend({ path: z.string().optional(), launches: z.array(launchSchema).optional(), reason: z.string().nullable().optional() });
 const resourcesSchema = z.object({ error: z.literal('insufficient_resources'), resources: z.record(z.string(), z.unknown()) });
 
 const errors = {
@@ -120,6 +150,7 @@ export const agentSessionRouteContract = {
       session: sessionSchema,
       /** `text`: the message itself, while it is not answered yet. */
       turns: z.array(turnSchema.extend({ text: z.string().nullable() })),
+      requests: z.array(sessionRequestSchema),
       /** IDs the conversation had before: their text is read like the current one's. */
       conversations: z.array(z.object({ harnessSessionId: z.string(), endedAt: z.string() })),
     }),
@@ -155,6 +186,22 @@ export const agentSessionRouteContract = {
     errors,
     validateInput: true,
   },
+  'POST /api/sessions/:id/requests/:requestId/answer': {
+    summary: 'Answer a question or permission request. The first answer wins (409 `already_answered` for a later one).',
+    params: z.object({ id: numberText, requestId: numberText }),
+    body: answerSchema,
+    response: z.object({ request: sessionRequestSchema }),
+    errors,
+    validateInput: true,
+  },
+  'POST /api/sessions/:id/confirm-stopped': {
+    summary: 'After a start was refused with `unconfirmed_processes`: the user has checked the `launches` it named. Ends nothing.',
+    params,
+    body: z.object({ launches: z.array(launchSchema).min(1).max(100) }),
+    response: z.object({ confirmed: z.literal(true) }),
+    errors,
+    validateInput: true,
+  },
   'POST /api/sessions/:id/background/stop': {
     summary: 'Stop one background task of the agent.',
     params,
@@ -179,12 +226,3 @@ export const agentSessionRouteContract = {
     validateInput: true,
   },
 } satisfies Record<string, RouteDefinition>;
-
-export const agentSessionWebSockets = {
-  session: {
-    summary: "`/ws?mode=session&sessionId=`: the agent's text while it is being written (not stored), one stream event per message.",
-    path: '/ws',
-    query: z.object({ mode: z.literal('session'), sessionId: numberText }),
-    serverMessage: z.object({ type: z.literal('partial'), sessionId: z.number(), event: z.record(z.string(), z.unknown()) }),
-  },
-} satisfies Record<string, WebSocketDefinition>;

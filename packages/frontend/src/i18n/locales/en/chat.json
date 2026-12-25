@@ -78,8 +78,8 @@
   },
   "failed": "The agent could not respond.",
   "notices": {
-    "requestRefused": "A permission request for {{tool}} was refused: it cannot be shown.",
-    "backgroundEnded": "Background work ended: {{tasks}}"
+    "backgroundEnded": "Background work ended: {{tasks}}",
+    "processesMaybeLeft": "Processes may have been left running (pid: {{pids}})"
   },
   "problem": {
     "conversation_conflict": "Stopped: this conversation collided with another one. Start a new chat."
@@ -107,7 +107,8 @@
     "unsupported_server": "Chat runs only on the hub's machine for now.",
     "outcome_unknown": "It is not known whether it arrived. Send again: it will not run twice.",
     "earlier_unknown": "The outcome of the earlier message cannot be checked. Send when connected.",
-    "cannot_keep": "This browser cannot save it, so it is not sent."
+    "cannot_keep": "This browser cannot save it, so it is not sent.",
+    "unconfirmed_processes": "It could not be checked that no process of an earlier start is left."
   },
   "firstMessage": "First message",
   "firstMessagePlaceholder": "You can also start without one",
@@ -137,5 +138,10 @@
       "not_waiting": "No longer waiting for an answer",
       "other": "Expired"
     }
+  },
+  "confirmStopped": {
+    "title": "Have you checked nothing is left?",
+    "message": "Check on the machine that no claude of this chat is running. Confirming ends nothing.",
+    "confirm": "I have checked"
   }
 }

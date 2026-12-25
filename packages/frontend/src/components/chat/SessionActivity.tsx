@@ -33,8 +33,7 @@ export default function SessionActivity({ detail, entries, stream, controls, onS
   return (
     <div className="chat-activity">
       {text && <div className="chat-streaming"><MarkdownRenderer content={text} /></div>}
-      {/* Absent until the hub's questions API is in. */}
-      <RequestCards sessionId={session.id} requests={detail.requests ?? []} onSettled={onSettled} />
+      <RequestCards sessionId={session.id} requests={detail.requests} onSettled={onSettled} />
       {going && (
         <div className="chat-running">
           <Spinner size={14} />
@@ -85,7 +84,9 @@ export default function SessionActivity({ detail, entries, stream, controls, onS
         if (notice.kind === 'conversation_reset') return null;
         return (
           <Notice key={index} tone="info">
-            {notice.kind === 'request_refused' ? t('notices.requestRefused', { tool: notice.tool }) : t('notices.backgroundEnded', { tasks: notice.tasks.join(', ') })}
+            {notice.kind === 'processes_maybe_left'
+              ? t('notices.processesMaybeLeft', { pids: notice.pids.join(', ') })
+              : t('notices.backgroundEnded', { tasks: notice.tasks.join(', ') })}
           </Notice>
         );
       })}

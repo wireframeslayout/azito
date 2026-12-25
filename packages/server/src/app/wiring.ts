@@ -42,6 +42,7 @@ import { createSessions, RECONCILE_INTERVAL_MS, type Sessions } from '../modules
 import { SqliteSessionRepository } from '../modules/sessions/SqliteSessionRepository';
 import { runnerCommand } from '../modules/sessions/host/runnerEntry';
 import { DEFAULT_RUNNER_TIMING } from '../modules/sessions/host/LocalRunnerHost';
+import { systemdProbe } from '../modules/sessions/host/posixLaunch';
 import { MAX_RUNNERS } from '../modules/sessions/SessionRunners';
 import { readMisaoBundle } from '../modules/system/misao/MisaoBundle';
 import { HUB_SERVICE, runCommand } from '../modules/system/serviceManager';
@@ -887,6 +888,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     secretFileGuard,
     runnerCommand: runnerCommand(getReleaseInfo() ? getBundleRoot() : null),
     claudeCommand: ['claude'],
+    cgroup: hostEnv.platform === 'linux' ? systemdProbe(process.getuid!(), process.env) : null,
     timing: DEFAULT_RUNNER_TIMING,
     reconcileIntervalMs: RECONCILE_INTERVAL_MS,
     maxRunners: MAX_RUNNERS,
@@ -900,6 +902,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     transcriptSourceProvider: appServices.transcriptSourceProvider,
     taskBelongsTo: (taskId, projectId) => repos.taskRepo.findById(taskId)?.projectId === projectId,
     notify: (sessionId) => infra.notificationBus.emit({ type: 'agent-session:updated', payload: { sessionId } }),
+    waiting: (event) => infra.notificationBus.emit({ type: 'agent-session:waiting', payload: event }),
     warn: (message) => console.warn(message),
   });
   const paneHandleResolver = new PaneHandleResolver(infra.muxDriverRegistry, repos.windowRepo, repos.serverRepo);

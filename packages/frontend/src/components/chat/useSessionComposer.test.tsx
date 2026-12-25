@@ -9,6 +9,8 @@ vi.mock('react-i18next', async (importOriginal) => {
   return { ...await importOriginal<typeof import('react-i18next')>(), useTranslation: () => ({ t }) };
 });
 vi.mock('../../hooks/useServerPath', () => ({ useServerPath: () => null }));
+const { confirm } = vi.hoisted(() => ({ confirm: vi.fn() }));
+vi.mock('../../hooks/useConfirm', () => ({ useConfirm: () => confirm }));
 
 const detail = (turns: { commandId: string }[] = []) => ({ session: { id: 7, serverName: 'local', cwd: '/p' }, turns, conversations: [] }) as unknown as SessionDetail;
 let posted: { id: string; text: string }[];
@@ -73,4 +75,22 @@ describe('a message whose outcome is not known', () => {
     await send(open(), 'deploy');
     expect(localStorage.getItem('azito:chat-pending:7')).toBeNull();
   });
+});
+
+it('asks whether the earlier processes are gone, confirms the named starts and sends the same message', async () => {
+  const launches = [{ generation: 2, instance: 1 }];
+  const calls: { url: string; body: unknown }[] = [];
+  let confirmed = false;
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
+    calls.push({ url, body: JSON.parse(options.body as string) });
+    if (url.endsWith('/confirm-stopped')) { confirmed = true; return new Response('{"confirmed":true}', { status: 200 }); }
+    return confirmed
+      ? new Response('{"turn":{}}', { status: 202 })
+      : new Response(JSON.stringify({ error: 'x', code: 'unconfirmed_processes', launches }), { status: 409 });
+  }));
+  confirm.mockResolvedValue(true);
+  expect(await send(open(), 'go')).toBeNull();
+  expect(calls.map((c) => c.url)).toEqual(['/api/sessions/7/turns', '/api/sessions/7/confirm-stopped', '/api/sessions/7/turns']);
+  expect(calls[1].body).toEqual({ launches });
+  expect(calls[2].body).toEqual(calls[0].body);
 });

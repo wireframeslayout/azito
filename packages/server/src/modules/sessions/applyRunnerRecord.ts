@@ -1,5 +1,6 @@
 import { readClaudeEvent, requestIdOf, type ClaudeEvent } from '../../shared/sessionRunner/records';
 import type { OutputRecord } from '../../shared/sessionRunner/protocol';
+import type { SessionRequests } from './requests/SessionRequests';
 import type { Session } from './Session';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import type { SqliteTurnRepository } from './SqliteTurnRepository';
@@ -14,6 +15,7 @@ export interface Applied {
 export interface RecordStores {
   sessions: SqliteSessionRepository;
   turns: SqliteTurnRepository;
+  requests: SessionRequests;
 }
 
 function applyEvent(turns: SqliteTurnRepository, event: ClaudeEvent): boolean {
@@ -43,18 +45,16 @@ function claudeGone(turns: SqliteTurnRepository, sessionId: number, data: Record
   return given.length > 0 || latest !== null;
 }
 
+function noteMaybeLeft(turns: SqliteTurnRepository, sessionId: number, data: Record<string, unknown>): boolean {
+  const latest = turns.latest(sessionId);
+  if (latest) turns.addNotice(latest.id, { kind: 'processes_maybe_left', pids: (data.pids as unknown[]).map(Number) });
+  return latest !== null;
+}
+
 /** The turn a notice belongs to: the one being worked on, else the latest. */
 function currentTurnId(turns: SqliteTurnRepository, sessionId: number): number | null {
   const turn = turns.unfinished(sessionId).find((t) => t.state === 'running') ?? turns.latest(sessionId);
   return turn?.id ?? null;
-}
-
-function recordRefusal(turns: SqliteTurnRepository, sessionId: number, data: Record<string, unknown>): boolean {
-  const turnId = currentTurnId(turns, sessionId);
-  if (turnId === null) return false;
-  const tool = (data.request as { tool_name?: unknown } | undefined)?.tool_name;
-  turns.addNotice(turnId, { kind: 'request_refused', requestId: String(data.request_id), tool: typeof tool === 'string' ? tool : 'unknown' });
-  return true;
 }
 
 /**
@@ -76,11 +76,27 @@ function followConversation({ sessions, turns }: RecordStores, sessionId: number
   return true;
 }
 
+/** What the runner itself saw: claude ending, and what became of a request. */
+function applyRunnerData({ turns, requests }: RecordStores, sessionId: number, data: Record<string, unknown>): boolean {
+  if (data.type === 'request_answered') return requests.delivered(sessionId, String(data.request_id));
+  if (data.type === 'request_gone') return requests.expire(sessionId, String(data.request_id), String(data.reason));
+  if (data.type !== 'claude_exit') return false;
+  const expired = requests.expireAll(sessionId, 'claude_exited');
+  return claudeGone(turns, sessionId, data) || expired;
+}
+
 function applyData(stores: RecordStores, sessionId: number, record: OutputRecord): boolean {
-  const { turns } = stores;
-  if (record.source === 'runner') return record.data.type === 'claude_exit' && claudeGone(turns, sessionId, record.data);
-  if (requestIdOf(record.data)) return recordRefusal(turns, sessionId, record.data);
-  return followConversation(stores, sessionId, record.data) || applyEvent(turns, readClaudeEvent(record.data));
+  const { sessions, turns, requests } = stores;
+  const { data } = record;
+  if (record.source === 'runner' && data.type === 'processes_maybe_left') return noteMaybeLeft(turns, sessionId, data);
+  if (record.source === 'runner') return applyRunnerData(stores, sessionId, data);
+  // Claude gave the request up (the turn was stopped).
+  if (data.type === 'control_cancel_request') return requests.expire(sessionId, String(data.request_id), 'cancelled');
+  if (requestIdOf(data)) {
+    const { generation, runnerInstance } = sessions.find(sessionId)!;
+    return requests.receive({ sessionId, generation, runnerInstance, turnId: currentTurnId(turns, sessionId) }, data);
+  }
+  return followConversation(stores, sessionId, data) || applyEvent(turns, readClaudeEvent(data));
 }
 
 /** Applies one record and the position read, in one transaction. */

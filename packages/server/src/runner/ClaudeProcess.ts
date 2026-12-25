@@ -92,7 +92,8 @@ export class ClaudeProcess {
     const pid = this.child.pid;
     if (!this.alive || pid === undefined) return;
     if (process.platform === 'win32') {
-      spawn('taskkill', ['/T', '/F', '/PID', String(pid)], { stdio: 'ignore', windowsHide: true }).on('error', () => this.child.kill());
+      // Not `/T`: it follows parent IDs of processes that are gone. What claude leaves is ended by the tracker.
+      spawn('taskkill', ['/F', '/PID', String(pid)], { stdio: 'ignore', windowsHide: true }).on('error', () => this.child.kill());
       return;
     }
     this.killGroup();

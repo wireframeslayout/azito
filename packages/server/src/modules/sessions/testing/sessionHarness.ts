@@ -15,7 +15,9 @@ import { WorktreeServiceFactory } from '../../git/WorktreeServiceFactory';
 import type { ResourceGuard } from '../../servers/resources/ResourceGuard';
 import type { TranscriptSourceProvider } from '../../transcripts/sources/TranscriptSourceProvider';
 import { createSessions, type Sessions, type SessionsDeps } from '../createSessions';
+import type { CgroupProbe } from '../host/posixLaunch';
 import type { RunnerTiming } from '../host/LocalRunnerHost';
+import type { SessionWaiting } from '../SessionEvents';
 import type { BlockedReason } from '../../system/generation/ConfirmationGate';
 
 const SRC = path.resolve(__dirname, '../../..');
@@ -66,6 +68,12 @@ export interface HarnessOptions {
   maxRunners?: number;
   /** False: the hub has started and has not picked anything up yet. */
   recover?: boolean;
+  /** Told of each request that starts waiting for the user. */
+  waiting?: (event: SessionWaiting) => void;
+  /** The hub as a systemd service; not set: not in one (the tests never depend on where they run). */
+  cgroup?: CgroupProbe;
+  /** Runs while a start is checking the machine's resources. */
+  duringStartCheck?: () => void;
   /** What holds runs back (an upgrade not confirmed yet). */
   blocked?: () => BlockedReason | null;
 }
@@ -80,6 +88,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
   return {
     db,
     dataDir: fixture.dataDir,
+    cgroup: options.cgroup ?? null,
     hostEnv,
     env: process.env,
     secretFileGuard: createSecretFileGuard(hostEnv.platform, process.env),
@@ -94,12 +103,13 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     projectServerRepo: new SqliteProjectServerRepository(db),
     transportFactory: new TransportFactory('http://localhost:0', hostEnv, TaskTempFiles.fromHostEnv(hostEnv), null as never),
     worktreeServiceFactory: new WorktreeServiceFactory(),
-    resourceGuard: { check: async () => ({ ok: true, skipped: null }) } as unknown as ResourceGuard,
+    resourceGuard: { check: async () => { options.duringStartCheck?.(); return { ok: true, skipped: null }; } } as unknown as ResourceGuard,
     transcriptSourceProvider: {
       forServer: () => [{ agentType: 'claude', sessionExists: async (id: string) => fs.existsSync(path.join(fixture.fakeStore, `${id}.jsonl`)) }],
     } as unknown as TranscriptSourceProvider,
     taskBelongsTo: () => false,
     notify: () => {},
+    waiting: options.waiting ?? (() => {}),
     warn: () => {},
   };
 }

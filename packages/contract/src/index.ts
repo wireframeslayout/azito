@@ -22,7 +22,7 @@ import { healthRouteContract } from './routes/health';
 import { mediaRouteContract } from './routes/media';
 import { notificationRouteContract } from './routes/notifications';
 import { phasePromptRouteContract } from './routes/phasePrompts';
-import { agentSessionRouteContract, agentSessionWebSockets } from './routes/agentSessions';
+import { agentSessionRouteContract } from './routes/agentSessions';
 import { sessionBrowseRouteContract } from './routes/sessionBrowse';
 import { browserRouteContract } from './routes/browser';
 import { serverOpsRouteContract } from './routes/serverOps';
@@ -79,10 +79,11 @@ export const contract = {
   ...browserRouteContract,
   ...serverOpsRouteContract,
   ...serverRouteContract,
+  ...agentSessionRouteContract,
   ...sessionRouteContract,
   ...wikiRouteContract,
   ...windowAttachmentRouteContract,
 } satisfies Record<string, RouteDefinition>;
 
 /** Every `/ws` mode a client uses (`/ws/supervisor` and the agent's misao relay are not written). */
-export const webSockets = { events: eventsWebSocket, ...hubWebSockets, ...agentSessionWebSockets } satisfies Record<string, WebSocketDefinition>;
+export const webSockets = { events: eventsWebSocket, ...hubWebSockets } satisfies Record<string, WebSocketDefinition>;

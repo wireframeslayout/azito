@@ -15,6 +15,7 @@ import { SqliteServerRepository } from '../modules/servers/SqliteServerRepositor
 import { SqliteWindowRepository } from '../modules/windows/SqliteWindowRepository';
 import { agentProcessSource, databaseSources, findActiveWork, type ActiveWorkSource } from '../modules/system/generation/activeWork';
 import { agentWindowsOf } from '../modules/system/generation/agentWindows';
+import { processInspector } from '../modules/sessions/host/processInspect';
 import { RunnerDirectory } from '../modules/sessions/host/RunnerDirectory';
 import { conversationWork, stopRunners } from '../modules/sessions/runningConversations';
 import { SqliteSessionRepository } from '../modules/sessions/SqliteSessionRepository';
@@ -49,6 +50,7 @@ function runnersOf(paths: DataPaths, host: HostEnv, db: Database.Database): Runn
     uid: process.getuid?.() ?? 0,
     listProcesses: () => listProcessesWith(host.platform, (spec) => runCommandSpec(spec, runHostOf(host))),
     conversationIds: (id) => sessions.conversationIds(id),
+    inspect: processInspector(host.platform, process.getuid?.() ?? 0, (spec) => runCommandSpec(spec, runHostOf(host))),
   });
 }
 

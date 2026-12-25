@@ -1,7 +1,4 @@
-import fs from 'fs';
 import path from 'path';
-import { execFile } from 'child_process';
-import { promisify } from 'util';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import type { SqliteDatabase } from '../../shared/db/Database';
 import type { HostEnv } from '../../shared/os/hostEnv';
@@ -19,12 +16,14 @@ import type { BlockedReason } from '../system/generation/ConfirmationGate';
 import type { ActiveWorkSource } from '../system/generation/activeWork';
 import { conversationWork, stopRunners } from './runningConversations';
 import { readWindowsUserId } from '../system/windowsHubService';
+import { processInspector } from './host/processInspect';
 import { LocalRunnerHost, type LocalRunnerHostOptions, type RunnerTiming } from './host/LocalRunnerHost';
 import type { CgroupProbe } from './host/posixLaunch';
 import type { WindowsTaskEnv } from './host/windowsLaunch';
-import { refuseRequest } from './refuseRequest';
+import { SessionRequests } from './requests/SessionRequests';
+import { SqliteRequestRepository } from './requests/SqliteRequestRepository';
 import { SessionDelivery } from './SessionDelivery';
-import { SessionEvents } from './SessionEvents';
+import { SessionEvents, type SessionWaiting } from './SessionEvents';
 import { SessionRunners } from './SessionRunners';
 import { SessionService } from './SessionService';
 import { SqliteSessionRepository } from './SqliteSessionRepository';
@@ -43,6 +42,8 @@ export interface SessionsDeps {
   /** The command that starts a runner, and the program that is Claude Code. */
   runnerCommand: string[];
   claudeCommand: string[];
+  /** How to tell whether a restart of the hub would take a runner with it (systemd); null where it cannot. */
+  cgroup: CgroupProbe | null;
   timing: RunnerTiming;
   reconcileIntervalMs: number;
   /** How many conversations may have a process at once. */
@@ -58,12 +59,15 @@ export interface SessionsDeps {
   transcriptSourceProvider: TranscriptSourceProvider;
   taskBelongsTo(taskId: number, projectId: number): boolean;
   notify(sessionId: number): void;
+  /** A question or permission request started waiting for the user (a push notification goes out). */
+  waiting(event: SessionWaiting): void;
   warn(message: string): void;
 }
 
 export interface Sessions {
   service: SessionService;
   events: SessionEvents;
+  requests: SessionRequests;
   /** Picks up the conversations after a start of the hub, and keeps looking at the unfinished ones. */
   recover(): Promise<void>;
   stop(): void;
@@ -77,52 +81,74 @@ export function createSessions(deps: SessionsDeps): Sessions {
   const turns = new SqliteTurnRepository(deps.db);
   const host = new LocalRunnerHost(hostOptions(deps, (id) => sessions.conversationIds(id)));
   const locations = new StartLocationPolicy(deps);
+  const requests = new SessionRequests(new SqliteRequestRepository(deps.db));
   const events = new SessionEvents(deps.notify);
+  const changed = (id: number): void => {
+    const session = sessions.find(id);
+    if (session) {
+      const { projectId, serverName, title } = session;
+      for (const { kind } of requests.takeUnannounced(id)) deps.waiting({ sessionId: id, projectId, serverName, title, kind });
+    }
+    events.changed(id);
+  };
   const runners = new SessionRunners({
-    host, sessions, turns, locations, resourceGuard: deps.resourceGuard, answerRequest: refuseRequest, maxRunners: deps.maxRunners, warn: deps.warn, blocked: deps.blocked,
+    host, sessions, turns, locations, resourceGuard: deps.resourceGuard, requests, maxRunners: deps.maxRunners, warn: deps.warn, blocked: deps.blocked,
     conversationExists: async (server, session) => {
+      // Claude Code has not been run there yet: it has no conversations, and makes its folder when it starts.
+      const files = deps.transportFactory.getTransport(server).files();
+      if ((await files.stat(session.configDir ?? path.join(deps.hostEnv.homeDir, '.claude'))) === null) return false;
       const source = deps.transcriptSourceProvider.forServer(server, session.configDir)?.find((s) => s.agentType === 'claude');
       if (!source?.sessionExists) throw new Error(`The conversation files of ${server.name} cannot be read`);
       return source.sessionExists(session.harnessSessionId);
     },
   });
-  const delivery = new SessionDelivery({ host, runners, sessions, turns, mutex: new KeyedMutex(), changed: (id) => events.changed(id), warn: deps.warn });
+  const delivery = new SessionDelivery({ host, runners, sessions, turns, requests, mutex: new KeyedMutex(), changed, warn: deps.warn });
   const service = new SessionService({
-    sessions, turns, runners, delivery, host, locations, configDir: deps.configDir, taskBelongsTo: deps.taskBelongsTo, changed: (id) => events.changed(id),
+    sessions, turns, requests, runners, delivery, host, locations, configDir: deps.configDir, taskBelongsTo: deps.taskBelongsTo, changed,
   });
   const reconcile = (id: number): Promise<void> => delivery.reconcile(id).catch((err: unknown) => {
     deps.warn(`[sessions] conversation ${id} could not be picked up: ${err instanceof Error ? err.message : String(err)}`);
   });
   runners.listen({
-    changed: (id) => events.changed(id),
+    changed,
     partial: (id, data) => events.partial(id, data),
     lost: (id) => void reconcile(id),
     ifFree: (id, work) => delivery.ifFree(id, work),
   });
   let timer: ReturnType<typeof setInterval> | null = null;
+  let stopped = false;
   return {
     service,
     events,
+    requests,
     recover: async () => {
       // Files of conversations that are gone (removed with their project) or archived.
-      for (const id of host.storedSessionIds()) {
+      for (const id of await host.storedSessionIds()) {
         const session = sessions.find(id);
         if (session && !session.archivedAt) continue;
-        // Never while a process is still there: it is looked at again at the next start.
-        await host.stop(id);
-        if (await runners.waitUntilGone(id)) host.remove(id);
+        // Never while a process is still there, or while that cannot be told: looked at again at the next start.
+        try {
+          await host.stop(id);
+          if (await runners.waitUntilGone(id)) await host.remove(id);
+        } catch (err) {
+          deps.warn(`[sessions] conversation ${id}: its files are kept, its process could not be checked: ${err instanceof Error ? err.message : String(err)}`);
+        }
       }
       const open = sessions.list({ archived: false });
       for (const session of open) await reconcile(session.id);
+      // The hub may be going down already (recovering waits on the hosts).
+      if (stopped || timer) return;
       timer = setInterval(() => {
         if (runners.isBlocked) return;
         for (const session of sessions.list({ archived: false })) {
-          if (!runners.get(session.id) && turns.unfinished(session.id).length > 0) void reconcile(session.id);
+          if (runners.get(session.id)) continue;
+          if (turns.unfinished(session.id).length > 0 || requests.hasWaiting(session.id)) void reconcile(session.id);
         }
       }, deps.reconcileIntervalMs);
       timer.unref();
     },
     stop: () => {
+      stopped = true;
       if (timer) clearInterval(timer);
       runners.close();
     },
@@ -138,6 +164,7 @@ function hostOptions(deps: SessionsDeps, conversationIds: (sessionId: number) =>
     root: path.join(deps.dataDir, 'sessions'),
     dbGeneration: CURRENT_GENERATION,
     conversationIds,
+    inspect: processInspector(hostEnv.platform, process.getuid?.() ?? 0, (spec) => runCommandSpec(spec, runHostOf(hostEnv))),
     platform: hostEnv.platform,
     uid: process.getuid?.() ?? 0,
     env: deps.env,
@@ -149,19 +176,8 @@ function hostOptions(deps: SessionsDeps, conversationIds: (sessionId: number) =>
       return deps.transportFactory.getTransport(local).listProcesses();
     },
     timing: deps.timing,
-    ...(hostEnv.platform === 'linux' ? { cgroup: cgroupProbe() } : {}),
+    ...(deps.cgroup ? { cgroup: deps.cgroup } : {}),
     ...(hostEnv.platform === 'win32' ? { windows: windowsTaskEnv(hostEnv) } : {}),
-  };
-}
-
-function cgroupProbe(): CgroupProbe {
-  return {
-    cgroup: fs.readFileSync('/proc/self/cgroup', 'utf8'),
-    killMode: async (unit, userManager) => {
-      const args = [...(userManager ? ['--user'] : []), 'show', '-p', 'KillMode', '--value', unit];
-      const { stdout } = await promisify(execFile)('systemctl', args, { timeout: 10_000 });
-      return stdout.trim();
-    },
   };
 }
 

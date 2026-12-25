@@ -78,8 +78,8 @@
   },
   "failed": "応答できませんでした。",
   "notices": {
-    "requestRefused": "{{tool}} の許可の確認は表示できないため断りました。",
-    "backgroundEnded": "裏の作業が終了しました: {{tasks}}"
+    "backgroundEnded": "裏の作業が終了しました: {{tasks}}",
+    "processesMaybeLeft": "プロセスが残っている可能性があります（pid: {{pids}}）"
   },
   "problem": {
     "conversation_conflict": "会話が別の会話と重なったため停止しました。新しいチャットを始めてください。"
@@ -107,7 +107,8 @@
     "unsupported_server": "チャットは、いまはハブのマシンだけで使えます。",
     "outcome_unknown": "送れたか分かりません。もう一度送ると、二重にならずに確かめます。",
     "earlier_unknown": "前の発言の結果を確認できません。つながってから送ってください。",
-    "cannot_keep": "このブラウザーに保存できないため送れません。"
+    "cannot_keep": "このブラウザーに保存できないため送れません。",
+    "unconfirmed_processes": "前の起動のプロセスが残っていないか確認できません。"
   },
   "firstMessage": "最初の発言",
   "firstMessagePlaceholder": "空のまま始めることもできます",
@@ -137,5 +138,10 @@
       "not_waiting": "もう回答を待っていません",
       "other": "期限切れです"
     }
+  },
+  "confirmStopped": {
+    "title": "残っていないことを確認しましたか",
+    "message": "このマシンで、この会話の claude が動いていないことを確かめてください。確認しても何も止めません。",
+    "confirm": "確認した"
   }
 }

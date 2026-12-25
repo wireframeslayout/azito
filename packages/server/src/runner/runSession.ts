@@ -49,21 +49,33 @@ function listen(server: net.Server, endpoint: string): Promise<void> {
  */
 export async function runSession(specFile: string, steps: RunnerSteps = {}): Promise<void> {
   const spec = readSpec(specFile);
-  fs.rmSync(specFile); // it holds the environment: not left on disk
   const dir = path.dirname(specFile);
   const key = fs.readFileSync(path.join(dir, RUNNER_FILES.key), 'utf8').trim();
-  const lock = await holdConversationLock(path.join(dir, '..', RUNNER_FILES.lock), LOCK_WAIT_MS);
+  // The spec holds the environment, so it does not stay on disk. It goes only once the lock is held (or given up):
+  // until then it is what tells the hub that a runner is starting.
+  // Every way out writes what this start did; a launch without that is one the hub cannot account for.
+  const startedNothing = (): void => { writeProcessRecord(dir, spec.instance, null); };
+  const lock = await holdConversationLock(path.join(dir, '..', RUNNER_FILES.lock), LOCK_WAIT_MS)
+    .catch((err: unknown) => {
+      startedNothing();
+      throw err;
+    })
+    .finally(() => fs.rmSync(specFile, { force: true }));
   const isCurrent = (): boolean => fs.readFileSync(path.join(dir, RUNNER_FILES.instance), 'utf8').trim() === String(spec.instance);
-  if (!isCurrent()) return; // a later start replaced this one before it began
+  if (!isCurrent()) return startedNothing(); // a later start replaced this one before it began
   const output = new OutputLog(path.join(dir, RUNNER_FILES.output), spec.maxOutputBytes);
   const conversation = new Conversation(new CommandLedger(path.join(dir, RUNNER_FILES.ledger)), output, steps);
   let finished = (): void => {};
   const done = new Promise<void>((resolve) => { finished = resolve; });
   let claude: ClaudeProcess | null = null;
-  const stop = (): void => { if (claude?.alive) claude.end(); else finished(); };
+  let descendants: DescendantTracker | null = null;
+  // What lives below claude is looked at once more while claude is still there to be followed from.
+  const stop = (): void => {
+    if (!claude?.alive) return finished();
+    void (descendants?.look() ?? Promise.resolve()).catch(() => undefined).then(() => claude!.end());
+  };
   const shutdown = (ifIdle: boolean): void => { if (!ifIdle || !conversation.busy) stop(); };
   const hubs = new HubConnections({ spec, key, conversation, output, isCurrent, shutdown, beforeReceipt: steps.beforeReceipt });
-  let descendants: DescendantTracker | null = null;
   const server = net.createServer((socket) => hubs.accept(socket));
   await listen(server, spec.endpoint);
   claude = new ClaudeProcess(spec.command, spec.args, spec.cwd, { ...spec.env, [HEADLESS_SESSION_ENV]: '1' }, {
@@ -71,15 +83,19 @@ export async function runSession(specFile: string, steps: RunnerSteps = {}): Pro
     onExit: (exit) => {
       conversation.onExit(exit);
       // What claude left running is ended before the runner goes (and lets go of the lock).
-      void (descendants?.finish() ?? Promise.resolve()).catch(() => undefined).then(finished);
+      void (descendants?.finish() ?? Promise.resolve()).then(finished);
     },
   });
   // A runner that ends here leaves no record: the hub then finds claude by its conversation ID in the process list.
   steps.spawned?.();
   conversation.attach(claude);
-  const record = writeProcessRecord(dir, spec.instance, claude);
+  const update = writeProcessRecord(dir, spec.instance, claude);
   if (process.platform === 'win32' && claude.pid !== null) {
-    descendants = new DescendantTracker(claude.pid, claude.startedAt, windowsDescendantDeps(spec.env.SystemRoot, record));
+    descendants = new DescendantTracker(claude.pid, windowsDescendantDeps(spec.env.SystemRoot, {
+      record: (seen) => update({ descendants: seen }),
+      maybeLeft: (pids) => conversation.note({ type: 'processes_maybe_left', pids }),
+      unverified: () => update({ unverified: true }),
+    }));
     descendants.start();
   }
   const timer = setInterval(() => tick(spec, conversation, hubs, stop), Math.max(MIN_TICK_MS, Math.min(MAX_TICK_MS, spec.idleMs / 4)));
@@ -102,21 +118,22 @@ function tick(spec: RunnerSpec, conversation: Conversation, hubs: HubConnections
   else if (!conversation.busy && now - conversation.lastActivity >= spec.idleMs) stop();
 }
 
-/** Writes who the runner and claude are, and returns how to add what descends from claude later. */
-function writeProcessRecord(dir: string, instance: number, claude: ClaudeProcess): (descendants: RunnerProcessRecord['descendants']) => void {
-  const record: RunnerProcessRecord = {
+/** Writes who the runner and claude are (null: none was started), and returns how to add to it later. */
+function writeProcessRecord(dir: string, instance: number, claude: ClaudeProcess | null): (more: Partial<RunnerProcessRecord>) => void {
+  let record: RunnerProcessRecord = {
     pid: process.pid,
     startMs: Math.round(Date.now() - process.uptime() * 1000),
-    claudePid: claude.pid,
-    claudeStartMs: claude.startedAt,
+    claudePid: claude?.pid ?? null,
+    claudeStartMs: claude?.startedAt ?? null,
   };
   const file = path.join(dir, RUNNER_FILES.process(instance));
-  const write = (value: RunnerProcessRecord): void => {
-    fs.writeFileSync(`${file}.tmp`, JSON.stringify(value), { mode: 0o600 });
+  const write = (more: Partial<RunnerProcessRecord>): void => {
+    record = { ...record, ...more };
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify(record), { mode: 0o600 });
     fs.renameSync(`${file}.tmp`, file);
   };
-  write(record);
-  return (descendants) => write({ ...record, descendants });
+  write({});
+  return write;
 }
 
 /** The one-shot task has no trigger, so a left one never starts again; deleting it only keeps the list clean. */

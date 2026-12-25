@@ -68,7 +68,8 @@ export class RunnerSlots {
 
   private async prune(): Promise<void> {
     for (const id of [...this.taken]) {
-      if (this.isHeld(id) || await this.checks.isRunning(id)) continue;
+      // A check that cannot be made keeps the place: it is not known to be free.
+      if (this.isHeld(id) || await this.checks.isRunning(id).catch(() => true)) continue;
       // Looked at again: a start may have begun while the processes were listed.
       if (!this.isHeld(id)) this.taken.delete(id);
     }

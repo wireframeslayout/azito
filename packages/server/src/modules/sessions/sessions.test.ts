@@ -151,15 +151,6 @@ describe('a conversation', () => {
     expect(lastTurn(session).state).toBe('completed');
   });
 
-  it('refuses a request of the agent it cannot show, says so on the turn and lets the agent go on', async () => {
-    await send(session, 'ask');
-    await finished(session);
-    expect(lastTurn(session)).toMatchObject({ state: 'completed', notices: [{ kind: 'request_refused', tool: 'AskUserQuestion' }] });
-    const response = fakeLog(fixture).find((entry) => entry.response)?.response as { response: { behavior: string; message: string } };
-    expect(response.response).toMatchObject({ behavior: 'deny' });
-    expect(response.response.message).toContain('cannot show');
-  });
-
   it('records a failure with its reason, and an end of claude as broken', async () => {
     await send(session, 'fail');
     await finished(session);

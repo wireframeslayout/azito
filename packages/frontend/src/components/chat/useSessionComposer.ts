@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { uploadFile } from '../../api/client';
 import { callApiWithStatus, contractPath } from '../../api/contractClient';
+import { useConfirm } from '../../hooks/useConfirm';
 import { useServerPath } from '../../hooks/useServerPath';
 import { clearPendingSend, loadPendingSend, savePendingSend } from '../../lib/pendingSend';
 import { joinRelative } from '../../lib/serverPath';
@@ -24,6 +25,7 @@ export function useSessionComposer(detail: SessionDetail, onSent: () => void) {
   const { t } = useTranslation('chat');
   const { session, turns } = detail;
   const pathApi = useServerPath(session.serverName);
+  const confirm = useConfirm();
   // Before the input is mounted, so that it does not restore a message that has already arrived.
   useState(() => settleAccepted(session.id, turns));
   const params = { id: String(session.id) };
@@ -51,8 +53,17 @@ export function useSessionComposer(detail: SessionDetail, onSent: () => void) {
     const id = pending?.id ?? randomUuid();
     if (!savePendingSend(session.id, { id, text })) return t('errors.cannot_keep');
     let answer: { status: number; body: unknown };
+    const post = () => callApiWithStatus('POST /api/sessions/:id/turns', { params, body: { id, text } });
     try {
-      answer = await callApiWithStatus('POST /api/sessions/:id/turns', { params, body: { id, text } });
+      answer = await post();
+      // A start was refused because a process of an earlier one may be left: only the person can tell.
+      const refusal = refusalOf(answer.body);
+      if (refusal?.code === 'unconfirmed_processes' && refusal.launches
+        && await confirm({ title: t('confirmStopped.title'), message: t('confirmStopped.message'), confirmLabel: t('confirmStopped.confirm') })) {
+        await callApiWithStatus('POST /api/sessions/:id/confirm-stopped', { params, body: { launches: refusal.launches } });
+        savePendingSend(session.id, { id, text });
+        answer = await post();
+      }
     } catch {
       return t('errors.outcome_unknown');
     }

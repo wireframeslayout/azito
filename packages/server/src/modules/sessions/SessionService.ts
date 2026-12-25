@@ -1,5 +1,7 @@
 import { randomUUID } from 'crypto';
 import type { ResourceUnavailable } from '../servers/resources/ResourceGuard';
+import type { Answer, RequestView } from './requests/PendingRequest';
+import type { SessionRequests } from './requests/SessionRequests';
 import type { RunnerWork } from '../../shared/sessionRunner/protocol';
 import { launchSignature } from './claudeArgs';
 import { titleFromMessage } from './conversationTitle';
@@ -11,11 +13,12 @@ import type { IRunnerHost } from './host/IRunnerHost';
 import type { SessionSettings, SqliteSessionRepository } from './SqliteSessionRepository';
 import { hashBody, type SqliteTurnRepository } from './SqliteTurnRepository';
 import type { StartLocationPolicy } from './StartLocationPolicy';
+import type { LaunchId } from './host/RunnerDirectory';
 
 const TURNS_SHOWN = 100;
 
-/** `background`: no turn is going on, but background tasks of the agent still run. */
-export type SessionActivity = 'idle' | 'running' | 'background' | 'needs_resolution';
+/** `waiting`: a question or permission request is for the user. `background`: only background tasks of the agent run. */
+export type SessionActivity = 'idle' | 'running' | 'waiting' | 'background' | 'needs_resolution';
 
 export interface SessionView extends Session {
   activity: SessionActivity;
@@ -23,6 +26,13 @@ export interface SessionView extends Session {
   /** The state of the latest message, for a list to show what went wrong. Null before the first one. */
   lastTurn: TurnState | null;
   background: RunnerWork['background'];
+}
+
+export interface SessionDetail {
+  session: SessionView;
+  turns: (SessionTurn & { text: string | null })[];
+  requests: RequestView[];
+  conversations: { harnessSessionId: string; endedAt: string }[];
 }
 
 export interface CreateSessionInput {
@@ -45,6 +55,7 @@ export interface SendResult {
 export interface SessionServiceDeps {
   sessions: SqliteSessionRepository;
   turns: SqliteTurnRepository;
+  requests: SessionRequests;
   runners: SessionRunners;
   delivery: SessionDelivery;
   host: IRunnerHost;
@@ -67,13 +78,31 @@ export class SessionService {
     return this.deps.sessions.list(filter).map((session) => this.view(session));
   }
 
-  detail(id: number): { session: SessionView; turns: (SessionTurn & { text: string | null })[]; conversations: { harnessSessionId: string; endedAt: string }[] } {
+  detail(id: number): SessionDetail {
     const session = this.require(id);
-    // The text of a message that is not answered yet, so that every screen can show what is waiting (it is dropped afterwards).
-    const turns = this.deps.turns.recent(id, TURNS_SHOWN).map((turn) => ({
-      ...turn, text: turn.state === 'accepted' || turn.state === 'running' ? this.deps.turns.command(turn.commandId)?.body ?? null : null,
-    }));
-    return { session: this.view(session), turns, conversations: this.deps.sessions.conversations(id) };
+    return {
+      session: this.view(session),
+      // The text of a message that is not answered yet, so that every screen can show what is waiting (it is dropped afterwards).
+      turns: this.deps.turns.recent(id, TURNS_SHOWN).map((turn) => ({
+        ...turn, text: turn.state === 'accepted' || turn.state === 'running' ? this.deps.turns.command(turn.commandId)?.body ?? null : null,
+      })),
+      requests: this.deps.requests.list(id),
+      conversations: this.deps.sessions.conversations(id),
+    };
+  }
+
+  /** The user's answer to a question or permission request. Taken once; sent until claude has it. */
+  answer(sessionId: number, requestId: number, answer: Answer): Promise<{ request: RequestView }> {
+    return this.deps.delivery.exclusive(sessionId, async () => {
+      this.requireOpen(sessionId);
+      this.deps.runners.assertNotBlocked();
+      // A runner that is gone expires its requests first: an answer is not taken for one nobody can be given.
+      await this.deps.delivery.catchUp(this.require(sessionId));
+      this.deps.requests.answer(sessionId, requestId, answer);
+      await this.deps.delivery.catchUp(this.require(sessionId));
+      this.deps.changed(sessionId);
+      return { request: this.deps.requests.one(sessionId, requestId) };
+    });
   }
 
   async create(input: CreateSessionInput): Promise<SessionView> {
@@ -96,7 +125,7 @@ export class SessionService {
   /** The user's answer to "do you trust this folder?". `path` is the folder that was shown. */
   async trust(projectId: number, serverName: string, path: string): Promise<void> {
     const location = await this.deps.locations.resolve(projectId, serverName, null);
-    if (location.root !== path) {
+    if (!(await this.deps.locations.isSameFolder(location.server, path, location.root))) {
       throw new SessionError(409, 'folder_moved', 'The project folder is not the one that was shown', { path: location.root });
     }
     this.deps.sessions.trust(projectId, location.server.name, location.root);
@@ -139,6 +168,19 @@ export class SessionService {
       this.deps.turns.record({ id, sessionId, generation: session.generation, kind: 'interrupt', body: null, targetCommandId: target, runnerInstance: runner.instance });
       await this.deps.delivery.interrupt(session, this.deps.turns.command(id)!);
       return { interrupted: this.deps.turns.command(id)!.state === 'received' };
+    });
+  }
+
+  /** The user has checked the processes a start was refused for: the launches the refusal named are closed. */
+  confirmStopped(sessionId: number, launches: LaunchId[]): Promise<{ confirmed: true }> {
+    return this.deps.delivery.exclusive(sessionId, async () => {
+      this.requireOpen(sessionId);
+      if (!await this.deps.host.confirmStopped(sessionId, launches)) {
+        throw new SessionError(409, 'nothing_to_confirm', 'These launches are not what stops a start now: nothing was confirmed');
+      }
+      await this.deps.delivery.catchUp(this.require(sessionId));
+      this.deps.changed(sessionId);
+      return { confirmed: true as const };
     });
   }
 
@@ -185,7 +227,7 @@ export class SessionService {
       if (work.background.length > 0) throw new SessionError(409, 'background_running', 'Stop the background work before archiving');
       await this.deps.runners.retire(sessionId);
       await this.deps.runners.assertNoOtherProcess(sessionId);
-      this.deps.host.remove(sessionId);
+      await this.deps.host.remove(sessionId);
       this.deps.sessions.archive(sessionId);
       this.deps.changed(sessionId);
     });
@@ -278,6 +320,7 @@ export class SessionService {
   private view(session: Session): SessionView {
     const { selfTurn, background } = this.deps.runners.work(session.id);
     const activity: SessionActivity = this.deps.turns.unresolved(session.id) ? 'needs_resolution'
+      : this.deps.requests.isWaitingForUser(session.id) ? 'waiting'
       : selfTurn !== null || this.deps.turns.unfinished(session.id).length > 0 ? 'running'
         : background.length > 0 ? 'background' : 'idle';
     const runner = this.deps.runners.get(session.id);

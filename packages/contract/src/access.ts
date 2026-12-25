@@ -58,6 +58,19 @@ export const routeAccess = {
   'POST /api/ws-ticket': { who: 'operator', always: 'in-handler', client: { operation: 'ws.ticket' } },
   // agent-activity
   'GET /api/agent-activity': readable,
+  // agent-sessions (headless conversations)
+  'GET /api/sessions': operatorAlways,
+  'POST /api/sessions': operatorAlways,
+  'POST /api/sessions/trust': operatorAlways,
+  'GET /api/sessions/:id': operatorAlways,
+  'PATCH /api/sessions/:id': operatorAlways,
+  'POST /api/sessions/:id/turns': operatorAlways,
+  'POST /api/sessions/:id/interrupt': operatorAlways,
+  'POST /api/sessions/:id/confirm-stopped': operatorAlways,
+  'POST /api/sessions/:id/requests/:requestId/answer': operatorAlways,
+  'POST /api/sessions/:id/background/stop': operatorAlways,
+  'POST /api/sessions/:id/archive': operatorAlways,
+  'POST /api/sessions/:id/turns/:turnId/resolve': operatorAlways,
   // agent-signals
   'POST /api/agent-signals': turnNonce,
   // agent-watches
@@ -237,17 +250,7 @@ export const routeAccess = {
   // settings
   'GET /api/settings/resource-guard': operator,
   'PUT /api/settings/resource-guard': operator,
-  // headless conversations (S1: replaced by its own lines when it is merged)
-  'GET /api/sessions': operatorAlways,
-  'POST /api/sessions': operatorAlways,
-  'POST /api/sessions/trust': operatorAlways,
-  'GET /api/sessions/:id': operatorAlways,
-  'PATCH /api/sessions/:id': operatorAlways,
-  'POST /api/sessions/:id/turns': operatorAlways,
-  'POST /api/sessions/:id/interrupt': operatorAlways,
-  'POST /api/sessions/:id/background/stop': operatorAlways,
-  'POST /api/sessions/:id/archive': operatorAlways,
-  'POST /api/sessions/:id/turns/:turnId/resolve': operatorAlways,
+  // what the screen of a headless conversation looks up and attaches
   'GET /api/sessions/start-folders': operatorAlways,
   'GET /api/sessions/:id/files': operatorAlways,
   'POST /api/sessions/:id/attachments': operatorAlways,

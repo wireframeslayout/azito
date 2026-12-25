@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiWithStatus } from '../../../api/client';
+import { callApiWithStatus } from '../../../api/contractClient';
 import { refusalOf, sessionErrorText } from '../sessionErrors';
 import type { RequestAnswer, SessionRequest } from '../sessionTypes';
 
@@ -21,8 +21,8 @@ export function useRequestAnswer(sessionId: number, requestId: number, onSettled
   const send = async (answer: RequestAnswer) => {
     setState({ phase: 'sending' });
     try {
-      const { status, body } = await apiWithStatus<{ request?: SessionRequest }>(`/sessions/${sessionId}/requests/${requestId}/answer`, {
-        method: 'POST', body: JSON.stringify(answer),
+      const { status, body } = await callApiWithStatus('POST /api/sessions/:id/requests/:requestId/answer', {
+        params: { id: String(sessionId), requestId: String(requestId) }, body: answer,
       });
       const refusal = refusalOf(body);
       if (status < 300) setState({ phase: 'sent' });

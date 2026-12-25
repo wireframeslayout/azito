@@ -1,6 +1,5 @@
 import { NO_WORK, type OutputRecord, type RunnerWork } from '../../shared/sessionRunner/protocol';
 import type { RunnerDirRef } from '../../shared/sessionRunner/sessionFiles';
-import { requestIdOf } from '../../shared/sessionRunner/records';
 import { ResourceExhaustedError, type ResourceGuard, type ResourceUnavailable } from '../servers/resources/ResourceGuard';
 import type { ServerConfig } from '../servers/Server';
 import type { BlockedReason } from '../system/generation/ConfirmationGate';
@@ -10,7 +9,7 @@ import { RunnerUnreachableError, type RunnerLink, type RunnerLinkHandlers, type 
 import { applyRunnerRecord } from './applyRunnerRecord';
 import { buildClaudeArgs, launchSignature } from './claudeArgs';
 import { RunnerSlots } from './RunnerSlots';
-import type { RequestAnswerer } from './refuseRequest';
+import type { SessionRequests } from './requests/SessionRequests';
 import { SessionError, type Session } from './Session';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import type { SqliteTurnRepository } from './SqliteTurnRepository';
@@ -42,7 +41,7 @@ export interface SessionRunnersDeps {
   resourceGuard: ResourceGuard;
   /** Whether the harness already has a file for this conversation on the server. Rejects when that cannot be told. */
   conversationExists(server: ServerConfig, session: Session): Promise<boolean>;
-  answerRequest: RequestAnswerer;
+  requests: SessionRequests;
   blocked(): BlockedReason | null;
   maxRunners: number;
   warn(message: string): void;
@@ -116,7 +115,7 @@ export class SessionRunners {
   /** The conversations with a process from before this hub started: they count toward the limit whether or not they answer. */
   private async existing(): Promise<number[]> {
     const found: number[] = [];
-    for (const id of this.deps.host.storedSessionIds()) if (await this.deps.host.isRunning(id)) found.push(id);
+    for (const id of await this.deps.host.storedSessionIds()) if (await this.deps.host.isRunning(id)) found.push(id);
     return found;
   }
 
@@ -137,6 +136,7 @@ export class SessionRunners {
   private isIdle(sessionId: number): boolean {
     const runner = this.live.get(sessionId);
     if (!runner || runner.work.selfTurn !== null || runner.work.background.length > 0) return false;
+    if (this.deps.requests.hasWaiting(sessionId)) return false;
     return this.deps.turns.unfinished(sessionId).length === 0 && this.deps.turns.undelivered(sessionId).length === 0;
   }
 
@@ -176,7 +176,10 @@ export class SessionRunners {
 
   async assertNoOtherProcess(sessionId: number): Promise<void> {
     if (await this.waitUntilGone(sessionId)) return;
-    throw new SessionError(409, 'runner_unreachable', 'The process of this conversation is running but does not answer. It was not started a second time.');
+    const running = await this.deps.host.whatRuns(sessionId);
+    const code = running?.confirmable ? 'unconfirmed_processes' : 'runner_unreachable';
+    const details = running?.confirmable ? { launches: running.launches } : {};
+    throw new SessionError(409, code, `This conversation was not started a second time: ${running?.reason ?? 'its process did not answer'}`, details);
   }
 
   /** What is checked before a runner is started. Asked before a message is accepted, so that a refusal is an answer. */
@@ -211,6 +214,12 @@ export class SessionRunners {
     return this.live.get(sessionId) !== runner && this.waitUntilGone(sessionId, RETIRE_TIMEOUT_MS);
   }
 
+  /** Sends what claude does not have yet to the runner that is connected. */
+  flushAnswers(sessionId: number): void {
+    const runner = this.live.get(sessionId);
+    if (runner) this.sendAnswers(sessionId, runner.link);
+  }
+
   /** Drops the connections without ending the runners (the hub is going away). */
   close(): void {
     this.events = NO_EVENTS;
@@ -219,9 +228,11 @@ export class SessionRunners {
   }
 
   /** Reads what runners left in the file while nobody was connected. */
-  drainFile(session: Session): boolean {
+  async drainFile(session: Session): Promise<boolean> {
     let changed = false;
-    for (const record of this.deps.host.readOutput(ref(session), this.deps.turns.cursor(session.id, session.generation))) {
+    // A record already taken in meanwhile is passed over when it is applied (the cursor is looked at again there).
+    const records = await this.deps.host.readOutput(ref(session), this.deps.turns.cursor(session.id, session.generation));
+    for (const record of records) {
       if (this.deps.sessions.find(session.id)!.problem !== null) break;
       changed = this.apply(session, record).changed || changed;
     }
@@ -230,11 +241,13 @@ export class SessionRunners {
 
   private async start(session: Session): Promise<LiveRunner> {
     const { server } = await this.assertMayStart(session);
-    this.drainFile(session);
+    await this.drainFile(session);
     // What was just read may have moved the conversation to another ID.
     const current = this.deps.sessions.find(session.id)!;
     const resume = await this.deps.conversationExists(server, current);
     const instance = this.deps.sessions.nextRunnerInstance(session.id);
+    // Asked again after everything that took time: the gate may have closed meanwhile.
+    this.assertNotBlocked();
     try {
       await this.deps.host.launch({
         ref: ref(current),
@@ -245,6 +258,7 @@ export class SessionRunners {
         launchSignature: launchSignature(current),
       });
     } catch (err) {
+      if (err instanceof SessionError) throw err; // it says why in words for the user
       this.deps.warn(`[sessions] conversation ${session.id}: the runner could not be started: ${err instanceof Error ? err.message : String(err)}`);
       throw new SessionError(502, 'start_failed', 'Claude Code could not be started on this machine (see the hub log)');
     }
@@ -259,18 +273,18 @@ export class SessionRunners {
       } catch (err) {
         if (!(err instanceof RunnerUnreachableError)) throw err;
         // It wrote who it is and is gone: `claude` could not be started, or ended at once.
-        const ended = this.deps.host.hasStarted(ref(session), instance) && !(await this.deps.host.isRunning(session.id));
+        const ended = await this.deps.host.hasStarted(ref(session), instance) && !(await this.deps.host.isRunning(session.id));
         if (ended || Date.now() > deadline) return this.failedStart(session);
         await sleep(CONNECT_POLL_MS);
       }
     }
   }
 
-  private failedStart(session: Session): never {
-    const records = this.deps.host.readOutput(ref(session), this.deps.turns.cursor(session.id, session.generation));
+  private async failedStart(session: Session): Promise<never> {
+    const records = await this.deps.host.readOutput(ref(session), this.deps.turns.cursor(session.id, session.generation));
     const exit = records.find((r) => r.source === 'runner' && r.data.type === 'claude_exit');
-    this.drainFile(session);
-    const detail = String(exit?.data.stderrTail ?? '') || this.deps.host.errorText(ref(session));
+    await this.drainFile(session);
+    const detail = String(exit?.data.stderrTail ?? '') || await this.deps.host.errorText(ref(session));
     throw new SessionError(502, 'start_failed', `Claude Code did not start: ${detail || 'the runner did not answer'}`);
   }
 
@@ -306,7 +320,7 @@ export class SessionRunners {
     this.live.set(session.id, runner);
     this.slots.occupy(session.id);
     for (const record of early) this.receive(session, runner, record);
-    this.answerOpenRequests(link, welcome);
+    this.takeOpenRequests(session, link, instance, welcome);
     return runner;
   }
 
@@ -321,15 +335,27 @@ export class SessionRunners {
     if (this.deps.sessions.find(session.id)!.problem !== null) {
       link.shutdown(false);
     } else {
-      if (record.source === 'claude' && requestIdOf(record.data)) link.respond(requestIdOf(record.data)!, this.deps.answerRequest(record.data));
       link.ack(record.seq);
+      this.sendAnswers(session.id, link);
     }
     if (changed) this.events.changed(session.id);
   }
 
-  /** Requests that were recorded while the answer did not reach the runner (the hub ended in between). */
-  private answerOpenRequests(link: RunnerLink, welcome: Welcome): void {
-    for (const request of welcome.openRequests) link.respond(String(request.request_id), this.deps.answerRequest(request));
+  /**
+   * Requests that wait at the runner and are not written down (the hub ended before it read them), then every answer claude
+   * does not have yet: an answer is sent until the runner says it arrived.
+   */
+  private takeOpenRequests(session: Session, link: RunnerLink, instance: number, welcome: Welcome): void {
+    const turnId = this.deps.turns.unfinished(session.id)[0]?.id ?? null;
+    for (const data of welcome.openRequests) {
+      this.deps.requests.receive({ sessionId: session.id, generation: session.generation, runnerInstance: instance, turnId }, data);
+    }
+    this.sendAnswers(session.id, link);
+    if (welcome.openRequests.length > 0) this.events.changed(session.id);
+  }
+
+  private sendAnswers(sessionId: number, link: RunnerLink): void {
+    for (const { requestId, response } of this.deps.requests.unsent(sessionId)) link.respond(requestId, response);
   }
 
   private apply(session: Session, record: OutputRecord): { changed: boolean } {

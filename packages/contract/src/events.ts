@@ -19,7 +19,6 @@ export const notificationEventSchema = z.discriminatedUnion('type', [
     }),
   })),
   event('subagents:updated', z.object({ windowId: z.number(), sessionId: z.string() })),
-  event('agent-session:updated', z.object({ sessionId: z.number() })),
   event('sessions:updated', z.object({ serverName: z.string() })),
   event('task:status', z.object({ taskId: z.number(), status: z.string(), title: z.string().optional(), projectId: z.number().optional(), reason: z.string().optional() })),
   event('phase:completed', z.object({ taskId: z.number(), unitId: z.number(), phase: z.string(), summary: z.record(z.string(), z.unknown()).nullable() })),
@@ -30,6 +29,8 @@ export const notificationEventSchema = z.discriminatedUnion('type', [
   event('agent:activity', z.object({ ...agentDescriptionFields, running: z.boolean(), reason: stopReasonSchema.optional() })),
   event('supervisor:ready', z.object({ serverName: z.string(), target: z.string(), taskId: z.number().optional(), windowId: z.number().optional() })),
   event('browser:opened', z.object({ serverName: z.string(), groupId: z.string(), tabId: z.string(), url: z.string().nullable(), taskId: z.number().optional(), label: z.string().optional() })),
+  event('agent-session:updated', z.object({ sessionId: z.number() })),
+  event('agent-session:waiting', z.object({ sessionId: z.number(), projectId: z.number(), serverName: z.string(), title: z.string().nullable(), kind: z.enum(['question', 'permission']) })),
   event('workspace:refresh', z.object({})),
 ]);
 

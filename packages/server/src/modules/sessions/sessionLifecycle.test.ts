@@ -7,8 +7,11 @@ import { pathToFileURL } from 'url';
 import { randomUUID } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunnerLink, RunnerUnreachableError } from './host/RunnerLink';
+import { TRANSCRIPT_SOURCES } from '../transcripts/sources/registry';
+import { HostTranscriptSourceProvider } from '../transcripts/sources/TranscriptSourceProvider';
+import { createSessions } from './createSessions';
 import {
-  createFixture, destroyFixture, fakeLog, isAlive, liveClaudes, newConversation, runnerRecord, startHarness, until,
+  createFixture, destroyFixture, fakeLog, isAlive, liveClaudes, newConversation, openDb, runnerRecord, sessionsDeps, startHarness, until,
   type Fixture, type Harness, type HarnessOptions,
 } from './testing/sessionHarness';
 
@@ -212,6 +215,17 @@ describe('while an upgrade is not confirmed', () => {
   });
 });
 
+describe('a gate that closes while a start is being checked', () => {
+  it('stops the start', async () => {
+    let closed = false;
+    let checks = 0;
+    // The second check is the one made right before the launch (the first is made before the message is written down).
+    await restartWith({ blocked: () => (closed ? 'rollback_in_progress' : null), duringStartCheck: () => { closed = ++checks === 2; } });
+    await expect(send('hi')).rejects.toMatchObject({ reason: 'rollback_in_progress' });
+    expect(starts()).toEqual([]);
+  });
+});
+
 describe('going back to an earlier version', () => {
   const work = () => hub.sessions.runningWork.find();
 
@@ -219,6 +233,9 @@ describe('going back to an earlier version', () => {
     await send(`hold:${file('release')}`);
     await until(() => turns()[0].state === 'running', 'the work');
     expect(await work()).toEqual([expect.stringContaining(`conversation ${session}`)]);
+    // Work that began after the look is not cut off by the stop.
+    await expect(hub.sessions.stopRunners()).rejects.toThrow(/did not end/);
+    expect(liveClaudes(fixture)).toHaveLength(1);
     touch('release');
     await finished();
     await send(`bg:${file('never')}`);
@@ -230,6 +247,37 @@ describe('going back to an earlier version', () => {
     expect(liveClaudes(fixture)).toHaveLength(1);
     await hub.sessions.stopRunners();
     expect(liveClaudes(fixture)).toEqual([]);
+  });
+});
+
+describe('a hub in a systemd service whose restart would end the runner', () => {
+  it('refuses to start, with a reason a user can act on', async () => {
+    await restartWith({ cgroup: { cgroup: '0::/system.slice/hosted.service\n', killMode: async () => 'control-group', canScope: async () => false } });
+    await expect(send('hi')).rejects.toMatchObject({ code: 'start_failed', message: expect.stringMatching(/KillMode=process/) });
+    expect(starts()).toEqual([]);
+  });
+});
+
+describe('a machine where Claude Code has not been run yet', () => {
+  it('starts the first conversation, with no configuration folder there', async () => {
+    hub.close();
+    const db = openDb(fixture);
+    const base = sessionsDeps(fixture, db);
+    const sources = new HostTranscriptSourceProvider(TRANSCRIPT_SOURCES, base.transportFactory);
+    const sessions = createSessions({ ...base, configDir: file('no-such-claude'), transcriptSourceProvider: sources });
+    hub = { db, sessions, close: () => { sessions.stop(); db.close(); } };
+    const fresh = await newConversation(sessions, fixture);
+    await send('hi', fresh);
+    await until(() => detail(fresh).turns[0].state === 'completed', 'the turn');
+  });
+});
+
+describe('a folder registered under another name', () => {
+  it('is trusted by the name it was shown under, and by any other name of the same folder', async () => {
+    hub.db.prepare('DELETE FROM project_trust WHERE project_id = 1').run();
+    fs.symlinkSync(fixture.project, file('alias'));
+    hub.db.prepare('UPDATE project_servers SET working_directory = ? WHERE project_id = 1').run(file('alias'));
+    await expect(service().trust(1, 'local', file('alias'))).resolves.toBeUndefined();
   });
 });
 
@@ -364,10 +412,19 @@ describe('a project folder inside a repository', () => {
     hub.db.prepare('UPDATE project_servers SET working_directory = ? WHERE project_id = 1').run(path.join(fixture.project, 'app'));
     await service().trust(1, 'local', path.join(fixture.project, 'app'));
     const create = (cwd: string) => service().create({ projectId: 1, serverName: 'local', cwd, taskId: null, model: null, effort: null, permissionMode: 'bypassPermissions' });
-    for (const cwd of [fixture.project, path.join(fixture.project, 'other'), file('wt')]) {
+    for (const cwd of [fixture.project, path.join(fixture.project, 'other'), path.join(file('wt'), 'other')]) {
       await expect(create(cwd), cwd).rejects.toMatchObject({ code: 'outside_project' });
     }
     await expect(create(path.join(file('wt'), 'app'))).resolves.toMatchObject({ cwd: path.join(file('wt'), 'app') });
+    // The worktree itself names the same folder in it: that is where the conversation starts, not at the top.
+    await expect(create(file('wt'))).resolves.toMatchObject({ cwd: path.join(file('wt'), 'app') });
+    // A worktree whose folder is a link out of it opens nothing.
+    fs.mkdirSync(file('outside'));
+    fs.rmSync(path.join(file('wt'), 'app'), { recursive: true });
+    fs.symlinkSync(file('outside'), path.join(file('wt'), 'app'));
+    for (const cwd of [file('wt'), path.join(file('wt'), 'app'), file('outside')]) {
+      await expect(create(cwd), cwd).rejects.toMatchObject({ code: 'outside_project' });
+    }
   });
 });
 
