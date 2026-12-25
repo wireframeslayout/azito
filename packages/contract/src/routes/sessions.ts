@@ -53,6 +53,8 @@ const turnSchema = z.object({
     /** From this turn on it is a new conversation (`/clear`). */
     z.object({ kind: z.literal('conversation_reset'), previousSessionId: z.string() }),
     z.object({ kind: z.literal('background_ended'), tasks: z.array(z.string()) }),
+    /** Processes that may have been left running; they are not ended, since nothing says they are the agent's. */
+    z.object({ kind: z.literal('processes_maybe_left'), pids: z.array(z.number()) }),
   ])),
   createdAt: z.string(),
   startedAt: z.string().nullable(),
@@ -182,6 +184,13 @@ export const sessionRouteContract = {
     params: z.object({ id: numberText, requestId: numberText }),
     body: answerSchema,
     response: z.object({ request: requestSchema }),
+    errors,
+    validateInput: true,
+  },
+  'POST /api/sessions/:id/confirm-stopped': {
+    summary: 'After a start was refused with `unconfirmed_processes`: the user has checked, and continues. Ends nothing.',
+    params,
+    response: z.object({ confirmed: z.literal(true) }),
     errors,
     validateInput: true,
   },

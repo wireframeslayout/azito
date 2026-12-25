@@ -5,6 +5,7 @@ import type { UnitTypeLoader } from './UnitTypeLoader';
 import { renderSidekickBody } from './renderSidekickBody';
 import { loadPromptModules } from '../prompt/PromptModuleLoader';
 import type { RouteAuthRequirement } from '../../shared/auth/routeAuth';
+import { registerRoute } from '../../shared/http/registerRoute';
 
 // ─── Types ───
 
@@ -13,22 +14,12 @@ export interface SidekicksRouteOptions {
   taskPromptVarsResolver: ITaskPromptVarsResolver;
   unitTypeLoader: UnitTypeLoader;
   /**
-   * Auth requirement for GET /api/sidekicks/:name (Issue #28 design v3 §4:
-   * task principal allowed only for render=1 + task_id=self + a Sidekick
-   * assigned to that task's Unit). Built in buildServer.ts because the
-   * condition needs cross-module task/unit lookups this mid-layer module
-   * must not depend on directly (see .dependency-cruiser.cjs).
+   * The relationship a task principal must satisfy on GET /api/sidekicks/:name (Issue #28 design v3 §4: only render=1 +
+   * task_id=self + a Sidekick assigned to that task's Unit). Built in buildServer.ts because it needs cross-module
+   * task/unit lookups this mid-layer module must not depend on (see .dependency-cruiser.cjs). Who else may call both
+   * Sidekick routes is said by their contract entries. The list is narrowed in the handler, not here.
    */
-  detailAuth: RouteAuthRequirement;
-  /**
-   * Auth requirement for GET /api/sidekicks (list). A task principal is
-   * always let through the gate; the response is then narrowed to that
-   * task's Unit's assigned Sidekicks via `resolveAssignedSidekickNames`
-   * (Issue #28 third-party review fix 1+2) — but ONLY when `scopedAuthEnabled`
-   * is true (see that field's own doc comment for why the narrowing itself
-   * must also be gated, not just the auth requirement).
-   */
-  listAuth: RouteAuthRequirement;
+  detailCondition: NonNullable<RouteAuthRequirement['condition']>;
   /**
    * Resolves the set of Sidekick names assigned to a task's Unit's phases
    * (built in buildServer.ts — see `sidekickDetailAuth`'s comment for why
@@ -38,7 +29,7 @@ export interface SidekicksRouteOptions {
   /**
    * Resolved `AZITO_SCOPED_AUTH` flag (Issue #28 Phase C round-4 review,
    * Important finding). The onRequest hook in buildServer.ts only actually
-   * ENFORCES `detailAuth`/`listAuth` when this is true — while it's false
+   * ENFORCES the task access of these routes when this is true — while it's false
    * (compat mode), a task principal still gets `request.principal.class ===
    * 'task'` set, and the GET /api/sidekicks handler below used to narrow the
    * list to that task's assigned Sidekicks unconditionally, regardless of
@@ -104,7 +95,7 @@ function parseTagsInput(raw: unknown): string[] | undefined {
 // ─── Plugin ───
 
 const sidekicksRoutes: FastifyPluginCallback<SidekicksRouteOptions> = (fastify, opts, done) => {
-  const { sidekickService, taskPromptVarsResolver, detailAuth, listAuth, resolveAssignedSidekickNames, scopedAuthEnabled } = opts;
+  const { sidekickService, taskPromptVarsResolver, detailCondition, resolveAssignedSidekickNames, scopedAuthEnabled } = opts;
 
   // ── GET /api/sidekicks ── マージ済み一覧（メタ情報のみ、body は含まない）
   // task principal は自タスクの Unit のフェーズに割当済みの Sidekick のみを見る
@@ -114,7 +105,7 @@ const sidekicksRoutes: FastifyPluginCallback<SidekicksRouteOptions> = (fastify, 
   // の doc comment参照）: 互換モード（flag off）では task principal も
   // operator 相当として全件見える、という本 PR の互換性保証を一覧側でも
   // 満たす。
-  fastify.get('/api/sidekicks', { config: { auth: listAuth } }, async (request) => {
+  registerRoute(fastify, 'GET /api/sidekicks', async (request) => {
     const all = sidekickService.list();
     if (scopedAuthEnabled && request.principal?.class === 'task' && request.principal.id !== undefined) {
       const assigned = resolveAssignedSidekickNames(request.principal.id);
@@ -124,9 +115,9 @@ const sidekicksRoutes: FastifyPluginCallback<SidekicksRouteOptions> = (fastify, 
   });
 
   // ── GET /api/sidekicks/:name ── 詳細（body 含む）、?render=1 でテンプレート変数展開（Issue #263 Phase 5、azt-sidekick 用）
-  fastify.get<{ Params: { name: string }; Querystring: { render?: string; task_id?: string } }>(
-    '/api/sidekicks/:name',
-    { config: { auth: detailAuth } },
+  registerRoute(
+    fastify,
+    'GET /api/sidekicks/:name',
     async (request, reply) => {
       const pkg = sidekickService.getDetail(request.params.name);
       if (!pkg) return reply.status(404).send({ error: 'Sidekick not found' });
@@ -165,10 +156,11 @@ const sidekicksRoutes: FastifyPluginCallback<SidekicksRouteOptions> = (fastify, 
       }, true);
       return { name: pkg.name, tags: pkg.tags, prompt };
     },
+    { condition: detailCondition },
   );
 
   // ── POST /api/sidekicks ── ユーザー層に scaffold 生成
-  fastify.post('/api/sidekicks', async (request, reply) => {
+  registerRoute(fastify, 'POST /api/sidekicks', async (request, reply) => {
     const body = asObjectBody(request.body);
     if (!body) {
       return reply.status(400).send({ error: 'Request body must be a JSON object' });
@@ -194,7 +186,7 @@ const sidekicksRoutes: FastifyPluginCallback<SidekicksRouteOptions> = (fastify, 
   });
 
   // ── PUT /api/sidekicks/:name ── ユーザー層の SKILL.md 更新（ビルトインは copy-on-write）
-  fastify.put<{ Params: { name: string } }>('/api/sidekicks/:name', async (request, reply) => {
+  registerRoute(fastify, 'PUT /api/sidekicks/:name', async (request, reply) => {
     const body = asObjectBody(request.body);
     if (!body) {
       return reply.status(400).send({ error: 'Request body must be a JSON object' });
@@ -209,7 +201,7 @@ const sidekicksRoutes: FastifyPluginCallback<SidekicksRouteOptions> = (fastify, 
         scripts: parseScriptsInput(body.scripts),
       };
       sidekickService.update(request.params.name, input);
-      return { ok: true };
+      return { ok: true as const };
     } catch (err: unknown) {
       const message = (err as Error).message;
       return reply.status(isNotFoundError(message) ? 404 : 400).send({ error: message });
@@ -217,10 +209,10 @@ const sidekicksRoutes: FastifyPluginCallback<SidekicksRouteOptions> = (fastify, 
   });
 
   // ── DELETE /api/sidekicks/:name ── ユーザー層のみ削除可
-  fastify.delete<{ Params: { name: string } }>('/api/sidekicks/:name', async (request, reply) => {
+  registerRoute(fastify, 'DELETE /api/sidekicks/:name', async (request, reply) => {
     try {
       sidekickService.remove(request.params.name);
-      return { ok: true };
+      return { ok: true as const };
     } catch (err: unknown) {
       const message = (err as Error).message;
       return reply.status(isNotFoundError(message) ? 404 : 400).send({ error: message });
@@ -228,7 +220,7 @@ const sidekicksRoutes: FastifyPluginCallback<SidekicksRouteOptions> = (fastify, 
   });
 
   // ── GET /api/unit-types ── UnitType 一覧
-  fastify.get('/api/unit-types', async () => {
+  registerRoute(fastify, 'GET /api/unit-types', async () => {
     return opts.unitTypeLoader.list();
   });
 

@@ -93,6 +93,11 @@ export class Conversation {
     if (requestId && this.draining) void this.refuse(requestId);
   }
 
+  /** Records something the runner saw, for the hub. */
+  note(data: Record<string, unknown>): void {
+    this.emit('runner', data);
+  }
+
   onExit(exit: ClaudeExit): void {
     const cut = this.background.map((task) => task.description);
     this.openCommands.clear();

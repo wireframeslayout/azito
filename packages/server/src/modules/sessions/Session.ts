@@ -36,7 +36,9 @@ export type TurnNotice =
   /** From here on it is a new conversation: what was said before is not part of it. */
   | { kind: 'conversation_reset'; previousSessionId: string }
   /** Background tasks that were still running when `claude` ended. */
-  | { kind: 'background_ended'; tasks: string[] };
+  | { kind: 'background_ended'; tasks: string[] }
+  /** Processes that may have been left running and were not ended, because nothing says they are claude's. */
+  | { kind: 'processes_maybe_left'; pids: number[] };
 
 export interface SessionTurn {
   id: number;

@@ -162,6 +162,17 @@ export class SessionService {
     });
   }
 
+  /** The user has checked the processes a start was refused for: the unaccounted launches are closed. */
+  confirmStopped(sessionId: number): Promise<{ confirmed: true }> {
+    return this.deps.delivery.exclusive(sessionId, async () => {
+      this.requireOpen(sessionId);
+      await this.deps.host.confirmStopped(sessionId);
+      await this.deps.delivery.catchUp(this.require(sessionId));
+      this.deps.changed(sessionId);
+      return { confirmed: true as const };
+    });
+  }
+
   /** Stops one background task of the agent. */
   stopBackground(sessionId: number, taskId: string): Promise<{ stopped: boolean }> {
     return this.deps.delivery.exclusive(sessionId, async () => {

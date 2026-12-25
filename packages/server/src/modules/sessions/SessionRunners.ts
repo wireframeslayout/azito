@@ -176,8 +176,9 @@ export class SessionRunners {
 
   async assertNoOtherProcess(sessionId: number): Promise<void> {
     if (await this.waitUntilGone(sessionId)) return;
-    const why = await this.deps.host.whatRuns(sessionId);
-    throw new SessionError(409, 'runner_unreachable', `This conversation was not started a second time: ${why ?? 'its process did not answer'}`);
+    const running = await this.deps.host.whatRuns(sessionId);
+    const code = running?.confirmable ? 'unconfirmed_processes' : 'runner_unreachable';
+    throw new SessionError(409, code, `This conversation was not started a second time: ${running?.reason ?? 'its process did not answer'}`);
   }
 
   /** What is checked before a runner is started. Asked before a message is accepted, so that a refusal is an answer. */

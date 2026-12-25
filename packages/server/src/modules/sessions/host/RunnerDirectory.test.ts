@@ -53,7 +53,7 @@ describe('a claude that has the conversation open', () => {
     ['win32', `"C:\\Program Files\\claude\\claude.exe" "--resume" "${ID}"`],
   ])('counts, whatever separates its arguments (%s %s)', async (platform, commandLine) => {
     add(50, commandLine);
-    await expect(directory(platform as NodeJS.Platform).whatRuns(1)).resolves.toContain('50');
+    await expect(directory(platform as NodeJS.Platform).whatRuns(1)).resolves.toMatchObject({ reason: expect.stringContaining('50'), confirmable: false });
   });
 
   it.each([
@@ -72,28 +72,79 @@ describe('a claude that has the conversation open', () => {
     expect(kill).not.toHaveBeenCalled();
   });
 
-  it('cannot be ruled out when its command line cannot be read', async () => {
-    add(50, '', { name: 'claude.exe' });
+  it('is found behind the options of node', async () => {
+    add(50, `node.exe --max-old-space-size=4096 --require x.js C:\\npm\\node_modules\\@anthropic-ai\\claude-code\\cli.js --resume ${ID}`);
+    await expect(directory('win32').whatRuns(1)).resolves.toMatchObject({ reason: expect.stringContaining('50'), confirmable: false });
+  });
+});
+
+describe('a process whose command line cannot be read', () => {
+  beforeEach(() => {
+    add(50, '', { name: 'node.exe', owner: 'unknown' });
     add(51, '', { name: 'svchost.exe' });
     add(52, '', { name: 'claude.exe', owner: 'other' });
-    await expect(directory('win32').whatRuns(1)).resolves.toMatch(/cannot read.*50/);
-    processes.shift();
+  });
+  const launch = (record: object) => file('1/runner-1.json', JSON.stringify(record));
+
+  it('does not stop a start when every launch of the conversation has a recorded result', async () => {
+    launch({ pid: 10, startMs: START, claudePid: null, claudeStartMs: null });
+    await expect(directory('win32').whatRuns(1)).resolves.toBeNull();
+  });
+
+  it('does while a launch has none, names it, and can be confirmed away by the user', async () => {
+    launch({ pid: null, startMs: null, claudePid: null, claudeStartMs: null, pending: true });
+    await expect(directory('win32').whatRuns(1)).resolves.toMatchObject({ reason: expect.stringMatching(/cannot read.*50/), confirmable: true });
+    await directory('win32').confirmStopped(1);
     await expect(directory('win32').whatRuns(1)).resolves.toBeNull();
   });
 });
 
 describe('what a runner recorded', () => {
-  it('finds a grandchild of claude on Windows after its parent is gone', async () => {
-    file('1/runner-1.json', JSON.stringify({ pid: 10, startMs: START, claudePid: 20, claudeStartMs: START, descendants: [{ pid: 30, startMs: START + 1000 }] }));
-    add(40, 'node server.js', {}, 30, START + 2000);
-    await expect(directory('win32').whatRuns(1)).resolves.toContain('40');
+  const record = (more: object = {}) => file('1/runner-1.json', JSON.stringify({ pid: 10, startMs: START, claudePid: 20, claudeStartMs: START, ...more }));
+  const ended = () => {
+    const kill = vi.spyOn(process, 'kill').mockImplementation(() => true);
+    return { kill, pids: () => [...new Set(kill.mock.calls.map(([pid]) => Math.abs(pid as number)))].sort((a, b) => a - b) };
+  };
+
+  it('is ended with what lives below it, and nothing that started before its parent', async () => {
+    record({ descendants: [{ pid: 30, startMs: START + 1000 }] });
+    add(30, 'node server.js', {}, 20, START + 1000);
+    add(31, 'worker', {}, 30, START + 2000);
+    add(32, 'older', {}, 30, START - 5000);
+    const { pids } = ended();
+    await directory().endOrphans(1);
+    expect(pids()).toEqual([30, 31]);
+  });
+
+  it('never grows from a dead ID: not to a stranger\'s child, and it does not block a start', async () => {
+    record({ descendants: [{ pid: 30, startMs: START + 1000 }] });
+    // 30 was reused by someone else and that one ended too, leaving its child.
+    add(40, 'server of a stranger', {}, 30, START + 30_000);
+    add(41, 'left by claude', {}, 20, START + 500);
+    const { kill } = ended();
+    await expect(directory('win32').whatRuns(1)).resolves.toBeNull();
+    await expect(directory().endOrphans(1)).resolves.toBe(false);
+    expect(kill).not.toHaveBeenCalled();
+  });
+
+  it('is another process when the ID is the same and the start is not', async () => {
+    record();
+    add(20, 'somebody else', {}, 1, START + 30_000);
+    add(21, 'its child', {}, 20, START + 31_000);
+    await expect(directory().whatRuns(1)).resolves.toBeNull();
   });
 
   it('counts a runner that is still starting, and not one that never did', async () => {
     file('1/spec-1.json', '{}');
-    await expect(directory().whatRuns(1)).resolves.toMatch(/starting/);
+    await expect(directory().whatRuns(1)).resolves.toMatchObject({ reason: expect.stringMatching(/starting/) });
     const old = new Date(Date.now() - 10 * 60_000);
     fs.utimesSync(path.join(root, 'g2-1', '1', 'spec-1.json'), old, old);
     await expect(directory().whatRuns(1)).resolves.toBeNull();
+  });
+
+  it('marks a check that could not be made as made once the processes can be listed', async () => {
+    record({ unverified: true });
+    await expect(directory().whatRuns(1)).resolves.toBeNull();
+    expect(JSON.parse(fs.readFileSync(path.join(root, 'g2-1', '1', 'runner-1.json'), 'utf8')).unverified).toBe(false);
   });
 });

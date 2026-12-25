@@ -1,7 +1,10 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { installContractCheck, type ContractViolation } from './contractCheck';
 import { registerRoute } from './registerRoute';
+
+// These tests break the contract on purpose: the setup that fails a test for that stays out.
+vi.unmock('./registerRoute');
 
 let app: FastifyInstance;
 afterEach(() => app.close());

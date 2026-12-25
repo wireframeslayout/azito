@@ -1,0 +1,116 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`unit, prompt and sidekick routes > answer as recorded 1`] = `
+[
+  "GET /api/units?x=1  -> 200 application/json; charset=utf-8
+[{"id":1,"name":"first","unitType":"devops","systemPrompt":null,"selfReviewMaxAttempts":2,"reviewSubagent":null,"implementSubagent":null,"phaseConfig":null,"workerType":null,"workerModel":null,"workerExtraArgs":null,"workerExecutionMode":"tmux-pipe","workerRuntime":"tui","sleepAfterPush":false,"createdAt":"<time>","updatedAt":"<time>"}]",
+  "POST /api/units {"name":"u","system_prompt":"s","self_review_max_attempts":3,"review_subagent":{"enabled":true,"provider":"claude","model":"opus"},"phase_config":{"planning":{"sidekick":"planning-default","enabled":true}},"worker_type":"claude","worker_model":"opus","worker_extra_args":"-x","worker_execution_mode":"http-signal","worker_runtime":"tui","sleep_after_push":1,"extra":1} -> 200 application/json; charset=utf-8
+{"ok":true,"id":2}",
+  "POST /api/units {"name":"bare"} -> 200 application/json; charset=utf-8
+{"ok":true,"id":3}",
+  "POST /api/units {} -> 400 application/json; charset=utf-8
+{"error":"name required"}",
+  "POST /api/units  -> 500 application/json; charset=utf-8
+{"statusCode":500,"error":"Internal Server Error","message":"Cannot destructure property 'name' of 'request.body' as it is undefined."}",
+  "POST /api/units {"name":"x","unit_type":"nope"} -> 400 application/json; charset=utf-8
+{"error":"Unknown unit_type: \\"nope\\""}",
+  "POST /api/units {"name":"x","worker_model":"a b"} -> 400 application/json; charset=utf-8
+{"error":"Invalid worker_model format"}",
+  "POST /api/units {"name":"x","worker_runtime":"z"} -> 500 application/json; charset=utf-8
+{"error":"worker_runtime must be \\"tui\\", \\"headless\\", or \\"api\\""}",
+  "POST /api/units {"name":5,"self_review_max_attempts":"3"} -> 200 application/json; charset=utf-8
+{"ok":true,"id":4}",
+  "GET /api/units/1  -> 200 application/json; charset=utf-8
+{"id":1,"name":"first","unitType":"devops","systemPrompt":null,"selfReviewMaxAttempts":2,"reviewSubagent":null,"implementSubagent":null,"phaseConfig":null,"workerType":null,"workerModel":null,"workerExtraArgs":null,"workerExecutionMode":"tmux-pipe","workerRuntime":"tui","sleepAfterPush":false,"createdAt":"<time>","updatedAt":"<time>"}",
+  "GET /api/units/99  -> 404 application/json; charset=utf-8
+{"error":"Unit not found"}",
+  "GET /api/units/abc  -> 404 application/json; charset=utf-8
+{"error":"Unit not found"}",
+  "PUT /api/units/1 {"name":"","system_prompt":null} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "PUT /api/units/99 {} -> 404 application/json; charset=utf-8
+{"error":"Unit not found"}",
+  "PUT /api/units/1 {"phase_config":{"nope":{}}} -> 500 application/json; charset=utf-8
+{"error":"phase_config: invalid phase \\"nope\\""}",
+  "GET /api/units/1/logs  -> 200 application/json; charset=utf-8
+[{"id":1,"taskId":1,"unitId":1,"type":"status_change","content":"{\\"status\\":\\"x\\"}","createdAt":"<time>"}]",
+  "GET /api/units/99/logs  -> 404 application/json; charset=utf-8
+{"error":"Unit not found"}",
+  "POST /api/units/1/execute {"taskId":1,"force":"yes"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/units/1/execute {} -> 400 application/json; charset=utf-8
+{"error":"taskId required"}",
+  "POST /api/units/99/execute {} -> 404 application/json; charset=utf-8
+{"error":"Unit not found"}",
+  "POST /api/units/1/follow-up {"taskId":1,"comment":"c","phaseNames":["planning","zz"]} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/units/1/follow-up {"taskId":1,"comment":" "} -> 400 application/json; charset=utf-8
+{"error":"comment required"}",
+  "POST /api/units/1/follow-up {"comment":"c"} -> 400 application/json; charset=utf-8
+{"error":"taskId required"}",
+  "POST /api/units/1/stop  -> 200 application/json; charset=utf-8
+{"ok":true,"stopped":true}",
+  "POST /api/units/abc/stop {"taskId":1} -> 200 application/json; charset=utf-8
+{"ok":true,"stopped":true}",
+  "POST /api/units/1/approve-plan {"taskId":1,"approved":true} -> 400 application/json; charset=utf-8
+{"error":"Task is not in phase_review state"}",
+  "POST /api/units/1/approve-plan {"taskId":1} -> 400 application/json; charset=utf-8
+{"error":"approved required"}",
+  "POST /api/units/1/approve-plan {} -> 400 application/json; charset=utf-8
+{"error":"taskId required"}",
+  "POST /api/units/99/approve-plan {} -> 404 application/json; charset=utf-8
+{"error":"Unit not found"}",
+  "DELETE /api/units/2  -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "DELETE /api/units/99  -> 404 application/json; charset=utf-8
+{"error":"Unit not found"}",
+  "GET /api/phase-prompts  -> 200 application/json; charset=utf-8
+[{"id":1,"phase":"planning","prompt":"plan {{sidekick.name}} {{task.title}}","order":1,"enabled":true,"updatedAt":""}]",
+  "GET /api/phase-prompts/planning  -> 200 application/json; charset=utf-8
+{"id":1,"phase":"planning","prompt":"plan {{sidekick.name}} {{task.title}}","order":1,"enabled":true,"updatedAt":""}",
+  "GET /api/phase-prompts/nope  -> 404 application/json; charset=utf-8
+{"error":"Phase not found"}",
+  "GET /api/phase-prompts/planning?render=skill&task_id=1  -> 200 application/json; charset=utf-8
+{"phase":"planning","prompt":"p","nextPhase":null}",
+  "PUT /api/phase-prompts/planning {"anything":1} -> 410 application/json; charset=utf-8
+{"error":"Editing phase prompts directly is no longer supported. Edit the phase's Sidekick package via /api/sidekicks instead."}",
+  "POST /api/sidekicks {"name":"mine","description":"d","tags":["a"],"body":"b","scripts":[{"filename":"x.sh","content":"c"}]} -> 201 application/json; charset=utf-8
+{"ok":true,"name":"mine"}",
+  "POST /api/sidekicks {"name":"mine","description":"d"} -> 400 application/json; charset=utf-8
+{"error":"Sidekick \\"mine\\" already exists"}",
+  "POST /api/sidekicks {"name":"x"} -> 400 application/json; charset=utf-8
+{"error":"name and description are required strings"}",
+  "POST /api/sidekicks [] -> 400 application/json; charset=utf-8
+{"error":"Request body must be a JSON object"}",
+  "POST /api/sidekicks {"name":"y","description":"d","tags":"a"} -> 400 application/json; charset=utf-8
+{"error":"tags must be an array of strings"}",
+  "GET /api/sidekicks  -> 200 application/json; charset=utf-8
+[{"name":"mine","description":"d","tags":["a"],"isDefault":false,"layer":"user","overridesBuiltin":false,"dir":"<root>/user/mine","hasScripts":true,"hasReferences":false},{"name":"planning-default","description":"d","tags":["planning"],"isDefault":true,"layer":"builtin","overridesBuiltin":false,"dir":"<root>/builtin/planning-default","hasScripts":false,"hasReferences":false}]",
+  "GET /api/sidekicks/mine  -> 200 application/json; charset=utf-8
+{"name":"mine","description":"d","tags":["a"],"isDefault":false,"layer":"user","overridesBuiltin":false,"dir":"<root>/user/mine","body":"b","hasScripts":true,"hasReferences":false}",
+  "GET /api/sidekicks/mine?render=1  -> 200 application/json; charset=utf-8
+{"name":"mine","tags":["a"],"prompt":"b"}",
+  "GET /api/sidekicks/mine?render=1&task_id=1  -> 200 application/json; charset=utf-8
+{"name":"mine","tags":["a"],"prompt":"b"}",
+  "GET /api/sidekicks/mine?render=1&task_id=x  -> 400 application/json; charset=utf-8
+{"error":"task_id must be a number"}",
+  "GET /api/sidekicks/none  -> 404 application/json; charset=utf-8
+{"error":"Sidekick not found"}",
+  "PUT /api/sidekicks/mine {"description":"e","isDefault":false} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "PUT /api/sidekicks/mine {"isDefault":"no"} -> 400 application/json; charset=utf-8
+{"error":"isDefault must be a boolean"}",
+  "PUT /api/sidekicks/none {} -> 404 application/json; charset=utf-8
+{"error":"Sidekick \\"none\\" not found"}",
+  "PUT /api/sidekicks/mine  -> 400 application/json; charset=utf-8
+{"error":"Request body must be a JSON object"}",
+  "DELETE /api/sidekicks/mine  -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "DELETE /api/sidekicks/mine  -> 404 application/json; charset=utf-8
+{"error":"Sidekick \\"mine\\" not found"}",
+  "DELETE /api/sidekicks/planning-default  -> 400 application/json; charset=utf-8
+{"error":"Cannot delete \\"planning-default\\": it only exists in the builtin layer (no user override to remove)"}",
+  "GET /api/unit-types  -> 200 application/json; charset=utf-8
+[{"name":"devops","label":"DevOps","description":"d","phases":[{"name":"planning","label":"Planning","tags":["planning"],"questions":true,"testFailed":false,"planApproval":true,"selfReviewRetry":false,"pushVerify":false,"subagentRole":"review","skillCommand":"/azt-plan","defaultSidekick":"planning-default","stillWorkingLimit":2}]}]",
+]
+`;

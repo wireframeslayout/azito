@@ -43,10 +43,15 @@ export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
     const specFile = path.join(dir, RUNNER_FILES.spec(request.instance));
     this.options.guard.writeSecretFile(specFile, JSON.stringify(this.spec(request, dir, key, name)));
     this.options.guard.writeSecretFile(path.join(dir, RUNNER_FILES.instance), String(request.instance));
+    // Until the runner replaces it, what this start did is not known.
+    const record = path.join(dir, RUNNER_FILES.process(request.instance));
+    const none = { pid: null, startMs: null, claudePid: null, claudeStartMs: null };
+    this.options.guard.writeSecretFile(record, JSON.stringify({ ...none, pending: true }));
     try {
       await this.start([...this.options.runnerCommand, specFile], request.cwd, name);
     } catch (err) {
       fs.rmSync(specFile, { force: true }); // it holds the environment of claude
+      this.options.guard.writeSecretFile(record, JSON.stringify(none));
       throw err;
     }
   }

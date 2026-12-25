@@ -21,6 +21,7 @@ Operator only (a task token is refused in compat mode too). Shapes: `packages/co
 | `POST /api/sessions` | Create. The process starts with the first message |
 | `POST /api/sessions/:id/turns` | Send. `id` is a UUID made by the sender; the same one is accepted once |
 | `POST /api/sessions/:id/interrupt` | Stop the current turn (also one the agent started). Background tasks may stop with it |
+| `POST /api/sessions/:id/confirm-stopped` | After a refusal with `unconfirmed_processes`, continue once checked (ends nothing) |
 | `POST /api/sessions/:id/background/stop` | Stop one background task (`taskId`) |
 | `PATCH /api/sessions/:id` | Name, model, effort, permission mode (from the next start) |
 | `POST /api/sessions/:id/archive` | Archive an idle conversation |
@@ -76,8 +77,16 @@ A `run_in_background` command and the like keeps running after its turn is compl
 
 ## The runner
 
-- One per conversation: the runner holds `conversation.lock` exclusively from start to end (the OS releases it if it dies). Until none of these is there, the hub starts no other one and deletes no file: that lock, a runner that is starting, a process a runner recorded, a claude of this user with one of the conversation's IDs as the argument of `--resume` or `--session-id`. A claude-like process whose command line cannot be read makes the start refused with its PID, since it cannot be ruled out. The hub only ever ends what a runner recorded: a process that merely has the same conversation open (a user's terminal) blocks a start and is left alone.
-- A limit on Windows: descendants of claude are recorded every 5 seconds, and children are also looked for under the IDs of dead ones. A process in the middle that is born, leaves a child and ends between two looks cannot be followed. A `node.exe` with an unreadable command line whose owner cannot be told is not taken for claude.
+- One per conversation: the runner holds `conversation.lock` exclusively from start to end (the OS releases it if it dies). While that lock, a starting runner, a recorded process or a claude with the conversation open is there, the hub starts no other one and deletes no file.
+
+The rules for processes:
+
+1. **What may be ended**: only a process whose PID and start time match what a runner recorded, and what lives below it (started after its parent). Nothing grows from a dead parent's ID. What hangs from a dead one is only reported (a `processes_maybe_left` notice or the hub log): never ended, and it blocks neither a start nor a rollback.
+2. **A start is refused** for a process of this user whose arguments name the claude program or the `@anthropic-ai/claude-code` script and have one of the conversation's IDs after `--resume` / `--session-id` (a user's own terminal on that conversation too; it is never ended).
+3. **An unreadable command line** (claude, node) refuses a start only while a launch of this conversation has no recorded result, answering `unconfirmed_processes` with the PID. After checking, continue with `POST /api/sessions/:id/confirm-stopped`.
+4. A runner whose last check failed records it as unverified. The conversation and its place are given up only once the hub could list processes and found nothing recorded left.
+
+A limit on Windows: descendants of claude are recorded every 5 seconds. A process born, and orphaned, between two looks cannot be followed (no Job Object is used).
 - If the harness gives a conversation an ID another one has, it is stopped and reports `problem: conversation_conflict`. A `claude` left by a runner that died can be ended with interrupt.
 - Files: `<data dir>/sessions/g2-<conversation>/<owner generation>/` (`output.jsonl`, the taken IDs `commands.log`, the key, `runner.log`). Removed on archive, and at start for conversations that are gone.
 - Endpoint: `/tmp/azito-run-<uid>/` on Unix, a named pipe on Windows. Both sides prove the key; a hub of another database generation is refused.

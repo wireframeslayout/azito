@@ -407,28 +407,14 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     return names;
   }
 
-  const sidekickDetailAuth: RouteAuthRequirement = {
-    classes: ['task'],
-    operation: 'sidekicks.render',
-    condition: (principal, request) => {
-      const query = request.query as { render?: string; task_id?: string };
-      if (query.render !== '1' || !query.task_id) return false;
-      const taskId = Number(query.task_id);
-      if (!Number.isInteger(taskId) || principal.id !== taskId) return false;
-      const name = (request.params as { name: string }).name;
-      return resolveAssignedSidekickNamesForTask(taskId).has(name);
-    },
-  };
-
-  // GET /api/sidekicks (list): a task principal is always allowed to reach
-  // the route — the response itself is narrowed to that task's Unit's
-  // assigned Sidekicks in modules/sidekicks/routes.ts via
-  // `resolveAssignedSidekickNames`, so there's no per-name relationship to
-  // check at the auth-gate level (unlike the detail route, which grants or
-  // denies a single named Sidekick).
-  const sidekickListAuth: RouteAuthRequirement = {
-    classes: ['task'],
-    operation: 'sidekicks.list',
+  /** A task may see one Sidekick only as its own render of a Sidekick assigned to its Unit (see the route's contract entry). */
+  const sidekickDetailCondition: NonNullable<RouteAuthRequirement['condition']> = (principal, request) => {
+    const query = request.query as { render?: string; task_id?: string };
+    if (query.render !== '1' || !query.task_id) return false;
+    const taskId = Number(query.task_id);
+    if (!Number.isInteger(taskId) || principal.id !== taskId) return false;
+    const name = (request.params as { name: string }).name;
+    return resolveAssignedSidekickNamesForTask(taskId).has(name);
   };
 
   /**
@@ -436,7 +422,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
    * upload into its OWN task's project (Issue #28 Phase E requirement 5 —
    * this is the upload route `browser-ops` uses to save screenshots/assets).
    * Built here, not in modules/files/routes.ts, for the same
-   * cross-module-lookup reason `sidekickDetailAuth` above is (files is an
+   * cross-module-lookup reason `sidekickDetailCondition` above is (files is an
    * upper-layer module and must not depend on tasks, another upper-layer
    * module — `.dependency-cruiser.cjs`). `:id` is a route PARAM (unlike
    * `close-group`'s body-only `group` — see browserCloseGroupAuth's own doc
@@ -709,8 +695,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     sidekickService: sidekickPackageService,
     taskPromptVarsResolver,
     unitTypeLoader,
-    detailAuth: sidekickDetailAuth,
-    listAuth: sidekickListAuth,
+    detailCondition: sidekickDetailCondition,
     resolveAssignedSidekickNames: resolveAssignedSidekickNamesForTask,
     scopedAuthEnabled,
   });

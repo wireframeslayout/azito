@@ -62,6 +62,10 @@ const sessionRoutes: FastifyPluginCallback<SessionRouteOptions> = (fastify, { se
     sessionService.answer(Number(request.params.id), Number(request.params.requestId), request.body)
   )), options);
 
+  registerRoute(fastify, 'POST /api/sessions/:id/confirm-stopped', async (request, reply) => answer(reply, () => (
+    sessionService.confirmStopped(Number(request.params.id))
+  )), options);
+
   registerRoute(fastify, 'POST /api/sessions/:id/background/stop', async (request, reply) => answer(reply, () => (
     sessionService.stopBackground(Number(request.params.id), request.body.taskId)
   )), options);

@@ -1,6 +1,7 @@
 import type { LedgerPhase } from '../../../shared/sessionRunner/ledgerFile';
 import type { OutputRecord } from '../../../shared/sessionRunner/protocol';
 import type { RunnerDirRef } from '../../../shared/sessionRunner/sessionFiles';
+import type { Running } from './RunnerDirectory';
 import type { RunnerLink, RunnerLinkHandlers, Welcome } from './RunnerLink';
 
 export interface LaunchRequest {
@@ -27,8 +28,10 @@ export interface IRunnerHost {
    * ended says nothing about this.
    */
   isRunning(sessionId: number): Promise<boolean>;
-  /** Why `isRunning` is true, in words for the user; null when it is not. */
-  whatRuns(sessionId: number): Promise<string | null>;
+  /** Why `isRunning` is true; null when it is not. */
+  whatRuns(sessionId: number): Promise<Running | null>;
+  /** The user has checked what could not be looked into: the launches that cannot be accounted for are closed. */
+  confirmStopped(sessionId: number): Promise<void>;
   /** Ends what a runner that is gone recorded having started. False: a runner is there, or there was none to end. */
   endOrphans(sessionId: number): Promise<boolean>;
   /** Whether that runner wrote down who it is (it does so as soon as `claude` is started). */
