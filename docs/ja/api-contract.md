@@ -42,7 +42,7 @@ WebSocket は `WebSocketDefinition`（`path`・`query`・`clientMessage`・`serv
 
 端末は `frames=split` を付けると、バイナリフレームが端末の中身（入力と出力）、テキストフレームが JSON の制御（クライアントからは `resize`、サーバーからは `error`）になる。付けなければ今までどおり（テキストフレームで、`{"type":"resize"}` と読めるものが resize）。
 
-API トークンの要らないルート（health と、自分で webhook トークンを確かめる webhooks・tmux のフック）は `selfAuthenticated: true`。`app/apiAuthScope.ts` と食い違うと試験が落ちる。
+API トークンの要らないルート（health、自分で webhook トークンを確かめる webhooks・tmux のフックなど）は、`access.ts` の行を `own-check` にする。`app/apiAuthScope.ts` と食い違うと試験が落ちる。
 
 ## 照合
 

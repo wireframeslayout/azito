@@ -42,7 +42,7 @@ A WebSocket is a `WebSocketDefinition` (`path`, `query`, `clientMessage`, `serve
 
 With `frames=split` a terminal socket carries the terminal's bytes (input and output) in binary frames and JSON control in text frames (`resize` from the client, `error` from the server). Without it, as before (text frames, one that reads as `{"type":"resize"}` resizes).
 
-A route that needs no API token (health, and the webhooks and tmux hook that check the webhook token themselves) says `selfAuthenticated: true`; a test fails when this differs from `app/apiAuthScope.ts`.
+A route that needs no API token (health, the webhooks and the tmux hook that check the webhook token themselves, and so on) has an `own-check` line in `access.ts`; a test fails when this differs from `app/apiAuthScope.ts`.
 
 ## The check
 
