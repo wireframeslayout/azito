@@ -17,7 +17,7 @@ import type { IWindowRepository, Window } from '../../windows/Window';
 import type { Session } from '../Session';
 import { buildCliLaunch } from './cliLaunch';
 import { windowProcesses } from './windowProcesses';
-import type { ISessionTerminal, TerminalWindow } from './ISessionTerminal';
+import { WindowLeftError, type ISessionTerminal, type TerminalWindow } from './ISessionTerminal';
 
 export interface SessionTerminalDeps {
   windowRepo: IWindowRepository;
@@ -27,6 +27,7 @@ export interface SessionTerminalDeps {
   transportFactory: TransportFactory;
   uiTokenEnv(server: ServerConfig): Record<string, string>;
   claudeCommand: string[];
+  warn(message: string): void;
   /** A window was made or closed: the screens list them again. */
   windowsChanged(serverName: string): void;
 }
@@ -44,7 +45,9 @@ export class SessionTerminal implements ISessionTerminal {
     const created = await createPlainWindow(this.deps.uiTokenEnv, lock, server, async (fresh, env) => {
       const driver = this.driver(fresh);
       const options = { extraEnv: env, exactName: true, ...(program ? { program } : {}) };
-      const exists = (await driver.listWorkspacesStrict(fresh)).some((workspace) => workspace.name === chatWorkspaceName);
+      // A server may have two muxes, each with its own workspace of this name: the new window goes to the default one.
+      const exists = (await driver.listWorkspacesStrict(fresh))
+        .some((workspace) => workspace.name === chatWorkspaceName && (workspace.kind ?? fresh.defaultMux) === fresh.defaultMux);
       return exists
         ? driver.openWindow(fresh, chatWorkspaceName, name, options).then(toCreated)
         : driver.openWorkspace(fresh, chatWorkspaceName, { ...options, windowName: name }).then(toCreated);
@@ -63,17 +66,22 @@ export class SessionTerminal implements ISessionTerminal {
         await driver.sendKeysToHandle(created.server, await driver.resolvePane(created.server, ref, 1), [line, 'Enter']);
       }
     } catch (err) {
-      await driver.closeWindow(created.server, ref);
+      // The reason stays the answer, whatever the clearing up does. The row goes only when the window has.
+      if (await this.leftAfterClosing(created.server, ref)) throw new WindowLeftError(err);
       if (windowId !== null) this.deps.windowRepo.remove(windowId);
+      this.deps.windowsChanged(server.name);
       throw err;
     }
   }
 
   async locate(session: Session, server: ServerConfig, name: string): Promise<number | null> {
-    const workspace = (await this.driver(server).listWorkspacesStrict(server)).find((w) => w.name === chatWorkspaceName);
-    const found = workspace?.windows.find((window) => window.name === name);
+    // In whichever mux it was made: the default may have been changed since.
+    const [found] = (await this.driver(server).listWorkspacesStrict(server))
+      .filter((workspace) => workspace.name === chatWorkspaceName)
+      .flatMap((workspace) => workspace.windows.filter((window) => window.name === name).map((window) => ({ window, kind: workspace.kind ?? 'tmux' })));
     if (!found) return null;
-    const windowId = this.addRow(session, server, found.ref ?? { kind: 'tmux', workspace: chatWorkspaceName, window: found.name });
+    const ref = found.window.ref ?? { kind: found.kind, workspace: chatWorkspaceName, window: found.window.name };
+    const windowId = this.addRow(session, server, ref);
     this.deps.windowsChanged(server.name);
     return windowId;
   }
@@ -116,6 +124,17 @@ export class SessionTerminal implements ISessionTerminal {
     }
     this.deps.windowRepo.remove(window.id);
     this.deps.windowsChanged(server.name);
+  }
+
+  /** Closes a window that was not finished; true when it is still there, or that cannot be told. */
+  private async leftAfterClosing(server: ServerConfig, ref: MuxRef): Promise<boolean> {
+    const driver = this.driver(server);
+    const warn = (what: string, err: unknown): void => this.deps.warn(`[sessions] a CLI window that was not finished ${what}: ${err instanceof Error ? err.message : String(err)}`);
+    await driver.closeWindow(server, ref).catch((err: unknown) => warn('could not be closed', err));
+    return driver.windowExists(server, ref).catch((err: unknown) => {
+      warn('could not be looked for', err);
+      return true;
+    });
   }
 
   private addRow(session: Session, server: ServerConfig, ref: MuxRef): number {

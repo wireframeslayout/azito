@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { KeyedMutex } from '../../../shared/keyedMutex';
 import type { Session } from '../Session';
+import { WindowLeftError } from './ISessionTerminal';
 import { SessionTerminal, type SessionTerminalDeps } from './SessionTerminal';
 
 const ID = '11111111-2222-4333-8444-555555555555';
@@ -9,9 +10,9 @@ const session = {
   id: 7, projectId: 1, serverName: 'local', harnessSessionId: ID, cwd: '/work/it', configDir: '/cfg', model: 'opus[1m]',
   effort: 'high', permissionMode: 'default', title: null,
 } as Session;
-const server = { name: 'local', type: 'local' } as never;
+const server = { name: 'local', type: 'local', defaultMux: 'tmux' } as never;
 
-function build(platform: 'linux' | 'win32') {
+function build(platform: 'linux' | 'win32', serverInUse: unknown = server) {
   const driver = {
     listWorkspacesStrict: vi.fn(async () => []),
     openWorkspace: vi.fn(async (_s: unknown, name: string, opts: { program?: unknown }) => (
@@ -20,12 +21,13 @@ function build(platform: 'linux' | 'win32') {
     resolvePane: vi.fn(async () => 'p1'),
     sendKeysToHandle: vi.fn(async (_s: unknown, _h: unknown, _keys: string[]) => {}),
     closeWindow: vi.fn(async () => ({ code: 0, stdout: '', stderr: '' })),
+    windowExists: vi.fn(async () => false),
   };
   const windowRepo = { add: vi.fn(() => 3), update: vi.fn(), remove: vi.fn() };
   const terminal = new SessionTerminal({
-    windowRepo, muxDriverRegistry: { resolve: () => driver }, serverRepo: { findByName: () => server },
+    windowRepo, muxDriverRegistry: { resolve: () => driver }, serverRepo: { findByName: (name: string) => (name === 'local' ? serverInUse : null) },
     serverIsolationMutex: new KeyedMutex(), transportFactory: { hostProfileFor: () => ({ platform, arch: 'x64' }) },
-    uiTokenEnv: () => ({}), claudeCommand: ['claude'], windowsChanged: () => {},
+    uiTokenEnv: () => ({}), claudeCommand: ['claude'], windowsChanged: () => {}, warn: () => {},
   } as unknown as SessionTerminalDeps);
   return { terminal, driver, windowRepo };
 }
@@ -58,6 +60,31 @@ describe('opening a conversation in a terminal', () => {
     await terminal.open({ ...session, title: 'Fix the importer' }, server, true, 'g2-chat-7-2', () => {});
     expect(windowRepo.add).toHaveBeenCalledWith(expect.objectContaining({ label: 'Fix the importer' }));
     expect(windowRepo.update).toHaveBeenCalledWith(3, { labelSource: 'user' });
+  });
+
+  it('makes the workspace in the mux the window goes to, although another mux has one of that name', async () => {
+    const misao = { name: 'local', type: 'local', defaultMux: 'misao' };
+    const { terminal, driver } = build('linux', misao);
+    driver.listWorkspacesStrict.mockResolvedValue([{ name: 'g2-chat', kind: 'tmux', windows: [] }] as never);
+    await terminal.open(session, misao as never, true, 'g2-chat-7-2', () => {});
+    expect(driver.openWorkspace).toHaveBeenCalled();
+  });
+
+  it('answers the reason it could not be started, also when clearing up fails', async () => {
+    const { terminal, driver, windowRepo } = build('linux');
+    driver.sendKeysToHandle.mockRejectedValueOnce(new Error('gone'));
+    driver.closeWindow.mockRejectedValueOnce(new Error('the mux does not answer'));
+    await expect(terminal.open(session, server, true, 'g2-chat-7-2', () => {})).rejects.toThrow('gone');
+    expect(windowRepo.remove).toHaveBeenCalledWith(3);
+  });
+
+  it('keeps the row of a window that is still there', async () => {
+    const { terminal, driver, windowRepo } = build('linux');
+    driver.sendKeysToHandle.mockRejectedValueOnce(new Error('gone'));
+    driver.closeWindow.mockRejectedValueOnce(new Error('the mux does not answer'));
+    driver.windowExists.mockResolvedValueOnce(true);
+    await expect(terminal.open(session, server, true, 'g2-chat-7-2', () => {})).rejects.toBeInstanceOf(WindowLeftError);
+    expect(windowRepo.remove).not.toHaveBeenCalled();
   });
 
   it('leaves no window when it cannot be started', async () => {

@@ -155,6 +155,19 @@ describe('handing a conversation to a terminal', () => {
     expect(terminal.live()).toHaveLength(1);
   });
 
+  it('keeps a window it could neither start nor close, until the user goes back', async () => {
+    await run('one');
+    terminal.failTyping = true;
+    terminal.failClosing = true;
+    await expect(handoff().toTerminal(session)).rejects.toMatchObject({ code: 'terminal_failed', details: { windowId: expect.any(Number) } });
+    expect(view()).toMatchObject({ owner: 'cli', windowId: expect.any(Number) });
+    terminal.failClosing = false;
+    await toChat(false, 'chat');
+    expect(view().owner).toBe('chat');
+    expect(terminal.windowNames()).toEqual([]);
+    expect(windows().findAll()).toEqual([]);
+  });
+
   it('can go either way when the hub ended between handing over and the window', async () => {
     repo().setOwner(session, 'cli', 'g2-chat-none');
     await open();

@@ -937,6 +937,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
       transportFactory: infra.transportFactory,
       uiTokenEnv: (server) => uiTokenEnvForServer(uiToken, server),
       claudeCommand: ['claude'],
+      warn: (message) => console.warn(message),
       windowsChanged: (serverName) => {
         invalidateSessionCache(serverName);
         infra.notificationBus.emit({ type: 'sessions:updated', payload: { serverName } });

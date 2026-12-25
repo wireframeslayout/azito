@@ -7,7 +7,7 @@ import { assertNoProblem, RunnerBusyError, type SessionRunners } from './Session
 import type { SessionRequests } from './requests/SessionRequests';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import type { SqliteTurnRepository } from './SqliteTurnRepository';
-import type { ISessionTerminal } from './terminal/ISessionTerminal';
+import { WindowLeftError, type ISessionTerminal } from './terminal/ISessionTerminal';
 import type { ServerConfig } from '../servers/Server';
 
 export interface SessionHandoffDeps {
@@ -138,6 +138,12 @@ export class SessionHandoff {
         this.deps.sessions.setWindow(sessionId, id);
       });
     } catch (err) {
+      if (err instanceof WindowLeftError) {
+        // The window is still the conversation's: going back to the chat clears it.
+        this.deps.changed(sessionId);
+        this.deps.warn(`[sessions] conversation ${sessionId}: its CLI could not be started and the window is still there: ${err.message}`);
+        throw new SessionError(502, 'terminal_failed', 'The CLI could not be started and its window is still there: go back to the chat to clear it', windowId === null ? {} : { windowId });
+      }
       // No window is left: the chat has it again.
       this.deps.sessions.setOwner(sessionId, 'chat', null);
       this.deps.changed(sessionId);

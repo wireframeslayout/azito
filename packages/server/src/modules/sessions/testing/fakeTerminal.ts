@@ -31,6 +31,8 @@ export class FakeTerminal {
   private readonly shells = new Map<string, ChildProcess>();
   private readonly log: string;
   private readonly script: string;
+  /** Set to make closing a window fail, leaving it there. */
+  failClosing = false;
   /** Run just before a window is closed. */
   beforeClose: (() => void) | null = null;
   /** Set to make the next command that is typed fail. */
@@ -88,6 +90,7 @@ export class FakeTerminal {
       transportFactory: new TransportFactory('http://localhost:0', hostEnv, TaskTempFiles.fromHostEnv(hostEnv), null as never),
       uiTokenEnv: () => ({}),
       claudeCommand: [process.execPath, this.script],
+      warn: () => {},
       windowsChanged: () => {},
     });
   }
@@ -130,6 +133,7 @@ export class FakeTerminal {
       listPanesByRef: async (_s: unknown, ref: { window: string }) => [{ ordinal: 1, handle: ref.window, title: '', command: 'sh', active: true }],
       closeWindow: async (_s: unknown, ref: { window: string }) => {
         this.beforeClose?.();
+        if (this.failClosing) throw new Error('the mux does not answer');
         this.close(ref.window);
         return ok;
       },

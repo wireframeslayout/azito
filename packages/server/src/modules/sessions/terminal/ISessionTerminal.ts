@@ -13,11 +13,19 @@ export interface TerminalWindow {
   otherClaude: boolean;
 }
 
+/** A CLI could not be started and the window made for it is still there: it stays the conversation's, to be cleared. */
+export class WindowLeftError extends Error {
+  constructor(readonly reason: unknown) {
+    super(reason instanceof Error ? reason.message : String(reason));
+    this.name = 'WindowLeftError';
+  }
+}
+
 /** The terminal side of a conversation: a window of the server's mux with the harness's CLI in it. */
 export interface ISessionTerminal {
   /**
    * Opens the window named `name` that continues the conversation (`resume`: its file exists) and hands its row to
-   * `opened` before anything is typed into it. When it rejects, no window is left.
+   * `opened` before anything is typed into it. When it rejects, no window is left, unless with `WindowLeftError`.
    */
   open(session: Session, server: ServerConfig, resume: boolean, name: string, opened: (windowId: number) => void): Promise<void>;
   /** The window of that name, with a row made for it; null when there is none. Rejects when that cannot be told. */
