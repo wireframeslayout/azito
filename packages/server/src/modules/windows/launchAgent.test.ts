@@ -1,3 +1,4 @@
+import type { IConversationGate } from '../agents/ConversationGate';
 import { NO_CONVERSATIONS } from '../agents/testing/noConversations';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -141,6 +142,7 @@ describe('POST /api/windows/:id/launch-agent — MCP blocking', () => {
   let taskStore: Map<number, Task>;
 
   async function buildApp(opts: {
+    conversations?: IConversationGate;
     win: Window;
     srv?: ServerConfig;
     strategy?: ISessionStrategy;
@@ -188,7 +190,7 @@ describe('POST /api/windows/:id/launch-agent — MCP blocking', () => {
       serverRepo: serverRepo as IServerRepository,
       respawnService: respawnService as unknown as WindowRespawnService,
       sleepService: { canSleep: vi.fn(() => false), sleep: vi.fn() } as unknown as WindowSleepService,
-      sessionStrategyFactory: { conversations: NO_CONVERSATIONS, create: () => strategy } as unknown as ISessionStrategyFactory,
+      sessionStrategyFactory: { conversations: opts.conversations ?? NO_CONVERSATIONS, create: () => strategy } as unknown as ISessionStrategyFactory,
       sessionCaptureService: { scheduleInitialScan: vi.fn() } as unknown as SessionCaptureService,
       supervisorRegistry: makeSupervisorRegistry(),
       windowActivityStatusService: { list: async () => [] } as unknown as WindowActivityStatusService,
@@ -203,6 +205,16 @@ describe('POST /api/windows/:id/launch-agent — MCP blocking', () => {
     const [, , keys] = sendKeys.mock.calls[0];
     return keys[0];
   }
+
+  it('types nothing into the window of a conversation whose claude still runs there, and makes no new key', async () => {
+    const launch = vi.fn();
+    const held = { ids: ['x'], assertNotRunning: async () => { throw new Error('its claude still runs'); }, launch };
+    app = await buildApp({ win: makeWindow(), conversations: { assert: () => {}, launching: (_target, run) => run(held), windowStopped: () => {}, exclusiveForWindow: (_id, run) => run() } });
+    const res = await app.inject({ method: 'POST', url: `/api/windows/${window.id}/launch-agent`, payload: { command: 'claude' } });
+    expect(res.json()).toMatchObject({ message: 'its claude still runs' });
+    expect(launch).not.toHaveBeenCalled();
+    expect(sendKeys).not.toHaveBeenCalled();
+  });
 
   it.each(['tmux', 'misao'] as const)('adds the Claude setting on %s window launches', async (kind) => {
     const ref = kind === 'misao' ? { kind, workspace: 'proj', window: 'w_01' } : { kind, workspace: 'proj', window: 'win1' };

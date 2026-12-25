@@ -23,6 +23,8 @@ export interface LaunchRequest {
    * hub's host, reached without a proxy. Null where the conversation is started without them (an agent server, for now).
    */
   mcp: { config: string; env: Record<string, string>; directHost: string } | null;
+  /** Told when the host starts `claude` without the hub's tools although `mcp` was given, and why. */
+  toolsUnavailable(reason: string): void;
 }
 
 /**

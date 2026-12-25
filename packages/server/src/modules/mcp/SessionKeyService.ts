@@ -1,6 +1,7 @@
-// The key a conversation's agent presents to the hub. It is in the environment of `claude`, so every command claude runs can
-// read it: it only opens the MCP endpoint (see routeAuth's strict classes), only for its own project's wiki, and only while
-// the runner it was issued to holds the conversation. All of that is asked again at every request.
+// The key a conversation's agent presents to the hub. It is in the environment of `claude` (a chat) or in the config file
+// its command names (a CLI window), so every command claude runs can read it: it only opens the MCP endpoint (see
+// routeAuth's strict classes), only for its own project's wiki, and only while the runner or the window it was issued to
+// holds the conversation. All of that is asked again at every request.
 import crypto from 'node:crypto';
 import type { Principal } from '../../shared/auth/Principal';
 import { sessionKeyFormat, type SessionKeyVerifier } from '../../shared/auth/resolvePrincipal';
@@ -8,6 +9,8 @@ import type { Session } from '../sessions/Session';
 import type { RevokeReason, SessionKeyRecord, SqliteSessionKeyRepository } from './SqliteSessionKeyRepository';
 
 export const SESSION_KEY_LIFETIME_MS = 24 * 60 * 60_000;
+/** The `runner_instance` of a CLI window's key: runners are numbered from 1. */
+export const CLI_KEY_INSTANCE = 0;
 
 export interface SessionKeyDeps {
   keys: SqliteSessionKeyRepository;
@@ -15,6 +18,8 @@ export interface SessionKeyDeps {
   serverExists(name: string): boolean;
   /** Whether a runner holds this conversation now. */
   holdsRunner(sessionId: number): boolean;
+  /** Whether this hub is making the conversation's CLI window at this moment. */
+  isOpening(sessionId: number): boolean;
   now(): Date;
 }
 
@@ -72,11 +77,23 @@ export class SessionKeyService implements SessionKeyVerifier {
       && session.archivedAt === null
       && session.problem === null
       && session.generation === key.generation
-      && session.runnerInstance === key.runnerInstance
       && session.projectId === key.projectId
       && session.serverName === key.serverName
       && this.deps.serverExists(key.serverName)
-      && this.deps.holdsRunner(key.sessionId);
+      && (key.runnerInstance === CLI_KEY_INSTANCE ? this.windowHolds(session) : this.runnerHolds(session, key.runnerInstance));
+  }
+
+  private runnerHolds(session: Session, instance: number): boolean {
+    return session.owner === 'chat' && session.runnerInstance === instance && this.deps.holdsRunner(session.id);
+  }
+
+  /**
+   * While the window is being made (the CLI may connect before its row is written), then while the window was last seen
+   * there. Refused, not taken back: a window seen again makes the key good again.
+   */
+  private windowHolds(session: Session): boolean {
+    if (session.owner !== 'cli') return false;
+    return this.deps.isOpening(session.id) || (session.windowState === null && session.windowId !== null);
   }
 }
 

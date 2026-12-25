@@ -6,7 +6,7 @@ import type { Session } from '../Session';
 import { buildCliLaunch } from './cliLaunch';
 
 const session = { harnessSessionId: 'h', configDir: null, permissionMode: 'default', model: null, effort: null } as Session;
-const launch = (folder: { named: string | null; inherited: string | null; asProgram: boolean }) => buildCliLaunch(session, true, ['claude'], folder);
+const launch = (folder: { named: string | null; inherited: string | null; asProgram: boolean }) => buildCliLaunch(session, true, ['claude'], null, folder);
 
 describe('the configuration folder of a CLI', () => {
   it('is left unnamed, and taken from the shell, when nobody names one', () => {

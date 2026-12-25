@@ -102,6 +102,10 @@ export interface Sessions {
   serverChanged(previous: ServerConfig): void;
   /** Whether a runner holds the conversation now (the key of a conversation works only then). */
   holdsRunner(sessionId: number): boolean;
+  /** Whether a CLI window of the conversation is being made at this moment. */
+  isOpening(sessionId: number): boolean;
+  /** Whether a runner or a `claude` of the conversation is a process. */
+  isRunning(sessionId: number): Promise<boolean>;
   /** Rejects with the reason when no conversation could be started on the server now. */
   assertServerReady(serverName: string): Promise<void>;
   /** What servers/ asks before it removes a server or declares it isolated. */
@@ -201,13 +205,21 @@ export function createSessions(deps: SessionsDeps): Sessions {
     return run;
   };
   const handoff = new SessionHandoff({
-    sessions, turns, requests, runners, delivery, conversationExists, changed, warn: deps.warn,
+    sessions, turns, requests, runners, delivery, conversationExists, changed, warn: deps.warn, tools: deps.tools,
     claudeFolder: gate.call(claudeFolder),
     terminal: gate.object(deps.terminal), server: (name) => deps.serverRepo.findByName(name) ?? null,
   });
   const reconcile = (id: number): Promise<void> => pickUp(id).catch((err: unknown) => {
     deps.warn(`[sessions] conversation ${id} could not be picked up: ${err instanceof Error ? err.message : String(err)}`);
   });
+  /** The periodic look at a CLI window, waited for by a stop like anything else under way. */
+  const watch = (id: number): void => {
+    const settled = handoff.watchWindow(id).catch((err: unknown) => {
+      if (!stopped) deps.warn(`[sessions] conversation ${id}: its CLI window could not be looked at: ${err instanceof Error ? err.message : String(err)}`);
+    });
+    underWay.add(settled);
+    void settled.then(() => underWay.delete(settled));
+  };
   runners.listen({
     changed,
     partial: (id, data) => events.partial(id, data),
@@ -263,6 +275,10 @@ export function createSessions(deps: SessionsDeps): Sessions {
         if (runners.isBlocked) return;
         void reconnections.retry();
         for (const session of sessions.list({ archived: false })) {
+          if (session.owner === 'cli') {
+            watch(session.id);
+            continue;
+          }
           // A connected runner needs only the answers held back while the gate was closed.
           const runner = runners.get(session.id);
           if (runner) {
@@ -295,6 +311,8 @@ export function createSessions(deps: SessionsDeps): Sessions {
     },
     // Only this machine's conversations are given a key, so only its locks answer for one.
     holdsRunner: (id) => local.holdsRunner(id),
+    isOpening: (id) => handoff.isOpening(id),
+    isRunning: (id) => host.isRunning(id),
     runningWork: conversationWork(deps.db, host),
     stopRunners: () => stopRunners(deps.db, host),
   };

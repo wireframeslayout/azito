@@ -111,12 +111,13 @@ export class AgentRunners {
     await endProcesses(list, processes.filter((wanted) => claudes.some((p) => p.pid === wanted.pid)));
   }
 
+  /** `request` is what came over the wire: what the hub is told back with a function is this agent's to log. */
   async launch(scope: RunnerScope, timing: RunnerTiming, request: Omit<LaunchRequest, 'toolsUnavailable'>): Promise<void> {
     await this.ready(scope);
-    // A conversation here is started without the hub's tools, so there is nothing to report as unavailable (a function
-    // cannot come over the wire). Built apart from the call so that it holds with and without that member of the request.
-    const complete = { ...request, configDir: request.configDir ?? this.claudeConfigDir, toolsUnavailable: (): void => {} };
-    await this.host(scope, undefined, timing).launch(complete);
+    await this.host(scope, undefined, timing).launch({
+      ...request, configDir: request.configDir ?? this.claudeConfigDir,
+      toolsUnavailable: (reason) => console.warn(`[sessions] conversation ${request.ref.sessionId}: started without the hub's tools: ${reason}`),
+    });
   }
 
   endpointOf({ hubId, dbGeneration, sessionId, sessionGeneration, instance }: RunnerRelayQuery): string | null {
