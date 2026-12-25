@@ -4,7 +4,7 @@ import type { UnavailableMuxKind } from './fetchServerSessions';
 import { errorMessageOf } from './apiResult';
 
 /** i18n keys  of why a kind cannot be picked right now. */
-export type MuxKindReason = 'misaoUnreachable' | 'misaoIncompatible' | 'misaoNotRegistered' | 'misaoNotInstalled' | 'tmuxMissing' | 'unavailable';
+export type MuxKindReason = 'misaoUnreachable' | 'misaoIncompatible' | 'misaoNotRegistered' | 'misaoNotInstalled' | 'misaoBlocked' | 'tmuxMissing' | 'unavailable';
 
 export interface MuxKindAvailability {
   ok: boolean;
@@ -29,6 +29,7 @@ export function muxKindReason(kind: MuxDriverKind, hubReason: string): MuxKindRe
   if (kind === 'tmux') return hubReason === 'binary_missing' ? 'tmuxMissing' : 'unavailable';
   switch (hubReason) {
     case 'daemon_unreachable': return 'misaoUnreachable';
+    case 'app_control_blocked': return 'misaoBlocked';
     case 'protocol_incompatible': return 'misaoIncompatible';
     case 'driver_not_registered': return 'misaoNotRegistered';
     case 'not_installed': return 'misaoNotInstalled';

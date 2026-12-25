@@ -18,6 +18,7 @@ import { managedEndpointOf, MISAO_RELEASE_FILE_NAMES, type AgentMisaoWindowsHost
 import type { MisaoBundle, MisaoTargetFiles } from './MisaoBundle';
 import { bundleFilesFor, sha256Buffer } from './MisaoBundle';
 import { daemonCheckScript, parseDaemonCheck, sameProgram } from './misaoWindowsVerify';
+import { APP_CONTROL_MESSAGE, buildStartProbeScript, isBlockedByPolicy } from './misaoAppControl';
 import { MisaoServiceError } from './MisaoServiceError';
 import { buildMisaoTaskXml, misaoTaskArguments, misaoWindowsLayout, misaoWindowsReleasePaths, type MisaoWindowsLayout } from './misaoWindowsTask';
 import type { MisaoAgentInstallResult, MisaoInstallStep, MisaoInstallTarget } from './misaoInstallTypes';
@@ -118,6 +119,8 @@ export class MisaoWindowsInstaller {
 
     const xml = await this.buildTask(session, bundle.version);
     await this.ensureVersion(session, onProgress);
+    // Before anything is registered: a task for a program that may not run would only try it again and again.
+    await this.assertMayRun(session);
     if (live) {
       // An older release is running. Its panes would end with it, so only an explicit update switches (like the hub's own service).
       return { version: bundle.version, runningVersion: status.installedVersion!, startMethod: 'running', updateAvailable: true };
@@ -163,6 +166,8 @@ export class MisaoWindowsInstaller {
     // The new release is complete on disk and its task definition is built before anything is stopped: a damaged transfer or a value the task cannot hold leaves the daemon running.
     const xml = await this.buildTask(session, bundle.version);
     await this.ensureVersion(session, onProgress);
+    // Before the running one is stopped.
+    await this.assertMayRun(session);
 
     const previous = await this.snapshot(session, status.installedVersion);
     // From the first step of the stop on, a failure leaves the daemon in a state to be looked at, not assumed: see recoverFromFailedUpdate.
@@ -192,7 +197,7 @@ export class MisaoWindowsInstaller {
    * when its task is gone (the install is what recreates that), when the task is not this install's (another folder, another account or a changed definition: `other_task`) or when
    * it was disabled by hand (`disabled`).
    */
-  async reviveDaemon(target: WindowsTarget, force: boolean): Promise<'running' | 'custom_socket' | 'not_installed' | 'no_task' | 'other_task' | 'disabled' | 'starting' | 'started'> {
+  async reviveDaemon(target: WindowsTarget, force: boolean): Promise<'running' | 'custom_socket' | 'not_installed' | 'no_task' | 'other_task' | 'disabled' | 'starting' | 'started' | 'app_control_blocked'> {
     const status = await target.fetchMisaoStatus();
     const { host } = status;
     if (host.platform !== 'win32' || !host.windows) throw new MisaoServiceError('unsupported_host', `The agent reports ${host.platform}/${host.arch}, not a Windows host with its folders.`);
@@ -209,9 +214,12 @@ export class MisaoWindowsInstaller {
     if (!action || !version) return 'other_task';
     const legacy = legacyMisaoTaskArgumentsOf({ systemRoot: host.windows.systemRoot, exe: win32.join(host.windows.misaoRoot, version, 'misao.exe'), root: host.windows.misaoRoot, logFile: win32.join(host.windows.misaoRoot, 'misao.log'), pipe: managedEndpointOf(host) }) === action.argumentsLine;
     if (isTaskDefinitionDisabled(xml)) return 'disabled';
+    // Not started while Windows refuses the program, and a task that keeps trying it is ended.
+    const blocked = await this.isBlockedByAppControl(target, win32.join(host.windows.misaoRoot, version, 'misao.exe'));
+    if (blocked && !state.running) return 'app_control_blocked';
     if (state.running) {
-      if (!force) return 'starting';
-      if (!legacy) {
+      if (!force && !blocked) return 'starting';
+      if (!legacy && !blocked) {
         const found = await this.runScript(target, compressPowerShellScript(buildProcessPresentScript('misao.exe', managedEndpointOf(host))), SCRIPT_TIMEOUT_MS);
         if (found.code !== 0) throw new MisaoServiceError('update_failed', `Cannot check the misao process: ${redactSecretText(powershellErrorText(found.stderr) || found.stdout.trim()).slice(0, 600)}`);
         if (!parseProcessPresent(found.stdout)) return 'starting';
@@ -233,11 +241,24 @@ export class MisaoWindowsInstaller {
         await sleep(TASK_IDLE_POLL_MS);
       }
     }
+    if (blocked) return 'app_control_blocked';
     await tasks.start(this.options.taskName);
     return 'started';
   }
 
   // ── Reading the host ──
+
+  /** Whether Windows refuses to run the program at `exe` on the host (an application control setting). */
+  async isBlockedByAppControl(target: WindowsTarget, exe: string): Promise<boolean> {
+    const result = await this.runScript(target, buildStartProbeScript(exe), SCRIPT_TIMEOUT_MS);
+    if (result.code !== 0) throw new MisaoServiceError('transfer_failed', `Checking whether misao.exe may run failed (exit ${result.code}): ${redactSecretText(powershellErrorText(result.stderr) || result.stdout.trim()).slice(0, 600)}`);
+    return isBlockedByPolicy(result.stdout);
+  }
+
+  private async assertMayRun(session: Session): Promise<void> {
+    const { exe } = this.layout(session, session.bundle.version);
+    if (await this.isBlockedByAppControl(session.target, exe)) throw new MisaoServiceError('app_control_blocked', APP_CONTROL_MESSAGE);
+  }
 
   /** See {@link MisaoWindowsInstallerOptions.refuseTaskOfAnotherRoot}. */
   private async refuseTaskOfAnotherRootIfAsked(session: Session): Promise<void> {
@@ -522,6 +543,7 @@ export class MisaoWindowsInstaller {
       if (await this.isListening(session)) return;
       await sleep(this.options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS);
     }
+    await this.assertMayRun(session);
     const task = await this.describeTask(session);
     throw new MisaoServiceError('daemon_not_ready', `The misao daemon was started but its pipe ${session.pipe} is not accepting connections yet (${task}). Check ${this.layout(session, session.bundle.version).logFile} on the agent host.`);
   }

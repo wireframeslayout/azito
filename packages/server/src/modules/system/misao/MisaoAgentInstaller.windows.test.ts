@@ -44,6 +44,8 @@ interface FakeOptions {
   /** Writing this file through the agent fails (a task XML whose registration cannot even start). */
   failWriteOf?: string;
   status?: Partial<MisaoSocketStatus>;
+  /** Windows does not let `misao.exe` start (Smart App Control). */
+  blocked?: boolean;
 }
 
 /**
@@ -140,6 +142,7 @@ class FakeWindowsAgent {
     const script = decodeEncodedCommand(line);
     this.scripts.push(script);
     const reply = (stdout = ''): CommandResult => ({ exitCode: 0, signal: null, stdout, stderr: '' });
+    if (script.includes("$info.Arguments = '--version'")) return reply(this.options.blocked ? 'win32:4551' : 'started');
     if (script.includes('# AZITO_PROCESS_PRESENT')) return reply(this.processPresent ? 'present' : 'absent');
     if (script.includes('WindowsIdentity]::GetCurrent().Name')) return reply(Buffer.from('PC\\dev', 'utf8').toString('base64'));
     if (script.includes('function Get-Sha256')) {
@@ -502,6 +505,34 @@ describe('MisaoAgentInstaller on a Windows agent', () => {
       expect(agent.schtasks()).toEqual([]);
     });
   });
+  describe('where Windows does not let misao.exe run', () => {
+    it('install says why and registers no task', async () => {
+      const agent = new FakeWindowsAgent(bundle, { blocked: true });
+      await expect(installer().install(agent.asTarget())).rejects.toMatchObject({ code: 'app_control_blocked', message: expect.stringContaining('Smart App Control') });
+      expect(agent.schtasks()).not.toContain('/Create');
+      expect(agent.current).toBeUndefined();
+    });
+
+    it('update leaves the running daemon as it is', async () => {
+      const agent = new FakeWindowsAgent(bundle, { blocked: true });
+      agent.seedInstalled(OLD_VERSION, true);
+      await expect(installer().update(agent.asTarget())).rejects.toMatchObject({ code: 'app_control_blocked' });
+      expect(agent.events).toEqual([]);
+      expect(agent.daemonUp).toBe(true);
+    });
+
+    it('does not start the task again, and ends one that keeps trying', async () => {
+      const agent = new FakeWindowsAgent(bundle, { blocked: true });
+      agent.seedInstalled(VERSION, false);
+      expect(await installer().reviveWindowsDaemon(agent.asTarget(), false)).toBe('app_control_blocked');
+      expect(agent.events).toEqual([]);
+      agent.host.markRunning();
+      expect(await installer().reviveWindowsDaemon(agent.asTarget(), false)).toBe('app_control_blocked');
+      expect(agent.schtasks()).toContain('/End');
+      expect(agent.schtasks()).not.toContain('/Run');
+    });
+  });
+
   describe('a Windows agent on the hub\'s own machine (same misao folder) shares the hub\'s cross-process slot', () => {
     const endpoint = (): string => (process.platform === 'win32' ? `\\\\.\\pipe\\azito-lock-test-${process.pid}-${Math.random().toString(16).slice(2)}` : path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'azslot-')), 'l.sock'));
     const sharing = (lock: ProcessLock, root: string) => new MisaoAgentInstaller(bundle, { windowsTaskName: TASK, readyTimeoutMs: 400, pollIntervalMs: 10, taskIdleTimeoutMs: 60, localMisao: { root, lock } });

@@ -125,6 +125,7 @@
     "background_running_cli": "裏の作業が終わるのを待つか、停止してから開いてください。",
     "waiting_input_cli": "質問か許可に答えてから開いてください。",
     "waiting_input": "質問か許可に答えてください。",
+    "app_control_blocked": "Windows の Smart App Control（アプリの制御）が misao.exe を止めています。チャットでそのまま続けられます。",
     "terminal_failed": "CLI のウィンドウを開けませんでした。チャットでそのまま続けられます。",
     "terminal_failed_window": "CLI を開けませんでしたが、ウィンドウが残っています。「チャットに戻る」で片付けてください。",
     "config_dir_differs": "CLI が別の設定フォルダー（CLAUDE_CONFIG_DIR）を読むことになるため開けません。そのサーバーの環境変数 CLAUDE_CONFIG_DIR（Windows はユーザーかシステムの環境変数、ほかはハブや agent を起動した環境）を外し、サインインし直す（またはハブ・agent・misao を起動し直す）とできます。",

@@ -401,6 +401,7 @@
     "checking": "利用できる方式を確認中…",
     "checkFailed": "利用できる方式を確認できませんでした。作成時に判定されます。",
     "reason": {
+      "misaoBlocked": "Windows の Smart App Control（アプリの制御）が misao.exe を止めています",
       "misaoUnreachable": "misao デーモンに接続できません",
       "misaoIncompatible": "misao デーモンのバージョンがこのハブと合いません",
       "misaoNotRegistered": "misao が有効になっていません",
