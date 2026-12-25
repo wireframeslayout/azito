@@ -159,7 +159,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
   const runners = new SessionRunners({
     host, sessions, turns, locations, resourceGuard: gate.object(deps.resourceGuard), storedOnMachine, requests, tools: deps.tools, maxRunners: deps.maxRunners, warn: deps.warn, blocked: deps.blocked,
     machineOf,
-    underServerLock: (server, work) => deps.serverLock.withLock(server.name, async () => {
+    underServerLock: gate.call((server, work) => deps.serverLock.withLock(server.name, async () => {
       if (stopped) throw new HubStoppingError();
       const now = deps.serverRepo.findByName(server.name);
       if (!now || now.type !== server.type) throw new SessionError(409, 'server_changed', `${server.name} was removed or changed: nothing was started`);
@@ -167,9 +167,9 @@ export function createSessions(deps: SessionsDeps): Sessions {
       // Before the runner is there: it may outlive the conversation's record.
       if (server.type === 'agent') records.note(server.name);
       return work();
-    }),
+    })),
     // This machine's hooks come with the hub; an agent server's are updated on their own.
-    assertServerReady: (server) => assertServerReady(readiness, server),
+    assertServerReady: gate.call((server) => assertServerReady(readiness, server)),
     conversationExists,
   });
   // Before anything is picked up: a message a copy of the data may have delivered already is not sent again by itself.
