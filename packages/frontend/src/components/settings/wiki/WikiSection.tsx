@@ -1,7 +1,5 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../../../api/client';
-import { errorMessageOf } from '../../../lib/apiResult';
 import { Button, FormSelect, Notice, SegmentedToggle } from '../../ui';
 import { openConflicts } from './conflicts';
 import { HistoryList } from './HistoryList';
@@ -18,16 +16,9 @@ import { inScope, pageKey, type PageRef, type Project, type Proposal, type Scope
 /** What is on screen instead of the list of the current tab. */
 type Drill = { type: 'page'; target: PageRef } | { type: 'edit'; target: PageRef | null } | null;
 
-async function loadProjects(): Promise<Project[]> {
-  const projects = await api<Project[]>('/projects');
-  const refused = errorMessageOf(projects);
-  if (refused) throw new Error(refused);
-  return projects;
-}
-
 async function loadOverview() {
   const [projects, pending, stale, failed, history] = await Promise.all([
-    loadProjects(),
+    wikiCall('GET /api/projects'),
     wikiCall('GET /api/wiki/proposals', { query: { status: 'pending' } }),
     wikiCall('GET /api/wiki/proposals', { query: { status: 'stale' } }),
     wikiCall('GET /api/wiki/proposals', { query: { status: 'failed' } }),

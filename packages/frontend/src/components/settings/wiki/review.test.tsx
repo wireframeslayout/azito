@@ -7,8 +7,7 @@ import { HotkeyProvider } from '../../../hooks/useHotkeys';
 import { ToastProvider } from '../../../hooks/useToast';
 import WikiSection from './WikiSection';
 
-const mocks = vi.hoisted(() => ({ api: vi.fn(), call: vi.fn() }));
-vi.mock('../../../api/client', () => ({ api: mocks.api }));
+const mocks = vi.hoisted(() => ({ call: vi.fn() }));
 vi.mock('../../../api/contractClient', () => ({ callApiWithStatus: mocks.call }));
 // The editor of the product needs a real layout: a text box stands in for it.
 vi.mock('../../editor/CodeEditorView', () => ({
@@ -34,11 +33,11 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   answer = () => undefined;
-  mocks.api.mockReset().mockResolvedValue([]);
   mocks.call.mockReset().mockImplementation(async (key: string, input?: Input) => {
     const given = answer(key, input);
     if (given) return given;
     const plain: Record<string, unknown> = {
+      'GET /api/projects': [],
       'GET /api/wiki/status': { available: true },
       'GET /api/wiki/pages': [PAGE],
       'GET /api/wiki/pages/:pageId': { ...PAGE, source: 'docs', body: BODY, unreviewedChanges: [], changesSinceSeen: [], autoApplyBlocked: false },

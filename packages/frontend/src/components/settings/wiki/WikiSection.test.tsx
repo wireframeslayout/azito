@@ -6,8 +6,7 @@ import { ToastProvider } from '../../../hooks/useToast';
 import { HotkeyProvider } from '../../../hooks/useHotkeys';
 import WikiSection from './WikiSection';
 
-const mocks = vi.hoisted(() => ({ api: vi.fn(), call: vi.fn() }));
-vi.mock('../../../api/client', () => ({ api: mocks.api }));
+const mocks = vi.hoisted(() => ({ call: vi.fn() }));
 vi.mock('../../../api/contractClient', () => ({ callApiWithStatus: mocks.call }));
 
 const PROJECT = { type: 'project' as const, projectId: 1 };
@@ -46,7 +45,7 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   answers = base();
-  mocks.api.mockReset().mockResolvedValue([{ id: 1, name: '会員サイト' }]);
+  answers['GET /api/projects'] = [{ id: 1, name: '会員サイト' }];
   mocks.call.mockReset().mockImplementation(async (key: string, input?: { query?: { status?: string }; params?: { id?: string } }) => {
     if (key === 'GET /api/wiki/proposals') return { status: 200, body: answers[`${key}?${input!.query!.status}`] };
     if (key === 'GET /api/wiki/proposals/:id') {
@@ -86,7 +85,15 @@ describe('states', () => {
   });
 
   it('offers a retry when loading fails', async () => {
-    mocks.api.mockRejectedValueOnce(new Error('offline'));
+    const answered = mocks.call.getMockImplementation()!;
+    let offline = true;
+    mocks.call.mockImplementation(async (key: string, input?: unknown) => {
+      if (key === 'GET /api/projects' && offline) {
+        offline = false;
+        throw new Error('offline');
+      }
+      return answered(key, input);
+    });
     await show();
     expect(alerts()).toContain('offline');
     await click(screen.getByRole('button', { name: 'リトライ' }));
