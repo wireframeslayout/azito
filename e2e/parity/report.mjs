@@ -25,7 +25,8 @@ const allReads = (build) => new Set([...Object.values(build.rows), ...Object.val
  */
 function sendDifferences(base, head, anywhere) {
   const lines = [];
-  const writes = (sent, side) => sent.writes.filter((line) => !isAllowed(side, line));
+  // A socket's ticket is asked for when a socket happens to open, which is not part of the operation (and v0.13.1 had none).
+  const writes = (sent, side) => sent.writes.filter((line) => !line.startsWith('POST /api/ws-ticket ') && !isAllowed(side, line));
   const before = writes(base, 'gone');
   const after = writes(head, 'new');
   if (before.join('\n') !== after.join('\n')) lines.push(...before.map((line) => `base: ${line}`), ...after.map((line) => `head: ${line}`));
