@@ -2,6 +2,8 @@ import { open } from '../../crypto/SecretBox';
 import type { SqliteDatabase } from '../Database';
 import { columnsOf, digestTable, listTables, quoteIdentifier, type ContentDigest } from './contentHash';
 import { REWRITTEN_BY_CURRENT_GENERATION } from './generations';
+import { assertLineage } from './lineage';
+import { LINEAGE_RULES } from './lineageRules';
 
 /** What a check of a built copy is given. */
 export interface GenerationCheckInput {
@@ -123,5 +125,13 @@ const sequences: GenerationCheck = {
   },
 };
 
+/** What was moved to a new place is there, under the same owner (see `lineageRules.ts`). */
+const lineage: GenerationCheck = {
+  name: 'lineage',
+  run({ copy }) {
+    assertLineage(copy, LINEAGE_RULES);
+  },
+};
+
 /** The checks every build runs; a release adds its own to this list. */
-export const GENERATION_CHECKS: readonly GenerationCheck[] = [integrity, foreignKeys, sealedColumns, content, sequences];
+export const GENERATION_CHECKS: readonly GenerationCheck[] = [integrity, foreignKeys, sealedColumns, content, sequences, lineage];
