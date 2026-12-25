@@ -59,6 +59,8 @@ export interface HistoryEntry {
   operationId: number;
   scope: WikiScope;
   pageId: string;
+  /** The page's title as this change left it (or found it, for a removal). */
+  title: string;
   kind: OperationKind;
   /** `conflict`: the change was cut short and the page was changed by something else, so it was left out. */
   status: 'done' | 'conflict';

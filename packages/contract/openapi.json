@@ -1236,6 +1236,9 @@
                       "pageId": {
                         "type": "string"
                       },
+                      "title": {
+                        "type": "string"
+                      },
                       "kind": {
                         "type": "string",
                         "enum": [
@@ -1311,6 +1314,7 @@
                       "operationId",
                       "scope",
                       "pageId",
+                      "title",
                       "kind",
                       "status",
                       "auto",
@@ -2712,6 +2716,9 @@
                       "yes",
                       "unknown"
                     ]
+                  },
+                  "autoApply": {
+                    "type": "boolean"
                   },
                   "provenance": {
                     "type": "object",

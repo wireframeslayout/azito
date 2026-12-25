@@ -151,6 +151,7 @@ export class WikiQueryService {
       operationId: op.id,
       scope: this.scopes.scopeOf(op.folder)!,
       pageId: op.pageId,
+      title: parsePage(op.afterContent ?? op.beforeContent!).title,
       kind: op.kind,
       status: op.status === 'conflict' ? 'conflict' as const : 'done' as const,
       auto: op.auto,
