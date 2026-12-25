@@ -21,6 +21,9 @@ export interface SessionDeliveryDeps {
 /** How often one message is taken up again by this hub before it is given up: a runner that ends on it every time. */
 const MAX_DELIVERIES = 3;
 
+/** The receipt did not come back and the ledger could not be read either: whether `claude` has the message is not known. */
+class UndecidedDelivery extends RunnerUnreachableError {}
+
 const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 /**
@@ -67,6 +70,8 @@ export class SessionDelivery {
     try {
       receipt = await this.send(session, command, command.body);
     } catch (err) {
+      // Not knowing is no attempt: it never counts towards giving the message up.
+      if (err instanceof UndecidedDelivery) this.attempts.set(commandId, attempt - 1);
       if (err instanceof RunnerUnreachableError) return;
       // Held, not failed: it goes when the runner is done, ahead of whatever is behind it.
       if (err instanceof RunnerBusyError) {
@@ -185,9 +190,12 @@ export class SessionDelivery {
     try {
       return await runner.link.command({ id, kind: 'user', text });
     } catch (err) {
-      const neverTaken = err instanceof RunnerUnreachableError && runner.claudeExit !== null
-        && !(await this.deps.host.readLedger({ sessionId: session.id, sessionGeneration: session.generation })).has(id);
-      if (!neverTaken) throw err;
+      if (!(err instanceof RunnerUnreachableError) || runner.claudeExit === null) throw err;
+      const ledger = await this.deps.host.readLedger({ sessionId: session.id, sessionGeneration: session.generation })
+        .catch((unreadable: unknown) => {
+          throw new UndecidedDelivery(reasonOf(unreadable));
+        });
+      if (ledger.has(id)) throw err;
       return { outcome: 'rejected', reason: 'claude ended' };
     }
   }
