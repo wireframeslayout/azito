@@ -38,7 +38,9 @@ A route a `read` client may call says `clientRead: true`. What opens it is the l
 | `responseType` | `json` by default (`response` is the body). `binary`, `text` (may set `contentType`), `event-stream` (`response` is one event's data), `empty` |
 | `errors` | bodies of the errors the route itself sends; `null` for a status without a body |
 
-A WebSocket is a `WebSocketDefinition` (`path`, `query`, `clientMessage`, `serverMessage`) in `webSockets`; OpenAPI lists it under `x-websockets`. `webSocketMessageIssues` holds one frame against it. Written so far: `events` (`/ws?mode=events`, message type `notificationEventSchema`); the other modes are added as their areas move.
+A WebSocket is a `WebSocketDefinition` (`path`, `query`, `clientMessage`, `serverMessage`) in `webSockets`; OpenAPI lists it under `x-websockets`. `webSocketMessageIssues` holds one frame against it. Every `/ws` mode is written (`events`, `task-logs`, the terminal, `browser`, `devtools`) and the agent's `file-tail` (`/ws/supervisor` and the misao relay are not). A test fails when the hub serves a mode the contract does not have.
+
+With `frames=split` a terminal socket carries the terminal's bytes (input and output) in binary frames and JSON control in text frames (`resize` from the client, `error` from the server). Without it, as before (text frames, one that reads as `{"type":"resize"}` resizes).
 
 A route that needs no API token (health, and the webhooks and tmux hook that check the webhook token themselves) says `selfAuthenticated: true`; a test fails when this differs from `app/apiAuthScope.ts`.
 

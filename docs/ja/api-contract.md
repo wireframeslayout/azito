@@ -38,7 +38,9 @@
 | `responseType` | 書かなければ `json`（`response` が本文）。`binary`・`text`（`contentType` も書ける）、`event-stream`（`response` は 1 件の data）、`empty` |
 | `errors` | ルートが自分で返すエラーの本文。本文の無い状態は `null` |
 
-WebSocket は `WebSocketDefinition`（`path`・`query`・`clientMessage`・`serverMessage`）を `webSockets` に足す。OpenAPI では `x-websockets` に出る。1 通の照合は `webSocketMessageIssues`（SSE の data にも使える形）。書いてあるのは `events`（`/ws?mode=events`。通知の型は `notificationEventSchema`）で、ほかのモードは面を移すときに足す。
+WebSocket は `WebSocketDefinition`（`path`・`query`・`clientMessage`・`serverMessage`）を `webSockets` に足す。OpenAPI では `x-websockets` に出る。1 通の照合は `webSocketMessageIssues`（SSE の data にも使える形）。`/ws` の全モード（`events`・`task-logs`・端末・`browser`・`devtools`）と、エージェントの `file-tail` を書いてある（`/ws/supervisor` と misao の中継は書いていない）。ハブがモードを足したのに契約に無いと、試験が落ちる。
+
+端末は `frames=split` を付けると、バイナリフレームが端末の中身（入力と出力）、テキストフレームが JSON の制御（クライアントからは `resize`、サーバーからは `error`）になる。付けなければ今までどおり（テキストフレームで、`{"type":"resize"}` と読めるものが resize）。
 
 API トークンの要らないルート（health と、自分で webhook トークンを確かめる webhooks・tmux のフック）は `selfAuthenticated: true`。`app/apiAuthScope.ts` と食い違うと試験が落ちる。
 
