@@ -204,6 +204,24 @@ export function buildQuestionContent(stdinText) {
 }
 
 /**
+ * The folder Claude Code keeps this session's conversation in, as an absolute path of the host. On Windows it is under the
+ * user's profile (a shell's HOME is not Claude Code's home there) and written with Windows separators.
+ */
+function claudeConfigDir({ env, homeDir, platform, cwd }) {
+  const given = env.CLAUDE_CONFIG_DIR;
+  if (platform === 'win32') {
+    if (!given) return path.win32.join(homeDir, '.claude');
+    const expanded = given === '~' || /^~[\\/]/.test(given) ? path.win32.join(homeDir, given.slice(1)) : given;
+    return path.win32.resolve(cwd(), expanded);
+  }
+  const home = env.HOME || homeDir;
+  const dir = given || `${home}/.claude`;
+  if (dir === '~') return home;
+  if (dir.startsWith('~/')) return `${home}/${dir.slice(2)}`;
+  return dir.startsWith('/') ? dir : `${cwd()}/${dir}`;
+}
+
+/**
  * Decides what one hook invocation sends. Returns `{ url, token, body, timeoutMs }`, or null when nothing is to be sent.
  * Everything the invocation depends on is a parameter so the rules can be tested without a process.
  */
@@ -238,14 +256,10 @@ export async function planHook({ args, env, homeDir, stdinText, readFile = (p) =
   if (!identity) return null;
 
   const hookEvent = kind === 'activity' ? event : kind === 'session' ? 'session' : kind === 'subagent' ? 'subagent' : 'open';
-  const home = env.HOME || homeDir;
-  let configDir = env.CLAUDE_CONFIG_DIR || `${home}/.claude`;
-  if (configDir === '~') configDir = home;
-  else if (configDir.startsWith('~/')) configDir = `${home}/${configDir.slice(2)}`;
-  else if (!configDir.startsWith('/')) configDir = `${cwd()}/${configDir}`;
+  const configDir = claudeConfigDir({ env, homeDir, platform, cwd });
   // When the hook fired, on this host's clock: the hub tells a signal that happened before another from one that arrived after it.
   const occurredAtMs = kind === 'subagent' ? undefined : now();
-  let body = buildBody({ serverName, identity, event: hookEvent, occurredAtMs, sessionId, claudeConfigDir: kind === 'session' && platform !== 'win32' ? configDir : undefined, claudeConfigDirExplicit: kind === 'session' && platform !== 'win32' ? Boolean(env.CLAUDE_CONFIG_DIR) : undefined, hookTimestamp: kind === 'session' && platform !== 'win32' ? `${now()}000000` : undefined });
+  let body = buildBody({ serverName, identity, event: hookEvent, occurredAtMs, sessionId, claudeConfigDir: kind === 'session' ? configDir : undefined, claudeConfigDirExplicit: kind === 'session' ? Boolean(env.CLAUDE_CONFIG_DIR) : undefined, hookTimestamp: kind === 'session' ? `${now()}000000` : undefined });
   if (kind === 'question') {
     const { content, contentDropped, toolUseId } = buildQuestionContent(stdinText);
     const candidate = buildBody({ serverName, identity, event: hookEvent, occurredAtMs, content, contentDropped, toolUseId });

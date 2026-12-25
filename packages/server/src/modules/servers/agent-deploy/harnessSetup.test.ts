@@ -389,9 +389,17 @@ describe('the hook written by setup.mjs', () => {
     const options = { args, env, homeDir: home, stdinText: JSON.stringify({ session_id: '0f8fad5b-d9cb-469f-a165-70867728950e' }), now: () => 123 };
     const posix = JSON.parse((await mod.planHook({ ...options, platform: 'linux' })).body);
     expect(posix).toMatchObject({ claudeConfigDir: '/custom', claudeConfigDirExplicit: true, hookTimestamp: '123000000' });
-    const windows = JSON.parse((await mod.planHook({ ...options, platform: 'win32' })).body);
-    expect(windows).not.toHaveProperty('claudeConfigDir');
-    expect(windows).not.toHaveProperty('hookTimestamp');
+    // Windows: the same fields in the same order, with the folder written as Windows writes it.
+    const windows = async (extra: Record<string, string | undefined>) => JSON.parse((await mod.planHook({
+      ...options, env: { ...env, HOME: '/c/from/git-bash', ...extra }, homeDir: 'C:\\Users\\u', cwd: () => 'D:\\work', platform: 'win32',
+    })).body);
+    const explicit = await windows({ CLAUDE_CONFIG_DIR: 'C:/custom dir' });
+    expect(Object.keys(explicit)).toEqual(Object.keys(posix));
+    expect(explicit).toMatchObject({ claudeConfigDir: 'C:\\custom dir', claudeConfigDirExplicit: true, hookTimestamp: '123000000' });
+    // Claude Code takes the user's profile there, not the HOME a shell may set.
+    expect(await windows({ CLAUDE_CONFIG_DIR: undefined })).toMatchObject({ claudeConfigDir: 'C:\\Users\\u\\.claude', claudeConfigDirExplicit: false });
+    expect(await windows({ CLAUDE_CONFIG_DIR: '~\\cfg' })).toMatchObject({ claudeConfigDir: 'C:\\Users\\u\\cfg' });
+    expect(await windows({ CLAUDE_CONFIG_DIR: 'rel' })).toMatchObject({ claudeConfigDir: 'D:\\work\\rel' });
   });
 
   it('keeps the token out of the request body (it reaches the detached sender over its stdin, never its arguments)', async () => {
