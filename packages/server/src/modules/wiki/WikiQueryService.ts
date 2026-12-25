@@ -12,7 +12,7 @@ import type { WikiRepositoryState } from './WikiRepositoryState';
 import { assertOperator, GLOBAL_FOLDER, type WikiScopes } from './wikiScope';
 import { buildToc } from './wikiToc';
 import { WikiError, type PageContent, type ProposalStatus, type WikiAccess, type WikiScope, type WikiSettings, type WikiStatus } from './wikiTypes';
-import type { HistoryEntry, PageSummary, PageView, ProposalDetail, ProposalView, SearchHit } from './wikiViews';
+import type { HistoryEntry, PageSummary, PageView, ProposalDetail, ProposalView, RevertPreview, SearchHit } from './wikiViews';
 
 export const SEARCH_DEFAULT_LIMIT = 20;
 const SNIPPET_LENGTH = 160;
@@ -146,6 +146,21 @@ export class WikiQueryService {
       };
     }
     return { diff: annotatedDiff(baseContent ?? '', content), requiresUnseenConfirmation: false, unseenChanges: [] };
+  }
+
+  /** What taking this change back would remove and bring back, before anyone does it. */
+  async revertPreview(access: WikiAccess, operationId: number): Promise<RevertPreview> {
+    assertOperator(access);
+    await this.state.assertAvailable();
+    const op = this.store.findOperation(operationId);
+    if (!op || op.kind !== 'apply' || op.status !== 'done' || !this.scopes.scopeOf(op.folder)) {
+      throw new WikiError(404, 'operation_not_found', 'There is no applied change with this number');
+    }
+    const current = this.state.readPage(op.folder, op.pageId);
+    const revertible = !op.revertedAt && current !== null && op.afterContent !== null && versionOf(current) === versionOf(parsePage(op.afterContent));
+    // The hub's mark and the review date are not what a person decides about.
+    const content = (text: string | null): string => (text === null ? '' : serializePage({ ...parsePage(text), autoUpdated: false, reviewedOn: null }));
+    return { revertible, diff: annotatedDiff(content(op.afterContent), content(op.beforeContent)) };
   }
 
   async history(access: WikiAccess, query: { projectId?: number | undefined; pageId?: string | undefined }): Promise<HistoryEntry[]> {

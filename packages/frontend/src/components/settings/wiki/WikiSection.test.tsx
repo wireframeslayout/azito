@@ -122,6 +122,24 @@ describe('a page', () => {
   });
 });
 
+describe('history', () => {
+  const entry = { operationId: 7, scope: PROJECT, pageId: 'ports', title: 'ポート', kind: 'apply', status: 'done', auto: true, reverted: false, reviewed: false, commit: 'c', createdAt: '2026-12-25T00:00:00Z', proposalId: 1, provenance: null };
+
+  it.each([[true, 'POST'], [false, 'none']])('shows what taking one change back does before doing it (revertible: %s)', async (revertible, sent) => {
+    answers['GET /api/wiki/history'] = [entry];
+    answers['GET /api/wiki/operations/:id/diff'] = { revertible, diff: [{ type: 'remove', text: 'added later' }, { type: 'add', text: 'was here' }] };
+    await show();
+    await click(screen.getByRole('tab', { name: '履歴' }));
+    await click(screen.getByRole('button', { name: /の変更を戻す/ }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('消える行 1・復活する行 1');
+    expect(dialog).toHaveTextContent('added later');
+    expect(calls('POST /api/wiki/operations/:id/revert')).toHaveLength(0);
+    await click(within(dialog).getByRole('button', { name: '戻す' }));
+    expect(calls('POST /api/wiki/operations/:id/revert')).toHaveLength(sent === 'POST' ? 1 : 0);
+  });
+});
+
 describe('proposals', () => {
   it('shows the marks of what cannot be seen, and lets only a looked-at, plain proposal be applied with others', async () => {
     await show();

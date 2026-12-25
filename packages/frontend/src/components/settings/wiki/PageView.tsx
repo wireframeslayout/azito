@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useToast } from '../../../hooks/useToast';
 import MarkdownRenderer from '../../MarkdownRenderer';
 import { Button, Chip, EyebrowBack, Notice, SectionHeader } from '../../ui';
+import { invertDiff } from './diffModel';
 import { HistoryList } from './HistoryList';
 import { LoadBoundary } from './LoadBoundary';
 import { PageChips } from './PageChips';
@@ -66,7 +67,10 @@ function SeenActions({ page, onDone }: ActionsProps) {
           {t('page.allowAuto')}
         </label>
       )}
-      {reverting && <RevertDialog changes={page.changesSinceSeen} busy={busy} onConfirm={() => void revert()} onClose={() => setReverting(false)} />}
+      {reverting && (
+        <RevertDialog title={t('revert.title')} effect={{ lines: invertDiff(page.changesSinceSeen) }} busy={busy}
+          onConfirm={() => void revert()} onClose={() => setReverting(false)} />
+      )}
     </div>
   );
 }

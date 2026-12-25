@@ -88,7 +88,8 @@
     "revertConfirm": "Revert this change of “{{title}}”?",
     "revertMessage": "Auto apply stops for this page",
     "done": "Reverted",
-    "none": "No history"
+    "none": "No history",
+    "changedSince": "Later changes exist: use “Revert to last seen” on the page"
   },
   "proposal": {
     "none": "Nothing to decide",
@@ -103,8 +104,8 @@
     "dismiss": "Dismiss",
     "dismissOf": "Dismiss the proposal for “{{title}}”",
     "conflict": {
-      "yes": "Proposer: conflicts with another page",
-      "unknown": "Proposer: conflict unknown"
+      "yes": "Conflict: yes",
+      "unknown": "Conflict: unchecked"
     },
     "secret": "Possible secret",
     "finding": "{{field}} line {{line}}: {{type}}",
@@ -152,8 +153,8 @@
     "auto_blocked_on_page": "Auto apply stopped",
     "other_proposal_pending": "Another proposal waiting",
     "same_title_exists": "Same title exists",
-    "conflict_reported": "Conflict reported",
-    "conflict_unknown": "Conflict unknown",
+    "conflict_reported": "Conflict",
+    "conflict_unknown": "Conflict unchecked",
     "possible_secret": "Possible secret",
     "new_page": "New page",
     "never_seen": "Page never seen",

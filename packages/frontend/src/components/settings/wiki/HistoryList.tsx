@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useConfirm } from '../../../hooks/useConfirm';
 import { useToast } from '../../../hooks/useToast';
 import { formatRelativeTime } from '../../../utils/time';
 import { Button, Chip, EmptyState } from '../../ui';
 import { LoadBoundary } from './LoadBoundary';
 import { useProvenanceText } from './provenance';
+import { RevertDialog } from './RevertDialog';
 import { useScopeLabel } from './ScopeChip';
 import { useLoad } from './useLoad';
 import { messageOf, scopeQuery, wikiCall } from './wikiApi';
@@ -61,19 +61,34 @@ function Entry({ entry, projects, page, onOpen, busy, onRevert }: EntryProps) {
   );
 }
 
+/** One change to take back: what it would do is read and shown first. */
+function RevertOne({ entry, busy, onConfirm, onClose }: { entry: HistoryEntry; busy: boolean; onConfirm: () => void; onClose: () => void }) {
+  const { t } = useTranslation('wiki');
+  const preview = useLoad(() => wikiCall('GET /api/wiki/operations/:id/diff', { params: { id: String(entry.operationId) } }), String(entry.operationId));
+  const effect = preview.data && {
+    lines: preview.data.diff,
+    pageFile: true,
+    ...(preview.data.revertible ? {} : { blocked: t('history.changedSince') }),
+  };
+  return (
+    <RevertDialog title={t('history.revertConfirm', { title: entry.title })} note={t('history.revertMessage')}
+      effect={effect} error={preview.error} busy={busy} onConfirm={onConfirm} onClose={onClose} />
+  );
+}
+
 export function HistoryList({ scope, projects, page, onOpen, onChanged, revision }: HistoryListProps) {
   const { t } = useTranslation('wiki');
-  const confirm = useConfirm();
   const { showToast } = useToast();
   const [busy, setBusy] = useState(false);
+  const [asked, setAsked] = useState<HistoryEntry | null>(null);
   const query = page ? { ...scopeQuery(page.scope), pageId: page.pageId } : {};
   const loaded = useLoad(() => wikiCall('GET /api/wiki/history', { query }), `${JSON.stringify(query)}|${revision}`, { keep: true });
 
   const revert = async (entry: HistoryEntry) => {
-    if (!await confirm({ title: t('history.revertConfirm', { title: entry.title }), message: t('history.revertMessage'), confirmLabel: t('history.revert') })) return;
     setBusy(true);
     try {
       await wikiCall('POST /api/wiki/operations/:id/revert', { params: { id: String(entry.operationId) } });
+      setAsked(null);
       showToast(t('history.done'));
       loaded.reload();
       onChanged();
@@ -91,11 +106,14 @@ export function HistoryList({ scope, projects, page, onOpen, onChanged, revision
         const entries = all.filter((e) => (page ? e.scope.type === page.scope.type : inScope(e.scope, scope)));
         if (entries.length === 0) return page ? <p className="wiki-dim">{t('history.none')}</p> : <EmptyState title={t('history.none')} />;
         return (
-          <ul className="wiki-stack wiki-list">
-            {entries.map((entry) => (
-              <Entry key={entry.operationId} entry={entry} projects={projects} page={page} onOpen={onOpen} busy={busy} onRevert={(e) => void revert(e)} />
-            ))}
-          </ul>
+          <>
+            <ul className="wiki-stack wiki-list">
+              {entries.map((entry) => (
+                <Entry key={entry.operationId} entry={entry} projects={projects} page={page} onOpen={onOpen} busy={busy} onRevert={setAsked} />
+              ))}
+            </ul>
+            {asked && <RevertOne entry={asked} busy={busy} onConfirm={() => void revert(asked)} onClose={() => setAsked(null)} />}
+          </>
         );
       }}
     </LoadBoundary>

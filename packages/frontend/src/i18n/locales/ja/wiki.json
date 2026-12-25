@@ -88,7 +88,8 @@
     "revertConfirm": "「{{title}}」の変更を戻しますか",
     "revertMessage": "このページの自動反映は止まります",
     "done": "戻しました",
-    "none": "履歴なし"
+    "none": "履歴なし",
+    "changedSince": "あとの変更があるため戻せません。ページの「確認した所まで戻す」を使います"
   },
   "proposal": {
     "none": "判断待ちはありません",
@@ -103,8 +104,8 @@
     "dismiss": "閉じる",
     "dismissOf": "「{{title}}」の提案を閉じる",
     "conflict": {
-      "yes": "提案者: ほかのページと食い違う",
-      "unknown": "提案者: 食い違いは不明"
+      "yes": "食い違い: あり",
+      "unknown": "食い違い: 未確認"
     },
     "secret": "秘密の疑い",
     "finding": "{{field}} {{line}} 行目: {{type}}",
@@ -152,8 +153,8 @@
     "auto_blocked_on_page": "自動反映は停止中",
     "other_proposal_pending": "同じページに判断待ち",
     "same_title_exists": "同じ題のページ",
-    "conflict_reported": "食い違いの申告",
-    "conflict_unknown": "食い違いは不明",
+    "conflict_reported": "食い違いあり",
+    "conflict_unknown": "食い違い未確認",
     "possible_secret": "秘密の疑い",
     "new_page": "新しいページ",
     "never_seen": "未確認のページ",

@@ -72,3 +72,10 @@ export interface HistoryEntry {
   proposalId: number | null;
   provenance: Provenance | null;
 }
+
+export interface RevertPreview {
+  /** False when the change was already reverted or the page changed since. */
+  revertible: boolean;
+  /** The page file now against what taking the change back makes it. */
+  diff: AnnotatedDiffLine[];
+}

@@ -38,3 +38,20 @@ describe('a proposal that can no longer be applied', () => {
     expect((await read()).autoApplyBlocked).toBe(false);
   });
 });
+
+describe('what taking one change back would do', () => {
+  it('lists the lines that leave and the lines that come back, and whether it can be done', async () => {
+    const { version } = await createPage(fx.wiki, { pageId: 'p', body: 'keep\nold\n' });
+    const first = await fx.wiki.changes.propose(OPERATOR, proposal({ pageId: 'p', baseVersion: version, body: 'keep\nnew\n' }));
+    const preview = await fx.wiki.queries.revertPreview(OPERATOR, first.operationId!);
+    expect(preview.revertible).toBe(true);
+    expect(preview.diff.filter((l) => l.type !== 'same').map((l) => [l.type, l.text])).toEqual([['remove', 'new'], ['add', 'old']]);
+
+    await fx.wiki.changes.propose(OPERATOR, proposal({ pageId: 'p', baseVersion: (await read()).version, body: 'keep\nnew\nlater\n' }));
+    expect((await fx.wiki.queries.revertPreview(OPERATOR, first.operationId!)).revertible).toBe(false);
+  });
+
+  it('is a person\'s to ask', async () => {
+    await expect(fx.wiki.queries.revertPreview({ role: 'session', projectId: 1 }, 1)).rejects.toMatchObject({ status: 403 });
+  });
+});

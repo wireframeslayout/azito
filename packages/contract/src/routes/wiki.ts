@@ -213,6 +213,13 @@ export const wikiRouteContract = {
     errors,
     validateInput: true,
   },
+  'GET /api/wiki/operations/:id/diff': {
+    summary: 'What taking this change back would remove and bring back.',
+    params: idParams,
+    response: z.object({ revertible: z.boolean(), diff: z.array(diffLineSchema) }),
+    errors,
+    validateInput: true,
+  },
   'POST /api/wiki/operations/:id/revert': {
     summary: 'Take one applied change back, when nothing changed the page since.',
     params: idParams,

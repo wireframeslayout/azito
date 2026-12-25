@@ -1,5 +1,6 @@
-import { useState, type KeyboardEvent } from 'react';
+import { useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useToastClearance } from '../../../hooks/useToast';
 import { Button, Chip, EmptyState, SectionHeader } from '../../ui';
 import { ProposalCard } from './ProposalCard';
 import { useProvenanceText } from './provenance';
@@ -56,6 +57,8 @@ export function ProposalList({ scope, projects, waiting, stuck, initialOpen, onC
   const shown = waiting.filter((p) => inScope(p.scope, scope));
   const lost = stuck.filter((p) => inScope(p.scope, scope));
   const queue = useProposalQueue(shown, onChanged);
+  const bar = useRef<HTMLDivElement>(null);
+  useToastClearance(bar, queue.selected.length > 0);
 
   return (
     <div className="wiki-stack">
@@ -80,7 +83,7 @@ export function ProposalList({ scope, projects, waiting, stuck, initialOpen, onC
         </ul>
       )}
       {queue.selected.length > 0 && (
-        <div className="wiki-bar floating-surface" role="region" aria-label={t('proposal.selection')}>
+        <div ref={bar} className="wiki-bar floating-surface" role="region" aria-label={t('proposal.selection')}>
           <span className="wiki-grow" aria-live="polite">{t('proposal.selectedCount', { count: queue.selected.length })}</span>
           <Button size="sm" disabled={queue.busy} onClick={queue.clear}>{t('proposal.clear')}</Button>
           <Button size="sm" variant="primary" loading={queue.busy} onClick={() => void queue.applySelected()}>
