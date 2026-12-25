@@ -40,7 +40,7 @@ describe('WorkerWaiter.startPaneStream', () => {
   it('passes the real pane to the stream factory and pipes tmux-style file streams', () => {
     const { waiter, create, driver } = setup('/tmp/azito-pipe-1.log');
     waiter.startPaneStream(server, tempServer, handle, 1, 2);
-    expect(create).toHaveBeenCalledWith(expect.stringMatching(/^1-\d+$/), server, tempServer, handle);
+    expect(create).toHaveBeenCalledWith(expect.stringMatching(/^g2-1-\d+$/), server, tempServer, handle);
     expect(driver.startOutputStream).toHaveBeenCalledWith(server, handle, '/tmp/azito-pipe-1.log');
   });
 

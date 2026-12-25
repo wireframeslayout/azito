@@ -1,4 +1,5 @@
 import { muxKindOfPaneHandle, type MuxDriverKind, type PaneHandle } from '@azito/shared';
+import { taskResourceName } from '../../../shared/resourceNames';
 import type { IMuxClient } from '../../tmux/IMuxClient';
 import type { MuxDriverRegistry } from '../../tmux/MuxDriverRegistry';
 import type { ServerConfig } from '../../servers/Server';
@@ -80,7 +81,7 @@ export class WorkerWaiter {
     taskId: number,
     unitId: number,
   ): IPaneStream | null {
-    const paneId = `${taskId}-${Date.now()}`;
+    const paneId = `${taskResourceName(taskId)}-${Date.now()}`;
     const paneStream = this.paneStreamFactory.create(paneId, server, tempServer, handle);
     // Attached before start(): a subscribe failure is reported right away, before waitForWorker runs.
     paneStream.on('gap', ({ reason }: PaneStreamGapEvent) => {
@@ -122,7 +123,7 @@ export class WorkerWaiter {
     doneMarker: string,
     questionsMarker: string,
   ): IPaneStream {
-    const stream = this.paneStreamFactory.create(`${taskId}-sig`, server, tempServer);
+    const stream = this.paneStreamFactory.create(`${taskResourceName(taskId)}-sig`, server, tempServer);
     this.watchStreamFailure(stream, taskId, unitId);
     stream.start();
     stream.setMarkers(doneMarker, questionsMarker);

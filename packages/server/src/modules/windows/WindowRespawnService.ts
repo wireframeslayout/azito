@@ -1,4 +1,5 @@
 import { isPrimaryTaskWindow, type IWindowRepository, type PaneLayout, type Window } from './Window';
+import { taskResourceName } from '../../shared/resourceNames';
 import { workerStartsAsProgram } from '../../shared/os/hostFeature';
 import { HostProfileError } from '../../shared/os/hostProfile';
 import { programFor } from '../agents/workerProgram';
@@ -421,7 +422,7 @@ export class WindowRespawnService {
       // The window is re-created in the mux it lived in (its row's kind), not the server's default mux.
       const windowKind = windowKindOf(currentWin);
       const openName = windowKind === 'misao'
-        ? (windowDisplayName(currentWin) ?? (task ? `task-${task.id}-w${windowId}` : `win-w${windowId}`))
+        ? (windowDisplayName(currentWin) ?? (task ? `${taskResourceName(task.id)}-w${windowId}` : `win-w${windowId}`))
         : windowPart;
 
       // Issue #29 review, 14th pass, Important finding 1: the per-server
@@ -1030,7 +1031,7 @@ export class WindowRespawnService {
       const created = await createRotatedWindow(this.paneEnvService, this.serverIsolationLock, server, task, 'resume_legacy_create_failed', async (freshServer, env) => {
           const d = this.resolveDriver(freshServer);
           await this.prepareClaudeLaunchFor(freshServer, task.id, unitId);
-          const opened = await d.openWindow(freshServer, tmuxSession, `task-${task.id}`, { extraEnv: env });
+          const opened = await d.openWindow(freshServer, tmuxSession, taskResourceName(task.id), { extraEnv: env });
           return { result: opened.result, windowName: opened.ref.window, ref: opened.ref, label: opened.windowName ?? opened.ref.window };
         },
         true,

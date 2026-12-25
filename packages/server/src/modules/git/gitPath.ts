@@ -1,4 +1,5 @@
 import { hostPathFor } from '@azito/shared';
+import { parseTaskResourceName } from '../../shared/resourceNames';
 import type { HostPlatform } from '../../shared/os/hostEnv';
 import type { IServerTransport } from '../servers/transport/ServerTransport';
 import { isHomeRelativePath } from '../../shared/os/hostPath';
@@ -24,18 +25,17 @@ export function isGitDirectoryName(platform: HostPlatform, name: string): boolea
   return (platform === 'win32' ? folded.replace(/[. ]+$/, '') : folded) === '.git';
 }
 
-const TASK_WORKTREE_NAME = /^task-(\d+)$/;
 const WORKTREES_DIR_NAME = '.worktrees';
 
-/** The task id of a path of the form `<repo>/.worktrees/task-<id>` in the host's spelling (`/` and `\\` alike on win32), or null. */
+/** The task id of a path of the form `<repo>/.worktrees/{g<n>,task}-<id>` in the host's spelling (`/` and `\\` alike on win32), or null. */
 export function taskIdOfWorktreePath(platform: HostPlatform, worktreePath: string): number | null {
   const api = hostPathFor(platform);
   const normalized = api.normalize(normalizeGitPath(platform, worktreePath));
-  const match = TASK_WORKTREE_NAME.exec(api.basename(normalized));
-  if (!match) return null;
+  const named = parseTaskResourceName(api.basename(normalized));
+  if (!named) return null;
   const parentName = api.basename(api.dirname(normalized));
   const isWorktreesDir = platform === 'linux' ? parentName === WORKTREES_DIR_NAME : parentName.toLowerCase() === WORKTREES_DIR_NAME;
-  return isWorktreesDir ? parseInt(match[1], 10) : null;
+  return isWorktreesDir ? named.taskId : null;
 }
 
 /** What running git needs of a transport: `run`, and `files` to resolve a `~` (every real transport has both). */

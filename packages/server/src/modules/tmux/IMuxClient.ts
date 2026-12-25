@@ -58,7 +58,8 @@ export interface IMuxClient {
   // ─── Pane ───
 
   resolvePane(server: ServerConfig, ref: MuxRef, ordinal: PaneOrdinal): Promise<PaneHandle>;
-  listPanesByRef(server: ServerConfig, ref: MuxRef): Promise<Array<{ ordinal: PaneOrdinal; handle: PaneHandle; title: string; command: string; active: boolean }>>;
+  /** `commandKnown: false` = `command` is only what the pane was started with, not what runs in it now (omitted = known). */
+  listPanesByRef(server: ServerConfig, ref: MuxRef): Promise<Array<{ ordinal: PaneOrdinal; handle: PaneHandle; title: string; command: string; active: boolean; commandKnown?: boolean }>>;
   listAllPanes(server: ServerConfig): Promise<MuxPaneInfo[]>;
   refFromPaneHandle(server: ServerConfig, handle: PaneHandle): Promise<{ ref: MuxRef; ordinal: PaneOrdinal } | null>;
   /** Like `refFromPaneHandle`, but tells "the pane is not there" (`absent`) from "could not find out" (`unknown`, e.g. the transport failed). */

@@ -4,7 +4,7 @@ import { promisify } from 'util';
 import type { DataPaths } from '../../shared/dataDir';
 import { getReleaseInfo } from '../../shared/releaseInfo';
 import type { SqliteTaskRepository } from '../tasks/SqliteTaskRepository';
-import type { TaskStatus } from '../tasks/TaskStatus';
+import { NON_TERMINAL_TASK_STATUSES } from '../tasks/TaskStatus';
 import { UpdateChannelResolver } from './UpdateChannelResolver';
 import { UpdateStateManager, type UpdateState } from './UpdateStateManager';
 import { DeployModeDetector, type DeployMode } from './DeployModeDetector';
@@ -110,8 +110,6 @@ interface CachedCheck {
 // connections) mid-run would strand it. Terminal statuses (done/failed/
 // archived/open) and "review" (task succeeded, awaiting human review — no
 // agent running) are excluded.
-const NON_TERMINAL_TASK_STATUSES: TaskStatus[] = ['running', 'in_progress', 'phase_review', 'waiting_input'];
-
 /** Where the release API is. */
 export const GITHUB_API_BASE = 'https://api.github.com';
 
