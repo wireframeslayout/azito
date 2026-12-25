@@ -217,6 +217,14 @@ export function createSessions(deps: SessionsDeps): Sessions {
   const reconcile = (id: number): Promise<void> => pickUp(id).catch((err: unknown) => {
     deps.warn(`[sessions] conversation ${id} could not be picked up: ${err instanceof Error ? err.message : String(err)}`);
   });
+  /** The periodic look at a CLI window, waited for by a stop like anything else under way. */
+  const watch = (id: number): void => {
+    const settled = handoff.watchWindow(id).catch((err: unknown) => {
+      if (!stopped) deps.warn(`[sessions] conversation ${id}: its CLI window could not be looked at: ${err instanceof Error ? err.message : String(err)}`);
+    });
+    underWay.add(settled);
+    void settled.then(() => underWay.delete(settled));
+  };
   runners.listen({
     changed,
     partial: (id, data) => events.partial(id, data),
@@ -273,9 +281,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
         void reconnections.retry();
         for (const session of sessions.list({ archived: false })) {
           if (session.owner === 'cli') {
-            void handoff.watchWindow(session.id).catch((err: unknown) => {
-              deps.warn(`[sessions] conversation ${session.id}: its CLI window could not be looked at: ${err instanceof Error ? err.message : String(err)}`);
-            });
+            watch(session.id);
             continue;
           }
           // A connected runner needs only the answers held back while the gate was closed.

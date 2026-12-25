@@ -3238,7 +3238,7 @@ describe('WindowRespawnService.respawn — a conversation in the ledger', () => 
 
   it('is refused before the window is touched when another holds it', async () => {
     const launching = vi.fn(async () => { throw new ConversationHeldError('abc', 'chat'); });
-    const { service, sentCommands, tmux } = buildService({ window: window(), strategyFactory: { create: vi.fn(), conversations: { assert: vi.fn(), launching, windowStopped: vi.fn() } } });
+    const { service, sentCommands, tmux } = buildService({ window: window(), strategyFactory: { create: vi.fn(), conversations: { assert: vi.fn(), launching, windowStopped: vi.fn(), exclusiveForWindow: vi.fn() } } });
 
     await expect(service.respawn(1, makeServer())).rejects.toThrow(ConversationHeldError);
 
@@ -3253,7 +3253,7 @@ describe('WindowRespawnService.respawn — a conversation in the ledger', () => 
       assertNotRunning: async () => {},
       launch: vi.fn(async () => ({ kind: 'program' as const, file: 'claude', args: [{ kind: 'flag' as const, text: '--resume' }, { kind: 'flag' as const, text: 'abc' }, { kind: 'flag' as const, text: '--permission-mode' }, { kind: 'flag' as const, text: 'default' }] })),
     };
-    const conversations: IConversationGate = { assert: vi.fn(), launching: (_target, run) => run(held), windowStopped: vi.fn() };
+    const conversations: IConversationGate = { assert: vi.fn(), launching: (_target, run) => run(held), windowStopped: vi.fn(), exclusiveForWindow: (_id, run) => run() };
     const create = () => ({ supportsSession: true, conversationLogAgentType: null, buildRespawnLaunch: () => program('claude', ['--resume', 'abc', '--dangerously-skip-permissions']) });
     const { service, sentCommands } = buildService({ window: window(), strategyFactory: { create, conversations } });
 

@@ -209,7 +209,7 @@ describe('POST /api/windows/:id/launch-agent — MCP blocking', () => {
   it('types nothing into the window of a conversation whose claude still runs there, and makes no new key', async () => {
     const launch = vi.fn();
     const held = { ids: ['x'], assertNotRunning: async () => { throw new Error('its claude still runs'); }, launch };
-    app = await buildApp({ win: makeWindow(), conversations: { assert: () => {}, launching: (_target, run) => run(held), windowStopped: () => {} } });
+    app = await buildApp({ win: makeWindow(), conversations: { assert: () => {}, launching: (_target, run) => run(held), windowStopped: () => {}, exclusiveForWindow: (_id, run) => run() } });
     const res = await app.inject({ method: 'POST', url: `/api/windows/${window.id}/launch-agent`, payload: { command: 'claude' } });
     expect(res.json()).toMatchObject({ message: 'its claude still runs' });
     expect(launch).not.toHaveBeenCalled();

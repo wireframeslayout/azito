@@ -1,4 +1,4 @@
-import { muxRefFromTmuxTarget, tmuxTargetFromMuxRef, type MuxRef, type PaneHandle } from '@azito/shared';
+import { muxRefFromTmuxTarget, type MuxRef } from '@azito/shared';
 import { chatWorkspaceName } from '../../../shared/resourceNames';
 import { changeDirectoryLine } from '../../../shared/os/changeDirectoryLine';
 import { shellDialectFor } from '../../../shared/os/shellDialect';
@@ -102,11 +102,12 @@ export class SessionTerminal implements ISessionTerminal {
   private async present(server: ServerConfig, ref: MuxRef): Promise<boolean> {
     const driver = this.driver(server);
     if (await driver.windowExists(server, ref)) return true;
-    // The other muxes reject when they cannot be asked; tmux answers false, and its probe tells the two apart.
+    // The other muxes reject when they cannot be asked. tmux answers false, so its strict listing says whether that is
+    // certain (it takes a machine with no tmux server or socket left as holding nothing).
     if (ref.kind !== 'tmux') return false;
-    const probe = await driver.probePane(server, tmuxTargetFromMuxRef(ref) as PaneHandle);
-    if (!probe.verified) throw new Error('Whether the window is there cannot be told: the mux did not answer');
-    return probe.alive;
+    const listed = await driver.listWorkspacesStrict(server);
+    return listed.some((workspace) => (workspace.kind ?? 'tmux') === 'tmux' && workspace.name === ref.workspace
+      && workspace.windows.some((window) => window.name === ref.window));
   }
 
   async find(server: ServerConfig, windowId: number, conversationIds: readonly string[]): Promise<TerminalWindow | null> {

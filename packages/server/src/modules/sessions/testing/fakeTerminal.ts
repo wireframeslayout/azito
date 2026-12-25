@@ -142,7 +142,7 @@ export class FakeTerminal {
       return { ref: { kind: 'tmux' as const, workspace, window }, result: ok, windowName: window };
     };
     return {
-      listWorkspacesStrict: async () => (this.unanswering ? Promise.reject(new Error('tmux did not answer')) : this.shells.size > 0 ? [{ name: chatWorkspaceName, windows: [...this.shells.keys()].map((name) => ({ name })) }] : []),
+      listWorkspacesStrict: async () => (this.unanswering ? Promise.reject(new Error('tmux did not answer')) : !this.hidden && this.shells.size > 0 ? [{ name: chatWorkspaceName, windows: [...this.shells.keys()].map((name) => ({ name })) }] : []),
       panePidByHandle: async (_s: unknown, name: string) => this.shells.get(name)?.pid ?? null,
       openWorkspace: async (_s: unknown, name: string, opts: { windowName: string }) => open(name, opts.windowName),
       openWindow: async (_s: unknown, workspace: string, base: string) => open(workspace, base),
@@ -153,7 +153,7 @@ export class FakeTerminal {
         this.typed.push(keys[0]);
         this.shells.get(name)!.stdin!.write(`${keys[0]}\n`);
       },
-      // As tmux: false also when it did not answer, which only the probe tells apart.
+      // As tmux: false also when it did not answer, which only the strict listing tells apart.
       windowExists: async (_s: unknown, ref: { window: string }) => !this.hidden && !this.unanswering && this.shells.has(ref.window),
       probePane: async (_s: unknown, target: string) => (this.unanswering
         ? { alive: false, verified: false }

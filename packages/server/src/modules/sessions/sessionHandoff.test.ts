@@ -536,6 +536,23 @@ describe('the hub\'s tools in the CLI window', () => {
     await until(() => works(key), 'the key to be good again');
   });
 
+  it('holds what is done with the window itself back while the window is being made again', async () => {
+    const windowId = await open();
+    const mutex = new KeyedMutex();
+    const order: string[] = [];
+    let release = (): void => {};
+    const remaking = gate(mutex).launching({ ids: [view().harnessSessionId], windowId }, async () => {
+      await new Promise<void>((resolve) => { release = resolve; });
+      order.push('made again');
+    });
+    const sleeping = gate(mutex).exclusiveForWindow(windowId, async () => { order.push('put to sleep'); });
+    await new Promise((resolve) => setImmediate(resolve));
+    release();
+    await Promise.all([remaking, sleeping]);
+    expect(order).toEqual(['made again', 'put to sleep']);
+    await expect(gate(mutex).exclusiveForWindow(windowId + 100, async () => 'no conversation')).resolves.toBe('no conversation');
+  });
+
   it('goes on while it cannot be told whether the window is there', async () => {
     await open();
     const key = keyIn(configFile());

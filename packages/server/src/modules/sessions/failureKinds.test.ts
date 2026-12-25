@@ -73,8 +73,9 @@ describe('a runner that could not be started', () => {
 describe('a CLI window being opened while the hub stops', () => {
   it('is left to the next start: the conversation stays the CLI\'s', async () => {
     const setOwner = vi.fn();
+    const setWindowState = vi.fn();
     const deps = {
-      sessions: { find: () => session, setOwner, markSeen: () => {}, setWindow: () => {}, setWindowState: () => {} },
+      sessions: { find: () => session, setOwner, markSeen: () => {}, setWindow: () => {}, setWindowState },
       conversationExists: async () => false,
       runners: { assertNotBlocked: () => {} },
       terminal: { open: async () => { throw new HubStoppingError(); } },
@@ -83,6 +84,8 @@ describe('a CLI window being opened while the hub stops', () => {
     const handoff = new SessionHandoff(deps) as unknown as { open(id: number, server: unknown): Promise<unknown> };
     await expect(handoff.open(1, { type: 'local' })).rejects.toBeInstanceOf(HubStoppingError);
     expect(setOwner).toHaveBeenCalledTimes(1);
+    // Only what was written before the stop: the mark stays for the next start to settle.
+    expect(setWindowState.mock.calls).toEqual([[1, 'cli_opening']]);
   });
 });
 

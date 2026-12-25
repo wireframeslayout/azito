@@ -398,6 +398,7 @@ export class SessionRunners {
       this.deps.tools.runnerEnded(current.id, instance);
       this.deps.warn(`[sessions] conversation ${current.id}: started without the hub's tools: ${reason}`);
     };
+    // The hub's tools are for this machine's conversations: an agent server cannot reach them yet.
     let grant: ToolsGrant | null = null;
     this.starting.add(current.id);
     if (hub && 'without' in hub) {
