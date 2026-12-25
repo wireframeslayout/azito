@@ -27,10 +27,11 @@ let repo: string;
 const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args], { cwd: repo, env: GIT_ENV });
 
 beforeAll(async () => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'contract-git-')));
+  root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'contract-git-')));
   repo = path.join(root, 'repo');
   fs.mkdirSync(repo);
   git('init', '-q', '-b', 'main');
+  git('config', 'core.autocrlf', 'false'); // Git for Windows turns it on; the server's git runs with the repository's setting.
   fs.writeFileSync(path.join(repo, 'a.txt'), 'one\n');
   git('add', '-A');
   git('commit', '-qm', 'first');
@@ -79,6 +80,6 @@ function calls(): Call[] {
 
 describe('git routes', () => {
   it('answer as recorded', async () => {
-    expect(await recordResponses(app, calls(), { [encodeURIComponent(root)]: '<root>', [root]: '<root>' })).toMatchSnapshot();
+    expect(await recordResponses(app, calls(), { [root]: '<root>' })).toMatchSnapshot();
   });
 });

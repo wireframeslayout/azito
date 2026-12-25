@@ -39,7 +39,7 @@ const execute = vi.fn(async () => {});
 const followUp = vi.fn(async () => {});
 
 beforeAll(async () => {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'contract-units-'));
+  root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'contract-units-')));
   const [builtin, user, types] = ['builtin', 'user', 'types'].map((name) => path.join(root, name));
   for (const dir of [path.join(builtin, 'planning-default'), user, types]) fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(builtin, 'planning-default', 'SKILL.md'), '---\nname: planning-default\ndescription: d\ntags: planning\nisDefault: true\n---\nplan {{sidekick.name}} {{task.title}}');
@@ -141,7 +141,7 @@ const CALLS: Call[] = [
 
 describe('unit, prompt and sidekick routes', () => {
   it('answer as recorded', async () => {
-    expect(await recordResponses(app, CALLS, { [JSON.stringify(root).slice(1, -1)]: '<root>' })).toMatchSnapshot();
+    expect(await recordResponses(app, CALLS, { [root]: '<root>' })).toMatchSnapshot();
   });
 
   // The answers are `{ ok: true }` whatever was passed on, so what was passed on is recorded too (from the calls above).

@@ -39,7 +39,7 @@ const storageClient = {
 };
 
 beforeAll(async () => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'contract-files-')));
+  root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'contract-files-')));
   work = path.join(root, 'work');
   fs.mkdirSync(path.join(work, 'dir'), { recursive: true });
   fs.writeFileSync(path.join(work, 'a.txt'), 'hello needle\n');
@@ -168,8 +168,7 @@ function calls(): Call[] {
 
 describe('file and storage routes', () => {
   it('answer as recorded', async () => {
-    const roots = { [encodeURIComponent(root)]: '<root>', [root]: '<root>' };
-    expect(await recordResponses(app, calls(), roots)).toMatchSnapshot();
+    expect(await recordResponses(app, calls(), { [root]: '<root>' })).toMatchSnapshot();
   });
 
   // `upload-settings` guards with a preHandler: a refused caller with a broken body hears about the body first.

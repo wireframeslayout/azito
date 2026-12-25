@@ -2,7 +2,7 @@
 
 exports[`file and storage routes > answer as recorded 1`] = `
 [
-  "GET /api/servers/local/directories?path=<root>%2Fwork  -> 200 application/json; charset=utf-8
+  "GET /api/servers/local/directories?path=<root>/work  -> 200 application/json; charset=utf-8
 ["<root>/work"]",
   "GET /api/servers/none/directories  -> 404 application/json; charset=utf-8
 {"error":"Server not found"}",
@@ -12,25 +12,25 @@ exports[`file and storage routes > answer as recorded 1`] = `
 {"error":"path must be absolute"}",
   "POST /api/servers/local/directories  -> 400 application/json; charset=utf-8
 {"error":"path is required"}",
-  "GET /api/servers/local/files?path=<root>%2Fwork&showHidden=true  -> 200 application/json; charset=utf-8
+  "GET /api/servers/local/files?path=<root>/work&showHidden=true  -> 200 application/json; charset=utf-8
 [{"name":"dir","type":"directory","path":"<root>/work/dir"},{"name":"made","type":"directory","path":"<root>/work/made"},{"name":"a.txt","type":"file","path":"<root>/work/a.txt","size":13},{"name":"p.png","type":"file","path":"<root>/work/p.png","size":4}]",
   "GET /api/servers/local/files  -> 400 application/json; charset=utf-8
 {"error":"path query parameter required"}",
-  "GET /api/servers/local/files?path=<root>%2Fwork%2Fa.txt  -> 400 application/json; charset=utf-8
+  "GET /api/servers/local/files?path=<root>/work/a.txt  -> 400 application/json; charset=utf-8
 {"error":"Not a directory"}",
-  "GET /api/servers/local/files/content?path=<root>%2Fwork%2Fa.txt  -> 200 application/json; charset=utf-8
+  "GET /api/servers/local/files/content?path=<root>/work/a.txt  -> 200 application/json; charset=utf-8
 {"content":"hello needle\\n","path":"<root>/work/a.txt","size":13,"language":"text","mtime":0,"hash":"504f129f779c019e02ac1dbb0cb69af60d6e47bdfbf0e947bde10bf0858bcd91"}",
-  "GET /api/servers/local/files/content?path=<root>%2Fwork%2Fp.png  -> 200 application/json; charset=utf-8
+  "GET /api/servers/local/files/content?path=<root>/work/p.png  -> 200 application/json; charset=utf-8
 {"type":"image","mimeType":"image/png","base64":"iVBORw==","path":"<root>/work/p.png","size":4}",
-  "GET /api/servers/local/files/content?path=<root>%2Fwork%2Fnone  -> 404 application/json; charset=utf-8
+  "GET /api/servers/local/files/content?path=<root>/work/none  -> 404 application/json; charset=utf-8
 {"error":"Not found"}",
-  "GET /api/servers/local/files/binary?path=<root>%2Fwork%2Fp.png&projectId=1  -> 200 application/json; charset=utf-8
+  "GET /api/servers/local/files/binary?path=<root>/work/p.png&projectId=1  -> 200 application/json; charset=utf-8
 {"content":"iVBORw==","mtime":0,"hash":"0f4636c78f65d3639ece5a064b5ae753e3408614a14fb18ab4d7540d2c248543"}",
-  "GET /api/servers/local/files/binary?path=<root>%2Fwork%2Fp.png  -> 400 application/json; charset=utf-8
+  "GET /api/servers/local/files/binary?path=<root>/work/p.png  -> 400 application/json; charset=utf-8
 {"error":"Invalid path or project"}",
   "GET /api/servers/local/files/binary?path=<root>&projectId=1  -> 400 application/json; charset=utf-8
 {"error":"target path escapes the allowed directory"}",
-  "GET /api/servers/local/files/download?path=<root>%2Fwork%2Fa.txt  -> 200 text/plain
+  "GET /api/servers/local/files/download?path=<root>/work/a.txt  -> 200 text/plain
 hello needle
 ",
   "GET /api/servers/local/files/download  -> 400 application/json; charset=utf-8
