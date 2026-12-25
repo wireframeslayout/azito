@@ -10,7 +10,7 @@ import { windowKindOf } from '../modules/tmux/windowIdentity';
 import { pushKeyForLogEntry } from '../modules/notifications/push/taskStatusPush';
 import type { FastifyInstance } from 'fastify';
 import { getPushMessage } from '../modules/notifications/push/pushCatalog';
-import { taskPushUrl, agentActivityPushUrl } from '../modules/notifications/push/pushLinks';
+import { taskPushUrl, agentActivityPushUrl, chatPushUrl } from '../modules/notifications/push/pushLinks';
 import websocket from '@fastify/websocket';
 import multipart from '@fastify/multipart';
 import compress from '@fastify/compress';
@@ -28,6 +28,7 @@ import serversRoutes from '../modules/servers/routes';
 import projectsRoutes from '../modules/projects/routes';
 import unitsRoutes from '../modules/units/routes';
 import operationsRoutes from '../modules/operations/routes';
+import runsRoutes from '../modules/runs/routes';
 import auditLogRoutes from '../modules/audit/routes';
 import tasksRoutes from '../modules/tasks/routes';
 import providersRoutes from '../modules/agents/routes';
@@ -184,12 +185,11 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   // ─── A headless conversation waits for the user (question / permission request) ───
   notificationBus.on((event) => {
     if (event.type !== 'agent-session:waiting') return;
-    const { sessionId, serverName, title, kind } = event.payload;
+    const { sessionId, projectId, serverName, title, kind } = event.payload;
     const label = title ?? `#${sessionId}`;
     pushService.sendToAll(pushSubRepo.findAll(), (sub) => ({
       ...getPushMessage(sub.lang, kind === 'question' ? 'chat.question' : 'chat.permission', { label, serverName }),
-      // The chat screen does not exist yet: the notification opens the app.
-      data: { url: '/', serverName, sessionId },
+      data: { url: chatPushUrl(projectId, sessionId), serverName, sessionId },
     })).catch((err: unknown) => app.log.warn({ err }, 'Chat push failed'));
   });
 
@@ -608,6 +608,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(clientRoutes, { clientService });
   await app.register(pairingRoutes, { pairingService });
   await app.register(wsTicketRoute, { tickets: wsTickets });
+  await app.register(runsRoutes, { runRepo: wiring.runRepo, taskExists: (id) => taskRepo.findById(id) !== null });
   await app.register(tasksRoutes, {
     muxDriverRegistry,
     taskRepo, auditLogService, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService: windowRespawnService, taskRestoreService, unitTypeLoader, sidekickLoader: sidekickPackageLoader, projectSecretRepo, originationService, taskTokenRepo, scopedAuthEnabled, taskTempFiles: wiring.taskTempFiles,

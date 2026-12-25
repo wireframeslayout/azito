@@ -64,19 +64,26 @@ function assertKeyForSealed(db: SqliteDatabase): void {
   }
 }
 
+/** Read before anything is applied; a new install has no table of them yet. */
+function appliedMigrations(db: SqliteDatabase): Set<number> {
+  if (!listTables(db).includes('_migrations')) return new Set();
+  return new Set((db.prepare('SELECT version FROM _migrations').all() as Array<{ version: number }>).map((r) => r.version));
+}
+
 function migrateAndCheck(copy: SqliteDatabase, input: BuildInput): void {
   const step = input.onStep ?? (() => undefined);
   const options = { freshLocalDefaultMux: input.freshLocalDefaultMux };
   step('migrate');
   assertKeyForSealed(copy);
   const sourceViolations = foreignKeyViolations(copy);
+  const appliedBefore = appliedMigrations(copy);
   applyMigrations(copy, options, FIRST_MIGRATION_OF_GENERATION[CURRENT_GENERATION]);
   const baseline = takeBaseline(copy);
   applyMigrations(copy, options);
   step('check');
   for (const check of input.checks ?? GENERATION_CHECKS) {
     try {
-      check.run({ copy, baseline, sourceViolations });
+      check.run({ copy, baseline, sourceViolations, appliedBefore });
     } catch (err) {
       throw new GenerationBuildError(`The migrated copy failed the ${check.name} check: ${(err as Error).message}`);
     }

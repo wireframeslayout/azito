@@ -17,6 +17,7 @@ import { resolveExecutionManifest, hashExecutionManifest, type ExecutionManifest
 import { resolveTaskServerName, resolveAndDetectBaseBranch } from './TaskExecutionEnv';
 import type { TransportFactory } from '../../servers/transport/TransportFactory';
 import { appendLogAndEmit, failAsyncTaskOperation } from './AppendLog';
+import { buildExecutionSnapshot, recordApprovedSnapshot } from './ExecutionSnapshot';
 import type { AuditLogService } from '../../../shared/audit/AuditLogService';
 import { recordAuditBestEffort } from '../../../shared/audit/recordAuditBestEffort';
 import type { Principal } from '../../../shared/auth/Principal';
@@ -349,8 +350,10 @@ export function denyPendingApproval(
 ): { consumed: boolean; status: TaskStatus } {
   const { taskRepo, logRepo, executeTaskUseCase, auditLog } = deps;
   const operation = task.pendingOperation as NonNullable<Task['pendingOperation']>;
+  // The decision is about what is waiting; everything it writes goes there.
+  const run = taskRepo.currentRun(task.id);
   const denyStatus = targetStatus ?? ((operation === 'restore' ? 'archived' : 'failed') as TaskStatus);
-  const consumed = taskRepo.consumePendingApproval(task.id, { status: denyStatus });
+  const consumed = taskRepo.consumePendingApproval(run, { status: denyStatus });
   if (!consumed) {
     return { consumed: false, status: denyStatus };
   }
@@ -363,7 +366,7 @@ export function denyPendingApproval(
   // context (that this was a denial, not just any transition to
   // denyStatus) lives in `reason`, a field those bridges don't read.
   if (unitId !== null) {
-    appendLogAndEmit(logRepo, executeTaskUseCase.events, task.id, unitId, 'status_change', { status: denyStatus, reason: 'execution_denied' });
+    appendLogAndEmit(logRepo, executeTaskUseCase.events, run, unitId, 'status_change', { status: denyStatus, reason: 'execution_denied' });
   }
   // Best-effort (see recordAuditBestEffort's doc comment) — a write failure
   // here must never turn an already-committed denial into an error
@@ -393,6 +396,8 @@ export async function decideExecutionApproval(
   if (!task || task.status !== ('pending_approval' as TaskStatus)) {
     return { status: 400, body: { error: 'Task is not pending execution approval' } };
   }
+  // The run waiting for this decision, asked once: what the decision writes or starts goes to it.
+  const run = taskRepo.currentRun(taskId);
 
   const operation = task.pendingOperation;
   if (!operation) {
@@ -415,7 +420,7 @@ export async function decideExecutionApproval(
   // already emit on (see ExecuteTaskUseCase's constructor doc comment) —
   // reused here rather than adding a second dependency for the same emitter.
   const appendLogIfUnitKnown = (type: Parameters<IExecutionLogRepository['append']>[2], content: unknown): void => {
-    if (unitId !== null) appendLogAndEmit(logRepo, executeTaskUseCase.events, taskId, unitId, type, content);
+    if (unitId !== null) appendLogAndEmit(logRepo, executeTaskUseCase.events, run, unitId, type, content);
   };
 
   if (!approved) {
@@ -492,10 +497,11 @@ export async function decideExecutionApproval(
   // for this fix, see that function's doc comment for the per-operation
   // reasoning).
   const nextStatus = resolveApprovedStatus(operation, priorStatus);
-  const consumed = taskRepo.consumePendingApproval(taskId, { executionApprovedFingerprintHash: currentHash, status: nextStatus });
+  const consumed = taskRepo.consumePendingApproval(run, { executionApprovedFingerprintHash: currentHash, status: nextStatus });
   if (!consumed) {
     return { status: 409, body: { error: `Task ${taskId}'s pending approval was already resolved by a concurrent request` } };
   }
+  recordApprovedSnapshot(taskRepo, run, buildExecutionSnapshot(manifest, task.sourceRef, sidekickLoader));
   // Audit-only entry (Issue #328 review round fix 3): 'execution_approved' is
   // not a real task.status value — it's a marker that the REAL transition
   // (`nextStatus` above, already committed by the atomic UPDATE this line
@@ -544,7 +550,7 @@ export async function decideExecutionApproval(
   // catch and POST /api/units/:id/approve-plan's failResumedOperation also
   // need, now written once instead of three times (Issue #328 review round).
   const failApprovedOperation = (op: string, err: unknown): void => {
-    failAsyncTaskOperation({ taskRepo, logRepo, events: executeTaskUseCase.events, log }, taskId, unitId, op, err, `approved ${op} failed`);
+    failAsyncTaskOperation({ taskRepo, logRepo, events: executeTaskUseCase.events, log }, run, unitId, op, err, `approved ${op} failed`);
   };
 
   if (operation === 'resume_await_answer' || operation === 'resume_await_plan_review') {
@@ -600,7 +606,7 @@ export async function decideExecutionApproval(
     // starting is picked up by ordinary startup recovery, unchanged from
     // before this fix (Issue #328 review round fix 2 only moved WHEN this
     // status lands — earlier, into the same atomic UPDATE — not what it is).
-    executeTaskUseCase.resumeStateMachine(unitId as number, taskId).catch((err: unknown) => failApprovedOperation('resume', err));
+    executeTaskUseCase.resumeStateMachine(unitId as number, run).catch((err: unknown) => failApprovedOperation('resume', err));
   } else if (operation === 'respawn') {
     // status is already `priorStatus` (Issue #328 review round fix 2) — most
     // often 'running' (a respawn exists because a running task's window
@@ -791,7 +797,8 @@ export async function decideExecutionPreApproval(
     };
   }
 
-  const written = taskRepo.preApproveExecution(taskId, currentHash);
+  const run = taskRepo.currentRun(taskId);
+  const written = taskRepo.preApproveExecution(run, currentHash);
   if (!written) {
     // Lost a race against something else that changed the task's state
     // between the read above and this write (e.g. a concurrent execute()
@@ -804,8 +811,10 @@ export async function decideExecutionPreApproval(
     };
   }
 
+  recordApprovedSnapshot(taskRepo, run, buildExecutionSnapshot(manifest, task.sourceRef, sidekickLoader));
+
   if (unitId !== null) {
-    appendLogAndEmit(logRepo, events, taskId, unitId, 'command', { type: 'execution_pre_approved', origin });
+    appendLogAndEmit(logRepo, events, run, unitId, 'command', { type: 'execution_pre_approved', origin });
   }
   return { status: 200, body: { ok: true } };
 }

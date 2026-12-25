@@ -1,4 +1,5 @@
 import { NO_CONVERSATIONS } from '../agents/testing/noConversations';
+import { runKeyed, runKeyedLog } from '../tasks/testing/runKeyedTaskRepo';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { spawn, type ChildProcess } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -97,13 +98,13 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('WindowRespawnService against a real 
       windowRepo as never,
       registry,
       { conversations: NO_CONVERSATIONS } as never,
-      taskRepo as never,
+      runKeyed(taskRepo as never),
       { findById: () => ({ id: 10, name: 'u', unitType: 'devops', workerType: null, workerModel: null, workerExecutionMode: 'tmux-pipe', workerRuntime: 'tui' }) } as never,
       { clearExitMarker: vi.fn(), issueLaunch: vi.fn(() => undefined) } as never,
       { find: () => null, findByProject: () => [] } as never,
       { findById: () => null } as never,
       { getTransport: () => ({}), hostProfileFor: () => null } as never,
-      { append: vi.fn() } as never,
+      runKeyedLog({ append: vi.fn() }),
       { get: () => undefined, getOrThrow: () => { throw new Error('not used'); } } as never,
       { findByName: () => null, findDefaultForTag: () => null, list: () => [] } as never,
       { findByName: () => server } as never,

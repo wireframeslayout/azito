@@ -1,3 +1,5 @@
+import { runReplacedSql } from '../../shared/db/currentRun';
+import { RunReplacedError } from '../../shared/runReplaced';
 import crypto from 'crypto';
 import { stripPaneSuffix } from '@azito/shared';
 import type { SqliteDatabase } from '../../shared/db/Database';
@@ -9,6 +11,8 @@ export interface SupervisorLaunchExpectation {
   taskId: number | null;
   unitId: number | null;
   windowId?: number | null;
+  /** The run of the task that launches; null for no task. Never looked up here: a later run may exist by now. */
+  runId: number | null;
 }
 
 export type SupervisorLaunchStatus = 'pending' | 'active' | 'replaced' | 'expired';
@@ -187,6 +191,7 @@ interface LaunchRawRow {
   task_id: number | null;
   unit_id: number | null;
   window_id: number | null;
+  run_id: number | null;
   bootstrap_hash: string;
   session_hash: string | null;
   mux_pane_ref: string | null;
@@ -202,6 +207,7 @@ function toRow(raw: LaunchRawRow): SupervisorLaunchRow {
     serverName: raw.server_name,
     target: raw.target,
     taskId: raw.task_id,
+    runId: raw.run_id,
     unitId: raw.unit_id,
     windowId: raw.window_id,
     bootstrapHash: raw.bootstrap_hash,
@@ -224,11 +230,12 @@ export class SqliteSupervisorLaunchRepository implements ISupervisorLaunchReposi
   private touchWithRefStmt;
   private markStatusStmt;
   private supersedeForTargetStmt;
+  private isReplacedStmt?: import('better-sqlite3').Statement;
 
   constructor(private db: SqliteDatabase) {
     this.insertStmt = db.prepare(
-      `INSERT INTO supervisor_launches (launch_id, server_name, target, task_id, unit_id, window_id, bootstrap_hash)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO supervisor_launches (launch_id, server_name, target, task_id, unit_id, window_id, bootstrap_hash, run_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     this.findByLaunchIdStmt = db.prepare('SELECT * FROM supervisor_launches WHERE launch_id = ?');
     this.findBySessionHashStmt = db.prepare('SELECT * FROM supervisor_launches WHERE session_hash = ?');
@@ -276,11 +283,21 @@ export class SqliteSupervisorLaunchRepository implements ISupervisorLaunchReposi
     const bootstrapToken = crypto.randomBytes(32).toString('hex');
     // rc.2 以前の supervisor が .1 付き target で登録するため strip を維持
     const run = this.db.transaction((exp: SupervisorLaunchExpectation, id: string, hash: string): void => {
+      this.refuseReplacedRun(exp);
       this.supersedeForTargetStmt.run(exp.serverName, stripPaneSuffix(exp.target));
-      this.insertStmt.run(id, exp.serverName, stripPaneSuffix(exp.target), exp.taskId, exp.unitId, exp.windowId ?? null, hash);
+      this.insertStmt.run(id, exp.serverName, stripPaneSuffix(exp.target), exp.taskId, exp.unitId, exp.windowId ?? null, hash, exp.runId);
     });
     run(expectation, launchId, hashToken(bootstrapToken));
     return { launchId, bootstrapToken };
+  }
+
+  /** A launch of a run that has been replaced must neither register nor supersede the one that took its place. */
+  private refuseReplacedRun(exp: SupervisorLaunchExpectation): void {
+    if (exp.runId === null || exp.taskId === null) return;
+    this.isReplacedStmt ??= this.db.prepare(`SELECT ${runReplacedSql('?')} AS replaced`);
+    if ((this.isReplacedStmt.get(exp.runId, exp.runId) as { replaced: number }).replaced === 1) {
+      throw new RunReplacedError(exp.taskId, exp.runId);
+    }
   }
 
   findByLaunchId(launchId: string): SupervisorLaunchRow | null {

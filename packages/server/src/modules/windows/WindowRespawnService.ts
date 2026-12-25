@@ -1,5 +1,6 @@
 import type { HeldConversation } from '../agents/ConversationGate';
 import type { ProgramLaunch } from '../agents/WorkerLaunch';
+import { RunReplacedError } from '../../shared/runReplaced';
 import { isPrimaryTaskWindow, type IWindowRepository, type PaneLayout, type Window } from './Window';
 import { taskResourceName } from '../../shared/resourceNames';
 import { workerStartsAsProgram } from '../../shared/os/hostFeature';
@@ -16,6 +17,7 @@ import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
 import { muxRefFromTmuxTarget, type MuxDriverKind, type MuxRef, type PaneHandle } from '@azito/shared';
 import type { ISessionStrategyFactory } from '../agents/SessionStrategy';
 import type { ITaskRepository, Task } from '../tasks/Task';
+import type { RunRef } from '../runs/Run';
 import type { IUnitRepository } from '../units/Unit';
 import type { IProjectRepository } from '../projects/Project';
 import type { IProjectServerRepository } from '../projects/ProjectServer';
@@ -107,6 +109,8 @@ interface SupervisionContext {
   taskId: number | null;
   unitId: number | null;
   windowId?: number;
+  /** The task run that launches; null for a window of no task. */
+  runId: number | null;
 }
 
 /** What a worker pane is started with by a respawn: the conversation id (null = a fresh start) and whether to resume it, start it under the same id, or attach to the daemon holding it. */
@@ -262,6 +266,8 @@ export class WindowRespawnService {
     if (win.taskId !== null) {
       task = this.taskRepo.findById(win.taskId);
     }
+    // A respawn continues the run the task is on now; a session that starts later does not move it.
+    const taskRun = task ? this.taskRepo.continueRun(task.id) : null;
     if (task && !opts?.gateAlreadyEnforced) {
       // Issue #63: detect and persist baseBranch before the gate so the
       // fingerprint matches the approval screen's detection.
@@ -273,11 +279,11 @@ export class WindowRespawnService {
           this.transportFactory.getTransport(server), rspProjectServer?.workingDirectory || null,
         );
         if (respawnBaseBranch) {
-          this.taskRepo.update(task.id, { baseBranch: respawnBaseBranch } as Partial<Task>);
+          this.taskRepo.update(task.id, { baseBranch: respawnBaseBranch });
           task.baseBranch = respawnBaseBranch;
         }
       }
-      unitId = this.enforceExecutionGate(task, server, 'respawn', windowId, buildRespawnManifestInput(win), respawnBaseBranch);
+      unitId = this.enforceExecutionGate(task, server, taskRun!, 'respawn', windowId, buildRespawnManifestInput(win), respawnBaseBranch);
     }
 
     // Issue #274 / #540: duplicate session detection — the conversation this
@@ -338,7 +344,7 @@ export class WindowRespawnService {
     // stops the respawn with its reason, and one that was never written is started fresh under the same id (#542).
     const launchPlan = opts?.skipAgentLaunch ? null : await this.planAgentLaunches(server, win, windowId);
     if (held && launchPlan) await this.useHeldLaunch(launchPlan, held);
-    this.logDaemonCheckUnavailable(launchPlan, task, unitId);
+    this.logDaemonCheckUnavailable(launchPlan, taskRun, unitId);
 
     const resumeEnv: Record<string, string> = {};
     if (server.type === 'local' && !this.startsWorkerAsProgram(server) && launchPlan) {
@@ -351,7 +357,7 @@ export class WindowRespawnService {
     const supervise = shouldSupervise(server.type, win.windowType, windowKindOf(win));
     // task/unitId already resolved above for the execution gate — reused
     // here instead of re-querying the repositories a second time.
-    const supervision: SupervisionContext = { supervise, taskId: win.taskId, unitId, windowId };
+    const supervision: SupervisionContext = { supervise, taskId: win.taskId, unitId, windowId, runId: taskRun?.runId ?? null };
 
     // A host that starts a worker as a program (Windows) gets it as the first pane of the window created below: argv and directory are
     // decided here, before anything is destroyed, and nothing is typed into a shell or replaced afterwards.
@@ -419,6 +425,8 @@ export class WindowRespawnService {
     // no owning task has no generation to protect and no concurrent rotation
     // to race, so it still runs unlocked.
     const run = async (): Promise<{ tmuxTarget: string; verifyPaneHandle: PaneHandle | null; respawnServer: ServerConfig }> => {
+      // A run may have started while this waited for the lock: its window must not be taken down for the earlier one.
+      if (taskRun) this.assertNotReplaced(taskRun);
       // Re-read the window's CURRENT tmuxTarget from the DB inside the lock
       // (mirrors ExecuteTaskUseCase's `currentTask` re-read — see its own
       // comment on the TOCTOU this closes): a prior queued rotation for this
@@ -509,7 +517,7 @@ export class WindowRespawnService {
             { taskRepo: this.taskRepo, logRepo: this.logRepo, events: this.events },
             task!,
             lockUnitId,
-            'respawn',
+            { operation: 'respawn', run: taskRun! },
             freshProjectServer,
             freshServer,
             this.scopedAuthEnabled,
@@ -543,7 +551,7 @@ export class WindowRespawnService {
           // The gate was verified for `fs` just before this: a Claude worker is about to be started in the new window (as its program, or
           // typed into its shell below), so the host's Claude Code settings are prepared before the window exists. Only for a task's window:
           // a window that is not a task's (Add Window) is looked at by a person, who can accept the dialog.
-          if (!opts?.skipAgentLaunch && task && this.launchesClaude(win)) await this.prepareClaudeLaunchFor(fs, task.id, unitId);
+          if (!opts?.skipAgentLaunch && task && this.launchesClaude(win)) await this.prepareClaudeLaunchFor(fs, taskRun!, unitId);
           const freshWorkspaces = await createDriver.listWorkspaces(fs);
           const freshWorkspaceExists = freshWorkspaces.some((s) => s.name === sessionName && (s.kind ?? windowKind) === windowKind);
           createdViaNewSession = !freshWorkspaceExists;
@@ -598,7 +606,7 @@ export class WindowRespawnService {
           muxRef: newRef,
           ...(wake ? { sleeping: false } : {}),
         });
-        if (task && isPrimary && task.tmuxWindow !== newRef.window) this.taskRepo.update(task.id, { tmuxWindow: newRef.window } as Partial<Task>);
+        if (task && isPrimary && task.tmuxWindow !== newRef.window) this.taskRepo.updateRun(taskRun!, { tmuxWindow: newRef.window });
       };
 
       // Pane restoration now runs INSIDE this same lock turn, before the
@@ -684,7 +692,7 @@ export class WindowRespawnService {
     // error could still close the window. Fire-and-forget: an exception (a vanished transport, an unreadable screen)
     // is logged, never propagated — the window is done and persisted either way.
     if (verifyPaneHandle !== null && task && unitId !== null) {
-      void this.verifyWorkerStarted(verifiedServer, verifyPaneHandle, task.id, unitId).catch((err: unknown) => {
+      void this.verifyWorkerStarted(verifiedServer, verifyPaneHandle, taskRun!, unitId).catch((err: unknown) => {
         console.error(`[WindowRespawnService] post-launch verification of task ${task.id} failed:`, err);
       });
     }
@@ -805,6 +813,8 @@ export class WindowRespawnService {
   private enforceExecutionGate(
     task: Task,
     server: ServerConfig,
+    /** The run this goes on with: its gate notes and a block are written there. */
+    run: RunRef,
     operation: 'respawn' | 'recover_session_legacy',
     windowId: number | null,
     respawnInput?: RespawnManifestInput,
@@ -839,7 +849,7 @@ export class WindowRespawnService {
     // resolveEffectiveInputPolicy's doc comment.
     const effective = resolveEffectiveInputPolicy(projectServer, server, this.scopedAuthEnabled);
     if (unitId !== null && effective.allowDegradedReason) {
-      appendLogAndEmit(this.logRepo, this.events, task.id, unitId, 'command', {
+      appendLogAndEmit(this.logRepo, this.events, run, unitId, 'command', {
         type: 'execution_policy_degraded',
         requestedPolicy: effective.requestedPolicy,
         effectivePolicy: effective.effectivePolicy,
@@ -850,7 +860,7 @@ export class WindowRespawnService {
     if (gate.allowed) return unitId;
 
     if (unitId !== null) {
-      appendLogAndEmit(this.logRepo, this.events, task.id, unitId, 'command', { type: 'execution_gate_blocked', reason: gate.reason });
+      appendLogAndEmit(this.logRepo, this.events, run, unitId, 'command', { type: 'execution_gate_blocked', reason: gate.reason });
     }
     if (gate.reason === 'pending_approval') {
       // Atomic compare-and-swap (Issue #328 review round fix 1): this used to
@@ -864,7 +874,7 @@ export class WindowRespawnService {
       // (recordExecutionGateBlock's `fields.pendingOperationWindowId`) rather
       // than a separate call, so the two never observably diverge. See
       // recordExecutionGateBlock's doc comment on ITaskRepository.
-      const recorded = this.taskRepo.recordExecutionGateBlock(task.id, {
+      const recorded = this.taskRepo.recordExecutionGateBlock(run, {
         pendingOperation: operation,
         priorStatus: task.status,
         manifestHash,
@@ -885,10 +895,10 @@ export class WindowRespawnService {
       // block's own 'status_change'.
       if (recorded) {
         if (unitId !== null) {
-          appendLogAndEmit(this.logRepo, this.events, task.id, unitId, 'status_change', { status: 'pending_approval', operation });
+          appendLogAndEmit(this.logRepo, this.events, run, unitId, 'status_change', { status: 'pending_approval', operation });
         }
       } else if (unitId !== null) {
-        appendLogAndEmit(this.logRepo, this.events, task.id, unitId, 'command', { type: 'execution_gate_already_pending', operation });
+        appendLogAndEmit(this.logRepo, this.events, run, unitId, 'command', { type: 'execution_gate_already_pending', operation });
       }
       throw new ExecutionGatePendingApprovalError(task.id);
     }
@@ -938,7 +948,7 @@ export class WindowRespawnService {
    * Issue #639: records why a daemon check could not be asked — once per respawn, in the execution log when the
    * window's task has a unit, on the console otherwise (a window with no task has no execution log to write to).
    */
-  private logDaemonCheckUnavailable(launchPlan: { single: AgentLaunchPlan | null; panes: Map<number, AgentLaunchPlan> } | null, task: Task | null, unitId: number | null): void {
+  private logDaemonCheckUnavailable(launchPlan: { single: AgentLaunchPlan | null; panes: Map<number, AgentLaunchPlan> } | null, run: RunRef | null, unitId: number | null): void {
     if (!launchPlan) return;
     const reasons = [
       ...(launchPlan.single?.daemonCheckUnknownReason ? [launchPlan.single.daemonCheckUnknownReason] : []),
@@ -946,8 +956,8 @@ export class WindowRespawnService {
     ];
     if (!reasons.length) return;
     const reason = reasons.join('; ');
-    if (task && unitId !== null) {
-      appendLogAndEmit(this.logRepo, this.events, task.id, unitId, 'command', { type: 'daemon_check_unavailable', reason });
+    if (run && unitId !== null) {
+      appendLogAndEmit(this.logRepo, this.events, run, unitId, 'command', { type: 'daemon_check_unavailable', reason });
     } else {
       console.warn(`[WindowRespawnService] daemon_check_unavailable: ${reason}`);
     }
@@ -961,7 +971,7 @@ export class WindowRespawnService {
    * notification goes out through the status_change bridge with a NOTIFICATION-ONLY status (`worker_launch_failed`,
    * never a real task status — re-emitting the current one would re-announce "done" / "plan review" and so on).
    */
-  private async verifyWorkerStarted(server: ServerConfig, handle: PaneHandle, taskId: number, unitId: number): Promise<void> {
+  private async verifyWorkerStarted(server: ServerConfig, handle: PaneHandle, run: RunRef, unitId: number): Promise<void> {
     const result: VerifyLaunchedResult = await verifyLaunchedWorker({
       driver: this.resolveDriver(server),
       server,
@@ -970,21 +980,21 @@ export class WindowRespawnService {
       ...(this.verifySleep ? { sleep: this.verifySleep } : {}),
     });
     if (result.unverifiableReason) {
-      appendLogAndEmit(this.logRepo, this.events, taskId, unitId, 'command', { type: 'worker_launch_unverified', reason: result.unverifiableReason });
+      appendLogAndEmit(this.logRepo, this.events, run, unitId, 'command', { type: 'worker_launch_unverified', reason: result.unverifiableReason });
       return;
     }
     if (result.running) return;
     const message = 'The claude worker did not come up after the respawn (the CLI likely refused the launch — see the pane for its message). The window was left as it is.';
-    appendLogAndEmit(this.logRepo, this.events, taskId, unitId, 'command', { type: 'worker_launch_failed', message, ...(result.screenTail ? { screen: result.screenTail } : {}) });
+    appendLogAndEmit(this.logRepo, this.events, run, unitId, 'command', { type: 'worker_launch_failed', message, ...(result.screenTail ? { screen: result.screenTail } : {}) });
     // Notification-only status_change: the task's actual status is never read nor changed here. The reason is a
     // short CODE, not this English sentence — the notification text is the frontend's i18n's job (#639 review round 2).
-    appendLogAndEmit(this.logRepo, this.events, taskId, unitId, 'status_change', { status: 'worker_launch_failed', reason: 'not_running' });
+    appendLogAndEmit(this.logRepo, this.events, run, unitId, 'status_change', { status: 'worker_launch_failed', reason: 'not_running' });
   }
 
   /** Before a Claude worker is started on `server` (see {@link prepareClaudeLaunch}); reported in the execution log of the task's unit when there is one. */
-  private async prepareClaudeLaunchFor(server: ServerConfig, taskId: number, unitId: number | null): Promise<void> {
+  private async prepareClaudeLaunchFor(server: ServerConfig, run: RunRef, unitId: number | null): Promise<void> {
     await prepareClaudeLaunch(this.transportFactory.getTransport(server), (entry) => {
-      if (unitId !== null) appendLogAndEmit(this.logRepo, this.events, taskId, unitId, 'command', entry);
+      if (unitId !== null) appendLogAndEmit(this.logRepo, this.events, run, unitId, 'command', entry);
     });
   }
 
@@ -1011,6 +1021,7 @@ export class WindowRespawnService {
     }
     const task = this.taskRepo.findById(taskId);
     if (!task) throw new Error(`Task ${taskId} not found`);
+    const taskRun = this.taskRepo.continueRun(taskId);
     const legacySessionId = task.agentSessionId;
     if (legacySessionId) this.sessionStrategyFactory.conversations.assert({ ids: [legacySessionId], windowId: null });
     if (!legacySessionId) throw new Error(`Task ${taskId} has no agent session ID`);
@@ -1025,10 +1036,10 @@ export class WindowRespawnService {
         this.transportFactory.getTransport(server), legacyPs?.workingDirectory || null,
       );
       if (legacyBaseBranch) {
-        this.taskRepo.update(task.id, { baseBranch: legacyBaseBranch } as Partial<Task>);
+        this.taskRepo.update(task.id, { baseBranch: legacyBaseBranch });
       }
     }
-    const unitId = this.enforceExecutionGate(task, server, 'recover_session_legacy', null, undefined, legacyBaseBranch);
+    const unitId = this.enforceExecutionGate(task, server, taskRun, 'recover_session_legacy', null, undefined, legacyBaseBranch);
 
     const tmuxSession = resolveMuxWorkspace(task.projectId, server.name, this.projectServerRepo);
     // Window generation point — rotates the task token via createRotatedWindow,
@@ -1043,9 +1054,10 @@ export class WindowRespawnService {
     // WindowRotation.ts) so a concurrent rotation for this task cannot
     // revoke this generation out from under it.
     const { windowName, verifyPaneHandle } = await runExclusiveForTask(taskId, async () => {
+      this.assertNotReplaced(taskRun);
       const created = await createRotatedWindow(this.paneEnvService, this.serverIsolationLock, server, task, 'resume_legacy_create_failed', async (freshServer, env) => {
           const d = this.resolveDriver(freshServer);
-          await this.prepareClaudeLaunchFor(freshServer, task.id, unitId);
+          await this.prepareClaudeLaunchFor(freshServer, taskRun, unitId);
           const opened = await d.openWindow(freshServer, tmuxSession, taskResourceName(task.id), { extraEnv: env });
           return { result: opened.result, windowName: opened.ref.window, ref: opened.ref, label: opened.windowName ?? opened.ref.window };
         },
@@ -1080,7 +1092,7 @@ export class WindowRespawnService {
             { taskRepo: this.taskRepo, logRepo: this.logRepo, events: this.events },
             task,
             unitId,
-            'recover_session_legacy',
+            { operation: 'recover_session_legacy', run: taskRun },
             freshProjectServer,
             freshServer,
             this.scopedAuthEnabled,
@@ -1113,7 +1125,7 @@ export class WindowRespawnService {
           const daemonVerdict = await this.daemonSessionChecker.check(server, legacySessionId, null);
           if (daemonVerdict.status === 'unknown') {
             if (unitId !== null) {
-              appendLogAndEmit(this.logRepo, this.events, task.id, unitId, 'command', { type: 'daemon_check_unavailable', reason: daemonVerdict.reason });
+              appendLogAndEmit(this.logRepo, this.events, taskRun, unitId, 'command', { type: 'daemon_check_unavailable', reason: daemonVerdict.reason });
             } else {
               console.warn(`[WindowRespawnService] daemon_check_unavailable: ${daemonVerdict.reason}`);
             }
@@ -1140,6 +1152,7 @@ export class WindowRespawnService {
                 taskId: task.id,
                 unitId: task.unitId ?? null,
                 windowId: null,
+                runId: taskRun.runId,
               }),
             })
           : renderLaunchLine(resumeLaunch, this.dialectOf(server));
@@ -1172,7 +1185,7 @@ export class WindowRespawnService {
             () => {},
             () => {
               this.registerLegacyPrimaryWindow(task, server.name, legacyRef, created.label ?? created.windowName, unitId);
-              this.taskRepo.update(taskId, { tmuxWindow: created.windowName } as Partial<Task>);
+              this.taskRepo.updateRun(taskRun, { tmuxWindow: created.windowName });
             },
           );
         } catch {}
@@ -1181,14 +1194,14 @@ export class WindowRespawnService {
       // The window's identity (its mux_ref) is saved with the task in one synchronous step: a `tmuxWindow` without a
       // primary row carrying the ref would be read as a tmux window by everything that reads stored data (#313).
       this.registerLegacyPrimaryWindow(task, server.name, legacyRef, created.label ?? created.windowName, unitId);
-      this.taskRepo.update(taskId, { tmuxWindow: created.windowName } as Partial<Task>);
+      this.taskRepo.updateRun(taskRun, { tmuxWindow: created.windowName });
       return { windowName: created.windowName, verifyPaneHandle };
     });
     // Issue #639 post-launch verification: runs AFTER runExclusiveForTask has released the task lock — its ~6s of
     // waits must not block this task's execute / follow-up / restore behind the lock. Fire-and-forget: an exception
     // is logged, never propagated — the window is done and persisted either way.
     if (verifyPaneHandle !== null && unitId !== null) {
-      void this.verifyWorkerStarted(server, verifyPaneHandle, task.id, unitId).catch((err: unknown) => {
+      void this.verifyWorkerStarted(server, verifyPaneHandle, taskRun, unitId).catch((err: unknown) => {
         console.error(`[WindowRespawnService] post-launch verification of task ${task.id} failed:`, err);
       });
     }
@@ -1321,6 +1334,10 @@ export class WindowRespawnService {
     }
   }
 
+  private assertNotReplaced(run: RunRef): void {
+    if (this.taskRepo.isReplaced(run)) throw new RunReplacedError(run.taskId, run.runId);
+  }
+
   private wrapIfSupervised(launch: WorkerLaunch, server: ServerConfig, supervisorTarget: string, supervision: SupervisionContext): string {
     if (!supervision.supervise) return renderLaunchLine(launch, this.dialectOf(server));
     const cmd = renderLaunchLine({ ...launch, env: undefined }, this.dialectOf(server));
@@ -1339,6 +1356,7 @@ export class WindowRespawnService {
         taskId: supervision.taskId ?? null,
         unitId: supervision.unitId ?? null,
         windowId: supervision.windowId ?? null,
+        runId: supervision.runId,
       }),
     });
   }

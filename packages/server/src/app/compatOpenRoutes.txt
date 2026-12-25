@@ -98,6 +98,7 @@ GET /api/tasks/:id (another task's too)
 GET /api/tasks/:id/execution-approval
 GET /api/tasks/:id/health
 GET /api/tasks/:id/logs
+GET /api/tasks/:id/runs (another task's too)
 GET /api/tasks/:id/windows
 GET /api/transcripts
 GET /api/transcripts/:agent/:id

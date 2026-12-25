@@ -2,6 +2,11 @@ export function taskPushUrl(projectId: number, taskId: number): string {
   return `/workspace/${projectId}?task=${taskId}`;
 }
 
+/** The chat that waits: the workspace of its project opens it from `chat=`. */
+export function chatPushUrl(projectId: number, sessionId: number): string {
+  return `/workspace/${projectId}?chat=${sessionId}`;
+}
+
 export function agentPushUrl(opts: {
   projectId?: number;
   serverName: string;

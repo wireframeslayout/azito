@@ -11,6 +11,7 @@ function makeTurn(overrides: Partial<AgentTurn> = {}): AgentTurn {
   return {
     id: 1,
     taskId: 10,
+    runId: null,
     unitId: 5,
     kind: 'phase',
     phase: 'implementing',
@@ -40,7 +41,7 @@ function makeTurnRepo(turn: AgentTurn | null): SqliteAgentTurnRepository {
 }
 
 function makeLogRepo(): IExecutionLogRepository {
-  return { append: vi.fn(), findByTask: vi.fn(), findByUnit: vi.fn() };
+  return { append: vi.fn(), findByTask: vi.fn(), findByRun: vi.fn(() => []), findByUnit: vi.fn() };
 }
 
 function makeAuditLogService(): AuditLogService {
@@ -321,7 +322,7 @@ describe('AgentSignalService', () => {
 
     service.handleSignal({ turnToken: buildTurnToken(turn), type: 'progress' });
 
-    expect(logRepo.append).toHaveBeenCalledWith(turn.taskId, 42, 'command', expect.objectContaining({
+    expect(logRepo.append).toHaveBeenCalledWith(expect.objectContaining({ taskId: turn.taskId }), 42, 'command', expect.objectContaining({
       type: 'agent_signal_received',
       signalType: 'progress',
       turnId: turn.id,

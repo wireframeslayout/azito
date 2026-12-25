@@ -18,7 +18,8 @@ export interface RollbackHost {
   writeState(state: RollbackState): void;
   clearState(): void;
   stopHub(): Promise<void>;
-  startHub(): Promise<void>;
+  /** False where there is nothing to start it with (no service installed): the person starts it. */
+  startHub(): Promise<boolean>;
   /** Takes the hub's run lock, which proves no hub is running; returns the release. */
   confirmStopped(): Promise<() => Promise<void>>;
   switchTo(version: string): Promise<void>;
@@ -103,7 +104,8 @@ export async function runRollback(host: RollbackHost, toVersion: string | undefi
   };
   if (host.currentVersion() !== state.toVersion) await leaveCurrentVersion(host, state, at);
   at('starting');
-  await host.startHub();
+  const asked = await host.startHub();
   host.clearState();
-  host.log(`Switched to ${state.toVersion} and asked it to start (check with \`azito status\`). What was written after the upgrade stays in this version's database and is not shown by ${state.toVersion}.`);
+  // Where nothing could be asked, how to start it has just been said.
+  host.log(`Switched to ${state.toVersion}${asked ? ' and asked it to start (check with `azito status`)' : ''}. What was written after the upgrade stays in this version's database and is not shown by ${state.toVersion}.`);
 }

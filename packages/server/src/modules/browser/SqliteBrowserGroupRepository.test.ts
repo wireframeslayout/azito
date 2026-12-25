@@ -16,7 +16,7 @@ describe('SqliteBrowserGroupRepository', () => {
   });
 
   it('records and finds an owner', () => {
-    repo.recordOwner('srv-a', 'agent-1', 42);
+    repo.recordOwner('srv-a', 'agent-1', 42, null);
     expect(repo.findOwnerTaskId('srv-a', 'agent-1')).toBe(42);
   });
 
@@ -25,8 +25,8 @@ describe('SqliteBrowserGroupRepository', () => {
   });
 
   it('remove() only deletes the targeted (server, group) row', () => {
-    repo.recordOwner('srv-a', 'agent-1', 1);
-    repo.recordOwner('srv-a', 'agent-2', 2);
+    repo.recordOwner('srv-a', 'agent-1', 1, null);
+    repo.recordOwner('srv-a', 'agent-2', 2, null);
 
     repo.remove('srv-a', 'agent-1');
 
@@ -39,9 +39,9 @@ describe('SqliteBrowserGroupRepository', () => {
   // stopped (destroying every group it held).
   describe('removeAllForServer', () => {
     it('deletes every row scoped to the given server, leaving other servers untouched', () => {
-      repo.recordOwner('srv-a', 'agent-1', 1);
-      repo.recordOwner('srv-a', 'agent-2', 2);
-      repo.recordOwner('srv-b', 'agent-3', 3);
+      repo.recordOwner('srv-a', 'agent-1', 1, null);
+      repo.recordOwner('srv-a', 'agent-2', 2, null);
+      repo.recordOwner('srv-b', 'agent-3', 3, null);
 
       repo.removeAllForServer('srv-a');
 

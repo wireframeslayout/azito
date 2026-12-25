@@ -32,20 +32,24 @@ export function databaseSources(db: SqliteDatabase): ActiveWorkSource[] {
   return [
     {
       name: 'tasks',
-      find: () => lines(`SELECT id, status, title FROM tasks WHERE status IN (${marks})`, NON_TERMINAL_TASK_STATUSES, (t) => `task ${t.id} (${t.status}): ${t.title}`),
+      // A working status is only ever on a task's current run (a replaced run is closed as failed).
+      find: () => lines(
+        `SELECT tasks.id, runs.status, title FROM runs JOIN tasks ON tasks.id = runs.task_id WHERE runs.status IN (${marks}) ORDER BY tasks.id`,
+        NON_TERMINAL_TASK_STATUSES, (t) => `task ${t.id} (${t.status}): ${t.title}`,
+      ),
     },
     // A turn or a question left on a task that has ended is history: nothing waits for it, and it must not block for ever.
     {
       name: 'agent turns',
       find: () => lines(
-        `SELECT agent_turns.id, task_id FROM agent_turns JOIN tasks ON tasks.id = agent_turns.task_id WHERE agent_turns.status = 'running' AND tasks.status IN (${marks})`,
+        `SELECT agent_turns.id, agent_turns.task_id FROM agent_turns JOIN runs ON runs.task_id = agent_turns.task_id WHERE agent_turns.status = 'running' AND runs.status IN (${marks})`,
         NON_TERMINAL_TASK_STATUSES, (t) => `a turn of task ${t.task_id} has not ended`,
       ),
     },
     {
       name: 'unanswered questions',
       find: () => lines(
-        `SELECT id FROM tasks WHERE pending_questions IS NOT NULL AND pending_questions NOT IN ('', '[]') AND status IN (${marks})`,
+        `SELECT task_id AS id FROM runs WHERE pending_questions IS NOT NULL AND pending_questions NOT IN ('', '[]') AND status IN (${marks})`,
         NON_TERMINAL_TASK_STATUSES, (t) => `task ${t.id} has a question waiting for an answer`,
       ),
     },
