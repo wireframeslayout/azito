@@ -20,10 +20,11 @@ const clientRoutes: FastifyPluginCallback<ClientRouteOptions> = (fastify, opts, 
   }
 
   // Who the presented token is: the screen uses it to tell what this device may do.
-  fastify.get('/api/auth/me', { config: { auth: { classes: ['client'], operation: 'auth.me' } } }, async (request) => {
+  registerRoute(fastify, 'GET /api/auth/me', async (request) => {
     const principal = request.principal ?? OPERATOR_PRINCIPAL;
     if (principal.class !== 'client') return { kind: principal.class };
-    return { kind: 'client', client: clientService.find(principal.id!) };
+    // Authentication has just read this client, so it exists.
+    return { kind: principal.class, client: clientService.find(principal.id!)! };
   });
 
   registerRoute(fastify, 'GET /api/clients', async () => clientService.list(), { preHandler });

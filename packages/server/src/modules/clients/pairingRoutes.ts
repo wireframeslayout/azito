@@ -1,8 +1,7 @@
 import type { FastifyPluginCallback, FastifyRequest } from 'fastify';
-import { z } from 'zod';
-import { CLIENT_SCOPES, OPERATOR_PRINCIPAL } from '../../shared/auth/Principal';
+import { OPERATOR_PRINCIPAL } from '../../shared/auth/Principal';
 import { requireUiTokenOperator } from '../../shared/auth/requireOperator';
-import { CLIENT_KINDS } from './Client';
+import { registerRoute } from '../../shared/http/registerRoute';
 import type { PairingService } from './PairingService';
 
 export interface PairingRouteOptions {
@@ -12,18 +11,15 @@ export interface PairingRouteOptions {
 /** The one route here that takes no token (app/apiAuthScope.ts): the code is the credential. */
 export const PAIRING_CLAIM_PATH = '/api/pairing/claim';
 
-const issueSchema = z.strictObject({ scope: z.enum(CLIENT_SCOPES) });
-const claimSchema = z.strictObject({
-  code: z.string().min(1).max(32),
-  name: z.string().trim().min(1).max(64),
-  kind: z.enum(CLIENT_KINDS),
-});
-
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
 /**
  * Who is entering a code. Behind `tailscale serve` (or the Vite proxy) every request arrives from loopback, so the address the proxy
  * appended is used there. A header from any other peer is its own claim and is ignored.
+ *
+ * Limit (accepted): a program on this machine that calls the hub directly can write the header, and so dodge the per-peer wait,
+ * make another peer wait, or use up the code. Guessing stays bounded by the per-code limit (20 tries out of 30^8). Counting all of
+ * loopback as one peer instead would let anyone behind `tailscale serve` lock out everyone else.
  */
 function peerOf(request: FastifyRequest): string {
   const forwarded = request.headers['x-forwarded-for'];
@@ -35,28 +31,25 @@ const pairingRoutes: FastifyPluginCallback<PairingRouteOptions> = (fastify, opts
   const { pairingService } = opts;
   const preHandler = requireUiTokenOperator('clients.manage');
 
-  fastify.post('/api/pairing-codes', { preHandler }, async (request, reply) => {
-    const body = issueSchema.safeParse(request.body);
-    if (!body.success) return reply.status(400).send({ error: z.prettifyError(body.error) });
-    return pairingService.issue(body.data.scope, request.principal ?? OPERATOR_PRINCIPAL);
-  });
+  registerRoute(fastify, 'POST /api/pairing-codes', async (request) => (
+    pairingService.issue(request.body.scope, request.principal ?? OPERATOR_PRINCIPAL)
+  ), { preHandler });
 
-  fastify.get<{ Params: { id: string } }>('/api/pairing-codes/:id', { preHandler }, async (request, reply) => {
+  registerRoute(fastify, 'GET /api/pairing-codes/:id', async (request, reply) => {
     const status = pairingService.status(Number(request.params.id));
     if (!status) return reply.status(404).send({ error: 'Pairing code not found' });
     return status;
-  });
+  }, { preHandler });
 
-  fastify.post(PAIRING_CLAIM_PATH, { bodyLimit: 1024 }, async (request, reply) => {
-    const body = claimSchema.safeParse(request.body);
-    if (!body.success) return reply.status(400).send({ error: 'invalid_request' });
-    const { code, ...device } = body.data;
-    const result = pairingService.claim(code, device, peerOf(request));
+  // The contract's check does not replace values (validateInput): the name is trimmed here.
+  registerRoute(fastify, 'POST /api/pairing/claim', async (request, reply) => {
+    const { code, kind, name } = request.body;
+    const result = pairingService.claim(code, { kind, name: name.trim() }, peerOf(request));
     if (result.ok) return result.issued;
     if (result.reason === 'invalid_code') return reply.status(400).send({ error: result.reason });
     return reply.status(429).header('retry-after', result.retryAfterSeconds)
       .send({ error: result.reason, retryAfterSeconds: result.retryAfterSeconds });
-  });
+  }, { bodyLimit: 1024 });
 
   done();
 };

@@ -9,7 +9,8 @@ export type SuccessStatus = 200 | 201 | 202 | 204 | 206;
 
 /** Who may call a route besides the operator (the server's `RouteAuthRequirement` without its request condition). */
 export interface RouteAccess {
-  classes: ('operator' | 'task' | 'trigger' | 'runtime' | 'agent')[];
+  /** `client` opens a route to `read` devices too (who it is, a WebSocket ticket); `operator` devices pass without it. */
+  classes: ('operator' | 'task' | 'trigger' | 'runtime' | 'agent' | 'client')[];
   operation: string;
   /** The server must give a request condition when it registers the route (e.g. "a task only its own"). */
   conditional?: true;
