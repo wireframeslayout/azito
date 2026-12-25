@@ -1,6 +1,6 @@
 import { conversationKey } from './startMode';
 import type { SqliteDatabase } from '../../shared/db/Database';
-import type { Effort, PermissionMode, Session, SessionOwner } from './Session';
+import type { Effort, PermissionMode, Session, SessionOwner, WindowState } from './Session';
 
 export interface NewSession {
   taskId: number | null;
@@ -41,6 +41,7 @@ interface SessionRow {
   cli_config_dir: string | null;
   cli_window: string | null;
   cli_opened: number;
+  switching: string | null;
   seen_conversations: string | null;
   title: string | null;
   problem: Session['problem'];
@@ -54,7 +55,7 @@ function toSession(row: SessionRow): Session {
     id: row.id, taskId: row.task_id, projectId: row.project_id, serverName: row.server_name, harness: row.harness,
     harnessSessionId: row.harness_session_id, cwd: row.cwd, configDir: row.config_dir, model: row.model, effort: row.effort,
     permissionMode: row.permission_mode, owner: row.owner, generation: row.generation, runnerInstance: row.runner_instance,
-    windowId: row.window_id, cliSessionId: row.cli_session_id, cliConfigDir: row.cli_config_dir, cliWindow: row.cli_window, cliOpened: row.cli_opened === 1, seenConversations: row.seen_conversations ? (JSON.parse(row.seen_conversations) as string[]) : [],
+    windowId: row.window_id, cliSessionId: row.cli_session_id, cliConfigDir: row.cli_config_dir, cliWindow: row.cli_window, cliOpened: row.cli_opened === 1, windowState: row.switching as WindowState, seenConversations: row.seen_conversations ? (JSON.parse(row.seen_conversations) as string[]) : [],
     title: row.title, problem: row.problem, createdAt: row.created_at, updatedAt: row.updated_at, archivedAt: row.archived_at,
   };
 }
@@ -94,10 +95,15 @@ export class SqliteSessionRepository {
   /** Hands the conversation over: a new generation, and nothing of the last one's window. `cliWindow`: the one to be made. */
   setOwner(id: number, owner: 'chat' | 'cli', cliWindow: string | null): void {
     this.db.prepare(`
-      UPDATE sessions SET owner = ?, generation = generation + 1, window_id = NULL, cli_window = ?, cli_opened = 0,
+      UPDATE sessions SET switching = NULL, owner = ?, generation = generation + 1, window_id = NULL, cli_window = ?, cli_opened = 0,
         cli_session_id = NULL, cli_config_dir = NULL, updated_at = datetime('now')
       WHERE id = ?
     `).run(owner, cliWindow, id);
+  }
+
+  /** Kept in the column `switching`. */
+  setWindowState(id: number, switching: WindowState): void {
+    this.db.prepare('UPDATE sessions SET switching = ? WHERE id = ?').run(switching, id);
   }
 
   setWindow(id: number, windowId: number): void {

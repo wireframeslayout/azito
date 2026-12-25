@@ -1,3 +1,4 @@
+import { createSecretFileGuard } from '../../shared/os/secretFileGuard';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
@@ -209,6 +210,23 @@ describe('a conversation', () => {
     const error = await send(session, 'hi').then(() => null, (err: Error) => err);
     await finished(session);
     expect(error?.message ?? lastTurn(session).reason).toContain('not logged in');
+  });
+
+  it('starts without the hub\'s tools when they cannot be prepared, and says so in the log', async () => {
+    const real = createSecretFileGuard(process.platform, process.env);
+    await restartWith({
+      secretFileGuard: {
+        ...real,
+        writeSecretFile: (file: string, content: string) => {
+          if (file.endsWith('mcp.json')) throw new Error('denied');
+          real.writeSecretFile(file, content);
+        },
+      } as never,
+    });
+    await send(session, 'hi');
+    await finished(session);
+    expect(lastTurn(session).state).toBe('completed');
+    expect(starts().at(-1)).not.toContain('--mcp-config');
   });
 
   it('removes the files of a conversation that went away with its project, at the next start', async () => {

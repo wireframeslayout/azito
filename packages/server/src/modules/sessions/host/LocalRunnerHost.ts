@@ -9,6 +9,7 @@ import { RunnerDirectory, type RunnerDirectoryOptions } from './RunnerDirectory'
 import { buildClaudeEnv, withDirectHost } from './runnerEnv';
 import { needsSystemdScope, scopeCommand, spawnDetached, userRuntimeEnv, type CgroupProbe } from './posixLaunch';
 import { SessionError } from '../Session';
+import { isSafeForCmd } from '../../agents/WorkerLaunch';
 import { runnerTaskName, startByTask, type WindowsTaskEnv } from './windowsLaunch';
 
 export interface RunnerTiming {
@@ -42,9 +43,7 @@ export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
     const key = this.ensureKey(dir);
     const name = this.options.platform === 'win32' ? runnerTaskName(dir, request.instance) : null;
     const specFile = path.join(dir, RUNNER_FILES.spec(request.instance));
-    // No secret in it (it names a variable of the environment); a file, because a `.cmd` shim cannot be given JSON.
-    const mcpFile = request.mcp && path.join(dir, RUNNER_FILES.mcpConfig);
-    if (mcpFile) this.options.guard.writeSecretFile(mcpFile, request.mcp!.config);
+    const mcpFile = this.writeToolsConfig(dir, request);
     this.options.guard.writeSecretFile(specFile, JSON.stringify(this.spec(request, mcpFile, dir, key, name)));
     this.options.guard.writeSecretFile(path.join(dir, RUNNER_FILES.instance), String(request.instance));
     // Until the runner replaces it, what this start did is not known.
@@ -57,6 +56,27 @@ export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
       fs.rmSync(specFile, { force: true }); // it holds the environment of claude
       this.options.guard.writeSecretFile(record, JSON.stringify(none));
       throw err;
+    }
+  }
+
+  /**
+   * The `--mcp-config` file: no secret in it (it names a variable of the environment), and a file because a `.cmd` shim
+   * cannot be given JSON. Null when there are no tools or the file cannot be given: a conversation starts without them.
+   */
+  private writeToolsConfig(dir: string, request: LaunchRequest): string | null {
+    if (request.mcp === null) return null;
+    const file = path.join(dir, RUNNER_FILES.mcpConfig);
+    // As for the CLI: cmd.exe runs a `.cmd` shim and would read such characters of the path again.
+    if (this.options.platform === 'win32' && !isSafeForCmd(file)) {
+      request.toolsUnavailable(`cmd.exe cannot be given the path ${file}`);
+      return null;
+    }
+    try {
+      this.options.guard.writeSecretFile(file, request.mcp.config);
+      return file;
+    } catch (err) {
+      request.toolsUnavailable(err instanceof Error ? err.message : String(err));
+      return null;
     }
   }
 
@@ -81,8 +101,8 @@ export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
       endpoint: this.endpoint(dir, key, request.instance),
       cwd: request.cwd,
       command: options.claudeCommand,
-      args: mcpFile ? [...request.args, '--mcp-config', mcpFile] : request.args,
-      env: request.mcp ? { ...withDirectHost(options.platform, env, request.mcp.directHost), ...request.mcp.env } : env,
+      args: mcpFile === null ? request.args : [...request.args, '--mcp-config', mcpFile],
+      env: mcpFile === null || request.mcp === null ? env : { ...withDirectHost(options.platform, env, request.mcp.directHost), ...request.mcp.env },
       launchSignature: request.launchSignature,
       outputFrom: request.outputFrom,
       ...options.timing,

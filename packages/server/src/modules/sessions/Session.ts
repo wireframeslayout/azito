@@ -2,6 +2,8 @@ export type PermissionMode = 'bypassPermissions' | 'default';
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export type SessionOwner = 'chat' | 'cli' | 'none';
 
+export type WindowState = 'cli_opening' | 'cli_window_gone' | null;
+
 export interface Session {
   id: number;
   taskId: number | null;
@@ -28,6 +30,11 @@ export interface Session {
   cliWindow: string | null;
   /** The conversations (`conversationKey`) known to have had a file. */
   seenConversations: string[];
+  /**
+   * What was last seen of the CLI window while the CLI has the conversation; null is "it is there". `cli_opening`: it is
+   * being made, or a hub ended while making it and it has not been looked for successfully since.
+   */
+  windowState: WindowState;
   /** A CLI was in that window: what it did is not known unless it said so. */
   cliOpened: boolean;
   title: string | null;

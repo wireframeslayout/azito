@@ -106,6 +106,10 @@ export interface Sessions {
   assertServerReady(serverName: string): Promise<void>;
   /** What servers/ asks before it removes a server or declares it isolated. */
   servers: ServerConversations;
+  /** Whether a CLI window of the conversation is being made at this moment. */
+  isOpening(sessionId: number): boolean;
+  /** Whether a runner or a `claude` of the conversation is a process. */
+  isRunning(sessionId: number): Promise<boolean>;
   /** What `azito rollback` asks of the conversations (the command builds its own from the same parts). */
   runningWork: ActiveWorkSource;
   stopRunners(): Promise<void>;
@@ -201,7 +205,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     return run;
   };
   const handoff = new SessionHandoff({
-    sessions, turns, requests, runners, delivery, conversationExists, changed, warn: deps.warn,
+    sessions, turns, requests, runners, delivery, conversationExists, changed, warn: deps.warn, tools: deps.tools,
     claudeFolder: gate.call(claudeFolder),
     terminal: gate.object(deps.terminal), server: (name) => deps.serverRepo.findByName(name) ?? null,
   });
@@ -263,6 +267,12 @@ export function createSessions(deps: SessionsDeps): Sessions {
         if (runners.isBlocked) return;
         void reconnections.retry();
         for (const session of sessions.list({ archived: false })) {
+          if (session.owner === 'cli') {
+            void handoff.watchWindow(session.id).catch((err: unknown) => {
+              deps.warn(`[sessions] conversation ${session.id}: its CLI window could not be looked at: ${err instanceof Error ? err.message : String(err)}`);
+            });
+            continue;
+          }
           // A connected runner needs only the answers held back while the gate was closed.
           const runner = runners.get(session.id);
           if (runner) {
@@ -295,6 +305,8 @@ export function createSessions(deps: SessionsDeps): Sessions {
     },
     // Only this machine's conversations are given a key, so only its locks answer for one.
     holdsRunner: (id) => local.holdsRunner(id),
+    isOpening: (id) => handoff.isOpening(id),
+    isRunning: (id) => host.isRunning(id),
     runningWork: conversationWork(deps.db, host),
     stopRunners: () => stopRunners(deps.db, host),
   };

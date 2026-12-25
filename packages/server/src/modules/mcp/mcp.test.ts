@@ -63,6 +63,7 @@ beforeEach(async () => {
   mcp = createMcpModule({
     db, wiki, serverRepo: new SqliteServerRepository(db, null), hubAddress: () => ({ url: 'http://127.0.0.1:1', host: '127.0.0.1' }),
     holdsRunner: (id) => sessions.holdsRunner(id), warn,
+    isOpening: () => false,
   });
   sessions = createSessions({ ...sessionsDeps(fixture, db), tools: mcp.tools, warn });
   await sessions.recover();

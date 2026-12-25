@@ -128,6 +128,14 @@ describe('WindowSleepService', () => {
   });
 
   describe('sleep', () => {
+    it('tells the conversation gate that the window stopped: a key that window had stops with it', async () => {
+      const stopped = vi.spyOn(NO_CONVERSATIONS, 'windowStopped');
+      const { service } = buildService();
+      await service.sleep(1);
+      expect(stopped).toHaveBeenCalledWith(1);
+      stopped.mockRestore();
+    });
+
     it('calls driver.closeWindow and windowRepo.update({sleeping: true})', async () => {
       const win = makeWindow();
       const { service, closeWindow, windowRepo } = buildService({ windows: [win] });

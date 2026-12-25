@@ -18,6 +18,8 @@ import type { ResourceGuard } from '../../servers/resources/ResourceGuard';
 import type { TranscriptSourceProvider } from '../../transcripts/sources/TranscriptSourceProvider';
 import { createSessions, type Sessions, type SessionsDeps } from '../createSessions';
 import { startTestAgent, type TestAgent } from './agentServer';
+import type { ConversationTools } from '../ConversationTools';
+import type { SecretFileGuard } from '../../../shared/os/secretFileGuard';
 import type { ISessionTerminal } from '../terminal/ISessionTerminal';
 import type { CgroupProbe } from '../host/posixLaunch';
 import type { RunnerTiming } from '../host/LocalRunnerHost';
@@ -81,6 +83,8 @@ export interface HarnessOptions {
   /** The lock a server is removed or changed under; the test takes it to stand in for those routes. */
   serverLock?: KeyedMutex;
   mutex?: KeyedMutex;
+  tools?: (db: ReturnType<typeof openDatabase>) => ConversationTools;
+  secretFileGuard?: SecretFileGuard;
   terminal?: (db: ReturnType<typeof openDatabase>) => ISessionTerminal;
   /** What holds runs back (an upgrade not confirmed yet). */
   blocked?: () => BlockedReason | null;
@@ -90,8 +94,18 @@ export function runnerCommandOf(crashable: boolean): string[] {
   return [process.execPath, '--import', tsx, path.join(SRC, crashable ? 'runner/testing/crashRunner.ts' : 'runner/main.ts')];
 }
 
+const NO_TOOLS: ConversationTools = {
+  grant: () => ({ mcpConfig: '{"mcpServers":{}}', env: {}, allowedTools: [], directHost: '127.0.0.1' }),
+  runnerEnded: () => {},
+  archived: () => {},
+  runnerAlive: () => {},
+  cliGrant: () => ({ mcpConfig: '{"mcpServers":{}}', allowedTools: [], directHost: '127.0.0.1' }),
+  cliAlive: () => {},
+  handedBack: () => {},
+};
+
 const unused = async (): Promise<never> => { throw new Error('This test has no terminal'); };
-const NO_TERMINAL: ISessionTerminal = { open: unused, locate: unused, find: unused, end: unused, close: unused };
+const NO_TERMINAL: ISessionTerminal = { open: unused, locate: unused, exists: unused, find: unused, end: unused, close: unused };
 
 export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabase>, options: HarnessOptions = {}): SessionsDeps {
   // A home of its own, where Claude Code has been run before: nothing here depends on this machine's ~/.claude.
@@ -105,7 +119,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     cgroup: options.cgroup ?? null,
     hostEnv,
     env: process.env,
-    secretFileGuard: createSecretFileGuard(hostEnv.platform, process.env),
+    secretFileGuard: options.secretFileGuard ?? createSecretFileGuard(hostEnv.platform, process.env),
     runnerCommand: runnerCommandOf(options.crashableRunner ?? false),
     claudeCommand: [process.execPath, fixture.fakeClaude],
     mutex: options.mutex ?? new KeyedMutex(),
@@ -127,12 +141,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     } as unknown as TranscriptSourceProvider,
     taskBelongsTo: () => false,
     notify: () => {},
-    tools: {
-      grant: () => ({ mcpConfig: '{"mcpServers":{}}', env: {}, allowedTools: [], directHost: '127.0.0.1' }),
-      runnerEnded: () => {},
-      archived: () => {},
-      runnerAlive: () => {},
-    },
+    tools: options.tools?.(db) ?? NO_TOOLS,
     waiting: options.waiting ?? (() => {}),
     warn: () => {},
   };

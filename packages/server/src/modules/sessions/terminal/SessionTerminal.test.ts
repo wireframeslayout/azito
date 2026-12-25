@@ -27,7 +27,7 @@ function build(platform: 'linux' | 'win32', serverInUse: unknown = server) {
   const terminal = new SessionTerminal({
     windowRepo, muxDriverRegistry: { resolve: () => driver }, serverRepo: { findByName: (name: string) => (name === 'local' ? serverInUse : null) },
     serverIsolationMutex: new KeyedMutex(), transportFactory: { hostProfileFor: () => ({ platform, arch: 'x64' }) },
-    uiTokenEnv: () => ({}), claudeCommand: ['claude'], claudeFolder: async () => ({ folder: '/home/u/.claude', named: null }), windowsChanged: () => {}, warn: () => {},
+    uiTokenEnv: () => ({}), claudeCommand: ['claude'], claudeFolder: async () => ({ folder: '/home/u/.claude', named: null }), cliTools: () => ({ configFile: '/data/it/cli-mcp.json', allowedTools: ['a', 'b'], env: { NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' } }), windowsChanged: () => {}, warn: () => {},
   } as unknown as SessionTerminalDeps);
   return { terminal, driver, windowRepo };
 }
@@ -40,7 +40,7 @@ describe('opening a conversation in a terminal', () => {
     expect(opened).toHaveBeenCalledWith(3);
     expect(windowRepo.update).toHaveBeenCalledWith(3, { labelSource: 'user' });
     expect(driver.sendKeysToHandle.mock.calls[0][2]).toEqual([
-      `cd -- '/work/it' && CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION='false' CLAUDE_CONFIG_DIR='/cfg' claude --resume ${ID} --permission-mode default --model 'opus[1m]' --effort high`,
+      `cd -- '/work/it' && CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION='false' CLAUDE_CONFIG_DIR='/cfg' NO_PROXY='127.0.0.1' no_proxy='127.0.0.1' claude --resume ${ID} --permission-mode default --model 'opus[1m]' --effort high --mcp-config '/data/it/cli-mcp.json' --allowedTools 'a,b'`,
       'Enter',
     ]);
   });
@@ -49,7 +49,7 @@ describe('opening a conversation in a terminal', () => {
     const { terminal, driver } = build('win32');
     await terminal.open({ ...session, cwd: 'C:\\work', permissionMode: 'bypassPermissions' }, server, false, 'g2-chat-7-2', () => {});
     expect(driver.openWorkspace.mock.calls[0][2].program).toMatchObject({
-      argv: ['claude', '--session-id', ID, '--dangerously-skip-permissions', '--model', 'opus[1m]', '--effort', 'high'],
+      argv: ['claude', '--session-id', ID, '--dangerously-skip-permissions', '--model', 'opus[1m]', '--effort', 'high', '--mcp-config', '/data/it/cli-mcp.json', '--allowedTools', 'a,b'],
       cwd: 'C:\\work',
       env: expect.objectContaining({ CLAUDE_CONFIG_DIR: '/cfg' }),
     });
@@ -86,6 +86,15 @@ describe('opening a conversation in a terminal', () => {
     driver.windowExists.mockResolvedValueOnce(true);
     await expect(terminal.open(session, server, true, 'g2-chat-7-2', () => {})).rejects.toBeInstanceOf(WindowLeftError);
     expect(windowRepo.remove).not.toHaveBeenCalled();
+  });
+
+  it('does not say that a window is gone when tmux does not answer', async () => {
+    const { terminal, driver, windowRepo } = build('linux');
+    Object.assign(windowRepo, { findById: () => ({ id: 3, serverName: 'local', tmuxTarget: 'g2-chat:w', muxRef: { kind: 'tmux', workspace: 'g2-chat', window: 'w' }, sleeping: false }) });
+    Object.assign(driver, { probePane: vi.fn(async () => ({ alive: false, verified: false })) });
+    await expect(terminal.exists(server, 3)).rejects.toThrow('cannot be told');
+    Object.assign(driver, { probePane: vi.fn(async () => ({ alive: false, verified: true })) });
+    await expect(terminal.exists(server, 3)).resolves.toBe(false);
   });
 
   it('leaves no window when it cannot be started', async () => {
