@@ -186,8 +186,6 @@ export default function DiffFileList({ files, activeFile, onFileClick, onOpenFil
                       style={{
                         fontSize: 12,
                         flexShrink: 0,
-                        opacity: 0,
-                        transition: 'opacity 0.15s',
                         cursor: f.status === 'D' ? 'not-allowed' : 'pointer',
                         color: f.status === 'D' ? 'var(--text-dim)' : 'var(--accent)',
                         padding: '0 2px',
