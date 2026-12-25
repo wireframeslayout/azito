@@ -11,6 +11,8 @@ import { ConversationHeldError } from '../agents/ConversationGate';
 import { SessionKeyService } from '../mcp/SessionKeyService';
 import { SqliteSessionKeyRepository } from '../mcp/SqliteSessionKeyRepository';
 import { ConversationGate } from './ConversationGate';
+import type { SessionError } from './Session';
+import { seenToken } from './SessionHandoff';
 import { RunnerLink } from './host/RunnerLink';
 import { SqliteSessionRepository } from './SqliteSessionRepository';
 import { FakeTerminal } from './testing/fakeTerminal';
@@ -49,12 +51,17 @@ const run = async (text: string) => {
   await finished();
 };
 const windows = () => new SqliteWindowRepository(hub.db);
-const toChat = (end = false, conversation: 'terminal' | 'chat' | null = null, seen: string | null = view().cliSessionId) => (
+/** What a refusal to go back would name as the thing being chosen about. */
+const shown = (): string | null => {
+  const { cliSessionId, cliConfigDir } = repo().find(session)!;
+  return cliSessionId === null ? null : seenToken(cliSessionId, cliConfigDir);
+};
+const toChat = (end = false, conversation: 'terminal' | 'chat' | null = null, seen: string | null = shown()) => (
   handoff().toChat(session, { end, conversation, seen })
 );
 const repo = () => new SqliteSessionRepository(hub.db);
 const gate = (mutex = new KeyedMutex()) => new ConversationGate({
-    sessions: repo(), mutex, claudeCommand: ['claude'], conversationExists: async () => true,
+    sessions: repo(), mutex, claudeCommand: ['claude'], defaultConfigDir: path.join(fixture.root, '.claude'), conversationExists: async (s) => fs.existsSync(path.join(fixture.fakeStore, `${s.harnessSessionId}.jsonl`)),
   });
 /** What the hooks record for a window: the conversation its CLI is in. */
 const hook = (windowId: number, conversation: string, configDir = path.join(fixture.root, '.claude')) => (
@@ -168,6 +175,15 @@ describe('handing a conversation to a terminal', () => {
     expect(windows().findAll()).toEqual([]);
   });
 
+  it('is refused at once for a conversation on another machine than the hub\'s', async () => {
+    await run('one');
+    hub.db.prepare("INSERT INTO servers (name, type, host, agent_port) VALUES ('far', 'agent', 'h', 1)").run();
+    hub.db.prepare('UPDATE sessions SET server_name = ? WHERE id = ?').run('far', session);
+    await expect(handoff().toTerminal(session)).rejects.toMatchObject({ status: 409, code: 'cli_not_on_agent' });
+    expect(view().owner).toBe('chat');
+    expect(terminal.starts()).toEqual([]);
+  });
+
   it('can go either way when the hub ended between handing over and the window', async () => {
     repo().setOwner(session, 'cli', 'g2-chat-none');
     await open();
@@ -278,8 +294,8 @@ describe('going back to the chat', () => {
     terminal.beforeClose = null;
     expect(view().owner).toBe('cli');
     repo().held();
-    await expect(toChat(false, 'chat', second)).rejects.toMatchObject({ code: 'conversation_changed', details: { harnessSessionId: first } });
-    await toChat(false, 'chat', first);
+    await expect(toChat(false, 'chat', seenToken(second, path.join(fixture.root, '.claude')))).rejects.toMatchObject({ code: 'conversation_changed', details: { harnessSessionId: first } });
+    await toChat(false, 'chat');
     expect(view().owner).toBe('chat');
   });
 
@@ -309,6 +325,33 @@ describe('going back to the chat', () => {
     await expect(gate().launching({ ids: [same], windowId }, (held) => held!.launch())).rejects.toMatchObject({ code: 'conversation_unknown' });
     await toChat(true, 'chat');
     expect(view()).toMatchObject({ owner: 'chat', configDir: null });
+  });
+
+  it('asks again when only the folder changed after the choice was shown', async () => {
+    const windowId = await open();
+    const after = view().harnessSessionId;
+    hook(windowId, after, '/config-b');
+    const asked = await handoff().toChat(session, { end: true, conversation: null, seen: null }).catch((err: SessionError) => err.details);
+    terminal.beforeClose = () => hook(windowId, after, '/config-c');
+    await expect(handoff().toChat(session, { end: true, conversation: 'terminal', seen: (asked as { seen: string }).seen }))
+      .rejects.toMatchObject({ code: 'conversation_changed' });
+    expect(view()).toMatchObject({ owner: 'cli', configDir: null });
+  });
+
+  it('remembers that the conversation the CLI moved to had a file, and does not make it anew when it is gone', async () => {
+    const windowId = await open();
+    const after = randomUUID();
+    const written = path.join(fixture.fakeStore, `${after}.jsonl`);
+    fs.writeFileSync(written, '');
+    hook(windowId, after);
+    const launch = () => gate().launching({ ids: [after], windowId }, async (held) => (await held!.launch()).args.map((arg) => arg.text));
+    await expect(launch()).resolves.toContain('--resume');
+    fs.rmSync(written);
+    await expect(launch()).rejects.toMatchObject({ code: 'conversation_missing' });
+    fs.writeFileSync(written, '');
+    await toChat(true, 'terminal');
+    fs.rmSync(written);
+    await expect(send('next')).rejects.toMatchObject({ code: 'conversation_missing' });
   });
 
   it('takes the configuration folder along with a conversation from another one', async () => {

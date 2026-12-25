@@ -1,3 +1,4 @@
+import { RunReplacedError } from '../../shared/runReplaced';
 import type { ITaskRepository, Task } from './Task';
 import { taskResourceName } from '../../shared/resourceNames';
 import type { TaskStatus } from './TaskStatus';
@@ -350,6 +351,8 @@ export class TaskRestoreService {
     // concurrent execute()/respawn() for the same task could revoke this
     // generation before restore() finishes persisting it.
     return await runExclusiveForTask(task.id, async () => {
+    // A run may have started while this waited for the lock: nothing of this one's is made then (as in a respawn).
+    if (taskRepo.isReplaced(run)) throw new RunReplacedError(run.taskId, run.runId);
     try {
       // The directory, the base branch, the distribution and the worktree of the restored task: a host that types the worker into a shell pane
       // runs this after its window exists (and then changes into the worktree); a host that starts the worker as a program runs it while

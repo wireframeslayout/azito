@@ -304,13 +304,23 @@ export class SessionRunners {
     return changed;
   }
 
+  /**
+   * What `claude` of the latest runner said when it ended, from what that runner wrote; '' when it wrote no end. Read after
+   * the runner is gone: its end may have been read before the receipt of the message it was given.
+   */
+  async lastExit(session: Session): Promise<string> {
+    const records = await this.deps.host.readOutput(ref(session), 0);
+    const exit = records.filter((r) => r.source === 'runner' && r.data.type === 'claude_exit' && r.data.instance === session.runnerInstance).at(-1);
+    return typeof exit?.data.stderrTail === 'string' ? exit.data.stderrTail.trim().slice(-500) : '';
+  }
+
   private async start(session: Session): Promise<LiveRunner> {
     const { server } = await this.assertMayStart(session);
     await this.drainFile(session);
     // What was just read may have moved the conversation to another ID.
     const current = this.deps.sessions.find(session.id)!;
     const resume = resumesConversation(current, await this.deps.conversationExists(server, current));
-    if (resume) this.deps.sessions.markSeen(current.id);
+    if (resume) this.deps.sessions.markSeen(current.id, current);
     const instance = this.deps.sessions.nextRunnerInstance(session.id);
     // Every earlier start has been seen to end before this one.
     this.deps.requests.forgetLaunches(session.id);

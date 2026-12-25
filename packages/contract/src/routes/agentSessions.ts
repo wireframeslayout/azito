@@ -114,6 +114,8 @@ const launchSchema = z.object({ generation: z.number().int().nonnegative(), inst
 const refusalSchema = apiErrorSchema.extend({ path: z.string().optional(), launches: z.array(launchSchema).optional(), reason: z.string().nullable().optional(),
   windowId: z.number().optional(), harnessSessionId: z.string().optional(), tasks: z.array(z.string()).optional(),
   processes: z.array(z.string()).optional(),
+  /** `conversation_changed` / `conversation_unknown`: what to give back with the choice. */
+  seen: z.string().nullable().optional(),
 });
 const resourcesSchema = z.object({ error: z.literal('insufficient_resources'), resources: z.record(z.string(), z.unknown()) });
 
@@ -201,8 +203,8 @@ export const agentSessionRouteContract = {
       /** End the `claude` that has the conversation in the CLI window. */
       end: z.boolean().optional(),
       conversation: z.enum(['terminal', 'chat']).optional(),
-      /** With `conversation`: the `harnessSessionId` the refusal named (null when it named none). */
-      seen: uuid.nullable().optional(),
+      /** With `conversation`: the refusal's `seen`, given back as it was (null when it gave none). */
+      seen: z.string().max(100).nullable().optional(),
     }),
     response: sessionSchema,
     errors,

@@ -23,6 +23,9 @@ describe('what may be ended', () => {
     `vim /tmp/claude --resume ${ID}`,
     `node -e setInterval(()=>{},1) claude --resume ${ID}`,
     `node /x/tool.js /usr/bin/claude --resume ${ID}`,
+    `node --run claude -- --resume ${ID}`,
+    `node --some-new-option claude --resume ${ID}`,
+    `node --eval=1 claude --resume ${ID}`,
   ])('is not %s', (line) => {
     const found = look(line);
     expect(found.claudes).toEqual([]);

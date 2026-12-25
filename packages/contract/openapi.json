@@ -24416,6 +24416,12 @@
                     "resources": {},
                     "windowName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "string"
+                    },
+                    "holder": {
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -25239,6 +25245,12 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "seen": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             }
                           },
                           "required": [
@@ -25358,6 +25370,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -25459,6 +25477,12 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "seen": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -25540,6 +25564,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -25999,6 +26029,12 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "seen": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             }
                           },
                           "required": [
@@ -26118,6 +26154,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -26219,6 +26261,12 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "seen": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -26300,6 +26348,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -27048,6 +27102,12 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "seen": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             }
                           },
                           "required": [
@@ -27167,6 +27227,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -27268,6 +27334,12 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "seen": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -27349,6 +27421,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -27820,6 +27898,12 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "seen": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             }
                           },
                           "required": [
@@ -27939,6 +28023,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -28040,6 +28130,12 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "seen": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -28121,6 +28217,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -32541,6 +32643,9 @@
                     },
                     "taskId": {
                       "type": "number"
+                    },
+                    "holder": {
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -49822,6 +49927,12 @@
                     "resources": {},
                     "windowName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "string"
+                    },
+                    "holder": {
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -50150,6 +50261,12 @@
                     },
                     "resources": {},
                     "windowName": {
+                      "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "string"
+                    },
+                    "holder": {
                       "type": "string"
                     }
                   },
@@ -51137,6 +51254,12 @@
                     "resources": {},
                     "windowName": {
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "string"
+                    },
+                    "holder": {
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -51854,6 +51977,12 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "seen": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             }
                           },
                           "required": [
@@ -51973,6 +52102,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -52074,6 +52209,12 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "seen": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -52155,6 +52296,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -52588,6 +52735,12 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "seen": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             }
                           },
                           "required": [
@@ -52707,6 +52860,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -52808,6 +52967,12 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "seen": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -52889,6 +53054,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -52966,8 +53137,7 @@
                     "anyOf": [
                       {
                         "type": "string",
-                        "format": "uuid",
-                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        "maxLength": 100
                       },
                       {
                         "type": "null"
@@ -53338,6 +53508,12 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "seen": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             }
                           },
                           "required": [
@@ -53457,6 +53633,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -53558,6 +53740,12 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "seen": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -53639,6 +53827,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -53864,6 +54058,12 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "seen": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             }
                           },
                           "required": [
@@ -53983,6 +54183,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -54084,6 +54290,12 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "seen": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -54165,6 +54377,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -54350,6 +54568,12 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "seen": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             }
                           },
                           "required": [
@@ -54469,6 +54693,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -54570,6 +54800,12 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "seen": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -54651,6 +54887,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -55070,6 +55312,12 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "seen": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             }
                           },
                           "required": [
@@ -55189,6 +55437,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -55290,6 +55544,12 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "seen": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -55371,6 +55631,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -55556,6 +55822,12 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "seen": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             }
                           },
                           "required": [
@@ -55675,6 +55947,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -55776,6 +56054,12 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "seen": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -55857,6 +56141,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -56242,6 +56532,12 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "seen": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             }
                           },
                           "required": [
@@ -56361,6 +56657,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -56462,6 +56764,12 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "seen": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -56543,6 +56851,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -56930,6 +57244,12 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "seen": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             }
                           },
                           "required": [
@@ -57049,6 +57369,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -57150,6 +57476,12 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "seen": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -57231,6 +57563,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -57438,6 +57776,12 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "seen": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             }
                           },
                           "required": [
@@ -57557,6 +57901,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -57658,6 +58008,12 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "seen": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -57739,6 +58095,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "seen": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -59792,6 +60154,9 @@
                       "type": "number"
                     },
                     "sessionId": {
+                      "type": "string"
+                    },
+                    "holder": {
                       "type": "string"
                     }
                   },
@@ -64885,6 +65250,9 @@
                     },
                     "taskId": {
                       "type": "number"
+                    },
+                    "holder": {
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -66076,6 +66444,9 @@
                     },
                     "taskId": {
                       "type": "number"
+                    },
+                    "holder": {
+                      "type": "string"
                     }
                   },
                   "required": [

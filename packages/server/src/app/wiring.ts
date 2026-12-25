@@ -570,6 +570,7 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
   const isHeadless = (sessionId: string): boolean => repos.headlessConversations.isHeadlessConversation(sessionId);
   const conversationGate = new ConversationGate({
     sessions: repos.headlessConversations, mutex: infra.sessionMutex, claudeCommand: ['claude'],
+    defaultConfigDir: localAgentHomesFromEnv(process.env).claudeConfigDir ?? path.join(os.homedir(), '.claude'),
     conversationExists: (session) => {
       const server = repos.serverRepo.findByName(session.serverName);
       if (!server) throw new Error(`Server not found: ${session.serverName}`);

@@ -1,3 +1,4 @@
+import { RunReplacedError } from '../../shared/runReplaced';
 import { NO_CONVERSATIONS } from '../agents/testing/noConversations';
 import { withRunKeys, type WithTaskKeyedRepo } from './testing/runKeyedTaskRepo';
 import { muxRefFromTmuxTarget } from '@azito/shared';
@@ -757,6 +758,16 @@ describe('TaskRestoreService', () => {
   // otherwise-unused field here) to prove every server-carrying call this
   // function makes AFTER a given lock-and-refetch actually received THAT
   // refetch's object, not an earlier one.
+  it('does nothing for a run that another replaced while it waited for the task\'s lock', async () => {
+    const deps = withRunKeys(makeDeps());
+    deps.taskRepo.isReplaced = () => true;
+    service = new TaskRestoreService(deps);
+
+    await expect(service.restore(makeTask(), { warn: vi.fn() })).rejects.toThrow(RunReplacedError);
+
+    expect(deps.paneEnvService.buildEnvForNewWindow).not.toHaveBeenCalled();
+  });
+
   it('uses the server row re-read inside each isolation-lock span for every subsequent tmux/transport call, not the server resolved before restore() started', async () => {
     const task = makeTask({ serverName: 'test-server' });
     let generation = 0;
