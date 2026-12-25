@@ -55,3 +55,4 @@
 .chat-request-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .chat-request-name { font-family: var(--font-mono); font-size: var(--font-xs); color: var(--text-dim); }
 .chat-request-allowance { margin: 0; padding: 0; list-style: none; font-size: var(--font-xs); color: var(--text-dim); overflow-wrap: anywhere; }
+.chat-cli-actions { padding: var(--space-2) var(--space-4) 0; }

@@ -4,6 +4,7 @@ import { callApiWithStatus } from '../../api/contractClient';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useCrossProjectNavigation } from '../../hooks/useCrossProjectNavigation';
 import { useToast } from '../../hooks/useToast';
+import { notifyProjectsChanged } from '../../lib/projectsChanged';
 import { refusalOf, sessionErrorText, type SessionRefusal } from './sessionErrors';
 import { useConfirmStopped } from './useConfirmStopped';
 import type { ChatSession } from './sessionTypes';
@@ -47,6 +48,8 @@ export function useHandoff(session: ChatSession, refresh: () => void) {
   const openCli = () => once(async () => {
     const { status, body } = await confirmStopped(() => callApiWithStatus('POST /api/sessions/:id/terminal', { params }));
     if (status !== 200) return tell(refusalOf(body) ?? { error: `HTTP ${status}` });
+    // The hub added a window to the project: the lists that name it read the project again.
+    notifyProjectsChanged();
     openTerminal({ serverName: session.serverName, target: '', windowId: (body as { windowId: number }).windowId }, session.projectId);
   });
 
@@ -54,7 +57,8 @@ export function useHandoff(session: ChatSession, refresh: () => void) {
     const { status, body } = await callApiWithStatus('POST /api/sessions/:id/chat', {
       params, body: { ...(end.current && { end: true }), ...(conversation && { conversation }) },
     });
-    if (status === 200) return;
+    // Back: the hub removed the window.
+    if (status === 200) return notifyProjectsChanged();
     const refusal = refusalOf(body) ?? { error: `HTTP ${status}` };
     if (refusal.code === 'conversation_changed') return setChoosing(true);
     if (refusal.code !== 'terminal_running' || end.current) return tell(refusal);

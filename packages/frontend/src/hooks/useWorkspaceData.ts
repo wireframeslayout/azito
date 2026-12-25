@@ -1,3 +1,4 @@
+import { PROJECTS_CHANGED_EVENT } from '../lib/projectsChanged';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { callApi, callApiAt } from '../api/contractClient';
 import { useWorkspaceCatalog } from './useWorkspaceCatalog';
@@ -89,6 +90,13 @@ export function useWorkspaceData(
       return { ...prev, ...freshSessions };
     });
   }, [projectId]);
+
+  // A change to a project made on this page (a window opened for a chat, say).
+  useEffect(() => {
+    const changed = () => { void refreshWorkspace(); void refreshSessions(); };
+    window.addEventListener(PROJECTS_CHANGED_EVENT, changed);
+    return () => window.removeEventListener(PROJECTS_CHANGED_EVENT, changed);
+  }, [refreshWorkspace, refreshSessions]);
 
   // Event-driven refresh via WebSocket
   useNotificationChannel({
