@@ -1,6 +1,18 @@
 {
   "navigation": { "taskOpenFailed": "Could not open the task." },
   "tab": {
+    "labels": {
+      "projectSettings": "{{name}} Settings",
+      "projectTasks": "{{name}} Tasks",
+      "editTask": "Edit Task",
+      "newTask": "New Task",
+      "editUnit": "Edit Unit",
+      "newUnit": "New Unit",
+      "editSidekick": "Edit: {{name}}",
+      "newSidekick": "New Sidekick",
+      "diff": "Diff: {{base}}",
+      "browser": "Browser ({{server}})"
+    },
     "closeDirtyTitle": "Close tab with unsaved changes?",
     "closeDirtyMessage": "\"{{name}}\" has unsaved changes. Closing this tab will discard them.",
     "closeDirtyConfirm": "Discard and close",

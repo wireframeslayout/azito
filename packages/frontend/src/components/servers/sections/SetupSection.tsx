@@ -158,10 +158,10 @@ export default function SetupSection({ server, installStatus, installStatusError
       const encoded = encodeURIComponent(server.name);
       const res = await api<{ ok?: boolean; error?: string }>(`/servers/${encoded}/install-browser-runtime`, { method: 'POST' });
       if (isUnsupportedOsAnswer(res)) throw new Error(describeUnsupportedOs(res, t));
-      if (!res.ok) throw new Error(res.error || 'Install failed');
+      if (!res.ok) throw new Error(res.error || t('setup.installFailed'));
       await refresh();
     } catch (err: unknown) {
-      showToast(`Browser runtime install failed: ${(err as Error).message}`);
+      showToast(t('setup.chromiumFailed', { error: (err as Error).message }));
     } finally {
       setInstallingChromium(false);
     }
@@ -171,7 +171,7 @@ export default function SetupSection({ server, installStatus, installStatusError
     const res = await api<{ ok?: boolean; error?: string; code?: string }>(`/servers/${encodeURIComponent(server.name)}/apply-tmux-config`, { method: 'POST' });
     if (isUnsupportedOsAnswer(res)) showToast(describeUnsupportedOs(res, t));
     else if (res.error) showToast(res.error);
-    else showToast('Recommended config applied');
+    else showToast(t('setup.configApplied'));
   }, [server.name, showToast, t]);
 
   const isRemote = server.type === 'agent';
@@ -204,13 +204,13 @@ export default function SetupSection({ server, installStatus, installStatusError
         </p>
         {canInstallAgent && (
           <StepRow
-            label="Agent Server"
+            label={t('setup.agentServer')}
             item={{ installed: false, detail: t('setup.offline') }}
             categoryLabel={t('setup.agentLabel')}
             running={installingAgent}
             action={
               <Button size="sm" variant="primary" onClick={handleInstallAgent} disabled={installingAgent}>
-                {installingAgent ? 'Installing...' : 'Install'}
+                {installingAgent ? t('setup.installing') : t('setup.install')}
               </Button>
             }
           >
@@ -240,7 +240,7 @@ export default function SetupSection({ server, installStatus, installStatusError
   const completedCount = progressRows.filter((r) => r.installed).length;
   const progressPercent = totalCount > 0 ? (completedCount / totalCount) * 100 : 0;
 
-  const agentItem = installStatus.agent ?? { installed: false, detail: 'Agent not installed' };
+  const agentItem = installStatus.agent ?? { installed: false, detail: t('setup.agentNotInstalled') };
   const agentUpdateAvailable = agentItem.installed && installStatus.agent?.versionMatch === false;
 
   const harnessItem = installStatus.aztHarness;
@@ -371,7 +371,7 @@ export default function SetupSection({ server, installStatus, installStatusError
 
       {showAgent && (
         <StepRow
-          label="Agent Server"
+          label={t('setup.agentServer')}
           item={agentItem}
           categoryLabel={t('setup.agentLabel')}
           running={installingAgent}
@@ -379,23 +379,23 @@ export default function SetupSection({ server, installStatus, installStatusError
           action={
             !agentItem.installed && canInstallAgent ? (
               <Button size="sm" variant="primary" onClick={handleInstallAgent} disabled={installingAgent}>
-                {installingAgent ? 'Installing...' : 'Install'}
+                {installingAgent ? t('setup.installing') : t('setup.install')}
               </Button>
             ) : agentUpdateAvailable && canInstallAgent ? (
               <Button size="sm" variant="primary" onClick={handleInstallAgent} disabled={installingAgent}>
-                {installingAgent ? 'Updating...' : 'Update'}
+                {installingAgent ? t('setup.updating') : t('setup.update')}
               </Button>
             ) : agentItem.installed && canInstallAgent ? (
               <Button
                 size="sm"
                 variant="ghost"
                 onClick={async () => {
-                  const ok = await confirm({ title: 'Reinstall Agent', message: 'Are you sure you want to reinstall?' });
+                  const ok = await confirm({ title: t('setup.reinstallAgentTitle'), message: t('setup.reinstallConfirm') });
                   if (ok) handleInstallAgent();
                 }}
                 disabled={installingAgent}
               >
-                {installingAgent ? 'Reinstalling...' : 'Reinstall'}
+                {installingAgent ? t('setup.reinstalling') : t('setup.reinstall')}
               </Button>
             ) : undefined
           }
@@ -406,7 +406,7 @@ export default function SetupSection({ server, installStatus, installStatusError
 
       {showChromium && (
         <StepRow
-          label="Browser runtime (Chromium)"
+          label={t('setup.browserRuntime')}
           item={chromiumBlockReason ? { installed: false } : installStatus.chromium!}
           optional
           stateOverride={chromiumBlockReason ? { label: t('setup.stateUnavailable'), tone: 'default' } : undefined}
@@ -684,11 +684,12 @@ function InstallActionButton({
   onInstall?: () => void;
 }) {
   const confirm = useConfirm();
+  const { t } = useTranslation('servers');
   if (!onInstall) return null;
   if (!installed) {
     return (
       <Button size="sm" variant="primary" onClick={onInstall} disabled={installing}>
-        {installing ? 'Installing...' : 'Install'}
+        {installing ? t('setup.installing') : t('setup.install')}
       </Button>
     );
   }
@@ -697,12 +698,12 @@ function InstallActionButton({
       size="sm"
       variant="ghost"
       onClick={async () => {
-        const ok = await confirm({ title: 'Reinstall', message: 'Are you sure you want to reinstall?' });
+        const ok = await confirm({ title: t('setup.reinstallTitle'), message: t('setup.reinstallConfirm') });
         if (ok) onInstall();
       }}
       disabled={installing}
     >
-      {installing ? 'Reinstalling...' : 'Reinstall'}
+      {installing ? t('setup.reinstalling') : t('setup.reinstall')}
     </Button>
   );
 }
@@ -748,6 +749,7 @@ function StepLog({ steps, installing }: { steps: InstallStep[]; installing: bool
 }
 
 function CopyButton({ text }: { text: string }) {
+  const { t } = useTranslation('common');
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
@@ -766,7 +768,7 @@ function CopyButton({ text }: { text: string }) {
         borderRadius: 'var(--radius-sm)', padding: '2px 8px', fontSize: 'var(--font-xs)', cursor: 'pointer', flexShrink: 0,
       }}
     >
-      {copied ? 'Copied' : 'Copy'}
+      {copied ? t('copyCommand.copied') : t('copyCommand.copy')}
     </button>
   );
 }

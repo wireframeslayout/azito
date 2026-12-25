@@ -153,6 +153,11 @@
     "notMeasured": "Not measured"
   },
   "terminal": {
+    "copyError": "Copy failed: {{error}}",
+    "reconnecting": "Disconnected — reconnecting ({{attempt}}/{{max}})...",
+    "connectionClosed": "Connection closed",
+    "respawnFailed": "Respawn failed",
+    "waking": "Waking",
     "splitHorizontal": "Split horizontal",
     "splitVertical": "Split vertical",
     "reconnect": "Reconnect",

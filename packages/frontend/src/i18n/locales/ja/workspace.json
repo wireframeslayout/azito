@@ -1,6 +1,18 @@
 {
   "navigation": { "taskOpenFailed": "タスクを開けませんでした。" },
   "tab": {
+    "labels": {
+      "projectSettings": "{{name}} の設定",
+      "projectTasks": "{{name}} のタスク",
+      "editTask": "タスクを編集",
+      "newTask": "新しいタスク",
+      "editUnit": "Unit を編集",
+      "newUnit": "新しい Unit",
+      "editSidekick": "編集: {{name}}",
+      "newSidekick": "新しい Sidekick",
+      "diff": "差分: {{base}}",
+      "browser": "ブラウザ ({{server}})"
+    },
     "closeDirtyTitle": "未保存の変更があるタブを閉じますか？",
     "closeDirtyMessage": "「{{name}}」には未保存の変更があります。このタブを閉じると変更は破棄されます。",
     "closeDirtyConfirm": "破棄して閉じる",

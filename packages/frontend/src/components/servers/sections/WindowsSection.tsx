@@ -263,7 +263,7 @@ export default function WindowsSection({ server, sessions, sessionsState = 'read
             cursor: 'pointer',
           }}
         >
-          {activeLabel ?? 'Select window'}
+          {activeLabel ?? t('windows.selectWindow')}
           <span style={{ display: 'inline-flex', alignItems: 'center', color: 'var(--text-dim)' }}>
             <Icon name="chevron-down" size={14} rotate={showTree ? 180 : 0} />
           </span>

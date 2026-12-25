@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 
 type SaveStatus = 'clean' | 'dirty' | 'saving' | 'saved' | 'conflict';
 
@@ -11,12 +12,12 @@ interface EditorStatusBarProps {
   saveStatus: SaveStatus;
 }
 
-const SAVE_LABELS: Record<SaveStatus, string> = {
-  clean: '',
-  dirty: '● Modified',
-  saving: 'Saving…',
-  saved: '✓ Saved',
-  conflict: 'Conflict',
+const SAVE_LABEL_KEYS: Record<SaveStatus, string | null> = {
+  clean: null,
+  dirty: 'editor.statusBar.modified',
+  saving: 'editor.statusBar.saving',
+  saved: 'editor.statusBar.saved',
+  conflict: 'editor.statusBar.conflict',
 };
 
 export default function EditorStatusBar({
@@ -27,7 +28,8 @@ export default function EditorStatusBar({
   onVimToggle,
   saveStatus,
 }: EditorStatusBarProps) {
-  const saveLabel = SAVE_LABELS[saveStatus];
+  const { t } = useTranslation('files');
+  const saveLabelKey = SAVE_LABEL_KEYS[saveStatus];
 
   return (
     <div
@@ -46,7 +48,7 @@ export default function EditorStatusBar({
         userSelect: 'none',
       }}
       role="status"
-      aria-label="Editor status"
+      aria-label={t('editor.statusBar.label')}
     >
       {/* Vim mode display (left) */}
       <span style={{ minWidth: 100, fontWeight: 600, color: vimModeDisplay ? 'var(--accent)' : 'transparent' }}>
@@ -57,7 +59,7 @@ export default function EditorStatusBar({
 
       {/* Cursor position */}
       <span style={{ marginRight: 12 }}>
-        Ln {line}, Col {col}
+        {t('editor.statusBar.cursor', { line, col })}
       </span>
 
       {/* Separator */}
@@ -67,7 +69,7 @@ export default function EditorStatusBar({
       <button
         className={vimEnabled ? 'raised-surface' : undefined}
         onClick={onVimToggle}
-        title={vimEnabled ? 'Disable Vim mode' : 'Enable Vim mode'}
+        title={t(vimEnabled ? 'editor.statusBar.disableVim' : 'editor.statusBar.enableVim')}
         aria-pressed={vimEnabled}
         style={{
           background: vimEnabled ? 'var(--accent-a15)' : 'transparent',
@@ -93,7 +95,7 @@ export default function EditorStatusBar({
       <span style={{ marginRight: 12 }}>UTF-8</span>
 
       {/* Save status */}
-      {saveLabel && (
+      {saveLabelKey && (
         <>
           <span style={{ margin: '0 4px', color: 'var(--border)' }}>{'│'}</span>
           <span style={{
@@ -103,7 +105,7 @@ export default function EditorStatusBar({
                    'var(--text-dim)',
             fontWeight: saveStatus === 'conflict' ? 600 : 400,
           }}>
-            {saveLabel}
+            {t(saveLabelKey)}
           </span>
         </>
       )}

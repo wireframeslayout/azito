@@ -130,7 +130,7 @@ function CodexSection({ usage }: { usage: CodexUsage }) {
       </div>
       {usage.rateLimits?.primary && (
         <div style={{ marginTop: 6 }}>
-          <div style={{ fontSize: 'var(--font-xs)', color: 'var(--text-dim)', marginBottom: 4 }}>Rate Limit (5h)</div>
+          <div style={{ fontSize: 'var(--font-xs)', color: 'var(--text-dim)', marginBottom: 4 }}>{t('usage.rateLimit')}</div>
           <div style={{
             height: 4, borderRadius: 'var(--radius-sm)', background: 'var(--bg)',
             overflow: 'hidden',

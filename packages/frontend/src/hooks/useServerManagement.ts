@@ -237,8 +237,8 @@ export function useServerManagement({ tabs, closeTab }: UseServerManagementParam
   }, []);
 
   const handleAddServer = useCallback(async () => {
-    if (!addName.trim()) return showToast('Name is required');
-    if (!addHost.trim()) return showToast('Host is required');
+    if (!addName.trim()) return showToast(t('validation.nameRequired'));
+    if (!addHost.trim()) return showToast(t('validation.hostRequired'));
 
     if (addAutoInstall) {
       setAddLoading(true);
@@ -251,10 +251,10 @@ export function useServerManagement({ tabs, closeTab }: UseServerManagementParam
       if (res.steps) setAddInstallSteps(res.steps);
       if (res.error && !res.fallback) return showToast(res.code === 'macos_local_network_permission' ? t('localNetwork.guidance') : res.error);
       if (res.fallback) {
-        showToast(`Agent install failed: ${res.error}. Server registered as SSH instead.`);
+        showToast(t('toast.agentInstallFellBack', { error: res.error }));
       }
       if (res.type === 'agent' && res.startMethod === 'nohup') {
-        showToast('Agent started via nohup (systemd unavailable). Manual restart required after server reboot.');
+        showToast(t('toast.agentStartedViaNohup'));
       }
       // The agent is installed and registered; only misao is missing, and the server's Setup row can install it again.
       if (res.misaoError) showToast(t('setup.misaoInstallFailedOnAdd', { error: res.misaoError }));
@@ -267,8 +267,8 @@ export function useServerManagement({ tabs, closeTab }: UseServerManagementParam
     }
 
     if (addType === 'agent') {
-      if (!addPort.trim()) return showToast('Port is required');
-      if (!addToken.trim()) return showToast('Token is required');
+      if (!addPort.trim()) return showToast(t('validation.portRequired'));
+      if (!addToken.trim()) return showToast(t('validation.tokenRequired'));
     }
     const body: Record<string, unknown> = {
       name: addName.trim(),
@@ -303,9 +303,9 @@ export function useServerManagement({ tabs, closeTab }: UseServerManagementParam
 
   const handleEditServer = useCallback(async () => {
     if (!editServer) return;
-    if (!editHost.trim()) return showToast('Host is required');
+    if (!editHost.trim()) return showToast(t('validation.hostRequired'));
     if (editType === 'agent') {
-      if (!editPort.trim()) return showToast('Port is required');
+      if (!editPort.trim()) return showToast(t('validation.portRequired'));
     }
     const body: Record<string, unknown> = {
       type: editType,
@@ -376,7 +376,7 @@ export function useServerManagement({ tabs, closeTab }: UseServerManagementParam
       } else if (res.error === 'isolation_intent_blocks_agent_install') {
         showToast(t('overview.isolationBlocksAgentInstallToast'));
       } else {
-        showToast(`Reinstall failed: ${res.error}`);
+        showToast(t('toast.reinstallFailed', { error: res.error }));
       }
     }
     refreshAll();
@@ -392,19 +392,19 @@ export function useServerManagement({ tabs, closeTab }: UseServerManagementParam
   }, [refreshAll, tabs, closeTab, confirm, showToast, t]);
 
   const createSession = useCallback(async (serverName: string) => {
-    const name = prompt('New session name:');
+    const name = prompt(t('prompts.newSessionName'));
     if (!name) return;
     if (!sessionUsesMuxRoutes(serverName)) {
-      const command = prompt('Initial command (optional):', '');
+      const command = prompt(t('prompts.initialCommand'), '');
       await api(`/servers/${serverName}/sessions`, { method: 'POST', body: JSON.stringify({ name, command: command || undefined }) });
     } else {
       await api(`/servers/${encodeURIComponent(serverName)}/mux/workspaces`, { method: 'POST', body: JSON.stringify({ name }) });
     }
     refreshAll();
-  }, [refreshAll, sessionUsesMuxRoutes]);
+  }, [refreshAll, sessionUsesMuxRoutes, t]);
 
   const handleRenameSession = useCallback(async (serverName: string, sessionName: string, kind?: MuxDriverKind) => {
-    const newName = prompt('Rename session:', sessionName);
+    const newName = prompt(t('prompts.renameSession'), sessionName);
     if (!newName || newName === sessionName) return;
     if (!sessionUsesMuxRoutes(serverName, kind)) {
       await api(`/servers/${serverName}/sessions/${sessionName}/rename`, { method: 'PUT', body: JSON.stringify({ name: newName }) });
@@ -412,7 +412,7 @@ export function useServerManagement({ tabs, closeTab }: UseServerManagementParam
       await api(`/servers/${encodeURIComponent(serverName)}/mux/workspaces/${encodeURIComponent(sessionName)}/rename`, { method: 'PUT', body: JSON.stringify({ name: newName, kind }) });
     }
     refreshAll();
-  }, [refreshAll, sessionUsesMuxRoutes]);
+  }, [refreshAll, sessionUsesMuxRoutes, t]);
 
   const handleKillSession = useCallback(async (serverName: string, sessionName: string, kind?: MuxDriverKind) => {
     const ok = await confirm({ title: t('confirm.killSession'), message: t('confirm.killSessionMessage', { name: sessionName }), danger: true });
@@ -437,7 +437,7 @@ export function useServerManagement({ tabs, closeTab }: UseServerManagementParam
   }, [refreshAll, defaultKindOf, showToast, tw, withMisaoInstall]);
 
   const handleRenameWindow = useCallback(async (serverName: string, target: string, currentName: string, windowId?: number, ref?: string) => {
-    const newName = prompt('Rename window:', currentName);
+    const newName = prompt(t('prompts.renameWindow'), currentName);
     if (!newName || newName === currentName) return;
     if (windowId != null) {
       await api(`/windows/${windowId}/rename`, { method: 'PUT', body: JSON.stringify({ name: newName }) });
@@ -447,10 +447,10 @@ export function useServerManagement({ tabs, closeTab }: UseServerManagementParam
       await api(`/servers/${serverName}/windows/${encodeURIComponent(target)}/rename`, { method: 'PUT', body: JSON.stringify({ name: newName }) });
     }
     refreshAll();
-  }, [refreshAll]);
+  }, [refreshAll, t]);
 
   const handleRenamePane = useCallback(async (serverName: string, target: string, currentTitle: string, windowId?: number, paneOrdinal?: number, ref?: string) => {
-    const newTitle = prompt('Rename pane:', currentTitle);
+    const newTitle = prompt(t('prompts.renamePane'), currentTitle);
     if (!newTitle || newTitle === currentTitle) return;
     if (windowId != null && paneOrdinal != null) {
       await api(`/windows/${windowId}/panes/${paneOrdinal}/rename`, { method: 'PUT', body: JSON.stringify({ name: newTitle }) });
@@ -460,7 +460,7 @@ export function useServerManagement({ tabs, closeTab }: UseServerManagementParam
       await api(`/servers/${serverName}/panes/${encodeURIComponent(target)}/rename`, { method: 'PUT', body: JSON.stringify({ title: newTitle }) });
     }
     refreshAll();
-  }, [refreshAll]);
+  }, [refreshAll, t]);
 
   const handleKillWindow = useCallback(async (serverName: string, target: string, windowId?: number, ref?: string) => {
     const ok = await confirm({ title: t('confirm.killWindow'), message: t('confirm.killWindowMessage', { name: target }), danger: true });

@@ -230,7 +230,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
         if (res.error === 'session_already_running' && res.windowId != null && res.sessionId) {
           setRespawnError(t('terminal.sessionAlreadyRunning', { windowId: formatWindowId(res.windowId), sessionId: res.sessionId.slice(0, 8) }));
         } else {
-          setRespawnError(res.message || res.error || 'Respawn failed');
+          setRespawnError(res.message || res.error || t('terminal.respawnFailed'));
         }
         return;
       }
@@ -243,11 +243,11 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
       onRetargetTab?.(serverName, respawnWindowId, await fetchSessionsOrUndefined(serverName));
       onWindowChanged?.();
     } catch (err) {
-      setRespawnError(err instanceof Error ? err.message : 'Respawn failed');
+      setRespawnError(err instanceof Error ? err.message : t('terminal.respawnFailed'));
     } finally {
       setRespawning(false);
     }
-  }, [respawnWindowId, serverName, onRetargetTab, onWindowChanged]);
+  }, [respawnWindowId, serverName, onRetargetTab, onWindowChanged, t]);
 
   // The pane-unavailable notice can open a pane in the window, which needs the window's MuxRef.
   const windowMuxRef = useMemo<string | null>(() => {
@@ -550,7 +550,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
                 {respawning && (
                   <span
                     role="status"
-                    aria-label="Waking"
+                    aria-label={t('terminal.waking')}
                     style={{
                       display: 'inline-block',
                       width: 12,
@@ -607,7 +607,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
                   {respawning && (
                     <span
                       role="status"
-                      aria-label="Respawning"
+                      aria-label={t('terminal.respawning')}
                       style={{
                         display: 'inline-block',
                         width: 12,
