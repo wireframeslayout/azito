@@ -94,6 +94,15 @@ function resolveWindowStatus({ win, serverStatus, sessions }: {
   return isListOutdated ? null : 'offline';
 }
 
+interface ApiFailureBody { error?: string; message?: string }
+
+/** `api()` resolves with the body of an HTTP error instead of throwing: a refused action must not read as done. */
+async function requestAction<T extends object>(path: string, options: RequestInit): Promise<T> {
+  const body = await api<T & ApiFailureBody>(path, options);
+  if (body.error) throw new Error(body.message ?? body.error);
+  return body;
+}
+
 /** Real-data ownership check (Issue #28 Phase D-2) — a window is task-owned iff the `windows` row itself says so, never inferred from which screen happened to render it. */
 export function isTaskOwnedWindow(win: Pick<Window, 'ownerType' | 'taskId'> | null | undefined): boolean {
   return !!win && win.ownerType === 'task' && win.taskId != null;
@@ -192,7 +201,7 @@ export function WindowStatusDropdown({ serverName, target, sessions, muxKind, te
     if (!win) return;
     setActionLoading(true);
     try {
-      const res = await api<{ agentSessionId?: string }>(`/windows/${win.id}/capture-session`, { method: 'POST' });
+      const res = await requestAction<{ agentSessionId?: string }>(`/windows/${win.id}/capture-session`, { method: 'POST' });
       showToast(res.agentSessionId ? t('windowStatus.sessionIdToast', { id: res.agentSessionId.slice(0, 8) }) : t('windowStatus.sessionCaptured'));
       onChanged?.();
     } catch (e) {
@@ -206,7 +215,7 @@ export function WindowStatusDropdown({ serverName, target, sessions, muxKind, te
     if (!win) return;
     setActionLoading(true);
     try {
-      await api(`/windows/${win.id}/capture-panes`, { method: 'POST' });
+      await requestAction(`/windows/${win.id}/capture-panes`, { method: 'POST' });
       showToast(t('windowStatus.panesCaptured'));
       onChanged?.();
     } catch (e) {
@@ -227,7 +236,7 @@ export function WindowStatusDropdown({ serverName, target, sessions, muxKind, te
     if (!win) return;
     setActionLoading(true);
     try {
-      await api(`/windows/${win.id}`, {
+      await requestAction(`/windows/${win.id}`, {
         method: 'PUT',
         body: JSON.stringify({
           window_type: newType === 'terminal' ? 'terminal' : 'agent',
@@ -255,7 +264,7 @@ export function WindowStatusDropdown({ serverName, target, sessions, muxKind, te
         worker_type: selectedType === 'terminal' ? null : selectedType,
       };
       const path = taskId ? `/tasks/${taskId}/windows` : `/projects/${projectId}/windows`;
-      await api(path, { method: 'POST', body: JSON.stringify(body) });
+      await requestAction(path, { method: 'POST', body: JSON.stringify(body) });
       showToast(t('windowStatus.registered'));
       onChanged?.();
     } catch (e) {

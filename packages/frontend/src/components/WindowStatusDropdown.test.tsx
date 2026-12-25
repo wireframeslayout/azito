@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '../i18n';
 import { WindowStatusDropdown } from './WindowStatusDropdown';
@@ -84,5 +84,42 @@ describe('WindowStatusDropdown の一覧に無いウィンドウ', () => {
     );
     fireEvent.click(screen.getByRole('button', { expanded: false }));
     expect(screen.getByText('オンライン')).toBeInTheDocument();
+  });
+});
+
+describe('WindowStatusDropdown の操作が失敗したとき', () => {
+  const onChanged = vi.fn();
+  beforeEach(() => { onChanged.mockClear(); api.mockResolvedValue({ error: '理由' }); });
+  const failed = async () => {
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    expect(showToast.mock.calls).toEqual([['失敗しました: 理由', { error: true }]]);
+    expect(onChanged).not.toHaveBeenCalled();
+  };
+  const openRegistered = () => {
+    render(<WindowStatusDropdown serverName="local" target="main:1" project={{ id: 1, name: 'P', windows: [win] } as never} allTasks={[]} onChanged={onChanged} />);
+    fireEvent.click(screen.getByRole('button', { expanded: false }));
+  };
+
+  it.each(['セッションを取得', 'ペインを保存'])('%s', async (name) => {
+    openRegistered();
+    fireEvent.click(screen.getByRole('button', { name }));
+    await failed();
+  });
+
+  it('種類の変更は、選ぶ欄を閉じない', async () => {
+    openRegistered();
+    fireEvent.click(screen.getByRole('button', { name: 'ウィンドウの種類を変更' }));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'terminal' } });
+    await failed();
+    expect(screen.getByRole('combobox')).toBeInTheDocument();
+  });
+
+  it('登録は、選んだ種類を残す', async () => {
+    render(<WindowStatusDropdown serverName="local" target="main:9" muxKind="tmux" projectId={1} project={{ id: 1, name: 'P', windows: [] } as never} allTasks={[]} onChanged={onChanged} />);
+    fireEvent.click(screen.getByRole('button', { expanded: false }));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'claude' } });
+    fireEvent.click(screen.getByRole('button', { name: 'プロジェクトに登録' }));
+    await failed();
+    expect(screen.getByRole('combobox')).toHaveValue('claude');
   });
 });
