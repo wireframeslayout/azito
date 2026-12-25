@@ -97,7 +97,7 @@ describe('resolveTerminalTarget', () => {
     existing = { tmux: [], misao: ['ws:win', BOTH_ID_TARGET] };
     expect(await resolveTerminalTarget(params({ serverName: 'misaosrv', target: 'ws:win.1' }), deps)).toEqual({ server: servers.misaosrv, ref: MISAO_REF });
     expect(await resolveTerminalTarget(params({ serverName: 'misaosrv', target: `${BOTH_ID_TARGET}.2` }), deps)).toEqual({ server: servers.misaosrv, ref: MISAO_REF });
-    expect(await resolveTerminalTarget(params({ serverName: 'misaosrv', target: 'ws:other' }), deps)).toBeNull();
+    expect(await resolveTerminalTarget(params({ serverName: 'misaosrv', target: 'ws:other' }), deps)).toBe('window_not_found');
   });
 
   it('reads a target on a tmux-only server as a tmux target, without asking a mux, even with a misao-id-shaped name', async () => {
@@ -135,9 +135,9 @@ describe('resolveTerminalTarget', () => {
       }
     });
 
-    it('returns null for a window neither mux has', async () => {
+    it('says a window neither mux has is not found', async () => {
       existing = { tmux: [], misao: [] };
-      expect(await resolveTerminalTarget(params({ serverName: 'bothsrv', target: 'ws:nothing' }), deps)).toBeNull();
+      expect(await resolveTerminalTarget(params({ serverName: 'bothsrv', target: 'ws:nothing' }), deps)).toBe('window_not_found');
     });
 
     it('uses the stored ref of a registered window without asking the muxes, even when both have it', async () => {

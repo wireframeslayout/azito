@@ -1,5 +1,6 @@
 import type { KeyedMutex } from '../../shared/keyedMutex';
 import { ConversationHeldError, type HeldConversation, type IConversationGate, type ResumeTarget } from '../agents/ConversationGate';
+import type { ClaudeFolder } from './claudeFolder';
 import { SessionError, type Session } from './Session';
 import { asRecorded, resumesConversation } from './startMode';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
@@ -11,10 +12,10 @@ export interface ConversationGateDeps {
   /** The same mutex the conversations are sent to and handed over under. */
   mutex: KeyedMutex;
   claudeCommand: string[];
+  /** The server's folder, by name (rejects for a server that is gone). */
+  claudeFolder(serverName: string): Promise<ClaudeFolder>;
   /** A new key for the window's CLI: a window made again is given one again. */
   cliTools: CliToolsFor;
-  /** The harness's configuration folder where a conversation names none. */
-  defaultConfigDir: string;
   conversationExists(session: Session): Promise<boolean>;
   /** Whether a `claude` of the conversation is a process (`IRunnerHost.isRunning`: rejects when it cannot be told). */
   isRunning(sessionId: number): Promise<boolean>;
@@ -88,12 +89,14 @@ export class ConversationGate implements IConversationGate {
         throw new SessionError(409, 'cli_running', 'This conversation\'s claude is still running in the window: end it there first');
       },
       launch: async () => {
-        const current = cliConversation(this.deps.sessions.find(session.id)!, this.deps.defaultConfigDir);
+        const found = this.deps.sessions.find(session.id)!;
+        const claude = await this.deps.claudeFolder(found.serverName);
+        const current = cliConversation(found, claude.folder);
         const resume = resumesConversation(current, await this.deps.conversationExists(current));
         if (resume) this.deps.sessions.markSeen(current.id, current);
         // The key is for the window about to run it, whatever was last seen.
         this.deps.sessions.setWindowState(current.id, null);
-        return buildCliLaunch(current, resume, this.deps.claudeCommand, this.deps.cliTools(current));
+        return buildCliLaunch(current, resume, this.deps.claudeCommand, this.deps.cliTools(current), claude);
       },
     };
   }

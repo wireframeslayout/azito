@@ -3,6 +3,7 @@ import { HubStoppingError } from './stopGate';
 import { MuxDriverUnavailableError } from '../tmux/MuxCapabilityError';
 import { chatWindowName } from '../../shared/resourceNames';
 import { asRecorded, conversationKey, resumesConversation } from './startMode';
+import type { ClaudeFolderOf } from './claudeFolder';
 import { SessionError, type Session } from './Session';
 import type { ConversationTools } from './ConversationTools';
 import type { SessionDelivery } from './SessionDelivery';
@@ -23,8 +24,7 @@ export interface SessionHandoffDeps {
   server(name: string): ServerConfig | null;
   conversationExists(server: ServerConfig, session: Session): Promise<boolean>;
   tools: Pick<ConversationTools, 'handedBack' | 'cliAlive'>;
-  /** The harness's configuration folder where a conversation names none. */
-  defaultConfigDir: string;
+  claudeFolder: ClaudeFolderOf;
   changed(sessionId: number): void;
   warn(message: string): void;
 }
@@ -92,10 +92,6 @@ export class SessionHandoff {
       this.deps.runners.assertNotBlocked();
       const session = this.require(sessionId);
       const server = this.serverOf(session);
-      // Said at once, before anything of the chat is touched: the window and its processes are only looked into here.
-      if (server.type !== 'local') {
-        throw new SessionError(409, 'cli_not_on_agent', 'Opening in the CLI is not available yet for a conversation on an agent server');
-      }
       if (session.owner === 'cli') {
         const bound = await this.bind(session, server);
         const open = bound.windowId === null ? null : await this.deps.terminal.find(server, bound.windowId, this.idsOf(bound));
@@ -120,15 +116,16 @@ export class SessionHandoff {
       if (session.owner === 'chat') return;
       const server = this.serverOf(session);
       session = await this.bind(session, server);
+      const { folder } = await this.deps.claudeFolder(server);
       // Asked before anything is ended.
-      this.follow(session, back);
+      this.follow(session, back, folder);
       if (session.windowId !== null) await this.leaveWindow(server, session, back);
       // Another terminal may have it open, or a window that is gone may have left `claude` behind.
       await this.deps.runners.assertNoOtherProcess(sessionId);
       // Read again, now that the CLI has ended: what it said meanwhile (`/clear`) is asked about, not dropped.
       session = this.require(sessionId);
-      const next = this.follow(session, back);
-      if (next) await this.takeOver(server, session, next);
+      const next = this.follow(session, back, folder);
+      if (next) await this.takeOver(server, session, next, folder);
       this.deps.sessions.setOwner(sessionId, 'chat', null);
       this.deps.tools.handedBack(sessionId);
       this.deps.changed(sessionId);
@@ -221,6 +218,7 @@ export class SessionHandoff {
       this.deps.changed(sessionId);
       this.deps.warn(`[sessions] conversation ${sessionId}: it could not be opened in a CLI window: ${reasonOf(err)}`);
       if (err instanceof MuxDriverUnavailableError && err.reason === 'app_control_blocked') throw new SessionError(502, 'app_control_blocked', err.message);
+      if (err instanceof SessionError) throw err; // it says why in words for the user
       throw new SessionError(502, 'terminal_failed', 'The CLI window could not be opened (see the hub log)');
     } finally {
       this.opening.delete(sessionId);
@@ -245,13 +243,13 @@ export class SessionHandoff {
     if (!agreed && (window.claudes.length > 0 || window.others.length > 0)) {
       throw new SessionError(409, 'terminal_running', 'Something is still running in the CLI window: end it, or go back with `end` and this `running`', details);
     }
-    if (window.claudes.length > 0) await this.deps.terminal.end(server, window.claudes);
+    if (window.claudes.length > 0) await this.deps.terminal.end(server, window.claudes, this.idsOf(session));
     const after = window.claudes.length > 0 ? await this.deps.terminal.find(server, window.windowId, this.idsOf(session)) : window;
     if (after && after.others.length === 0 && after.claudes.length === 0) await this.deps.terminal.close(server, after.windowId);
   }
 
   /** What to take over from the CLI, or null to go on with the chat's own. Rejects when the user has to say. */
-  private follow(session: Session, back: BackToChat): Follow | null {
+  private follow(session: Session, back: BackToChat, defaultConfigDir: string): Follow | null {
     if (!session.cliOpened) return null;
     const theirs = session.cliSessionId;
     const seen = theirs === null ? null : seenToken(theirs, session.cliConfigDir);
@@ -262,15 +260,15 @@ export class SessionHandoff {
       if (answered && back.conversation === 'chat') return null;
       throw new SessionError(409, 'conversation_unknown', 'Which conversation the CLI is in, or where it is kept, is not known: go on with the chat\'s own?', theirs === null ? { seen } : { harnessSessionId: theirs, seen });
     }
-    if (theirs === session.harnessSessionId && asRecorded(session, theirFolder, this.deps.defaultConfigDir) === session.configDir) return null;
+    if (theirs === session.harnessSessionId && asRecorded(session, theirFolder, defaultConfigDir) === session.configDir) return null;
     if (!answered) {
       throw new SessionError(409, 'conversation_changed', 'The CLI is in another conversation now (after /clear or a resume): choose which one the chat goes on with', { harnessSessionId: theirs, seen });
     }
     return back.conversation === 'terminal' ? { id: theirs, configDir: theirFolder } : null;
   }
 
-  private async takeOver(server: ServerConfig, session: Session, next: Follow): Promise<void> {
-    const configDir = asRecorded(session, next.configDir, this.deps.defaultConfigDir);
+  private async takeOver(server: ServerConfig, session: Session, next: Follow, defaultConfigDir: string): Promise<void> {
+    const configDir = asRecorded(session, next.configDir, defaultConfigDir);
     // What had a file in the CLI keeps that known in the chat.
     const written = await this.deps.conversationExists(server, { ...session, harnessSessionId: next.id, configDir });
     const taken = next.id === session.harnessSessionId

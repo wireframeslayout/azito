@@ -39,11 +39,6 @@ export class AgentRunnerHost implements IRunnerHost {
     await this.call('ready', this.scope());
   }
 
-  /** The configuration folder the agent's own environment names; null for the default one. */
-  async claudeConfigDir(): Promise<string | null> {
-    return (await this.call('claude-home', this.scope())).configDir as string | null;
-  }
-
   async launch({ toolsUnavailable: _hubOnly, ...request }: LaunchRequest): Promise<void> {
     await this.call('launch', { ...this.scope(), ...request, mcp: null, timing: this.options.timing });
   }
