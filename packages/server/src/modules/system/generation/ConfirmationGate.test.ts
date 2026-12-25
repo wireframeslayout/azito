@@ -173,8 +173,11 @@ describe('the gate on routes', () => {
 
   it('names only routes that exist', () => {
     const src = path.resolve(__dirname, '../../..');
-    const files = ['units/routes.ts', 'tasks/routes.ts', 'windows/routes.ts', 'tmux/routes/sessions.ts', 'transcripts/routes.ts'];
+    const files = ['units/routes.ts', 'tasks/routes.ts', 'windows/routes.ts', 'tmux/routes/sessions.ts', 'transcripts/routes.ts', 'sessions/routes.ts'];
     const source = files.map((file) => fs.readFileSync(path.join(src, 'modules', file), 'utf-8')).join('\n');
-    for (const route of Object.keys(EXECUTION_ROUTES)) expect(source).toContain(`'${route.split(' ')[1]}'`);
+    // Written as the path, or as the contract's key (registerRoute).
+    for (const route of Object.keys(EXECUTION_ROUTES)) {
+      expect([route.split(' ')[1], route].some((written) => source.includes(`'${written}'`)), route).toBe(true);
+    }
   });
 });
