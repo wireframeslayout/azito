@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from '../api/client';
+import { callApiAt } from '../api/contractClient';
 import { baseInputStyle } from './ui';
 import { useServerPath } from '../hooks/useServerPath';
 import { typedDirectoryPrefix, withTrailingSeparator } from '../lib/serverPath';
@@ -31,7 +31,7 @@ export default function DirectoryInput({ value, onChange, serverName, placeholde
       return;
     }
     try {
-      const results = await api<string[]>(`/servers/${encodeURIComponent(serverName)}/directories?path=${encodeURIComponent(path)}`);
+      const results = await callApiAt('GET /api/servers/:name/directories', `/servers/${encodeURIComponent(serverName)}/directories?path=${encodeURIComponent(path)}`);
       const items = Array.isArray(results) ? results.slice(0, 10) : [];
       setSuggestions(items);
       setHighlightIdx(0);

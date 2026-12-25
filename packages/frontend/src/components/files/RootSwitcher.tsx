@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { HostPathApi } from '@azito/shared';
-import { api } from '../../api/client';
+import { callApiAt } from '../../api/contractClient';
 import { isGitNotFoundAnswer } from '../../lib/hostFeature';
 import { Badge } from '../ui/Badge';
 import { Icon } from '../ui/Icon';
@@ -59,9 +59,7 @@ function RootSwitcherReady({ serverName, projectId, selectedPath, onSelect, onWo
     setLoading(true);
     setError(null);
     try {
-      const data = await api<{ worktrees: WorktreeItem[] } | { error: string; code: 'git_not_found' }>(
-        `/servers/${encodeURIComponent(serverName)}/git/worktrees?project_id=${projectId}`,
-      );
+      const data = await callApiAt('GET /api/servers/:name/git/worktrees', `/servers/${encodeURIComponent(serverName)}/git/worktrees?project_id=${projectId}`);
       // Git for Windows missing on the host: the hub's reason (with how to install it) is the error shown, not an empty list.
       if (isGitNotFoundAnswer(data)) throw new Error(data.error);
       const items = 'worktrees' in data ? data.worktrees : [];
