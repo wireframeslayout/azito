@@ -1,4 +1,4 @@
-import { runKeyed, runKeyedLog } from '../testing/runKeyedTaskRepo';
+import { runOf, runKeyed, runKeyedLog } from '../testing/runKeyedTaskRepo';
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'fs';
 import { RecoverStuckTasksUseCase } from './RecoverStuckTasksUseCase';
@@ -59,7 +59,7 @@ describe('RecoverStuckTasksUseCase with a misao server whose driver is unavailab
     await expect(useCase.run()).resolves.toBeUndefined();
 
     expect(resumeStateMachine).toHaveBeenCalledTimes(1);
-    expect(resumeStateMachine).toHaveBeenCalledWith(1, 21);
+    expect(resumeStateMachine).toHaveBeenCalledWith(1, runOf(21));
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('task 20'));
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('driver_not_registered'));
   });
@@ -116,7 +116,7 @@ describe('RecoverStuckTasksUseCase with a connected misao driver', () => {
     await useCase.run();
 
     expect(misaoDriver.resolvePane).toHaveBeenCalledWith(expect.anything(), { kind: 'misao', workspace: 'azito', window: WINDOW_ID }, 1);
-    expect(resumeStateMachine).toHaveBeenCalledWith(1, 30);
+    expect(resumeStateMachine).toHaveBeenCalledWith(1, runOf(30));
   });
 
   it('reads task.tmuxWindow as a tmux window when the task has no window row, even if it has the misao id form (stored data without a ref is tmux)', async () => {
@@ -126,7 +126,7 @@ describe('RecoverStuckTasksUseCase with a connected misao driver', () => {
 
     expect(misaoDriver.resolvePane).not.toHaveBeenCalled();
     expect(tmuxDriver.resolvePane).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ kind: 'tmux', window: WINDOW_ID }), 1);
-    expect(resumeStateMachine).toHaveBeenCalledWith(1, 31);
+    expect(resumeStateMachine).toHaveBeenCalledWith(1, runOf(31));
   });
 
   it('(#313) recovers a task without a window row as a misao task when its window exists only in misao', async () => {
@@ -136,7 +136,7 @@ describe('RecoverStuckTasksUseCase with a connected misao driver', () => {
 
     expect(tmuxDriver.resolvePane).not.toHaveBeenCalled();
     expect(misaoDriver.resolvePane).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ kind: 'misao', window: WINDOW_ID }), 1);
-    expect(resumeStateMachine).toHaveBeenCalledWith(1, 33);
+    expect(resumeStateMachine).toHaveBeenCalledWith(1, runOf(33));
   });
 
   it('(#313) skips with a warning a task without a window row whose window exists in both muxes', async () => {
@@ -157,7 +157,7 @@ describe('RecoverStuckTasksUseCase with a connected misao driver', () => {
 
     expect(misaoDriver.resolvePane).not.toHaveBeenCalled();
     expect(tmuxDriver.resolvePane).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ kind: 'tmux', window: 'task-32' }), 1);
-    expect(resumeStateMachine).toHaveBeenCalledWith(1, 32);
+    expect(resumeStateMachine).toHaveBeenCalledWith(1, runOf(32));
   });
 });
 
@@ -210,13 +210,13 @@ describe('RecoverStuckTasksUseCase.runSkippedForDaemon', () => {
     );
 
     await useCase.run();
-    expect(resumeStateMachine.mock.calls).toEqual([[1, 41]]);
+    expect(resumeStateMachine.mock.calls).toEqual([[1, runOf(41)]]);
     expect(tmuxDriver.sendKeysToHandle).toHaveBeenCalledTimes(1);
 
     daemonUp = true;
     await useCase.runSkippedForDaemon();
 
-    expect(resumeStateMachine.mock.calls).toEqual([[1, 41], [1, 40]]);
+    expect(resumeStateMachine.mock.calls).toEqual([[1, runOf(41)], [1, runOf(40)]]);
     expect(tmuxDriver.sendKeysToHandle).toHaveBeenCalledTimes(1);
     expect(misaoDriver.resolvePane).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ kind: 'misao', window: WINDOW_ID }), 1);
 
@@ -270,6 +270,6 @@ describe('RecoverStuckTasksUseCase keeps a task pending while the daemon keeps d
 
     await useCase.runSkippedForDaemon();
     expect(useCase.hasPendingForDaemon()).toBe(false);
-    expect(resumeStateMachine).toHaveBeenCalledWith(1, 50);
+    expect(resumeStateMachine).toHaveBeenCalledWith(1, runOf(50));
   });
 });

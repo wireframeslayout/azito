@@ -6,3 +6,14 @@
 export function currentRunSql(taskId: string): string {
   return `(SELECT id FROM runs WHERE runs.task_id = ${taskId} ORDER BY number DESC LIMIT 1)`;
 }
+
+/**
+ * Whether the run `runId` (an SQL expression or a `?`, used twice) has been replaced: it is gone, or a later run of its task
+ * has started. A successor that has not started - prepared, or waiting for an approval - replaces nothing: the earlier run's
+ * worker is the one that is there, and what it reports is still its own.
+ */
+export function runReplacedSql(runId: string): string {
+  return `(NOT EXISTS (SELECT 1 FROM runs own WHERE own.id = ${runId}) OR EXISTS (
+    SELECT 1 FROM runs own JOIN runs later ON later.task_id = own.task_id AND later.number > own.number
+    WHERE own.id = ${runId} AND later.started_at IS NOT NULL))`;
+}

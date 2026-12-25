@@ -212,7 +212,9 @@ export class SqliteTaskRepository implements ITaskRepository {
     // task be revived via later approval. See recordExecutionGateBlock's own
     // doc comment on ITaskRepository for the race this closes.
     this.recordExecutionGateBlockStmt = db.prepare(
-      "UPDATE runs SET status = 'pending_approval', pending_operation = ?, pending_operation_window_id = ?, pending_operation_prior_status = ?, pending_follow_up_body = ?, pending_follow_up_phases = ? WHERE id = ? AND status = ? AND pending_operation IS NULL AND (execution_approved_fingerprint_hash IS NULL OR execution_approved_fingerprint_hash != ?)",
+      "UPDATE runs SET status = 'pending_approval', pending_operation = ?, pending_operation_window_id = ?, pending_operation_prior_status = ?, pending_follow_up_body = ?, pending_follow_up_phases = ? WHERE id = ? AND status = ? AND pending_operation IS NULL AND (execution_approved_fingerprint_hash IS NULL OR execution_approved_fingerprint_hash != ?) "
+      // Nor while another run of the task is working or waiting: that one is what is outstanding.
+      + "AND NOT EXISTS (SELECT 1 FROM runs other WHERE other.task_id = runs.task_id AND other.id != runs.id AND other.status IN ('running', 'in_progress', 'waiting_input', 'phase_review', 'pending_approval'))",
     );
     // Guarded compare-and-swap for preApproveExecution() (creation-time
     // pre-approval) — see that method's doc comment on ITaskRepository.
@@ -317,6 +319,14 @@ export class SqliteTaskRepository implements ITaskRepository {
     return this.runs.current(taskId);
   }
 
+  continueRun(taskId: number): RunRef {
+    return this.runs.continuation(taskId);
+  }
+
+  isReplaced(run: RunRef): boolean {
+    return this.runs.isReplaced(run);
+  }
+
   prepareRun(taskId: number): RunRef {
     return this.runs.prepare(taskId);
   }
@@ -403,7 +413,7 @@ export class SqliteTaskRepository implements ITaskRepository {
 
   updateRun(run: RunRef, data: TaskRunUpdate): void {
     this.db.transaction(() => {
-      const isCurrent = this.runs.isCurrent(run);
+      const isCurrent = !this.runs.isReplaced(run);
       const columns: string[] = [];
       const values: unknown[] = [];
       for (const [field, column] of RUN_UPDATE_COLUMNS) {
@@ -430,7 +440,7 @@ export class SqliteTaskRepository implements ITaskRepository {
    */
   private writeState(run: RunRef, write: string, apply: () => number, status?: TaskStatus): boolean {
     return this.db.transaction((): boolean => {
-      if (!this.runs.isCurrent(run)) {
+      if (this.runs.isReplaced(run)) {
         this.runs.recordDiscarded(run, write);
         return false;
       }
@@ -512,7 +522,7 @@ export class SqliteTaskRepository implements ITaskRepository {
 
   touch(run: RunRef): void {
     // A closed run's watcher must not keep the task looking alive: that would hide a current run that is stuck.
-    if (this.runs.isCurrent(run)) this.touchStmt.run(run.taskId);
+    if (!this.runs.isReplaced(run)) this.touchStmt.run(run.taskId);
   }
 
   delete(id: number): void {
@@ -539,7 +549,7 @@ export class SqliteTaskRepository implements ITaskRepository {
     // Not a change of state: a closed run may forget its own window.
     return this.db.transaction((): boolean => {
       const cleared = this.clearTmuxWindowIfMatchesStmt.run(run.runId, expectedWindowName).changes > 0;
-      if (cleared && this.runs.isCurrent(run)) this.touchStmt.run(run.taskId);
+      if (cleared && !this.runs.isReplaced(run)) this.touchStmt.run(run.taskId);
       return cleared;
     })();
   }

@@ -304,7 +304,7 @@ describe('RecoverStuckTasksUseCase', () => {
     await useCase.run();
 
     expect(mocks.unitRepo.findById).toHaveBeenCalledWith(7);
-    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(7, 30);
+    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(7, runOf(30));
   });
 
   it('should skip when neither task.unitId nor project.defaultUnitId is set', async () => {
@@ -340,7 +340,7 @@ describe('RecoverStuckTasksUseCase', () => {
 
     expect(mocks.taskRepo.updateStatus).toHaveBeenCalledWith(10, 'running');
     expect(mocks.taskRepo.updateCurrentPhase).toHaveBeenCalledWith(10, 'reviewing');
-    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, 10);
+    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, runOf(10));
     expect(mocks.tmuxClient.sendKeysToHandle).toHaveBeenCalled();
   });
 
@@ -397,7 +397,7 @@ describe('RecoverStuckTasksUseCase', () => {
     await useCase.run();
 
     expect(mocks.taskRepo.updateStatus).not.toHaveBeenCalled();
-    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, 11);
+    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, runOf(11));
   });
 
   it('should set review status for completed pushing without resuming', async () => {
@@ -492,7 +492,7 @@ describe('RecoverStuckTasksUseCase', () => {
     await useCase.run();
 
     expect(mocks.taskRepo.updateStatus).not.toHaveBeenCalled();
-    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, 16);
+    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, runOf(16));
   });
 
   it('should use isPushCompleted as fallback for pushing phase without marker', async () => {
@@ -545,7 +545,7 @@ describe('RecoverStuckTasksUseCase', () => {
 
     expect(mocks.taskRepo.updateStatus).toHaveBeenCalledWith(19, 'running');
     expect(mocks.taskRepo.updateCurrentPhase).toHaveBeenCalledWith(19, 'planning');
-    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, 19);
+    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, runOf(19));
   });
 
   it('should skip in_progress task when no phase_prompt in logs', async () => {
@@ -581,7 +581,7 @@ describe('RecoverStuckTasksUseCase', () => {
 
     expect(mocks.taskRepo.updateStatus).toHaveBeenCalledWith(21, 'running');
     expect(mocks.taskRepo.updateCurrentPhase).toHaveBeenCalledWith(21, 'reviewing');
-    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, 21);
+    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, runOf(21));
   });
 
   it('should advance http-signal task to next phase when turn is completed (DB-driven)', async () => {
@@ -602,7 +602,7 @@ describe('RecoverStuckTasksUseCase', () => {
     expect(vi.mocked(fs.readdirSync).mock.calls.length).toBe(callsBefore);
     expect(mocks.taskRepo.updateStatus).toHaveBeenCalledWith(22, 'running');
     expect(mocks.taskRepo.updateCurrentPhase).toHaveBeenCalledWith(22, 'reviewing');
-    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, 22);
+    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, runOf(22));
   });
 
   it('should retry current phase for http-signal task when turn is running, without scanning signal files', async () => {
@@ -621,7 +621,7 @@ describe('RecoverStuckTasksUseCase', () => {
 
     expect(vi.mocked(fs.readdirSync).mock.calls.length).toBe(callsBefore);
     expect(mocks.taskRepo.updateStatus).not.toHaveBeenCalled();
-    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, 23);
+    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, runOf(23));
   });
 
   it('should fall back to signal file scanning for tmux-pipe tasks (turn table not decisive)', async () => {
@@ -646,7 +646,7 @@ describe('RecoverStuckTasksUseCase', () => {
     expect(fs.readdirSync).toHaveBeenCalled();
     expect(mocks.taskRepo.updateStatus).toHaveBeenCalledWith(24, 'running');
     expect(mocks.taskRepo.updateCurrentPhase).toHaveBeenCalledWith(24, 'reviewing');
-    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, 24);
+    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, runOf(24));
   });
 
   it('should treat http-signal task on an ssh server as recoverable', async () => {
@@ -665,7 +665,7 @@ describe('RecoverStuckTasksUseCase', () => {
 
     expect(mocks.taskRepo.updateStatus).toHaveBeenCalledWith(25, 'running');
     expect(mocks.taskRepo.updateCurrentPhase).toHaveBeenCalledWith(25, 'reviewing');
-    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, 25);
+    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, runOf(25));
   });
 
   it('should still skip tmux-pipe tasks on non-local servers', async () => {
@@ -700,7 +700,7 @@ describe('RecoverStuckTasksUseCase', () => {
     expect(vi.mocked(fs.readdirSync).mock.calls.length).toBe(callsBefore);
     expect(mocks.taskRepo.updateStatus).toHaveBeenCalledWith(28, 'running');
     expect(mocks.taskRepo.updateCurrentPhase).toHaveBeenCalledWith(28, 'reviewing');
-    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, 28);
+    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, runOf(28));
   });
 
   it('should still fall back to signal file scanning for tmux-pipe tasks even with turn table available (unchanged)', async () => {
@@ -725,7 +725,7 @@ describe('RecoverStuckTasksUseCase', () => {
     expect(fs.readdirSync).toHaveBeenCalled();
     expect(mocks.taskRepo.updateStatus).toHaveBeenCalledWith(29, 'running');
     expect(mocks.taskRepo.updateCurrentPhase).toHaveBeenCalledWith(29, 'reviewing');
-    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, 29);
+    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, runOf(29));
   });
 
   it('should call supersedeRunningOfRun before resuming', async () => {
@@ -788,7 +788,7 @@ describe('RecoverStuckTasksUseCase', () => {
     expect(mocks.taskRepo.update).toHaveBeenCalledWith(29, { planMarkdown: '# Plan body' });
     expect(mocks.taskRepo.updateStatus).toHaveBeenCalledWith(29, 'running');
     expect(mocks.taskRepo.updateCurrentPhase).toHaveBeenCalledWith(29, 'implementing');
-    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, 29);
+    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, runOf(29));
   });
 
   it('should bump selfReviewCount and go back to reviewing for test_failed turn under the self-review limit', async () => {
@@ -809,7 +809,7 @@ describe('RecoverStuckTasksUseCase', () => {
     expect(mocks.taskRepo.update).toHaveBeenCalledWith(30, { selfReviewCount: 1 });
     expect(mocks.taskRepo.updateStatus).toHaveBeenCalledWith(30, 'running');
     expect(mocks.taskRepo.updateCurrentPhase).toHaveBeenCalledWith(30, 'reviewing');
-    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, 30);
+    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, runOf(30));
   });
 
   it('should advance past testing for test_failed turn at the self-review limit', async () => {
@@ -830,7 +830,7 @@ describe('RecoverStuckTasksUseCase', () => {
     expect(mocks.taskRepo.update).not.toHaveBeenCalled();
     expect(mocks.taskRepo.updateStatus).toHaveBeenCalledWith(31, 'running');
     expect(mocks.taskRepo.updateCurrentPhase).toHaveBeenCalledWith(31, 'pushing');
-    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, 31);
+    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, runOf(31));
   });
 
   it('should restore pendingQuestions and stop at waiting_input for questions turn', async () => {
@@ -872,7 +872,7 @@ describe('RecoverStuckTasksUseCase', () => {
 
     expect(mocks.taskRepo.update).not.toHaveBeenCalled();
     expect(mocks.taskRepo.updateStatus).not.toHaveBeenCalledWith(33, 'waiting_input');
-    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, 33);
+    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, runOf(33));
   });
 
   it('should use the default registry driver (tmuxClient) when no custom driver is registered', async () => {
@@ -890,7 +890,7 @@ describe('RecoverStuckTasksUseCase', () => {
 
     expect(mocks.tmuxClient.resolvePane).toHaveBeenCalled();
     expect(mocks.tmuxClient.probePane).toHaveBeenCalled();
-    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, 41);
+    expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, runOf(41));
   });
 
   it('tmux: resolves the pane from task.tmuxWindow in the project workspace even when the window row disagrees (behaviour unchanged)', async () => {

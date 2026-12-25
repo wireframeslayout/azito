@@ -1,4 +1,5 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
+import { runReplacedSql } from '../../shared/db/currentRun';
 import type { RunEndReason, RunPlacement, RunRef, RunSnapshot, RunSummary } from './Run';
 
 interface LatestRun {
@@ -15,6 +16,7 @@ const INHERITED_COLUMNS = [
   'execution_approved_fingerprint_hash',
 ] as const;
 
+const RUN_RECORD_TABLES = ['agent_turns', 'execution_log', 'windows', 'supervisor_launches', 'browser_groups', 'task_tokens'] as const;
 const WORKING = "('running', 'in_progress', 'waiting_input', 'phase_review', 'pending_approval')";
 
 /**
@@ -73,8 +75,35 @@ export class SqliteRunRepository {
     })();
   }
 
-  isCurrent(run: RunRef): boolean {
-    return this.latest(run.taskId)?.id === run.runId;
+  /**
+   * The run an operation that goes on with a task (a follow-up, a resume, a respawn) writes to: the newest one, unless that
+   * one never started (a refused execution, or one waiting for an approval) - then the run before it, whose worker is the one
+   * that is there. A successor that waits for nothing any more is withdrawn; one still waiting stays.
+   */
+  continuation(taskId: number): RunRef {
+    return this.db.transaction((): RunRef => {
+      const latest = this.latest(taskId);
+      if (!latest || latest.started_at !== null) return this.current(taskId);
+      const worked = this.db.prepare('SELECT id FROM runs WHERE task_id = ? AND id != ? AND started_at IS NOT NULL ORDER BY number DESC LIMIT 1')
+        .get(taskId, latest.id) as { id: number } | undefined;
+      if (!worked) return { taskId, runId: latest.id };
+      // Waiting for an approval (it is what is asked about): kept.
+      if (latest.working !== 1) {
+        this.moveRecords(latest.id, worked.id);
+        this.db.prepare('DELETE FROM runs WHERE id = ?').run(latest.id);
+      }
+      return { taskId, runId: worked.id };
+    })();
+  }
+
+  /** What was recorded on a withdrawn run (the refusal in the log, a window added meanwhile) is the continued run's. */
+  private moveRecords(from: number, to: number): void {
+    for (const table of RUN_RECORD_TABLES) this.db.prepare(`UPDATE ${table} SET run_id = ? WHERE run_id = ?`).run(to, from);
+  }
+
+  isReplaced(run: RunRef): boolean {
+    const row = this.db.prepare(`SELECT ${runReplacedSql('?')} AS replaced`).get(run.runId, run.runId) as { replaced: number };
+    return row.replaced === 1;
   }
 
   /**
@@ -83,9 +112,10 @@ export class SqliteRunRepository {
    */
   recordSnapshot(run: RunRef, snapshot: RunSnapshot): number | null {
     return this.db.transaction((): number | null => {
-      const last = this.db.prepare("SELECT id, fingerprint FROM run_snapshots WHERE run_id = ? AND kind = 'execution' ORDER BY id DESC LIMIT 1")
-        .get(run.runId) as { id: number; fingerprint: string } | undefined;
-      if (last?.fingerprint === snapshot.fingerprint) return last.id;
+      const last = this.db.prepare("SELECT id, fingerprint, content FROM run_snapshots WHERE run_id = ? AND kind = 'execution' ORDER BY id DESC LIMIT 1")
+        .get(run.runId) as { id: number; fingerprint: string; content: string } | undefined;
+      // The fingerprint is what an approval names; the content also holds what the fingerprint leaves out.
+      if (last?.fingerprint === snapshot.fingerprint && last.content === snapshot.content) return last.id;
       const made = this.db.prepare(
         "INSERT INTO run_snapshots (run_id, kind, content, fingerprint) SELECT id, 'execution', ?, ? FROM runs WHERE id = ?",
       ).run(snapshot.content, snapshot.fingerprint, run.runId);

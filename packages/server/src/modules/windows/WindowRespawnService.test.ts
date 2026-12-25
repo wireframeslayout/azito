@@ -457,6 +457,29 @@ describe('WindowRespawnService — prepares the host for a Claude worker (Bypass
   });
 });
 
+describe('WindowRespawnService — a run that started while this waited for the task lock (#787 second review)', () => {
+  const task = () => makeTask({ id: 7, unitId: 10, agentSessionId: 'sess-abc', inputTrust: 'trusted' });
+
+  it('respawns nothing for the replaced run', async () => {
+    const { service, tmux, taskRepo } = buildService({ window: makeWindow({ taskId: 7 }), task: task(), unit: makeUnit({ id: 10 }) });
+    (taskRepo as unknown as { isReplaced: () => boolean }).isReplaced = () => true;
+
+    await expect(service.respawn(1, makeServer())).rejects.toThrow(/replaced/);
+
+    expect(tmux.closeWindow).not.toHaveBeenCalled();
+    expect(tmux.openWindow).not.toHaveBeenCalled();
+  });
+
+  it('recovers nothing for the replaced run', async () => {
+    const { service, tmux, taskRepo } = buildService({ window: makeWindow({ taskId: 7 }), task: task(), unit: makeUnit({ id: 10 }) });
+    (taskRepo as unknown as { isReplaced: () => boolean }).isReplaced = () => true;
+
+    await expect(service.resumeLegacySession(7, makeServer())).rejects.toThrow(/replaced/);
+
+    expect(tmux.openWindow).not.toHaveBeenCalled();
+  });
+});
+
 describe('WindowRespawnService.respawn — supervisor wrap', () => {
   it('wraps the respawn command for agent windows on a local server', async () => {
     const task = makeTask({ id: 5, unitId: 10 });

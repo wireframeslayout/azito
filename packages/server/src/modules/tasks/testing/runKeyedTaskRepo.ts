@@ -4,7 +4,7 @@ import type { ITaskRepository, Task } from '../Task';
 import type { TaskStatus } from '../TaskStatus';
 
 type RunMethods =
-  | 'recordSnapshot' | 'approveSnapshot' | 'findForWindow' | 'findByRun' | 'currentRun' | 'prepareRun' | 'startRun' | 'update' | 'updateRun' | 'updateStatus' | 'updateCurrentPhase'
+  | 'continueRun' | 'isReplaced' | 'recordSnapshot' | 'approveSnapshot' | 'findForWindow' | 'findByRun' | 'currentRun' | 'prepareRun' | 'startRun' | 'update' | 'updateRun' | 'updateStatus' | 'updateCurrentPhase'
   | 'touch' | 'consumePendingApproval' | 'recordExecutionGateBlock' | 'preApproveExecution' | 'clearTmuxWindowIfMatches'
   | 'updateStatusIfWindowMatches';
 
@@ -40,6 +40,9 @@ export function runKeyed(fake: TaskKeyedRepo): ITaskRepository {
     approveSnapshot: () => {},
     findByRun: (run) => fake.findById(run.taskId),
     currentRun: runOf,
+    continueRun: runOf,
+    // No run replaces another in a fake, unless the test says so.
+    isReplaced: (run) => (fake as unknown as Partial<ITaskRepository>).isReplaced?.(run) ?? false,
     prepareRun: runOf,
     startRun: runOf,
     update: (id, data) => fake.update(id, data as Partial<Task>),

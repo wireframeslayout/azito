@@ -1,3 +1,4 @@
+import type { RunRef } from '../../runs/Run';
 import type { EventEmitter } from 'events';
 import type { Task, ITaskRepository } from '../Task';
 import type { ProjectServer } from '../../projects/ProjectServer';
@@ -149,7 +150,7 @@ export function checkExecutionGate(
  * needed in the first place.
  */
 export function reverifyExecutionGateInLock(
-  deps: { taskRepo: Pick<ITaskRepository, 'recordExecutionGateBlock' | 'prepareRun' | 'currentRun'>; logRepo: IExecutionLogRepository; events: EventEmitter },
+  deps: { taskRepo: Pick<ITaskRepository, 'recordExecutionGateBlock' | 'prepareRun' | 'currentRun' | 'continueRun'>; logRepo: IExecutionLogRepository; events: EventEmitter },
   task: Pick<Task, 'id' | 'status' | 'inputTrust' | 'executionApprovedFingerprintHash' | 'pendingOperation'>,
   unitId: number | null,
   operation: NonNullable<Task['pendingOperation']>,
@@ -164,10 +165,9 @@ export function reverifyExecutionGateInLock(
   if (task.inputTrust !== 'untrusted') return;
 
   const effective = resolveEffectiveInputPolicy(projectServer, freshServer, scopedAuthEnabled);
-  // An execution's block waits on the run that will carry it out; any other stays on the current one.
-  const run = operation === 'execute' ? deps.taskRepo.prepareRun(task.id) : deps.taskRepo.currentRun(task.id);
+  const current = (): RunRef => (operation === 'execute' ? deps.taskRepo.currentRun(task.id) : deps.taskRepo.continueRun(task.id));
   if (unitId !== null && effective.allowDegradedReason) {
-    appendLogAndEmit(deps.logRepo, deps.events, run, unitId, 'command', {
+    appendLogAndEmit(deps.logRepo, deps.events, current(), unitId, 'command', {
       type: 'execution_policy_degraded',
       requestedPolicy: effective.requestedPolicy,
       effectivePolicy: effective.effectivePolicy,
@@ -180,9 +180,11 @@ export function reverifyExecutionGateInLock(
   if (gate.allowed) return;
 
   if (unitId !== null) {
-    appendLogAndEmit(deps.logRepo, deps.events, run, unitId, 'command', { type: 'execution_gate_blocked', reason: gate.reason, reverifiedInLock: true });
+    appendLogAndEmit(deps.logRepo, deps.events, current(), unitId, 'command', { type: 'execution_gate_blocked', reason: gate.reason, reverifiedInLock: true });
   }
   if (gate.reason === 'pending_approval') {
+    // An execution's block waits on the run that will carry it out, made now; any other stays on the run going on.
+    const run = operation === 'execute' ? deps.taskRepo.prepareRun(task.id) : deps.taskRepo.continueRun(task.id);
     const recorded = deps.taskRepo.recordExecutionGateBlock(run, {
       pendingOperation: operation,
       priorStatus: task.status,

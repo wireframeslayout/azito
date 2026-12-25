@@ -2,6 +2,7 @@ import type { EventEmitter } from 'events';
 import type { IExecutionLogRepository, LogType } from '../ExecutionLog';
 import type { ITaskRepository } from '../Task';
 import type { RunRef } from '../../runs/Run';
+import { runFailureOf } from '../../runs/failedInRun';
 
 /**
  * Writes an execution-log entry AND emits it on the shared task-events
@@ -85,9 +86,13 @@ export function failAsyncTaskOperation(
   const { taskId } = run;
   const message = err instanceof Error ? err.message : String(err);
   log.error({ err, taskId, operation }, logMessage);
-  taskRepo.updateStatus(run, 'failed');
+  const failure = runFailureOf(err);
+  // An execution makes a run of its own: its error names it, and whether it has recorded the failure already.
+  const failedRun = failure?.run ?? run;
+  if (unitId !== null) appendLogAndEmit(logRepo, events, failedRun, unitId, 'command', { type: 'approved_operation_failed', operation, message });
+  if (failure?.recorded) return;
+  taskRepo.updateStatus(failedRun, 'failed');
   if (unitId !== null) {
-    appendLogAndEmit(logRepo, events, run, unitId, 'command', { type: 'approved_operation_failed', operation, message });
-    appendLogAndEmit(logRepo, events, run, unitId, 'status_change', { status: 'failed', operation, message });
+    appendLogAndEmit(logRepo, events, failedRun, unitId, 'status_change', { status: 'failed', operation, message });
   }
 }

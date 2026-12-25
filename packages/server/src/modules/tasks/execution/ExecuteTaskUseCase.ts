@@ -61,7 +61,8 @@ import { shouldSupervise } from '../../supervisors/SupervisorLaunch';
 import { ResourceExhaustedError, type ResourceGuard } from '../../servers/resources/ResourceGuard';
 import { checkExecutionGate, ExecutionGateDeniedError, ExecutionGatePendingApprovalError, reverifyExecutionGateInLock } from './ExecutionGate';
 import { resolveExecutionManifest, hashExecutionManifest } from './ExecutionManifest';
-import { buildExecutionSnapshot } from './ExecutionSnapshot';
+import { buildExecutionSnapshot, freezeSidekicks } from './ExecutionSnapshot';
+import { RunReplacedError } from '../../../shared/runReplaced';
 import { TuiWorkerRuntime, TuiNotReadyError, workerNotReadyReason } from './runtime/TuiWorkerRuntime';
 import { PromptFileDelivery } from './PromptFileDelivery';
 import { tuiAgentKindOfWorkerType } from './runtime/workerScreen';
@@ -400,7 +401,7 @@ export class ExecuteTaskUseCase {
     followUpPhases?: string[],
   ) {
     // What an execution is refused or warned about is written on the run that will carry it out; else on the current one.
-    const gateRun = (): RunRef => (operation === 'execute' ? this.taskRepo.prepareRun(task.id) : this.taskRepo.currentRun(task.id));
+    const gateRun = (): RunRef => (operation === 'execute' ? this.taskRepo.currentRun(task.id) : this.taskRepo.continueRun(task.id));
     // resolveExecutionManifest() re-resolves the same (task.unitId ??
     // project.defaultUnitId) / serverName the caller already resolved via
     // resolveExecutionEnv() — it's what turns the fingerprint into a
@@ -459,7 +460,8 @@ export class ExecuteTaskUseCase {
       // manifestHash is passed through so the guarded UPDATE can also detect
       // a concurrent approval that already matches this exact manifest
       // (Issue #328 review round fix 2).
-      const run = gateRun();
+      // An execution's block waits on the run that will carry it out, made now; any other stays on the run going on.
+      const run = operation === 'execute' ? this.taskRepo.prepareRun(task.id) : this.taskRepo.continueRun(task.id);
       const recorded = this.taskRepo.recordExecutionGateBlock(run, {
         pendingOperation: operation,
         priorStatus: task.status,
@@ -525,8 +527,8 @@ export class ExecuteTaskUseCase {
     baseBranchOverride?: string | null,
     followUpBody?: string | null,
     followUpPhases?: string | null,
-    /** The Unit the launch uses, when the check is of what is about to be launched instead of what is stored now. */
-    launchedUnit?: Unit,
+    /** What the launch uses, when the check is of what is about to be launched instead of what is stored now. */
+    launching?: { unit: Unit; sidekicks: SidekickPackageLoader },
   ): {
     project: ReturnType<typeof resolveExecutionManifest>['project'];
     projectServer: ReturnType<typeof resolveExecutionManifest>['projectServer'];
@@ -538,13 +540,13 @@ export class ExecuteTaskUseCase {
     // `operation` value re-verifies a run that is already resuming/
     // continuing past distribution.
     const { manifest, project, projectServer } = resolveExecutionManifest(currentTask, {
-      unitRepo: launchedUnit ? { findById: () => launchedUnit } as unknown as IUnitRepository : this.unitRepo,
+      unitRepo: launching ? { findById: () => launching.unit } as unknown as IUnitRepository : this.unitRepo,
       projectRepo: this.projectRepo,
       projectServerRepo: this.projectServerRepo,
       serverRepo: this.serverRepo,
       projectSecretRepo: this.projectSecretRepo,
       unitTypeLoader: this.unitTypeLoader,
-      sidekickLoader: this.sidekickLoader,
+      sidekickLoader: launching?.sidekicks ?? this.sidekickLoader,
     }, operation === 'execute' ? 'execute' : 'continuation', undefined, undefined, baseBranchOverride);
     const manifestHash = hashExecutionManifest(manifest);
     reverifyExecutionGateInLock(
@@ -710,6 +712,11 @@ export class ExecuteTaskUseCase {
     extraTaskUpdate?: { worktreePath: string | null; worktreeBranch: string | null },
   ): Promise<void> {
     const { taskId } = run;
+    // The window name is the task's: once a later run has started, the window under it is that run's. Only this one's token goes.
+    if (this.taskRepo.isReplaced(run)) {
+      this.paneEnvService.revokeGeneration(tokenId, revokeReason);
+      return;
+    }
     if (extraTaskUpdate) {
       this.taskRepo.updateStatusIfWindowMatches(run, windowName, 'failed' as TaskStatus, tokenId, extraTaskUpdate);
     } else {
@@ -836,17 +843,23 @@ export class ExecuteTaskUseCase {
     } catch (err) {
       const run = attempt.started ?? attempt.pending;
       if (!run) throw err;
-      if (attempt.started) this.failLeftWorking(attempt.started, unitId, err);
-      throw failedInRun(err, run);
+      const recorded = attempt.started ? this.failLeftWorking(attempt.started, unitId, err) : false;
+      throw failedInRun(err, run, { recorded });
     }
   }
 
   /** A run this execution started and did not finish starting must not stay "working": nothing would ever end it. */
-  private failLeftWorking(run: RunRef, unitId: number, err: unknown): void {
+  private failLeftWorking(run: RunRef, unitId: number, err: unknown): boolean {
     const status = this.taskRepo.findByRun(run)?.status;
-    if (!status || !(NON_TERMINAL_TASK_STATUSES as readonly TaskStatus[]).includes(status)) return;
+    if (!status || !(NON_TERMINAL_TASK_STATUSES as readonly TaskStatus[]).includes(status)) return false;
     this.taskRepo.updateStatus(run, 'failed');
     this.appendLog(run, unitId, 'status_change', { status: 'failed', message: err instanceof Error ? err.message : String(err) });
+    return true;
+  }
+
+  /** Before anything of a run is sent, registered or removed after an await: a later run may have taken its place. */
+  private assertNotReplaced(run: RunRef): void {
+    if (this.taskRepo.isReplaced(run)) throw new RunReplacedError(run.taskId, run.runId);
   }
 
   private async runExecution(unitId: number, taskId: number, attempt: ExecutionAttempt, options?: { force?: boolean }): Promise<void> {
@@ -855,9 +868,10 @@ export class ExecuteTaskUseCase {
 
     const task = this.taskRepo.findById(taskId);
     if (!task) throw new Error('Task not found');
-    // Whatever fails before the execution starts is written on the run that waits for it, not on one that already ended.
+    // An execution refused before it starts makes no run: what it records goes on the run the task shows. (A block that waits
+    // for an approval is the one exception, see the gate.)
     const beforeStart = (): RunRef => {
-      attempt.pending = this.taskRepo.prepareRun(taskId);
+      attempt.pending = this.taskRepo.currentRun(taskId);
       return attempt.pending;
     };
 
@@ -905,8 +919,6 @@ export class ExecuteTaskUseCase {
     // resource guard, before any tmux window, before any worktree, before
     // any secret is injected. Resolves project/projectServer once for reuse
     // below.
-    // Made here, before anything the gate or the checks below may record, so that a failure always has a run to name.
-    beforeStart();
     const { project, projectServer } = this.enforceExecutionGate(task, unitId, 'execute', detectedBaseBranch);
 
     // リソースひっ迫時はウィンドウ作成前に中断する（タスクは開始前なので status は変更しない）。
@@ -1045,6 +1057,8 @@ export class ExecuteTaskUseCase {
     // the distribution call below anyway).
     let lockedProject = project;
     let lockedProjectServer = projectServer;
+    // Each Sidekick is read once for this launch.
+    const sidekicks = freezeSidekicks(this.sidekickLoader);
     try {
       ({ windowName, windowLabel, tokenId, server: createdServer } = await runExclusiveForTask(taskId, async () => {
         // Task/tmux state is re-read HERE, inside the lock (Issue #28
@@ -1143,12 +1157,15 @@ export class ExecuteTaskUseCase {
                 lockedProject = locked.project;
                 lockedProjectServer = locked.projectServer;
                 // Only now, past every check, does the execution start: a refused one leaves no run of its own behind.
-                // What this launch actually uses was read before the lock. It passes the same gate, so that an approval given
-                // to newer content does not start older content, and it is what the run keeps as its snapshot.
-                const launched = this.reverifyGateInLock({ ...currentTask, title: task.title, description: task.description }, unitId, 'execute', fs, detectedBaseBranch, undefined, undefined, unit);
+                // One set of launch data: the task and Unit this run read (they make its worktree, worker and first instruction),
+                // the project as the lock reads it, and the frozen Sidekicks. It passes the same gate, so that an approval
+                // given to newer content does not start older content, and it is what the run keeps as its snapshot.
+                const { status, pendingOperation, executionApprovedFingerprintHash, inputTrust } = currentTask;
+                const launchTask = { ...task, status, pendingOperation, executionApprovedFingerprintHash, inputTrust };
+                const launched = this.reverifyGateInLock(launchTask, unitId, 'execute', fs, detectedBaseBranch, undefined, undefined, { unit, sidekicks });
                 prepared.run = this.taskRepo.startRun(taskId, { unitId: unit.id, serverName });
                 attempt.started = prepared.run;
-                const snapshotId = this.taskRepo.recordSnapshot(prepared.run, buildExecutionSnapshot(launched.manifest, currentTask.sourceRef, this.sidekickLoader));
+                const snapshotId = this.taskRepo.recordSnapshot(prepared.run, buildExecutionSnapshot(launched.manifest, task.sourceRef, sidekicks));
                 if (snapshotId !== null && currentTask.executionApprovedFingerprintHash === hashExecutionManifest(launched.manifest)) {
                   this.taskRepo.approveSnapshot(prepared.run, snapshotId);
                 }
@@ -1258,6 +1275,7 @@ export class ExecuteTaskUseCase {
     // record untouched. See `onBeforeDistribute`'s doc comment in
     // DistributionHelper.ts. `TaskRestoreService.restore()` mirrors this
     // same ordering.
+    this.assertNotReplaced(run);
     const distOutcome: DistributionOutcome = await performDistribution({
       server,
       projectServer: lockedProjectServer,
@@ -1343,6 +1361,7 @@ export class ExecuteTaskUseCase {
       // The worktree was made before the window (see the window creation above): the window already starts in it.
       if (prepared.worktree) effectiveDir = prepared.worktree.path;
     } else if (workingDir) {
+      this.assertNotReplaced(run);
       const wt = await createTaskWorktree(this.worktreeDeps, {
         server, run, task, unitId, workerType: unit.workerType, workingDir, allowedRoot, baseBranch, distStatus, slug: null,
       }, async ({ reason }) => {
@@ -1361,6 +1380,9 @@ export class ExecuteTaskUseCase {
         await sleep(500);
       } catch {}
     }
+
+    // The rows and the window are the task's, whichever run holds it: a run replaced during the steps above stops here.
+    this.assertNotReplaced(run);
 
     // Clean up stale task-owned window rows before completing the new one.
     // Stale primary rows are removed; the row `registerCreatedPrimaryWindow` saved for THIS window right after it was
@@ -1476,6 +1498,7 @@ export class ExecuteTaskUseCase {
       }
       const launchPrimaryWin = this.windowRepo.findByTask(taskId).find((w) => w.isPrimary);
       if (!startedAsProgram) await this.prepareClaudeLaunchFor(server, unit, run, unitId);
+      this.assertNotReplaced(run);
       try {
         const actualCommand = await runtime.launch({
           server, handle, driver: executeDriver, supervisorTarget: windowTarget, run, unitId,
@@ -1491,6 +1514,7 @@ export class ExecuteTaskUseCase {
         });
         this.appendLog(run, unitId, 'command', { type: 'worker_launch', command: actualCommand });
       } catch (launchErr) {
+        if (launchErr instanceof RunReplacedError) throw launchErr;
         if (launchErr instanceof TuiNotReadyError && launchErr.reason === 'bypass_permissions_dialog') {
           this.appendLog(run, unitId, 'command', {
             type: 'bypass_permissions_dialog',
@@ -1558,6 +1582,7 @@ export class ExecuteTaskUseCase {
       windowTarget,
       distributionRepoEntry,
       distributionRequired,
+      { task, project: lockedProject, projectServer: lockedProjectServer, sidekicks },
     );
 
     runLoop
@@ -1642,8 +1667,12 @@ export class ExecuteTaskUseCase {
 
     const task = this.taskRepo.findById(taskId);
     if (!task) throw new Error('Task not found');
-    // A follow-up continues the run the task is on; everything below is written there, whatever starts meanwhile.
-    const run = this.taskRepo.currentRun(taskId);
+    // A follow-up continues the run whose worker is there; everything below is written there, whatever starts meanwhile.
+    const run = this.taskRepo.continueRun(taskId);
+    // A successor waiting for an approval is what the task shows; the earlier worker is not put to work beside it.
+    if (task.status === 'pending_approval' && this.taskRepo.currentRun(taskId).runId !== run.runId) {
+      throw new Error('実行の承認を待っています。承認するか却下してから、続きを指示してください');
+    }
 
     const { serverName, muxWorkspace, unit } = this.resolveExecutionEnv(task, unitId, () => run);
 
@@ -1806,6 +1835,8 @@ export class ExecuteTaskUseCase {
       // is always made against the latest state any prior queued rotation
       // for this task (execute()/followUp()/respawn()) actually persisted.
       ({ windowName, windowKind, windowExists, tokenId, server: createdServer } = await runExclusiveForTask(taskId, async () => {
+        // From here on this creates windows and tokens, which belong to the run that is current under this lock.
+        this.assertNotReplaced(run);
         // Issue #274: if a running session was found in a different window,
         // use that window directly.
         if (runningInWindow) {
@@ -1978,6 +2009,7 @@ export class ExecuteTaskUseCase {
           // here): the window is rolled back with the token generation, scoped to `tokenId` and clearing `tmuxWindow` only when it still
           // names this window (this span runs outside runExclusiveForTask).
           try {
+            this.assertNotReplaced(run);
             await rollbackWindowReference(
               this.resolveDriver(server).closeWindow(server, ref),
               this.paneEnvService,
@@ -2018,6 +2050,7 @@ export class ExecuteTaskUseCase {
           this.supervisorRegistry.clearExitMarker(server.name, windowTarget);
         }
         if (!startedAsProgram) await this.prepareClaudeLaunchFor(server, unit, run, unitId);
+        this.assertNotReplaced(run);
         try {
           const actualCommand = await runtime.resume({
             server, handle, driver: fuMainDriver, supervisorTarget: windowTarget, run, unitId,
@@ -2033,6 +2066,8 @@ export class ExecuteTaskUseCase {
           });
           this.appendLog(run, unitId, 'command', { type: 'worker_launch', command: actualCommand });
         } catch (launchErr) {
+          // No clean-up by window name: the name is the task's, and the window under it is now the later run's.
+          if (launchErr instanceof RunReplacedError) throw launchErr;
           const notReady = workerNotReadyReason(launchErr);
           this.appendLog(run, unitId, 'command', { type: 'worker_launch_failed', message: (launchErr as Error).message, ...(notReady ? { reason: notReady } : {}) });
           // Announced as a status_change like the first run's: the notification of a failed task follows that entry, and the caller of a
@@ -2293,14 +2328,23 @@ export class ExecuteTaskUseCase {
       });
   }
 
-  async resumeStateMachine(unitId: number, taskId: number): Promise<void> {
+  /** Goes on with `run`, which the caller fixed when it decided to resume: never with whatever run is newest by now. */
+  /** A replaced run is not resumed, and one loop per task runs: a second would drive the same pane twice. */
+  private cannotResume(run: RunRef): boolean {
+    const running = [...this.runningExecutions.values()].flat().some((execution) => execution.taskId === run.taskId);
+    const replaced = this.taskRepo.isReplaced(run);
+    if (replaced || running) console.warn(`[execute-task] run ${run.runId} of task ${run.taskId} is not resumed: ${replaced ? 'it was replaced' : 'the task is already running'}`);
+    return replaced || running;
+  }
+
+  async resumeStateMachine(unitId: number, run: RunRef): Promise<void> {
+    const { taskId } = run;
+    if (this.cannotResume(run)) return;
     const unitForRun = this.unitRepo.findById(unitId);
     if (!unitForRun) throw new Error('Unit not found');
 
-    const task = this.taskRepo.findById(taskId);
+    const task = this.taskRepo.findByRun(run);
     if (!task) throw new Error('Task not found');
-    // A resume continues the run the task is on; everything below is written there, whatever starts meanwhile.
-    const run = this.taskRepo.currentRun(taskId);
 
     const { serverName, muxWorkspace, unit } = this.resolveExecutionEnv(task, unitId, () => run);
 
@@ -2374,6 +2418,8 @@ export class ExecuteTaskUseCase {
     const windowTarget = muxWindowTarget(ref);
     const handle = await resumeDriver.resolvePane(server, ref, 1);
 
+    // Again: everything above awaited, and a run may have started or a loop registered meanwhile.
+    if (this.cannotResume(run)) return;
     const abortController = new AbortController();
     const executions = this.runningExecutions.get(unitId) || [];
     executions.push({ taskId, runId: run.runId, abortController, handle, muxRef: ref, serverName });

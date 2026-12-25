@@ -63,7 +63,7 @@ describe('records of a run', () => {
     const groups = new SqliteBrowserGroupRepository(db);
     const make = (target: string): number => {
       tokens.issueNextGeneration(taskId, 'test');
-      launches.create({ serverName: 'local', target, taskId, unitId: null });
+      launches.create({ serverName: 'local', target, taskId, unitId: null, runId: repo.currentRun(taskId).runId });
       groups.recordOwner('local', target, taskId);
       return windows.add({
         ownerType: 'task', projectId: null, taskId, serverName: 'local', tmuxTarget: target, label: target, isPrimary: true,

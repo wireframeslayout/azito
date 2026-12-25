@@ -1094,7 +1094,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       }
 
       // Clear pending questions and resume task
-      const run = taskRepo.currentRun(id);
+      const run = taskRepo.continueRun(id);
       taskRepo.updateRun(run, { pendingQuestions: null });
       logRepo.append(run, answerUnitId, 'status_change', { status: 'answers_submitted', answers });
 

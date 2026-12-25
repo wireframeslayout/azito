@@ -132,7 +132,7 @@ export class TaskRestoreService {
   async restore(task: Task, log: { warn: (msg: string) => void }): Promise<{ tmuxTarget: string; worktreePath: string | null }> {
     const { taskRepo, serverRepo, projectRepo, projectServerRepo, unitRepo, windowRepo, worktreeServiceFactory, transportFactory, contentExtractor, logRepo, unitTypeLoader, sidekickLoader, projectSecretRepo, events, paneEnvService, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, hubGitIdentity } = this.deps;
     // A restore continues the run the task was archived with.
-    const run = taskRepo.currentRun(task.id);
+    const run = taskRepo.continueRun(task.id);
 
     const serverName = resolveTaskServerName(task, projectServerRepo);
     if (!serverName) {

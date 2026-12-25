@@ -30,3 +30,20 @@ export function recordApprovedSnapshot(
   const snapshotId = taskRepo.recordSnapshot(run, snapshot);
   if (snapshotId !== null) taskRepo.approveSnapshot(run, snapshotId);
 }
+
+/**
+ * A view of the Sidekick packages that reads each once: what a launch is checked against, kept as its snapshot and rendered
+ * into its first instruction is then one and the same text, whatever is edited meanwhile.
+ */
+export function freezeSidekicks(loader: SidekickPackageLoader): SidekickPackageLoader {
+  const byName = new Map<string, ReturnType<SidekickPackageLoader['findByName']>>();
+  const byTag = new Map<string, ReturnType<SidekickPackageLoader['findDefaultForTag']>>();
+  const read = <T>(cache: Map<string, T>, key: string, load: () => T): T => {
+    if (!cache.has(key)) cache.set(key, load());
+    return cache.get(key) as T;
+  };
+  return {
+    findByName: (name: string) => read(byName, name, () => loader.findByName(name)),
+    findDefaultForTag: (tag: string) => read(byTag, tag, () => loader.findDefaultForTag(tag)),
+  } as unknown as SidekickPackageLoader;
+}
