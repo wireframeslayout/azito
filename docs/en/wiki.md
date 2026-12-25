@@ -1,0 +1,34 @@
+# Wiki
+
+Knowledge that agents read and propose changes to, and that people apply. There is a global wiki and one per project. There is no screen yet (API: `/api/wiki/*`, operator only).
+
+## Where it lives
+
+A git repository of Markdown files under `<data dir>/wiki/` (`data/wiki/` in a source checkout). On a machine without git the wiki alone is unavailable, with the reason.
+
+## What is applied by itself
+
+Only a proposal that meets all of these. A person applies everything else.
+
+- It changes only the body of an existing "fact" page of a project.
+- Its difference from **what a person last saw** is within 10 lines (configurable) and 2,000 characters in total.
+- No proposal of the page was rejected and no change of it reverted.
+- The proposer answered that it conflicts with nothing.
+- No other proposal waits on the page, no page has the same title, nothing looks like a secret.
+
+After a rejection or a revert a person applies the page's changes until they allow automatic updates again while marking it as seen.
+
+## What is refused
+
+- Characters that cannot be seen (zero width, direction overrides, tag characters, control characters and the like). Emoji sequences and kanji variants work. Where such a character has to be mentioned, write its code (`U+200B`).
+- Keys and tokens of a known format.
+
+What only looks like a secret is passed to a person with its line and kind.
+
+## Limits
+
+- **The hub cannot tell whether two texts disagree in meaning.** It looks only for a page with the same title and at the proposer's answer.
+- The secret check does not find every secret. Do not write secrets into the wiki.
+- The limit counts from what a person last saw. Marking a page as seen without reading the difference starts the count again.
+
+When a person applies a proposal that touches the same or neighbouring lines as an automatic update nobody has seen, the difference starts from what was last seen and applying needs a confirmation.

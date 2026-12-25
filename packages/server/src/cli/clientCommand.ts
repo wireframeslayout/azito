@@ -13,6 +13,8 @@ const USAGE = `Usage:
 export interface HubApi {
   url: string;
   uiToken: string;
+  /** AZITO_PUBLIC_URL, when set: the address other devices open. */
+  publicUrl?: string;
 }
 
 /** Where the hub of this machine takes its settings from. */
@@ -40,7 +42,7 @@ export function resolveLocalHubApi(guard: SecretFileGuard, source: HubSettingsSo
   const port = setting('PORT') ?? '3001';
   const bind = setting('AZITO_BIND') ?? '127.0.0.1';
   const host = bind.includes(':') ? `[${bind}]` : bind;
-  return { url: `http://${host}:${port}`, uiToken };
+  return { url: `http://${host}:${port}`, uiToken, publicUrl: setting('AZITO_PUBLIC_URL') };
 }
 
 /** Asked without a credential first: the UI token must not be handed to another service that took the port. */
@@ -75,7 +77,7 @@ function parseInvalidRequest(text: string): InvalidRequest | null {
   }
 }
 
-async function call<T>(hub: HubApi, method: string, path: string, body?: unknown): Promise<T> {
+export async function call<T>(hub: HubApi, method: string, path: string, body?: unknown): Promise<T> {
   await assertIsHub(hub.url);
   const response = await fetch(`${hub.url}${path}`, {
     method,
@@ -133,10 +135,14 @@ export async function runClientCommand(args: string[], resolveHub: () => HubApi,
   throw new Error(USAGE);
 }
 
+/** The settings of this machine's hub, for every command that talks to it. */
+export function currentHubSettings(): HubSettingsSource {
+  return { env: process.env, envFile: resolveServerEnvPath(), releaseMode: isReleaseMode() };
+}
+
 export async function clientCommand(args: string[], guard: SecretFileGuard): Promise<void> {
   try {
-    const source = { env: process.env, envFile: resolveServerEnvPath(), releaseMode: isReleaseMode() };
-    await runClientCommand(args, () => resolveLocalHubApi(guard, source), (line) => console.log(line));
+    await runClientCommand(args, () => resolveLocalHubApi(guard, currentHubSettings()), (line) => console.log(line));
   } catch (err) {
     console.error(err instanceof Error ? err.message : String(err));
     process.exitCode = 1;

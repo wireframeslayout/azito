@@ -49,6 +49,8 @@ const BARE_GIT = /^git(\.exe)?$/i;
 export type RunCommandOptions = RunHost & {
   /** Overrides {@link DEFAULT_KILL_GRACE_MS}. */
   killGraceMs?: number;
+  /** `spec.env` is the whole environment of the program: nothing of this process's is inherited. */
+  isolatedEnv?: boolean;
   /** Also return the output bytes untouched (`stdoutBytes` / `stderrBytes`); `stdout` / `stderr` stay the UTF-8 text. */
   rawOutput?: boolean;
 };
@@ -179,7 +181,7 @@ function spawnSpec(spec: CommandSpec, options: RunCommandOptions): Promise<Comma
   return new Promise((resolve, reject) => {
     const child = spawn(spec.file, spec.args, {
       cwd: spec.cwd,
-      env: spec.env ? { ...process.env, ...spec.env } : undefined,
+      env: options.isolatedEnv ? spec.env ?? {} : spec.env ? { ...process.env, ...spec.env } : undefined,
       shell: false,
       windowsHide: true,
       // Its own process group on Unix, so a stop reaches the grandchildren too.

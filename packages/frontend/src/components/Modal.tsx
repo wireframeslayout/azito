@@ -11,6 +11,8 @@ interface ModalProps {
   maxWidth?: number | string;
   maxHeight?: string;
   hideCancel?: boolean;
+  /** Something is under way that closing would not stop: Esc, the backdrop and Cancel do nothing. */
+  busy?: boolean;
 }
 
 export function ModalContent({ title, children, actions, onClose, hideCancel = false, closeDisabled = false, titleId }: Pick<ModalProps, 'title' | 'children' | 'actions' | 'onClose' | 'hideCancel'> & { closeDisabled?: boolean; titleId: string }) {
@@ -25,9 +27,9 @@ export function ModalContent({ title, children, actions, onClose, hideCancel = f
   </>;
 }
 
-export default function Modal({ title, open, onClose, actions, children, maxWidth = 500, maxHeight = '90vh', hideCancel = false }: ModalProps) {
+export default function Modal({ title, open, onClose, actions, children, maxWidth = 500, maxHeight = '90vh', hideCancel = false, busy = false }: ModalProps) {
   const titleId = useId();
-  return <Overlay open={open} onClose={onClose} labelledBy={titleId} maxWidth={maxWidth} maxHeight={maxHeight}>
-    <ModalContent titleId={titleId} title={title} onClose={onClose} actions={actions} hideCancel={hideCancel}>{children}</ModalContent>
+  return <Overlay open={open} busy={busy} onClose={onClose} labelledBy={titleId} maxWidth={maxWidth} maxHeight={maxHeight}>
+    <ModalContent titleId={titleId} title={title} onClose={onClose} actions={actions} hideCancel={hideCancel} closeDisabled={busy}>{children}</ModalContent>
   </Overlay>;
 }

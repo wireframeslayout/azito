@@ -17,6 +17,8 @@ import { notificationRouteContract } from './routes/notifications';
 import { phasePromptRouteContract } from './routes/phasePrompts';
 import { serverResourceRouteContract } from './routes/serverResources';
 import { sessionRouteContract, sessionWebSockets } from './routes/sessions';
+import { wikiRouteContract } from './routes/wiki';
+export { WIKI_CONFLICTS, WIKI_PAGE_KINDS, WIKI_PROPOSAL_STATUSES } from './routes/wiki';
 import { windowAttachmentRouteContract } from './routes/windowAttachments';
 
 export { apiErrorSchema, fileField, invalidRequestSchema, type ApiError, type InvalidRequest } from './common';
@@ -52,6 +54,7 @@ export const contract = {
   ...phasePromptRouteContract,
   ...serverResourceRouteContract,
   ...sessionRouteContract,
+  ...wikiRouteContract,
   ...windowAttachmentRouteContract,
 } satisfies Record<string, RouteDefinition>;
 
