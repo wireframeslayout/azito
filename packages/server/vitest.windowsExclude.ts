@@ -69,6 +69,22 @@ export const WINDOWS_EXCLUDED_UNIT_TESTS: readonly WindowsExcludeEntry[] = [
     reason: 'requests.test.ts を agent の経路で回す（同じ POSIX の前提）',
   },
   {
+    file: 'src/modules/sessions/onAgent.configDir.test.ts',
+    reason: '/proc から claude の環境を読み、agent の経路でランナーを起こす（POSIX の前提）',
+  },
+  {
+    file: 'src/modules/sessions/onAgent.movedHub.test.ts',
+    reason: 'agent の経路でランナーを POSIX の経路で起こす（POSIX の前提）',
+  },
+  {
+    file: 'src/modules/sessions/onAgent.rollback.test.ts',
+    reason: 'agent の経路でランナーを POSIX の経路で起こす（POSIX の前提）',
+  },
+  {
+    file: 'src/agent/runnerRelay.test.ts',
+    reason: 'Unix のソケットを中継の先にする。agent の会話は Windows ではまだ開いていない',
+  },
+  {
     file: 'src/cli/hubBundleOutput.test.ts',
     reason: '秘密のファイルを POSIX の権限で作る。Windows の束ねた版は「Hub bundle (Windows)」で確かめる',
   },

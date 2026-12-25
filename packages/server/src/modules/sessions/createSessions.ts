@@ -7,7 +7,7 @@ import type { SecretFileGuard } from '../../shared/os/secretFileGuard';
 import { SchtasksClient, rawRunnerOf } from '../../shared/os/taskScheduler/schtasks';
 import { runCommandSpec, runHostOf } from '../../shared/exec/runCommandSpec';
 import type { ResourceGuard } from '../servers/resources/ResourceGuard';
-import type { IServerRepository, ServerConfig } from '../servers/Server';
+import type { IServerRepository } from '../servers/Server';
 import type { TransportFactory } from '../servers/transport/TransportFactory';
 import type { WorktreeServiceFactory } from '../git/WorktreeServiceFactory';
 import type { IProjectServerRepository } from '../projects/ProjectServer';
@@ -31,9 +31,9 @@ import { SqliteSessionRepository } from './SqliteSessionRepository';
 import { SqliteTurnRepository } from './SqliteTurnRepository';
 import { StartLocationPolicy } from './StartLocationPolicy';
 import { SessionError } from './Session';
-import { AgentRunnerHost } from './host/AgentRunnerHost';
 import { RunnerHosts } from './host/RunnerHosts';
 import { readHubId } from './host/hubId';
+import { agentHostOf, agentServerOf, remoteSessionIds, type AgentHostsDeps } from './runnersEverywhere';
 
 /** How often a conversation whose runner is gone or silent, with a message unfinished, is looked at again. */
 export const RECONCILE_INTERVAL_MS = 30_000;
@@ -85,7 +85,8 @@ export function createSessions(deps: SessionsDeps): Sessions {
   const sessions = new SqliteSessionRepository(deps.db);
   const turns = new SqliteTurnRepository(deps.db);
   const local = new LocalRunnerHost(hostOptions(deps, (id) => sessions.conversationIds(id)));
-  const host = createRunnerHosts(deps, local, sessions);
+  const agentHosts = { sessions, serverRepo: deps.serverRepo, transportFactory: deps.transportFactory, hubId: readHubId(deps.dataDir), timing: deps.timing };
+  const host = createRunnerHosts(deps, local, agentHosts);
   const locations = new StartLocationPolicy(deps);
   const requests = new SessionRequests(new SqliteRequestRepository(deps.db));
   const events = new SessionEvents(deps.notify);
@@ -102,8 +103,10 @@ export function createSessions(deps: SessionsDeps): Sessions {
     conversationExists: async (server, session) => {
       // Claude Code has not been run there yet: it has no conversations, and makes its folder when it starts.
       const files = deps.transportFactory.getTransport(server).files();
-      const home = await deps.transportFactory.hostHomeDir(server);
-      if ((await files.stat(session.configDir ?? hostPathFor(files.platform).join(home, '.claude'))) === null) return false;
+      // An agent server's own environment may name the folder: the runner there is started with the same one.
+      const named = session.configDir ?? (server.type === 'agent' ? await agentHostOf(agentHosts, server).claudeConfigDir() : null);
+      const home = named ?? hostPathFor(files.platform).join(await deps.transportFactory.hostHomeDir(server), '.claude');
+      if ((await files.stat(home)) === null) return false;
       const source = deps.transcriptSourceProvider.forServer(server, session.configDir)?.find((s) => s.agentType === 'claude');
       if (!source?.sessionExists) throw new Error(`The conversation files of ${server.name} cannot be read`);
       return source.sessionExists(session.harnessSessionId);
@@ -165,38 +168,25 @@ export function createSessions(deps: SessionsDeps): Sessions {
       if (timer) clearInterval(timer);
       runners.close();
     },
-    // A rollback looks at the runners of this machine (and at every unfinished message); those of agent servers follow.
-    runningWork: conversationWork(deps.db, local),
-    stopRunners: () => stopRunners(local),
+    runningWork: conversationWork(deps.db, host),
+    stopRunners: () => stopRunners(host),
   };
 }
 
 /** The host of each conversation: this machine's, or the agent server's it is on. */
-function createRunnerHosts(deps: SessionsDeps, local: LocalRunnerHost, sessions: SqliteSessionRepository): RunnerHosts {
-  const hubId = readHubId(deps.dataDir);
-  const agentOf = (serverName: string): ServerConfig | null => {
-    const server = deps.serverRepo.findByName(serverName);
-    if (!server) throw new SessionError(404, 'server_not_found', `Server not found: ${serverName}`);
-    return server.type === 'agent' ? server : null;
-  };
+function createRunnerHosts(deps: SessionsDeps, local: LocalRunnerHost, agents: AgentHostsDeps): RunnerHosts {
+  const { sessions } = agents;
   return new RunnerHosts({
     local,
     of: (sessionId) => {
       const session = sessions.find(sessionId);
-      const server = session ? agentOf(session.serverName) : null;
-      if (!server) return local;
-      return new AgentRunnerHost({
-        serverName: server.name,
-        agent: deps.transportFactory.getAgentTransport(server),
-        hubId,
-        dbGeneration: CURRENT_GENERATION,
-        timing: deps.timing,
-        conversationIds: (id) => sessions.conversationIds(id),
-      });
+      if (session && !deps.serverRepo.findByName(session.serverName)) {
+        throw new SessionError(404, 'server_not_found', `Server not found: ${session.serverName}`);
+      }
+      const server = agentServerOf(agents, sessionId);
+      return server ? agentHostOf(agents, server) : local;
     },
-    remoteSessionIds: () => sessions.list({ archived: false })
-      .filter((s) => s.runnerInstance > 0 && deps.serverRepo.findByName(s.serverName)?.type === 'agent')
-      .map((s) => s.id),
+    remoteSessionIds: () => remoteSessionIds(agents),
   });
 }
 

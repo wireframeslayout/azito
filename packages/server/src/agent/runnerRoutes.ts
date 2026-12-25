@@ -15,14 +15,16 @@ function handlers(runners: AgentRunners): Handlers {
       await runners.launch({ hubId, dbGeneration }, timing, request);
       return {};
     },
+    'claude-home': async () => ({ configDir: runners.claudeConfigDir }),
     key: async ({ ref, ...scope }) => ({ key: runners.host(scope).keyOf(ref) }),
     'what-runs': async ({ sessionId, conversationIds, ...scope }) => ({ running: await runners.host(scope, known(conversationIds)).whatRuns(sessionId) }),
     'confirm-stopped': async ({ sessionId, conversationIds, launches, ...scope }) => (
       { confirmed: await runners.host(scope, known(conversationIds)).confirmStopped(sessionId, launches) }
     ),
     'end-orphans': async ({ sessionId, conversationIds, ...scope }) => ({ ended: await runners.host(scope, known(conversationIds)).endOrphans(sessionId) }),
-    stop: async ({ sessionId, ...scope }) => {
-      await runners.host(scope).stop(sessionId);
+    probe: async ({ sessionId, ...scope }) => ({ state: await runners.host(scope).probe(sessionId) }),
+    stop: async ({ sessionId, ifIdle, ...scope }) => {
+      await runners.host(scope).stop(sessionId, ifIdle);
       return {};
     },
     remove: async ({ sessionId, ...scope }) => {

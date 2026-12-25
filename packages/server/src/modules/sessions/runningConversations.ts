@@ -1,6 +1,9 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
 import type { ActiveWorkSource } from '../system/generation/activeWork';
-import type { RunnerDirectory } from './host/RunnerDirectory';
+import type { IRunnerHost } from './host/IRunnerHost';
+
+/** What is asked of the runners, of this machine or of every machine. */
+export type ConversationRunners = Pick<IRunnerHost, 'storedSessionIds' | 'whatRuns' | 'isRunning' | 'probe' | 'stop'>;
 
 // What `azito rollback` must know and do about conversations: an earlier version knows nothing of them, so none may be
 // working when it is switched to, and no runner may be left.
@@ -9,7 +12,7 @@ import type { RunnerDirectory } from './host/RunnerDirectory';
 const STOP_WAIT_MS = 20_000;
 const POLL_MS = 100;
 
-async function describeRunner(runners: RunnerDirectory, id: number): Promise<string | null> {
+async function describeRunner(runners: ConversationRunners, id: number): Promise<string | null> {
   const running = await runners.whatRuns(id);
   if (!running) return null;
   const state = await runners.probe(id);
@@ -20,7 +23,7 @@ async function describeRunner(runners: RunnerDirectory, id: number): Promise<str
 }
 
 /** Messages that have not ended and runners that are in a turn or have background tasks. (An idle runner is not work.) */
-export function conversationWork(db: SqliteDatabase, runners: RunnerDirectory): ActiveWorkSource {
+export function conversationWork(db: SqliteDatabase, runners: ConversationRunners): ActiveWorkSource {
   return {
     name: 'conversations',
     async find() {
@@ -40,7 +43,7 @@ export function conversationWork(db: SqliteDatabase, runners: RunnerDirectory): 
  * Ends the runners that are left. Each is asked to end only if it is idle (the look before may be out of date), and one
  * that does not end makes this throw: the version is not switched then.
  */
-export async function stopRunners(runners: RunnerDirectory): Promise<void> {
+export async function stopRunners(runners: ConversationRunners): Promise<void> {
   for (const id of await runners.storedSessionIds()) {
     if (!(await runners.isRunning(id))) continue;
     await runners.stop(id, true);

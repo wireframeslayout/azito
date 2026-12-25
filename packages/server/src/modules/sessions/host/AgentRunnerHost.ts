@@ -6,7 +6,7 @@ import type { RunnerOp, RunnerRelayQuery, RunnerRequest } from '../../../shared/
 import { SessionError } from '../Session';
 import type { IRunnerHost, LaunchRequest } from './IRunnerHost';
 import type { RunnerTiming } from './LocalRunnerHost';
-import type { LaunchId, Running } from './RunnerDirectory';
+import type { LaunchId, Running, RunnerState } from './RunnerDirectory';
 import { RunnerLink, RunnerUnreachableError, type RunnerLinkHandlers, type Welcome } from './RunnerLink';
 
 /** What the host needs of the agent's transport. */
@@ -32,6 +32,11 @@ export interface AgentRunnerHostOptions {
  */
 export class AgentRunnerHost implements IRunnerHost {
   constructor(private readonly options: AgentRunnerHostOptions) {}
+
+  /** The configuration folder the agent's own environment names; null for the default one. */
+  async claudeConfigDir(): Promise<string | null> {
+    return (await this.call('claude-home', this.scope())).configDir as string | null;
+  }
 
   async launch(request: LaunchRequest): Promise<void> {
     await this.call('launch', { ...this.scope(), ...request, timing: this.options.timing });
@@ -77,8 +82,12 @@ export class AgentRunnerHost implements IRunnerHost {
     return String((await this.call('error-text', { ...this.scope(), ref })).text);
   }
 
-  async stop(sessionId: number): Promise<void> {
-    await this.call('stop', { ...this.scope(), sessionId });
+  async probe(sessionId: number): Promise<RunnerState | null> {
+    return (await this.call('probe', { ...this.scope(), sessionId })).state as RunnerState | null;
+  }
+
+  async stop(sessionId: number, ifIdle = false): Promise<void> {
+    await this.call('stop', { ...this.scope(), sessionId, ifIdle });
   }
 
   async remove(sessionId: number): Promise<void> {

@@ -1,0 +1,75 @@
+import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
+import type { IServerRepository, ServerConfig } from '../servers/Server';
+import type { TransportFactory } from '../servers/transport/TransportFactory';
+import { CURRENT_GENERATION } from '../../shared/db/generation/generations';
+import { AgentRunnerHost } from './host/AgentRunnerHost';
+import type { IRunnerHost } from './host/IRunnerHost';
+import { DEFAULT_RUNNER_TIMING, type RunnerTiming } from './host/LocalRunnerHost';
+import type { ConversationRunners } from './runningConversations';
+import type { SqliteSessionRepository } from './SqliteSessionRepository';
+
+export interface AgentHostsDeps {
+  sessions: Pick<SqliteSessionRepository, 'find' | 'list' | 'conversationIds'>;
+  serverRepo: IServerRepository;
+  transportFactory: TransportFactory;
+  hubId: string;
+  timing?: RunnerTiming;
+}
+
+/** The runner host of an agent server. */
+export function agentHostOf(deps: AgentHostsDeps, server: ServerConfig): AgentRunnerHost {
+  return new AgentRunnerHost({
+    serverName: server.name,
+    agent: deps.transportFactory.getAgentTransport(server),
+    hubId: deps.hubId,
+    dbGeneration: CURRENT_GENERATION,
+    timing: deps.timing ?? DEFAULT_RUNNER_TIMING,
+    conversationIds: (id) => deps.sessions.conversationIds(id),
+  });
+}
+
+/** The agent server a conversation is on; null when it is on the hub's machine (or the hub has no record of it). */
+export function agentServerOf(deps: Pick<AgentHostsDeps, 'sessions' | 'serverRepo'>, sessionId: number): ServerConfig | null {
+  const session = deps.sessions.find(sessionId);
+  const server = session ? deps.serverRepo.findByName(session.serverName) : null;
+  return server?.type === 'agent' ? server : null;
+}
+
+/** The conversations on agent servers that may have a runner there, from the hub's records. */
+export function remoteSessionIds(deps: Pick<AgentHostsDeps, 'sessions' | 'serverRepo'>): number[] {
+  return deps.sessions.list({ archived: false })
+    .filter((s) => s.runnerInstance > 0 && deps.serverRepo.findByName(s.serverName)?.type === 'agent')
+    .map((s) => s.id);
+}
+
+export interface EverywhereDeps extends AgentHostsDeps {
+  local: ConversationRunners;
+  /** Servers the user said to go on without, if they cannot be reached. */
+  accepted: ReadonlySet<string>;
+  log(line: string): void;
+}
+
+/**
+ * The runners of every machine, for a command run while the hub is stopped. A server that cannot be reached makes the look
+ * fail (nothing is taken as stopped), unless the user named it.
+ */
+export function runnersEverywhere(deps: EverywhereDeps): ConversationRunners {
+  async function on<T>(sessionId: number, gone: T, ask: (runners: ConversationRunners | IRunnerHost) => Promise<T>): Promise<T> {
+    const server = agentServerOf(deps, sessionId);
+    if (!server) return ask(deps.local);
+    try {
+      return await ask(agentHostOf(deps, server));
+    } catch (err) {
+      if (!(err instanceof AgentUnreachableError) || !deps.accepted.has(server.name)) throw err;
+      deps.log(`conversation ${sessionId}: ${server.name} cannot be reached, not checked (accepted)`);
+      return gone;
+    }
+  }
+  return {
+    storedSessionIds: async () => [...new Set([...await deps.local.storedSessionIds(), ...remoteSessionIds(deps)])],
+    whatRuns: (id) => on(id, null, (runners) => runners.whatRuns(id)),
+    isRunning: (id) => on(id, false, (runners) => runners.isRunning(id)),
+    probe: (id) => on(id, null, (runners) => runners.probe(id)),
+    stop: (id, ifIdle) => on(id, undefined, (runners) => runners.stop(id, ifIdle)),
+  };
+}

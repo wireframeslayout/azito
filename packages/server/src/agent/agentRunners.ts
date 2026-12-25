@@ -10,6 +10,7 @@ import type { LaunchRequest } from '../modules/sessions/host/IRunnerHost';
 import type { CgroupProbe } from '../modules/sessions/host/posixLaunch';
 import { processInspector } from '../modules/sessions/host/processInspect';
 import { SessionError } from '../modules/sessions/Session';
+import { localAgentHomesFromEnv } from '../modules/agents/agentHomes';
 
 export interface RunnerScope {
   hubId: string;
@@ -72,11 +73,19 @@ export class AgentRunners {
     });
   }
 
+  /**
+   * The configuration folder of this agent's own environment (the one its conversation reader looks in too), or null when
+   * it names none and `~/.claude` is the one.
+   */
+  get claudeConfigDir(): string | null {
+    return localAgentHomesFromEnv(this.deps.env).claudeConfigDir;
+  }
+
   async launch(scope: RunnerScope, timing: RunnerTiming, request: LaunchRequest): Promise<void> {
     const host = this.host(scope, undefined, timing);
     const refused = await this.deps.logoutEndsRunners();
     if (refused) throw new SessionError(502, 'start_failed', refused);
-    await host.launch(request);
+    await host.launch({ ...request, configDir: request.configDir ?? this.claudeConfigDir });
   }
 
   endpointOf({ hubId, dbGeneration, sessionId, sessionGeneration, instance }: RunnerRelayQuery): string | null {

@@ -303,6 +303,7 @@ export class SessionRunners {
         args: buildClaudeArgs(current, resume),
         configDir: current.configDir,
         launchSignature: launchSignature(current),
+        outputFrom: this.deps.turns.cursor(current.id, current.generation),
       });
     } catch (err) {
       if (err instanceof SessionError) throw err; // it says why in words for the user

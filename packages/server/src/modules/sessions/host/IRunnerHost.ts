@@ -3,7 +3,7 @@ import type { OutputRecord } from '../../../shared/sessionRunner/protocol';
 import type { RunnerDirRef } from '../../../shared/sessionRunner/sessionFiles';
 import type { Running } from './RunnerDirectory';
 import type { RunnerLink, RunnerLinkHandlers, Welcome } from './RunnerLink';
-import type { LaunchId } from './RunnerDirectory';
+import type { LaunchId, RunnerState } from './RunnerDirectory';
 
 export interface LaunchRequest {
   ref: RunnerDirRef;
@@ -13,6 +13,11 @@ export interface LaunchRequest {
   args: string[];
   configDir: string | null;
   launchSignature: string;
+  /**
+   * The number of the last record the hub has taken in. What the runner writes is numbered after it, also where there is no
+   * earlier output file (a hub whose ID changed, an agent whose folder was lost): lower numbers would be passed over.
+   */
+  outputFrom: number;
 }
 
 /**
@@ -46,8 +51,13 @@ export interface IRunnerHost {
   readLedger(ref: RunnerDirRef): Promise<Map<string, LedgerPhase>>;
   /** What a runner that could not start left behind. */
   errorText(ref: RunnerDirRef): Promise<string>;
-  /** Asks whatever runner holds a conversation to end, for one whose record is gone (no generation or instance known). */
-  stop(sessionId: number): Promise<void>;
+  /** What the listening runner says it is doing; null when none answers. */
+  probe(sessionId: number): Promise<RunnerState | null>;
+  /**
+   * Asks whatever runner holds a conversation to end, for one whose record is gone (no generation or instance known).
+   * `ifIdle`: it ignores this while it is working.
+   */
+  stop(sessionId: number, ifIdle?: boolean): Promise<void>;
   remove(sessionId: number): Promise<void>;
   /** The conversations that have files here (of this database generation). */
   storedSessionIds(): Promise<number[]>;

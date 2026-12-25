@@ -17,7 +17,10 @@ import { agentProcessSource, databaseSources, findActiveWork, type ActiveWorkSou
 import { agentWindowsOf } from '../modules/system/generation/agentWindows';
 import { processInspector } from '../modules/sessions/host/processInspect';
 import { RunnerDirectory } from '../modules/sessions/host/RunnerDirectory';
-import { conversationWork, stopRunners } from '../modules/sessions/runningConversations';
+import { conversationWork, stopRunners, type ConversationRunners } from '../modules/sessions/runningConversations';
+import { runnersEverywhere } from '../modules/sessions/runnersEverywhere';
+import { readHubId } from '../modules/sessions/host/hubId';
+import { TransportFactory } from '../modules/servers/transport/TransportFactory';
 import { SqliteSessionRepository } from '../modules/sessions/SqliteSessionRepository';
 import { listProcessesWith } from '../shared/os/processList';
 import { runCommandSpec, runHostOf } from '../shared/exec/runCommandSpec';
@@ -40,10 +43,13 @@ what was written after the upgrade is not shown there (it is kept). Without --ye
 
 const STOP_WAIT_MS = 30_000;
 
-/** The headless conversations of this machine as their files and processes show them; the database is only read. */
-function runnersOf(paths: DataPaths, host: HostEnv, db: Database.Database): RunnerDirectory {
+/**
+ * The headless conversations of every machine as their files and processes show them; the database is only read (the
+ * master key has to be set up: agent tokens are sealed).
+ */
+function runnersOf(paths: DataPaths, host: HostEnv, db: Database.Database, accepted: ReadonlySet<string>): ConversationRunners {
   const sessions = new SqliteSessionRepository(db);
-  return new RunnerDirectory({
+  const local = new RunnerDirectory({
     root: path.join(paths.dir, 'sessions'),
     dbGeneration: CURRENT_GENERATION,
     platform: host.platform,
@@ -52,14 +58,25 @@ function runnersOf(paths: DataPaths, host: HostEnv, db: Database.Database): Runn
     conversationIds: (id) => sessions.conversationIds(id),
     inspect: processInspector(host.platform, process.getuid?.() ?? 0, (spec) => runCommandSpec(spec, runHostOf(host))),
   });
+  const hubHost = resolveHubHostProfile(host);
+  return runnersEverywhere({
+    local,
+    accepted,
+    sessions,
+    serverRepo: new SqliteServerRepository(db, hubHost instanceof HostProfileError ? null : hubHost),
+    transportFactory: new TransportFactory('', host, TaskTempFiles.fromHostEnv(host), hubHost),
+    hubId: readHubId(paths.dir),
+    log: (line) => console.log(line),
+  });
 }
 
-async function stopIdleRunners(paths: DataPaths, host: HostEnv): Promise<void> {
+async function stopIdleRunners(paths: DataPaths, host: HostEnv, guard: SecretFileGuard, accepted: ReadonlySet<string>): Promise<void> {
+  initSecretBox(paths.masterKey, guard);
   const file = generationDbPath(paths.db, CURRENT_GENERATION);
   if (!fs.existsSync(file)) return;
   const db = new Database(file, { readonly: true });
   try {
-    await stopRunners(runnersOf(paths, host, db));
+    await stopRunners(runnersOf(paths, host, db, accepted));
   } finally {
     db.close();
   }
@@ -79,7 +96,7 @@ async function activeWork(paths: DataPaths, host: HostEnv, guard: SecretFileGuar
     const sources: ActiveWorkSource[] = [
       ...databaseSources(db),
       agentProcessSource(() => agentWindowsOf(windows, servers, mux), accepted, (line) => console.log(line)),
-      conversationWork(db, runnersOf(paths, host, db)),
+      conversationWork(db, runnersOf(paths, host, db, accepted)),
     ];
     return await findActiveWork(sources);
   } finally {
@@ -144,7 +161,7 @@ function createRollbackHost(host: HostEnv, guard: SecretFileGuard, context: Serv
     isInstalled: (version) => fs.existsSync(path.join(hubDir, version, 'azito-hub.cjs')),
     databaseProblem: (version, read) => targetDatabaseProblem(paths.db, path.join(hubDir, version), read),
     activeWork: () => activeWork(paths, host, guard, accepted),
-    stopRunners: () => stopIdleRunners(paths, host),
+    stopRunners: () => stopIdleRunners(paths, host, guard, accepted),
     readState: () => readRollbackState(paths.dir),
     writeState: (state) => writeRollbackState(paths.dir, state, guard),
     clearState: () => clearRollbackState(paths.dir),

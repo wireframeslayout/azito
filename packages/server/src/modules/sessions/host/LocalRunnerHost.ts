@@ -80,6 +80,7 @@ export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
       args: request.args,
       env: buildClaudeEnv(options.platform, options.env, request.configDir),
       launchSignature: request.launchSignature,
+      outputFrom: request.outputFrom,
       ...options.timing,
       windowsTask: taskName && options.windows
         ? { name: taskName, schtasks: path.win32.join(options.windows.systemRoot, 'System32', 'schtasks.exe') }

@@ -63,7 +63,7 @@ export async function runSession(specFile: string, steps: RunnerSteps = {}): Pro
     .finally(() => fs.rmSync(specFile, { force: true }));
   const isCurrent = (): boolean => fs.readFileSync(path.join(dir, RUNNER_FILES.instance), 'utf8').trim() === String(spec.instance);
   if (!isCurrent()) return startedNothing(); // a later start replaced this one before it began
-  const output = new OutputLog(path.join(dir, RUNNER_FILES.output), spec.maxOutputBytes);
+  const output = new OutputLog(path.join(dir, RUNNER_FILES.output), spec.maxOutputBytes, spec.outputFrom);
   const conversation = new Conversation(new CommandLedger(path.join(dir, RUNNER_FILES.ledger)), output, steps);
   let finished = (): void => {};
   const done = new Promise<void>((resolve) => { finished = resolve; });

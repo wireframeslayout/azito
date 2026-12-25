@@ -3,7 +3,7 @@
 import fs from 'fs';
 import { EventEmitter } from 'events';
 import path from 'path';
-import { randomBytes, randomUUID } from 'crypto';
+import { randomBytes } from 'crypto';
 import Fastify, { type FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
 import { agentAuthHook } from '../../../agent/authHook';
@@ -12,6 +12,7 @@ import fileOpsRoutes from '../../../agent/fileOpsRoutes';
 import processRoutes from '../../../agent/processRoutes';
 import runnerRoutes from '../../../agent/runnerRoutes';
 import agentRoutes from '../../../agent/routes';
+import { readHubId } from '../host/hubId';
 import { createRunnerRelay } from '../../../agent/runnerRelay';
 import { AgentRunners } from '../../../agent/agentRunners';
 import { runCommandSpec, runHostOf } from '../../../shared/exec/runCommandSpec';
@@ -75,8 +76,7 @@ function register(fixture: Fixture, token: string, port: number): void {
   db.prepare("UPDATE servers SET type = 'agent', host = '127.0.0.1', agent_port = ?, agent_token = ?, host_platform = 'linux', host_arch = 'x64' WHERE name = 'local'")
     .run(port, seal(token));
   db.close();
-  const hubId = randomUUID();
-  fs.writeFileSync(path.join(fixture.dataDir, 'hub-id'), hubId);
+  const hubId = readHubId(fixture.dataDir);
   const sessions = path.join(fixture.dataDir, 'sessions');
   const onAgent = path.join(fixture.root, '.azito', 'agent-sessions');
   fs.mkdirSync(sessions, { recursive: true });

@@ -2,7 +2,7 @@ import type { LedgerPhase } from '../../../shared/sessionRunner/ledgerFile';
 import type { OutputRecord } from '../../../shared/sessionRunner/protocol';
 import type { RunnerDirRef } from '../../../shared/sessionRunner/sessionFiles';
 import type { IRunnerHost, LaunchRequest } from './IRunnerHost';
-import type { LaunchId, Running } from './RunnerDirectory';
+import type { LaunchId, Running, RunnerState } from './RunnerDirectory';
 import type { RunnerLink, RunnerLinkHandlers, Welcome } from './RunnerLink';
 
 export interface RunnerHostsDeps {
@@ -57,8 +57,12 @@ export class RunnerHosts implements IRunnerHost {
     return this.deps.of(ref.sessionId).errorText(ref);
   }
 
-  async stop(sessionId: number): Promise<void> {
-    return this.deps.of(sessionId).stop(sessionId);
+  async probe(sessionId: number): Promise<RunnerState | null> {
+    return this.deps.of(sessionId).probe(sessionId);
+  }
+
+  async stop(sessionId: number, ifIdle?: boolean): Promise<void> {
+    return this.deps.of(sessionId).stop(sessionId, ifIdle);
   }
 
   async remove(sessionId: number): Promise<void> {

@@ -146,7 +146,7 @@ describe('a runner that is starting late', () => {
     const spec = {
       protocol: 1, sessionId: session, dbGeneration: 2, sessionGeneration: 1, instance: 2, endpoint: path.join(fixture.root, 's.sock'),
       cwd: fixture.project, command: [process.execPath, fixture.fakeClaude], args: ['--session-id', randomUUID()], env: {},
-      launchSignature: '', idleMs: 1000, hublessMs: 1000, maxOutputBytes: 1000, windowsTask: null,
+      launchSignature: '', idleMs: 1000, hublessMs: 1000, maxOutputBytes: 1000, outputFrom: 0, windowsTask: null,
     };
     fs.writeFileSync(path.join(dir, 'spec-2.json'), JSON.stringify(spec));
     fs.writeFileSync(path.join(dir, 'instance'), '2');
