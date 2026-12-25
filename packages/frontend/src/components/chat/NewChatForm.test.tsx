@@ -93,6 +93,26 @@ it('does not send a first message it could not keep, and keeps it on the screen'
   expect(sent).toEqual(['/api/sessions', '/api/sessions/5/turns']);
 });
 
+it('sends nothing when only the ID could be kept, not the text to go back to', async () => {
+  const sent: string[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => { sent.push(url); return new Response('{"id":6,"title":null}', { status: 201 }); }));
+  const write = Storage.prototype.setItem;
+  const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+    if (key.includes('draft')) throw new Error('quota');
+    write.call(this, key, value);
+  });
+  const created = vi.fn();
+  render(<NewChatForm projectId={1} onCreated={created} onCancel={() => {}} />);
+  const box = screen.getByRole('textbox', { name: 'firstMessage' });
+  fireEvent.change(box, { target: { value: 'hello' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'start' })); });
+  full.mockRestore();
+  expect(sent).toEqual(['/api/sessions']);
+  expect(created).not.toHaveBeenCalled();
+  expect(box).toHaveValue('hello');
+  expect(localStorage.getItem('azito:chat-pending:6')).toBeNull();
+});
+
 it('says why the folders could not be listed and offers to read them again', () => {
   const refresh = vi.fn();
   folders.current = { ...LISTED, folders: [], error: 'HTTP 500', refresh };

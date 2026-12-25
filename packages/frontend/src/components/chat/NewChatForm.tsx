@@ -4,11 +4,11 @@ import { useConfirm } from '../../hooks/useConfirm';
 import { useToast } from '../../hooks/useToast';
 import { loadChatDefaults, saveChatDefaults } from '../../lib/chatDefaults';
 import { isImeKey } from '../../lib/ime';
-import { savePendingSend } from '../../lib/pendingSend';
+import { clearPendingSend, savePendingSend } from '../../lib/pendingSend';
 import { randomUuid } from '../../lib/uuid';
 import FormField from '../FormField';
 import { Button, FormSelect, FormTextarea, LoadingState, Notice } from '../ui';
-import { saveDraft } from '../transcript/transcriptDrafts';
+import { loadDraft, saveDraft } from '../transcript/transcriptDrafts';
 import AgentSettingsFields, { type AgentSettings } from './AgentSettingsFields';
 import { createSession, sendFirstMessage, trustFolder, type NewSession } from './createSession';
 import { sessionErrorText, type SessionRefusal } from './sessionErrors';
@@ -45,7 +45,10 @@ export default function NewChatForm({ projectId, onCreated, onCancel }: NewChatF
   const sendFirst = async (session: ChatSession, text: string): Promise<boolean> => {
     const id = randomUuid();
     if (!savePendingSend(session.id, { id, text })) return false;
-    saveDraft(`session-${session.id}`, text);
+    const draft = `session-${session.id}`;
+    saveDraft(draft, text);
+    // The conversation opens with this text in its input when the message did not arrive.
+    if (loadDraft(draft) !== text) { clearPendingSend(session.id); return false; }
     const failed = await sendFirstMessage(session.id, id, text);
     if (failed) showToast(sessionErrorText(t, failed), { error: true });
     return true;

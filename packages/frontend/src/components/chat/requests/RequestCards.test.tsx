@@ -91,6 +91,13 @@ it('shows invisible and direction-changing characters as their code, not as them
   expect(shown).not.toMatch(/[\u202e\u200b\u00a0]/);
 });
 
+it('shows a line break or a tab as its code where the text stands on one line, and keeps the lines of a command', () => {
+  render(cards(request({ tool: 'Write', input: { file_path: '/p/a\nb\tc', content: 'one\ntwo' } })));
+  const region = screen.getByRole('region');
+  expect(region.querySelector('.chat-request-path')!.textContent).toBe('/p/aU+000AbU+0009c');
+  expect(region.querySelector('pre')!.textContent).toBe('+ one\n+ two\n');
+});
+
 it('offers "for this chat" only with what it would allow written beside it', async () => {
   const view = render(cards(request({ sessionAllowance: [{ type: 'rule', tool: 'Bash', content: 'npm test:*' }, { type: 'directory', path: '/w' }] })));
   expect(screen.getByRole('button', { name: 'request.allowSession' })).toHaveAccessibleDescription(/request\.allowance\.prefix.*request\.allowance\.directory/);

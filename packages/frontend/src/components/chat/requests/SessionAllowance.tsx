@@ -18,7 +18,7 @@ export default function SessionAllowance({ id, items }: { id: string; items: Ite
   };
   return (
     <ul id={id} className="chat-request-allowance">
-      {items.map((item, index) => <li key={index}>{t('request.allowance.label')} <VisibleText text={line(item)} /></li>)}
+      {items.map((item, index) => <li key={index}>{t('request.allowance.label')} <VisibleText text={line(item)} oneLine /></li>)}
     </ul>
   );
 }

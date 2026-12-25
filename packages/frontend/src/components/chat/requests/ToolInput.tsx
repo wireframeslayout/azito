@@ -27,7 +27,7 @@ const whole = (value: unknown) => (typeof value === 'string' ? value : JSON.stri
 function Named({ name, value }: { name: string; value: unknown }) {
   return (
     <div className="chat-request-field">
-      <span className="chat-request-name"><VisibleText text={name} /></span>
+      <span className="chat-request-name"><VisibleText text={name} oneLine /></span>
       <Code><VisibleText text={whole(value)} /></Code>
     </div>
   );
@@ -69,11 +69,11 @@ export default function ToolInput({ tool, input }: { tool: string; input: Input 
 
   return (
     <div className="chat-request-input">
-      {has('description') && <p><VisibleText text={text('description')!} /></p>}
+      {has('description') && <p><VisibleText text={text('description')!} oneLine /></p>}
       {path !== undefined && (
         <div className="chat-request-field">
           <span className="chat-request-name">{has('file_path') ? 'file_path' : 'notebook_path'}</span>
-          <code className="chat-request-path"><VisibleText text={path} /></code>
+          <code className="chat-request-path"><VisibleText text={path} oneLine /></code>
         </div>
       )}
       {has('command') && <Code><VisibleText text={text('command')!} /></Code>}
