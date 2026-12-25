@@ -2,6 +2,7 @@ import type { RouteDefinition, WebSocketDefinition } from './route';
 import { chatCommandRouteContract } from './routes/chatCommands';
 import { auditRouteContract } from './routes/audit';
 import { operationRouteContract } from './routes/operations';
+import { runRouteContract } from './routes/runs';
 import { sidekickRouteContract } from './routes/sidekicks';
 import { supervisorRouteContract } from './routes/supervisors';
 import { systemRouteContract } from './routes/system';
@@ -61,6 +62,7 @@ export const contract = {
   ...storageRouteContract,
   ...auditRouteContract,
   ...operationRouteContract,
+  ...runRouteContract,
   ...sidekickRouteContract,
   ...supervisorRouteContract,
   ...systemRouteContract,

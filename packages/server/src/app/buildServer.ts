@@ -28,6 +28,7 @@ import serversRoutes from '../modules/servers/routes';
 import projectsRoutes from '../modules/projects/routes';
 import unitsRoutes from '../modules/units/routes';
 import operationsRoutes from '../modules/operations/routes';
+import runsRoutes from '../modules/runs/routes';
 import auditLogRoutes from '../modules/audit/routes';
 import tasksRoutes from '../modules/tasks/routes';
 import providersRoutes from '../modules/agents/routes';
@@ -589,6 +590,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(clientRoutes, { clientService });
   await app.register(pairingRoutes, { pairingService });
   await app.register(wsTicketRoute, { tickets: wsTickets });
+  await app.register(runsRoutes, { runRepo: wiring.runRepo, taskExists: (id) => taskRepo.findById(id) !== null });
   await app.register(tasksRoutes, {
     muxDriverRegistry,
     taskRepo, auditLogService, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService: windowRespawnService, taskRestoreService, unitTypeLoader, sidekickLoader: sidekickPackageLoader, projectSecretRepo, originationService, taskTokenRepo, scopedAuthEnabled, taskTempFiles: wiring.taskTempFiles,

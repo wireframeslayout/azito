@@ -20,3 +20,25 @@ export interface RunSnapshot {
   fingerprint: string;
   content: string;
 }
+
+/** A run as `GET /api/tasks/:id/runs` lists it. */
+export interface RunSummary {
+  id: number;
+  taskId: number;
+  number: number;
+  status: string;
+  currentPhase: string | null;
+  unitId: number | null;
+  serverName: string | null;
+  baseBranch: string | null;
+  worktreePath: string | null;
+  worktreeBranch: string | null;
+  agentSessionId: string | null;
+  prUrl: string | null;
+  pendingQuestions: string | null;
+  migrated: boolean;
+  startedAt: string;
+  endedAt: string | null;
+  endReason: RunEndReason | null;
+  createdAt: string;
+}

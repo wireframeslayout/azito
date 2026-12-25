@@ -1,5 +1,5 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
-import type { RunEndReason, RunPlacement, RunRef, RunSnapshot } from './Run';
+import type { RunEndReason, RunPlacement, RunRef, RunSnapshot, RunSummary } from './Run';
 
 interface LatestRun {
   id: number;
@@ -23,6 +23,18 @@ const WORKING = "('running', 'in_progress', 'waiting_input', 'phase_review', 'pe
  */
 export class SqliteRunRepository {
   constructor(private db: SqliteDatabase) {}
+
+  /** The task's runs that have begun, oldest first. */
+  list(taskId: number): RunSummary[] {
+    const rows = this.db.prepare(`
+      SELECT id, task_id AS taskId, number, status, current_phase AS currentPhase, unit_id AS unitId, server_name AS serverName,
+        base_branch AS baseBranch, worktree_path AS worktreePath, worktree_branch AS worktreeBranch,
+        agent_session_id AS agentSessionId, pr_url AS prUrl, pending_questions AS pendingQuestions, migrated,
+        started_at AS startedAt, ended_at AS endedAt, end_reason AS endReason, created_at AS createdAt
+      FROM runs WHERE task_id = ? AND started_at IS NOT NULL ORDER BY number
+    `).all(taskId) as Array<Omit<RunSummary, 'migrated'> & { migrated: number }>;
+    return rows.map((row) => ({ ...row, migrated: row.migrated === 1 }));
+  }
 
   /** The current run; a task without one gets a run that has not started, to hold what is written about it. */
   current(taskId: number): RunRef {

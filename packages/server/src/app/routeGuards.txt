@@ -6,6 +6,7 @@ GET /api/phase-prompts/:phase classes=task operation=phase-prompts.render condit
 GET /api/sidekicks classes=task operation=sidekicks.list
 GET /api/sidekicks/:name classes=task operation=sidekicks.render condition
 GET /api/tasks/:id classes=task operation=tasks.detail condition
+GET /api/tasks/:id/runs classes=task operation=tasks.detail condition
 GET /api/wiki/history preHandler=1
 GET /api/wiki/pages preHandler=1
 GET /api/wiki/pages/:pageId preHandler=1

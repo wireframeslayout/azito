@@ -93,6 +93,17 @@ A Claude worker is started with `claude --dangerously-skip-permissions`. The fir
 - This is the host's Claude Code setting as a whole: **the warning also stops appearing when a person starts `claude --dangerously-skip-permissions` by hand on that host.** For a local server that is the settings of whoever runs the hub.
 - If the dialog still appears, the task does not wait: it fails with `bypass_permissions_dialog`. A window added by hand (Add Window) is not covered by this automatic write, because a person is looking at its screen and can accept the dialog.
 
+## Runs
+
+Every execution of a task leaves a run of its own. Status, phase, worktree, plan, PR and approval belong to the run; the task screen and `GET /api/tasks` show the newest one.
+
+- A new run starts when the task is executed again. A follow-up, an answer, a plan approval, a recovery, waking a window and restoring from the archive all go on with the current run.
+- A new run starts from the previous one's plan, summary, PR and so on (the questions and the phase are empty). A run replaced while it was still working ends as `failed` (`superseded`).
+- A status that arrives later from an earlier run is not applied.
+- Each run keeps a snapshot of what it was started with (instructions, settings, place). An approval is given to that snapshot; if the source changes while it waits, approval is asked again.
+- `GET /api/tasks/:id/runs` lists the runs that have started (a task key reads its own task only). There is no screen for it yet.
+- A task from v0.13 or earlier that shows a trace of having run becomes one run (`migrated`). Which attempt an old record belongs to is not known, so all of them go to that run.
+
 ## Worktree-Based Execution
 
 A Git worktree is created automatically when a task runs, so work happens on an isolated branch.

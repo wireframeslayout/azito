@@ -23088,6 +23088,255 @@
         }
       }
     },
+    "/api/tasks/{id}/runs": {
+      "get": {
+        "summary": "A task's runs, oldest first. A task key reads its own only.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "number"
+                      },
+                      "taskId": {
+                        "type": "number"
+                      },
+                      "number": {
+                        "type": "number"
+                      },
+                      "status": {
+                        "type": "string"
+                      },
+                      "currentPhase": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "unitId": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "serverName": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "baseBranch": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "worktreePath": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "worktreeBranch": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "agentSessionId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "prUrl": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "pendingQuestions": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "migrated": {
+                        "type": "boolean"
+                      },
+                      "startedAt": {
+                        "type": "string"
+                      },
+                      "endedAt": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "endReason": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "superseded"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "createdAt": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "taskId",
+                      "number",
+                      "status",
+                      "currentPhase",
+                      "unitId",
+                      "serverName",
+                      "baseBranch",
+                      "worktreePath",
+                      "worktreeBranch",
+                      "agentSessionId",
+                      "prUrl",
+                      "pendingQuestions",
+                      "migrated",
+                      "startedAt",
+                      "endedAt",
+                      "endReason",
+                      "createdAt"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "const": "Invalid request"
+                    },
+                    "code": {
+                      "type": "string",
+                      "const": "invalid_request"
+                    },
+                    "issues": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "code"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code",
+                    "issues"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error from a layer above the route (401, 403, 500, ...)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/unit-types": {
       "get": {
         "summary": "The UnitTypes.",
