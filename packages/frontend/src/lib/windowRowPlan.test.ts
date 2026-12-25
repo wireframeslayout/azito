@@ -8,7 +8,7 @@ const ULID = 'w_01HZZZZZZZZZZZZZZZZZZZZZZZ';
 const misaoRef: MuxRef = { kind: 'misao', workspace: 'ws', window: ULID } as MuxRef;
 
 function pane(index: number): Pane {
-  return { index, title: 'bash', command: 'bash', width: 80, height: 24, active: index === 1 };
+  return { index: index as never, ordinal: index, title: 'bash', command: 'bash', width: 80, height: 24, active: index === 1 };
 }
 
 function win(name: string, panes: Pane[], over: Partial<TmuxWindow> = {}): TmuxWindow {
@@ -21,7 +21,7 @@ describe('planWindowRow', () => {
     const plan = planWindowRow({ id: 5, tmuxTarget: 'main:win--ab12.1' }, sessions);
     expect(plan.kind).toBe('single');
     if (plan.kind !== 'single') return;
-    expect(plan.panes).toEqual([{ index: 1, target: 'main:win--ab12.1', menuPaneTarget: 'main:win--ab12.1' }]);
+    expect(plan.panes).toEqual([{ ordinal: 1, target: 'main:win--ab12.1', menuPaneTarget: 'main:win--ab12.1' }]);
     expect(plan.clickTarget).toBe('main:win--ab12.1');
   });
 

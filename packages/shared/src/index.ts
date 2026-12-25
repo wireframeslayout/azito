@@ -20,6 +20,7 @@ export {
   type MuxRef,
   type PaneHandle,
   type PaneOrdinal,
+  type MuxPaneIndex,
   type MuxCapabilities,
   type MuxPane,
   type MuxPaneProcessState,

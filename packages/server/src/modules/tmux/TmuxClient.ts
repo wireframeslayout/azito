@@ -75,8 +75,11 @@ function parseSessionLines(stdout: string): TmuxSession[] {
       });
     }
 
-    session.windows.get(wIdx)!.panes.push({
+    const { panes } = session.windows.get(wIdx)!;
+    panes.push({
       index: parseInt(pIndex, 10),
+      // tmux lists a window's panes in index order.
+      ordinal: panes.length + 1,
       command: pCommand,
       title: parts.slice(15).join('|||'),
       width: parseInt(pWidth, 10),

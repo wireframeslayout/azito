@@ -439,7 +439,7 @@ function WindowRow({ w, sessionData, isActive, expandedWindows, onToggle, onUnzo
     const subtitle = renderSubtitle?.(w) ?? paneLabel;
     return (
       <div
-        key={`${w.id}-${sw.index}-${pane.index}`}
+        key={`${w.id}-${sw.index}-${pane.ordinal}`}
         onClick={() => onPaneClick(w.serverName, target, w)}
         onContextMenu={onContextMenu ? (e) => onContextMenu(e, w, ctxExtra) : undefined}
         {...(onLongPress ? bindLongPress((x, y) => onLongPress(x, y, w, ctxExtra)) : {})}
@@ -555,7 +555,7 @@ function WindowRow({ w, sessionData, isActive, expandedWindows, onToggle, onUnzo
       </div>
 
       {isExpanded && sw.panes.map((pane, i) => {
-        const planned = panes.find((p) => p.index === pane.index)!;
+        const planned = panes.find((p) => p.ordinal === pane.ordinal)!;
         const target = planned.target;
         const active = isActive?.(w.serverName, target, 'pane', w.id) ?? false;
         const focused = !active && isFocusedPane(w.serverName, target);
@@ -563,7 +563,7 @@ function WindowRow({ w, sessionData, isActive, expandedWindows, onToggle, onUnzo
         const paneCtxExtra: ContextMenuExtra = { online: true, stale: plan.stale, windowName: sw.name, paneTarget: planned.menuPaneTarget, paneTitle: paneLabel, paneOrdinal: i + 1, paneHandle: pane.handle };
         return (
           <div
-            key={`${w.id}-${sw.index}-${pane.index}`}
+            key={`${w.id}-${sw.index}-${pane.ordinal}`}
             onClick={() => onPaneClick(w.serverName, target, w, i + 1)}
             onContextMenu={onContextMenu ? (e) => onContextMenu(e, w, paneCtxExtra) : undefined}
             {...(onLongPress ? bindLongPress((x, y) => onLongPress(x, y, w, paneCtxExtra)) : {})}

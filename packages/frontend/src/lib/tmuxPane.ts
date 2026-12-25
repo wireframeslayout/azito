@@ -58,8 +58,8 @@ export function resolveActivePane(
     if (dotIdx >= 0) {
       const suffix = rest.slice(dotIdx + 1);
       if (/^\d+$/.test(suffix)) {
-        const pIdx = parseInt(suffix, 10);
-        const targeted = win.panes.find((p) => p.index === pIdx);
+        // A target string carries tmux's own number.
+        const targeted = win.panes.find((p) => String(p.index) === suffix);
         if (targeted) return targeted;
       }
     }
@@ -87,7 +87,7 @@ function checkWindowExistsByRef(sessions: Session[], ref: TerminalRef): WindowEx
   const win = findWindowByRef(sessions, ref);
   if (!win) return { found: false, paneFound: false };
   // A window without panes (misao) is not a missing pane: the terminal socket answers it with its own close code (4412).
-  const paneFound = win.panes.length === 0 || win.panes.some(p => p.index === ref.pane);
+  const paneFound = win.panes.length === 0 || win.panes.some(p => p.ordinal === ref.pane);
   return { found: true, paneFound };
 }
 
@@ -102,8 +102,7 @@ function checkWindowExistsByTarget(sessions: Session[], target: string): WindowE
     if (dotIdx >= 0) {
       const suffix = rest.slice(dotIdx + 1);
       if (/^\d+$/.test(suffix)) {
-        const pIdx = parseInt(suffix, 10);
-        if (!match.window.panes.some(p => p.index === pIdx)) {
+        if (!match.window.panes.some(p => String(p.index) === suffix)) {
           return { found: true, paneFound: false };
         }
       }
@@ -125,7 +124,7 @@ export function checkWindowExists(
 /** Handle of the pane `ref` points at, or undefined when the sessions do not list it (or the driver reports no handles). */
 export function findPaneHandle(sessions: Session[] | undefined, ref: TerminalRef): string | undefined {
   if (!sessions) return undefined;
-  return findWindowByRef(sessions, ref)?.panes.find((p) => p.index === ref.pane)?.handle;
+  return findWindowByRef(sessions, ref)?.panes.find((p) => p.ordinal === ref.pane)?.handle;
 }
 
 export function resolveActivePaneByRef(
@@ -135,6 +134,6 @@ export function resolveActivePaneByRef(
   const win = findWindowByRef(sessions, ref);
   if (!win) return null;
   return win.panes.find(p => p.active)
-    ?? win.panes.find(p => p.index === ref.pane)
+    ?? win.panes.find(p => p.ordinal === ref.pane)
     ?? win.panes[0] ?? null;
 }

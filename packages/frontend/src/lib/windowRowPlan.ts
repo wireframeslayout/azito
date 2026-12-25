@@ -5,8 +5,8 @@ import { findSessionWindow } from './windowMatch';
 type PlannableWindow = Pick<Window, 'id' | 'tmuxTarget' | 'label' | 'muxRef' | 'sleeping'>;
 
 export interface PlannedPane {
-  index: number;
-  /** Target handed to the row's click / active / focus checks: the DB target with this pane's number. */
+  ordinal: number;
+  /** The row's identity for click / active / focus checks: the DB target with this pane's ordinal (see `isTerminalTabActive`). */
   target: string;
   /** The tmux pane target a context-menu action (rename pane, ...) addresses. */
   menuPaneTarget: string;
@@ -48,8 +48,8 @@ export function planWindowRow(w: PlannableWindow, sessions: Session[]): WindowRo
   const baseTarget = stripPaneSuffix(w.tmuxTarget);
   const windowSpec = session.windows.filter((other) => other.name === sw.name).length === 1 ? sw.name : String(sw.index);
   const panes = sw.panes.map((pane) => ({
-    index: pane.index,
-    target: `${baseTarget}.${pane.index}`,
+    ordinal: pane.ordinal,
+    target: `${baseTarget}.${pane.ordinal}`,
     menuPaneTarget: `${session.name}:${windowSpec}.${pane.index}`,
   }));
   const kind = panes.length === 0 ? 'empty' : panes.length === 1 ? 'single' : 'multi';

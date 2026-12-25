@@ -39,6 +39,7 @@ function workspacesToTmuxSessions(workspaces: MuxWorkspace[]): LiveSession[] {
       active: win.active,
       panes: win.panes.map(p => ({
         index: p.index,
+        ordinal: p.ordinal,
         command: p.command,
         commandKnown: p.commandKnown,
         title: p.title,

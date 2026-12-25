@@ -1,4 +1,4 @@
-import type { MuxDriverKind, MuxPaneProcessState, MuxRef, MuxRuntime } from '@azito/shared';
+import type { MuxDriverKind, MuxPaneProcessState, MuxRef, MuxRuntime , MuxPaneIndex } from '@azito/shared';
 import type { PhaseConfigEntryLike } from '../../lib/taskPhases';
 import type { HostProfile } from '../../lib/hostProfile';
 
@@ -177,7 +177,7 @@ export interface Server {
   /** ISO timestamp of the isolation doctor's last passing verification, or null. Used together with `isolationIntent` for the same UI hint. */
   isolationVerifiedAt?: string | null;
 }
-export interface Pane { index: number; /** Stable pane handle; unlike `index` it does not shift when a sibling pane is deleted. */ handle?: string; title: string; command: string; width: number; height: number; active: boolean; /** Reported by the misao driver only; absent for tmux panes. */ processState?: MuxPaneProcessState; }
+export interface Pane { /** tmux's number, for target strings only. */ index: MuxPaneIndex; /** 1-based position: what `TerminalRef.pane` and `:ordinal` mean. */ ordinal: number; /** Stable pane handle; unlike `index` it does not shift when a sibling pane is deleted. */ handle?: string; title: string; command: string; width: number; height: number; active: boolean; /** Reported by the misao driver only; absent for tmux panes. */ processState?: MuxPaneProcessState; }
 export interface TmuxWindow { index: number; name: string; panes: Pane[]; activity?: number; ref: string; windowId: number | null; }
 /** `kind`: the mux the session lives in (a tmux and a misao session can share a name). See lib/sessionKind.ts. */
 /** `stale`: kept from an earlier listing because its mux could not be listed now (see keepUnavailableKinds). */

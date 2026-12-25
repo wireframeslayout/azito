@@ -28,8 +28,8 @@ describe('resolveActivePane', () => {
           ref: '{"kind":"tmux","workspace":"main","window":"editor"}',
           windowId: null,
           panes: [
-            { index: 0, title: 'vim', command: 'vim', width: 80, height: 24, active: false },
-            { index: 1, title: 'implementing-default', command: 'claude', width: 80, height: 24, active: true },
+            { index: 0 as never, ordinal: 1, title: 'vim', command: 'vim', width: 80, height: 24, active: false },
+            { index: 1 as never, ordinal: 2, title: 'implementing-default', command: 'claude', width: 80, height: 24, active: true },
           ],
         },
         {
@@ -38,7 +38,7 @@ describe('resolveActivePane', () => {
           ref: '{"kind":"tmux","workspace":"main","window":"shell"}',
           windowId: null,
           panes: [
-            { index: 0, title: 'bash', command: 'bash', width: 80, height: 24, active: true },
+            { index: 0 as never, ordinal: 1, title: 'bash', command: 'bash', width: 80, height: 24, active: true },
           ],
         },
       ],
@@ -81,8 +81,8 @@ describe('resolveActivePane', () => {
         ref: '{"kind":"tmux","workspace":"s","window":"w"}',
         windowId: null,
         panes: [
-          { index: 0, title: 'a', command: 'a', width: 80, height: 24, active: false },
-          { index: 1, title: 'b', command: 'b', width: 80, height: 24, active: false },
+          { index: 0 as never, ordinal: 1, title: 'a', command: 'a', width: 80, height: 24, active: false },
+          { index: 1 as never, ordinal: 2, title: 'b', command: 'b', width: 80, height: 24, active: false },
         ],
       }],
     }];
@@ -99,7 +99,7 @@ describe('resolveActivePane', () => {
         ref: '{"kind":"tmux","workspace":"s","window":"foo.1"}',
         windowId: null,
         panes: [
-          { index: 0, title: 'dotted', command: 'bash', width: 80, height: 24, active: true },
+          { index: 0 as never, ordinal: 1, title: 'dotted', command: 'bash', width: 80, height: 24, active: true },
         ],
       }],
     }];
@@ -120,8 +120,8 @@ describe('resolveActivePane', () => {
         ref: '{"kind":"tmux","workspace":"s","window":"foo.1"}',
         windowId: null,
         panes: [
-          { index: 0, title: 'first', command: 'bash', width: 80, height: 24, active: false },
-          { index: 1, title: 'second', command: 'bash', width: 80, height: 24, active: false },
+          { index: 0 as never, ordinal: 1, title: 'first', command: 'bash', width: 80, height: 24, active: false },
+          { index: 1 as never, ordinal: 2, title: 'second', command: 'bash', width: 80, height: 24, active: false },
         ],
       }],
     }];
@@ -138,7 +138,7 @@ describe('resolveActivePane', () => {
         ref: '{"kind":"tmux","workspace":"s","window":"w"}',
         windowId: null,
         panes: [
-          { index: 0, title: 'first', command: 'bash', width: 80, height: 24, active: false },
+          { index: 0 as never, ordinal: 1, title: 'first', command: 'bash', width: 80, height: 24, active: false },
         ],
       }],
     }];
@@ -157,8 +157,8 @@ describe('checkWindowExists', () => {
         ref: '{"kind":"tmux","workspace":"azito","window":"main"}',
         windowId: 42,
         panes: [
-          { index: 0, title: 'bash', command: 'bash', width: 80, height: 24, active: true },
-          { index: 1, title: 'vim', command: 'vim', width: 80, height: 24, active: false },
+          { index: 0 as never, ordinal: 1, title: 'bash', command: 'bash', width: 80, height: 24, active: true },
+          { index: 1 as never, ordinal: 2, title: 'vim', command: 'vim', width: 80, height: 24, active: false },
         ],
       },
       {
@@ -167,7 +167,7 @@ describe('checkWindowExists', () => {
         ref: '{"kind":"tmux","workspace":"azito","window":"editor"}',
         windowId: null,
         panes: [
-          { index: 0, title: 'code', command: 'code', width: 80, height: 24, active: true },
+          { index: 0 as never, ordinal: 1, title: 'code', command: 'code', width: 80, height: 24, active: true },
         ],
       },
     ],
@@ -175,7 +175,7 @@ describe('checkWindowExists', () => {
 
   describe('windowId ref', () => {
     it('finds window and pane by windowId', () => {
-      const ref: TerminalRef = { kind: 'windowId', serverName: 'srv', windowId: 42, pane: 0 };
+      const ref: TerminalRef = { kind: 'windowId', serverName: 'srv', windowId: 42, pane: 1 };
       expect(checkWindowExists(sessions, ref, '')).toEqual({ found: true, paneFound: true });
     });
 
@@ -201,7 +201,7 @@ describe('checkWindowExists', () => {
 
   describe('ref (mux)', () => {
     it('finds window by ref string', () => {
-      const ref: TerminalRef = { kind: 'ref', serverName: 'srv', ref: '{"kind":"tmux","workspace":"azito","window":"main"}', pane: 0 };
+      const ref: TerminalRef = { kind: 'ref', serverName: 'srv', ref: '{"kind":"tmux","workspace":"azito","window":"main"}', pane: 1 };
       expect(checkWindowExists(sessions, ref, '')).toEqual({ found: true, paneFound: true });
     });
 
@@ -239,19 +239,19 @@ describe('resolveActivePaneByRef', () => {
       ref: '{"kind":"tmux","workspace":"azito","window":"main"}',
       windowId: 42,
       panes: [
-        { index: 0, title: 'bash', command: 'bash', width: 80, height: 24, active: false },
-        { index: 1, title: 'vim', command: 'vim', width: 80, height: 24, active: true },
+        { index: 0 as never, ordinal: 1, title: 'bash', command: 'bash', width: 80, height: 24, active: false },
+        { index: 1 as never, ordinal: 2, title: 'vim', command: 'vim', width: 80, height: 24, active: true },
       ],
     }],
   }];
 
   it('returns the active pane via windowId ref', () => {
-    const ref: TerminalRef = { kind: 'windowId', serverName: 'srv', windowId: 42, pane: 0 };
+    const ref: TerminalRef = { kind: 'windowId', serverName: 'srv', windowId: 42, pane: 1 };
     expect(resolveActivePaneByRef(sessions, ref)).toEqual(sessions[0].windows[0].panes[1]);
   });
 
   it('returns the active pane via mux ref', () => {
-    const ref: TerminalRef = { kind: 'ref', serverName: 'srv', ref: '{"kind":"tmux","workspace":"azito","window":"main"}', pane: 0 };
+    const ref: TerminalRef = { kind: 'ref', serverName: 'srv', ref: '{"kind":"tmux","workspace":"azito","window":"main"}', pane: 1 };
     expect(resolveActivePaneByRef(sessions, ref)).toEqual(sessions[0].windows[0].panes[1]);
   });
 
@@ -264,12 +264,12 @@ describe('resolveActivePaneByRef', () => {
         ref: '{"kind":"tmux","workspace":"azito","window":"main"}',
         windowId: 42,
         panes: [
-          { index: 0, title: 'bash', command: 'bash', width: 80, height: 24, active: false },
-          { index: 1, title: 'vim', command: 'vim', width: 80, height: 24, active: false },
+          { index: 0 as never, ordinal: 1, title: 'bash', command: 'bash', width: 80, height: 24, active: false },
+          { index: 1 as never, ordinal: 2, title: 'vim', command: 'vim', width: 80, height: 24, active: false },
         ],
       }],
     }];
-    const ref: TerminalRef = { kind: 'windowId', serverName: 'srv', windowId: 42, pane: 1 };
+    const ref: TerminalRef = { kind: 'windowId', serverName: 'srv', windowId: 42, pane: 2 };
     expect(resolveActivePaneByRef(noActive, ref)).toEqual(noActive[0].windows[0].panes[1]);
   });
 
