@@ -59,6 +59,8 @@ export class SessionTerminal implements ISessionTerminal {
         windowType: 'agent', workerType: 'claude', workerModel: session.model, agentSessionId: session.harnessSessionId,
         launchCommand: null, workingDirectory: session.cwd, paneLayout: null, sleeping: false,
       });
+      // Named after the chat, as a name a person gave: the title a shell or the CLI puts on the pane does not replace it.
+      this.deps.windowRepo.update(windowId, { labelSource: 'user' });
       this.deps.windowsChanged(server.name);
       // Written down before the CLI is in it: whatever happens next, the window is known to be this conversation's.
       opened(windowId);

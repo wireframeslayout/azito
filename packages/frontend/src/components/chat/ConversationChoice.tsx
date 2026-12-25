@@ -3,17 +3,7 @@ import Modal from '../Modal';
 import { Button } from '../ui';
 import type { useHandoff } from './useHandoff';
 
-/** Above the input while the conversation is in the CLI (the input says it is read-only): the ways to it and back. */
-export default function CliBanner({ handoff }: { handoff: ReturnType<typeof useHandoff> }) {
-  const { t } = useTranslation('chat');
-  return (
-    <div className="chat-actions chat-cli-actions">
-      <Button size="sm" onClick={() => void handoff.openCli()} disabled={handoff.busy}>{t('cli.show')}</Button>
-      <Button size="sm" variant="primary" onClick={() => void handoff.backToChat()} loading={handoff.busy}>{t('cli.back')}</Button>
-    </div>
-  );
-}
-
+/** The CLI is in another conversation: which one does the chat go on with? */
 export function ConversationChoice({ handoff }: { handoff: ReturnType<typeof useHandoff> }) {
   const { t } = useTranslation('chat');
   if (!handoff.choosing) return null;

@@ -8,9 +8,8 @@ vi.mock('react-i18next', async (importOriginal) => {
   const t = (key: string) => key;
   return { ...await importOriginal<typeof import('react-i18next')>(), useTranslation: () => ({ t }) };
 });
-const { confirm, showToast, openTerminal } = vi.hoisted(() => ({ confirm: vi.fn(), showToast: vi.fn(), openTerminal: vi.fn() }));
+const { confirm, openTerminal } = vi.hoisted(() => ({ confirm: vi.fn(), openTerminal: vi.fn() }));
 vi.mock('../../hooks/useConfirm', () => ({ useConfirm: () => confirm }));
-vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast }) }));
 vi.mock('../../hooks/useCrossProjectNavigation', () => ({ useCrossProjectNavigation: () => ({ openTerminal }) }));
 
 let calls: { url: string; body: unknown }[];
@@ -42,7 +41,7 @@ it('says why it cannot, in words with what to do', async () => {
   answers = [json(409, { error: 'x', code: 'busy' })];
   const view = open();
   await act(async () => { await view.result.current.openCli(); });
-  expect(showToast).toHaveBeenCalledWith('errors.busy_cli', { error: true });
+  expect(view.result.current.refusal).toBe('errors.busy_cli');
   expect(openTerminal).not.toHaveBeenCalled();
 });
 

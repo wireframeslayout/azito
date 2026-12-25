@@ -7,7 +7,8 @@ import { deriveContextHistory } from '../transcript/inputHistory';
 import TranscriptLog from '../transcript/TranscriptLog';
 import { useChatCommands } from '../transcript/useChatCommands';
 import { useTranscriptStyle } from '../transcript/transcriptStyle';
-import CliBanner, { ConversationChoice } from './CliBanner';
+import { ConversationChoice } from './ConversationChoice';
+import HandoffRefusal from './HandoffRefusal';
 import SessionActivity from './SessionActivity';
 import SessionHeader from './SessionHeader';
 import SessionSettingsDialog from './SessionSettingsDialog';
@@ -95,6 +96,7 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
         onArchive={() => void archive()}
         onOpenCli={inCli || session.problem ? undefined : () => void handoff.openCli()}
       />
+      <HandoffRefusal handoff={handoff} />
       <TranscriptLog
         ref={logRef}
         entries={entries}
@@ -110,10 +112,15 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
         footer={earlier === null ? <SessionActivity detail={detail} entries={feed.entries} stream={stream} controls={controls} onSettled={refresh} /> : undefined}
         emptyState={earlier === null ? <SessionActivity detail={detail} entries={feed.entries} stream={stream} controls={controls} onSettled={refresh} /> : undefined}
       />
-      {inCli && !session.archivedAt && <CliBanner handoff={handoff} />}
       <ConversationChoice handoff={handoff} />
       <ChatComposer
         readOnlyReason={readOnlyReason}
+        readOnlyActions={inCli && !session.archivedAt && earlier === null ? (
+          <>
+            <Button size="sm" onClick={() => void handoff.openCli()} disabled={handoff.busy}>{t('cli.show')}</Button>
+            <Button size="sm" variant="primary" onClick={() => void handoff.backToChat()} loading={handoff.busy}>{t('cli.back')}</Button>
+          </>
+        ) : undefined}
         draftKey={`session-${session.id}`}
         send={composer.send}
         upload={composer.upload}

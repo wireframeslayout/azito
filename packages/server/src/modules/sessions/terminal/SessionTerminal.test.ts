@@ -21,7 +21,7 @@ function build(platform: 'linux' | 'win32') {
     sendKeysToHandle: vi.fn(async (_s: unknown, _h: unknown, _keys: string[]) => {}),
     closeWindow: vi.fn(async () => ({ code: 0, stdout: '', stderr: '' })),
   };
-  const windowRepo = { add: vi.fn(() => 3), remove: vi.fn() };
+  const windowRepo = { add: vi.fn(() => 3), update: vi.fn(), remove: vi.fn() };
   const terminal = new SessionTerminal({
     windowRepo, muxDriverRegistry: { resolve: () => driver }, serverRepo: { findByName: () => server },
     serverIsolationMutex: new KeyedMutex(), transportFactory: { hostProfileFor: () => ({ platform, arch: 'x64' }) },
@@ -32,10 +32,11 @@ function build(platform: 'linux' | 'win32') {
 
 describe('opening a conversation in a terminal', () => {
   it('types the resume, with the chat\'s settings, into the shell of a POSIX host once the window is written down', async () => {
-    const { terminal, driver } = build('linux');
+    const { terminal, driver, windowRepo } = build('linux');
     const opened = vi.fn(() => expect(driver.sendKeysToHandle).not.toHaveBeenCalled());
     await terminal.open(session, server, true, opened);
     expect(opened).toHaveBeenCalledWith(3);
+    expect(windowRepo.update).toHaveBeenCalledWith(3, { labelSource: 'user' });
     expect(driver.sendKeysToHandle.mock.calls[0][2]).toEqual([
       `cd -- '/work/it' && CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION='false' CLAUDE_CONFIG_DIR='/cfg' claude --resume ${ID} --permission-mode default --model 'opus[1m]' --effort high`,
       'Enter',

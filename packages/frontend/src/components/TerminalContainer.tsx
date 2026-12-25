@@ -1,3 +1,4 @@
+import ChatReturnButton from './chat/ChatReturnButton';
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { IconButton } from './ui/IconButton';
@@ -371,6 +372,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
             // 🕘 隣へ移設済み（Issue #69 S8）— ここでは isMobile を除外する。
             <StyleSwitcher value={style} onChange={setStyle} compact />
           )}
+          {windowId !== null && <ChatReturnButton windowId={windowId} />}
           {!isMobile && windowId !== null && viewModeProp === undefined && (
             <SegmentedToggle
               options={viewModeOptions}

@@ -116,7 +116,8 @@
     "terminal_failed": "The CLI window could not be opened. You can go on in the chat.",
     "owned_by_terminal": "In use in the CLI. Choose “Back to chat” first.",
     "open_elsewhere": "Another claude has this conversation open. End it, then send.",
-    "conversation_taken": "The CLI’s conversation belongs to another chat. Choose “This chat’s”."
+    "conversation_taken": "The CLI’s conversation belongs to another chat. Choose “This chat’s”.",
+    "conversation_owned_by_chat": "This conversation is in use in a chat."
   },
   "firstMessage": "First message",
   "firstMessagePlaceholder": "You can also start without one",
@@ -172,5 +173,6 @@
     "changedMessage": "The CLI has moved to another conversation (/clear, a resume and so on).",
     "takeCli": "The CLI’s",
     "keepChat": "This chat’s"
-  }
+  },
+  "openChat": "Open the chat"
 }

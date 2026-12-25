@@ -116,7 +116,8 @@
     "terminal_failed": "CLI のウィンドウを開けませんでした。チャットでそのまま続けられます。",
     "owned_by_terminal": "CLI で使用中です。「チャットに戻る」を押してから操作してください。",
     "open_elsewhere": "この会話は別の claude が開いています。それを終了してから送ってください。",
-    "conversation_taken": "CLI の会話は別のチャットで使われています。「このチャットの会話」を選んでください。"
+    "conversation_taken": "CLI の会話は別のチャットで使われています。「このチャットの会話」を選んでください。",
+    "conversation_owned_by_chat": "この会話はチャットで使用中です。"
   },
   "firstMessage": "最初の発言",
   "firstMessagePlaceholder": "空のまま始めることもできます",
@@ -172,5 +173,6 @@
     "changedMessage": "CLI では別の会話に切り替わっています（/clear や再開など）。",
     "takeCli": "CLI の会話",
     "keepChat": "このチャットの会話"
-  }
+  },
+  "openChat": "チャットを開く"
 }

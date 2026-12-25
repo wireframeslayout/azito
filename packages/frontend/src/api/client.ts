@@ -1,3 +1,4 @@
+import { wordOwnedByChat } from '../lib/ownedByChat';
 import i18n from 'i18next';
 import { getUiToken, clearUiToken, isTaskToken, isClientToken } from './token';
 import { isOutOfReach } from './readScope';
@@ -53,7 +54,7 @@ export async function api<T = unknown>(
   }
   const body = await res.json();
   throwIfRefused(res.status, body, options?.method);
-  return body;
+  return wordOwnedByChat(body);
 }
 
 /**
@@ -82,7 +83,7 @@ export async function apiWithStatus<T = unknown>(
   }
   const body = (await res.json()) as T;
   throwIfRefused(res.status, body, options?.method);
-  return { status: res.status, body };
+  return { status: res.status, body: wordOwnedByChat(body) };
 }
 
 export async function fetchBlob(path: string): Promise<Blob> {
