@@ -1,5 +1,6 @@
 {
   "sections": {
+    "wiki": "Wiki",
     "appearance": "Appearance",
     "providers": "LLM Providers",
     "storage": "Storage",

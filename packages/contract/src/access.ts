@@ -365,6 +365,7 @@ export const routeAccess = {
   'POST /api/wiki/proposals/:id/apply': operatorAlways,
   'POST /api/wiki/proposals/:id/reject': operatorAlways,
   'GET /api/wiki/history': operatorAlways,
+  'GET /api/wiki/operations/:id/diff': operatorAlways,
   'POST /api/wiki/operations/:id/revert': operatorAlways,
   'GET /api/wiki/settings': operatorAlways,
   'PUT /api/wiki/settings': operatorAlways,

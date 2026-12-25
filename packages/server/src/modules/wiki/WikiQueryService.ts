@@ -1,6 +1,5 @@
 // Every read of the wiki (and its settings). Access is checked here, at the entrance.
 import { annotatedDiff, changedLines } from './lineDiff';
-import { RANKED_BODY_CHARS } from './pageCandidates';
 import { isValidPageId, parsePage, serializePage, versionOf } from './pageFormat';
 import { seenAfterPersonChange } from './pageSeen';
 import { isSentence, piecesOf, rankPartial } from './partialSearch';
@@ -12,28 +11,12 @@ import type { WikiRepositoryState } from './WikiRepositoryState';
 import { assertOperator, GLOBAL_FOLDER, type WikiScopes } from './wikiScope';
 import { buildToc } from './wikiToc';
 import { WikiError, type PageContent, type ProposalStatus, type WikiAccess, type WikiScope, type WikiSettings, type WikiStatus } from './wikiTypes';
-import type { HistoryEntry, PageSummary, PageView, ProposalDetail, ProposalView, SearchHit } from './wikiViews';
+import type { HistoryEntry, PageSummary, PageView, ProposalDetail, ProposalView, RevertPreview, SearchHit } from './wikiViews';
 
 export const SEARCH_DEFAULT_LIMIT = 20;
-const SNIPPET_LENGTH = 160;
 const MAX_TERMS = 10;
 /** A query is split at spaces and at Japanese punctuation. */
 const TERM_SEPARATORS = /[\s、。「」『』【】・]+/;
-
-/** Around the term in the line that holds the most of them, else the start of the body. */
-function snippetOf(body: string, terms: string[]): string {
-  const lines = body.split('\n').filter((l) => l.trim() !== '');
-  const held = lines.map((line) => {
-    const normalized = normalizeText(line);
-    return terms.filter((term) => normalized.includes(term)).length;
-  });
-  const chars = [...(lines[Math.max(0, held.indexOf(Math.max(...held, 1)))] ?? '')];
-  const normalized = normalizeText(chars.join(''));
-  const at = Math.max(0, ...terms.map((term) => normalized.indexOf(term)).filter((i) => i >= 0).slice(0, 1));
-  // Normalizing can change the length a little: the window starts well before the match.
-  const start = Math.max(0, Math.min(at - SNIPPET_LENGTH / 4, chars.length - SNIPPET_LENGTH));
-  return chars.slice(start, start + SNIPPET_LENGTH).join('');
-}
 
 /** Locked global rules first, then the project, then the global wiki. */
 function priorityOf(page: { folder: string; locked: boolean }): number {
@@ -88,7 +71,8 @@ export class WikiQueryService {
   }
 
   private snippet(page: IndexedPage, terms: string[]): string {
-    return snippetOf(this.index.bodyStart(page.rowid, RANKED_BODY_CHARS), terms);
+    // Longer terms tell more about where to look.
+    return this.index.snippet(page.rowid, [...terms].sort((a, b) => b.length - a.length));
   }
 
   async readPage(access: WikiAccess, scope: WikiScope, pageId: string): Promise<PageView> {
@@ -148,6 +132,21 @@ export class WikiQueryService {
     return { diff: annotatedDiff(baseContent ?? '', content), requiresUnseenConfirmation: false, unseenChanges: [] };
   }
 
+  /** What taking this change back would remove and bring back, before anyone does it. */
+  async revertPreview(access: WikiAccess, operationId: number): Promise<RevertPreview> {
+    assertOperator(access);
+    await this.state.assertAvailable();
+    const op = this.store.findOperation(operationId);
+    if (!op || op.kind !== 'apply' || op.status !== 'done' || !this.scopes.scopeOf(op.folder)) {
+      throw new WikiError(404, 'operation_not_found', 'There is no applied change with this number');
+    }
+    const current = this.state.readPage(op.folder, op.pageId);
+    const revertible = !op.revertedAt && current !== null && op.afterContent !== null && versionOf(current) === versionOf(parsePage(op.afterContent));
+    // The hub's mark and the review date are not what a person decides about.
+    const content = (text: string | null): string => (text === null ? '' : serializePage({ ...parsePage(text), autoUpdated: false, reviewedOn: null }));
+    return { revertible, diff: annotatedDiff(content(op.afterContent), content(op.beforeContent)) };
+  }
+
   async history(access: WikiAccess, query: { projectId?: number | undefined; pageId?: string | undefined }): Promise<HistoryEntry[]> {
     assertOperator(access);
     const folders = this.scopes.visibleFolders(access, query.projectId);
@@ -156,6 +155,7 @@ export class WikiQueryService {
       operationId: op.id,
       scope: this.scopes.scopeOf(op.folder)!,
       pageId: op.pageId,
+      title: parsePage(op.afterContent ?? op.beforeContent!).title,
       kind: op.kind,
       status: op.status === 'conflict' ? 'conflict' as const : 'done' as const,
       auto: op.auto,
@@ -179,6 +179,7 @@ export class WikiQueryService {
 
   updateSettings(access: WikiAccess, settings: WikiSettings): void {
     assertOperator(access);
+    this.state.assertNotClosed();
     this.store.updateSettings(settings);
   }
 
