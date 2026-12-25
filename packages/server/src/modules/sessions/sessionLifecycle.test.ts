@@ -92,6 +92,7 @@ describe('a runner killed right after it started claude', () => {
 describe('a start of the hub', () => {
   it('counts what is already running before it lets anything new start', async () => {
     await send(`hold:${file('release')}`);
+    await until(() => turns()[0].state === 'running', 'the work');
     hub.close();
     hub = await startHarness(fixture, { maxRunners: 1, recover: false });
     const other = await newConversation(hub.sessions, fixture);
@@ -167,6 +168,8 @@ describe('how many run at once', () => {
     const other = await newConversation(hub.sessions, fixture);
     const results = await Promise.allSettled([send(`hold:${file('release')}`), send(`hold:${file('release')}`, other)]);
     expect(results.filter((r) => r.status === 'rejected').map((r) => (r as PromiseRejectedResult).reason.code)).toEqual(['too_many_conversations']);
+    // `send` returns once the message is in the pipe, which can be before claude has written that it started.
+    await until(() => starts().length === 1, 'claude to start');
     expect(liveClaudes(fixture)).toHaveLength(1);
     touch('release');
   });
