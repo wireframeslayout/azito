@@ -1,0 +1,105 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`provider, agent catalog and agent signal routes > answer as recorded 1`] = `
+[
+  "GET /api/providers  -> 200 application/json; charset=utf-8
+[]",
+  "POST /api/providers {"id":"a","name":"A","type":"openai","api_key":"sk-abcdefghijkl"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/providers {"id":"b","name":"B","type":"anthropic","api_key":"short","base_url":"https://api.anthropic.com/v1"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/providers {"id":"c","name":"C","type":"openai","base_url":"https://elsewhere.example/v1"} -> 400 application/json; charset=utf-8
+{"error":"base_url is fixed for provider type \\"openai\\""}",
+  "POST /api/providers {"id":"a","name":"A","type":"openai"} -> 409 application/json; charset=utf-8
+{"error":"Provider already exists"}",
+  "POST /api/providers {"id":"d","name":"boom","type":"openai"} -> 500 application/json; charset=utf-8
+{"error":"UNIQUE constraint failed"}",
+  "POST /api/providers {"id":"e","extra":1} -> 400 application/json; charset=utf-8
+{"error":"id, name, type required"}",
+  "PUT /api/providers/a {"name":"A2"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "PUT /api/providers/a {"base_url":"https://other.example/v1"} -> 400 application/json; charset=utf-8
+{"error":"base_url is fixed for provider type \\"openai\\""}",
+  "PUT /api/providers/b {"base_url":""} -> 400 application/json; charset=utf-8
+{"error":"api_key must be re-entered when base_url changes"}",
+  "PUT /api/providers/none {} -> 404 application/json; charset=utf-8
+{"error":"Provider not found"}",
+  "GET /api/providers  -> 200 application/json; charset=utf-8
+[{"id":"a","name":"A2","type":"openai","apiKey":"sk-a...ijkl","baseUrl":null,"createdAt":"<time>"},{"id":"b","name":"B","type":"anthropic","apiKey":"****","baseUrl":"https://api.anthropic.com/v1","createdAt":"<time>"}]",
+  "POST /api/providers/a/test  -> 200 application/json; charset=utf-8
+{"valid":true,"response":"ok"}",
+  "POST /api/providers/b/test  -> 200 application/json; charset=utf-8
+{"valid":false,"error":"no"}",
+  "POST /api/providers/none/test  -> 404 application/json; charset=utf-8
+{"error":"Provider not found"}",
+  "DELETE /api/providers/b  -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "DELETE /api/providers/none  -> 404 application/json; charset=utf-8
+{"error":"Provider not found"}",
+  "GET /api/providers/models/openai  -> 200 application/json; charset=utf-8
+[{"id":"o3","label":"o3 — 200K ctx"},{"id":"o4-mini","label":"o4-mini — 200K ctx"},{"id":"gpt-4.1","label":"GPT-4.1 — 1M ctx"},{"id":"gpt-4.1-mini","label":"GPT-4.1 Mini — 1M ctx"},{"id":"gpt-4.1-nano","label":"GPT-4.1 Nano — 1M ctx"},{"id":"gpt-4o","label":"GPT-4o — 128K ctx"},{"id":"gpt-4o-mini","label":"GPT-4o Mini — 128K ctx"},{"id":"o3-mini","label":"o3-mini — 200K ctx"}]",
+  "GET /api/providers/models/none  -> 200 application/json; charset=utf-8
+[]",
+  "GET /api/agents  -> 200 application/json; charset=utf-8
+[{"type":"claude","label":"Claude Code","kind":"cli","launchable":true,"contexts":["worker","subagent"],"headlessCommand":"claude -p","models":[{"id":"opus","label":"Opus (latest)"},{"id":"sonnet","label":"Sonnet (latest)"},{"id":"haiku","label":"Haiku (latest)"},{"id":"fable","label":"Fable (latest)"},{"id":"claude-opus-5-5","label":"Opus 5.5"},{"id":"claude-opus-5-5[1m]","label":"Opus 5.5 — 1M ctx"},{"id":"claude-fable-5-2","label":"Fable 5.2 — 1M ctx"},{"id":"claude-fable-5-1","label":"Fable 5.1"},{"id":"claude-fable-5-1[1m]","label":"Fable 5.1 — 1M ctx"},{"id":"claude-sonnet-5-5","label":"Sonnet 5.5"},{"id":"claude-sonnet-5-5[1m]","label":"Sonnet 5.5 — 1M ctx"},{"id":"claude-haiku-5-5","label":"Haiku 5.5 — 1M ctx"},{"id":"claude-opus-5","label":"Opus 5 — 200K ctx"},{"id":"claude-opus-5[1m]","label":"Opus 5 — 1M ctx"},{"id":"claude-fable-5","label":"Fable 5 — 1M ctx"},{"id":"claude-opus-4-8","label":"Opus 4.8 — 1M ctx"},{"id":"claude-sonnet-5","label":"Sonnet 5 — 1M ctx"},{"id":"claude-opus-4-7","label":"Opus 4.7 — 1M ctx"},{"id":"claude-opus-4-6","label":"Opus 4.6 — 200K ctx"},{"id":"claude-opus-4-6[1m]","label":"Opus 4.6 — 1M ctx"},{"id":"claude-sonnet-4-6","label":"Sonnet 4.6 — 200K ctx"},{"id":"claude-sonnet-4-6[1m]","label":"Sonnet 4.6 — 1M ctx"},{"id":"claude-sonnet-4-5-20250514","label":"Sonnet 4.5 — 200K ctx"},{"id":"claude-haiku-4-5-20251001","label":"Haiku 4.5 — 200K ctx"}],"launchCommand":"claude --dangerously-skip-permissions"},{"type":"codex","label":"Codex","kind":"cli","launchable":true,"contexts":["worker","subagent"],"headlessCommand":"codex exec","models":[{"id":"gpt-6.1-sol","label":"GPT-6.1 Sol"},{"id":"gpt-6.1-terra","label":"GPT-6.1 Terra"},{"id":"gpt-6-astra","label":"GPT-6 Astra"},{"id":"gpt-6-sol","label":"GPT-6 Sol"},{"id":"gpt-6-luna","label":"GPT-6 Luna"},{"id":"gpt-5.6-sol","label":"GPT-5.6 Sol"},{"id":"gpt-5.6-terra","label":"GPT-5.6 Terra"},{"id":"gpt-5.6-luna","label":"GPT-5.6 Luna"},{"id":"gpt-5.5","label":"GPT-5.5"}],"launchCommand":"codex --dangerously-bypass-approvals-and-sandbox -c check_for_update_on_startup=false"},{"type":"generic","label":"Generic","kind":"cli","launchable":false,"contexts":["worker"],"headlessCommand":null,"models":[],"launchCommand":null}]",
+  "GET /api/agents?context=subagent  -> 200 application/json; charset=utf-8
+[{"type":"claude","label":"Claude Code","kind":"cli","launchable":true,"contexts":["worker","subagent"],"headlessCommand":"claude -p","models":[{"id":"opus","label":"Opus (latest)"},{"id":"sonnet","label":"Sonnet (latest)"},{"id":"haiku","label":"Haiku (latest)"},{"id":"fable","label":"Fable (latest)"},{"id":"claude-opus-5-5","label":"Opus 5.5"},{"id":"claude-opus-5-5[1m]","label":"Opus 5.5 — 1M ctx"},{"id":"claude-fable-5-2","label":"Fable 5.2 — 1M ctx"},{"id":"claude-fable-5-1","label":"Fable 5.1"},{"id":"claude-fable-5-1[1m]","label":"Fable 5.1 — 1M ctx"},{"id":"claude-sonnet-5-5","label":"Sonnet 5.5"},{"id":"claude-sonnet-5-5[1m]","label":"Sonnet 5.5 — 1M ctx"},{"id":"claude-haiku-5-5","label":"Haiku 5.5 — 1M ctx"},{"id":"claude-opus-5","label":"Opus 5 — 200K ctx"},{"id":"claude-opus-5[1m]","label":"Opus 5 — 1M ctx"},{"id":"claude-fable-5","label":"Fable 5 — 1M ctx"},{"id":"claude-opus-4-8","label":"Opus 4.8 — 1M ctx"},{"id":"claude-sonnet-5","label":"Sonnet 5 — 1M ctx"},{"id":"claude-opus-4-7","label":"Opus 4.7 — 1M ctx"},{"id":"claude-opus-4-6","label":"Opus 4.6 — 200K ctx"},{"id":"claude-opus-4-6[1m]","label":"Opus 4.6 — 1M ctx"},{"id":"claude-sonnet-4-6","label":"Sonnet 4.6 — 200K ctx"},{"id":"claude-sonnet-4-6[1m]","label":"Sonnet 4.6 — 1M ctx"},{"id":"claude-sonnet-4-5-20250514","label":"Sonnet 4.5 — 200K ctx"},{"id":"claude-haiku-4-5-20251001","label":"Haiku 4.5 — 200K ctx"}],"launchCommand":"claude --dangerously-skip-permissions"},{"type":"codex","label":"Codex","kind":"cli","launchable":true,"contexts":["worker","subagent"],"headlessCommand":"codex exec","models":[{"id":"gpt-6.1-sol","label":"GPT-6.1 Sol"},{"id":"gpt-6.1-terra","label":"GPT-6.1 Terra"},{"id":"gpt-6-astra","label":"GPT-6 Astra"},{"id":"gpt-6-sol","label":"GPT-6 Sol"},{"id":"gpt-6-luna","label":"GPT-6 Luna"},{"id":"gpt-5.6-sol","label":"GPT-5.6 Sol"},{"id":"gpt-5.6-terra","label":"GPT-5.6 Terra"},{"id":"gpt-5.6-luna","label":"GPT-5.6 Luna"},{"id":"gpt-5.5","label":"GPT-5.5"}],"launchCommand":"codex --dangerously-bypass-approvals-and-sandbox -c check_for_update_on_startup=false"}]",
+  "GET /api/agents?context=worker  -> 200 application/json; charset=utf-8
+[{"type":"claude","label":"Claude Code","kind":"cli","launchable":true,"contexts":["worker","subagent"],"headlessCommand":"claude -p","models":[{"id":"opus","label":"Opus (latest)"},{"id":"sonnet","label":"Sonnet (latest)"},{"id":"haiku","label":"Haiku (latest)"},{"id":"fable","label":"Fable (latest)"},{"id":"claude-opus-5-5","label":"Opus 5.5"},{"id":"claude-opus-5-5[1m]","label":"Opus 5.5 — 1M ctx"},{"id":"claude-fable-5-2","label":"Fable 5.2 — 1M ctx"},{"id":"claude-fable-5-1","label":"Fable 5.1"},{"id":"claude-fable-5-1[1m]","label":"Fable 5.1 — 1M ctx"},{"id":"claude-sonnet-5-5","label":"Sonnet 5.5"},{"id":"claude-sonnet-5-5[1m]","label":"Sonnet 5.5 — 1M ctx"},{"id":"claude-haiku-5-5","label":"Haiku 5.5 — 1M ctx"},{"id":"claude-opus-5","label":"Opus 5 — 200K ctx"},{"id":"claude-opus-5[1m]","label":"Opus 5 — 1M ctx"},{"id":"claude-fable-5","label":"Fable 5 — 1M ctx"},{"id":"claude-opus-4-8","label":"Opus 4.8 — 1M ctx"},{"id":"claude-sonnet-5","label":"Sonnet 5 — 1M ctx"},{"id":"claude-opus-4-7","label":"Opus 4.7 — 1M ctx"},{"id":"claude-opus-4-6","label":"Opus 4.6 — 200K ctx"},{"id":"claude-opus-4-6[1m]","label":"Opus 4.6 — 1M ctx"},{"id":"claude-sonnet-4-6","label":"Sonnet 4.6 — 200K ctx"},{"id":"claude-sonnet-4-6[1m]","label":"Sonnet 4.6 — 1M ctx"},{"id":"claude-sonnet-4-5-20250514","label":"Sonnet 4.5 — 200K ctx"},{"id":"claude-haiku-4-5-20251001","label":"Haiku 4.5 — 200K ctx"}],"launchCommand":"claude --dangerously-skip-permissions"},{"type":"codex","label":"Codex","kind":"cli","launchable":true,"contexts":["worker","subagent"],"headlessCommand":"codex exec","models":[{"id":"gpt-6.1-sol","label":"GPT-6.1 Sol"},{"id":"gpt-6.1-terra","label":"GPT-6.1 Terra"},{"id":"gpt-6-astra","label":"GPT-6 Astra"},{"id":"gpt-6-sol","label":"GPT-6 Sol"},{"id":"gpt-6-luna","label":"GPT-6 Luna"},{"id":"gpt-5.6-sol","label":"GPT-5.6 Sol"},{"id":"gpt-5.6-terra","label":"GPT-5.6 Terra"},{"id":"gpt-5.6-luna","label":"GPT-5.6 Luna"},{"id":"gpt-5.5","label":"GPT-5.5"}],"launchCommand":"codex --dangerously-bypass-approvals-and-sandbox -c check_for_update_on_startup=false"},{"type":"generic","label":"Generic","kind":"cli","launchable":false,"contexts":["worker"],"headlessCommand":null,"models":[],"launchCommand":null}]",
+  "GET /api/agents?context=zz  -> 200 application/json; charset=utf-8
+[{"type":"claude","label":"Claude Code","kind":"cli","launchable":true,"contexts":["worker","subagent"],"headlessCommand":"claude -p","models":[{"id":"opus","label":"Opus (latest)"},{"id":"sonnet","label":"Sonnet (latest)"},{"id":"haiku","label":"Haiku (latest)"},{"id":"fable","label":"Fable (latest)"},{"id":"claude-opus-5-5","label":"Opus 5.5"},{"id":"claude-opus-5-5[1m]","label":"Opus 5.5 — 1M ctx"},{"id":"claude-fable-5-2","label":"Fable 5.2 — 1M ctx"},{"id":"claude-fable-5-1","label":"Fable 5.1"},{"id":"claude-fable-5-1[1m]","label":"Fable 5.1 — 1M ctx"},{"id":"claude-sonnet-5-5","label":"Sonnet 5.5"},{"id":"claude-sonnet-5-5[1m]","label":"Sonnet 5.5 — 1M ctx"},{"id":"claude-haiku-5-5","label":"Haiku 5.5 — 1M ctx"},{"id":"claude-opus-5","label":"Opus 5 — 200K ctx"},{"id":"claude-opus-5[1m]","label":"Opus 5 — 1M ctx"},{"id":"claude-fable-5","label":"Fable 5 — 1M ctx"},{"id":"claude-opus-4-8","label":"Opus 4.8 — 1M ctx"},{"id":"claude-sonnet-5","label":"Sonnet 5 — 1M ctx"},{"id":"claude-opus-4-7","label":"Opus 4.7 — 1M ctx"},{"id":"claude-opus-4-6","label":"Opus 4.6 — 200K ctx"},{"id":"claude-opus-4-6[1m]","label":"Opus 4.6 — 1M ctx"},{"id":"claude-sonnet-4-6","label":"Sonnet 4.6 — 200K ctx"},{"id":"claude-sonnet-4-6[1m]","label":"Sonnet 4.6 — 1M ctx"},{"id":"claude-sonnet-4-5-20250514","label":"Sonnet 4.5 — 200K ctx"},{"id":"claude-haiku-4-5-20251001","label":"Haiku 4.5 — 200K ctx"}],"launchCommand":"claude --dangerously-skip-permissions"},{"type":"codex","label":"Codex","kind":"cli","launchable":true,"contexts":["worker","subagent"],"headlessCommand":"codex exec","models":[{"id":"gpt-6.1-sol","label":"GPT-6.1 Sol"},{"id":"gpt-6.1-terra","label":"GPT-6.1 Terra"},{"id":"gpt-6-astra","label":"GPT-6 Astra"},{"id":"gpt-6-sol","label":"GPT-6 Sol"},{"id":"gpt-6-luna","label":"GPT-6 Luna"},{"id":"gpt-5.6-sol","label":"GPT-5.6 Sol"},{"id":"gpt-5.6-terra","label":"GPT-5.6 Terra"},{"id":"gpt-5.6-luna","label":"GPT-5.6 Luna"},{"id":"gpt-5.5","label":"GPT-5.5"}],"launchCommand":"codex --dangerously-bypass-approvals-and-sandbox -c check_for_update_on_startup=false"},{"type":"generic","label":"Generic","kind":"cli","launchable":false,"contexts":["worker"],"headlessCommand":null,"models":[],"launchCommand":null}]",
+  "GET /api/workers/types  -> 200 application/json; charset=utf-8
+["claude","codex","generic"]",
+  "GET /api/workers/models/claude  -> 200 application/json; charset=utf-8
+[{"id":"opus","label":"Opus (latest)"},{"id":"sonnet","label":"Sonnet (latest)"},{"id":"haiku","label":"Haiku (latest)"},{"id":"fable","label":"Fable (latest)"},{"id":"claude-opus-5-5","label":"Opus 5.5"},{"id":"claude-opus-5-5[1m]","label":"Opus 5.5 — 1M ctx"},{"id":"claude-fable-5-2","label":"Fable 5.2 — 1M ctx"},{"id":"claude-fable-5-1","label":"Fable 5.1"},{"id":"claude-fable-5-1[1m]","label":"Fable 5.1 — 1M ctx"},{"id":"claude-sonnet-5-5","label":"Sonnet 5.5"},{"id":"claude-sonnet-5-5[1m]","label":"Sonnet 5.5 — 1M ctx"},{"id":"claude-haiku-5-5","label":"Haiku 5.5 — 1M ctx"},{"id":"claude-opus-5","label":"Opus 5 — 200K ctx"},{"id":"claude-opus-5[1m]","label":"Opus 5 — 1M ctx"},{"id":"claude-fable-5","label":"Fable 5 — 1M ctx"},{"id":"claude-opus-4-8","label":"Opus 4.8 — 1M ctx"},{"id":"claude-sonnet-5","label":"Sonnet 5 — 1M ctx"},{"id":"claude-opus-4-7","label":"Opus 4.7 — 1M ctx"},{"id":"claude-opus-4-6","label":"Opus 4.6 — 200K ctx"},{"id":"claude-opus-4-6[1m]","label":"Opus 4.6 — 1M ctx"},{"id":"claude-sonnet-4-6","label":"Sonnet 4.6 — 200K ctx"},{"id":"claude-sonnet-4-6[1m]","label":"Sonnet 4.6 — 1M ctx"},{"id":"claude-sonnet-4-5-20250514","label":"Sonnet 4.5 — 200K ctx"},{"id":"claude-haiku-4-5-20251001","label":"Haiku 4.5 — 200K ctx"}]",
+  "GET /api/workers/models/none  -> 200 application/json; charset=utf-8
+[]",
+  "POST /api/agent-signals {"turnToken":"2.1.00000000000000000000000000000000","type":"progress"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/agent-signals {"turnToken":"2.1.00000000000000000000000000000000","type":"complete","summary":"s","testFailed":false,"output":"o"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/agent-signals {"turnToken":"2.1.00000000000000000000000000000000","type":"questions","questions":["q"]} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/agent-signals {"turnToken":"2.1.00000000000000000000000000000000","type":"questions"} -> 400 application/json; charset=utf-8
+{"error":"questions must be an array when type is \\"questions\\""}",
+  "POST /api/agent-signals {"turnToken":"2.1.00000000000000000000000000000000","type":"zz"} -> 400 application/json; charset=utf-8
+{"error":"type must be one of \\"complete\\", \\"questions\\", \\"fail\\", \\"progress\\""}",
+  "POST /api/agent-signals {"turnToken":"x","type":"progress"} -> 400 application/json; charset=utf-8
+{"error":"turnToken has an invalid format"}",
+  "POST /api/agent-signals {"turnToken":"2.9.00000000000000000000000000000000","type":"progress"} -> 404 application/json; charset=utf-8
+{"error":"Turn not found"}",
+  "POST /api/agent-signals {"turnToken":"9.1.00000000000000000000000000000000","type":"progress"} -> 403 application/json; charset=utf-8
+{"error":"Turn token does not match the resolved turn"}",
+  "POST /api/agent-signals {} -> 400 application/json; charset=utf-8
+{"error":"turnToken must be a non-empty string"}",
+]
+`;
+
+exports[`provider, agent catalog and agent signal routes > treat unusual bodies the same 1`] = `
+[
+  "POST /api/providers "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/providers "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/providers "x=1" -> 400 application/json; charset=utf-8
+{"error":"id, name, type required"}",
+  "POST /api/providers "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "PUT /api/providers/a "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "PUT /api/providers/a "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "PUT /api/providers/a "x=1" -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "PUT /api/providers/a "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "POST /api/agent-signals "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/agent-signals "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/agent-signals "x=1" -> 400 application/json; charset=utf-8
+{"error":"JSON object body required"}",
+  "POST /api/agent-signals "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+]
+`;

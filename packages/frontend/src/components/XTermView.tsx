@@ -446,7 +446,12 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
       roRef.current?.disconnect();
       ioRef.current?.disconnect();
       wsRef.current?.close();
-      termRef.current?.dispose();
+      // Not at once: xterm sets a timer in `open` that reads its renderer, and does not cancel it when disposed (5.5:
+      // "Cannot read properties of undefined (reading 'dimensions')" when a terminal is replaced as soon as it opens). Ours
+      // is set after it, so it has run by then. The element is taken out now: a terminal opened here next must not find it.
+      const terminal = termRef.current;
+      terminal?.element?.remove();
+      if (terminal) setTimeout(() => terminal.dispose());
     };
   }, [connectionKey]);
   return (

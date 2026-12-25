@@ -1,6 +1,5 @@
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../api/client';
 import { callApiAt } from '../api/contractClient';
 import { failureOf } from '../lib/failureReason';
 import { useToast } from './useToast';
@@ -12,7 +11,7 @@ export function useSplitPane() {
   return useCallback(async (serverName: string, target: string, direction: 'h' | 'v', windowId?: number, ref?: string, ordinal?: number) => {
     let request: Promise<unknown>;
     if (windowId != null) {
-      request = api(`/windows/${windowId}/panes`, { method: 'POST', body: JSON.stringify({ direction, ordinal }) });
+      request = callApiAt('POST /api/windows/:id/panes', `/windows/${windowId}/panes`, { body: { direction, ordinal } });
     } else if (ref) {
       request = callApiAt('POST /api/servers/:name/mux/windows/:ref/panes', `/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(ref)}/panes`, { body: { direction, ordinal } });
     } else {

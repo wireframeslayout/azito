@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { api } from '../api/client';
 import { callApiAt } from '../api/contractClient';
 import { failureOf } from '../lib/failureReason';
 import { Icon } from './ui/Icon';
@@ -313,7 +312,7 @@ export function useProjectSettings(
 
   const handleRemoveWindow = useCallback(async (wid: number) => {
     const win = project?.windows.find((w) => w.id === wid);
-    const failure = await failureOf(api(`/windows/${wid}`, { method: 'DELETE' }));
+    const failure = await failureOf(callApiAt('DELETE /api/windows/:id', `/windows/${wid}`));
     if (failure) return showToast(t('common:errors.deleteFailed', { error: failure }));
     if (win) {
       tabs

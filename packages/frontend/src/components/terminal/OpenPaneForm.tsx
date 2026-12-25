@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import FormField from '../FormField';
 import { Button, FormInput, FormSelect, ModelSelect } from '../ui';
-import { api } from '../../api/client';
 import { callApiAt } from '../../api/contractClient';
 import { useAgentDefinitions } from '../../hooks/useAgentDefinitions';
 import { buildAgentCommand, buildAgentPresets } from '../../hooks/useAddWindowModal';
@@ -47,7 +46,7 @@ export function OpenPaneForm({ serverName, muxRef, onOpened, onSubmittingChange 
     setModels([]);
     if (next === 'none' || next === 'custom') return;
     try {
-      const res = await api<ModelOption[]>(`/workers/models/${next}`);
+      const res = await callApiAt('GET /api/workers/models/:type', `/workers/models/${next}`);
       if (Array.isArray(res)) setModels(res);
     } catch {
       // The model list is a convenience: without it the default model is used.

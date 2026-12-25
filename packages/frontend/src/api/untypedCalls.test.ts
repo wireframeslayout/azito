@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import list from './untypedCalls.txt?raw';
 
 /** What the list may add up to. Lower it with the list. */
-const UNTYPED_COUNT = 82;
+const UNTYPED_COUNT = 17;
 
 /** The two files that are the client itself; every other one is watched, those beside them included. */
 const sources = import.meta.glob<string>(['../**/*.{ts,tsx}', '!../**/*.test.{ts,tsx}', '!./client.ts', '!./contractClient.ts'], { query: '?raw', import: 'default', eager: true });

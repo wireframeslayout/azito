@@ -1,7 +1,6 @@
 import React, { useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from './Icon';
-import { api } from '../../api/client';
 import { callApiAt } from '../../api/contractClient';
 import { AgentIcon } from './AgentIcons';
 import { WindowIdChip } from './WindowIdChip';
@@ -74,7 +73,7 @@ export function WindowPaneTree({ windows, sessionData, isActive, onPaneClick, on
   const handleUnzoom = useCallback(async (serverName: string, sessionName: string, windowName: string, windowId?: number, ref?: string) => {
     try {
       if (windowId != null) {
-        await api(`/windows/${windowId}/panes/1/unzoom`, { method: 'POST' });
+        await callApiAt('POST /api/windows/:id/panes/:ordinal/unzoom', `/windows/${windowId}/panes/1/unzoom`);
       } else if (ref) {
         await callApiAt('POST /api/servers/:name/mux/windows/:ref/panes/:ordinal/unzoom', `/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(ref)}/panes/1/unzoom`);
       } else {

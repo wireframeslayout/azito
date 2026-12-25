@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { RouteBody } from '@azito/contract';
-import { api } from '../api/client';
 import { callApi, callApiAt } from '../api/contractClient';
 import { errorMessageOf } from '../lib/apiResult';
 import { failureOf, readableReason } from '../lib/failureReason';
@@ -123,13 +122,13 @@ export default function UnitFormView({ mode, unitId, onSaved, onCancel, backLabe
   const selectedPhases = selectedUnitType?.phases ?? [];
 
   const loadModels = useCallback(async (type: string) => {
-    const models = await api<{ id: string; label: string }[]>(`/workers/models/${type}`);
+    const models = await callApiAt('GET /api/workers/models/:type', `/workers/models/${type}`);
     setModelOptions(models);
     if (!isEdit && models.length) setWorkerModel(models[0].id);
   }, [isEdit]);
 
   useEffect(() => {
-    api<string[]>('/workers/types').then((types) => {
+    callApi('GET /api/workers/types').then((types) => {
       setWorkerTypes(types);
       if (isEdit && unit) {
         const type = unit.workerType || 'generic';

@@ -1,3 +1,4 @@
+import type { RouteBody } from '@azito/contract';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -5,7 +6,6 @@ import { resolveTabLabel } from '../lib/tabLabel';
 import { useNavigate, useLocation, matchPath } from 'react-router-dom';
 import { paths, matchWorkspacePath, isGlobalPagePath } from '../paths';
 import { useMobileShellPortalNode, useMobileStatusPortalNode } from '../hooks/useMobileShellPortalNode';
-import { api } from '../api/client';
 import { callApi, callApiAt } from '../api/contractClient';
 import ContextMenu, { useContextMenu, type ContextMenuItem } from '../components/ContextMenu';
 import { fileIconFor } from '../components/files/fileIconFor';
@@ -794,10 +794,7 @@ function WorkspaceInner() {
   }, [refreshWorkspace]);
 
   const handleAddWindowToProject = useCallback(async (projectId: number, serverName: string, tmuxTarget: string) => {
-    await api(`/projects/${projectId}/windows`, {
-      method: 'POST',
-      body: JSON.stringify({ server_name: serverName, tmux_target: tmuxTarget }),
-    });
+    await callApiAt('POST /api/projects/:id/windows', `/projects/${projectId}/windows`, { body: { server_name: serverName, tmux_target: tmuxTarget } });
     refreshWorkspace();
   }, [refreshWorkspace]);
 
@@ -835,7 +832,7 @@ function WorkspaceInner() {
     if (extra?.workingDirectory) body['working_directory'] = extra.workingDirectory;
     let res: { error?: string; tmuxTarget?: string };
     try {
-      res = await api<{ error?: string; tmuxTarget?: string }>(`/tasks/${taskId}/windows`, { method: 'POST', body: JSON.stringify(body) });
+      res = await callApiAt('POST /api/tasks/:id/windows', `/tasks/${taskId}/windows`, { body: body as RouteBody<'POST /api/tasks/:id/windows'> });
     } catch (err) {
       res = { error: err instanceof Error ? err.message : String(err) };
     }

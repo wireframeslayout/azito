@@ -1,0 +1,211 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`window routes > answer as recorded 1`] = `
+[
+  "GET /api/projects/1/windows  -> 200 application/json; charset=utf-8
+[]",
+  "GET /api/projects/9/windows  -> 404 application/json; charset=utf-8
+{"error":"Project not found"}",
+  "POST /api/projects/1/windows {"server_name":"local","tmux_target":"azito:w","label":"L","window_type":"agent","worker_type":"claude","working_directory":"/w"} -> 200 application/json; charset=utf-8
+{"ok":true,"id":1}",
+  "POST /api/projects/1/windows {"server_name":"local","tmux_target":"azito:w"} -> 200 application/json; charset=utf-8
+{"ok":true,"id":1}",
+  "POST /api/projects/1/windows {"server_name":"local","ref":"zz"} -> 400 application/json; charset=utf-8
+{"error":"Invalid ref"}",
+  "POST /api/projects/1/windows {"server_name":"local","tmux_target":"azito:x","worker_model":"a b"} -> 400 application/json; charset=utf-8
+{"error":"Invalid worker_model format"}",
+  "POST /api/projects/1/windows {"server_name":"local","tmux_target":"azito:x","agent_session_id":"zz"} -> 400 application/json; charset=utf-8
+{"error":"Invalid agent_session_id format"}",
+  "POST /api/projects/1/windows {"server_name":"local","tmux_target":"azito:x","extra":1} -> 400 application/json; charset=utf-8
+{"error":"unknown_fields","unknown":["extra"],"accepted":["server_name","tmux_target","ref","worker_type","worker_model","working_directory","agent_session_id","label","window_type","launch_command"]}",
+  "POST /api/projects/1/windows {} -> 400 application/json; charset=utf-8
+{"error":"server_name and (tmux_target or ref) required"}",
+  "POST /api/projects/9/windows {} -> 404 application/json; charset=utf-8
+{"error":"Project not found"}",
+  "POST /api/projects/1/windows/session {"server_name":"local","session":"azito"} -> 200 application/json; charset=utf-8
+{"ok":true,"count":1,"ids":[2]}",
+  "POST /api/projects/1/windows/session {"server_name":"local","session":"none"} -> 404 application/json; charset=utf-8
+{"error":"Session 'none' not found on server 'local'"}",
+  "POST /api/projects/1/windows/session {"server_name":"local","session":"azito","kind":"zz"} -> 400 application/json; charset=utf-8
+{"error":"Invalid kind"}",
+  "POST /api/projects/1/windows/session {"server_name":"none","session":"azito"} -> 404 application/json; charset=utf-8
+{"error":"Server not found"}",
+  "POST /api/projects/1/windows/session {} -> 400 application/json; charset=utf-8
+{"error":"server_name and session required"}",
+  "GET /api/projects/1/windows  -> 200 application/json; charset=utf-8
+[{"id":1,"ownerType":"project","projectId":1,"taskId":null,"serverName":"local","tmuxTarget":"azito:w","muxRef":{"kind":"tmux","workspace":"azito","window":"w"},"label":"L","labelSource":"auto","isPrimary":false,"windowType":"agent","workerType":"claude","workerModel":null,"agentSessionId":null,"claudeConfigDir":null,"claudeConfigDirExplicit":null,"claudePaneSessions":[],"launchCommand":null,"workingDirectory":"/w","paneLayout":null,"sleeping":false,"createdAt":"<time>"},{"id":2,"ownerType":"project","projectId":1,"taskId":null,"serverName":"local","tmuxTarget":"azito:found","muxRef":{"kind":"tmux","workspace":"azito","window":"found"},"label":"found","labelSource":"auto","isPrimary":false,"windowType":"terminal","workerType":null,"workerModel":null,"agentSessionId":null,"claudeConfigDir":null,"claudeConfigDirExplicit":null,"claudePaneSessions":[],"launchCommand":null,"workingDirectory":null,"paneLayout":null,"sleeping":false,"createdAt":"<time>"}]",
+  "GET /api/tasks/1/windows  -> 200 application/json; charset=utf-8
+[]",
+  "GET /api/tasks/9/windows  -> 404 application/json; charset=utf-8
+{"error":"Task not found"}",
+  "POST /api/tasks/9/windows {} -> 404 application/json; charset=utf-8
+{"error":"Task not found"}",
+  "POST /api/tasks/1/windows {} -> 400 application/json; charset=utf-8
+{"error":"server_name and (tmux_target or ref) required"}",
+  "POST /api/tasks/1/windows {"server_name":"local","ref":"zz"} -> 400 application/json; charset=utf-8
+{"error":"Invalid ref"}",
+  "PUT /api/windows/1 {"label":" n ","agent_session_id":null,"launch_command":"c","working_directory":"/x"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "PUT /api/windows/1 {"window_type":"zz"} -> 400 application/json; charset=utf-8
+{"error":"invalid window_type: zz"}",
+  "PUT /api/windows/1 {"window_type":"agent","worker_type":null} -> 400 application/json; charset=utf-8
+{"error":"worker_type is required when window_type is agent"}",
+  "PUT /api/windows/1 {"worker_model":"a b"} -> 400 application/json; charset=utf-8
+{"error":"Invalid worker_model format"}",
+  "PUT /api/windows/1 {"extra":1} -> 400 application/json; charset=utf-8
+{"error":"unknown_fields","unknown":["extra"],"accepted":["label","agent_session_id","launch_command","worker_model","working_directory","window_type","worker_type"]}",
+  "PUT /api/windows/99 {} -> 404 application/json; charset=utf-8
+{"error":"Window not found"}",
+  "POST /api/windows/1/launch-agent {"command":"claude"} -> 200 application/json; charset=utf-8
+{"ok":true,"supervised":true}",
+  "POST /api/windows/1/launch-agent {} -> 400 application/json; charset=utf-8
+{"error":"command required"}",
+  "POST /api/windows/1/launch-agent {"command":"x","extra":1} -> 400 application/json; charset=utf-8
+{"error":"unknown_fields","unknown":["extra"],"accepted":["command","force"]}",
+  "POST /api/windows/99/launch-agent {"command":"x"} -> 404 application/json; charset=utf-8
+{"error":"Window not found"}",
+  "POST /api/windows/1/respawn {} -> 200 application/json; charset=utf-8
+{"ok":true,"tmuxTarget":"azito:again","windowId":1}",
+  "POST /api/windows/1/respawn {"force":"x"} -> 400 application/json; charset=utf-8
+{"error":"invalid_body","issues":[{"path":"force","message":"Invalid input: expected boolean, received string"}]}",
+  "POST /api/windows/99/respawn {} -> 404 application/json; charset=utf-8
+{"error":"Window not found"}",
+  "POST /api/windows/1/sleep  -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/windows/99/sleep  -> 404 application/json; charset=utf-8
+{"error":"Window not found"}",
+  "POST /api/windows/1/capture-panes  -> 200 application/json; charset=utf-8
+{"ok":true,"paneLayout":{"layout":"x","panes":[{"index":1,"command":null,"workingDirectory":null,"title":null}]}}",
+  "POST /api/windows/99/capture-panes  -> 404 application/json; charset=utf-8
+{"error":"Window not found"}",
+  "POST /api/windows/1/capture-session  -> 404 application/json; charset=utf-8
+{"error":"No session found"}",
+  "POST /api/windows/2/capture-session  -> 400 application/json; charset=utf-8
+{"error":"Worker type 'null' does not support session scanning"}",
+  "POST /api/windows/99/capture-session  -> 404 application/json; charset=utf-8
+{"error":"Window not found"}",
+  "GET /api/windows/pane-loading-state?windowId=1  -> 200 application/json; charset=utf-8
+{"supervised":true,"ready":null,"childCommand":"c"}",
+  "GET /api/windows/pane-loading-state?server_name=local&tmux_target=azito:w  -> 200 application/json; charset=utf-8
+{"supervised":true,"ready":null,"childCommand":"c"}",
+  "GET /api/windows/pane-loading-state  -> 400 application/json; charset=utf-8
+{"error":"windowId or server_name+tmux_target required"}",
+  "GET /api/windows/pane-loading-state?windowId=99  -> 404 application/json; charset=utf-8
+{"error":"Window not found"}",
+  "GET /api/windows/activity-status  -> 200 application/json; charset=utf-8
+[{"windowId":1,"serverName":"local","target":"azito:w","status":"idle","completedAt":null,"interruptedAt":null}]",
+  "PUT /api/windows/1/rename {"name":"renamed"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "PUT /api/windows/1/rename {} -> 400 application/json; charset=utf-8
+{"error":"New name required"}",
+  "PUT /api/windows/99/rename {"name":"x"} -> 404 application/json; charset=utf-8
+{"statusCode":404,"error":"Not Found","message":"Window not found"}",
+  "POST /api/windows/1/focus  -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/windows/99/focus  -> 404 application/json; charset=utf-8
+{"statusCode":404,"error":"Not Found","message":"Window not found"}",
+  "POST /api/windows/1/panes {"direction":"h","ordinal":1} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/windows/1/panes {"extra":1} -> 400 application/json; charset=utf-8
+{"error":"unknown_fields","unknown":["extra"],"accepted":["ordinal","direction"]}",
+  "POST /api/windows/99/panes {} -> 404 application/json; charset=utf-8
+{"statusCode":404,"error":"Not Found","message":"Window not found"}",
+  "GET /api/windows/1/panes/1/capture?start=0&end=5  -> 200 application/json; charset=utf-8
+{"content":"screen"}",
+  "GET /api/windows/1/panes/1/capture?history=10  -> 200 application/json; charset=utf-8
+{"content":"screen"}",
+  "GET /api/windows/99/panes/1/capture  -> 404 application/json; charset=utf-8
+{"statusCode":404,"error":"Not Found","message":"Window not found"}",
+  "POST /api/windows/1/panes/1/send-keys {"keys":["a"]} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/windows/1/panes/1/send-keys {} -> 400 application/json; charset=utf-8
+{"error":"keys array required"}",
+  "POST /api/windows/1/panes/1/zoom  -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/windows/1/panes/1/unzoom  -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "PUT /api/windows/1/panes/1/rename {"name":"t"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "PUT /api/windows/1/panes/1/rename {} -> 400 application/json; charset=utf-8
+{"error":"New name required"}",
+  "DELETE /api/windows/1/panes/2  -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "DELETE /api/windows/99/panes/2  -> 404 application/json; charset=utf-8
+{"statusCode":404,"error":"Not Found","message":"Window not found"}",
+  "DELETE /api/windows/1/kill  -> 200 application/json; charset=utf-8
+{"ok":true,"identity":{"sessionName":"azito","windowName":"renamed"}}",
+  "DELETE /api/windows/2  -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "DELETE /api/windows/99  -> 404 application/json; charset=utf-8
+{"error":"Window not found"}",
+  "GET /api/projects/1/windows  -> 200 application/json; charset=utf-8
+[]",
+]
+`;
+
+exports[`window routes > treat unusual bodies the same 1`] = `
+[
+  "POST /api/projects/1/windows "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/projects/1/windows "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/projects/1/windows "x=1" -> 400 application/json; charset=utf-8
+{"error":"invalid_body","issues":[{"path":"","message":"Invalid input: expected object, received string"}]}",
+  "POST /api/projects/1/windows "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "PUT /api/windows/3 "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "PUT /api/windows/3 "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "PUT /api/windows/3 "x=1" -> 404 application/json; charset=utf-8
+{"error":"Window not found"}",
+  "PUT /api/windows/3 "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "POST /api/windows/3/launch-agent "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/windows/3/launch-agent "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/windows/3/launch-agent "x=1" -> 404 application/json; charset=utf-8
+{"error":"Window not found"}",
+  "POST /api/windows/3/launch-agent "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "POST /api/windows/3/respawn "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/windows/3/respawn "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/windows/3/respawn "x=1" -> 404 application/json; charset=utf-8
+{"error":"Window not found"}",
+  "POST /api/windows/3/respawn "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "PUT /api/windows/3/rename "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "PUT /api/windows/3/rename "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "PUT /api/windows/3/rename "x=1" -> 404 application/json; charset=utf-8
+{"statusCode":404,"error":"Not Found","message":"Window not found"}",
+  "PUT /api/windows/3/rename "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "POST /api/windows/3/panes "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/windows/3/panes "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/windows/3/panes "x=1" -> 404 application/json; charset=utf-8
+{"statusCode":404,"error":"Not Found","message":"Window not found"}",
+  "POST /api/windows/3/panes "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "POST /api/windows/3/panes/1/send-keys "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/windows/3/panes/1/send-keys "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/windows/3/panes/1/send-keys "x=1" -> 404 application/json; charset=utf-8
+{"statusCode":404,"error":"Not Found","message":"Window not found"}",
+  "POST /api/windows/3/panes/1/send-keys "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "POST /api/windows/3/respawn  -> 404 application/json; charset=utf-8
+{"error":"Window not found"}",
+  "POST /api/windows/3/panes  -> 404 application/json; charset=utf-8
+{"statusCode":404,"error":"Not Found","message":"Window not found"}",
+  "PUT /api/windows/3  -> 404 application/json; charset=utf-8
+{"error":"Window not found"}",
+]
+`;

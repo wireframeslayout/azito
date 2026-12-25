@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { callApiWithStatus } from '../../api/contractClient';
+import type { RouteResponse } from '@azito/contract';
+import { callApiWithStatus, contractPathAt } from '../../api/contractClient';
 import { useApi } from '../../hooks/useApi';
 import { useServerStatuses } from '../../hooks/useServerStatuses';
 import { refusalOf, type SessionRefusal } from './sessionErrors';
@@ -49,7 +50,7 @@ export function useFolders(projectId: number, serverName: string): StartFolder[]
  */
 export function useStartFolders(projectId: number, selectedServer: string) {
   const { servers } = useServerStatuses();
-  const rows = useApi<{ serverName: string; workingDirectory?: string | null }[]>(`/projects/${projectId}/servers`);
+  const rows = useApi<RouteResponse<'GET /api/projects/:id/servers'>>(contractPathAt('GET /api/projects/:id/servers', `/projects/${projectId}/servers`));
   const typeOf = (name: string) => servers.find((server) => server.name === name)?.type;
   const usable = (Array.isArray(rows.data) ? rows.data : [])
     .filter((row) => !!row.workingDirectory && (typeOf(row.serverName) === 'local' || typeOf(row.serverName) === 'agent'))
