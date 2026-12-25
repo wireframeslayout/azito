@@ -1,4 +1,6 @@
 import type { FastifyPluginCallback } from 'fastify';
+import { hostPathFor } from '@azito/shared';
+import { parseTaskResourceName } from '../../shared/resourceNames';
 import type { IServerRepository, ServerConfig } from '../servers/Server';
 import type { TransportFactory } from '../servers/transport/TransportFactory';
 import type { ITaskRepository } from '../tasks/Task';
@@ -17,6 +19,17 @@ import { taskIdOfWorktreePath } from './gitPath';
 import type { HostPlatform } from '../../shared/os/hostEnv';
 
 const VALID_SCOPES = new Set<string>(['uncommitted', 'base', 'commit']);
+/**
+ * Whether a task-named folder can be this task's. A folder of this version's form is. One of the older form (`task-<id>`) is
+ * only when the task recorded that name: an older version may have made it for its own task of the same number.
+ */
+function isNamedBy(platform: HostPlatform, recorded: string | null | undefined, folder: string): boolean {
+  const api = hostPathFor(platform);
+  const name = api.basename(api.normalize(folder));
+  if (parseTaskResourceName(name)?.legacy !== true) return true;
+  return !!recorded && api.basename(api.normalize(recorded)) === name;
+}
+
 const VALID_PROVIDER_FILTERS = new Set<string>(['github', 'gitlab', 'all']);
 
 export interface GitRouteOptions {
@@ -146,9 +159,9 @@ const gitRoutes: FastifyPluginCallback<GitRouteOptions> = (fastify, opts, done) 
         const worktrees = entries.map((entry, i) => {
           const taskId = taskIdOfWorktreePath(platform, entry.path);
           const found = taskId !== null ? taskRepo.findById(taskId) : null;
-          // The name `.worktrees/task-<id>` says which task; the project says whose. The recorded `worktreePath` is not compared:
+          // The folder name says which task; the project says whose. Only the name of the recorded `worktreePath` is compared:
           // git prints the real path (symlinks resolved, the host's case), which the stored string need not equal.
-          const task = found && found.projectId === projectId ? found : null;
+          const task = found && found.projectId === projectId && isNamedBy(platform, found.worktreePath, entry.path) ? found : null;
           return {
             path: entry.path,
             branch: entry.branch,

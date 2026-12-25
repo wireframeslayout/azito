@@ -588,6 +588,35 @@ azito db choose 1   # copy the older one again (the current data.g2.db is kept a
 
 Nothing is merged. If the older database changed before the confirmation, the copy is simply made again.
 
+### Names of new things
+
+Both generations go on issuing the same numbers, so what this version creates carries the generation: worktree `.worktrees/g2-583`, branch `task/g2-583-…`, window `g2-583`, temp files `azito-…-g2-583-…`, chat attachments `g2-w12`. The worktrees and branches of migrated tasks keep their names. A folder of that name that the task's record does not hold is not removed: the run fails, and you move or delete it first.
+
+### When an update fails and goes back
+
+If the new version does not finish migrating in time, or a check stops it, the updater goes back and removes the new version's folder. So to run `azito db prepare`, unpack the new version yourself and call it directly.
+
+```bash
+# Linux / macOS (<tag> = the version; download the archive from Releases and check it against SHA256SUMS)
+azito stop
+mkdir -p ~/.azito/hub/<tag>
+tar xzf azito-hub-<tag>-linux-x64.tar.gz -C ~/.azito/hub/<tag>
+~/.azito/hub/<tag>/node ~/.azito/hub/<tag>/azito-hub.cjs db prepare
+```
+
+```powershell
+# Windows
+azito stop
+Expand-Archive azito-hub-<tag>-win32-x64.zip -DestinationPath $HOME\.azito\hub\<tag>
+& $HOME\.azito\hub\<tag>\node.exe $HOME\.azito\hub\<tag>\azito-hub.cjs db prepare
+```
+
+Unpacked under `hub/<tag>`, it reads `hub/.env` (where the data is).
+
+- **If it fails**, it says why. The older database is unchanged: `azito start` runs the current version as before.
+- **If it succeeds**, switch the version and start it (the steps of "Rollback" below, with `<tag>`). Started by hand there is no time limit. Then confirm with "Use this version".
+- Starting the old version again and then using the in-app update changes the database, so the migration is made again.
+
 ## Agent Server Auto-Update
 
 On hub startup, all registered Agent servers are automatically version-checked. Updates are determined by a content hash (SHA256 of the bundle file).

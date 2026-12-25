@@ -25,6 +25,7 @@ const hostEnv = resolveCurrentHostEnv();
 const profile = toHostProfile(hostEnv.platform, hostEnv.arch);
 const transport = new LocalTransport({ bin: 'tmux', baseArgs: [] } as never, 'http://hub', hostEnv, TaskTempFiles.fromHostEnv(hostEnv), profile);
 const svc = new WorktreeServiceFactory().create(transport);
+const NONE = { path: null, branch: null };
 
 let root: string;
 let repo: string;
@@ -66,11 +67,11 @@ describe('RemoteWorktreeService over LocalTransport with a real git', () => {
   });
 
   it('creates and removes a worktree in a directory with a space and Japanese characters', async () => {
-    const created = await svc.create(repo, 1, 'slug', 'main');
-    expect(created).toEqual({ path: join(repo, '.worktrees', 'task-1'), branch: 'task/1-slug' });
+    const created = await svc.create(repo, 1, 'slug', 'main', undefined, NONE);
+    expect(created).toEqual({ path: join(repo, '.worktrees', 'g2-1'), branch: 'task/g2-1-slug' });
     expect(existsSync(join(created.path, 'a.txt'))).toBe(true);
     expect(await svc.exists(created.path)).toBe(true);
-    expect(await svc.getBranch(created.path)).toBe('task/1-slug');
+    expect(await svc.getBranch(created.path)).toBe('task/g2-1-slug');
     expect((await svc.list(repo)).map((e) => e.path)).toContain(created.path);
 
     await svc.remove(repo, created.path);
@@ -80,9 +81,9 @@ describe('RemoteWorktreeService over LocalTransport with a real git', () => {
   });
 
   it('recreates a worktree whose directory is left over from an earlier run (stale)', async () => {
-    const first = await svc.create(repo, 2, 'again', 'main');
+    const first = await svc.create(repo, 2, 'again', 'main', undefined, NONE);
     writeFileSync(join(first.path, 'dirty.txt'), 'left over\n');
-    const second = await svc.create(repo, 2, 'again', 'main');
+    const second = await svc.create(repo, 2, 'again', 'main', undefined, { path: first.path, branch: first.branch });
     expect(second.path).toBe(first.path);
     expect(existsSync(join(second.path, 'dirty.txt'))).toBe(false);
     await svc.remove(repo, second.path);
@@ -90,18 +91,18 @@ describe('RemoteWorktreeService over LocalTransport with a real git', () => {
 
   it('uses an existing branch when a branch name is given, and recovers when it is registered in a stale worktree', async () => {
     git(repo, 'branch', 'feature/existing');
-    const first = await svc.create(repo, 3, 'x', 'main', 'feature/existing');
+    const first = await svc.create(repo, 3, 'x', 'main', 'feature/existing', NONE);
     expect(first.branch).toBe('feature/existing');
     // the directory is deleted behind git's back: the branch is still "used by" the vanished worktree
     rmSync(first.path, { recursive: true, force: true });
-    const second = await svc.create(repo, 4, 'x', 'main', 'feature/existing');
+    const second = await svc.create(repo, 4, 'x', 'main', 'feature/existing', NONE);
     expect(second.branch).toBe('feature/existing');
     expect(await svc.getBranch(second.path)).toBe('feature/existing');
     await svc.remove(repo, second.path);
   });
 
   it('reports a name-status diff of a worktree against its base', async () => {
-    const created = await svc.create(repo, 5, 'diff', 'main');
+    const created = await svc.create(repo, 5, 'diff', 'main', undefined, NONE);
     writeFileSync(join(created.path, 'b.txt'), 'two\n');
     // only the new file: the checkout of a.txt may differ in line endings on Windows (core.autocrlf)
     git(created.path, 'add', 'b.txt');
@@ -113,25 +114,25 @@ describe('RemoteWorktreeService over LocalTransport with a real git', () => {
   it('fails when the working directory is not a repository, instead of reporting success', async () => {
     const notRepo = join(root, 'not a repo');
     mkdirSync(notRepo);
-    await expect(svc.create(notRepo, 6, 'x', 'main')).rejects.toThrow(/git worktree add failed/);
+    await expect(svc.create(notRepo, 6, 'x', 'main', undefined, NONE)).rejects.toThrow(/git worktree add failed/);
   });
 
   it('resolves a ~ working directory against the host home (cwd and -C), for create and remove', async () => {
     const homeRepo = mkdtempSync(join(fakeHome, 'repo-'));
     initRepo(homeRepo);
     const tilde = `~/${basename(homeRepo)}`;
-    const created = await homeSvc.create(tilde, 8, 'home', 'main');
-    expect(realpathSync.native(created.path)).toBe(realpathSync.native(join(homeRepo, '.worktrees', 'task-8')));
-    expect(await homeSvc.getBranch(`${tilde}/.worktrees/task-8`)).toBe('task/8-home');
+    const created = await homeSvc.create(tilde, 8, 'home', 'main', undefined, NONE);
+    expect(realpathSync.native(created.path)).toBe(realpathSync.native(join(homeRepo, '.worktrees', 'g2-8')));
+    expect(await homeSvc.getBranch(`${tilde}/.worktrees/g2-8`)).toBe('task/g2-8-home');
     expect((await runGit(homeTransport, undefined, ['-C', tilde, 'rev-parse', '--abbrev-ref', 'HEAD'])).stdout.trim()).toBe('main');
-    await homeSvc.remove(tilde, `${tilde}/.worktrees/task-8`);
-    expect(existsSync(join(homeRepo, '.worktrees', 'task-8'))).toBe(false);
+    await homeSvc.remove(tilde, `${tilde}/.worktrees/g2-8`);
+    expect(existsSync(join(homeRepo, '.worktrees', 'g2-8'))).toBe(false);
   });
 
   it.skipIf(process.platform !== 'win32')('resolves a ~\\ working directory on Windows', async () => {
     const homeRepo = mkdtempSync(join(fakeHome, 'repo-'));
     initRepo(homeRepo);
-    const created = await homeSvc.create(`~\\${basename(homeRepo)}`, 9, 'home', 'main');
+    const created = await homeSvc.create(`~\\${basename(homeRepo)}`, 9, 'home', 'main', undefined, NONE);
     expect(existsSync(created.path)).toBe(true);
     await homeSvc.remove(`~\\${basename(homeRepo)}`, created.path);
     expect(existsSync(created.path)).toBe(false);
@@ -143,21 +144,21 @@ describe('RemoteWorktreeService over LocalTransport with a real git', () => {
     const real = join(base, 'b', 'repo');
     initRepo(real);
     mkdirSync(join(base, 'b', 'sub'), { recursive: true });
-    mkdirSync(join(base, 'a', 'repo', '.worktrees', 'task-1'), { recursive: true });
-    writeFileSync(join(base, 'a', 'repo', '.worktrees', 'task-1', 'keep.txt'), 'must survive');
+    mkdirSync(join(base, 'a', 'repo', '.worktrees', 'g2-1'), { recursive: true });
+    writeFileSync(join(base, 'a', 'repo', '.worktrees', 'g2-1', 'keep.txt'), 'must survive');
     symlinkSync(join(base, 'b', 'sub'), join(base, 'a', 'link'));
     // built by concatenation: path.join would remove the `..` lexically, which is the very thing under test
     const viaLink = `${join(base, 'a', 'link')}/../repo`;
 
-    const created = await svc.create(viaLink, 1, 'sym', 'main');
-    expect(created.path).toBe(join(real, '.worktrees', 'task-1'));
+    const created = await svc.create(viaLink, 1, 'sym', 'main', undefined, NONE);
+    expect(created.path).toBe(join(real, '.worktrees', 'g2-1'));
     expect(existsSync(join(created.path, 'a.txt'))).toBe(true);
     // the directory at the lexical location was not touched by the stale-worktree recovery
-    expect(existsSync(join(base, 'a', 'repo', '.worktrees', 'task-1', 'keep.txt'))).toBe(true);
+    expect(existsSync(join(base, 'a', 'repo', '.worktrees', 'g2-1', 'keep.txt'))).toBe(true);
 
-    await svc.remove(viaLink, `${viaLink}/.worktrees/task-1`);
+    await svc.remove(viaLink, `${viaLink}/.worktrees/g2-1`);
     expect(existsSync(created.path)).toBe(false);
-    expect(existsSync(join(base, 'a', 'repo', '.worktrees', 'task-1', 'keep.txt'))).toBe(true);
+    expect(existsSync(join(base, 'a', 'repo', '.worktrees', 'g2-1', 'keep.txt'))).toBe(true);
   });
 
   it.skipIf(process.platform === 'win32')('removes with the value create() returned, in a structure with a symbolic link before `..`', async () => {
@@ -169,20 +170,20 @@ describe('RemoteWorktreeService over LocalTransport with a real git', () => {
     symlinkSync(join(base, 'b', 'sub'), join(base, 'a', 'link'));
     const viaLink = `${join(base, 'a', 'link')}/../repo`;
 
-    const created = await svc.create(viaLink, 2, 'rm', 'main');
+    const created = await svc.create(viaLink, 2, 'rm', 'main', undefined, NONE);
     expect(existsSync(created.path)).toBe(true);
     await svc.remove(viaLink, created.path);
     expect(existsSync(created.path)).toBe(false);
     expect((await svc.list(real)).map((e) => e.path)).not.toContain(created.path);
 
     // the stored path in the other spelling (through the link) is the same directory and is removed too
-    const again = await svc.create(viaLink, 3, 'rm', 'main');
-    await svc.remove(viaLink, `${viaLink}/.worktrees/task-3`);
+    const again = await svc.create(viaLink, 3, 'rm', 'main', undefined, NONE);
+    await svc.remove(viaLink, `${viaLink}/.worktrees/g2-3`);
     expect(existsSync(again.path)).toBe(false);
   });
 
   it('leaves an unrelated directory alone when the worktree path no longer exists (prune only)', async () => {
-    const created = await svc.create(repo, 20, 'gone', 'main');
+    const created = await svc.create(repo, 20, 'gone', 'main', undefined, NONE);
     rmSync(created.path, { recursive: true, force: true });
     await svc.remove(repo, created.path);
     expect((await svc.list(repo)).map((e) => e.path)).not.toContain(created.path);
@@ -197,7 +198,7 @@ describe('RemoteWorktreeService over LocalTransport with a real git', () => {
     mkdirSync(join(base, 'a'), { recursive: true });
     symlinkSync(join(base, 'b', 'sub'), join(base, 'a', 'link'));
     const viaLink = `${join(base, 'a', 'link')}/../repo`;
-    const created = await svc.create(viaLink, 4, 'cl', 'main');
+    const created = await svc.create(viaLink, 4, 'cl', 'main', undefined, NONE);
 
     const warn = vi.fn();
     const cleanup = new TaskCleanupService({

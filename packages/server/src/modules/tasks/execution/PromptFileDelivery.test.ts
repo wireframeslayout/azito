@@ -81,7 +81,7 @@ describe('PromptFileDelivery', () => {
     );
     const line = await delivery.stage(server, 4, 9, 'the whole prompt');
     const [[filePath, data, options]] = write.mock.calls as unknown as [[string, Buffer, { ownerOnly?: boolean }]];
-    expect(filePath).toMatch(/^\/var\/tmp\/azito-prompt-4-[0-9a-f]{16}\.md$/);
+    expect(filePath).toMatch(/^\/var\/tmp\/azito-prompt-g2-4-[0-9a-f]{16}\.md$/);
     expect(data.toString('utf8')).toBe('the whole prompt');
     expect(options).toEqual({ ownerOnly: true });
     expect(line.endsWith(filePath)).toBe(true);
@@ -97,7 +97,7 @@ describe('PromptFileDelivery', () => {
     );
     const line = await delivery.stage(server, 4, 9, 'p');
     const [[filePath]] = write.mock.calls as unknown as [[string]];
-    expect(filePath).toMatch(/^C:\\Users\\Jun Matsuno\\AppData\\Local\\Temp\\azito-prompt-4-[0-9a-f]{16}\.md$/);
+    expect(filePath).toMatch(/^C:\\Users\\Jun Matsuno\\AppData\\Local\\Temp\\azito-prompt-g2-4-[0-9a-f]{16}\.md$/);
     expect(line.endsWith(filePath.replace(/\\/g, '/'))).toBe(true);
   });
 

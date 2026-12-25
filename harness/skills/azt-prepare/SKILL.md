@@ -93,7 +93,8 @@ curl -sf -X PUT -H "Authorization: Bearer ${AZITO_UI_TOKEN}" "${AZITO}/api/tasks
 ### 5a: ディレクトリ準備
 
 ```bash
-WORKTREE_PATH="<workingDirectory>/.worktrees/task-<task_id>"
+# この版が新しく作る worktree は世代入りの名前（g2-）。`task-<番号>` は前の版のもので、作り直したり消したりしない
+WORKTREE_PATH="<workingDirectory>/.worktrees/g2-<task_id>"
 mkdir -p "$(dirname "$WORKTREE_PATH")"
 ```
 

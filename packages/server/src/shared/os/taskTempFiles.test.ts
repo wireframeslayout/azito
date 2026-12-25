@@ -12,25 +12,25 @@ describe('TaskTempFiles', () => {
   it('places the hub\'s own server files in the hub temp folder', () => {
     expect(files.pipeFile(local, '12-1700', 5)).toBe('/var/folders/xy/T/azito-pipe-12-1700-5.log');
     expect(files.pipeFile(local, '12-sig', 5)).toBe('/var/folders/xy/T/azito-pipe-12-sig-5.log');
-    expect(files.outputFile(local, 12, 'abc')).toBe('/var/folders/xy/T/azito-output-12-abc.md');
-    expect(files.rulesFile(local, 12, 'abc')).toBe('/var/folders/xy/T/azito-rules-12-abc.md');
-    expect(files.promptFile(local, 12, 'abc')).toBe('/var/folders/xy/T/azito-prompt-12-abc.md');
+    expect(files.outputFile(local, 12, 'abc')).toBe('/var/folders/xy/T/azito-output-g2-12-abc.md');
+    expect(files.rulesFile(local, 12, 'abc')).toBe('/var/folders/xy/T/azito-rules-g2-12-abc.md');
+    expect(files.promptFile(local, 12, 'abc')).toBe('/var/folders/xy/T/azito-prompt-g2-12-abc.md');
   });
 
   it('names an agent server\'s files in the OS notation and temp folder the agent reported', () => {
     expect(files.pipeFile(linuxAgent, '12-1700', 5)).toBe('/tmp/azito-pipe-12-1700-5.log');
-    expect(files.outputFile(macAgent, 12, 'abc')).toBe('/var/folders/ab/c_d/T/azito-output-12-abc.md');
-    expect(files.rulesFile(macAgent, 12, 'abc')).toBe('/var/folders/ab/c_d/T/azito-rules-12-abc.md');
-    expect(files.promptFile(winAgent, 12, 'abc')).toBe('C:\\Users\\u\\AppData\\Local\\Temp\\azito-prompt-12-abc.md');
+    expect(files.outputFile(macAgent, 12, 'abc')).toBe('/var/folders/ab/c_d/T/azito-output-g2-12-abc.md');
+    expect(files.rulesFile(macAgent, 12, 'abc')).toBe('/var/folders/ab/c_d/T/azito-rules-g2-12-abc.md');
+    expect(files.promptFile(winAgent, 12, 'abc')).toBe('C:\\Users\\u\\AppData\\Local\\Temp\\azito-prompt-g2-12-abc.md');
     expect(files.pipeFile(winAgent, '12-sig', 5)).toBe('C:\\Users\\u\\AppData\\Local\\Temp\\azito-pipe-12-sig-5.log');
-    expect(files.outputFile(winAgent, 12, 'abc')).toBe('C:\\Users\\u\\AppData\\Local\\Temp\\azito-output-12-abc.md');
-    expect(files.rulesFile(winAgent, 12, 'abc')).toBe('C:\\Users\\u\\AppData\\Local\\Temp\\azito-rules-12-abc.md');
+    expect(files.outputFile(winAgent, 12, 'abc')).toBe('C:\\Users\\u\\AppData\\Local\\Temp\\azito-output-g2-12-abc.md');
+    expect(files.rulesFile(winAgent, 12, 'abc')).toBe('C:\\Users\\u\\AppData\\Local\\Temp\\azito-rules-g2-12-abc.md');
     expect(TaskTempFiles.remotePipeFile(winAgent, '12-1700', 5)).toBe('C:\\Users\\u\\AppData\\Local\\Temp\\azito-pipe-12-1700-5.log');
   });
 
   it('names a Windows hub\'s own files with backslashes, whatever OS runs this', () => {
     const win = new TaskTempFiles('C:\\Users\\u\\AppData\\Local\\Temp', 'win32');
-    expect(win.outputFile(local, 3, 'n')).toBe('C:\\Users\\u\\AppData\\Local\\Temp\\azito-output-3-n.md');
+    expect(win.outputFile(local, 3, 'n')).toBe('C:\\Users\\u\\AppData\\Local\\Temp\\azito-output-g2-3-n.md');
   });
 
   it('rejects an agent temp folder that cannot be embedded in shell commands, but not a Windows one', () => {
@@ -41,7 +41,7 @@ describe('TaskTempFiles', () => {
 
   it('on Linux, where os.tmpdir() is /tmp, the paths are the same as before', () => {
     const linux = new TaskTempFiles('/tmp', 'linux');
-    expect(linux.outputFile(local, 3, 'n')).toBe('/tmp/azito-output-3-n.md');
+    expect(linux.outputFile(local, 3, 'n')).toBe('/tmp/azito-output-g2-3-n.md');
     expect(linux.hubScanDirs()).toEqual(['/tmp']);
   });
 
@@ -62,7 +62,8 @@ describe('TaskTempFiles', () => {
   });
 
   it('exposes the file-name prefixes cleanup and recovery match on', () => {
-    expect(TaskTempFiles.prefixesForTask(7)).toEqual(['azito-pipe-7-', 'azito-output-7-', 'azito-rules-7-', 'azito-prompt-7-']);
-    expect(TaskTempFiles.signalPrefixForTask(7)).toBe('azito-pipe-7-sig-');
+    expect(TaskTempFiles.prefixesForTask(7)).toEqual(['azito-pipe-g2-7-', 'azito-output-g2-7-', 'azito-rules-g2-7-', 'azito-prompt-g2-7-']);
+    expect(TaskTempFiles.legacyPrefixesForTask(7)).toEqual(['azito-pipe-7-', 'azito-output-7-', 'azito-rules-7-', 'azito-prompt-7-']);
+    expect(TaskTempFiles.signalPrefixesForTask(7)).toEqual(['azito-pipe-g2-7-sig-', 'azito-pipe-7-sig-']);
   });
 });

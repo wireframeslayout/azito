@@ -1,4 +1,5 @@
-import type { IWorktreeService, WorktreeInfo, WorktreeEntry } from './IWorktreeService';
+import type { IWorktreeService, RecordedWorktree, WorktreeInfo, WorktreeEntry } from './IWorktreeService';
+import { parseTaskResourceName, taskResourceName } from '../../shared/resourceNames';
 import type { IServerTransport } from '../servers/transport/ServerTransport';
 
 import { hostPathFor } from '@azito/shared';
@@ -24,7 +25,7 @@ export class RemoteWorktreeService implements IWorktreeService {
     return parseWorktreePorcelain(result.stdout, platform);
   }
 
-  async create(workingDir: string, taskId: number, taskSlug: string, baseBranch: string, branchName?: string): Promise<WorktreeInfo> {
+  async create(workingDir: string, taskId: number, taskSlug: string, baseBranch: string, branchName: string | undefined, recorded: RecordedWorktree): Promise<WorktreeInfo> {
     const platform = this.transport.files().platform;
     assertGitPathArg(platform, workingDir, 'workingDir');
     assertSafeBranch(taskSlug, 'taskSlug');
@@ -36,15 +37,21 @@ export class RemoteWorktreeService implements IWorktreeService {
     }
 
     const dir = await this.realDirectory(workingDir);
-    const branch = branchName || `task/${taskId}-${taskSlug}`;
+    const branch = branchName || `task/${taskResourceName(taskId)}-${taskSlug}`;
     const api = hostPathFor(platform);
     const worktreesDir = api.join(dir, '.worktrees');
-    const worktreePath = api.join(worktreesDir, `task-${taskId}`);
+    // The task's existing worktree is made again where it is (whatever its name); anything new carries this version's name.
+    const own = await this.ownWorktree(worktreesDir, taskId, recorded.path);
+    const worktreePath = own ?? api.join(worktreesDir, taskResourceName(taskId));
     assertNotOptionLike(worktreePath, 'worktreePath');
 
     await this.transport.files().create(worktreesDir, 'directory', { recursive: true });
 
     if ((await this.transport.files().stat(worktreePath))?.kind === 'directory') {
+      // Nothing is removed on the strength of its name alone: another install, or an earlier database, may own it.
+      if (own === null) {
+        throw new Error(`${worktreePath} already exists and is not recorded as the worktree of task ${taskId}. Nothing was removed: move or delete it, then run the task again`);
+      }
       const removed = await runGit(this.transport, dir, ['worktree', 'remove', worktreePath, '--force']);
       if (removed.exitCode !== 0) {
         await runGit(this.transport, dir, ['worktree', 'prune']);
@@ -81,8 +88,7 @@ export class RemoteWorktreeService implements IWorktreeService {
         this.assertWorktreeSuccess(result);
       }
     } else {
-      // The auto-generated branch is always recreated: one left from an earlier run is dropped first (it usually does not exist).
-      await runGit(this.transport, dir, ['branch', '-D', branch]);
+      await this.dropLeftoverBranch(dir, branch, baseBranch, recorded.branch);
       const result = await runGit(this.transport, dir, ['worktree', 'add', '-b', branch, worktreePath, baseBranch]);
       this.assertWorktreeSuccess(result);
     }
@@ -93,6 +99,39 @@ export class RemoteWorktreeService implements IWorktreeService {
     }
 
     return { path: worktreePath, branch };
+  }
+
+  /** The recorded worktree, when it is still there under `worktreesDir` with a name of this task; else null. */
+  private async ownWorktree(worktreesDir: string, taskId: number, recorded: string | null | undefined): Promise<string | null> {
+    if (!recorded) return null;
+    const files = this.transport.files();
+    const api = hostPathFor(files.platform);
+    let actual: string;
+    try {
+      actual = await files.realpath(recorded);
+    } catch (err) {
+      if (err instanceof FileOpsError && err.code === 'NOT_FOUND') return null;
+      throw err;
+    }
+    if (parseTaskResourceName(api.basename(actual))?.taskId !== taskId) return null;
+    const expected = api.join(worktreesDir, api.basename(actual));
+    return api.samePath(actual, expected) ? expected : null;
+  }
+
+  /**
+   * An auto-named branch is made anew, so one left from an earlier run is dropped first. One the task did not record is
+   * dropped only when it holds no commit of its own; otherwise it stays and the run is refused.
+   */
+  private async dropLeftoverBranch(dir: string, branch: string, baseBranch: string, recorded: string | null | undefined): Promise<void> {
+    const found = await runGit(this.transport, dir, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]);
+    if (found.exitCode !== 0 || !found.stdout.trim()) return;
+    if (recorded !== branch) {
+      const own = await runGit(this.transport, dir, ['rev-list', '--count', `${baseBranch}..refs/heads/${branch}`]);
+      if (own.exitCode !== 0 || own.stdout.trim() !== '0') {
+        throw new Error(`Branch ${branch} already exists, holds commits that are not in ${baseBranch} and is not recorded as this task's. Nothing was removed: rename or delete it, then run the task again`);
+      }
+    }
+    await runGit(this.transport, dir, ['branch', '-D', branch]);
   }
 
   async exists(worktreePath: string): Promise<boolean> {
@@ -166,7 +205,7 @@ export class RemoteWorktreeService implements IWorktreeService {
   /**
    * The working directory as the host's file system sees it: `~` expanded and symbolic links followed. A path is never
    * normalised lexically (`link/../repo` is not `./repo` when `link` is a symbolic link), so git's cwd and every child path
-   * (`.worktrees/task-N`) are built from this one value.
+   * (`.worktrees/g2-N`) are built from this one value.
    */
   private async realDirectory(workingDir: string): Promise<string> {
     const files = this.transport.files();

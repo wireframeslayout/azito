@@ -1543,7 +1543,7 @@ describe('WindowRespawnService.resumeLegacySession (Issue #328 fourth-round revi
 
     const result = await service.resumeLegacySession(7, makeServer());
 
-    expect(tmux.openWindow).toHaveBeenCalledWith(expect.anything(), 'azito', 'task-7', { extraEnv: expect.objectContaining({ AZITO_TASK_TOKEN: expect.any(String), AZITO_TASK_ID: '1' }) });
+    expect(tmux.openWindow).toHaveBeenCalledWith(expect.anything(), 'azito', 'g2-7', { extraEnv: expect.objectContaining({ AZITO_TASK_TOKEN: expect.any(String), AZITO_TASK_ID: '1' }) });
     expect(sentCommands).toHaveLength(1);
     expect(sentCommands[0]).toMatch(/supervisor/);
     expect(sentCommands[0]).toContain('claude --resume sess-abc --dangerously-skip-permissions');
@@ -1552,7 +1552,7 @@ describe('WindowRespawnService.resumeLegacySession (Issue #328 fourth-round revi
     expect(sentCommands[0]).toContain('--task-id 7');
     expect(sentCommands[0]).toContain('--unit-id 10');
     expect(clearExitMarker).toHaveBeenCalled();
-    expect(result.windowName).toBe('task-7-new');
+    expect(result.windowName).toBe('g2-7-new');
   });
 
   it('launches legacy Claude with suggestions disabled when the window is not supervised', async () => {
@@ -1560,7 +1560,7 @@ describe('WindowRespawnService.resumeLegacySession (Issue #328 fourth-round revi
     const unit = makeUnit({ id: 10 });
     const { service, tmux, sentCommands } = buildService({ window: makeWindow({ taskId: 7 }), task, unit });
     const ref = { kind: 'misao' as const, workspace: 'azito', window: 'w_01M3XFD8H97JCPKS5Y5BH3JZQH' };
-    tmux.openWindow.mockResolvedValue({ ref, result: { stdout: '', stderr: '', code: 0 }, windowName: 'task-7' } as never);
+    tmux.openWindow.mockResolvedValue({ ref, result: { stdout: '', stderr: '', code: 0 }, windowName: 'g2-7' } as never);
 
     await service.resumeLegacySession(7, makeServer());
 
@@ -1574,7 +1574,7 @@ describe('WindowRespawnService.resumeLegacySession (Issue #328 fourth-round revi
     const unit = makeUnit({ id: 10 });
     const { service, tmux, windowRepo, taskRepo } = buildService({ window: makeWindow({ taskId: 7 }), task, unit });
     const misaoRef = { kind: 'misao' as const, workspace: 'azito', window: 'w_01M3XFD8H97JCPKS5Y5BH3JZQH' };
-    tmux.openWindow.mockResolvedValue({ ref: misaoRef, result: { stdout: '', stderr: '', code: 0 }, windowName: 'task-7' } as never);
+    tmux.openWindow.mockResolvedValue({ ref: misaoRef, result: { stdout: '', stderr: '', code: 0 }, windowName: 'g2-7' } as never);
 
     await service.resumeLegacySession(7, makeServer());
 
@@ -1665,7 +1665,7 @@ describe('WindowRespawnService.resumeLegacySession rollback safety (Issue #28 th
     const unit = makeUnit({ id: 10 });
     const win = makeWindow({ taskId: 7 });
     const { service, tmux, taskRepo, paneEnvService } = buildService({ window: win, task, unit });
-    tmux.openWindow.mockResolvedValue({ ref: { kind: 'tmux' as const, workspace: 'azito', window: 'task-7-new' }, result: { stdout: '', stderr: 'boom', code: 1 }, windowName: 'task-7-new' });
+    tmux.openWindow.mockResolvedValue({ ref: { kind: 'tmux' as const, workspace: 'azito', window: 'g2-7-new' }, result: { stdout: '', stderr: 'boom', code: 1 }, windowName: 'g2-7-new' });
 
     await expect(service.resumeLegacySession(7, makeServer())).rejects.toThrow(/Failed to create tmux window/);
 
@@ -1683,7 +1683,7 @@ describe('WindowRespawnService.resumeLegacySession rollback safety (Issue #28 th
 
     await expect(service.resumeLegacySession(7, makeServer())).rejects.toThrow(/no such pane/);
 
-    expect(tmux.closeWindow).toHaveBeenCalledWith(expect.anything(), { kind: 'tmux', workspace: 'azito', window: 'task-7-new' });
+    expect(tmux.closeWindow).toHaveBeenCalledWith(expect.anything(), { kind: 'tmux', workspace: 'azito', window: 'g2-7-new' });
     expect(paneEnvService.revokeGeneration).toHaveBeenCalledWith(5, 'resume_legacy_launch_failed_rollback');
     expect(taskRepo.update).not.toHaveBeenCalledWith(7, expect.objectContaining({ tmuxWindow: expect.anything() }));
   });
@@ -1718,7 +1718,7 @@ describe('WindowRespawnService.resumeLegacySession rollback safety (Issue #28 th
     await expect(service.resumeLegacySession(7, makeServer())).rejects.toThrow(/no such pane/);
 
     expect(paneEnvService.revokeGeneration).not.toHaveBeenCalled();
-    expect(taskRepo.update).toHaveBeenCalledWith(7, { tmuxWindow: 'task-7-new' });
+    expect(taskRepo.update).toHaveBeenCalledWith(7, { tmuxWindow: 'g2-7-new' });
   });
 
   it('(#313) also saves the primary window row (with its ref) for a window left alive when the launch failed and the kill failed', async () => {
@@ -1726,7 +1726,7 @@ describe('WindowRespawnService.resumeLegacySession rollback safety (Issue #28 th
     const unit = makeUnit({ id: 10 });
     const { service, tmux, windowRepo } = buildService({ window: makeWindow({ taskId: 7 }), task, unit });
     const misaoRef = { kind: 'misao' as const, workspace: 'azito', window: 'w_01M3XFD8H97JCPKS5Y5BH3JZQH' };
-    tmux.openWindow.mockResolvedValue({ ref: misaoRef, result: { stdout: '', stderr: '', code: 0 }, windowName: 'task-7' } as never);
+    tmux.openWindow.mockResolvedValue({ ref: misaoRef, result: { stdout: '', stderr: '', code: 0 }, windowName: 'g2-7' } as never);
     tmux.resolvePane.mockRejectedValue(new Error('no such pane'));
     tmux.closeWindow.mockResolvedValue({ stdout: '', stderr: 'device busy', code: 1 });
 
@@ -2510,7 +2510,7 @@ describe('WindowRespawnService — misao window identity', () => {
 
     await service.respawn(7, server);
 
-    expect(tmux.openWindow).toHaveBeenCalledWith(expect.anything(), 'azito', 'task-5-w7', expect.anything());
+    expect(tmux.openWindow).toHaveBeenCalledWith(expect.anything(), 'azito', 'g2-5-w7', expect.anything());
   });
 
   it('does not update label on respawn (label-less window)', async () => {
@@ -2535,8 +2535,8 @@ describe('WindowRespawnService — misao window identity', () => {
     await service1.respawn(7, server);
     await service2.respawn(8, server);
 
-    expect(tmux1.openWindow).toHaveBeenCalledWith(expect.anything(), 'azito', 'task-5-w7', expect.anything());
-    expect(tmux2.openWindow).toHaveBeenCalledWith(expect.anything(), 'azito', 'task-5-w8', expect.anything());
+    expect(tmux1.openWindow).toHaveBeenCalledWith(expect.anything(), 'azito', 'g2-5-w7', expect.anything());
+    expect(tmux2.openWindow).toHaveBeenCalledWith(expect.anything(), 'azito', 'g2-5-w8', expect.anything());
   });
 
   it('leaves a tmux window row and task untouched in name (tmux behaviour unchanged)', async () => {

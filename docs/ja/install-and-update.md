@@ -585,6 +585,35 @@ azito db choose 1   # 前の版の DB から作り直す（今の data.g2.db は
 
 混ぜ合わせはしません。確定の前に前の版の DB が変わった場合は、自動で作り直します。
 
+### 新しく作るものの名前
+
+番号は両方の世代で続きを使うため、この版が新しく作るものには世代が入ります: worktree `.worktrees/g2-583`、ブランチ `task/g2-583-…`、ウィンドウ `g2-583`、一時ファイル `azito-…-g2-583-…`、チャットの添付 `g2-w12`。移したタスクの worktree とブランチは今の名前のまま使います。同じ名前のフォルダーがあり、そのタスクの記録に無い場合は、消さずに失敗します（中身を確かめて、移すか削除してから実行し直してください）。
+
+### 更新が失敗して前の版に戻るとき
+
+新しい版の移行が時間内に終わらない・検査で止まるときは、更新処理が前の版に戻し、取り出した新しい版のフォルダーも消します。そのため `azito db prepare` は、新しい版を手で取り出して直接呼びます。
+
+```bash
+# Linux / macOS（<tag> は上げる版、アーカイブは Releases から取得して SHA256SUMS で確かめる）
+azito stop
+mkdir -p ~/.azito/hub/<tag>
+tar xzf azito-hub-<tag>-linux-x64.tar.gz -C ~/.azito/hub/<tag>
+~/.azito/hub/<tag>/node ~/.azito/hub/<tag>/azito-hub.cjs db prepare
+```
+
+```powershell
+# Windows
+azito stop
+Expand-Archive azito-hub-<tag>-win32-x64.zip -DestinationPath $HOME\.azito\hub\<tag>
+& $HOME\.azito\hub\<tag>\node.exe $HOME\.azito\hub\<tag>\azito-hub.cjs db prepare
+```
+
+`hub/<tag>` に取り出すと `hub/.env`（データの場所）が読まれます。
+
+- **失敗したら**、理由が表示されます。前の版の DB は変わっていないので、`azito start` で今の版のまま使えます。
+- **成功したら**、そのまま版を切り替えて起動します（下の「ロールバック」と同じ手順で `<tag>` を指定）。手で起動するので時間の制限はありません。起動後に「この版を使う」で確定します。
+- 前の版をもう一度起動してから画面の更新を使うと、DB が変わるので移行はやり直しになります。
+
 ## Agent サーバーの自動更新
 
 Hub 起動時に、登録済みの Agent サーバーすべてのバージョンを自動で確認します。更新はコンテンツハッシュ（バンドルファイルの SHA256）で判定されます。
