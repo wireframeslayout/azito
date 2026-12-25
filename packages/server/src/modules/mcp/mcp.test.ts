@@ -251,7 +251,12 @@ describe('when a key stops working', () => {
     const { pid } = starts()[0]!;
     const record = JSON.parse(fs.readFileSync(path.join(fixture.dataDir, 'sessions', 'g2-1', '1', 'runner-1.json'), 'utf8')) as { pid: number };
     process.kill(record.pid, 'SIGKILL');
-    process.kill(pid, 'SIGKILL');
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch (err) {
+      // claude may have ended with its runner, whose pipe it reads.
+      if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
+    }
     await until(() => !sessions.holdsRunner(1), 'the lock to be let go');
     expect(await statusOf(key)).toBe(401);
   });

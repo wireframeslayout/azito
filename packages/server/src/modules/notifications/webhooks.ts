@@ -14,6 +14,11 @@ import { registerRoute } from '../../shared/http/registerRoute';
  */
 const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** The folder is the reporting host's: a POSIX absolute path, or a Windows one with its drive or share. */
+function isAbsoluteOnAHost(dir: string): boolean {
+  return path.posix.isAbsolute(dir) || /^[A-Za-z]:[\\/]/.test(dir) || dir.startsWith('\\\\');
+}
+
 export interface MisaoWebhookOptions {
   /** The window a misao pane belongs to, or null when no registered window owns it or the daemon cannot be reached. */
   resolvePane: (serverName: string, paneId: string) => Promise<ResolvedWindow | null>;
@@ -152,7 +157,7 @@ const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts
     };
     const occurredAtMs = readOccurredAtMs(body, request.log);
 
-    const invalidConfig = body.claudeConfigDir !== undefined && (typeof body.claudeConfigDir !== 'string' || body.claudeConfigDir.length === 0 || body.claudeConfigDir.length > 4096 || body.claudeConfigDir.includes('\0') || !path.posix.isAbsolute(body.claudeConfigDir));
+    const invalidConfig = body.claudeConfigDir !== undefined && (typeof body.claudeConfigDir !== 'string' || body.claudeConfigDir.length === 0 || body.claudeConfigDir.length > 4096 || body.claudeConfigDir.includes('\0') || !isAbsoluteOnAHost(body.claudeConfigDir));
     const invalidExplicit = body.claudeConfigDirExplicit !== undefined && typeof body.claudeConfigDirExplicit !== 'boolean';
     const invalidTimestamp = body.hookTimestamp !== undefined && (typeof body.hookTimestamp !== 'string' || !/^[0-9]{1,20}$/.test(body.hookTimestamp));
     const invalidMetadata = invalidConfig || invalidExplicit || invalidTimestamp;

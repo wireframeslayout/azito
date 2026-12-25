@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiWithStatus } from '../../api/client';
+import { callApiWithStatus } from '../../api/contractClient';
 import { Button, EmptyState, LoadingState } from '../ui';
 import ConversationView from './ConversationView';
 import SubagentChat from './SubagentChat';
@@ -49,6 +49,10 @@ const POST_SEND_POLL_MAX_ATTEMPTS = 10;
  * 設計確定: 手動セッション選択はサポートしない（選択中ウィンドウ単位の自動解決のみ）。windowId が
  * 切り替わるたびに解決をやり直す。
  */
+/** The contract leaves `resolved` and the fields that come with it apart; the hub sends them as `ResolveWindowResult` says. */
+const askWindow = (windowId: number) => callApiWithStatus('GET /api/transcripts/resolve-window', { query: { windowId: String(windowId) } })
+  .then(({ status, body }) => ({ status, body: body as ResolveWindowResult | TranscriptErrorResponse }));
+
 export default function WindowChatPanel({ windowId, viewMode, onChangeViewMode, onOpenTerminal }: WindowChatPanelProps) {
   const { t } = useTranslation('transcript');
   const [state, setState] = useState<ResolveState>({ kind: 'loading' });
@@ -72,7 +76,7 @@ export default function WindowChatPanel({ windowId, viewMode, onChangeViewMode, 
     generationRef.current += 1;
     const myGeneration = generationRef.current;
     setState({ kind: 'loading' });
-    apiWithStatus<ResolveWindowResult | TranscriptErrorResponse>(`/transcripts/resolve-window?windowId=${windowId}`)
+    askWindow(windowId)
       .then(({ status, body }) => {
         if (generationRef.current !== myGeneration) return; // 別ウィンドウへ切替済み: 破棄
         if (status !== 200 || 'error' in body) {
@@ -111,7 +115,7 @@ export default function WindowChatPanel({ windowId, viewMode, onChangeViewMode, 
     const myGeneration = generationRef.current;
     const tick = () => {
       pollAttemptsRef.current += 1;
-      apiWithStatus<ResolveWindowResult | TranscriptErrorResponse>(`/transcripts/resolve-window?windowId=${windowId}`)
+      askWindow(windowId)
         .then(({ status, body }) => {
           if (generationRef.current !== myGeneration) return; // 別ウィンドウへ切替済み: 破棄
           if (status === 200 && !('error' in body) && body.resolved) {

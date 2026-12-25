@@ -42,6 +42,31 @@ export function isClaudeCommand(argv: string[]): boolean {
   return argv.some((arg) => CLAUDE_PROGRAM.test(arg));
 }
 
+const INTERPRETER = /(^|[\\/])(node|bun)(\.exe)?$/i;
+const PROGRAM_ITSELF = /(^|[\\/])claude(\.exe)?$|[\\/]claude[\\/]versions[\\/][^\\/]+$/i;
+const CLAUDE_SCRIPT = /@anthropic-ai[\\/]claude-code[\\/][^\\/]+\.[cm]?js$|(^|[\\/])claude(\.[cm]?js)?$/i;
+/** Options of node whose value is the next argument, so that it is not taken for the script. */
+const TAKES_VALUE = new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '-C', '--conditions']);
+/** Options of node known to take no further argument. */
+const STANDS_ALONE = /^(--(max-old-space-size|max-semi-space-size|stack-size)=\d+|--(enable-source-maps|no-warnings|no-deprecation|trace-warnings|trace-deprecation|expose-gc|preserve-symlinks|preserve-symlinks-main))$/;
+
+/**
+ * Claude Code itself, for what may be ENDED: the program is claude, or an interpreter whose script is claude's. The script
+ * is known only behind options known here: any other (`--run`, `-e`, one this does not know) leaves it unsaid, and what is
+ * not said to be claude is not ended. Narrower than `isClaudeCommand`, which only has to refuse.
+ */
+export function isClaudeProcess(argv: string[]): boolean {
+  if (argv.length === 0) return false;
+  if (PROGRAM_ITSELF.test(argv[0])) return true;
+  if (!INTERPRETER.test(argv[0])) return false;
+  for (let i = 1; i < argv.length; i++) {
+    if (!argv[i].startsWith('-')) return CLAUDE_SCRIPT.test(argv[i]);
+    if (TAKES_VALUE.has(argv[i])) i++;
+    else if (!STANDS_ALONE.test(argv[i])) return false;
+  }
+  return false;
+}
+
 /** Opened to create or continue one of these conversations. */
 export function opensConversation(argv: string[], ids: ReadonlySet<string>): boolean {
   return argv.some((arg, i) => {

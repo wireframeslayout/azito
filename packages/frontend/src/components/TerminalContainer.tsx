@@ -14,7 +14,7 @@ import { TerminalQuickKeyBar } from './workspace/TerminalQuickKeyBar';
 import { TerminalChatToggle } from './ui/TerminalChatToggle';
 import { MobileKeyboardOverlay } from './ui/MobileKeyboardOverlay';
 import { PaneUnavailableNotice, type PaneNoticeOutcome } from './terminal/PaneUnavailableNotice';
-import { api } from '../api/client';
+import { callApiAt } from '../api/contractClient';
 import { formatWindowId } from '@azito/shared';
 import { useServerStatuses } from '../hooks/useServerStatuses';
 import { isInsufficientResources } from '../hooks/useAddWindowModal';
@@ -212,10 +212,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
     setRespawning(true);
     setRespawnError(null);
     try {
-      const res = await api<{ tmuxTarget: string; error?: string; message?: string; windowId?: number; sessionId?: string }>(`/windows/${respawnWindowId}/respawn`, {
-        method: 'POST',
-        body: JSON.stringify({ force }),
-      });
+      const res = await (callApiAt('POST /api/windows/:id/respawn', `/windows/${respawnWindowId}/respawn`, { body: { force } }) as Promise<unknown> as Promise<{ tmuxTarget: string; error?: string; message?: string; windowId?: number; sessionId?: string }>);
       if (isInsufficientResources(res)) {
         setResourceWarning({
           resources: res.resources,

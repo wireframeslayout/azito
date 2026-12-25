@@ -1,3 +1,4 @@
+import { NO_CONVERSATIONS } from '../modules/agents/testing/noConversations';
 // What the window routes answered before they moved onto the contract (#776). The snapshot is from that code. Real window rows
 // on a database in memory; the mux is a stub.
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -52,7 +53,7 @@ beforeAll(async () => {
     transportFactory: { hostProfileFor: () => ({ platform: 'linux', arch: 'x64' }) },
     respawnService: { respawn: async () => ({ tmuxTarget: 'azito:again' }), capturePaneLayout: async () => layout, isTaskExecutionAllowed: () => true },
     sleepService: { canSleep: (w: { windowType: string }) => w.windowType === 'agent', sleep: async () => {} },
-    sessionStrategyFactory: { create: (type: string | null) => ({ supportsSession: type === 'claude', needsPostLaunchScan: true, buildNewSessionArgs: () => [], scanSessionId: async () => null }) },
+    sessionStrategyFactory: { conversations: NO_CONVERSATIONS, create: (type: string | null) => ({ supportsSession: type === 'claude', needsPostLaunchScan: true, buildNewSessionArgs: () => [], scanSessionId: async () => null }) },
     sessionCaptureService: { scheduleInitialScan: () => {} },
     supervisorRegistry: { snapshot: () => [], hasRecentChildExit: () => false, issueLaunch: () => ({}), clearExitMarker: () => {} },
     windowActivityStatusService: { list: async () => [{ windowId: 1, serverName: 'local', target: 'azito:w', status: 'idle', completedAt: null, interruptedAt: null }] },

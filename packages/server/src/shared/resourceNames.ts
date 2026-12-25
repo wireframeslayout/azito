@@ -12,6 +12,13 @@ export function taskResourceName(taskId: number): string {
   return `g${CURRENT_GENERATION}-${taskId}`;
 }
 
+/** The mux workspace the conversations opened in a CLI are kept in, and the window of one of them. */
+export const chatWorkspaceName = `g${CURRENT_GENERATION}-chat`;
+
+export function chatWindowName(sessionId: number): string {
+  return `g${CURRENT_GENERATION}-chat-${sessionId}`;
+}
+
 const TASK_NAME = /^(task-|g\d+-)(\d+)$/;
 
 /** The task a folder name stands for, in either form; `legacy` for the form without a generation (`task-<id>`). */

@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../../../api/client';
+import { callApiAt } from '../../../api/contractClient';
 import { failureOf } from '../../../lib/failureReason';
 import type { Client } from '../../../types/client';
 import FormField from '../../FormField';
@@ -26,7 +26,7 @@ export default function RenameDeviceDialog({ client, onClose, onRenamed }: Renam
       return;
     }
     setSaving(true);
-    const failure = await failureOf(api(`/clients/${client.id}`, { method: 'PATCH', body: JSON.stringify({ name: name.trim() }) }));
+    const failure = await failureOf(callApiAt('PATCH /api/clients/:id', `/clients/${client.id}`, { body: { name: name.trim() } }));
     setSaving(false);
     if (failure) setError(t('common:errors.saveFailed', { error: failure }));
     else onRenamed();

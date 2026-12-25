@@ -96,7 +96,14 @@ function applyData(stores: RecordStores, sessionId: number, record: OutputRecord
     const { generation, runnerInstance } = sessions.find(sessionId)!;
     return requests.receive({ sessionId, generation, runnerInstance, turnId: currentTurnId(turns, sessionId) }, data);
   }
+  if (data.type === 'result' && !startedAnew(turns, sessionId)) sessions.markSeen(sessionId);
   return followConversation(stores, sessionId, data) || applyEvent(turns, readClaudeEvent(data));
+}
+
+/** Whether the turn at work is the one that began a new conversation (`/clear`): that one may have no file yet. */
+function startedAnew(turns: SqliteTurnRepository, sessionId: number): boolean {
+  const turn = turns.unfinished(sessionId).find((t) => t.state === 'running') ?? turns.latest(sessionId);
+  return turn?.notices.some((notice) => notice.kind === 'conversation_reset') ?? false;
 }
 
 /** Applies one record and the position read, in one transaction. */
