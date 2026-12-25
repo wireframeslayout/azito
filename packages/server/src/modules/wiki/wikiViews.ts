@@ -47,7 +47,13 @@ export interface ProposalView {
   decidedAt: string | null;
 }
 
-export type ProposalDetail = ProposalView & { diff: AnnotatedDiffLine[] };
+export type ProposalDetail = ProposalView & {
+  diff: AnnotatedDiffLine[];
+  /** `diff` starts from what was last seen, and `apply` needs `confirmUnseen`. */
+  requiresUnseenConfirmation: boolean;
+  /** The part of `diff` nobody has looked at yet (last seen against the page now); empty without the flag above. */
+  unseenChanges: AnnotatedDiffLine[];
+};
 
 export interface HistoryEntry {
   operationId: number;

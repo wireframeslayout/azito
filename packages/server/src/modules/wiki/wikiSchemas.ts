@@ -38,7 +38,7 @@ export const settingsSchema = z.object({
   autoApplyMaxLines: z.number().int().min(1).max(100),
 });
 
-export const applySchema = z.object({ revision: z.number().int().positive(), acknowledgeSecrets: z.boolean().optional() });
+export const applySchema = z.object({ revision: z.number().int().positive(), acknowledgeSecrets: z.boolean().optional(), confirmUnseen: z.boolean().optional() });
 export const reviewSchema = z.object({ version: z.string().min(1).max(64), allowAuto: z.boolean().optional() });
 export const revertToSeenSchema = z.object({ version: z.string().min(1).max(64) });
 

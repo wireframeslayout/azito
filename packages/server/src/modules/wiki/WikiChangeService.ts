@@ -28,6 +28,8 @@ interface Draft {
 export interface ApplyOptions {
   /** The revision of the proposal the person looked at. */
   revision: number;
+  /** The person saw the automatic updates that the change cannot be told apart from (they are in the difference). */
+  confirmUnseen?: boolean | undefined;
   /** The person saw what looks like a secret and lets it in. */
   acknowledgeSecrets?: boolean | undefined;
 }
@@ -74,14 +76,17 @@ export class WikiChangeService {
       const { folder, pageId } = proposal;
       const current = this.state.readPage(folder, pageId);
       this.assertStillApplies(proposal, current, options);
-      const content = serializePage({ ...parsePage(proposal.content), reviewedOn: today(now), autoUpdated: current?.autoUpdated === true });
-      const seenAfter = seenAfterPersonChange(
-        this.store.pageState(folder, pageId).seenContent,
-        current ? serializePage(current) : null,
-        content,
-        this.store.unreviewedAuto(folder, pageId).length > 0,
+      const unseen = this.store.unreviewedAuto(folder, pageId).length > 0;
+      const page = { ...parsePage(proposal.content), reviewedOn: today(now), autoUpdated: unseen };
+      const apart = seenAfterPersonChange(
+        this.store.pageState(folder, pageId).seenContent, current && serializePage(current), serializePage(page), unseen,
       );
-      const operationId = await this.journal.execute({ folder, pageId, kind: 'apply', proposalId, content, seenAfter });
+      if (apart === null && options.confirmUnseen !== true) {
+        throw new WikiError(409, 'unseen_updates_not_confirmed', 'The change touches automatic updates nobody has looked at: look at them and confirm');
+      }
+      // Confirmed: the whole result has been seen, and the automatic updates with it.
+      const content = serializePage(apart === null ? { ...page, autoUpdated: false } : page);
+      const operationId = await this.journal.execute({ folder, pageId, kind: 'apply', proposalId, content, seenAfter: apart ?? content });
       return { operationId };
     });
   }

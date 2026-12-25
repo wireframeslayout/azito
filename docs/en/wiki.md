@@ -30,3 +30,5 @@ What only looks like a secret is passed to a person with its line and kind.
 - **The hub cannot tell whether two texts disagree in meaning.** It looks only for a page with the same title and at the proposer's answer.
 - The secret check does not find every secret. Do not write secrets into the wiki.
 - The limit counts from what a person last saw. Marking a page as seen without reading the difference starts the count again.
+
+When a person applies a proposal that touches the same or neighbouring lines as an automatic update nobody has seen, the difference starts from what was last seen and applying needs a confirmation.

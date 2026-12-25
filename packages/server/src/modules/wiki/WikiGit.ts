@@ -23,8 +23,15 @@ const AUTHOR = { name: 'azito', email: 'azito@localhost' };
 /** The only variables of the hub's environment git gets. */
 const PASSED_ENV = ['PATH', 'PATHEXT', 'SystemRoot', 'windir', 'SystemDrive', 'TEMP', 'TMP', 'TMPDIR'];
 const BRANCH = 'refs/heads/main';
+const BRANCH_FILE = `.git/${BRANCH}`;
 const INDEX_PREFIX = 'azito-index-';
-const REPOSITORY_CONFIG = '[core]\n\trepositoryformatversion = 0\n\tfilemode = false\n\tbare = false\n\tlogallrefupdates = true\n';
+// No reflog: git would append to files nobody looks at.
+const REPOSITORY_CONFIG = '[core]\n\trepositoryformatversion = 0\n\tfilemode = false\n\tbare = false\n\tlogallrefupdates = false\n';
+/** What the plumbing commands write (the folders under `objects` are added as they are found). */
+const GIT_WRITES = [
+  '.git', '.git/HEAD', '.git/index', '.git/packed-refs', '.git/objects', '.git/refs', '.git/refs/heads', BRANCH_FILE,
+  '.git/logs', '.git/logs/HEAD', '.git/logs/refs', '.git/logs/refs/heads', '.git/logs/refs/heads/main',
+];
 
 export interface WikiGitOptions {
   root: string;
@@ -80,17 +87,27 @@ export class WikiGit {
   }
 
   /**
-   * Run before every write: the repository is our own folders, and whatever was put into its configuration or attributes
-   * (a filter, a file monitor, an include) is replaced.
+   * Run before every write: whatever git or the hub writes into the repository must be its own file and folder (a link
+   * there would be written through), and whatever was put into its configuration or attributes (a filter, a file monitor,
+   * an include) is replaced.
    */
   guard(): void {
-    for (const part of ['.git', '.git/objects', '.git/refs/heads', '.git/info', '.git/config', '.git/info/attributes']) {
-      ownPath(this.options.root, part);
+    for (const part of GIT_WRITES) ownPath(this.options.root, part);
+    for (const name of fs.existsSync(path.join(this.gitDir, 'objects')) ? fs.readdirSync(path.join(this.gitDir, 'objects')) : []) {
+      ownPath(this.options.root, `.git/objects/${name}`);
     }
-    fs.mkdirSync(path.join(this.gitDir, 'info'), { recursive: true });
-    fs.writeFileSync(path.join(this.gitDir, 'config'), REPOSITORY_CONFIG);
-    fs.writeFileSync(path.join(this.gitDir, 'info', 'attributes'), '* -text -filter -diff -merge -ident -working-tree-encoding\n');
-    fs.writeFileSync(path.join(this.gitDir, 'info', 'exclude'), `${TEMP_PREFIX}*\n${LOCK_FILE}*\n`);
+    this.writeManaged('.git/config', REPOSITORY_CONFIG);
+    this.writeManaged('.git/info/attributes', '* -text -filter -diff -merge -ident -working-tree-encoding\n');
+    this.writeManaged('.git/info/exclude', `${TEMP_PREFIX}*\n${LOCK_FILE}*\n`);
+  }
+
+  /** The one way the hub writes a file of the repository itself: checked, and replaced in one step. */
+  private writeManaged(relativePath: string, content: string): void {
+    const file = ownPath(this.options.root, relativePath);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const temp = path.join(path.dirname(file), `${TEMP_PREFIX}${randomBytes(6).toString('hex')}`);
+    fs.writeFileSync(temp, content, { flag: 'wx' });
+    fs.renameSync(temp, file);
   }
 
   /** Makes the repository usable. The caller holds the wiki's lock, so temporary index files found here are dead ones. */
@@ -158,7 +175,7 @@ export class WikiGit {
   }
 
   /** So that a person's `git status` agrees. Best effort: somebody else's `index.lock` leaves it as it is. */
-  private async syncIndex(): Promise<void> {
+  async syncIndex(): Promise<void> {
     // A broken index is only a cache of the last commit: it is made again.
     const result = await this.invoke(['read-tree', BRANCH]);
     if (result.exitCode !== 0 && !fs.existsSync(path.join(this.gitDir, 'index.lock'))) {

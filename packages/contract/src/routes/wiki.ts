@@ -180,14 +180,14 @@ export const wikiRouteContract = {
   'GET /api/wiki/proposals/:id': {
     summary: 'One proposal with its difference.',
     params: idParams,
-    response: proposalSchema.extend({ diff: z.array(diffLineSchema) }),
+    response: proposalSchema.extend({ diff: z.array(diffLineSchema), requiresUnseenConfirmation: z.boolean(), unseenChanges: z.array(diffLineSchema) }),
     errors,
     validateInput: true,
   },
   'POST /api/wiki/proposals/:id/apply': {
     summary: 'Apply the revision of the proposal that was looked at.',
     params: idParams,
-    body: z.object({ revision: z.number().int().positive(), acknowledgeSecrets: z.boolean().optional() }),
+    body: z.object({ revision: z.number().int().positive(), acknowledgeSecrets: z.boolean().optional(), confirmUnseen: z.boolean().optional() }),
     response: operationSchema,
     errors,
     validateInput: true,

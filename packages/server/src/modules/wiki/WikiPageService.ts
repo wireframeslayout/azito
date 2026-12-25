@@ -46,10 +46,12 @@ export class WikiPageService {
       const unseen = this.store.unreviewedAuto(folder, pageId).filter((op) => op.id !== operationId).length > 0;
       const content = target.beforeContent === null ? null : serializePage({ ...parsePage(target.beforeContent), autoUpdated: unseen });
       const seen = this.store.pageState(folder, pageId).seenContent;
+      // An automatic update was not part of what was seen; taking back a person's own change is, as far as it can be told
+      // apart from the updates still unseen. Otherwise what was seen stays.
+      const seenAfter = content === null || target.auto ? null : seenAfterPersonChange(seen, serializePage(current), content, unseen);
       const id = await this.journal.execute({
         folder, pageId, kind: 'revert', targetOperationId: operationId, content, autoApply: 'block',
-        // An automatic update was not part of what was seen; taking back a person's own change is.
-        ...(content !== null && !target.auto ? { seenAfter: seenAfterPersonChange(seen, serializePage(current), content, unseen) } : {}),
+        ...(seenAfter !== null ? { seenAfter } : {}),
       });
       return { operationId: id };
     });

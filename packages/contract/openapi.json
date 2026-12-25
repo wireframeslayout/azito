@@ -3193,6 +3193,51 @@
                           "text"
                         ]
                       }
+                    },
+                    "requiresUnseenConfirmation": {
+                      "type": "boolean"
+                    },
+                    "unseenChanges": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "same",
+                              "add",
+                              "remove"
+                            ]
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "flags": {
+                            "type": "object",
+                            "properties": {
+                              "whitespaceOnly": {
+                                "type": "boolean",
+                                "const": true
+                              },
+                              "unusualCharacters": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "trailingWhitespace": {
+                                "type": "boolean",
+                                "const": true
+                              }
+                            }
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "text"
+                        ]
+                      }
                     }
                   },
                   "required": [
@@ -3210,7 +3255,9 @@
                     "revision",
                     "createdAt",
                     "decidedAt",
-                    "diff"
+                    "diff",
+                    "requiresUnseenConfirmation",
+                    "unseenChanges"
                   ]
                 }
               }
@@ -5761,6 +5808,9 @@
                     "maximum": 9007199254740991
                   },
                   "acknowledgeSecrets": {
+                    "type": "boolean"
+                  },
+                  "confirmUnseen": {
                     "type": "boolean"
                   }
                 },

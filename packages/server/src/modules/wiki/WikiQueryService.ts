@@ -1,6 +1,7 @@
 // Every read of the wiki (and its settings). Access is checked here, at the entrance.
 import { annotatedDiff, changedLines } from './lineDiff';
-import { isValidPageId, parsePage, versionOf } from './pageFormat';
+import { isValidPageId, parsePage, serializePage, versionOf } from './pageFormat';
+import { seenAfterPersonChange } from './pageSeen';
 import { isSentence, piecesOf, rankPartial } from './partialSearch';
 import type { IndexedPage, SqliteWikiIndexRepository } from './SqliteWikiIndexRepository';
 import type { SqliteWikiRepository } from './SqliteWikiRepository';
@@ -119,7 +120,27 @@ export class WikiQueryService {
     await this.state.assertAvailable();
     const proposal = this.store.findProposal(id);
     if (!proposal || !folders.includes(proposal.folder)) throw new WikiError(404, 'proposal_not_found', 'There is no such proposal');
-    return { ...this.proposalView(proposal), diff: annotatedDiff(proposal.baseContent ?? '', proposal.content) };
+    return { ...this.proposalView(proposal), ...this.proposalDiff(proposal) };
+  }
+
+  /**
+   * The difference a person is asked to judge. When the change cannot be told apart from automatic updates nobody has
+   * looked at, it starts from what was last seen, and those updates are listed by themselves too.
+   */
+  private proposalDiff(p: ProposalRecord): Pick<ProposalDetail, 'diff' | 'requiresUnseenConfirmation' | 'unseenChanges'> {
+    const { folder, pageId, baseContent, content } = p;
+    const { seenContent } = this.store.pageState(folder, pageId);
+    const unseen = p.status === 'pending' && this.store.unreviewedAuto(folder, pageId).length > 0;
+    if (unseen && seenContent !== null && baseContent !== null && seenAfterPersonChange(seenContent, baseContent, content, true) === null) {
+      // The mark of an unseen update is the hub's, not a change of the page.
+      const unmarked = (text: string): string => serializePage({ ...parsePage(text), autoUpdated: false });
+      return {
+        diff: annotatedDiff(unmarked(seenContent), unmarked(content)),
+        requiresUnseenConfirmation: true,
+        unseenChanges: annotatedDiff(unmarked(seenContent), unmarked(baseContent)),
+      };
+    }
+    return { diff: annotatedDiff(baseContent ?? '', content), requiresUnseenConfirmation: false, unseenChanges: [] };
   }
 
   async history(access: WikiAccess, query: { projectId?: number | undefined; pageId?: string | undefined }): Promise<HistoryEntry[]> {
