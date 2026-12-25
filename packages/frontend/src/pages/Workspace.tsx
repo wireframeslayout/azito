@@ -896,7 +896,7 @@ function WorkspaceInner() {
   }, [windowById]);
 
   const sessionWindowByWindowId = useMemo(() => {
-    const map = new Map<number, { panes: Array<{ index: number; title: string; command: string; active?: boolean }> }>();
+    const map = new Map<number, { panes: Array<{ ordinal: number; title: string; command: string; active?: boolean }> }>();
     for (const sessions of Object.values(sessionData)) {
       for (const sess of sessions) {
         for (const win of sess.windows) {
@@ -953,7 +953,7 @@ function WorkspaceInner() {
       let paneTitle: string | undefined;
       let paneCommand: string | undefined;
       if (sessWin) {
-        const pane = (paneOrdinal != null ? sessWin.panes.find(p => p.index === paneOrdinal) : undefined) ?? sessWin.panes.find(p => p.active) ?? sessWin.panes[0];
+        const pane = (paneOrdinal != null ? sessWin.panes.find(p => p.ordinal === paneOrdinal) : undefined) ?? sessWin.panes.find(p => p.active) ?? sessWin.panes[0];
         if (pane) { paneTitle = pane.title; paneCommand = pane.command; }
       }
       const projWin = windowById.get(windowId);
@@ -995,7 +995,7 @@ function WorkspaceInner() {
       const win = session.windows.find((w) => w.index === parseInt(winIdx, 10));
       if (win) {
         winName = win.name;
-        const pane = win.panes.find((p) => p.index === parseInt(paneIdx, 10));
+        const pane = win.panes.find((p) => String(p.index) === paneIdx);
         if (pane) pt = pane.title && pane.title !== pane.command ? pane.title : '';
       }
     }
