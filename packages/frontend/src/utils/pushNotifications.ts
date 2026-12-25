@@ -1,4 +1,5 @@
 import { api } from '../api/client';
+import { callApi } from '../api/contractClient';
 
 // ── opt-in persistence ──
 
@@ -47,16 +48,15 @@ function uint8ToUrlBase64(arr: Uint8Array): string {
 
 async function postSubscription(sub: PushSubscription, lang: string): Promise<void> {
   const subJson = sub.toJSON();
-  const result = await api<{ ok?: boolean; error?: string }>('/notifications/subscribe', {
-    method: 'POST',
-    body: JSON.stringify({
+  const result = await callApi('POST /api/notifications/subscribe', {
+    body: {
       endpoint: sub.endpoint,
       keys: {
         p256dh: subJson.keys?.p256dh || '',
         auth: subJson.keys?.auth || '',
       },
       lang,
-    }),
+    },
   });
   if (!result.ok) {
     throw new Error(result.error ?? 'Subscribe API failed');

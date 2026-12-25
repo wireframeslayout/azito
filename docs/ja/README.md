@@ -121,6 +121,7 @@ npm run dev
 | [Sidekick / Unit / Operation ガイド](./sidekicks.md) | Sidekick（タグ付きスキルパッケージ）、Unit（オペレーションを実行するチーム）、Operation（Unit の実行ラン）の全体像と使い方 |
 | [azt-harness ガイド](./harness.md) | Claude Code ネイティブ実行（/azt-* スキル、azt-mcp、prompt-modules、hook、setup.sh） |
 | [タスク管理ガイド](./tasks.md) | タスクの作成・実行フロー、Worktree、停滞検知、ログ |
+| [API の契約](./api-contract.md) | ハブの HTTP API の定義（`packages/contract`）、緩い契約の決まり、ルートの替え方、未契約ルートの見張り |
 | [ファイル操作ガイド](./files.md) | ファイルエクスプローラー、プレビュー、ダウンロード、外部エディタ連携 |
 | [tmux 設定ガイド](./tmux.md) | AZITO に必須/推奨の tmux 設定、managed/system モード別の適用方法 |
 | [misao 実行系統](./misao.md) | tmux の代わりに misao デーモンを使う実行系統。使い始める手順（サーバーの既定のターミナル方式）、サーバー設定での切替、トラブルシューティング |

@@ -6,6 +6,7 @@ import type { VapidKeys } from './push/VapidKeyManager';
 import { getPushMessage } from './push/pushCatalog';
 import { stripPaneSuffix } from '@azito/shared';
 import type { IWindowRepository } from '../windows/Window';
+import { registerRoute } from '../../shared/http/registerRoute';
 
 const ALLOWED_PUSH_HOSTS = [
   /\.googleapis\.com$/,
@@ -39,7 +40,7 @@ const notificationRoutes: FastifyPluginCallback<NotificationRouteOptions> = (fas
   });
 
   // POST /api/notifications/subscribe
-  fastify.post('/api/notifications/subscribe', async (request, reply) => {
+  registerRoute(fastify, 'POST /api/notifications/subscribe', async (request, reply) => {
     const body = request.body as {
       endpoint?: string;
       keys?: { p256dh?: string; auth?: string };
@@ -61,7 +62,7 @@ const notificationRoutes: FastifyPluginCallback<NotificationRouteOptions> = (fas
 
     try {
       pushSubRepo.create(endpoint, p256dh, auth, lang);
-      return { ok: true };
+      return { ok: true as const };
     } catch (err: unknown) {
       return reply.status(500).send({ error: (err as Error).message });
     }

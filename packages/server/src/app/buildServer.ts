@@ -90,6 +90,7 @@ import { LocalRepoCloneService } from '../modules/git/LocalRepoCloneService';
 import { RenderSkillPromptUseCase } from '../modules/prompt/RenderSkillPromptUseCase';
 import { TaskPromptVarsResolver } from '../modules/prompt/TaskPromptVarsResolver';
 import { mapAppError } from './mapAppError';
+import { installContractCheck } from '../shared/http/contractCheck';
 import { TmuxHookManager, syncTmuxChangeHooks } from '../modules/tmux/TmuxHookManager';
 import { AgentEventStream } from '../modules/servers/transport/AgentEventStream';
 import { notifyAgentWatchesOnIdle } from '../modules/notifications/agentWatchBridge';
@@ -135,6 +136,11 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     if (mapped) return reply.status(mapped.status).send(mapped.body);
     return defaultErrorHandler.call(app, err, request, reply);
   });
+
+  // Development aid: report where the contracted routes and the contract differ (changes no answer).
+  if (process.env.AZITO_CONTRACT_CHECK === '1') {
+    installContractCheck(app, (violation) => app.log.warn({ violation }, 'API contract violation'));
+  }
 
   // ─── UI token (resolved by main.ts, passed through wiring) ───
 

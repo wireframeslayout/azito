@@ -5,6 +5,7 @@ import type { IResourceGuardSettingsRepository } from './SqliteResourceGuardSett
 import type { TransportFactory } from '../transport/TransportFactory';
 import type { MuxDriverRegistry } from '../../tmux/MuxDriverRegistry';
 import { measureWindowResources, type WindowResource } from './windowResources';
+import { registerRoute } from '../../../shared/http/registerRoute';
 
 export interface ResourceGuardRouteOptions {
   settingsRepo: IResourceGuardSettingsRepository;
@@ -42,7 +43,7 @@ const resourceGuardRoutes: FastifyPluginCallback<ResourceGuardRouteOptions> = (f
   });
 
   // ── GET /api/servers/:name/resources ──
-  fastify.get<{ Params: { name: string }; Querystring: { detail?: string } }>('/api/servers/:name/resources', async (request, reply) => {
+  registerRoute(fastify, 'GET /api/servers/:name/resources', async (request, reply) => {
     const server = serverRepo.findByName(request.params.name);
     if (!server) return reply.status(404).send({ error: 'Server not found' });
 
