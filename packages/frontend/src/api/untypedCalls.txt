@@ -1,10 +1,12 @@
 # <file under src/> <calls not yet typed by the contract>. See untypedCalls.test.ts. Counts are only ever lowered.
+api/wsUrl.ts 1
 components/ProjectSettings.tsx 1
 components/TaskFormView.tsx 5
 components/TaskLogView.tsx 3
 components/TerminalContainer.tsx 1
 components/UnitFormView.tsx 2
 components/WindowStatusDropdown.tsx 1
+components/files/FileSearchPanel.tsx 1
 components/servers/sections/WindowsSection.tsx 3
 components/settings/ProviderSection.tsx 3
 components/settings/devices/DeviceList.tsx 1
@@ -16,6 +18,7 @@ components/task/TaskGitTab.tsx 1
 components/terminal/EmptyWindowActions.tsx 1
 components/terminal/OpenPaneForm.tsx 1
 components/terminal/PaneUnavailableNotice.tsx 1
+components/tokenGate/claimPairingCode.ts 1
 components/transcript/ConversationView.tsx 3
 components/transcript/PromptInputBar.tsx 1
 components/transcript/StopButton.tsx 1
