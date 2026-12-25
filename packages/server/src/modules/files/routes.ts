@@ -20,6 +20,7 @@ import { isHostPathContained, isSameHostPath, pathApiFor } from '../../shared/os
 import { MAX_SEARCH_GLOBS, MAX_SEARCH_GLOB_LENGTH } from '../../shared/fs/fileOpsWire';
 import { isGitDirectoryName } from '../git/gitPath';
 import { isBase64 } from './validateBase64';
+import { attachmentDisposition } from './attachmentDisposition';
 import { sanitizeFileName } from '../../shared/fs/sanitizeFileName';
 import { registerRoute } from '../../shared/http/registerRoute';
 
@@ -309,7 +310,7 @@ export const fileBrowseRoutes: FastifyPluginCallback<FileBrowseRouteOptions> = (
       try {
         const { buffer, contentType, basename } = await fileBrowseService.downloadFile(srv, filePath);
         reply.header('Content-Type', contentType);
-        reply.header('Content-Disposition', `attachment; filename="${basename}"`);
+        reply.header('Content-Disposition', attachmentDisposition(basename));
         reply.header('Content-Length', buffer.length);
         return reply.send(buffer);
       } catch (err: unknown) {
