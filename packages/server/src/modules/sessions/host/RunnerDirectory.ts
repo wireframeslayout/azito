@@ -166,30 +166,30 @@ export class RunnerDirectory {
     }
   }
 
-  hasStarted(ref: RunnerDirRef, instance: number): boolean {
+  async hasStarted(ref: RunnerDirRef, instance: number): Promise<boolean> {
     const file = path.join(this.dir(ref), RUNNER_FILES.process(instance));
     return fs.existsSync(file) && !(JSON.parse(fs.readFileSync(file, 'utf8')) as RunnerProcessRecord).pending;
   }
 
-  readOutput(ref: RunnerDirRef, afterSeq: number): OutputRecord[] {
+  async readOutput(ref: RunnerDirRef, afterSeq: number): Promise<OutputRecord[]> {
     return readOutputRecords(path.join(this.dir(ref), RUNNER_FILES.output), afterSeq);
   }
 
-  readLedger(ref: RunnerDirRef): Map<string, LedgerPhase> {
+  async readLedger(ref: RunnerDirRef): Promise<Map<string, LedgerPhase>> {
     return readLedger(path.join(this.dir(ref), RUNNER_FILES.ledger));
   }
 
-  errorText(ref: RunnerDirRef): string {
+  async errorText(ref: RunnerDirRef): Promise<string> {
     const file = path.join(this.dir(ref), RUNNER_FILES.log);
     return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').slice(-2000).trim() : '';
   }
 
-  remove(sessionId: number): void {
+  async remove(sessionId: number): Promise<void> {
     fs.rmSync(this.sessionDir(sessionId), { recursive: true, force: true });
   }
 
   /** The conversations that have files here (of this database generation). */
-  storedSessionIds(): number[] {
+  async storedSessionIds(): Promise<number[]> {
     if (!fs.existsSync(this.directory.root)) return [];
     const name = new RegExp(`^g${this.directory.dbGeneration}-([0-9]+)$`);
     return fs.readdirSync(this.directory.root).flatMap((entry) => {

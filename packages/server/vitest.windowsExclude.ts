@@ -48,4 +48,8 @@ export const WINDOWS_EXCLUDED_UNIT_TESTS: readonly WindowsExcludeEntry[] = [
     file: 'src/modules/sessions/requests.test.ts',
     reason: 'sessions.test.ts と同じ。ランナーを POSIX の経路で起こし、SIGKILL で終わらせる試験',
   },
+  {
+    file: 'src/modules/sessions/sessionSlowHost.test.ts',
+    reason: 'sessions.test.ts と同じ。ランナーを POSIX の経路で起こし、SIGKILL で終わらせる試験',
+  },
 ];

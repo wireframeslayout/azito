@@ -116,21 +116,28 @@ export function createSessions(deps: SessionsDeps): Sessions {
     ifFree: (id, work) => delivery.ifFree(id, work),
   });
   let timer: ReturnType<typeof setInterval> | null = null;
+  let stopped = false;
   return {
     service,
     events,
     requests,
     recover: async () => {
       // Files of conversations that are gone (removed with their project) or archived.
-      for (const id of host.storedSessionIds()) {
+      for (const id of await host.storedSessionIds()) {
         const session = sessions.find(id);
         if (session && !session.archivedAt) continue;
-        // Never while a process is still there: it is looked at again at the next start.
-        await host.stop(id);
-        if (await runners.waitUntilGone(id)) host.remove(id);
+        // Never while a process is still there, or while that cannot be told: looked at again at the next start.
+        try {
+          await host.stop(id);
+          if (await runners.waitUntilGone(id)) await host.remove(id);
+        } catch (err) {
+          deps.warn(`[sessions] conversation ${id}: its files are kept, its process could not be checked: ${err instanceof Error ? err.message : String(err)}`);
+        }
       }
       const open = sessions.list({ archived: false });
       for (const session of open) await reconcile(session.id);
+      // The hub may be going down already (recovering waits on the hosts).
+      if (stopped || timer) return;
       timer = setInterval(() => {
         if (runners.isBlocked) return;
         for (const session of sessions.list({ archived: false })) {
@@ -141,6 +148,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
       timer.unref();
     },
     stop: () => {
+      stopped = true;
       if (timer) clearInterval(timer);
       runners.close();
     },

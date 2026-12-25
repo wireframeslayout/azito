@@ -115,7 +115,7 @@ export class SessionRunners {
   /** The conversations with a process from before this hub started: they count toward the limit whether or not they answer. */
   private async existing(): Promise<number[]> {
     const found: number[] = [];
-    for (const id of this.deps.host.storedSessionIds()) if (await this.deps.host.isRunning(id)) found.push(id);
+    for (const id of await this.deps.host.storedSessionIds()) if (await this.deps.host.isRunning(id)) found.push(id);
     return found;
   }
 
@@ -228,9 +228,11 @@ export class SessionRunners {
   }
 
   /** Reads what runners left in the file while nobody was connected. */
-  drainFile(session: Session): boolean {
+  async drainFile(session: Session): Promise<boolean> {
     let changed = false;
-    for (const record of this.deps.host.readOutput(ref(session), this.deps.turns.cursor(session.id, session.generation))) {
+    // A record already taken in meanwhile is passed over when it is applied (the cursor is looked at again there).
+    const records = await this.deps.host.readOutput(ref(session), this.deps.turns.cursor(session.id, session.generation));
+    for (const record of records) {
       if (this.deps.sessions.find(session.id)!.problem !== null) break;
       changed = this.apply(session, record).changed || changed;
     }
@@ -239,7 +241,7 @@ export class SessionRunners {
 
   private async start(session: Session): Promise<LiveRunner> {
     const { server } = await this.assertMayStart(session);
-    this.drainFile(session);
+    await this.drainFile(session);
     // What was just read may have moved the conversation to another ID.
     const current = this.deps.sessions.find(session.id)!;
     const resume = await this.deps.conversationExists(server, current);
@@ -271,18 +273,18 @@ export class SessionRunners {
       } catch (err) {
         if (!(err instanceof RunnerUnreachableError)) throw err;
         // It wrote who it is and is gone: `claude` could not be started, or ended at once.
-        const ended = this.deps.host.hasStarted(ref(session), instance) && !(await this.deps.host.isRunning(session.id));
+        const ended = await this.deps.host.hasStarted(ref(session), instance) && !(await this.deps.host.isRunning(session.id));
         if (ended || Date.now() > deadline) return this.failedStart(session);
         await sleep(CONNECT_POLL_MS);
       }
     }
   }
 
-  private failedStart(session: Session): never {
-    const records = this.deps.host.readOutput(ref(session), this.deps.turns.cursor(session.id, session.generation));
+  private async failedStart(session: Session): Promise<never> {
+    const records = await this.deps.host.readOutput(ref(session), this.deps.turns.cursor(session.id, session.generation));
     const exit = records.find((r) => r.source === 'runner' && r.data.type === 'claude_exit');
-    this.drainFile(session);
-    const detail = String(exit?.data.stderrTail ?? '') || this.deps.host.errorText(ref(session));
+    await this.drainFile(session);
+    const detail = String(exit?.data.stderrTail ?? '') || await this.deps.host.errorText(ref(session));
     throw new SessionError(502, 'start_failed', `Claude Code did not start: ${detail || 'the runner did not answer'}`);
   }
 

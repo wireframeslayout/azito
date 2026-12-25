@@ -219,7 +219,7 @@ export class SessionService {
       if (work.background.length > 0) throw new SessionError(409, 'background_running', 'Stop the background work before archiving');
       await this.deps.runners.retire(sessionId);
       await this.deps.runners.assertNoOtherProcess(sessionId);
-      this.deps.host.remove(sessionId);
+      await this.deps.host.remove(sessionId);
       this.deps.sessions.archive(sessionId);
       this.deps.changed(sessionId);
     });

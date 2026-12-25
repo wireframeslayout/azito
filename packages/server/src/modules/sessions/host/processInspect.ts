@@ -28,6 +28,8 @@ function inspectLinux(pids: number[], uid: number): Map<number, ProcessInfo> {
 
 async function inspectMac(pids: number[], uid: number, run: RunSpec): Promise<Map<number, ProcessInfo>> {
   const result = await run(buildCommandSpec('ps', ['-o', 'pid=,uid=,comm=', '-p', pids.join(',')], { timeoutMs: 10_000 }));
+  // `ps` also exits with 1, silently, when none of the processes is there.
+  if (result.exitCode !== 0 && result.stderr.trim() !== '') throw new Error(`Looking at processes failed (exit ${result.exitCode})`);
   const found = new Map<number, ProcessInfo>();
   for (const line of result.stdout.split('\n')) {
     const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);

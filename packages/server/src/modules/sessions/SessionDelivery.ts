@@ -94,8 +94,8 @@ export class SessionDelivery {
       // A runner or a claude that is still a process may still deliver or finish: looked at again later.
       if (session.runnerInstance > 0 && await this.deps.host.isRunning(session.id)) return;
       // What the runner left unread is taken in even when no message is open (background work it cut off, say).
-      if (this.deps.runners.drainFile(session)) this.deps.changed(session.id);
-      if (this.settleOrphans(session)) this.deps.changed(session.id);
+      if (await this.deps.runners.drainFile(session)) this.deps.changed(session.id);
+      if (await this.settleOrphans(session)) this.deps.changed(session.id);
     }
     if (this.deps.runners.isBlocked) return;
     this.deps.runners.flushAnswers(session.id);
@@ -143,8 +143,8 @@ export class SessionDelivery {
   }
 
   /** The runner is gone. What it wrote down or gave a receipt for is broken; interrupts meant for it expire. */
-  private settleOrphans(session: Session): boolean {
-    const ledger = this.deps.host.readLedger({ sessionId: session.id, sessionGeneration: session.generation });
+  private async settleOrphans(session: Session): Promise<boolean> {
+    const ledger = await this.deps.host.readLedger({ sessionId: session.id, sessionGeneration: session.generation });
     const answered = this.deps.requests.settle(session.id, (requestId) => ledger.get(`response:${requestId}`) ?? 'none');
     for (const command of this.deps.turns.undelivered(session.id)) if (command.kind === 'interrupt') this.deps.turns.expire(command.id);
     for (const turn of this.deps.turns.unfinished(session.id)) {
@@ -181,7 +181,7 @@ export class SessionDelivery {
       return await runner.link.command({ id, kind: 'user', text });
     } catch (err) {
       const neverTaken = err instanceof RunnerUnreachableError && runner.claudeExit !== null
-        && !this.deps.host.readLedger({ sessionId: session.id, sessionGeneration: session.generation }).has(id);
+        && !(await this.deps.host.readLedger({ sessionId: session.id, sessionGeneration: session.generation })).has(id);
       if (!neverTaken) throw err;
       return { outcome: 'rejected', reason: 'claude ended' };
     }

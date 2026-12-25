@@ -5,7 +5,7 @@ import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProcessEntry } from '../../../shared/os/processList';
 import { RunnerDirectory } from './RunnerDirectory';
-import type { ProcessInfo } from './processInspect';
+import { processInspector, type ProcessInfo } from './processInspect';
 
 const ID = '11111111-2222-4333-8444-555555555555';
 const START = Date.now() - 60_000;
@@ -118,6 +118,27 @@ describe('a process whose command line cannot be read', () => {
     if (_name === 'another claude has it open') processes = [];
     arrange();
     await expect(directory('win32').confirmStopped(1, [{ generation: 1, instance: 1 }])).resolves.toBe(false);
+  });
+});
+
+describe('what cannot be checked', () => {
+  it('rejects, and is never "nothing is there"', async () => {
+    file('1/runner-1.json', JSON.stringify({ pid: 10, startMs: START, claudePid: 20, claudeStartMs: START }));
+    const unreachable = new RunnerDirectory({
+      root, dbGeneration: 2, platform: 'linux', uid: 1000, conversationIds: () => [ID],
+      listProcesses: async () => { throw new Error('unreachable'); },
+      inspect: async () => new Map(),
+    });
+    for (const asked of [unreachable.whatRuns(1), unreachable.isRunning(1), unreachable.endOrphans(1), unreachable.confirmStopped(1, [])]) {
+      await expect(asked).rejects.toThrow('unreachable');
+    }
+  });
+
+  it('includes a process look-up on macOS that fails', async () => {
+    const run = vi.fn(async () => ({ stdout: '', stderr: 'ps: timed out', exitCode: 2, signal: null }));
+    await expect(processInspector('darwin', 501, run)([20])).rejects.toThrow(/exit 2/);
+    run.mockResolvedValue({ stdout: '', stderr: '', exitCode: 1, signal: null });
+    await expect(processInspector('darwin', 501, run)([20])).resolves.toEqual(new Map());
   });
 });
 
