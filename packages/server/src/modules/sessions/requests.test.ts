@@ -7,8 +7,12 @@ import { pathToFileURL } from 'url';
 import { randomUUID } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  createFixture, destroyFixture, fakeLog, isAlive, newConversation, runnerRecord, startHarness, until, type Fixture, type Harness, type HarnessOptions,
+  createFixture, deliveries, destroyFixture, fakeLog, openDb, isAlive, newConversation, runnerRecord, startHarness, until, type Fixture, type Harness, type HarnessOptions,
 } from './testing/sessionHarness';
+
+import { SqliteRequestRepository } from './requests/SqliteRequestRepository';
+import { SqliteSessionRepository } from './SqliteSessionRepository';
+import { SqliteTurnRepository } from './SqliteTurnRepository';
 
 vi.setConfig({ testTimeout: 90_000, hookTimeout: 60_000 });
 
@@ -130,6 +134,21 @@ describe('a question', () => {
   });
 });
 
+describe('what a process was told to allow', () => {
+  it('stays with that start after a new conversation, whatever is allowed in the new one', () => {
+    const repo = new SqliteRequestRepository(hub.db);
+    const current = () => detail().session.harnessSessionId;
+    repo.grant(session, ['rule:Bash:a']);
+    repo.told(session, '1/1');
+    expect(repo.holdsEarlierRules(session, '1/1')).toBe(false);
+    new SqliteSessionRepository(hub.db).changeConversation(session, current(), randomUUID());
+    repo.grant(session, ['rule:Bash:b']);
+    repo.told(session, '1/1');
+    expect(repo.holdsEarlierRules(session, '1/1')).toBe(true);
+    expect(repo.holdsEarlierRules(session, '1/2')).toBe(false);
+  });
+});
+
 describe('the list of requests', () => {
   it('has every waiting one, however many closed ones came after', async () => {
     await ask();
@@ -243,6 +262,31 @@ describe('a permission request (a conversation that asks first)', () => {
     expect(requests().at(-1)!.state).toBe('open');
     // The process that was told the rule is not the one asking now: claude keeps what it was told while it lives.
     expect(isAlive(before)).toBe(false);
+  });
+
+  it('allowed before /clear does not let a restart cut off what the old process still does', async () => {
+    await ask('permit:touch');
+    await answer({ action: 'allow', scope: 'session' });
+    await finished();
+    const release = path.join(fixture.root, 'release');
+    await run(`bg:${release}`);
+    await run('/clear');
+    const before = runnerRecord(fixture, session).claudePid;
+    // Written down and not sent yet (the hub ended there): the recovery delivers it.
+    hub.close();
+    const db = openDb(fixture);
+    const id = randomUUID();
+    new SqliteTurnRepository(db).record({ id, sessionId: session, generation: 1, kind: 'user', body: 'next' });
+    db.close();
+    hub = await startHarness(fixture);
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    expect(isAlive(before)).toBe(true);
+    expect(deliveries(fixture, id)).toBe(0);
+    fs.writeFileSync(release, '');
+    fs.writeFileSync(`${release}.done`, '');
+    await until(() => turns().at(-1)!.state === 'completed', 'the held message');
+    expect(isAlive(before)).toBe(false);
+    expect(deliveries(fixture, id)).toBe(1);
   });
 
   it('for a file edit, allows edits for the conversation', async () => {

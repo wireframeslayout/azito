@@ -113,6 +113,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     changed,
     partial: (id, data) => events.partial(id, data),
     lost: (id) => void reconcile(id),
+    resume: (id) => void reconcile(id),
     ifFree: (id, work) => delivery.ifFree(id, work),
   });
   let timer: ReturnType<typeof setInterval> | null = null;
@@ -144,6 +145,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
           // A connected runner needs only the answers held back while the gate was closed.
           if (runners.get(session.id)) {
             runners.flushAnswers(session.id);
+            if (turns.undelivered(session.id).length > 0) void reconcile(session.id);
             continue;
           }
           if (turns.unfinished(session.id).length > 0 || requests.hasWaiting(session.id)) void reconcile(session.id);
