@@ -165,6 +165,8 @@ export async function updateServer(deps: UpdateServerDeps, name: string, rawBody
   const { type, host, agentPort, agentToken, sshHost, muxRuntime: putMuxRuntime, defaultMux: putDefaultMux, isolationIntent } = rawBody as {
     type?: string; host?: string; agentPort?: number; agentToken?: string; sshHost?: string; muxRuntime?: string; defaultMux?: string; isolationIntent?: boolean;
   };
+  // Only these two are read back (`SqliteServerRepository`): any other stored type takes the server out of every list.
+  if (type !== undefined && type !== 'local' && type !== 'agent') return refused(400, { error: 'Type must be "local" or "agent"' });
   // A server that stops being an agent leaves its conversations' runners out of reach: ended first, as before a removal.
   if (srv.type === 'agent' && type !== undefined && type !== 'agent') {
     const working = await conversations?.release(srv) ?? [];

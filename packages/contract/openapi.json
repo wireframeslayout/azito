@@ -2731,7 +2731,11 @@
                 "type": "object",
                 "properties": {
                   "type": {
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                      "local",
+                      "agent"
+                    ]
                   },
                   "host": {
                     "type": "string"
