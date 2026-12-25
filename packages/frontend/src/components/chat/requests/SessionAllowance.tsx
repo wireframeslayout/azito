@@ -11,8 +11,9 @@ export default function SessionAllowance({ id, items }: { id: string; items: Ite
     if (item.type === 'accept_edits') return t('request.allowance.edits');
     if (item.type === 'directory') return t('request.allowance.directory', { path: item.path });
     if (item.content === null) return t('request.allowance.tool', { tool: item.tool });
-    // `npm test:*` allows whatever starts with it.
-    if (item.content.endsWith(':*')) return t('request.allowance.prefix', { tool: item.tool, prefix: item.content.slice(0, -2) });
+    // `npm test:*` and `npm test *` allow whatever starts with it.
+    const prefix = /^(.+?)(?::\*| \*)$/.exec(item.content)?.[1];
+    if (prefix) return t('request.allowance.prefix', { tool: item.tool, prefix });
     return t('request.allowance.rule', { tool: item.tool, content: item.content });
   };
   return (

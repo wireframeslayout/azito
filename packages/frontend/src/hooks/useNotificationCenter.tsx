@@ -18,6 +18,7 @@ const TOAST_DURATION_MS = 5000;
 // フォーカス再描画による誤通知は onAgentActivity 側の isWatched チェックで抑える。
 const AGENT_DEDUPE_WINDOW_MS = 8_000;
 const AGENT_DEDUPE_SCAN_LIMIT = 50;
+const WATCH_CHECK_MS = 1_500;
 const FAILED_STATUSES = new Set(['error', 'send_error', 'worker_not_ready', 'worker_launch_failed', 'codex_error', 'stopped_by_user']);
 
 const NOTIFICATION_KINDS: readonly AppNotificationKind[] = [
@@ -231,9 +232,9 @@ export function NotificationCenterProvider({ children }: { children: React.React
       pushNotification({ id: makeId(), kind: 'server_firewall', title: t('firewall.title', { serverName: payload.serverName }), body: t(`firewall.${diagnosis.state}`, { rules: diagnosis.blockedBy.join(', ') }) + (diagnosis.commands.length ? `\n${diagnosis.commands.join('\n')}` : ''), serverName: payload.serverName, read: false, createdAt: Date.now() });
     }, [pushNotification, t]),
     onAgentSessionWaiting: useCallback((payload: SessionWaitingPayload) => {
-      // Its card is on the screen in front of the person.
-      if (isChatWatched(payload.sessionId)) return;
-      pushNotification({
+      // Not when its card is on the screen in front of the person. Looked at a moment later: the question of a first message
+      // can come before the chat it opens is drawn.
+      setTimeout(() => { if (!isChatWatched(payload.sessionId)) pushNotification({
         id: makeId(),
         kind: 'qa',
         messageKey: payload.kind === 'permission' ? 'notifications:kinds.chatPermission' : 'notifications:kinds.chatQuestion',
@@ -242,7 +243,7 @@ export function NotificationCenterProvider({ children }: { children: React.React
         projectId: payload.projectId,
         read: false,
         createdAt: Date.now(),
-      });
+      }); }, WATCH_CHECK_MS);
     }, [pushNotification]),
     onTaskStatus: useCallback((payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string }) => {
       const taskTitle = taskTitleOf(payload.title, payload.taskId, t('fallbackTaskTitle', { taskId: payload.taskId }));
