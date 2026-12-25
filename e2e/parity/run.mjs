@@ -36,7 +36,7 @@ function build(label, root) {
   }
   const run = JSON.parse(fs.readFileSync(result, 'utf8'));
   // A run that stopped while setting up has checked nothing: not the same as every row being lost.
-  if (Object.keys(run.rows).length === 0) {
+  if (Object.keys(run.rows).length === 0 && Object.keys(run.writes).length === 0) {
     console.error(`${label}: no row was checked (the run failed while starting or seeding; see above)`);
     process.exit(1);
   }

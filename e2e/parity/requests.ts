@@ -94,3 +94,28 @@ export function record(page: Page): { sent: Sent; stop(): void } {
     },
   };
 }
+
+/** `METHOD /api/x/:id` as a pattern over a recorded line. */
+export const routePattern = (route: string): RegExp => {
+  const [method, path] = route.split(' ') as [string, string];
+  return new RegExp(`^${method} ${path.replace(/\*/g, '.*').replace(/:\w+/g, '[^/? ]+')}(\\?\\S*)? \\[`);
+};
+
+/** Answers every changing request of the page (except the socket ticket, which the screen needs for real) and the stubs. */
+export async function intercept(page: Page, stubs: Record<string, unknown>): Promise<void> {
+  const answers = Object.entries(stubs).map(([route, body]) => ({ pattern: routePattern(route), body }));
+  await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const line = `${request.method()} ${url.pathname}${url.search} [`;
+    const stub = answers.find((answer) => answer.pattern.test(line));
+    // `{ from: '/servers/local/…' }`: the hub's own answer for that path stands in (the server itself cannot be reached).
+    if (stub && typeof stub.body === 'object' && stub.body !== null && 'from' in stub.body) {
+      const real = await route.fetch({ url: `${url.origin}/api${(stub.body as { from: string }).from}` });
+      return route.fulfill({ response: real });
+    }
+    if (stub) return route.fulfill({ status: 200, json: stub.body });
+    if (request.method() === 'GET' || url.pathname === '/api/ws-ticket') return route.fallback();
+    return route.fulfill({ status: 200, json: { ok: true, id: 9999 } });
+  });
+}
