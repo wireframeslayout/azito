@@ -2,9 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { STORAGE_UPLOAD_LIMIT_MAX_MB, UPLOAD_LIMIT_MIN_MB } from '@azito/shared';
 import { api } from '../../../api/client';
+import { errorMessageOf } from '../../../lib/apiResult';
+import { readableReason } from '../../../lib/failureReason';
 import FormField from '../../FormField';
 import { FileUploadLimitField } from './FileUploadLimitField';
-import { FormInput, Button, LoadingState } from '../../ui';
+import { FormInput, Button, LoadingState, Notice } from '../../ui';
 
 interface StorageSettingsData {
   endpoint: string;
@@ -24,21 +26,29 @@ export default function StorageSection() {
   const [maxFileSize, setMaxFileSize] = useState('100');
   const [useSsl, setUseSsl] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
-  useEffect(() => {
+  // The form is only shown once the saved values are in it: saving an unread form would overwrite them with blanks.
+  const load = useCallback(() => {
+    setLoading(true);
+    setLoadError(null);
     api<StorageSettingsData>('/storage/settings')
       .then((data) => {
+        const refused = errorMessageOf(data);
+        if (refused) throw new Error(readableReason(refused));
         setEndpoint(data.endpoint || '');
         setBucket(data.bucket || '');
         setRegion(data.region || '');
         setMaxFileSize(String(Math.round((data.maxFileSize || 104857600) / (1024 * 1024))));
         setUseSsl(data.useSsl || false);
       })
-      .catch(() => {})
+      .catch((err: unknown) => setLoadError((err as Error).message))
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(load, [load]);
 
   const handleSave = useCallback(async () => {
     setSaving(true);
@@ -72,6 +82,17 @@ export default function StorageSection() {
   }, [endpoint, accessKey, secretKey, bucket, region, maxFileSize, useSsl, t]);
 
   if (loading) return <LoadingState />;
+
+  if (loadError !== null) {
+    return (
+      <div>
+        <Notice tone="danger" role="alert" action={<Button size="sm" onClick={load}>{t('common:actions.retry')}</Button>}>
+          {t('storage.loadFailed', { error: loadError })}
+        </Notice>
+        <FileUploadLimitField />
+      </div>
+    );
+  }
 
   return (
     <div>

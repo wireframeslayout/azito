@@ -2,6 +2,7 @@ import React, { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { uploadAndGetUrl } from '../StoragePanel';
 import { isFileDrag } from '../../lib/fileDrag';
+import { copyText } from '../storage/storageFiles';
 
 interface FileDropZoneProps {
   style: React.CSSProperties;
@@ -60,14 +61,14 @@ export default function FileDropZone({
     const droppedFiles = Array.from(e.dataTransfer.files);
     for (const f of droppedFiles) {
       const url = await uploadAndGetUrl(projectId, f);
-      if (url) {
-        await navigator.clipboard.writeText(url).catch(() => {});
-        showToast(`Uploaded ${f.name} — URL copied`);
-      } else {
-        showToast(`Failed to upload ${f.name}`);
+      if (!url) {
+        showToast(t('dropZone.uploadFailed', { name: f.name }));
+        continue;
       }
+      const copied = await copyText(url).then(() => true, () => false);
+      showToast(t(copied ? 'dropZone.uploadedAndCopied' : 'dropZone.uploadedNotCopied', { name: f.name }));
     }
-  }, [mobile, projectId, showToast]);
+  }, [mobile, projectId, showToast, t]);
 
   const hasProject = projectId != null;
 

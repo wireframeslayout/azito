@@ -2,6 +2,7 @@ import React, { useMemo, useCallback, useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../ui/Icon';
 import { api } from '../../api/client';
+import { failureOf } from '../../lib/failureReason';
 import { useAgentDefinitions } from '../../hooks/useAgentDefinitions';
 import { WindowPaneTree, AGENT_ICON_MAP, TerminalIcon } from '../ui';
 import type { WindowItem } from '../ui';
@@ -501,12 +502,9 @@ export default function ObjectsSidebar({
       closeTab(tabId);
       return;
     }
-    try {
-      await api('/browser/close-group', { method: 'POST', body: JSON.stringify({ server: b.serverName, group: b.groupId }) });
-      refreshBrowserGroups();
-    } catch {
-      showToast(t('objects.closeGroupFailed'));
-    }
+    const failure = await failureOf(api('/browser/close-group', { method: 'POST', body: JSON.stringify({ server: b.serverName, group: b.groupId }) }));
+    if (failure) return showToast(t('objects.browserCloseFailed', { error: failure }));
+    refreshBrowserGroups();
   }, [tabs, closeTab, refreshBrowserGroups, showToast, t]);
 
   const getBrowserMenuItems = useCallback((b: BrowserObject): ContextMenuItem[] => [

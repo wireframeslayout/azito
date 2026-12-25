@@ -305,6 +305,9 @@ export default function TaskPanel({
   const task = detailLoaded ? { ...taskListItem, ...taskDetail } as Task : taskListItem;
   const { unitTypes } = useUnitTypes();
   const [submittingAnswers, setSubmittingAnswers] = useState(false);
+  // Hidden task tabs stay mounted, so the plan / answer fields are read inside this panel's own forms only.
+  const planFormRef = useRef<HTMLDivElement>(null);
+  const answerFormRef = useRef<HTMLDivElement>(null);
   // Execution-approval gate (Issue #51): fetched on demand only while the
   // task is actually pending_approval — see the fetch effect below, which
   // keys off `task?.status` so re-approval after an edit (server clears the
@@ -853,7 +856,7 @@ export default function TaskPanel({
 
   const handlePlanAction = useCallback(async (planTask: Task, approved: boolean) => {
     if (!planTask.unitId) return;
-    const el = document.querySelector('[data-plan-feedback]') as HTMLTextAreaElement | null;
+    const el = planFormRef.current?.querySelector<HTMLTextAreaElement>('[data-plan-feedback]');
     const feedback = el?.value.trim() || undefined;
     if (!approved && !feedback) {
       const res = await api<{ error?: string }>(`/units/${planTask.unitId}/approve-plan`, {
@@ -1672,7 +1675,7 @@ export default function TaskPanel({
 
       {/* Planning approval bar (operation only) */}
       {hasUnit && task.status === 'phase_review' && (
-        <div style={{ borderBottom: '1px solid var(--border)', background: 'rgba(255,166,0,0.05)', flexShrink: 0 }}>
+        <div ref={planFormRef} style={{ borderBottom: '1px solid var(--border)', background: 'rgba(255,166,0,0.05)', flexShrink: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '12px 16px' }}>
             <span style={{ fontSize: 'var(--font-md)', color: '#ffa600', fontWeight: 500 /* lint-allow: hex - dedicated "plan review pending" attention color, not part of the success/warning/danger triad yet */ }}>{t('planReview.required')}</span>
           </div>
@@ -1706,7 +1709,7 @@ export default function TaskPanel({
           catch { return []; }
         })();
         return (
-          <div style={{ borderBottom: '1px solid var(--border)', background: 'rgba(100,149,237,0.08)', flexShrink: 0 }}>
+          <div ref={answerFormRef} style={{ borderBottom: '1px solid var(--border)', background: 'rgba(100,149,237,0.08)', flexShrink: 0 }}>
             <div style={{ padding: '12px 16px', fontSize: 'var(--font-md)', color: '#6495ed', fontWeight: 500 /* lint-allow: hex - dedicated "waiting for input" attention color, not part of the success/warning/danger triad yet */ }}>
               {questions.length > 0
                 ? t('questions.asking', { count: questions.length })
@@ -1754,11 +1757,11 @@ export default function TaskPanel({
                     if (submittingAnswers) return;
                     setSubmittingAnswers(true);
                     const answers = questions.map((q, qi) => {
-                      const el = document.querySelector(`[data-question-index="${qi}"]`) as HTMLSelectElement | HTMLInputElement | null;
+                      const el = answerFormRef.current?.querySelector<HTMLSelectElement | HTMLInputElement>(`[data-question-index="${qi}"]`);
                       if (!el) return { index: qi, value: 0 };
                       return { index: qi, value: q.type === 'select' ? parseInt(el.value, 10) : el.value };
                     });
-                    const additionalEl = document.querySelector('[data-answer-additional]') as HTMLTextAreaElement | null;
+                    const additionalEl = answerFormRef.current?.querySelector<HTMLTextAreaElement>('[data-answer-additional]');
                     const additionalComment = additionalEl?.value.trim() || '';
                     try {
                       const res = await api<{ error?: string }>(`/tasks/${task.id}/answer`, { method: 'POST', body: JSON.stringify({ answers, additionalComment }), headers: { 'Content-Type': 'application/json' } });

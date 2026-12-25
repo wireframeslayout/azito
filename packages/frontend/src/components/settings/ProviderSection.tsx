@@ -1,7 +1,9 @@
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../api/client';
+import { failureOf } from '../../lib/failureReason';
 import { useApi } from '../../hooks/useApi';
+import { useToast } from '../../hooks/useToast';
 import ConfirmDialog from '../ConfirmDialog';
 import FormField from '../FormField';
 import Modal from '../Modal';
@@ -17,6 +19,14 @@ function maskKey(key?: string): string {
   return key.slice(0, 4) + '...' + key.slice(-4);
 }
 
+type TestResult = { kind: 'testing' | 'success' | 'failure'; message: string };
+
+const TEST_RESULT_COLOR: Record<TestResult['kind'], string> = {
+  testing: 'var(--text-dim)',
+  success: 'var(--success)',
+  failure: 'var(--danger)',
+};
+
 interface ProviderSectionProps {
   layout: 'inline' | 'modal';
   /** 外部からモーダル開閉を制御する場合に指定（layout="modal"のみ有効）。指定時は自前トリガーボタンを描画しない */
@@ -25,7 +35,8 @@ interface ProviderSectionProps {
 }
 
 export default function ProviderSection({ layout, open, onClose }: ProviderSectionProps) {
-  const { t } = useTranslation('settings');
+  const { t } = useTranslation(['settings', 'common']);
+  const { showToast } = useToast();
   const { data: providers, loading, refresh } = useApi<Provider[]>('/providers');
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -41,7 +52,7 @@ export default function ProviderSection({ layout, open, onClose }: ProviderSecti
   const [deleteLoading, setDeleteLoading] = useState(false);
 
   const [testing, setTesting] = useState<string | null>(null);
-  const [testResult, setTestResult] = useState<Record<string, string>>({});
+  const [testResult, setTestResult] = useState<Record<string, TestResult>>({});
 
   const resetForm = useCallback(() => {
     setProvId(''); setProvName(''); setProvKey(''); setProvUrl(''); setProvType('openai'); setFormError('');
@@ -55,40 +66,44 @@ export default function ProviderSection({ layout, open, onClose }: ProviderSecti
     setFormError('');
     setAddLoading(true);
     try {
-      await api('/providers', { method: 'POST', body: JSON.stringify({
+      const failure = await failureOf(api('/providers', { method: 'POST', body: JSON.stringify({
         id: provId.trim(), name: provName.trim(), type: provType,
         api_key: provKey.trim(), base_url: provUrl.trim() || null,
-      }) });
+      }) }));
+      if (failure) return showToast(t('common:errors.saveFailed', { error: failure }));
       resetForm();
       refresh();
     } finally {
       setAddLoading(false);
     }
-  }, [provId, provName, provType, provKey, provUrl, resetForm, refresh]);
+  }, [provId, provName, provType, provKey, provUrl, resetForm, refresh, showToast, t]);
 
   const handleDelete = useCallback(async () => {
     if (!deleteTarget) return;
     setDeleteLoading(true);
     try {
-      await api(`/providers/${deleteTarget}`, { method: 'DELETE' });
+      const failure = await failureOf(api(`/providers/${deleteTarget}`, { method: 'DELETE' }));
+      if (failure) return showToast(t('common:errors.deleteFailed', { error: failure }));
       refresh();
     } finally {
       setDeleteLoading(false);
       setDeleteTarget(null);
     }
-  }, [deleteTarget, refresh]);
+  }, [deleteTarget, refresh, showToast, t]);
 
   const handleTest = useCallback(async (pid: string) => {
     setTesting(pid);
-    setTestResult((prev) => ({ ...prev, [pid]: t('providers.testing') }));
+    const report = (kind: TestResult['kind'], message: string) => setTestResult((prev) => ({ ...prev, [pid]: { kind, message } }));
+    report('testing', t('providers.testing'));
     try {
       const res = await api<{ ok?: boolean; error?: string }>(`/providers/${pid}/test`, { method: 'POST' });
-      setTestResult((prev) => ({ ...prev, [pid]: res.ok ? t('providers.connectedSuccessfully') : res.error || 'Failed' }));
+      if (res.ok) report('success', t('providers.connectedSuccessfully'));
+      else report('failure', res.error || t('providers.connectionFailed'));
     } catch {
-      setTestResult((prev) => ({ ...prev, [pid]: t('providers.connectionFailed') }));
+      report('failure', t('providers.connectionFailed'));
     }
     setTesting(null);
-  }, []);
+  }, [t]);
 
   const providerList = providers || [];
 
@@ -113,8 +128,8 @@ export default function ProviderSection({ layout, open, onClose }: ProviderSecti
                   <span style={{ color: 'var(--text-dim)', marginLeft: 8 }}>Key: {maskKey(key)}</span>
                   {(p.baseUrl ?? p.base_url) && <span style={{ color: 'var(--text-dim)', marginLeft: 8 }}>{p.baseUrl ?? p.base_url}</span>}
                   {layout === 'inline' && testResult[p.id] && (
-                    <span style={{ marginLeft: 12, fontSize: 'var(--font-sm)', color: testResult[p.id].includes('success') ? 'var(--success)' : testResult[p.id] === 'Testing...' ? 'var(--text-dim)' : 'var(--danger)' }}>
-                      {testResult[p.id]}
+                    <span style={{ marginLeft: 12, fontSize: 'var(--font-sm)', color: TEST_RESULT_COLOR[testResult[p.id].kind] }}>
+                      {testResult[p.id].message}
                     </span>
                   )}
                 </div>

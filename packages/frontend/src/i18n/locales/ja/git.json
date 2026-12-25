@@ -105,7 +105,6 @@
     "providerPlaceholder": "選択してください",
     "providerSelfHostedHint": "URLから自動判定できませんでした。自己ホスト型（GitHub Enterprise Server や独自ドメインのGitLab）の場合はここで指定してください。",
     "providerRequired": "プロバイダーを選択してください",
-    "addFailed": "リポジトリの追加に失敗しました",
     "chipTokenSet": "トークンあり",
     "chipTokenNone": "トークンなし",
     "chipDistributionSource": "配信元"

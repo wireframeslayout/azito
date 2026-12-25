@@ -183,7 +183,8 @@
     "save": "保存",
     "saving": "保存中…",
     "saved": "設定を保存しました",
-    "saveFailed": "設定を保存できませんでした"
+    "saveFailed": "設定を保存できませんでした",
+    "loadFailed": "設定を読み込めませんでした: {{error}}"
   },
   "updateOverlay": {
     "ariaLabel": "システム更新",

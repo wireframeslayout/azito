@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../api/client';
+import { failureOf } from '../../lib/failureReason';
 import Modal from '../Modal';
 import { Button } from '../ui';
 import { useToast } from '../../hooks/useToast';
@@ -50,16 +51,12 @@ export function AddRepositoryModal({ open, projectId, onAdded, onClose }: AddRep
       return;
     }
     setSaving(true);
-    try {
-      await api(`/projects/${projectId}/repositories`, { method: 'POST', body: JSON.stringify(result.payload) });
-      setValues(EMPTY_REPOSITORY_FORM);
-      setError(null);
-      onAdded();
-    } catch (err) {
-      showToast((err as Error).message || t('repo.addFailed'));
-    } finally {
-      setSaving(false);
-    }
+    const failure = await failureOf(api(`/projects/${projectId}/repositories`, { method: 'POST', body: JSON.stringify(result.payload) }));
+    setSaving(false);
+    if (failure) return showToast(t('common:errors.saveFailed', { error: failure }));
+    setValues(EMPTY_REPOSITORY_FORM);
+    setError(null);
+    onAdded();
   }, [values, projectId, onAdded, showToast, t]);
 
   return (

@@ -100,10 +100,15 @@ export function setUiToken(token: string): void {
   window.dispatchEvent(new Event('azito:token-changed'));
 }
 
-export function clearUiToken(): void {
+/** Why the hub threw the token away, carried on `azito:token-changed` so the token prompt can say it. */
+export interface TokenClearedDetail {
+  refusedOperation: string;
+}
+
+export function clearUiToken(reason?: TokenClearedDetail): void {
   localStorage.removeItem(STORAGE_KEY);
   sessionStorage.removeItem(STORAGE_KEY);
-  window.dispatchEvent(new Event('azito:token-changed'));
+  window.dispatchEvent(new CustomEvent<TokenClearedDetail>('azito:token-changed', { detail: reason }));
 }
 
 export function hasUiToken(): boolean {

@@ -2,6 +2,7 @@ import { useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatWindowId, type MuxDriverKind, type MuxRef } from '@azito/shared';
 import { api } from '../api/client';
+import { failureOf } from '../lib/failureReason';
 import type { ContextMenuItem } from '../components/ContextMenu';
 import type { PersistedTab } from './useTabPersistence';
 import type { Task } from '../pages/workspace/types';
@@ -13,6 +14,9 @@ import { isInsufficientResources } from './useAddWindowModal';
 import { canRenamePane } from '../lib/windowRowPlan';
 import { buildWindowMenuItems, type WindowMenuItemDescriptor, type WindowMenuParams } from '../lib/windowMenuItems';
 import { paneDeletePath, refTabMatchesTarget, tabsToCloseAfterPaneDelete } from '../lib/terminalRef';
+
+/** The hub's answer when the mux renamed the window and only the stored label failed. */
+const RENAMED_WITHOUT_LABEL = 'Window renamed, but saving its label failed';
 
 interface ConfirmDialog {
   title: string;
@@ -56,16 +60,14 @@ export function useWindowActions(
       message: t('windows.detachMessage'),
       onConfirm: async () => {
         setWindowActionLoading(true);
-        try {
-          await api(`/windows/${windowId}`, { method: 'DELETE' });
-          setConfirmDialog(null);
-          refreshWorkspace();
-        } finally {
-          setWindowActionLoading(false);
-        }
+        const failure = await failureOf(api(`/windows/${windowId}`, { method: 'DELETE' }));
+        setWindowActionLoading(false);
+        setConfirmDialog(null);
+        if (failure) return showToast(t('windows.detachFailed', { error: failure }));
+        refreshWorkspace();
       },
     });
-  }, [refreshWorkspace]);
+  }, [refreshWorkspace, showToast, t]);
 
   // Closes every terminal tab that addressed the deleted window: by windowId, by ref, or by a target in
   // name form ("sess:win--xxxx") / index form ("sess:3") — every form the window was known under.
@@ -102,15 +104,16 @@ export function useWindowActions(
           // route also removes matching DB rows; the /windows/:id call below is the
           // fallback cleanup when the tmux window is already gone.
           let identity: { sessionName: string; windowIndex: number; windowName: string } | null = null;
-          try {
-            // Use windowId kill route (5-A) which also removes the tmux window and DB rows.
-            const res = await api<{ ok: boolean; identity?: { sessionName: string; windowIndex: number; windowName: string } | null }>(
-              `/windows/${windowId}/kill`, { method: 'DELETE' },
-            );
+          // Use windowId kill route (5-A) which also removes the tmux window and DB rows.
+          const failure = await failureOf(api<{ ok: boolean; identity?: { sessionName: string; windowIndex: number; windowName: string } | null }>(
+            `/windows/${windowId}/kill`, { method: 'DELETE' },
+          ).then((res) => {
             identity = res.identity ?? null;
-          } catch (e) {
+            return res;
+          }));
+          if (failure) {
             setConfirmDialog(null);
-            showToast(t('windows.deleteFailed', { error: (e as Error).message }));
+            showToast(t('windows.deleteFailed', { error: failure }));
             return;
           }
           closeDeletedWindowTabs(serverName, tmuxTarget, windowId, identity);
@@ -131,38 +134,42 @@ export function useWindowActions(
     void refreshSessions?.();
   }, [closeDeletedWindowTabs, refreshWorkspace, refreshSessions]);
 
+  const applyRename = useCallback(async (request: Promise<unknown>) => {
+    const failure = await failureOf(request);
+    if (failure === RENAMED_WITHOUT_LABEL) showToast(t('windows.renamedLabelNotSaved'));
+    else if (failure) showToast(t('windows.renameFailed', { error: failure }));
+    // Read again either way: a refused rename may still have renamed the window in the mux.
+    refreshWorkspace();
+  }, [refreshWorkspace, showToast, t]);
+
   const handleRenameLabel = useCallback(async (w: { id: number; label?: string }) => {
     const newLabel = prompt(t('windows.renameLabelPrompt'), w.label || '');
     if (newLabel === null) return;
-    await api(`/windows/${w.id}`, { method: 'PUT', body: JSON.stringify({ label: newLabel }) });
-    refreshWorkspace();
-  }, [refreshWorkspace]);
+    await applyRename(api(`/windows/${w.id}`, { method: 'PUT', body: JSON.stringify({ label: newLabel }) }));
+  }, [applyRename, t]);
 
   const handleRenameWindow = useCallback(async (serverName: string, tmuxTarget: string, currentName: string, windowId?: number, ref?: string) => {
     const newName = prompt(t('windows.renameWindowPrompt'), currentName);
     if (!newName || newName === currentName) return;
-    if (windowId != null) {
-      await api(`/windows/${windowId}/rename`, { method: 'PUT', body: JSON.stringify({ name: newName }) });
-    } else if (ref) {
-      await api(`/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(ref)}/rename`, { method: 'PUT', body: JSON.stringify({ name: newName }) });
-    } else {
-      await api(`/servers/${serverName}/windows/${encodeURIComponent(tmuxTarget)}/rename`, { method: 'PUT', body: JSON.stringify({ name: newName }) });
-    }
-    refreshWorkspace();
-  }, [refreshWorkspace]);
+    const path = windowId != null ? `/windows/${windowId}/rename`
+      : ref ? `/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(ref)}/rename`
+        : `/servers/${serverName}/windows/${encodeURIComponent(tmuxTarget)}/rename`;
+    await applyRename(api(path, { method: 'PUT', body: JSON.stringify({ name: newName }) }));
+  }, [applyRename, t]);
 
   const handleRenamePane = useCallback(async (serverName: string, paneTarget: string, currentTitle: string, windowId?: number, paneOrdinal?: number, ref?: string) => {
     const newTitle = prompt(t('windows.renamePanePrompt'), currentTitle);
     if (!newTitle || newTitle === currentTitle) return;
+    let request: Promise<unknown>;
     if (windowId != null && paneOrdinal != null) {
-      await api(`/windows/${windowId}/panes/${paneOrdinal}/rename`, { method: 'PUT', body: JSON.stringify({ name: newTitle }) });
+      request = api(`/windows/${windowId}/panes/${paneOrdinal}/rename`, { method: 'PUT', body: JSON.stringify({ name: newTitle }) });
     } else if (ref && paneOrdinal != null) {
-      await api(`/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(ref)}/panes/${paneOrdinal}/rename`, { method: 'PUT', body: JSON.stringify({ name: newTitle }) });
+      request = api(`/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(ref)}/panes/${paneOrdinal}/rename`, { method: 'PUT', body: JSON.stringify({ name: newTitle }) });
     } else {
-      await api(`/servers/${serverName}/panes/${encodeURIComponent(paneTarget)}/rename`, { method: 'PUT', body: JSON.stringify({ title: newTitle }) });
+      request = api(`/servers/${serverName}/panes/${encodeURIComponent(paneTarget)}/rename`, { method: 'PUT', body: JSON.stringify({ title: newTitle }) });
     }
-    refreshWorkspace();
-  }, [refreshWorkspace]);
+    await applyRename(request);
+  }, [applyRename, t]);
 
   const handleRespawnWindow = useCallback(async function perform(windowId: number, serverName?: string, force = false) {
     setRespawningWindowIds((prev) => new Set(prev).add(windowId));
@@ -200,13 +207,10 @@ export function useWindowActions(
   }, [refreshWorkspace, refreshSessions, reconnectWindow, showToast]);
 
   const handleSleepWindow = useCallback(async (windowId: number) => {
-    try {
-      await api(`/windows/${windowId}/sleep`, { method: 'POST' });
-      refreshWorkspace();
-    } catch (e) {
-      showToast(t('windows.sleepFailed') + ': ' + (e as Error).message);
-    }
-  }, [refreshWorkspace, showToast]);
+    const failure = await failureOf(api(`/windows/${windowId}/sleep`, { method: 'POST' }));
+    if (failure) return showToast(t('windows.sleepFailed') + ': ' + failure);
+    refreshWorkspace();
+  }, [refreshWorkspace, showToast, t]);
 
   const handleCapturePanes = useCallback(async (windowId: number) => {
     try {
@@ -221,18 +225,13 @@ export function useWindowActions(
       message: t('servers:confirm.killPaneMessage', { name: label }),
       onConfirm: async () => {
         setWindowActionLoading(true);
-        try {
-          await api(paneDeletePath({ kind: 'windowId', serverName, windowId, pane: ordinal }, handle), { method: 'DELETE' });
-          tabsToCloseAfterPaneDelete(tabs, { serverName, windowId, ordinal, windowKind }).forEach((tab) => closeTab(tab.id));
-          setConfirmDialog(null);
-          refreshWorkspace();
-          void refreshSessions?.();
-        } catch (e) {
-          setConfirmDialog(null);
-          showToast(t('windows.deletePaneFailed', { error: (e as Error).message }));
-        } finally {
-          setWindowActionLoading(false);
-        }
+        const failure = await failureOf(api(paneDeletePath({ kind: 'windowId', serverName, windowId, pane: ordinal }, handle), { method: 'DELETE' }));
+        setWindowActionLoading(false);
+        setConfirmDialog(null);
+        if (failure) return showToast(t('windows.deletePaneFailed', { error: failure }));
+        tabsToCloseAfterPaneDelete(tabs, { serverName, windowId, ordinal, windowKind }).forEach((tab) => closeTab(tab.id));
+        refreshWorkspace();
+        void refreshSessions?.();
       },
     });
   }, [tabs, closeTab, refreshWorkspace, refreshSessions, showToast]);

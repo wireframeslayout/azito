@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
 import { Badge, Spinner, baseInputStyle } from './ui';
 import { createRequestGuard } from './repoDiscoveryDialogLogic';
+import { isImeKey } from '../lib/ime';
 import {
   groupRepositoryCandidates, fetchCandidatesGuarded, beginCandidateEditRequest,
   type RepositoryCandidate, type RepositoryCandidatesResult, type RepositoryCandidateGroupKey,
@@ -111,7 +112,7 @@ export default function RepositoryCandidateInput({ value, onChange, onSelectCand
   };
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (!open) return;
+    if (!open || isImeKey(e.nativeEvent)) return;
     if (e.key === 'ArrowDown') {
       if (flatCandidates.length === 0) return;
       e.preventDefault();

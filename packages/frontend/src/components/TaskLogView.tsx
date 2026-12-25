@@ -10,6 +10,7 @@ import { buildWsUrl } from '../api/wsUrl';
 import { useToast } from '../hooks/useToast';
 import { useTranslation } from 'react-i18next';
 import { classify } from '../lib/taskLogClassify';
+import { isImeKey } from '../lib/ime';
 
 interface PhasePrompt {
   id: number;
@@ -651,7 +652,7 @@ export default function TaskLogView({ taskId, unitId, taskStatus, maxHeight, fil
                 e.target.style.height = Math.min(e.target.scrollHeight, 120) + 'px';
               }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
+                if (e.key === 'Enter' && !e.shiftKey && !isImeKey(e.nativeEvent)) {
                   e.preventDefault();
                   handleSendComment();
                 }

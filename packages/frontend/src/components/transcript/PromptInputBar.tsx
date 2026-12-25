@@ -22,6 +22,7 @@ import { useIsMobile } from '../../hooks/useIsMobile';
 import { useWindowAttachments } from '../../hooks/useWindowAttachments';
 import { appendPaths, insertAtSelection } from '../../lib/windowAttachment';
 import { extractCommandQuery, filterChatCommands, expandCommandOutput, textCommandInsertion, type ChatCommand } from './chatCommands';
+import { isImeKey } from '../../lib/ime';
 
 const TEXTAREA_MIN_HEIGHT = 38;
 const TEXTAREA_MAX_HEIGHT = 120;
@@ -310,7 +311,7 @@ export default function PromptInputBar({ readOnlyReason, windowId, paneId, draft
       return;
     }
     // IME変換中の矢印キーは候補選択に使われるため履歴ナビゲーション/パレット操作の対象外とする。
-    if (e.nativeEvent.isComposing) return;
+    if (isImeKey(e.nativeEvent)) return;
 
     // コマンドパレット表示中は ↑↓/Enter/Esc をパレット操作に割り当てる（既存の送信 Enter・履歴
     // ナビゲーションと衝突しないよう、パレットが閉じているときのみ以降の既存ロジックに委譲する）。

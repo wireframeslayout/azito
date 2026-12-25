@@ -5,6 +5,7 @@ import { buildIssueUrl, parseSourceRef } from '../../lib/issueRef';
 import { isSupportedProvider } from '../../lib/gitProvider';
 import { Icon } from '../ui/Icon';
 import { api } from '../../api/client';
+import { failureOf } from '../../lib/failureReason';
 import Modal from '../Modal';
 import IssueImportModal from '../IssueImportModal';
 import type { RemoteIssue, IssueImportRepository } from '../IssueImportModal';
@@ -20,7 +21,7 @@ interface TaskGitTabProps {
 }
 
 export default function TaskGitTab({ task, projectId, onSwitchToDiff, onRefresh }: TaskGitTabProps) {
-  const { t } = useTranslation(['tasks', 'git']);
+  const { t } = useTranslation(['tasks', 'git', 'common']);
   const [repositories, setRepositories] = useState<Repository[]>([]);
   const { showToast } = useToast();
 
@@ -94,21 +95,17 @@ export default function TaskGitTab({ task, projectId, onSwitchToDiff, onRefresh 
     const { issue, repo } = confirmIssue;
     const sourceRef = `${repo.owner}/${repo.repoName}#${issue.number}`;
     const source = isSupportedProvider(repo.provider) ? repo.provider : 'github';
-    try {
-      const payload: Record<string, unknown> = { source, source_ref: sourceRef };
-      if (overwrite) {
-        payload.title = issue.title;
-        payload.description = issue.body || '';
-      }
-      await api(`/tasks/${task.id}`, { method: 'PUT', body: JSON.stringify(payload) });
-      setConfirmIssue(null);
-      onRefresh();
-    } catch (err) {
-      showToast((err as Error).message);
-    } finally {
-      setLinking(false);
+    const payload: Record<string, unknown> = { source, source_ref: sourceRef };
+    if (overwrite) {
+      payload.title = issue.title;
+      payload.description = issue.body || '';
     }
-  }, [confirmIssue, task.id, onRefresh, showToast]);
+    const failure = await failureOf(api(`/tasks/${task.id}`, { method: 'PUT', body: JSON.stringify(payload) }));
+    setLinking(false);
+    if (failure) return showToast(t('common:errors.saveFailed', { error: failure }));
+    setConfirmIssue(null);
+    onRefresh();
+  }, [confirmIssue, task.id, onRefresh, showToast, t]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 'var(--font-md)' }}>

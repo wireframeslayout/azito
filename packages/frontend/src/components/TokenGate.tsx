@@ -2,7 +2,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FormInput } from './ui/FormInput';
 import { Button } from './ui/Button';
-import { hasUiToken, setUiToken, validateTokenInput } from '../api/token';
+import { hasUiToken, setUiToken, validateTokenInput, type TokenClearedDetail } from '../api/token';
+import { Notice } from './ui/Notice';
 
 interface TokenGateProps {
   children: React.ReactNode;
@@ -13,9 +14,17 @@ export function TokenGate({ children }: TokenGateProps) {
   const [authenticated, setAuthenticated] = useState(hasUiToken());
   const [inputValue, setInputValue] = useState('');
   const [error, setError] = useState('');
+  // The toast about a refused operation unmounts with the app, so the prompt itself says why it is back.
+  const [refusedOperation, setRefusedOperation] = useState<string | null>(null);
 
   useEffect(() => {
-    const handler = () => setAuthenticated(hasUiToken());
+    const handler = (event: Event) => {
+      const reason = (event as CustomEvent<TokenClearedDetail | null | undefined>).detail;
+      const signedIn = hasUiToken();
+      setAuthenticated(signedIn);
+      if (reason) setRefusedOperation(reason.refusedOperation);
+      else if (signedIn) setRefusedOperation(null);
+    };
     window.addEventListener('azito:token-changed', handler);
     return () => window.removeEventListener('azito:token-changed', handler);
   }, []);
@@ -59,6 +68,11 @@ export function TokenGate({ children }: TokenGateProps) {
         <p style={{ fontSize: 'var(--font-sm)', color: 'var(--text-dim)', marginBottom: 16 }}>
           {t('tokenGate.storageDuration')}
         </p>
+        {refusedOperation !== null && (
+          <Notice tone="warning" style={{ marginBottom: 'var(--space-3)' }}>
+            {t('errors.operatorRequired', { operation: refusedOperation })}
+          </Notice>
+        )}
         <form onSubmit={(e) => { e.preventDefault(); handleSubmit(); }}>
           <FormInput
             type="password"

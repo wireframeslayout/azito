@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { baseInputStyle } from './ui';
 import { isGitNotFoundAnswer } from '../lib/hostFeature';
+import { isImeKey } from '../lib/ime';
 
 interface BranchInputProps {
   value: string;
@@ -77,7 +78,7 @@ export default function BranchInput({ value, onChange, serverName, projectId, wo
   }, [onChange, debouncedFetch]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (!open || suggestions.length === 0) return;
+    if (!open || suggestions.length === 0 || isImeKey(e.nativeEvent)) return;
 
     if (e.key === 'ArrowDown') {
       e.preventDefault();

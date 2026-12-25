@@ -1,6 +1,7 @@
 import { useCallback, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { baseInputStyle } from './FormInput';
+import { isImeKey } from '../../lib/ime';
 
 interface TagChipInputProps {
   value: string[];
@@ -37,6 +38,7 @@ export function TagChipInput({
   }, [value, onChange, validate, onInvalid]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (isImeKey(e.nativeEvent)) return;
     if (e.key === 'Enter' || e.key === ',') {
       e.preventDefault();
       commit(draft);

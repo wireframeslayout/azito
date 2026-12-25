@@ -109,6 +109,9 @@
     "deleteMessage": "この tmux ウィンドウを終了してプロジェクトから削除しますか？すべてのペインが終了されます。",
     "deleteFailed": "ウィンドウの削除に失敗しました: {{error}}",
     "deletePaneFailed": "ペインの削除に失敗しました: {{error}}",
+    "detachFailed": "ウィンドウを切り離せませんでした: {{error}}",
+    "renameFailed": "名前を変更できませんでした: {{error}}",
+    "renamedLabelNotSaved": "ウィンドウ名は変わりましたが、ラベルを保存できませんでした",
     "renameLabel": "ラベルを変更",
     "renameLabelPrompt": "ラベル:",
     "renameWindow": "ウィンドウ名を変更",
@@ -181,7 +184,23 @@
     "window": "ウィンドウ",
     "sessionWindowCount_one": "{{name}} ({{count}} ウィンドウ)",
     "sessionWindowCount_other": "{{name}} ({{count}} ウィンドウ)",
-    "muxKindUnavailable": "{{kind}} では作成できません（{{reason}}）"
+    "muxKindUnavailable": "{{kind}} では作成できません（{{reason}}）",
+    "addFailed": "ウィンドウを追加できませんでした: {{error}}",
+    "incompleteTitle": "ウィンドウの追加が完了していません",
+    "createUnknown": "ウィンドウを作成できたか確認できません（{{error}}）。サーバー画面のウィンドウ一覧を確認してください。作成されていて使う場合は、「ウィンドウを追加」の「詳細: 既存ウィンドウをインポート」→「単一ウィンドウ」から登録できます。",
+    "created": "ウィンドウ {{name}}（{{server}}）は作成しました。",
+    "registerRefused": "プロジェクトに登録できませんでした（{{error}}）。",
+    "registerUnknown": "プロジェクトに登録できたか確認できません（{{error}}）。",
+    "skippedMove": "作業ディレクトリへの移動はしていません。",
+    "skippedAgent": "エージェントは起動していません。",
+    "nextImport": "使う場合は、「ウィンドウを追加」の「詳細: 既存ウィンドウをインポート」→「単一ウィンドウ」から登録してください。不要なら、サーバー画面のウィンドウ一覧でそのペインを削除してください。",
+    "nextImportIfMissing": "プロジェクトの一覧に無ければ、「ウィンドウを追加」の「詳細: 既存ウィンドウをインポート」→「単一ウィンドウ」から登録してください。",
+    "registered": "プロジェクトには登録しました。",
+    "moveRefused": "作業ディレクトリへ移動できませんでした（{{error}}）。",
+    "moveUnknown": "作業ディレクトリへ移動できたか確認できません（{{error}}）。",
+    "launchRefused": "エージェントを起動できませんでした（{{error}}）。",
+    "launchUnknown": "エージェントを起動できたか確認できません（{{error}}）。",
+    "nextTerminal": "ウィンドウを開いて状態を確かめ、残りの操作は手で行ってください。"
   },
   "serverModals": {
     "addTitle": "サーバーを追加",
@@ -262,7 +281,10 @@
     "uploadToProject": "{{name}} のストレージにアップロード",
     "uploadHint": "ドロップでアップロードし、URL をコピーします",
     "noProject": "アップロード先のプロジェクトがありません",
-    "noProjectHint": "このタブはプロジェクトに属していないため、ここにはドロップできません"
+    "noProjectHint": "このタブはプロジェクトに属していないため、ここにはドロップできません",
+    "uploadedAndCopied": "{{name}} をアップロードし、URL をコピーしました",
+    "uploadedNotCopied": "{{name}} をアップロードしましたが、URL をコピーできませんでした",
+    "uploadFailed": "{{name}} をアップロードできませんでした"
   },
   "sidebar": {
     "noServerConfigured": "サーバー環境が設定されていません。",
@@ -326,6 +348,7 @@
     "browserPages": "{{count}} ページ",
     "browserBlankUrl": "空のタブ",
     "browserError": "ブラウザの状態を取得できません",
+    "browserCloseFailed": "ブラウザを閉じられませんでした: {{error}}",
     "retry": "再試行",
     "selectServer": "サーバーを選択",
     "openTerminal": "ターミナルを開く",
@@ -334,7 +357,6 @@
     "copyUrl": "URL をコピー",
     "urlCopied": "URL をコピーしました",
     "closeGroupAction": "グループを閉じる",
-    "closeGroupFailed": "グループを閉じられませんでした",
     "deleteBrowserTitle": "ブラウザを削除",
     "deleteBrowserMessage": "「{{label}}」を閉じてタスクから削除しますか？"
   },

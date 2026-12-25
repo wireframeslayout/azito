@@ -6,6 +6,7 @@ import { FormInput, FormSelect, Button, LoadingState } from './ui';
 import { api } from '../api/client';
 import { isSupportedProvider } from '../lib/gitProvider';
 import { useToast } from '../hooks/useToast';
+import { isImeKey } from '../lib/ime';
 
 export interface IssueImportRepository {
   id: number;
@@ -123,7 +124,7 @@ export default function IssueImportModal({ open, onClose, projectId, repositorie
       <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
         <FormInput
           value={search} onChange={(e) => setSearch(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') handleSearchSubmit(); }}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !isImeKey(e.nativeEvent)) handleSearchSubmit(); }}
           placeholder={t('issues.import.searchPlaceholder')}
           style={{ flex: 1 }}
         />

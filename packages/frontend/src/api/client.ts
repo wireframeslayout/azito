@@ -26,7 +26,7 @@ export async function api<T = unknown>(
     // (see operatorRequired.ts) — clear it and drop back to TokenGate, same
     // as the 401 branch above, so the caller never treats this 403 body as
     // a success value.
-    clearUiToken();
+    clearUiToken({ refusedOperation: body.operation });
     throw new Error('OperatorRequired');
   }
   return body;
@@ -58,7 +58,7 @@ export async function apiWithStatus<T = unknown>(
   const body = (await res.json()) as T;
   if (isOperatorRequiredError(res.status, body)) {
     reportIfOperatorRequired(res.status, body);
-    clearUiToken();
+    clearUiToken({ refusedOperation: body.operation });
     throw new Error('OperatorRequired');
   }
   return { status: res.status, body };
@@ -109,7 +109,7 @@ export async function uploadFile<T = unknown>(
   const body = await res.json();
   if (isOperatorRequiredError(res.status, body)) {
     reportIfOperatorRequired(res.status, body);
-    clearUiToken();
+    clearUiToken({ refusedOperation: body.operation });
     throw new Error('OperatorRequired');
   }
   return body;
@@ -144,7 +144,7 @@ export function postFormWithProgress<T>(
       try { body = JSON.parse(request.responseText) as T; } catch { reject(new Error(`HTTP ${request.status}`)); return; }
       if (isOperatorRequiredError(request.status, body)) {
         reportIfOperatorRequired(request.status, body);
-        clearUiToken();
+        clearUiToken({ refusedOperation: body.operation });
         reject(new Error('OperatorRequired'));
         return;
       }

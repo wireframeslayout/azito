@@ -1,4 +1,5 @@
 import type { KeyboardEvent, MouseEvent } from 'react';
+import { isImeKey } from '../../lib/ime';
 
 interface Props {
   rows: string[][];
@@ -15,6 +16,7 @@ const NUMERIC = /^\s*-?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?%?\s*$/;
 
 export function DataGrid({ rows, rowOffset, columns, disabled, onSelect, onChange, onCellMenu }: Props) {
   const move = (event: KeyboardEvent<HTMLInputElement>, row: number, column: number) => {
+    if (isImeKey(event.nativeEvent)) return;
     const rowDelta = event.key === 'ArrowDown' || event.key === 'Enter' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
     const columnDelta = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
     if (!rowDelta && !columnDelta) return;

@@ -183,7 +183,8 @@
     "save": "Save",
     "saving": "Saving…",
     "saved": "Settings saved",
-    "saveFailed": "Could not save the settings"
+    "saveFailed": "Could not save the settings",
+    "loadFailed": "Could not load the settings: {{error}}"
   },
   "updateOverlay": {
     "ariaLabel": "System update",

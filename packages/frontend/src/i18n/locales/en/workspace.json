@@ -109,6 +109,9 @@
     "deleteMessage": "Kill this tmux window and remove it from the project? All panes will be terminated.",
     "deleteFailed": "Failed to delete window: {{error}}",
     "deletePaneFailed": "Failed to delete pane: {{error}}",
+    "detachFailed": "Could not detach the window: {{error}}",
+    "renameFailed": "Could not rename: {{error}}",
+    "renamedLabelNotSaved": "The window was renamed, but its label could not be saved",
     "renameLabel": "Rename label",
     "renameLabelPrompt": "Label:",
     "renameWindow": "Rename window",
@@ -181,7 +184,23 @@
     "window": "Window",
     "sessionWindowCount_one": "{{name}} ({{count}} window)",
     "sessionWindowCount_other": "{{name}} ({{count}} windows)",
-    "muxKindUnavailable": "Cannot create in {{kind}} ({{reason}})"
+    "muxKindUnavailable": "Cannot create in {{kind}} ({{reason}})",
+    "addFailed": "Could not add the window: {{error}}",
+    "incompleteTitle": "Adding the window did not finish",
+    "createUnknown": "Could not confirm that the window was created ({{error}}). Check the window list on the server page. If it is there and you want to use it, register it from \"Add window\" → \"Advanced: Import existing windows\" → \"Single window\".",
+    "created": "The window {{name}} ({{server}}) was created.",
+    "registerRefused": "It could not be registered to the project ({{error}}).",
+    "registerUnknown": "Could not confirm that it was registered to the project ({{error}}).",
+    "skippedMove": "It was not moved to the working directory.",
+    "skippedAgent": "The agent was not started.",
+    "nextImport": "To use it, register it from \"Add window\" → \"Advanced: Import existing windows\" → \"Single window\". If you do not need it, delete its pane in the window list on the server page.",
+    "nextImportIfMissing": "If it is not listed in the project, register it from \"Add window\" → \"Advanced: Import existing windows\" → \"Single window\".",
+    "registered": "It is registered to the project.",
+    "moveRefused": "It could not be moved to the working directory ({{error}}).",
+    "moveUnknown": "Could not confirm that it moved to the working directory ({{error}}).",
+    "launchRefused": "The agent could not be started ({{error}}).",
+    "launchUnknown": "Could not confirm that the agent started ({{error}}).",
+    "nextTerminal": "Open the window, check its state and do the rest by hand."
   },
   "serverModals": {
     "addTitle": "Add Server",
@@ -262,7 +281,10 @@
     "uploadToProject": "Upload to {{name}} storage",
     "uploadHint": "Drop to upload and copy URL",
     "noProject": "No upload target",
-    "noProjectHint": "This tab does not belong to a project — cannot drop here"
+    "noProjectHint": "This tab does not belong to a project — cannot drop here",
+    "uploadedAndCopied": "Uploaded {{name}} and copied its URL",
+    "uploadedNotCopied": "Uploaded {{name}}, but the URL could not be copied",
+    "uploadFailed": "Could not upload {{name}}"
   },
   "sidebar": {
     "noServerConfigured": "No server environments configured.",
@@ -326,6 +348,7 @@
     "browserPages": "{{count}} pages",
     "browserBlankUrl": "Blank tab",
     "browserError": "Failed to fetch browser status",
+    "browserCloseFailed": "Could not close the browser: {{error}}",
     "retry": "Retry",
     "selectServer": "Select server",
     "openTerminal": "Open terminal",
@@ -334,7 +357,6 @@
     "copyUrl": "Copy URL",
     "urlCopied": "URL copied",
     "closeGroupAction": "Close group",
-    "closeGroupFailed": "Failed to close the group",
     "deleteBrowserTitle": "Delete browser",
     "deleteBrowserMessage": "Close \"{{label}}\" and remove it from the task?"
   },
