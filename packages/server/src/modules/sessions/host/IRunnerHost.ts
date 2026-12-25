@@ -20,7 +20,7 @@ export interface LaunchRequest {
   outputFrom: number;
   /**
    * The hub's tools: the content of `--mcp-config` (the host writes the file), what it adds to the environment, and the
-   * hub's host, reached without a proxy. Null where the conversation is started without them (an agent server, for now).
+   * hub's host, reached without a proxy. Null where the conversation is started without them.
    */
   mcp: { config: string; env: Record<string, string>; directHost: string } | null;
   /** Told when the host starts `claude` without the hub's tools although `mcp` was given, and why. */

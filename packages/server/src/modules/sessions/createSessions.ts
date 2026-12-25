@@ -2,10 +2,11 @@ import path from 'path';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import { conversationFiles } from './conversationExists';
 import { claudeFolders } from './claudeFolder';
+import type { HubEndpoint } from './ConversationTools';
+import { reachHubFrom } from './remoteTools';
 import type { SqliteDatabase } from '../../shared/db/Database';
 import type { HostEnv } from '../../shared/os/hostEnv';
 import type { SecretFileGuard } from '../../shared/os/secretFileGuard';
-import { SchtasksClient, rawRunnerOf } from '../../shared/os/taskScheduler/schtasks';
 import { runCommandSpec, runHostOf } from '../../shared/exec/runCommandSpec';
 import type { ResourceGuard } from '../servers/resources/ResourceGuard';
 import type { IServerRepository, ServerConfig } from '../servers/Server';
@@ -17,11 +18,10 @@ import { CURRENT_GENERATION } from '../../shared/db/generation/generations';
 import type { BlockedReason } from '../system/generation/ConfirmationGate';
 import type { ActiveWorkSource } from '../system/generation/activeWork';
 import { conversationWork, stopRunners } from './runningConversations';
-import { readWindowsUserId } from '../system/windowsHubService';
 import { processInspector } from './host/processInspect';
+import { windowsTaskEnv } from './host/windowsTaskEnv';
 import { LocalRunnerHost, type LocalRunnerHostOptions, type RunnerTiming } from './host/LocalRunnerHost';
 import type { CgroupProbe } from './host/posixLaunch';
-import type { WindowsTaskEnv } from './host/windowsLaunch';
 import type { ConversationTools } from './ConversationTools';
 import { SessionError } from './Session';
 import { SessionRequests } from './requests/SessionRequests';
@@ -68,6 +68,8 @@ export interface SessionsDeps {
   reconcileIntervalMs: number;
   /** How many conversations may have a process at once. */
   maxRunners: number;
+  /** Where an agent server reaches the hub; null when the hub has no address another machine could use. */
+  publicHubEndpoint: HubEndpoint | null;
   /** The lock the routes that remove or change a server take, by the server's name. */
   serverLock: KeyedMutex;
   /** The prefix the harness is installed under on the servers. */
@@ -103,14 +105,14 @@ export interface Sessions {
   serverChanged(previous: ServerConfig): void;
   /** Whether a runner holds the conversation now (the key of a conversation works only then). */
   holdsRunner(sessionId: number): boolean;
-  /** Whether a CLI window of the conversation is being made at this moment. */
-  isOpening(sessionId: number): boolean;
-  /** Whether a runner or a `claude` of the conversation is a process. */
-  isRunning(sessionId: number): Promise<boolean>;
   /** Rejects with the reason when no conversation could be started on the server now. */
   assertServerReady(serverName: string): Promise<void>;
   /** What servers/ asks before it removes a server or declares it isolated. */
   servers: ServerConversations;
+  /** Whether a CLI window of the conversation is being made at this moment. */
+  isOpening(sessionId: number): boolean;
+  /** Whether a runner or a `claude` of the conversation is a process. */
+  isRunning(sessionId: number): Promise<boolean>;
   /** What `azito rollback` asks of the conversations (the command builds its own from the same parts). */
   runningWork: ActiveWorkSource;
   stopRunners(): Promise<void>;
@@ -175,6 +177,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     })),
     // This machine's hooks come with the hub; an agent server's are updated on their own.
     assertServerReady: gate.call((server) => assertServerReady(readiness, server)),
+    remoteHub: gate.call((server: ServerConfig) => reachHubFrom(deps.transportFactory, server, deps.publicHubEndpoint)),
     conversationExists,
   });
   // Before anything is picked up: a message a copy of the data may have delivered already is not sent again by itself.
@@ -310,8 +313,8 @@ export function createSessions(deps: SessionsDeps): Sessions {
       // An unknown name is the start's own refusal to give.
       if (server) await assertServerReady(readiness, server);
     },
-    // Only this machine's conversations are given a key, so only its locks answer for one.
-    holdsRunner: (id) => local.holdsRunner(id),
+    // On this machine the runner's lock says it; for an agent server, the hub's own connection to it.
+    holdsRunner: (id) => (agentServerOf(agentHosts, id) ? runners.holdsRemote(id) : local.holdsRunner(id)),
     isOpening: (id) => handoff.isOpening(id),
     isRunning: (id) => host.isRunning(id),
     runningWork: conversationWork(deps.db, host),
@@ -371,15 +374,5 @@ function hostOptions(deps: SessionsDeps, conversationIds: (sessionId: number) =>
     timing: deps.timing,
     ...(deps.cgroup ? { cgroup: deps.cgroup } : {}),
     ...(hostEnv.platform === 'win32' ? { windows: windowsTaskEnv(hostEnv) } : {}),
-  };
-}
-
-function windowsTaskEnv(hostEnv: HostEnv): WindowsTaskEnv {
-  if (!hostEnv.systemRoot) throw new Error('SystemRoot is not set');
-  const run = (spec: Parameters<typeof runCommandSpec>[0]) => runCommandSpec(spec, runHostOf(hostEnv));
-  return {
-    client: new SchtasksClient(rawRunnerOf((spec) => runCommandSpec(spec, { ...runHostOf(hostEnv), rawOutput: true })), hostEnv),
-    systemRoot: hostEnv.systemRoot,
-    userId: () => readWindowsUserId(run, hostEnv.systemRoot!),
   };
 }

@@ -96,7 +96,7 @@ export class ConversationGate implements IConversationGate {
         if (resume) this.deps.sessions.markSeen(current.id, current);
         // The key is for the window about to run it, whatever was last seen.
         this.deps.sessions.setWindowState(current.id, null);
-        return buildCliLaunch(current, resume, this.deps.claudeCommand, this.deps.cliTools(current), claude);
+        return buildCliLaunch(current, resume, this.deps.claudeCommand, await this.deps.cliTools(current), claude);
       },
     };
   }

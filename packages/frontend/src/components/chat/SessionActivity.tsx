@@ -84,6 +84,9 @@ export default function SessionActivity({ detail, entries, stream, controls, onS
       {last?.state === 'failed' && <Notice tone="danger" role="alert" sub={last.reason ?? undefined}>{t('failed')}</Notice>}
       {last?.notices.map((notice, index) => {
         if (notice.kind === 'conversation_reset') return null;
+        if (notice.kind === 'tools_unavailable') {
+          return <Notice key={index} tone="warning">{t(`notices.toolsUnavailable.${notice.reason}`)}</Notice>;
+        }
         return (
           <Notice key={index} tone="info">
             {notice.kind === 'processes_maybe_left'

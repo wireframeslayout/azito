@@ -364,7 +364,8 @@ describe('work that goes on after a turn', () => {
     await until(() => liveClaudes(fixture).length === 0 && !isAlive(runner), 'claude and its runner to end');
     hub = await startHarness(fixture);
     await until(() => turns()[0].notices.length > 0, 'the notice');
-    expect(turns()[0].notices).toMatchObject([{ kind: 'background_ended', tasks: ['task bg1'] }]);
+    // (On an agent server the turn also says it was started without the hub's tools: the harness names no hub address.)
+    expect(turns()[0].notices).toContainEqual(expect.objectContaining({ kind: 'background_ended', tasks: ['task bg1'] }));
   });
 });
 

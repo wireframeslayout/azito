@@ -12,11 +12,13 @@ export function createConversationTools(keys: SessionKeyService, hubAddress: () 
   });
   const allowed = (): string[] => WIKI_TOOL_NAMES.map((name) => `mcp__${MCP_SERVER_NAME}__${name}`);
   return {
-    grant: (session, runnerInstance) => {
-      const { url, host } = hubAddress();
+    grant: (session, runnerInstance, at) => {
+      const { url, host } = at ?? hubAddress();
+      const key = keys.issue(session, runnerInstance);
       return {
-        mcpConfig: mcpConfig(url),
-        env: { [SESSION_KEY_ENV]: keys.issue(session, runnerInstance) },
+        // On an agent server the key goes into the file, which only its owner reads; here the file names a variable.
+        mcpConfig: at ? mcpConfig(url, key) : mcpConfig(url),
+        env: at ? ({} as Record<string, string>) : { [SESSION_KEY_ENV]: key },
         allowedTools: allowed(),
         directHost: host,
       };
@@ -24,8 +26,8 @@ export function createConversationTools(keys: SessionKeyService, hubAddress: () 
     runnerEnded: (sessionId, runnerInstance) => keys.revoke(sessionId, 'runner_ended', runnerInstance),
     archived: (sessionId) => keys.revoke(sessionId, 'archived'),
     runnerAlive: (sessionId, generation, runnerInstance) => keys.extend(sessionId, generation, runnerInstance),
-    cliGrant: (session) => {
-      const { url, host } = hubAddress();
+    cliGrant: (session, at) => {
+      const { url, host } = at ?? hubAddress();
       return { mcpConfig: mcpConfig(url, keys.issue(session, CLI_KEY_INSTANCE)), allowedTools: allowed(), directHost: host };
     },
     cliAlive: (sessionId, generation) => keys.extend(sessionId, generation, CLI_KEY_INSTANCE),

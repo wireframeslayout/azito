@@ -1,13 +1,15 @@
+import fs from 'fs';
 import path from 'path';
 import { runCommandSpec, runHostOf } from '../shared/exec/runCommandSpec';
 import { listProcessesWith } from '../shared/os/processList';
 import type { HostEnv } from '../shared/os/hostEnv';
 import type { SecretFileGuard } from '../shared/os/secretFileGuard';
-import type { RunnerDirRef } from '../shared/sessionRunner/sessionFiles';
+import { sessionDir, type RunnerDirRef } from '../shared/sessionRunner/sessionFiles';
 import type { RunnerRelayQuery } from '../shared/sessionRunner/agentWire';
 import { LocalRunnerHost, type LocalRunnerHostOptions, type RunnerTiming } from '../modules/sessions/host/LocalRunnerHost';
 import type { LaunchRequest } from '../modules/sessions/host/IRunnerHost';
 import type { CgroupProbe } from '../modules/sessions/host/posixLaunch';
+import type { WindowsTaskEnv } from '../modules/sessions/host/windowsLaunch';
 import { processInspector } from '../modules/sessions/host/processInspect';
 import { SessionError } from '../modules/sessions/Session';
 import { isClaudeProcess, opensConversation, splitCommandLine } from '../modules/sessions/host/commandLine';
@@ -31,6 +33,8 @@ export interface AgentRunnersDeps {
   cgroup: CgroupProbe | null;
   /** Why a runner started now would end when this user logs out, or null. */
   logoutEndsRunners(): Promise<string | null>;
+  /** Windows: the Task Scheduler of this machine, which starts a runner as a task of its own. */
+  windows?: WindowsTaskEnv;
 }
 
 /** A runner host of this machine with what only the relay needs: where a start listens. */
@@ -55,12 +59,10 @@ export class AgentRunners {
 
   /** Built for each request: it holds no state. */
   host(scope: RunnerScope, known: Pick<LocalRunnerHostOptions, 'conversationIds'> = { conversationIds: () => [] }, timing?: RunnerTiming): RunnersOfHub {
-    // Windows starts a runner through the Task Scheduler, which this agent does not do yet.
     const { deps } = this;
-    if (deps.hostEnv.platform === 'win32') throw new SessionError(409, 'unsupported_server', 'Chat is not available on a Windows agent yet');
     const run = runHostOf(deps.hostEnv);
     return new RunnersOfHub({
-      root: path.join(deps.hostEnv.homeDir, '.azito', 'agent-sessions', scope.hubId),
+      root: this.root(scope),
       dbGeneration: scope.dbGeneration,
       platform: deps.hostEnv.platform,
       uid: deps.uid,
@@ -70,10 +72,16 @@ export class AgentRunners {
       claudeCommand: deps.claudeCommand,
       timing: timing ?? { idleMs: 0, hublessMs: 0, maxOutputBytes: 0 },
       ...(deps.cgroup ? { cgroup: deps.cgroup } : {}),
+      // Outside the agent's own (protected) folder, and a mode means nothing to Windows.
+      ...(deps.windows ? { windows: deps.windows, protectedRoot: path.join(deps.hostEnv.homeDir, '.azito', 'agent-sessions') } : {}),
       listProcesses: () => listProcessesWith(deps.hostEnv.platform, (spec) => runCommandSpec(spec, run)),
       inspect: processInspector(deps.hostEnv.platform, deps.uid, (spec) => runCommandSpec(spec, run)),
       ...known,
     });
+  }
+
+  private root(scope: RunnerScope): string {
+    return path.join(this.deps.hostEnv.homeDir, '.azito', 'agent-sessions', scope.hubId);
   }
 
   /**
@@ -84,9 +92,9 @@ export class AgentRunners {
     return localAgentHomesFromEnv(this.deps.env).claudeConfigDir;
   }
 
-  /** The conversations with files here. A Windows agent holds none: nothing was ever started on it. */
+  /** The conversations with files here. */
   async stored(scope: RunnerScope): Promise<number[]> {
-    return this.deps.hostEnv.platform === 'win32' ? [] : this.host(scope).storedSessionIds();
+    return this.host(scope).storedSessionIds();
   }
 
   /** Rejects with the reason when a runner started here now could not be kept. */
@@ -111,13 +119,26 @@ export class AgentRunners {
     await endProcesses(list, processes.filter((wanted) => claudes.some((p) => p.pid === wanted.pid)));
   }
 
-  /** `request` is what came over the wire: what the hub is told back with a function is this agent's to log. */
-  async launch(scope: RunnerScope, timing: RunnerTiming, request: Omit<LaunchRequest, 'toolsUnavailable'>): Promise<void> {
+  /** Starts a runner; answers why it was started without the hub's tools although they were given, or null. */
+  async launch(scope: RunnerScope, timing: RunnerTiming, request: Omit<LaunchRequest, 'toolsUnavailable'>): Promise<string | null> {
     await this.ready(scope);
-    await this.host(scope, undefined, timing).launch({
-      ...request, configDir: request.configDir ?? this.claudeConfigDir,
-      toolsUnavailable: (reason) => console.warn(`[sessions] conversation ${request.ref.sessionId}: started without the hub's tools: ${reason}`),
-    });
+    let toolsUnavailable: string | null = null;
+    // A function cannot come over the wire: what it is told is answered instead.
+    const complete = {
+      ...request, configDir: request.configDir ?? this.claudeConfigDir, toolsUnavailable: (reason: string): void => { toolsUnavailable = reason; },
+    };
+    await this.host(scope, undefined, timing).launch(complete);
+    return toolsUnavailable;
+  }
+
+  /** The `--mcp-config` file of a conversation's CLI window, with its key; only its owner reads it. */
+  writeCliTools(scope: RunnerScope, sessionId: number, content: string): string {
+    this.host(scope);
+    const dir = sessionDir(this.root(scope), scope.dbGeneration, sessionId);
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const file = path.join(dir, 'cli-mcp.json');
+    this.deps.guard.writeSecretFile(file, content);
+    return file;
   }
 
   endpointOf({ hubId, dbGeneration, sessionId, sessionGeneration, instance }: RunnerRelayQuery): string | null {

@@ -1,0 +1,24 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import SessionActivity from './SessionActivity';
+
+vi.mock('react-i18next', async (importOriginal) => ({
+  ...await importOriginal<typeof import('react-i18next')>(), useTranslation: () => ({ t: (key: string) => key }),
+}));
+
+const SNAPSHOT = { text: '', tool: null };
+const STREAM = { subscribe: () => () => {}, get: () => SNAPSHOT };
+
+afterEach(cleanup);
+
+const detail = (notice: unknown) => ({
+  session: { id: 1, activity: 'idle', owner: 'chat', problem: null, archivedAt: null, background: [] },
+  turns: [{ id: 1, state: 'completed', reason: null, resolution: null, notices: [notice], text: null }],
+  requests: [], conversations: [],
+}) as never;
+
+it.each(['hub_address_local', 'hub_unreachable', 'agent_outdated', 'failed'])('says that the chat was started without the wiki, and why (%s)', (reason) => {
+  render(<SessionActivity detail={detail({ kind: 'tools_unavailable', reason })} entries={[]} stream={STREAM as never} controls={{} as never} onSettled={() => {}} />);
+  expect(screen.getByText(`notices.toolsUnavailable.${reason}`)).toBeInTheDocument();
+});

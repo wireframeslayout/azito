@@ -38,11 +38,11 @@ export class FakeTerminal {
   private readonly shells = new Map<string, ChildProcess>();
   private readonly log: string;
   private readonly script: string;
-  /** What the windows' shells have in their environment besides the test's own. */
-  shellEnv: Record<string, string> = {};
   private readonly configFile: string;
   /** Replaced by a test that looks at the keys. */
   cliTools: CliToolsFor = () => ({ configFile: this.configFile, allowedTools: ['mcp__azito__wiki_search'], env: {} });
+  /** What the windows' shells have in their environment besides the test's own. */
+  shellEnv: Record<string, string> = {};
   /** Set to make closing a window fail, leaving it there. */
   failClosing = false;
   /** Run just before a window is closed. */

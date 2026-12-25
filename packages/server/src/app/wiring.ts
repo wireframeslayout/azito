@@ -51,6 +51,8 @@ import { CURRENT_GENERATION } from '../shared/db/generation/generations';
 import { cliToolsFiles, type CliToolsFor } from '../modules/sessions/terminal/cliTools';
 import { conversationFiles } from '../modules/sessions/conversationExists';
 import { claudeFolders } from '../modules/sessions/claudeFolder';
+import { remoteCliTarget, remoteHubEndpoint } from '../modules/sessions/remoteTools';
+import { readHubId } from '../modules/sessions/host/hubId';
 import { DEFAULT_RUNNER_TIMING } from '../modules/sessions/host/LocalRunnerHost';
 import { systemdProbe } from '../modules/sessions/host/posixLaunch';
 import { MAX_RUNNERS } from '../modules/sessions/SessionRunners';
@@ -946,10 +948,17 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   cliToolsFor = cliToolsFiles({
     tools: mcp.tools, root: path.join(dataPaths.dir, 'sessions'), dbGeneration: CURRENT_GENERATION, guard: secretFileGuard,
     warn: (message) => console.warn(message),
+    remote: async (session) => {
+      const server = repos.serverRepo.findByName(session.serverName);
+      if (server?.type !== 'agent') return null;
+      return remoteCliTarget({
+        transportFactory: infra.transportFactory, server, at: remoteHubEndpoint(publicUrl),
+        hubId: readHubId(dataPaths.dir), dbGeneration: CURRENT_GENERATION, sessionId: session.id,
+      });
+    },
     host: (session) => {
       const server = repos.serverRepo.findByName(session.serverName);
       if (!server) throw new Error(`Server not found: ${session.serverName}`);
-      if (server.type === 'agent') return null;
       return { platform: infra.transportFactory.hostProfileFor(server)?.platform ?? 'linux', env: server.type === 'local' ? process.env : {} };
     },
   });
@@ -962,6 +971,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     runnerCommand: runnerCommand(getReleaseInfo() ? getBundleRoot() : null),
     claudeCommand: ['claude'],
     mutex: infra.sessionMutex,
+    publicHubEndpoint: remoteHubEndpoint(publicUrl),
     terminal: (gate) => new SessionTerminal({
       windowRepo: repos.windowRepo,
       muxDriverRegistry: infra.muxDriverRegistry,

@@ -39,8 +39,12 @@ export class AgentRunnerHost implements IRunnerHost {
     await this.call('ready', this.scope());
   }
 
-  async launch({ toolsUnavailable: _hubOnly, ...request }: LaunchRequest): Promise<void> {
-    await this.call('launch', { ...this.scope(), ...request, mcp: null, timing: this.options.timing });
+  async launch(request: LaunchRequest): Promise<void> {
+    const { toolsUnavailable, ...sent } = request;
+    // The agent takes no environment with the tools (the key is in the config file), and refuses a request that has one.
+    const mcp = sent.mcp && { ...sent.mcp, env: sent.mcp.env as Record<string, never> };
+    const answer = await this.call('launch', { ...this.scope(), ...sent, mcp, timing: this.options.timing });
+    if (typeof answer.toolsUnavailable === 'string') toolsUnavailable(answer.toolsUnavailable);
   }
 
   async connect(ref: RunnerDirRef, instance: number, afterSeq: number, handlers: RunnerLinkHandlers): Promise<{ link: RunnerLink; welcome: Welcome }> {
