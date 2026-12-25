@@ -88,7 +88,7 @@ describe('POST /api/notifications/subscribe', () => {
     const { app, created } = await buildApp();
     const res = await app.inject({ method: 'POST', url, payload: { ...valid, lang: 5, expirationTime: null } });
     expect([res.statusCode, res.json()]).toEqual([200, { ok: true }]);
-    expect(created).toHaveBeenCalledWith(valid.endpoint, 'p', 'a', 'en');
+    expect(created).toHaveBeenCalledWith(valid.endpoint, 'p', 'a', 'en', null);
   });
 
   it('refuses the same inputs with the same bodies', async () => {

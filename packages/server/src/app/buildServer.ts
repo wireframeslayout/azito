@@ -53,6 +53,7 @@ import { planNewWindowProgram } from '../modules/agents/workerProgram';
 import { workerStartsAsProgram } from '../shared/os/hostFeature';
 import resourceGuardRoutes from '../modules/servers/resources/routes';
 import gitRoutes from '../modules/git/routes';
+import wikiRoutes from '../modules/wiki/routes';
 import sidekicksRoutes from '../modules/sidekicks/routes';
 import chatCommandsRoutes from '../modules/chat-commands/routes';
 import supervisorsRoutes from '../modules/supervisors/routes';
@@ -71,6 +72,10 @@ import { createTokenVerifier } from '../modules/servers/auth/tokenAuth';
 import { registerAuthHook } from './authHook';
 import { admitWebSocket } from './wsAuth';
 import clientRoutes from '../modules/clients/routes';
+import pairingRoutes from '../modules/clients/pairingRoutes';
+import wsTicketRoute from './wsTicketRoute';
+import { isOperatorEquivalent } from '../shared/auth/Principal';
+import { DEVTOOLS_TICKET_TTL_MS } from '../shared/auth/WsTicketStore';
 import { ISOLATION_MASKED_ENV } from '../shared/auth/isolationMaskedEnv';
 import { resolveUnitId } from '../modules/tasks/execution/TaskExecutionEnv';
 import { destroyPrimaryTaskWindow, destroyPrimaryTaskWindowsForSessionKill } from '../modules/tasks/execution/TaskWindowDestruction';
@@ -124,7 +129,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     sidekickSyncService, unitTypeLoader, chatCommandLoader, agentSignalService, supervisorRegistry, agentTurnRepo, turnSignalHub,
     browserSessionManager, browserGroupRepo, deployModeDetector, systemUpdateService, channelResolver, confirmationGate, auditLogService,
     originationService, scopedAuthEnabled, taskPaneEnvironmentService,
-    clientService, clientConnections,
+    clientService, clientConnections, pairingService, wsTickets,
   } = wiring;
 
   // ─── Webhook token ───
@@ -395,28 +400,14 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     return names;
   }
 
-  const sidekickDetailAuth: RouteAuthRequirement = {
-    classes: ['task'],
-    operation: 'sidekicks.render',
-    condition: (principal, request) => {
-      const query = request.query as { render?: string; task_id?: string };
-      if (query.render !== '1' || !query.task_id) return false;
-      const taskId = Number(query.task_id);
-      if (!Number.isInteger(taskId) || principal.id !== taskId) return false;
-      const name = (request.params as { name: string }).name;
-      return resolveAssignedSidekickNamesForTask(taskId).has(name);
-    },
-  };
-
-  // GET /api/sidekicks (list): a task principal is always allowed to reach
-  // the route — the response itself is narrowed to that task's Unit's
-  // assigned Sidekicks in modules/sidekicks/routes.ts via
-  // `resolveAssignedSidekickNames`, so there's no per-name relationship to
-  // check at the auth-gate level (unlike the detail route, which grants or
-  // denies a single named Sidekick).
-  const sidekickListAuth: RouteAuthRequirement = {
-    classes: ['task'],
-    operation: 'sidekicks.list',
+  /** A task may see one Sidekick only as its own render of a Sidekick assigned to its Unit (see the route's contract entry). */
+  const sidekickDetailCondition: NonNullable<RouteAuthRequirement['condition']> = (principal, request) => {
+    const query = request.query as { render?: string; task_id?: string };
+    if (query.render !== '1' || !query.task_id) return false;
+    const taskId = Number(query.task_id);
+    if (!Number.isInteger(taskId) || principal.id !== taskId) return false;
+    const name = (request.params as { name: string }).name;
+    return resolveAssignedSidekickNamesForTask(taskId).has(name);
   };
 
   /**
@@ -424,7 +415,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
    * upload into its OWN task's project (Issue #28 Phase E requirement 5 —
    * this is the upload route `browser-ops` uses to save screenshots/assets).
    * Built here, not in modules/files/routes.ts, for the same
-   * cross-module-lookup reason `sidekickDetailAuth` above is (files is an
+   * cross-module-lookup reason `sidekickDetailCondition` above is (files is an
    * upper-layer module and must not depend on tasks, another upper-layer
    * module — `.dependency-cruiser.cjs`). `:id` is a route PARAM (unlike
    * `close-group`'s body-only `group` — see browserCloseGroupAuth's own doc
@@ -599,6 +590,8 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(operationsRoutes, { executeTaskUseCase, agentActivityMonitor, supervisorRegistry, windowRepo, paneHandleResolver });
   await app.register(auditLogRoutes, { auditLogService });
   await app.register(clientRoutes, { clientService });
+  await app.register(pairingRoutes, { pairingService });
+  await app.register(wsTicketRoute, { tickets: wsTickets });
   await app.register(tasksRoutes, {
     muxDriverRegistry,
     taskRepo, auditLogService, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService: windowRespawnService, taskRestoreService, unitTypeLoader, sidekickLoader: sidekickPackageLoader, projectSecretRepo, originationService, taskTokenRepo, scopedAuthEnabled, taskTempFiles: wiring.taskTempFiles,
@@ -629,6 +622,9 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(windowAttachmentRoutes, {
     attachmentService: new WindowAttachmentService(windowRepo, serverRepo, transportFactory, wiring.headlessConversations),
   });
+  await app.register(wikiRoutes, { wiki: wiring.wiki });
+  // Settles what the last run left unfinished; not awaited, so that the wiki never delays the start. It does not throw.
+  void wiring.wiki.init();
   await app.register(providersRoutes, { providerRepo: wiring.providerRepo });
   const renderSkillPromptUseCase = new RenderSkillPromptUseCase(
     taskRepo,
@@ -697,8 +693,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     sidekickService: sidekickPackageService,
     taskPromptVarsResolver,
     unitTypeLoader,
-    detailAuth: sidekickDetailAuth,
-    listAuth: sidekickListAuth,
+    detailCondition: sidekickDetailCondition,
     resolveAssignedSidekickNames: resolveAssignedSidekickNamesForTask,
     scopedAuthEnabled,
   });
@@ -740,7 +735,12 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
       notificationBus.emit({ type: 'browser:opened', payload });
     },
   });
-  await app.register(devtoolsRoutes, { serverRepo, browserSessionManager });
+  await app.register(devtoolsRoutes, {
+    serverRepo,
+    browserSessionManager,
+    // A task token in compat mode reaches the route; only a caller that could open the socket itself gets a ticket for it.
+    issueWsTicket: (principal) => (principal && isOperatorEquivalent(principal) ? wsTickets.issue(principal, 'devtools', DEVTOOLS_TICKET_TTL_MS) : null),
+  });
 
   // ─── WebSocket ───
 
@@ -752,7 +752,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
         return;
       }
       const wsUrl = new URL(request.url, 'http://localhost');
-      if (!admitWebSocket(socket, wsUrl, { verifyUiToken, clients: clientService, connections: clientConnections })) return;
+      if (!admitWebSocket(socket, wsUrl, { verifyUiToken, clients: clientService, connections: clientConnections, tickets: wsTickets })) return;
 
       const serverName = wsUrl.searchParams.get('server');
       const target = wsUrl.searchParams.get('target');
@@ -949,6 +949,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     wiring.misao.connection.close();
     for (const stream of agentEventStreams) stream.stop();
     notificationBus.destroy();
+    await wiring.wiki.close();
   });
 
   return { tmuxHookManager, agentEventStreams, misaoPaneStates };

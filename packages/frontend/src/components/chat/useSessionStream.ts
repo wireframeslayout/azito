@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { buildWsUrl } from '../../api/wsUrl';
+import { openSocket } from '../../api/wsUrl';
 import { applyStreamEvent, NOTHING, type Streaming } from './streamText';
 
 const RETRY_MS = 3000;
@@ -12,18 +12,27 @@ export function useSessionStream(sessionId: number, active: boolean): Streaming 
     if (!active) return;
     let socket: WebSocket | null = null;
     let timer: ReturnType<typeof setTimeout>;
-    const connect = () => {
-      socket = new WebSocket(buildWsUrl({ mode: 'session', sessionId: String(sessionId) }));
-      socket.onmessage = (message) => {
+    let cancelOpening: (() => void) | null = null;
+    const retry = () => { timer = setTimeout(connect, RETRY_MS); };
+    const attach = (opened: WebSocket) => {
+      socket = opened;
+      opened.onmessage = (message) => {
         try {
           const data = JSON.parse(message.data as string) as { type?: string; event?: unknown };
           if (data.type === 'partial') setStreaming((current) => applyStreamEvent(current, data.event));
         } catch { /* not ours */ }
       };
-      socket.onclose = () => { timer = setTimeout(connect, RETRY_MS); };
+      opened.onclose = retry;
     };
+    function connect() {
+      cancelOpening = openSocket({ mode: 'session', sessionId: String(sessionId) }, {
+        onSocket: attach,
+        onFailure: (refused) => { if (!refused) retry(); },
+      });
+    }
     connect();
     return () => {
+      cancelOpening?.();
       clearTimeout(timer);
       if (socket) { socket.onclose = null; socket.close(); }
       setStreaming(NOTHING);

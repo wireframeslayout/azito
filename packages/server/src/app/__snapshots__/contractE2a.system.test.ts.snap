@@ -1,0 +1,59 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`system, usage, supervisors and audit routes > answer 409 when an update cannot start 1`] = `
+[
+  "POST /api/system/update  -> 409 application/json; charset=utf-8
+{"error":"running"}",
+]
+`;
+
+exports[`system, usage, supervisors and audit routes > answer as recorded 1`] = `
+[
+  "GET /api/system/update/status  -> 200 application/json; charset=utf-8
+{"status":"update-available","currentVersion":"v1.0.0","currentCommit":"abc","latestVersion":"v1.1.0","latestCommit":"def","latestDate":"2026-01-01","commits":[{"sha":"def","message":"m"}],"commitsBehind":1,"repo":"o/r","deployMode":"systemd","runningTasks":0,"disabledReason":null,"channel":"stable","missingAsset":null,"diagnosticsEnabled":false}",
+  "GET /api/system/update/progress  -> 200 application/json; charset=utf-8
+{"state":{"status":"failed","step":"verify","fromVersion":"a","toVersion":"b","startedAt":"s","completedAt":"c","error":"e","note":"n","steps":[{"step":"download","status":"ok","message":""}]},"log":["line"]}",
+  "GET /api/system/update/channel  -> 200 application/json; charset=utf-8
+{"channel":"rc"}",
+  "GET /api/system/update/versions  -> 200 application/json; charset=utf-8
+{"versions":[{"version":"v1.1.0","publishedAt":"p","prerelease":false,"relation":"newer"}]}",
+  "PUT /api/system/update/channel {"channel":"stable","extra":1} -> 200 application/json; charset=utf-8
+{"channel":"stable"}",
+  "PUT /api/system/update/channel {"channel":"beta"} -> 400 application/json; charset=utf-8
+{"error":"channel must be 'stable' or 'rc'"}",
+  "PUT /api/system/update/channel  -> 400 application/json; charset=utf-8
+{"error":"channel must be 'stable' or 'rc'"}",
+  "POST /api/system/update  -> 202 application/json; charset=utf-8
+{"started":true}",
+  "POST /api/system/update {"version":"v1.2.0"} -> 202 application/json; charset=utf-8
+{"started":true}",
+  "POST /api/system/update {"version":"latest"} -> 400 application/json; charset=utf-8
+{"error":"無効なバージョン形式です"}",
+  "POST /api/system/update {"version":5} -> 400 application/json; charset=utf-8
+{"error":"無効なバージョン形式です"}",
+  "GET /api/system/misao  -> 200 application/json; charset=utf-8
+{"managed":true,"serviceManager":"systemd","serviceInstalled":true,"serviceState":"active","bundledVersion":"1","installedVersion":"1","daemon":{"reachable":true,"version":"1","protocolVersion":"1"},"socketPath":"/s","socketSetting":"managed","needsHubRestart":false,"updateAvailable":false}",
+  "POST /api/system/misao/install  -> 200 application/json; charset=utf-8
+{"managed":true,"serviceManager":"systemd","serviceInstalled":true,"serviceState":"active","bundledVersion":"1","installedVersion":"1","daemon":{"reachable":true,"version":"1","protocolVersion":"1"},"socketPath":"/s","socketSetting":"managed","needsHubRestart":false,"updateAvailable":false}",
+  "POST /api/system/misao/install {"replaceSocketSetting":"yes"} -> 200 application/json; charset=utf-8
+{"managed":true,"serviceManager":"systemd","serviceInstalled":true,"serviceState":"active","bundledVersion":"1","installedVersion":"1","daemon":{"reachable":true,"version":"1","protocolVersion":"1"},"socketPath":"/s","socketSetting":"managed","needsHubRestart":false,"updateAvailable":false}",
+  "POST /api/system/misao/start  -> 409 application/json; charset=utf-8
+{"error":"nothing installed","code":"not_installed"}",
+  "POST /api/system/misao/update  -> 400 application/json; charset=utf-8
+{"error":"Updating misao stops the daemon and closes every pane; send { \\"closeAllPanes\\": true } to confirm.","code":"usage"}",
+  "POST /api/system/misao/update {"closeAllPanes":true} -> 200 application/json; charset=utf-8
+{"managed":true,"serviceManager":"systemd","serviceInstalled":true,"serviceState":"active","bundledVersion":"1","installedVersion":"1","daemon":{"reachable":true,"version":"1","protocolVersion":"1"},"socketPath":"/s","socketSetting":"managed","needsHubRestart":false,"updateAvailable":false}",
+  "GET /api/usage  -> 200 application/json; charset=utf-8
+{"claude":{"inputTokens":1,"byModel":{}}}",
+  "GET /api/supervisors  -> 200 application/json; charset=utf-8
+[{"serverName":"local","target":"a:1","taskId":null,"unitId":null,"pid":1,"childCommand":"claude","connectedAt":1,"lastHeartbeatAt":2,"ready":true,"bound":false,"lastActivityFrameAt":null,"lastReportedState":null,"lastReportedStatus":null,"lastReportedDecidedBy":null,"muxPaneRef":null},{"serverName":"local","target":"a:1","taskId":null,"unitId":null,"pid":1,"childCommand":"claude","connectedAt":1,"lastHeartbeatAt":2,"ready":true,"bound":false,"lastActivityFrameAt":null,"lastReportedState":null,"lastReportedStatus":null,"lastReportedDecidedBy":null,"muxPaneRef":null,"windowId":3}]",
+  "GET /api/audit-log  -> 200 application/json; charset=utf-8
+[{"id":100,"ts":"t","actorClass":"task","actorId":2,"event":"e","detail":{"a":1}}]",
+  "GET /api/audit-log?limit=9999&x=1  -> 200 application/json; charset=utf-8
+[{"id":500,"ts":"t","actorClass":"task","actorId":2,"event":"e","detail":{"a":1}}]",
+  "GET /api/audit-log?limit=abc  -> 400 application/json; charset=utf-8
+{"error":"limit must be a positive integer"}",
+  "GET /api/audit-log?limit=1&limit=2  -> 400 application/json; charset=utf-8
+{"error":"limit must be a positive integer"}",
+]
+`;

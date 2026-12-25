@@ -77,6 +77,7 @@ import {
   CircleCheck,
   Moon,
   Paperclip,
+  MonitorSmartphone,
   type LucideIcon,
 } from 'lucide-react';
 import { SidekickBot, UnitsSquad } from './custom-icons';
@@ -164,6 +165,7 @@ const ICONS = {
   'circle-check': CircleCheck,
   moon: Moon,
   attach: Paperclip,
+  devices: MonitorSmartphone,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

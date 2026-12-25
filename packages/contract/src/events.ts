@@ -1,0 +1,43 @@
+import { z } from 'zod';
+import type { WebSocketDefinition } from './route';
+import { agentDescriptionFields, stopReasonSchema } from './routes/activity';
+
+const event = <T extends string, P extends z.ZodType>(type: T, payload: P) => z.object({ type: z.literal(type), payload });
+
+const windowFields = { serverName: z.string(), sessionName: z.string(), windowName: z.string(), windowId: z.number().optional() };
+
+/** One event of `/ws?mode=events`. */
+export const notificationEventSchema = z.discriminatedUnion('type', [
+  event('server:firewall', z.object({
+    serverName: z.string(),
+    diagnosis: z.object({
+      state: z.enum(['blocked', 'missing_allow', 'unknown']),
+      blockedBy: z.array(z.string()),
+      commands: z.array(z.string()),
+      checkedAt: z.number(),
+      networkCategory: z.string().nullable(),
+    }),
+  })),
+  event('subagents:updated', z.object({ windowId: z.number(), sessionId: z.string() })),
+  event('agent-session:updated', z.object({ sessionId: z.number() })),
+  event('sessions:updated', z.object({ serverName: z.string() })),
+  event('task:status', z.object({ taskId: z.number(), status: z.string(), title: z.string().optional(), projectId: z.number().optional(), reason: z.string().optional() })),
+  event('phase:completed', z.object({ taskId: z.number(), unitId: z.number(), phase: z.string(), summary: z.record(z.string(), z.unknown()).nullable() })),
+  event('window:created', z.object(windowFields)),
+  event('window:destroyed', z.object(windowFields)),
+  event('window:renamed', z.object({ serverName: z.string(), target: z.string(), newName: z.string(), windowId: z.number().optional(), newTarget: z.string().optional() })),
+  event('pane:exited', z.object(windowFields)),
+  event('agent:activity', z.object({ ...agentDescriptionFields, running: z.boolean(), reason: stopReasonSchema.optional() })),
+  event('supervisor:ready', z.object({ serverName: z.string(), target: z.string(), taskId: z.number().optional(), windowId: z.number().optional() })),
+  event('browser:opened', z.object({ serverName: z.string(), groupId: z.string(), tabId: z.string(), url: z.string().nullable(), taskId: z.number().optional(), label: z.string().optional() })),
+  event('workspace:refresh', z.object({})),
+]);
+
+export type NotificationEventMessage = z.infer<typeof notificationEventSchema>;
+
+export const eventsWebSocket = {
+  summary: 'What changed in the hub, pushed as it happens. The client sends nothing. The token is a query parameter.',
+  path: '/ws',
+  query: z.object({ mode: z.literal('events'), token: z.string() }),
+  serverMessage: notificationEventSchema,
+} satisfies WebSocketDefinition;

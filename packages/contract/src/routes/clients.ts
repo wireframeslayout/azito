@@ -25,7 +25,47 @@ const issuedSchema = z.object({ client: clientSchema, token: z.string() });
 
 const params = z.object({ id: z.string() });
 
+const codeStatusSchema = z.enum(['pending', 'used', 'replaced', 'exhausted', 'expired']);
+
 export const clientRouteContract = {
+  'GET /api/auth/me': {
+    summary: 'Whose token this is. Any signed-in caller, `read` devices included.',
+    response: z.union([
+      // `readableRoutes`: only for a `read` device, the route patterns it may GET.
+      z.object({ kind: z.literal('client'), client: clientSchema, readableRoutes: z.array(z.string()).optional() }),
+      z.object({ kind: z.enum(['operator', 'task', 'trigger', 'runtime', 'agent']) }),
+    ]),
+    access: { classes: ['client'], operation: 'auth.me' },
+    validateInput: true,
+  },
+  'POST /api/pairing-codes': {
+    summary: 'Issue a one-time pairing code; the previous one stops working. UI token only.',
+    body: z.strictObject({ scope: scopeSchema }),
+    response: z.object({ id: z.number(), code: z.string(), scope: scopeSchema, ttlSeconds: z.number() }),
+    validateInput: true,
+  },
+  'GET /api/pairing-codes/:id': {
+    summary: 'What became of a pairing code. UI token only.',
+    params,
+    response: z.object({ status: codeStatusSchema, clientId: z.number().nullable() }),
+    errors: { 404: apiErrorSchema },
+    validateInput: true,
+  },
+  'POST /api/pairing/claim': {
+    selfAuthenticated: true,
+    summary: 'Register this device with a pairing code and get its token. No authentication: the code is the credential.',
+    body: z.strictObject({ code: z.string().min(1).max(32), name: nameSchema, kind: kindSchema }),
+    response: issuedSchema,
+    errors: { 400: apiErrorSchema, 429: apiErrorSchema.extend({ retryAfterSeconds: z.number() }) },
+    validateInput: true,
+  },
+  'POST /api/ws-ticket': {
+    summary: 'A one-time ticket for one `/ws` connection of the given mode (null: the terminal). `read` devices: `events` only.',
+    body: z.strictObject({ mode: z.string().max(32).nullable() }),
+    response: z.object({ ticket: z.string() }),
+    access: { classes: ['client'], operation: 'ws.ticket' },
+    validateInput: true,
+  },
   'GET /api/clients': {
     summary: 'The registered clients. UI token only.',
     response: z.array(clientSchema),

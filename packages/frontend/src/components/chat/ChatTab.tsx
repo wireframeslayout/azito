@@ -1,3 +1,4 @@
+import ReadScopeGate from '../ReadScopeGate';
 import ChatList from './ChatList';
 import ChatSessionView from './ChatSessionView';
 import './chat.css';
@@ -10,7 +11,12 @@ interface ChatTabProps {
 }
 
 export default function ChatTab({ projectId, sessionId, onOpenSession }: ChatTabProps) {
-  return sessionId === undefined
-    ? <ChatList projectId={projectId} onOpen={onOpenSession} />
-    : <ChatSessionView key={sessionId} sessionId={sessionId} />;
+  // Conversations are for those who may operate: a `read` device is told so instead of being refused.
+  return (
+    <ReadScopeGate>
+      {sessionId === undefined
+        ? <ChatList projectId={projectId} onOpen={onOpenSession} />
+        : <ChatSessionView key={sessionId} sessionId={sessionId} />}
+    </ReadScopeGate>
+  );
 }

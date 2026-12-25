@@ -9,7 +9,8 @@ export type SuccessStatus = 200 | 201 | 202 | 204 | 206;
 
 /** Who may call a route besides the operator (the server's `RouteAuthRequirement` without its request condition). */
 export interface RouteAccess {
-  classes: ('operator' | 'task' | 'trigger' | 'runtime' | 'agent')[];
+  /** `client` opens a route to `read` devices too (who it is, a WebSocket ticket); `operator` devices pass without it. */
+  classes: ('operator' | 'task' | 'trigger' | 'runtime' | 'agent' | 'client')[];
   operation: string;
   /** The server must give a request condition when it registers the route (e.g. "a task only its own"). */
   conditional?: true;
@@ -29,6 +30,11 @@ interface RouteCommon {
   errors?: Record<number, z.ZodType | null>;
   /** Not set: the operator only (the hub's default). */
   access?: RouteAccess;
+  /**
+   * The route needs no API token: it does its own check (webhook token) or protects nothing (health). It says what the
+   * server's hook does (app/apiAuthScope.ts); a test fails when the two differ.
+   */
+  selfAuthenticated?: true;
   /**
    * A registered client with the `read` scope may call it. It opens nothing by itself: the server's list
    * (shared/auth/clientReadRoutes.ts) does, and a test fails when the two differ.

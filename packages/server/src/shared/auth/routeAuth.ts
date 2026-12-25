@@ -75,9 +75,9 @@ export function evaluateRouteAuth(principal: Principal, request: FastifyRequest)
 
 function isAllowed(principal: Principal, requirement: RouteAuthRequirement | undefined, request: FastifyRequest): boolean {
   if (isOperatorEquivalent(principal)) return true;
-  if (principal.class === 'client') {
-    return principal.scope === 'read' && isClientReadRoute(request.method, request.routeOptions.url);
-  }
+  // A `read` client also reaches the routes that list `client` in their own declaration (who it is, a WebSocket ticket).
+  if (principal.class === 'client' && principal.scope !== 'read') return false;
+  if (principal.class === 'client' && isClientReadRoute(request.method, request.routeOptions.url)) return true;
   if (!requirement?.classes.includes(principal.class)) return false;
   return !requirement.condition || requirement.condition(principal, request);
 }

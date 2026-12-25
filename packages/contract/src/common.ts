@@ -16,6 +16,8 @@ export const invalidRequestSchema = z.object({
   issues: z.array(z.object({ path: z.string(), code: z.string() })),
 });
 
+export const okSchema = z.object({ ok: z.literal(true) });
+
 /** A file part of a multipart body. */
 export const fileField = z.string().meta({ format: 'binary' });
 

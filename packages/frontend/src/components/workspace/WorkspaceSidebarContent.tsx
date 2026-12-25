@@ -18,6 +18,7 @@ import { PathBreadcrumb } from '../files/PathBreadcrumb';
 import { Notice } from '../ui/Notice';
 import RepoSidebar from '../RepoSidebar';
 import StoragePanel from '../StoragePanel';
+import ReadScopeGate from '../ReadScopeGate';
 import { SettingsSidebar, type SettingsSection } from '../ProjectSettings';
 import ObjectsSidebar from './ObjectsSidebar';
 import TasksSidebar from './TasksSidebar';
@@ -299,15 +300,19 @@ export default function WorkspaceSidebarContent({
         </div>
       )}
       {sidebarMode === 'repos' && project && (
-        <RepoSidebar projectId={project.id} repositories={project.repositories || []} selectedRepoId={selectedRepoId}
-          onSelectRepo={(repoId) => { onSelectRepo(repoId); if (mobile) onCloseMobileSidebar(); }} onRefresh={onRefresh} />
+        <ReadScopeGate compact>
+          <RepoSidebar projectId={project.id} repositories={project.repositories || []} selectedRepoId={selectedRepoId}
+            onSelectRepo={(repoId) => { onSelectRepo(repoId); if (mobile) onCloseMobileSidebar(); }} onRefresh={onRefresh} />
+        </ReadScopeGate>
       )}
       {sidebarMode === 'storage' && project && (
-        <StoragePanel projectId={project.id} activeTabId={activeTabId} onFilePreview={(f) => {
-          const fn = storageRelativeKey(project.id, f.key);
-          openStorageFileRaw(project.id, fn, f.originalName, f.size);
-          if (mobile) onCloseMobileSidebar();
-        }} />
+        <ReadScopeGate compact>
+          <StoragePanel projectId={project.id} activeTabId={activeTabId} onFilePreview={(f) => {
+            const fn = storageRelativeKey(project.id, f.key);
+            openStorageFileRaw(project.id, fn, f.originalName, f.size);
+            if (mobile) onCloseMobileSidebar();
+          }} />
+        </ReadScopeGate>
       )}
       {sidebarMode === 'settings' && (
         <SettingsSidebar section={projectSettings.section} setSection={projectSettings.setSection} />

@@ -60,13 +60,53 @@ function readStored(now: number): StoredToken | null {
   return entry;
 }
 
-function write(entry: StoredToken): void {
+/**
+ * False when neither storage takes it; what was stored then stays. Whichever takes it, the other's older entry goes, so that a
+ * previous token (localStorage is read first) never comes back in place of this one.
+ */
+function write(entry: StoredToken): boolean {
+  const value = JSON.stringify(entry);
+  // localStorage unavailable (quota / privacy mode): the token is kept for this tab only.
+  for (const [target, other] of [[localStorage, sessionStorage], [sessionStorage, localStorage]]) {
+    try {
+      target.setItem(STORAGE_KEY, value);
+    } catch {
+      continue;
+    }
+    other.removeItem(STORAGE_KEY);
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Moves the expiry of the token already kept. When localStorage refuses it, the entry there stays as it is: the other tabs
+ * read it, and removing it would sign them out.
+ */
+function renew(entry: StoredToken): void {
+  if (localStorage.getItem(STORAGE_KEY) === null) {
+    write(entry);
+    return;
+  }
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(entry));
   } catch {
-    // localStorage unavailable (quota / privacy mode): keep the token for this tab only
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(entry));
+    // The token stays valid until the expiry it has; the next read tries again.
   }
+}
+
+/** Whether a token could be kept here at all: asked before something is done that only makes sense if it can. */
+export function canStoreToken(): boolean {
+  const probe = `${STORAGE_KEY}_probe`;
+  return [localStorage, sessionStorage].some((storage) => {
+    try {
+      storage.setItem(probe, probe);
+    } catch {
+      return false;
+    }
+    storage.removeItem(probe);
+    return true;
+  });
 }
 
 function migrateFromSessionStorage(now: number): void {
@@ -90,20 +130,23 @@ export function getUiToken(now: number = Date.now()): string {
   const stored = readStored(now);
   if (stored === null) return '';
   if (stored.expiresAt - TTL_MS + REFRESH_INTERVAL_MS < now) {
-    write({ token: stored.token, expiresAt: now + TTL_MS });
+    renew({ token: stored.token, expiresAt: now + TTL_MS });
   }
   return stored.token;
 }
 
-export function setUiToken(token: string): void {
-  write({ token, expiresAt: Date.now() + TTL_MS });
+/** False when the token could not be saved: nothing has changed then. */
+export function setUiToken(token: string): boolean {
+  if (!write({ token, expiresAt: Date.now() + TTL_MS })) return false;
   window.dispatchEvent(new Event('azito:token-changed'));
+  return true;
 }
 
 /** Why the hub threw the token away, carried on `azito:token-changed` so the token prompt can say it. */
-export interface TokenClearedDetail {
-  refusedOperation: string;
-}
+export type TokenClearedDetail =
+  | { refusedOperation: string }
+  /** The device's registration was revoked, or its token re-issued. */
+  | { deviceRevoked: true };
 
 export function clearUiToken(reason?: TokenClearedDetail): void {
   localStorage.removeItem(STORAGE_KEY);
@@ -111,12 +154,39 @@ export function clearUiToken(reason?: TokenClearedDetail): void {
   window.dispatchEvent(new CustomEvent<TokenClearedDetail>('azito:token-changed', { detail: reason }));
 }
 
+/**
+ * A task's own token (`azt.task.…`), pasted into the prompt by mistake. Only this one is thrown away when the hub asks for more
+ * rights: a registered device's token stays, whatever it may not do.
+ */
+export function isTaskToken(token: string): boolean {
+  return token.startsWith('azt.task.');
+}
+
+/** A registered device's own token (`azt.client.…`). */
+export function isClientToken(token: string): boolean {
+  return token.startsWith('azt.client.');
+}
+
 export function hasUiToken(): boolean {
   return getUiToken() !== '';
 }
 
+/** The token a stored value holds, whatever its expiry. */
+function tokenIn(raw: string | null): string | null {
+  if (raw === null || !isEnvelope(raw)) return raw;
+  const { token } = JSON.parse(raw) as { token?: unknown };
+  return typeof token === 'string' ? token : null;
+}
+
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (e) => {
-    if (e.key === STORAGE_KEY) window.dispatchEvent(new Event('azito:token-changed'));
+    if (e.key !== STORAGE_KEY) return;
+    const token = tokenIn(e.newValue);
+    // Only the expiry was moved: the same sign-in.
+    if (token === tokenIn(e.oldValue)) return;
+    // Removed: the token prompt takes the app's place. Another token: who this is, what may be asked for and every open
+    // connection belong to the old one, so the app is loaded again.
+    if (token === null) window.dispatchEvent(new Event('azito:token-changed'));
+    else window.location.reload();
   });
 }
