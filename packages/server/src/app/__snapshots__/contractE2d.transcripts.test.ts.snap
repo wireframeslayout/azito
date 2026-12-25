@@ -1,0 +1,179 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`transcript routes > answer as recorded 1`] = `
+[
+  "GET /api/transcripts  -> 200 application/json; charset=utf-8
+{"sessions":[{"sessionId":"11111111-1111-1111-1111-111111111111","agentType":"claude","projectDir":"p","cwd":null,"mtimeMs":0,"sizeBytes":3,"preview":"v"}]}",
+  "GET /api/transcripts?agent=codex  -> 200 application/json; charset=utf-8
+{"sessions":[]}",
+  "GET /api/transcripts/resolve-window?windowId=1  -> 200 application/json; charset=utf-8
+{"resolved":true,"agentType":"claude","sessionId":"11111111-1111-1111-1111-111111111111","paneId":"%1","agentDetected":true,"slashCommandsVisibleInLog":true}",
+  "GET /api/transcripts/resolve-window?windowId=2  -> 200 application/json; charset=utf-8
+{"resolved":false,"reason":"no_recent_session","agentDetected":false}",
+  "GET /api/transcripts/resolve-window?windowId=9  -> 404 application/json; charset=utf-8
+{"error":"Window not found"}",
+  "GET /api/transcripts/resolve-window  -> 400 application/json; charset=utf-8
+{"error":"Invalid windowId"}",
+  "GET /api/transcripts/windows/1/subagents  -> 200 application/json; charset=utf-8
+{"sessionId":"11111111-1111-1111-1111-111111111111","subagents":[{"id":"a1","name":"n","description":"d","agentType":"t","model":null,"status":"finished"}]}",
+  "GET /api/transcripts/windows/1/subagents?sessionId=zz  -> 400 application/json; charset=utf-8
+{"error":"invalid_id"}",
+  "GET /api/transcripts/windows/2/subagents  -> 409 application/json; charset=utf-8
+{"error":"no_recent_session"}",
+  "GET /api/transcripts/windows/9/subagents  -> 404 application/json; charset=utf-8
+{"error":"Window not found"}",
+  "GET /api/transcripts/windows/0/subagents  -> 400 application/json; charset=utf-8
+{"error":"Invalid windowId"}",
+  "GET /api/transcripts/windows/1/subagents/a1/entries?sessionId=11111111-1111-1111-1111-111111111111  -> 200 application/json; charset=utf-8
+{"entries":[{"uuid":"u1","type":"assistant","timestamp":"<time>","blocks":[{"kind":"text","text":"t"}],"model":"m"},{"uuid":"u2","type":"interaction","timestamp":null,"blocks":[],"interaction":{"kind":"question","source":{"origin":"tool","name":"AskUserQuestion"},"fields":[{"id":"a","label":"q","input":"select","options":[{"value":"1","label":"x"}]}],"outcome":"answered","answers":[{"fieldId":"a","value":"1"}]}}],"nextOffset":10,"truncated":false,"startOffset":0,"hasOlder":false}",
+  "GET /api/transcripts/windows/1/subagents/a1/entries?sessionId=11111111-1111-1111-1111-111111111111&before=5  -> 200 application/json; charset=utf-8
+{"entries":[],"prevOffset":0,"hasOlder":false}",
+  "GET /api/transcripts/windows/1/subagents/a1/entries?sessionId=11111111-1111-1111-1111-111111111111&before=5&offset=1  -> 400 application/json; charset=utf-8
+{"error":"invalid_paging"}",
+  "GET /api/transcripts/windows/1/subagents/a1/entries?sessionId=22222222-2222-2222-2222-222222222222  -> 409 application/json; charset=utf-8
+{"error":"parent_session_changed"}",
+  "GET /api/transcripts/windows/1/subagents/a1/entries  -> 400 application/json; charset=utf-8
+{"error":"invalid_id"}",
+  "GET /api/transcripts/windows/1/subagents/gone/entries?sessionId=11111111-1111-1111-1111-111111111111  -> 404 application/json; charset=utf-8
+{"error":"session_not_found"}",
+  "GET /api/transcripts/windows/1/subagents/down/entries?sessionId=11111111-1111-1111-1111-111111111111  -> 503 application/json; charset=utf-8
+{"error":"agent_unreachable"}",
+  "GET /api/transcripts/windows/1/subagents/old/entries?sessionId=11111111-1111-1111-1111-111111111111  -> 501 application/json; charset=utf-8
+{"error":"agent_outdated"}",
+  "GET /api/transcripts/claude/11111111-1111-1111-1111-111111111111  -> 200 application/json; charset=utf-8
+{"entries":[{"uuid":"u1","type":"assistant","timestamp":"<time>","blocks":[{"kind":"text","text":"t"}],"model":"m"},{"uuid":"u2","type":"interaction","timestamp":null,"blocks":[],"interaction":{"kind":"question","source":{"origin":"tool","name":"AskUserQuestion"},"fields":[{"id":"a","label":"q","input":"select","options":[{"value":"1","label":"x"}]}],"outcome":"answered","answers":[{"fieldId":"a","value":"1"}]}}],"nextOffset":10,"truncated":false,"startOffset":0,"hasOlder":false}",
+  "GET /api/transcripts/claude/11111111-1111-1111-1111-111111111111?offset=1  -> 200 application/json; charset=utf-8
+{"entries":[{"uuid":"u1","type":"assistant","timestamp":"<time>","blocks":[{"kind":"text","text":"t"}],"model":"m"},{"uuid":"u2","type":"interaction","timestamp":null,"blocks":[],"interaction":{"kind":"question","source":{"origin":"tool","name":"AskUserQuestion"},"fields":[{"id":"a","label":"q","input":"select","options":[{"value":"1","label":"x"}]}],"outcome":"answered","answers":[{"fieldId":"a","value":"1"}]}}],"nextOffset":10,"truncated":false,"startOffset":0,"hasOlder":false}",
+  "GET /api/transcripts/claude/11111111-1111-1111-1111-111111111111?before=5  -> 200 application/json; charset=utf-8
+{"entries":[{"uuid":"u1","type":"assistant","timestamp":"<time>","blocks":[{"kind":"text","text":"t"}],"model":"m"}],"prevOffset":0,"hasOlder":false}",
+  "GET /api/transcripts/claude/11111111-1111-1111-1111-111111111111?before=5&offset=1  -> 400 application/json; charset=utf-8
+{"error":"Cannot specify both offset and before"}",
+  "GET /api/transcripts/claude/11111111-1111-1111-1111-111111111111?offset=-1  -> 400 application/json; charset=utf-8
+{"error":"Invalid offset"}",
+  "GET /api/transcripts/claude/11111111-1111-1111-1111-111111111111?windowId=1  -> 200 application/json; charset=utf-8
+{"entries":[{"uuid":"u1","type":"assistant","timestamp":"<time>","blocks":[{"kind":"text","text":"t"}],"model":"m"},{"uuid":"u2","type":"interaction","timestamp":null,"blocks":[],"interaction":{"kind":"question","source":{"origin":"tool","name":"AskUserQuestion"},"fields":[{"id":"a","label":"q","input":"select","options":[{"value":"1","label":"x"}]}],"outcome":"answered","answers":[{"fieldId":"a","value":"1"}]}}],"nextOffset":10,"truncated":false,"startOffset":0,"hasOlder":false,"pendingInteraction":true,"pendingQuestion":{"questions":[],"screen":{"header":"h","question":"q","options":[{"number":1,"label":"a","description":null}],"fingerprint":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"},"openedAt":3,"toolUseId":"toolu_01","answerable":true}}",
+  "GET /api/transcripts/claude/11111111-1111-1111-1111-111111111111?windowId=2  -> 200 application/json; charset=utf-8
+{"entries":[{"uuid":"u1","type":"assistant","timestamp":"<time>","blocks":[{"kind":"text","text":"t"}],"model":"m"},{"uuid":"u2","type":"interaction","timestamp":null,"blocks":[],"interaction":{"kind":"question","source":{"origin":"tool","name":"AskUserQuestion"},"fields":[{"id":"a","label":"q","input":"select","options":[{"value":"1","label":"x"}]}],"outcome":"answered","answers":[{"fieldId":"a","value":"1"}]}}],"nextOffset":10,"truncated":false,"startOffset":0,"hasOlder":false,"pendingInteraction":false}",
+  "GET /api/transcripts/claude/11111111-1111-1111-1111-111111111111?windowId=3  -> 501 application/json; charset=utf-8
+{"error":"unsupported_server"}",
+  "GET /api/transcripts/claude/11111111-1111-1111-1111-111111111111?windowId=9  -> 404 application/json; charset=utf-8
+{"error":"Window not found"}",
+  "GET /api/transcripts/claude/11111111-1111-1111-1111-111111111111?windowId=x  -> 400 application/json; charset=utf-8
+{"error":"Invalid windowId"}",
+  "GET /api/transcripts/claude/22222222-2222-2222-2222-222222222222  -> 404 application/json; charset=utf-8
+{"error":"Session not found"}",
+  "GET /api/transcripts/zz/11111111-1111-1111-1111-111111111111  -> 404 application/json; charset=utf-8
+{"error":"Unknown agent type"}",
+  "GET /api/transcripts/claude/11111111-1111-1111-1111-111111111111/panes  -> 200 application/json; charset=utf-8
+{"cwd":"/w","panes":[{"paneId":"%1","sessionName":"s","windowIndex":0,"windowName":"w","paneIndex":1,"currentPath":"/w","currentCommand":"claude","cwdMatch":true}]}",
+  "GET /api/transcripts/claude/22222222-2222-2222-2222-222222222222/panes  -> 404 application/json; charset=utf-8
+{"error":"Session not found"}",
+  "GET /api/transcripts/codex/11111111-1111-1111-1111-111111111111/panes  -> 501 application/json; charset=utf-8
+{"error":"Pane matching is not supported for agent type \\"codex\\""}",
+  "POST /api/transcripts/claude/11111111-1111-1111-1111-111111111111/input {"paneId":"%1","text":"hi"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/transcripts/claude/11111111-1111-1111-1111-111111111111/input {"paneId":"%1","text":"shell"} -> 409 application/json; charset=utf-8
+{"code":"worker_exited_to_shell","error":"The pane is at a shell prompt."}",
+  "POST /api/transcripts/claude/11111111-1111-1111-1111-111111111111/input {"paneId":"zz","text":"hi"} -> 400 application/json; charset=utf-8
+{"error":"Invalid paneId"}",
+  "POST /api/transcripts/claude/11111111-1111-1111-1111-111111111111/input {"paneId":"%1"} -> 400 application/json; charset=utf-8
+{"error":"Invalid text"}",
+  "POST /api/transcripts/claude/22222222-2222-2222-2222-222222222222/input {"paneId":"%1","text":"hi"} -> 404 application/json; charset=utf-8
+{"error":"Session not found"}",
+  "POST /api/transcripts/codex/11111111-1111-1111-1111-111111111111/input {} -> 501 application/json; charset=utf-8
+{"error":"Sending input is not supported for agent type \\"codex\\""}",
+  "POST /api/transcripts/claude/11111111-1111-1111-1111-111111111111/signal {"paneId":"%1","action":"interrupt"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/transcripts/claude/11111111-1111-1111-1111-111111111111/signal {"paneId":"%1","action":"key","key":"Escape"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/transcripts/claude/11111111-1111-1111-1111-111111111111/signal {"paneId":"%1","action":"key","key":"x"} -> 400 application/json; charset=utf-8
+{"error":"Invalid key"}",
+  "POST /api/transcripts/claude/11111111-1111-1111-1111-111111111111/signal {"paneId":"%1","action":"x"} -> 400 application/json; charset=utf-8
+{"error":"Invalid action"}",
+  "POST /api/transcripts/claude/22222222-2222-2222-2222-222222222222/signal {"paneId":"%1","action":"interrupt"} -> 404 application/json; charset=utf-8
+{"error":"Pane not found"}",
+  "POST /api/transcripts/zz/11111111-1111-1111-1111-111111111111/signal {} -> 404 application/json; charset=utf-8
+{"error":"Unknown agent type"}",
+  "POST /api/transcripts/window-input {"windowId":1,"paneId":"%1","text":"hi"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/transcripts/window-input {"windowId":"x","paneId":"%1","text":"hi"} -> 400 application/json; charset=utf-8
+{"error":"Invalid windowId"}",
+  "POST /api/transcripts/window-input {"windowId":1,"paneId":"%9","text":"hi"} -> 404 application/json; charset=utf-8
+{"error":"Pane not found"}",
+  "POST /api/transcripts/window-input {"windowId":1,"paneId":"%1","text":""} -> 400 application/json; charset=utf-8
+{"error":"Invalid text"}",
+  "POST /api/transcripts/window-signal {"windowId":1,"paneId":"%1","action":"interrupt"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/transcripts/window-signal {"windowId":1,"paneId":"%1","action":"key","key":"C-c"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/transcripts/window-signal {"windowId":1,"paneId":"%1","action":"x"} -> 400 application/json; charset=utf-8
+{"error":"Invalid action"}",
+  "POST /api/transcripts/window-signal {"windowId":1,"paneId":"%9","action":"interrupt"} -> 404 application/json; charset=utf-8
+{"error":"Pane not found"}",
+  "POST /api/transcripts/window-signal {"windowId":1,"paneId":"%1","action":"answer","key":"1","fingerprint":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","toolUseId":"toolu_01"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/transcripts/window-signal {"windowId":1,"paneId":"%1","action":"answer","key":"1","fingerprint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"} -> 409 application/json; charset=utf-8
+{"error":"question_screen_changed","pendingQuestion":{"questions":[],"screen":{"header":"h","question":"q","options":[{"number":1,"label":"a","description":null}],"fingerprint":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"},"openedAt":3,"toolUseId":"toolu_01","answerable":true}}",
+  "POST /api/transcripts/window-signal {"windowId":1,"paneId":"%1","action":"answer","key":"1","fingerprint":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","toolUseId":"toolu_other"} -> 409 application/json; charset=utf-8
+{"error":"question_not_current"}",
+  "POST /api/transcripts/window-signal {"windowId":1,"paneId":"%1","action":"answer","key":"0"} -> 400 application/json; charset=utf-8
+{"error":"Invalid key"}",
+  "POST /api/transcripts/window-signal {"windowId":1,"paneId":"%1","action":"answer_set","toolUseId":"toolu_01","answers":[[1]]} -> 409 application/json; charset=utf-8
+{"error":"question_not_current"}",
+  "POST /api/transcripts/window-signal {"windowId":1,"paneId":"%1","action":"answer_set"} -> 400 application/json; charset=utf-8
+{"error":"Invalid toolUseId"}",
+  "GET /api/transcripts/11111111-1111-1111-1111-111111111111  -> 200 application/json; charset=utf-8
+{"entries":[{"uuid":"u1","type":"assistant","timestamp":"<time>","blocks":[{"kind":"text","text":"t"}],"model":"m"},{"uuid":"u2","type":"interaction","timestamp":null,"blocks":[],"interaction":{"kind":"question","source":{"origin":"tool","name":"AskUserQuestion"},"fields":[{"id":"a","label":"q","input":"select","options":[{"value":"1","label":"x"}]}],"outcome":"answered","answers":[{"fieldId":"a","value":"1"}]}}],"nextOffset":10,"truncated":false,"startOffset":0,"hasOlder":false}",
+  "GET /api/transcripts/22222222-2222-2222-2222-222222222222  -> 404 application/json; charset=utf-8
+{"error":"Session not found"}",
+  "GET /api/transcripts/11111111-1111-1111-1111-111111111111/panes  -> 200 application/json; charset=utf-8
+{"cwd":"/w","panes":[{"paneId":"%1","sessionName":"s","windowIndex":0,"windowName":"w","paneIndex":1,"currentPath":"/w","currentCommand":"claude","cwdMatch":true}]}",
+  "POST /api/transcripts/11111111-1111-1111-1111-111111111111/input {"paneId":"%1","text":"hi"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+]
+`;
+
+exports[`transcript routes > treat unusual bodies the same 1`] = `
+[
+  "POST /api/transcripts/window-input "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/transcripts/window-input "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/transcripts/window-input "x=1" -> 400 application/json; charset=utf-8
+{"error":"Invalid windowId"}",
+  "POST /api/transcripts/window-input "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "POST /api/transcripts/window-signal "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/transcripts/window-signal "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/transcripts/window-signal "x=1" -> 400 application/json; charset=utf-8
+{"error":"Invalid windowId"}",
+  "POST /api/transcripts/window-signal "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "POST /api/transcripts/claude/11111111-1111-1111-1111-111111111111/input "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/transcripts/claude/11111111-1111-1111-1111-111111111111/input "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/transcripts/claude/11111111-1111-1111-1111-111111111111/input "x=1" -> 400 application/json; charset=utf-8
+{"error":"Invalid paneId"}",
+  "POST /api/transcripts/claude/11111111-1111-1111-1111-111111111111/input "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "POST /api/transcripts/claude/11111111-1111-1111-1111-111111111111/signal "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/transcripts/claude/11111111-1111-1111-1111-111111111111/signal "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/transcripts/claude/11111111-1111-1111-1111-111111111111/signal "x=1" -> 400 application/json; charset=utf-8
+{"error":"Invalid paneId"}",
+  "POST /api/transcripts/claude/11111111-1111-1111-1111-111111111111/signal "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "POST /api/transcripts/window-input  -> 400 application/json; charset=utf-8
+{"error":"Invalid windowId"}",
+  "POST /api/transcripts/window-signal  -> 400 application/json; charset=utf-8
+{"error":"Invalid windowId"}",
+  "POST /api/transcripts/claude/11111111-1111-1111-1111-111111111111/input  -> 400 application/json; charset=utf-8
+{"error":"Invalid paneId"}",
+  "POST /api/transcripts/claude/11111111-1111-1111-1111-111111111111/signal  -> 400 application/json; charset=utf-8
+{"error":"Invalid paneId"}",
+]
+`;
