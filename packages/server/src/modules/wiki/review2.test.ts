@@ -9,7 +9,7 @@ import type { ProposalInput, WikiScope } from './wikiTypes';
 const PROJECT: WikiScope = { type: 'project', projectId: 1 };
 let fx: WikiFixture;
 beforeEach(() => { fx = createFixture(); });
-afterEach(() => { fx.dispose(); });
+afterEach(() => fx.dispose());
 
 const git = (...args: string[]): string => execFileSync('git', ['-C', fx.root, ...args], { encoding: 'utf-8' });
 const read = () => fx.wiki.queries.readPage(OPERATOR, PROJECT, 'p');

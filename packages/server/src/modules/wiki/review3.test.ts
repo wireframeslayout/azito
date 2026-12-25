@@ -5,7 +5,7 @@ import { proposalsQuerySchema } from './wikiSchemas';
 
 let fx: WikiFixture;
 beforeEach(() => { fx = createFixture(); });
-afterEach(() => { fx.dispose(); });
+afterEach(() => fx.dispose());
 
 const PROJECT = { type: 'project' as const, projectId: 1 };
 

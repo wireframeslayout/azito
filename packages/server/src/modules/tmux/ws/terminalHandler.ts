@@ -28,6 +28,8 @@ export function handleTerminalConnection(
   rows: number,
   muxDriverRegistry: MuxDriverRegistry,
   terminalOpts?: OpenTerminalOpts,
+  /** Why input is refused right now, or null; asked for every input, not only when the terminal is attached. */
+  inputRefusal: () => string | null = () => null,
 ): void {
   let closed = false;
   let activeStream: ITerminalStream | null = null;
@@ -96,7 +98,9 @@ export function handleTerminalConnection(
         } catch {
           // not JSON — pass through as raw input
         }
-        stream.write(str);
+        const refusal = inputRefusal();
+        if (refusal === null) stream.write(str);
+        else ws.send(`\r\n${refusal}\r\n`);
       });
     })
     .catch((err: Error) => {

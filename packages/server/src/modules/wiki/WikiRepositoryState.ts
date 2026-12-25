@@ -24,11 +24,14 @@ export interface WikiStateDeps {
 export class WikiRepositoryState {
   private readonly mutex = new KeyedMutex();
   private opening: Promise<WikiStatus> | null = null;
+  private readonly writing = new Set<Promise<unknown>>();
+  private closed = false;
 
   constructor(private readonly deps: WikiStateDeps) {}
 
   /** Opens the repository, settles interrupted changes and rebuilds the index. Never throws: a failure closes the feature. */
   status(): Promise<WikiStatus> {
+    if (this.closed) return Promise.resolve({ available: false, reason: 'The hub is shutting down' });
     this.opening ??= this.open();
     return this.opening;
   }
@@ -68,8 +71,26 @@ export class WikiRepositoryState {
     if (!status.available) throw new WikiError(501, 'wiki_unavailable', status.reason ?? 'The wiki is unavailable');
   }
 
+  /**
+   * For the hub's shutdown: refuses what comes after, and returns once the opening and the changes under way are over, so
+   * that nothing of the wiki is left running or holding its lock.
+   */
+  async close(): Promise<void> {
+    this.closed = true;
+    await this.opening;
+    await Promise.allSettled([...this.writing]);
+  }
+
   /** Runs `work` alone (in this process and across processes), after anything left unfinished has been settled. */
-  async write<T>(work: () => Promise<T>): Promise<T> {
+  write<T>(work: () => Promise<T>): Promise<T> {
+    const running = this.exclusive(work);
+    this.writing.add(running);
+    const done = (): void => { this.writing.delete(running); };
+    running.then(done, done);
+    return running;
+  }
+
+  private async exclusive<T>(work: () => Promise<T>): Promise<T> {
     await this.assertAvailable();
     return this.mutex.withLock('wiki', () => withWikiLock(this.deps.files.root, async () => {
       this.deps.git.guard();

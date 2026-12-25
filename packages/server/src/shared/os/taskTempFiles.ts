@@ -1,5 +1,6 @@
 import { hostPathFor } from '@azito/shared';
 import { pathRulesOf, type HostEnv, type HostPlatform } from './hostEnv';
+import { taskResourceName } from '../resourceNames';
 
 /** 相手ホストの OS と一時フォルダ。agent が `GET /api/host` で報告したもの（未記録の旧 agent は Unix の `/tmp`）。 */
 export interface AgentTempHost {
@@ -28,6 +29,10 @@ export function assertTmpDirShellSafe(platform: NodeJS.Platform, tmpDir: string,
   if (platform !== 'win32' && !SHELL_SAFE_PATH.test(tmpDir)) {
     throw new Error(`The temp directory "${tmpDir}" of ${subject} contains characters that are not safe in shell commands (allowed: letters, digits and _ . / @ : + , = % ~ -); set TMPDIR to another directory`);
   }
+}
+
+function prefixesNamed(name: string): string[] {
+  return [`azito-pipe-${name}-`, `azito-output-${name}-`, `azito-rules-${name}-`, `azito-prompt-${name}-`];
 }
 
 /**
@@ -60,17 +65,17 @@ export class TaskTempFiles {
 
   /** ワーカーが結果を書き出す output ファイル。 */
   outputFile(server: TaskTempServer, taskId: number, nonce: string): string {
-    return this.join(server, `azito-output-${taskId}-${nonce}.md`);
+    return this.join(server, `azito-output-${taskResourceName(taskId)}-${nonce}.md`);
   }
 
   /** サブエージェントに渡す rules ファイル。 */
   rulesFile(server: TaskTempServer, taskId: number, nonce: string): string {
-    return this.join(server, `azito-rules-${taskId}-${nonce}.md`);
+    return this.join(server, `azito-rules-${taskResourceName(taskId)}-${nonce}.md`);
   }
 
   /** ワーカーに読ませるプロンプトの本文（pane には、このファイルを読むよう指示する 1 行だけを送る。#532）。 */
   promptFile(server: TaskTempServer, taskId: number, nonce: string): string {
-    return this.join(server, `azito-prompt-${taskId}-${nonce}.md`);
+    return this.join(server, `azito-prompt-${taskResourceName(taskId)}-${nonce}.md`);
   }
 
   /** ハブ自身のサーバーのファイルを探す（復旧）・消す（片付け）フォルダ。現在の配置を先頭に、Unix では旧 `/tmp` を足す。 */
@@ -80,14 +85,22 @@ export class TaskTempFiles {
     return dirs;
   }
 
-  /** タスクの一時ファイルのファイル名の接頭辞（片付け用）。 */
+  /**
+   * この版が作る一時ファイルの接頭辞。種類は `azito-` の直後のまま（古い agent の `ManagedStreamFiles` は
+   * `azito-pipe-` で始まる名前だけを受け付ける）で、番号の前に世代が入る。
+   */
   static prefixesForTask(taskId: number): string[] {
-    return [`azito-pipe-${taskId}-`, `azito-output-${taskId}-`, `azito-rules-${taskId}-`, `azito-prompt-${taskId}-`];
+    return prefixesNamed(taskResourceName(taskId));
   }
 
-  /** タスクの signal ファイルのファイル名の接頭辞（復旧用）。 */
-  static signalPrefixForTask(taskId: number): string {
-    return `azito-pipe-${taskId}-sig-`;
+  /** 世代を入れる前の版が作った一時ファイルの接頭辞。同じ番号を前の版も使うので、記録のあるタスクだけに使う。 */
+  static legacyPrefixesForTask(taskId: number): string[] {
+    return prefixesNamed(String(taskId));
+  }
+
+  /** タスクの signal ファイルのファイル名の接頭辞（復旧用）。今の名前と、世代を入れる前の名前。 */
+  static signalPrefixesForTask(taskId: number): string[] {
+    return [`azito-pipe-${taskResourceName(taskId)}-sig-`, `azito-pipe-${taskId}-sig-`];
   }
 
   /**

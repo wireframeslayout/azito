@@ -11,7 +11,7 @@ const TSX = require.resolve('tsx/cli');
 
 let fx: WikiFixture;
 beforeEach(() => { fx = createFixture(); });
-afterEach(() => { fx.dispose(); });
+afterEach(() => fx.dispose());
 
 const git = (...args: string[]): string => execFileSync('git', ['-C', fx.root, ...args], { encoding: 'utf-8' });
 

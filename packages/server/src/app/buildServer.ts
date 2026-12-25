@@ -59,6 +59,8 @@ import chatCommandsRoutes from '../modules/chat-commands/routes';
 import supervisorsRoutes from '../modules/supervisors/routes';
 import healthRoutes from '../modules/health/routes';
 import systemRoutes from '../modules/system/routes';
+import generationRoutes from '../modules/system/generation/routes';
+import { executionGateHook } from '../modules/system/generation/executionGate';
 import agentMisaoRoutes from '../modules/system/misao/agentMisaoRoutes';
 import agentUninstallRoutes from '../modules/servers/agent-deploy/agentUninstallRoutes';
 import transcriptsRoutes from '../modules/transcripts/routes';
@@ -119,7 +121,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     transcriptSourceProvider, windowSessionResolver, windowActivityStatusService,
     pushService, vapidKeys, notificationBus, sidekickPackageService, sidekickPackageLoader,
     sidekickSyncService, unitTypeLoader, chatCommandLoader, agentSignalService, supervisorRegistry, agentTurnRepo, turnSignalHub,
-    browserSessionManager, browserGroupRepo, deployModeDetector, systemUpdateService, channelResolver, auditLogService,
+    browserSessionManager, browserGroupRepo, deployModeDetector, systemUpdateService, channelResolver, confirmationGate, auditLogService,
     originationService, scopedAuthEnabled, taskPaneEnvironmentService,
     clientService, clientConnections,
   } = wiring;
@@ -439,6 +441,9 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     },
   };
 
+  // Before any route is registered; authentication (onRequest) has already run when a preHandler does.
+  app.addHook('preHandler', executionGateHook(confirmationGate));
+
   registerAuthHook(app, {
     verifyUiToken,
     taskTokenRepo,
@@ -713,6 +718,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     interactionMonitor,
   });
   await app.register(systemRoutes, { systemUpdateService, channelResolver, misaoService: wiring.misaoService });
+  await app.register(generationRoutes, { gate: confirmationGate, cliWrapper: wiring.cliWrapperState });
   await app.register(agentUninstallRoutes, { serverRepo, agentInstaller, serverIsolationMutex });
   await app.register(agentMisaoRoutes, {
     serverRepo,
@@ -840,7 +846,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
         return;
       }
 
-      handleTerminalConnection(socket, resolved.server, resolved.ref, resolvedOrdinal, cols, rows, muxDriverRegistry);
+      handleTerminalConnection(socket, resolved.server, resolved.ref, resolvedOrdinal, cols, rows, muxDriverRegistry, undefined, () => confirmationGate.terminalRefusal());
     });
   });
 
@@ -938,6 +944,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     wiring.misao.connection.close();
     for (const stream of agentEventStreams) stream.stop();
     notificationBus.destroy();
+    await wiring.wiki.close();
   });
 
   return { tmuxHookManager, agentEventStreams, misaoPaneStates };

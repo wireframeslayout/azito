@@ -42,7 +42,7 @@ describe('POST /api/windows/:id/attachments', () => {
   let homeFailure: Error | null;
   let principal: Principal | undefined;
 
-  const attachmentsOf = (home: string, id: number): string => path.join(home, '.azito', 'attachments', `w${id}`);
+  const attachmentsOf = (home: string, id: number): string => path.join(home, '.azito', 'attachments', `g2-w${id}`);
 
   beforeEach(async () => {
     tmp = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'azito-attach-')));
@@ -196,7 +196,7 @@ describe('POST /api/windows/:id/attachments', () => {
       expect(path.basename(stored)).not.toMatch(/[\\/\x00-\x1f\x7f]/);
     }
     expect(existsSync(path.join(hubHome, '.azito', 'evil.txt'))).toBe(false);
-    expect(readdirSync(path.join(hubHome, '.azito', 'attachments'))).toEqual(['w7']);
+    expect(readdirSync(path.join(hubHome, '.azito', 'attachments'))).toEqual(['g2-w7']);
   });
 
   it('stores a name with spaces (including a full-width one) as one word', async () => {
@@ -306,14 +306,14 @@ describe('POST /api/windows/:id/attachments', () => {
 
     posixOnly('refuses an attachments folder that is a symbolic link', async () => {
       const elsewhere = path.join(tmp, 'elsewhere');
-      mkdirSync(path.join(elsewhere, 'w7'), { recursive: true });
+      mkdirSync(path.join(elsewhere, 'g2-w7'), { recursive: true });
       mkdirSync(path.join(hubHome, '.azito'));
       symlinkSync(elsewhere, path.join(hubHome, '.azito', 'attachments'));
 
       const res = await upload(7, 'a.txt', Buffer.from('x'));
       expect(res.statusCode).toBe(409);
       expect(res.json()).toEqual({ error: 'unsafe_folder', problem: 'link' });
-      expect(readdirSync(path.join(elsewhere, 'w7'))).toEqual([]);
+      expect(readdirSync(path.join(elsewhere, 'g2-w7'))).toEqual([]);
     });
 
     posixOnly('refuses a window folder that others can use (mode 0755)', async () => {
@@ -366,12 +366,12 @@ describe('POST /api/windows/:id/attachments', () => {
 describe('attachment folders by the host\'s own rules', () => {
   it('is <home>/.azito/attachments/w<id> on a POSIX host', () => {
     expect(attachmentRoot('linux', '/home/me')).toBe('/home/me/.azito/attachments');
-    expect(windowAttachmentDir('darwin', attachmentRoot('darwin', '/Users/me'), 12)).toBe('/Users/me/.azito/attachments/w12');
+    expect(windowAttachmentDir('darwin', attachmentRoot('darwin', '/Users/me'), 12)).toBe('/Users/me/.azito/attachments/g2-w12');
   });
 
   it('is built with backslashes from a Windows home', () => {
     expect(attachmentRoot('win32', 'C:\\Users\\me')).toBe('C:\\Users\\me\\.azito\\attachments');
-    expect(windowAttachmentDir('win32', attachmentRoot('win32', 'C:\\Users\\me'), 12)).toBe('C:\\Users\\me\\.azito\\attachments\\w12');
+    expect(windowAttachmentDir('win32', attachmentRoot('win32', 'C:\\Users\\me'), 12)).toBe('C:\\Users\\me\\.azito\\attachments\\g2-w12');
   });
 
   it('knows a stored attachment name from any other', () => {

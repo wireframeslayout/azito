@@ -9,7 +9,7 @@ import type { WikiScope } from './wikiTypes';
 const PROJECT: WikiScope = { type: 'project', projectId: 1 };
 let fx: WikiFixture;
 beforeEach(() => { fx = createFixture(); });
-afterEach(() => { fx.dispose(); });
+afterEach(() => fx.dispose());
 
 const git = (...args: string[]): string => execFileSync('git', ['-C', fx.root, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf-8' });
 const file = (): string => join(fx.root, readdirSync(fx.root).find((n) => n.startsWith('project-'))!, 'p.md');

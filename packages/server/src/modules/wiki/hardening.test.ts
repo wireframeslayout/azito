@@ -13,7 +13,7 @@ const SESSION: WikiAccess = { role: 'session', projectId: 1 };
 
 let fx: WikiFixture;
 beforeEach(() => { fx = createFixture(); });
-afterEach(() => { vi.unstubAllEnvs(); fx.dispose(); });
+afterEach(async () => { vi.unstubAllEnvs(); await fx.dispose(); });
 
 const git = (...args: string[]): string => execFileSync('git', ['-C', fx.root, ...args], { encoding: 'utf-8' });
 const projectDir = (): string => join(fx.root, readdirSync(fx.root).find((n) => n.startsWith('project-'))!);

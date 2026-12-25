@@ -27,7 +27,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await app.close();
-  fx.dispose();
+  await fx.dispose();
   expect(violations).toEqual([]);
 });
 

@@ -2,7 +2,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openDatabase } from '../../../shared/db/Database';
+import { openDatabase, type SqliteDatabase } from '../../../shared/db/Database';
 import { createSecretFileGuard } from '../../../shared/os/secretFileGuard';
 import { resolveCurrentHostEnv } from '../../../shared/os/hostEnv';
 import { createWikiModule, type WikiModule } from '../createWikiModule';
@@ -23,12 +23,20 @@ export interface WikiFixture {
   dir: string;
   root: string;
   wiki: WikiModule;
-  open(overrides?: { run?: typeof runGitSpec; files?: WikiFiles; projects?: WikiProjectRef[] }): WikiModule;
-  dispose(): void;
+  open(overrides?: OpenOverrides): WikiModule;
+  /** Closes every module and database this fixture opened, then removes its folder (Windows keeps open files). */
+  dispose(): Promise<void>;
 }
 
-export function openWiki(dir: string, overrides: { run?: typeof runGitSpec; files?: WikiFiles; projects?: WikiProjectRef[] } = {}): WikiModule {
+export interface OpenOverrides {
+  run?: typeof runGitSpec;
+  files?: WikiFiles;
+  projects?: WikiProjectRef[];
+}
+
+export function openWiki(dir: string, overrides: OpenOverrides = {}, onDatabase: (db: SqliteDatabase) => void = () => undefined): WikiModule {
   const db = openDatabase(join(dir, 'data.db'), { secretFileGuard: createSecretFileGuard(hostEnv.platform, process.env) });
+  onDatabase(db);
   const root = join(dir, 'wiki');
   const projects = overrides.projects ?? PROJECTS;
   return createWikiModule({
@@ -44,12 +52,23 @@ export function openWiki(dir: string, overrides: { run?: typeof runGitSpec; file
 
 export function createFixture(): WikiFixture {
   const dir = mkdtempSync(join(tmpdir(), 'azito-wiki-'));
+  const modules: WikiModule[] = [];
+  const databases: SqliteDatabase[] = [];
+  const open = (overrides: OpenOverrides = {}): WikiModule => {
+    const module = openWiki(dir, overrides, (db) => databases.push(db));
+    modules.push(module);
+    return module;
+  };
   return {
     dir,
     root: join(dir, 'wiki'),
-    wiki: openWiki(dir),
-    open: (overrides) => openWiki(dir, overrides),
-    dispose: () => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }),
+    wiki: open(),
+    open,
+    dispose: async () => {
+      await Promise.all(modules.map((module) => module.close()));
+      for (const db of databases) db.close();
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    },
   };
 }
 
