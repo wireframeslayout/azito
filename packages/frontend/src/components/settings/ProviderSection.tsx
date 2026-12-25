@@ -1,7 +1,9 @@
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../api/client';
+import { failureOf } from '../../lib/apiResult';
 import { useApi } from '../../hooks/useApi';
+import { useToast } from '../../hooks/useToast';
 import ConfirmDialog from '../ConfirmDialog';
 import FormField from '../FormField';
 import Modal from '../Modal';
@@ -25,7 +27,8 @@ interface ProviderSectionProps {
 }
 
 export default function ProviderSection({ layout, open, onClose }: ProviderSectionProps) {
-  const { t } = useTranslation('settings');
+  const { t } = useTranslation(['settings', 'common']);
+  const { showToast } = useToast();
   const { data: providers, loading, refresh } = useApi<Provider[]>('/providers');
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -55,28 +58,30 @@ export default function ProviderSection({ layout, open, onClose }: ProviderSecti
     setFormError('');
     setAddLoading(true);
     try {
-      await api('/providers', { method: 'POST', body: JSON.stringify({
+      const failure = await failureOf(api('/providers', { method: 'POST', body: JSON.stringify({
         id: provId.trim(), name: provName.trim(), type: provType,
         api_key: provKey.trim(), base_url: provUrl.trim() || null,
-      }) });
+      }) }));
+      if (failure) return showToast(t('common:errors.saveFailed', { error: failure }));
       resetForm();
       refresh();
     } finally {
       setAddLoading(false);
     }
-  }, [provId, provName, provType, provKey, provUrl, resetForm, refresh]);
+  }, [provId, provName, provType, provKey, provUrl, resetForm, refresh, showToast, t]);
 
   const handleDelete = useCallback(async () => {
     if (!deleteTarget) return;
     setDeleteLoading(true);
     try {
-      await api(`/providers/${deleteTarget}`, { method: 'DELETE' });
+      const failure = await failureOf(api(`/providers/${deleteTarget}`, { method: 'DELETE' }));
+      if (failure) return showToast(t('common:errors.deleteFailed', { error: failure }));
       refresh();
     } finally {
       setDeleteLoading(false);
       setDeleteTarget(null);
     }
-  }, [deleteTarget, refresh]);
+  }, [deleteTarget, refresh, showToast, t]);
 
   const handleTest = useCallback(async (pid: string) => {
     setTesting(pid);

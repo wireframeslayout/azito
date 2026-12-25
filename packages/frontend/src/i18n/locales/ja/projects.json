@@ -306,8 +306,6 @@
       "deleteSecretLabel": "シークレット「{{name}}」を削除",
       "nameValidation": "名前は A-Z, 0-9, _ のみ（最大64文字）",
       "valueValidation": "値は必須です（最大4096文字）",
-      "saveFailed": "シークレットの保存に失敗しました",
-      "deleteFailed": "シークレットの削除に失敗しました",
       "deleteConfirm": "シークレットを削除",
       "deleteConfirmMessage": "シークレット「{{name}}」を削除しますか？この操作は元に戻せません。"
     },

@@ -306,8 +306,6 @@
       "deleteSecretLabel": "Delete secret {{name}}",
       "nameValidation": "Name must contain only A-Z, 0-9, _ (max 64 chars)",
       "valueValidation": "Value is required (max 4096 chars)",
-      "saveFailed": "Failed to save secret",
-      "deleteFailed": "Failed to delete secret",
       "deleteConfirm": "Delete Secret",
       "deleteConfirmMessage": "Delete secret \"{{name}}\"? This cannot be undone."
     },

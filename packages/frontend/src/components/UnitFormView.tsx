@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
+import { errorMessageOf, failureOf } from '../lib/apiResult';
 import { useApi } from '../hooks/useApi';
 import { useAgentDefinitions } from '../hooks/useAgentDefinitions';
 import type { AgentDefinition } from '../hooks/useAgentDefinitions';
@@ -185,14 +186,14 @@ export default function UnitFormView({ mode, unitId, onSaved, onCancel, backLabe
         worker_runtime: workerRuntime,
         sleep_after_push: sleepAfterPush,
       };
-      if (isEdit) {
-        await api(`/units/${unitId}`, { method: 'PUT', body: JSON.stringify(payload) });
-        refresh();
-        onSaved(unitId, name.trim());
-      } else {
-        const created = await api<{ id: number }>('/units', { method: 'POST', body: JSON.stringify(payload) });
-        onSaved(created.id, name.trim());
+      const saved = await api<{ id: number }>(isEdit ? `/units/${unitId}` : '/units', { method: isEdit ? 'PUT' : 'POST', body: JSON.stringify(payload) });
+      const refused = errorMessageOf(saved);
+      if (refused) {
+        setError(t('common:errors.saveFailed', { error: refused }));
+        return;
       }
+      if (isEdit) refresh();
+      onSaved(isEdit ? unitId : saved.id, name.trim());
     } catch (err: unknown) {
       setError((err as Error).message);
     } finally {
@@ -203,7 +204,8 @@ export default function UnitFormView({ mode, unitId, onSaved, onCancel, backLabe
   const handleDelete = async () => {
     const ok = await confirm({ title: t('form.deleteUnit'), message: t('form.deleteConfirm'), danger: true });
     if (!ok) return;
-    await api(`/units/${unitId}`, { method: 'DELETE' });
+    const failure = await failureOf(api(`/units/${unitId}`, { method: 'DELETE' }));
+    if (failure) return setError(t('common:errors.deleteFailed', { error: failure }));
     onCancel();
   };
 

@@ -1,6 +1,8 @@
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
+import { failureOf } from '../lib/apiResult';
+import { useToast } from '../hooks/useToast';
 import { EmptyState } from './ui';
 import { isSupportedProvider, repoDisplayName } from '../lib/gitProvider';
 import { Icon } from './ui/Icon';
@@ -23,14 +25,16 @@ export default function RepoSidebar({
   // サイドバーは一覧と選択に専念する。
   const [addOpen, setAddOpen] = useState(false);
   const confirm = useConfirm();
+  const { showToast } = useToast();
 
   const handleRemove = useCallback(async (rid: number, e: React.MouseEvent) => {
     e.stopPropagation();
     const ok = await confirm({ title: t('repo.removeConfirmTitle'), message: t('repo.removeConfirmMessage'), danger: true });
     if (!ok) return;
-    await api(`/projects/${projectId}/repositories/${rid}`, { method: 'DELETE' });
+    const failure = await failureOf(api(`/projects/${projectId}/repositories/${rid}`, { method: 'DELETE' }));
+    if (failure) return showToast(t('common:errors.deleteFailed', { error: failure }));
     onRefresh();
-  }, [projectId, onRefresh, confirm, t]);
+  }, [projectId, onRefresh, confirm, showToast, t]);
 
   const supportedRepos = repositories.filter((r) => !r.provider || isSupportedProvider(r.provider));
   const otherRepos = repositories.filter((r) => r.provider && !isSupportedProvider(r.provider));

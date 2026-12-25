@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
+import { failureOf } from '../lib/apiResult';
 import { Icon } from './ui/Icon';
 import { useApi } from '../hooks/useApi';
 import { useAddWindowModal } from '../hooks/useAddWindowModal';
@@ -255,7 +256,7 @@ export function useProjectSettings(
     if (!name.trim()) return showToast(t('common:validation.nameRequired'));
     setSaving(true);
     try {
-      await api(`/projects/${projectId}`, { method: 'PUT', body: JSON.stringify({
+      const failure = await failureOf(api(`/projects/${projectId}`, { method: 'PUT', body: JSON.stringify({
         name: name.trim(), slug: slug.trim(),
         description: description.trim(),
         repository_url: projectRepoUrl.trim() || null,
@@ -264,7 +265,8 @@ export function useProjectSettings(
         icon: icon.trim() || null,
         color: color.trim() || null,
         default_unit_id: defaultUnitId ? parseInt(defaultUnitId, 10) : null,
-      }) });
+      }) }));
+      if (failure) return showToast(t('common:errors.saveFailed', { error: failure }));
       notifyProjectsChanged();
       refresh();
     } finally {
@@ -275,10 +277,11 @@ export function useProjectSettings(
   const handleDelete = useCallback(async () => {
     const ok = await confirm({ title: t('settings.danger.deleteConfirm'), message: t('settings.danger.deleteConfirmMessage'), danger: true });
     if (!ok) return;
-    await api(`/projects/${projectId}`, { method: 'DELETE' });
+    const failure = await failureOf(api(`/projects/${projectId}`, { method: 'DELETE' }));
+    if (failure) return showToast(t('common:errors.deleteFailed', { error: failure }));
     notifyProjectsChanged();
     navigate('/', { replace: true });
-  }, [projectId, navigate, confirm, t]);
+  }, [projectId, navigate, confirm, showToast, t]);
 
   const handleRemoveRepo = useCallback(async (rid: number) => {
     // design-lint rule 1 forbids window.confirm — useConfirm() is the
@@ -289,7 +292,8 @@ export function useProjectSettings(
       danger: true,
     });
     if (!ok) return;
-    await api(`/projects/${projectId}/repositories/${rid}`, { method: 'DELETE' });
+    const failure = await failureOf(api(`/projects/${projectId}/repositories/${rid}`, { method: 'DELETE' }));
+    if (failure) return showToast(t('common:errors.deleteFailed', { error: failure }));
     refresh();
     // Issue #87 review (Minor finding): a deleted repository is removed from
     // FK-referencing project_servers rows via `ON DELETE SET NULL` on the
@@ -304,11 +308,12 @@ export function useProjectSettings(
     // not user-typed, so clearing it here can't discard unsaved input.
     refreshProjectServers();
     setPsDistributionRepositoryId((prev) => (prev === String(rid) ? '' : prev));
-  }, [projectId, refresh, refreshProjectServers, confirm, t]);
+  }, [projectId, refresh, refreshProjectServers, confirm, showToast, t]);
 
   const handleRemoveWindow = useCallback(async (wid: number) => {
     const win = project?.windows.find((w) => w.id === wid);
-    await api(`/windows/${wid}`, { method: 'DELETE' });
+    const failure = await failureOf(api(`/windows/${wid}`, { method: 'DELETE' }));
+    if (failure) return showToast(t('common:errors.deleteFailed', { error: failure }));
     if (win) {
       tabs
         .filter((t) => t.type === 'terminal' && (
@@ -318,7 +323,7 @@ export function useProjectSettings(
         .forEach((t) => closeTab(t.id));
     }
     refresh();
-  }, [projectId, project, tabs, closeTab, refresh]);
+  }, [projectId, project, tabs, closeTab, refresh, showToast, t]);
 
   const handleSaveServer = useCallback(async () => {
     const targetServer = (servers || []).find((sv) => sv.name === psServer);
@@ -338,7 +343,8 @@ export function useProjectSettings(
     if (resolvedDistributeCode !== undefined) {
       body.distribute_code = resolvedDistributeCode;
     }
-    await api(`/projects/${projectId}/servers/${psServer}`, { method: 'PUT', body: JSON.stringify(body) });
+    const failure = await failureOf(api(`/projects/${projectId}/servers/${psServer}`, { method: 'PUT', body: JSON.stringify(body) }));
+    if (failure) return showToast(t('common:errors.saveFailed', { error: failure }));
     const savedServer = psServer;
     const savedWorkDir = psWorkDir.trim();
     setAddPsOpen(false); setPsWorkDir(''); setPsBranch(''); setPsTmuxSession(''); setPsInputPolicy('manual-approval'); setPsDistributeCode(false); setPsDistributionRepositoryId('');
@@ -355,7 +361,7 @@ export function useProjectSettings(
         }
       }).catch((e: unknown) => console.warn('discover-repositories:', e));
     }
-  }, [projectId, psServer, psWorkDir, psBranch, psTmuxSession, psInputPolicy, psDistributeCode, psDistributionRepositoryId, servers]);
+  }, [projectId, psServer, psWorkDir, psBranch, psTmuxSession, psInputPolicy, psDistributeCode, psDistributionRepositoryId, servers, showToast, t]);
 
   // Opens the add/edit form for `serverName`, pre-filled from its existing
   // project_servers row when one exists (Issue #51 review note: this form's
@@ -393,9 +399,10 @@ export function useProjectSettings(
       danger: true,
     });
     if (!ok) return;
-    await api(`/projects/${projectId}/servers/${serverName}`, { method: 'DELETE' });
+    const failure = await failureOf(api(`/projects/${projectId}/servers/${serverName}`, { method: 'DELETE' }));
+    if (failure) return showToast(t('common:errors.deleteFailed', { error: failure }));
     refreshProjectServers();
-  }, [projectId, refreshProjectServers, confirm, t]);
+  }, [projectId, refreshProjectServers, confirm, showToast, t]);
 
   return {
     project, servers, refresh, section, setSection, saving,
@@ -946,15 +953,14 @@ function SecretsSection({ projectId }: { projectId: number }) {
     }
     setSaving(true);
     try {
-      await api(`/projects/${projectId}/secrets`, {
+      const failure = await failureOf(api(`/projects/${projectId}/secrets`, {
         method: 'POST',
         body: JSON.stringify({ name, value }),
-      });
+      }));
+      if (failure) return setError(t('common:errors.saveFailed', { error: failure }));
       setName('');
       setValue('');
       refresh();
-    } catch {
-      setError(t('settings.secrets.saveFailed'));
     } finally {
       setSaving(false);
     }
@@ -963,12 +969,9 @@ function SecretsSection({ projectId }: { projectId: number }) {
   const handleDelete = async (secretName: string) => {
     const ok = await confirm({ title: t('settings.secrets.deleteConfirm'), message: t('settings.secrets.deleteConfirmMessage', { name: secretName }), danger: true });
     if (!ok) return;
-    try {
-      await api(`/projects/${projectId}/secrets/${secretName}`, { method: 'DELETE' });
-      refresh();
-    } catch {
-      setError(t('settings.secrets.deleteFailed'));
-    }
+    const failure = await failureOf(api(`/projects/${projectId}/secrets/${secretName}`, { method: 'DELETE' }));
+    if (failure) return setError(t('common:errors.deleteFailed', { error: failure }));
+    refresh();
   };
 
   return (

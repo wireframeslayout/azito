@@ -249,7 +249,9 @@
     "serversList": "Servers 一覧"
   },
   "errors": {
-    "operatorRequired": "この操作にはオペレーター権限が必要です（{{operation}}）。トークン入力欄に誤って task トークンを貼り付けた場合は、オペレーター用の UI トークンを使ってください。"
+    "operatorRequired": "この操作にはオペレーター権限が必要です（{{operation}}）。トークン入力欄に誤って task トークンを貼り付けた場合は、オペレーター用の UI トークンを使ってください。",
+    "saveFailed": "保存できませんでした: {{error}}",
+    "deleteFailed": "削除できませんでした: {{error}}"
   },
   "docs": {
     "learnMore": "詳しくはドキュメント"

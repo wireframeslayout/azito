@@ -8,3 +8,12 @@ export function errorMessageOf(body: unknown): string | null {
   if (typeof error !== 'string') return null;
   return typeof message === 'string' && message ? message : error;
 }
+
+/** Waits for a change sent with `api()` and returns why it failed (refused, or no answer), or null when it was done. */
+export async function failureOf(request: Promise<unknown>): Promise<string | null> {
+  try {
+    return errorMessageOf(await request);
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+}
