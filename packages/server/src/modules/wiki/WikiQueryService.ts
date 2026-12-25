@@ -1,5 +1,6 @@
 // Every read of the wiki (and its settings). Access is checked here, at the entrance.
 import { annotatedDiff, changedLines } from './lineDiff';
+import { RANKED_BODY_CHARS } from './pageCandidates';
 import { isValidPageId, parsePage, serializePage, versionOf } from './pageFormat';
 import { seenAfterPersonChange } from './pageSeen';
 import { isSentence, piecesOf, rankPartial } from './partialSearch';
@@ -74,16 +75,20 @@ export class WikiQueryService {
     return this.index.search(folders, terms)
       .sort((a, b) => priorityOf(a) - priorityOf(b) || inTitle(b) - inTitle(a) || a.title.localeCompare(b.title))
       .slice(0, limit)
-      .map((page) => ({ ...this.summary(page), match: 'all' as const, snippet: snippetOf(page.body, terms) }));
+      .map((page) => ({ ...this.summary(page), match: 'all' as const, snippet: this.snippet(page, terms) }));
   }
 
   /** Best first; the priority of the scopes only settles equal scores, so that a weak match never hides the right page. */
   private partialSearch(folders: string[], query: string, limit: number): SearchHit[] {
     const pieces = piecesOf(query);
-    return rankPartial(this.index.list(folders), pieces)
-      .sort((a, b) => b.score - a.score || priorityOf(a.page) - priorityOf(b.page))
+    return rankPartial(this.index.candidates(folders, pieces), pieces)
+      .sort((a, b) => b.score - a.score || priorityOf(a.page.page) - priorityOf(b.page.page))
       .slice(0, limit)
-      .map(({ page }) => ({ ...this.summary(page), match: 'partial' as const, snippet: snippetOf(page.body, pieces) }));
+      .map(({ page: { page } }) => ({ ...this.summary(page), match: 'partial' as const, snippet: this.snippet(page, pieces) }));
+  }
+
+  private snippet(page: IndexedPage, terms: string[]): string {
+    return snippetOf(this.index.bodyStart(page.rowid, RANKED_BODY_CHARS), terms);
   }
 
   async readPage(access: WikiAccess, scope: WikiScope, pageId: string): Promise<PageView> {
@@ -178,7 +183,7 @@ export class WikiQueryService {
     this.store.updateSettings(settings);
   }
 
-  private summary(page: PageContent & { folder: string; pageId: string; version: string }): PageSummary {
+  private summary(page: Omit<PageContent, 'body'> & { folder: string; pageId: string; version: string }): PageSummary {
     return {
       scope: this.scopes.scopeOf(page.folder)!,
       pageId: page.pageId,

@@ -22,6 +22,10 @@ export function up(db: Database.Database): void {
     )
   `);
   db.exec(`CREATE VIRTUAL TABLE wiki_fts USING fts5(title, body, tokenize = 'trigram')`);
+  // Pairs of characters, for terms too short for trigrams (see shortTerms.ts).
+  db.exec(`CREATE VIRTUAL TABLE wiki_pairs USING fts5(pairs, content = '', contentless_delete = 1, detail = none)`);
+  // The trigrams of that index, to pick the telling ones of a query.
+  db.exec(`CREATE VIRTUAL TABLE wiki_vocab USING fts5vocab(wiki_fts, 'row')`);
   db.exec(`
     CREATE TABLE wiki_proposals (
       id INTEGER PRIMARY KEY AUTOINCREMENT,

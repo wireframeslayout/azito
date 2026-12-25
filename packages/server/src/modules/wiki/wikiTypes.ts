@@ -1,4 +1,6 @@
-export const WIKI_PAGE_KINDS = ['rule', 'procedure', 'fact', 'caution'] as const;
+import { WIKI_CONFLICTS, WIKI_PAGE_KINDS, WIKI_PROPOSAL_STATUSES } from '@azito/contract';
+
+export { WIKI_CONFLICTS, WIKI_PAGE_KINDS, WIKI_PROPOSAL_STATUSES };
 export type WikiPageKind = (typeof WIKI_PAGE_KINDS)[number];
 
 export type WikiScope = { type: 'global' } | { type: 'project'; projectId: number };
@@ -78,8 +80,8 @@ export interface WikiSettings {
   autoApplyMaxLines: number;
 }
 
-export type ProposalStatus = 'pending' | 'applied' | 'rejected' | 'stale' | 'failed';
-export type Conflict = 'none' | 'yes' | 'unknown';
+export type ProposalStatus = (typeof WIKI_PROPOSAL_STATUSES)[number];
+export type Conflict = (typeof WIKI_CONFLICTS)[number];
 
 /** Where something that looks like a secret is; never the value itself. */
 export interface SecretFinding {

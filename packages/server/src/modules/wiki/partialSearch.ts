@@ -9,7 +9,7 @@ const HIRAGANA = /\p{Script=Hiragana}/u;
 /** A run this long, or this many words, is a sentence rather than a few keywords. */
 const SENTENCE_RUN = 6;
 const SENTENCE_WORDS = 4;
-const MAX_PIECES = 200;
+const MAX_PIECES = 60;
 /** A page that holds less than this share of the best page's score is not offered. */
 const MIN_SHARE = 0.3;
 
@@ -39,13 +39,13 @@ export function piecesOf(query: string): string[] {
 }
 
 interface Text {
+  /** Both already normalized. */
   title: string;
   body: string;
 }
 
 /** BM25 over the pieces, with a bonus for a piece in the title. Returns the pages worth offering, best first. */
-export function rankPartial<T extends Text>(pages: T[], pieces: string[]): Array<{ page: T; score: number }> {
-  const texts = pages.map((page) => ({ page, title: normalizeText(page.title), body: normalizeText(page.body) }));
+export function rankPartial<T extends Text>(texts: T[], pieces: string[]): Array<{ page: T; score: number }> {
   const average = texts.reduce((sum, t) => sum + t.body.length, 0) / Math.max(1, texts.length);
   const scores = texts.map(() => 0);
   for (const piece of pieces) {
@@ -60,7 +60,7 @@ export function rankPartial<T extends Text>(pages: T[], pieces: string[]): Array
     });
   }
   const best = Math.max(0, ...scores);
-  return texts.map((t, i) => ({ page: t.page, score: scores[i] }))
+  return texts.map((t, i) => ({ page: t, score: scores[i] }))
     .filter((r) => r.score > 0 && r.score >= best * MIN_SHARE)
     .sort((a, b) => b.score - a.score);
 }
