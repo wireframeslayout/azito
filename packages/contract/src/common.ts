@@ -1,9 +1,22 @@
 import { z } from 'zod';
 
-/** The error body most routes answer with. Some add a `code`. */
+/** The error body most routes answer with. Some add a `code`; Fastify's own errors also carry `statusCode` and `message`. */
 export const apiErrorSchema = z.object({
   error: z.string(),
   code: z.string().optional(),
+  statusCode: z.number().optional(),
+  message: z.string().optional(),
 });
 
+/** How a route with `validateInput` refuses a request (400). `issues` name the fields, never their values. */
+export const invalidRequestSchema = z.object({
+  error: z.literal('Invalid request'),
+  code: z.literal('invalid_request'),
+  issues: z.array(z.object({ path: z.string(), code: z.string() })),
+});
+
+/** A file part of a multipart body. */
+export const fileField = z.string().meta({ format: 'binary' });
+
 export type ApiError = z.infer<typeof apiErrorSchema>;
+export type InvalidRequest = z.infer<typeof invalidRequestSchema>;

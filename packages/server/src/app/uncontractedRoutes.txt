@@ -29,11 +29,9 @@ GET /api/browser/devtools
 GET /api/browser/status
 GET /api/debug/activity
 GET /api/files/upload-settings
-GET /api/media/*
 GET /api/notifications/vapid-public-key
 GET /api/operations
 GET /api/phase-prompts
-GET /api/phase-prompts/:phase
 GET /api/projects
 GET /api/projects/:id
 GET /api/projects/:id/remote-issues
@@ -198,7 +196,6 @@ POST /api/webhooks/agent-activity
 POST /api/webhooks/agent-done
 POST /api/webhooks/agent-interaction
 POST /api/webhooks/agent-subagent
-POST /api/windows/:id/attachments
 POST /api/windows/:id/capture-panes
 POST /api/windows/:id/capture-session
 POST /api/windows/:id/focus

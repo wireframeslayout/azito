@@ -16,8 +16,8 @@ function build(answer: unknown, status = 200) {
 const get = (url = '/api/chat-commands?worker_type=claude') => app.inject({ method: 'GET', url });
 
 describe('installContractCheck', () => {
-  it('is silent for an answer the contract describes, extra fields included', async () => {
-    const violations = build({ commands: [], extra: 1 });
+  it('is silent for an answer the contract describes, an extra query key included', async () => {
+    const violations = build({ commands: [] });
     await get('/api/chat-commands?worker_type=claude&other=1');
     expect(violations).toEqual([]);
   });
@@ -27,6 +27,29 @@ describe('installContractCheck', () => {
     const res = await get();
     expect([res.statusCode, res.json()]).toEqual([200, { commands: 'secret-value' }]);
     expect(violations).toEqual([{ route: 'GET /api/chat-commands', part: 'response', status: 200, issues: ['commands: invalid_type'] }]);
+  });
+
+  it('reports the fields the contract forgot, once per path, without their values', async () => {
+    const command = { name: 'a', description: 'd', agentTypes: ['claude'], type: 'text' };
+    const violations = build({ commands: [{ ...command, hidden: 1 }, { ...command, hidden: 2 }], extra: 'v' });
+    await get();
+    expect(violations.map((v) => v.issues)).toEqual([['commands.*.hidden: undocumented', 'extra: undocumented']]);
+  });
+
+  it.each([
+    ['a string', 'oops'],
+    ['a string of JSON sent as text', '{"commands":[]}'],
+    ['a Buffer', Buffer.from('{"commands":[]}')],
+  ])('reports %s sent where JSON is promised', async (_name, answer) => {
+    const violations = build(answer);
+    await get();
+    expect(violations.map((v) => v.issues)).toEqual([['not_json']]);
+  });
+
+  it('reports a success status the contract does not declare', async () => {
+    const violations = build({ commands: [] }, 201);
+    await get();
+    expect(violations.map((v) => v.issues)).toEqual([['undeclared_status']]);
   });
 
   it('reports an accepted input the contract does not describe', async () => {

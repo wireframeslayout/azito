@@ -1,13 +1,19 @@
-import type { z } from 'zod';
-import type { RouteDefinition } from './route';
+import type { RouteDefinition, WebSocketDefinition } from './route';
 import { chatCommandRouteContract } from './routes/chatCommands';
 import { healthRouteContract } from './routes/health';
+import { mediaRouteContract } from './routes/media';
 import { notificationRouteContract } from './routes/notifications';
+import { phasePromptRouteContract } from './routes/phasePrompts';
 import { serverResourceRouteContract } from './routes/serverResources';
+import { windowAttachmentRouteContract } from './routes/windowAttachments';
 
-export { apiErrorSchema, type ApiError } from './common';
+export { apiErrorSchema, fileField, invalidRequestSchema, type ApiError, type InvalidRequest } from './common';
 export { buildOpenApi, renderOpenApi } from './openapi';
-export { parseRouteKey, type HttpMethod, type RouteAccess, type RouteDefinition, type RouteKey } from './route';
+export {
+  parseRouteKey, successStatuses,
+  type HttpMethod, type RouteAccess, type RouteDefinition, type RouteKey, type SuccessStatus, type WebSocketDefinition,
+} from './route';
+export type * from './types';
 
 /** Raised when a change breaks an existing client (adding routes or fields does not). */
 export const API_VERSION = 1;
@@ -18,16 +24,12 @@ export const API_FEATURES: readonly string[] = [];
 export const contract = {
   ...healthRouteContract,
   ...chatCommandRouteContract,
+  ...mediaRouteContract,
   ...notificationRouteContract,
+  ...phasePromptRouteContract,
   ...serverResourceRouteContract,
+  ...windowAttachmentRouteContract,
 } satisfies Record<string, RouteDefinition>;
 
-export type ContractKey = keyof typeof contract;
-
-type Part<K extends ContractKey, P extends 'params' | 'query' | 'body'> =
-  (typeof contract)[K] extends Record<P, infer S extends z.ZodType> ? z.input<S> : never;
-
-export type RouteParams<K extends ContractKey> = Part<K, 'params'>;
-export type RouteQuery<K extends ContractKey> = Part<K, 'query'>;
-export type RouteBody<K extends ContractKey> = Part<K, 'body'>;
-export type RouteResponse<K extends ContractKey> = z.input<(typeof contract)[K]['response']>;
+/** The WebSockets written in the contract so far: none yet (they are added with the areas that move onto it). */
+export const webSockets = {} satisfies Record<string, WebSocketDefinition>;

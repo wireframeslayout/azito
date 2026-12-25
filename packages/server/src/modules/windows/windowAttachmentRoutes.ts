@@ -1,5 +1,6 @@
 import type { FastifyBaseLogger, FastifyPluginCallback, FastifyReply } from 'fastify';
 import { requireOperator } from '../../shared/auth/requireOperator';
+import { registerRoute } from '../../shared/http/registerRoute';
 import { AttachmentError } from './AttachmentError';
 import { MAX_ATTACHMENT_BYTES, type AttachmentTarget, type WindowAttachmentService } from './WindowAttachmentService';
 
@@ -25,7 +26,7 @@ function replyForAttachmentError(reply: FastifyReply, err: unknown, log: Pick<Fa
 /** Operator only: the default-deny of the global hook, and `requireOperator` for compat mode, where that hook lets a task token through. */
 const windowAttachmentRoutes: FastifyPluginCallback<WindowAttachmentRouteOptions> = (fastify, opts, done) => {
   // ── POST /api/windows/:id/attachments ── multipart, one file. Stored in the host user's `~/.azito/attachments`; answers its absolute path.
-  fastify.post<{ Params: { id: string } }>('/api/windows/:id/attachments', { preHandler: requireOperator('windows.attachment') }, async (request, reply) => {
+  registerRoute(fastify, 'POST /api/windows/:id/attachments', async (request, reply) => {
     const windowId = Number(request.params.id);
     if (!Number.isSafeInteger(windowId) || windowId <= 0) return reply.status(400).send({ error: 'Invalid window id' });
 
@@ -53,7 +54,7 @@ const windowAttachmentRoutes: FastifyPluginCallback<WindowAttachmentRouteOptions
     } catch (err) {
       return replyForAttachmentError(reply, err, request.log);
     }
-  });
+  }, { preHandler: requireOperator('windows.attachment') });
 
   done();
 };

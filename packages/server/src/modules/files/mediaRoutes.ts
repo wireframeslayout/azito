@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Readable } from 'node:stream';
 import { MediaService, mediaType } from './mediaService';
 import { parseMediaRange } from './mediaRange';
+import { registerRoute } from '../../shared/http/registerRoute';
 
 export function registerMediaRoutes(app: FastifyInstance, service: MediaService): void {
   app.get<{ Params: { id: string }; Querystring: { key?: string } }>('/api/projects/:id/storage/media-url', async (request, reply) => {
@@ -16,7 +17,7 @@ export function registerMediaRoutes(app: FastifyInstance, service: MediaService)
     try { return { url: await service.issue({ kind: 'server', projectId, server: request.params.name, path: request.query.path }) }; }
     catch { return reply.status(400).send({ error: 'Unable to open media' }); }
   });
-  app.get<{ Params: { '*': string } }>('/api/media/*', async (request, reply) => {
+  registerRoute(app, 'GET /api/media/*', async (request, reply) => {
     const target = service.parse(request.params['*']);
     if (!target) return reply.status(401).send({ error: 'Unauthorized' });
     try {

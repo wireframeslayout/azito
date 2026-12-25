@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type RouteOptions } from 'fastify';
 import * as fs from 'fs';
 import * as path from 'path';
-import { API_VERSION, contract, renderOpenApi } from '@azito/contract';
+import { API_VERSION, contract, renderOpenApi, webSockets } from '@azito/contract';
 import { buildServer } from './buildServer';
 import type { Wiring } from './wiring';
 
@@ -42,6 +42,20 @@ function stubWiring(): Wiring {
 let app: FastifyInstance;
 const contracted: string[] = [];
 const uncontracted: string[] = [];
+const guards: string[] = [];
+const GUARDS = path.join(__dirname, 'routeGuards.txt');
+
+/** What a route asks of a caller beyond the hook's default (the operator), and the body it takes: empty for none of these. */
+function guardsOf(route: RouteOptions): string[] {
+  const { auth } = route.config ?? {};
+  const preHandlers = [route.preHandler ?? []].flat().length;
+  return [
+    ...(auth ? [`classes=${auth.classes.join('|')}`, `operation=${auth.operation}`] : []),
+    ...(auth?.condition ? ['condition'] : []),
+    ...(preHandlers ? [`preHandler=${preHandlers}`] : []),
+    ...(route.bodyLimit ? [`bodyLimit=${route.bodyLimit}`] : []),
+  ];
+}
 
 beforeAll(async () => {
   app = Fastify({ exposeHeadRoutes: false });
@@ -52,6 +66,8 @@ beforeAll(async () => {
       if (method === 'OPTIONS') continue;
       const key = `${method} ${route.url}`;
       const entry = route.config?.contract;
+      const guard = guardsOf(route);
+      if (guard.length) guards.push([key, ...guard].join(' '));
       if (entry === key) contracted.push(key);
       else uncontracted.push(key);
     }
@@ -77,13 +93,21 @@ describe('API contract ratchet', () => {
   });
 });
 
+// A route moved onto the contract must keep its condition, preHandler and body limit: the move leaves this file as it is.
+describe('route guards', () => {
+  it('are what routeGuards.txt records', () => {
+    const recorded = fs.readFileSync(GUARDS, 'utf8').split('\n').filter((line) => line && !line.startsWith('#'));
+    expect([...guards].sort()).toEqual(recorded);
+  });
+});
+
 describe('openapi.json', () => {
   it('is what the contract generates (run `npm run openapi -w packages/contract`)', () => {
     const file = path.resolve(__dirname, '../../../contract/openapi.json');
-    expect(fs.readFileSync(file, 'utf8')).toBe(renderOpenApi(contract, API_VERSION));
+    expect(fs.readFileSync(file, 'utf8')).toBe(renderOpenApi(contract, API_VERSION, webSockets));
   });
 
   it('never forbids an extra field', () => {
-    expect(renderOpenApi(contract, API_VERSION)).not.toContain('"additionalProperties": false');
+    expect(renderOpenApi(contract, API_VERSION, webSockets)).not.toContain('"additionalProperties": false');
   });
 });

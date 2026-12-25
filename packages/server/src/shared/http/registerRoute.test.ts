@@ -7,6 +7,7 @@ const definition = contract['GET /api/chat-commands'] as RouteDefinition;
 let app: FastifyInstance;
 afterEach(async () => {
   delete definition.access;
+  delete definition.validateInput;
   await app.close();
 });
 
@@ -30,5 +31,49 @@ describe('registerRoute', () => {
     definition.access = { classes: ['task'], operation: 'chat.list' };
     const route = await register();
     expect(route.config?.auth).toEqual({ classes: ['task'], operation: 'chat.list' });
+  });
+
+  it('passes the preHandler and the body limit on', async () => {
+    app = Fastify({ exposeHeadRoutes: false });
+    const routes: RouteOptions[] = [];
+    app.addHook('onRoute', (route) => { routes.push(route); });
+    const preHandler = async () => {};
+    registerRoute(app, 'GET /api/chat-commands', async () => ({ commands: [] }), { preHandler, bodyLimit: 10 });
+    await app.ready();
+    expect([routes[0].preHandler, routes[0].bodyLimit]).toEqual([[preHandler], 10]);
+  });
+
+  it('refuses a conditional route without its condition, at compile time and at start', () => {
+    app = Fastify();
+    const handler = async () => ({ phase: 'p', prompt: '', nextPhase: null });
+    // @ts-expect-error access.conditional: the condition must be given
+    expect(() => registerRoute(app, 'GET /api/phase-prompts/:phase', handler)).toThrow('condition go together');
+    // @ts-expect-error a route that is not conditional takes no condition
+    expect(() => registerRoute(app, 'GET /api/chat-commands', async () => ({ commands: [] }), { condition: () => true })).toThrow('condition go together');
+  });
+});
+
+describe('registerRoute with validateInput', () => {
+  async function send(url: string, preHandler?: (r: unknown, reply: { status(c: number): { send(b: unknown): unknown } }) => Promise<void>) {
+    definition.validateInput = true;
+    app = Fastify();
+    registerRoute(app, 'GET /api/chat-commands', async () => ({ commands: [] }), { preHandler: preHandler as never });
+    const res = await app.inject({ method: 'GET', url });
+    return [res.statusCode, res.json()];
+  }
+
+  it('refuses what the contract does not allow, naming fields and no values', async () => {
+    expect(await send('/api/chat-commands?worker_type=a&worker_type=secret')).toEqual([400, {
+      error: 'Invalid request', code: 'invalid_request', issues: [{ path: 'query.worker_type', code: 'invalid_type' }],
+    }]);
+  });
+
+  it('lets an allowed request through, extra keys included', async () => {
+    expect(await send('/api/chat-commands?worker_type=a&x=1')).toEqual([200, { commands: [] }]);
+  });
+
+  it("answers the caller's own refusal before looking at the input", async () => {
+    const forbid = async (_r: unknown, reply: { status(c: number): { send(b: unknown): unknown } }) => { await reply.status(403).send({ error: 'no' }); };
+    expect(await send('/api/chat-commands', forbid)).toEqual([403, { error: 'no' }]);
   });
 });
