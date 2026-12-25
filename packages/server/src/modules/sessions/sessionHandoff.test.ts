@@ -65,7 +65,7 @@ const toChat = (end = false, conversation: 'terminal' | 'chat' | null = null, se
 );
 const repo = () => new SqliteSessionRepository(hub.db);
 const gate = (mutex = new KeyedMutex()) => new ConversationGate({
-    sessions: repo(), mutex, claudeCommand: ['claude'], cliTools: terminal.cliTools, defaultConfigDir: path.join(fixture.root, '.claude'), conversationExists: async (s) => fs.existsSync(path.join(fixture.fakeStore, `${s.harnessSessionId}.jsonl`)),
+    sessions: repo(), mutex, claudeCommand: ['claude'], cliTools: terminal.cliTools, isRunning: async () => terminal.live().length > 0, defaultConfigDir: path.join(fixture.root, '.claude'), conversationExists: async (s) => fs.existsSync(path.join(fixture.fakeStore, `${s.harnessSessionId}.jsonl`)),
   });
 /** What the hooks record for a window: the conversation its CLI is in. */
 const hook = (windowId: number, conversation: string, configDir = path.join(fixture.root, '.claude')) => (
@@ -433,6 +433,22 @@ describe('the hub\'s tools in the CLI window', () => {
     await gate().launching({ ids: [view().harnessSessionId], windowId }, (held) => held!.launch());
     expect(works(first)).toBe(false);
     expect(works(keyIn(configFile()))).toBe(true);
+  });
+
+  it('is not made anew while the window\'s claude still runs: that one keeps its tools', async () => {
+    const windowId = await open();
+    const launch = () => gate().launching({ ids: [view().harnessSessionId], windowId }, async (held) => {
+      await held!.assertNotRunning();
+      return held!.launch();
+    });
+    const key = keyIn(configFile());
+    await expect(launch()).rejects.toMatchObject({ code: 'cli_running' });
+    expect(works(key)).toBe(true);
+    for (const pid of terminal.live()) process.kill(pid, 'SIGKILL');
+    await until(() => terminal.live().length === 0, 'the CLI to end');
+    await launch();
+    expect(works(keyIn(configFile()))).toBe(true);
+    expect(works(key)).toBe(false);
   });
 
   it('stops with the window', async () => {

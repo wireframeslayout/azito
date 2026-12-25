@@ -85,6 +85,8 @@ export interface Sessions {
   stop(): void;
   /** Whether a runner holds the conversation now (the key of a conversation works only then). */
   holdsRunner(sessionId: number): boolean;
+  /** Whether a runner or a `claude` of the conversation is a process. */
+  isRunning(sessionId: number): Promise<boolean>;
   /** What `azito rollback` asks of the conversations (the command builds its own from the same parts). */
   runningWork: ActiveWorkSource;
   stopRunners(): Promise<void>;
@@ -182,6 +184,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
       runners.close();
     },
     holdsRunner: (id) => host.holdsRunner(id),
+    isRunning: (id) => host.isRunning(id),
     runningWork: conversationWork(deps.db, host),
     stopRunners: () => stopRunners(deps.db, host),
   };

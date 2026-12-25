@@ -488,6 +488,7 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
 
       // A conversation held elsewhere is refused; the one this window holds is started with its own settings.
       const supervised = await sessionStrategyFactory.conversations.launching({ command, windowId: win.id }, async (held) => {
+        await held?.assertNotRunning();
         const strategy = sessionStrategyFactory.create(win.workerType);
         let effectiveCommand = held ? renderLaunchLine(await held.launch(), shellDialectFor(opts.transportFactory.hostProfileFor(srv))) : command;
 

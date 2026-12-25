@@ -16,6 +16,8 @@ export interface ConversationGateDeps {
   /** The harness's configuration folder where a conversation names none. */
   defaultConfigDir: string;
   conversationExists(session: Session): Promise<boolean>;
+  /** Whether a `claude` of the conversation is a process (`IRunnerHost.isRunning`: rejects when it cannot be told). */
+  isRunning(sessionId: number): Promise<boolean>;
 }
 
 interface Named {
@@ -70,6 +72,10 @@ export class ConversationGate implements IConversationGate {
   private held({ session, ids }: Named): HeldConversation {
     return {
       ids,
+      assertNotRunning: async () => {
+        if (!(await this.deps.isRunning(session.id))) return;
+        throw new SessionError(409, 'cli_running', 'This conversation\'s claude is still running in the window: end it there first');
+      },
       launch: async () => {
         const current = cliConversation(this.deps.sessions.find(session.id)!, this.deps.defaultConfigDir);
         const resume = resumesConversation(current, await this.deps.conversationExists(current));

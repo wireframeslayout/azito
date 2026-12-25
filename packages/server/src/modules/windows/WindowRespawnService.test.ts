@@ -3250,6 +3250,7 @@ describe('WindowRespawnService.respawn — a conversation in the ledger', () => 
   it('is started with the settings the conversation has when the window holds it: it does not lose its permission prompts', async () => {
     const held = {
       ids: ['abc'],
+      assertNotRunning: async () => {},
       launch: vi.fn(async () => ({ kind: 'program' as const, file: 'claude', args: [{ kind: 'flag' as const, text: '--resume' }, { kind: 'flag' as const, text: 'abc' }, { kind: 'flag' as const, text: '--permission-mode' }, { kind: 'flag' as const, text: 'default' }] })),
     };
     const conversations: IConversationGate = { assert: vi.fn(), launching: (_target, run) => run(held) };
