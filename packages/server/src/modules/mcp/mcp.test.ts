@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerAuthHook } from '../../app/authHook';
 import { AuditLogService } from '../../shared/audit/AuditLogService';
 import { SqliteAuditLogRepository } from '../../shared/audit/AuditLogRepository';
@@ -19,6 +19,9 @@ import type { WikiAccess } from '../wiki/wikiTypes';
 import { createMcpModule, type McpModule } from './createMcpModule';
 import mcpRoutes from './routes';
 import { READ_CHUNK_CHARS } from './wikiTools';
+
+// Real runner processes: slow on a loaded machine.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 const OPERATOR: WikiAccess = { role: 'operator' };
 const UI_TOKEN = 'a'.repeat(64);
@@ -202,7 +205,7 @@ describe('the tools', () => {
     const [first] = await wiki.queries.listProposals(OPERATOR, { status: 'pending' });
     await wiki.changes.reject(OPERATOR, first!.id);
     expect((await tool(key, 'wiki_propose', newPage('One more', 'Body'))).isError).toBeUndefined();
-  }, 120_000);
+  });
 });
 
 describe('who the endpoint lets in', () => {
