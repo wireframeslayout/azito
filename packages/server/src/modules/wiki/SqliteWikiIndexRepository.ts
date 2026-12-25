@@ -1,8 +1,10 @@
 // The search index of the page files: FTS5 trigrams, and pairs of characters for words of fewer than three.
 import type { Database } from 'better-sqlite3';
 import { findCandidates, type Candidate } from './pageCandidates';
+import { BETWEEN_ROWS, nextRowId, rowRanges, type RowRange } from './rowBands';
 import { versionOf } from './pageFormat';
 import { pairQuery, pairTokens } from './shortTerms';
+import { snippetOf } from './snippet';
 import { normalizeText } from './textNormalize';
 import type { PageContent, WikiPageKind } from './wikiTypes';
 
@@ -43,14 +45,15 @@ export class SqliteWikiIndexRepository {
   constructor(private readonly db: Database) {}
 
   upsert(folder: string, pageId: string, page: PageContent): void {
+    const id = nextRowId(this.db, folder);
     this.remove(folder, pageId);
-    const { lastInsertRowid } = this.db.prepare(
-      `INSERT INTO wiki_pages (folder, page_id, title, kind, source, reviewed_on, locked, auto_updated, version, body)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(folder, pageId, page.title, page.kind, page.source, page.reviewedOn, Number(page.locked), Number(page.autoUpdated), versionOf(page), page.body);
+    this.db.prepare(
+      `INSERT INTO wiki_pages (id, folder, page_id, title, kind, source, reviewed_on, locked, auto_updated, version, body)
+       VALUES (CAST(? AS INTEGER), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(id, folder, pageId, page.title, page.kind, page.source, page.reviewedOn, Number(page.locked), Number(page.autoUpdated), versionOf(page), page.body);
     const [title, body] = [normalizeText(page.title), normalizeText(page.body)];
-    this.db.prepare('INSERT INTO wiki_fts (rowid, title, body) VALUES (?, ?, ?)').run(lastInsertRowid, title, body);
-    this.db.prepare('INSERT INTO wiki_pairs (rowid, pairs) VALUES (?, ?)').run(lastInsertRowid, pairTokens([title, body]));
+    this.db.prepare('INSERT INTO wiki_fts (rowid, title, body) VALUES (CAST(? AS INTEGER), ?, ?)').run(id, title, body);
+    this.db.prepare('INSERT INTO wiki_pairs (rowid, pairs) VALUES (CAST(? AS INTEGER), ?)').run(id, pairTokens([title, body]));
   }
 
   remove(folder: string, pageId: string): void {
@@ -72,15 +75,19 @@ export class SqliteWikiIndexRepository {
     return rows.map(toPage);
   }
 
-  /** The first `chars` characters of a page's body, as written. */
-  bodyStart(rowid: number, chars: number): string {
-    return this.db.prepare('SELECT substr(body, 1, ?) FROM wiki_pages WHERE id = ?').pluck().get(chars, rowid) as string;
+  /** What is shown of a hit, around the terms. */
+  snippet(rowid: number, terms: string[]): string {
+    const bytes = (sql: string): Buffer => this.db.prepare(sql).pluck().get(rowid) as Buffer;
+    const written = bytes('SELECT CAST(body AS BLOB) FROM wiki_pages WHERE id = CAST(? AS INTEGER)');
+    const normalized = bytes('SELECT CAST(body AS BLOB) FROM wiki_fts WHERE rowid = CAST(? AS INTEGER)');
+    return snippetOf(written, normalized, terms);
   }
 
   /** The pages worth ranking for the pieces of a sentence. */
   candidates(folders: string[], pieces: string[]): Array<Candidate & { page: IndexedPage }> {
-    const find = this.db.prepare(`SELECT ${COLUMNS} FROM wiki_pages p WHERE p.id = ?`);
-    return findCandidates(this.db, folders, pieces).map((c) => ({ ...c, page: toPage(find.get(c.rowid) as PageRow) }));
+    const find = this.db.prepare(`SELECT ${COLUMNS} FROM wiki_pages p WHERE p.id = CAST(? AS INTEGER)`);
+    return this.db.transaction(() =>
+      findCandidates(this.db, folders, rowRanges(this.db, folders), pieces).map((c) => ({ ...c, page: toPage(find.get(c.rowid) as PageRow) })))();
   }
 
   /** The pages that hold every term (already normalized) in their title or body. */
@@ -88,16 +95,17 @@ export class SqliteWikiIndexRepository {
     const long = terms.filter((t) => [...t].length >= 3);
     const short = terms.filter((t) => [...t].length < 3);
     const conditions = [`p.folder IN (${inList(folders)})`];
-    const params: string[] = [...folders];
+    const params: Array<(range: RowRange) => Array<string | number>> = [() => folders];
     if (long.length > 0) {
-      conditions.push('p.id IN (SELECT rowid FROM wiki_fts WHERE wiki_fts MATCH ?)');
-      params.push(long.map((t) => `"${t.replace(/"/g, '""')}"`).join(' AND '));
+      conditions.push(`p.id IN (SELECT rowid FROM wiki_fts WHERE wiki_fts MATCH ? AND rowid ${BETWEEN_ROWS})`);
+      params.push((range) => [long.map((t) => `"${t.replace(/"/g, '""')}"`).join(' AND '), ...range]);
     }
     if (short.length > 0) {
-      conditions.push('p.id IN (SELECT rowid FROM wiki_pairs WHERE wiki_pairs MATCH ?)');
-      params.push(short.map(pairQuery).join(' AND '));
+      conditions.push(`p.id IN (SELECT rowid FROM wiki_pairs WHERE wiki_pairs MATCH ? AND rowid ${BETWEEN_ROWS})`);
+      params.push((range) => [short.map(pairQuery).join(' AND '), ...range]);
     }
-    const rows = this.db.prepare(`SELECT ${COLUMNS} FROM wiki_pages p WHERE ${conditions.join(' AND ')}`).all(...params) as PageRow[];
-    return rows.map(toPage);
+    const find = this.db.prepare(`SELECT ${COLUMNS} FROM wiki_pages p WHERE ${conditions.join(' AND ')}`);
+    return this.db.transaction(() =>
+      rowRanges(this.db, folders).flatMap((range) => (find.all(...params.flatMap((of) => of(range))) as PageRow[]).map(toPage)))();
   }
 }

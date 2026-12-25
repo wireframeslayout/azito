@@ -54,7 +54,9 @@ export class WikiChangeService {
       const proposed = this.validate(input.scope, current, input);
       const findings = inspectProposal(current, proposed, input);
       const draft = { scope: input.scope, folder, pageId, current, proposed };
-      const manualReasons = this.manualReasons(draft, input, findings.length > 0);
+      const rules = this.manualReasons(draft, input, findings.length > 0);
+      // Asking for no automatic update can only make it stricter.
+      const manualReasons = input.autoApply === false ? [...rules, 'manual_requested'] : rules;
       // A conversation cannot be checked: it counts as having read outside material.
       const external = access.role === 'session' ? true : input.provenance.external ?? true;
       const proposalId = this.store.insertProposal({
@@ -91,10 +93,18 @@ export class WikiChangeService {
     });
   }
 
-  /** A refusal stops automatic updates of the page until a person allows them again. */
+  /**
+   * A refusal stops automatic updates of the page until a person allows them again. A proposal that can no longer be
+   * applied is only put away.
+   */
   async reject(access: WikiAccess, proposalId: number): Promise<void> {
     assertOperator(access);
     await this.state.write(async () => {
+      const status = this.store.findProposal(proposalId)?.status;
+      if (status === 'stale' || status === 'failed') {
+        this.store.setProposalStatus(proposalId, 'rejected');
+        return;
+      }
       const { folder, pageId } = this.pending(proposalId);
       this.store.transaction(() => {
         this.store.setProposalStatus(proposalId, 'rejected');

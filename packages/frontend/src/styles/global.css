@@ -1220,8 +1220,7 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
   input:hover, input:focus, select:hover, select:focus, textarea:hover, textarea:focus,
   .btn, .icon-btn:hover, .file-pick-btn:hover, .file-pick-btn:active, .kbd-key, .toolbar-btn[aria-expanded="true"],
   .toolbar-text-btn[aria-expanded="true"], .notification-bell-btn:hover, .notification-row:hover,
-  .storage-row.is-drop-target, .storage-info-name, .cm-activeLineGutter
-) { --text-dim: var(--floating-text); }
+  .storage-row.is-drop-target, .storage-info-name, .cm-activeLineGutter, .wiki-card-head:hover, .wiki-diff-line.is-add, .wiki-diff-line.is-remove, .wiki-diff-note, .wiki-diff-gap:hover, .wiki-odd, .wiki-bar) { --text-dim: var(--floating-text); }
 
 /* Surfaces that stay dark whatever the theme: they keep the default text colors. */
 :root[data-bg-scope="app"] :is(.glass-popover, .fixed-dark-surface),
@@ -1667,3 +1666,57 @@ ul.storage-options:has(> li > .list-row) { box-shadow: none; }
 .token-gate-code { font-family: var(--mono); letter-spacing: 0.12em; }
 .token-gate-error { color: var(--danger); font-size: var(--font-sm); margin-top: var(--space-1); }
 .token-gate-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4); }
+
+/* ---- Settings → Wiki ---- */
+.wiki-stack { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.wiki-list { list-style: none; margin: 0; padding: 0; }
+.wiki-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.wiki-end { justify-content: flex-end; }
+.wiki-grow { flex: 1; min-width: 0; }
+.wiki-dim { color: var(--text-dim); font-size: var(--font-xs); line-height: var(--leading-body); overflow-wrap: anywhere; margin: 0; }
+.wiki-clip { display: block; }
+.wiki-title { margin: 0; font-size: var(--font-lg); line-height: var(--leading-body); overflow-wrap: anywhere; }
+.wiki-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wiki-card { background: var(--bg-card); border-radius: var(--radius-lg); box-shadow: inset 0 1px 0 var(--edge-hi); min-width: 0; }
+.wiki-pad { padding: var(--space-3) var(--space-4); }
+.wiki-card-head { display: flex; align-items: flex-start; gap: var(--space-3); width: 100%; padding: var(--space-3) var(--space-4); border: none; border-radius: var(--radius-lg); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.wiki-card-head:hover { background: var(--bg-hover); }
+.wiki-card-head:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.wiki-card-head > .wiki-grow { display: flex; flex-direction: column; gap: var(--space-1); }
+.wiki-card-title { font-size: var(--font-md); font-weight: 600; overflow-wrap: anywhere; }
+.wiki-card-body { padding: 0 var(--space-4) var(--space-4); }
+.wiki-chevron { color: var(--text-dim); flex-shrink: 0; }
+.wiki-chevron.is-open { transform: rotate(180deg); }
+.wiki-history { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); }
+.wiki-link { padding: 0; border: none; background: none; color: inherit; font: inherit; font-size: var(--font-md); font-weight: 600; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.wiki-link:hover { color: var(--accent); }
+.wiki-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wiki-check { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--font-sm); min-height: 28px; cursor: pointer; }
+.wiki-check input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wiki-check:has(input:disabled) { color: var(--text-dim); cursor: not-allowed; }
+.wiki-diff { list-style: none; margin: 0; padding: var(--space-2) 0; background: var(--bg); border-radius: var(--radius-md); font-family: var(--font-mono); font-size: var(--font-sm); line-height: var(--leading-body); max-height: 420px; overflow: auto; }
+.wiki-diff:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.wiki-diff-line { display: grid; grid-template-columns: 2ch minmax(0, 1fr); gap: var(--space-1); padding: 0 var(--space-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.wiki-diff-line.is-same { color: var(--text-dim); }
+.wiki-diff-line.is-add { background: var(--success-a15); }
+.wiki-diff-line.is-remove { background: var(--danger-a15); }
+.wiki-diff-note { display: inline-block; margin-left: var(--space-2); padding: 0 var(--space-1); border-radius: var(--radius-sm); background: var(--warning-a15); font-family: var(--font-ui); font-size: var(--font-xs); white-space: nowrap; }
+.wiki-diff-gap { display: block; width: 100%; padding: var(--space-1) var(--space-2); border: none; background: transparent; color: var(--text-dim); font: inherit; font-size: var(--font-xs); cursor: pointer; }
+.wiki-diff-gap:hover { background: var(--bg-hover); }
+.wiki-diff-gap:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.wiki-odd { padding: 0 var(--space-1); border-radius: var(--radius-sm); background: var(--warning-a35); color: var(--text); font-size: var(--font-xs); }
+.wiki-fields { border: none; margin: 0; padding: 0; min-width: 0; }
+.wiki-provenance { display: grid; gap: var(--space-1); margin: 0; font-size: var(--font-xs); }
+.wiki-provenance > div { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-2); }
+.wiki-provenance dt { color: var(--text-dim); }
+.wiki-provenance dd { margin: 0; overflow-wrap: anywhere; }
+.md-remote { display: inline-block; max-width: 100%; padding: var(--space-1) var(--space-2); border: none; border-radius: var(--radius-sm); background: var(--input-bg); color: var(--text); font: inherit; font-size: var(--font-xs); text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.md-remote:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wiki-findings { margin: var(--space-1) 0 0; padding-left: var(--space-4); }
+.wiki-bar { position: sticky; bottom: var(--space-3); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-lg); background: var(--bg-elevated); box-shadow: var(--shadow-2); font-size: var(--font-sm); z-index: 1; }
+.wiki-editor { height: 360px; border-radius: var(--radius-md); overflow: hidden; background: var(--input-bg); }
+.wiki-body { overflow-wrap: anywhere; overflow-x: auto; }
+@media (prefers-reduced-motion: no-preference) {
+  .wiki-chevron { transition: transform 0.15s ease; }
+  .wiki-card-head, .wiki-diff-gap { transition: background 0.12s ease; }
+}
