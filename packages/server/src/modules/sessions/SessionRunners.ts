@@ -29,6 +29,8 @@ export interface RunnerEvents {
   partial(sessionId: number, data: Record<string, unknown>): void;
   /** The connection to a conversation's runner ended. */
   lost(sessionId: number): void;
+  /** What held a message back from being delivered (the runner had to be started again, and it was working) has ended. */
+  resume(sessionId: number): void;
   /** Runs `work` if nothing else is at this conversation's runner; false otherwise. */
   ifFree(sessionId: number, work: () => Promise<boolean>): Promise<boolean>;
 }
@@ -58,6 +60,15 @@ export interface LiveRunner {
   claudeExit: string | null;
 }
 
+/** The runner has to be started again for this message, and what it is doing is not to be cut off. */
+export class RunnerBusyError extends SessionError {
+  constructor() {
+    super(409, 'settings_pending', 'The settings changed: send after the agent has finished (stop background work that does not end)');
+  }
+}
+
+const launchOf = (session: Session, instance: number): string => `${session.generation}/${instance}`;
+
 /** A conversation the hub stopped following is not sent to or resumed. */
 export function assertNoProblem(session: Session): void {
   if (session.problem === null) return;
@@ -69,7 +80,7 @@ export function assertChatHasIt(session: Session): void {
   if (session.owner !== 'chat') throw new SessionError(409, 'owned_by_terminal', 'This conversation is open in a terminal: go back to the chat first');
 }
 
-const NO_EVENTS: RunnerEvents = { changed: () => {}, partial: () => {}, lost: () => {}, ifFree: async () => false };
+const NO_EVENTS: RunnerEvents = { changed: () => {}, partial: () => {}, lost: () => {}, resume: () => {}, ifFree: async () => false };
 
 const ref = (session: Session): RunnerDirRef => ({ sessionId: session.id, sessionGeneration: session.generation });
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -83,6 +94,8 @@ export class SessionRunners {
   private events: RunnerEvents = NO_EVENTS;
 
   readonly slots: RunnerSlots;
+  /** Conversations with a message held back until their runner is done. */
+  private readonly deferred = new Set<number>();
 
   constructor(private readonly deps: SessionRunnersDeps) {
     this.slots = new RunnerSlots(deps.maxRunners, {
@@ -174,14 +187,39 @@ export class SessionRunners {
     assertNoProblem(this.deps.sessions.find(session.id)!);
     const current = await this.attach(session);
     if (current && this.isCurrent(current, session)) return current;
-    if (current) await this.retire(session.id);
+    if (current) await this.endForRestart(session.id);
     else await this.assertNoOtherProcess(session.id);
     return this.start(session);
   }
 
   /** Whether the runner's `claude` is what a start would make now: the same settings, and no rule of an earlier conversation. */
   isCurrent(runner: LiveRunner, session: Session): boolean {
-    return runner.launchSignature === launchSignature(session) && !this.deps.requests.hasStaleGrants(session.id);
+    return runner.launchSignature === launchSignature(session)
+      && !this.deps.requests.holdsEarlierRules(session.id, launchOf(session, runner.instance));
+  }
+
+  /**
+   * Ends a runner that has to be replaced, only while it is doing nothing: it refuses by itself (`ifIdle`) when it began
+   * something the hub has not read yet. Otherwise rejects, and `resume` is told when the work has ended.
+   */
+  async endForRestart(sessionId: number): Promise<void> {
+    if (!this.isWorking(sessionId) && await this.endRunner(sessionId, true)) return;
+    this.deferred.add(sessionId);
+    throw new RunnerBusyError();
+  }
+
+  /** Whether `claude` has something it is not done with (a message not yet given to it does not count). */
+  private isWorking(sessionId: number): boolean {
+    const runner = this.live.get(sessionId);
+    if (!runner) return false;
+    if (runner.work.selfTurn !== null || runner.work.background.length > 0 || this.deps.requests.hasWaiting(sessionId)) return true;
+    return this.deps.turns.unfinished(sessionId).some((turn) => this.deps.turns.command(turn.commandId)!.state === 'received');
+  }
+
+  private resumeDeferred(sessionId: number): void {
+    if (!this.deferred.has(sessionId) || this.isWorking(sessionId)) return;
+    this.deferred.delete(sessionId);
+    this.events.resume(sessionId);
   }
 
   async assertNoOtherProcess(sessionId: number): Promise<void> {
@@ -234,7 +272,8 @@ export class SessionRunners {
   /** Sends what claude does not have yet to the runner that is connected. */
   flushAnswers(sessionId: number): void {
     const runner = this.live.get(sessionId);
-    if (runner) this.sendAnswers(sessionId, runner.link);
+    const session = this.deps.sessions.find(sessionId);
+    if (runner && session) this.sendAnswers(session, runner.instance, runner.link);
   }
 
   /** Drops the connections without ending the runners (the hub is going away). */
@@ -263,7 +302,8 @@ export class SessionRunners {
     const current = this.deps.sessions.find(session.id)!;
     const resume = await this.deps.conversationExists(server, current);
     const instance = this.deps.sessions.nextRunnerInstance(session.id);
-    this.deps.requests.dropStaleGrants(session.id);
+    // Every earlier start has been seen to end before this one.
+    this.deps.requests.forgetLaunches(session.id);
     // Asked again after everything that took time: the gate may have closed meanwhile.
     this.assertNotBlocked();
     try {
@@ -323,6 +363,7 @@ export class SessionRunners {
         runner.work = work;
         runner.lastUsedAt = Date.now();
         this.events.changed(session.id);
+        this.resumeDeferred(session.id);
       },
       onClose: () => {
         onClosed();
@@ -354,9 +395,10 @@ export class SessionRunners {
       link.shutdown(false);
     } else {
       link.ack(record.seq);
-      this.sendAnswers(session.id, link);
+      this.sendAnswers(session, runner.instance, link);
     }
     if (changed) this.events.changed(session.id);
+    this.resumeDeferred(session.id);
   }
 
   /**
@@ -368,7 +410,7 @@ export class SessionRunners {
     for (const data of welcome.openRequests) {
       this.deps.requests.receive({ sessionId: session.id, generation: session.generation, runnerInstance: instance, turnId }, data);
     }
-    this.sendAnswers(session.id, link);
+    this.sendAnswers(session, instance, link);
     if (welcome.openRequests.length > 0) this.events.changed(session.id);
   }
 
@@ -376,9 +418,13 @@ export class SessionRunners {
    * The one place an answer goes to claude from, whoever wrote it (the user, or a rule of the conversation): allowing a tool
    * runs it, so nothing is sent while the gate is closed. It stays written down and is sent when the gate has opened.
    */
-  private sendAnswers(sessionId: number, link: RunnerLink): void {
+  private sendAnswers(session: Session, instance: number, link: RunnerLink): void {
     if (this.isBlocked) return;
-    for (const { requestId, response } of this.deps.requests.unsent(sessionId)) link.respond(requestId, response);
+    for (const { requestId, response } of this.deps.requests.unsent(session.id)) {
+      // Written down before it goes: what the process was told is known even if the hub ends now.
+      if (response.updatedPermissions) this.deps.requests.told(session.id, launchOf(session, instance));
+      link.respond(requestId, response);
+    }
   }
 
   private apply(session: Session, record: OutputRecord): { changed: boolean } {

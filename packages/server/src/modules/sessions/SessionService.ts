@@ -154,7 +154,9 @@ export class SessionService {
       const runner = await this.deps.runners.attach(session);
       if (!runner) return { interrupted: await this.endOrphan(session) };
       const unfinished = this.deps.turns.unfinished(sessionId);
-      const target = (unfinished.find((turn) => turn.state === 'running') ?? unfinished[0])?.commandId ?? runner.work.selfTurn;
+      // What claude is at: a message held back (never given to it) is not it.
+      const given = unfinished.find((turn) => this.deps.turns.command(turn.commandId)!.state === 'received');
+      const target = (unfinished.find((turn) => turn.state === 'running') ?? given)?.commandId ?? runner.work.selfTurn ?? unfinished[0]?.commandId ?? null;
       if (target === null) return { interrupted: false };
       const id = randomUUID();
       this.deps.turns.record({ id, sessionId, generation: session.generation, kind: 'interrupt', body: null, targetCommandId: target, runnerInstance: runner.instance });
@@ -276,7 +278,7 @@ export class SessionService {
     if (runner && this.isBusy(session.id)) {
       throw new SessionError(409, 'settings_pending', 'The settings changed: send after the agent has finished (stop background work that does not end)');
     }
-    if (runner) await this.deps.runners.retire(session.id);
+    if (runner) await this.deps.runners.endForRestart(session.id);
     else await this.deps.runners.assertNoOtherProcess(session.id);
     return (await this.deps.runners.assertMayStart(session)).skipped;
   }
