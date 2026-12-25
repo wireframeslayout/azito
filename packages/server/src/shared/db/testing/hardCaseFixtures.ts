@@ -13,6 +13,10 @@ export interface HardCases {
   byStatus: Record<string, number>;
   /** `open` tasks that each have exactly one kind of trace. */
   openWithTrace: Record<'window' | 'worktree' | 'plan' | 'conversation' | 'log', number>;
+  /** An open task nothing ever happened to. */
+  untouched: number;
+  /** An untrusted task whose execution was approved before it was ever started. */
+  preApproved: number;
   runningNow: number;
   twiceImported: [number, number];
   /** The id of a task that was deleted and had the highest id. */
@@ -57,6 +61,9 @@ function addRanTask(db: Database.Database, status: string): number {
     pending_operation_prior_status: status === 'pending_approval' ? 'review' : null,
     pending_follow_up_body: status === 'pending_approval' ? 'secret-comment' : null,
     input_trust: status === 'pending_approval' ? 'untrusted' : 'trusted',
+    pending_follow_up_phases: status === 'pending_approval' ? '["implementing"]' : null,
+    execution_approved_fingerprint_hash: status === 'review' ? 'secret-fingerprint' : null,
+    distribution_repository_id: status === 'done' ? 1 : null,
   });
   const windowId = addWindow(db, id);
   const turnId = insert(db, 'agent_turns', { task_id: id, unit_id: 1, kind: 'phase', phase: 'implementing', nonce: 'secret-nonce', status: 'completed' });
@@ -122,7 +129,9 @@ export function seedHardCases(db: Database.Database): HardCases {
   const issue = { source: 'github', source_ref: 'secret/repo#1', input_trust: 'untrusted' };
   const twiceImported: [number, number] = [addTask(db, issue), addTask(db, issue)];
   addLeftovers(db);
+  const untouched = addTask(db);
+  const preApproved = addTask(db, { input_trust: 'untrusted', execution_approved_fingerprint_hash: 'secret-preapproved' });
   const deletedHighest = addTask(db);
   db.prepare('DELETE FROM tasks WHERE id = ?').run(deletedHighest);
-  return { byStatus, openWithTrace, runningNow, twiceImported, deletedHighest };
+  return { byStatus, openWithTrace, untouched, preApproved, runningNow, twiceImported, deletedHighest };
 }
