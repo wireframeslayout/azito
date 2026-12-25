@@ -57,8 +57,8 @@ export interface ProposalInput {
   source?: string | undefined;
   locked?: boolean | undefined;
   body: string;
-  /** The proposer noticed the change disagrees with other knowledge. */
-  conflict?: boolean | undefined;
+  /** Whether the change disagrees with other pages or rules, as far as the proposer knows. */
+  conflict: Conflict;
   provenance: Provenance;
 }
 
@@ -76,7 +76,19 @@ export interface WikiSettings {
   autoApplyMaxLines: number;
 }
 
-export type ProposalStatus = 'pending' | 'applied' | 'rejected' | 'stale';
+export type ProposalStatus = 'pending' | 'applied' | 'rejected' | 'stale' | 'failed';
+export type Conflict = 'none' | 'yes' | 'unknown';
+
+/** Where something that looks like a secret is; never the value itself. */
+export interface SecretFinding {
+  field: string;
+  /** 1-based, within the field. */
+  line: number;
+  type: string;
+  /** `certain` (a known key format) is refused; `possible` is for a person to judge. */
+  certainty: 'certain' | 'possible';
+}
+
 export type OperationKind = 'apply' | 'revert' | 'review';
 
 export interface WikiStatus {

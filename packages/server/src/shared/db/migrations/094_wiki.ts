@@ -35,7 +35,10 @@ export function up(db: Database.Database): void {
       session_id TEXT,
       external INTEGER NOT NULL,
       manual_reasons TEXT NOT NULL,
-      status TEXT NOT NULL CHECK (status IN ('pending', 'applied', 'rejected', 'stale')),
+      conflict TEXT NOT NULL CHECK (conflict IN ('none', 'yes', 'unknown')),
+      secret_findings TEXT NOT NULL,
+      revision INTEGER NOT NULL DEFAULT 1,
+      status TEXT NOT NULL CHECK (status IN ('pending', 'applied', 'rejected', 'stale', 'failed')),
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       decided_at TEXT
     )
@@ -55,7 +58,10 @@ export function up(db: Database.Database): void {
       before_content TEXT,
       after_content TEXT,
       committed_before TEXT,
-      status TEXT NOT NULL CHECK (status IN ('started', 'done', 'failed')),
+      status TEXT NOT NULL CHECK (status IN ('started', 'cancelling', 'done', 'failed', 'conflict')),
+      -- What a person has seen once this change is in (null = unchanged), and whether it stops or allows automatic updates.
+      seen_after TEXT,
+      auto_apply TEXT CHECK (auto_apply IN ('block', 'allow')),
       commit_sha TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       reviewed_at TEXT,
@@ -63,6 +69,17 @@ export function up(db: Database.Database): void {
     )
   `);
   db.exec(`CREATE INDEX idx_wiki_operations_page ON wiki_operations (folder, page_id, status)`);
+  // Per page: the content a person last saw (the automatic limits count from it) and whether a refusal stopped automatic updates.
+  db.exec(`
+    CREATE TABLE wiki_page_state (
+      folder TEXT NOT NULL,
+      page_id TEXT NOT NULL,
+      seen_content TEXT,
+      seen_commit TEXT,
+      auto_blocked INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (folder, page_id)
+    )
+  `);
   db.exec(`
     CREATE TABLE wiki_settings (
       id INTEGER PRIMARY KEY CHECK (id = 1),

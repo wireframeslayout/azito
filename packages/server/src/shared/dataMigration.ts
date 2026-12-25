@@ -122,6 +122,11 @@ export function migrateDataIfNeeded(paths: DataPaths, legacy: LegacyPaths, guard
         console.warn(`[data-migration]   vapid-keys.json not found at ${legacy.vapidKeys} (will be regenerated)`);
       }
 
+      if (exists(legacy.wiki)) {
+        copyDirRecursiveSecure(legacy.wiki, path.join(stagingDir, 'wiki'), guard);
+        console.log(`[data-migration]   wiki/ copied`);
+      }
+
       if (exists(legacy.browserProfile)) {
         copyDirRecursiveSecure(legacy.browserProfile, path.join(stagingDir, 'browser-profile'), guard);
         console.log(`[data-migration]   browser-profile/ copied`);

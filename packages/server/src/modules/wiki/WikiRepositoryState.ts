@@ -1,28 +1,33 @@
-// The shared state of the two services: is the wiki usable, and one writer at a time.
+// The shared state of the services: is the wiki usable, one writer at a time, and reading a page.
 import { KeyedMutex } from '../../shared/keyedMutex';
 import { CommandSpawnError } from '../../shared/exec/commandSpec';
 import { parsePage } from './pageFormat';
 import type { SqliteWikiIndexRepository } from './SqliteWikiIndexRepository';
+import type { SqliteWikiRepository } from './SqliteWikiRepository';
 import { pagePath, type WikiFiles } from './WikiFiles';
 import type { WikiGit } from './WikiGit';
 import type { WikiJournal } from './WikiJournal';
+import { withWikiLock } from './wikiLock';
 import type { WikiScopes } from './wikiScope';
 import { WikiError, type PageContent, type WikiStatus } from './wikiTypes';
+
+export interface WikiStateDeps {
+  git: WikiGit;
+  files: WikiFiles;
+  journal: WikiJournal;
+  store: SqliteWikiRepository;
+  index: SqliteWikiIndexRepository;
+  scopes: WikiScopes;
+  log: { warn(message: string): void };
+}
 
 export class WikiRepositoryState {
   private readonly mutex = new KeyedMutex();
   private opening: Promise<WikiStatus> | null = null;
 
-  constructor(
-    private readonly git: WikiGit,
-    private readonly files: WikiFiles,
-    private readonly journal: WikiJournal,
-    private readonly index: SqliteWikiIndexRepository,
-    private readonly scopes: WikiScopes,
-    private readonly log: { warn(message: string): void },
-  ) {}
+  constructor(private readonly deps: WikiStateDeps) {}
 
-  /** Opens the repository, finishes interrupted changes and rebuilds the index. Never throws: a failure closes the feature. */
+  /** Opens the repository, settles interrupted changes and rebuilds the index. Never throws: a failure closes the feature. */
   status(): Promise<WikiStatus> {
     this.opening ??= this.open();
     return this.opening;
@@ -30,16 +35,31 @@ export class WikiRepositoryState {
 
   private async open(): Promise<WikiStatus> {
     try {
-      await this.git.open();
-      await this.journal.reconcile();
-      this.rebuildIndex();
+      await withWikiLock(this.deps.files.root, async () => {
+        const { isNew } = await this.deps.git.open();
+        if (isNew && this.deps.store.hasFinishedOperations()) {
+          this.deps.log.warn('[wiki] the git history was missing although changes were made before: a new one was started');
+        }
+        await this.settle();
+        this.rebuildIndex();
+      });
       return { available: true };
     } catch (err) {
       const missing = err instanceof CommandSpawnError && err.code === 'ENOENT';
       const reason = missing ? 'Git was not found on the hub. Install Git to use the wiki.' : (err as Error).message;
-      this.log.warn(`[wiki] unavailable: ${reason}`);
+      this.deps.log.warn(`[wiki] unavailable: ${reason}`);
       this.opening = null; // tried again at the next use: git may have been installed meanwhile
       return { available: false, reason };
+    }
+  }
+
+  /** At start: a ref lock stops writes, not reading. */
+  private async settle(): Promise<void> {
+    try {
+      await this.deps.journal.reconcile();
+    } catch (err) {
+      if (!(err instanceof WikiError) || err.code !== 'wiki_git_locked') throw err;
+      this.deps.log.warn(`[wiki] ${err.message}`);
     }
   }
 
@@ -48,31 +68,44 @@ export class WikiRepositoryState {
     if (!status.available) throw new WikiError(501, 'wiki_unavailable', status.reason ?? 'The wiki is unavailable');
   }
 
-  /** Runs `work` alone, after anything left unfinished has been settled. */
+  /** Runs `work` alone (in this process and across processes), after anything left unfinished has been settled. */
   async write<T>(work: () => Promise<T>): Promise<T> {
     await this.assertAvailable();
-    return this.mutex.withLock('wiki', async () => {
-      await this.journal.reconcile();
+    return this.mutex.withLock('wiki', () => withWikiLock(this.deps.files.root, async () => {
+      this.deps.git.guard();
+      await this.deps.journal.reconcile();
       return work();
-    });
+    }));
   }
 
-  /** The page as its file says, or null. */
+  /** The page as its file says, or null. A change answered as failed is not shown even while its file is still there. */
   readPage(folder: string, pageId: string): PageContent | null {
-    const text = this.files.read(pagePath(folder, pageId));
-    return text === null ? null : parsePage(text);
+    const cancelled = this.deps.store.cancellingOperation(folder, pageId);
+    const text = cancelled ? cancelled.beforeContent : this.deps.files.read(pagePath(folder, pageId));
+    if (text === null) return null;
+    try {
+      return parsePage(text);
+    } catch (err) {
+      this.deps.log.warn(`[wiki] ${pagePath(folder, pageId)}: ${(err as Error).message}`);
+      throw new WikiError(409, 'page_unreadable', 'The page file cannot be read: its header is broken');
+    }
   }
 
   private rebuildIndex(): void {
-    const pages = this.scopes.allFolders().flatMap((folder) => this.files.listPageIds(folder).flatMap((pageId) => {
-      try {
+    const pages = this.deps.scopes.allFolders().flatMap((folder) => this.readable(folder, () => this.deps.files.listPageIds(folder))
+      .flatMap((pageId) => this.readable(pagePath(folder, pageId), () => {
         const page = this.readPage(folder, pageId);
         return page ? [{ folder, pageId, page }] : [];
-      } catch (err) {
-        this.log.warn(`[wiki] ${pagePath(folder, pageId)} is not a readable page: ${(err as Error).message}`);
-        return [];
-      }
-    }));
-    this.index.replaceAll(pages);
+      })));
+    this.deps.index.replaceAll(pages);
+  }
+
+  private readable<T>(what: string, read: () => T[]): T[] {
+    try {
+      return read();
+    } catch (err) {
+      this.deps.log.warn(`[wiki] ${what} is left out: ${(err as Error).message}`);
+      return [];
+    }
   }
 }

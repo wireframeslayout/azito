@@ -10,6 +10,7 @@ import { hkdfSync } from 'node:crypto';
 import { getDistributionInfo } from '../shared/distributionInfo';
 import { createWikiModule, type WikiModule } from '../modules/wiki/createWikiModule';
 import { WikiFiles } from '../modules/wiki/WikiFiles';
+import { wikiGitRunner } from '../modules/wiki/WikiGit';
 import { resolveStorageOnboarding } from '../modules/files/storageOnboarding';
 import { StorageStatusService } from '../modules/files/storage/StorageStatusService';
 import { EventEmitter } from 'events';
@@ -840,8 +841,9 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const wiki = createWikiModule({
     db,
     files: new WikiFiles(dataPaths.wiki),
-    run: (spec) => runCommandSpec(spec, runHostOf(hostEnv)),
+    run: wikiGitRunner(hostEnv),
     platform: hostEnv.platform,
+    env: process.env,
     projects: repos.projectRepo,
     log: { warn: (m) => console.warn(m) },
   });

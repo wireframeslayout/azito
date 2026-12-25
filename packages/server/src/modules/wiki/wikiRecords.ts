@@ -1,4 +1,10 @@
-import type { OperationKind, ProposalStatus, Provenance } from './wikiTypes';
+import type { Conflict, OperationKind, ProposalStatus, Provenance, SecretFinding } from './wikiTypes';
+
+export interface PageState {
+  /** The page as a person last saw it; null when nobody has. */
+  seenContent: string | null;
+  autoBlocked: boolean;
+}
 
 export interface NewProposal {
   folder: string;
@@ -7,10 +13,13 @@ export interface NewProposal {
   content: string;
   provenance: Provenance;
   manualReasons: string[];
+  conflict: Conflict;
+  secretFindings: SecretFinding[];
 }
 
 export interface ProposalRecord extends NewProposal {
   id: number;
+  revision: number;
   status: ProposalStatus;
   createdAt: string;
   decidedAt: string | null;
@@ -29,11 +38,13 @@ export interface NewOperation {
   afterContent: string | null;
   /** The file in the last commit when the change was written down. */
   committedBefore: string | null;
+  seenAfter: string | null;
+  autoApply: 'block' | 'allow' | null;
 }
 
 export interface OperationRecord extends NewOperation {
   id: number;
-  status: 'started' | 'done' | 'failed';
+  status: 'started' | 'cancelling' | 'done' | 'failed' | 'conflict';
   commitSha: string | null;
   createdAt: string;
   reviewedAt: string | null;

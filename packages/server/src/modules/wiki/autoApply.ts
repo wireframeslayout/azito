@@ -1,52 +1,45 @@
 // The one place that decides whether a proposal may be applied without a person (design 5). Pure.
 import { changedLines } from './lineDiff';
-import { normalizeText } from './textNormalize';
-import type { PageContent, WikiScope, WikiSettings } from './wikiTypes';
+import type { Conflict, PageContent, WikiScope, WikiSettings } from './wikiTypes';
 
 /** A "line" is not a way around the line limit. */
 export const AUTO_APPLY_MAX_CHARS = 2000;
-
-/** Lines (normalized) of changes to this page that a person reverted or rejected. */
-export interface RefusedChanges {
-  added: Set<string>;
-  removed: Set<string>;
-}
 
 export interface AutoApplyInput {
   settings: WikiSettings;
   scopeType: WikiScope['type'];
   /** Null for a new page. */
   current: PageContent | null;
+  /** The content a person last saw; the limits count from it, so that small updates cannot add up unseen. */
+  seen: PageContent | null;
   proposed: PageContent;
+  /** A person refused or reverted a change of this page and has not allowed automatic updates again. */
+  blocked: boolean;
   otherPendingOnPage: boolean;
-  sameTitleInOtherScope: boolean;
-  declaredConflict: boolean;
-  refusedChanges: RefusedChanges;
+  sameTitleElsewhere: boolean;
+  conflict: Conflict;
+  possibleSecret: boolean;
 }
 
-export function comparableLines(lines: string[]): string[] {
-  return lines.map((line) => normalizeText(line).trim()).filter((line) => line !== '');
-}
+const attributesDiffer = (a: PageContent, b: PageContent): boolean =>
+  a.title !== b.title || a.kind !== b.kind || a.source !== b.source || a.locked !== b.locked;
 
-function pageReasons(current: PageContent, proposed: PageContent): string[] {
+function pageReasons(current: PageContent, seen: PageContent, proposed: PageContent): string[] {
   const reasons: string[] = [];
   if (current.kind !== 'fact') reasons.push('not_a_fact_page');
-  const attributes = ['title', 'kind', 'source', 'locked', 'reviewedOn'] as const;
-  if (attributes.some((key) => current[key] !== proposed[key])) reasons.push('attributes_changed');
+  if (attributesDiffer(current, proposed) || attributesDiffer(seen, proposed) || current.reviewedOn !== proposed.reviewedOn) {
+    reasons.push('attributes_changed');
+  }
   return reasons;
 }
 
-function bodyReasons(input: AutoApplyInput, current: PageContent): string[] {
-  const { added, removed } = changedLines(current.body, input.proposed.body);
+function bodyReasons(input: AutoApplyInput, current: PageContent, seen: PageContent): string[] {
   const reasons: string[] = [];
-  if (added.length + removed.length === 0) reasons.push('body_unchanged');
+  if (current.body === input.proposed.body) reasons.push('body_unchanged');
   if (input.proposed.body.trim() === '') reasons.push('body_emptied');
+  const { added, removed } = changedLines(seen.body, input.proposed.body);
   if (added.length + removed.length > input.settings.autoApplyMaxLines) reasons.push('too_many_lines');
   if ([...added, ...removed].join('').length > AUTO_APPLY_MAX_CHARS) reasons.push('too_many_characters');
-  const refused = input.refusedChanges;
-  if (comparableLines(added).some((l) => refused.added.has(l)) || comparableLines(removed).some((l) => refused.removed.has(l))) {
-    reasons.push('refused_before');
-  }
   return reasons;
 }
 
@@ -55,9 +48,13 @@ export function decideAutoApply(input: AutoApplyInput): string[] {
   const reasons: string[] = [];
   if (!input.settings.autoApplyEnabled) reasons.push('auto_apply_disabled');
   if (input.scopeType !== 'project') reasons.push('global_scope');
+  if (input.blocked) reasons.push('auto_blocked_on_page');
   if (input.otherPendingOnPage) reasons.push('other_proposal_pending');
-  if (input.sameTitleInOtherScope) reasons.push('same_title_in_other_scope');
-  if (input.declaredConflict) reasons.push('conflict_reported');
-  if (!input.current) return [...reasons, 'new_page'];
-  return [...reasons, ...pageReasons(input.current, input.proposed), ...bodyReasons(input, input.current)];
+  if (input.sameTitleElsewhere) reasons.push('same_title_exists');
+  if (input.conflict !== 'none') reasons.push(input.conflict === 'yes' ? 'conflict_reported' : 'conflict_unknown');
+  if (input.possibleSecret) reasons.push('possible_secret');
+  const { current, seen, proposed } = input;
+  if (!current) return [...reasons, 'new_page'];
+  if (!seen) return [...reasons, 'never_seen'];
+  return [...reasons, ...pageReasons(current, seen, proposed), ...bodyReasons(input, current, seen)];
 }

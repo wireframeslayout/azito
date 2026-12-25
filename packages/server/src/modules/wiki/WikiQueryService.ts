@@ -1,5 +1,5 @@
 // Every read of the wiki (and its settings). Access is checked here, at the entrance.
-import { changedLines, diffLines } from './lineDiff';
+import { annotatedDiff, changedLines } from './lineDiff';
 import { isValidPageId, parsePage, versionOf } from './pageFormat';
 import type { IndexedPage, SqliteWikiIndexRepository } from './SqliteWikiIndexRepository';
 import type { SqliteWikiRepository } from './SqliteWikiRepository';
@@ -14,12 +14,19 @@ import type { HistoryEntry, PageSummary, PageView, ProposalDetail, ProposalView,
 export const SEARCH_DEFAULT_LIMIT = 20;
 const SNIPPET_LENGTH = 160;
 const MAX_TERMS = 10;
+/** A query is split at spaces and at Japanese punctuation. */
+const TERM_SEPARATORS = /[\s、。「」『』【】・]+/;
 
-/** The first line that holds a term, else the start of the body. */
+/** Around the first place a term is found, else the start of the body. */
 function snippetOf(body: string, terms: string[]): string {
   const lines = body.split('\n').filter((l) => l.trim() !== '');
   const hit = lines.find((line) => terms.some((term) => normalizeText(line).includes(term)));
-  return [...(hit ?? lines[0] ?? '')].slice(0, SNIPPET_LENGTH).join('');
+  const chars = [...(hit ?? lines[0] ?? '')];
+  const normalized = normalizeText(chars.join(''));
+  const at = Math.max(0, ...terms.map((term) => normalized.indexOf(term)).filter((i) => i >= 0).slice(0, 1));
+  // Normalizing can change the length a little: the window starts well before the match.
+  const start = Math.max(0, Math.min(at - SNIPPET_LENGTH / 4, chars.length - SNIPPET_LENGTH));
+  return chars.slice(start, start + SNIPPET_LENGTH).join('');
 }
 
 /** Locked global rules first, then the project, then the global wiki. */
@@ -49,7 +56,7 @@ export class WikiQueryService {
   async search(access: WikiAccess, query: { q: string; projectId?: number | undefined; limit?: number | undefined }): Promise<SearchHit[]> {
     const folders = this.scopes.visibleFolders(access, query.projectId);
     await this.state.assertAvailable();
-    const terms = normalizeText(query.q).split(/\s+/).filter((t) => t !== '').slice(0, MAX_TERMS);
+    const terms = normalizeText(query.q).split(TERM_SEPARATORS).filter((t) => t !== '').slice(0, MAX_TERMS);
     if (terms.length === 0) return [];
     const inTitle = (page: IndexedPage): number => Number(terms.every((t) => normalizeText(page.title).includes(t)));
     return this.index.search(folders, terms)
@@ -64,12 +71,19 @@ export class WikiQueryService {
     const page: PageContent | null = isValidPageId(pageId) ? this.state.readPage(folder, pageId) : null;
     if (!page) throw new WikiError(404, 'page_not_found', 'There is no such page');
     const bodyOf = (content: string | null): string => (content === null ? '' : parsePage(content).body);
-    const unreviewedChanges = this.store.unreviewedAuto(folder, pageId).map((op) => ({
-      operationId: op.id,
-      addedLines: changedLines(bodyOf(op.beforeContent), bodyOf(op.afterContent)).added,
-    }));
-    const summary = this.summary({ ...page, folder, pageId, version: versionOf(page) });
-    return { ...summary, source: page.source, body: page.body, unreviewedChanges };
+    const unreviewedChanges = this.store.unreviewedAuto(folder, pageId).map((op) => {
+      const { added, removed } = changedLines(bodyOf(op.beforeContent), bodyOf(op.afterContent));
+      return { operationId: op.id, addedLines: added, removedLines: removed };
+    });
+    const { seenContent, autoBlocked } = this.store.pageState(folder, pageId);
+    return {
+      ...this.summary({ ...page, folder, pageId, version: versionOf(page) }),
+      source: page.source,
+      body: page.body,
+      unreviewedChanges,
+      changesSinceSeen: unreviewedChanges.length > 0 ? annotatedDiff(bodyOf(seenContent), page.body) : [],
+      autoApplyBlocked: autoBlocked,
+    };
   }
 
   async listProposals(access: WikiAccess, query: { status?: ProposalStatus | undefined; projectId?: number | undefined }): Promise<ProposalView[]> {
@@ -85,7 +99,7 @@ export class WikiQueryService {
     await this.state.assertAvailable();
     const proposal = this.store.findProposal(id);
     if (!proposal || !folders.includes(proposal.folder)) throw new WikiError(404, 'proposal_not_found', 'There is no such proposal');
-    return { ...this.proposalView(proposal), diff: diffLines(proposal.baseContent ?? '', proposal.content) };
+    return { ...this.proposalView(proposal), diff: annotatedDiff(proposal.baseContent ?? '', proposal.content) };
   }
 
   async history(access: WikiAccess, query: { projectId?: number | undefined; pageId?: string | undefined }): Promise<HistoryEntry[]> {
@@ -97,6 +111,7 @@ export class WikiQueryService {
       scope: this.scopes.scopeOf(op.folder)!,
       pageId: op.pageId,
       kind: op.kind,
+      status: op.status === 'conflict' ? 'conflict' as const : 'done' as const,
       auto: op.auto,
       reverted: op.revertedAt !== null,
       reviewed: op.reviewedAt !== null,
@@ -145,6 +160,9 @@ export class WikiQueryService {
       provenance: p.provenance,
       external: p.provenance.external === true,
       manualReasons: p.manualReasons,
+      conflict: p.conflict,
+      secretFindings: p.secretFindings,
+      revision: p.revision,
       createdAt: p.createdAt,
       decidedAt: p.decidedAt,
     };

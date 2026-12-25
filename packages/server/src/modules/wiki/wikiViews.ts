@@ -1,5 +1,5 @@
-import type { DiffLine } from './lineDiff';
-import type { OperationKind, ProposalStatus, Provenance, WikiPageKind, WikiScope } from './wikiTypes';
+import type { AnnotatedDiffLine } from './lineDiff';
+import type { Conflict, OperationKind, ProposalStatus, Provenance, SecretFinding, WikiPageKind, WikiScope } from './wikiTypes';
 
 export interface PageSummary {
   scope: WikiScope;
@@ -19,8 +19,12 @@ export interface SearchHit extends PageSummary {
 export interface PageView extends PageSummary {
   source: string;
   body: string;
-  /** What the automatic updates nobody has looked at added. */
-  unreviewedChanges: Array<{ operationId: number; addedLines: string[] }>;
+  /** What the automatic updates nobody has looked at did. */
+  unreviewedChanges: Array<{ operationId: number; addedLines: string[]; removedLines: string[] }>;
+  /** Their sum: the body as last seen against the body now. */
+  changesSinceSeen: AnnotatedDiffLine[];
+  /** A refusal stopped automatic updates of this page. */
+  autoApplyBlocked: boolean;
 }
 
 export interface ProposalView {
@@ -33,17 +37,23 @@ export interface ProposalView {
   provenance: Provenance;
   external: boolean;
   manualReasons: string[];
+  conflict: Conflict;
+  secretFindings: SecretFinding[];
+  /** Goes back with `apply`: the proposal as it was looked at. */
+  revision: number;
   createdAt: string;
   decidedAt: string | null;
 }
 
-export type ProposalDetail = ProposalView & { diff: DiffLine[] };
+export type ProposalDetail = ProposalView & { diff: AnnotatedDiffLine[] };
 
 export interface HistoryEntry {
   operationId: number;
   scope: WikiScope;
   pageId: string;
   kind: OperationKind;
+  /** `conflict`: the change was cut short and the page was changed by something else, so it was left out. */
+  status: 'done' | 'conflict';
   auto: boolean;
   reverted: boolean;
   reviewed: boolean;

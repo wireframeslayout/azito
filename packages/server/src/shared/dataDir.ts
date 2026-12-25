@@ -109,6 +109,7 @@ export function resolveDataDir(guard: SecretFileGuard): DataPaths {
 
 export interface LegacyPaths {
   db: string;
+  wiki: string;
   masterKey: string;
   vapidKeys: string;
   browserProfile: string;
@@ -119,6 +120,7 @@ export function getLegacyPaths(): LegacyPaths {
   const dataSubdir = path.join(repoRoot, 'data');
   return {
     db: path.join(repoRoot, 'data.db'),
+    wiki: path.join(dataSubdir, 'wiki'),
     masterKey: path.join(dataSubdir, 'master.key'),
     vapidKeys: path.join(dataSubdir, 'vapid-keys.json'),
     browserProfile: path.join(dataSubdir, 'browser-profile'),

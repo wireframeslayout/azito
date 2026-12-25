@@ -1,3 +1,5 @@
+import { codePointName } from './hiddenChars';
+
 export interface DiffLine {
   type: 'same' | 'add' | 'remove';
   text: string;
@@ -54,4 +56,34 @@ export function changedLines(before: string, after: string): { added: string[]; 
     added: diff.filter((l) => l.type === 'add').map((l) => l.text),
     removed: diff.filter((l) => l.type === 'remove').map((l) => l.text),
   };
+}
+
+export interface DiffFlags {
+  /** The line differs from a removed one only in spaces. */
+  whitespaceOnly?: true;
+  /** Invisible characters and spaces that look like an ordinary one, as `U+XXXX`. */
+  unusualCharacters?: string[];
+  trailingWhitespace?: true;
+}
+
+export type AnnotatedDiffLine = DiffLine & { flags?: DiffFlags };
+
+const UNUSUAL = /[\p{Default_Ignorable_Code_Point}\p{Cf}\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\u2800]|(?!\t)\p{Cc}/gu;
+const withoutSpaces = (text: string): string => text.replace(/\s+/g, '');
+
+/** The difference with marks for what the eye cannot tell. */
+export function annotatedDiff(before: string, after: string): AnnotatedDiffLine[] {
+  const diff = diffLines(before, after);
+  const changed = (type: DiffLine['type']): Set<string> => new Set(diff.filter((l) => l.type === type).map((l) => withoutSpaces(l.text)));
+  const added = changed('add');
+  const removed = changed('remove');
+  return diff.map((line) => {
+    if (line.type === 'same') return line;
+    const flags: DiffFlags = {};
+    if ((line.type === 'add' ? removed : added).has(withoutSpaces(line.text))) flags.whitespaceOnly = true;
+    const unusual = [...new Set(line.text.match(UNUSUAL) ?? [])].map(codePointName);
+    if (unusual.length > 0) flags.unusualCharacters = unusual;
+    if (/\s$/.test(line.text)) flags.trailingWhitespace = true;
+    return Object.keys(flags).length > 0 ? { ...line, flags } : line;
+  });
 }

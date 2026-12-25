@@ -1,10 +1,9 @@
-// What a proposal means for a page: the page it asks for, the checks on it, and what a person refused before.
-import { comparableLines, type RefusedChanges } from './autoApply';
+// What a proposal means for a page: the page it asks for and the checks on what it brings in.
+import { hiddenCharacters } from './hiddenChars';
 import { changedLines } from './lineDiff';
-import { normalizeBody, parsePage } from './pageFormat';
-import { looksLikeSecret } from './secretScan';
-import type { OperationRecord, ProposalRecord } from './wikiRecords';
-import { WikiError, type PageContent, type ProposalInput } from './wikiTypes';
+import { normalizeBody } from './pageFormat';
+import { findSecrets } from './secretScan';
+import { WikiError, type PageContent, type ProposalInput, type SecretFinding } from './wikiTypes';
 
 /** The page a proposal asks for. For an existing page what is not named stays. */
 export function proposedPage(current: PageContent | null, input: ProposalInput): PageContent {
@@ -21,30 +20,34 @@ export function proposedPage(current: PageContent | null, input: ProposalInput):
   };
 }
 
-export function assertNoSecret(current: PageContent | null, proposed: PageContent, input: ProposalInput): void {
-  const added = changedLines(current?.body ?? '', proposed.body).added.join('\n');
-  const { by, source, sourceVersion, sessionId } = input.provenance;
-  // Only what is new: an attribute a person already accepted must not block every later change of the page.
-  const attributes = [proposed.title, proposed.source].filter((value) => value !== current?.title && value !== current?.source);
-  const texts = [added, ...attributes, by, source, sourceVersion ?? '', sessionId ?? ''];
-  if (texts.some(looksLikeSecret)) {
-    throw new WikiError(400, 'secret_detected', 'The proposal holds what looks like a secret. Remove it and submit again.');
-  }
+/** The lines the proposal adds, at their place in the new body (other lines blank), so that findings name the right line. */
+function addedInPlace(current: PageContent | null, proposed: PageContent): string {
+  const added = new Set(changedLines(current?.body ?? '', proposed.body).added);
+  return proposed.body.split('\n').map((line) => (added.has(line) ? line : '')).join('\n');
 }
 
-export function refusedChanges(reverted: OperationRecord[], rejected: ProposalRecord[]): RefusedChanges {
-  const pairs: Array<[string | null, string | null]> = [
-    ...reverted.map((op): [string | null, string | null] => [op.beforeContent, op.afterContent]),
-    ...rejected.map((p): [string | null, string | null] => [p.baseContent, p.content]),
+/**
+ * Refuses hidden characters and certain secrets; returns what a person has to judge. Only what is new is looked at: an
+ * attribute or line a person already accepted must not stop every later change of the page.
+ */
+export function inspectProposal(current: PageContent | null, proposed: PageContent, input: ProposalInput): SecretFinding[] {
+  const { by, source, sourceVersion, sessionId } = input.provenance;
+  const fields = [
+    { field: 'body', text: addedInPlace(current, proposed) },
+    { field: 'title', text: proposed.title === current?.title ? '' : proposed.title },
+    { field: 'source', text: proposed.source === current?.source ? '' : proposed.source },
+    { field: 'provenance', text: [by, source, sourceVersion ?? '', sessionId ?? ''].join('\n') },
   ];
-  const bodyOf = (content: string | null): string => (content === null ? '' : parsePage(content).body);
-  const refused: RefusedChanges = { added: new Set(), removed: new Set() };
-  for (const [before, after] of pairs) {
-    const lines = changedLines(bodyOf(before), bodyOf(after));
-    comparableLines(lines.added).forEach((line) => refused.added.add(line));
-    comparableLines(lines.removed).forEach((line) => refused.removed.add(line));
+  const hidden = fields.flatMap(({ field, text }) => hiddenCharacters(text).map((h) => `${field} line ${h.line}: ${h.code}`));
+  if (hidden.length > 0) {
+    throw new WikiError(400, 'hidden_characters', `The proposal holds characters that cannot be seen (${hidden.slice(0, 5).join(', ')}). Remove them, or write their code in words.`);
   }
-  return refused;
+  const findings = findSecrets(fields);
+  const certain = findings.filter((f) => f.certainty === 'certain').map((f) => `${f.field} line ${f.line}: ${f.type}`);
+  if (certain.length > 0) {
+    throw new WikiError(400, 'secret_detected', `The proposal holds a secret (${certain.slice(0, 5).join(', ')}). Remove it and submit again.`);
+  }
+  return findings;
 }
 
 /** `YYYY-MM-DD` in the hub's local time. */

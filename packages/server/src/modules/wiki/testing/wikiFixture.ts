@@ -5,9 +5,8 @@ import { join } from 'node:path';
 import { openDatabase } from '../../../shared/db/Database';
 import { createSecretFileGuard } from '../../../shared/os/secretFileGuard';
 import { resolveCurrentHostEnv } from '../../../shared/os/hostEnv';
-import { runCommandSpec, runHostOf } from '../../../shared/exec/runCommandSpec';
-import type { CommandResult, CommandSpec } from '../../../shared/exec/commandSpec';
 import { createWikiModule, type WikiModule } from '../createWikiModule';
+import { wikiGitRunner } from '../WikiGit';
 import { WikiFiles } from '../WikiFiles';
 import type { ProposalInput, WikiAccess, WikiProjectRef } from '../wikiTypes';
 
@@ -18,7 +17,7 @@ export const PROJECTS: WikiProjectRef[] = [
 ];
 
 const hostEnv = resolveCurrentHostEnv();
-export const runGitSpec = (spec: CommandSpec): Promise<CommandResult> => runCommandSpec(spec, runHostOf(hostEnv));
+export const runGitSpec = wikiGitRunner(hostEnv);
 
 export interface WikiFixture {
   dir: string;
@@ -37,6 +36,7 @@ export function openWiki(dir: string, overrides: { run?: typeof runGitSpec; file
     files: overrides.files ?? new WikiFiles(root),
     run: overrides.run ?? runGitSpec,
     platform: hostEnv.platform,
+    env: process.env,
     projects: { findAll: () => projects, findById: (id) => projects.find((p) => p.id === id) ?? null },
     log: { warn: () => undefined },
   });
@@ -54,14 +54,14 @@ export function createFixture(): WikiFixture {
 }
 
 export function proposal(input: Partial<ProposalInput> & Pick<ProposalInput, 'body'>): ProposalInput {
-  return { scope: { type: 'project', projectId: 1 }, provenance: { by: 'agent', source: 'task #1' }, ...input };
+  return { scope: { type: 'project', projectId: 1 }, conflict: 'none', provenance: { by: 'agent', source: 'task #1' }, ...input };
 }
 
 /** Creates a page the way a person does: proposes it, then applies the proposal. */
 export async function createPage(wiki: WikiModule, input: Partial<ProposalInput> & Pick<ProposalInput, 'body'>): Promise<{ pageId: string; version: string }> {
   const scope = input.scope ?? { type: 'project' as const, projectId: 1 };
   const made = await wiki.changes.propose(OPERATOR, proposal({ title: 'Page', kind: 'fact', source: 'docs', ...input, scope }));
-  await wiki.changes.apply(OPERATOR, made.proposalId);
+  await wiki.changes.apply(OPERATOR, made.proposalId, { revision: 1 });
   const page = await wiki.queries.readPage(OPERATOR, scope, made.pageId);
   return { pageId: made.pageId, version: page.version };
 }

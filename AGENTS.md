@@ -226,10 +226,11 @@ packages/
                                   #       (rg-preferred, grep fallback), SqliteStorageSettingsRepository
                                   # Storage onboarding is resolved once from an optional validated `distribution.json` at startup; `--distribution` includes it in a hub build. Storage status probes the bucket and distinguishes unconfigured, unreachable and ready. Project storage operations use validated relative paths and folder markers; folder moves copy before deletion and are limited to 1,000 objects. See `docs/en/storage.md` and `docs/ja/storage.md` for the API and configuration.
           storage/, ws/            # MinioStorageClient + file-tail WS handler
-        wiki/                     # [upper] Wiki (#788): Markdown pages with a git history under `<data dir>/wiki/{global,project-<id>-<hash>}`,
+        wiki/                     # [upper] Wiki (#788, docs/{ja,en}/wiki.md): Markdown pages with a git history under `<data dir>/wiki/{global,project-<id>-<hash>}`,
                                   #         SQLite FTS5 (trigram; LIKE under 3 characters) as a rebuildable index, propose -> apply.
-                                  #         `autoApply.ts` is the only place that lets a proposal in without a person; `WikiJournal`
-                                  #         ties each commit to its database row and finishes interrupted changes at start.
+                                  #         `autoApply.ts` is the only place that lets a proposal in without a person, and its limits count from
+                                  #         what a person last saw (`wiki_page_state`). `WikiJournal` ties each commit to its database row.
+                                  #         `WikiGit` uses plumbing commands with an allow-listed environment; writes hold `wikiLock`.
                                   #         Services take a `WikiAccess` (operator / one project's session). Routes `/api/wiki/*`: operator only.
         usage/                    # [upper] UsageService, Claude/CodexUsageCollector (token usage aggregation)
         notifications/            # [upper] NotificationBus, webhooks (agent-done), push subscriptions

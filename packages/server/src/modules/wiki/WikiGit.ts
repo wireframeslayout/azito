@@ -1,28 +1,60 @@
-// The git history of the wiki. Argument arrays only, and nothing of the user's git configuration applies.
+// The git history of the wiki, made with plumbing commands only: no hook, filter or attribute runs, nothing of the user's
+// git configuration or environment applies, and the shared index is not needed (so nobody's `index.lock` is in the way).
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { buildCommandSpec, type CommandResult, type CommandSpec } from '../../shared/exec/commandSpec';
+import { runCommandSpec, runHostOf } from '../../shared/exec/runCommandSpec';
+import type { HostEnv } from '../../shared/os/hostEnv';
 import { TEMP_PREFIX } from './WikiFiles';
+import { LOCK_FILE } from './wikiLock';
+import { ownPath } from './wikiPaths';
+import { WikiError } from './wikiTypes';
 
 export type RunGitCommand = (spec: CommandSpec) => Promise<CommandResult>;
 
+/** Runs a spec with its `env` as the whole environment. */
+export function wikiGitRunner(hostEnv: HostEnv): RunGitCommand {
+  return (spec) => runCommandSpec(spec, { ...runHostOf(hostEnv), isolatedEnv: true });
+}
+
 export const OPERATION_TRAILER = 'Azito-Op';
 const AUTHOR = { name: 'azito', email: 'azito@localhost' };
-const CONFIG = [
-  'init.defaultBranch=main', 'core.autocrlf=false', 'core.eol=lf', 'core.quotepath=false', 'core.longpaths=true',
-  'core.hooksPath=.git/no-hooks', 'commit.gpgsign=false', 'gc.autoDetach=false',
-];
+/** The only variables of the hub's environment git gets. */
+const PASSED_ENV = ['PATH', 'PATHEXT', 'SystemRoot', 'windir', 'SystemDrive', 'TEMP', 'TMP', 'TMPDIR'];
+const BRANCH = 'refs/heads/main';
+const INDEX_PREFIX = 'azito-index-';
+const REPOSITORY_CONFIG = '[core]\n\trepositoryformatversion = 0\n\tfilemode = false\n\tbare = false\n\tlogallrefupdates = true\n';
+
+export interface WikiGitOptions {
+  root: string;
+  run: RunGitCommand;
+  platform: NodeJS.Platform;
+  env: Record<string, string | undefined>;
+}
 
 export class WikiGit {
-  constructor(private readonly root: string, private readonly run: RunGitCommand, private readonly platform: NodeJS.Platform) {}
+  constructor(private readonly options: WikiGitOptions) {}
 
-  private env(): Record<string, string> {
+  private get gitDir(): string {
+    return path.join(this.options.root, '.git');
+  }
+
+  private env(indexFile: string): Record<string, string> {
+    const nowhere = this.options.platform === 'win32' ? 'NUL' : '/dev/null';
+    const passed = PASSED_ENV.flatMap((name) => {
+      const value = this.options.env[name];
+      return value === undefined ? [] : [[name, value] as const];
+    });
     return {
-      GIT_DIR: path.join(this.root, '.git'),
-      GIT_WORK_TREE: this.root,
-      GIT_INDEX_FILE: path.join(this.root, '.git', 'index'),
-      GIT_CONFIG_GLOBAL: this.platform === 'win32' ? 'NUL' : '/dev/null',
+      ...Object.fromEntries(passed),
+      LC_ALL: 'C',
+      GIT_DIR: this.gitDir,
+      GIT_WORK_TREE: this.options.root,
+      GIT_INDEX_FILE: indexFile,
+      GIT_CONFIG_GLOBAL: nowhere,
       GIT_CONFIG_NOSYSTEM: '1',
+      GIT_ATTR_NOSYSTEM: '1',
       GIT_AUTHOR_NAME: AUTHOR.name,
       GIT_AUTHOR_EMAIL: AUTHOR.email,
       GIT_COMMITTER_NAME: AUTHOR.name,
@@ -30,52 +62,113 @@ export class WikiGit {
     };
   }
 
-  private invoke(args: string[]): Promise<CommandResult> {
-    const config = CONFIG.flatMap((entry) => ['-c', entry]);
-    return this.run(buildCommandSpec('git', [...config, ...args], { cwd: this.root, env: this.env(), timeoutMs: 60_000 }));
+  private invoke(args: string[], options: { index?: string; stdin?: string } = {}): Promise<CommandResult> {
+    const nowhere = this.options.platform === 'win32' ? 'NUL' : '/dev/null';
+    const config = [
+      `core.hooksPath=${nowhere}`, 'core.fsmonitor=false', `core.excludesFile=${nowhere}`, `core.attributesFile=${nowhere}`,
+      'core.autocrlf=false', 'core.quotepath=false', 'core.longpaths=true', 'commit.gpgsign=false', 'gc.auto=0',
+    ].flatMap((entry) => ['-c', entry]);
+    const env = this.env(options.index ?? path.join(this.gitDir, 'index'));
+    const stdin = options.stdin === undefined ? {} : { stdin: options.stdin };
+    return this.options.run(buildCommandSpec('git', [...config, ...args], { cwd: this.options.root, env, timeoutMs: 60_000, ...stdin }));
   }
 
-  private async must(args: string[]): Promise<string> {
-    const result = await this.invoke(args);
+  private async must(args: string[], options: { index?: string; stdin?: string } = {}): Promise<string> {
+    const result = await this.invoke(args, options);
     if (result.exitCode !== 0) throw new Error(`git ${args[0]} failed (${result.exitCode}): ${result.stderr.trim()}`);
     return result.stdout;
   }
 
   /**
-   * Makes the repository usable, also after a process that died in the middle of it. Only the hub works in this folder, so
-   * a lock file found at start is left over from a dead git.
+   * Run before every write: the repository is our own folders, and whatever was put into its configuration or attributes
+   * (a filter, a file monitor, an include) is replaced.
    */
-  async open(): Promise<void> {
-    fs.mkdirSync(this.root, { recursive: true });
-    const gitDir = path.join(this.root, '.git');
-    for (const lock of ['index.lock', 'HEAD.lock', 'config.lock', 'refs/heads/main.lock']) fs.rmSync(path.join(gitDir, lock), { force: true });
-    await this.must(['init', '--quiet', '--template=']);
-    fs.mkdirSync(path.join(gitDir, 'info'), { recursive: true });
-    fs.writeFileSync(path.join(gitDir, 'info', 'exclude'), `${TEMP_PREFIX}*\n`);
-    const head = await this.invoke(['rev-parse', '--verify', '--quiet', 'HEAD']);
-    if (head.exitCode !== 0) await this.must(['commit', '--quiet', '--allow-empty', '-m', 'Start the wiki']);
-    await this.must(['reset', '--quiet']);
+  guard(): void {
+    for (const part of ['.git', '.git/objects', '.git/refs/heads', '.git/info', '.git/config', '.git/info/attributes']) {
+      ownPath(this.options.root, part);
+    }
+    fs.mkdirSync(path.join(this.gitDir, 'info'), { recursive: true });
+    fs.writeFileSync(path.join(this.gitDir, 'config'), REPOSITORY_CONFIG);
+    fs.writeFileSync(path.join(this.gitDir, 'info', 'attributes'), '* -text -filter -diff -merge -ident -working-tree-encoding\n');
+    fs.writeFileSync(path.join(this.gitDir, 'info', 'exclude'), `${TEMP_PREFIX}*\n${LOCK_FILE}*\n`);
+  }
+
+  /** Makes the repository usable. The caller holds the wiki's lock, so temporary index files found here are dead ones. */
+  async open(): Promise<{ isNew: boolean }> {
+    ownPath(this.options.root, '.git/HEAD');
+    const isNew = !fs.existsSync(path.join(this.gitDir, 'HEAD'));
+    if (isNew) await this.must(['init', '--quiet', '--template=']);
+    this.guard();
+    for (const name of fs.readdirSync(this.gitDir)) {
+      if (name.startsWith(INDEX_PREFIX)) fs.rmSync(path.join(this.gitDir, name), { force: true });
+    }
+    await this.must(['symbolic-ref', 'HEAD', BRANCH]);
+    if (await this.head() !== null) {
+      await this.syncIndex();
+      return { isNew: false };
+    }
+    const tree = (await this.must(['mktree'], { stdin: '' })).trim();
+    const first = (await this.must(['commit-tree', tree, '-F', '-'], { stdin: 'Start the wiki\n' })).trim();
+    await this.must(['update-ref', BRANCH, first]);
+    return { isNew: true };
+  }
+
+  /** A ref lock may be somebody's running git: it is never removed here. */
+  assertNotLocked(): void {
+    const lock = ['HEAD.lock', `${BRANCH}.lock`].map((name) => path.join(this.gitDir, name)).find((file) => fs.existsSync(file));
+    if (lock) throw new WikiError(409, 'wiki_git_locked', `${lock} exists. If no git is running on the wiki, remove it and try again.`);
+  }
+
+  async head(): Promise<string | null> {
+    const result = await this.invoke(['rev-parse', '--verify', '--quiet', BRANCH]);
+    return result.exitCode === 0 ? result.stdout.trim() : null;
   }
 
   /** The content of the file in the last commit, or null when it is not in it. */
   async committed(relativePath: string): Promise<string | null> {
-    const object = `HEAD:${relativePath}`;
+    const object = `${BRANCH}:${relativePath}`;
     const exists = await this.invoke(['cat-file', '-e', object]);
     return exists.exitCode === 0 ? this.must(['cat-file', 'blob', object]) : null;
   }
 
-  async commit(relativePath: string, subject: string, operationKey: string): Promise<string> {
-    await this.must(['add', '--all', '--', relativePath]);
-    await this.must(['commit', '--quiet', '--allow-empty', '-m', subject, '-m', `${OPERATION_TRAILER}: ${operationKey}`]);
-    return (await this.must(['rev-parse', 'HEAD'])).trim();
+  /** Commits this one file as `content` (null removes it) on top of the last commit, whatever the working folder holds. */
+  async commit(relativePath: string, content: string | null, subject: string, operationKey: string): Promise<string> {
+    this.assertNotLocked();
+    const parent = await this.head();
+    if (parent === null) throw new Error('The wiki repository has no commit');
+    const index = path.join(this.gitDir, `${INDEX_PREFIX}${randomBytes(6).toString('hex')}`);
+    try {
+      await this.must(['read-tree', parent], { index });
+      if (content === null) {
+        await this.must(['update-index', '--force-remove', '--', relativePath], { index });
+      } else {
+        const blob = (await this.must(['hash-object', '-w', '--no-filters', '--stdin'], { stdin: content })).trim();
+        await this.must(['update-index', '--add', '--cacheinfo', `100644,${blob},${relativePath}`], { index });
+      }
+      const tree = (await this.must(['write-tree'], { index })).trim();
+      const message = `${subject}\n\n${OPERATION_TRAILER}: ${operationKey}\n`;
+      const commit = (await this.must(['commit-tree', tree, '-p', parent, '-F', '-'], { stdin: message })).trim();
+      // Only if nobody committed meanwhile.
+      await this.must(['update-ref', BRANCH, commit, parent]);
+      await this.syncIndex();
+      return commit;
+    } finally {
+      fs.rmSync(index, { force: true });
+    }
+  }
+
+  /** So that a person's `git status` agrees. Best effort: somebody else's `index.lock` leaves it as it is. */
+  private async syncIndex(): Promise<void> {
+    // A broken index is only a cache of the last commit: it is made again.
+    const result = await this.invoke(['read-tree', BRANCH]);
+    if (result.exitCode !== 0 && !fs.existsSync(path.join(this.gitDir, 'index.lock'))) {
+      fs.rmSync(path.join(this.gitDir, 'index'), { force: true });
+      await this.invoke(['read-tree', BRANCH]);
+    }
   }
 
   async findCommit(operationKey: string): Promise<string | null> {
-    const out = await this.must(['log', '-1', '--format=%H', `--grep=^${OPERATION_TRAILER}: ${operationKey}$`]);
+    const out = await this.must(['log', '-1', '--format=%H', `--grep=^${OPERATION_TRAILER}: ${operationKey}$`, BRANCH]);
     return out.trim() || null;
-  }
-
-  async unstage(relativePath: string): Promise<void> {
-    await this.must(['reset', '--quiet', '--', relativePath]);
   }
 }

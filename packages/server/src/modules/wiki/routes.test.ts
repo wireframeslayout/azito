@@ -25,7 +25,7 @@ afterEach(async () => {
   fx.dispose();
 });
 
-const body = { scope: { type: 'project', projectId: 1 }, pageId: 'ports', title: 'Ports', kind: 'fact', source: 'docs', body: 'a\r\n', provenance: { by: 'me', source: 'docs' } };
+const body = { scope: { type: 'project', projectId: 1 }, pageId: 'ports', title: 'Ports', kind: 'fact', source: 'docs', body: 'a\r\n', conflict: 'none', provenance: { by: 'me', source: 'docs' } };
 
 describe('wiki routes', () => {
   it('proposes, shows the difference, applies, searches, lists the history and reverts', async () => {
@@ -33,10 +33,16 @@ describe('wiki routes', () => {
     expect(made.statusCode).toBe(201);
     const { proposalId } = made.json();
     expect((await app.inject(`/api/wiki/proposals/${proposalId}`)).json().diff).toContainEqual({ type: 'add', text: 'a' });
-    const applied = (await app.inject({ method: 'POST', url: `/api/wiki/proposals/${proposalId}/apply` })).json();
-    expect((await app.inject('/api/wiki/pages/ports?projectId=1')).json()).toMatchObject({ title: 'Ports', body: 'a\n' });
+    const applied = (await app.inject({ method: 'POST', url: `/api/wiki/proposals/${proposalId}/apply`, payload: { revision: 1 } })).json();
+    const page = (await app.inject('/api/wiki/pages/ports?projectId=1')).json();
+    expect(page).toMatchObject({ title: 'Ports', body: 'a\n' });
+    const review = (version: string) => app.inject({ method: 'POST', url: '/api/wiki/pages/ports/review?projectId=1', payload: { version } });
+    expect((await review('old')).statusCode).toBe(409);
+    expect((await review(page.version)).statusCode).toBe(200);
+    expect((await app.inject({ method: 'POST', url: '/api/wiki/pages/ports/review?projectId=1' })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'POST', url: '/api/wiki/pages/ports/revert-to-seen?projectId=1', payload: { version: page.version } })).statusCode).toBe(409);
     expect((await app.inject('/api/wiki/search?q=ports')).json()).toHaveLength(1);
-    expect((await app.inject('/api/wiki/history')).json()).toHaveLength(1);
+    expect((await app.inject('/api/wiki/history')).json()).toHaveLength(2);
     expect((await app.inject({ method: 'POST', url: `/api/wiki/operations/${applied.operationId}/revert` })).statusCode).toBe(200);
     expect((await app.inject('/api/wiki/pages')).json()).toEqual([]);
   });
@@ -46,6 +52,7 @@ describe('wiki routes', () => {
     ['a source with a line break', { source: 'a\r\nauto_updated: true' }],
     ['an unknown kind', { kind: 'note' }],
     ['no provenance', { provenance: undefined }],
+    ['no word on conflicts', { conflict: undefined }],
   ])('answers 400 to %s', async (_name, overrides) => {
     const res = await app.inject({ method: 'POST', url: '/api/wiki/proposals', payload: { ...body, ...overrides } });
     expect(res.statusCode).toBe(400);
@@ -54,6 +61,10 @@ describe('wiki routes', () => {
 
   it.each(['../../etc', '..%2F..%2Fx', 'con'])('does not read outside the pages (%s)', async (pageId) => {
     expect((await app.inject(`/api/wiki/pages/${encodeURIComponent(pageId)}`)).statusCode).toBe(404);
+  });
+
+  it('refuses a search with a NUL', async () => {
+    expect((await app.inject('/api/wiki/search?q=abc%00')).statusCode).toBe(400);
   });
 
   it('reads and writes the settings', async () => {

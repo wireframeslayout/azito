@@ -40,6 +40,7 @@ function createLegacyLayout(dir: string): { legacyPaths: LegacyPaths; sealedValu
       db: dbPath,
       masterKey: keyPath,
       vapidKeys: vapidPath,
+      wiki: path.join(dataSubdir, 'wiki'),
       browserProfile: path.join(dataSubdir, 'browser-profile'),
     },
     sealedValue: sealed,
