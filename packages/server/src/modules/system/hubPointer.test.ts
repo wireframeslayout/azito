@@ -12,13 +12,17 @@ describe('parseHubPointer', () => {
     expect(parseHubPointer(Buffer.from('0.12.0+build.5\r\n', 'utf8'))).toBe('0.12.0+build.5');
   });
 
+  it('reads one a person wrote with LF, or with no line end', () => {
+    expect(parseHubPointer(Buffer.from('v0.12.0\n', 'utf8'))).toBe('v0.12.0');
+    expect(parseHubPointer(Buffer.from('v0.12.0', 'utf8'))).toBe('v0.12.0');
+  });
+
   const refused: Array<[string, Buffer, RegExp]> = [
     ['an empty file', Buffer.alloc(0), /empty/],
     ['a UTF-8 BOM', Buffer.from('﻿v0.12.0\r\n', 'utf8'), /BOM/],
     ['UTF-16 (LE BOM)', Buffer.from('﻿v0.12.0\r\n', 'utf16le'), /UTF-16/],
     ['UTF-16 without a BOM', Buffer.from('v0.12.0\r\n', 'utf16le'), /UTF-16/],
-    ['no line ending', Buffer.from('v0.12.0', 'utf8'), /CRLF/],
-    ['a bare LF', Buffer.from('v0.12.0\n', 'utf8'), /CRLF/],
+    ['a blank line after it', Buffer.from('v0.12.0\r\n\r\n', 'utf8'), /exactly one line/],
     ['two lines', Buffer.from('v0.12.0\r\nv0.12.1\r\n', 'utf8'), /exactly one line/],
     ['spaces around the version', Buffer.from(' v0.12.0 \r\n', 'utf8'), /spaces/],
     ['a name that is not a version', Buffer.from('latest\r\n', 'utf8'), /does not hold a version/],
