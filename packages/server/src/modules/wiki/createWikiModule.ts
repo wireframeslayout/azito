@@ -1,0 +1,42 @@
+import type { Database } from 'better-sqlite3';
+import { SqliteWikiIndexRepository } from './SqliteWikiIndexRepository';
+import { SqliteWikiRepository } from './SqliteWikiRepository';
+import { WikiChangeService } from './WikiChangeService';
+import type { WikiFiles } from './WikiFiles';
+import { WikiGit, type RunGitCommand } from './WikiGit';
+import { WikiJournal } from './WikiJournal';
+import { WikiQueryService } from './WikiQueryService';
+import { WikiRepositoryState } from './WikiRepositoryState';
+import { WikiScopes } from './wikiScope';
+import type { WikiProjectDirectory, WikiStatus } from './wikiTypes';
+
+export interface WikiModuleDeps {
+  db: Database;
+  /** Rooted at `<data dir>/wiki`. */
+  files: WikiFiles;
+  run: RunGitCommand;
+  platform: NodeJS.Platform;
+  projects: WikiProjectDirectory;
+  log: { warn(message: string): void };
+}
+
+export interface WikiModule {
+  /** Opens the wiki and settles what a previous run left unfinished. Never throws. */
+  init(): Promise<WikiStatus>;
+  queries: WikiQueryService;
+  changes: WikiChangeService;
+}
+
+export function createWikiModule(deps: WikiModuleDeps): WikiModule {
+  const store = new SqliteWikiRepository(deps.db);
+  const index = new SqliteWikiIndexRepository(deps.db);
+  const scopes = new WikiScopes(deps.projects);
+  const git = new WikiGit(deps.files.root, deps.run, deps.platform);
+  const journal = new WikiJournal(store, index, deps.files, git, deps.log);
+  const state = new WikiRepositoryState(git, deps.files, journal, index, scopes, deps.log);
+  return {
+    init: () => state.status(),
+    queries: new WikiQueryService(state, store, index, scopes),
+    changes: new WikiChangeService(state, store, index, journal, scopes),
+  };
+}

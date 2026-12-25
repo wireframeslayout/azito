@@ -17,6 +17,7 @@ packages/tui-supervisor/dist/
 data.db.bak-*
 data/vapid-keys.json
 data/sidekicks/
+data/wiki/
 **/data/browser-profile/
 data/master.key
 **/data/master.key

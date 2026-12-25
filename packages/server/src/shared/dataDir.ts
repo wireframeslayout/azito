@@ -13,6 +13,8 @@ export interface DataPaths {
   webhookToken: string;
   browserProfile: string;
   sidekicks: string;
+  /** The wiki's git repository. */
+  wiki: string;
   updateState: string;
   updateLog: string;
   updateChannel: string;
@@ -46,6 +48,7 @@ export function resolveDataDir(guard: SecretFileGuard): DataPaths {
       webhookToken: path.join(dir, 'webhook-token'),
       browserProfile: path.join(dir, 'browser-profile'),
       sidekicks,
+      wiki: path.join(dir, 'wiki'),
       updateState: path.join(dir, 'update-state.json'),
       updateLog: path.join(dir, 'update.log'),
       updateChannel: path.join(dir, 'update-channel.json'),
@@ -74,6 +77,7 @@ export function resolveDataDir(guard: SecretFileGuard): DataPaths {
       webhookToken: path.join(dir, 'webhook-token'),
       browserProfile: path.join(dir, 'browser-profile'),
       sidekicks,
+      wiki: path.join(dir, 'wiki'),
       updateState: path.join(dir, 'update-state.json'),
       updateLog: path.join(dir, 'update.log'),
       updateChannel: path.join(dir, 'update-channel.json'),
@@ -96,6 +100,7 @@ export function resolveDataDir(guard: SecretFileGuard): DataPaths {
     webhookToken: path.join(dataSubdir, 'webhook-token'),
     browserProfile: path.join(dataSubdir, 'browser-profile'),
     sidekicks,
+    wiki: path.join(dataSubdir, 'wiki'),
     updateState: path.join(dataSubdir, 'update-state.json'),
     updateLog: path.join(dataSubdir, 'update.log'),
     updateChannel: path.join(dataSubdir, 'update-channel.json'),

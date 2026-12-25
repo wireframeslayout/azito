@@ -4,6 +4,7 @@ import { HostProfileError } from '../shared/os/hostProfile';
 import { AgentLocalNetworkPermissionError, AgentUnreachableError } from '../modules/servers/transport/AgentUnreachableError';
 import { ConversationCheckError } from '../modules/agents/ConversationCheckError';
 import { GitNotFoundError } from '../shared/exec/commandSpec';
+import { WikiError } from '../modules/wiki/wikiTypes';
 
 export interface AppErrorResponse {
   status: number;
@@ -34,5 +35,6 @@ export function mapAppError(err: unknown): AppErrorResponse | null {
     // Same shape as the host-OS reasons above: the reason (with how to install Git for Windows) in `error`, `git_not_found` in `code`.
     return { status: 501, body: { error: err.message, code: 'git_not_found' } };
   }
+  if (err instanceof WikiError) return { status: err.status, body: { error: err.message, code: err.code } };
   return null;
 }

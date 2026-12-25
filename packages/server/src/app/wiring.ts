@@ -8,6 +8,8 @@ import { isLaunchdHub } from '../modules/servers/launchdHub';
 import { execFileSync } from 'child_process';
 import { hkdfSync } from 'node:crypto';
 import { getDistributionInfo } from '../shared/distributionInfo';
+import { createWikiModule, type WikiModule } from '../modules/wiki/createWikiModule';
+import { WikiFiles } from '../modules/wiki/WikiFiles';
 import { resolveStorageOnboarding } from '../modules/files/storageOnboarding';
 import { StorageStatusService } from '../modules/files/storage/StorageStatusService';
 import { EventEmitter } from 'events';
@@ -276,6 +278,8 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   /** Issue #28 Phase A: resolved once here (the composition root boundary) via shared/auth/scopedAuthFlag.ts, then threaded through — see that file's doc comment for why buildServer.ts reads this instead of process.env directly. */
   scopedAuthEnabled: boolean;
   harnessPrefix: string;
+  /** The wiki's services; the routes and (later) MCP share them. */
+  wiki: WikiModule;
   /** GIT_ASKPASS launcher and the empty hooks directory for the git commands that run on the hub's own machine. */
   hubGitSupport: HubGitSupport;
 }
@@ -822,7 +826,17 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   executeTaskUseCase.setActivitySource(agentActivityMonitor);
   const systemUpdateModule = buildSystemUpdateModule(dataPaths, repos, infra.misao, hostEnv, secretFileGuard, launchedByTaskScheduler);
 
+  const wiki = createWikiModule({
+    db,
+    files: new WikiFiles(dataPaths.wiki),
+    run: (spec) => runCommandSpec(spec, runHostOf(hostEnv)),
+    platform: hostEnv.platform,
+    projects: repos.projectRepo,
+    log: { warn: (m) => console.warn(m) },
+  });
+
   return {
+    wiki,
     uiToken,
     mediaSigningKey: Buffer.from(hkdfSync('sha256', uiToken, 'azito', 'media-url', 32)),
     webhookToken,
