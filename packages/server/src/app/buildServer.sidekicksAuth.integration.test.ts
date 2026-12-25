@@ -121,7 +121,7 @@ function buildApp(scopedAuthEnabled = true): {
   // own task-principal filter unconditionally, even in compat mode.
   app.addHook('onRequest', async (request, reply) => {
     if (!request.url.startsWith('/api')) return;
-    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo, clients });
+    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo, clients, sessionKeys: { authenticate: () => null } });
     if (!principal) return reply.status(401).send({ error: 'Unauthorized' });
     request.principal = principal;
     const { allowed, operation } = evaluateRouteAuth(principal, request);

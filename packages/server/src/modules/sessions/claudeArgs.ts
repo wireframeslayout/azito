@@ -1,7 +1,7 @@
 import type { Session } from './Session';
 
 /** The arguments of one start of `claude`. `resume`: the conversation's file exists, so it is continued, not created. */
-export function buildClaudeArgs(session: Session, resume: boolean): string[] {
+export function buildClaudeArgs(session: Session, resume: boolean, allowedTools: string[]): string[] {
   return [
     '-p',
     '--input-format', 'stream-json',
@@ -13,6 +13,7 @@ export function buildClaudeArgs(session: Session, resume: boolean): string[] {
     resume ? '--resume' : '--session-id', session.harnessSessionId,
     ...(session.model ? ['--model', session.model] : []),
     ...(session.effort ? ['--effort', session.effort] : []),
+    ...(allowedTools.length > 0 ? ['--allowedTools', allowedTools.join(',')] : []),
   ];
 }
 

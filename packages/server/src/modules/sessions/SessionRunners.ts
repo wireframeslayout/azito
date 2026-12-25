@@ -8,6 +8,7 @@ import type { IRunnerHost } from './host/IRunnerHost';
 import { RunnerUnreachableError, type RunnerLink, type RunnerLinkHandlers, type Welcome } from './host/RunnerLink';
 import { applyRunnerRecord } from './applyRunnerRecord';
 import { buildClaudeArgs, launchSignature } from './claudeArgs';
+import type { ConversationTools } from './ConversationTools';
 import { RunnerSlots } from './RunnerSlots';
 import type { SessionRequests } from './requests/SessionRequests';
 import { SessionError, type Session } from './Session';
@@ -44,6 +45,7 @@ export interface SessionRunnersDeps {
   /** Whether the harness already has a file for this conversation on the server. Rejects when that cannot be told. */
   conversationExists(server: ServerConfig, session: Session): Promise<boolean>;
   requests: SessionRequests;
+  tools: ConversationTools;
   blocked(): BlockedReason | null;
   maxRunners: number;
   warn(message: string): void;
@@ -295,17 +297,21 @@ export class SessionRunners {
     this.deps.requests.forgetLaunches(session.id);
     // Asked again after everything that took time: the gate may have closed meanwhile.
     this.assertNotBlocked();
+    // The hub's tools are for this machine's conversations: an agent server cannot reach them yet.
+    const grant = server.type === 'local' ? this.deps.tools.grant(current, instance) : null;
     try {
       await this.deps.host.launch({
         ref: ref(current),
         instance,
         cwd: current.cwd,
-        args: buildClaudeArgs(current, resume),
+        args: buildClaudeArgs(current, resume, grant?.allowedTools ?? []),
         configDir: current.configDir,
         launchSignature: launchSignature(current),
         outputFrom: this.deps.turns.cursor(current.id, current.generation),
+        mcp: grant && { config: grant.mcpConfig, env: grant.env, directHost: grant.directHost },
       });
     } catch (err) {
+      this.deps.tools.runnerEnded(session.id, instance);
       if (err instanceof SessionError) throw err; // it says why in words for the user
       this.deps.warn(`[sessions] conversation ${session.id}: the runner could not be started: ${err instanceof Error ? err.message : String(err)}`);
       throw new SessionError(502, 'start_failed', 'Claude Code could not be started on this machine (see the hub log)');
@@ -368,6 +374,7 @@ export class SessionRunners {
     runner = { link, closed, instance, lastUsedAt, work: earlyWork ?? welcome.work, launchSignature: welcome.launchSignature, claudeExit: null };
     this.live.set(session.id, runner);
     this.slots.occupy(session.id);
+    this.deps.tools.runnerAlive(session.id, session.generation, instance);
     for (const record of early) this.receive(session, runner, record);
     this.takeOpenRequests(session, link, instance, welcome);
     return runner;
@@ -376,7 +383,10 @@ export class SessionRunners {
   private receive(session: Session, runner: LiveRunner, record: OutputRecord): void {
     const { link } = runner;
     runner.lastUsedAt = Date.now();
-    if (record.source === 'runner' && record.data.type === 'claude_exit') runner.claudeExit = String(record.data.stderrTail ?? '');
+    if (record.source === 'runner' && record.data.type === 'claude_exit') {
+      runner.claudeExit = String(record.data.stderrTail ?? '');
+      this.deps.tools.runnerEnded(session.id, runner.instance);
+    }
     // The conversation may have been removed with its project while its runner lived on.
     if (!this.deps.sessions.find(session.id)) return link.shutdown();
     if (this.deps.sessions.find(session.id)!.problem !== null) return;

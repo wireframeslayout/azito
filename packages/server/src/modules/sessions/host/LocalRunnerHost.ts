@@ -6,7 +6,7 @@ import { RUNNER_FILES, ensurePrivateSocketDir, unixSocketDir } from '../../../sh
 import type { SecretFileGuard } from '../../../shared/os/secretFileGuard';
 import type { IRunnerHost, LaunchRequest } from './IRunnerHost';
 import { RunnerDirectory, type RunnerDirectoryOptions } from './RunnerDirectory';
-import { buildClaudeEnv } from './runnerEnv';
+import { buildClaudeEnv, withDirectHost } from './runnerEnv';
 import { needsSystemdScope, scopeCommand, spawnDetached, userRuntimeEnv, type CgroupProbe } from './posixLaunch';
 import { SessionError } from '../Session';
 import { runnerTaskName, startByTask, type WindowsTaskEnv } from './windowsLaunch';
@@ -42,7 +42,10 @@ export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
     const key = this.ensureKey(dir);
     const name = this.options.platform === 'win32' ? runnerTaskName(dir, request.instance) : null;
     const specFile = path.join(dir, RUNNER_FILES.spec(request.instance));
-    this.options.guard.writeSecretFile(specFile, JSON.stringify(this.spec(request, dir, key, name)));
+    // No secret in it (it names a variable of the environment); a file, because a `.cmd` shim cannot be given JSON.
+    const mcpFile = request.mcp && path.join(dir, RUNNER_FILES.mcpConfig);
+    if (mcpFile) this.options.guard.writeSecretFile(mcpFile, request.mcp!.config);
+    this.options.guard.writeSecretFile(specFile, JSON.stringify(this.spec(request, mcpFile, dir, key, name)));
     this.options.guard.writeSecretFile(path.join(dir, RUNNER_FILES.instance), String(request.instance));
     // Until the runner replaces it, what this start did is not known.
     const record = path.join(dir, RUNNER_FILES.process(request.instance));
@@ -65,9 +68,10 @@ export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
     return key;
   }
 
-  private spec(request: LaunchRequest, dir: string, key: string, taskName: string | null): RunnerSpec {
+  private spec(request: LaunchRequest, mcpFile: string | null, dir: string, key: string, taskName: string | null): RunnerSpec {
     const { options } = this;
     if (options.platform !== 'win32') ensurePrivateSocketDir(unixSocketDir(options.uid), options.uid);
+    const env = buildClaudeEnv(options.platform, options.env, request.configDir);
     return {
       protocol: RUNNER_PROTOCOL,
       sessionId: request.ref.sessionId,
@@ -77,8 +81,8 @@ export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
       endpoint: this.endpoint(dir, key, request.instance),
       cwd: request.cwd,
       command: options.claudeCommand,
-      args: request.args,
-      env: buildClaudeEnv(options.platform, options.env, request.configDir),
+      args: mcpFile ? [...request.args, '--mcp-config', mcpFile] : request.args,
+      env: request.mcp ? { ...withDirectHost(options.platform, env, request.mcp.directHost), ...request.mcp.env } : env,
       launchSignature: request.launchSignature,
       outputFrom: request.outputFrom,
       ...options.timing,

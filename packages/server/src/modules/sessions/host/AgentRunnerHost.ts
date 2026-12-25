@@ -39,7 +39,7 @@ export class AgentRunnerHost implements IRunnerHost {
   }
 
   async launch(request: LaunchRequest): Promise<void> {
-    await this.call('launch', { ...this.scope(), ...request, timing: this.options.timing });
+    await this.call('launch', { ...this.scope(), ...request, mcp: null, timing: this.options.timing });
   }
 
   async connect(ref: RunnerDirRef, instance: number, afterSeq: number, handlers: RunnerLinkHandlers): Promise<{ link: RunnerLink; welcome: Welcome }> {

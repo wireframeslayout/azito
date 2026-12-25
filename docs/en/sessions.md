@@ -1,6 +1,6 @@
 # Headless conversations
 
-Chatting with Claude Code without a terminal. A process of its own per conversation (the runner) holds `claude -p --input-format stream-json --output-format stream-json`, so work goes on across a restart or an update of the hub. It runs on the hub's machine and on Linux and macOS agent servers; there is no screen yet (API only).
+Chatting with Claude Code without a terminal. A process of its own per conversation (the runner) holds `claude -p --input-format stream-json --output-format stream-json`, so work goes on across a restart or an update of the hub. It runs on the hub's machine and on Linux and macOS agent servers; there is no screen yet (API only). Agents use the wiki over MCP ([wiki.md](wiki.md)); conversations on an agent server are started without it for now.
 
 ## Conditions
 

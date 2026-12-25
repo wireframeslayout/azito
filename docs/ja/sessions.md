@@ -1,6 +1,6 @@
 # ヘッドレスの会話
 
-端末を使わずに、Claude Code と会話する仕組み。会話ごとの別プロセス（ランナー）が `claude -p --input-format stream-json --output-format stream-json` を持つ。ハブを再起動しても、更新しても、作業は続く。ハブのマシンと、Linux・macOS の agent サーバーで使える。画面はまだ無い（API だけ）。
+端末を使わずに、Claude Code と会話する仕組み。会話ごとの別プロセス（ランナー）が `claude -p --input-format stream-json --output-format stream-json` を持つ。ハブを再起動しても、更新しても、作業は続く。ハブのマシンと、Linux・macOS の agent サーバーで使える。画面はまだ無い（API だけ）。エージェントは MCP で Wiki を使える（[wiki.md](wiki.md)）。agent サーバーの会話は、いまは MCP を渡さずに始める。
 
 ## 使える条件
 

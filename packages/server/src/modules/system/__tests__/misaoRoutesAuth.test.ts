@@ -28,7 +28,7 @@ async function buildApp(): Promise<{ app: FastifyInstance; misao: Record<'status
   const taskTokenRepo = { verify: (taskId: number, secret: string) => taskId === 7 && secret === 'b'.repeat(64) };
   const app = Fastify();
   app.addHook('onRequest', async (request, reply) => {
-    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo, clients });
+    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo, clients, sessionKeys: { authenticate: () => null } });
     if (!principal) return reply.status(401).send({ error: 'Unauthorized' });
     request.principal = principal;
   });

@@ -28,6 +28,8 @@ export const runnerRequests = {
     configDir: z.string().nullable(),
     launchSignature: z.string(),
     outputFrom: z.number().int().nonnegative(),
+    /** An agent's conversations are started without the hub's tools for now. */
+    mcp: z.null(),
     timing: z.object({ idleMs: z.number().positive(), hublessMs: z.number().positive(), maxOutputBytes: z.number().int().positive() }),
   }),
   key: z.object({ ...scope, ref }),

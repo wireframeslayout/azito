@@ -18,6 +18,11 @@ export interface LaunchRequest {
    * earlier output file (a hub whose ID changed, an agent whose folder was lost): lower numbers would be passed over.
    */
   outputFrom: number;
+  /**
+   * The hub's tools: the content of `--mcp-config` (the host writes the file), what it adds to the environment, and the
+   * hub's host, reached without a proxy. Null where the conversation is started without them (an agent server, for now).
+   */
+  mcp: { config: string; env: Record<string, string>; directHost: string } | null;
 }
 
 /**
