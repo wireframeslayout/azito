@@ -1,14 +1,8 @@
 # Routes (WebSockets as `WS <path>`) not yet in the API contract (see contractRatchet.test.ts). Sorted. Lines are only ever removed.
-DELETE /api/tasks/:id
 DELETE /api/windows/:id
 DELETE /api/windows/:id/kill
 DELETE /api/windows/:id/panes/:ordinal
 GET /api/projects/:id/windows
-GET /api/tasks
-GET /api/tasks/:id
-GET /api/tasks/:id/execution-approval
-GET /api/tasks/:id/health
-GET /api/tasks/:id/logs
 GET /api/tasks/:id/windows
 GET /api/transcripts
 GET /api/transcripts/:agent/:id
@@ -23,14 +17,6 @@ GET /api/windows/activity-status
 GET /api/windows/pane-loading-state
 POST /api/projects/:id/windows
 POST /api/projects/:id/windows/session
-POST /api/tasks
-POST /api/tasks/:id/answer
-POST /api/tasks/:id/approve-execution
-POST /api/tasks/:id/archive
-POST /api/tasks/:id/children
-POST /api/tasks/:id/recover-session
-POST /api/tasks/:id/restore
-POST /api/tasks/:id/retry
 POST /api/tasks/:id/windows
 POST /api/transcripts/:agent/:id/input
 POST /api/transcripts/:agent/:id/signal
@@ -47,7 +33,6 @@ POST /api/windows/:id/panes/:ordinal/unzoom
 POST /api/windows/:id/panes/:ordinal/zoom
 POST /api/windows/:id/respawn
 POST /api/windows/:id/sleep
-PUT /api/tasks/:id
 PUT /api/windows/:id
 PUT /api/windows/:id/panes/:ordinal/rename
 PUT /api/windows/:id/rename

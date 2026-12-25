@@ -20,7 +20,7 @@ import { stubWiring } from '../test/stubWiring';
  */
 const LIST = path.join(__dirname, 'uncontractedRoutes.txt');
 /** The number of lines of the list. Lower it with each line removed; it is never raised. */
-const UNCONTRACTED_COUNT = 54;
+const UNCONTRACTED_COUNT = 39;
 
 // The built frontend's files are served only where `public/` exists: without it, the routes are the same on every machine.
 vi.mock('../shared/releaseInfo', async (importOriginal) => ({
