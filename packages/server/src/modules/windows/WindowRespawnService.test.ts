@@ -2685,7 +2685,7 @@ describe('WindowRespawnService.respawn — a conversation that was never written
     writeFileSync(path.join(projects, folder, `${id}.jsonl`), '{}\n');
   }
 
-  const claude = new ClaudeSessionStrategy({ getFileOps: () => { throw new Error('not used'); } } as unknown as TransportFactory, { claudeConfigDir: null, codexHome: null });
+  const claude = new ClaudeSessionStrategy({ getFileOps: () => { throw new Error('not used'); } } as unknown as TransportFactory, { claudeConfigDir: null, codexHome: null }, () => false);
   const claudeFactory = { create: () => claude };
 
   /** The production probe over the hub's own conversation logs (a Claude reader on `projects`), or over whatever source is given. */
@@ -2966,7 +2966,7 @@ describe('WindowRespawnService.respawn — a conversation that was never written
 describe('WindowRespawnService.respawn — a conversation the Claude Code daemon holds (#639)', () => {
   const SESSION = '14b46fcb-1234-4def-8abc-000000000001';
 
-  const claude = new ClaudeSessionStrategy({ getFileOps: () => { throw new Error('not used'); } } as unknown as TransportFactory, { claudeConfigDir: null, codexHome: null });
+  const claude = new ClaudeSessionStrategy({ getFileOps: () => { throw new Error('not used'); } } as unknown as TransportFactory, { claudeConfigDir: null, codexHome: null }, () => false);
   const claudeFactory = { create: () => claude };
 
   it('attaches with the short id the daemon printed, instead of a --resume it would refuse', async () => {
@@ -3170,7 +3170,7 @@ describe('WindowRespawnService.respawn — a conversation the Claude Code daemon
 describe('WindowRespawnService.resumeLegacySession — a conversation the Claude Code daemon holds (#639)', () => {
   const SESSION = '14b46fcb-1234-4def-8abc-000000000001';
 
-  const claude = new ClaudeSessionStrategy({ getFileOps: () => { throw new Error('not used'); } } as unknown as TransportFactory, { claudeConfigDir: null, codexHome: null });
+  const claude = new ClaudeSessionStrategy({ getFileOps: () => { throw new Error('not used'); } } as unknown as TransportFactory, { claudeConfigDir: null, codexHome: null }, () => false);
   const claudeFactory = { create: () => claude };
 
   it('attaches to a daemon-held conversation instead of a --resume it would refuse', async () => {

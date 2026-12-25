@@ -853,7 +853,7 @@ describe('ExecuteTaskUseCase execution-env resolution', () => {
       units: [unit],
       daemonChecker,
       // The real claude strategy: the launch plan only asks the daemon for a worker whose strategy supports sessions.
-      sessionStrategyFactory: { create: () => new ClaudeSessionStrategy(null as never, { claudeConfigDir: null, codexHome: null }) },
+      sessionStrategyFactory: { create: () => new ClaudeSessionStrategy(null as never, { claudeConfigDir: null, codexHome: null }, () => false) },
     });
     (windowRepo.findByTask as ReturnType<typeof vi.fn>).mockReturnValue([
       { id: 10, ownerType: 'task', isPrimary: true, taskId: 4, serverName: 'local-server', tmuxTarget: 'azito:task-4.1', label: 'task-4', projectId: null, windowType: 'agent', workerType: 'claude', workerModel: 'opus', agentSessionId: SESSION, launchCommand: null, workingDirectory: null, paneLayout: null, createdAt: '2026-01-01T00:00:00Z' },
@@ -883,7 +883,7 @@ describe('ExecuteTaskUseCase execution-env resolution', () => {
       project: makeProject({ defaultUnitId: null }),
       units: [unit],
       daemonChecker,
-      sessionStrategyFactory: { create: () => new ClaudeSessionStrategy(null as never, { claudeConfigDir: null, codexHome: null }) },
+      sessionStrategyFactory: { create: () => new ClaudeSessionStrategy(null as never, { claudeConfigDir: null, codexHome: null }, () => false) },
     });
     (windowRepo.findByTask as ReturnType<typeof vi.fn>).mockReturnValue([
       { id: 10, ownerType: 'task', isPrimary: true, taskId: 4, serverName: 'local-server', tmuxTarget: 'azito:task-4.1', label: 'task-4', projectId: null, windowType: 'agent', workerType: 'claude', workerModel: 'opus', agentSessionId: SESSION, launchCommand: null, workingDirectory: null, paneLayout: null, claudeConfigDir: '/home/user/.claude', claudeConfigDirExplicit: false, createdAt: '2026-01-01T00:00:00Z' },
