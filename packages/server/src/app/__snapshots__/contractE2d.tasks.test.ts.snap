@@ -1,0 +1,165 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`task routes > answer as recorded 1`] = `
+[
+  "GET /api/tasks  -> 200 application/json; charset=utf-8
+[]",
+  "POST /api/tasks {"project_id":1,"title":"one","description":"d","priority":2,"source":"local"} -> 200 application/json; charset=utf-8
+{"ok":true,"id":1}",
+  "POST /api/tasks {"project_id":1,"title":"two","source":"github","source_ref":"o/r#1","unit_id":null,"extra":1} -> 200 application/json; charset=utf-8
+{"ok":true,"id":2}",
+  "POST /api/tasks {"title":"x"} -> 400 application/json; charset=utf-8
+{"error":"project_id, title required"}",
+  "POST /api/tasks {"project_id":9,"title":"x"} -> 404 application/json; charset=utf-8
+{"error":"Project not found"}",
+  "POST /api/tasks {"project_id":1,"title":"x","base_branch":"origin/main"} -> 400 application/json; charset=utf-8
+{"error":"Invalid base_branch: remote-qualified branch names (origin/...) are not allowed, specify a plain branch name"}",
+  "POST /api/tasks {"project_id":1,"title":"x","source":"zz"} -> 400 application/json; charset=utf-8
+{"error":"source must be one of: local, github, gitlab"}",
+  "POST /api/tasks {"project_id":1,"title":"x","review_subagent":{"enabled":true}} -> 500 application/json; charset=utf-8
+{"error":"review_subagent.provider must be string"}",
+  "GET /api/tasks?project_id=1  -> 200 application/json; charset=utf-8
+[{"id":1,"projectId":1,"unitId":null,"serverName":null,"title":"one","status":"open","currentPhase":null,"selfReviewCount":0,"priority":2,"tmuxWindow":null,"selfReviewMaxAttempts":null,"requirePlanApproval":true,"source":"local","sourceRef":null,"worktreePath":null,"worktreeBranch":null,"baseBranch":null,"targetBranch":null,"skipPr":false,"workingDirectory":null,"branch":null,"pendingQuestions":null,"prUrl":null,"agentSessionId":null,"reviewSubagent":null,"implementSubagent":null,"sleepAfterPush":null,"inputTrust":"trusted","executionApprovedFingerprintHash":null,"pendingOperation":null,"pendingOperationWindowId":null,"pendingOperationPriorStatus":null,"pendingFollowUpBody":null,"pendingFollowUpPhases":null,"distributionRepositoryId":null,"createdByKind":"operator","createdById":null,"createdViaGeneration":null,"createdAt":"<time>","updatedAt":"<time>","windows":[]},{"id":2,"projectId":1,"unitId":null,"serverName":null,"title":"two","status":"open","currentPhase":null,"selfReviewCount":0,"priority":0,"tmuxWindow":null,"selfReviewMaxAttempts":null,"requirePlanApproval":true,"source":"github","sourceRef":"o/r#1","worktreePath":null,"worktreeBranch":null,"baseBranch":null,"targetBranch":null,"skipPr":false,"workingDirectory":null,"branch":null,"pendingQuestions":null,"prUrl":null,"agentSessionId":null,"reviewSubagent":null,"implementSubagent":null,"sleepAfterPush":null,"inputTrust":"untrusted","executionApprovedFingerprintHash":null,"pendingOperation":null,"pendingOperationWindowId":null,"pendingOperationPriorStatus":null,"pendingFollowUpBody":null,"pendingFollowUpPhases":null,"distributionRepositoryId":null,"createdByKind":"operator","createdById":null,"createdViaGeneration":null,"createdAt":"<time>","updatedAt":"<time>","windows":[]}]",
+  "GET /api/tasks?status=open  -> 200 application/json; charset=utf-8
+[{"id":1,"projectId":1,"unitId":null,"serverName":null,"title":"one","status":"open","currentPhase":null,"selfReviewCount":0,"priority":2,"tmuxWindow":null,"selfReviewMaxAttempts":null,"requirePlanApproval":true,"source":"local","sourceRef":null,"worktreePath":null,"worktreeBranch":null,"baseBranch":null,"targetBranch":null,"skipPr":false,"workingDirectory":null,"branch":null,"pendingQuestions":null,"prUrl":null,"agentSessionId":null,"reviewSubagent":null,"implementSubagent":null,"sleepAfterPush":null,"inputTrust":"trusted","executionApprovedFingerprintHash":null,"pendingOperation":null,"pendingOperationWindowId":null,"pendingOperationPriorStatus":null,"pendingFollowUpBody":null,"pendingFollowUpPhases":null,"distributionRepositoryId":null,"createdByKind":"operator","createdById":null,"createdViaGeneration":null,"createdAt":"<time>","updatedAt":"<time>","windows":[]},{"id":2,"projectId":1,"unitId":null,"serverName":null,"title":"two","status":"open","currentPhase":null,"selfReviewCount":0,"priority":0,"tmuxWindow":null,"selfReviewMaxAttempts":null,"requirePlanApproval":true,"source":"github","sourceRef":"o/r#1","worktreePath":null,"worktreeBranch":null,"baseBranch":null,"targetBranch":null,"skipPr":false,"workingDirectory":null,"branch":null,"pendingQuestions":null,"prUrl":null,"agentSessionId":null,"reviewSubagent":null,"implementSubagent":null,"sleepAfterPush":null,"inputTrust":"untrusted","executionApprovedFingerprintHash":null,"pendingOperation":null,"pendingOperationWindowId":null,"pendingOperationPriorStatus":null,"pendingFollowUpBody":null,"pendingFollowUpPhases":null,"distributionRepositoryId":null,"createdByKind":"operator","createdById":null,"createdViaGeneration":null,"createdAt":"<time>","updatedAt":"<time>","windows":[]}]",
+  "GET /api/tasks?unit_id=1  -> 200 application/json; charset=utf-8
+[]",
+  "GET /api/tasks/1  -> 200 application/json; charset=utf-8
+{"id":1,"projectId":1,"unitId":null,"serverName":null,"title":"one","description":"d","status":"open","currentPhase":null,"selfReviewCount":0,"priority":2,"tmuxWindow":null,"selfReviewMaxAttempts":null,"requirePlanApproval":true,"source":"local","sourceRef":null,"worktreePath":null,"worktreeBranch":null,"baseBranch":null,"targetBranch":null,"skipPr":false,"workingDirectory":null,"branch":null,"planMarkdown":null,"pendingQuestions":null,"changedFiles":null,"summaryJson":null,"prUrl":null,"agentSessionId":null,"reviewSubagent":null,"implementSubagent":null,"sleepAfterPush":null,"inputTrust":"trusted","executionApprovedFingerprintHash":null,"pendingOperation":null,"pendingOperationWindowId":null,"pendingOperationPriorStatus":null,"pendingFollowUpBody":null,"pendingFollowUpPhases":null,"distributionRepositoryId":null,"createdByKind":"operator","createdById":null,"createdViaGeneration":null,"createdAt":"<time>","updatedAt":"<time>","paneAlive":null,"windows":[],"unitType":null}",
+  "GET /api/tasks/99  -> 404 application/json; charset=utf-8
+{"error":"Task not found"}",
+  "GET /api/tasks/1/logs  -> 200 application/json; charset=utf-8
+[]",
+  "GET /api/tasks/99/logs  -> 404 application/json; charset=utf-8
+{"error":"Task not found"}",
+  "GET /api/tasks/1/health  -> 200 application/json; charset=utf-8
+{"stale":false,"lastActivityAt":"<time>","staleSinceMinutes":0}",
+  "GET /api/tasks/99/health  -> 404 application/json; charset=utf-8
+{"error":"Task not found"}",
+  "GET /api/tasks/1/execution-approval  -> 404 application/json; charset=utf-8
+{"error":"Task is not pending execution approval"}",
+  "GET /api/tasks/99/execution-approval  -> 404 application/json; charset=utf-8
+{"error":"Task is not pending execution approval"}",
+  "POST /api/tasks/1/approve-execution {} -> 400 application/json; charset=utf-8
+{"error":"approved must be a boolean"}",
+  "POST /api/tasks/1/approve-execution {"approved":true} -> 400 application/json; charset=utf-8
+{"error":"fingerprint is required when approving (fetch it from GET /api/tasks/:id/execution-approval)"}",
+  "POST /api/tasks/1/approve-execution {"approved":true,"fingerprint":"f","origin":"zz"} -> 400 application/json; charset=utf-8
+{"error":"origin must be 'creation_form', 'approval_panel', or 'mission_prompt'"}",
+  "POST /api/tasks/99/approve-execution {"approved":true} -> 404 application/json; charset=utf-8
+{"error":"Task not found"}",
+  "PUT /api/tasks/1 {"title":"renamed","priority":1} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "PUT /api/tasks/1 {"require_plan_approval":"no"} -> 400 application/json; charset=utf-8
+{"error":"require_plan_approval must be a boolean"}",
+  "PUT /api/tasks/1 {"base_branch":"refs/heads/x"} -> 400 application/json; charset=utf-8
+{"error":"Invalid base_branch: fully-qualified ref names (refs/...) are not allowed, specify a plain branch name"}",
+  "PUT /api/tasks/2 {"require_plan_approval":false} -> 400 application/json; charset=utf-8
+{"error":"require_plan_approval cannot be disabled for an untrusted-origin task"}",
+  "PUT /api/tasks/99 {} -> 404 application/json; charset=utf-8
+{"error":"Task not found"}",
+  "POST /api/tasks/1/children {"title":"child"} -> 201 application/json; charset=utf-8
+{"ok":true,"id":3}",
+  "POST /api/tasks/1/children {"title":"child","description":1} -> 400 application/json; charset=utf-8
+{"error":"description must be a string or null"}",
+  "POST /api/tasks/1/children {} -> 400 application/json; charset=utf-8
+{"error":"title required"}",
+  "POST /api/tasks/1/children {"title":"c","unit_id":9} -> 400 application/json; charset=utf-8
+{"error":"unit_id not found"}",
+  "POST /api/tasks/99/children {"title":"c"} -> 404 application/json; charset=utf-8
+{"error":"Task not found"}",
+  "POST /api/tasks/1/retry  -> 400 application/json; charset=utf-8
+{"error":"Task status 'open' is not retryable"}",
+  "POST /api/tasks/99/retry  -> 404 application/json; charset=utf-8
+{"error":"Task not found"}",
+  "POST /api/tasks/1/answer {"answers":[]} -> 400 application/json; charset=utf-8
+{"error":"Task is not waiting for answers"}",
+  "POST /api/tasks/99/answer {"answers":[]} -> 404 application/json; charset=utf-8
+{"error":"Task not found"}",
+  "PUT /api/tasks/1 {"status":"waiting_input"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/tasks/1/answer {} -> 400 application/json; charset=utf-8
+{"error":"answers array is required"}",
+  "POST /api/tasks/1/answer {"answers":[]} -> 400 application/json; charset=utf-8
+{"error":"Task has no unit assigned and its project has no default unit"}",
+  "POST /api/tasks/1/recover-session  -> 400 application/json; charset=utf-8
+{"error":"No primary window or agent session ID"}",
+  "POST /api/tasks/99/recover-session  -> 404 application/json; charset=utf-8
+{"error":"Task not found"}",
+  "POST /api/tasks/1/restore  -> 400 application/json; charset=utf-8
+{"error":"Task status 'waiting_input' is not restorable"}",
+  "PUT /api/tasks/1 {"status":"failed"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/tasks/1/retry  -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/tasks/1/archive  -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/tasks/1/archive  -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/tasks/99/archive  -> 404 application/json; charset=utf-8
+{"error":"Task not found"}",
+  "POST /api/tasks/1/restore  -> 200 application/json; charset=utf-8
+{"ok":true,"tmuxTarget":"azito:w","worktreePath":null}",
+  "POST /api/tasks/99/restore  -> 404 application/json; charset=utf-8
+{"error":"Task not found"}",
+  "DELETE /api/tasks/2  -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "DELETE /api/tasks/99  -> 404 application/json; charset=utf-8
+{"error":"Task not found"}",
+  "GET /api/tasks  -> 200 application/json; charset=utf-8
+[{"id":1,"projectId":1,"unitId":null,"serverName":null,"title":"renamed","status":"archived","currentPhase":null,"selfReviewCount":0,"priority":1,"tmuxWindow":null,"selfReviewMaxAttempts":null,"requirePlanApproval":true,"source":"local","sourceRef":null,"worktreePath":null,"worktreeBranch":null,"baseBranch":null,"targetBranch":null,"skipPr":false,"workingDirectory":null,"branch":null,"pendingQuestions":null,"prUrl":null,"agentSessionId":null,"reviewSubagent":null,"implementSubagent":null,"sleepAfterPush":null,"inputTrust":"trusted","executionApprovedFingerprintHash":null,"pendingOperation":null,"pendingOperationWindowId":null,"pendingOperationPriorStatus":null,"pendingFollowUpBody":null,"pendingFollowUpPhases":null,"distributionRepositoryId":null,"createdByKind":"operator","createdById":null,"createdViaGeneration":null,"createdAt":"<time>","updatedAt":"<time>","windows":[]},{"id":3,"projectId":1,"unitId":null,"serverName":null,"title":"child","status":"open","currentPhase":null,"selfReviewCount":0,"priority":0,"tmuxWindow":null,"selfReviewMaxAttempts":null,"requirePlanApproval":true,"source":"local","sourceRef":null,"worktreePath":null,"worktreeBranch":null,"baseBranch":null,"targetBranch":null,"skipPr":false,"workingDirectory":null,"branch":null,"pendingQuestions":null,"prUrl":null,"agentSessionId":null,"reviewSubagent":null,"implementSubagent":null,"sleepAfterPush":null,"inputTrust":"untrusted","executionApprovedFingerprintHash":null,"pendingOperation":null,"pendingOperationWindowId":null,"pendingOperationPriorStatus":null,"pendingFollowUpBody":null,"pendingFollowUpPhases":null,"distributionRepositoryId":null,"createdByKind":"task","createdById":1,"createdViaGeneration":null,"createdAt":"<time>","updatedAt":"<time>","windows":[]}]",
+]
+`;
+
+exports[`task routes > treat unusual bodies the same 1`] = `
+[
+  "POST /api/tasks "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/tasks "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/tasks "x=1" -> 400 application/json; charset=utf-8
+{"error":"project_id, title required"}",
+  "POST /api/tasks "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "PUT /api/tasks/1 "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "PUT /api/tasks/1 "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "PUT /api/tasks/1 "x=1" -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "PUT /api/tasks/1 "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "POST /api/tasks/1/children "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/tasks/1/children "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/tasks/1/children "x=1" -> 400 application/json; charset=utf-8
+{"error":"title required"}",
+  "POST /api/tasks/1/children "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "POST /api/tasks/1/approve-execution "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/tasks/1/approve-execution "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/tasks/1/approve-execution "x=1" -> 400 application/json; charset=utf-8
+{"error":"approved must be a boolean"}",
+  "POST /api/tasks/1/approve-execution "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "POST /api/tasks/1/answer "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/tasks/1/answer "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/tasks/1/answer "x=1" -> 400 application/json; charset=utf-8
+{"error":"Task is not waiting for answers"}",
+  "POST /api/tasks/1/answer "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "PUT /api/tasks/1  -> 500 application/json; charset=utf-8
+{"statusCode":500,"error":"Internal Server Error","message":"Cannot destructure property 'title' of 'request.body' as it is undefined."}",
+  "POST /api/tasks/1/children  -> 500 application/json; charset=utf-8
+{"statusCode":500,"error":"Internal Server Error","message":"Cannot destructure property 'title' of 'request.body' as it is undefined."}",
+  "POST /api/tasks/1/approve-execution  -> 500 application/json; charset=utf-8
+{"statusCode":500,"error":"Internal Server Error","message":"Cannot read properties of undefined (reading 'approved')"}",
+  "POST /api/tasks/1/answer  -> 400 application/json; charset=utf-8
+{"error":"Task is not waiting for answers"}",
+]
+`;
