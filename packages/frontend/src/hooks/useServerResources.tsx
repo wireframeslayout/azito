@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
+import { callApi } from '../api/contractClient';
 import { useToast } from './useToast';
 
 /** `unknown`: the server could not be measured (see `ResourceUnavailable`). It is not a fault of the server, so it is not `critical`. */
@@ -103,7 +104,7 @@ export function useServerResourcesContext(): ServerResourceEntry[] {
 
 export async function fetchServerResourceDetail(serverName: string): Promise<ServerResourceDetail | null> {
   try {
-    return await api<ServerResourceDetail>(`/servers/${encodeURIComponent(serverName)}/resources?detail=1`);
+    return await callApi('GET /api/servers/:name/resources', { params: { name: serverName }, query: { detail: '1' } });
   } catch {
     return null;
   }

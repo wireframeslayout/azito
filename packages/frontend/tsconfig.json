@@ -17,7 +17,8 @@
     "noFallthroughCasesInSwitch": true,
     "forceConsistentCasingInFileNames": true,
     "paths": {
-      "@azito/shared": ["../shared/src/index.ts"]
+      "@azito/shared": ["../shared/src/index.ts"],
+      "@azito/contract": ["../contract/src/index.ts"]
     }
   },
   "include": ["src"]
