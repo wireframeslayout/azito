@@ -39,7 +39,7 @@ export class SessionTerminal implements ISessionTerminal {
   constructor(private readonly deps: SessionTerminalDeps) {}
 
   async open(session: Session, server: ServerConfig, resume: boolean, name: string, opened: (windowId: number) => void): Promise<void> {
-    const launch = buildCliLaunch(session, resume, this.deps.claudeCommand, (await this.deps.claudeFolder(server)).named);
+    const launch = buildCliLaunch(session, resume, this.deps.claudeCommand, await this.deps.claudeFolder(server));
     const profile = this.deps.transportFactory.hostProfileFor(server);
     const files = () => this.deps.transportFactory.getTransport(server).files();
     // A Windows host starts it as the window's first pane; any other types it into the window's shell (#371).
@@ -65,8 +65,10 @@ export class SessionTerminal implements ISessionTerminal {
       opened(windowId);
       if (!program) {
         const dialect = shellDialectFor(profile);
-        const line = `${await changeDirectoryLine(files, dialect, session.cwd)} && ${renderLaunchLine(launch, dialect)}`;
-        await driver.sendKeysToHandle(created.server, await driver.resolvePane(created.server, ref, 1), [line, 'Enter']);
+        const pane = await driver.resolvePane(created.server, ref, 1);
+        const shell = await driver.paneCommandByHandle(created.server, pane).catch(() => null);
+        const line = `${await changeDirectoryLine(files, dialect, session.cwd)} && ${renderLaunchLine(launch, dialect, shell)}`;
+        await driver.sendKeysToHandle(created.server, pane, [line, 'Enter']);
       }
     } catch (err) {
       // The reason stays the answer, whatever the clearing up does. The row goes only when the window has.

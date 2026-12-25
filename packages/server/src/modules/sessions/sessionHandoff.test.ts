@@ -69,7 +69,7 @@ const toChat = async (end = false, conversation: 'terminal' | 'chat' | null = nu
 };
 const repo = () => new SqliteSessionRepository(hub.db);
 const gate = (mutex = new KeyedMutex()) => new ConversationGate({
-    sessions: repo(), mutex, claudeCommand: ['claude'], claudeFolder: async () => ({ folder: path.join(fixture.root, '.claude'), named: null }), conversationExists: async (s) => fs.existsSync(path.join(fixture.fakeStore, `${s.harnessSessionId}.jsonl`)),
+    sessions: repo(), mutex, claudeCommand: ['claude'], claudeFolder: async () => ({ folder: path.join(fixture.root, '.claude'), named: null, inherited: null, asProgram: false }), conversationExists: async (s) => fs.existsSync(path.join(fixture.fakeStore, `${s.harnessSessionId}.jsonl`)),
   });
 /** What the hooks record for a window: the conversation its CLI is in. */
 const hook = (windowId: number, conversation: string, configDir = path.join(fixture.root, '.claude')) => (
@@ -150,6 +150,14 @@ describe('handing a conversation to a terminal', () => {
     expect(view().owner).toBe('chat');
     expect(terminal.starts()).toEqual([]);
     expect(isAlive(runnerRecord(fixture, session).claudePid)).toBe(true);
+  });
+
+  // The window's shell is the user's: what it has set is not what the conversation is kept in.
+  it('starts the CLI without a CLAUDE_CONFIG_DIR of the shell, when neither the conversation nor the server names one', async () => {
+    await run('one');
+    terminal.shellEnv = { CLAUDE_CONFIG_DIR: path.join(fixture.root, 'elsewhere') };
+    await open();
+    expect(terminal.starts().at(-1)!.configDir).toBeNull();
   });
 
   it('stays with the chat when the terminal cannot be opened', async () => {
