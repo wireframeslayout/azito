@@ -53128,7 +53128,7 @@
                   },
                   "endSeen": {
                     "type": "string",
-                    "maxLength": 100
+                    "maxLength": 1000
                   },
                   "conversation": {
                     "type": "string",

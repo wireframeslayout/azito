@@ -47,12 +47,26 @@ export function seenToken(harnessSessionId: string, configDir: string | null): s
   return createHash('sha256').update(conversationKey(harnessSessionId, configDir)).digest('hex').slice(0, 32);
 }
 
-/** What an agreement to end is about: it changes with the turn of ownership, the conversation, and what runs in the window. */
+/** A start time read twice may differ by this much for the same process. */
+const START_SLACK_MS = 1000;
+
+const aboutOf = (session: Session, window: TerminalWindow): string =>
+  createHash('sha256').update(JSON.stringify([session.generation, window.windowId, session.cliSessionId, session.cliConfigDir])).digest('hex').slice(0, 32);
+
+/** What an agreement to end is about: the turn of ownership, the conversation, and each `claude` that would be ended. */
 function runningToken(session: Session, window: TerminalWindow): string {
-  // By pid: a process's start time is read to the second and can differ between two looks at the same one.
-  const claudes = window.claudes.map(({ pid }) => pid).sort((a, b) => a - b);
-  const about = [session.generation, window.windowId, session.cliSessionId, session.cliConfigDir, claudes, [...window.others].sort()];
-  return createHash('sha256').update(JSON.stringify(about)).digest('hex').slice(0, 32);
+  return [aboutOf(session, window), ...window.claudes.map(({ pid, startMs }) => `${pid}-${startMs}`)].join('.');
+}
+
+/**
+ * Whether every `claude` there now is one of those agreed to (one that has ended since does no harm). What else runs in the
+ * window comes and goes, and is never ended: it is not part of this.
+ */
+function wasAgreed(token: string | null, session: Session, window: TerminalWindow): boolean {
+  const [about, ...shown] = (token ?? '').split('.');
+  const agreed = shown.map((one) => one.split('-').map(Number));
+  return about === aboutOf(session, window)
+    && window.claudes.every(({ pid, startMs }) => agreed.some(([p, start]) => p === pid && Math.abs(start - startMs) <= START_SLACK_MS));
 }
 
 const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -184,7 +198,7 @@ export class SessionHandoff {
     if (window.otherClaude) {
       throw new SessionError(409, 'terminal_occupied', 'Another claude runs in the CLI window: end it there first', details);
     }
-    const agreed = back.end && back.endSeen === details.running;
+    const agreed = back.end && wasAgreed(back.endSeen, session, window);
     if (!agreed && (window.claudes.length > 0 || window.others.length > 0)) {
       throw new SessionError(409, 'terminal_running', 'Something is still running in the CLI window: end it, or go back with `end` and this `running`', details);
     }

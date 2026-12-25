@@ -203,7 +203,7 @@ export const agentSessionRouteContract = {
       /** End the `claude` that has the conversation in the CLI window. */
       end: z.boolean().optional(),
       /** With `end`: the `running` of the `terminal_running` refusal that was agreed to; another one is asked about again. */
-      endSeen: z.string().max(100).optional(),
+      endSeen: z.string().max(1000).optional(),
       conversation: z.enum(['terminal', 'chat']).optional(),
       /** With `conversation`: the refusal's `seen`, given back as it was (null when it gave none). */
       seen: z.string().max(100).nullable().optional(),

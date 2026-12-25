@@ -15,6 +15,7 @@ import type { SessionError } from './Session';
 import { seenToken } from './SessionHandoff';
 import { RunnerLink } from './host/RunnerLink';
 import { SqliteSessionRepository } from './SqliteSessionRepository';
+import { SessionTerminal } from './terminal/SessionTerminal';
 import { FakeTerminal } from './testing/fakeTerminal';
 import {
   createFixture, destroyFixture, deliveries, isAlive, newConversation, runnerRecord, startHarness, until, type Fixture, type Harness,
@@ -274,6 +275,33 @@ describe('going back to the chat', () => {
     expect(terminal.live()).toHaveLength(1);
     await ask(again as string);
     expect(view().owner).toBe('chat');
+  });
+
+  it('takes an agreement for the same claude although other work in the window came and went', async () => {
+    await open();
+    const ask = (endSeen: string | null) => handoff().toChat(session, { end: true, endSeen, conversation: null, seen: shown() });
+    const first = await ask(null).catch((err: SessionError) => err.details.running as string) as string;
+    // Something short-lived is in another pane by the time the answer comes.
+    const find = SessionTerminal.prototype.find;
+    const look = vi.spyOn(SessionTerminal.prototype, 'find').mockImplementation(async function (this: SessionTerminal, ...args) {
+      const there = await find.apply(this, args);
+      return there && { ...there, others: [...there.others, 'make'] };
+    });
+    await ask(first);
+    look.mockRestore();
+    expect(view().owner).toBe('chat');
+    expect(terminal.live()).toEqual([]);
+    expect(terminal.windowNames()).toHaveLength(1);
+  });
+
+  it('does not take an agreement for another claude that got the same process ID', async () => {
+    await open();
+    const ask = (endSeen: string | null) => handoff().toChat(session, { end: true, endSeen, conversation: null, seen: shown() });
+    const first = await ask(null).catch((err: SessionError) => err.details.running as string) as string;
+    const older = first.replace(/-(\d+)$/, (_all, start) => `-${Number(start) - 60_000}`);
+    expect(older).not.toBe(first);
+    await expect(ask(older)).rejects.toMatchObject({ code: 'terminal_running' });
+    expect(terminal.live()).toHaveLength(1);
   });
 
   it('does not end another claude that took its place, even when asked to end', async () => {
