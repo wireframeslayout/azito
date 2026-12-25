@@ -6,6 +6,7 @@ import { Chip, LoadingState, EmptyState } from './ui';
 import type { ChipTone } from './ui';
 import { Icon } from './ui/Icon';
 import { useToast } from '../hooks/useToast';
+import { isImeKey } from '../lib/ime';
 
 interface Repository { id: number; url: string; name?: string; provider?: string; owner?: string; repoName?: string; }
 interface RemoteIssue { number: number; title: string; body: string | null; state: string; labels: { name: string; color: string }[]; user: { login: string; avatarUrl: string }; createdAt: string; htmlUrl: string; }
@@ -182,7 +183,7 @@ export default function IssueListPanel({
           {tabMode === 'issues' && (
             <div style={{ flex: 1, display: 'flex', gap: 6 }}>
               <input value={search} onChange={(e) => setSearch(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') handleSearchSubmit(); }}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !isImeKey(e.nativeEvent)) handleSearchSubmit(); }}
                 placeholder={t('issues.searchPlaceholder')}
                 style={{ flex: 1, padding: '6px 10px', background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', color: 'var(--text)', fontSize: 'var(--font-md)', outline: 'none', minWidth: 0 }} />
               <button onClick={handleSearchSubmit}

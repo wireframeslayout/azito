@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../ui/Icon';
 import { fileIconFor } from './fileIconFor';
+import { isImeKey } from '../../lib/ime';
 
 export function validateEntryName(name: string, siblingNames: string[]): string | null {
   if (!name.trim()) return 'explorer.nameEmpty';
@@ -61,7 +62,7 @@ export default function InlineNameInput({ initialValue, kind, siblingNames, onCo
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     // Enter and Escape belong to the input method while it is converting (Japanese names).
-    if (e.nativeEvent.isComposing) return;
+    if (isImeKey(e.nativeEvent)) return;
     if (e.key === 'Enter') {
       e.preventDefault();
       handleCommit();

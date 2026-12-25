@@ -8,6 +8,7 @@ import { Icon } from '../ui/Icon';
 import { WorktreePickerItem, getWorktreeName } from './WorktreePickerItem';
 import { useServerPath } from '../../hooks/useServerPath';
 import { findByPath } from '../../lib/serverPath';
+import { isImeKey } from '../../lib/ime';
 
 export interface WorktreeItem {
   path: string;
@@ -125,6 +126,7 @@ function RootSwitcherReady({ serverName, projectId, selectedPath, onSelect, onWo
   }, [onSelect]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
+    if (isImeKey(e.nativeEvent)) return;
     if (filtered.length === 0 && e.key !== 'Escape') return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from './ui';
+import { isImeKey } from '../lib/ime';
 
 export type BrowserDialogType = 'alert' | 'confirm' | 'prompt' | 'beforeunload' | 'auth';
 
@@ -69,6 +70,7 @@ export default function BrowserDialog({ dialog, onResponse, onAuthResponse }: Br
   useEffect(() => {
     if (!dialog) return;
     const handleKey = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
@@ -166,7 +168,7 @@ export default function BrowserDialog({ dialog, onResponse, onAuthResponse }: Br
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') {
+              if (e.key === 'Enter' && !isImeKey(e.nativeEvent)) {
                 e.preventDefault();
                 handleAccept();
               }
@@ -209,7 +211,7 @@ export default function BrowserDialog({ dialog, onResponse, onAuthResponse }: Br
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
+                  if (e.key === 'Enter' && !isImeKey(e.nativeEvent)) {
                     e.preventDefault();
                     handleAccept();
                   }
@@ -246,7 +248,7 @@ export default function BrowserDialog({ dialog, onResponse, onAuthResponse }: Br
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
+                  if (e.key === 'Enter' && !isImeKey(e.nativeEvent)) {
                     e.preventDefault();
                     handleAccept();
                   }

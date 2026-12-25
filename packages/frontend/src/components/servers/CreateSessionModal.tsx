@@ -8,6 +8,7 @@ import { FormInput, Button } from '../ui';
 import { useMuxKindAvailability } from '../../hooks/useMuxKindAvailability';
 import { muxKindSelectModel } from '../../lib/muxKindChoice';
 import type { HostProfile } from '../../lib/hostProfile';
+import { isImeKey } from '../../lib/ime';
 
 interface CreateSessionModalProps {
   server: { name: string; type: string; defaultMux: MuxDriverKind; hostProfile?: HostProfile | null };
@@ -60,7 +61,7 @@ export default function CreateSessionModal({ server, onClose, onCreate }: Create
           aria-describedby={error !== null ? `${nameId}-error` : undefined}
           value={name}
           onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') void submit(); }}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !isImeKey(e.nativeEvent)) void submit(); }}
           autoFocus
         />
       </FormField>
