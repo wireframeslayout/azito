@@ -119,3 +119,23 @@ describe('Fastify integration: log output never contains secrets', () => {
     expect(allLogs).not.toContain('AGENT_TOKEN_SECRET');
   });
 });
+
+describe('the DevTools signature in the path', () => {
+  const signature = '~eyJleHAiOjF9.c2ln';
+
+  it.each([
+    [`/devtools-fe/${signature}/@abc/devtools_app.html`, '/devtools-fe/[REDACTED]/@abc/devtools_app.html'],
+    [`/devtools-fe/${signature}/@abc/devtools_app.html?ws=host%2Fws%3Fticket%3Dt1`, '/devtools-fe/[REDACTED]/@abc/devtools_app.html?ws=[REDACTED]'],
+    [`/devtools-fe/%7E${signature.slice(1)}%2F@abc/x.js`, '/devtools-fe/[REDACTED]/@abc/x.js'],
+    [`/devtools-fe/%7e${signature.slice(1)}/@abc/x.js?v=1`, '/devtools-fe/[REDACTED]/@abc/x.js?v=1'],
+    [`/%64evtools-fe/${signature}/@abc/x.js`, '/devtools-fe/[REDACTED]/@abc/x.js'],
+    [`/devtools-fe/${signature}`, '/devtools-fe/[REDACTED]'],
+    [`/devtools-fe/${signature}/@abc/%zz`, '/devtools-fe/[REDACTED]/@abc/%zz'],
+  ])('redacts %s', (url, redacted) => {
+    expect(redactUrlSecrets(url)).toBe(redacted);
+  });
+
+  it('leaves a path without one as it is', () => {
+    expect(redactUrlSecrets('/devtools-fe/@abc/x.js')).toBe('/devtools-fe/@abc/x.js');
+  });
+});
