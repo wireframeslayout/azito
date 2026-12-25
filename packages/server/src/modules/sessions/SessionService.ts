@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import type { ResourceUnavailable } from '../servers/resources/ResourceGuard';
 import type { RunnerWork } from '../../shared/sessionRunner/protocol';
 import { launchSignature } from './claudeArgs';
+import type { ConversationTools } from './ConversationTools';
 import { SessionError, type Effort, type PermissionMode, type Session, type SessionTurn } from './Session';
 import type { SessionDelivery } from './SessionDelivery';
 import { assertNoProblem, type SessionRunners } from './SessionRunners';
@@ -45,6 +46,7 @@ export interface SessionServiceDeps {
   delivery: SessionDelivery;
   host: IRunnerHost;
   locations: StartLocationPolicy;
+  tools: ConversationTools;
   /** The harness's configuration folder on the hub's machine; null: its default. */
   configDir: string | null;
   taskBelongsTo(taskId: number, projectId: number): boolean;
@@ -192,6 +194,7 @@ export class SessionService {
       await this.deps.runners.assertNoOtherProcess(sessionId);
       this.deps.host.remove(sessionId);
       this.deps.sessions.archive(sessionId);
+      this.deps.tools.archived(sessionId);
       this.deps.changed(sessionId);
     });
   }

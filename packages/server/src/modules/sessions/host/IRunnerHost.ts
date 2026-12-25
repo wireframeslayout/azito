@@ -13,6 +13,8 @@ export interface LaunchRequest {
   args: string[];
   configDir: string | null;
   launchSignature: string;
+  /** The hub's tools: the content of `--mcp-config` (the host writes the file), and what it adds to the environment. */
+  mcp: { config: string; env: Record<string, string> };
 }
 
 /**
@@ -29,6 +31,8 @@ export interface IRunnerHost {
    * ended says nothing about this.
    */
   isRunning(sessionId: number): Promise<boolean>;
+  /** True while a runner holds the conversation (cheaper than `isRunning`: no processes are listed). */
+  holdsRunner(sessionId: number): boolean;
   /** Why `isRunning` is true; null when it is not. */
   whatRuns(sessionId: number): Promise<Running | null>;
   /** The user has checked what could not be looked into: the launches that cannot be accounted for are closed. */

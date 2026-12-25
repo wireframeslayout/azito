@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { AuditLogService } from '../shared/audit/AuditLogService';
 import type { Principal } from '../shared/auth/Principal';
-import { resolvePrincipal, type ClientTokenVerifier, type TaskTokenVerifier } from '../shared/auth/resolvePrincipal';
+import { resolvePrincipal, type ClientTokenVerifier, type SessionKeyVerifier, type TaskTokenVerifier } from '../shared/auth/resolvePrincipal';
 import { evaluateRouteAuth, UNMATCHED_ROUTE } from '../shared/auth/routeAuth';
 import { needsApiToken } from './apiAuthScope';
 import type { ClientConnections } from '../modules/clients/ClientConnections';
@@ -10,6 +10,7 @@ export interface AuthHookDeps {
   verifyUiToken: (authHeader: string | undefined) => boolean;
   taskTokenRepo: TaskTokenVerifier;
   clients: ClientTokenVerifier;
+  sessionKeys: SessionKeyVerifier;
   /** Where a client's requests in progress are kept, for revocation to cut. */
   connections: ClientConnections;
   isMediaToken: (token: string) => boolean;

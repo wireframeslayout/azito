@@ -107,6 +107,12 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     } as unknown as TranscriptSourceProvider,
     taskBelongsTo: () => false,
     notify: () => {},
+    tools: {
+      grant: () => ({ mcpConfig: '{"mcpServers":{}}', env: {}, allowedTools: [] }),
+      runnerEnded: () => {},
+      archived: () => {},
+      runnerAlive: () => {},
+    },
     warn: () => {},
   };
 }

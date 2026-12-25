@@ -32,7 +32,8 @@ if (!resume && fs.existsSync(transcript)) {
   process.stderr.write(`Error: Session ID ${sessionId} is already in use.\n`);
   process.exit(1);
 }
-log({ start: argv, env: Object.keys(process.env).sort(), cwd: process.cwd() });
+// The key is logged for the tests of the hub's tools, which call the hub with what claude was given.
+log({ start: argv, env: Object.keys(process.env).sort(), cwd: process.cwd(), key: process.env.AZITO_SESSION_TOKEN });
 
 let current = null; // the turn: { uuids: [], timer, requestId }
 const background = new Map(); // task id -> timer

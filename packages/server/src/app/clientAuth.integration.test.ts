@@ -65,6 +65,7 @@ describe.each([false, true])('registered clients (AZITO_SCOPED_AUTH=%s)', (scope
       verifyUiToken,
       taskTokenRepo: { verify: () => true },
       clients: clientService,
+      sessionKeys: { authenticate: () => null },
       connections,
       isMediaToken: () => false,
       isDevtoolsPath: () => false,

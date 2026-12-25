@@ -20,6 +20,7 @@ import { processInspector } from './host/processInspect';
 import { LocalRunnerHost, type LocalRunnerHostOptions, type RunnerTiming } from './host/LocalRunnerHost';
 import type { CgroupProbe } from './host/posixLaunch';
 import type { WindowsTaskEnv } from './host/windowsLaunch';
+import type { ConversationTools } from './ConversationTools';
 import { refuseRequest } from './refuseRequest';
 import { SessionDelivery } from './SessionDelivery';
 import { SessionEvents } from './SessionEvents';
@@ -58,6 +59,7 @@ export interface SessionsDeps {
   transcriptSourceProvider: TranscriptSourceProvider;
   taskBelongsTo(taskId: number, projectId: number): boolean;
   notify(sessionId: number): void;
+  tools: ConversationTools;
   warn(message: string): void;
 }
 
@@ -67,6 +69,8 @@ export interface Sessions {
   /** Picks up the conversations after a start of the hub, and keeps looking at the unfinished ones. */
   recover(): Promise<void>;
   stop(): void;
+  /** Whether a runner holds the conversation now (the key of a conversation works only then). */
+  holdsRunner(sessionId: number): boolean;
   /** What `azito rollback` asks of the conversations (the command builds its own from the same parts). */
   runningWork: ActiveWorkSource;
   stopRunners(): Promise<void>;
@@ -79,7 +83,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
   const locations = new StartLocationPolicy(deps);
   const events = new SessionEvents(deps.notify);
   const runners = new SessionRunners({
-    host, sessions, turns, locations, resourceGuard: deps.resourceGuard, answerRequest: refuseRequest, maxRunners: deps.maxRunners, warn: deps.warn, blocked: deps.blocked,
+    host, sessions, turns, locations, resourceGuard: deps.resourceGuard, answerRequest: refuseRequest, tools: deps.tools, maxRunners: deps.maxRunners, warn: deps.warn, blocked: deps.blocked,
     conversationExists: async (server, session) => {
       // Claude Code has not been run there yet: it has no conversations, and makes its folder when it starts.
       const files = deps.transportFactory.getTransport(server).files();
@@ -91,7 +95,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
   });
   const delivery = new SessionDelivery({ host, runners, sessions, turns, mutex: new KeyedMutex(), changed: (id) => events.changed(id), warn: deps.warn });
   const service = new SessionService({
-    sessions, turns, runners, delivery, host, locations, configDir: deps.configDir, taskBelongsTo: deps.taskBelongsTo, changed: (id) => events.changed(id),
+    sessions, turns, runners, delivery, host, locations, tools: deps.tools, configDir: deps.configDir, taskBelongsTo: deps.taskBelongsTo, changed: (id) => events.changed(id),
   });
   const reconcile = (id: number): Promise<void> => delivery.reconcile(id).catch((err: unknown) => {
     deps.warn(`[sessions] conversation ${id} could not be picked up: ${err instanceof Error ? err.message : String(err)}`);
@@ -120,6 +124,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
       timer = setInterval(() => {
         if (runners.isBlocked) return;
         for (const session of sessions.list({ archived: false })) {
+          if (runners.get(session.id)) deps.tools.runnerAlive(session.id);
           if (!runners.get(session.id) && turns.unfinished(session.id).length > 0) void reconcile(session.id);
         }
       }, deps.reconcileIntervalMs);
@@ -129,6 +134,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
       if (timer) clearInterval(timer);
       runners.close();
     },
+    holdsRunner: (id) => host.holdsRunner(id),
     runningWork: conversationWork(deps.db, host),
     stopRunners: () => stopRunners(host),
   };

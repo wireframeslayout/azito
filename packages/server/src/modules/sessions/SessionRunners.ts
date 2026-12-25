@@ -9,6 +9,7 @@ import type { IRunnerHost } from './host/IRunnerHost';
 import { RunnerUnreachableError, type RunnerLink, type RunnerLinkHandlers, type Welcome } from './host/RunnerLink';
 import { applyRunnerRecord } from './applyRunnerRecord';
 import { buildClaudeArgs, launchSignature } from './claudeArgs';
+import type { ConversationTools } from './ConversationTools';
 import { RunnerSlots } from './RunnerSlots';
 import type { RequestAnswerer } from './refuseRequest';
 import { SessionError, type Session } from './Session';
@@ -43,6 +44,7 @@ export interface SessionRunnersDeps {
   /** Whether the harness already has a file for this conversation on the server. Rejects when that cannot be told. */
   conversationExists(server: ServerConfig, session: Session): Promise<boolean>;
   answerRequest: RequestAnswerer;
+  tools: ConversationTools;
   blocked(): BlockedReason | null;
   maxRunners: number;
   warn(message: string): void;
@@ -240,16 +242,19 @@ export class SessionRunners {
     const instance = this.deps.sessions.nextRunnerInstance(session.id);
     // Asked again after everything that took time: the gate may have closed meanwhile.
     this.assertNotBlocked();
+    const grant = this.deps.tools.grant(current, instance);
     try {
       await this.deps.host.launch({
         ref: ref(current),
         instance,
         cwd: current.cwd,
-        args: buildClaudeArgs(current, resume),
+        args: buildClaudeArgs(current, resume, grant.allowedTools),
         configDir: current.configDir,
         launchSignature: launchSignature(current),
+        mcp: { config: grant.mcpConfig, env: grant.env },
       });
     } catch (err) {
+      this.deps.tools.runnerEnded(session.id, instance);
       if (err instanceof SessionError) throw err; // it says why in words for the user
       this.deps.warn(`[sessions] conversation ${session.id}: the runner could not be started: ${err instanceof Error ? err.message : String(err)}`);
       throw new SessionError(502, 'start_failed', 'Claude Code could not be started on this machine (see the hub log)');
@@ -319,7 +324,10 @@ export class SessionRunners {
   private receive(session: Session, runner: LiveRunner, record: OutputRecord): void {
     const { link } = runner;
     runner.lastUsedAt = Date.now();
-    if (record.source === 'runner' && record.data.type === 'claude_exit') runner.claudeExit = String(record.data.stderrTail ?? '');
+    if (record.source === 'runner' && record.data.type === 'claude_exit') {
+      runner.claudeExit = String(record.data.stderrTail ?? '');
+      this.deps.tools.runnerEnded(session.id, runner.instance);
+    }
     // The conversation may have been removed with its project while its runner lived on.
     if (!this.deps.sessions.find(session.id)) return link.shutdown();
     if (this.deps.sessions.find(session.id)!.problem !== null) return;
