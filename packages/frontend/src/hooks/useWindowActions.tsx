@@ -61,7 +61,7 @@ export function useWindowActions(
       message: t('windows.detachMessage'),
       onConfirm: async () => {
         setWindowActionLoading(true);
-        const failure = await failureOf(api(`/windows/${windowId}`, { method: 'DELETE' }));
+        const failure = await failureOf(callApiAt('DELETE /api/windows/:id', `/windows/${windowId}`));
         setWindowActionLoading(false);
         setConfirmDialog(null);
         if (failure) return showToast(t('windows.detachFailed', { error: failure }));
@@ -106,10 +106,8 @@ export function useWindowActions(
           // fallback cleanup when the tmux window is already gone.
           let identity: { sessionName: string; windowIndex: number; windowName: string } | null = null;
           // Use windowId kill route (5-A) which also removes the tmux window and DB rows.
-          const failure = await failureOf(api<{ ok: boolean; identity?: { sessionName: string; windowIndex: number; windowName: string } | null }>(
-            `/windows/${windowId}/kill`, { method: 'DELETE' },
-          ).then((res) => {
-            identity = res.identity ?? null;
+          const failure = await failureOf(callApiAt('DELETE /api/windows/:id/kill', `/windows/${windowId}/kill`).then((res) => {
+            identity = (res.identity as typeof identity) ?? null;
             return res;
           }));
           if (failure) {
@@ -146,7 +144,7 @@ export function useWindowActions(
   const handleRenameLabel = useCallback(async (w: { id: number; label?: string }) => {
     const newLabel = prompt(t('windows.renameLabelPrompt'), w.label || '');
     if (newLabel === null) return;
-    await applyRename(api(`/windows/${w.id}`, { method: 'PUT', body: JSON.stringify({ label: newLabel }) }));
+    await applyRename(callApiAt('PUT /api/windows/:id', `/windows/${w.id}`, { body: { label: newLabel } }));
   }, [applyRename, t]);
 
   const handleRenameWindow = useCallback(async (serverName: string, tmuxTarget: string, currentName: string, windowId?: number, ref?: string) => {
@@ -163,7 +161,7 @@ export function useWindowActions(
     if (!newTitle || newTitle === currentTitle) return;
     let request: Promise<unknown>;
     if (windowId != null && paneOrdinal != null) {
-      request = api(`/windows/${windowId}/panes/${paneOrdinal}/rename`, { method: 'PUT', body: JSON.stringify({ name: newTitle }) });
+      request = callApiAt('PUT /api/windows/:id/panes/:ordinal/rename', `/windows/${windowId}/panes/${paneOrdinal}/rename`, { body: { name: newTitle } });
     } else if (ref && paneOrdinal != null) {
       request = callApiAt('PUT /api/servers/:name/mux/windows/:ref/panes/:ordinal/rename', `/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(ref)}/panes/${paneOrdinal}/rename`, { body: { name: newTitle } });
     } else {
@@ -175,10 +173,7 @@ export function useWindowActions(
   const handleRespawnWindow = useCallback(async function perform(windowId: number, serverName?: string, force = false) {
     setRespawningWindowIds((prev) => new Set(prev).add(windowId));
     try {
-      const result = await api<{ ok: boolean; tmuxTarget: string; error?: string }>(`/windows/${windowId}/respawn`, {
-        method: 'POST',
-        body: JSON.stringify({ force }),
-      });
+      const result = await callApiAt('POST /api/windows/:id/respawn', `/windows/${windowId}/respawn`, { body: { force } });
       if (isInsufficientResources(result)) {
         setRespawnResourceWarning({
           resources: result.resources,
@@ -208,14 +203,14 @@ export function useWindowActions(
   }, [refreshWorkspace, refreshSessions, reconnectWindow, showToast]);
 
   const handleSleepWindow = useCallback(async (windowId: number) => {
-    const failure = await failureOf(api(`/windows/${windowId}/sleep`, { method: 'POST' }));
+    const failure = await failureOf(callApiAt('POST /api/windows/:id/sleep', `/windows/${windowId}/sleep`));
     if (failure) return showToast(t('windows.sleepFailed') + ': ' + failure);
     refreshWorkspace();
   }, [refreshWorkspace, showToast, t]);
 
   const handleCapturePanes = useCallback(async (windowId: number) => {
     try {
-      await api(`/windows/${windowId}/capture-panes`, { method: 'POST' });
+      await callApiAt('POST /api/windows/:id/capture-panes', `/windows/${windowId}/capture-panes`);
       refreshWorkspace();
     } catch { /* best-effort */ }
   }, [refreshWorkspace]);

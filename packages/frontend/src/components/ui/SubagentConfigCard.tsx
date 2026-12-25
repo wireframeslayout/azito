@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../../api/client';
+import { callApiAt } from '../../api/contractClient';
 import FormField from '../FormField';
 import { FormSelect } from './FormInput';
 import { ModelSelect } from './ModelSelect';
@@ -36,7 +36,7 @@ export default function SubagentConfigCard({ title, description, value, onChange
   const [agents, setAgents] = useState<AgentDefinition[]>([]);
 
   useEffect(() => {
-    api<AgentDefinition[]>('/agents?context=subagent').then(setAgents);
+    callApiAt('GET /api/agents', '/agents?context=subagent').then(setAgents);
   }, []);
 
   const isEnabled = value?.enabled === true;
