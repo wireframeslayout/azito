@@ -14,7 +14,7 @@ import type { SessionRequests } from './requests/SessionRequests';
 import { SessionError, type Session } from './Session';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import type { SqliteTurnRepository } from './SqliteTurnRepository';
-import type { StartLocationPolicy } from './StartLocationPolicy';
+import type { StartLocation, StartLocationPolicy } from './StartLocationPolicy';
 
 export const MAX_RUNNERS = 8;
 const CONNECT_TIMEOUT_MS = 30_000;
@@ -232,6 +232,16 @@ export class SessionRunners {
     throw new SessionError(409, code, `This conversation was not started a second time: ${running?.reason ?? 'its process did not answer'}`, details);
   }
 
+  /** The machine and folder of a conversation, as far as they are accepted now. */
+  async locate(session: Session): Promise<StartLocation> {
+    const location = await this.deps.locations.resolve(session.projectId, session.serverName, session.cwd);
+    if (!this.deps.sessions.isTrusted(session.projectId, location.server.name, location.root)) {
+      throw new SessionError(409, 'trust_required', 'The project folder has not been trusted yet', { path: location.root });
+    }
+    if (location.cwd !== session.cwd) throw new SessionError(409, 'folder_moved', 'The folder of this conversation now resolves to another place');
+    return location;
+  }
+
   /** What is checked before a runner is started. Asked before a message is accepted, so that a refusal is an answer. */
   async assertMayStart(session: Session): Promise<{ server: ServerConfig; skipped: ResourceUnavailable | null }> {
     assertChatHasIt(this.deps.sessions.find(session.id)!);
@@ -240,14 +250,10 @@ export class SessionRunners {
     return allowed;
   }
 
-  /** What any start of an agent for this conversation needs, by the chat or in a terminal. */
+  /** What any start of an agent for this conversation needs, by the chat or in a CLI window. */
   async assertMayRun(session: Session): Promise<{ server: ServerConfig; skipped: ResourceUnavailable | null }> {
     this.assertNotBlocked();
-    const location = await this.deps.locations.resolve(session.projectId, session.serverName, session.cwd);
-    if (!this.deps.sessions.isTrusted(session.projectId, location.server.name, location.root)) {
-      throw new SessionError(409, 'trust_required', 'The project folder has not been trusted yet', { path: location.root });
-    }
-    if (location.cwd !== session.cwd) throw new SessionError(409, 'folder_moved', 'The folder of this conversation now resolves to another place');
+    const location = await this.locate(session);
     const status = await this.deps.resourceGuard.check(location.server);
     if (!status.ok) throw new ResourceExhaustedError(location.server.name, status);
     return { server: location.server, skipped: status.skipped };

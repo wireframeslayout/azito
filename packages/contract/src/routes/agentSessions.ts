@@ -42,6 +42,9 @@ const sessionSchema = z.object({
   /** `waiting`: a question or permission request is for the user. `background`: only background tasks of the agent run. */
   activity: z.enum(['idle', 'running', 'waiting', 'background', 'needs_resolution']),
   background: z.array(z.object({ id: z.string(), description: z.string() })),
+  /** What the running agent process was started with; null when none is known to run. */
+  applied: z.object({ model: z.string().nullable(), effort: effort.nullable(), permissionMode }).nullable(),
+  lastTurn: z.enum(['accepted', 'running', 'completed', 'interrupted', 'broken', 'failed']).nullable(),
 });
 
 const turnSchema = z.object({
@@ -77,6 +80,13 @@ export const sessionRequestSchema = z.object({
   /** Why it expired: `cancelled`, `claude_exited`, `runner_lost`, `delivery_unknown`, `no_hub`, `not_waiting`. */
   reason: z.string().nullable(),
   canAllowForSession: z.boolean(),
+  /** What allowing for this conversation would apply; null when it cannot be said (then only offer `once`). */
+  sessionAllowance: z.array(z.union([
+    z.object({ type: z.literal('rule'), tool: z.string(), content: z.string().nullable() }),
+    z.object({ type: z.literal('directory'), path: z.string() }),
+    /** File edits, and the file commands the harness counts as edits. */
+    z.object({ type: z.literal('accept_edits') }),
+  ])).nullable(),
   createdAt: z.string(),
   answeredAt: z.string().nullable(),
 });
@@ -152,7 +162,8 @@ export const agentSessionRouteContract = {
     params,
     response: z.object({
       session: sessionSchema,
-      turns: z.array(turnSchema),
+      /** `text`: the message itself, while it is not answered yet. */
+      turns: z.array(turnSchema.extend({ text: z.string().nullable() })),
       requests: z.array(sessionRequestSchema),
       /** IDs the conversation had before: their text is read like the current one's. */
       conversations: z.array(z.object({ harnessSessionId: z.string(), endedAt: z.string() })),

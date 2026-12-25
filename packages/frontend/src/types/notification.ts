@@ -68,6 +68,8 @@ export interface AppNotification {
   target?: string;
   /** The window the notification is about, so a misao window opens by id instead of by a tmux-style target. */
   windowId?: number;
+  /** The chat the notification is about. */
+  sessionId?: number;
   read: boolean;
   createdAt: number;
 }
@@ -83,6 +85,8 @@ export interface FirewallDiagnosis {
 export type NotificationEvent =
   | { type: 'server:firewall'; payload: { serverName: string; diagnosis: FirewallDiagnosis } }
   | { type: 'sessions:updated'; payload: { serverName: string } }
+  | { type: 'agent-session:updated'; payload: { sessionId: number } }
+  | { type: 'agent-session:waiting'; payload: SessionWaitingPayload }
   | { type: 'task:status'; payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string } }
   | { type: 'phase:completed'; payload: { taskId: number; unitId: number; phase: string; summary: Record<string, unknown> | null } }
   | { type: 'window:created'; payload: { serverName: string; sessionName: string; windowName: string } }
@@ -94,6 +98,14 @@ export type NotificationEvent =
   | { type: 'supervisor:ready'; payload: { serverName: string; target: string; taskId?: number } }
   | { type: 'subagents:updated'; payload: { windowId: number; sessionId: string } }
   | { type: 'workspace:refresh'; payload: Record<string, never> };
+
+export interface SessionWaitingPayload {
+  sessionId: number;
+  projectId: number;
+  serverName: string;
+  title: string | null;
+  kind: 'question' | 'permission';
+}
 
 export interface BrowserOpenedPayload {
   serverName: string;

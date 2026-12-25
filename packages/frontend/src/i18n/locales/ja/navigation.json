@@ -21,8 +21,10 @@
     "showAll": {
       "window": "ウィンドウをすべて表示（{{count}}）",
       "task": "タスクをすべて表示（{{count}}）",
-      "project": "プロジェクトをすべて表示（{{count}}）"
+      "project": "プロジェクトをすべて表示（{{count}}）",
+      "chat": "チャットをすべて表示（{{count}}）"
     },
-    "moreHidden": "ほか {{count}} 件。語を足すと絞れます"
+    "moreHidden": "ほか {{count}} 件。語を足すと絞れます",
+    "chat": "チャット"
   }
 }

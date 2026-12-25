@@ -633,6 +633,7 @@ function normalizeEntry(
     timestamp,
     blocks,
     ...(model !== undefined ? { model } : {}),
+    ...(entryType === 'assistant' && typeof message.id === 'string' ? { messageId: message.id } : {}),
   };
 }
 
