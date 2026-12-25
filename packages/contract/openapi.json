@@ -32622,6 +32622,9 @@
                               "systemKind": {
                                 "type": "string",
                                 "const": "task_notification"
+                              },
+                              "messageId": {
+                                "type": "string"
                               }
                             },
                             "required": [
@@ -33018,6 +33021,9 @@
                               "systemKind": {
                                 "type": "string",
                                 "const": "task_notification"
+                              },
+                              "messageId": {
+                                "type": "string"
                               }
                             },
                             "required": [
@@ -33680,6 +33686,9 @@
                               "systemKind": {
                                 "type": "string",
                                 "const": "task_notification"
+                              },
+                              "messageId": {
+                                "type": "string"
                               }
                             },
                             "required": [
@@ -34076,6 +34085,9 @@
                               "systemKind": {
                                 "type": "string",
                                 "const": "task_notification"
+                              },
+                              "messageId": {
+                                "type": "string"
                               }
                             },
                             "required": [
@@ -35064,6 +35076,9 @@
                               "systemKind": {
                                 "type": "string",
                                 "const": "task_notification"
+                              },
+                              "messageId": {
+                                "type": "string"
                               }
                             },
                             "required": [
@@ -35323,6 +35338,9 @@
                               "systemKind": {
                                 "type": "string",
                                 "const": "task_notification"
+                              },
+                              "messageId": {
+                                "type": "string"
                               }
                             },
                             "required": [

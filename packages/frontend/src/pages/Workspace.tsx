@@ -726,6 +726,13 @@ function WorkspaceInner() {
       navigate(location.pathname, { replace: true });
       return;
     }
+    // A chat waiting for the person (a push notification). One that is gone says so in its tab.
+    const chatParam = Number(params.get('chat'));
+    if (Number.isInteger(chatParam) && chatParam > 0 && currentProjectId) {
+      openChat(currentProjectId, chatParam, null);
+      navigate(location.pathname, { replace: true });
+      return;
+    }
     const windowIdParam = params.get('windowId');
     const serverName = params.get('server');
     if (windowIdParam && serverName) {
