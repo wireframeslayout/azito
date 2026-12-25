@@ -30,7 +30,7 @@ function buildApp(scopedAuthEnabled: boolean, db: SqliteDatabase): {
   const browserGroupRepo = new SqliteBrowserGroupRepository(db);
   const verifyUiToken = createTokenVerifier(UI_TOKEN);
   const auditRecord = vi.fn();
-  const auditLogService = new AuditLogService({ record: auditRecord, listRecent: vi.fn(() => []) });
+  const auditLogService = new AuditLogService({ record: auditRecord, updateDetail: vi.fn(), listRecent: vi.fn(() => []) });
 
   const mockPage = { targetId: 'target-abc', dispatchInput: vi.fn(async () => {}) };
   const mockSession = { getOrCreatePage: vi.fn(async () => mockPage), setGroupHold: vi.fn() };

@@ -23,6 +23,8 @@ import { HealthProvider } from '../hooks/useHealth';
 import { UpdateOverlay } from './system/UpdateOverlay';
 import { UpgradeBanner } from './system/UpgradeBanner';
 import { LoadingState } from './ui';
+import ReadOnlyBanner from './ReadOnlyBanner';
+import PairingOffer from './PairingOffer';
 import { MOBILE_SHELL_SLOT_ID, MOBILE_STATUS_SLOT_ID } from '../hooks/useMobileShellPortalNode';
 
 const Workspace = lazy(() => import('../pages/Workspace'));
@@ -54,6 +56,8 @@ export default function Layout() {
       <SystemUpdateProvider>
       <HealthProvider>
       <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+        <ReadOnlyBanner />
+        <PairingOffer />
         <UpgradeBanner />
         <div style={{ flex: 1, overflow: 'hidden', display: 'flex', background: 'var(--bg-card)' }}>
           <div className="project-sidebar-desktop" style={{ height: '100%' }}>

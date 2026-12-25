@@ -72,6 +72,10 @@ import { createTokenVerifier } from '../modules/servers/auth/tokenAuth';
 import { registerAuthHook } from './authHook';
 import { admitWebSocket } from './wsAuth';
 import clientRoutes from '../modules/clients/routes';
+import pairingRoutes from '../modules/clients/pairingRoutes';
+import wsTicketRoute from './wsTicketRoute';
+import { isOperatorEquivalent } from '../shared/auth/Principal';
+import { DEVTOOLS_TICKET_TTL_MS } from '../shared/auth/WsTicketStore';
 import { ISOLATION_MASKED_ENV } from '../shared/auth/isolationMaskedEnv';
 import { resolveUnitId } from '../modules/tasks/execution/TaskExecutionEnv';
 import { destroyPrimaryTaskWindow, destroyPrimaryTaskWindowsForSessionKill } from '../modules/tasks/execution/TaskWindowDestruction';
@@ -123,7 +127,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     sidekickSyncService, unitTypeLoader, chatCommandLoader, agentSignalService, supervisorRegistry, agentTurnRepo, turnSignalHub,
     browserSessionManager, browserGroupRepo, deployModeDetector, systemUpdateService, channelResolver, confirmationGate, auditLogService,
     originationService, scopedAuthEnabled, taskPaneEnvironmentService,
-    clientService, clientConnections,
+    clientService, clientConnections, pairingService, wsTickets,
   } = wiring;
 
   // ─── Webhook token ───
@@ -584,6 +588,8 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(operationsRoutes, { executeTaskUseCase, agentActivityMonitor, supervisorRegistry, windowRepo, paneHandleResolver });
   await app.register(auditLogRoutes, { auditLogService });
   await app.register(clientRoutes, { clientService });
+  await app.register(pairingRoutes, { pairingService });
+  await app.register(wsTicketRoute, { tickets: wsTickets });
   await app.register(tasksRoutes, {
     muxDriverRegistry,
     taskRepo, auditLogService, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService: windowRespawnService, taskRestoreService, unitTypeLoader, sidekickLoader: sidekickPackageLoader, projectSecretRepo, originationService, taskTokenRepo, scopedAuthEnabled, taskTempFiles: wiring.taskTempFiles,
@@ -725,7 +731,12 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
       notificationBus.emit({ type: 'browser:opened', payload });
     },
   });
-  await app.register(devtoolsRoutes, { serverRepo, browserSessionManager });
+  await app.register(devtoolsRoutes, {
+    serverRepo,
+    browserSessionManager,
+    // A task token in compat mode reaches the route; only a caller that could open the socket itself gets a ticket for it.
+    issueWsTicket: (principal) => (principal && isOperatorEquivalent(principal) ? wsTickets.issue(principal, 'devtools', DEVTOOLS_TICKET_TTL_MS) : null),
+  });
 
   // ─── WebSocket ───
 
@@ -737,7 +748,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
         return;
       }
       const wsUrl = new URL(request.url, 'http://localhost');
-      if (!admitWebSocket(socket, wsUrl, { verifyUiToken, clients: clientService, connections: clientConnections })) return;
+      if (!admitWebSocket(socket, wsUrl, { verifyUiToken, clients: clientService, connections: clientConnections, tickets: wsTickets })) return;
 
       const serverName = wsUrl.searchParams.get('server');
       const target = wsUrl.searchParams.get('target');
