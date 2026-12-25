@@ -22,14 +22,16 @@ export class SqlitePushSubscriptionRepository {
   private listStmt;
   private createStmt;
   private deleteStmt;
+  private deleteByClientStmt;
   private findByEndpointStmt;
 
   constructor(private db: SqliteDatabase) {
     this.listStmt = db.prepare('SELECT * FROM push_subscriptions ORDER BY created_at');
     this.createStmt = db.prepare(
-      'INSERT OR REPLACE INTO push_subscriptions (endpoint, keys_p256dh, keys_auth, lang) VALUES (?, ?, ?, ?)',
+      'INSERT OR REPLACE INTO push_subscriptions (endpoint, keys_p256dh, keys_auth, lang, client_id) VALUES (?, ?, ?, ?, ?)',
     );
     this.deleteStmt = db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?');
+    this.deleteByClientStmt = db.prepare('DELETE FROM push_subscriptions WHERE client_id = ?');
     this.findByEndpointStmt = db.prepare('SELECT * FROM push_subscriptions WHERE endpoint = ?');
   }
 
@@ -46,8 +48,13 @@ export class SqlitePushSubscriptionRepository {
   // impossible. Rows that 404/410 are pruned by PushNotificationService on send;
   // rows that persistently 400/403 (e.g. VAPID mismatch) are NOT auto-pruned —
   // they remain harmless until the client re-subscribes with a fresh endpoint.
-  create(endpoint: string, p256dh: string, auth: string, lang = 'en'): void {
-    this.createStmt.run(endpoint, p256dh, auth, lang);
+  /** `clientId`: the device that registered it, so that revoking the device ends its notifications; null for the UI token. */
+  create(endpoint: string, p256dh: string, auth: string, lang: string, clientId: number | null): void {
+    this.createStmt.run(endpoint, p256dh, auth, lang, clientId);
+  }
+
+  deleteByClient(clientId: number): void {
+    this.deleteByClientStmt.run(clientId);
   }
 
   deleteByEndpoint(endpoint: string): void {

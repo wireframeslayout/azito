@@ -21,11 +21,17 @@ function newSecret(): { secret: string; hash: string } {
   return { secret, hash: hashSecret(secret).toString('hex') };
 }
 
+/** What was registered for a device and must not outlive its credential (push subscriptions). */
+export interface ClientRegistrations {
+  deleteByClient(clientId: number): void;
+}
+
 export class ClientService {
   constructor(
     private repo: SqliteClientRepository,
     private connections: ClientConnections,
     private auditLogService: AuditLogService,
+    private registrations: ClientRegistrations,
   ) {}
 
   register(fields: NewClient, actor: Principal): IssuedClient {
@@ -51,7 +57,7 @@ export class ClientService {
 
   revoke(id: number, actor: Principal): Client {
     this.repo.revoke(id, 'client_revoked');
-    this.connections.closeAll(id);
+    this.dropAccess(id);
     this.audit(actor, 'client.revoked', { clientId: id });
     return this.mustFind(id);
   }
@@ -60,9 +66,14 @@ export class ClientService {
   reissueToken(id: number, actor: Principal): IssuedClient {
     const { secret, hash } = newSecret();
     this.repo.replaceToken(id, hash, 'reissued');
-    this.connections.closeAll(id);
+    this.dropAccess(id);
     this.audit(actor, 'client.token_reissued', { clientId: id });
     return { client: this.mustFind(id), token: clientTokenFormat.format(id, secret) };
+  }
+
+  private dropAccess(id: number): void {
+    this.connections.closeAll(id);
+    this.registrations.deleteByClient(id);
   }
 
   authenticate(id: number, secret: string): Principal | null {

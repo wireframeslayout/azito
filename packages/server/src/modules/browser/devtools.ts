@@ -4,12 +4,15 @@ import WsClient from 'ws';
 import type { SqliteServerRepository } from '../servers/SqliteServerRepository';
 import type { ServerConfig } from '../servers/Server';
 import type { BrowserSessionManager } from './BrowserSessionManager';
+import type { Principal } from '../../shared/auth/Principal';
 import { createBufferedMessageRelay, messageByteSize } from '../../shared/utils/BufferedMessageRelay';
 import { registerRoute } from '../../shared/http/registerRoute';
 
 export interface DevtoolsRouteOptions {
   serverRepo: SqliteServerRepository;
   browserSessionManager: BrowserSessionManager;
+  /** A one-time credential for the DevTools socket this URL names, or null when the caller may not open one. */
+  issueWsTicket: (principal: Principal | undefined) => string | null;
 }
 
 async function fetchAgentPageTarget(srv: ServerConfig, groupId: string, tabId: string): Promise<string | null> {
@@ -57,7 +60,7 @@ async function getDevtoolsRev(srv: ServerConfig | null): Promise<string> {
 }
 
 const devtoolsRoutes: FastifyPluginCallback<DevtoolsRouteOptions> = (fastify, opts, done) => {
-  const { serverRepo, browserSessionManager } = opts;
+  const { serverRepo, browserSessionManager, issueWsTicket } = opts;
 
   registerRoute(fastify, 'GET /api/browser/devtools', async (request, reply) => {
     const serverName = request.query.server;
@@ -124,9 +127,11 @@ const devtoolsRoutes: FastifyPluginCallback<DevtoolsRouteOptions> = (fastify, op
       const host = fwdHost || request.headers.host || 'localhost:3001';
       const fwdProto = (request.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim();
       const proto = fwdProto === 'https' ? 'wss' : 'ws';
-      const wsPath = `${host}/ws?mode=devtools&server=${encodeURIComponent(serverName)}&target=${targetId}`;
-
       const rev = await getDevtoolsRev(srv ?? null);
+      // Issued last, so that a failure above does not leave an unused ticket behind.
+      const ticket = issueWsTicket(request.principal);
+      if (!ticket) return reply.status(403).send({ error: 'operator_required', operation: 'ws.ticket' });
+      const wsPath = `${host}/ws?mode=devtools&server=${encodeURIComponent(serverName)}&target=${targetId}&ticket=${ticket}`;
 
       const inspectorUrl = `/devtools-fe/@${rev}/devtools_app.html?${proto}=${encodeURIComponent(wsPath)}`;
       return reply.send({ inspectorUrl });

@@ -30,6 +30,7 @@ import { loadHubDataEnv } from './cli/loadHubEnv';
 import { rollbackCommand } from './cli/rollbackCommand';
 import { initEnvCommand } from './cli/initEnvCommand';
 import { clientCommand } from './cli/clientCommand';
+import { pairCommand } from './cli/pairCommand';
 import { hostRunsTmux } from './modules/servers/muxKinds';
 import { runUpdate } from './modules/system/updateScript';
 import { serializeRequestForLog } from './shared/redactUrlSecrets';
@@ -65,6 +66,11 @@ async function main(): Promise<void> {
 
   if (process.argv[2] === 'client') {
     await clientCommand(process.argv.slice(3), secretFileGuard);
+    return;
+  }
+
+  if (process.argv[2] === 'pair') {
+    await pairCommand(process.argv.slice(3), secretFileGuard);
     return;
   }
 

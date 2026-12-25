@@ -1,9 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import { AuditLogService } from './AuditLogService';
-import type { AuditLogRow, IAuditLogRepository } from './AuditLogRepository';
+import Database from 'better-sqlite3';
+import { SqliteAuditLogRepository, type AuditLogRow, type IAuditLogRepository } from './AuditLogRepository';
 
-function makeRepo(): IAuditLogRepository & { record: ReturnType<typeof vi.fn<(entry: unknown) => void>>; listRecent: ReturnType<typeof vi.fn<(limit: number) => AuditLogRow[]>> } {
-  return { record: vi.fn<(entry: unknown) => void>(), listRecent: vi.fn<(limit: number) => AuditLogRow[]>(() => []) };
+function makeRepo(): IAuditLogRepository & { record: ReturnType<typeof vi.fn<(entry: unknown) => number>>; listRecent: ReturnType<typeof vi.fn<(limit: number) => AuditLogRow[]>> } {
+  return { record: vi.fn<(entry: unknown) => number>(() => 1), updateDetail: vi.fn(), listRecent: vi.fn<(limit: number) => AuditLogRow[]>(() => []) };
 }
 
 describe('AuditLogService.list (Issue #28 Phase D-4)', () => {
@@ -103,7 +104,7 @@ describe('AuditLogService dedup marks AFTER a successful write (Issue #28 review
 });
 
 describe('AuditLogService bounded dedup cache (Issue #28 review finding 5)', () => {
-  it('does not grow lastLoggedAt without bound as distinct keys accumulate — expired entries are swept', () => {
+  it('does not grow the dedup cache without bound as distinct keys accumulate — expired entries are swept', () => {
     const repo = makeRepo();
     let now = 1_000;
     const svc = new AuditLogService(repo, () => now);
@@ -129,5 +130,59 @@ describe('AuditLogService bounded dedup cache (Issue #28 review finding 5)', () 
     // its entry didn't linger forever.
     svc.record({ actorClass: 'task', actorId: 0, event: 'task_token.issued', detail: { taskId: 0 } });
     expect(repo.record).toHaveBeenCalledTimes(502);
+  });
+});
+
+describe('AuditLogService: what a repeated refusal leaves behind', () => {
+  const read = { actorClass: 'client' as const, actorId: 3, event: 'route_auth.denied', detail: { method: 'GET', url: '/api/browser/status' } };
+
+  function stored() {
+    const rows: { entry: { detail?: Record<string, unknown> } }[] = [];
+    const repo = {
+      record: vi.fn((entry) => rows.push({ entry })),
+      updateDetail: vi.fn((id: number, detail: Record<string, unknown>) => { rows[id - 1].entry = { ...rows[id - 1].entry, detail }; }),
+      listRecent: vi.fn(),
+    };
+    return { rows, repo };
+  }
+
+  it('keeps one row for a device reading again and again, with how often and until when', () => {
+    const { rows, repo } = stored();
+    let now = Date.parse('2026-01-01T00:00:00Z');
+    const svc = new AuditLogService(repo, () => now);
+    for (let i = 0; i < 120; i++) {
+      svc.record(read);
+      now += 29_000;
+    }
+    expect(rows).toHaveLength(1);
+    expect(rows[0].entry.detail).toEqual({ ...read.detail, count: 120, lastAt: '2026-01-01T00:57:31.000Z' });
+    now += 60 * 60_000;
+    svc.record(read);
+    expect(rows).toHaveLength(2);
+  });
+
+  it('records refused changes as before', () => {
+    const { rows, repo } = stored();
+    let now = 1_000;
+    const svc = new AuditLogService(repo, () => now);
+    const write = { ...read, detail: { method: 'POST', url: '/api/projects' } };
+    svc.record(write);
+    now += 30_000;
+    svc.record(write);
+    expect(rows).toHaveLength(2);
+    expect(repo.updateDetail).not.toHaveBeenCalled();
+  });
+});
+
+describe('AuditLogService over the real table', () => {
+  it('writes the count into the row of the first refusal', () => {
+    const db = new Database(':memory:');
+    db.exec('CREATE TABLE audit_log (id INTEGER PRIMARY KEY, ts TEXT, actor_class TEXT, actor_id INTEGER, event TEXT, detail TEXT)');
+    const svc = new AuditLogService(new SqliteAuditLogRepository(db));
+    const read = { actorClass: 'client' as const, actorId: 3, event: 'route_auth.denied', detail: { method: 'GET' } };
+    svc.record(read);
+    svc.record(read);
+    expect(svc.list(10)).toEqual([expect.objectContaining({ detail: expect.objectContaining({ count: 2 }) })]);
+    db.close();
   });
 });
