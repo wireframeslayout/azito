@@ -2,6 +2,7 @@ import { useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatWindowId, type MuxDriverKind, type MuxRef } from '@azito/shared';
 import { api } from '../api/client';
+import { callApiAt } from '../api/contractClient';
 import { failureOf } from '../lib/failureReason';
 import type { ContextMenuItem } from '../components/ContextMenu';
 import type { PersistedTab } from './useTabPersistence';
@@ -164,9 +165,9 @@ export function useWindowActions(
     if (windowId != null && paneOrdinal != null) {
       request = api(`/windows/${windowId}/panes/${paneOrdinal}/rename`, { method: 'PUT', body: JSON.stringify({ name: newTitle }) });
     } else if (ref && paneOrdinal != null) {
-      request = api(`/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(ref)}/panes/${paneOrdinal}/rename`, { method: 'PUT', body: JSON.stringify({ name: newTitle }) });
+      request = callApiAt('PUT /api/servers/:name/mux/windows/:ref/panes/:ordinal/rename', `/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(ref)}/panes/${paneOrdinal}/rename`, { body: { name: newTitle } });
     } else {
-      request = api(`/servers/${serverName}/panes/${encodeURIComponent(paneTarget)}/rename`, { method: 'PUT', body: JSON.stringify({ title: newTitle }) });
+      request = callApiAt('PUT /api/servers/:name/panes/:target/rename', `/servers/${serverName}/panes/${encodeURIComponent(paneTarget)}/rename`, { body: { title: newTitle } });
     }
     await applyRename(request);
   }, [applyRename, t]);

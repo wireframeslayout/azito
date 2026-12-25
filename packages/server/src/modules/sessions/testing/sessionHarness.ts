@@ -43,7 +43,7 @@ export function createFixture(): Fixture {
     fakeStore: path.join(root, 'store'),
     fakeClaude: path.join(root, 'claude.js'),
   };
-  for (const dir of [fixture.project, fixture.dataDir, fixture.fakeStore]) fs.mkdirSync(dir);
+  for (const dir of [fixture.project, fixture.dataDir, fixture.fakeStore, path.join(root, '.claude')]) fs.mkdirSync(dir);
   fs.writeFileSync(fixture.fakeClaude, [
     `process.env.FAKE_CLAUDE_LOG = ${JSON.stringify(fixture.fakeLog)};`,
     `process.env.FAKE_CLAUDE_STORE = ${JSON.stringify(fixture.fakeStore)};`,
@@ -83,7 +83,8 @@ export function runnerCommandOf(crashable: boolean): string[] {
 }
 
 export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabase>, options: HarnessOptions = {}): SessionsDeps {
-  const hostEnv = resolveCurrentHostEnv();
+  // A home of its own, where Claude Code has been run before: nothing here depends on this machine's ~/.claude.
+  const hostEnv = { ...resolveCurrentHostEnv(), homeDir: fixture.root };
   const serverRepo = new SqliteServerRepository(db, null);
   return {
     db,

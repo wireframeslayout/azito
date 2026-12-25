@@ -1,4 +1,4 @@
-import { api } from '../api/client';
+import { callApi } from '../api/contractClient';
 
 /**
  * Best-effort teardown of a shared-browser instance's Chromium tabs on the server side.
@@ -12,10 +12,7 @@ import { api } from '../api/client';
  * it without blocking the close itself.
  */
 export function closeBrowserGroup(serverName: string, pageId: string): Promise<void> {
-  return api('/browser/close-group', {
-    method: 'POST',
-    body: JSON.stringify({ server: serverName, group: pageId }),
-  }).then(
+  return callApi('POST /api/browser/close-group', { body: { server: serverName, group: pageId } }).then(
     () => undefined,
     () => undefined,
   );

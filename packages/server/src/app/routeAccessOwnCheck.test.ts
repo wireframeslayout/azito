@@ -8,6 +8,12 @@ import { stubWiring } from '../test/stubWiring';
 import { DevtoolsToken } from '../modules/browser/devtoolsToken';
 import { signUrlToken } from '../shared/auth/signedUrl';
 import { AgentSignalService } from '../modules/tasks/turns/AgentSignalService';
+import { PairingService } from '../modules/clients/PairingService';
+import { PairingAttemptLimiter } from '../modules/clients/PairingAttemptLimiter';
+import { SqlitePairingCodeRepository } from '../modules/clients/SqlitePairingCodeRepository';
+import { buildTurnToken } from '../modules/tasks/turns/AgentTurn';
+import { openDatabase, type SqliteDatabase } from '../shared/db/Database';
+import { OPERATOR_PRINCIPAL } from '../shared/auth/Principal';
 import { formatTaskToken } from '../shared/auth/taskTokenFormat';
 
 // The services are stubs, so the answers are not the contract's: only whether the caller was let in matters here.
@@ -21,17 +27,28 @@ vi.mock('../shared/releaseInfo', async (importOriginal) => ({
 const KEY = Buffer.alloc(32);
 const WEBHOOK = `Bearer ${'b'.repeat(64)}`;
 const WRONG = `Bearer ${'c'.repeat(64)}`;
+const TURN = { id: 1, taskId: 2, unitId: null, nonce: '0'.repeat(32), status: 'running' };
+/** The last character of a credential changed to another one of the same alphabet. */
+const almost = (value: string) => value.slice(0, -1) + (value.endsWith('2') ? '3' : '2');
+
+let db: SqliteDatabase;
+let pairingService: PairingService;
 type Kind = Extract<RouteAccess, { who: 'own-check' }>['check'];
 
 let app: FastifyInstance;
 beforeAll(async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('file')));
   app = Fastify({ exposeHeadRoutes: false });
-  // A turn that does not exist: whatever nonce is offered is refused.
-  const agentSignalService = new AgentSignalService({ findById: () => undefined } as never, {} as never, {} as never, { record: () => {} } as never);
+  // One running turn, and the real checks of its nonce and of a pairing code.
+  const turns = { findById: (id: number) => (id === TURN.id ? TURN : undefined), appendEvent: () => {} };
+  const audit = { record: () => {} } as never;
+  const agentSignalService = new AgentSignalService(turns as never, { emitSignal: () => {} } as never, {} as never, audit);
+  db = openDatabase(':memory:');
+  const clients = { register: () => ({ client: {}, token: 'issued' }) } as never;
+  pairingService = new PairingService(new SqlitePairingCodeRepository(db), clients, new PairingAttemptLimiter(), audit);
   await buildServer(app, stubWiring({
     agentSignalService,
-    pairingService: { claim: () => ({ ok: false, reason: 'invalid_code' }) },
+    pairingService,
     wsTickets: { redeem: () => null, issue: () => 'ticket' },
     clientService: { authenticate: () => null },
     taskTokenRepo: { verify: () => true },
@@ -42,6 +59,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await app.close();
+  db.close();
   vi.unstubAllGlobals();
 });
 
@@ -78,12 +96,15 @@ const PROBES: Record<Kind, (method: 'GET' | 'POST', url: string) => Promise<void
     expect(await status({ method, url, headers: { authorization: WRONG } })).toBe(401);
     expect(await status({ method, url, headers: { authorization: WEBHOOK } })).not.toBe(401);
   },
-  // The webhook token alone proves nothing here.
+  // The webhook token alone proves nothing here; each part of the turn token is checked.
   'turn-nonce': async (method, url) => {
-    const payload = { turnToken: `1.1.${'0'.repeat(32)}`, type: 'progress' };
-    for (const headers of [{}, { authorization: WEBHOOK }]) {
-      expect([400, 403, 404]).toContain(await status({ method, url, headers, payload }));
-    }
+    const signal = (turnToken: string, headers = {}) => status({ method, url, headers, payload: { turnToken, type: 'progress' } });
+    const token = buildTurnToken(TURN);
+    expect(await signal(token)).toBe(200);
+    expect(await signal(almost(token))).toBe(403);
+    expect(await signal(buildTurnToken({ ...TURN, taskId: TURN.taskId + 1 }))).toBe(403);
+    expect(await signal(buildTurnToken({ ...TURN, id: TURN.id + 1 }))).toBe(404);
+    expect(await signal(almost(token), { authorization: WEBHOOK })).toBe(403);
   },
   'signed-url': async (method, url) => {
     const rest = url.startsWith('/api/media')
@@ -99,9 +120,13 @@ const PROBES: Record<Kind, (method: 'GET' | 'POST', url: string) => Promise<void
     expect(await socketCode(`${url}?mode=events&token=${'a'.repeat(64)}`)).toBe('open');
   },
   'pairing-code': async (method, url) => {
-    const res = await app.inject({ method, url, payload: { code: 'AAAA-AAAA', kind: 'cli', name: 'x' } });
-    // Reached without a token, and refused for the code.
-    expect([res.statusCode, res.json()]).toEqual([400, { error: 'invalid_code' }]);
+    const { code } = pairingService.issue('read', OPERATOR_PRINCIPAL);
+    const claim = (value: string) => app.inject({ method, url, payload: { code: value, kind: 'cli', name: 'x' } });
+    const refused = await claim(almost(code));
+    expect([refused.statusCode, refused.json()]).toEqual([400, { error: 'invalid_code' }]);
+    expect((await claim(code)).statusCode).toBe(200);
+    // Spent: the same code gives no second token.
+    expect((await claim(code)).statusCode).toBe(400);
   },
 };
 

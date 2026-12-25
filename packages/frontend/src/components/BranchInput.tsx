@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { api } from '../api/client';
 import { baseInputStyle } from './ui';
 import { isGitNotFoundAnswer } from '../lib/hostFeature';
 import { isImeKey } from '../lib/ime';
+import { callApiAt } from '../api/contractClient';
 
 interface BranchInputProps {
   value: string;
@@ -36,9 +36,9 @@ export default function BranchInput({ value, onChange, serverName, projectId, wo
       return;
     }
     try {
-      let url = `/servers/${encodeURIComponent(serverName)}/branches?q=${encodeURIComponent(q)}&project_id=${projectId}`;
-      if (workingDirectory) url += `&working_directory=${encodeURIComponent(workingDirectory)}`;
-      const result = await api<{ branches: string[] } | { error: string; code: 'git_not_found' }>(url);
+      const search = `/servers/${encodeURIComponent(serverName)}/branches?q=${encodeURIComponent(q)}&project_id=${projectId}` as const;
+      const url = workingDirectory ? `${search}&working_directory=${encodeURIComponent(workingDirectory)}` as const : search;
+      const result = await (callApiAt('GET /api/servers/:name/branches', url) as Promise<{ branches: string[] } | { error: string; code: 'git_not_found' }>);
       if (isGitNotFoundAnswer(result)) {
         setGitNotFoundReason(result.error);
         setSuggestions([]);

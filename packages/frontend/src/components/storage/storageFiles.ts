@@ -1,5 +1,6 @@
 import { fetchBlob } from '../../api/client';
 import type { FileEntry } from '../files/backend/FilesBackend';
+import { contractPathAt } from '../../api/contractClient';
 
 const IMAGE_NAME = /\.(jpe?g|png|gif|webp|svg|bmp|ico)$/i;
 
@@ -7,12 +8,12 @@ export function isImageName(name: string): boolean {
   return IMAGE_NAME.test(name);
 }
 
-export function storageRawPath(projectId: number, path: string): string {
+export function storageRawPath(projectId: number, path: string): `/projects/${number}/storage/${string}/raw` {
   return `/projects/${projectId}/storage/${encodeURIComponent(path)}/raw`;
 }
 
 export async function saveEntryToDisk(projectId: number, entry: FileEntry): Promise<void> {
-  const url = URL.createObjectURL(await fetchBlob(storageRawPath(projectId, entry.path)));
+  const url = URL.createObjectURL(await fetchBlob(contractPathAt('GET /api/projects/:id/storage/:filename/raw', storageRawPath(projectId, entry.path))));
   const link = document.createElement('a');
   link.href = url;
   link.download = entry.name;
