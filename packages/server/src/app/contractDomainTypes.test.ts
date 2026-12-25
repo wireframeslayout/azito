@@ -15,6 +15,11 @@ import type { UpdateProgressResponse, UpdateStatusResponse, VersionEntry } from 
 import type { ExecutionLog } from '../modules/tasks/ExecutionLog';
 import type { Unit } from '../modules/units/Unit';
 import type { AuditLogRow } from '../shared/audit/AuditLogRepository';
+import type { BrowserClientMessage, BrowserServerMessage } from '@azito/contract';
+import type {
+  BrowserCursorMessage, BrowserEditableMessage, BrowserFrame, BrowserInput, BrowserLoadingMessage, BrowserPeerCursorMessage, BrowserPeerLeftMessage,
+  BrowserTabInput, BrowserTabsMessage, BrowserUrlMessage,
+} from '../modules/browser/BrowserInput';
 import type { ServerConfig } from '../modules/servers/Server';
 import type { WindowsUninstallResult } from '../modules/servers/agent-deploy/windowsAgentUninstall';
 import type { TmuxPane, TmuxSession } from '../modules/tmux/types';
@@ -36,6 +41,16 @@ type Keys<T> = T extends readonly (infer I)[] ? Keys<I>
     : never;
 
 type KeysByType<T extends { type: string }> = { [K in T['type']]: Keys<Extract<T, { type: K }>> };
+
+describe('contract types against the domain types (WebSockets)', () => {
+  it('have the same browser messages', () => {
+    type FromServer = BrowserFrame | BrowserUrlMessage | BrowserLoadingMessage | BrowserTabsMessage | BrowserCursorMessage
+      | BrowserPeerCursorMessage | BrowserPeerLeftMessage | BrowserEditableMessage;
+    expectTypeOf<FromServer>().toExtend<BrowserServerMessage>();
+    expectTypeOf<BrowserInput | BrowserTabInput>().toExtend<BrowserClientMessage>();
+    expectTypeOf<Extract<BrowserClientMessage, { type: BrowserInput['type'] | BrowserTabInput['type'] }>['type']>().toEqualTypeOf<(BrowserInput | BrowserTabInput)['type']>();
+  });
+});
 
 describe('contract types against the domain types (servers, mux)', () => {
   it('have the same fields', () => {

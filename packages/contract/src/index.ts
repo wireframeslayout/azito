@@ -15,6 +15,7 @@ import { projectRemoteRouteContract } from './routes/projectRemote';
 import { projectRouteContract } from './routes/projects';
 import { storageRouteContract } from './routes/storage';
 import { eventsWebSocket } from './events';
+import { hubWebSockets } from './sockets';
 import { clientRouteContract } from './routes/clients';
 import { databaseGenerationRouteContract } from './routes/databaseGeneration';
 import { healthRouteContract } from './routes/health';
@@ -30,6 +31,10 @@ import { windowAttachmentRouteContract } from './routes/windowAttachments';
 export { apiErrorSchema, fileField, invalidRequestSchema, type ApiError, type InvalidRequest } from './common';
 export { buildOpenApi, renderOpenApi } from './openapi';
 export { notificationEventSchema, type NotificationEventMessage } from './events';
+export {
+  browserClientMessageSchema, browserServerMessageSchema, taskLogMessageSchema, terminalControlSchema, terminalErrorSchema,
+  type BrowserClientMessage, type BrowserServerMessage, type TaskLogMessage, type TerminalControlMessage, type TerminalErrorMessage,
+} from './sockets';
 export {
   parseRouteKey, successStatuses,
   type HttpMethod, type RouteAccess, type RouteDefinition, type RouteKey, type SuccessStatus, type WebSocketDefinition,
@@ -71,5 +76,5 @@ export const contract = {
   ...windowAttachmentRouteContract,
 } satisfies Record<string, RouteDefinition>;
 
-/** The WebSockets written in the contract so far (the others are added with the areas that move onto it). */
-export const webSockets = { events: eventsWebSocket } satisfies Record<string, WebSocketDefinition>;
+/** Every `/ws` mode a client uses (`/ws/supervisor` and the agent's misao relay are not written). */
+export const webSockets = { events: eventsWebSocket, ...hubWebSockets } satisfies Record<string, WebSocketDefinition>;

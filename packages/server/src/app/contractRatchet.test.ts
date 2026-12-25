@@ -118,6 +118,17 @@ describe('route guards', () => {
   });
 });
 
+describe('WebSocket modes', () => {
+  // `/ws` stays on the list above (one route); its modes are what the contract writes. No `mode` is a terminal.
+  it('has a contract entry for every mode the hub serves', () => {
+    const source = fs.readFileSync(path.join(__dirname, 'buildServer.ts'), 'utf8');
+    const modes = [...source.matchAll(/mode === '([a-z-]+)'/g)].map((match) => match[1]);
+    expect(modes.length).toBeGreaterThan(0);
+    expect(modes.filter((mode) => !(mode in webSockets))).toEqual([]);
+    expect(webSockets).toHaveProperty('terminal');
+  });
+});
+
 describe('openapi.json', () => {
   it('is what the contract generates (run `npm run openapi -w packages/contract`)', () => {
     const file = path.resolve(__dirname, '../../../contract/openapi.json');

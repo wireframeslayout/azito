@@ -37881,6 +37881,772 @@
     }
   },
   "x-websockets": {
+    "agent-file-tail": {
+      "summary": "On an agent (not the hub): the text of a registered pane-stream file as it grows. `{\"error\":...}` before closing.",
+      "path": "/ws",
+      "parameters": [
+        {
+          "name": "mode",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "const": "file-tail"
+          }
+        },
+        {
+          "name": "path",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "browser": {
+      "summary": "One tab of the shared browser: frames and page events out, input and tab operations in.",
+      "path": "/ws",
+      "parameters": [
+        {
+          "name": "mode",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "const": "browser"
+          }
+        },
+        {
+          "name": "server",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "group",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "token",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "clientMessage": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "mouse"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "mousePressed",
+                  "mouseReleased",
+                  "mouseMoved",
+                  "mouseWheel"
+                ]
+              },
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "button": {
+                "type": "string",
+                "enum": [
+                  "left",
+                  "right",
+                  "middle"
+                ]
+              },
+              "deltaX": {
+                "type": "number"
+              },
+              "deltaY": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "type",
+              "kind",
+              "x",
+              "y"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "key"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "keyDown",
+                  "keyUp"
+                ]
+              },
+              "key": {
+                "type": "string"
+              },
+              "code": {
+                "type": "string"
+              },
+              "keyCode": {
+                "type": "number"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "kind",
+              "key",
+              "code",
+              "keyCode"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "insertText"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "text"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "composition"
+              },
+              "text": {
+                "type": "string"
+              },
+              "selectionStart": {
+                "type": "number"
+              },
+              "selectionEnd": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "type",
+              "text",
+              "selectionStart",
+              "selectionEnd"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "navigate"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "url"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "back"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "forward"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "reload"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "stopLoading"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "resize"
+              },
+              "width": {
+                "type": "number"
+              },
+              "height": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "type",
+              "width",
+              "height"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "queryEditable"
+              },
+              "requestId": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "type",
+              "requestId"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "copySelection"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "openTab"
+              },
+              "tabId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "tabId"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "closeTab"
+              },
+              "tabId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "tabId"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "dialog-response"
+              },
+              "accept": {
+                "type": "boolean"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "accept"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "auth-response"
+              },
+              "cancel": {
+                "type": "boolean"
+              },
+              "username": {
+                "type": "string"
+              },
+              "password": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "filechooser-response"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "mimeType": {
+                      "type": "string"
+                    },
+                    "base64": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "mimeType",
+                    "base64"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "type",
+              "files"
+            ]
+          }
+        ]
+      },
+      "serverMessage": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "frame"
+              },
+              "data": {
+                "type": "string"
+              },
+              "cssW": {
+                "type": "number"
+              },
+              "cssH": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "type",
+              "data",
+              "cssW",
+              "cssH"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "url"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "url"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "loading"
+              },
+              "loading": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "type",
+              "loading"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "tabs"
+              },
+              "tabs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "tabId": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "loading": {
+                      "type": "boolean"
+                    },
+                    "title": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "tabId",
+                    "url",
+                    "loading",
+                    "title"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "type",
+              "tabs"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "cursor"
+              },
+              "cursor": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "cursor"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "peerCursor"
+              },
+              "id": {
+                "type": "number"
+              },
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "type",
+              "id",
+              "x",
+              "y"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "peerLeft"
+              },
+              "id": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "type",
+              "id"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "editable"
+              },
+              "editable": {
+                "type": "boolean"
+              },
+              "requestId": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "type",
+              "editable",
+              "requestId"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "clipboard"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "text"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "dialog"
+              },
+              "dialogType": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "defaultValue": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "dialogType",
+              "message"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "dialog-dismissed"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "filechooser"
+              },
+              "multiple": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "type",
+              "multiple"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "filechooser-dismissed"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "auth"
+              },
+              "origin": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "origin"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "auth-dismissed"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "error"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "message"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "error": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "error"
+            ]
+          }
+        ]
+      }
+    },
+    "devtools": {
+      "summary": "A relay of the Chrome DevTools Protocol to one page: the messages are CDP's, passed as they are.",
+      "path": "/ws",
+      "parameters": [
+        {
+          "name": "mode",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "const": "devtools"
+          }
+        },
+        {
+          "name": "target",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "server",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "token",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
     "events": {
       "summary": "What changed in the hub, pushed as it happens. The client sends nothing. The token is a query parameter.",
       "path": "/ws",
@@ -38444,6 +39210,348 @@
             "required": [
               "type",
               "payload"
+            ]
+          }
+        ]
+      }
+    },
+    "task-logs": {
+      "summary": "A task's execution log: what there is, then each entry as it is written. The client sends nothing.",
+      "path": "/ws",
+      "parameters": [
+        {
+          "name": "mode",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "const": "task-logs"
+          }
+        },
+        {
+          "name": "taskId",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "token",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "serverMessage": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "init"
+              },
+              "logs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "number"
+                    },
+                    "taskId": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "unitId": {
+                      "type": "number"
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "llm_request",
+                        "llm_response",
+                        "command",
+                        "output",
+                        "status_change",
+                        "user_comment"
+                      ]
+                    },
+                    "content": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "taskId",
+                    "unitId",
+                    "type",
+                    "content",
+                    "createdAt"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "type",
+              "logs"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "log"
+              },
+              "log": {
+                "type": "object",
+                "properties": {
+                  "taskId": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "unitId": {
+                    "type": "number"
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "llm_request",
+                      "llm_response",
+                      "command",
+                      "output",
+                      "status_change",
+                      "user_comment"
+                    ]
+                  },
+                  "content": {},
+                  "createdAt": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "taskId",
+                  "unitId",
+                  "type",
+                  "content",
+                  "createdAt"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "log"
+            ]
+          }
+        ]
+      }
+    },
+    "terminal": {
+      "summary": "A pane (no `mode`). Text frames both ways: input and output as they are; a client frame `{\"type\":\"resize\",...}` resizes. Close codes 4404 / 4410 / 4412 / 4413 say why a pane cannot be shown.",
+      "path": "/ws",
+      "parameters": [
+        {
+          "name": "server",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "windowId",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "ref",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "pane",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "target",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "cols",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "rows",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "token",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "terminal-split": {
+      "summary": "The same with `frames=split`: binary frames are the terminal (input and output), text frames are JSON control only.",
+      "path": "/ws",
+      "parameters": [
+        {
+          "name": "server",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "windowId",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "ref",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "pane",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "target",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "cols",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "rows",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "token",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "frames",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "const": "split"
+          }
+        }
+      ],
+      "clientMessage": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "resize"
+          },
+          "cols": {
+            "type": "number"
+          },
+          "rows": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "type",
+          "cols",
+          "rows"
+        ]
+      },
+      "serverMessage": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "error"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "message"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "error": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "error"
             ]
           }
         ]
