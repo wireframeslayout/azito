@@ -296,7 +296,8 @@ describe('InteractionAnswerCard: failures', () => {
     sendButton().focus();
     fireEvent.click(sendButton());
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveFocus();
+    // The focus is moved by an effect after the result is drawn.
+    await waitFor(() => expect(alert).toHaveFocus());
   });
 
   it('does not take the focus from another control when the result appears', async () => {
