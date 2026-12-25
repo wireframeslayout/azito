@@ -3,10 +3,11 @@ import type { Reason } from '../types';
 
 /**
  * `new`: not in v0.13.1, so there is nothing to compare with. `not_from_screen`: no operation of a screen sends it (the
- * rename and close handlers of useServerManagement are passed to no component). `misao`: the screen offers it only for
- * what tmux does not have (an empty window, a pane reported as ended).
+ * rename and close handlers of useServerManagement are passed to no component; the split of a pane by ref is for misao
+ * windows only, and the split buttons are hidden for those). The others by ref or by tmux name of zoom, send-keys and pane
+ * rename are fallbacks for a window with no id, which the lists that offer the operation do not hold.
  */
-export const uncovered: Record<string, Reason | 'new' | 'not_from_screen' | 'misao'> = {
+export const uncovered: Record<string, Reason | 'new' | 'not_from_screen'> = {
   'POST /api/projects/:id/storage/bucket': 'data',
   'POST /api/projects/:id/storage/upload': 'data',
   'DELETE /api/notifications/unsubscribe': 'environment',
@@ -75,36 +76,20 @@ export const uncovered: Record<string, Reason | 'new' | 'not_from_screen' | 'mis
   'POST /api/windows/:id/focus': 'not_from_screen',
   'PUT /api/phase-prompts/:phase': 'not_from_screen',
   'PUT /api/providers/:id': 'not_from_screen',
-  'DELETE /api/servers/:name/mux/windows/:ref/panes/:ordinal': 'misao',
   'DELETE /api/servers/:name/mux/workspaces/:workspace': 'not_from_screen',
   'DELETE /api/servers/:name/panes/:target': 'not_from_screen',
   'DELETE /api/servers/:name/sessions/:session': 'not_from_screen',
   'DELETE /api/servers/:name/windows/:target': 'not_from_screen',
-  'DELETE /api/windows/:id/panes/:ordinal': 'misao',
-  'POST /api/projects/:id/windows/session': 'not_written',
-  'POST /api/servers/:name/files/upload/directory': 'not_written',
-  'POST /api/servers/:name/mux/windows/:ref/kill': 'misao',
-  'POST /api/servers/:name/mux/windows/:ref/panes': 'misao',
-  'POST /api/servers/:name/mux/windows/:ref/panes/:ordinal/send-keys': 'not_written',
-  'POST /api/servers/:name/mux/windows/:ref/panes/:ordinal/unzoom': 'not_written',
-  'POST /api/servers/:name/mux/windows/:ref/panes/:ordinal/zoom': 'not_written',
-  'POST /api/servers/:name/mux/windows/:ref/panes/open': 'misao',
-  'POST /api/servers/:name/panes/:target/unzoom': 'not_written',
-  'POST /api/servers/:name/panes/:target/zoom': 'not_written',
+  'POST /api/servers/:name/mux/windows/:ref/panes': 'not_from_screen',
+  'POST /api/servers/:name/mux/windows/:ref/panes/:ordinal/send-keys': 'not_from_screen',
+  'POST /api/servers/:name/mux/windows/:ref/panes/:ordinal/unzoom': 'not_from_screen',
+  'POST /api/servers/:name/mux/windows/:ref/panes/:ordinal/zoom': 'not_from_screen',
+  'POST /api/servers/:name/panes/:target/unzoom': 'not_from_screen',
+  'POST /api/servers/:name/panes/:target/zoom': 'not_from_screen',
   'POST /api/servers/:name/sessions': 'not_from_screen',
-  'POST /api/tasks/:id/windows': 'not_written',
-  'POST /api/windows/:id/launch-agent': 'not_written',
-  'POST /api/windows/:id/panes/:ordinal/unzoom': 'not_written',
-  'POST /api/windows/:id/panes/:ordinal/zoom': 'not_written',
-  'PUT /api/servers/:name/mux/windows/:ref/panes/:ordinal/rename': 'not_written',
+  'PUT /api/servers/:name/mux/windows/:ref/panes/:ordinal/rename': 'not_from_screen',
   'PUT /api/servers/:name/mux/windows/:ref/rename': 'not_from_screen',
   'PUT /api/servers/:name/mux/workspaces/:workspace/rename': 'not_from_screen',
   'PUT /api/servers/:name/sessions/:session/rename': 'not_from_screen',
   'PUT /api/servers/:name/windows/:target/rename': 'not_from_screen',
-  'DELETE /api/servers/:name/ssh-fingerprint': 'remote_server',
-  'POST /api/servers/:name/agent/install': 'remote_server',
-  'POST /api/servers/:name/agent/uninstall': 'remote_server',
-  'POST /api/servers/:name/install-misao': 'remote_server',
-  'POST /api/servers/:name/install-tmux': 'remote_server',
-  'POST /api/servers/:name/isolation/doctor': 'remote_server',
 };

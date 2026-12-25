@@ -458,6 +458,8 @@ export class Harness {
   // ─── 後片付け ───
 
   async stop(): Promise<void> {
+    // 2 回目は何もしない。TMUX_TMPDIR が無くなった tmux は既定のソケット（利用者のサーバー）へ落ちる。
+    if (!fs.existsSync(this.tmuxTmpDir)) return;
     try {
       await this.tmux(['kill-server']);
     } catch {
