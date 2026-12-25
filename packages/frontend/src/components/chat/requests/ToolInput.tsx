@@ -5,7 +5,7 @@ function Diff({ removed, added }: { removed?: string; added?: string }) {
   const lines = (text: string | undefined, sign: '-' | '+') => text?.split('\n').map((line, index) => (
     <span key={`${sign}${index}`} className={sign === '+' ? 'is-added' : 'is-removed'}>{`${sign} ${line}\n`}</span>
   ));
-  return <pre className="chat-request-code raised-surface" tabIndex={0}>{lines(removed, '-')}{lines(added, '+')}</pre>;
+  return <pre className="chat-request-code" tabIndex={0}>{lines(removed, '-')}{lines(added, '+')}</pre>;
 }
 
 const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
@@ -30,11 +30,11 @@ export default function ToolInput({ input }: { input: Record<string, unknown> })
     <div className="chat-request-input">
       {description && <p>{description}</p>}
       {paths.map((path) => <code key={path} className="chat-request-path">{path}</code>)}
-      {command !== undefined && <pre className="chat-request-code raised-surface" tabIndex={0}>{command}</pre>}
+      {command !== undefined && <pre className="chat-request-code" tabIndex={0}>{command}</pre>}
       {(oldString !== undefined || newString !== undefined) && <Diff removed={oldString} added={newString} />}
       {edits?.map((edit, index) => <Diff key={index} removed={text(edit.old_string)} added={text(edit.new_string)} />)}
       {content !== undefined && <Diff added={content} />}
-      {Object.keys(rest).length > 0 && <pre className="chat-request-code raised-surface" tabIndex={0}>{JSON.stringify(rest, null, 2)}</pre>}
+      {Object.keys(rest).length > 0 && <pre className="chat-request-code" tabIndex={0}>{JSON.stringify(rest, null, 2)}</pre>}
     </div>
   );
 }

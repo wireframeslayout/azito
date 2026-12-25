@@ -65,7 +65,7 @@ export default function QuestionRequestCard({ sessionId, request, input, onSettl
         return (
           <>
             {previews.map((option) => (
-              <pre key={option} className="chat-request-code raised-surface" tabIndex={0} aria-label={t('request.preview', { name: question.options[option].label })}>
+              <pre key={option} className="chat-request-code" tabIndex={0} aria-label={t('request.preview', { name: question.options[option].label })}>
                 {question.previews[option]}
               </pre>
             ))}
