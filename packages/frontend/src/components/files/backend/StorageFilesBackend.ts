@@ -29,10 +29,6 @@ export interface StoragePage { entries: FileEntry[]; nextCursor: string | null }
 export interface StorageStat { count: number; totalSize: number; truncated: boolean }
 
 type Answer<T> = Promise<{ status: number; body: T }>;
-/** The changes `mutate` sends, each with its method. */
-interface Mutations { '/delete': 'POST'; '/move': 'POST'; '/folders': 'POST'; '/entries': 'PATCH' }
-type MutationKey = { [E in keyof Mutations]: `${Mutations[E]} /api/projects/:id/storage${E}` }[keyof Mutations];
-
 export class StorageFilesBackend implements FilesBackend {
   constructor(private readonly projectId: number) {}
   get source(): string { return `storage:${this.projectId}`; }
@@ -72,8 +68,8 @@ export class StorageFilesBackend implements FilesBackend {
   private selection(entries: FileEntry[]): { keys: string[]; prefixes: string[] } {
     return { keys: entries.filter((entry) => entry.type === 'file').map((entry) => this.key(entry.path)), prefixes: entries.filter((entry) => entry.type === 'directory').map((entry) => entry.path) };
   }
-  deleteMany(entries: FileEntry[]): Promise<void> { return this.mutate('/delete', 'POST', this.selection(entries)); }
-  moveMany(entries: FileEntry[], destination: string): Promise<void> { return this.mutate('/move', 'POST', { ...this.selection(entries), destPrefix: destination }); }
+  deleteMany(entries: FileEntry[]): Promise<void> { return this.remove(this.selection(entries)); }
+  moveMany(entries: FileEntry[], destination: string): Promise<void> { return this.relocate({ ...this.selection(entries), destPrefix: destination }); }
   private toRead(body: StorageResponse): FileReadResult {
     if (typeof body.content !== 'string' || typeof body.language !== 'string' || typeof body.etag !== 'string') throw new Error('Invalid file response');
     return { kind: 'text', content: body.content, language: body.language, version: body.etag };
@@ -100,15 +96,21 @@ export class StorageFilesBackend implements FilesBackend {
     if (typeof body.etag !== 'string') throw new Error('Invalid save response');
     return { kind: 'saved', version: body.etag };
   }
-  private async mutate<E extends keyof Mutations>(endpoint: E, method: Mutations[E], body: object): Promise<void> {
-    const key = `${method} /api/projects/:id/storage${endpoint}` as MutationKey;
-    const result = await (callApiWithStatusAt(key, `${this.root}${endpoint}` as never, { body: body as never }) as Answer<StorageResponse>);
+  /** The answer of a change: a refusal is thrown with its status and code. */
+  private async settle(change: Answer<StorageResponse>): Promise<void> {
+    const result = await change;
     if (result.status >= 400 || result.body.error) throw new StorageApiError(result.body.error || 'Storage operation failed', result.status, result.body.code);
+  }
+  private remove(body: { keys: string[]; prefixes: string[] }): Promise<void> {
+    return this.settle(callApiWithStatusAt('POST /api/projects/:id/storage/delete', `${this.root}/delete`, { body }) as Answer<StorageResponse>);
+  }
+  private relocate(body: { keys: string[]; prefixes: string[]; destPrefix: string }): Promise<void> {
+    return this.settle(callApiWithStatusAt('POST /api/projects/:id/storage/move', `${this.root}/move`, { body }) as Answer<StorageResponse>);
   }
   async create(path: string, type: 'file' | 'directory'): Promise<string> {
     if (type === 'directory') {
       const prefix = path.endsWith('/') ? path : `${path}/`;
-      await this.mutate('/folders', 'POST', { prefix });
+      await this.settle(callApiWithStatusAt('POST /api/projects/:id/storage/folders', `${this.root}/folders`, { body: { prefix } }) as Answer<StorageResponse>);
       return prefix;
     }
     const relative = path.startsWith(`projects/${this.projectId}/`) ? this.relative(path) : path;
@@ -128,13 +130,14 @@ export class StorageFilesBackend implements FilesBackend {
     throw new StorageApiError(result.body.error || 'Storage operation failed', result.status, result.body.code);
   }
   rename(path: string, newName: string): Promise<void> {
-    return this.mutate('/entries', 'PATCH', path.endsWith('/') ? { prefix: path, newName } : { key: this.key(path), displayName: newName });
+    const body = path.endsWith('/') ? { prefix: path, newName } : { key: this.key(path), displayName: newName };
+    return this.settle(callApiWithStatusAt('PATCH /api/projects/:id/storage/entries', `${this.root}/entries`, { body }) as Answer<StorageResponse>);
   }
   delete(path: string, type: 'file' | 'directory'): Promise<void> {
-    return this.mutate('/delete', 'POST', type === 'directory' ? { keys: [], prefixes: [path] } : { keys: [this.key(path)], prefixes: [] });
+    return this.remove(type === 'directory' ? { keys: [], prefixes: [path] } : { keys: [this.key(path)], prefixes: [] });
   }
   move(path: string, type: 'file' | 'directory', destination: string): Promise<void> {
-    return this.mutate('/move', 'POST', { keys: type === 'file' ? [this.key(path)] : [], prefixes: type === 'directory' ? [path] : [], destPrefix: destination });
+    return this.relocate({ keys: type === 'file' ? [this.key(path)] : [], prefixes: type === 'directory' ? [path] : [], destPrefix: destination });
   }
   download(path: string): Promise<Blob> { return fetchBlob(contractPathAt('GET /api/projects/:id/storage/:filename/raw', `${this.root}/${encodeURIComponent(path)}/raw?download=true`)); }
   async readBinary(path: string) {
