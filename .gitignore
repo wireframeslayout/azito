@@ -18,6 +18,7 @@ packages/server/dist-agent/
 *.tsbuildinfo
 .env
 packages/shared/dist/
+packages/contract/dist/
 packages/tui-supervisor/dist/
 data.db.bak-*
 data/vapid-keys.json

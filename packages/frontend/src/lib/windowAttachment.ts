@@ -1,4 +1,5 @@
 import { uploadFile } from '../api/client';
+import { contractPath } from '../api/contractClient';
 
 export interface WindowAttachment {
   /** Absolute path on the window's host. */
@@ -29,7 +30,10 @@ function isStored(body: WindowAttachment | WindowAttachmentErrorBody): body is W
 
 /** Uploads one file to the host of a window (`POST /api/windows/:id/attachments`) and returns where it was put. Rejects with {@link WindowAttachmentError}. */
 export async function uploadWindowAttachment(windowId: number, file: File): Promise<WindowAttachment> {
-  const body = await uploadFile<WindowAttachment | WindowAttachmentErrorBody>(`/windows/${windowId}/attachments`, file);
+  const body = await uploadFile<WindowAttachment | WindowAttachmentErrorBody>(
+    contractPath('POST /api/windows/:id/attachments', { params: { id: String(windowId) } }),
+    file,
+  );
   if (!isStored(body)) throw new WindowAttachmentError(body.error, body.maxBytes, body.problem);
   return body;
 }
