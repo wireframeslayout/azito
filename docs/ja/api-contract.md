@@ -26,7 +26,7 @@
 
 呼び出し元を断る判断（認可、`preHandler`）が先に走る。multipart と生の本文は、本文だけ検査しない。既存のルートを移すときは書かない。余計な項目も断るルートは、本文だけ `z.strictObject` で書ける。`trim` は検査にだけ効き、値は変わらないので、ハンドラーで切る（手本は `/api/clients`）。
 
-`read` の範囲の端末が呼べるルートは `clientRead: true` を書く。開けるのは `shared/auth/clientReadRoutes.ts` の一覧で、両方が食い違うと試験が落ちる。
+使える相手は契約の項目には書かず、`packages/contract/src/access.ts` に経路ごとに 1 行で書く（`read: true` が `read` の範囲の端末が呼べる取得。`shared/auth/clientReadRoutes.ts` の一覧はここから作る）。行の無い経路や、サーバーの指定と違う行があると試験が落ちる。
 
 ## ルートの形
 

@@ -26,7 +26,7 @@ A new route (sessions, runs, wiki, clients, mcp) says `validateInput: true`. A r
 
 Refusing the caller (authorization, `preHandler`) comes first. A multipart or raw body is not checked (the rest is). Leave it out when moving an existing route. A route that also refuses unknown fields may write its body as `z.strictObject`. `trim` only affects the check, the value is not replaced, so the handler trims (`/api/clients` is the example).
 
-A route a `read` client may call says `clientRead: true`. What opens it is the list in `shared/auth/clientReadRoutes.ts`; a test fails when the two differ.
+Who may call a route is not part of its contract entry: it is one line per route in `packages/contract/src/access.ts` (`read: true` is a GET a `read` client may call; the list in `shared/auth/clientReadRoutes.ts` is made from it). A test fails on a route without a line, or on a line that differs from what the server asks for.
 
 ## Shapes of a route
 
