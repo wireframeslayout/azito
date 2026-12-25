@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import { HubStoppingError } from './stopGate';
 import { chatWindowName } from '../../shared/resourceNames';
 import { asRecorded, conversationKey, resumesConversation } from './startMode';
 import { SessionError, type Session } from './Session';
@@ -171,6 +172,8 @@ export class SessionHandoff {
         this.deps.sessions.setWindow(sessionId, id);
       });
     } catch (err) {
+      // Nothing is written: the window's name is on record, and the next start looks for it.
+      if (err instanceof HubStoppingError) throw err;
       if (err instanceof WindowLeftError) {
         // The window is still the conversation's: going back to the chat clears it.
         this.deps.changed(sessionId);

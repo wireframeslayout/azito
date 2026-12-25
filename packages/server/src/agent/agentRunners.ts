@@ -1,0 +1,105 @@
+import path from 'path';
+import { runCommandSpec, runHostOf } from '../shared/exec/runCommandSpec';
+import { listProcessesWith } from '../shared/os/processList';
+import type { HostEnv } from '../shared/os/hostEnv';
+import type { SecretFileGuard } from '../shared/os/secretFileGuard';
+import type { RunnerDirRef } from '../shared/sessionRunner/sessionFiles';
+import type { RunnerRelayQuery } from '../shared/sessionRunner/agentWire';
+import { LocalRunnerHost, type LocalRunnerHostOptions, type RunnerTiming } from '../modules/sessions/host/LocalRunnerHost';
+import type { LaunchRequest } from '../modules/sessions/host/IRunnerHost';
+import type { CgroupProbe } from '../modules/sessions/host/posixLaunch';
+import { processInspector } from '../modules/sessions/host/processInspect';
+import { SessionError } from '../modules/sessions/Session';
+import { localAgentHomesFromEnv } from '../modules/agents/agentHomes';
+
+export interface RunnerScope {
+  hubId: string;
+  dbGeneration: number;
+}
+
+export interface AgentRunnersDeps {
+  hostEnv: HostEnv;
+  env: Record<string, string | undefined>;
+  guard: SecretFileGuard;
+  runnerCommand: string[];
+  claudeCommand: string[];
+  uid: number;
+  /** How to tell whether a restart of the agent would take a runner with it (systemd); null where it cannot. */
+  cgroup: CgroupProbe | null;
+  /** Why a runner started now would end when this user logs out, or null. */
+  logoutEndsRunners(): Promise<string | null>;
+}
+
+/** A runner host of this machine with what only the relay needs: where a start listens. */
+class RunnersOfHub extends LocalRunnerHost {
+  keyOf(ref: RunnerDirRef): string | null {
+    return this.readKey(this.dir(ref));
+  }
+
+  endpointOf(ref: RunnerDirRef, instance: number): string | null {
+    const dir = this.dir(ref);
+    const key = this.readKey(dir);
+    return key === null ? null : this.endpoint(dir, key, instance);
+  }
+}
+
+/**
+ * The session runners of an agent server: the hub's own runner host, on this machine's files. Each hub installation and
+ * database generation has a folder of its own, outside the agent's install folder (which an uninstall removes whole).
+ */
+export class AgentRunners {
+  constructor(private readonly deps: AgentRunnersDeps) {}
+
+  /** Built for each request: it holds no state. */
+  host(scope: RunnerScope, known: Pick<LocalRunnerHostOptions, 'conversationIds'> = { conversationIds: () => [] }, timing?: RunnerTiming): RunnersOfHub {
+    // Windows starts a runner through the Task Scheduler, which this agent does not do yet.
+    const { deps } = this;
+    if (deps.hostEnv.platform === 'win32') throw new SessionError(409, 'unsupported_server', 'Chat is not available on a Windows agent yet');
+    const run = runHostOf(deps.hostEnv);
+    return new RunnersOfHub({
+      root: path.join(deps.hostEnv.homeDir, '.azito', 'agent-sessions', scope.hubId),
+      dbGeneration: scope.dbGeneration,
+      platform: deps.hostEnv.platform,
+      uid: deps.uid,
+      env: deps.env,
+      guard: deps.guard,
+      runnerCommand: deps.runnerCommand,
+      claudeCommand: deps.claudeCommand,
+      timing: timing ?? { idleMs: 0, hublessMs: 0, maxOutputBytes: 0 },
+      ...(deps.cgroup ? { cgroup: deps.cgroup } : {}),
+      listProcesses: () => listProcessesWith(deps.hostEnv.platform, (spec) => runCommandSpec(spec, run)),
+      inspect: processInspector(deps.hostEnv.platform, deps.uid, (spec) => runCommandSpec(spec, run)),
+      ...known,
+    });
+  }
+
+  /**
+   * The configuration folder of this agent's own environment (the one its conversation reader looks in too), or null when
+   * it names none and `~/.claude` is the one.
+   */
+  get claudeConfigDir(): string | null {
+    return localAgentHomesFromEnv(this.deps.env).claudeConfigDir;
+  }
+
+  /** The conversations with files here. A Windows agent holds none: nothing was ever started on it. */
+  async stored(scope: RunnerScope): Promise<number[]> {
+    return this.deps.hostEnv.platform === 'win32' ? [] : this.host(scope).storedSessionIds();
+  }
+
+  /** Rejects with the reason when a runner started here now could not be kept. */
+  async ready(scope: RunnerScope): Promise<void> {
+    this.host(scope);
+    const refused = await this.deps.logoutEndsRunners();
+    if (refused) throw new SessionError(409, 'linger_required', refused);
+  }
+
+  async launch(scope: RunnerScope, timing: RunnerTiming, request: LaunchRequest): Promise<void> {
+    await this.ready(scope);
+    await this.host(scope, undefined, timing).launch({ ...request, configDir: request.configDir ?? this.claudeConfigDir });
+  }
+
+  endpointOf({ hubId, dbGeneration, sessionId, sessionGeneration, instance }: RunnerRelayQuery): string | null {
+    return this.host({ hubId, dbGeneration }).endpointOf({ sessionId, sessionGeneration }, instance);
+  }
+}
+

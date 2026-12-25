@@ -1,5 +1,6 @@
 // What is running is a process, not a connection: one conversation never has two claudes, background work and turns the
 // agent starts by itself count as working, and a conversation that changes its ID is followed.
+import type { SqliteServerRepository } from '../servers/SqliteServerRepository';
 import { execFileSync, spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
@@ -11,7 +12,7 @@ import { TRANSCRIPT_SOURCES } from '../transcripts/sources/registry';
 import { HostTranscriptSourceProvider } from '../transcripts/sources/TranscriptSourceProvider';
 import { createSessions } from './createSessions';
 import {
-  createFixture, destroyFixture, fakeLog, isAlive, liveClaudes, newConversation, openDb, runnerRecord, sessionsDeps, startHarness, until,
+  ON_AGENT, createFixture, destroyFixture, fakeLog, isAlive, liveClaudes, newConversation, openDb, runnerRecord, sessionsDeps, startHarness, until,
   type Fixture, type Harness, type HarnessOptions,
 } from './testing/sessionHarness';
 
@@ -55,6 +56,8 @@ async function orphanClaude(): Promise<number> {
   const { pid, claudePid } = runnerRecord(fixture, session);
   process.kill(pid, 'SIGKILL');
   await until(() => !isAlive(pid), 'the runner to die');
+  // Through a relay the hub hears of it a moment later.
+  if (ON_AGENT) await new Promise((resolve) => setTimeout(resolve, 500));
   return claudePid;
 }
 
@@ -144,7 +147,7 @@ describe('a runner that is starting late', () => {
     const spec = {
       protocol: 1, sessionId: session, dbGeneration: 2, sessionGeneration: 1, instance: 2, endpoint: path.join(fixture.root, 's.sock'),
       cwd: fixture.project, command: [process.execPath, fixture.fakeClaude], args: ['--session-id', randomUUID()], env: {},
-      launchSignature: '', idleMs: 1000, hublessMs: 1000, maxOutputBytes: 1000, windowsTask: null,
+      launchSignature: '', idleMs: 1000, hublessMs: 1000, maxOutputBytes: 1000, outputFrom: 0, windowsTask: null,
     };
     fs.writeFileSync(path.join(dir, 'spec-2.json'), JSON.stringify(spec));
     fs.writeFileSync(path.join(dir, 'instance'), '2');
@@ -226,7 +229,8 @@ describe('a gate that closes while a start is being checked', () => {
   });
 });
 
-describe('going back to an earlier version', () => {
+// A rollback does not look at an agent server's runners yet (step 3 of the agent work).
+describe.skipIf(ON_AGENT)('going back to an earlier version', () => {
   const work = () => hub.sessions.runningWork.find();
 
   it('is refused while a conversation works, and ends the idle runners it leaves behind', async () => {
@@ -250,7 +254,8 @@ describe('going back to an earlier version', () => {
   });
 });
 
-describe('a hub in a systemd service whose restart would end the runner', () => {
+// The agent looks at its own service (agent/linger.ts).
+describe.skipIf(ON_AGENT)('a hub in a systemd service whose restart would end the runner', () => {
   it('refuses to start, with a reason a user can act on', async () => {
     await restartWith({ cgroup: { cgroup: '0::/system.slice/hosted.service\n', killMode: async () => 'control-group', canScope: async () => false } });
     await expect(send('hi')).rejects.toMatchObject({ code: 'start_failed', message: expect.stringMatching(/KillMode=process/) });
@@ -258,14 +263,15 @@ describe('a hub in a systemd service whose restart would end the runner', () => 
   });
 });
 
-describe('a machine where Claude Code has not been run yet', () => {
+// The configuration folder the hub is given is one of the hub's machine only.
+describe.skipIf(ON_AGENT)('a machine where Claude Code has not been run yet', () => {
   it('starts the first conversation, with no configuration folder there', async () => {
     hub.close();
     const db = openDb(fixture);
     const base = sessionsDeps(fixture, db);
     const sources = new HostTranscriptSourceProvider(TRANSCRIPT_SOURCES, base.transportFactory);
     const sessions = createSessions({ ...base, configDir: file('no-such-claude'), transcriptSourceProvider: sources });
-    hub = { db, sessions, close: () => { sessions.stop(); db.close(); } };
+    hub = { db, sessions, serverRepo: base.serverRepo as SqliteServerRepository, transportFactory: base.transportFactory, close: () => { void sessions.stop(); db.close(); } };
     const fresh = await newConversation(sessions, fixture);
     await send('hi', fresh);
     await until(() => detail(fresh).turns[0].state === 'completed', 'the turn');

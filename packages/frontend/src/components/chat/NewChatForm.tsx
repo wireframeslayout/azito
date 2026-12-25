@@ -129,8 +129,13 @@ export default function NewChatForm({ projectId, onCreated, onCancel }: NewChatF
           </FormSelect>
         </FormField>
       )}
-      <FormField label={t('folder')} htmlFor={folderId} hint={selected?.cwd}>
-        <FormSelect id={folderId} value={selected?.cwd ?? ''} onChange={(e) => setCwd(e.target.value)}>
+      {start.refusal && (
+        <Notice tone="danger" role="alert" style={{ marginBottom: 'var(--space-3)' }} action={<Button type="button" size="sm" onClick={start.refresh}>{t('retry')}</Button>}>
+          {sessionErrorText(t, start.refusal)}
+        </Notice>
+      )}
+      <FormField label={t('folder')} htmlFor={folderId} hint={start.foldersLoading ? t('status.checking') : selected?.cwd}>
+        <FormSelect id={folderId} value={selected?.cwd ?? ''} disabled={!selected} aria-busy={start.foldersLoading} onChange={(e) => setCwd(e.target.value)}>
           {start.folders.map((folder) => (
             <option key={folder.cwd} value={folder.cwd}>
               {folderName(folder.cwd, start.folders)}{folder.isProjectFolder && folder.branch ? `（${folder.branch}）` : ''}

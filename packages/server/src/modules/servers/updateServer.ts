@@ -12,6 +12,7 @@ import { assertHostFeature } from '../../shared/os/hostFeature';
 import { parseMuxInput } from './muxInput';
 import { checkIsolationBlockers as checkIsolationBlockersFor } from './isolationBlockers';
 import { redactSecrets } from './redactSecrets';
+import { runningConversationsRefusal, type ServerConversationsPort } from './ServerConversationsPort';
 
 /** What `PUT /api/servers/:name` changes a server with. Run under the server's lock. */
 export interface UpdateServerDeps {
@@ -28,6 +29,7 @@ export interface UpdateServerDeps {
   scopedAuthEnabled: boolean;
   onMuxChanged?: (change: { previous: ServerConfig; next: ServerConfig }) => void;
   notifyServerChanged: (previous: ServerConfig) => void;
+  conversations?: ServerConversationsPort;
 }
 
 /** What the route sends: the saved answer, or a refusal with its status. */
@@ -40,7 +42,7 @@ const refused = (status: number, body: unknown): UpdateServerAnswer => ({ refusa
 export async function updateServer(deps: UpdateServerDeps, name: string, rawBody: unknown, principal: Principal | undefined): Promise<UpdateServerAnswer> {
   const {
     serverRepo, transportFactory, agentHostRecorder, harnessInstaller, windowRepo, muxDriverRegistry, webhookToken, uiToken,
-    harnessPrefix, auditLogService, scopedAuthEnabled, onMuxChanged, notifyServerChanged,
+    harnessPrefix, auditLogService, scopedAuthEnabled, onMuxChanged, notifyServerChanged, conversations,
   } = deps;
 
   // Issue #29 review, Important finding 1: a false->true isolation_intent
@@ -156,13 +158,18 @@ export async function updateServer(deps: UpdateServerDeps, name: string, rawBody
   // living inline in only one of them, which is what let the retry path
   // silently skip it in the first place.
   const checkIsolationBlockers = (serverName: string, srv: ServerConfig) =>
-    checkIsolationBlockersFor({ windowRepo, muxDriverRegistry }, serverName, srv);
+    checkIsolationBlockersFor({ windowRepo, muxDriverRegistry, conversations }, serverName, srv);
 
   const srv = serverRepo.findByName(name);
   if (!srv) return refused(404, { error: 'Server not found' });
   const { type, host, agentPort, agentToken, sshHost, muxRuntime: putMuxRuntime, defaultMux: putDefaultMux, isolationIntent } = rawBody as {
     type?: string; host?: string; agentPort?: number; agentToken?: string; sshHost?: string; muxRuntime?: string; defaultMux?: string; isolationIntent?: boolean;
   };
+  // A server that stops being an agent leaves its conversations' runners out of reach: ended first, as before a removal.
+  if (srv.type === 'agent' && type !== undefined && type !== 'agent') {
+    const working = await conversations?.release(srv) ?? [];
+    if (working.length > 0) return refused(409, runningConversationsRefusal(working));
+  }
   const muxInput = parseMuxInput({ defaultMux: putDefaultMux, muxRuntime: putMuxRuntime });
   if (!muxInput.ok) return refused(400, { error: muxInput.error });
   // A host without tmux (Windows) cannot be switched to it: answered with the reason (501 unsupported_os), like the other tmux operations.
