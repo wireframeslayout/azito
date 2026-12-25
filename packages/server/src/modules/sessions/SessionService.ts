@@ -267,7 +267,7 @@ export class SessionService {
   /** Refuses before anything is written down, so that the sender still has the message. */
   private async assertSendable(session: Session): Promise<ResourceUnavailable | null> {
     const runner = await this.deps.runners.attach(session);
-    if (runner && runner.launchSignature === launchSignature(session)) return null;
+    if (runner && this.deps.runners.isCurrent(runner, session)) return null;
     if (runner && this.isBusy(session.id)) {
       throw new SessionError(409, 'settings_pending', 'The settings changed: send after the agent has finished (stop background work that does not end)');
     }

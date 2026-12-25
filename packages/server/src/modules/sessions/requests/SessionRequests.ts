@@ -110,7 +110,16 @@ export class SessionRequests {
   }
 
   list(sessionId: number): RequestView[] {
-    return this.repo.recent(sessionId, SHOWN).map(view);
+    return this.repo.list(sessionId, SHOWN).map(view);
+  }
+
+  /** A `claude` started before a `/clear` still allows what it was told then: it has to be started again. */
+  hasStaleGrants(sessionId: number): boolean {
+    return this.repo.hasStaleGrants(sessionId);
+  }
+
+  dropStaleGrants(sessionId: number): void {
+    this.repo.dropStaleGrants(sessionId);
   }
 
   private assertOpen(row: PendingRequest): void {

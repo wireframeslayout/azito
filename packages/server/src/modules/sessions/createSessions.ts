@@ -141,7 +141,11 @@ export function createSessions(deps: SessionsDeps): Sessions {
       timer = setInterval(() => {
         if (runners.isBlocked) return;
         for (const session of sessions.list({ archived: false })) {
-          if (runners.get(session.id)) continue;
+          // A connected runner needs only the answers held back while the gate was closed.
+          if (runners.get(session.id)) {
+            runners.flushAnswers(session.id);
+            continue;
+          }
           if (turns.unfinished(session.id).length > 0 || requests.hasWaiting(session.id)) void reconcile(session.id);
         }
       }, deps.reconcileIntervalMs);

@@ -130,6 +130,19 @@ describe('a question', () => {
   });
 });
 
+describe('the list of requests', () => {
+  it('has every waiting one, however many closed ones came after', async () => {
+    await ask();
+    const insert = hub.db.prepare(`
+      INSERT INTO pending_requests (session_id, generation, runner_instance, request_id, kind, tool_name, state)
+      VALUES (?, 1, 1, ?, 'permission', 'Bash', 'delivered')
+    `);
+    for (let i = 0; i < 60; i += 1) insert.run(session, `later-${i}`);
+    expect(requests().filter((r) => r.state === 'open')).toHaveLength(1);
+    expect(requests()).toHaveLength(51);
+  });
+});
+
 describe('the hub is killed around an answer', () => {
   /** Answers from a hub process that is killed at `step`, then starts a hub again. */
   async function answerFromDyingHub(step: string): Promise<void> {
@@ -147,6 +160,24 @@ describe('the hub is killed around an answer', () => {
   it.each(['beforeRespond', 'afterRespond'])('%s: the answer reaches claude once', async (step) => {
     await ask();
     await answerFromDyingHub(step);
+    await delivered();
+    await finished();
+    expect(responses()).toHaveLength(1);
+  });
+
+  it('while the gate is closed, an answer that was written down stays with the hub until it opens', async () => {
+    await ask();
+    let closed: 'upgrade_unconfirmed' | null = 'upgrade_unconfirmed';
+    const id = requests().at(-1)!.id;
+    hub.close();
+    const role = path.join(__dirname, 'testing/hubRole.ts');
+    const child = spawn(process.execPath, ['--import', tsx, role, JSON.stringify(fixture), String(session), String(id), JSON.stringify(GOOD), 'beforeRespond'], { stdio: 'ignore' });
+    await new Promise((resolve) => child.on('exit', resolve));
+    hub = await startHarness(fixture, { blocked: () => closed });
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    expect(requests().at(-1)!.state).toBe('answered');
+    expect(responses()).toEqual([]);
+    closed = null;
     await delivered();
     await finished();
     expect(responses()).toHaveLength(1);
@@ -199,6 +230,19 @@ describe('a permission request (a conversation that asks first)', () => {
     expect(waiting).toEqual([]);
     await ask('permit:rm');
     expect(fakeLog(fixture).filter((e) => e.wroteSettings)).toEqual([]);
+  });
+
+  it('allowed for the conversation is asked again in the one /clear starts', async () => {
+    await ask('permit:touch');
+    await answer({ action: 'allow', scope: 'session' });
+    await finished();
+    await run('/clear');
+    const before = runnerRecord(fixture, session).claudePid;
+    await ask('permit:touch');
+    expect(requests()).toHaveLength(2);
+    expect(requests().at(-1)!.state).toBe('open');
+    // The process that was told the rule is not the one asking now: claude keeps what it was told while it lives.
+    expect(isAlive(before)).toBe(false);
   });
 
   it('for a file edit, allows edits for the conversation', async () => {

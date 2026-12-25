@@ -168,10 +168,15 @@ export class SessionRunners {
   async ensure(session: Session): Promise<LiveRunner> {
     assertNoProblem(this.deps.sessions.find(session.id)!);
     const current = await this.attach(session);
-    if (current && current.launchSignature === launchSignature(session)) return current;
+    if (current && this.isCurrent(current, session)) return current;
     if (current) await this.retire(session.id);
     else await this.assertNoOtherProcess(session.id);
     return this.start(session);
+  }
+
+  /** Whether the runner's `claude` is what a start would make now: the same settings, and no rule of an earlier conversation. */
+  isCurrent(runner: LiveRunner, session: Session): boolean {
+    return runner.launchSignature === launchSignature(session) && !this.deps.requests.hasStaleGrants(session.id);
   }
 
   async assertNoOtherProcess(sessionId: number): Promise<void> {
@@ -246,6 +251,7 @@ export class SessionRunners {
     const current = this.deps.sessions.find(session.id)!;
     const resume = await this.deps.conversationExists(server, current);
     const instance = this.deps.sessions.nextRunnerInstance(session.id);
+    this.deps.requests.dropStaleGrants(session.id);
     // Asked again after everything that took time: the gate may have closed meanwhile.
     this.assertNotBlocked();
     try {
@@ -354,7 +360,12 @@ export class SessionRunners {
     if (welcome.openRequests.length > 0) this.events.changed(session.id);
   }
 
+  /**
+   * The one place an answer goes to claude from, whoever wrote it (the user, or a rule of the conversation): allowing a tool
+   * runs it, so nothing is sent while the gate is closed. It stays written down and is sent when the gate has opened.
+   */
   private sendAnswers(sessionId: number, link: RunnerLink): void {
+    if (this.isBlocked) return;
     for (const { requestId, response } of this.deps.requests.unsent(sessionId)) link.respond(requestId, response);
   }
 

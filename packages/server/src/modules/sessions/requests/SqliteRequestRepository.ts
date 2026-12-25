@@ -78,10 +78,14 @@ export class SqliteRequestRepository {
     return rows.map(toRequest);
   }
 
-  /** The latest ones, oldest first. */
-  recent(sessionId: number, limit: number): PendingRequest[] {
-    const rows = this.db.prepare('SELECT * FROM pending_requests WHERE session_id = ? ORDER BY id DESC LIMIT ?').all(sessionId, limit) as RequestRow[];
-    return rows.reverse().map(toRequest);
+  /** Every waiting one, and the latest `limit` of the closed ones; oldest first. */
+  list(sessionId: number, limit: number): PendingRequest[] {
+    const rows = this.db.prepare(`
+      SELECT * FROM pending_requests WHERE session_id = @sessionId AND (${WAITING} OR id IN (
+        SELECT id FROM pending_requests WHERE session_id = @sessionId AND NOT (${WAITING}) ORDER BY id DESC LIMIT @limit
+      )) ORDER BY id
+    `).all({ sessionId, limit }) as RequestRow[];
+    return rows.map(toRequest);
   }
 
   /** Writes an answer down. False: it was not open any more (answered first by another, or expired). */
@@ -106,13 +110,31 @@ export class SqliteRequestRepository {
     return rows.map(toRequest);
   }
 
+  /** What was allowed in the conversation the row is in now. What was allowed before a `/clear` is not. */
   grants(sessionId: number): Set<string> {
-    const row = this.db.prepare('SELECT permission_grants FROM sessions WHERE id = ?').get(sessionId) as { permission_grants: string | null } | undefined;
-    return new Set(parse<string[]>(row?.permission_grants ?? null, []));
+    const { current, stored } = this.storedGrants(sessionId);
+    return new Set(stored?.conversation === current ? stored.grants : []);
   }
 
   grant(sessionId: number, grants: string[]): void {
-    const all = new Set([...this.grants(sessionId), ...grants]);
-    this.db.prepare('UPDATE sessions SET permission_grants = ? WHERE id = ?').run(JSON.stringify([...all]), sessionId);
+    const { current } = this.storedGrants(sessionId);
+    const all = [...new Set([...this.grants(sessionId), ...grants])];
+    this.db.prepare('UPDATE sessions SET permission_grants = ? WHERE id = ?').run(JSON.stringify({ conversation: current, grants: all }), sessionId);
+  }
+
+  /** Whether something is stored that was allowed in an earlier conversation: the process that was told still has it. */
+  hasStaleGrants(sessionId: number): boolean {
+    const { current, stored } = this.storedGrants(sessionId);
+    return stored !== null && stored.conversation !== current;
+  }
+
+  dropStaleGrants(sessionId: number): void {
+    if (this.hasStaleGrants(sessionId)) this.db.prepare('UPDATE sessions SET permission_grants = NULL WHERE id = ?').run(sessionId);
+  }
+
+  private storedGrants(sessionId: number): { current: string | null; stored: { conversation: string; grants: string[] } | null } {
+    const row = this.db.prepare('SELECT harness_session_id, permission_grants FROM sessions WHERE id = ?').get(sessionId) as
+      { harness_session_id: string; permission_grants: string | null } | undefined;
+    return { current: row?.harness_session_id ?? null, stored: parse(row?.permission_grants ?? null, null) };
   }
 }
