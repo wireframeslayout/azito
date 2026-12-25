@@ -6,6 +6,8 @@ import { formatTaskToken } from '../../../shared/auth/taskTokenFormat';
 import systemRoutes from '../routes';
 import type { MisaoServiceService } from '../misao/MisaoServiceService';
 
+const clients = { authenticate: () => null };
+
 const UI_TOKEN = 'a'.repeat(64);
 const TASK_TOKEN = formatTaskToken(7, 'b'.repeat(64));
 
@@ -21,7 +23,7 @@ async function buildApp(): Promise<{ app: FastifyInstance; misao: Record<'status
   const taskTokenRepo = { verify: (taskId: number, secret: string) => taskId === 7 && secret === 'b'.repeat(64) };
   const app = Fastify();
   app.addHook('onRequest', async (request, reply) => {
-    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo });
+    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo, clients });
     if (!principal) return reply.status(401).send({ error: 'Unauthorized' });
     request.principal = principal;
   });

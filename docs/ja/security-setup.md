@@ -103,6 +103,54 @@ harness 配布分離（Phase B）を説明します。
 を削除し、必要ならハーネスの stdio の形（`harness/setup.sh` / `setup.mjs` が `codex mcp add` で
 登録するもの）で登録し直してください。
 
+### 端末ごとのトークン
+
+UI トークンとは別に、端末を1台ずつ登録してトークンを持たせられます。UI トークンで開いている端末は、そのまま使えます。
+
+```bash
+azito client add <名前> --scope <operator|read> --kind <browser|mobile|desktop|cli|other>   # トークンはこのときだけ表示
+azito client list
+azito client revoke <id>                                                                 # 直ちに無効。開いている接続も切断
+```
+
+ハブが動いているマシンで、ハブの起動中に実行します。ソースから動かす場合は `npx tsx packages/server/src/main.ts client ...` です。
+
+| 範囲 | できること |
+|---|---|
+| `operator` | UI トークンと同じ操作。端末の登録・取り消し・トークンの再発行だけは不可 |
+| `read` | 一覧・状態の参照と通知の受信のみ（端末・ファイル・会話・実行ログは不可） |
+
+取り消しと再発行は、開いている WebSocket と、途中の HTTP の要求（アップロードを含む）も切ります。ただし次の 2 つは残ります。
+
+- その端末で登録したプッシュ通知の購読（通知は届き続けます）
+- 発行済みの署名付きメディア URL（発行から 10 分間）
+
+**アプリ内の更新で上げた環境**では `azito` コマンドが古いままで、`azito client` が使えません（Linux / macOS の古いコマンドは、使い方を表示して終了コード 0 で終わります）。同梱の CLI を直接呼んでください。
+
+```bash
+~/.azito/hub/current/node ~/.azito/hub/current/azito-hub.cjs client list
+```
+
+```powershell
+$hub = "$env:USERPROFILE\.azito\hub"; $v = Get-Content "$hub\current.txt"
+& "$hub\$v\node.exe" "$hub\$v\azito-hub.cjs" client list
+```
+
+### トークンが漏れたとき
+
+`operator` の端末は、ハブの端末操作を通じて UI トークンを読めます。UI トークンを持つ人は別の端末を登録でき、その端末のトークンは UI トークンを替えても有効なままです。次の順に行ってください（UI トークンだけが漏れた場合は 2 から）。
+
+1. 漏れた端末を取り消す: `azito client revoke <id>`。`read` の端末なら、ここで終わりです。
+2. UI トークンを替える。
+   - `install.sh` / `install.ps1` で入れた環境は、`~/.azito/hub/.env`（Windows は `%USERPROFILE%\.azito\hub\.env`）の `AZITO_UI_TOKEN=` の行を新しい値に書き換えます（値は `openssl rand -hex 32` などで作る）。この構成では `azito token rotate` は中止します。
+   - ソース版で `packages/server/.env` に書いている場合も、同じくその行を書き換えます。
+   - どこにも書かず `data/ui-token` を使っている場合だけ、`azito token rotate` を使います。
+3. ハブを再起動する。**再起動するまで古いトークンが使えます。** Linux は `systemctl --user restart azito`、macOS は `azito stop` のあと `azito start`、Windows は `azito restart`。
+4. `azito client list` で、覚えのない端末をすべて取り消す。再起動の後に行います（その前に確認すると、後から登録されうるため）。
+5. ブラウザーに新しいトークンを入力し、各サーバーで `harness/setup.sh --ui-token <新しい値>` をやり直す。
+
+漏れた端末や UI トークンはハブと各サーバーで任意の操作ができたので、ほかの秘密（webhook トークン、エージェントのトークン、Git のトークンなど）も必要に応じて替えてください。
+
 ### `~/.azito/operator.env`
 
 `setup.sh` に `--ui-token` を渡すと、`AZITO_URL` と `AZITO_UI_TOKEN` を `~/.azito/operator.env`
@@ -620,7 +668,7 @@ systemctl --user start azito
 
 v0.11.1 より前のバージョンでは、ブラウザ端末の WebSocket 接続 URL に含まれる UI トークンがリクエストログに平文で記録されていました。journald やログファイルに残った古いログからトークンが読み取られる可能性があります。
 
-対処: `azito token rotate` で現在のトークンを無効化し、新しいトークンを発行してください。古いログに残ったトークンは無効になります。
+対処: 「[トークンが漏れたとき](#トークンが漏れたとき)」の手順で UI トークンを替え、覚えのない端末を取り消してください。古いログに残ったトークンは無効になります。
 
 ### 変更前のバージョンに戻す場合
 

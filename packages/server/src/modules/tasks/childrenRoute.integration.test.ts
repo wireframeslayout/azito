@@ -12,6 +12,8 @@ import { evaluateRouteAuth } from '../../shared/auth/routeAuth';
 import { createTokenVerifier } from '../servers/auth/tokenAuth';
 import { TaskTempFiles } from '../../shared/os/taskTempFiles';
 
+const clients = { authenticate: () => null };
+
 // Integration coverage for Issue #28 design v3 §4's task-principal surface:
 // POST /api/tasks/:id/children (task-self-only, untrusted-fixed) and POST
 // /api/tasks (operator-only by omission). Unlike this module's other route
@@ -138,7 +140,7 @@ function buildApp(scopedAuthEnabled: boolean, db: SqliteDatabase, createCalls: R
   // resolution + evaluateRouteAuth + AZITO_SCOPED_AUTH gating), scoped down
   // to just this test's Fastify instance.
   app.addHook('onRequest', async (request, reply) => {
-    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo });
+    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo, clients });
     if (!principal) return reply.status(401).send({ error: 'Unauthorized' });
     request.principal = principal;
     const { allowed, operation } = evaluateRouteAuth(principal, request);

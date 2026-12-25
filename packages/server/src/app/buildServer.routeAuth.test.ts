@@ -5,6 +5,8 @@ import { resolvePrincipal } from '../shared/auth/resolvePrincipal';
 import { evaluateRouteAuth, UNMATCHED_ROUTE } from '../shared/auth/routeAuth';
 import type { RouteAuthRequirement } from '../shared/auth/routeAuth';
 
+const clients = { authenticate: () => null };
+
 // Exercises the SAME building blocks buildServer.ts wires into its onRequest
 // hook (resolvePrincipal + evaluateRouteAuth), against a minimal app, so this
 // stays in sync with the real hook's logic without needing the full Wiring
@@ -36,7 +38,7 @@ function buildApp(opts: { scopedAuthEnabled: boolean; verifyResult?: boolean; au
   app.addHook('onRequest', async (request, reply) => {
     if (!request.url.startsWith('/api')) return;
 
-    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo });
+    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo, clients });
     if (!principal) return reply.status(401).send({ error: 'Unauthorized' });
     request.principal = principal;
 

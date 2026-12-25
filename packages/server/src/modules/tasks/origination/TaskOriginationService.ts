@@ -2,7 +2,7 @@ import type { ITaskRepository, Task } from '../Task';
 import { deriveInputTrust } from '../Task';
 import type { AuditLogService } from '../../../shared/audit/AuditLogService';
 import type { Principal } from '../../../shared/auth/Principal';
-import { OPERATOR_PRINCIPAL } from '../../../shared/auth/Principal';
+import { OPERATOR_PRINCIPAL, isOperatorEquivalent } from '../../../shared/auth/Principal';
 
 /** Everything a caller must supply to create a task, EXCEPT the fields this service itself derives/stamps (inputTrust, createdByKind, createdById, createdViaGeneration) or the repository stamps (id/createdAt/updatedAt). */
 export type TaskOriginationFields = Omit<Task, 'id' | 'createdAt' | 'updatedAt' | 'inputTrust' | 'createdByKind' | 'createdById' | 'createdViaGeneration'>;
@@ -65,7 +65,9 @@ export interface TaskOrigin {
  */
 export function originFromPrincipal(principal: Principal | undefined): TaskOrigin {
   const p = principal ?? OPERATOR_PRINCIPAL;
-  if (p.class === 'operator' || p.class === 'task' || p.class === 'trigger') {
+  // A person on a registered client creates a task as the operator; the audit row still names the client (`actor`).
+  if (isOperatorEquivalent(p)) return { kind: 'operator', id: null };
+  if (p.class === 'task' || p.class === 'trigger') {
     return { kind: p.class, id: p.class === 'task' ? p.id ?? null : null };
   }
   return { kind: 'system', id: null };

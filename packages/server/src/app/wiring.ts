@@ -95,6 +95,9 @@ import { SqliteAuditLogRepository } from '../shared/audit/AuditLogRepository';
 import { AuditLogService } from '../shared/audit/AuditLogService';
 import { resolveScopedAuthEnabled } from '../shared/auth/scopedAuthFlag';
 import { KeyedMutex } from '../shared/keyedMutex';
+import { SqliteClientRepository } from '../modules/clients/SqliteClientRepository';
+import { ClientService } from '../modules/clients/ClientService';
+import { ClientConnections } from '../modules/clients/ClientConnections';
 import { TaskOriginationService } from '../modules/tasks/origination/TaskOriginationService';
 import { TaskPaneEnvironmentService } from '../modules/tasks/execution/TaskPaneEnvironmentService';
 import { resolveHarnessPrefix } from './harnessPrefix';
@@ -209,6 +212,7 @@ export interface Repositories {
   auditLogRepo: SqliteAuditLogRepository;
   auditLogService: AuditLogService;
   browserGroupRepo: SqliteBrowserGroupRepository;
+  clientRepo: SqliteClientRepository;
 }
 
 export interface PushNotificationModule {
@@ -241,6 +245,9 @@ export interface ApplicationServices {
   taskEvents: EventEmitter;
   /** Issue #28 Phase A後半: the sole task-creation funnel — see TaskOriginationService's own doc comment. */
   originationService: TaskOriginationService;
+  /** Registered clients and their tokens; revocation also cuts the sockets `clientConnections` holds. */
+  clientService: ClientService;
+  clientConnections: ClientConnections;
   /** Issue #28 Phase A後半: the sole task-pane env builder — see TaskPaneEnvironmentService's own doc comment. */
   taskPaneEnvironmentService: TaskPaneEnvironmentService;
 }
@@ -402,6 +409,7 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
   const auditLogRepo = new SqliteAuditLogRepository(db);
   const auditLogService = new AuditLogService(auditLogRepo);
   const browserGroupRepo = new SqliteBrowserGroupRepository(db);
+  const clientRepo = new SqliteClientRepository(db);
 
   return {
     serverRepo,
@@ -425,6 +433,7 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
     auditLogRepo,
     auditLogService,
     browserGroupRepo,
+    clientRepo,
   };
 }
 
@@ -519,6 +528,8 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
   // own doc comment for why this must be ONE instance, not one per class.
   const taskEvents = new EventEmitter();
   const originationService = new TaskOriginationService(repos.taskRepo, repos.auditLogService);
+  const clientConnections = new ClientConnections();
+  const clientService = new ClientService(repos.clientRepo, clientConnections, repos.auditLogService);
   const taskPaneEnvironmentService = new TaskPaneEnvironmentService(repos.taskTokenRepo, repos.projectSecretRepo, uiToken, scopedAuthEnabled, repos.auditLogService);
   const uiTokenEnvFn = (server: ServerConfig) => uiTokenEnvForServer(uiToken, server);
   const transcriptSourceProvider = new HostTranscriptSourceProvider(TRANSCRIPT_SOURCES, infra.transportFactory);
@@ -563,7 +574,7 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
   return {
     sessionStrategyFactory, sessionCaptureService, daemonSessionChecker, transcriptSourceProvider, windowSessionResolver, windowActivityStatusService,
     windowRespawnService, windowSleepService, taskRestoreService, usageService, agentSignalService, taskEvents,
-    originationService, taskPaneEnvironmentService,
+    originationService, taskPaneEnvironmentService, clientService, clientConnections,
   };
 }
 

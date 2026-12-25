@@ -62,7 +62,8 @@ Only `agent`-type servers can be targets of isolated execution (`local`/`ssh` ar
    [Security Configuration & Environment Setup Guide](./security-setup.md#azito-auth-doctor).
 2. **Enable `AZITO_SCOPED_AUTH=1`.** Restart the hub.
 3. **Run `azito token rotate`.** This invalidates any old token still held by a pane that wasn't
-   fully drained (see the migration steps in security-setup.md for detail).
+   fully drained (see the migration steps in security-setup.md for detail). After restarting the hub, also check with
+   `azito client list` that there is no client you do not know.
 4. **Build the isolated server.** Install the harness with
    `harness/setup.sh --purge-operator-token` (see below).
 5. **Declare isolation.** Send `PUT /api/servers/:name` with `isolationIntent: true`.
