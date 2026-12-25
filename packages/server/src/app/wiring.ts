@@ -534,7 +534,7 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
   const taskEvents = new EventEmitter();
   const originationService = new TaskOriginationService(repos.taskRepo, repos.auditLogService);
   const clientConnections = new ClientConnections();
-  const clientService = new ClientService(repos.clientRepo, clientConnections, repos.auditLogService);
+  const clientService = new ClientService(repos.clientRepo, clientConnections, repos.auditLogService, repos.pushSubRepo);
   const pairingService = new PairingService(repos.pairingCodeRepo, clientService, new PairingAttemptLimiter(), repos.auditLogService);
   const wsTickets = new WsTicketStore(clientConnections);
   const taskPaneEnvironmentService = new TaskPaneEnvironmentService(repos.taskTokenRepo, repos.projectSecretRepo, uiToken, scopedAuthEnabled, repos.auditLogService);

@@ -35,7 +35,7 @@ describe.each([false, true])('pairing (AZITO_SCOPED_AUTH=%s)', (scopedAuthEnable
     const clock = () => now;
     const auditLogService = new AuditLogService(new SqliteAuditLogRepository(db));
     const connections = new ClientConnections();
-    const clientService = new ClientService(new SqliteClientRepository(db), connections, auditLogService);
+    const clientService = new ClientService(new SqliteClientRepository(db), connections, auditLogService, { deleteByClient: () => undefined });
     const pairingService = new PairingService(new SqlitePairingCodeRepository(db), clientService, new PairingAttemptLimiter(clock), auditLogService, clock);
     app = Fastify();
     registerAuthHook(app, {

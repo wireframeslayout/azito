@@ -40,7 +40,7 @@ describe.each([false, true])('WebSocket tickets (AZITO_SCOPED_AUTH=%s)', (scoped
     log = '';
     const auditLogService = new AuditLogService(new SqliteAuditLogRepository(db));
     const connections = new ClientConnections();
-    const clients = new ClientService(new SqliteClientRepository(db), connections, auditLogService);
+    const clients = new ClientService(new SqliteClientRepository(db), connections, auditLogService, { deleteByClient: () => undefined });
     const tickets = new WsTicketStore(connections, () => now);
     const verifyUiToken = createTokenVerifier(UI_TOKEN);
     app = Fastify({ logger: { serializers: { req: serializeRequestForLog }, stream: { write: (line: string) => { log += line; } } } });

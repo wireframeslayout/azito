@@ -52,7 +52,7 @@ describe.each([false, true])('registered clients (AZITO_SCOPED_AUTH=%s)', (scope
     const connections = new ClientConnections();
     connectionsOf = connections;
     repo = new SqliteClientRepository(db);
-    const clientService = new ClientService(repo, connections, auditLogService);
+    const clientService = new ClientService(repo, connections, auditLogService, { deleteByClient: () => undefined });
     executed = [];
     onInput = () => undefined;
     const verifyUiToken = createTokenVerifier(UI_TOKEN);
