@@ -60,7 +60,7 @@ export class StartLocationPolicy {
     if (worktrees.length === 0) return [];
     const result = await runGit(transport, root, ['rev-parse', '--show-prefix']);
     if (result.exitCode !== 0) return []; // where the folder sits in the repository is unknown: only the folder itself
-    const prefix = result.stdout.trim();
+    const prefix = result.stdout.replace(/\r?\n$/, ''); // the line end only: a folder name may begin or end with a space
     const api = hostPathFor(transport.files().platform);
     return worktrees.map((worktree) => (prefix === '' ? worktree.path : api.join(worktree.path, prefix)));
   }

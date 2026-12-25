@@ -16,6 +16,7 @@ function at(step: keyof RunnerSteps): () => void {
 }
 
 const steps: RunnerSteps = {
+  spawned: at('spawned'),
   beforeAccept: at('beforeAccept'),
   accepted: at('accepted'),
   written: at('written'),

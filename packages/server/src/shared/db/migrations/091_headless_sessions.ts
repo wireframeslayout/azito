@@ -26,6 +26,8 @@ export function up(db: Database.Database): void {
       runner_instance INTEGER NOT NULL DEFAULT 0,
       window_id INTEGER REFERENCES windows(id) ON DELETE SET NULL,
       title TEXT,
+      -- Why the conversation was stopped for good (the harness gave it an ID another row has).
+      problem TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now')),
       archived_at TEXT

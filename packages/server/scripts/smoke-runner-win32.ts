@@ -65,6 +65,7 @@ function runnerHost(dir: string): LocalRunnerHost {
     runnerCommand: [process.execPath, path.join(dir, 'azito-runner.cjs')],
     claudeCommand: [path.join(dir, 'claude.cmd')],
     listProcesses: async () => [],
+    conversationIds: () => [],
     timing: { idleMs: 120_000, hublessMs: 120_000, maxOutputBytes: 1024 * 1024 },
     windows: tools(hostEnv),
   });

@@ -1,26 +1,37 @@
 import { SessionError } from './Session';
 
+export interface SlotChecks {
+  isRunning(sessionId: number): Promise<boolean>;
+  isConnected(sessionId: number): boolean;
+  /** The conversations that had a process before this hub started (the light look: files, locks, the process list). */
+  existing(): Promise<number[]>;
+  /** Ends the idle runner used longest ago (not that of `sessionId`); false when none can be ended. */
+  endIdle(sessionId: number): Promise<boolean>;
+}
+
 /**
  * How many conversations have a process. A place is taken before the start, so that starts at the same time cannot share
- * one, and is given up only when the process is certainly gone, not when its connection is.
+ * one, and is given up only when the process is certainly gone, not when its connection is. Nothing is given out before
+ * what was already running has been counted.
  */
 export class RunnerSlots {
   private readonly taken = new Set<number>();
   /** Taken for a start that has not ended yet. */
   private readonly starting = new Set<number>();
+  private counted: Promise<void> | null = null;
 
-  constructor(
-    private readonly max: number,
-    private readonly isRunning: (sessionId: number) => Promise<boolean>,
-    private readonly isConnected: (sessionId: number) => boolean,
-  ) {}
+  constructor(private readonly max: number, private readonly checks: SlotChecks) {}
 
   async reserve(sessionId: number): Promise<void> {
-    if (!this.taken.has(sessionId) && this.taken.size >= this.max) await this.prune();
-    // Nothing is awaited between this look and taking the place.
-    if (!this.taken.has(sessionId) && this.taken.size >= this.max) {
-      throw new SessionError(409, 'too_many_conversations', `${this.max} conversations are running already`);
+    await this.count();
+    if (this.isFull(sessionId)) await this.prune();
+    while (this.isFull(sessionId)) {
+      if (!(await this.checks.endIdle(sessionId))) {
+        throw new SessionError(409, 'too_many_conversations', `${this.max} conversations are running already`);
+      }
+      await this.prune();
     }
+    // Nothing is awaited between the last look and taking the place.
     this.taken.add(sessionId);
     this.starting.add(sessionId);
   }
@@ -35,13 +46,29 @@ export class RunnerSlots {
     this.starting.delete(sessionId);
   }
 
+  private isFull(sessionId: number): boolean {
+    return !this.taken.has(sessionId) && this.taken.size >= this.max;
+  }
+
+  /** Counted once; a count that failed is made again by the next one who asks. */
+  private count(): Promise<void> {
+    this.counted ??= this.checks.existing().then(
+      (ids) => { for (const id of ids) this.taken.add(id); },
+      (err: unknown) => {
+        this.counted = null;
+        throw err;
+      },
+    );
+    return this.counted;
+  }
+
   private isHeld(sessionId: number): boolean {
-    return this.starting.has(sessionId) || this.isConnected(sessionId);
+    return this.starting.has(sessionId) || this.checks.isConnected(sessionId);
   }
 
   private async prune(): Promise<void> {
     for (const id of [...this.taken]) {
-      if (this.isHeld(id) || await this.isRunning(id)) continue;
+      if (this.isHeld(id) || await this.checks.isRunning(id)) continue;
       // Looked at again: a start may have begun while the processes were listed.
       if (!this.isHeld(id)) this.taken.delete(id);
     }

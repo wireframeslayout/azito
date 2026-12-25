@@ -23,8 +23,8 @@ export interface IRunnerHost {
   /** Connects to the runner of `instance`; rejects with `RunnerUnreachableError` when nothing listens. */
   connect(ref: RunnerDirRef, instance: number, afterSeq: number, handlers: RunnerLinkHandlers): Promise<{ link: RunnerLink; welcome: Welcome }>;
   /**
-   * True until it is certain that no runner holds this conversation and no `claude` a runner of it started is still a
-   * process. A connection that ended says nothing about this.
+   * True until it is certain that no runner holds this conversation and no `claude` of it is a process. A connection that
+   * ended says nothing about this.
    */
   isRunning(sessionId: number): Promise<boolean>;
   /** Ends the `claude`s whose runner is gone. False: a runner is there, or there was none to end. */

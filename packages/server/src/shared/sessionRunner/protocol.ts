@@ -38,22 +38,24 @@ export interface RunnerProcessRecord {
   startMs: number;
   claudePid: number | null;
   claudeStartMs: number | null;
+  /** Windows only: what was seen to descend from claude and may outlive it. */
+  descendants?: { pid: number; startMs: number }[];
 }
 
 export type RunnerCommand =
   | { id: string; kind: 'user'; text: string }
-  /** `target`: the message to stop; null: a turn the agent started by itself. It never stops anything else. */
-  | { id: string; kind: 'interrupt'; target: string | null }
+  /** `target`: the message, or the turn the agent started by itself (its `self-…` ID). It never stops anything else. */
+  | { id: string; kind: 'interrupt'; target: string }
   | { id: string; kind: 'stop_task'; taskId: string };
 
 /** What `claude` does besides the messages it was given: the hub shows it and does not end it unasked. */
 export interface RunnerWork {
-  /** It is in a turn it started by itself (a background task finished). */
-  selfTurn: boolean;
+  /** The ID of the turn it started by itself (a background task finished) and is in; null when it is in none. */
+  selfTurn: string | null;
   background: { id: string; description: string }[];
 }
 
-export const NO_WORK: RunnerWork = { selfTurn: false, background: [] };
+export const NO_WORK: RunnerWork = { selfTurn: null, background: [] };
 
 /**
  * `delivered`: written to `claude` (now or earlier). `unknown`: the runner wrote the ID down and cannot say whether `claude`
@@ -74,7 +76,8 @@ export type HubMessage =
   | { type: 'command'; command: RunnerCommand }
   | { type: 'respond'; requestId: string; response: Record<string, unknown> }
   | { type: 'ack'; seq: number }
-  | { type: 'shutdown' };
+  /** `ifIdle`: ignored while a turn, a request or a background task is open. */
+  | { type: 'shutdown'; ifIdle?: boolean };
 
 export type RunnerMessage =
   | { type: 'challenge'; nonce: string; mac: string }

@@ -4,7 +4,7 @@ import type { RunnerWork } from '../../shared/sessionRunner/protocol';
 import { launchSignature } from './claudeArgs';
 import { SessionError, type Effort, type PermissionMode, type Session, type SessionTurn } from './Session';
 import type { SessionDelivery } from './SessionDelivery';
-import type { SessionRunners } from './SessionRunners';
+import { assertNoProblem, type SessionRunners } from './SessionRunners';
 import type { IRunnerHost } from './host/IRunnerHost';
 import type { SessionSettings, SqliteSessionRepository } from './SqliteSessionRepository';
 import { hashBody, type SqliteTurnRepository } from './SqliteTurnRepository';
@@ -99,13 +99,15 @@ export class SessionService {
       this.requireOpen(sessionId);
       const known = this.duplicateOf(sessionId, message);
       if (known) return { turn: known, duplicate: true, resourceCheckSkipped: null };
+      this.deps.runners.assertNotBlocked();
       await this.deps.delivery.catchUp(this.require(sessionId));
       const session = this.require(sessionId);
+      assertNoProblem(session);
       if (this.deps.turns.unresolved(sessionId)) {
         throw new SessionError(409, 'needs_resolution', 'A message was cut off: choose whether to continue it first');
       }
       const skipped = await this.assertSendable(session);
-      if (this.deps.turns.undelivered(sessionId).some((command) => command.kind === 'user')) {
+      if (this.deps.turns.undelivered(sessionId).length > 0) {
         throw new SessionError(409, 'earlier_pending', 'An earlier message has not been delivered yet');
       }
       this.record(session, message.id, message.text);
@@ -122,8 +124,8 @@ export class SessionService {
       const runner = await this.deps.runners.attach(session);
       if (!runner) return { interrupted: await this.endOrphan(session) };
       const unfinished = this.deps.turns.unfinished(sessionId);
-      if (unfinished.length === 0 && !runner.work.selfTurn) return { interrupted: false };
-      const target = (unfinished.find((turn) => turn.state === 'running') ?? unfinished[0])?.commandId ?? null;
+      const target = (unfinished.find((turn) => turn.state === 'running') ?? unfinished[0])?.commandId ?? runner.work.selfTurn;
+      if (target === null) return { interrupted: false };
       const id = randomUUID();
       this.deps.turns.record({ id, sessionId, generation: session.generation, kind: 'interrupt', body: null, targetCommandId: target, runnerInstance: runner.instance });
       await this.deps.delivery.interrupt(session, this.deps.turns.command(id)!);
@@ -170,7 +172,7 @@ export class SessionService {
       const session = this.requireOpen(sessionId);
       await this.deps.delivery.catchUp(session);
       const work = this.deps.runners.work(sessionId);
-      if (this.deps.turns.unfinished(sessionId).length > 0 || work.selfTurn) throw new SessionError(409, 'busy', 'Stop the conversation before archiving it');
+      if (this.deps.turns.unfinished(sessionId).length > 0 || work.selfTurn !== null) throw new SessionError(409, 'busy', 'Stop the conversation before archiving it');
       if (work.background.length > 0) throw new SessionError(409, 'background_running', 'Stop the background work before archiving');
       await this.deps.runners.retire(sessionId);
       await this.deps.runners.assertNoOtherProcess(sessionId);
@@ -233,7 +235,7 @@ export class SessionService {
 
   private isBusy(sessionId: number): boolean {
     const { selfTurn, background } = this.deps.runners.work(sessionId);
-    return selfTurn || background.length > 0 || this.deps.turns.unfinished(sessionId).length > 0;
+    return selfTurn !== null || background.length > 0 || this.deps.turns.unfinished(sessionId).length > 0;
   }
 
   /** A claude whose runner is gone cannot be told to stop: it is ended. */
@@ -265,7 +267,7 @@ export class SessionService {
   private view(session: Session): SessionView {
     const { selfTurn, background } = this.deps.runners.work(session.id);
     const activity: SessionActivity = this.deps.turns.unresolved(session.id) ? 'needs_resolution'
-      : selfTurn || this.deps.turns.unfinished(session.id).length > 0 ? 'running'
+      : selfTurn !== null || this.deps.turns.unfinished(session.id).length > 0 ? 'running'
         : background.length > 0 ? 'background' : 'idle';
     return { ...session, activity, background };
   }

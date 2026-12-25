@@ -6,6 +6,7 @@ import { RUNNER_FILES, ensurePrivateSocketDir } from '../shared/sessionRunner/se
 import { HEADLESS_SESSION_ENV, RUNNER_PROTOCOL, type RunnerProcessRecord, type RunnerSpec } from '../shared/sessionRunner/protocol';
 import { ClaudeProcess } from './ClaudeProcess';
 import { CommandLedger } from './CommandLedger';
+import { DescendantTracker, windowsDescendantDeps } from './descendants';
 import { Conversation, type CommandSteps } from './Conversation';
 import { holdConversationLock } from './conversationLock';
 import { HubConnections } from './HubConnection';
@@ -13,6 +14,7 @@ import { OutputLog } from './OutputLog';
 
 export interface RunnerSteps extends CommandSteps {
   beforeReceipt?(): void;
+  spawned?(): void;
 }
 
 const MIN_TICK_MS = 50;
@@ -59,18 +61,27 @@ export async function runSession(specFile: string, steps: RunnerSteps = {}): Pro
   const done = new Promise<void>((resolve) => { finished = resolve; });
   let claude: ClaudeProcess | null = null;
   const stop = (): void => { if (claude?.alive) claude.end(); else finished(); };
-  const hubs = new HubConnections({ spec, key, conversation, output, isCurrent, shutdown: stop, beforeReceipt: steps.beforeReceipt });
+  const shutdown = (ifIdle: boolean): void => { if (!ifIdle || !conversation.busy) stop(); };
+  const hubs = new HubConnections({ spec, key, conversation, output, isCurrent, shutdown, beforeReceipt: steps.beforeReceipt });
+  let descendants: DescendantTracker | null = null;
   const server = net.createServer((socket) => hubs.accept(socket));
   await listen(server, spec.endpoint);
   claude = new ClaudeProcess(spec.command, spec.args, spec.cwd, { ...spec.env, [HEADLESS_SESSION_ENV]: '1' }, {
     onLine: (data) => conversation.onLine(data),
     onExit: (exit) => {
       conversation.onExit(exit);
-      finished();
+      // What claude left running is ended before the runner goes (and lets go of the lock).
+      void (descendants?.finish() ?? Promise.resolve()).catch(() => undefined).then(finished);
     },
   });
+  // A runner that ends here leaves no record: the hub then finds claude by its conversation ID in the process list.
+  steps.spawned?.();
   conversation.attach(claude);
-  writeProcessRecord(dir, spec.instance, claude);
+  const record = writeProcessRecord(dir, spec.instance, claude);
+  if (process.platform === 'win32' && claude.pid !== null) {
+    descendants = new DescendantTracker(claude.pid, claude.startedAt, windowsDescendantDeps(spec.env.SystemRoot, record));
+    descendants.start();
+  }
   const timer = setInterval(() => tick(spec, conversation, hubs, stop), Math.max(MIN_TICK_MS, Math.min(MAX_TICK_MS, spec.idleMs / 4)));
   process.on('SIGTERM', stop);
   await done;
@@ -91,7 +102,8 @@ function tick(spec: RunnerSpec, conversation: Conversation, hubs: HubConnections
   else if (!conversation.busy && now - conversation.lastActivity >= spec.idleMs) stop();
 }
 
-function writeProcessRecord(dir: string, instance: number, claude: ClaudeProcess): void {
+/** Writes who the runner and claude are, and returns how to add what descends from claude later. */
+function writeProcessRecord(dir: string, instance: number, claude: ClaudeProcess): (descendants: RunnerProcessRecord['descendants']) => void {
   const record: RunnerProcessRecord = {
     pid: process.pid,
     startMs: Math.round(Date.now() - process.uptime() * 1000),
@@ -99,8 +111,12 @@ function writeProcessRecord(dir: string, instance: number, claude: ClaudeProcess
     claudeStartMs: claude.startedAt,
   };
   const file = path.join(dir, RUNNER_FILES.process(instance));
-  fs.writeFileSync(`${file}.tmp`, JSON.stringify(record), { mode: 0o600 });
-  fs.renameSync(`${file}.tmp`, file);
+  const write = (value: RunnerProcessRecord): void => {
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify(value), { mode: 0o600 });
+    fs.renameSync(`${file}.tmp`, file);
+  };
+  write(record);
+  return (descendants) => write({ ...record, descendants });
 }
 
 /** The one-shot task has no trigger, so a left one never starts again; deleting it only keeps the list clean. */

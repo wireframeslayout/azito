@@ -14,6 +14,10 @@ import type { TransportFactory } from '../servers/transport/TransportFactory';
 import type { WorktreeServiceFactory } from '../git/WorktreeServiceFactory';
 import type { IProjectServerRepository } from '../projects/ProjectServer';
 import type { TranscriptSourceProvider } from '../transcripts/sources/TranscriptSourceProvider';
+import { CURRENT_GENERATION } from '../../shared/db/generation/generations';
+import type { BlockedReason } from '../system/generation/ConfirmationGate';
+import type { ActiveWorkSource } from '../system/generation/activeWork';
+import { conversationWork, stopRunners } from './runningConversations';
 import { readWindowsUserId } from '../system/windowsHubService';
 import { LocalRunnerHost, type LocalRunnerHostOptions, type RunnerTiming } from './host/LocalRunnerHost';
 import type { CgroupProbe } from './host/posixLaunch';
@@ -27,11 +31,6 @@ import { SqliteSessionRepository } from './SqliteSessionRepository';
 import { SqliteTurnRepository } from './SqliteTurnRepository';
 import { StartLocationPolicy } from './StartLocationPolicy';
 
-/**
- * The database generation of this build (migration 090 and later). A runner listens only to a hub of the same one.
- * To be replaced by CURRENT_GENERATION of shared/db/generation when that is merged.
- */
-const DB_GENERATION = 2;
 /** How often a conversation whose runner is gone or silent, with a message unfinished, is looked at again. */
 export const RECONCILE_INTERVAL_MS = 30_000;
 
@@ -48,6 +47,8 @@ export interface SessionsDeps {
   reconcileIntervalMs: number;
   /** How many conversations may have a process at once. */
   maxRunners: number;
+  /** Why nothing may be started or sent now (an upgrade not confirmed); null when it may. */
+  blocked(): BlockedReason | null;
   configDir: string | null;
   serverRepo: IServerRepository;
   projectServerRepo: IProjectServerRepository;
@@ -66,16 +67,19 @@ export interface Sessions {
   /** Picks up the conversations after a start of the hub, and keeps looking at the unfinished ones. */
   recover(): Promise<void>;
   stop(): void;
+  /** What `azito rollback` asks of the conversations (the command builds its own from the same parts). */
+  runningWork: ActiveWorkSource;
+  stopRunners(): Promise<void>;
 }
 
 export function createSessions(deps: SessionsDeps): Sessions {
   const sessions = new SqliteSessionRepository(deps.db);
   const turns = new SqliteTurnRepository(deps.db);
-  const host = new LocalRunnerHost(hostOptions(deps));
+  const host = new LocalRunnerHost(hostOptions(deps, (id) => sessions.conversationIds(id)));
   const locations = new StartLocationPolicy(deps);
   const events = new SessionEvents(deps.notify);
   const runners = new SessionRunners({
-    host, sessions, turns, locations, resourceGuard: deps.resourceGuard, answerRequest: refuseRequest, maxRunners: deps.maxRunners, warn: deps.warn,
+    host, sessions, turns, locations, resourceGuard: deps.resourceGuard, answerRequest: refuseRequest, maxRunners: deps.maxRunners, warn: deps.warn, blocked: deps.blocked,
     conversationExists: async (server, session) => {
       const source = deps.transcriptSourceProvider.forServer(server, session.configDir)?.find((s) => s.agentType === 'claude');
       if (!source?.sessionExists) throw new Error(`The conversation files of ${server.name} cannot be read`);
@@ -93,6 +97,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     changed: (id) => events.changed(id),
     partial: (id, data) => events.partial(id, data),
     lost: (id) => void reconcile(id),
+    ifFree: (id, work) => delivery.ifFree(id, work),
   });
   let timer: ReturnType<typeof setInterval> | null = null;
   return {
@@ -108,9 +113,9 @@ export function createSessions(deps: SessionsDeps): Sessions {
         if (await runners.waitUntilGone(id)) host.remove(id);
       }
       const open = sessions.list({ archived: false });
-      for (const session of open) await runners.countExisting(session.id);
       for (const session of open) await reconcile(session.id);
       timer = setInterval(() => {
+        if (runners.isBlocked) return;
         for (const session of sessions.list({ archived: false })) {
           if (!runners.get(session.id) && turns.unfinished(session.id).length > 0) void reconcile(session.id);
         }
@@ -121,15 +126,18 @@ export function createSessions(deps: SessionsDeps): Sessions {
       if (timer) clearInterval(timer);
       runners.close();
     },
+    runningWork: conversationWork(deps.db, host),
+    stopRunners: () => stopRunners(host),
   };
 }
 
-function hostOptions(deps: SessionsDeps): LocalRunnerHostOptions {
+function hostOptions(deps: SessionsDeps, conversationIds: (sessionId: number) => string[]): LocalRunnerHostOptions {
   const { hostEnv } = deps;
   const local = deps.serverRepo.findAll().find((s) => s.type === 'local');
   return {
     root: path.join(deps.dataDir, 'sessions'),
-    dbGeneration: DB_GENERATION,
+    dbGeneration: CURRENT_GENERATION,
+    conversationIds,
     platform: hostEnv.platform,
     uid: process.getuid?.() ?? 0,
     env: deps.env,

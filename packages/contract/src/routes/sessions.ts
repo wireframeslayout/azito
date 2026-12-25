@@ -30,6 +30,8 @@ const sessionSchema = z.object({
   generation: z.number(),
   runnerInstance: z.number(),
   title: z.string().nullable(),
+  /** `conversation_conflict`: the conversation was stopped and takes no more messages. */
+  problem: z.literal('conversation_conflict').nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
   archivedAt: z.string().nullable(),

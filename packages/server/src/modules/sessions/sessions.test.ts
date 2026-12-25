@@ -77,7 +77,7 @@ describe('where a conversation may start', () => {
   });
 
   it('refuses a project with no folder registered', async () => {
-    hub.db.prepare('UPDATE project_servers SET working_directory = NULL').run();
+    hub.db.prepare('UPDATE project_servers SET working_directory = NULL WHERE project_id = 1').run();
     await expect(create()).rejects.toMatchObject({ code: 'no_project_folder' });
   });
 

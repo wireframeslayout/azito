@@ -36,6 +36,7 @@ interface SessionRow {
   generation: number;
   runner_instance: number;
   title: string | null;
+  problem: Session['problem'];
   created_at: string;
   updated_at: string;
   archived_at: string | null;
@@ -46,7 +47,7 @@ function toSession(row: SessionRow): Session {
     id: row.id, taskId: row.task_id, projectId: row.project_id, serverName: row.server_name, harness: row.harness,
     harnessSessionId: row.harness_session_id, cwd: row.cwd, configDir: row.config_dir, model: row.model, effort: row.effort,
     permissionMode: row.permission_mode, owner: row.owner, generation: row.generation, runnerInstance: row.runner_instance,
-    title: row.title, createdAt: row.created_at, updatedAt: row.updated_at, archivedAt: row.archived_at,
+    title: row.title, problem: row.problem, createdAt: row.created_at, updatedAt: row.updated_at, archivedAt: row.archived_at,
   };
 }
 
@@ -92,12 +93,34 @@ export class SqliteSessionRepository {
 
   /** The harness gave the conversation a new ID: the row follows it and the old one is kept. False: another row has it. */
   changeConversation(id: number, previous: string, next: string): boolean {
-    return this.db.transaction(() => {
-      const moved = this.db.prepare("UPDATE OR IGNORE sessions SET harness_session_id = ?, updated_at = datetime('now') WHERE id = ?")
-        .run(next, id).changes > 0;
-      if (moved) this.db.prepare('INSERT OR IGNORE INTO session_conversations (session_id, harness_session_id) VALUES (?, ?)').run(id, previous);
-      return moved;
-    })();
+    try {
+      this.db.transaction(() => {
+        this.db.prepare("UPDATE sessions SET harness_session_id = ?, updated_at = datetime('now') WHERE id = ?").run(next, id);
+        this.db.prepare('INSERT OR IGNORE INTO session_conversations (session_id, harness_session_id) VALUES (?, ?)').run(id, previous);
+      })();
+      return true;
+    } catch (err) {
+      if ((err as { code?: string }).code !== 'SQLITE_CONSTRAINT_UNIQUE') throw err;
+      return false;
+    }
+  }
+
+  setProblem(id: number, problem: NonNullable<Session['problem']>): void {
+    this.db.prepare("UPDATE sessions SET problem = ?, updated_at = datetime('now') WHERE id = ?").run(problem, id);
+  }
+
+  /** Every harness ID the conversation has had, the current one first. Empty when the row is gone. */
+  conversationIds(id: number): string[] {
+    const current = this.find(id)?.harnessSessionId;
+    return current === undefined ? [] : [current, ...this.conversations(id).map((c) => c.harnessSessionId)];
+  }
+
+  /** Whether a headless conversation has or had this ID: its file is not to be taken for a terminal window's. */
+  isHeadlessConversation(harnessSessionId: string): boolean {
+    return this.db.prepare(`
+      SELECT 1 FROM sessions WHERE harness_session_id = @id
+      UNION ALL SELECT 1 FROM session_conversations WHERE harness_session_id = @id
+    `).get({ id: harnessSessionId }) !== undefined;
   }
 
   conversations(id: number): { harnessSessionId: string; endedAt: string }[] {

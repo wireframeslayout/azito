@@ -36,6 +36,7 @@ import { MuxDriverRegistry } from '../modules/tmux/MuxDriverRegistry';
 import { probeMisaoDaemon, registerMisaoDriver, resolveMisaoRuntimeForHub, type MisaoHandle, type MisaoRuntime } from '../modules/tmux/misao/misaoDriver';
 import { getBundleRoot, getReleaseInfo } from '../shared/releaseInfo';
 import { createSessions, RECONCILE_INTERVAL_MS, type Sessions } from '../modules/sessions/createSessions';
+import { SqliteSessionRepository } from '../modules/sessions/SqliteSessionRepository';
 import { runnerCommand } from '../modules/sessions/host/runnerEntry';
 import { DEFAULT_RUNNER_TIMING } from '../modules/sessions/host/LocalRunnerHost';
 import { MAX_RUNNERS } from '../modules/sessions/SessionRunners';
@@ -220,6 +221,8 @@ export interface Repositories {
   auditLogService: AuditLogService;
   browserGroupRepo: SqliteBrowserGroupRepository;
   clientRepo: SqliteClientRepository;
+  /** Which conversation files belong to headless chats (window resolution leaves them alone). */
+  headlessConversations: SqliteSessionRepository;
 }
 
 export interface PushNotificationModule {
@@ -445,6 +448,7 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
     auditLogService,
     browserGroupRepo,
     clientRepo,
+    headlessConversations: new SqliteSessionRepository(db),
   };
 }
 
@@ -532,7 +536,8 @@ function buildFetchDistributionService(infra: SharedInfra, hubGitSupport: HubGit
 }
 
 function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiToken: string, scopedAuthEnabled: boolean, fetchDistributionService: FetchDistributionService, distributionStateRepo: SqliteDistributionStateRepository, hubGitIdentity: GitIdentity | null, harnessPrefix: string): ApplicationServices {
-  const sessionStrategyFactory = new SessionStrategyFactory(infra.agentRegistry, infra.transportFactory, localAgentHomesFromEnv(process.env));
+  const isHeadless = (sessionId: string): boolean => repos.headlessConversations.isHeadlessConversation(sessionId);
+  const sessionStrategyFactory = new SessionStrategyFactory(infra.agentRegistry, infra.transportFactory, localAgentHomesFromEnv(process.env), isHeadless);
   const sessionCaptureService = new SessionCaptureService(repos.windowRepo, repos.taskRepo, repos.serverRepo, sessionStrategyFactory);
   // Constructed here (ahead of ExecuteTaskUseCase, built later in
   // buildWiring) and shared with it below — see ApplicationServices.taskEvents'
@@ -578,7 +583,7 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
   // (session resolution), windowsRoutes (GET /api/windows/activity-status, diagnostics)
   // and AgentActivityMonitor's Tier 4 probe — a single instance keeps the ps/tmux
   // lookups (and their cache) to one per process.
-  const windowSessionResolver = new WindowSessionResolver(repos.taskRepo, infra.muxDriverRegistry, repos.serverRepo, transcriptSourceProvider, sessionCaptureService, infra.transportFactory);
+  const windowSessionResolver = new WindowSessionResolver(repos.taskRepo, infra.muxDriverRegistry, repos.serverRepo, transcriptSourceProvider, sessionCaptureService, infra.transportFactory, isHeadless);
   const windowActivityStatusService = new WindowActivityStatusService(repos.windowRepo, repos.serverRepo, windowSessionResolver);
   const usageService = new UsageService(infra.agentRegistry);
   const agentSignalService = new AgentSignalService(repos.agentTurnRepo, infra.turnSignalHub, repos.logRepo, repos.auditLogService);
@@ -869,6 +874,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     timing: DEFAULT_RUNNER_TIMING,
     reconcileIntervalMs: RECONCILE_INTERVAL_MS,
     maxRunners: MAX_RUNNERS,
+    blocked,
     configDir: localAgentHomesFromEnv(process.env).claudeConfigDir,
     serverRepo: repos.serverRepo,
     projectServerRepo: repos.projectServerRepo,

@@ -30,6 +30,12 @@ export class SessionDelivery {
 
   constructor(private readonly deps: SessionDeliveryDeps) {}
 
+  /** Runs `work` only if nothing is at this conversation now; false otherwise (never waits, so no two can deadlock). */
+  ifFree(sessionId: number, work: () => Promise<boolean>): Promise<boolean> {
+    if (this.deps.mutex.isLocked(`session:${sessionId}`)) return Promise.resolve(false);
+    return this.exclusive(sessionId, work);
+  }
+
   /** Runs `work` alone among what touches this conversation's runner. */
   exclusive<T>(sessionId: number, work: () => Promise<T>): Promise<T> {
     return this.deps.mutex.withLock(`session:${sessionId}`, async () => {
@@ -82,22 +88,21 @@ export class SessionDelivery {
   async catchUp(session: Session): Promise<void> {
     // Attach even when nothing is pending: a runner that hears from no hub ends itself.
     const live = await this.deps.runners.attach(session);
-    if (this.deps.turns.unfinished(session.id).length === 0 && this.deps.turns.undelivered(session.id).length === 0) return;
     if (!live) {
       // A runner or a claude that is still a process may still deliver or finish: looked at again later.
       if (session.runnerInstance > 0 && await this.deps.host.isRunning(session.id)) return;
-      this.deps.runners.drainFile(session);
+      // What the runner left unread is taken in even when no message is open (background work it cut off, say).
+      if (this.deps.runners.drainFile(session)) this.deps.changed(session.id);
       this.settleOrphans(session);
-      this.deps.changed(session.id);
     }
-    await this.pump(session.id);
+    if (!this.deps.runners.isBlocked) await this.pump(session.id);
   }
 
   /** Sends an interrupt to the runner and the turn it was meant for, or lets it expire: never to another one. */
   async interrupt(session: Session, command: SessionCommand): Promise<void> {
     const runner = this.deps.runners.get(session.id);
     const target = command.targetCommandId;
-    const stillThere = target === null || this.deps.turns.unfinished(session.id).some((turn) => turn.commandId === target);
+    const stillThere = target !== null && (runner?.work.selfTurn === target || this.deps.turns.unfinished(session.id).some((turn) => turn.commandId === target));
     if (!runner || runner.instance !== command.runnerInstance || !stillThere) return this.deps.turns.expire(command.id);
     this.deps.turns.markSent(command.id);
     const receipt = await runner.link.command({ id: command.id, kind: 'interrupt', target }).catch((err: unknown) => {
@@ -111,8 +116,11 @@ export class SessionDelivery {
   private async pump(sessionId: number): Promise<void> {
     for (const command of this.deps.turns.undelivered(sessionId)) {
       const session = this.deps.sessions.find(sessionId)!;
+      if (session.problem !== null) return;
       if (command.kind === 'interrupt') {
         await this.interrupt(session, command);
+        // Not yet decided: nothing behind it goes ahead of it.
+        if (this.isUndelivered(sessionId, command.id)) return;
       } else if (this.deps.turns.unresolved(sessionId)) {
         // What was queued behind a broken message is not sent into a conversation the user has not looked at.
         this.deps.turns.finish(command.id, 'failed', 'not_sent_after_break');
@@ -121,9 +129,13 @@ export class SessionDelivery {
           this.deps.warn(`[sessions] conversation ${sessionId}: a message could not be sent again: ${reasonOf(err)}`);
         });
         // Still undelivered: nothing behind it goes ahead of it.
-        if (this.deps.turns.undelivered(sessionId).some((c) => c.id === command.id)) return;
+        if (this.isUndelivered(sessionId, command.id)) return;
       }
     }
+  }
+
+  private isUndelivered(sessionId: number, commandId: string): boolean {
+    return this.deps.turns.undelivered(sessionId).some((command) => command.id === commandId);
   }
 
   /** The runner is gone. What it wrote down or gave a receipt for is broken; interrupts meant for it expire. */

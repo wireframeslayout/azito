@@ -6,6 +6,7 @@ import path from 'path';
 import { pathToFileURL } from 'url';
 import { randomUUID } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { RunnerLink, RunnerUnreachableError } from './host/RunnerLink';
 import {
   createFixture, destroyFixture, fakeLog, isAlive, liveClaudes, newConversation, runnerRecord, startHarness, until,
   type Fixture, type Harness, type HarnessOptions,
@@ -73,6 +74,65 @@ describe('a claude that outlives its runner', () => {
   });
 });
 
+describe('a runner killed right after it started claude', () => {
+  it('leaves a claude that is found by its conversation, so no second one is started', async () => {
+    await restartWith({ crashableRunner: true });
+    touch(path.join('store', 'linger'));
+    fs.writeFileSync(file('crash-runner'), 'spawned');
+    await expect(send('hi')).rejects.toMatchObject({ code: expect.stringMatching(/^(runner_unreachable|start_failed)$/) });
+    await until(() => starts().length === 1, 'claude to start');
+    const claude = Number(starts()[0].pid);
+    expect(isAlive(claude)).toBe(true);
+    await expect(send('next')).rejects.toMatchObject({ code: 'runner_unreachable' });
+    expect(starts()).toHaveLength(1);
+    fs.rmSync(file(path.join('store', 'linger')));
+  });
+});
+
+describe('a start of the hub', () => {
+  it('counts what is already running before it lets anything new start', async () => {
+    await send(`hold:${file('release')}`);
+    hub.close();
+    hub = await startHarness(fixture, { maxRunners: 1, recover: false });
+    const other = await newConversation(hub.sessions, fixture);
+    await expect(send('hi', other)).rejects.toMatchObject({ code: 'too_many_conversations' });
+    expect(liveClaudes(fixture)).toHaveLength(1);
+    touch('release');
+  });
+});
+
+describe('a turn the agent starts by itself', () => {
+  it('is not stopped by an interrupt that was meant for an earlier one', async () => {
+    await send(`bg:${file('release')}`);
+    await finished();
+    touch('release');
+    await until(() => activity() === 'running', 'the turn of its own');
+    hub.db.prepare("INSERT INTO session_commands (id, session_id, generation, kind, state, target_command_id, runner_instance) VALUES (?, ?, 1, 'interrupt', 'recorded', 'self-earlier', 1)")
+      .run(randomUUID(), session);
+    await restartWith({});
+    await pause(300);
+    expect(fakeLog(fixture).filter((e) => e.interrupt)).toEqual([]);
+    touch('release.done');
+    await until(() => activity() === 'idle', 'idle');
+  });
+});
+
+describe('a conversation whose new ID is taken', () => {
+  it('stops and says so, instead of going on under the wrong one', async () => {
+    await send('one');
+    await finished();
+    const taken = '11111111-2222-4333-8444-555555555555';
+    fs.writeFileSync(file(path.join('store', 'next-id')), taken);
+    hub.db.prepare("INSERT INTO sessions (project_id, server_name, harness, harness_session_id, cwd, permission_mode) VALUES (1, 'local', 'claude', ?, ?, 'default')")
+      .run(taken, fixture.project);
+    await send('/clear').catch(() => undefined);
+    await until(() => detail().session.problem !== null, 'the problem');
+    expect(detail().session.problem).toBe('conversation_conflict');
+    await expect(send('two')).rejects.toMatchObject({ code: 'conversation_conflict' });
+    await until(() => liveClaudes(fixture).length === 0, 'claude to end');
+  });
+});
+
 describe('a runner that is starting late', () => {
   it('does not start a claude while another runner holds the conversation', async () => {
     await send(`hold:${file('release')}`);
@@ -112,6 +172,64 @@ describe('how many run at once', () => {
   });
 });
 
+describe('when no place is free', () => {
+  it('ends the idle conversation used longest ago, and refuses only when none can be ended', async () => {
+    await restartWith({ maxRunners: 2 });
+    const second = await newConversation(hub.sessions, fixture);
+    const third = await newConversation(hub.sessions, fixture);
+    await send('one');
+    await finished();
+    await pause(20);
+    await send('two', second);
+    await until(() => detail(second).turns[0].state === 'completed', 'two');
+    const oldest = runnerRecord(fixture, session);
+    await send('three', third);
+    await until(() => detail(third).turns[0].state === 'completed', 'three');
+    expect(isAlive(oldest.claudePid)).toBe(false);
+    expect(liveClaudes(fixture)).toHaveLength(2);
+    // The one that was ended is resumed, in the place of the one now used longest ago.
+    await send('again');
+    await finished();
+    expect(starts().at(-1)!.start).toContain('--resume');
+
+    await send(`hold:${file('release')}`);
+    await send(`bg:${file('never')}`, third);
+    await until(() => detail(third).session.activity === 'background', 'background');
+    await expect(send('no room', second)).rejects.toMatchObject({ code: 'too_many_conversations' });
+    touch('release');
+  });
+});
+
+describe('while an upgrade is not confirmed', () => {
+  it('starts nothing and writes nothing down', async () => {
+    await restartWith({ blocked: () => 'upgrade_unconfirmed' });
+    await expect(send('hi')).rejects.toMatchObject({ reason: 'upgrade_unconfirmed' });
+    expect(turns()).toEqual([]);
+    expect(starts()).toEqual([]);
+  });
+});
+
+describe('going back to an earlier version', () => {
+  const work = () => hub.sessions.runningWork.find();
+
+  it('is refused while a conversation works, and ends the idle runners it leaves behind', async () => {
+    await send(`hold:${file('release')}`);
+    await until(() => turns()[0].state === 'running', 'the work');
+    expect(await work()).toEqual([expect.stringContaining(`conversation ${session}`)]);
+    touch('release');
+    await finished();
+    await send(`bg:${file('never')}`);
+    await finished();
+    expect(await work()).toEqual([expect.stringContaining('background')]);
+    await service().stopBackground(session, 'bg1');
+    await until(() => activity() === 'idle', 'idle');
+    expect(await work()).toEqual([]);
+    expect(liveClaudes(fixture)).toHaveLength(1);
+    await hub.sessions.stopRunners();
+    expect(liveClaudes(fixture)).toEqual([]);
+  });
+});
+
 describe('the order of what is sent', () => {
   it('sends what was accepted before the restart ahead of a new message', async () => {
     hub.close();
@@ -137,6 +255,20 @@ describe('the order of what is sent', () => {
     expect(hub.db.prepare('SELECT state FROM session_commands WHERE id = ?').get(interrupt)).toEqual({ state: 'expired' });
     expect(turns().at(-1)!.state).toBe('completed');
     expect(fakeLog(fixture).filter((e) => e.interrupt)).toEqual([]);
+  });
+
+  it('sends nothing past an interrupt whose delivery is not decided', async () => {
+    await send(`hold:${file('release')}`);
+    await until(() => turns()[0].state === 'running', 'the work');
+    const command = RunnerLink.prototype.command;
+    const cut = vi.spyOn(RunnerLink.prototype, 'command').mockImplementation(function (this: RunnerLink, sent) {
+      return sent.kind === 'interrupt' ? Promise.reject(new RunnerUnreachableError('cut')) : command.call(this, sent);
+    });
+    await expect(service().interrupt(session)).resolves.toEqual({ interrupted: false });
+    await expect(send('after')).rejects.toMatchObject({ code: 'earlier_pending' });
+    cut.mockRestore();
+    await send('after');
+    expect(fakeLog(fixture).map((e) => (e.interrupt ? 'interrupt' : e.text)).filter(Boolean)).toEqual([`hold:${file('release')}`, 'interrupt', 'after']);
   });
 });
 
@@ -170,8 +302,9 @@ describe('work that goes on after a turn', () => {
     await restartWith({ timing: { hublessMs: 300 } });
     await send(`bg:${file('never')}`);
     await finished();
+    const runner = runnerRecord(fixture, session).pid;
     hub.close();
-    await until(() => liveClaudes(fixture).length === 0, 'claude to end');
+    await until(() => liveClaudes(fixture).length === 0 && !isAlive(runner), 'claude and its runner to end');
     hub = await startHarness(fixture);
     await until(() => turns()[0].notices.length > 0, 'the notice');
     expect(turns()[0].notices).toMatchObject([{ kind: 'background_ended', tasks: ['task bg1'] }]);
@@ -197,6 +330,24 @@ describe('a conversation that changes its ID', () => {
   });
 });
 
+describe('a project folder whose name starts with a space', () => {
+  it('does not open its neighbour without the space', async () => {
+    const git = (...args: string[]) => execFileSync('git', ['-C', fixture.project, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args]);
+    for (const dir of [' app', 'app']) {
+      fs.mkdirSync(path.join(fixture.project, dir));
+      fs.writeFileSync(path.join(fixture.project, dir, 'a'), '');
+    }
+    git('init', '-q');
+    git('add', '.');
+    git('commit', '-q', '-m', 'x');
+    hub.db.prepare('UPDATE project_servers SET working_directory = ? WHERE project_id = 1').run(path.join(fixture.project, ' app'));
+    await service().trust(1, 'local', path.join(fixture.project, ' app'));
+    const create = (cwd: string) => service().create({ projectId: 1, serverName: 'local', cwd, taskId: null, model: null, effort: null, permissionMode: 'bypassPermissions' });
+    await expect(create(path.join(fixture.project, 'app'))).rejects.toMatchObject({ code: 'outside_project' });
+    await expect(create(path.join(fixture.project, ' app'))).resolves.toBeDefined();
+  });
+});
+
 describe('a project folder inside a repository', () => {
   it('does not open the folders around it, and opens the same folder in a worktree', async () => {
     const git = (...args: string[]) => execFileSync('git', ['-C', fixture.project, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args]);
@@ -207,7 +358,7 @@ describe('a project folder inside a repository', () => {
     git('add', '.');
     git('commit', '-q', '-m', 'x');
     git('worktree', 'add', '-q', file('wt'));
-    hub.db.prepare('UPDATE project_servers SET working_directory = ?').run(path.join(fixture.project, 'app'));
+    hub.db.prepare('UPDATE project_servers SET working_directory = ? WHERE project_id = 1').run(path.join(fixture.project, 'app'));
     await service().trust(1, 'local', path.join(fixture.project, 'app'));
     const create = (cwd: string) => service().create({ projectId: 1, serverName: 'local', cwd, taskId: null, model: null, effort: null, permissionMode: 'bypassPermissions' });
     for (const cwd of [fixture.project, path.join(fixture.project, 'other'), file('wt')]) {

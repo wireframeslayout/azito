@@ -16,6 +16,7 @@ import type { ResourceGuard } from '../../servers/resources/ResourceGuard';
 import type { TranscriptSourceProvider } from '../../transcripts/sources/TranscriptSourceProvider';
 import { createSessions, type Sessions, type SessionsDeps } from '../createSessions';
 import type { RunnerTiming } from '../host/LocalRunnerHost';
+import type { BlockedReason } from '../../system/generation/ConfirmationGate';
 
 const SRC = path.resolve(__dirname, '../../..');
 const tsx = pathToFileURL(require.resolve('tsx')).href;
@@ -65,6 +66,8 @@ export interface HarnessOptions {
   maxRunners?: number;
   /** False: the hub has started and has not picked anything up yet. */
   recover?: boolean;
+  /** What holds runs back (an upgrade not confirmed yet). */
+  blocked?: () => BlockedReason | null;
 }
 
 export function runnerCommandOf(crashable: boolean): string[] {
@@ -85,6 +88,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     timing: { idleMs: 60_000, hublessMs: 60_000, maxOutputBytes: 1024 * 1024, ...options.timing },
     reconcileIntervalMs: 200,
     maxRunners: options.maxRunners ?? 8,
+    blocked: options.blocked ?? (() => null),
     configDir: null,
     serverRepo,
     projectServerRepo: new SqliteProjectServerRepository(db),

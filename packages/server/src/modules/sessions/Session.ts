@@ -19,6 +19,8 @@ export interface Session {
   generation: number;
   runnerInstance: number;
   title: string | null;
+  /** Why the conversation was stopped for good; null normally. */
+  problem: 'conversation_conflict' | null;
   createdAt: string;
   updatedAt: string;
   archivedAt: string | null;

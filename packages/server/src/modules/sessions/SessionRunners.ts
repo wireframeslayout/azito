@@ -3,6 +3,8 @@ import type { RunnerDirRef } from '../../shared/sessionRunner/sessionFiles';
 import { requestIdOf } from '../../shared/sessionRunner/records';
 import { ResourceExhaustedError, type ResourceGuard, type ResourceUnavailable } from '../servers/resources/ResourceGuard';
 import type { ServerConfig } from '../servers/Server';
+import type { BlockedReason } from '../system/generation/ConfirmationGate';
+import { ExecutionBlockedError } from '../system/generation/ExecutionBlockedError';
 import type { IRunnerHost } from './host/IRunnerHost';
 import { RunnerUnreachableError, type RunnerLink, type RunnerLinkHandlers, type Welcome } from './host/RunnerLink';
 import { applyRunnerRecord } from './applyRunnerRecord';
@@ -28,6 +30,8 @@ export interface RunnerEvents {
   partial(sessionId: number, data: Record<string, unknown>): void;
   /** The connection to a conversation's runner ended. */
   lost(sessionId: number): void;
+  /** Runs `work` if nothing else is at this conversation's runner; false otherwise. */
+  ifFree(sessionId: number, work: () => Promise<boolean>): Promise<boolean>;
 }
 
 export interface SessionRunnersDeps {
@@ -39,6 +43,7 @@ export interface SessionRunnersDeps {
   /** Whether the harness already has a file for this conversation on the server. Rejects when that cannot be told. */
   conversationExists(server: ServerConfig, session: Session): Promise<boolean>;
   answerRequest: RequestAnswerer;
+  blocked(): BlockedReason | null;
   maxRunners: number;
   warn(message: string): void;
 }
@@ -49,9 +54,18 @@ export interface LiveRunner {
   closed: Promise<void>;
   instance: number;
   work: RunnerWork;
+  lastUsedAt: number;
   /** What `claude` left on stderr when it ended; null while it has not. */
   claudeExit: string | null;
 }
+
+/** A conversation the hub stopped following is not sent to or resumed. */
+export function assertNoProblem(session: Session): void {
+  if (session.problem === null) return;
+  throw new SessionError(409, session.problem, 'This conversation was given an ID that another one already has: it was stopped. Start a new conversation');
+}
+
+const NO_EVENTS: RunnerEvents = { changed: () => {}, partial: () => {}, lost: () => {}, ifFree: async () => false };
 
 const ref = (session: Session): RunnerDirRef => ({ sessionId: session.id, sessionGeneration: session.generation });
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -62,12 +76,27 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
  */
 export class SessionRunners {
   private readonly live = new Map<number, LiveRunner>();
-  private events: RunnerEvents = { changed: () => {}, partial: () => {}, lost: () => {} };
+  private events: RunnerEvents = NO_EVENTS;
 
   readonly slots: RunnerSlots;
 
   constructor(private readonly deps: SessionRunnersDeps) {
-    this.slots = new RunnerSlots(deps.maxRunners, (id) => deps.host.isRunning(id), (id) => this.live.has(id));
+    this.slots = new RunnerSlots(deps.maxRunners, {
+      isRunning: (id) => deps.host.isRunning(id),
+      isConnected: (id) => this.live.has(id),
+      existing: () => this.existing(),
+      endIdle: (id) => this.endIdle(id),
+    });
+  }
+
+  /** Throws while an upgrade is not confirmed (or a rollback is under way): nothing is started or sent then. */
+  assertNotBlocked(): void {
+    const reason = this.deps.blocked();
+    if (reason) throw new ExecutionBlockedError(reason);
+  }
+
+  get isBlocked(): boolean {
+    return this.deps.blocked() !== null;
   }
 
   work(sessionId: number): RunnerWork {
@@ -84,9 +113,31 @@ export class SessionRunners {
     return true;
   }
 
-  /** At a start of the hub: a process left from before counts toward the limit whether or not it answers. */
-  async countExisting(sessionId: number): Promise<void> {
-    if (await this.deps.host.isRunning(sessionId)) this.slots.occupy(sessionId);
+  /** The conversations with a process from before this hub started: they count toward the limit whether or not they answer. */
+  private async existing(): Promise<number[]> {
+    const found: number[] = [];
+    for (const id of this.deps.host.storedSessionIds()) if (await this.deps.host.isRunning(id)) found.push(id);
+    return found;
+  }
+
+  /**
+   * Ends the idle runner used longest ago. Only one that nothing is working on or waiting for, and whose conversation no one
+   * is busy with right now; the runner itself refuses if it began something in the meantime.
+   */
+  private async endIdle(wanted: number): Promise<boolean> {
+    const oldestFirst = [...this.live].sort(([, a], [, b]) => a.lastUsedAt - b.lastUsedAt).map(([id]) => id);
+    for (const id of oldestFirst) {
+      if (id === wanted || !this.isIdle(id)) continue;
+      const ended = await this.events.ifFree(id, async () => this.isIdle(id) && this.endRunner(id, true));
+      if (ended) return true;
+    }
+    return false;
+  }
+
+  private isIdle(sessionId: number): boolean {
+    const runner = this.live.get(sessionId);
+    if (!runner || runner.work.selfTurn !== null || runner.work.background.length > 0) return false;
+    return this.deps.turns.unfinished(sessionId).length === 0 && this.deps.turns.undelivered(sessionId).length === 0;
   }
 
   listen(events: RunnerEvents): void {
@@ -115,6 +166,7 @@ export class SessionRunners {
    * a runner or a claude of this conversation is still a process, no second one is started.
    */
   async ensure(session: Session): Promise<LiveRunner> {
+    assertNoProblem(this.deps.sessions.find(session.id)!);
     const current = await this.attach(session);
     if (current && current.launchSignature === launchSignature(session)) return current;
     if (current) await this.retire(session.id);
@@ -129,6 +181,7 @@ export class SessionRunners {
 
   /** What is checked before a runner is started. Asked before a message is accepted, so that a refusal is an answer. */
   async assertMayStart(session: Session): Promise<{ server: ServerConfig; skipped: ResourceUnavailable | null }> {
+    this.assertNotBlocked();
     const location = await this.deps.locations.resolve(session.projectId, session.serverName, session.cwd);
     if (!this.deps.sessions.isTrusted(session.projectId, location.server.name, location.root)) {
       throw new SessionError(409, 'trust_required', 'The project folder has not been trusted yet', { path: location.root });
@@ -142,29 +195,37 @@ export class SessionRunners {
 
   /** Ends a runner and waits until it and its claude are gone (not only until the connection is). */
   async retire(sessionId: number): Promise<void> {
-    const runner = this.live.get(sessionId);
-    if (!runner) return;
-    runner.link.shutdown();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([runner.closed, new Promise<void>((resolve) => { timer = setTimeout(resolve, RETIRE_TIMEOUT_MS); })]);
-    clearTimeout(timer);
-    if (!(await this.waitUntilGone(sessionId, RETIRE_TIMEOUT_MS))) {
+    if (this.live.has(sessionId) && !(await this.endRunner(sessionId, false))) {
       throw new SessionError(409, 'runner_still_running', 'The process of this conversation did not end');
     }
   }
 
+  private async endRunner(sessionId: number, ifIdle: boolean): Promise<boolean> {
+    const runner = this.live.get(sessionId);
+    if (!runner) return false;
+    runner.link.shutdown(ifIdle);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([runner.closed, new Promise<void>((resolve) => { timer = setTimeout(resolve, RETIRE_TIMEOUT_MS); })]);
+    clearTimeout(timer);
+    // A runner that stayed connected did not take it (or is stuck): it still holds the conversation.
+    return this.live.get(sessionId) !== runner && this.waitUntilGone(sessionId, RETIRE_TIMEOUT_MS);
+  }
+
   /** Drops the connections without ending the runners (the hub is going away). */
   close(): void {
-    this.events = { changed: () => {}, partial: () => {}, lost: () => {} };
+    this.events = NO_EVENTS;
     for (const { link } of this.live.values()) link.close();
     this.live.clear();
   }
 
   /** Reads what runners left in the file while nobody was connected. */
-  drainFile(session: Session): void {
+  drainFile(session: Session): boolean {
+    let changed = false;
     for (const record of this.deps.host.readOutput(ref(session), this.deps.turns.cursor(session.id, session.generation))) {
-      this.apply(session, record);
+      if (this.deps.sessions.find(session.id)!.problem !== null) break;
+      changed = this.apply(session, record).changed || changed;
     }
+    return changed;
   }
 
   private async start(session: Session): Promise<LiveRunner> {
@@ -228,6 +289,7 @@ export class SessionRunners {
           return;
         }
         runner.work = work;
+        runner.lastUsedAt = Date.now();
         this.events.changed(session.id);
       },
       onClose: () => {
@@ -239,7 +301,8 @@ export class SessionRunners {
     };
     const afterSeq = this.deps.turns.cursor(session.id, session.generation);
     const { link, welcome } = await this.deps.host.connect(ref(session), instance, afterSeq, handlers);
-    runner = { link, closed, instance, work: earlyWork ?? welcome.work, launchSignature: welcome.launchSignature, claudeExit: null };
+    const lastUsedAt = Date.parse(`${session.updatedAt.replace(' ', 'T')}Z`);
+    runner = { link, closed, instance, lastUsedAt, work: earlyWork ?? welcome.work, launchSignature: welcome.launchSignature, claudeExit: null };
     this.live.set(session.id, runner);
     this.slots.occupy(session.id);
     for (const record of early) this.receive(session, runner, record);
@@ -249,12 +312,18 @@ export class SessionRunners {
 
   private receive(session: Session, runner: LiveRunner, record: OutputRecord): void {
     const { link } = runner;
+    runner.lastUsedAt = Date.now();
     if (record.source === 'runner' && record.data.type === 'claude_exit') runner.claudeExit = String(record.data.stderrTail ?? '');
     // The conversation may have been removed with its project while its runner lived on.
     if (!this.deps.sessions.find(session.id)) return link.shutdown();
+    if (this.deps.sessions.find(session.id)!.problem !== null) return;
     const { changed } = this.apply(session, record);
-    if (record.source === 'claude' && requestIdOf(record.data)) link.respond(requestIdOf(record.data)!, this.deps.answerRequest(record.data));
-    link.ack(record.seq);
+    if (this.deps.sessions.find(session.id)!.problem !== null) {
+      link.shutdown(false);
+    } else {
+      if (record.source === 'claude' && requestIdOf(record.data)) link.respond(requestIdOf(record.data)!, this.deps.answerRequest(record.data));
+      link.ack(record.seq);
+    }
     if (changed) this.events.changed(session.id);
   }
 

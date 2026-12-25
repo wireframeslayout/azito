@@ -45,8 +45,13 @@ const tasksChanged = () => out({
 });
 const init = () => out({ type: 'system', subtype: 'init', cwd: process.cwd() });
 
+// While this file is there, the end of the input does not end it (a claude that goes on without its runner).
+const linger = path.join(store, 'linger');
+
 function leaveWhenDone() {
-  if (inputEnded && !current && background.size === 0) process.exit(0);
+  if (!inputEnded || current || background.size > 0) return;
+  if (fs.existsSync(linger)) return void setTimeout(leaveWhenDone, 50);
+  process.exit(0);
 }
 
 function finish(extra, state) {
@@ -90,7 +95,8 @@ function stopTask(id) {
 function clearConversation(uuid) {
   // The ID announced here is not the one the following lines carry: the real one does the same.
   out({ type: 'conversation_reset', new_conversation_id: randomUUID(), trigger: 'clear', user_message_uuid: uuid });
-  sessionId = randomUUID();
+  const chosen = path.join(store, 'next-id');
+  sessionId = fs.existsSync(chosen) ? fs.readFileSync(chosen, 'utf8') : randomUUID();
   transcript = path.join(store, `${sessionId}.jsonl`);
   fs.writeFileSync(transcript, '');
   init();

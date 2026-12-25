@@ -1281,6 +1281,17 @@
                           "null"
                         ]
                       },
+                      "problem": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "const": "conversation_conflict"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "createdAt": {
                         "type": "string"
                       },
@@ -1337,6 +1348,7 @@
                       "generation",
                       "runnerInstance",
                       "title",
+                      "problem",
                       "createdAt",
                       "updatedAt",
                       "archivedAt",
@@ -1764,6 +1776,17 @@
                         "null"
                       ]
                     },
+                    "problem": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "const": "conversation_conflict"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "createdAt": {
                       "type": "string"
                     },
@@ -1820,6 +1843,7 @@
                     "generation",
                     "runnerInstance",
                     "title",
+                    "problem",
                     "createdAt",
                     "updatedAt",
                     "archivedAt",
@@ -2205,6 +2229,17 @@
                             "null"
                           ]
                         },
+                        "problem": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "const": "conversation_conflict"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "createdAt": {
                           "type": "string"
                         },
@@ -2261,6 +2296,7 @@
                         "generation",
                         "runnerInstance",
                         "title",
+                        "problem",
                         "createdAt",
                         "updatedAt",
                         "archivedAt",
@@ -2876,6 +2912,17 @@
                         "null"
                       ]
                     },
+                    "problem": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "const": "conversation_conflict"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "createdAt": {
                       "type": "string"
                     },
@@ -2932,6 +2979,7 @@
                     "generation",
                     "runnerInstance",
                     "title",
+                    "problem",
                     "createdAt",
                     "updatedAt",
                     "archivedAt",

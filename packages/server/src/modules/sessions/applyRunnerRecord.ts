@@ -64,7 +64,13 @@ function recordRefusal(turns: SqliteTurnRepository, sessionId: number, data: Rec
 function followConversation({ sessions, turns }: RecordStores, sessionId: number, data: Record<string, unknown>): boolean {
   if (data.type !== 'system' || data.subtype !== 'init' || typeof data.session_id !== 'string') return false;
   const previous = sessions.find(sessionId)!.harnessSessionId;
-  if (data.session_id === previous || !sessions.changeConversation(sessionId, previous, data.session_id)) return false;
+  if (data.session_id === previous) return false;
+  if (!sessions.changeConversation(sessionId, previous, data.session_id)) {
+    // Another row has that ID: going on would resume the wrong conversation. Stopped, and said so.
+    sessions.setProblem(sessionId, 'conversation_conflict');
+    for (const turn of turns.unfinished(sessionId)) turns.finish(turn.commandId, 'failed', 'conversation_conflict');
+    return true;
+  }
   const turnId = currentTurnId(turns, sessionId);
   if (turnId !== null) turns.addNotice(turnId, { kind: 'conversation_reset', previousSessionId: previous });
   return true;
@@ -83,7 +89,8 @@ export function applyRunnerRecord(stores: RecordStores, session: Session, record
   return turns.transaction(() => {
     if (record.seq <= turns.cursor(session.id, session.generation)) return { fresh: false, changed: false };
     const changed = applyData(stores, session.id, record);
-    turns.setCursor(session.id, session.generation, record.seq);
+    // A record that could not be taken in is not marked as read.
+    if (stores.sessions.find(session.id)!.problem === null) turns.setCursor(session.id, session.generation, record.seq);
     return { fresh: true, changed };
   });
 }

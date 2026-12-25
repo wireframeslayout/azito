@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { backgroundTasksOf, controlResponseLine, denyResponse, readClaudeEvent, requestIdOf, type ClaudeEvent } from '../shared/sessionRunner/records';
 import type { OutputRecord, ReceiptOutcome, RunnerCommand, RunnerWork } from '../shared/sessionRunner/protocol';
 import type { CommandLedger } from './CommandLedger';
@@ -30,7 +31,7 @@ export class Conversation {
   private readonly openCommands = new Set<string>();
   /** The messages the turn being worked on has taken. None during a turn of its own. */
   private readonly started = new Set<string>();
-  private selfTurn = false;
+  private selfTurn: string | null = null;
   private background: RunnerWork['background'] = [];
   private readonly openRequests = new Map<string, Record<string, unknown>>();
   private readonly inFlight = new Map<string, Promise<Receipt>>();
@@ -56,7 +57,7 @@ export class Conversation {
 
   /** In a turn: a message, a request or a turn of its own. */
   get working(): boolean {
-    return this.selfTurn || this.openCommands.size > 0 || this.openRequests.size > 0 || this.inFlight.size > 0;
+    return this.selfTurn !== null || this.openCommands.size > 0 || this.openRequests.size > 0 || this.inFlight.size > 0;
   }
 
   /** Anything that ending `claude` would cut off. */
@@ -94,7 +95,7 @@ export class Conversation {
     this.openCommands.clear();
     this.openRequests.clear();
     this.started.clear();
-    this.selfTurn = false;
+    this.selfTurn = null;
     this.background = [];
     this.emit('runner', { type: 'claude_exit', ...exit, ...(cut.length > 0 ? { background: cut } : {}) });
     this.listener?.work(this.work);
@@ -150,8 +151,8 @@ export class Conversation {
     return { outcome: 'delivered' };
   }
 
-  private isRunning(target: string | null): boolean {
-    return target === null ? this.selfTurn : this.openCommands.has(target);
+  private isRunning(target: string): boolean {
+    return target === this.selfTurn || this.openCommands.has(target);
   }
 
   private track(data: Record<string, unknown>, event: ClaudeEvent): void {
@@ -162,8 +163,8 @@ export class Conversation {
       if (data.type === 'command_lifecycle') this.started.delete(id);
     }
     // A turn that begins with no message of ours is one the agent started by itself.
-    if (data.type === 'system' && data.subtype === 'init' && this.started.size === 0) this.selfTurn = true;
-    if (data.type === 'result') this.selfTurn = false;
+    if (data.type === 'system' && data.subtype === 'init' && this.started.size === 0) this.selfTurn = `self-${randomUUID()}`;
+    if (data.type === 'result') this.selfTurn = null;
     this.background = backgroundTasksOf(data) ?? this.background;
   }
 
