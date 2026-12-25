@@ -19,7 +19,7 @@ function machine() {
     writeState: (state) => { world.state = state; },
     clearState: () => { world.state = null; },
     stopHub: async () => { step('stop'); world.hub = false; },
-    startHub: async () => { step('start'); world.hub = true; },
+    startHub: async () => { step('start'); world.hub = true; return true; },
     confirmStopped: async () => { step('locked'); expect(world.hub).toBe(false); return async () => undefined; },
     stopRunners: async () => { step('runners'); },
     switchTo: async (version) => { step('switch'); world.version = version; },
@@ -34,6 +34,21 @@ describe('rollback', () => {
     await runRollback(host, 'v0.13.0');
     expect(world.calls).toEqual(['stop', 'locked', 'runners', 'switch', 'start']);
     expect(world).toMatchObject({ version: 'v0.13.0', hub: true, state: null });
+  });
+
+  it('says it asked the hub to start only when something could', async () => {
+    const said = async (started: boolean): Promise<string> => {
+      const { host } = machine();
+      const lines: string[] = [];
+      host.startHub = async () => started;
+      host.log = (line) => { lines.push(line); };
+      await runRollback(host, 'v0.13.0');
+      return lines.at(-1)!;
+    };
+    expect(await said(true)).toContain('asked it to start');
+    const byHand = await said(false);
+    expect(byHand).toContain('Switched to v0.13.0.');
+    expect(byHand).not.toContain('asked');
   });
 
   it('refuses while work is active and changes nothing', async () => {
