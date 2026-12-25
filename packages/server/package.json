@@ -4,7 +4,7 @@
   "description": "AZITO server package",
   "main": "dist/main.js",
   "scripts": {
-    "dev": "tsx watch --env-file-if-exists=.env src/main.ts",
+    "dev": "tsx watch --conditions=azito-source --env-file-if-exists=.env src/main.ts",
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {

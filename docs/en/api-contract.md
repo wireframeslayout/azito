@@ -1,0 +1,81 @@
+# API contract
+
+Each HTTP route of the hub is written as one Zod definition in `packages/contract`. The server route registration, the typed calls of the screens and `packages/contract/openapi.json` come from it.
+
+## Version and features
+
+`apiVersion` in `GET /api/health` goes up when a change breaks an existing use (adding routes or fields does not). `features` lists the names of capabilities added later (empty today). Both are constants in `packages/contract/src/index.ts`.
+
+## What a "loose" contract means (moving an existing route)
+
+The contract describes what is accepted and answered today. A route without `validateInput` is not validated by it.
+
+- The contract's Zod is run neither by Fastify nor on a request. Nothing is refused, coerced or stripped. A handler keeps the refusals it has.
+- In a handler's types only the path parameters are certain. A query field may be missing and the body is `unknown`.
+- Objects are `z.object`. The OpenAPI output never says `additionalProperties: false`, so extra fields are allowed.
+- Do not use `strictObject`, `transform`, `default` or `coerce`: without `validateInput` they mean nothing.
+- Names (the mix of snake_case and camelCase) and error shapes are written as they are.
+
+## Validating the input of a new route
+
+A new route (sessions, runs, wiki, clients, mcp) says `validateInput: true`. A request that does not match `params` / `query` / `body` is refused with a 400 of this one shape (no value is replaced or quoted):
+
+```json
+{ "error": "Invalid request", "code": "invalid_request", "issues": [{ "path": "query.name", "code": "invalid_type" }] }
+```
+
+Refusing the caller (authorization, `preHandler`) comes first. A multipart or raw body is not checked (the rest is). Leave it out when moving an existing route. A route that also refuses unknown fields may write its body as `z.strictObject`. `trim` only affects the check, the value is not replaced, so the handler trims (`/api/clients` is the example).
+
+A route a `read` client may call says `clientRead: true`. What opens it is the list in `shared/auth/clientReadRoutes.ts`; a test fails when the two differ.
+
+## Shapes of a route
+
+| Field | Content |
+|---|---|
+| path | `:name`, and a trailing `*` (written `'*'` in `params`; `{wildcard}` in OpenAPI) |
+| `bodyType` | JSON by default. `multipart` (a file field is `fileField`) or `raw` |
+| `status` | success status, 200 by default: `201`, `[200, 206]`, ... |
+| `responseType` | `json` by default (`response` is the body). `binary`, `text` (may set `contentType`), `event-stream` (`response` is one event's data), `empty` |
+| `errors` | bodies of the errors the route itself sends; `null` for a status without a body |
+
+A WebSocket is a `WebSocketDefinition` (`path`, `query`, `clientMessage`, `serverMessage`) in `webSockets`; OpenAPI lists it under `x-websockets`. `webSocketMessageIssues` holds one frame against it. None is written yet (they are added as their areas move).
+
+## The check
+
+Responses are also checked at compile time through the handler's return type (what is passed to `reply.send` is not). The run-time comparison is for tests and development only and only reports. Start the hub with `AZITO_CONTRACT_CHECK=1` to get differences as warnings in the log (values are never logged).
+
+- 2xx: the success status is declared, a JSON answer really is JSON (a string, Buffer or stream is `not_json`), the body, and the accepted params, query and body.
+- Otherwise: the declared `errors`. 401, 403, 413, 415, 500, 501 and 503 have the common shape of the layers above. An undeclared status is reported.
+- A response field the contract forgot is `<path>: undocumented`. A `z.union` is compared with the first member that matches.
+
+## Moving a route onto the contract
+
+1. Write a test of the current behaviour first (`app/contractSamples.test.ts`; include loose inputs). For a route with a condition or a `preHandler`, also the status each principal gets (`app/contractAuth.test.ts`).
+2. Add the definition in `packages/contract/src/routes/<area>.ts` and put it into `contract` in `src/index.ts`. The key is `'<METHOD> <Fastify path>'`.
+3. On the server replace `fastify.get(...)` with `registerRoute(fastify, '<key>', handler, options)` (`shared/http/registerRoute.ts`). Leave the handler's body as it is. Move the route options into `options`: `preHandler`, `bodyLimit`, `condition`.
+4. Run `npm run openapi -w packages/contract` and commit `openapi.json`.
+5. Delete the line from `packages/server/src/app/uncontractedRoutes.txt`. `routeGuards.txt` must not change (a change means an authorization or a limit was lost).
+6. On the screen call `callApi` / `callApiWithStatus` (`api/contractClient.ts`). For multipart and files build the path with `contractPath` and give it to `uploadFile` / `postFormWithProgress` / `fetchBlob`. Import `@azito/contract` with `import type` only (a value import puts Zod into the bundle; a test and the build fail).
+
+`callApi` behaves like `api()`: a failure returns the error body (look at `error`). With `callApiWithStatus`, `status` narrows the body's type.
+
+## Who may call
+
+`registerRoute` hands a definition's `access` (`classes` and `operation`) to the authorization hook. A route without it is for the operator only (the existing default). A route with a condition ("a task only its own") says `conditional: true` and the server passes `options.condition`; one without the other fails to compile and to start. A route that refuses a task token in compat mode too passes `preHandler: requireOperator(...)` in `options`. `access` is not part of the OpenAPI output.
+
+## Development
+
+The `npm run dev` hub reads the contract's source directly (`--conditions=azito-source`; an edit restarts it). The server's vitest reads the source too. The server's `tsc` and the production build read `dist`, so run `npm run build -w packages/contract` before type checking locally. A checkout that just gained the workspace needs `npm install`.
+
+## The ratchet
+
+`contractRatchet.test.ts` reads the routes of the assembled server and fails when:
+
+- a route outside the contract was added (write it in the contract instead of listing it);
+- a line of the list is stale (delete it); the number of lines must equal the test's `UNCONTRACTED_COUNT` (lower it when removing, never raise it);
+- a route on the read clients' list does not exist;
+- a contract entry is not registered;
+- a route's authorization, condition, number of `preHandler`s or `bodyLimit` differs from `routeGuards.txt`;
+- `openapi.json` differs from the definitions.
+
+WebSocket connections are listed as `WS <path>`. The frontend's static files and the agent process's API are out of scope.

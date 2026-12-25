@@ -1,3 +1,4 @@
+import type { InvalidRequest } from '@azito/contract';
 import type { Client, NewClient } from '../modules/clients/Client';
 import { resolveCurrentUiToken } from '../shared/currentUiToken';
 import { readEnvValue, resolveServerEnvPath } from '../shared/envFile';
@@ -56,6 +57,24 @@ async function assertIsHub(url: string): Promise<void> {
   }
 }
 
+/** A refusal of the input (`invalid_request`) names the fields; anything else is shown as the hub sent it. */
+function failureMessage(status: number, text: string): string {
+  const refusal = status === 400 ? parseInvalidRequest(text) : null;
+  if (!refusal) return `The hub answered ${status}: ${text}`;
+  const fields = refusal.issues.map((issue) => `${issue.path} (${issue.code})`).join(', ');
+  return `The hub refused the request: ${fields}\n${USAGE}`;
+}
+
+function parseInvalidRequest(text: string): InvalidRequest | null {
+  try {
+    const body = JSON.parse(text) as Partial<InvalidRequest> | null;
+    return body?.code === 'invalid_request' && Array.isArray(body.issues) ? body as InvalidRequest : null;
+  } catch {
+    // Not JSON: not a refusal of ours. The caller shows the text as it is.
+    return null;
+  }
+}
+
 async function call<T>(hub: HubApi, method: string, path: string, body?: unknown): Promise<T> {
   await assertIsHub(hub.url);
   const response = await fetch(`${hub.url}${path}`, {
@@ -67,7 +86,7 @@ async function call<T>(hub: HubApi, method: string, path: string, body?: unknown
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     signal: AbortSignal.timeout(10_000),
   });
-  if (!response.ok) throw new Error(`The hub answered ${response.status}: ${await response.text()}`);
+  if (!response.ok) throw new Error(failureMessage(response.status, await response.text()));
   return await response.json() as T;
 }
 

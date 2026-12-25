@@ -1,5 +1,6 @@
 import type { FastifyPluginCallback } from 'fastify';
 import type { ChatCommandLoader } from './ChatCommandLoader';
+import { registerRoute } from '../../shared/http/registerRoute';
 
 export interface ChatCommandsRouteOptions {
   chatCommandLoader: ChatCommandLoader;
@@ -9,7 +10,7 @@ export interface ChatCommandsRouteOptions {
 const chatCommandsRoutes: FastifyPluginCallback<ChatCommandsRouteOptions> = (fastify, opts, done) => {
   const { chatCommandLoader } = opts;
 
-  fastify.get<{ Querystring: { worker_type?: string } }>('/api/chat-commands', async (request, reply) => {
+  registerRoute(fastify, 'GET /api/chat-commands', async (request, reply) => {
     const workerType = request.query.worker_type;
     if (!workerType) {
       return reply.status(400).send({ error: 'worker_type is required' });

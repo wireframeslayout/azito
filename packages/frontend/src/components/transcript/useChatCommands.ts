@@ -1,10 +1,6 @@
 import { useEffect, useState } from 'react';
-import { apiWithStatus } from '../../api/client';
+import { callApiWithStatus } from '../../api/contractClient';
 import type { ChatCommand } from './chatCommands';
-
-interface ChatCommandsResponse {
-  commands: ChatCommand[];
-}
 
 /**
  * agentType が判明したウィンドウについて、そのエージェント向けのチャットコマンド定義を1回取得する
@@ -20,7 +16,7 @@ export function useChatCommands(agentType: string | undefined): ChatCommand[] {
       return;
     }
     let cancelled = false;
-    apiWithStatus<ChatCommandsResponse>(`/chat-commands?worker_type=${encodeURIComponent(agentType)}`)
+    callApiWithStatus('GET /api/chat-commands', { query: { worker_type: agentType } })
       .then(({ status, body }) => {
         if (cancelled) return;
         if (status !== 200) {
