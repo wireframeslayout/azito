@@ -43,7 +43,6 @@ GET /api/projects/:id/storage/status
 GET /api/projects/:id/windows
 GET /api/providers
 GET /api/providers/models/:type
-GET /api/repository-candidates
 GET /api/server-info/base-urls
 GET /api/servers
 GET /api/servers/:name
@@ -57,9 +56,6 @@ GET /api/servers/:name/files/content
 GET /api/servers/:name/files/download
 GET /api/servers/:name/files/media-url
 GET /api/servers/:name/files/search
-GET /api/servers/:name/git/commits
-GET /api/servers/:name/git/diff
-GET /api/servers/:name/git/worktrees
 GET /api/servers/:name/install-misao
 GET /api/servers/:name/install-status
 GET /api/servers/:name/mux/windows/:ref/panes/:ordinal/capture

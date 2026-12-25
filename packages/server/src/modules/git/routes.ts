@@ -15,6 +15,7 @@ import { GitNotFoundError } from '../../shared/exec/commandSpec';
 import { assertGitPathArg } from './assertSafeGitArgs';
 import { taskIdOfWorktreePath } from './gitPath';
 import type { HostPlatform } from '../../shared/os/hostEnv';
+import { registerRoute } from '../../shared/http/registerRoute';
 
 const VALID_SCOPES = new Set<string>(['uncommitted', 'base', 'commit']);
 const VALID_PROVIDER_FILTERS = new Set<string>(['github', 'gitlab', 'all']);
@@ -46,8 +47,7 @@ const gitRoutes: FastifyPluginCallback<GitRouteOptions> = (fastify, opts, done) 
     projectRepo && gitProvider ? new RepositoryCandidateService(projectRepo, gitProvider) : null;
 
   // ── GET /api/servers/:name/git/commits ──
-  fastify.get<{ Params: { name: string }; Querystring: { path?: string; base?: string } }>(
-    '/api/servers/:name/git/commits',
+  registerRoute(fastify, 'GET /api/servers/:name/git/commits',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -70,8 +70,7 @@ const gitRoutes: FastifyPluginCallback<GitRouteOptions> = (fastify, opts, done) 
   );
 
   // ── GET /api/servers/:name/git/diff ──
-  fastify.get<{ Params: { name: string }; Querystring: { path?: string; base?: string; commit?: string; scope?: string; includeUncommitted?: string } }>(
-    '/api/servers/:name/git/diff',
+  registerRoute(fastify, 'GET /api/servers/:name/git/diff',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -106,8 +105,7 @@ const gitRoutes: FastifyPluginCallback<GitRouteOptions> = (fastify, opts, done) 
   );
 
   // ── GET /api/servers/:name/git/worktrees ──
-  fastify.get<{ Params: { name: string }; Querystring: { project_id?: string } }>(
-    '/api/servers/:name/git/worktrees',
+  registerRoute(fastify, 'GET /api/servers/:name/git/worktrees',
     async (request, reply) => {
       const { worktreeServiceFactory: wsf, taskRepo, projectServerRepo } = opts;
       if (!wsf || !taskRepo || !projectServerRepo) {
@@ -173,8 +171,7 @@ const gitRoutes: FastifyPluginCallback<GitRouteOptions> = (fastify, opts, done) 
 
   // ── GET /api/repository-candidates ──
   // プロジェクト非依存（プロジェクト作成ウィザードがプロジェクト作成前に呼ぶ）。
-  fastify.get<{ Querystring: { q?: string; provider?: string } }>(
-    '/api/repository-candidates',
+  registerRoute(fastify, 'GET /api/repository-candidates',
     async (request, reply) => {
       if (!repositoryCandidateService) {
         return reply.status(501).send({ error: 'Repository candidates not configured' });
