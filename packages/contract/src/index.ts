@@ -8,6 +8,7 @@ import { sidekickRouteContract } from './routes/sidekicks';
 import { supervisorRouteContract } from './routes/supervisors';
 import { systemRouteContract } from './routes/system';
 import { taskRouteContract } from './routes/tasks';
+import { transcriptRouteContract } from './routes/transcripts';
 import { unitRouteContract } from './routes/units';
 import { usageRouteContract } from './routes/usage';
 import { webhookRouteContract } from './routes/webhooks';
@@ -71,6 +72,7 @@ export const contract = {
   ...supervisorRouteContract,
   ...systemRouteContract,
   ...taskRouteContract,
+  ...transcriptRouteContract,
   ...unitRouteContract,
   ...usageRouteContract,
   ...webhookRouteContract,

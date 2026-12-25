@@ -27,7 +27,7 @@ const source = {
   listSubagents: async (id: string) => (id === SID ? [{ id: 'a1', name: 'n', description: 'd', agentType: 't', model: null, status: 'finished' }] : null),
   readSubagent: async (id: string, agent: string, _offset?: number, before?: number) => {
     if (agent === 'gone') return null;
-    if (agent === 'down') throw new AgentUnreachableError('box');
+    if (agent === 'down') throw new AgentUnreachableError('box', 'unreachable');
     if (agent === 'old') throw new TranscriptAgentOutdatedError('box');
     return before === undefined ? read : { entries: [], prevOffset: 0, hasOlder: false };
   },

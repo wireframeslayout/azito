@@ -1,16 +1,3 @@
 # Routes (WebSockets as `WS <path>`) not yet in the API contract (see contractRatchet.test.ts). Sorted. Lines are only ever removed.
-GET /api/transcripts
-GET /api/transcripts/:agent/:id
-GET /api/transcripts/:agent/:id/panes
-GET /api/transcripts/:sessionId
-GET /api/transcripts/:sessionId/panes
-GET /api/transcripts/resolve-window
-GET /api/transcripts/windows/:windowId/subagents
-GET /api/transcripts/windows/:windowId/subagents/:agentId/entries
-POST /api/transcripts/:agent/:id/input
-POST /api/transcripts/:agent/:id/signal
-POST /api/transcripts/:sessionId/input
-POST /api/transcripts/window-input
-POST /api/transcripts/window-signal
 WS /ws
 WS /ws/supervisor
