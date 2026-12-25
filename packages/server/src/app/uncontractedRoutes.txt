@@ -1,13 +1,9 @@
 # Routes (WebSockets as `WS <path>`) not yet in the API contract (see contractRatchet.test.ts). Sorted. Lines are only ever removed.
-DELETE /api/providers/:id
 DELETE /api/tasks/:id
 DELETE /api/windows/:id
 DELETE /api/windows/:id/kill
 DELETE /api/windows/:id/panes/:ordinal
-GET /api/agents
 GET /api/projects/:id/windows
-GET /api/providers
-GET /api/providers/models/:type
 GET /api/tasks
 GET /api/tasks/:id
 GET /api/tasks/:id/execution-approval
@@ -25,13 +21,8 @@ GET /api/transcripts/windows/:windowId/subagents/:agentId/entries
 GET /api/windows/:id/panes/:ordinal/capture
 GET /api/windows/activity-status
 GET /api/windows/pane-loading-state
-GET /api/workers/models/:type
-GET /api/workers/types
-POST /api/agent-signals
 POST /api/projects/:id/windows
 POST /api/projects/:id/windows/session
-POST /api/providers
-POST /api/providers/:id/test
 POST /api/tasks
 POST /api/tasks/:id/answer
 POST /api/tasks/:id/approve-execution
@@ -56,7 +47,6 @@ POST /api/windows/:id/panes/:ordinal/unzoom
 POST /api/windows/:id/panes/:ordinal/zoom
 POST /api/windows/:id/respawn
 POST /api/windows/:id/sleep
-PUT /api/providers/:id
 PUT /api/tasks/:id
 PUT /api/windows/:id
 PUT /api/windows/:id/panes/:ordinal/rename

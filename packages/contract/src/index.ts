@@ -1,5 +1,6 @@
 import type { RouteDefinition, WebSocketDefinition } from './route';
 import { chatCommandRouteContract } from './routes/chatCommands';
+import { agentRouteContract } from './routes/agents';
 import { auditRouteContract } from './routes/audit';
 import { operationRouteContract } from './routes/operations';
 import { runRouteContract } from './routes/runs';
@@ -60,6 +61,7 @@ export const contract = {
   ...projectRemoteRouteContract,
   ...projectRouteContract,
   ...storageRouteContract,
+  ...agentRouteContract,
   ...auditRouteContract,
   ...operationRouteContract,
   ...runRouteContract,
