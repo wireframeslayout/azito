@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiWithStatus } from '../../api/client';
+import { callApiWithStatusAt } from '../../api/contractClient';
 import { Button, LoadingState } from '../ui';
 import { StorageOnboarding } from './StorageOnboarding';
 import { StoragePanelHeader } from './StoragePanelHeader';
@@ -30,9 +30,9 @@ export function StorageStatusGate({ projectId, children }: Props) {
     let active = true;
     setStatus(null);
     setError(false);
-    apiWithStatus<StorageStatus>(`/projects/${projectId}/storage/status`).then(({ status: httpStatus, body }) => {
+    callApiWithStatusAt('GET /api/projects/:id/storage/status', `/projects/${projectId}/storage/status`).then(({ status: httpStatus, body }) => {
       if (httpStatus !== 200 || !['ready', 'unconfigured', 'unreachable'].includes(body.state)) throw new Error('invalid status');
-      if (active) setStatus(body);
+      if (active) setStatus(body as StorageStatus);
     }).catch(() => { if (active) setError(true); });
     return () => { active = false; };
   }, [projectId, attempt]);

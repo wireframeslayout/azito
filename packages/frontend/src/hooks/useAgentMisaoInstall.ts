@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from '../api/client';
+import { callApiAt } from '../api/contractClient';
 import { errorMessageOf } from '../lib/apiResult';
 import { interpretInstallProgress, type MisaoInstallProgress } from '../lib/misaoInstallProgress';
 
@@ -36,7 +36,7 @@ export function useAgentMisaoInstall(serverName: string, onChanged: () => void, 
   const alive = useRef(true);
   /** True while the POST of this hook is in flight: its answer decides then, not a poll that may still see the previous run. */
   const ownRun = useRef(false);
-  const path = `/servers/${encodeURIComponent(serverName)}/install-misao`;
+  const path = `/servers/${encodeURIComponent(serverName)}/install-misao` as const;
 
   const stopPolling = useCallback(() => {
     if (timer.current) clearInterval(timer.current);
@@ -62,7 +62,7 @@ export function useAgentMisaoInstall(serverName: string, onChanged: () => void, 
 
   const poll = useCallback(async () => {
     try {
-      const progress = await api<MisaoInstallProgress>(path);
+      const progress = await (callApiAt('GET /api/servers/:name/install-misao', path) as Promise<MisaoInstallProgress>);
       if (!alive.current || errorMessageOf(progress) !== null) return;
       follow(progress);
     } catch {
@@ -81,7 +81,7 @@ export function useAgentMisaoInstall(serverName: string, onChanged: () => void, 
     if (!enabled) return;
     void (async () => {
       try {
-        const progress = await api<MisaoInstallProgress>(path);
+        const progress = await (callApiAt('GET /api/servers/:name/install-misao', path) as Promise<MisaoInstallProgress>);
         if (!alive.current || errorMessageOf(progress) !== null) return;
         if (progress.state === 'running') {
           follow(progress);
@@ -102,7 +102,7 @@ export function useAgentMisaoInstall(serverName: string, onChanged: () => void, 
     ownRun.current = true;
     startPolling();
     try {
-      const res = await api<unknown>(`/servers/${encodeURIComponent(serverName)}/${action}-misao`, { method: 'POST' });
+      const res = await callApiAt(`POST /api/servers/:name/${action}-misao` as const, `/servers/${encodeURIComponent(serverName)}/${action}-misao`);
       if (!alive.current) return;
       const failure = errorMessageOf(res);
       stopPolling();

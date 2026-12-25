@@ -5,6 +5,7 @@ import { useToast } from '../../hooks/useToast';
 import type { StorageFilesBackend } from '../files/backend/StorageFilesBackend';
 import type { RunExclusive } from './useExclusive';
 import { uploadStorageDrop, type StorageDropFailure, type StorageDropItem } from './storageDrop';
+import { contractPathAt } from '../../api/contractClient';
 
 export interface UploadPreview { url: string; name: string }
 export interface UploadProgress { completed: number; total: number; current: string | null; isCancelled: boolean }
@@ -50,7 +51,7 @@ export function useStorageUpload({ projectId, backend, runExclusive, reload }: U
   const cancelled = useRef(false);
 
   async function sendFile(file: File, prefix: string): Promise<void> {
-    const response = await uploadFile<{ error?: string }>(`/projects/${projectId}/storage/upload?prefix=${encodeURIComponent(prefix)}`, file);
+    const response = await uploadFile<{ error?: string }>(contractPathAt('POST /api/projects/:id/storage/upload', `/projects/${projectId}/storage/upload?prefix=${encodeURIComponent(prefix)}`), file);
     if (response.error) throw new Error(response.error);
   }
 

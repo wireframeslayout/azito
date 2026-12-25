@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../../api/client';
+import { callApiAt } from '../../api/contractClient';
 import { useBlobUrl } from '../../hooks/useBlobUrl';
 import { storageRawPath } from '../storage/storageFiles';
 import { ViewerFrame, ViewerLoading, ViewerUnavailable } from './ViewerStates';
@@ -42,7 +42,7 @@ export function ServerImagePdfViewer({ file, serverName, path }: { file: ViewerF
   useEffect(() => {
     let active = true;
     setUrl(null); setError(null);
-    api<MediaContent>(`/servers/${encodeURIComponent(serverName)}/files/content?path=${encodeURIComponent(path)}`)
+    (callApiAt('GET /api/servers/:name/files/content', `/servers/${encodeURIComponent(serverName)}/files/content?path=${encodeURIComponent(path)}`) as Promise<unknown> as Promise<MediaContent>)
       .then((result) => {
         if (!active) return;
         if (result.error) setError(result.error);

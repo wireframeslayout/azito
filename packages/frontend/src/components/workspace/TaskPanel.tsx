@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, apiWithStatus } from '../../api/client';
+import { callApiAt } from '../../api/contractClient';
 import { isOperatorRequiredError, reportIfOperatorRequired } from '../../api/operatorRequired';
 import { taskMutationFailure, type TaskMutationFailure } from '../../lib/taskMutationResult';
 import { useNotificationChannel } from '../../hooks/useNotificationChannel';
@@ -859,16 +860,10 @@ export default function TaskPanel({
     const el = planFormRef.current?.querySelector<HTMLTextAreaElement>('[data-plan-feedback]');
     const feedback = el?.value.trim() || undefined;
     if (!approved && !feedback) {
-      const res = await api<{ error?: string }>(`/units/${planTask.unitId}/approve-plan`, {
-        method: 'POST',
-        body: JSON.stringify({ taskId: planTask.id, approved: false }),
-      });
+      const res = await callApiAt('POST /api/units/:id/approve-plan', `/units/${planTask.unitId}/approve-plan`, { body: { taskId: planTask.id, approved: false } });
       if (res.error) return showToast(res.error);
     } else {
-      const res = await api<{ error?: string }>(`/units/${planTask.unitId}/approve-plan`, {
-        method: 'POST',
-        body: JSON.stringify({ taskId: planTask.id, approved, feedback }),
-      });
+      const res = await callApiAt('POST /api/units/:id/approve-plan', `/units/${planTask.unitId}/approve-plan`, { body: { taskId: planTask.id, approved, feedback } });
       if (res.error) return showToast(res.error);
     }
     if (el) el.value = '';

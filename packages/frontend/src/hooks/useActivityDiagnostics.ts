@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { apiWithStatus } from '../api/client';
+import { callApiWithStatus } from '../api/contractClient';
 import { parseDiagnosticsResponse, type ActivityDiagnosticRow } from '../lib/activityDiagnostics';
 
 export type {
@@ -28,7 +28,7 @@ export function useActivityDiagnostics(enabled: boolean, intervalMs: number = DI
     if (inflight.current) return;
     inflight.current = true;
     try {
-      const { status, body } = await apiWithStatus<unknown>('/debug/activity');
+      const { status, body } = await callApiWithStatus('GET /api/debug/activity');
       setRows(parseDiagnosticsResponse(status, body));
       setError(null);
     } catch (err) {

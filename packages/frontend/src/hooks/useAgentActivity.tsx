@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { api } from '../api/client';
+import { callApi } from '../api/contractClient';
 import type { AgentActivityPayload, WindowRenamedPayload } from '../types/notification';
 import { isSameWindowTarget, stripPaneSuffix } from '@azito/shared';
 import { isWatchedWindow } from '../lib/isWatched';
@@ -243,7 +243,7 @@ export function AgentActivityProvider({ children }: { children: React.ReactNode 
     const generation = ++snapshotGeneration.current;
     pendingEvents.current = [];
     pendingRenames.current = [];
-    api<AgentActivitySnapshotEntry[]>('/agent-activity')
+    callApi('GET /api/agent-activity')
       .then((snapshot) => {
         if (generation !== snapshotGeneration.current) return;
         const next = snapshotToMap(snapshot);

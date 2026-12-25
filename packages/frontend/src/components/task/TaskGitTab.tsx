@@ -5,6 +5,7 @@ import { buildIssueUrl, parseSourceRef } from '../../lib/issueRef';
 import { isSupportedProvider } from '../../lib/gitProvider';
 import { Icon } from '../ui/Icon';
 import { api } from '../../api/client';
+import { callApiAt } from '../../api/contractClient';
 import { failureOf } from '../../lib/failureReason';
 import Modal from '../Modal';
 import IssueImportModal from '../IssueImportModal';
@@ -27,7 +28,7 @@ export default function TaskGitTab({ task, projectId, onSwitchToDiff, onRefresh 
 
   useEffect(() => {
     let cancelled = false;
-    api<{ repositories?: Repository[] }>(`/projects/${projectId}`)
+    (callApiAt('GET /api/projects/:id', `/projects/${projectId}`) as Promise<unknown> as Promise<{ repositories?: Repository[] }>)
       .then((res) => { if (!cancelled) setRepositories(res.repositories ?? []); })
       .catch(() => {});
     return () => { cancelled = true; };
@@ -57,7 +58,7 @@ export default function TaskGitTab({ task, projectId, onSwitchToDiff, onRefresh 
   useEffect(() => {
     let cancelled = false;
     setSecretsState('loading');
-    api<{ name: string }[]>(`/projects/${projectId}/secrets`)
+    callApiAt('GET /api/projects/:id/secrets', `/projects/${projectId}/secrets`)
       .then((rows) => {
         if (cancelled) return;
         setSecretNames(rows.map((r) => r.name).sort());
