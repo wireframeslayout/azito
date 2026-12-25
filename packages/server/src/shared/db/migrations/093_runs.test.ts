@@ -25,7 +25,7 @@ describe('migration 093: runs', () => {
     const sourceViolations = foreignKeyViolations(db);
     const baseline = takeBaseline(db);
     applyMigrations(db, {});
-    for (const check of GENERATION_CHECKS) expect(() => check.run({ copy: db, baseline, sourceViolations }), check.name).not.toThrow();
+    for (const check of GENERATION_CHECKS) expect(() => check.run({ copy: db, baseline, sourceViolations, appliedBefore: new Set() }), check.name).not.toThrow();
   });
 
   it('gives one migrated run to every task with a trace, and none to an untouched one', () => {

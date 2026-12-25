@@ -21,6 +21,8 @@ export interface LineageSide {
 
 export interface LineageRule {
   name: string;
+  /** The migration that moves the rows: the rule holds right after it, not once the database has been used. */
+  migration: number;
   from: LineageSide;
   to: LineageSide;
   /** Which request the row belongs to. */

@@ -78,6 +78,17 @@ describe('the runs of one task', () => {
     expect(runRows()[0].ended_at).not.toBeNull();
   });
 
+  it('keeps showing what was there while the next run waits, and drops the progress and the questions when it starts', () => {
+    const first = start();
+    repo.updateCurrentPhase(first, 'pushing');
+    repo.updateRun(first, { pendingQuestions: '[1]' });
+    repo.updateStatus(first, 'review');
+    repo.prepareRun(taskId);
+    expect(repo.findById(taskId)).toMatchObject({ currentPhase: 'pushing', pendingQuestions: '[1]' });
+    start();
+    expect(repo.findById(taskId)).toMatchObject({ currentPhase: null, pendingQuestions: null });
+  });
+
   it('closes a run that was still working as superseded', () => {
     const first = start();
     repo.updateStatus(first, 'running');
@@ -117,6 +128,15 @@ describe('the runs of one task', () => {
 
     expect(tokens.verify(taskId, parseTaskTokenHeader(`Bearer ${token}`)!.secret)).toBe(true);
     expect(repo.findById(taskId)?.updatedAt).toBe('2000-01-01 00:00:00');
+  });
+
+  it('gives the run a retry reopened an end when the next one takes its place', () => {
+    const first = start();
+    repo.updateStatus(first, 'failed');
+    repo.updateStatus(first, 'open');
+    start();
+    expect(runRows()[0]).toMatchObject({ status: 'open', end_reason: null });
+    expect(runRows()[0].ended_at).not.toBeNull();
   });
 
   it('keeps an approval for the next run', () => {

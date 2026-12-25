@@ -1,3 +1,4 @@
+import { failedInRun } from '../runs/failedInRun';
 import { withRunKeys, type WithTaskKeyedRepo } from './testing/runKeyedTaskRepo';
 import { describe, it, expect, vi } from 'vitest';
 import Fastify from 'fastify';
@@ -889,6 +890,23 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     expect(opts.executeTaskUseCase.events.emit).toHaveBeenCalledWith('log', expect.objectContaining({
       taskId: 1, unitId: 20, type: 'status_change', content: expect.objectContaining({ status: 'failed', operation: 'execute' }),
     }));
+  });
+
+  it('writes the failure of an approved execute() on the run that execution used, not on the one that was approved', async () => {
+    const task = makeTask({ pendingOperation: 'execute' });
+    const { opts } = makeStatefulOpts(task);
+    const fingerprint = currentFingerprint(opts, task);
+    const executionRun = { taskId: 1, runId: 17 };
+    (opts.executeTaskUseCase.execute as ReturnType<typeof vi.fn>).mockRejectedValueOnce(failedInRun(new Error('pane gone'), executionRun));
+    const append = vi.fn(() => true);
+    const app = Fastify();
+    await app.register(tasksRoutes, { ...withRunKeys(opts), logRepo: { append } as unknown as TasksRouteOptions['logRepo'] });
+    await app.ready();
+
+    await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
+    await new Promise((r) => setImmediate(r));
+
+    expect(append).toHaveBeenCalledWith(executionRun, 20, 'status_change', expect.objectContaining({ status: 'failed', operation: 'execute' }));
   });
 
   // Issue #328 review round, fix 2: before this fix, consumePendingApproval()

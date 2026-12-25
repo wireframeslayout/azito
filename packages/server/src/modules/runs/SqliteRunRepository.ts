@@ -10,7 +10,7 @@ interface LatestRun {
 
 /** What a new run starts from, as the task showed it before: the next write of the new run replaces it. */
 const INHERITED_COLUMNS = [
-  'status', 'current_phase', 'self_review_count', 'tmux_window', 'worktree_path', 'worktree_branch', 'plan_markdown',
+  'status', 'current_phase', 'self_review_count', 'tmux_window', 'worktree_path', 'worktree_branch', 'plan_markdown', 'pending_questions',
   'changed_files', 'summary_json', 'pr_url', 'agent_session_id', 'distribution_repository_id',
   'execution_approved_fingerprint_hash',
 ] as const;
@@ -43,7 +43,10 @@ export class SqliteRunRepository {
     })();
   }
 
-  /** Starts an execution: the run that waited for it, or a new one that closes the previous. */
+  /**
+   * Starts an execution: the run that waited for it, or a new one that closes the previous. The progress and the questions a
+   * waiting run was given to show are dropped here: a recovery must not go on from a phase the earlier run had reached.
+   */
   start(taskId: number, placement: RunPlacement): RunRef {
     return this.db.transaction((): RunRef => {
       const latest = this.latest(taskId);
@@ -51,7 +54,8 @@ export class SqliteRunRepository {
       const runId = waiting ?? (latest ? this.succeed(taskId, latest) : this.insert(taskId, 1));
       this.db.prepare(`
         UPDATE runs SET started_at = datetime('now'), unit_id = ?, server_name = ?,
-          base_branch = (SELECT base_branch FROM tasks WHERE tasks.id = runs.task_id) WHERE id = ?
+          base_branch = (SELECT base_branch FROM tasks WHERE tasks.id = runs.task_id),
+          current_phase = NULL, pending_questions = NULL WHERE id = ?
       `).run(placement.unitId, placement.serverName, runId);
       return { taskId, runId };
     })();
@@ -85,6 +89,8 @@ export class SqliteRunRepository {
     const columns = INHERITED_COLUMNS.join(', ');
     const inherited = this.db.prepare(`SELECT ${columns} FROM runs WHERE id = ?`).get(previous.id) as Record<string, unknown>;
     if (previous.working === 1) this.close(previous.id, 'superseded');
+    // A run that had begun has ended once another takes its place, also one a retry had reopened.
+    this.db.prepare("UPDATE runs SET ended_at = COALESCE(ended_at, datetime('now')) WHERE id = ? AND started_at IS NOT NULL").run(previous.id);
     const runId = this.insert(taskId, previous.number + 1);
     this.db.prepare(`UPDATE runs SET (${columns}) = (${INHERITED_COLUMNS.map(() => '?').join(', ')}) WHERE id = ?`)
       .run(...INHERITED_COLUMNS.map((column) => inherited[column]), runId);

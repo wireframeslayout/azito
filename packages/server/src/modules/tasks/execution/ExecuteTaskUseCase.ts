@@ -4,7 +4,8 @@ import { changeDirectoryLine } from '../../../shared/os/changeDirectoryLine';
 import { randomBytes } from 'crypto';
 import type { ITaskRepository, Task, TaskRunUpdate } from '../Task';
 import type { RunRef } from '../../runs/Run';
-import type { TaskStatus } from '../TaskStatus';
+import { NON_TERMINAL_TASK_STATUSES, type TaskStatus } from '../TaskStatus';
+import { failedInRun } from '../../runs/failedInRun';
 import type { IUnitRepository, Unit } from '../../units/Unit';
 import { usesHttpSignalPath } from '../../units/Unit';
 import type { IServerRepository } from '../../servers/Server';
@@ -87,6 +88,12 @@ function sleep(ms: number): Promise<void> {
 }
 
 // ─── Types ───
+
+/** The runs one call of `execute()` writes to: the one waiting for the start, then the one it started. */
+interface ExecutionAttempt {
+  pending: RunRef | null;
+  started: RunRef | null;
+}
 
 interface RunningExecution {
   /** Which run this is: a previous run that ends late must not take the current one off the list. */
@@ -811,14 +818,41 @@ export class ExecuteTaskUseCase {
     return { serverName, muxWorkspace, unit };
   }
 
+  /**
+   * A failure is recorded on the run this call was writing to, never left to the caller: the run it starts is a new one, and
+   * a caller writing to the run it knew would leave the new one working for ever.
+   */
   async execute(unitId: number, taskId: number, options?: { force?: boolean }): Promise<void> {
+    const attempt: ExecutionAttempt = { pending: null, started: null };
+    try {
+      await this.runExecution(unitId, taskId, attempt, options);
+    } catch (err) {
+      const run = attempt.started ?? attempt.pending;
+      if (!run) throw err;
+      if (attempt.started) this.failLeftWorking(attempt.started, unitId, err);
+      throw failedInRun(err, run);
+    }
+  }
+
+  /** A run this execution started and did not finish starting must not stay "working": nothing would ever end it. */
+  private failLeftWorking(run: RunRef, unitId: number, err: unknown): void {
+    const status = this.taskRepo.findByRun(run)?.status;
+    if (!status || !(NON_TERMINAL_TASK_STATUSES as readonly TaskStatus[]).includes(status)) return;
+    this.taskRepo.updateStatus(run, 'failed');
+    this.appendLog(run, unitId, 'status_change', { status: 'failed', message: err instanceof Error ? err.message : String(err) });
+  }
+
+  private async runExecution(unitId: number, taskId: number, attempt: ExecutionAttempt, options?: { force?: boolean }): Promise<void> {
     const unitForRun = this.unitRepo.findById(unitId);
     if (!unitForRun) throw new Error('Unit not found');
 
     const task = this.taskRepo.findById(taskId);
     if (!task) throw new Error('Task not found');
     // Whatever fails before the execution starts is written on the run that waits for it, not on one that already ended.
-    const beforeStart = (): RunRef => this.taskRepo.prepareRun(taskId);
+    const beforeStart = (): RunRef => {
+      attempt.pending = this.taskRepo.prepareRun(taskId);
+      return attempt.pending;
+    };
 
     // No blunt "task.unitId is required" guard here: resolveExecutionEnv already
     // fails fast (marks the task failed, throws) when neither task.unitId nor
@@ -864,6 +898,8 @@ export class ExecuteTaskUseCase {
     // resource guard, before any tmux window, before any worktree, before
     // any secret is injected. Resolves project/projectServer once for reuse
     // below.
+    // Made here, before anything the gate or the checks below may record, so that a failure always has a run to name.
+    beforeStart();
     const { project, projectServer } = this.enforceExecutionGate(task, unitId, 'execute', detectedBaseBranch);
 
     // リソースひっ迫時はウィンドウ作成前に中断する（タスクは開始前なので status は変更しない）。
@@ -1101,6 +1137,7 @@ export class ExecuteTaskUseCase {
                 lockedProjectServer = locked.projectServer;
                 // Only now, past every check, does the execution start: a refused one leaves no run of its own behind.
                 prepared.run = this.taskRepo.startRun(taskId, { unitId: unit.id, serverName });
+                attempt.started = prepared.run;
                 this.turnRepo.supersedeRunning(taskId);
               },
             );

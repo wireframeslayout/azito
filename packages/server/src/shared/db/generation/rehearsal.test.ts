@@ -5,6 +5,7 @@ import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { initSecretBox, seal } from '../../crypto/SecretBox';
 import { createSecretFileGuard } from '../../os/secretFileGuard';
+import { applyMigrations } from '../Database';
 import { seedHardCases } from '../testing/hardCaseFixtures';
 import { GENERATION_CHECKS, type GenerationCheck } from './checks';
 import { hashContent } from './contentHash';
@@ -51,6 +52,33 @@ describe('rehearsal on a copy', () => {
     expect(formatReport(report)).not.toContain('secret-');
     expect(contentOf(source)).toBe(before);
     expect(fs.readdirSync(workDir)).toEqual([]);
+  });
+
+  it('passes a database that already holds runs and has been used since: nothing was moved by this build', async () => {
+    const db = new Database(source);
+    applyMigrations(db, {});
+    db.prepare("UPDATE runs SET status = 'failed' WHERE status = 'review'").run();
+    db.prepare("INSERT INTO tasks (project_id, title) VALUES (1, 'secret-later')").run();
+    db.prepare('INSERT INTO runs (task_id, number, status) SELECT MAX(id), 1, \'running\' FROM tasks').run();
+    db.close();
+
+    const report = await run();
+
+    expect(report.failure).toBeNull();
+    expect(report.passed).toBe(true);
+  });
+
+  it('compares the moved rows whenever this build moved them: one row off is refused', async () => {
+    const oneRowOff: GenerationCheck = {
+      name: 'one row off',
+      run({ copy }) {
+        copy.prepare("UPDATE runs SET plan_markdown = 'x' WHERE id = (SELECT MIN(id) FROM runs)").run();
+      },
+    };
+    const report = await run([oneRowOff, ...GENERATION_CHECKS]);
+
+    expect(report.passed).toBe(false);
+    expect(report.checks.at(-1)).toEqual({ name: 'lineage', passed: false });
   });
 
   it('says which check failed without quoting what is stored, and still removes the copies', async () => {

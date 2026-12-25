@@ -13,6 +13,8 @@ export interface GenerationCheckInput {
   baseline: Baseline;
   /** Foreign-key violations the source already had (they are not the migrations' doing). */
   sourceViolations: ReadonlySet<string>;
+  /** The migrations the source had already been through: this build did not run them. */
+  appliedBefore: ReadonlySet<number>;
 }
 
 /** One check of a built copy. It throws with the reason; the copy is then not used. */
@@ -128,8 +130,9 @@ const sequences: GenerationCheck = {
 /** What was moved to a new place is there, under the same owner (see `lineageRules.ts`). */
 const lineage: GenerationCheck = {
   name: 'lineage',
-  run({ copy }) {
-    assertLineage(copy, LINEAGE_RULES);
+  run({ copy, appliedBefore }) {
+    // Only what this build moved: after a move the old columns stay as they were while the new ones go on changing.
+    assertLineage(copy, LINEAGE_RULES.filter((rule) => !appliedBefore.has(rule.migration)));
   },
 };
 

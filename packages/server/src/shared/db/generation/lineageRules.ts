@@ -30,6 +30,7 @@ const same = (column: string): { from: string; to: string } => ({ from: column, 
 
 const taskState: LineageRule = {
   name: 'task state to its run',
+  migration: 93,
   from: { table: 'tasks', key: 'id' },
   to: { table: RUN_OF_EACH_TASK, key: 'task_id' },
   owner: { from: 'id', to: 'task_id' },
@@ -43,6 +44,7 @@ function recordsOf(table: string, time: string): LineageRule {
     WHEN EXISTS (SELECT 1 FROM tasks WHERE tasks.id = ${table}.task_id) THEN NULL ELSE ${table}.task_id END`;
   return {
     name: `${table} under the run of its task`,
+    migration: 93,
     from: { table, key: `${table}.rowid` },
     to: { table: `${table} LEFT JOIN runs ON runs.id = ${table}.run_id`, key: `${table}.rowid` },
     owner: { from: `${table}.task_id`, to: owner },

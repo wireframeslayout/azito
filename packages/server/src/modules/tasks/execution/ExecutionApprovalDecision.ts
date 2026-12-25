@@ -17,6 +17,7 @@ import { resolveExecutionManifest, hashExecutionManifest, type ExecutionManifest
 import { resolveTaskServerName, resolveAndDetectBaseBranch } from './TaskExecutionEnv';
 import type { TransportFactory } from '../../servers/transport/TransportFactory';
 import { appendLogAndEmit, failAsyncTaskOperation } from './AppendLog';
+import { runOfFailure } from '../../runs/failedInRun';
 import type { AuditLogService } from '../../../shared/audit/AuditLogService';
 import { recordAuditBestEffort } from '../../../shared/audit/recordAuditBestEffort';
 import type { Principal } from '../../../shared/auth/Principal';
@@ -545,7 +546,8 @@ export async function decideExecutionApproval(
   // catch and POST /api/units/:id/approve-plan's failResumedOperation also
   // need, now written once instead of three times (Issue #328 review round).
   const failApprovedOperation = (op: string, err: unknown): void => {
-    failAsyncTaskOperation({ taskRepo, logRepo, events: executeTaskUseCase.events, log }, run, unitId, op, err, `approved ${op} failed`);
+    // An execution makes a run of its own: its error names it, and the approved run is no longer the one to fail.
+    failAsyncTaskOperation({ taskRepo, logRepo, events: executeTaskUseCase.events, log }, runOfFailure(err) ?? run, unitId, op, err, `approved ${op} failed`);
   };
 
   if (operation === 'resume_await_answer' || operation === 'resume_await_plan_review') {

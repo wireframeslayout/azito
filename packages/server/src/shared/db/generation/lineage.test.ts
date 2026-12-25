@@ -7,6 +7,7 @@ import { assertLineage, compareLineage, type LineageRule } from './lineage';
 /** A move like the ones a generation makes: the results of each task go to a table of their own. */
 const RULE: LineageRule = {
   name: 'task results',
+  migration: 93,
   from: { table: 'tasks', key: 'id' },
   to: { table: 'moved', key: 'source_id' },
   owner: { from: 'id', to: 'task_id' },

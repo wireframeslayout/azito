@@ -100,6 +100,13 @@ function createTables(db: Database.Database): void {
         THEN NULL ELSE datetime('now') END WHERE id = NEW.id;
     END;
 
+    -- A run that goes to work has begun, also one that only waited for an execution and was continued instead.
+    CREATE TRIGGER runs_working_has_begun AFTER UPDATE OF status ON runs
+    WHEN NEW.status IN ('running', 'in_progress') AND NEW.started_at IS NULL
+    BEGIN
+      UPDATE runs SET started_at = datetime('now') WHERE id = NEW.id;
+    END;
+
     -- What a closed run tried to write and was not allowed to: the write's name only, never a value.
     CREATE TABLE run_discarded_writes (
       id INTEGER PRIMARY KEY AUTOINCREMENT,

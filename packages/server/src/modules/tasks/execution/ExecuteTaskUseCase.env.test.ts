@@ -1,3 +1,8 @@
+import { runOfFailure } from '../../runs/failedInRun';
+import { SqliteTaskTokenRepository } from '../tokens/SqliteTaskTokenRepository';
+import { SqliteTaskRepository } from '../SqliteTaskRepository';
+import { applyMigrations } from '../../../shared/db/Database';
+import Database from 'better-sqlite3';
 import { runKeyed, runOf, type TaskKeyedRepo, runKeyedLog, type TaskKeyedLog } from '../testing/runKeyedTaskRepo';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'events';
@@ -247,6 +252,8 @@ function buildUseCase(opts: {
   projectServersList?: Array<{ projectId: number; serverName: string; workingDirectory: string | null; branch: string | null; tmuxSession: string; inputPolicy?: 'deny' | 'manual-approval' | 'allow'; distributeCode?: boolean; distributionRepositoryId?: number | null }>;
   /** When set, overrides the server returned by serverRepo.findByName (default: makeServer(), type 'local'). */
   server?: ServerConfig;
+  /** A real task repository instead of the fake, to see which run an execution writes to. */
+  realTaskRepo?: ITaskRepository;
   /** When set, the resource guard answers this instead of an unchecked ok (a check that was skipped carries `skipped`). */
   resourceStatus?: Record<string, unknown>;
   /** Issue #87 Phase 2: stubs projectRepo.findRepositoryById — a repository row with a token, for fetch-distribution gate tests. */
@@ -478,7 +485,7 @@ function buildUseCase(opts: {
   const primaryWindowWaker = { wake: vi.fn(async () => ({ tmuxTarget: 'azito:task-1' })), findRunningSession: vi.fn(async () => null) };
 
   const useCase = new ExecuteTaskUseCase(
-    runKeyed(taskRepo),
+    opts.realTaskRepo ?? runKeyed(taskRepo),
     unitRepo,
     serverRepo,
     projectRepo,
@@ -5626,5 +5633,32 @@ describe('ExecuteTaskUseCase on a host that starts the worker as the window\'s p
     expect(opened?.program?.env).toEqual({ CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'false' });
     const typed = tmux.sendKeysToHandle.mock.calls.map((c: unknown[]) => (c[2] as string[])[0]);
     expect(typed.filter((line) => line.startsWith('cd ') || line.includes('claude'))).toEqual([]);
+  });
+});
+
+describe('ExecuteTaskUseCase.execute — a failure after the run started (#787 review)', () => {
+  it('fails the run it started and names it on the error, so no caller writes the failure on an earlier run', async () => {
+    const db = new Database(':memory:');
+    applyMigrations(db, {});
+    db.prepare("INSERT INTO projects (name) VALUES ('p')").run();
+    const realTaskRepo = new SqliteTaskRepository(db, new SqliteTaskTokenRepository(db));
+    const task = makeTask({ unitId: null, serverName: null });
+    const taskId = realTaskRepo.create({ ...task, projectId: 1 });
+    // An earlier run that ended: the execution below makes its successor.
+    const earlier = realTaskRepo.startRun(taskId, { unitId: null, serverName: null });
+    realTaskRepo.updateStatus(earlier, 'review');
+    const unit = makeUnit({ id: 10 });
+    const { useCase, tmux } = buildUseCase({ task: { ...task, id: taskId, projectId: 1 }, project: makeProject({ defaultUnitId: unit.id }), units: [unit], realTaskRepo });
+    (tmux.resolvePane as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('pane gone'));
+
+    const failure = await useCase.execute(unit.id, taskId).then(() => null, (err: unknown) => err);
+
+    expect(failure).toBeInstanceOf(Error);
+    const run = runOfFailure(failure);
+    expect(run?.runId).not.toBe(earlier.runId);
+    expect(realTaskRepo.findById(taskId)?.status).toBe('failed');
+    expect(realTaskRepo.findByRun(run!)?.status).toBe('failed');
+    expect(realTaskRepo.findByRun(earlier)?.status).toBe('review');
+    db.close();
   });
 });
