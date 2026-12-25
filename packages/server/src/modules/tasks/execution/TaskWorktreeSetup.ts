@@ -27,7 +27,7 @@ export interface TaskWorktreeDeps {
 
 export interface TaskWorktreeRequest {
   server: ServerConfig;
-  task: Pick<Task, 'id' | 'title' | 'branch'>;
+  task: Pick<Task, 'id' | 'title' | 'branch' | 'worktreePath' | 'worktreeBranch'>;
   unitId: number;
   workerType: string | null;
   /** The directory the worktree is made from (the task's working directory). */
@@ -78,7 +78,7 @@ export async function createTaskWorktree(
     // `task.branch` is a persisted value, not fresh API input: a fully-qualified ref saved before the API refused them is normalized
     // here, like the base branch.
     const branchName = task.branch ? normalizeBranchRef(task.branch) : undefined;
-    wt = await worktrees.create(workingDir, task.id, slug, worktreeCreateBaseBranch, branchName);
+    wt = await worktrees.create(workingDir, task.id, slug, worktreeCreateBaseBranch, branchName, { path: task.worktreePath, branch: task.worktreeBranch });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     deps.appendLog(task.id, unitId, 'command', { type: 'worktree_failed', message });
@@ -107,6 +107,7 @@ export async function createTaskWorktree(
 
   // `task.branch` is not written: it is hashed into the execution-gate fingerprint (`branches.work`), and writing the resolved branch
   // back would change the fingerprint the approval was granted under. `worktreeBranch` is the field for the branch the system resolved.
+  if (wt.keptAside !== undefined) deps.appendLog(task.id, unitId, 'command', { type: 'worktree_kept_aside', path: wt.keptAside });
   taskRepo.update(task.id, { worktreePath: wt.path, worktreeBranch: wt.branch, baseBranch } as Partial<Task>);
   deps.appendLog(task.id, unitId, 'command', { type: 'worktree_created', worktreePath: wt.path, worktreeBranch: wt.branch, baseBranch });
 

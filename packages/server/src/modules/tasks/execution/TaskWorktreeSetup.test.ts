@@ -27,7 +27,7 @@ function depsFor(codexHome: string | null) {
 
 const request = (workerType: string): TaskWorktreeRequest => ({
   server: { name: 'local', type: 'local' } as never,
-  task: { id: 1, title: 't', branch: null },
+  task: { id: 1, title: 't', branch: null, worktreePath: null, worktreeBranch: null },
   unitId: 7,
   workerType,
   workingDir: home,

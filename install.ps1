@@ -84,6 +84,8 @@ set /p AZITO_VER=<"%AZITO_ROOT%\hub\current.txt"
 if not defined AZITO_VER goto :badpointer
 set "AZITO_HUB=%AZITO_ROOT%\hub\%AZITO_VER%"
 if not exist "%AZITO_HUB%\node.exe" goto :missinghub
+rem v0.14 and later carry their own commands, so this file does not change with them.
+if exist "%AZITO_HUB%\cli.cmd" goto :delegate
 set "AZITO_CMD=%~1"
 if /i "%AZITO_CMD%"=="start" goto :start
 if /i "%AZITO_CMD%"=="stop" goto :stop
@@ -91,7 +93,6 @@ if /i "%AZITO_CMD%"=="restart" goto :restart
 if /i "%AZITO_CMD%"=="status" goto :status
 if /i "%AZITO_CMD%"=="run" goto :run
 if /i "%AZITO_CMD%"=="token" goto :forward
-if /i "%AZITO_CMD%"=="client" goto :forward
 if /i "%AZITO_CMD%"=="misao" goto :forward
 if /i "%AZITO_CMD%"=="service" goto :forward
 if /i "%AZITO_CMD%"=="version" goto :version
@@ -99,8 +100,12 @@ if not defined AZITO_CMD goto :usage
 setlocal EnableDelayedExpansion
 echo Unknown command: !AZITO_CMD! 1>&2
 echo. 1>&2
-echo Usage: azito {start^|stop^|restart^|status^|run^|token show^|token rotate^|client add^|client list^|client revoke^|misao status^|service status^|version} 1>&2
+echo Usage: azito {start^|stop^|restart^|status^|run^|token show^|token rotate^|misao status^|service status^|version} 1>&2
 exit /b 1
+
+:delegate
+"%AZITO_HUB%\cli.cmd" %*
+exit /b %ERRORLEVEL%
 
 :forward
 "%AZITO_HUB%\node.exe" "%AZITO_HUB%\azito-hub.cjs" %*
@@ -135,7 +140,7 @@ echo current: %AZITO_VER%
 exit /b %ERRORLEVEL%
 
 :usage
-echo Usage: azito {start^|stop^|restart^|status^|run^|token show^|token rotate^|client add^|client list^|client revoke^|misao status^|service status^|version}
+echo Usage: azito {start^|stop^|restart^|status^|run^|token show^|token rotate^|misao status^|service status^|version}
 exit /b 0
 
 :notinstalled

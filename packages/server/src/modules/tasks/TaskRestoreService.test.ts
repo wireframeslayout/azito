@@ -167,7 +167,7 @@ function makeDeps(overrides: Partial<TaskRestoreDeps> = {}): TaskRestoreDeps {
       const driver = {
         listWorkspaces: vi.fn(async () => [{ name: 'azito', windowCount: 0, attached: true, created: 0, windows: [] }]),
         prepareWorkspace: vi.fn(async () => undefined),
-        openWindow: vi.fn(async (_srv: unknown, ws: string, name?: string) => ({ ref: { kind: 'tmux' as const, workspace: ws, window: name ?? 'task-1' }, result: { stdout: '', stderr: '', code: 0 }, windowName: name ?? 'task-1' })),
+        openWindow: vi.fn(async (_srv: unknown, ws: string, name?: string) => ({ ref: { kind: 'tmux' as const, workspace: ws, window: name ?? 'g2-1' }, result: { stdout: '', stderr: '', code: 0 }, windowName: name ?? 'g2-1' })),
         closeWindow: vi.fn(async () => ({ stdout: '', stderr: '', code: 0 })),
         closePane: vi.fn(async () => ({ stdout: '', stderr: '', code: 0 })),
         resolvePane: vi.fn(async () => '%0'),
@@ -280,7 +280,7 @@ describe('TaskRestoreService', () => {
 
   beforeEach(() => {
     rootDir = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'azito-task-restore-')));
-    worktreeDir = path.join(rootDir, '.worktrees', 'task-1');
+    worktreeDir = path.join(rootDir, '.worktrees', 'g2-1');
     mkdirSync(worktreeDir, { recursive: true });
     deps = makeDeps();
     service = new TaskRestoreService(deps);
@@ -297,21 +297,21 @@ describe('TaskRestoreService', () => {
 
     const result = await service.restore(task, log);
 
-    expect(result.tmuxTarget).toBe('azito:task-1');
+    expect(result.tmuxTarget).toBe('azito:g2-1');
     expect(result.worktreePath).toBe(worktreeDir);
     expect(mockDriver().openWindow).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'test-server' }),
       'azito',
-      'task-1',
+      'g2-1',
       { extraEnv: expect.objectContaining({ AZITO_TASK_TOKEN: expect.any(String), AZITO_TASK_ID: '1' }) },
     );
     expect(deps.windowRepo.add).toHaveBeenCalledWith(expect.objectContaining({
       ownerType: 'task',
       taskId: 1,
       isPrimary: true,
-      tmuxTarget: 'azito:task-1',
+      tmuxTarget: 'azito:g2-1',
     }));
-    expect(deps.taskRepo.update).toHaveBeenCalledWith(1, expect.objectContaining({ status: 'open', tmuxWindow: 'task-1' }));
+    expect(deps.taskRepo.update).toHaveBeenCalledWith(1, expect.objectContaining({ status: 'open', tmuxWindow: 'g2-1' }));
   });
 
   it('stores the window ref with the row: for tmux it equals the ref derived from the target, so the stored value does not change', async () => {
@@ -320,7 +320,7 @@ describe('TaskRestoreService', () => {
     await service.restore(task, log);
 
     const added = (deps.windowRepo.add as ReturnType<typeof vi.fn>).mock.calls[0][0];
-    expect(added.muxRef).toEqual({ kind: 'tmux', workspace: 'azito', window: 'task-1' });
+    expect(added.muxRef).toEqual({ kind: 'tmux', workspace: 'azito', window: 'g2-1' });
     expect(added.muxRef).toEqual(muxRefFromTmuxTarget(added.tmuxTarget));
     expect(mockDriver().labelWindowPanes).not.toHaveBeenCalled();
   });
@@ -337,7 +337,7 @@ describe('TaskRestoreService', () => {
 
       await service.restore(makeTask({ serverName: 'test-server' }), log);
 
-      expect(labelWindowPanes).toHaveBeenCalledWith(expect.anything(), { kind: 'tmux', workspace: 'azito', window: 'task-1' }, { windowId: 100, taskId: 1 });
+      expect(labelWindowPanes).toHaveBeenCalledWith(expect.anything(), { kind: 'tmux', workspace: 'azito', window: 'g2-1' }, { windowId: 100, taskId: 1 });
     });
 
     it('removes the row it just added and rethrows when labelling fails', async () => {
@@ -356,7 +356,7 @@ describe('TaskRestoreService', () => {
 
     expect(deps.contentExtractor.generateSlug).not.toHaveBeenCalled();
     const worktreeService = (deps.worktreeServiceFactory.create as ReturnType<typeof vi.fn>).mock.results[0].value;
-    expect(worktreeService.create).toHaveBeenCalledWith(rootDir, 1, 'task-1', 'main', 'feat/existing-branch');
+    expect(worktreeService.create).toHaveBeenCalledWith(rootDir, 1, 'g2-1', 'main', 'feat/existing-branch', expect.anything());
   });
 
   it('falls back to task.worktreeBranch when task.branch is null', async () => {
@@ -366,7 +366,7 @@ describe('TaskRestoreService', () => {
 
     expect(deps.contentExtractor.generateSlug).not.toHaveBeenCalled();
     const worktreeService = (deps.worktreeServiceFactory.create as ReturnType<typeof vi.fn>).mock.results[0].value;
-    expect(worktreeService.create).toHaveBeenCalledWith(rootDir, 1, 'task-1', 'main', 'feat/worktree-branch');
+    expect(worktreeService.create).toHaveBeenCalledWith(rootDir, 1, 'g2-1', 'main', 'feat/worktree-branch', expect.anything());
   });
 
   it('prefers task.branch over a stale task.worktreeBranch (Issue #328 review round, fix 1) — the branch a restore actually uses must match the branch the approval manifest displayed and fingerprinted', async () => {
@@ -386,7 +386,7 @@ describe('TaskRestoreService', () => {
     await service.restore(task, log);
 
     const worktreeService = (deps.worktreeServiceFactory.create as ReturnType<typeof vi.fn>).mock.results[0].value;
-    expect(worktreeService.create).toHaveBeenCalledWith(rootDir, 1, 'task-1', 'main', 'feat/newly-approved-branch');
+    expect(worktreeService.create).toHaveBeenCalledWith(rootDir, 1, 'g2-1', 'main', 'feat/newly-approved-branch', expect.anything());
   });
 
   it('restores into the exact branch the approval manifest fingerprinted (Issue #328 review round) — manifest.branches.work must equal the branch actually passed to worktree creation', async () => {
@@ -459,7 +459,7 @@ describe('TaskRestoreService', () => {
 
     const worktreeService = (deps.worktreeServiceFactory.create as ReturnType<typeof vi.fn>).mock.results[0].value;
     const slugArg = worktreeService.create.mock.calls[0][2];
-    expect(slugArg).toBe('task-42');
+    expect(slugArg).toBe('g2-42');
     expect(slugArg.length).toBeGreaterThan(0);
   });
 
@@ -486,17 +486,17 @@ describe('TaskRestoreService', () => {
       ...deps,
       worktreeServiceFactory: {
         create: vi.fn(() => ({
-          create: vi.fn(async (workingDir: string) => ({ path: path.join(workingDir, '.worktrees', 'task-1'), branch: 'feat/test-task' })),
+          create: vi.fn(async (workingDir: string) => ({ path: path.join(workingDir, '.worktrees', 'g2-1'), branch: 'feat/test-task' })),
           remove: vi.fn(async () => {}),
         })),
       } as unknown as TaskRestoreDeps['worktreeServiceFactory'],
     });
-    mkdirSync(path.join(dotDotCacheDir, '.worktrees', 'task-1'), { recursive: true });
+    mkdirSync(path.join(dotDotCacheDir, '.worktrees', 'g2-1'), { recursive: true });
     service = new TaskRestoreService(deps);
 
     const result = await service.restore(task, log);
 
-    expect(result.worktreePath).toBe(path.join(dotDotCacheDir, '.worktrees', 'task-1'));
+    expect(result.worktreePath).toBe(path.join(dotDotCacheDir, '.worktrees', 'g2-1'));
   });
 
   // Windows では動かない: Windows の短いパス名（RUNNER~1）と realpath の長い名前が一致しない、cd -- の sh 文字列前提
@@ -546,7 +546,7 @@ describe('TaskRestoreService', () => {
     await expect(service.restore(task, log)).rejects.toThrow('worktree failed');
     expect(mockDriver().closeWindow).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'test-server' }),
-      { kind: 'tmux', workspace: 'azito', window: 'task-1' },
+      { kind: 'tmux', workspace: 'azito', window: 'g2-1' },
     );
     // Issue #28 third-party review fix: the task stays 'archived' throughout
     // this rollback (no status WRITE happens here to trigger
@@ -562,7 +562,7 @@ describe('TaskRestoreService', () => {
     deps = makeDeps({
       ...deps,
       muxDriverRegistry: overrideDriver(deps, {
-        openWindow: vi.fn(async () => ({ ref: misaoRef, result: { stdout: '', stderr: '', code: 0 }, windowName: 'task-1--ab12' })),
+        openWindow: vi.fn(async () => ({ ref: misaoRef, result: { stdout: '', stderr: '', code: 0 }, windowName: 'g2-1--ab12' })),
       }),
     });
     service = new TaskRestoreService(deps);
@@ -571,7 +571,7 @@ describe('TaskRestoreService', () => {
 
     expect(result.tmuxTarget).toBe('azito:w_01J9Z8Y7X6W5V4T3S2R1Q0P9N8');
     // The window id is the identity (tmux_target, mux_ref, task.tmuxWindow); the display name is only the label.
-    expect(deps.windowRepo.add).toHaveBeenCalledWith(expect.objectContaining({ muxRef: misaoRef, label: 'task-1--ab12' }));
+    expect(deps.windowRepo.add).toHaveBeenCalledWith(expect.objectContaining({ muxRef: misaoRef, label: 'g2-1--ab12' }));
     expect(deps.taskRepo.update).toHaveBeenCalledWith(task.id, expect.objectContaining({ tmuxWindow: 'w_01J9Z8Y7X6W5V4T3S2R1Q0P9N8' }));
   });
 
@@ -613,7 +613,7 @@ describe('TaskRestoreService', () => {
     deps = makeDeps({
       ...deps,
       muxDriverRegistry: overrideDriver(deps, {
-        openWindow: vi.fn(async () => ({ ref: { kind: 'tmux' as const, workspace: 'azito', window: 'task-1' }, result: { stdout: '', stderr: 'no server running', code: 1 }, windowName: 'task-1' })),
+        openWindow: vi.fn(async () => ({ ref: { kind: 'tmux' as const, workspace: 'azito', window: 'g2-1' }, result: { stdout: '', stderr: 'no server running', code: 1 }, windowName: 'g2-1' })),
       }),
     });
     service = new TaskRestoreService(deps);
@@ -1339,7 +1339,7 @@ describe('TaskRestoreService', () => {
       (deps.sessionStrategyFactory.create as ReturnType<typeof vi.fn>).mockReturnValue({ supportsSession: true, buildResumeArgs: (id: string) => ['--resume', id] });
       (mockDriver().openWindow as ReturnType<typeof vi.fn>).mockImplementation(async (_srv: unknown, ws: string, _name: string, _o: unknown) => {
         order.push('window');
-        return { ref: { kind: 'tmux', workspace: ws, window: 'task-1' }, result: { stdout: '', stderr: '', code: 0 } };
+        return { ref: { kind: 'tmux', workspace: ws, window: 'g2-1' }, result: { stdout: '', stderr: '', code: 0 } };
       });
       const task = makeTask({ serverName: 'test-server', agentSessionId: '7a8b0f9c-1d2e-4f30-8a45-6b7c8d9e0f12' });
 
@@ -1458,7 +1458,7 @@ describe('TaskRestoreService', () => {
 
       const result = await service.restore(task, log);
 
-      expect(result.tmuxTarget).toBe('azito:task-1');
+      expect(result.tmuxTarget).toBe('azito:g2-1');
       expect(mockDriver().openWindow).toHaveBeenCalled();
     });
 
@@ -1571,7 +1571,7 @@ describe('TaskRestoreService', () => {
 
       const result = await service.restore(task, log);
 
-      expect(result.tmuxTarget).toBe('azito:task-1');
+      expect(result.tmuxTarget).toBe('azito:g2-1');
     });
   });
 });

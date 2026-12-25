@@ -1,8 +1,11 @@
 import Database from 'better-sqlite3';
+import fs from 'fs';
 import path from 'path';
 import { seal, open } from '../packages/server/src/shared/crypto/SecretBox';
 
 const DB_PATH = path.resolve(__dirname, '..', 'data.db');
+// This script predates database generations: writing to data.db after the upgrade would make the two diverge.
+if (fs.existsSync(path.resolve(__dirname, '..', 'data.g2.db'))) throw new Error('data.g2.db exists: this script is for a database of v0.13 and before');
 const db = new Database(DB_PATH);
 
 function reseal(table: string, idCol: string, secretCol: string): number {

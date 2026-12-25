@@ -78,7 +78,7 @@ describe('migrateDataIfNeeded', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it('migrates WAL-mode DB and preserves encrypted column decryption', () => {
+  it('migrates WAL-mode DB and preserves encrypted column decryption', async () => {
     const legacyDir = path.join(tmpDir, 'legacy');
     fs.mkdirSync(legacyDir, { recursive: true });
     const { legacyPaths, sealedValue } = createLegacyLayout(legacyDir);
@@ -87,7 +87,7 @@ describe('migrateDataIfNeeded', () => {
     fs.mkdirSync(newDir, { recursive: true, mode: 0o700 });
     const newPaths = makeDataPaths(newDir);
 
-    migrateDataIfNeeded(newPaths, legacyPaths, secretFileGuard);
+    await migrateDataIfNeeded(newPaths, legacyPaths, secretFileGuard);
 
     expect(fs.existsSync(newPaths.db)).toBe(true);
     expect(fs.existsSync(newPaths.masterKey)).toBe(true);
@@ -110,7 +110,7 @@ describe('migrateDataIfNeeded', () => {
     expect(decrypted).toBe('secret-data');
   });
 
-  it('exits with error when only data.db exists at new path and master.key at legacy', () => {
+  it('exits with error when only data.db exists at new path and master.key at legacy', async () => {
     const legacyDir = path.join(tmpDir, 'legacy');
     fs.mkdirSync(legacyDir, { recursive: true });
     const { legacyPaths } = createLegacyLayout(legacyDir);
@@ -121,11 +121,11 @@ describe('migrateDataIfNeeded', () => {
 
     fs.writeFileSync(newPaths.db, 'dummy');
 
-    expect(() => migrateDataIfNeeded(newPaths, legacyPaths, secretFileGuard)).toThrow('process.exit called');
+    await expect(migrateDataIfNeeded(newPaths, legacyPaths, secretFileGuard)).rejects.toThrow('process.exit called');
     expect(exitSpy).toHaveBeenCalledWith(1);
   });
 
-  it('exits with error when only master.key exists at new path and data.db at legacy', () => {
+  it('exits with error when only master.key exists at new path and data.db at legacy', async () => {
     const legacyDir = path.join(tmpDir, 'legacy');
     fs.mkdirSync(legacyDir, { recursive: true });
     const { legacyPaths } = createLegacyLayout(legacyDir);
@@ -136,11 +136,11 @@ describe('migrateDataIfNeeded', () => {
 
     fs.writeFileSync(newPaths.masterKey, 'dummy');
 
-    expect(() => migrateDataIfNeeded(newPaths, legacyPaths, secretFileGuard)).toThrow('process.exit called');
+    await expect(migrateDataIfNeeded(newPaths, legacyPaths, secretFileGuard)).rejects.toThrow('process.exit called');
     expect(exitSpy).toHaveBeenCalledWith(1);
   });
 
-  it('does not leave partial files when rename fails mid-loop', () => {
+  it('does not leave partial files when rename fails mid-loop', async () => {
     const legacyDir = path.join(tmpDir, 'legacy');
     fs.mkdirSync(legacyDir, { recursive: true });
     const { legacyPaths } = createLegacyLayout(legacyDir);
@@ -159,7 +159,7 @@ describe('migrateDataIfNeeded', () => {
       origRenameSync(src as string, dest as string);
     });
 
-    expect(() => migrateDataIfNeeded(newPaths, legacyPaths, secretFileGuard)).toThrow('process.exit called');
+    await expect(migrateDataIfNeeded(newPaths, legacyPaths, secretFileGuard)).rejects.toThrow('process.exit called');
 
     expect(fs.existsSync(newPaths.db)).toBe(false);
     expect(fs.existsSync(newPaths.masterKey)).toBe(false);
@@ -167,7 +167,7 @@ describe('migrateDataIfNeeded', () => {
     vi.restoreAllMocks();
   });
 
-  it('is a no-op when paths are identical (AZITO_DATA_DIR unset)', () => {
+  it('is a no-op when paths are identical (AZITO_DATA_DIR unset)', async () => {
     const legacyDir = path.join(tmpDir, 'same');
     fs.mkdirSync(legacyDir, { recursive: true });
     const { legacyPaths } = createLegacyLayout(legacyDir);
@@ -186,7 +186,7 @@ describe('migrateDataIfNeeded', () => {
       updateChannel: path.join(legacyDir, 'data', 'update-channel.json'),
     };
 
-    migrateDataIfNeeded(samePaths, legacyPaths, secretFileGuard);
+    await migrateDataIfNeeded(samePaths, legacyPaths, secretFileGuard);
     expect(exitSpy).not.toHaveBeenCalled();
   });
 });

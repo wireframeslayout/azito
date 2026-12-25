@@ -43,13 +43,21 @@ describe('TaskCleanupService temp files', () => {
   const task = { id: 5, projectId: 1, serverName: 's', worktreePath: null } as unknown as Task;
 
   it('removes the task\'s files from the hub temp folder and leaves other tasks\' files', async () => {
-    for (const name of ['azito-pipe-5-1.log', 'azito-pipe-5-sig-1.log', 'azito-output-5-a.md', 'azito-rules-5-a.md', 'azito-pipe-50-1.log', 'unrelated.txt']) {
+    // `azito-pipe-5-1.log` is what an older version names a file of its own task 5: nothing here recorded it.
+    for (const name of ['azito-pipe-g2-5-1.log', 'azito-pipe-g2-5-sig-1.log', 'azito-output-g2-5-a.md', 'azito-rules-g2-5-a.md', 'azito-pipe-g2-50-1.log', 'azito-pipe-5-1.log', 'unrelated.txt']) {
       fs.writeFileSync(path.join(dir, name), 'x');
     }
     const log = { warn: vi.fn() };
     await service('local', []).cleanup(task, log);
-    expect(fs.readdirSync(dir).sort()).toEqual(['azito-pipe-50-1.log', 'unrelated.txt']);
+    expect(fs.readdirSync(dir).sort()).toEqual(['azito-pipe-5-1.log', 'azito-pipe-g2-50-1.log', 'unrelated.txt']);
     expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it('sweeps the older names too for a task that recorded one (a task brought over from the older version)', async () => {
+    for (const name of ['azito-pipe-5-1.log', 'azito-output-5-a.md', 'azito-pipe-50-1.log']) fs.writeFileSync(path.join(dir, name), 'x');
+    const logs = [{ type: 'command', content: JSON.stringify({ type: 'phase_prompt', outputFilePath: path.join(dir, 'azito-output-5-a.md') }) }];
+    await service('local', logs).cleanup(task, { warn: vi.fn() });
+    expect(fs.readdirSync(dir)).toEqual(['azito-pipe-50-1.log']);
   });
 
   it('removes the paths the task recorded, wherever they are', async () => {

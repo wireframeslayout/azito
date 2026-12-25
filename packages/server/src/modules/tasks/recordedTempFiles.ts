@@ -28,7 +28,7 @@ export function recordedTempFilePathsOnHost(logs: readonly ExecutionLog[], taskI
 }
 
 function recordedTempFilePathsWith(logs: readonly ExecutionLog[], taskId: number, pathApi: Pick<HostPathApi, 'isAbsolute' | 'basename'>): string[] {
-  const prefixes = TaskTempFiles.prefixesForTask(taskId);
+  const prefixes = [...TaskTempFiles.prefixesForTask(taskId), ...TaskTempFiles.legacyPrefixesForTask(taskId)];
   const found = new Set<string>();
   for (const log of logs) {
     if (log.type !== 'command') continue;
@@ -54,7 +54,7 @@ function isTaskTempFilePathWith(value: string, prefixes: readonly string[], path
 
 /** phase_prompt のログに記録された signal ファイルのパス。基準に合わない値は無いものとして扱う。 */
 export function recordedSignalFilePath(recorded: unknown, taskId: number): string | null {
-  return typeof recorded === 'string' && isTaskTempFilePath(recorded, [TaskTempFiles.signalPrefixForTask(taskId)]) ? recorded : null;
+  return typeof recorded === 'string' && isTaskTempFilePath(recorded, TaskTempFiles.signalPrefixesForTask(taskId)) ? recorded : null;
 }
 
 function parseRecord(content: string): Record<string, unknown> | null {

@@ -1912,7 +1912,7 @@ describe('ExecuteTaskUseCase.followUp http-signal execution mode (Issue: AZITOç›
     expect(sentPrompt).toBeDefined();
     expect(sentPrompt).toContain('azitoctl complete --turn');
     const typedLines = (tmux.sendKeysToHandle.mock.calls as unknown as unknown[][]).map((c) => (c[2] as string[] | undefined)?.[0]).filter((k): k is string => typeof k === 'string');
-    expect(typedLines.some((line) => line.startsWith('AZITO prompt file.') && line.includes('azito-prompt-1-'))).toBe(true);
+    expect(typedLines.some((line) => line.startsWith('AZITO prompt file.') && line.includes('azito-prompt-g2-1-'))).toBe(true);
     expect(typedLines.some((line) => line.includes('completion_signal'))).toBe(false);
     expect(sentPrompt).not.toContain('echo "AZITO_DONE_'); // not the tmux-pipe marker mechanism
 
@@ -2327,7 +2327,7 @@ describe('ExecuteTaskUseCase window-rotation rollback safety (Issue #28 third-pa
 
       expect(tmux.openWindow).toHaveBeenCalledTimes(1);
       expect(taskRepo.update).toHaveBeenCalledWith(4, { tmuxWindow: NEW_ID });
-      expect(windowRepo.add).toHaveBeenCalledWith(expect.objectContaining({ tmuxTarget: `azito:${NEW_ID}`, muxRef: misaoRef(NEW_ID), label: 'task-4--new' }));
+      expect(windowRepo.add).toHaveBeenCalledWith(expect.objectContaining({ tmuxTarget: `azito:${NEW_ID}`, muxRef: misaoRef(NEW_ID), label: 'g2-4--new' }));
     });
 
     it('followUp(): when the window vanishes between the liveness check and creation, the reused primary row gets the new window and its display name (not a legacy w_<id> label)', async () => {
@@ -2339,7 +2339,7 @@ describe('ExecuteTaskUseCase window-rotation rollback safety (Issue #28 third-pa
 
       await useCase.followUp(49, 4, 'please continue');
 
-      expect(windowRepo.update).toHaveBeenCalledWith(10, expect.objectContaining({ tmuxTarget: `azito:${NEW_ID}`, muxRef: misaoRef(NEW_ID), sleeping: false, label: 'task-4--new' }));
+      expect(windowRepo.update).toHaveBeenCalledWith(10, expect.objectContaining({ tmuxTarget: `azito:${NEW_ID}`, muxRef: misaoRef(NEW_ID), sleeping: false, label: 'g2-4--new' }));
     });
 
     it('followUp(): a failure to ask the daemon about the window is not read as "absent"', async () => {
@@ -4477,7 +4477,7 @@ describe('ExecuteTaskUseCase base-branch canonicalization before distribution (I
     // (distStatus is 'distributed' by default in this harness), never
     // `origin/origin/main` or `origin/refs/heads/main`.
     expect(worktreeCreate).toHaveBeenCalledWith(
-      '/srv/repo', 1, expect.any(String), 'origin/main', undefined,
+      '/srv/repo', 1, expect.any(String), 'origin/main', undefined, expect.anything(),
     );
   });
 });

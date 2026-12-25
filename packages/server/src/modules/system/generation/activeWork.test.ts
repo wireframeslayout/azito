@@ -1,0 +1,51 @@
+import Database from 'better-sqlite3';
+import { describe, expect, it } from 'vitest';
+import { applyMigrations } from '../../../shared/db/Database';
+import { agentProcessSource, databaseSources, findActiveWork, ServerUnreachableError } from './activeWork';
+
+describe('active work', () => {
+  const window = (label: string, panes: () => Promise<Array<{ command: string; known?: boolean }>>, server = 'local') => ({ label, server, panes });
+  const windows = () => [
+    window('window W-1', async () => [{ command: 'claude' }]),
+    window('window W-2', async () => [{ command: 'bash' }]),
+    window('window W-3', async () => []),
+    window('window W-4', async () => [{ command: 'bash', known: false }]),
+    window('window W-5', async () => { throw new ServerUnreachableError('offline'); }, 'mac'),
+    window('window W-6', async () => { throw new Error('panes cannot be listed'); }, 'mac'),
+  ];
+
+  it('counts a foreground that is not known as running, and never takes "cannot look" as stopped', async () => {
+    const found = await findActiveWork([agentProcessSource(windows)]);
+    expect(found).toHaveLength(4);
+    expect(found[0]).toBe('window W-1 is running claude');
+    expect(found[1]).toBe('window W-4 is running an unknown process (started as bash)');
+    expect(found[2]).toContain('--accept-unreachable mac');
+    expect(found[3]).toContain('panes cannot be listed');
+  });
+
+  it('goes on without a server that cannot be reached only when it is named, and says what it skipped', async () => {
+    const skipped: string[] = [];
+    const found = await findActiveWork([agentProcessSource(windows, new Set(['mac']), (line) => skipped.push(line))]);
+    expect(skipped).toEqual(['window W-5 on mac: not checked (offline)']);
+    // What is known to run, and a failure that is not the server being unreachable, still refuse.
+    expect(found).toHaveLength(3);
+  });
+
+  it('counts the turns and questions of unfinished tasks only', async () => {
+    const db = new Database(':memory:');
+    applyMigrations(db, {});
+    db.pragma('foreign_keys = OFF');
+    db.prepare("INSERT INTO projects (name) VALUES ('p')").run();
+    const add = db.prepare("INSERT INTO tasks (project_id, title, status, pending_questions) VALUES (1, 't', ?, '[{\"q\":1}]')");
+    for (const status of ['archived', 'done', 'review', 'open', 'failed', 'waiting_input']) add.run(status);
+    const turn = db.prepare("INSERT INTO agent_turns (task_id, kind, nonce) VALUES (?, 'phase', ?)");
+    turn.run(1, 'a');
+    turn.run(6, 'b');
+    const found = await findActiveWork(databaseSources(db));
+    expect(found).toEqual(['task 6 (waiting_input): t', 'a turn of task 6 has not ended', 'task 6 has a question waiting for an answer']);
+  });
+
+  it('reports a source that fails instead of dropping it', async () => {
+    expect(await findActiveWork(databaseSources(new Database(':memory:')))).toHaveLength(3);
+  });
+});

@@ -277,7 +277,7 @@ export function readInputBox(kind: TuiAgentKind, output: string): InputBox {
 
 /** The file name of the prompt file in a prompt instruction line (what tells our line from any other text in the input). */
 export function promptFileNameOf(instruction: string): string {
-  const name = /azito-prompt-\d+-[0-9a-f]+\.md/.exec(instruction)?.[0];
+  const name = /azito-prompt-(?:g\d+-)?\d+-[0-9a-f]+\.md/.exec(instruction)?.[0];
   if (name === undefined) throw new Error(`Not a prompt instruction: ${instruction}`);
   return name;
 }

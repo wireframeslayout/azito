@@ -42,7 +42,7 @@ beforeAll(async () => {
   await app.register(gitRoutes, {
     serverRepo: { findByName: (name: string) => (name === 'local' ? server : null) },
     transportFactory: { getTransport: () => transport, hostProfileFor: () => profile },
-    taskRepo: { findById: (id: number) => (id === 1 ? { id, projectId: 1, title: 't', status: 'open' } : null) },
+    taskRepo: { findById: (id: number) => (id === 1 ? { id, projectId: 1, title: 't', status: 'open', worktreePath: path.join(repo, '.worktrees', 'task-1') } : null) },
     projectServerRepo: { find: (id: number) => (id === 1 ? { workingDirectory: repo } : null) },
     worktreeServiceFactory: { create: (t: ConstructorParameters<typeof RemoteWorktreeService>[0]) => new RemoteWorktreeService(t) },
     projectRepo: { findAll: () => [{ repositories: [{ url: 'https://github.com/o/r.git', provider: 'github', owner: 'o', repoName: 'r', hasToken: true }] }] },

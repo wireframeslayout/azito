@@ -1,4 +1,5 @@
 import type { ITaskRepository, Task } from './Task';
+import { taskResourceName } from '../../shared/resourceNames';
 import type { TaskStatus } from './TaskStatus';
 import type { IServerRepository, ServerConfig } from '../servers/Server';
 import type { IProjectRepository } from '../projects/Project';
@@ -558,11 +559,12 @@ export class TaskRestoreService {
           // `restoreBranch`'s own comment above for the resolution precedence
           // (task.branch first, worktreeBranch fallback) and normalization.
           const branch = restoreBranch;
-          const slug = branch ? `task-${task.id}` : (windowsSlug ?? await contentExtractor.generateSlug(task.title));
+          const slug = branch ? taskResourceName(task.id) : (windowsSlug ?? await contentExtractor.generateSlug(task.title));
 
           const transport = transportFactory.getTransport(server);
           const worktreeService = worktreeServiceFactory.create(transport);
-          const wt = await worktreeService.create(workingDir, task.id, slug, worktreeCreateBaseBranch, branch);
+          const wt = await worktreeService.create(workingDir, task.id, slug, worktreeCreateBaseBranch, branch, { path: task.worktreePath, branch: task.worktreeBranch });
+          if (wt.keptAside !== undefined && unitId !== null) appendLogAndEmit(logRepo, events, task.id, unitId, 'command', { type: 'worktree_kept_aside', path: wt.keptAside });
           worktreePath = wt.path;
           worktreeBranch = wt.branch;
           effectiveDir = wt.path;
@@ -631,7 +633,7 @@ export class TaskRestoreService {
             log.warn(`[task-restore] task ${task.id} has no worker to start: its window is opened with the shell's default directory`);
           }
         }
-        const opened = await this.resolveDriver(freshServer).openWindow(freshServer, tmuxSession, `task-${task.id}`, { extraEnv: env, ...(program ? { program } : {}) });
+        const opened = await this.resolveDriver(freshServer).openWindow(freshServer, tmuxSession, taskResourceName(task.id), { extraEnv: env, ...(program ? { program } : {}) });
         return { result: opened.result, windowName: opened.ref.window, ref: opened.ref, label: opened.windowName ?? opened.ref.window };
       },
         true,
