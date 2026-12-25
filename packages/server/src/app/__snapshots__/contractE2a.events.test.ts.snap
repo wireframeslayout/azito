@@ -1,0 +1,84 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`notification, hook and operations routes > answer as recorded 1`] = `
+[
+  "GET /api/notifications/vapid-public-key  -> 200 application/json; charset=utf-8
+{"publicKey":"pk"}",
+  "POST /api/notifications/test  -> 400 application/json; charset=utf-8
+{"error":"No push subscriptions registered"}",
+  "POST /api/notifications/subscribe {"endpoint":"https://fcm.googleapis.com/x","keys":{"p256dh":"p","auth":"a"}} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/notifications/test  -> 200 application/json; charset=utf-8
+{"ok":true,"sent":1,"failed":0,"pruned":0}",
+  "DELETE /api/notifications/unsubscribe {"endpoint":"https://fcm.googleapis.com/x"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "DELETE /api/notifications/unsubscribe {} -> 400 application/json; charset=utf-8
+{"error":"endpoint required"}",
+  "DELETE /api/notifications/unsubscribe  -> 500 application/json; charset=utf-8
+{"statusCode":500,"error":"Internal Server Error","message":"Cannot destructure property 'endpoint' of 'request.body' as it is undefined."}",
+  "POST /api/agent-watches {"endpoint":"https://fcm.googleapis.com/x","serverName":"local","target":"a:1.1","label":"l"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/agent-watches {"endpoint":"https://fcm.googleapis.com/x","windowId":2} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/agent-watches {"endpoint":"https://fcm.googleapis.com/x","windowId":9} -> 404 application/json; charset=utf-8
+{"error":"Window not found"}",
+  "POST /api/agent-watches {} -> 400 application/json; charset=utf-8
+{"error":"endpoint, serverName, target required"}",
+  "GET /api/agent-watches?endpoint=https%3A%2F%2Ffcm.googleapis.com%2Fx  -> 200 application/json; charset=utf-8
+[{"serverName":"local","target":"a:1","label":null,"windowId":2}]",
+  "GET /api/agent-watches  -> 400 application/json; charset=utf-8
+{"error":"endpoint required"}",
+  "DELETE /api/agent-watches {"endpoint":"https://fcm.googleapis.com/x","windowId":2} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "DELETE /api/agent-watches {"endpoint":"https://fcm.googleapis.com/x","serverName":"local","target":"a:1"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "DELETE /api/agent-watches {} -> 400 application/json; charset=utf-8
+{"error":"endpoint, serverName, target required"}",
+  "POST /api/webhooks/agent-done {"taskId":1} -> 401 application/json; charset=utf-8
+{"error":"Unauthorized"}",
+  "POST /api/webhooks/agent-done {"taskId":1} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/webhooks/agent-done {"taskId":9} -> 404 application/json; charset=utf-8
+{"error":"Task not found"}",
+  "POST /api/webhooks/agent-done {"server":"s"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/webhooks/agent-done {} -> 400 application/json; charset=utf-8
+{"error":"taskId or server required"}",
+  "POST /api/webhooks/agent-done  -> 400 application/json; charset=utf-8
+{"error":"JSON body required"}",
+  "POST /api/webhooks/agent-subagent {"serverName":"local","sessionId":"00000000-0000-0000-0000-000000000000","event":"subagent","muxPaneRef":"%1"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/webhooks/agent-subagent {"serverName":"local","sessionId":"x","event":"subagent"} -> 400 application/json; charset=utf-8
+{"error":"Invalid subagent signal"}",
+  "POST /api/webhooks/agent-activity {"serverName":"local","sessionName":"s","windowName":"w","windowIndex":0,"paneIndex":1,"event":"start","occurredAtMs":"x"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/webhooks/agent-activity {"serverName":"local","misaoPaneId":"p_01J9Z8Y7X6W5V4T3S2R1Q0P9N8","event":"stop"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/webhooks/agent-activity {"serverName":"local","sessionName":"s","windowName":"w","windowIndex":0,"paneIndex":1,"event":"open"} -> 400 application/json; charset=utf-8
+{"error":"event must be \\"start\\", \\"stop\\" or \\"session\\""}",
+  "POST /api/webhooks/agent-interaction {"serverName":"local","sessionName":"s","windowName":"w","windowIndex":0,"paneIndex":1,"event":"open","contentDropped":"too_large"} -> 200 application/json; charset=utf-8
+{"ok":true,"recorded":true}",
+  "POST /api/webhooks/agent-interaction {"serverName":"other","sessionName":"s","windowName":"w","windowIndex":0,"paneIndex":1,"event":"open"} -> 200 application/json; charset=utf-8
+{"ok":true,"recorded":false,"reason":"window_not_found"}",
+  "POST /api/webhooks/agent-interaction {"serverName":"local","misaoPaneId":"p_01J9Z8Y7X6W5V4T3S2R1Q0P9N8","event":"open","toolUseId":1} -> 200 application/json; charset=utf-8
+{"ok":true,"recorded":true}",
+  "POST /api/webhooks/agent-interaction {"serverName":"other","misaoPaneId":"p_01J9Z8Y7X6W5V4T3S2R1Q0P9N8","event":"open"} -> 200 application/json; charset=utf-8
+{"ok":true,"recorded":false,"reason":"window_not_found"}",
+  "POST /api/webhooks/agent-interaction {"serverName":"local","sessionName":"s","windowName":"w","windowIndex":0,"paneIndex":1,"event":"close"} -> 400 application/json; charset=utf-8
+{"error":"event must be \\"open\\""}",
+  "POST /api/hooks/tmux?event=after-select-pane&server=local  -> 401 application/json; charset=utf-8
+{"error":"Unauthorized"}",
+  "POST /api/hooks/tmux?event=after-select-pane&server=local  -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/hooks/tmux?event=window-linked&server=local&session=_azito_1  -> 200 application/json; charset=utf-8
+{"ok":true,"ignored":true}",
+  "POST /api/hooks/tmux?event=nope&server=local  -> 400 application/json; charset=utf-8
+{"error":"invalid event or server"}",
+  "GET /api/operations  -> 200 application/json; charset=utf-8
+[{"unitId":1,"taskId":1,"target":"a:1","serverName":"local","windowId":2}]",
+  "GET /api/agent-activity  -> 200 application/json; charset=utf-8
+[{"serverName":"local","target":"a:1","running":true,"source":"manual","operation":false,"taskId":1,"label":"l","labelSource":"auto","taskTitle":"t","workerType":"claude","windowType":"w","paneTitle":"p","paneCommand":"c","projectId":1,"status":"blocked","paneName":"n","windowId":2}]",
+  "GET /api/debug/activity  -> 200 application/json; charset=utf-8
+[{"serverName":"local","target":"a:1","taskId":1,"state":"working","decidedBy":"tier0_supervisor","evidenceAt":5,"refinedBy":"tier2_title","heldForStopHook":true,"hook":{"lastSignalAt":1,"lastEvent":"start","matchedBy":"windowSpec"},"mux":{"status":"working","decidedBy":"title","at":1},"sessionUpdate":{"from":null,"to":"s","at":1,"event":"session"},"probe":{"status":"idle","tailState":"x","lastEntryTimestampMs":null,"completedAt":1,"interruptedAt":null,"snapshotAgeMs":3},"lastTransition":{"running":false,"reason":"completed","at":1},"windowId":2,"projectId":1,"supervisorMatchedBy":null},{"serverName":"local","target":"b:1","state":"none","decidedBy":"none","supervisor":{"pid":1,"ready":true,"connectedAt":1,"lastActivityFrameAt":3,"lastReportedState":"active","lastReportedStatus":"working","lastReportedDecidedBy":"screen","bound":true,"muxPaneRef":null},"supervisorMatchedBy":null}]",
+]
+`;

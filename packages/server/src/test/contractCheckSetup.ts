@@ -9,7 +9,7 @@ const state = vi.hoisted(() => ({ violations: [] as ContractViolation[], install
 
 vi.mock('../shared/http/registerRoute', async (importOriginal) => {
   const original = await importOriginal<typeof import('../shared/http/registerRoute')>();
-  const { installContractCheck } = await import('../shared/http/contractCheck');
+  const { installContractCheck } = await import('../shared/http/contractCheck.js');
   const registerRoute = (fastify: FastifyInstance, ...rest: unknown[]) => {
     if (!state.installed.has(fastify)) {
       state.installed.add(fastify);
