@@ -123,7 +123,7 @@ export function useAnswerSubmission(windowId: number, paneId: string, onQuestion
         });
         failure = status === 200 && !isErrorResponse(body) ? null : failureOf(status, body);
         // 端末の表示が変わっていたら、サーバーが読み直した内容でカードを差し替える（選択は外れ、選び直させる）。
-        if ((failure === 'screenChanged' || failure === 'incomplete') && conversationEpochRef.current === startedIn && 'pendingQuestion' in body && body.pendingQuestion !== undefined) onQuestionChanged(body.pendingQuestion as PendingQuestion); // the contract lets `screen.header` be null; the hub sends a string
+        if ((failure === 'screenChanged' || failure === 'incomplete') && conversationEpochRef.current === startedIn && 'pendingQuestion' in body && body.pendingQuestion !== undefined) onQuestionChanged(body.pendingQuestion);
       } catch {
         failure = 'request';
       }

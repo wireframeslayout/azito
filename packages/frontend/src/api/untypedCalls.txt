@@ -3,7 +3,8 @@
 #   one path out of several routes, chosen at run time (windowId / ref / session): WindowsSection, EmptyWindowActions,
 #     PaneUnavailableNotice, useWindowActions, useAddWindowModal, useSupervisedLoadingOverlay
 #   a helper or hook whose caller passes the path: WindowStatusDropdown, TaskPanel, useApi, useBlobUrl
-#   `fetch` by itself, on purpose: claimPairingCode (there is no token yet), FileSearchPanel (not yet converted)
+#   `fetch` by itself, on purpose: claimPairingCode (there is no token yet), FileSearchPanel (`api()` signs out on a 401 and
+#     reads the body of a refusal differently: not the same behaviour)
 #   the route has no contract: GenerationChoiceGate (POST /api/system/db/choice)
 components/WindowStatusDropdown.tsx 1
 components/files/FileSearchPanel.tsx 1
