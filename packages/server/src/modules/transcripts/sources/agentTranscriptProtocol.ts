@@ -79,6 +79,7 @@ const entrySchema = z.object({
   model: z.string().optional(),
   interaction: interactionSchema.optional(),
   systemKind: z.literal('task_notification').optional(),
+  messageId: z.string().optional(),
 });
 
 /** pendingInteraction / pendingQuestion はハブが InteractionMonitor から付けるもので、エージェントからは受け取らない（除かれる）。 */

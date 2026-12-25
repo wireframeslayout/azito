@@ -87,6 +87,9 @@ import { handleTerminalConnection } from '../modules/tmux/ws/terminalHandler';
 import { handleTaskLogStream } from '../modules/tasks/ws/taskLogHandler';
 import { handleNotificationStream } from '../modules/notifications/ws/notificationHandler';
 import sessionRoutes from '../modules/sessions/routes';
+import sessionBrowseRoutes from '../modules/sessions/browseRoutes';
+import { StartFolders } from '../modules/sessions/StartFolders';
+import { StartLocationPolicy } from '../modules/sessions/StartLocationPolicy';
 import mcpRoutes from '../modules/mcp/routes';
 import { handleSessionStream } from '../modules/sessions/ws/sessionStreamHandler';
 import browserRoutes from '../modules/browser/routes';
@@ -633,7 +636,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     },
   });
   await app.register(windowAttachmentRoutes, {
-    attachmentService: new WindowAttachmentService(windowRepo, serverRepo, transportFactory),
+    attachmentService: new WindowAttachmentService(windowRepo, serverRepo, transportFactory, wiring.headlessConversations),
   });
   await app.register(wikiRoutes, { wiki: wiring.wiki });
   // Settles what the last run left unfinished; not awaited, so that the wiki never delays the start. It does not throw.
@@ -711,6 +714,14 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     scopedAuthEnabled,
   });
   await app.register(sessionRoutes, { sessionService: wiring.sessions.service });
+  await app.register(sessionBrowseRoutes, {
+    sessionService: wiring.sessions.service,
+    searchService: fileSearchService,
+    startFolders: new StartFolders({
+      transportFactory, worktreeServiceFactory,
+      locations: new StartLocationPolicy({ serverRepo, projectServerRepo, transportFactory, worktreeServiceFactory }),
+    }),
+  });
   await app.register(mcpRoutes, { protocol: wiring.mcp.protocol, keys: wiring.mcp.keys });
   app.addHook('onClose', async () => wiring.sessions.stop());
   await app.register(chatCommandsRoutes, { chatCommandLoader });

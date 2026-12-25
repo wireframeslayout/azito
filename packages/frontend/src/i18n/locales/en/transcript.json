@@ -146,7 +146,9 @@
         "unsafe_folder_permission_denied": "You do not have permission to create the attachment folder (~/.azito/attachments). Check the write permission of the home folder",
         "unsafe_folder_cannot_create": "The attachment folder (~/.azito/attachments) could not be created. Check the write permission of the home folder and the free disk space"
       }
-    }
+    },
+    "filePalette": "Files",
+    "fileSearchFailed": "Could not search the files."
   },
   "windowChat": {
     "loading": "Resolving session…",

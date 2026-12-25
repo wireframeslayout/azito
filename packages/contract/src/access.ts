@@ -256,6 +256,10 @@ export const routeAccess = {
   // settings
   'GET /api/settings/resource-guard': operator,
   'PUT /api/settings/resource-guard': operator,
+  // what the screen of a headless conversation looks up and attaches
+  'GET /api/sessions/start-folders': operatorAlways,
+  'GET /api/sessions/:id/files': operatorAlways,
+  'POST /api/sessions/:id/attachments': operatorAlways,
   // sidekicks
   'GET /api/sidekicks': { who: 'operator', task: { operation: 'sidekicks.list' } },
   'POST /api/sidekicks': operator,

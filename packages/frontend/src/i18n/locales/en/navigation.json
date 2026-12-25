@@ -21,8 +21,10 @@
     "showAll": {
       "window": "Show all windows ({{count}})",
       "task": "Show all tasks ({{count}})",
-      "project": "Show all projects ({{count}})"
+      "project": "Show all projects ({{count}})",
+      "chat": "Show all chats ({{count}})"
     },
-    "moreHidden": "{{count}} more. Add a word to narrow the results"
+    "moreHidden": "{{count}} more. Add a word to narrow the results",
+    "chat": "Chats"
   }
 }
