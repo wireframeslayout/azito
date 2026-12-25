@@ -24,6 +24,8 @@ export const RUNNER_FILES = {
   ledger: 'commands.log',
   instance: 'instance',
   log: 'runner.log',
+  /** In the conversation's folder: held by the runner from its start to its end. */
+  lock: 'conversation.lock',
   spec: (instance: number): string => `spec-${instance}.json`,
   process: (instance: number): string => `runner-${instance}.json`,
 } as const;

@@ -1,7 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { planSpawn } from './claudeCommand';
 import { CommandLedger } from './CommandLedger';
 import { OutputLog } from './OutputLog';
@@ -76,5 +76,32 @@ describe('planSpawn', () => {
   it('refuses a word cmd.exe would read as its own', () => {
     expect(() => planSpawn('win32', ['claude'], ['a&b'], env, () => true)).not.toThrow();
     expect(() => planSpawn('win32', ['C:\\x\\claude.cmd'], ['a&b'], env)).toThrow(/cmd\.exe/);
+  });
+});
+
+describe('OutputLog at its limit', () => {
+  const big = 'x'.repeat(300);
+
+  it('gives no number to what it does not keep, so a later runner never goes back', () => {
+    const file = path.join(dir, 'output.jsonl');
+    const log = new OutputLog(file, 500);
+    let highest = 0;
+    for (let i = 0; i < 12; i++) highest = Math.max(highest, log.append('claude', { type: 'assistant', text: big })?.seq ?? 0);
+    // The one record that says the limit was reached is numbered too, so it may be one ahead; never behind.
+    expect(new OutputLog(file, 500).seq).toBeGreaterThanOrEqual(highest);
+  });
+
+  it('keeps what turns are recorded from when it shortens a long line', () => {
+    const log = new OutputLog(path.join(dir, 'output.jsonl'), 10 * 1024 * 1024);
+    log.append('claude', { type: 'result', user_message_uuids: ['a', 'b'], is_error: true, terminal_reason: 'aborted_tools', usage: { input_tokens: 1 }, result: 'x'.repeat(2 * 1024 * 1024) });
+    expect(log.after(0)[0].data).toMatchObject({ user_message_uuids: ['a', 'b'], is_error: true, terminal_reason: 'aborted_tools', usage: { input_tokens: 1 } });
+  });
+
+  it('does not rewrite the file for every record once nothing more can be dropped', () => {
+    const log = new OutputLog(path.join(dir, 'output.jsonl'), 500);
+    const rename = vi.spyOn(fs, 'renameSync');
+    for (let i = 0; i < 40; i++) log.append('claude', { type: 'assistant', text: big });
+    expect(rename.mock.calls.length).toBeLessThanOrEqual(2);
+    rename.mockRestore();
   });
 });

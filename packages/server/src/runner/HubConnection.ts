@@ -28,6 +28,7 @@ export class HubConnections {
     deps.conversation.listen({
       record: (record) => this.broadcast({ type: 'record', record }),
       partial: (data) => this.broadcast({ type: 'partial', data }),
+      work: (work) => this.broadcast({ type: 'work', work }),
     });
   }
 
@@ -70,7 +71,7 @@ export class HubConnections {
     this.authed.add(socket);
     this.absentSince = null;
     conversation.drain(false);
-    send(socket, { type: 'welcome', busy: conversation.busy, lastSeq: output.seq, launchSignature: spec.launchSignature, openRequests: conversation.requests });
+    send(socket, { type: 'welcome', busy: conversation.busy, lastSeq: output.seq, launchSignature: spec.launchSignature, openRequests: conversation.requests, work: conversation.work });
     for (const record of output.after(message.afterSeq)) send(socket, { type: 'record', record });
   }
 

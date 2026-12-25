@@ -42,7 +42,18 @@ export interface RunnerProcessRecord {
 
 export type RunnerCommand =
   | { id: string; kind: 'user'; text: string }
-  | { id: string; kind: 'interrupt' };
+  /** `target`: the message to stop; null: a turn the agent started by itself. It never stops anything else. */
+  | { id: string; kind: 'interrupt'; target: string | null }
+  | { id: string; kind: 'stop_task'; taskId: string };
+
+/** What `claude` does besides the messages it was given: the hub shows it and does not end it unasked. */
+export interface RunnerWork {
+  /** It is in a turn it started by itself (a background task finished). */
+  selfTurn: boolean;
+  background: { id: string; description: string }[];
+}
+
+export const NO_WORK: RunnerWork = { selfTurn: false, background: [] };
 
 /**
  * `delivered`: written to `claude` (now or earlier). `unknown`: the runner wrote the ID down and cannot say whether `claude`
@@ -68,7 +79,8 @@ export type HubMessage =
 export type RunnerMessage =
   | { type: 'challenge'; nonce: string; mac: string }
   | { type: 'refused'; reason: string }
-  | { type: 'welcome'; busy: boolean; lastSeq: number; launchSignature: string; openRequests: Record<string, unknown>[] }
+  | { type: 'welcome'; busy: boolean; lastSeq: number; launchSignature: string; openRequests: Record<string, unknown>[]; work: RunnerWork }
+  | { type: 'work'; work: RunnerWork }
   | { type: 'record'; record: OutputRecord }
   | { type: 'partial'; data: Record<string, unknown> }
   | { type: 'receipt'; id: string; outcome: ReceiptOutcome; reason?: string };

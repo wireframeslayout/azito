@@ -1,19 +1,26 @@
 #!/usr/bin/env node
 // A stand-in for `claude -p --input-format stream-json --output-format stream-json`, with the line shapes Claude Code
-// 2.1.358 writes. No model. What it does is chosen by words in the message:
+// 2.1.358 writes (each behaviour below was seen on the real one). No model. What it does is chosen by words:
 //   hold:<file>  work until <file> exists      ask   request a permission and wait      fail   end with an error
+//   bg:<file>    start a background task and end the turn; when <file> exists the task ends and a turn of its own
+//                starts (no message ID), which works until <file>.done exists
+//   /clear       start a new conversation under another ID
+//   orphan       exit while a child of its own still holds its output pipes
+// A message that arrives while it works joins that work: one result for both, the later one completed first.
 // Every message it is handed is appended to $FAKE_CLAUDE_LOG (the proof of "given once"); the conversation is a file
 // under $FAKE_CLAUDE_STORE, so --session-id / --resume behave like the real ones.
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const { spawn } = require('child_process');
+const { randomUUID } = require('crypto');
 
 const argv = process.argv.slice(2);
 const flag = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
 const resume = flag('--resume');
-const sessionId = resume || flag('--session-id');
+let sessionId = resume || flag('--session-id');
 const store = process.env.FAKE_CLAUDE_STORE;
-const transcript = path.join(store, `${sessionId}.jsonl`);
+let transcript = path.join(store, `${sessionId}.jsonl`);
 const log = (entry) => fs.appendFileSync(process.env.FAKE_CLAUDE_LOG, `${JSON.stringify({ pid: process.pid, ...entry })}\n`);
 const out = (line) => process.stdout.write(`${JSON.stringify({ ...line, session_id: sessionId })}\n`);
 
@@ -27,19 +34,29 @@ if (!resume && fs.existsSync(transcript)) {
 }
 log({ start: argv, env: Object.keys(process.env).sort(), cwd: process.cwd() });
 
-const queue = [];
-let current = null;
+let current = null; // the turn: { uuids: [], timer, requestId }
+const background = new Map(); // task id -> timer
 let inputEnded = false;
 
 const lifecycle = (id, state) => out({ type: 'command_lifecycle', command_uuid: id, state });
+const tasksChanged = () => out({
+  type: 'system', subtype: 'background_tasks_changed',
+  tasks: [...background.keys()].map((id) => ({ task_id: id, task_type: 'local_bash', description: `task ${id}` })),
+});
+const init = () => out({ type: 'system', subtype: 'init', cwd: process.cwd() });
+
+function leaveWhenDone() {
+  if (inputEnded && !current && background.size === 0) process.exit(0);
+}
 
 function finish(extra, state) {
-  const { uuid, timer } = current;
+  const { uuids, timer } = current;
   clearInterval(timer);
   current = null;
-  out({ type: 'result', user_message_uuids: [uuid], usage: { input_tokens: 1, output_tokens: 1 }, ...extra });
-  lifecycle(uuid, state);
-  next();
+  for (const uuid of uuids.slice(1)) lifecycle(uuid, state);
+  out({ type: 'result', user_message_uuids: uuids, usage: { input_tokens: 1, output_tokens: 1 }, ...extra });
+  if (uuids.length > 0) lifecycle(uuids[0], state);
+  leaveWhenDone();
 }
 
 const succeed = (text) => {
@@ -48,27 +65,58 @@ const succeed = (text) => {
   finish({ subtype: 'success', is_error: false, result: text, terminal_reason: 'completed' }, 'completed');
 };
 
-function next() {
-  if (current) return;
-  const message = queue.shift();
-  if (!message) {
-    if (inputEnded) process.exit(0);
+const holdUntil = (file, text) => setInterval(() => { if (fs.existsSync(file)) succeed(text); }, 20);
+
+function startBackground(release) {
+  const id = `bg${background.size + 1}`;
+  background.set(id, setInterval(() => {
+    if (!fs.existsSync(release) || current) return;
+    stopTask(id);
+    current = { uuids: [] };
+    init();
+    current.timer = holdUntil(`${release}.done`, 'went on by itself');
+  }, 20));
+  tasksChanged();
+}
+
+function stopTask(id) {
+  if (!background.has(id)) return;
+  clearInterval(background.get(id));
+  background.delete(id);
+  tasksChanged();
+  leaveWhenDone();
+}
+
+function clearConversation(uuid) {
+  // The ID announced here is not the one the following lines carry: the real one does the same.
+  out({ type: 'conversation_reset', new_conversation_id: randomUUID(), trigger: 'clear', user_message_uuid: uuid });
+  sessionId = randomUUID();
+  transcript = path.join(store, `${sessionId}.jsonl`);
+  fs.writeFileSync(transcript, '');
+  init();
+  finish({ subtype: 'success', is_error: false, result: '' }, 'completed');
+}
+
+function begin(uuid, text) {
+  current = { uuids: [uuid] };
+  lifecycle(uuid, 'started');
+  init();
+  const hold = /hold:(\S+)/.exec(text);
+  const bg = /bg:(\S+)/.exec(text);
+  if (text === '/clear') return clearConversation(uuid);
+  if (/\borphan\b/.test(text)) {
+    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'inherit' });
+    log({ orphanChild: child.pid });
+    process.exit(1);
+  }
+  if (hold) { current.timer = holdUntil(hold[1], 'held'); return; }
+  if (bg) startBackground(bg[1]);
+  if (/\bask\b/.test(text)) {
+    current.requestId = `req-${uuid}`;
+    out({ type: 'control_request', request_id: current.requestId, request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input: {} } });
     return;
   }
-  current = message;
-  lifecycle(message.uuid, 'started');
-  out({ type: 'system', subtype: 'init', cwd: process.cwd() });
-  const hold = /hold:(\S+)/.exec(message.text);
-  if (hold) {
-    message.timer = setInterval(() => { if (fs.existsSync(hold[1])) succeed('held'); }, 20);
-    return;
-  }
-  if (/\bask\b/.test(message.text)) {
-    message.requestId = `req-${message.uuid}`;
-    out({ type: 'control_request', request_id: message.requestId, request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input: {} } });
-    return;
-  }
-  if (/\bfail\b/.test(message.text)) return finish({ subtype: 'error_during_execution', is_error: true, errors: ['it failed'] }, 'completed');
+  if (/\bfail\b/.test(text)) return finish({ subtype: 'error_during_execution', is_error: true, errors: ['it failed'] }, 'completed');
   succeed('done');
 }
 
@@ -80,11 +128,17 @@ function receive(line) {
     if (!fs.existsSync(transcript)) fs.writeFileSync(transcript, '');
     fs.appendFileSync(transcript, `${JSON.stringify(m)}\n`);
     lifecycle(m.uuid, 'queued');
-    queue.push({ uuid: m.uuid, text });
-    next();
+    if (!current) return begin(m.uuid, text);
+    lifecycle(m.uuid, 'started');
+    current.uuids.push(m.uuid);
   } else if (m.type === 'control_request' && m.request.subtype === 'interrupt') {
+    log({ interrupt: m.request_id });
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id } });
+    for (const id of [...background.keys()]) stopTask(id);
     if (current) finish({ subtype: 'error_during_execution', is_error: true, terminal_reason: 'aborted_tools' }, 'cancelled');
+  } else if (m.type === 'control_request' && m.request.subtype === 'stop_task') {
+    stopTask(m.request.task_id);
+    out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
   } else if (m.type === 'control_response' && current && m.response.request_id === current.requestId) {
     log({ response: m.response });
     succeed(`answered: ${m.response.response.behavior}`);
@@ -102,5 +156,5 @@ process.stdin.on('data', (chunk) => {
 });
 process.stdin.on('end', () => {
   inputEnded = true;
-  next();
+  leaveWhenDone();
 });

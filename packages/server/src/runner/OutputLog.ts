@@ -1,32 +1,25 @@
 import fs from 'fs';
 import { readOutputRecords } from '../shared/sessionRunner/outputFile';
 import type { OutputRecord } from '../shared/sessionRunner/protocol';
+import { isEssential, shortened } from './outputRecords';
 
-/** The largest line kept whole. A longer one (a huge tool result) keeps its kind and IDs only. */
+/** The largest line kept whole. A longer one (a huge tool result) keeps only what the hub records turns from. */
 const MAX_RECORD_BYTES = 1024 * 1024;
-
-/** Kinds the hub records turns from. They are kept even when the file is at its limit. */
-function isEssential(record: OutputRecord): boolean {
-  const { type, subtype } = record.data;
-  if (record.source === 'runner') return true;
-  return type === 'command_lifecycle' || type === 'result' || type === 'control_request' || type === 'control_response'
-    || (type === 'system' && subtype === 'init');
-}
-
-function shortened(record: OutputRecord): OutputRecord {
-  const { type, subtype, uuid, request_id: requestId, command_uuid: commandId, state } = record.data;
-  return { ...record, data: { type, subtype, uuid, request_id: requestId, command_uuid: commandId, state, truncated: true } };
-}
+/** After a compaction, this many more confirmed records are worth another one. */
+const WORTH_COMPACTING = 50;
 
 /**
- * The numbered output file. When it grows past its limit, what the hub has confirmed (`ack`) is dropped; if it is still
- * too large, only the essential kinds are written from then on, with one record that says so. The conversation itself is
- * not lost either way: its source of truth is the harness's own transcript.
+ * The numbered output file. A number is given only to a record that is written, so it never goes back, whatever ends the
+ * runner. Over its limit, what the hub has confirmed (`ack`) is dropped; while that is not enough, only the kinds turns are
+ * recorded from are written, shortened, after one record that says so. The conversation itself is not lost either way: its
+ * source of truth is the harness's own transcript.
  */
 export class OutputLog {
   private lastSeq: number;
   private size: number;
   private acked = 0;
+  private compactedAck = 0;
+  private compactedSize = 0;
   private dropping = false;
 
   constructor(private readonly file: string, private readonly maxBytes: number) {
@@ -46,14 +39,13 @@ export class OutputLog {
     this.acked = Math.max(this.acked, seq);
   }
 
-  /** Writes a record and returns it with its number; a record that is not kept is still returned, for the live hub. */
-  append(source: OutputRecord['source'], data: Record<string, unknown>): OutputRecord {
-    // Before the number is taken: compacting may write a record of its own, and the numbers follow the order in the file.
-    if (this.size > this.maxBytes) this.compact();
-    const record: OutputRecord = { seq: ++this.lastSeq, source, data };
-    if (this.dropping && !isEssential(record)) return record;
+  /** Writes a record and returns it with its number; null when it is not kept (nothing is recorded from such a kind). */
+  append(source: OutputRecord['source'], data: Record<string, unknown>): OutputRecord | null {
+    this.limit();
+    if (this.dropping && !isEssential(source, data)) return null;
+    const record: OutputRecord = { seq: this.lastSeq + 1, source, data };
     let line = JSON.stringify(record);
-    if (line.length > MAX_RECORD_BYTES) line = JSON.stringify(shortened(record));
+    if (this.dropping || line.length > MAX_RECORD_BYTES) line = JSON.stringify({ ...record, data: shortened(data) });
     this.write(line);
     return record;
   }
@@ -62,18 +54,31 @@ export class OutputLog {
     const text = `\n${line}\n`;
     fs.appendFileSync(this.file, text, { mode: 0o600 });
     this.size += Buffer.byteLength(text);
+    this.lastSeq += 1;
+  }
+
+  private limit(): void {
+    if (this.size > this.maxBytes && this.canReclaim()) this.compact();
+    const over = this.size > this.maxBytes;
+    if (over && !this.dropping) this.write(JSON.stringify({ seq: this.lastSeq + 1, source: 'runner', data: { type: 'output_limit' } }));
+    this.dropping = over;
+  }
+
+  /** Rewriting the whole file is only done when enough was confirmed since the last time. */
+  private canReclaim(): boolean {
+    const confirmed = this.acked - this.compactedAck;
+    return confirmed >= WORTH_COMPACTING || (confirmed > 0 && this.size - this.compactedSize >= this.maxBytes / 4);
   }
 
   private compact(): void {
     // The last record stays even when confirmed: a later runner numbers on from it.
-    const from = Math.min(this.acked, (readOutputRecords(this.file, 0).at(-1)?.seq ?? 0) - 1);
+    const from = Math.min(this.acked, this.lastSeq - 1);
     const kept = readOutputRecords(this.file, from).map((r) => `${JSON.stringify(r)}\n`).join('');
     const beside = `${this.file}.tmp`;
     fs.writeFileSync(beside, kept, { mode: 0o600 });
     fs.renameSync(beside, this.file);
     this.size = Buffer.byteLength(kept);
-    if (this.size <= this.maxBytes || this.dropping) return;
-    this.dropping = true;
-    this.write(JSON.stringify({ seq: ++this.lastSeq, source: 'runner', data: { type: 'output_limit' } }));
+    this.compactedAck = this.acked;
+    this.compactedSize = this.size;
   }
 }

@@ -5,6 +5,8 @@ import { planSpawn } from './claudeCommand';
 const STDERR_TAIL_BYTES = 4096;
 /** How long `claude` gets to end after its input is closed before its process tree is ended. */
 const END_GRACE_MS = 10_000;
+/** How long its pipes are still read after it has exited: a child of its own may hold them open forever. */
+const DRAIN_MS = 3000;
 
 export interface ClaudeExit {
   code: number | null;
@@ -20,7 +22,7 @@ export interface ClaudeHandlers {
 export class ClaudeProcess {
   private readonly child: ChildProcess;
   private stderrTail = '';
-  private exited = false;
+  private finished = false;
   readonly startedAt = Date.now();
   /** Resolves once the exit has been reported. */
   readonly closed: Promise<void>;
@@ -43,13 +45,24 @@ export class ClaudeProcess {
       this.stderrTail = `${this.stderrTail}${chunk.toString('utf8')}`.slice(-STDERR_TAIL_BYTES);
     });
     this.child.stdin!.on('error', () => undefined); // reported to the write's own callback
+    this.watchEnd(handlers);
+  }
+
+  /** The end of the process and the end of its pipes are two things: the second is waited for only so long. */
+  private watchEnd(handlers: ClaudeHandlers): void {
+    let drain: ReturnType<typeof setTimeout> | undefined;
     const finish = (code: number | null, signal: string | null, error?: string): void => {
-      if (this.exited) return;
-      this.exited = true;
+      if (this.finished) return;
+      this.finished = true;
+      clearTimeout(drain);
+      this.child.stdout!.destroy();
+      this.child.stderr!.destroy();
+      this.killGroup(); // what it left running in its group
       handlers.onExit({ code, signal, stderrTail: error ?? this.stderrTail });
       this.markClosed();
     };
     this.child.on('error', (err) => finish(null, null, err.message));
+    this.child.on('exit', (code, signal) => { drain = setTimeout(() => finish(code, signal), DRAIN_MS); });
     this.child.on('close', (code, signal) => finish(code, signal));
   }
 
@@ -58,7 +71,7 @@ export class ClaudeProcess {
   }
 
   get alive(): boolean {
-    return !this.exited && this.child.pid !== undefined && this.child.exitCode === null && this.child.signalCode === null;
+    return !this.finished && this.child.pid !== undefined && this.child.exitCode === null && this.child.signalCode === null;
   }
 
   /** Resolves when the line has been handed to the pipe; rejects when it could not be. */
@@ -75,17 +88,22 @@ export class ClaudeProcess {
     setTimeout(() => this.killTree(), graceMs).unref();
   }
 
-  killTree(): void {
+  private killTree(): void {
     const pid = this.child.pid;
     if (!this.alive || pid === undefined) return;
     if (process.platform === 'win32') {
       spawn('taskkill', ['/T', '/F', '/PID', String(pid)], { stdio: 'ignore', windowsHide: true }).on('error', () => this.child.kill());
       return;
     }
+    this.killGroup();
+  }
+
+  private killGroup(): void {
+    if (process.platform === 'win32' || this.child.pid === undefined) return;
     try {
-      process.kill(-pid, 'SIGKILL');
+      process.kill(-this.child.pid, 'SIGKILL');
     } catch {
-      this.child.kill('SIGKILL');
+      // No process is left in the group.
     }
   }
 }

@@ -7,6 +7,7 @@ import { HEADLESS_SESSION_ENV, RUNNER_PROTOCOL, type RunnerProcessRecord, type R
 import { ClaudeProcess } from './ClaudeProcess';
 import { CommandLedger } from './CommandLedger';
 import { Conversation, type CommandSteps } from './Conversation';
+import { holdConversationLock } from './conversationLock';
 import { HubConnections } from './HubConnection';
 import { OutputLog } from './OutputLog';
 
@@ -16,6 +17,8 @@ export interface RunnerSteps extends CommandSteps {
 
 const MIN_TICK_MS = 50;
 const MAX_TICK_MS = 1000;
+/** A runner that is ending, or a hub looking at the lock, lets go of it within this. */
+const LOCK_WAIT_MS = 10_000;
 /** How long a hub gets to read the last records before the runner goes. */
 const LINGER_MS = 300;
 
@@ -37,15 +40,17 @@ function listen(server: net.Server, endpoint: string): Promise<void> {
 }
 
 /**
- * One conversation: owns `claude`, numbers its output into a file and takes the hub's commands on a local endpoint. It
- * ends when `claude` does, after `idleMs` with nothing to do, or, with no hub for `hublessMs`, when the current message
- * has finished. It never ends while a message or a request is open.
+ * One conversation: owns `claude`, numbers its output into a file and takes the hub's commands on a local endpoint. Only
+ * one runs at a time (the conversation's lock). It ends when `claude` does, after `idleMs` with nothing to do, or, with no
+ * hub for `hublessMs`, when the turn it is in has finished. It never ends while a turn or a request is open, and while a
+ * hub is there, not while a background task runs either.
  */
 export async function runSession(specFile: string, steps: RunnerSteps = {}): Promise<void> {
   const spec = readSpec(specFile);
   fs.rmSync(specFile); // it holds the environment: not left on disk
   const dir = path.dirname(specFile);
   const key = fs.readFileSync(path.join(dir, RUNNER_FILES.key), 'utf8').trim();
+  const lock = await holdConversationLock(path.join(dir, '..', RUNNER_FILES.lock), LOCK_WAIT_MS);
   const isCurrent = (): boolean => fs.readFileSync(path.join(dir, RUNNER_FILES.instance), 'utf8').trim() === String(spec.instance);
   if (!isCurrent()) return; // a later start replaced this one before it began
   const output = new OutputLog(path.join(dir, RUNNER_FILES.output), spec.maxOutputBytes);
@@ -74,14 +79,16 @@ export async function runSession(specFile: string, steps: RunnerSteps = {}): Pro
   hubs.close();
   server.close();
   deleteWindowsTask(spec);
+  lock.close();
 }
 
 function tick(spec: RunnerSpec, conversation: Conversation, hubs: HubConnections, stop: () => void): void {
   const now = Date.now();
   const hubless = hubs.absentSince !== null && now - hubs.absentSince >= spec.hublessMs;
   if (hubless) conversation.drain(true);
-  if (conversation.busy) return;
-  if (hubless || now - conversation.lastActivity >= spec.idleMs) stop();
+  // With no hub, a background task that may never end does not keep the runner: the current turn does.
+  if (hubless && !conversation.working) stop();
+  else if (!conversation.busy && now - conversation.lastActivity >= spec.idleMs) stop();
 }
 
 function writeProcessRecord(dir: string, instance: number, claude: ClaudeProcess): void {

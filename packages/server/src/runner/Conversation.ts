@@ -1,5 +1,5 @@
-import { controlResponseLine, denyResponse, readClaudeEvent, requestIdOf } from '../shared/sessionRunner/records';
-import type { OutputRecord, ReceiptOutcome, RunnerCommand } from '../shared/sessionRunner/protocol';
+import { backgroundTasksOf, controlResponseLine, denyResponse, readClaudeEvent, requestIdOf, type ClaudeEvent } from '../shared/sessionRunner/records';
+import type { OutputRecord, ReceiptOutcome, RunnerCommand, RunnerWork } from '../shared/sessionRunner/protocol';
 import type { CommandLedger } from './CommandLedger';
 import type { OutputLog } from './OutputLog';
 import type { ClaudeExit, ClaudeProcess } from './ClaudeProcess';
@@ -22,11 +22,16 @@ export interface CommandSteps {
 export interface ConversationListener {
   record(record: OutputRecord): void;
   partial(data: Record<string, unknown>): void;
+  work(work: RunnerWork): void;
 }
 
-/** What one `claude` is doing: which messages are not finished, which requests wait for an answer. */
+/** What one `claude` is doing: unfinished messages, unanswered requests, turns of its own and background tasks. */
 export class Conversation {
   private readonly openCommands = new Set<string>();
+  /** The messages the turn being worked on has taken. None during a turn of its own. */
+  private readonly started = new Set<string>();
+  private selfTurn = false;
+  private background: RunnerWork['background'] = [];
   private readonly openRequests = new Map<string, Record<string, unknown>>();
   private readonly inFlight = new Map<string, Promise<Receipt>>();
   private claude: ClaudeProcess | null = null;
@@ -49,8 +54,18 @@ export class Conversation {
     this.listener = listener;
   }
 
+  /** In a turn: a message, a request or a turn of its own. */
+  get working(): boolean {
+    return this.selfTurn || this.openCommands.size > 0 || this.openRequests.size > 0 || this.inFlight.size > 0;
+  }
+
+  /** Anything that ending `claude` would cut off. */
   get busy(): boolean {
-    return this.openCommands.size > 0 || this.openRequests.size > 0 || this.inFlight.size > 0;
+    return this.working || this.background.length > 0;
+  }
+
+  get work(): RunnerWork {
+    return { selfTurn: this.selfTurn, background: this.background };
   }
 
   get requests(): Record<string, unknown>[] {
@@ -64,19 +79,25 @@ export class Conversation {
       this.listener?.partial(data);
       return;
     }
-    const event = readClaudeEvent(data);
-    if (event.end) for (const id of event.commandIds) this.openCommands.delete(id);
+    const before = JSON.stringify(this.work);
+    this.track(data, readClaudeEvent(data));
     const requestId = requestIdOf(data);
     if (requestId) this.openRequests.set(requestId, data);
     if (data.type === 'control_cancel_request' && typeof data.request_id === 'string') this.openRequests.delete(data.request_id);
     this.emit('claude', data);
+    if (JSON.stringify(this.work) !== before) this.listener?.work(this.work);
     if (requestId && this.draining) void this.respond(requestId, denyResponse(NO_HUB_MESSAGE));
   }
 
   onExit(exit: ClaudeExit): void {
+    const cut = this.background.map((task) => task.description);
     this.openCommands.clear();
     this.openRequests.clear();
-    this.emit('runner', { type: 'claude_exit', ...exit });
+    this.started.clear();
+    this.selfTurn = false;
+    this.background = [];
+    this.emit('runner', { type: 'claude_exit', ...exit, ...(cut.length > 0 ? { background: cut } : {}) });
+    this.listener?.work(this.work);
   }
 
   /** Takes a command once: the same ID is answered again, never written again. */
@@ -87,6 +108,8 @@ export class Conversation {
     if (phase === 'delivered') return Promise.resolve({ outcome: 'delivered' });
     if (phase === 'accepted') return Promise.resolve({ outcome: 'unknown', reason: 'the runner ended while it was delivering this' });
     if (!this.claude?.alive) return Promise.resolve({ outcome: 'rejected', reason: 'claude has ended' });
+    // An interrupt that arrives late must not stop something else.
+    if (command.kind === 'interrupt' && !this.isRunning(command.target)) return Promise.resolve({ outcome: 'rejected', reason: 'target_finished' });
     const delivery = this.deliver(command, this.claude).finally(() => this.inFlight.delete(command.id));
     this.inFlight.set(command.id, delivery);
     return delivery;
@@ -127,13 +150,33 @@ export class Conversation {
     return { outcome: 'delivered' };
   }
 
+  private isRunning(target: string | null): boolean {
+    return target === null ? this.selfTurn : this.openCommands.has(target);
+  }
+
+  private track(data: Record<string, unknown>, event: ClaudeEvent): void {
+    for (const id of event.commandIds) {
+      if (event.started) this.started.add(id);
+      if (!event.end) continue;
+      this.openCommands.delete(id);
+      if (data.type === 'command_lifecycle') this.started.delete(id);
+    }
+    // A turn that begins with no message of ours is one the agent started by itself.
+    if (data.type === 'system' && data.subtype === 'init' && this.started.size === 0) this.selfTurn = true;
+    if (data.type === 'result') this.selfTurn = false;
+    this.background = backgroundTasksOf(data) ?? this.background;
+  }
+
   private emit(source: OutputRecord['source'], data: Record<string, unknown>): void {
     const record = this.output.append(source, data);
-    this.listener?.record(record);
+    if (record) this.listener?.record(record);
   }
 }
 
 function claudeLine(command: RunnerCommand): Record<string, unknown> {
   if (command.kind === 'interrupt') return { type: 'control_request', request_id: command.id, request: { subtype: 'interrupt' } };
+  if (command.kind === 'stop_task') {
+    return { type: 'control_request', request_id: command.id, request: { subtype: 'stop_task', task_id: command.taskId } };
+  }
   return { type: 'user', uuid: command.id, message: { role: 'user', content: [{ type: 'text', text: command.text }] } };
 }

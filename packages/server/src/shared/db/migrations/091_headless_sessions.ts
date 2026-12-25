@@ -33,7 +33,17 @@ export function up(db: Database.Database): void {
   `);
   // One row per conversation, so that two rows can never both be allowed to write to it.
   db.exec("CREATE UNIQUE INDEX idx_sessions_conversation ON sessions(server_name, harness, IFNULL(config_dir, ''), harness_session_id)");
-  // The id is the sender's (a UUID made by the screen): the same one is accepted once.
+  // The IDs a conversation had before the harness gave it a new one (/clear). Their text stays where the harness keeps it.
+  db.exec(`
+    CREATE TABLE session_conversations (
+      session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+      harness_session_id TEXT NOT NULL,
+      ended_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (session_id, harness_session_id)
+    )
+  `);
+  // The id is the sender's (a UUID made by the screen): the same one is accepted once. An interrupt names the message it
+  // stops and the runner it was meant for: it is delivered to those or it expires, never later.
   db.exec(`
     CREATE TABLE session_commands (
       id TEXT PRIMARY KEY,
@@ -43,6 +53,8 @@ export function up(db: Database.Database): void {
       body TEXT,
       body_hash TEXT,
       state TEXT NOT NULL,
+      target_command_id TEXT,
+      runner_instance INTEGER,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       sent_at TEXT,
       received_at TEXT

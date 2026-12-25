@@ -39,6 +39,14 @@ export function readClaudeEvent(data: Record<string, unknown>): ClaudeEvent {
   return NOTHING;
 }
 
+/** The list of background tasks, which `claude` sends whole each time it changes; null for any other line. */
+export function backgroundTasksOf(data: Record<string, unknown>): { id: string; description: string }[] | null {
+  if (data.type !== 'system' || data.subtype !== 'background_tasks_changed' || !Array.isArray(data.tasks)) return null;
+  return data.tasks.flatMap((task: { task_id?: unknown; description?: unknown }) => (
+    typeof task?.task_id === 'string' ? [{ id: task.task_id, description: String(task.description ?? task.task_id).slice(0, 200) }] : []
+  ));
+}
+
 /** A question or a permission request: `claude` waits until it is answered. */
 export function requestIdOf(data: Record<string, unknown>): string | null {
   return data.type === 'control_request' && typeof data.request_id === 'string' ? data.request_id : null;
