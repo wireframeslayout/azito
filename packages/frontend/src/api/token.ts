@@ -79,6 +79,22 @@ function write(entry: StoredToken): boolean {
   return false;
 }
 
+/**
+ * Moves the expiry of the token already kept. When localStorage refuses it, the entry there stays as it is: the other tabs
+ * read it, and removing it would sign them out.
+ */
+function renew(entry: StoredToken): void {
+  if (localStorage.getItem(STORAGE_KEY) === null) {
+    write(entry);
+    return;
+  }
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(entry));
+  } catch {
+    // The token stays valid until the expiry it has; the next read tries again.
+  }
+}
+
 /** Whether a token could be kept here at all: asked before something is done that only makes sense if it can. */
 export function canStoreToken(): boolean {
   const probe = `${STORAGE_KEY}_probe`;
@@ -114,7 +130,7 @@ export function getUiToken(now: number = Date.now()): string {
   const stored = readStored(now);
   if (stored === null) return '';
   if (stored.expiresAt - TTL_MS + REFRESH_INTERVAL_MS < now) {
-    write({ token: stored.token, expiresAt: now + TTL_MS });
+    renew({ token: stored.token, expiresAt: now + TTL_MS });
   }
   return stored.token;
 }

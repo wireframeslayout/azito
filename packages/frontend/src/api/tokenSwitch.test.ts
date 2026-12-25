@@ -71,3 +71,24 @@ describe('a token that cannot be saved where the old one is', () => {
     expect(changed).not.toHaveBeenCalled();
   });
 });
+
+describe('an expiry that cannot be moved on', () => {
+  const later = () => Date.now() + 2 * 60 * 60 * 1000;
+
+  it('leaves the entry the other tabs share', () => {
+    setUiToken('ui');
+    const shared = localStorage.getItem(KEY);
+    refuseWrites(localStorage);
+    expect(getUiToken(later())).toBe('ui');
+    expect(localStorage.getItem(KEY)).toBe(shared);
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+  });
+
+  it('is moved on in this tab when the token is kept for this tab only', () => {
+    refuseWrites(localStorage);
+    setUiToken('ui');
+    const before = sessionStorage.getItem(KEY);
+    expect(getUiToken(later())).toBe('ui');
+    expect(sessionStorage.getItem(KEY)).not.toBe(before);
+  });
+});
