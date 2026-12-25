@@ -14,7 +14,7 @@ const unreached = () => Object.fromEntries([...fs.readFileSync(path.join(here, '
 const isAllowed = (side, line) => allowed.some((entry) => entry.side === side && entry.pattern.test(line));
 
 /** Lines that say how busy or how full things were when the screen was looked at, not what can be done on it. */
-const MOMENTARY = /検知開始|稼働中 —|(稼働中|待機中|スリープ中|オフライン) 0|のオブジェクトはありません/;
+const MOMENTARY = /検知開始|tier0 |接続中…|cell "稼働中"|稼働中 —|(稼働中|待機中|スリープ中|オフライン) 0|のオブジェクトはありません/;
 
 /** Every GET the build made anywhere in the run. */
 const allReads = (build) => new Set([...Object.values(build.rows), ...Object.values(build.screens)].flatMap((item) => item.sent.reads));
@@ -25,7 +25,8 @@ const allReads = (build) => new Set([...Object.values(build.rows), ...Object.val
  */
 function sendDifferences(base, head, anywhere) {
   const lines = [];
-  const writes = (sent, side) => sent.writes.filter((line) => !isAllowed(side, line));
+  // A socket's ticket is asked for when a socket happens to open, which is not part of the operation (and v0.13.1 had none).
+  const writes = (sent, side) => sent.writes.filter((line) => !line.startsWith('POST /api/ws-ticket ') && !isAllowed(side, line));
   const before = writes(base, 'gone');
   const after = writes(head, 'new');
   if (before.join('\n') !== after.join('\n')) lines.push(...before.map((line) => `base: ${line}`), ...after.map((line) => `head: ${line}`));

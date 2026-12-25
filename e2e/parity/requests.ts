@@ -117,6 +117,11 @@ export async function intercept(page: Page, stubs: Record<string, unknown>): Pro
       const real = await route.fetch({ url: `${url.origin}/api${(stub.body as { from: string }).from}` });
       return route.fulfill({ response: real });
     }
+    // A function: the hub's own answer, changed.
+    if (stub && typeof stub.body === 'function') {
+      const real = await route.fetch();
+      return route.fulfill({ status: 200, json: (stub.body as (json: unknown) => unknown)(await real.json()) });
+    }
     if (stub) return route.fulfill({ status: 200, json: stub.body });
     if (request.method() === 'GET' || url.pathname === '/api/ws-ticket') return route.fallback();
     return route.fulfill({ status: 200, json: { ok: true, id: 9999 } });

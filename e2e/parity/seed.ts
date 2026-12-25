@@ -17,7 +17,7 @@ export interface Seed {
   chat: { windowId: number; label: string; filePath: string; readInput(): string; showScreen(screen: string): void };
 }
 
-export type TaskKind = 'open' | 'nounit' | 'running' | 'plan' | 'question' | 'approval' | 'review' | 'archived';
+export type TaskKind = 'open' | 'nounit' | 'running' | 'plan' | 'question' | 'approval' | 'review' | 'archived' | 'failed';
 
 const TITLES: Record<TaskKind, string> = {
   open: '見本 未着手のタスク',
@@ -28,6 +28,7 @@ const TITLES: Record<TaskKind, string> = {
   approval: '見本 実行の承認待ち',
   review: '見本 レビュー待ち',
   archived: '見本 アーカイブ済み',
+  failed: '見本 失敗したタスク',
 };
 
 const SUMMARY = JSON.stringify({
@@ -59,6 +60,10 @@ export async function seed(harness: Harness): Promise<Seed> {
   await harness.api(`/projects/${projectId}/secrets`, { method: 'POST', body: JSON.stringify({ name: 'PARITY_SECRET', value: 'not-a-secret' }) });
   await harness.api('/sidekicks', { method: 'POST', body: JSON.stringify({ name: 'parity-skill', description: '見本のスキル' }) });
   fs.writeFileSync(path.join(repo, 'notes.txt'), '見本\n');
+  // A window that keeps a pane whose program has ended: the only place the screens offer to delete a pane.
+  await harness.tmux(['new-session', '-d', '-s', 'parity-dead', '-n', 'ended', 'sleep 600']);
+  await harness.tmux(['set-option', '-t', 'parity-dead:ended', 'remain-on-exit', 'on']);
+  await harness.tmux(['split-window', '-d', '-t', 'parity-dead:ended', 'true']);
   const tasks = {} as Seed['tasks'];
   for (const kind of Object.keys(TITLES) as TaskKind[]) {
     const { id } = await harness.api<{ id: number }>('/tasks', {
@@ -107,6 +112,7 @@ export async function seed(harness: Harness): Promise<Seed> {
     set('review', 'worktree_path', repo);
     set('review', 'worktree_branch', 'main');
     set('archived', 'status', 'archived');
+    set('failed', 'status', 'failed');
     db.prepare("UPDATE windows SET task_id = ?, owner_type = 'task' WHERE id = ?").run(tasks.running.id, taskWindow);
     if (hasRuns) db.prepare('UPDATE windows SET run_id = ? WHERE id = ?').run(runOf(tasks.running.id), taskWindow);
   });
