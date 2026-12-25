@@ -17,6 +17,7 @@ import type { Unit } from '../modules/units/Unit';
 import type { AuditLogRow } from '../shared/audit/AuditLogRepository';
 import type { ServerConfig } from '../modules/servers/Server';
 import type { WindowsUninstallResult } from '../modules/servers/agent-deploy/windowsAgentUninstall';
+import type { TmuxPane, TmuxSession } from '../modules/tmux/types';
 import type { FileEntry } from '../modules/files/FileBrowseService';
 import type { SearchResult } from '../modules/files/FileSearchService';
 import type { StoredFile } from '../modules/files/storage/MinioStorageClient';
@@ -41,6 +42,9 @@ describe('contract types against the domain types (servers, mux)', () => {
     type Listed = Omit<ServerConfig, 'agentToken'> & { hasAgentToken: boolean; hubVersion: string | null };
     expectTypeOf<Keys<Omit<RouteResponse<'GET /api/servers/:name'>, 'mux'>>>().toEqualTypeOf<Keys<Listed>>();
     expectTypeOf<Keys<RouteResponse<'GET /api/servers'>>>().toEqualTypeOf<Keys<(Omit<Listed, 'isolationReport' | 'isolationCleanupReport'> & { aliases: string[] })[]>>();
+    type Sessions = Extract<RouteResponse<'GET /api/servers/:name/sessions'>, unknown[]>;
+    expectTypeOf<Keys<Omit<Sessions[number], 'kind' | 'windows'>>>().toEqualTypeOf<Keys<Omit<TmuxSession, 'windows'>>>();
+    expectTypeOf<Keys<Sessions[number]['windows'][number]['panes']>>().toEqualTypeOf<Keys<(TmuxPane & { processState?: string })[]>>();
     expectTypeOf<Keys<RouteResponse<'POST /api/servers/:name/agent/uninstall'>>>().toEqualTypeOf<Keys<WindowsUninstallResult>>();
   });
 });

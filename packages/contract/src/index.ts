@@ -23,6 +23,7 @@ import { phasePromptRouteContract } from './routes/phasePrompts';
 import { browserRouteContract } from './routes/browser';
 import { serverOpsRouteContract } from './routes/serverOps';
 import { serverRouteContract } from './routes/servers';
+import { sessionRouteContract } from './routes/sessions';
 import { windowAttachmentRouteContract } from './routes/windowAttachments';
 
 export { apiErrorSchema, fileField, invalidRequestSchema, type ApiError, type InvalidRequest } from './common';
@@ -64,6 +65,7 @@ export const contract = {
   ...browserRouteContract,
   ...serverOpsRouteContract,
   ...serverRouteContract,
+  ...sessionRouteContract,
   ...windowAttachmentRouteContract,
 } satisfies Record<string, RouteDefinition>;
 

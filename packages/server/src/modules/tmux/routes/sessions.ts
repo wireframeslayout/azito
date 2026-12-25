@@ -27,6 +27,7 @@ import { HostProfileError } from '../../../shared/os/hostProfile';
 import { muxWindowTarget } from '../muxWindowTarget';
 import { serverSupportsMux } from '../../servers/muxKinds';
 import { createSessionBody, createSessionWindowBody, createMuxWindowBody, createWorkspaceBody, parseStrictBody } from './createBodies';
+import { registerRoute } from '../../../shared/http/registerRoute';
 
 /** Generic route failure -> 500; an unreachable agent is rethrown so the app error handler answers 503. */
 function replyRouteError(reply: FastifyReply, err: unknown): FastifyReply {
@@ -229,7 +230,7 @@ function creationMuxKind(value: unknown, srv: ServerConfig, registry: MuxDriverR
   if (availability && !availability.available) {
     return { ok: false, status: 409, body: unavailableBody(effectiveKind, availability.reason) };
   }
-  return { ok: true, kind: value };
+  return { ok: true as const, kind: value };
 }
 
 /**
@@ -325,8 +326,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
   // `{ sessions, unavailable }` instead of the bare array: `unavailable` lists the muxes that could not be listed
   // (the rest are still returned). A server that can use tmux only is listed exactly as before (tmux, then the
   // linked-session GC); only the `kind` stamp is added.
-  fastify.get<{ Params: { name: string }; Querystring: { detail?: string } }>(
-    '/api/servers/:name/sessions',
+  registerRoute(fastify, 'GET /api/servers/:name/sessions',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -393,8 +393,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
   }
 
   // ── POST /api/servers/:name/sessions ──
-  fastify.post<{ Params: { name: string } }>(
-    '/api/servers/:name/sessions',
+  registerRoute(fastify, 'POST /api/servers/:name/sessions',
     async (request, reply) => {
       const parsedBody = parseStrictBody(createSessionBody, request.body);
       if (!parsedBody.ok) return reply.status(400).send(parsedBody.body);
@@ -413,7 +412,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
       return serverIsolationMutex.withLock(request.params.name, async () => {
         const freshSrv = serverRepo.findByName(request.params.name);
         if (!freshSrv) return reply.status(404).send({ error: 'Server not found' });
-        if (!requireTmuxDriver(freshSrv, reply)) return;
+        if (!requireTmuxDriver(freshSrv, reply)) return reply;
         let resourceSkipped: ResourceUnavailable | null = null;
         if (opts.resourceGuard && force !== true) {
           const status = await opts.resourceGuard.check(freshSrv);
@@ -433,7 +432,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
           if (result.code !== 0)
             return reply.status(500).send({ error: `new-session failed: ${tmuxFailureReason(`${result.stderr}\n${result.stdout}`, result.code)}` });
           notifySessionsChanged(request.params.name);
-          return { ok: true, windowName, ...resourceCheckBody(resourceSkipped) };
+          return { ok: true as const, windowName, ...resourceCheckBody(resourceSkipped) };
         } catch (err: unknown) {
           if (err instanceof AgentUnreachableError) throw err;
           return reply.status(500).send({ error: `new-session failed: ${legacyCreateReason(err)}` });
@@ -443,8 +442,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
   );
 
   // ── POST /api/servers/:name/sessions/:session/windows ──
-  fastify.post<{ Params: { name: string; session: string } }>(
-    '/api/servers/:name/sessions/:session/windows',
+  registerRoute(fastify, 'POST /api/servers/:name/sessions/:session/windows',
     async (request, reply) => {
       const parsedBody = parseStrictBody(createSessionWindowBody, request.body);
       if (!parsedBody.ok) return reply.status(400).send(parsedBody.body);
@@ -456,7 +454,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
       return serverIsolationMutex.withLock(request.params.name, async () => {
         const freshSrv = serverRepo.findByName(request.params.name);
         if (!freshSrv) return reply.status(404).send({ error: 'Server not found' });
-        if (!requireTmuxDriver(freshSrv, reply)) return;
+        if (!requireTmuxDriver(freshSrv, reply)) return reply;
         let resourceSkipped: ResourceUnavailable | null = null;
         if (opts.resourceGuard && force !== true) {
           const status = await opts.resourceGuard.check(freshSrv);
@@ -472,7 +470,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
             return reply.status(500).send({ error: `new-window failed: ${tmuxFailureReason(`${result.stderr}\n${result.stdout}`, result.code)}` });
           notifySessionsChanged(request.params.name);
           const createdRef: MuxRef = { kind: 'tmux', workspace: request.params.session, window: windowName };
-          return { ok: true, windowName, windowId: null, ref: formatMuxRef(createdRef), ...resourceCheckBody(resourceSkipped) };
+          return { ok: true as const, windowName, windowId: null, ref: formatMuxRef(createdRef), ...resourceCheckBody(resourceSkipped) };
         } catch (err: unknown) {
           if (err instanceof AgentUnreachableError) throw err;
           return reply.status(500).send({ error: `new-window failed: ${legacyCreateReason(err)}` });
@@ -482,8 +480,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
   );
 
   // ── POST /api/servers/:name/sessions/:session/windows/:window/panes ──
-  fastify.post<{ Params: { name: string; session: string; window: string } }>(
-    '/api/servers/:name/sessions/:session/windows/:window/panes',
+  registerRoute(fastify, 'POST /api/servers/:name/sessions/:session/windows/:window/panes',
     async (request, reply) => {
       reply.header('Deprecation', 'true');
       const parsedBody = parseStrictBody(directionBody, request.body);
@@ -504,7 +501,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
         return await serverIsolationMutex.withLock(request.params.name, async () => {
           const freshSrv = serverRepo.findByName(request.params.name);
           if (!freshSrv) return reply.status(404).send({ error: 'Server not found' });
-          if (!requireTmuxDriver(freshSrv, reply)) return;
+          if (!requireTmuxDriver(freshSrv, reply)) return reply;
 
           // Resolve whether the target window belongs to a task BEFORE
           // splitting (Issue #28 third-party review finding: this generic
@@ -528,7 +525,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
 
           await tmux.splitPane(freshSrv, target, direction as 'h' | 'v', paneEnv.extraEnv);
           notifySessionsChanged(request.params.name);
-          return { ok: true };
+          return { ok: true as const };
         });
       } catch (err: unknown) {
         return replyRouteError(reply, err);
@@ -537,18 +534,17 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
   );
 
   // ── DELETE /api/servers/:name/sessions/:session ──
-  fastify.delete<{ Params: { name: string; session: string } }>(
-    '/api/servers/:name/sessions/:session',
+  registerRoute(fastify, 'DELETE /api/servers/:name/sessions/:session',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
-      if (!requireTmuxDriver(srv, reply)) return;
+      if (!requireTmuxDriver(srv, reply)) return reply;
       try {
         const { failure } = await killTmuxSession({
           tmux, windowRepo: opts.windowRepo, destroySessionWindows: opts.destroySessionWindows, notifySessionsChanged,
         }, srv, request.params.name, request.params.session);
         if (failure) return reply.status(500).send({ error: failure });
-        return { ok: true };
+        return { ok: true as const };
       } catch (err: unknown) {
         return replyRouteError(reply, err);
       }
@@ -556,13 +552,12 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
   );
 
   // ── DELETE /api/servers/:name/windows/:target ──
-  fastify.delete<{ Params: { name: string; target: string } }>(
-    '/api/servers/:name/windows/:target',
+  registerRoute(fastify, 'DELETE /api/servers/:name/windows/:target',
     async (request, reply) => {
       reply.header('Deprecation', 'true');
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
-      if (!requireTmuxDriver(srv, reply)) return;
+      if (!requireTmuxDriver(srv, reply)) return reply;
       try {
         const target = decodeURIComponent(request.params.target);
         // Resolve identity before killing — once the window is gone, tmux can no longer tell us
@@ -627,7 +622,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
         notifySessionsChanged(request.params.name);
         // Clients hold terminal tabs under both name-form and index-form targets;
         // return the resolved identity so they can close every matching tab.
-        return { ok: true, identity };
+        return { ok: true as const, identity };
       } catch (err: unknown) {
         return replyRouteError(reply, err);
       }
@@ -635,13 +630,12 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
   );
 
   // ── DELETE /api/servers/:name/panes/:target ──
-  fastify.delete<{ Params: { name: string; target: string } }>(
-    '/api/servers/:name/panes/:target',
+  registerRoute(fastify, 'DELETE /api/servers/:name/panes/:target',
     async (request, reply) => {
       reply.header('Deprecation', 'true');
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
-      if (!requireTmuxDriver(srv, reply)) return;
+      if (!requireTmuxDriver(srv, reply)) return reply;
       try {
         const target = decodeURIComponent(request.params.target);
         const result = await tmux.killPane(srv, target)
@@ -656,7 +650,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
         }
         notifySessionsChanged(request.params.name);
         opts.windowRepo?.removeByServerAndTarget(request.params.name, target);
-        return { ok: true };
+        return { ok: true as const };
       } catch (err: unknown) {
         return replyRouteError(reply, err);
       }
@@ -664,12 +658,11 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
   );
 
   // ── PUT /api/servers/:name/sessions/:session/rename ──
-  fastify.put<{ Params: { name: string; session: string } }>(
-    '/api/servers/:name/sessions/:session/rename',
+  registerRoute(fastify, 'PUT /api/servers/:name/sessions/:session/rename',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
-      if (!requireTmuxDriver(srv, reply)) return;
+      if (!requireTmuxDriver(srv, reply)) return reply;
       const parsedBody = parseStrictBody(nameBody, request.body);
       if (!parsedBody.ok) return reply.status(400).send(parsedBody.body);
       const { name } = parsedBody.data;
@@ -677,7 +670,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
       try {
         await tmux.renameSession(srv, request.params.session, name);
         notifySessionsChanged(request.params.name);
-        return { ok: true };
+        return { ok: true as const };
       } catch (err: unknown) {
         return replyRouteError(reply, err);
       }
@@ -685,13 +678,12 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
   );
 
   // ── PUT /api/servers/:name/windows/:target/rename ──
-  fastify.put<{ Params: { name: string; target: string } }>(
-    '/api/servers/:name/windows/:target/rename',
+  registerRoute(fastify, 'PUT /api/servers/:name/windows/:target/rename',
     async (request, reply) => {
       reply.header('Deprecation', 'true');
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
-      if (!requireTmuxDriver(srv, reply)) return;
+      if (!requireTmuxDriver(srv, reply)) return reply;
       const parsedBody = parseStrictBody(nameBody, request.body);
       if (!parsedBody.ok) return reply.status(400).send(parsedBody.body);
       const { name } = parsedBody.data;
@@ -709,7 +701,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
         }
         notifySessionsChanged(request.params.name);
         opts.notificationBus?.emit({ type: 'window:renamed', payload: { serverName: request.params.name, target, newName: name, windowId: windowRow?.id, newTarget: windowRow && renamedWindowUpdate(windowRow, name).tmuxTarget } });
-        return { ok: true };
+        return { ok: true as const };
       } catch (err: unknown) {
         return replyRouteError(reply, err);
       }
@@ -717,13 +709,12 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
   );
 
   // ── PUT /api/servers/:name/panes/:target/rename ──
-  fastify.put<{ Params: { name: string; target: string } }>(
-    '/api/servers/:name/panes/:target/rename',
+  registerRoute(fastify, 'PUT /api/servers/:name/panes/:target/rename',
     async (request, reply) => {
       reply.header('Deprecation', 'true');
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
-      if (!requireTmuxDriver(srv, reply)) return;
+      if (!requireTmuxDriver(srv, reply)) return reply;
       const parsedBody = parseStrictBody(titleBody, request.body);
       if (!parsedBody.ok) return reply.status(400).send(parsedBody.body);
       const { title } = parsedBody.data;
@@ -731,7 +722,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
       try {
         await tmux.renamePane(srv, decodeURIComponent(request.params.target), title);
         notifySessionsChanged(request.params.name);
-        return { ok: true };
+        return { ok: true as const };
       } catch (err: unknown) {
         return replyRouteError(reply, err);
       }
@@ -739,16 +730,12 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
   );
 
   // ── GET /api/servers/:name/panes/:target/capture ──
-  fastify.get<{
-    Params: { name: string; target: string };
-    Querystring: { start?: string; end?: string; history?: string };
-  }>(
-    '/api/servers/:name/panes/:target/capture',
+  registerRoute(fastify, 'GET /api/servers/:name/panes/:target/capture',
     async (request, reply) => {
       reply.header('Deprecation', 'true');
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
-      if (!requireTmuxDriver(srv, reply)) return;
+      if (!requireTmuxDriver(srv, reply)) return reply;
 
       const startLine = request.query.start != null ? parseInt(request.query.start, 10) : undefined;
       const endLine = request.query.end != null ? parseInt(request.query.end, 10) : undefined;
@@ -775,13 +762,12 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
   );
 
   // ── POST /api/servers/:name/panes/:target/send-keys ──
-  fastify.post<{ Params: { name: string; target: string } }>(
-    '/api/servers/:name/panes/:target/send-keys',
+  registerRoute(fastify, 'POST /api/servers/:name/panes/:target/send-keys',
     async (request, reply) => {
       reply.header('Deprecation', 'true');
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
-      if (!requireTmuxDriver(srv, reply)) return;
+      if (!requireTmuxDriver(srv, reply)) return reply;
       const parsedBody = parseStrictBody(keysBody, request.body);
       if (!parsedBody.ok) return reply.status(400).send(parsedBody.body);
       const { keys } = parsedBody.data;
@@ -789,7 +775,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
         return reply.status(400).send({ error: 'keys array required' });
       try {
         await tmux.sendKeysToHandle(srv, asPaneHandle(decodeURIComponent(request.params.target)), keys);
-        return { ok: true };
+        return { ok: true as const };
       } catch (err: unknown) {
         return replyRouteError(reply, err);
       }
@@ -797,16 +783,15 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
   );
 
   // ── POST /api/servers/:name/panes/:target/zoom ──
-  fastify.post<{ Params: { name: string; target: string } }>(
-    '/api/servers/:name/panes/:target/zoom',
+  registerRoute(fastify, 'POST /api/servers/:name/panes/:target/zoom',
     async (request, reply) => {
       reply.header('Deprecation', 'true');
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
-      if (!requireTmuxDriver(srv, reply)) return;
+      if (!requireTmuxDriver(srv, reply)) return reply;
       try {
         await tmux.zoomPane(srv, decodeURIComponent(request.params.target));
-        return { ok: true };
+        return { ok: true as const };
       } catch (err: unknown) {
         return replyRouteError(reply, err);
       }
@@ -814,16 +799,15 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
   );
 
   // ── POST /api/servers/:name/panes/:target/unzoom ──
-  fastify.post<{ Params: { name: string; target: string } }>(
-    '/api/servers/:name/panes/:target/unzoom',
+  registerRoute(fastify, 'POST /api/servers/:name/panes/:target/unzoom',
     async (request, reply) => {
       reply.header('Deprecation', 'true');
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
-      if (!requireTmuxDriver(srv, reply)) return;
+      if (!requireTmuxDriver(srv, reply)) return reply;
       try {
         await tmux.unzoomPane(srv, decodeURIComponent(request.params.target));
-        return { ok: true };
+        return { ok: true as const };
       } catch (err: unknown) {
         return replyRouteError(reply, err);
       }
@@ -838,8 +822,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
   // ═══════════════════════════════════════════════════════════════════
 
   // ── POST /api/servers/:name/mux/windows/:ref/kill ──
-  fastify.post<{ Params: { name: string; ref: string } }>(
-    '/api/servers/:name/mux/windows/:ref/kill',
+  registerRoute(fastify, 'POST /api/servers/:name/mux/windows/:ref/kill',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -858,8 +841,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
   );
 
   // ── PUT /api/servers/:name/mux/windows/:ref/rename ──
-  fastify.put<{ Params: { name: string; ref: string } }>(
-    '/api/servers/:name/mux/windows/:ref/rename',
+  registerRoute(fastify, 'PUT /api/servers/:name/mux/windows/:ref/rename',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -880,15 +862,14 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
       }
       notifySessionsChanged(request.params.name);
       opts.notificationBus?.emit({ type: 'window:renamed', payload: { serverName: request.params.name, target: muxWindowTarget(ref), newName: name, windowId: windowRow?.id, newTarget: windowRow && renamedWindowUpdate(windowRow, name).tmuxTarget } });
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
   // ── POST /api/servers/:name/mux/windows/:ref/panes ──
   // The server row, the task-window classification and the env are resolved inside the per-server lock
   // (see serverIsolationMutex's doc comment), like the legacy add-pane route and `panes/open`.
-  fastify.post<{ Params: { name: string; ref: string } }>(
-    '/api/servers/:name/mux/windows/:ref/panes',
+  registerRoute(fastify, 'POST /api/servers/:name/mux/windows/:ref/panes',
     async (request, reply) => {
       return serverIsolationMutex.withLock(request.params.name, async () => {
         const freshSrv = serverRepo.findByName(request.params.name);
@@ -910,7 +891,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
         const err = execResultError(result);
         if (err) return reply.status(err.status).send({ error: err.error });
         notifySessionsChanged(request.params.name);
-        return { ok: true };
+        return { ok: true as const };
       });
     },
   );
@@ -919,10 +900,9 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
   // Opens a new shell pane in an existing window (misao: also the way back from an empty window).
   // It hands the pane a credential env, so — like the legacy add-pane route — the server row, the task-window
   // classification and the env are resolved inside the per-server lock (see serverIsolationMutex's doc comment).
-  fastify.post<{ Params: { name: string; ref: string }; Body: { command?: string } | undefined }>(
-    '/api/servers/:name/mux/windows/:ref/panes/open',
+  registerRoute(fastify, 'POST /api/servers/:name/mux/windows/:ref/panes/open',
     async (request, reply) => {
-      const command = request.body?.command;
+      const command = (request.body as { command?: string } | undefined)?.command;
       if (command !== undefined && (typeof command !== 'string' || command.trim() === '')) {
         return reply.status(400).send({ error: 'command must be a non-empty string' });
       }
@@ -938,14 +918,13 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
         const muxClient = opts.muxDriverRegistry?.resolve(freshSrv) ?? tmux;
         await muxClient.openPaneInWindow(freshSrv, ref, { command, extraEnv: paneEnv.extraEnv, labels });
         notifySessionsChanged(request.params.name);
-        return { ok: true };
+        return { ok: true as const };
       });
     },
   );
 
   // ── GET /api/servers/:name/mux/windows/:ref/panes/:ordinal/capture ──
-  fastify.get<{ Params: { name: string; ref: string; ordinal: string }; Querystring: { start?: string; end?: string; history?: string } }>(
-    '/api/servers/:name/mux/windows/:ref/panes/:ordinal/capture',
+  registerRoute(fastify, 'GET /api/servers/:name/mux/windows/:ref/panes/:ordinal/capture',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -966,8 +945,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
   );
 
   // ── POST /api/servers/:name/mux/windows/:ref/panes/:ordinal/send-keys ──
-  fastify.post<{ Params: { name: string; ref: string; ordinal: string } }>(
-    '/api/servers/:name/mux/windows/:ref/panes/:ordinal/send-keys',
+  registerRoute(fastify, 'POST /api/servers/:name/mux/windows/:ref/panes/:ordinal/send-keys',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -981,13 +959,12 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
       if (!keys || !Array.isArray(keys))
         return reply.status(400).send({ error: 'keys array required' });
       await muxClient.sendKeysToHandle(srv, handle, keys);
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
   // ── POST /api/servers/:name/mux/windows/:ref/panes/:ordinal/zoom ──
-  fastify.post<{ Params: { name: string; ref: string; ordinal: string } }>(
-    '/api/servers/:name/mux/windows/:ref/panes/:ordinal/zoom',
+  registerRoute(fastify, 'POST /api/servers/:name/mux/windows/:ref/panes/:ordinal/zoom',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -998,13 +975,12 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
       const result = await muxClient.zoomPaneByHandle(srv, handle);
       const err = execResultError(result);
       if (err) return reply.status(err.status).send({ error: err.error });
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
   // ── POST /api/servers/:name/mux/windows/:ref/panes/:ordinal/unzoom ──
-  fastify.post<{ Params: { name: string; ref: string; ordinal: string } }>(
-    '/api/servers/:name/mux/windows/:ref/panes/:ordinal/unzoom',
+  registerRoute(fastify, 'POST /api/servers/:name/mux/windows/:ref/panes/:ordinal/unzoom',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -1015,13 +991,12 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
       const result = await muxClient.unzoomPaneByHandle(srv, handle);
       const err = execResultError(result);
       if (err) return reply.status(err.status).send({ error: err.error });
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
   // ── PUT /api/servers/:name/mux/windows/:ref/panes/:ordinal/rename ──
-  fastify.put<{ Params: { name: string; ref: string; ordinal: string } }>(
-    '/api/servers/:name/mux/windows/:ref/panes/:ordinal/rename',
+  registerRoute(fastify, 'PUT /api/servers/:name/mux/windows/:ref/panes/:ordinal/rename',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -1036,13 +1011,12 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
       const result = await muxClient.setPaneTitle(srv, handle, name);
       const err = execResultError(result);
       if (err) return reply.status(err.status).send({ error: err.error });
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
   // ── DELETE /api/servers/:name/mux/windows/:ref/panes/:ordinal ──
-  fastify.delete<{ Params: { name: string; ref: string; ordinal: string }; Querystring: { handle?: string } }>(
-    '/api/servers/:name/mux/windows/:ref/panes/:ordinal',
+  registerRoute(fastify, 'DELETE /api/servers/:name/mux/windows/:ref/panes/:ordinal',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -1051,13 +1025,12 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
       const ordinal = parseInt(request.params.ordinal, 10) as PaneOrdinal;
       await closePaneInWindow(muxClient, srv, ref, { ordinal, handle: request.query.handle });
       notifySessionsChanged(request.params.name);
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
   // ── POST /api/servers/:name/mux/focus ──
-  fastify.post<{ Params: { name: string }; Body: { ref: string } }>(
-    '/api/servers/:name/mux/focus',
+  registerRoute(fastify, 'POST /api/servers/:name/mux/focus',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -1068,7 +1041,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
       const ref = resolveRefForServer(refParam, srv);
       const muxClient = opts.muxDriverRegistry?.resolve(srv) ?? tmux;
       await muxClient.focusWindow(srv, ref);
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
@@ -1078,8 +1051,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
   // ═══════════════════════════════════════════════════════════════════
 
   // ── POST /api/servers/:name/mux/workspaces ──
-  fastify.post<{ Params: { name: string } }>(
-    '/api/servers/:name/mux/workspaces',
+  registerRoute(fastify, 'POST /api/servers/:name/mux/workspaces',
     async (request, reply) => {
       const parsedBody = parseStrictBody(createWorkspaceBody, request.body);
       if (!parsedBody.ok) return reply.status(400).send(parsedBody.body);
@@ -1111,7 +1083,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
           }
           notifySessionsChanged(request.params.name);
           // `target` is the canonical window target; `windowName` is the display name only (a misao ref.window is an id).
-          return { ok: true, ref: formatMuxRef(ref), workspaceName: name, target: muxWindowTarget(ref), windowName: createdName ?? ref.window, ...(planned ? { agentSessionId: planned.agentSessionId } : {}), ...resourceCheckBody(resourceSkipped) };
+          return { ok: true as const, ref: formatMuxRef(ref), workspaceName: name, target: muxWindowTarget(ref), windowName: createdName ?? ref.window, ...(planned ? { agentSessionId: planned.agentSessionId } : {}), ...resourceCheckBody(resourceSkipped) };
         } catch (err: unknown) {
           if (err instanceof WindowExistsError) return reply.status(409).send({ error: 'window_exists', windowName: err.windowName });
           return replyCreateError(reply, kind ?? freshSrv.defaultMux, err, 'create workspace');
@@ -1121,8 +1093,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
   );
 
   // ── POST /api/servers/:name/mux/workspaces/:workspace/windows ──
-  fastify.post<{ Params: { name: string; workspace: string } }>(
-    '/api/servers/:name/mux/workspaces/:workspace/windows',
+  registerRoute(fastify, 'POST /api/servers/:name/mux/workspaces/:workspace/windows',
     async (request, reply) => {
       const parsedBody = parseStrictBody(createMuxWindowBody, request.body);
       if (!parsedBody.ok) return reply.status(400).send(parsedBody.body);
@@ -1153,7 +1124,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
             return reply.status(failure.status).send(failure.body);
           }
           notifySessionsChanged(request.params.name);
-          return { ok: true, ref: formatMuxRef(created.ref), target: muxWindowTarget(created.ref), windowName: created.windowName ?? created.ref.window, ...(planned ? { agentSessionId: planned.agentSessionId } : {}), ...resourceCheckBody(resourceSkipped) };
+          return { ok: true as const, ref: formatMuxRef(created.ref), target: muxWindowTarget(created.ref), windowName: created.windowName ?? created.ref.window, ...(planned ? { agentSessionId: planned.agentSessionId } : {}), ...resourceCheckBody(resourceSkipped) };
         } catch (err: unknown) {
           if (err instanceof WindowExistsError) return reply.status(409).send({ error: 'window_exists', windowName: err.windowName });
           return replyCreateError(reply, kind ?? freshSrv.defaultMux, err, 'create window');
@@ -1163,8 +1134,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
   );
 
   // ── PUT /api/servers/:name/mux/workspaces/:workspace/rename ──
-  fastify.put<{ Params: { name: string; workspace: string } }>(
-    '/api/servers/:name/mux/workspaces/:workspace/rename',
+  registerRoute(fastify, 'PUT /api/servers/:name/mux/workspaces/:workspace/rename',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -1178,13 +1148,12 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
       const workspace = decodeURIComponent(request.params.workspace);
       await driver.renameWorkspace(srv, workspace, name, kind ? { kind } : undefined);
       notifySessionsChanged(request.params.name);
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
   // ── DELETE /api/servers/:name/mux/workspaces/:workspace ──
-  fastify.delete<{ Params: { name: string; workspace: string }; Querystring: { kind?: string } }>(
-    '/api/servers/:name/mux/workspaces/:workspace',
+  registerRoute(fastify, 'DELETE /api/servers/:name/mux/workspaces/:workspace',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -1241,7 +1210,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
         opts.windowRepo?.remove(win.id);
       }
       notifySessionsChanged(request.params.name);
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
