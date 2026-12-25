@@ -13,7 +13,7 @@ export interface CapabilityTokenFormat {
   format(subjectId: number, secret: string): string;
 }
 
-export function createCapabilityTokenFormat(kind: 'task' | 'client'): CapabilityTokenFormat {
+export function createCapabilityTokenFormat(kind: 'task' | 'client' | 'session'): CapabilityTokenFormat {
   const pattern = new RegExp(`^azt\\.${kind}\\.(\\d{1,15})\\.([0-9a-f]{64})$`);
   return {
     parseHeader(authHeader) {

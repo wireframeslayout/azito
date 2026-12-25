@@ -11,6 +11,7 @@ import type { WorkerRuntimeRegistry } from './runtime/WorkerRuntimeRegistry';
 import type { IWorkerRuntime, WorkerContext } from './runtime/IWorkerRuntime';
 import { workerNotReadyReason } from './runtime/TuiWorkerRuntime';
 import { tuiAgentKindOfWorkerType } from './runtime/workerScreen';
+import { launchedTask, type FirstPhaseSources } from './firstPhaseSources';
 import type { IProjectRepository } from '../../projects/Project';
 import type { IProjectServerRepository } from '../../projects/ProjectServer';
 import { resolveEffectiveInputPolicy } from '../../projects/ProjectServer';
@@ -288,6 +289,7 @@ export class PhaseLoopRunner {
 
   // ─── State Machine Loop ───
 
+  /** `launch` is what this run was checked and started with: its first phase is rendered from it, later ones read anew. */
   async stateMachineLoop(
     unit: UnitForRun,
     serverName: string,
@@ -334,6 +336,7 @@ export class PhaseLoopRunner {
     // exists to prevent. See `isDistributionRequiredButRepositoryUnresolved`'s
     // doc comment (DistributionHelper.ts) for the full rationale.
     distributionRequired: boolean,
+    launch?: FirstPhaseSources,
   ): Promise<void> {
     const project = this.projectRepo.findById(task.projectId);
     const projectServer = project ? this.projectServerRepo.find(task.projectId, serverName) : null;
@@ -345,6 +348,7 @@ export class PhaseLoopRunner {
     await this.ensureSidekicksSynced(server);
 
     let selfReviewCount = 0;
+    let firstPhaseSources = launch;
     const maxSelfReview = unit.selfReviewMaxAttempts ?? 2;
 
     // Shared with ExecutionManifest.ts's approval-manifest resolution
@@ -417,7 +421,9 @@ export class PhaseLoopRunner {
       this.taskRepo.updateCurrentPhase(task.run, phase);
       this.appendLog(task.run, unit.id, 'status_change', { status: 'phase_started', phase });
 
-      const sidekick = resolvePhaseSidekick(this.sidekickLoader, phase, unit.phaseConfig, phaseDef);
+      const first = firstPhaseSources;
+      firstPhaseSources = undefined;
+      const sidekick = resolvePhaseSidekick(first?.sidekicks ?? this.sidekickLoader, phase, unit.phaseConfig, phaseDef);
       const sidekickDir = await resolveSidekickDirOnHost(sidekick, server, this.transportFactory);
       const promptModules = loadPromptModules();
       // Issue #87 review (14th round), Minor finding: pass the SAME
@@ -429,7 +435,17 @@ export class PhaseLoopRunner {
       // Uses the caller-locked `distributionRepoEntry` (Issue #87 review,
       // forge/87-mirror follow-up, Important finding 1), not a fresh
       // re-resolution — see this method's parameter doc comment.
-      const vars = resolveTaskPromptVars(this.taskRepo, this.projectRepo, this.unitRepo, this.projectServerRepo, task.id, distributionRepoEntry?.provider);
+      const vars = resolveTaskPromptVars(
+        first
+          ? { findById: () => { const now = this.taskRepo.findByRun(task.run); return now && launchedTask(now, first.task); } } as unknown as ITaskRepository
+          : this.taskRepo,
+        first ? { findById: () => first.project } as unknown as IProjectRepository : this.projectRepo,
+        first ? { findById: () => unit } as unknown as IUnitRepository : this.unitRepo,
+        first
+          ? { find: () => first.projectServer, findByProject: (id: number) => this.projectServerRepo.findByProject(id) } as unknown as IProjectServerRepository
+          : this.projectServerRepo,
+        task.id, distributionRepoEntry?.provider,
+      );
       const expandedPrompt = renderSidekickBody(sidekick, {
         ...vars,
         host: { node: await resolveSidekickNodeOnHost(sidekick, server, this.transportFactory) },
@@ -440,8 +456,8 @@ export class PhaseLoopRunner {
       }, false, sidekickDir);
 
       const resolvedSubagentConfig: SubagentConfig | null = (() => {
-        if (phaseDef.subagentRole === 'review') return currentTask?.reviewSubagent ?? unit.reviewSubagent ?? null;
-        if (phaseDef.subagentRole === 'implement') return currentTask?.implementSubagent ?? unit.implementSubagent ?? null;
+        if (phaseDef.subagentRole === 'review') return (first?.task ?? currentTask)?.reviewSubagent ?? unit.reviewSubagent ?? null;
+        if (phaseDef.subagentRole === 'implement') return (first?.task ?? currentTask)?.implementSubagent ?? unit.implementSubagent ?? null;
         return null;
       })();
 

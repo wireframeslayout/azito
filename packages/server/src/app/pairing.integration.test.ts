@@ -42,6 +42,7 @@ describe.each([false, true])('pairing (AZITO_SCOPED_AUTH=%s)', (scopedAuthEnable
       verifyUiToken: createTokenVerifier(UI_TOKEN),
       taskTokenRepo: { verify: () => true },
       clients: clientService,
+      sessionKeys: { authenticate: () => null },
       connections,
       isMediaToken: () => false,
       isDevtoolsPath: () => false,

@@ -25,7 +25,7 @@ const runSchema = z.object({
   startedAt: z.string(),
   endedAt: z.string().nullable(),
   /** `superseded`: the next execution took its place while it was still working. */
-  endReason: z.enum(['superseded']).nullable(),
+  endReason: z.enum(['superseded', 'withdrawn']).nullable(),
   createdAt: z.string(),
 });
 

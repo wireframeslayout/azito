@@ -1,0 +1,341 @@
+import { randomUUID } from 'crypto';
+import type { ResourceUnavailable } from '../servers/resources/ResourceGuard';
+import type { ServerConfig } from '../servers/Server';
+import type { Answer, RequestView } from './requests/PendingRequest';
+import type { SessionRequests } from './requests/SessionRequests';
+import type { RunnerWork } from '../../shared/sessionRunner/protocol';
+import { launchSignature } from './claudeArgs';
+import type { ConversationTools } from './ConversationTools';
+import { titleFromMessage } from './conversationTitle';
+import { appliedSettings, type AppliedSettings } from './appliedSettings';
+import { SessionError, type Effort, type PermissionMode, type Session, type SessionTurn, type TurnState } from './Session';
+import type { SessionDelivery } from './SessionDelivery';
+import { assertNoProblem, type SessionRunners } from './SessionRunners';
+import type { IRunnerHost } from './host/IRunnerHost';
+import type { SessionSettings, SqliteSessionRepository } from './SqliteSessionRepository';
+import { hashBody, type SqliteTurnRepository } from './SqliteTurnRepository';
+import type { StartLocationPolicy } from './StartLocationPolicy';
+import type { LaunchId } from './host/RunnerDirectory';
+
+const TURNS_SHOWN = 100;
+
+/** `waiting`: a question or permission request is for the user. `background`: only background tasks of the agent run. */
+export type SessionActivity = 'idle' | 'running' | 'waiting' | 'background' | 'needs_resolution';
+
+export interface SessionView extends Session {
+  activity: SessionActivity;
+  applied: AppliedSettings | null;
+  /** The state of the latest message, for a list to show what went wrong. Null before the first one. */
+  lastTurn: TurnState | null;
+  background: RunnerWork['background'];
+}
+
+export interface SessionDetail {
+  session: SessionView;
+  turns: (SessionTurn & { text: string | null })[];
+  requests: RequestView[];
+  conversations: { harnessSessionId: string; endedAt: string }[];
+}
+
+export interface CreateSessionInput {
+  projectId: number;
+  serverName: string;
+  cwd: string | null;
+  taskId: number | null;
+  model: string | null;
+  effort: Effort | null;
+  permissionMode: PermissionMode;
+}
+
+export interface SendResult {
+  turn: SessionTurn;
+  /** True when this ID had been accepted before: nothing was sent again. */
+  duplicate: boolean;
+  resourceCheckSkipped: ResourceUnavailable | null;
+}
+
+export interface SessionServiceDeps {
+  sessions: SqliteSessionRepository;
+  turns: SqliteTurnRepository;
+  requests: SessionRequests;
+  runners: SessionRunners;
+  delivery: SessionDelivery;
+  host: IRunnerHost;
+  locations: StartLocationPolicy;
+  tools: ConversationTools;
+  /** The harness's configuration folder on the hub's machine; null: its default. */
+  configDir: string | null;
+  taskBelongsTo(taskId: number, projectId: number): boolean;
+  changed(sessionId: number): void;
+}
+
+const continuation = (text: string): string => (
+  'The work on my previous message was cut off. Check the conversation and the working tree for what was already done, '
+  + `do not repeat it, and carry on. My previous message was:\n\n${text}`
+);
+
+export class SessionService {
+  constructor(private readonly deps: SessionServiceDeps) {}
+
+  list(filter: { projectId?: number; archived: boolean }): SessionView[] {
+    return this.deps.sessions.list(filter).map((session) => this.view(session));
+  }
+
+  detail(id: number): SessionDetail {
+    const session = this.require(id);
+    return {
+      session: this.view(session),
+      // The text of a message that is not answered yet, so that every screen can show what is waiting (it is dropped afterwards).
+      turns: this.deps.turns.recent(id, TURNS_SHOWN).map((turn) => ({
+        ...turn, text: turn.state === 'accepted' || turn.state === 'running' ? this.deps.turns.command(turn.commandId)?.body ?? null : null,
+      })),
+      requests: this.deps.requests.list(id),
+      conversations: this.deps.sessions.conversations(id),
+    };
+  }
+
+  /** The user's answer to a question or permission request. Taken once; sent until claude has it. */
+  answer(sessionId: number, requestId: number, answer: Answer): Promise<{ request: RequestView }> {
+    return this.deps.delivery.exclusive(sessionId, async () => {
+      this.requireOpen(sessionId);
+      this.deps.runners.assertNotBlocked();
+      // A runner that is gone expires its requests first: an answer is not taken for one nobody can be given.
+      await this.deps.delivery.catchUp(this.require(sessionId));
+      this.deps.requests.answer(sessionId, requestId, answer);
+      await this.deps.delivery.catchUp(this.require(sessionId));
+      this.deps.changed(sessionId);
+      return { request: this.deps.requests.one(sessionId, requestId) };
+    });
+  }
+
+  async create(input: CreateSessionInput): Promise<SessionView> {
+    const location = await this.deps.locations.resolve(input.projectId, input.serverName, input.cwd);
+    if (input.taskId !== null && !this.deps.taskBelongsTo(input.taskId, input.projectId)) {
+      throw new SessionError(400, 'task_of_another_project', 'The task does not belong to this project');
+    }
+    this.assertTrusted(input.projectId, location.server.name, location.root);
+    const session = this.deps.sessions.create({
+      ...input,
+      serverName: location.server.name,
+      cwd: location.cwd,
+      harnessSessionId: randomUUID(),
+      configDir: this.deps.configDir,
+    });
+    this.deps.changed(session.id);
+    return this.view(session);
+  }
+
+  /** The user's answer to "do you trust this folder?". `path` is the folder that was shown. */
+  async trust(projectId: number, serverName: string, path: string): Promise<void> {
+    const location = await this.deps.locations.resolve(projectId, serverName, null);
+    if (!(await this.deps.locations.isSameFolder(location.server, path, location.root))) {
+      throw new SessionError(409, 'folder_moved', 'The project folder is not the one that was shown', { path: location.root });
+    }
+    this.deps.sessions.trust(projectId, location.server.name, location.root);
+  }
+
+  /** Accepts a message once per ID: what was accepted before goes first, then it is written down and sent. */
+  send(sessionId: number, message: { id: string; text: string }): Promise<SendResult> {
+    return this.deps.delivery.exclusive(sessionId, async () => {
+      this.requireOpen(sessionId);
+      const known = this.duplicateOf(sessionId, message);
+      if (known) return { turn: known, duplicate: true, resourceCheckSkipped: null };
+      this.deps.runners.assertNotBlocked();
+      await this.deps.delivery.catchUp(this.require(sessionId));
+      const session = this.require(sessionId);
+      assertNoProblem(session);
+      if (this.deps.turns.unresolved(sessionId)) {
+        throw new SessionError(409, 'needs_resolution', 'A message was cut off: choose whether to continue it first');
+      }
+      const skipped = await this.assertSendable(session);
+      if (this.deps.turns.undelivered(sessionId).length > 0) {
+        throw new SessionError(409, 'earlier_pending', 'An earlier message has not been delivered yet');
+      }
+      this.record(session, message.id, message.text);
+      await this.deps.delivery.deliver(session, message.id);
+      return { turn: this.deps.turns.turnOfCommand(message.id)!, duplicate: false, resourceCheckSkipped: skipped };
+    });
+  }
+
+  /** Stops the turn the agent is in (a message's or its own); the conversation and its process stay. */
+  interrupt(sessionId: number): Promise<{ interrupted: boolean }> {
+    return this.deps.delivery.exclusive(sessionId, async () => {
+      await this.deps.delivery.catchUp(this.requireOpen(sessionId));
+      const session = this.require(sessionId);
+      const runner = await this.deps.runners.attach(session);
+      if (!runner) return { interrupted: await this.endOrphan(session) };
+      const unfinished = this.deps.turns.unfinished(sessionId);
+      // What claude is at: a message held back (never given to it) is not it.
+      const given = unfinished.find((turn) => this.deps.turns.command(turn.commandId)!.state === 'received');
+      const target = (unfinished.find((turn) => turn.state === 'running') ?? given)?.commandId ?? runner.work.selfTurn ?? unfinished[0]?.commandId ?? null;
+      if (target === null) return { interrupted: false };
+      const id = randomUUID();
+      this.deps.turns.record({ id, sessionId, generation: session.generation, kind: 'interrupt', body: null, targetCommandId: target, runnerInstance: runner.instance });
+      await this.deps.delivery.interrupt(session, this.deps.turns.command(id)!);
+      return { interrupted: this.deps.turns.command(id)!.state === 'received' };
+    });
+  }
+
+  /** The user has checked the processes a start was refused for: the launches the refusal named are closed. */
+  confirmStopped(sessionId: number, launches: LaunchId[]): Promise<{ confirmed: true }> {
+    return this.deps.delivery.exclusive(sessionId, async () => {
+      this.requireOpen(sessionId);
+      if (!await this.deps.host.confirmStopped(sessionId, launches)) {
+        throw new SessionError(409, 'nothing_to_confirm', 'These launches are not what stops a start now: nothing was confirmed');
+      }
+      await this.deps.delivery.catchUp(this.require(sessionId));
+      this.deps.changed(sessionId);
+      return { confirmed: true as const };
+    });
+  }
+
+  /** Stops one background task of the agent. */
+  stopBackground(sessionId: number, taskId: string): Promise<{ stopped: boolean }> {
+    return this.deps.delivery.exclusive(sessionId, async () => {
+      const runner = await this.deps.runners.attach(this.requireOpen(sessionId));
+      if (!runner) {
+        await this.deps.runners.assertNoOtherProcess(sessionId);
+        return { stopped: false };
+      }
+      if (!runner.work.background.some((task) => task.id === taskId)) return { stopped: false };
+      const receipt = await runner.link.command({ id: randomUUID(), kind: 'stop_task', taskId });
+      return { stopped: receipt.outcome === 'delivered' };
+    });
+  }
+
+  /** Settings take effect at the next start of `claude`: an idle one is ended now, a working one before the next message. */
+  update(sessionId: number, change: Partial<SessionSettings>): Promise<SessionView> {
+    return this.deps.delivery.exclusive(sessionId, async () => {
+      const session = this.requireOpen(sessionId);
+      const settings: SessionSettings = {
+        title: change.title === undefined ? session.title : change.title,
+        model: change.model === undefined ? session.model : change.model,
+        effort: change.effort === undefined ? session.effort : change.effort,
+        permissionMode: change.permissionMode ?? session.permissionMode,
+      };
+      this.deps.sessions.update(sessionId, settings);
+      const updated = this.require(sessionId);
+      const runner = this.deps.runners.get(sessionId);
+      const stale = runner !== null && runner.launchSignature !== launchSignature(updated);
+      if (stale && !this.isBusy(sessionId)) await this.deps.runners.retire(sessionId);
+      this.deps.changed(sessionId);
+      return this.view(updated);
+    });
+  }
+
+  archive(sessionId: number): Promise<void> {
+    return this.deps.delivery.exclusive(sessionId, async () => {
+      const session = this.requireOpen(sessionId);
+      await this.deps.delivery.catchUp(session);
+      const work = this.deps.runners.work(sessionId);
+      if (this.deps.turns.unfinished(sessionId).length > 0 || work.selfTurn !== null) throw new SessionError(409, 'busy', 'Stop the conversation before archiving it');
+      if (work.background.length > 0) throw new SessionError(409, 'background_running', 'Stop the background work before archiving');
+      await this.deps.runners.retire(sessionId);
+      await this.deps.runners.assertNoOtherProcess(sessionId);
+      await this.deps.host.remove(sessionId);
+      this.deps.sessions.archive(sessionId);
+      this.deps.tools.archived(sessionId);
+      this.deps.changed(sessionId);
+    });
+  }
+
+  /** The user's choice for a broken turn: go on with it (a new message that says so), or leave it. */
+  resolve(sessionId: number, turnId: number, choice: { action: 'continue'; id: string } | { action: 'end' }): Promise<{ turn: SessionTurn | null }> {
+    return this.deps.delivery.exclusive(sessionId, async () => {
+      const session = this.requireOpen(sessionId);
+      const turn = this.deps.turns.turn(sessionId, turnId);
+      if (!turn) throw new SessionError(404, 'turn_not_found', 'No such turn');
+      if (turn.state !== 'broken' || turn.resolution !== null) throw new SessionError(409, 'not_broken', 'There is nothing to decide about this turn');
+      if (choice.action === 'end') {
+        this.deps.turns.resolve(turnId, 'ended');
+        this.deps.changed(sessionId);
+        return { turn: null };
+      }
+      const text = this.deps.turns.command(turn.commandId)!.body!;
+      if (this.deps.turns.command(choice.id)) throw new SessionError(409, 'id_reused', 'This message ID was used before');
+      await this.assertSendable(session);
+      this.deps.turns.transaction(() => {
+        this.deps.turns.resolve(turnId, 'continued');
+        this.record(session, choice.id, continuation(text));
+      });
+      await this.deps.delivery.deliver(session, choice.id);
+      return { turn: this.deps.turns.turnOfCommand(choice.id) };
+    });
+  }
+
+  /** The machine and folder of a conversation, checked as a start would check them. */
+  async location(id: number): Promise<{ server: ServerConfig; cwd: string }> {
+    return this.deps.runners.locate(this.requireOpen(id));
+  }
+
+  private record(session: Session, id: string, text: string): void {
+    const title = this.deps.turns.latest(session.id) === null ? titleFromMessage(text) : null;
+    if (title !== null) this.deps.sessions.nameIfUnnamed(session.id, title);
+    this.deps.turns.record({ id, sessionId: session.id, generation: session.generation, kind: 'user', body: text });
+    this.deps.sessions.touch(session.id);
+    this.deps.changed(session.id);
+  }
+
+  private duplicateOf(sessionId: number, message: { id: string; text: string }): SessionTurn | null {
+    const command = this.deps.turns.command(message.id);
+    if (!command) return null;
+    if (command.sessionId !== sessionId || command.bodyHash !== hashBody(message.text)) {
+      throw new SessionError(409, 'id_reused', 'This message ID was used for another message');
+    }
+    return this.deps.turns.turnOfCommand(message.id);
+  }
+
+  /** Refuses before anything is written down, so that the sender still has the message. */
+  private async assertSendable(session: Session): Promise<ResourceUnavailable | null> {
+    const runner = await this.deps.runners.attach(session);
+    if (runner && this.deps.runners.isCurrent(runner, session)) return null;
+    if (runner && this.isBusy(session.id)) {
+      throw new SessionError(409, 'settings_pending', 'The settings changed: send after the agent has finished (stop background work that does not end)');
+    }
+    if (runner) await this.deps.runners.endForRestart(session.id);
+    else await this.deps.runners.assertNoOtherProcess(session.id);
+    return (await this.deps.runners.assertMayStart(session)).skipped;
+  }
+
+  private isBusy(sessionId: number): boolean {
+    const { selfTurn, background } = this.deps.runners.work(sessionId);
+    return selfTurn !== null || background.length > 0 || this.deps.turns.unfinished(sessionId).length > 0;
+  }
+
+  /** A claude whose runner is gone cannot be told to stop: it is ended. */
+  private async endOrphan(session: Session): Promise<boolean> {
+    if (!(await this.deps.host.isRunning(session.id))) return false;
+    if (!(await this.deps.host.endOrphans(session.id))) await this.deps.runners.assertNoOtherProcess(session.id);
+    await this.deps.runners.waitUntilGone(session.id);
+    await this.deps.delivery.catchUp(session);
+    return true;
+  }
+
+  private assertTrusted(projectId: number, serverName: string, root: string): void {
+    if (this.deps.sessions.isTrusted(projectId, serverName, root)) return;
+    throw new SessionError(409, 'trust_required', 'The project folder has not been trusted yet', { path: root });
+  }
+
+  private require(id: number): Session {
+    const session = this.deps.sessions.find(id);
+    if (!session) throw new SessionError(404, 'session_not_found', 'No such conversation');
+    return session;
+  }
+
+  private requireOpen(id: number): Session {
+    const session = this.require(id);
+    if (session.archivedAt) throw new SessionError(409, 'archived', 'The conversation is archived');
+    return session;
+  }
+
+  private view(session: Session): SessionView {
+    const { selfTurn, background } = this.deps.runners.work(session.id);
+    const activity: SessionActivity = this.deps.turns.unresolved(session.id) ? 'needs_resolution'
+      : this.deps.requests.isWaitingForUser(session.id) ? 'waiting'
+      : selfTurn !== null || this.deps.turns.unfinished(session.id).length > 0 ? 'running'
+        : background.length > 0 ? 'background' : 'idle';
+    const runner = this.deps.runners.get(session.id);
+    const applied = runner ? appliedSettings(runner.launchSignature) : null;
+    return { ...session, activity, background, applied, lastTurn: this.deps.turns.latest(session.id)?.state ?? null };
+  }
+}

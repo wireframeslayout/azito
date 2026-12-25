@@ -84,6 +84,12 @@ export class FileSearchService {
 
   constructor(private readonly transportFactory: TransportFactory) {}
 
+  /** Only the file names that match, without reading any file. */
+  async searchNames(server: ServerConfig, query: string, root: string): Promise<string[]> {
+    const found = await this.searchByName(server, { query, root, caseSensitive: false, wholeWord: false, regex: false });
+    return found.paths.slice(0, MAX_RESULTS);
+  }
+
   async search(server: ServerConfig, opts: SearchOptions): Promise<SearchResult> {
     const start = Date.now();
     const engine = await this.pickEngine(server);

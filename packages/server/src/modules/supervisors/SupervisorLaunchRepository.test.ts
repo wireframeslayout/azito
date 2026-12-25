@@ -40,7 +40,7 @@ describe('SqliteSupervisorLaunchRepository', () => {
     repo = new SqliteSupervisorLaunchRepository(db as any);
   });
 
-  const expectation = { serverName: 'srv-a', target: 'session:0', taskId: 5, unitId: 9 };
+  const expectation = { serverName: 'srv-a', target: 'session:0', taskId: 5, unitId: 9, runId: null };
 
   it('creates a pending launch with a fresh launchId and bootstrap token', () => {
     const issued = repo.create(expectation);

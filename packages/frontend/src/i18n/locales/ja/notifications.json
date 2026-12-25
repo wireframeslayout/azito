@@ -20,7 +20,9 @@
     "taskFailed": "タスク失敗: {{title}}",
     "taskLaunchFailed": "worker が起動しません: {{title}}",
     "agentFinished": "エージェント終了: {{label}}",
-    "agentApiError": "{{label}} が API エラーで停止しました"
+    "agentApiError": "{{label}} が API エラーで停止しました",
+    "chatQuestion": "チャットの質問: {{title}}",
+    "chatPermission": "チャットの許可待ち: {{title}}"
   },
   "toast": {
     "dismissAriaLabel": "通知を閉じる"

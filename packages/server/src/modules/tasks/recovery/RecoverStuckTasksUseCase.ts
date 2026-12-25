@@ -315,7 +315,7 @@ export class RecoverStuckTasksUseCase {
   private resume(unit: Unit, task: StuckTask): void {
     this.turnRepo.supersedeRunningOfRun(task.run);
 
-    this.executeTaskUseCase.resumeStateMachine(unit.id, task.id)
+    this.executeTaskUseCase.resumeStateMachine(unit.id, task.run)
       .catch((err: Error) => this.logger.warn(`Recovery resume failed for task ${task.id}: ${err.message}`));
   }
 

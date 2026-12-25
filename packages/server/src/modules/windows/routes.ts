@@ -521,7 +521,7 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
             childEnv,
             target: win.tmuxTarget,
             harnessPrefix: opts.harnessPrefix,
-            ...supervisorRegistry.issueLaunch({ serverName: srv.name, target: win.tmuxTarget, taskId: null, unitId: null, windowId: win.id }),
+            ...supervisorRegistry.issueLaunch({ serverName: srv.name, target: win.tmuxTarget, taskId: null, unitId: null, windowId: win.id, runId: null }),
           })
         : childEnv ? shellDialectFor(opts.transportFactory.hostProfileFor(srv)).withEnv(childEnv, effectiveCommand) : effectiveCommand;
 

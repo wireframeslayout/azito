@@ -26,11 +26,14 @@ import { healthRouteContract } from './routes/health';
 import { mediaRouteContract } from './routes/media';
 import { notificationRouteContract } from './routes/notifications';
 import { phasePromptRouteContract } from './routes/phasePrompts';
+import { agentSessionRouteContract } from './routes/agentSessions';
+import { sessionBrowseRouteContract } from './routes/sessionBrowse';
 import { browserRouteContract } from './routes/browser';
 import { serverOpsRouteContract } from './routes/serverOps';
 import { serverRouteContract } from './routes/servers';
 import { sessionRouteContract } from './routes/sessions';
 import { wikiRouteContract } from './routes/wiki';
+import { mcpRouteContract } from './routes/mcp';
 export { WIKI_CONFLICTS, WIKI_PAGE_KINDS, WIKI_PROPOSAL_STATUSES } from './routes/wiki';
 import { windowAttachmentRouteContract } from './routes/windowAttachments';
 import { windowRouteContract } from './routes/windows';
@@ -81,11 +84,15 @@ export const contract = {
   ...mediaRouteContract,
   ...notificationRouteContract,
   ...phasePromptRouteContract,
+  ...agentSessionRouteContract,
+  ...sessionBrowseRouteContract,
   ...browserRouteContract,
   ...serverOpsRouteContract,
   ...serverRouteContract,
+  ...agentSessionRouteContract,
   ...sessionRouteContract,
   ...wikiRouteContract,
+  ...mcpRouteContract,
   ...windowAttachmentRouteContract,
   ...windowRouteContract,
 } satisfies Record<string, RouteDefinition>;

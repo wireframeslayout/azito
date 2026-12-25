@@ -65,6 +65,7 @@ describe('POST /api/windows/:id/attachments', () => {
       { findById: (id: number) => windows[id] } as unknown as IWindowRepository,
       { findByName: (name: string) => servers[name] ?? null } as never,
       transportFactory,
+      { find: (id: number) => (id === 3 ? { serverName: 'local', archivedAt: null } : id === 4 ? { serverName: 'local', archivedAt: 'x' } : null) },
     );
     app = Fastify();
     const defaultHandler = app.errorHandler;
@@ -95,6 +96,18 @@ describe('POST /api/windows/:id/attachments', () => {
     expect(path.dirname(body.path)).toBe(attachmentsOf(hubHome, 7));
     expect(path.basename(body.path)).toMatch(/^\d+_[0-9a-f]{8}_memo\.txt$/);
     expect(readFileSync(body.path)).toEqual(content);
+  });
+
+  it('stores a file for a headless conversation in its own folder, and refuses one that is gone or archived', async () => {
+    const uploadFor = (id: number) => app.inject({
+      method: 'POST', url: `/api/sessions/${id}/attachments`,
+      headers: { 'content-type': `multipart/form-data; boundary=${BOUNDARY}` },
+      payload: multipartBody('memo.txt', Buffer.from('x')),
+    });
+    const res = await uploadFor(3);
+    expect(res.statusCode).toBe(200);
+    expect(path.dirname((res.json() as { path: string }).path)).toBe(path.join(hubHome, '.azito', 'attachments', 'g2-s3'));
+    for (const id of [4, 99]) expect((await uploadFor(id)).statusCode).toBe(404);
   });
 
   it('writes under the home folder the agent reports for an agent server, through that host\'s file operations', async () => {

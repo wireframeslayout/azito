@@ -33,6 +33,7 @@ export { MobileKeyboardOverlay } from './MobileKeyboardOverlay';
 export { AgentIcon, ClaudeIcon, CodexIcon, TerminalIcon, AGENT_ICON_MAP } from './AgentIcons';
 export { Badge } from './Badge';
 export type { BadgeTone } from './Badge';
+export { VisibleText } from './VisibleText';
 export { TagChipInput } from './TagChipInput';
 export { GlassPopover } from './GlassPopover';
 export type { GlassPopoverItem, GlassPopoverProps } from './GlassPopover';

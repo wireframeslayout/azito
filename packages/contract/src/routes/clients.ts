@@ -33,7 +33,7 @@ export const clientRouteContract = {
     response: z.union([
       // `readableRoutes`: only for a `read` device, the route patterns it may GET.
       z.object({ kind: z.literal('client'), client: clientSchema, readableRoutes: z.array(z.string()).optional() }),
-      z.object({ kind: z.enum(['operator', 'task', 'trigger', 'runtime', 'agent']) }),
+      z.object({ kind: z.enum(['operator', 'task', 'trigger', 'runtime', 'agent', 'session']) }),
     ]),
     validateInput: true,
   },

@@ -20,7 +20,9 @@
     "taskFailed": "Task failed: {{title}}",
     "taskLaunchFailed": "Worker did not start: {{title}}",
     "agentFinished": "Agent finished: {{label}}",
-    "agentApiError": "{{label}} stopped due to API error"
+    "agentApiError": "{{label}} stopped due to API error",
+    "chatQuestion": "Question in chat: {{title}}",
+    "chatPermission": "Permission needed in chat: {{title}}"
   },
   "toast": {
     "dismissAriaLabel": "Dismiss notification"

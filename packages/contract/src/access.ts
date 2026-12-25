@@ -25,6 +25,8 @@ export type RouteAccess =
    * `client`: a `read` client too, for a route that is not a plain read (the server declares it).
    */
   | { who: 'operator'; read?: true; task?: TaskAccess; always?: true | 'in-handler'; client?: { operation: string } }
+  /** The key of a running conversation (MCP). The hub's operator passes the hook too: the route refuses it itself. */
+  | { who: 'session-key' }
   /** The UI token itself: no registered client, whatever its scope. */
   | { who: 'ui-token' }
   /** No API token: the route checks something of its own, or protects nothing. */
@@ -38,6 +40,7 @@ const readable = { who: 'operator', read: true } as const;
 /** Refused to a task key with AZITO_SCOPED_AUTH off too. */
 const operatorAlways = { who: 'operator', always: true } as const;
 const uiToken = { who: 'ui-token' } as const;
+const sessionKey = { who: 'session-key' } as const;
 const open = { who: 'own-check', check: 'none' } as const;
 const webhookToken = { who: 'own-check', check: 'webhook-token' } as const;
 const turnNonce = { who: 'own-check', check: 'turn-nonce' } as const;
@@ -58,6 +61,22 @@ export const routeAccess = {
   'POST /api/ws-ticket': { who: 'operator', always: 'in-handler', client: { operation: 'ws.ticket' } },
   // agent-activity
   'GET /api/agent-activity': readable,
+  // agent-sessions (headless conversations)
+  'GET /api/sessions': operatorAlways,
+  'POST /api/sessions': operatorAlways,
+  'POST /api/sessions/trust': operatorAlways,
+  'GET /api/sessions/:id': operatorAlways,
+  'PATCH /api/sessions/:id': operatorAlways,
+  'POST /api/sessions/:id/turns': operatorAlways,
+  'POST /api/sessions/:id/interrupt': operatorAlways,
+  'POST /api/sessions/:id/confirm-stopped': operatorAlways,
+  'POST /api/sessions/:id/requests/:requestId/answer': operatorAlways,
+  'POST /api/sessions/:id/background/stop': operatorAlways,
+  'POST /api/sessions/:id/archive': operatorAlways,
+  'POST /api/sessions/:id/turns/:turnId/resolve': operatorAlways,
+  // mcp (the tools of a conversation's agent)
+  'GET /api/mcp': sessionKey,
+  'POST /api/mcp': sessionKey,
   // agent-signals
   'POST /api/agent-signals': turnNonce,
   // agent-watches
@@ -237,6 +256,10 @@ export const routeAccess = {
   // settings
   'GET /api/settings/resource-guard': operator,
   'PUT /api/settings/resource-guard': operator,
+  // what the screen of a headless conversation looks up and attaches
+  'GET /api/sessions/start-folders': operatorAlways,
+  'GET /api/sessions/:id/files': operatorAlways,
+  'POST /api/sessions/:id/attachments': operatorAlways,
   // sidekicks
   'GET /api/sidekicks': { who: 'operator', task: { operation: 'sidekicks.list' } },
   'POST /api/sidekicks': operator,
@@ -354,6 +377,7 @@ export const routeAccess = {
   'POST /api/wiki/proposals/:id/apply': operatorAlways,
   'POST /api/wiki/proposals/:id/reject': operatorAlways,
   'GET /api/wiki/history': operatorAlways,
+  'GET /api/wiki/operations/:id/diff': operatorAlways,
   'POST /api/wiki/operations/:id/revert': operatorAlways,
   'GET /api/wiki/settings': operatorAlways,
   'PUT /api/wiki/settings': operatorAlways,

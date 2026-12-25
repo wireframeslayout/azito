@@ -59,6 +59,7 @@ export default async function wikiRoutes(fastify: FastifyInstance, options: Wiki
 
   registerRoute(fastify, 'GET /api/wiki/history', async (request) =>
     queries.history(OPERATOR, parseWikiInput(historyQuerySchema, request.query)), { preHandler });
+  registerRoute(fastify, 'GET /api/wiki/operations/:id/diff', async (request) => queries.revertPreview(OPERATOR, idOf(request)), { preHandler });
   registerRoute(fastify, 'POST /api/wiki/operations/:id/revert', async (request) => pages.revert(OPERATOR, idOf(request)), { preHandler });
 
   registerRoute(fastify, 'GET /api/wiki/settings', async () => queries.getSettings(), { preHandler });

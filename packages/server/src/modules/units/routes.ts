@@ -408,7 +408,7 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
       // logRepo.append()), and therefore reaches other connected clients as
       // a `task:status` WS event / push notification instead of leaving
       // them stuck showing `phase_review` forever.
-      const run = taskRepo.currentRun(taskId);
+      const run = taskRepo.continueRun(taskId);
       const failResumedOperation = (op: string, err: unknown): void => {
         failAsyncTaskOperation({ taskRepo, logRepo, events: executeTaskUseCase.events, log: request.log }, run, id, op, err, `approve-plan ${op} failed`);
       };
@@ -418,7 +418,7 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
         if (feedback) {
           // Send feedback and restart planning via followUp
           try {
-            executeTaskUseCase.enforceExecutionGate(task, id, 'resume_await_plan_review');
+            executeTaskUseCase.enforceExecutionGate(task, id, { operation: 'resume_await_plan_review', run });
           } catch (err) {
             if (replyToExecutionGateError(err, reply)) return reply;
             throw err;
@@ -442,7 +442,7 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
       // here must not auto-resume either — see the comment above this
       // handler and the transition table on Task.pendingOperation.
       try {
-        executeTaskUseCase.enforceExecutionGate(task, id, 'resume_await_plan_review');
+        executeTaskUseCase.enforceExecutionGate(task, id, { operation: 'resume_await_plan_review', run });
       } catch (err) {
         if (replyToExecutionGateError(err, reply)) return reply;
         throw err;
@@ -454,7 +454,7 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
       }
       taskRepo.updateStatus(run, 'running');
       taskRepo.updateCurrentPhase(run, 'implementing');
-      executeTaskUseCase.resumeStateMachine(id, taskId).catch((err: unknown) => failResumedOperation('resume', err));
+      executeTaskUseCase.resumeStateMachine(id, run).catch((err: unknown) => failResumedOperation('resume', err));
       return { ok: true as const };
     },
   );

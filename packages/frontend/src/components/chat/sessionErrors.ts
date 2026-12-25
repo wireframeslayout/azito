@@ -1,0 +1,28 @@
+import type { TFunction } from 'i18next';
+
+/** The refusals of the sessions API that have their own wording (`code` in the error body). */
+const WORDED_CODES: ReadonlySet<string> = new Set([
+  'archived', 'background_running', 'busy', 'earlier_pending', 'folder_moved', 'folder_unavailable', 'id_reused', 'isolated_server',
+  'needs_resolution', 'no_project_folder', 'outside_project', 'runner_still_running', 'runner_unreachable', 'session_not_found',
+  'settings_pending', 'start_failed', 'too_many_conversations', 'trust_required', 'unconfirmed_processes', 'unsupported_server',
+]);
+
+export interface SessionRefusal {
+  error: string;
+  code?: string;
+  path?: string;
+  /** The starts to confirm (`unconfirmed_processes`). */
+  launches?: { generation: number; instance: number }[];
+}
+
+export function refusalOf(body: unknown): SessionRefusal | null {
+  const value = body as Partial<SessionRefusal> | null;
+  return value && typeof value.error === 'string' ? value as SessionRefusal : null;
+}
+
+/** What to tell the person: the worded reason, or else the hub's own sentence. */
+export function sessionErrorText(t: TFunction<'chat'>, refusal: SessionRefusal): string {
+  if (refusal.error === 'insufficient_resources') return t('errors.insufficient_resources');
+  if (refusal.code && WORDED_CODES.has(refusal.code)) return t(`errors.${refusal.code}`, { defaultValue: refusal.error });
+  return refusal.error;
+}

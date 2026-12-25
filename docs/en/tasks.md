@@ -99,6 +99,7 @@ Every execution of a task leaves a run of its own. Status, phase, worktree, plan
 
 - A new run starts when the task is executed again. A follow-up, an answer, a plan approval, a recovery, waking a window and restoring from the archive all go on with the current run.
 - A new run starts from the previous one's plan, summary, PR and so on (the questions and the phase are empty). A run replaced while it was still working ends as `failed` (`superseded`).
+- A run that only waited for an approval and never started, when the earlier run is gone on with instead, is kept closed as `withdrawn` if it holds an approval or any record (it is shown neither on the task nor in the list).
 - A status that arrives later from an earlier run is not applied.
 - Each run keeps a snapshot of what it was started with (instructions, settings, place). An approval is given to that snapshot; if the source changes while it waits, approval is asked again.
 - `GET /api/tasks/:id/runs` lists the runs that have started (a task key reads its own task only). There is no screen for it yet.

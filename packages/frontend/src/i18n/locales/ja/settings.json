@@ -1,5 +1,6 @@
 {
   "sections": {
+    "wiki": "Wiki",
     "appearance": "外観",
     "providers": "LLM プロバイダー",
     "storage": "ストレージ",

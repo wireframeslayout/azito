@@ -1,3 +1,5 @@
+import type { AddressInfo } from 'node:net';
+import os from 'node:os';
 import { isLaunchdHub } from '../modules/servers/launchdHub';
 // ─── Dependency wiring ───
 //
@@ -9,6 +11,8 @@ import { execFileSync } from 'child_process';
 import { hkdfSync } from 'node:crypto';
 import { getDistributionInfo } from '../shared/distributionInfo';
 import { createWikiModule, type WikiModule } from '../modules/wiki/createWikiModule';
+import { createMcpModule, type McpModule } from '../modules/mcp/createMcpModule';
+import { ownHubUrl } from '../modules/mcp/hubAddress';
 import { WikiFiles } from '../modules/wiki/WikiFiles';
 import { wikiGitRunner } from '../modules/wiki/WikiGit';
 import { resolveStorageOnboarding } from '../modules/files/storageOnboarding';
@@ -38,6 +42,12 @@ import { TmuxClient } from '../modules/tmux/TmuxClient';
 import { MuxDriverRegistry } from '../modules/tmux/MuxDriverRegistry';
 import { probeMisaoDaemon, registerMisaoDriver, resolveMisaoRuntimeForHub, type MisaoHandle, type MisaoRuntime } from '../modules/tmux/misao/misaoDriver';
 import { getBundleRoot, getReleaseInfo } from '../shared/releaseInfo';
+import { createSessions, RECONCILE_INTERVAL_MS, type Sessions } from '../modules/sessions/createSessions';
+import { SqliteSessionRepository } from '../modules/sessions/SqliteSessionRepository';
+import { runnerCommand } from '../modules/sessions/host/runnerEntry';
+import { DEFAULT_RUNNER_TIMING } from '../modules/sessions/host/LocalRunnerHost';
+import { systemdProbe } from '../modules/sessions/host/posixLaunch';
+import { MAX_RUNNERS } from '../modules/sessions/SessionRunners';
 import { readMisaoBundle } from '../modules/system/misao/MisaoBundle';
 import { HUB_SERVICE, runCommand } from '../modules/system/serviceManager';
 import { createMisaoServiceManager, createServiceManager } from '../modules/system/createServiceManager';
@@ -225,6 +235,8 @@ export interface Repositories {
   auditLogService: AuditLogService;
   browserGroupRepo: SqliteBrowserGroupRepository;
   clientRepo: SqliteClientRepository;
+  /** Which conversation files belong to headless chats (window resolution leaves them alone). */
+  headlessConversations: SqliteSessionRepository;
   pairingCodeRepo: SqlitePairingCodeRepository;
 }
 
@@ -297,6 +309,8 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   interactionMonitor: InteractionMonitor;
   paneHandleResolver: PaneHandleResolver;
   resourceGuard: ResourceGuard;
+  /** Headless conversations (their runners are separate processes that outlive the hub). */
+  sessions: Sessions;
   /** Shared with FetchDistributionService (its writer) — also read by projectsRoutes to render each project server's last-distribution record (Issue #87 配信状態の可視化). */
   distributionStateRepo: SqliteDistributionStateRepository;
   /** Also handed to projectsRoutes, which only checks its presence (the `service_not_wired` prerequisite stage). */
@@ -306,6 +320,7 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   harnessPrefix: string;
   /** The wiki's services; the routes and (later) MCP share them. */
   wiki: WikiModule;
+  mcp: McpModule;
   /** GIT_ASKPASS launcher and the empty hooks directory for the git commands that run on the hub's own machine. */
   hubGitSupport: HubGitSupport;
 }
@@ -456,6 +471,7 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
     auditLogService,
     browserGroupRepo,
     clientRepo,
+    headlessConversations: new SqliteSessionRepository(db),
     pairingCodeRepo,
   };
 }
@@ -544,7 +560,8 @@ function buildFetchDistributionService(infra: SharedInfra, hubGitSupport: HubGit
 }
 
 function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiToken: string, scopedAuthEnabled: boolean, fetchDistributionService: FetchDistributionService, distributionStateRepo: SqliteDistributionStateRepository, hubGitIdentity: GitIdentity | null, harnessPrefix: string): ApplicationServices {
-  const sessionStrategyFactory = new SessionStrategyFactory(infra.agentRegistry, infra.transportFactory, localAgentHomesFromEnv(process.env));
+  const isHeadless = (sessionId: string): boolean => repos.headlessConversations.isHeadlessConversation(sessionId);
+  const sessionStrategyFactory = new SessionStrategyFactory(infra.agentRegistry, infra.transportFactory, localAgentHomesFromEnv(process.env), isHeadless);
   const sessionCaptureService = new SessionCaptureService(repos.windowRepo, repos.taskRepo, repos.serverRepo, sessionStrategyFactory);
   // Constructed here (ahead of ExecuteTaskUseCase, built later in
   // buildWiring) and shared with it below — see ApplicationServices.taskEvents'
@@ -592,7 +609,7 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
   // (session resolution), windowsRoutes (GET /api/windows/activity-status, diagnostics)
   // and AgentActivityMonitor's Tier 4 probe — a single instance keeps the ps/tmux
   // lookups (and their cache) to one per process.
-  const windowSessionResolver = new WindowSessionResolver(repos.taskRepo, infra.muxDriverRegistry, repos.serverRepo, transcriptSourceProvider, sessionCaptureService, infra.transportFactory);
+  const windowSessionResolver = new WindowSessionResolver(repos.taskRepo, infra.muxDriverRegistry, repos.serverRepo, transcriptSourceProvider, sessionCaptureService, infra.transportFactory, isHeadless);
   const windowActivityStatusService = new WindowActivityStatusService(repos.windowRepo, repos.serverRepo, windowSessionResolver);
   const usageService = new UsageService(infra.agentRegistry);
   const agentSignalService = new AgentSignalService(repos.agentTurnRepo, infra.turnSignalHub, repos.logRepo, repos.auditLogService);
@@ -787,7 +804,7 @@ function buildAgentActivityMonitor(
 
 // ─── Composition root ───
 
-export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUrl: string, dataPaths: DataPaths, uiToken: string, webhookToken: string, hostEnv: HostEnv, secretFileGuard: SecretFileGuard, launchedByTaskScheduler: boolean): Promise<Wiring> {
+export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUrl: string, dataPaths: DataPaths, uiToken: string, webhookToken: string, hostEnv: HostEnv, secretFileGuard: SecretFileGuard, launchedByTaskScheduler: boolean, listeningAddress: () => AddressInfo | string | null): Promise<Wiring> {
   // Build agent bundle (no-op if already up to date)
   const agentBundler = new AgentBundler();
   try {
@@ -872,12 +889,6 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const appServices = buildApplicationServices(infra, repos, uiToken, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, hubGitIdentity, harnessPrefix);
   const resourceGuard = new ResourceGuard(infra.transportFactory, repos.resourceGuardSettingsRepo);
   const executeTaskUseCase = buildExecuteTaskUseCase(infra, repos, appServices, resourceGuard, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, dataPaths, hubGitSupport, hubGitIdentity, harnessPrefix);
-  const paneHandleResolver = new PaneHandleResolver(infra.muxDriverRegistry, repos.windowRepo, repos.serverRepo);
-  const interactionMonitor = new InteractionMonitor(repos.windowRepo, paneHandleResolver);
-  const agentActivityMonitor = buildAgentActivityMonitor(infra, repos, executeTaskUseCase, appServices.sessionCaptureService, appServices.windowActivityStatusService, paneHandleResolver, infra.muxDriverRegistry, interactionMonitor);
-  executeTaskUseCase.setActivitySource(agentActivityMonitor);
-  const systemUpdateModule = buildSystemUpdateModule(dataPaths, repos, infra.misao, hostEnv, secretFileGuard, launchedByTaskScheduler);
-
   const wiki = createWikiModule({
     db,
     files: new WikiFiles(dataPaths.wiki),
@@ -888,8 +899,50 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     log: { warn: (m) => console.warn(m) },
   });
 
+  const mcp = createMcpModule({
+    db,
+    wiki,
+    serverRepo: repos.serverRepo,
+    // Not `localUrl` (the hooks' 127.0.0.1): a hub bound to a Tailscale address is not listening there.
+    hubAddress: () => ownHubUrl(listeningAddress(), Object.values(os.networkInterfaces()).flatMap((list) => list ?? []).map((i) => i.address)),
+    holdsRunner: (sessionId) => sessions.holdsRunner(sessionId),
+    warn: (message) => console.warn(message),
+  });
+  const sessions = createSessions({
+    db,
+    dataDir: dataPaths.dir,
+    hostEnv,
+    env: process.env,
+    secretFileGuard,
+    runnerCommand: runnerCommand(getReleaseInfo() ? getBundleRoot() : null),
+    claudeCommand: ['claude'],
+    cgroup: hostEnv.platform === 'linux' ? systemdProbe(process.getuid!(), process.env) : null,
+    timing: DEFAULT_RUNNER_TIMING,
+    reconcileIntervalMs: RECONCILE_INTERVAL_MS,
+    maxRunners: MAX_RUNNERS,
+    blocked,
+    configDir: localAgentHomesFromEnv(process.env).claudeConfigDir,
+    serverRepo: repos.serverRepo,
+    projectServerRepo: repos.projectServerRepo,
+    transportFactory: infra.transportFactory,
+    worktreeServiceFactory: infra.worktreeServiceFactory,
+    resourceGuard,
+    transcriptSourceProvider: appServices.transcriptSourceProvider,
+    taskBelongsTo: (taskId, projectId) => repos.taskRepo.findById(taskId)?.projectId === projectId,
+    notify: (sessionId) => infra.notificationBus.emit({ type: 'agent-session:updated', payload: { sessionId } }),
+    tools: mcp.tools,
+    waiting: (event) => infra.notificationBus.emit({ type: 'agent-session:waiting', payload: event }),
+    warn: (message) => console.warn(message),
+  });
+  const paneHandleResolver = new PaneHandleResolver(infra.muxDriverRegistry, repos.windowRepo, repos.serverRepo);
+  const interactionMonitor = new InteractionMonitor(repos.windowRepo, paneHandleResolver);
+  const agentActivityMonitor = buildAgentActivityMonitor(infra, repos, executeTaskUseCase, appServices.sessionCaptureService, appServices.windowActivityStatusService, paneHandleResolver, infra.muxDriverRegistry, interactionMonitor);
+  executeTaskUseCase.setActivitySource(agentActivityMonitor);
+  const systemUpdateModule = buildSystemUpdateModule(dataPaths, repos, infra.misao, hostEnv, secretFileGuard, launchedByTaskScheduler);
+
   return {
     wiki,
+    mcp,
     uiToken,
     confirmationGate,
     cliWrapperState: () => {
@@ -914,6 +967,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     interactionMonitor,
     paneHandleResolver,
     resourceGuard,
+    sessions,
     scopedAuthEnabled,
     harnessPrefix,
     hubGitSupport,

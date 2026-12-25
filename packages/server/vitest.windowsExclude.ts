@@ -32,4 +32,28 @@ export const WINDOWS_EXCLUDED_UNIT_TESTS: readonly WindowsExcludeEntry[] = [
     file: 'src/modules/transcripts/agentTranscript.integration.test.ts',
     reason: '/bin/sleep を claude の代わりに symlink して実エージェントを起動する POSIX 前提（ファイル全体が 1 つの統合シナリオ）',
   },
+  {
+    file: 'src/modules/sessions/sessions.test.ts',
+    reason: 'ランナーを detached で起こす POSIX の経路の試験（Windows の起動はタスク スケジューラ。scripts/smoke-runner-win32.ts で実機を確かめる）',
+  },
+  {
+    file: 'src/modules/sessions/sessionFaults.test.ts',
+    reason: '同上。ハブ役とランナーを SIGKILL で終わらせる POSIX の試験',
+  },
+  {
+    file: 'src/modules/sessions/sessionLifecycle.test.ts',
+    reason: 'sessions.test.ts と同じ。ランナーを POSIX の経路で起こし、SIGKILL で終わらせる試験',
+  },
+  {
+    file: 'src/modules/sessions/requests.test.ts',
+    reason: 'sessions.test.ts と同じ。ランナーを POSIX の経路で起こし、SIGKILL で終わらせる試験',
+  },
+  {
+    file: 'src/modules/sessions/sessionSlowHost.test.ts',
+    reason: 'sessions.test.ts と同じ。ランナーを POSIX の経路で起こし、SIGKILL で終わらせる試験',
+  },
+  {
+    file: 'src/cli/hubBundleOutput.test.ts',
+    reason: '秘密のファイルを POSIX の権限で作る。Windows の束ねた版は「Hub bundle (Windows)」で確かめる',
+  },
 ];

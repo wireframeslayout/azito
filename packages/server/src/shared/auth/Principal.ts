@@ -22,7 +22,7 @@
  * class here is additive — existing route declarations that don't list it
  * keep defaulting to operator-only.
  */
-export type PrincipalClass = 'operator' | 'task' | 'trigger' | 'runtime' | 'agent' | 'client';
+export type PrincipalClass = 'operator' | 'task' | 'trigger' | 'runtime' | 'agent' | 'client' | 'session';
 
 /** What a registered client (device) may do: everything an operator may except managing credentials, or read a fixed set of routes. */
 export const CLIENT_SCOPES = ['operator', 'read'] as const;
@@ -31,12 +31,14 @@ export type ClientScope = (typeof CLIENT_SCOPES)[number];
 /**
  * `id` is the class-specific subject identifier (task.id for class='task').
  * Omitted for classes without a meaningful single subject (operator today).
- * `scope` is carried by class='client' only (clients.id is its `id`).
+ * `scope` is carried by class='client' only (clients.id is its `id`). class='session' is the agent of a conversation
+ * (sessions.id is its `id`, `projectId` the only project whose wiki it may use).
  */
 export interface Principal {
   class: PrincipalClass;
   id?: number;
   scope?: ClientScope;
+  projectId?: number;
 }
 
 export const OPERATOR_PRINCIPAL: Principal = { class: 'operator' };

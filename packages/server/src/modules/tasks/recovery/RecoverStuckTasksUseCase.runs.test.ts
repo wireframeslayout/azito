@@ -88,7 +88,7 @@ describe('startup recovery of a task with an earlier run', () => {
     await useCase().run();
 
     expect(taskRepo.findById(taskId)).toMatchObject({ status: 'running', currentPhase: 'implementing' });
-    expect(resumeStateMachine).toHaveBeenCalledWith(1, taskId);
+    expect(resumeStateMachine).toHaveBeenCalledWith(1, second);
   });
 
   it("does not restore the earlier run's questions", async () => {

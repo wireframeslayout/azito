@@ -3,7 +3,7 @@ import { findSessionWindow } from '../windowMatch';
 import { RUNNING_STATUSES } from '../taskStatus';
 import type { ProjectListItem, Session, Task, Window } from '../../pages/workspace/types';
 
-export type SearchKind = 'window' | 'task' | 'project';
+export type SearchKind = 'window' | 'task' | 'project' | 'chat';
 export interface SearchItem {
   kind: SearchKind;
   id: number;
@@ -19,11 +19,19 @@ export interface SearchItem {
   active: boolean;
 }
 
+/** A headless conversation, as far as search needs it. */
+export interface SearchChat {
+  id: number;
+  projectId: number;
+  title: string | null;
+  activity: string;
+}
+
 export function normalizeSearch(value: string): string {
   return value.normalize('NFKC').toLocaleLowerCase().trim();
 }
 
-export function buildSearchIndex(projects: ProjectListItem[], tasks: Task[], taskOpenedAt: Record<number, number>, activeWindowIds: ReadonlySet<number>, sessions: Record<string, Session[]>): SearchItem[] {
+export function buildSearchIndex(projects: ProjectListItem[], tasks: Task[], taskOpenedAt: Record<number, number>, activeWindowIds: ReadonlySet<number>, sessions: Record<string, Session[]>, chats: readonly SearchChat[] = []): SearchItem[] {
   const items: SearchItem[] = [];
   const projectById = new Map(projects.map(project => [project.id, project]));
   const seenWindows = new Set<number>();
@@ -52,6 +60,13 @@ export function buildSearchIndex(projects: ProjectListItem[], tasks: Task[], tas
     items.push({ kind: 'project', id: project.id, title: project.name, projectId: project.id, projectName: project.name,
       fields: [project.name].map(normalizeSearch), identifiers: [], recent: 0, active: false });
     for (const window of project.windows ?? []) addWindow(window, project);
+  }
+  for (const chat of chats) {
+    const project = projectById.get(chat.projectId);
+    if (!project) continue;
+    const title = chat.title ?? `#${chat.id}`;
+    items.push({ kind: 'chat', id: chat.id, title, projectId: project.id, projectName: project.name,
+      fields: [title, project.name].map(normalizeSearch), identifiers: [], recent: 0, active: chat.activity !== 'idle' });
   }
   return items;
 }

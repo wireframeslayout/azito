@@ -79,6 +79,8 @@ export interface TranscriptEntry {
    * 「バックグラウンドタスク: {{summary}}」の専用文言で描画する（styles 各ファイル参照）。
    */
   systemKind?: 'task_notification';
+  /** type === 'assistant' のときのみ: API のメッセージ ID。流れてきた文と記録の対応に使う。 */
+  messageId?: string;
 }
 
 export interface ReadSessionResult {

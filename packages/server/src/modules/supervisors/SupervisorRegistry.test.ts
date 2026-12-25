@@ -483,7 +483,7 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
 
   it('accepts a bootstrapToken matching an issued launch, marks bound, and returns a sessionToken', () => {
     const registry = new SupervisorRegistry(launchRepo, auditLogService, true);
-    const issued = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 })!;
+    const issued = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null })!;
     const socket = new MockSocket();
 
     registry.register(asSocket(socket), registerWith({ launchId: issued.launchId, bootstrapToken: issued.bootstrapToken }));
@@ -506,7 +506,7 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
   // replay arrives, so it's rejected regardless of DB state.
   it('rejects a bootstrapToken reused while the first connection for the same launch is still live', () => {
     const registry = new SupervisorRegistry(launchRepo, auditLogService, true);
-    const issued = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 })!;
+    const issued = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null })!;
 
     const first = new MockSocket();
     registry.register(asSocket(first), registerWith({ launchId: issued.launchId, bootstrapToken: issued.bootstrapToken }));
@@ -531,7 +531,7 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
   // must succeed and bind — not permanently strand the launch.
   it('a disconnect before the client receives the registered response does not strand the launch — retrying with the same bootstrap token binds', () => {
     const registry = new SupervisorRegistry(launchRepo, auditLogService, true);
-    const issued = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 })!;
+    const issued = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null })!;
 
     const first = new MockSocket();
     registry.register(asSocket(first), registerWith({ launchId: issued.launchId, bootstrapToken: issued.bootstrapToken }));
@@ -556,7 +556,7 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
   // description: "セッショントークンでの登録が一度成立した時点で bootstrap 失効".
   it('once a session-token register has completed, the original bootstrap token no longer verifies', () => {
     const registry = new SupervisorRegistry(launchRepo, auditLogService, true);
-    const issued = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 })!;
+    const issued = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null })!;
 
     const first = new MockSocket();
     registry.register(asSocket(first), registerWith({ launchId: issued.launchId, bootstrapToken: issued.bootstrapToken }));
@@ -585,7 +585,7 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
   describe('register_ack promotion (Issue #28 third-party review, Important)', () => {
     it('promotes pending -> active on a session-token-authenticated register_ack, on the same connection', () => {
       const registry = new SupervisorRegistry(launchRepo, auditLogService, true);
-      const issued = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 })!;
+      const issued = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null })!;
 
       const socket = new MockSocket();
       registry.register(asSocket(socket), registerWith({ launchId: issued.launchId, bootstrapToken: issued.bootstrapToken }));
@@ -600,7 +600,7 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
 
     it('rejects a bootstrap replay after ack-promotion even once the in-memory registry is rebuilt (hub restart)', () => {
       const registryA = new SupervisorRegistry(launchRepo, auditLogService, true);
-      const issued = registryA.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 })!;
+      const issued = registryA.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null })!;
 
       const socket = new MockSocket();
       registryA.register(asSocket(socket), registerWith({ launchId: issued.launchId, bootstrapToken: issued.bootstrapToken }));
@@ -621,7 +621,7 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
 
     it('leaves the launch pending (bootstrap retry still possible) when the connection drops before register_ack arrives', () => {
       const registry = new SupervisorRegistry(launchRepo, auditLogService, true);
-      const issued = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 })!;
+      const issued = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null })!;
 
       const first = new MockSocket();
       registry.register(asSocket(first), registerWith({ launchId: issued.launchId, bootstrapToken: issued.bootstrapToken }));
@@ -637,7 +637,7 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
 
     it('ignores a register_ack carrying the wrong sessionToken (does not promote)', () => {
       const registry = new SupervisorRegistry(launchRepo, auditLogService, true);
-      const issued = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 })!;
+      const issued = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null })!;
 
       const socket = new MockSocket();
       registry.register(asSocket(socket), registerWith({ launchId: issued.launchId, bootstrapToken: issued.bootstrapToken }));
@@ -653,7 +653,7 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
     // the fallback that eventually retires the bootstrap for such clients.
     it('still promotes via the legacy sessionToken-reconnect path when the supervisor never sends register_ack', () => {
       const registry = new SupervisorRegistry(launchRepo, auditLogService, true);
-      const issued = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 })!;
+      const issued = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null })!;
 
       const first = new MockSocket();
       registry.register(asSocket(first), registerWith({ launchId: issued.launchId, bootstrapToken: issued.bootstrapToken }));
@@ -672,7 +672,7 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
 
   it('rejects a register whose claimed identity does not match the issued launch', () => {
     const registry = new SupervisorRegistry(launchRepo, auditLogService, true);
-    const issued = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 })!;
+    const issued = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null })!;
     const socket = new MockSocket();
 
     registry.register(
@@ -686,7 +686,7 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
 
   it('accepts a reconnect via the returned sessionToken after the bootstrap round', () => {
     const registry = new SupervisorRegistry(launchRepo, auditLogService, true);
-    const issued = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 })!;
+    const issued = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null })!;
 
     const first = new MockSocket();
     registry.register(asSocket(first), registerWith({ launchId: issued.launchId, bootstrapToken: issued.bootstrapToken }));
@@ -702,7 +702,7 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
 
   it('rejects a reconnect with a wrong sessionToken', () => {
     const registry = new SupervisorRegistry(launchRepo, auditLogService, true);
-    const issued = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 })!;
+    const issued = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null })!;
     const first = new MockSocket();
     registry.register(asSocket(first), registerWith({ launchId: issued.launchId, bootstrapToken: issued.bootstrapToken }));
     first.close();
@@ -725,7 +725,7 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
 
   it('rejects a same-key registration from a DIFFERENT launchId while a bound connection is live (no eviction)', () => {
     const registry = new SupervisorRegistry(launchRepo, auditLogService, true);
-    const issuedA = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 })!;
+    const issuedA = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null })!;
 
     const first = new MockSocket();
     registry.register(asSocket(first), registerWith({ launchId: issuedA.launchId, bootstrapToken: issuedA.bootstrapToken }));
@@ -757,7 +757,7 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
   describe('SupervisorRegistry — re-launch supersedes the prior launch for the same key', () => {
     it('rejects a reconnect with the OLD session token once a new launch has been issued for the same key', () => {
       const registry = new SupervisorRegistry(launchRepo, auditLogService, true);
-      const issuedA = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 })!;
+      const issuedA = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null })!;
 
       const first = new MockSocket();
       registry.register(asSocket(first), registerWith({ launchId: issuedA.launchId, bootstrapToken: issuedA.bootstrapToken }));
@@ -771,7 +771,7 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
 
       // A fresh execute()/respawn() issues a NEW launch for the SAME key —
       // this must supersede issuedA (SqliteSupervisorLaunchRepository.create()).
-      registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 });
+      registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null });
 
       // The old supervisor process (unaware anything changed) reconnects
       // with its still-cryptographically-valid old session token.
@@ -785,9 +785,9 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
 
     it('rejects a bootstrap-token registration for a launch that has since been superseded', () => {
       const registry = new SupervisorRegistry(launchRepo, auditLogService, true);
-      const issuedA = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 })!;
+      const issuedA = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null })!;
       // Superseded before issuedA ever registers at all.
-      registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 });
+      registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null });
 
       const socket = new MockSocket();
       registry.register(asSocket(socket), registerWith({ launchId: issuedA.launchId, bootstrapToken: issuedA.bootstrapToken }));
@@ -807,7 +807,7 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
   // exactly the case a hub hasn't yet observed the old process's exit.
   it('an authenticated NEW launch replaces a still-connected OLD bound connection (no dead-key stranding)', () => {
     const registry = new SupervisorRegistry(launchRepo, auditLogService, true);
-    const issuedA = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 })!;
+    const issuedA = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null })!;
 
     const oldSocket = new MockSocket();
     registry.register(asSocket(oldSocket), registerWith({ launchId: issuedA.launchId, bootstrapToken: issuedA.bootstrapToken }));
@@ -816,7 +816,7 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
     // A fresh execute()/respawn() issues a NEW launch for the SAME key while
     // the old connection is still live in `connections` (hub hasn't seen it
     // disconnect yet) — this supersedes issuedA in the DB.
-    const issuedB = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 })!;
+    const issuedB = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null })!;
 
     const newSocket = new MockSocket();
     registry.register(asSocket(newSocket), registerWith({ launchId: issuedB.launchId, bootstrapToken: issuedB.bootstrapToken }));
@@ -844,12 +844,12 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
   // connection is still left completely untouched either way.
   it('an UNAUTHENTICATED replacement attempt (bad token) is still rejected, leaving the (now-downgraded) old connection untouched', () => {
     const registry = new SupervisorRegistry(launchRepo, auditLogService, true);
-    const issuedA = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 })!;
+    const issuedA = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null })!;
 
     const oldSocket = new MockSocket();
     registry.register(asSocket(oldSocket), registerWith({ launchId: issuedA.launchId, bootstrapToken: issuedA.bootstrapToken }));
 
-    const issuedB = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 })!;
+    const issuedB = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null })!;
     expect(registry.snapshot()[0].bound).toBe(false); // downgraded by the issueLaunch() call above
 
     const intruder = new MockSocket();
@@ -870,7 +870,7 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
   describe('SupervisorRegistry — downgrade on supersede (Issue #28 third-party review, Important)', () => {
     it('downgrades a still-connected bound connection to unbound the moment a new launch is issued for its key', () => {
       const registry = new SupervisorRegistry(launchRepo, auditLogService, true);
-      const issuedA = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 })!;
+      const issuedA = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null })!;
 
       const oldSocket = new MockSocket();
       registry.register(asSocket(oldSocket), registerWith({ launchId: issuedA.launchId, bootstrapToken: issuedA.bootstrapToken }));
@@ -881,7 +881,7 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
       // supervisor process then crashes before it ever registers. The old
       // connection must stop being authoritative right away, not linger
       // bound forever with no future event that would ever downgrade it.
-      registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 });
+      registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null });
 
       expect(oldSocket.closed).toBeNull(); // still connected/displayed — only its authority is revoked
       expect(registry.snapshot()).toHaveLength(1);
@@ -893,11 +893,11 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
 
     it('a downgraded connection emits bound:false on subsequent activity (stops driving Tier 0 / turn-idle-refresh)', () => {
       const registry = new SupervisorRegistry(launchRepo, auditLogService, true);
-      const issuedA = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 })!;
+      const issuedA = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null })!;
       const oldSocket = new MockSocket();
       registry.register(asSocket(oldSocket), registerWith({ launchId: issuedA.launchId, bootstrapToken: issuedA.bootstrapToken }));
 
-      registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 });
+      registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null });
 
       const onActivity = vi.fn();
       registry.on('activity', onActivity);
@@ -908,7 +908,7 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
 
     it('is a no-op when no connection is registered yet for the key (nothing to downgrade)', () => {
       const registry = new SupervisorRegistry(launchRepo, auditLogService, true);
-      expect(() => registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 })).not.toThrow();
+      expect(() => registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null })).not.toThrow();
       expect(registry.snapshot()).toHaveLength(0);
       expect(auditRecord).not.toHaveBeenCalledWith(expect.objectContaining({ event: 'supervisor_launch.superseded_downgrade' }));
     });
@@ -921,14 +921,14 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
     // doc comment).
     it('emits authority_revoked with the key when downgrading a still-connected bound connection', () => {
       const registry = new SupervisorRegistry(launchRepo, auditLogService, true);
-      const issuedA = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 })!;
+      const issuedA = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null })!;
       const socket = new MockSocket();
       registry.register(asSocket(socket), registerWith({ launchId: issuedA.launchId, bootstrapToken: issuedA.bootstrapToken }));
 
       const onAuthorityRevoked = vi.fn();
       registry.on('authority_revoked', onAuthorityRevoked);
 
-      registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 });
+      registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null });
 
       expect(onAuthorityRevoked).toHaveBeenCalledTimes(1);
       expect(onAuthorityRevoked).toHaveBeenCalledWith({ serverName: 'local', target: 'test:0.1' });
@@ -939,7 +939,7 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
       const onAuthorityRevoked = vi.fn();
       registry.on('authority_revoked', onAuthorityRevoked);
 
-      registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 });
+      registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null });
 
       expect(onAuthorityRevoked).not.toHaveBeenCalled();
     });
@@ -951,7 +951,7 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
       const onAuthorityRevoked = vi.fn();
       registry.on('authority_revoked', onAuthorityRevoked);
 
-      registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 });
+      registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null });
 
       expect(onAuthorityRevoked).not.toHaveBeenCalled();
     });
@@ -964,7 +964,7 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
       expect(registry.snapshot()[0].bound).toBe(false);
       auditRecord.mockClear();
 
-      registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 });
+      registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null });
 
       expect(auditRecord).not.toHaveBeenCalledWith(expect.objectContaining({ event: 'supervisor_launch.superseded_downgrade' }));
     });
@@ -972,7 +972,7 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
 
   it('a same-launchId reconnection still replaces the previous connection (normal reconnect)', () => {
     const registry = new SupervisorRegistry(launchRepo, auditLogService, true);
-    const issued = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 })!;
+    const issued = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null })!;
 
     const first = new MockSocket();
     registry.register(asSocket(first), registerWith({ launchId: issued.launchId, bootstrapToken: issued.bootstrapToken }));
@@ -1004,7 +1004,7 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
   describe('launch expiry (Issue #28 third-party review, second round)', () => {
     it('expires the launch when its supervisor connection reports child_exit', () => {
       const registry = new SupervisorRegistry(launchRepo, auditLogService, true);
-      const issued = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 })!;
+      const issued = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null })!;
       const socket = new MockSocket();
       registry.register(asSocket(socket), registerWith({ launchId: issued.launchId, bootstrapToken: issued.bootstrapToken }));
       expect(launchRepo.findByLaunchId(issued.launchId)!.status).toBe('pending');
@@ -1035,7 +1035,7 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
     // kill, where the supervisor's socket usually died with the pane).
     it('resolveLaunchForExpiry + expireResolvedLaunch expire the launch by (serverName, target), independent of any live connection', () => {
       const registry = new SupervisorRegistry(launchRepo, auditLogService, true);
-      const issued = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 })!;
+      const issued = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null })!;
       const socket = new MockSocket();
       registry.register(asSocket(socket), registerWith({ launchId: issued.launchId, bootstrapToken: issued.bootstrapToken }));
       // Simulate the connection having already died (the pane was killed) —
@@ -1057,7 +1057,7 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
 
     it('expireResolvedLaunch only expires the SPECIFIC launchId resolved earlier — a relaunch issued in the interim for the same key is unaffected', () => {
       const registry = new SupervisorRegistry(launchRepo, auditLogService, true);
-      const first = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 })!;
+      const first = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null })!;
 
       const launchId = registry.resolveLaunchForExpiry('local', 'test:0.1');
       expect(launchId).toBe(first.launchId);
@@ -1065,7 +1065,7 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
       // A concurrent relaunch for the SAME key supersedes `first` (its own
       // `create()` step marks it `replaced`) before the original caller's
       // expiry actually runs.
-      const second = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 })!;
+      const second = registry.issueLaunch({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null })!;
       expect(launchRepo.findByLaunchId(first.launchId)!.status).toBe('replaced');
 
       registry.expireResolvedLaunch(launchId);
@@ -1118,14 +1118,14 @@ describe('SqliteSupervisorLaunchRepository.verifyBootstrap — pending bootstrap
   });
 
   it('still verifies a fresh pending bootstrap', () => {
-    const issued = launchRepo.create({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 });
+    const issued = launchRepo.create({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null });
     const row = launchRepo.findByLaunchId(issued.launchId)!;
 
     expect(launchRepo.verifyBootstrap(row, issued.bootstrapToken)).toBe(true);
   });
 
   it('rejects a pending bootstrap once it has aged past the TTL, even though status is still pending', () => {
-    const issued = launchRepo.create({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7 });
+    const issued = launchRepo.create({ serverName: 'local', target: 'test:0.1', taskId: 42, unitId: 7, runId: null });
     const row = launchRepo.findByLaunchId(issued.launchId)!;
     expect(row.status).toBe('pending');
 

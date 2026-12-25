@@ -36,10 +36,10 @@ declare module 'fastify' {
 /**
  * Principal classes that are refused outside what they are allowed in BOTH auth modes. AZITO_SCOPED_AUTH only softens the
  * rejection of the classes that existed before it (task panes relying on the old open API); a class added since has no such
- * history, so a rejection of it is always enforced. A conversation key (`session`) joins this set and is allowed only on the
- * routes that list it in `classes`.
+ * history, so a rejection of it is always enforced. A conversation key (`session`) is allowed only on the routes that list it
+ * in `classes`.
  */
-const STRICT_CLASSES: ReadonlySet<PrincipalClass> = new Set<PrincipalClass>(['client']);
+const STRICT_CLASSES: ReadonlySet<PrincipalClass> = new Set<PrincipalClass>(['client', 'session']);
 
 export interface RouteAuthDecision {
   allowed: boolean;
