@@ -16,6 +16,7 @@ export interface McpModuleDeps {
   serverRepo: IServerRepository;
   hubAddress(): HubAddress;
   holdsRunner(sessionId: number): boolean;
+  isOpening(sessionId: number): boolean;
   warn(message: string): void;
 }
 
@@ -32,6 +33,7 @@ export function createMcpModule(deps: McpModuleDeps): McpModule {
     findSession: (id) => sessions.find(id) ?? null,
     serverExists: (name) => Boolean(deps.serverRepo.findByName(name)),
     holdsRunner: deps.holdsRunner,
+    isOpening: deps.isOpening,
     now: () => new Date(),
   });
   return {

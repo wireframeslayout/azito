@@ -15,7 +15,7 @@ export interface SessionKeyRecord {
 export type NewSessionKey = Omit<SessionKeyRecord, 'id' | 'revokedAt'> & { issuedAt: string };
 
 /** `server_removed` is written by the trigger of migration 095. */
-export type RevokeReason = 'replaced' | 'runner_ended' | 'archived' | 'handed_back' | 'window_gone';
+export type RevokeReason = 'replaced' | 'runner_ended' | 'archived' | 'handed_back';
 
 interface Row {
   id: number;

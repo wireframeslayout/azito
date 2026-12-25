@@ -88,6 +88,15 @@ describe('opening a conversation in a terminal', () => {
     expect(windowRepo.remove).not.toHaveBeenCalled();
   });
 
+  it('does not say that a window is gone when tmux does not answer', async () => {
+    const { terminal, driver, windowRepo } = build('linux');
+    Object.assign(windowRepo, { findById: () => ({ id: 3, serverName: 'local', tmuxTarget: 'g2-chat:w', muxRef: { kind: 'tmux', workspace: 'g2-chat', window: 'w' }, sleeping: false }) });
+    Object.assign(driver, { probePane: vi.fn(async () => ({ alive: false, verified: false })) });
+    await expect(terminal.exists(server, 3)).rejects.toThrow('cannot be told');
+    Object.assign(driver, { probePane: vi.fn(async () => ({ alive: false, verified: true })) });
+    await expect(terminal.exists(server, 3)).resolves.toBe(false);
+  });
+
   it('leaves no window when it cannot be started', async () => {
     const { terminal, driver, windowRepo } = build('linux');
     driver.sendKeysToHandle.mockRejectedValueOnce(new Error('gone'));

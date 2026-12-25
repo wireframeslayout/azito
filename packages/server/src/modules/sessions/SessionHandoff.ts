@@ -80,6 +80,8 @@ const reasonOf = (err: unknown): string => (err instanceof Error ? err.message :
  * the same rules as before any start (`IRunnerHost.whatRuns`): `claude` carries the conversation's ID.
  */
 export class SessionHandoff {
+  private readonly opening = new Set<number>();
+
   constructor(private readonly deps: SessionHandoffDeps) {}
 
   /** Opens the conversation in a CLI window; the one it already has is answered when it is still there. */
@@ -131,35 +133,37 @@ export class SessionHandoff {
     });
   }
 
-  /**
-   * After a start of the hub: ties a conversation to a window whose making it did not see to its end (written down by name
-   * first), and takes back the keys of one that is not there.
-   */
+  /** Whether this hub is making the conversation's CLI window at this moment. */
+  isOpening(sessionId: number): boolean {
+    return this.opening.has(sessionId);
+  }
+
+  /** After a start of the hub. Rejects when its CLI window cannot be looked for: the periodic look tries again. */
   async recover(sessionId: number): Promise<void> {
-    await this.deps.delivery.exclusive(sessionId, async () => {
-      const session = this.require(sessionId);
-      const bound = await this.bind(session, this.serverOf(session));
-      this.deps.sessions.setSwitching(sessionId, null);
-      if (bound.windowId === null) this.deps.tools.handedBack(sessionId);
+    await this.deps.delivery.exclusive(sessionId, () => this.look(sessionId));
+  }
+
+  /** The periodic look; nothing while something else is being done with the conversation. */
+  async watchWindow(sessionId: number): Promise<void> {
+    await this.deps.delivery.ifFree(sessionId, async () => {
+      await this.look(sessionId);
+      return true;
     });
-    await this.watchWindow(sessionId);
   }
 
   /**
-   * Looks whether the window of a conversation is still there: its keys go on only while it is. Rejects when that cannot be
-   * told (nothing is taken back then).
+   * Notes whether the window of a conversation the CLI has is there, looking it up by name when its making was not seen to
+   * the end. Rejects when that cannot be told, and what was noted before stays.
    */
-  async watchWindow(sessionId: number): Promise<void> {
-    await this.deps.delivery.ifFree(sessionId, async () => {
-      const session = this.require(sessionId);
-      if (session.owner !== 'cli') return true;
-      if (session.windowId !== null && await this.deps.terminal.exists(this.serverOf(session), session.windowId)) {
-        this.deps.tools.cliAlive(sessionId, session.generation);
-      } else {
-        this.deps.tools.handedBack(sessionId);
-      }
-      return true;
-    });
+  private async look(sessionId: number): Promise<void> {
+    let session = this.require(sessionId);
+    if (session.owner !== 'cli') return;
+    // Its expiry only: whether a key is good is asked of the noted state.
+    this.deps.tools.cliAlive(sessionId, session.generation);
+    const server = this.serverOf(session);
+    session = await this.bind(session, server);
+    const there = session.windowId !== null && await this.deps.terminal.exists(server, session.windowId);
+    this.deps.sessions.setWindowState(sessionId, there ? null : 'cli_window_gone');
   }
 
   private async bind(session: Session, server: ServerConfig): Promise<Session> {
@@ -190,7 +194,8 @@ export class SessionHandoff {
     const name = `${chatWindowName(sessionId)}-${this.require(sessionId).generation}`;
     // Written down before the window is made.
     this.deps.sessions.setOwner(sessionId, 'cli', name);
-    this.deps.sessions.setSwitching(sessionId, 'cli_opening');
+    this.deps.sessions.setWindowState(sessionId, 'cli_opening');
+    this.opening.add(sessionId);
     let windowId: number | null = null;
     try {
       await this.deps.terminal.open(this.require(sessionId), server, resume, name, (id) => {
@@ -198,8 +203,9 @@ export class SessionHandoff {
         this.deps.sessions.setWindow(sessionId, id);
       });
     } catch (err) {
-      this.deps.sessions.setSwitching(sessionId, null);
       if (err instanceof WindowLeftError) {
+        // Written down or not: an unwritten one is looked for by name.
+        if (windowId !== null) this.deps.sessions.setWindowState(sessionId, null);
         // The window is still the conversation's: going back to the chat clears it.
         this.deps.changed(sessionId);
         this.deps.warn(`[sessions] conversation ${sessionId}: its CLI could not be started and the window is still there: ${err.message}`);
@@ -211,8 +217,10 @@ export class SessionHandoff {
       this.deps.changed(sessionId);
       this.deps.warn(`[sessions] conversation ${sessionId}: it could not be opened in a CLI window: ${reasonOf(err)}`);
       throw new SessionError(502, 'terminal_failed', 'The CLI window could not be opened (see the hub log)');
+    } finally {
+      this.opening.delete(sessionId);
     }
-    this.deps.sessions.setSwitching(sessionId, null);
+    this.deps.sessions.setWindowState(sessionId, null);
     this.deps.changed(sessionId);
     return { windowId: windowId! };
   }

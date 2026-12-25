@@ -73,7 +73,7 @@ const toChat = async (end = false, conversation: 'terminal' | 'chat' | null = nu
 };
 const repo = () => new SqliteSessionRepository(hub.db);
 const gate = (mutex = new KeyedMutex()) => new ConversationGate({
-    sessions: repo(), mutex, claudeCommand: ['claude'], cliTools: terminal.cliTools, revokeCliKeys: (id) => new SqliteSessionKeyRepository(hub.db).revoke(id, 'window_gone', new Date().toISOString(), 0), isRunning: async () => terminal.live().length > 0, defaultConfigDir: path.join(fixture.root, '.claude'), conversationExists: async (s) => fs.existsSync(path.join(fixture.fakeStore, `${s.harnessSessionId}.jsonl`)),
+    sessions: repo(), mutex, claudeCommand: ['claude'], cliTools: terminal.cliTools, isRunning: async () => terminal.live().length > 0, defaultConfigDir: path.join(fixture.root, '.claude'), conversationExists: async (s) => fs.existsSync(path.join(fixture.fakeStore, `${s.harnessSessionId}.jsonl`)),
   });
 /** What the hooks record for a window: the conversation its CLI is in. */
 const hook = (windowId: number, conversation: string, configDir = path.join(fixture.root, '.claude')) => (
@@ -127,7 +127,7 @@ describe('handing a conversation to a terminal', () => {
     await run('one');
     // A runner is said to be held whatever happens: what refuses the key is the hand-over itself.
     const keys = new SessionKeyService({
-      keys: new SqliteSessionKeyRepository(hub.db), findSession: (id) => repo().find(id), serverExists: () => true, holdsRunner: () => true, now: () => new Date(),
+      keys: new SqliteSessionKeyRepository(hub.db), findSession: (id) => repo().find(id), serverExists: () => true, holdsRunner: () => true, isOpening: () => false, now: () => new Date(),
     });
     const key = sessionKeyFormat.parseHeader(`Bearer ${keys.issue(repo().find(session)!, view().runnerInstance)}`)!;
     expect(keys.authenticate(key.subjectId, key.secret)).not.toBeNull();
@@ -452,7 +452,7 @@ describe('the hub\'s tools in the CLI window', () => {
       tools: (db) => {
         keys = new SessionKeyService({
           keys: new SqliteSessionKeyRepository(db), findSession: (id) => new SqliteSessionRepository(db).find(id), serverExists: () => true,
-          holdsRunner: () => true, now: () => new Date(),
+          holdsRunner: () => true, isOpening: (id) => hub.sessions.isOpening(id), now: () => new Date(),
         });
         tools = createConversationTools(keys, () => ({ url: 'http://127.0.0.1:1', host: '127.0.0.1' }));
         return tools;
@@ -508,39 +508,64 @@ describe('the hub\'s tools in the CLI window', () => {
     expect(works(key)).toBe(false);
   });
 
-  it('stops when the window is put to sleep', async () => {
+  /** Long enough for the periodic look at the windows to have run. */
+  const looked = () => new Promise((resolve) => setTimeout(resolve, 200));
+
+  it('is good already while the window is being opened', async () => {
+    let during: boolean | null = null;
+    terminal.beforeTyping = () => { during = works(keyIn(configFile())); };
+    await open();
+    expect(during).toBe(true);
+  });
+
+  it('is refused while the window sleeps, and good again once the window is seen awake', async () => {
     const windowId = await open();
     const key = keyIn(configFile());
+    terminal.hidden = true;
     gate().windowStopped(windowId);
     expect(works(key)).toBe(false);
+    terminal.hidden = false;
+    await until(() => works(key), 'the key to be good again');
   });
 
-  it('stops when the window is found to be gone from the mux', async () => {
+  it('is refused while the window is gone from the mux, and not taken back', async () => {
     await open();
     const key = keyIn(configFile());
-    terminal.destroy();
-    await until(() => !works(key), 'the key to stop');
+    terminal.hidden = true;
+    await until(() => !works(key), 'the key to be refused');
+    terminal.hidden = false;
+    await until(() => works(key), 'the key to be good again');
   });
 
-  it('of a window the hub never saw made stops at the next start', async () => {
-    repo().setOwner(session, 'cli', 'g2-chat-none');
-    repo().setSwitching(session, 'cli_opening');
+  it('goes on while it cannot be told whether the window is there', async () => {
+    await open();
+    const key = keyIn(configFile());
+    terminal.unanswering = true;
+    await looked();
+    expect(works(key)).toBe(true);
+  });
+
+  it('of a window the hub never saw made waits until the window is found, however often it could not be looked for', async () => {
+    repo().setOwner(session, 'cli', 'g2-chat-lost');
+    repo().setWindowState(session, 'cli_opening');
+    terminal.unanswering = true;
     cliTools(repo().find(session)!);
     const key = keyIn(configFile());
-    // While it is being opened the CLI may connect before its window is written down.
-    expect(works(key)).toBe(true);
-    hub.close();
-    hub = await startHarness(fixture, {
-      terminal: (db) => terminal.build(db),
-      tools: (db) => {
-        keys = new SessionKeyService({
-          keys: new SqliteSessionKeyRepository(db), findSession: (id) => new SqliteSessionRepository(db).find(id), serverExists: () => true,
-          holdsRunner: () => true, now: () => new Date(),
-        });
-        return createConversationTools(keys, () => ({ url: 'http://127.0.0.1:1', host: '127.0.0.1' }));
-      },
-    });
+    terminal.openUnrecorded('g2-chat-lost', '--session-id x');
+    await looked();
     expect(works(key)).toBe(false);
+    expect(repo().find(session)!.windowState).toBe('cli_opening');
+    terminal.unanswering = false;
+    await until(() => works(key), 'the key to be good');
+    expect(repo().find(session)!.windowId).not.toBeNull();
+  });
+
+  it('of a window that was never made is refused once that is certain', async () => {
+    repo().setOwner(session, 'cli', 'g2-chat-none');
+    repo().setWindowState(session, 'cli_opening');
+    await until(() => repo().find(session)!.windowState === 'cli_window_gone', 'the window to be looked for');
+    cliTools(repo().find(session)!);
+    expect(works(keyIn(configFile()))).toBe(false);
   });
 
   it('is left out, and the CLI opened all the same, when it cannot be prepared', async () => {

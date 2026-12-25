@@ -18,8 +18,6 @@ export interface ConversationGateDeps {
   conversationExists(session: Session): Promise<boolean>;
   /** Whether a `claude` of the conversation is a process (`IRunnerHost.isRunning`: rejects when it cannot be told). */
   isRunning(sessionId: number): Promise<boolean>;
-  /** Ends the hub-tool keys of the conversation's CLI window. */
-  revokeCliKeys(sessionId: number): void;
 }
 
 interface Named {
@@ -47,7 +45,7 @@ export class ConversationGate implements IConversationGate {
 
   windowStopped(windowId: number): void {
     for (const { session } of this.deps.sessions.held()) {
-      if (session.owner === 'cli' && session.windowId === windowId) this.deps.revokeCliKeys(session.id);
+      if (session.owner === 'cli' && session.windowId === windowId) this.deps.sessions.setWindowState(session.id, 'cli_window_gone');
     }
   }
 
@@ -88,6 +86,8 @@ export class ConversationGate implements IConversationGate {
         const current = cliConversation(this.deps.sessions.find(session.id)!, this.deps.defaultConfigDir);
         const resume = resumesConversation(current, await this.deps.conversationExists(current));
         if (resume) this.deps.sessions.markSeen(current.id, current);
+        // The key is for the window about to run it, whatever was last seen.
+        this.deps.sessions.setWindowState(current.id, null);
         return buildCliLaunch(current, resume, this.deps.claudeCommand, this.deps.cliTools(current));
       },
     };

@@ -568,12 +568,11 @@ function buildFetchDistributionService(infra: SharedInfra, hubGitSupport: HubGit
   return new FetchDistributionService(hubRepoCache, remoteBundleOps, sftpService, distributionStateRepo, infra.sshClient, hubGitIdentity);
 }
 
-function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiToken: string, scopedAuthEnabled: boolean, fetchDistributionService: FetchDistributionService, distributionStateRepo: SqliteDistributionStateRepository, hubGitIdentity: GitIdentity | null, harnessPrefix: string, cliTools: CliToolsFor, conversations: Pick<Sessions, 'isRunning'> & { revokeCliKeys(sessionId: number): void }): ApplicationServices {
+function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiToken: string, scopedAuthEnabled: boolean, fetchDistributionService: FetchDistributionService, distributionStateRepo: SqliteDistributionStateRepository, hubGitIdentity: GitIdentity | null, harnessPrefix: string, cliTools: CliToolsFor, conversations: Pick<Sessions, 'isRunning'>): ApplicationServices {
   const isHeadless = (sessionId: string): boolean => repos.headlessConversations.isHeadlessConversation(sessionId);
   const conversationGate = new ConversationGate({
     sessions: repos.headlessConversations, mutex: infra.sessionMutex, claudeCommand: ['claude'],
     cliTools,
-    revokeCliKeys: (id) => conversations.revokeCliKeys(id),
     // Made below; asked only when something is launched.
     isRunning: (id) => conversations.isRunning(id),
     defaultConfigDir: localAgentHomesFromEnv(process.env).claudeConfigDir ?? path.join(os.homedir(), '.claude'),
@@ -915,7 +914,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     if (!cliToolsFor) throw new Error('The hub is still starting');
     return cliToolsFor(session);
   };
-  const appServices = buildApplicationServices(infra, repos, uiToken, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, hubGitIdentity, harnessPrefix, cliTools, { isRunning: (id) => sessions.isRunning(id), revokeCliKeys: (id) => mcp.tools.handedBack(id) });
+  const appServices = buildApplicationServices(infra, repos, uiToken, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, hubGitIdentity, harnessPrefix, cliTools, { isRunning: (id) => sessions.isRunning(id) });
   const resourceGuard = new ResourceGuard(infra.transportFactory, repos.resourceGuardSettingsRepo);
   const executeTaskUseCase = buildExecuteTaskUseCase(infra, repos, appServices, resourceGuard, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, dataPaths, hubGitSupport, hubGitIdentity, harnessPrefix);
   const wiki = createWikiModule({
@@ -935,6 +934,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     // Not `localUrl` (the hooks' 127.0.0.1): a hub bound to a Tailscale address is not listening there.
     hubAddress: () => ownHubUrl(listeningAddress(), Object.values(os.networkInterfaces()).flatMap((list) => list ?? []).map((i) => i.address)),
     holdsRunner: (sessionId) => sessions.holdsRunner(sessionId),
+    isOpening: (sessionId) => sessions.isOpening(sessionId),
     warn: (message) => console.warn(message),
   });
   cliToolsFor = cliToolsFiles({

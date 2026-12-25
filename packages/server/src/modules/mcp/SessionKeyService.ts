@@ -18,6 +18,8 @@ export interface SessionKeyDeps {
   serverExists(name: string): boolean;
   /** Whether a runner holds this conversation now. */
   holdsRunner(sessionId: number): boolean;
+  /** Whether this hub is making the conversation's CLI window at this moment. */
+  isOpening(sessionId: number): boolean;
   now(): Date;
 }
 
@@ -86,11 +88,12 @@ export class SessionKeyService implements SessionKeyVerifier {
   }
 
   /**
-   * While the window is being made (the CLI may connect before its row is written), then while the window has a row. A
-   * window that was put to sleep or found gone has its keys revoked then.
+   * While the window is being made (the CLI may connect before its row is written), then while the window was last seen
+   * there. Refused, not taken back: a window seen again makes the key good again.
    */
   private windowHolds(session: Session): boolean {
-    return session.owner === 'cli' && (session.opening || session.windowId !== null);
+    if (session.owner !== 'cli') return false;
+    return this.deps.isOpening(session.id) || (session.windowState === null && session.windowId !== null);
   }
 }
 

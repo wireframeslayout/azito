@@ -1,4 +1,4 @@
-import { muxRefFromTmuxTarget, type MuxRef } from '@azito/shared';
+import { muxRefFromTmuxTarget, tmuxTargetFromMuxRef, type MuxRef, type PaneHandle } from '@azito/shared';
 import { chatWorkspaceName } from '../../../shared/resourceNames';
 import { changeDirectoryLine } from '../../../shared/os/changeDirectoryLine';
 import { shellDialectFor } from '../../../shared/os/shellDialect';
@@ -90,7 +90,18 @@ export class SessionTerminal implements ISessionTerminal {
 
   async exists(server: ServerConfig, windowId: number): Promise<boolean> {
     const window = this.deps.windowRepo.findById(windowId);
-    return window !== undefined && window !== null && !window.sleeping && this.driver(server).windowExists(server, refOf(window));
+    return window !== undefined && window !== null && !window.sleeping && this.present(server, refOf(window));
+  }
+
+  /** Whether the mux has the window. Rejects when it does not answer: "not there" is said only when that is certain. */
+  private async present(server: ServerConfig, ref: MuxRef): Promise<boolean> {
+    const driver = this.driver(server);
+    if (await driver.windowExists(server, ref)) return true;
+    // The other muxes reject when they cannot be asked; tmux answers false, and its probe tells the two apart.
+    if (ref.kind !== 'tmux') return false;
+    const probe = await driver.probePane(server, tmuxTargetFromMuxRef(ref) as PaneHandle);
+    if (!probe.verified) throw new Error('Whether the window is there cannot be told: the mux did not answer');
+    return probe.alive;
   }
 
   async find(server: ServerConfig, windowId: number, conversationIds: readonly string[]): Promise<TerminalWindow | null> {
