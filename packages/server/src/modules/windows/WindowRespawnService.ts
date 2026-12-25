@@ -1402,7 +1402,8 @@ export class WindowRespawnService {
       // and the probe (#542) finds the transcript. A window whose recorded id is not this session's own (a scanned
       // session, another pane) has no dir of its own to ask with. Both lookups take the same value: they answer the
       // same question from the same place.
-      const probeConfigDir = (recorded === sessionId ? configDir : null) ?? null;
+      // A worker started as a program gets no configuration folder with it, so the conversation is looked for where it will be run.
+      const probeConfigDir = (recorded === sessionId && !this.startsWorkerAsProgram(server) ? configDir : null) ?? null;
       const planConfigDir = server.type === 'local' && !this.startsWorkerAsProgram(server) && agentType === 'claude' && recorded === sessionId ? configDir : null;
       const planConfigDirExplicit = planConfigDir ? configDirExplicit : null;
       if (agentType === 'claude' && !this.startsWorkerAsProgram(server)) {
