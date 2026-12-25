@@ -1,6 +1,6 @@
 // The shapes accepted from outside (routes and MCP share them; the contract package can take them over).
 import { z } from 'zod';
-import { WIKI_PAGE_KINDS, WikiError } from './wikiTypes';
+import { WIKI_CONFLICTS, WIKI_PAGE_KINDS, WIKI_PROPOSAL_STATUSES, WikiError } from './wikiTypes';
 
 export const BODY_MAX_CHARS = 200_000;
 const LINE_MAX_CHARS = 200;
@@ -23,7 +23,7 @@ export const proposalInputSchema = z.object({
   source: line.optional(),
   locked: z.boolean().optional(),
   body: z.string().max(BODY_MAX_CHARS).refine((s) => !s.includes('\0'), 'must not contain NUL'),
-  conflict: z.enum(['none', 'yes', 'unknown']),
+  conflict: z.enum(WIKI_CONFLICTS),
   provenance: z.object({
     by: line,
     source: line,
@@ -45,7 +45,7 @@ export const revertToSeenSchema = z.object({ version: z.string().min(1).max(64) 
 const queryProjectId = z.coerce.number().int().positive().optional();
 export const projectQuerySchema = z.object({ projectId: queryProjectId });
 export const searchQuerySchema = z.object({ q: z.string().max(200).refine((s) => !s.includes('\0'), 'must not contain NUL'), projectId: queryProjectId, limit: z.coerce.number().int().min(1).max(50).optional() });
-export const proposalsQuerySchema = z.object({ projectId: queryProjectId, status: z.enum(['pending', 'applied', 'rejected', 'stale']).optional() });
+export const proposalsQuerySchema = z.object({ projectId: queryProjectId, status: z.enum(WIKI_PROPOSAL_STATUSES).optional() });
 export const historyQuerySchema = z.object({ projectId: queryProjectId, pageId: z.string().max(64).optional() });
 export const idSchema = z.coerce.number().int().positive();
 

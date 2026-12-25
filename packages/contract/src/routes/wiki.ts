@@ -5,9 +5,14 @@ import type { RouteDefinition } from '../route';
 // The wiki: pages agents read, proposals, what a person applies. Operator only (the server's preHandler), so no `access`.
 // The contract checks the shape; the finer rules (one line, lengths, hidden characters, secrets) stay in the service.
 
-const kindSchema = z.enum(['rule', 'procedure', 'fact', 'caution']);
-const conflictSchema = z.enum(['none', 'yes', 'unknown']);
-const proposalStatusSchema = z.enum(['pending', 'applied', 'rejected', 'stale', 'failed']);
+/** The one list of each: the server's types and checks are made from these. */
+export const WIKI_PAGE_KINDS = ['rule', 'procedure', 'fact', 'caution'] as const;
+export const WIKI_CONFLICTS = ['none', 'yes', 'unknown'] as const;
+export const WIKI_PROPOSAL_STATUSES = ['pending', 'applied', 'rejected', 'stale', 'failed'] as const;
+
+const kindSchema = z.enum(WIKI_PAGE_KINDS);
+const conflictSchema = z.enum(WIKI_CONFLICTS);
+const proposalStatusSchema = z.enum(WIKI_PROPOSAL_STATUSES);
 const scopeSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('global') }),
   z.object({ type: z.literal('project'), projectId: z.number().int().positive() }),

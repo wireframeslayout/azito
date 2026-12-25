@@ -58,7 +58,7 @@ describe('search', () => {
     await createPage(fx.wiki, { pageId: 'recovery', title: '復帰の手順', body: '公開の前に権限を確かめる。ＡＺＩＴＯ Hub ﾊﾌﾞ\n' });
   });
 
-  it.each(['復帰', '公開', '権限', '権', '権限を確かめる', 'azito', 'AZITO', 'ａｚｉｔｏ', 'ハブ', 'hub 権限', 'azito　公開'])('finds %j', async (q) => {
+  it.each(['復帰', '公開', '権限', '権', 'る', 'b ハ', '権限を確かめる', 'azito', 'AZITO', 'ａｚｉｔｏ', 'ハブ', 'hub 権限', 'azito　公開'])('finds %j', async (q) => {
     expect((await fx.wiki.queries.search(OPERATOR, { q })).map((h) => h.pageId)).toEqual(['recovery']);
   });
 

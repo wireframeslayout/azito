@@ -38,6 +38,7 @@ export interface WikiGitOptions {
   run: RunGitCommand;
   platform: NodeJS.Platform;
   env: Record<string, string | undefined>;
+  log: { warn(message: string): void };
 }
 
 export class WikiGit {
@@ -174,8 +175,19 @@ export class WikiGit {
     }
   }
 
-  /** So that a person's `git status` agrees. Best effort: somebody else's `index.lock` leaves it as it is. */
+  /**
+   * So that a person's `git status` agrees. Only a cache of the last commit: a failure never fails the change that was
+   * committed, it is logged and the next commit or start brings the index up again.
+   */
   async syncIndex(): Promise<void> {
+    try {
+      await this.readLastCommitIntoIndex();
+    } catch (err) {
+      this.options.log.warn(`[wiki] the git index could not be updated: ${(err as Error).message}`);
+    }
+  }
+
+  private async readLastCommitIntoIndex(): Promise<void> {
     // A broken index is only a cache of the last commit: it is made again.
     const result = await this.invoke(['read-tree', BRANCH]);
     if (result.exitCode !== 0 && !fs.existsSync(path.join(this.gitDir, 'index.lock'))) {

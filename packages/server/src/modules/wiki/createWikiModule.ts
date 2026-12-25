@@ -35,7 +35,7 @@ export function createWikiModule(deps: WikiModuleDeps): WikiModule {
   const store = new SqliteWikiRepository(deps.db);
   const index = new SqliteWikiIndexRepository(deps.db);
   const scopes = new WikiScopes(deps.projects);
-  const git = new WikiGit({ root: deps.files.root, run: deps.run, platform: deps.platform, env: deps.env });
+  const git = new WikiGit({ root: deps.files.root, run: deps.run, platform: deps.platform, env: deps.env, log: deps.log });
   const journal = new WikiJournal(store, index, deps.files, git, deps.log);
   const state = new WikiRepositoryState({ git, files: deps.files, journal, store, index, scopes, log: deps.log });
   return {
