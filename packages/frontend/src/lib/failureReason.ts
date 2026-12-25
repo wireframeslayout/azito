@@ -16,10 +16,10 @@ export function readableReason(reason: string): string {
   return key ? i18n.t(key) : i18n.t('common:errors.unknownCode', { code: reason });
 }
 
-/** `mux_driver_unavailable` carries which mux and why; anything this UI cannot tell names no cause. */
+/** `mux_driver_unavailable` and `mux_kind_unavailable` carry which mux and why; anything this UI cannot tell names no cause. */
 function muxUnavailableText(body: unknown): string | null {
   const { error, kind, reason } = (body ?? {}) as { error?: unknown; kind?: unknown; reason?: unknown };
-  if (!i18n.isInitialized || error !== 'mux_driver_unavailable' || (kind !== 'tmux' && kind !== 'misao') || typeof reason !== 'string') return null;
+  if (!i18n.isInitialized || (error !== 'mux_driver_unavailable' && error !== 'mux_kind_unavailable') || (kind !== 'tmux' && kind !== 'misao') || typeof reason !== 'string') return null;
   const why = kind === 'tmux' && reason === 'not_installed' ? 'tmuxMissing' : muxKindReason(kind, reason);
   return why === 'unavailable' ? i18n.t('common:errors.muxKindUnavailable', { kind }) : i18n.t(`workspace:muxKind.reason.${why}`);
 }

@@ -4,7 +4,14 @@ import { useAddWindowModal } from './useAddWindowModal';
 
 const mocks = vi.hoisted(() => ({ api: vi.fn(), toast: vi.fn(), sessions: vi.fn(), confirm: vi.fn(async () => true) }));
 vi.mock('./useConfirm', () => ({ useConfirm: () => mocks.confirm }));
-vi.mock('../api/client', () => ({ api: mocks.api }));
+vi.mock('../api/client', () => ({
+  api: mocks.api,
+  // The same answers with their status: a body may name its own (`httpStatus`), else an error body is a 400.
+  apiWithStatus: async (path: string, options?: RequestInit) => {
+    const body = await mocks.api(path, options) as { error?: string; httpStatus?: number };
+    return { status: body.httpStatus ?? (body.error ? 400 : 200), body };
+  },
+}));
 vi.mock('./useToast', () => ({ useToast: () => ({ showToast: mocks.toast }) }));
 vi.mock('./useAgentDefinitions', () => ({ useAgentDefinitions: () => ({ agents: [], loading: false, error: null }) }));
 vi.mock('./useServerStatuses', () => ({ useServerStatuses: () => ({ statuses: {} }) }));
@@ -156,3 +163,55 @@ it('does not create a second window while the first one is being sent', async ()
   await act(async () => { answer({ target: 's:w', ref: 'r', windowName: 'w' }); await first; });
   expect(creations()).toHaveLength(1);
 });
+
+/** The hub's answers when it lost the agent or the daemon in mid-call: the step may already be done. */
+const CUT_OFF = [
+  { httpStatus: 503, error: 'agent_unreachable', reason: 'timeout' },
+  { httpStatus: 503, error: 'agent_unreachable', reason: 'unreachable' },
+  { httpStatus: 503, error: 'mux_driver_unavailable', kind: 'misao', reason: 'daemon_unreachable' },
+  { httpStatus: 409, error: 'mux_kind_unavailable', kind: 'misao', reason: 'daemon_unreachable' },
+  { httpStatus: 500, error: 'create window failed: timeout' },
+];
+/** The request never left the hub. */
+const NOT_SENT = [
+  { httpStatus: 503, error: 'agent_unreachable', reason: 'circuit_open' },
+  { httpStatus: 503, error: 'agent_unreachable', reason: 'refused' },
+];
+
+function answering(broken: 'create' | 'move' | 'launch', answer: object) {
+  failingAt('none');
+  const usual = mocks.api.getMockImplementation()!;
+  const suffix = { create: '/mux/workspaces', move: '/send-keys', launch: '/launch-agent' }[broken];
+  mocks.api.mockImplementation(async (path: string) => (path.endsWith(suffix) ? answer : usual(path)));
+}
+
+it.each(CUT_OFF)('does not say the window was not created on $error $reason', async (answer) => {
+  answering('create', answer);
+  const view = await opened();
+  await sendNew(view);
+  expect(notices()).toHaveLength(1);
+  expect(notices()[0]).toContain('addWindow.createUnknown');
+  expect(view.result.current.addWindowOpen).toBe(false);
+});
+
+it.each(NOT_SENT)('keeps the dialog on $error $reason when creating', async (answer) => {
+  answering('create', answer);
+  const view = await opened();
+  await sendNew(view);
+  expect(view.result.current.addWindowOpen).toBe(true);
+  expect(notices()).toEqual([]);
+  expect(mocks.toast).toHaveBeenCalled();
+});
+
+it.each(['move', 'launch'] as const)('calls the %s unconfirmed when the answer was cut off, and refused when nothing was sent', async (step) => {
+  for (const [answers, wording] of [[CUT_OFF, `addWindow.${step}Unknown`], [NOT_SENT, `addWindow.${step}Refused`]] as const) {
+    for (const answer of answers) {
+      mocks.confirm.mockClear();
+      answering(step, answer);
+      const view = await opened();
+      await sendNew(view);
+      expect(notices()).toHaveLength(1);
+      expect(notices()[0]).toContain(wording);
+    }
+  }
+}, 20_000);

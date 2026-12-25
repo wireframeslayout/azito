@@ -1,7 +1,7 @@
 import { useState, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { api } from '../api/client';
+import { api, apiWithStatus } from '../api/client';
 import { failureOf } from '../lib/failureReason';
 import { outcomeOf } from '../lib/requestOutcome';
 import type { MuxDriverKind } from '@azito/shared';
@@ -266,7 +266,7 @@ export function useAddWindowModal(
 
   // launch-agent の再送（force 付き）。ウィンドウ作成後に 409 になったケースの retry 用。
   const launchAgent = useCallback(async function launch(windowId: number, command: string, force: boolean, where: { name: string; server: string }): Promise<void> {
-    const outcome = await outcomeOf(api<Record<string, unknown>>(`/windows/${windowId}/launch-agent`, {
+    const outcome = await outcomeOf(apiWithStatus<Record<string, unknown>>(`/windows/${windowId}/launch-agent`, {
       method: 'POST',
       body: JSON.stringify({ command, force }),
     }));
@@ -312,7 +312,7 @@ export function useAddWindowModal(
       windowBody['worker_model'] = awAgentModel || undefined;
       windowBody['working_directory'] = awWorkDir.trim() || undefined;
     }
-    const registration = await outcomeOf(api<{ ok: boolean; id: number }>(`/projects/${effectiveProjectId}/windows`, { method: 'POST', body: JSON.stringify(windowBody) }));
+    const registration = await outcomeOf(apiWithStatus<{ ok: boolean; id: number }>(`/projects/${effectiveProjectId}/windows`, { method: 'POST', body: JSON.stringify(windowBody) }));
     if (registration.kind !== 'ok') {
       // Every later step addresses the registered window, so none of them runs.
       const refused = registration.kind === 'refused';
@@ -341,7 +341,7 @@ export function useAddWindowModal(
       const path = created.id
         ? `/windows/${created.id}/panes/1/send-keys`
         : `/servers/${encodeURIComponent(awServer)}/mux/windows/${encodeURIComponent(newRef)}/panes/1/send-keys`;
-      const move = await outcomeOf(api(path, { method: 'POST', body: JSON.stringify({ keys: [`cd ${awWorkDir.trim()}`, 'Enter'] }) }));
+      const move = await outcomeOf(apiWithStatus(path, { method: 'POST', body: JSON.stringify({ keys: [`cd ${awWorkDir.trim()}`, 'Enter'] }) }));
       if (move.kind !== 'ok') {
         // The agent is not started: it could run in the wrong directory.
         reportIncomplete([
@@ -454,15 +454,21 @@ export function useAddWindowModal(
         const sessionExists = beforeSessions.some((s) => s.name === sessionName && sessionKindOf(s) === newKind);
         const serverPath = `/servers/${encodeURIComponent(awServer)}/mux/workspaces`;
         // A server without misao offers to install it (after the operator agrees) and creates the window once it is there.
-        const creation = await outcomeOf(withMisaoInstall(awServer, () => api<MuxCreateResponse | { error: string }>(
-          sessionExists ? `${serverPath}/${encodeURIComponent(sessionName)}/windows` : serverPath,
-          {
-            method: 'POST',
-            body: JSON.stringify(sessionExists
-              ? { name: windowName, kind: newKind, force, launch: newWindowLaunch }
-              : { name: sessionName, windowName, kind: newKind, force, launch: newWindowLaunch }),
-          },
-        )));
+        // The offer to install reads the body alone, so the status of the last attempt is kept beside it.
+        let status = 0;
+        const creation = await outcomeOf(withMisaoInstall(awServer, async () => {
+          const answer = await apiWithStatus<MuxCreateResponse | { error: string }>(
+            sessionExists ? `${serverPath}/${encodeURIComponent(sessionName)}/windows` : serverPath,
+            {
+              method: 'POST',
+              body: JSON.stringify(sessionExists
+                ? { name: windowName, kind: newKind, force, launch: newWindowLaunch }
+                : { name: sessionName, windowName, kind: newKind, force, launch: newWindowLaunch }),
+            },
+          );
+          status = answer.status;
+          return answer.body;
+        }).then((body) => ({ status, body })));
         if (creation.kind === 'unknown') {
           // The window may exist: the dialog closes so that the same request is not sent again without a look at the list.
           reportIncomplete([t('addWindow.createUnknown', { error: creation.reason })]);
@@ -473,7 +479,7 @@ export function useAddWindowModal(
             return;
           }
           if (isWindowExists(res)) { showToast(t('addWindow.windowExistsError')); return; }
-          const failure = muxCreateFailureText(res, t);
+          const failure = muxCreateFailureText(res, t) ?? (creation.kind === 'refused' ? creation.reason : null);
           if (failure !== null) { showToast(failure); return; }
           // From here the window exists: whatever fails below, the dialog closes so that it is not created twice.
           await finishNewWindow(res as MuxCreateResponse, { sessionName, newKind, newWindowLaunch, agentCmd, force, effectiveProjectId, numericProjectId });
