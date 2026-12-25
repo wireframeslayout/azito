@@ -31,6 +31,15 @@ interface RequestRow {
   answered_at: string | null;
 }
 
+/** `sessions.permission_grants`. */
+interface StoredGrants {
+  /** The conversation `grants` were allowed in. */
+  conversation: string;
+  grants: string[];
+  /** The conversations in which each start of the runner (`generation/instance`) was sent a rule. */
+  told: Record<string, string[]>;
+}
+
 const WAITING = "state IN ('open', 'answered')";
 
 function parse<T>(text: string | null, empty: T): T {
@@ -113,28 +122,41 @@ export class SqliteRequestRepository {
   /** What was allowed in the conversation the row is in now. What was allowed before a `/clear` is not. */
   grants(sessionId: number): Set<string> {
     const { current, stored } = this.storedGrants(sessionId);
-    return new Set(stored?.conversation === current ? stored.grants : []);
+    return new Set(stored.conversation === current ? stored.grants : []);
   }
 
   grant(sessionId: number, grants: string[]): void {
-    const { current } = this.storedGrants(sessionId);
-    const all = [...new Set([...this.grants(sessionId), ...grants])];
-    this.db.prepare('UPDATE sessions SET permission_grants = ? WHERE id = ?').run(JSON.stringify({ conversation: current, grants: all }), sessionId);
-  }
-
-  /** Whether something is stored that was allowed in an earlier conversation: the process that was told still has it. */
-  hasStaleGrants(sessionId: number): boolean {
     const { current, stored } = this.storedGrants(sessionId);
-    return stored !== null && stored.conversation !== current;
+    const all = [...new Set([...this.grants(sessionId), ...grants])];
+    this.storeGrants(sessionId, { ...stored, conversation: current, grants: all });
   }
 
-  dropStaleGrants(sessionId: number): void {
-    if (this.hasStaleGrants(sessionId)) this.db.prepare('UPDATE sessions SET permission_grants = NULL WHERE id = ?').run(sessionId);
+  /** A start of the runner was sent a rule for the conversation the row is in now: its `claude` keeps it while it lives. */
+  told(sessionId: number, launch: string): void {
+    const { current, stored } = this.storedGrants(sessionId);
+    const conversations = [...new Set([...(stored.told[launch] ?? []), current])];
+    this.storeGrants(sessionId, { ...stored, told: { ...stored.told, [launch]: conversations } });
   }
 
-  private storedGrants(sessionId: number): { current: string | null; stored: { conversation: string; grants: string[] } | null } {
+  /** Whether that start was told a rule in a conversation other than the current one. Nothing allowed later takes it back. */
+  holdsEarlierRules(sessionId: number, launch: string): boolean {
+    const { current, stored } = this.storedGrants(sessionId);
+    return (stored.told[launch] ?? []).some((conversation) => conversation !== current);
+  }
+
+  /** For when every earlier start is known to have ended. */
+  forgetLaunches(sessionId: number): void {
+    const { stored } = this.storedGrants(sessionId);
+    if (Object.keys(stored.told).length > 0) this.storeGrants(sessionId, { ...stored, told: {} });
+  }
+
+  private storedGrants(sessionId: number): { current: string; stored: StoredGrants } {
     const row = this.db.prepare('SELECT harness_session_id, permission_grants FROM sessions WHERE id = ?').get(sessionId) as
       { harness_session_id: string; permission_grants: string | null } | undefined;
-    return { current: row?.harness_session_id ?? null, stored: parse(row?.permission_grants ?? null, null) };
+    return { current: row?.harness_session_id ?? '', stored: parse(row?.permission_grants ?? null, { conversation: '', grants: [], told: {} }) };
+  }
+
+  private storeGrants(sessionId: number, stored: StoredGrants): void {
+    this.db.prepare('UPDATE sessions SET permission_grants = ? WHERE id = ?').run(JSON.stringify(stored), sessionId);
   }
 }

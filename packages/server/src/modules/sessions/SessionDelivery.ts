@@ -3,7 +3,7 @@ import type { IRunnerHost } from './host/IRunnerHost';
 import { RunnerUnreachableError, type Receipt } from './host/RunnerLink';
 import type { SessionRequests } from './requests/SessionRequests';
 import { SessionError, type Session, type SessionCommand } from './Session';
-import type { LiveRunner, SessionRunners } from './SessionRunners';
+import { RunnerBusyError, type LiveRunner, type SessionRunners } from './SessionRunners';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import type { SqliteTurnRepository } from './SqliteTurnRepository';
 
@@ -68,6 +68,11 @@ export class SessionDelivery {
       receipt = await this.send(session, command, command.body);
     } catch (err) {
       if (err instanceof RunnerUnreachableError) return;
+      // Held, not failed: it goes when the runner is done, ahead of whatever is behind it.
+      if (err instanceof RunnerBusyError) {
+        this.attempts.delete(commandId);
+        return;
+      }
       this.deps.turns.finish(commandId, 'failed', reasonOf(err));
       this.deps.changed(session.id);
       throw err;

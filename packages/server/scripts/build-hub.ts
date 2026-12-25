@@ -6,6 +6,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
 import esbuild from 'esbuild';
+import { hubBundleOptions } from './hubBundle';
 import { hostTar, listArchive } from './archive';
 import { readDistributionInfo } from '../src/shared/distributionInfo';
 import { stageNodeWin32 } from './nodeAssets';
@@ -353,18 +354,7 @@ async function main(): Promise<void> {
   // 3. esbuild hub bundle
   console.log('[build-hub] Bundling hub server...');
   const sharedAlias = { '@azito/shared': path.resolve(REPO_ROOT, 'packages/shared/src/index.ts') };
-  const hubAlias = { ...sharedAlias, '@azito/contract': path.resolve(REPO_ROOT, 'packages/contract/src/index.ts') };
-  await esbuild.build({
-    entryPoints: [path.join(SERVER_ROOT, 'src', 'main.ts')],
-    bundle: true,
-    platform: 'node',
-    format: 'cjs',
-    target: 'node24',
-    outfile: path.join(STAGE, 'azito-hub.cjs'),
-    external: ['better-sqlite3', 'node-pty', 'ssh2', 'cpu-features', 'playwright'],
-    alias: hubAlias,
-    logLevel: 'warning',
-  });
+  await esbuild.build(hubBundleOptions(SERVER_ROOT, path.join(STAGE, 'azito-hub.cjs')));
 
   // Supervised windows launch tui-supervisor as a separate process. A release
   // install ships no `packages/` tree, so without this bundle SupervisorPath

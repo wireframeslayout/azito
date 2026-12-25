@@ -113,13 +113,18 @@ export class SessionRequests {
     return this.repo.list(sessionId, SHOWN).map(view);
   }
 
-  /** A `claude` started before a `/clear` still allows what it was told then: it has to be started again. */
-  hasStaleGrants(sessionId: number): boolean {
-    return this.repo.hasStaleGrants(sessionId);
+  /** An answer with rules for the conversation is about to be given to that start of the runner. */
+  told(sessionId: number, launch: string): void {
+    this.repo.told(sessionId, launch);
   }
 
-  dropStaleGrants(sessionId: number): void {
-    this.repo.dropStaleGrants(sessionId);
+  /** A `claude` told a rule before a `/clear` still allows by it: it has to be started again. */
+  holdsEarlierRules(sessionId: number, launch: string): boolean {
+    return this.repo.holdsEarlierRules(sessionId, launch);
+  }
+
+  forgetLaunches(sessionId: number): void {
+    this.repo.forgetLaunches(sessionId);
   }
 
   private assertOpen(row: PendingRequest): void {
