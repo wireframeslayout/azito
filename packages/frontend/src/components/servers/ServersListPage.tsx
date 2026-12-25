@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useServerManagement } from '../../hooks/useServerManagement';
 import { useServerStatuses } from '../../hooks/useServerStatuses';
 import { Chip, Button, LoadingState, EmptyState } from '../ui';
-import { AddServerModal, EditServerModal } from '../workspace/ServerModals';
+import { AddServerModal } from '../workspace/ServerModals';
 import TopologyView from './TopologyView';
 import ServerCardList from './ServerCardList';
 import { useIsMobile } from '../../hooks/useIsMobile';
@@ -13,9 +13,7 @@ export default function ServersListPage() {
   const { t } = useTranslation('servers');
   const isMobile = useIsMobile();
 
-  const dummyTabs: never[] = [];
-  const dummyCloseTab = useCallback(() => {}, []);
-  const mgmt = useServerManagement({ tabs: dummyTabs, closeTab: dummyCloseTab });
+  const mgmt = useServerManagement();
   const { servers, statuses: serverStatuses } = useServerStatuses();
   const { refreshAll } = mgmt;
 
@@ -106,25 +104,6 @@ export default function ServersListPage() {
         muxRuntime={mgmt.addMuxRuntime}
         onMuxRuntimeChange={mgmt.setAddMuxRuntime}
         installSteps={mgmt.addInstallSteps}
-      />
-      <EditServerModal
-        server={mgmt.editServer}
-        onClose={() => mgmt.setEditServer(null)}
-        onSubmit={mgmt.handleEditServer}
-        type={mgmt.editType}
-        onTypeChange={mgmt.setEditType}
-        host={mgmt.editHost}
-        onHostChange={mgmt.setEditHost}
-        port={mgmt.editPort}
-        onPortChange={mgmt.setEditPort}
-        token={mgmt.editToken}
-        onTokenChange={mgmt.setEditToken}
-        muxRuntime={mgmt.editMuxRuntime}
-        onMuxRuntimeChange={mgmt.setEditMuxRuntime}
-        defaultMux={mgmt.editDefaultMux}
-        onDefaultMuxChange={mgmt.setEditDefaultMux}
-        isolationIntent={mgmt.editIsolationIntent}
-        onIsolationIntentChange={mgmt.setEditIsolationIntent}
       />
     </div>
   );

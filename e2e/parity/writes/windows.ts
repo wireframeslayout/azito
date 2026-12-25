@@ -52,6 +52,22 @@ const expandSplit = async (ctx: Ctx) => {
 /** The second pane's row (panes are named by tmux's ids). */
 const secondPane = ({ page }: Ctx) => page.getByText(/^%\d+$/).filter({ visible: true }).nth(1);
 
+/** The split window's panes, opened by the chevron before its id (works on a phone too). */
+const openSplit = async (ctx: Ctx) => {
+  await ctx.page.getByPlaceholder('タイトル・ID・ブランチで検索…').filter({ visible: true }).first().fill('parity-split');
+  await ctx.page.getByText('W-3', { exact: true }).filter({ visible: true }).first().locator('xpath=preceding::span[@aria-expanded][1]').click();
+};
+
+/** The command of an agent is typed into the new window, then started there: one operation, two routes. */
+const addAgentWindow = async (ctx: Ctx) => {
+  const dialog = ctx.page.getByRole('dialog');
+  await dialog.getByRole('textbox', { name: '例: dev' }).fill('parity-command');
+  await dialog.getByRole('combobox').last().selectOption({ label: 'Claude Code' });
+  const launched = ctx.page.waitForRequest(/launch-agent/);
+  await button(ctx, '作成して追加').click();
+  await launched;
+};
+
 export const windowWrites: Write[] = [
   write('PUT /api/windows/:id', 'sidebar-オブジェクト', rename('parity-chat', 'ラベルを変更')),
   write('PUT /api/windows/:id/rename', 'sidebar-オブジェクト', rename('parity-chat', 'ウィンドウ名を変更')),
@@ -96,12 +112,26 @@ export const windowWrites: Write[] = [
   write('POST /api/browser/keepalive', 'workspace', async (ctx) => {
     await ctx.page.getByRole('button', { name: '新しく開く' }).first().click();
   }),
-  // The same flow as adding a window: what is typed into the new pane goes by this route.
-  write('POST /api/windows/:id/panes/:ordinal/send-keys', 'add-window', async (ctx) => {
-    const dialog = ctx.page.getByRole('dialog');
-    await dialog.getByRole('textbox', { name: '例: dev' }).fill('parity-command');
-    await dialog.getByRole('combobox').last().selectOption({ label: 'Claude Code' });
-    await button(ctx, '作成して追加').click();
+  write('POST /api/windows/:id/panes/:ordinal/send-keys', 'add-window', addAgentWindow),
+  write('POST /api/windows/:id/launch-agent', 'add-window', addAgentWindow),
+  write('POST /api/windows/:id/panes/:ordinal/zoom', 'm-sidebar-オブジェクト', async (ctx) => {
+    await openSplit(ctx);
+    await secondPane(ctx).click();
+  }),
+  write('POST /api/windows/:id/panes/:ordinal/unzoom', 'sidebar-オブジェクト', async (ctx) => {
+    await ctx.page.getByPlaceholder('タイトル・ID・ブランチで検索…').fill('parity-split');
+    await button(ctx, 'すべてのペインを表示').click();
+  }),
+  // A window the task does not have yet, taken in from what the server already runs.
+  write('POST /api/tasks/:id/windows', 'task-open', async (ctx) => {
+    await button(ctx, 'タブを開く').click();
+    await item(ctx, /ウィンドウ/).click();
+    const dialog = ctx.page.getByRole('dialog', { name: 'ウィンドウを追加' });
+    await dialog.getByText('詳細: 既存ウィンドウをインポート').click();
+    await dialog.getByRole('button', { name: '単一ウィンドウ' }).click();
+    const select = dialog.locator('select', { has: ctx.page.locator('option', { hasText: 'parity-dead' }) });
+    await select.selectOption(await select.locator('option', { hasText: 'parity-dead' }).first().getAttribute('value'));
+    await dialog.getByRole('button', { name: '追加', exact: true }).click();
   }),
   write('POST /api/servers/:name/sessions/:session/windows/:window/panes', 'server-windows', async (ctx) => {
     await windowTree(ctx);
