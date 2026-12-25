@@ -40,4 +40,8 @@ export const WINDOWS_EXCLUDED_UNIT_TESTS: readonly WindowsExcludeEntry[] = [
     file: 'src/modules/sessions/sessionFaults.test.ts',
     reason: '同上。ハブ役とランナーを SIGKILL で終わらせる POSIX の試験',
   },
+  {
+    file: 'src/modules/sessions/sessionLifecycle.test.ts',
+    reason: 'sessions.test.ts と同じ。ランナーを POSIX の経路で起こし、SIGKILL で終わらせる試験',
+  },
 ];

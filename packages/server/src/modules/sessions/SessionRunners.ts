@@ -249,6 +249,7 @@ export class SessionRunners {
         launchSignature: launchSignature(current),
       });
     } catch (err) {
+      if (err instanceof SessionError) throw err; // it says why in words for the user
       this.deps.warn(`[sessions] conversation ${session.id}: the runner could not be started: ${err instanceof Error ? err.message : String(err)}`);
       throw new SessionError(502, 'start_failed', 'Claude Code could not be started on this machine (see the hub log)');
     }

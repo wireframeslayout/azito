@@ -25,6 +25,8 @@ import type { OutputRecord } from '../src/shared/sessionRunner/protocol';
  * Usage: tsx smoke-runner-win32.ts
  */
 
+interface Others { parent: number; detached: number; wmi: number; wmiError: string }
+
 const PARENT_TASK = 'AzitoSmokeRunnerParent';
 const REF = { sessionId: 1, sessionGeneration: 1 };
 const SERVER_ROOT = path.resolve(__dirname, '..');
@@ -95,7 +97,7 @@ async function parent(dir: string): Promise<void> {
   const commandLine = `"${process.execPath}" -e "${forever}"`;
   const wmi = `(Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${commandLine}' }).ProcessId`;
   const created = spawnSync(path.join(process.env.SystemRoot!, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), powershellEncodedArgs(wmi), { encoding: 'utf-8' });
-  fs.writeFileSync(path.join(dir, 'others.json'), JSON.stringify({ detached: child.pid, wmi: Number(created.stdout.trim()), wmiError: created.stderr }));
+  fs.writeFileSync(path.join(dir, 'others.json'), JSON.stringify({ parent: process.pid, detached: child.pid, wmi: Number(created.stdout.trim()), wmiError: created.stderr }));
   await runnerHost(dir).launch({ ref: REF, instance: 1, cwd, args: ['--session-id', randomUUID()], configDir: null, launchSignature: 'smoke' });
   setInterval(() => {}, 1000);
 }
@@ -116,7 +118,7 @@ async function main(): Promise<void> {
   const { client, userId, systemRoot } = tools(hostEnv);
   const host = runnerHost(dir);
   const records: OutputRecord[] = [];
-  let others: { detached: number; wmi: number; wmiError: string } | null = null;
+  let others: Others | null = null;
   try {
     await prepare(dir);
     const tsx = pathToFileURL(require.resolve('tsx')).href;
@@ -146,10 +148,27 @@ async function main(): Promise<void> {
     }
     step('the runner ended and deleted its task');
   } finally {
-    for (const pid of [others?.wmi, others?.detached]) if (pid && pid > 0 && alive(pid)) process.kill(pid);
-    if ((await client.query(PARENT_TASK)).exists) await client.delete(PARENT_TASK);
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+    await cleanUp(dir, client, others);
   }
+}
+
+/**
+ * Ends every process this check started (by the pid it was given: the parent node and the powershell above it outlive
+ * `/End`, which ends only the conhost) and waits until they are gone, so that the folder can be removed.
+ */
+async function cleanUp(dir: string, client: SchtasksClient, others: Others | null): Promise<void> {
+  const started = [others?.parent, others?.wmi, others?.detached];
+  const record = path.join(dir, 'sessions', 'g2-1', '1', 'runner-1.json');
+  if (fs.existsSync(record)) {
+    const { pid, claudePid } = JSON.parse(fs.readFileSync(record, 'utf-8')) as { pid: number | null; claudePid: number | null };
+    started.push(claudePid ?? undefined, pid ?? undefined);
+  }
+  const pids = started.filter((pid): pid is number => pid !== undefined && pid > 0);
+  for (const pid of pids) if (alive(pid)) process.kill(pid);
+  await until(() => !pids.some(alive), 'the started processes to end', 30_000);
+  if ((await client.query(PARENT_TASK)).exists) await client.delete(PARENT_TASK);
+  // What is above them (the task's powershell) ends right after its child.
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 });
 }
 
 const run = process.argv[2] === 'parent' ? parent(process.argv[3]) : main();

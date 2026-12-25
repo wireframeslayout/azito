@@ -15,6 +15,7 @@ import { WorktreeServiceFactory } from '../../git/WorktreeServiceFactory';
 import type { ResourceGuard } from '../../servers/resources/ResourceGuard';
 import type { TranscriptSourceProvider } from '../../transcripts/sources/TranscriptSourceProvider';
 import { createSessions, type Sessions, type SessionsDeps } from '../createSessions';
+import type { CgroupProbe } from '../host/posixLaunch';
 import type { RunnerTiming } from '../host/LocalRunnerHost';
 import type { BlockedReason } from '../../system/generation/ConfirmationGate';
 
@@ -66,6 +67,8 @@ export interface HarnessOptions {
   maxRunners?: number;
   /** False: the hub has started and has not picked anything up yet. */
   recover?: boolean;
+  /** The hub as a systemd service; not set: not in one (the tests never depend on where they run). */
+  cgroup?: CgroupProbe;
   /** Runs while a start is checking the machine's resources. */
   duringStartCheck?: () => void;
   /** What holds runs back (an upgrade not confirmed yet). */
@@ -82,6 +85,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
   return {
     db,
     dataDir: fixture.dataDir,
+    cgroup: options.cgroup ?? null,
     hostEnv,
     env: process.env,
     secretFileGuard: createSecretFileGuard(hostEnv.platform, process.env),

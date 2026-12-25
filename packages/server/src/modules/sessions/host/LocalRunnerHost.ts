@@ -7,7 +7,8 @@ import type { SecretFileGuard } from '../../../shared/os/secretFileGuard';
 import type { IRunnerHost, LaunchRequest } from './IRunnerHost';
 import { RunnerDirectory, type RunnerDirectoryOptions } from './RunnerDirectory';
 import { buildClaudeEnv } from './runnerEnv';
-import { needsSystemdScope, scopeCommand, spawnDetached, type CgroupProbe } from './posixLaunch';
+import { needsSystemdScope, scopeCommand, spawnDetached, userRuntimeEnv, type CgroupProbe } from './posixLaunch';
+import { SessionError } from '../Session';
 import { runnerTaskName, startByTask, type WindowsTaskEnv } from './windowsLaunch';
 
 export interface RunnerTiming {
@@ -48,7 +49,7 @@ export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
     const none = { pid: null, startMs: null, claudePid: null, claudeStartMs: null };
     this.options.guard.writeSecretFile(record, JSON.stringify({ ...none, pending: true }));
     try {
-      await this.start([...this.options.runnerCommand, specFile], request.cwd, name);
+      await this.start([...this.options.runnerCommand, specFile], request.cwd, name, path.join(dir, RUNNER_FILES.log));
     } catch (err) {
       fs.rmSync(specFile, { force: true }); // it holds the environment of claude
       this.options.guard.writeSecretFile(record, JSON.stringify(none));
@@ -86,14 +87,17 @@ export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
     };
   }
 
-  private async start(command: string[], cwd: string, taskName: string | null): Promise<void> {
-    const { platform, windows, cgroup } = this.options;
+  private async start(command: string[], cwd: string, taskName: string | null, logFile: string): Promise<void> {
+    const { platform, windows, cgroup, uid } = this.options;
     if (platform === 'win32') {
       if (!windows || taskName === null) throw new Error('The Task Scheduler is needed to start a runner on Windows');
       return startByTask(windows, taskName, command, cwd);
     }
-    const scope = cgroup ? await needsSystemdScope(cgroup) : { scope: false as const };
+    const decision = cgroup ? await needsSystemdScope(cgroup) : { scope: false as const };
+    if ('refused' in decision) throw new SessionError(502, 'start_failed', decision.refused);
     const env = buildClaudeEnv(platform, this.options.env, null);
-    return spawnDetached(scope.scope ? scopeCommand(command, scope.userManager) : command, cwd, env);
+    if (!decision.scope) return spawnDetached(command, cwd, env, logFile);
+    const scoped = decision.userManager ? { ...env, ...userRuntimeEnv(env, uid) } : env;
+    return spawnDetached(scopeCommand(command, decision.userManager), cwd, scoped, logFile);
   }
 }
