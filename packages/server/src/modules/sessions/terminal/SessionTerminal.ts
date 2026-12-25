@@ -95,20 +95,9 @@ export class SessionTerminal implements ISessionTerminal {
 
   async exists(server: ServerConfig, windowId: number): Promise<boolean> {
     const window = this.deps.windowRepo.findById(windowId);
-    return window !== undefined && window !== null && !window.sleeping && this.present(server, refOf(window));
+    return window !== undefined && window !== null && !window.sleeping && this.driver(server).windowExists(server, refOf(window));
   }
 
-  /** Whether the mux has the window. Rejects when it does not answer: "not there" is said only when that is certain. */
-  private async present(server: ServerConfig, ref: MuxRef): Promise<boolean> {
-    const driver = this.driver(server);
-    if (await driver.windowExists(server, ref)) return true;
-    // The other muxes reject when they cannot be asked. tmux answers false, so its strict listing says whether that is
-    // certain (it takes a machine with no tmux server or socket left as holding nothing).
-    if (ref.kind !== 'tmux') return false;
-    const listed = await driver.listWorkspacesStrict(server);
-    return listed.some((workspace) => (workspace.kind ?? 'tmux') === 'tmux' && workspace.name === ref.workspace
-      && workspace.windows.some((window) => window.name === ref.window));
-  }
 
   async find(server: ServerConfig, windowId: number, conversationIds: readonly string[]): Promise<TerminalWindow | null> {
     const window = this.deps.windowRepo.findById(windowId);
