@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, apiWithStatus } from './client';
-import { callApi, callApiWithStatus } from './contractClient';
+import { callApi, callApiWithStatus, contractPath } from './contractClient';
 
 vi.mock('./client', () => ({ api: vi.fn(), apiWithStatus: vi.fn() }));
 
@@ -38,7 +38,29 @@ describe('callApi', () => {
       void callApiWithStatus('GET /api/chat-commands', { query: {} });
       // @ts-expect-error not a route of the contract
       void callApi('GET /api/nope');
+      // @ts-expect-error a multipart route is not called with a JSON body
+      void callApi('POST /api/windows/:id/attachments', { params: { id: '1' } });
     };
     expect(misuse).toBeTypeOf('function');
+  });
+
+  it('builds the path of a multipart or file route, keeping the slashes of a wildcard', () => {
+    expect(contractPath('POST /api/windows/:id/attachments', { params: { id: '3' } })).toBe('/windows/3/attachments');
+    expect(contractPath('GET /api/media/*', { params: { '*': 'a b/c#d' } })).toBe('/media/a%20b/c%23d');
+  });
+
+  it('types the body by the status', () => {
+    const read = async () => {
+      const result = await callApiWithStatus('GET /api/chat-commands', { query: { worker_type: 'a' } });
+      if (result.status === 200) return result.body.commands.length;
+      // @ts-expect-error an error body has no commands
+      void result.body.commands;
+      return result.body.error;
+    };
+    const conflict = async () => {
+      const result = await callApiWithStatus('GET /api/servers/:name/resources', { params: { name: 'a' } });
+      return result.status === 404 ? result.body.error : null;
+    };
+    expect([read, conflict]).toHaveLength(2);
   });
 });
