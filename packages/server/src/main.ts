@@ -1,10 +1,8 @@
-import fs from 'fs';
-import Fastify from 'fastify';
+import Fastify, { type FastifyInstance } from 'fastify';
 
 import { resolveDataDir, getLegacyPaths } from './shared/dataDir';
 import { getBundleRoot, getReleaseInfo } from './shared/releaseInfo';
 import { migrateDataIfNeeded } from './shared/dataMigration';
-import { openHubData } from './shared/db/generation/openHubData';
 import { initSecretBox } from './shared/crypto/SecretBox';
 import { initVapidKeyManager } from './modules/notifications/push/VapidKeyManager';
 import { openDatabase } from './shared/db/Database';
@@ -13,7 +11,10 @@ import { buildWiring } from './app/wiring';
 import { buildServer } from './app/buildServer';
 import { resolvePublicUrl } from './app/resolvePublicUrl';
 import { TaskTempFiles } from './shared/os/taskTempFiles';
+import { updateCliWrapper } from './modules/system/generation/cliWrapper';
 import { startLiveWork } from './app/startLiveWork';
+import { openHubDatabase } from './app/openHubDatabase';
+import { resolveListenConfig } from './app/listenConfig';
 import { recoverInterruptedIsolationCleanup } from './modules/servers/recoverInterruptedIsolationCleanup';
 import { writeHubCanary } from './modules/servers/hubCanary';
 import { AgentEventStream } from './modules/servers/transport/AgentEventStream';
@@ -29,14 +30,21 @@ import { loadHubDataEnv } from './cli/loadHubEnv';
 import { rollbackCommand } from './cli/rollbackCommand';
 import { initEnvCommand } from './cli/initEnvCommand';
 import { hostRunsTmux } from './modules/servers/muxKinds';
-import { hasMisaoToRelyOn } from './modules/system/misao/misaoPaths';
-import { misaoWindowsTaskExists } from './modules/system/misao/misaoLocalWindows';
 import { runUpdate } from './modules/system/updateScript';
 import { serializeRequestForLog } from './shared/redactUrlSecrets';
 import { startHubExitWithParent, takeExitWithPid } from './app/hubExitWithParent';
 
-/** How long to wait for a hub that is still closing (a restart) before saying that another one is running. */
-const DATABASE_WAIT_MS = 10_000;
+function refreshCliWrapper(app: FastifyInstance, homeDir: string, platform: NodeJS.Platform): void {
+  const bundleRoot = getBundleRoot();
+  if (bundleRoot === null) return;
+  try {
+    const state = updateCliWrapper({ platform, homeDir, bundleRoot });
+    if (state === 'outdated') app.log.info('The `azito` command was brought up to date');
+    if (state === 'unrecognized') app.log.warn('The `azito` command is not one AZITO wrote, so it was left as it is: see "Database generations" in docs/*/install-and-update.md');
+  } catch (err) {
+    app.log.warn(`Could not bring the \`azito\` command up to date: ${(err as Error).message}`);
+  }
+}
 
 // ─── Graceful shutdown ───
 
@@ -129,30 +137,11 @@ async function main(): Promise<void> {
     console.warn('[azito] Failed to write isolation-doctor FS-boundary canary — the FS-boundary check will report "unknown" for every agent server until the hub restarts with a writable data directory');
   }
 
-  // A release install runs its panes on the bundled misao, so a new installation's local server starts on misao, but only
-  // when there is a misao to rely on (the managed service is defined, or MISAO_SOCKET is set; install.sh / install.ps1 set both up).
-  // Otherwise, and for a source checkout (`npm run dev`), it starts on tmux.
-  // The Task Scheduler is asked only when nothing cheaper answers (MISAO_SOCKET unset: install.ps1 sets it, so a normal install never asks),
-  // and a failed question is logged and counts as "no misao to rely on" (the tmux default of a fresh database): the Task Scheduler is not
-  // a dependency of starting the hub, and this answer only picks the default of a database that does not exist yet.
-  let windowsTaskDefined = false;
-  if (releaseInfo !== null && hostEnv.platform === 'win32' && !process.env.MISAO_SOCKET) {
-    try {
-      windowsTaskDefined = await misaoWindowsTaskExists(hostEnv);
-    } catch (err) {
-      console.warn(`[azito] Could not ask the Task Scheduler whether the misao task exists, so a new database starts on tmux: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
-  const hasMisao = releaseInfo !== null && hasMisaoToRelyOn(process.env, hostEnv.homeDir, fs.existsSync, windowsTaskDefined);
-  // The one entry to the database: run lock, data from the old location, the generation. What it holds is held until the process ends.
-  const data = await openHubData({
-    paths,
-    legacy,
-    secretFileGuard,
-    waitMs: DATABASE_WAIT_MS,
-    freshLocalDefaultMux: hasMisao ? 'misao' : 'tmux',
-    onStep: (step) => console.log(`[db] generation build: ${step}`),
-  });
+  const { port: PORT, host: HOST } = resolveListenConfig(process.env);
+  // Read once here (and removed from the environment, so that no child inherits it): the process a task-launched hub follows.
+  const exitWithPid = takeExitWithPid(process.env);
+  // Run lock, data from the old location, the generation. What it holds is held until the process ends.
+  const data = await openHubDatabase({ paths, legacy, hostEnv, secretFileGuard, listen: { host: HOST, port: PORT }, exitWithPid });
   initVapidKeyManager(paths.vapidKeys, secretFileGuard);
   const db = openDatabase(data.dbPath, { secretFileGuard });
   const uiToken = resolveUiToken(paths.uiToken, secretFileGuard);
@@ -163,12 +152,6 @@ async function main(): Promise<void> {
       serializers: { req: serializeRequestForLog },
     },
   });
-  const PORT = parseInt(process.env.PORT || '3001', 10);
-  const HOST = process.env.AZITO_BIND ?? '127.0.0.1';
-  if (HOST === '0.0.0.0' || HOST === '::') {
-    app.log.error('AZITO_BIND must not be 0.0.0.0 or :: — bind to 127.0.0.1');
-    process.exit(1);
-  }
   if (HOST !== '127.0.0.1' && HOST !== '::1' && HOST !== 'localhost') {
     app.log.warn(
       `AZITO_BIND is set to a non-loopback address (${HOST}). Local tmux panes use` +
@@ -179,8 +162,6 @@ async function main(): Promise<void> {
   const publicUrl = await resolvePublicUrl(PORT, HOST);
 
   const localUrl = `http://127.0.0.1:${PORT}`;
-  // Read once here (and removed from the environment, so that no child inherits it): the process a task-launched hub follows.
-  const exitWithPid = takeExitWithPid(process.env);
   const wiring = await buildWiring(db, publicUrl, localUrl, paths, uiToken, webhookToken, hostEnv, secretFileGuard, exitWithPid !== undefined);
   const { tmuxHookManager, agentEventStreams, misaoPaneStates } = await buildServer(app, wiring, PORT);
 
@@ -290,6 +271,13 @@ async function main(): Promise<void> {
   // ─── Startup: what acts on running work waits for a confirmed upgrade ───
 
   wiring.confirmationGate.onConfirmed(() => startLiveWork(app, wiring));
+  // The installed `azito` script is brought up to date once the upgrade is the one in use.
+  wiring.confirmationGate.onConfirmed(() => refreshCliWrapper(app, hostEnv.homeDir, hostEnv.platform));
+  // Without the locks another hub could start on the same data: nothing new runs until a restart.
+  data.onLocksLost((restored) => {
+    if (restored) app.log.warn('The database lock holder ended; the locks were taken again');
+    else wiring.confirmationGate.locksLost();
+  });
   wiring.confirmationGate.start();
   if (wiring.confirmationGate.blockedReason() === 'upgrade_unconfirmed') {
     app.log.warn('This version has not been confirmed yet: startup recovery and new runs wait. Press "Use this version" in the browser, or run `azito db confirm` (from source: `npx tsx packages/server/src/main.ts db confirm`)');

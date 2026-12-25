@@ -53,6 +53,8 @@ function recoverTasks(app: FastifyInstance, wiring: Wiring): void {
     wiring.misao.connection,
   );
   setInterval(() => {
+    // A rollback that began after the start stops recovery too.
+    if (wiring.confirmationGate.blockedReason() !== null) return;
     recoverStuckTasks.runPeriodic(wiring.executeTaskUseCase.getRunning()).catch((err) => {
       app.log.warn(`Periodic stuck task recovery failed: ${err}`);
     });

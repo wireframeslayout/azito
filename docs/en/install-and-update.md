@@ -588,6 +588,12 @@ azito db choose 1   # copy the older one again (the current data.g2.db is kept a
 
 Nothing is merged. If the older database changed before the confirmation, the copy is simply made again.
 
+In this case the new hub does not exit: it starts in a state that **only asks**. In a browser, whoever enters the UI token sees the last write time and counts of both and picks one (every other API, terminals and hooks are refused). An in-app update counts as successful this way. To choose from the command line, stop the hub and run `azito db choose <n>`.
+
+### The `azito` command
+
+An in-app update does not rewrite the `azito` script the installer wrote. At confirmation the hub replaces it with the form that hands over to the version in use, but only when it is exactly one AZITO released. A script you changed is left alone; use `~/.azito/hub/current/cli.sh db status` (Windows: `%USERPROFILE%\.azito\hub\<version>\cli.cmd`) directly.
+
 ### Names of new things
 
 Both generations go on issuing the same numbers, so what this version creates carries the generation: worktree `.worktrees/g2-583`, branch `task/g2-583-…`, window `g2-583`, temp files `azito-…-g2-583-…`, chat attachments `g2-w12`. The worktrees and branches of migrated tasks keep their names. A folder of that name that the task's record does not hold is not removed: the run fails, and you move or delete it first.
@@ -644,7 +650,7 @@ azito rollback --yes                # after an in-app update: back to the versio
 azito rollback --to v0.13.0 --yes   # name the version
 ```
 
-It refuses while tasks are running or questions are unanswered. It stops the hub, checks that it stopped, switches the version and starts it. If it was cut off, run it again to finish (after the switch, `azito start`). **What was written after the upgrade is not shown by the older version** (it stays in `data.g2.db`). From a source checkout, stop the hub and check out the older version.
+It refuses when the version has no database to go back to (an installation that started with v0.14 cannot go back). It refuses while tasks are running, turns have not ended, questions are unanswered or a process runs in an agent window. What cannot be checked (a server that cannot be reached) is not taken as stopped. Windows that were never registered (made from the older sessions screen) cannot be checked: close them yourself. It stops the hub, checks that it stopped, switches the version and starts it. If it was cut off, run it again to finish (after the switch, `azito start`). **What was written after the upgrade is not shown by the older version** (it stays in `data.g2.db`). From a source checkout, stop the hub and check out the older version.
 
 Switching by hand, below, does not check for running work.
 

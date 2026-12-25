@@ -2,9 +2,10 @@ import type { SqliteDatabase } from '../../../shared/db/Database';
 import { confirmRecord, readRecord, setUpdateRun, type GenerationRecord } from '../../../shared/db/generation/record';
 import { confirmedByUpdate, incomingUpdate, operatorConfirmRefusal, type UpdateEvidence } from './updateEvidence';
 
-export type BlockedReason = 'upgrade_unconfirmed' | 'rollback_in_progress';
+export type BlockedReason = 'upgrade_unconfirmed' | 'rollback_in_progress' | 'locks_lost';
 
 export interface GenerationStatus {
+  blocked: BlockedReason | null;
   confirmed: boolean;
   confirmedBy: string | null;
 }
@@ -27,6 +28,7 @@ export class ConfirmationGate {
   private timer: ReturnType<typeof setInterval> | undefined;
   private waiting: Array<() => void> = [];
   private checking = false;
+  private lostLocks = false;
 
   constructor(private readonly deps: ConfirmationGateDeps) {}
 
@@ -40,19 +42,25 @@ export class ConfirmationGate {
     return record !== null && record.confirmedAt === null;
   }
 
+  /** The database locks are gone and could not be taken again: nothing new runs until the hub is restarted. */
+  locksLost(): void {
+    this.lostLocks = true;
+  }
+
   blockedReason(): BlockedReason | null {
+    if (this.lostLocks) return 'locks_lost';
     if (this.deps.rollbackInProgress()) return 'rollback_in_progress';
     return this.isPending() ? 'upgrade_unconfirmed' : null;
   }
 
   status(): GenerationStatus {
     const record = this.record();
-    return { confirmed: record === null || record.confirmedAt !== null, confirmedBy: record?.confirmedBy ?? null };
+    return { blocked: this.blockedReason(), confirmed: record === null || record.confirmedAt !== null, confirmedBy: record?.confirmedBy ?? null };
   }
 
-  /** Runs `work` once, now or when the upgrade is confirmed. */
+  /** Runs `work` once, now or when nothing holds it back any more (confirmed, and no rollback under way). */
   onConfirmed(work: () => void): void {
-    if (!this.isPending()) {
+    if (this.blockedReason() === null) {
       work();
       return;
     }
@@ -60,7 +68,7 @@ export class ConfirmationGate {
   }
 
   start(): void {
-    if (!this.isPending()) return;
+    if (this.blockedReason() === null) return;
     const incoming = incomingUpdate(this.deps.evidence.updateState(), this.deps.appVersion);
     if (incoming) setUpdateRun(this.deps.db, incoming);
     this.timer = setInterval(() => {
@@ -82,7 +90,7 @@ export class ConfirmationGate {
       if (record?.confirmedAt === null && (await confirmedByUpdate(record, this.deps.appVersion, this.deps.evidence))) {
         confirmRecord(this.deps.db, 'update');
       }
-      if (!this.isPending()) this.release();
+      if (this.blockedReason() === null) this.release();
     } finally {
       this.checking = false;
     }
@@ -94,7 +102,7 @@ export class ConfirmationGate {
     const refusal = await operatorConfirmRefusal(this.deps.evidence);
     if (refusal) return refusal;
     confirmRecord(this.deps.db, 'operator');
-    this.release();
+    if (this.blockedReason() === null) this.release();
     return null;
   }
 

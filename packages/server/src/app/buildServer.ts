@@ -750,7 +750,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     interactionMonitor,
   });
   await app.register(systemRoutes, { systemUpdateService, channelResolver, misaoService: wiring.misaoService });
-  await app.register(generationRoutes, { gate: confirmationGate });
+  await app.register(generationRoutes, { gate: confirmationGate, cliWrapper: wiring.cliWrapperState });
   await app.register(agentUninstallRoutes, { serverRepo, agentInstaller, serverIsolationMutex });
   await app.register(agentMisaoRoutes, {
     serverRepo,

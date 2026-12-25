@@ -4,7 +4,8 @@ data.db
 # Later database generations, the files a rebuild keeps aside, and the hub's run lock
 data.g[0-9]*.db*
 hub-run.lock*
-data/rollback-state.json
+rollback-state.json*
+data/rollback-state.json*
 *.db-journal
 *.db-wal
 *.db-shm

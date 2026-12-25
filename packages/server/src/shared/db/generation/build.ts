@@ -1,4 +1,3 @@
-import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import Database from 'better-sqlite3';
@@ -6,9 +5,11 @@ import { hasMasterKey } from '../../crypto/SecretBox';
 import type { SecretFileGuard } from '../../os/secretFileGuard';
 import { applyMigrations, type OpenDatabaseOptions, type SqliteDatabase } from '../Database';
 import { foreignKeyViolations, GENERATION_CHECKS, sealedValues, takeBaseline, type GenerationCheck } from './checks';
-import { hashContent, listTables } from './contentHash';
+import { listTables } from './contentHash';
 import { CURRENT_GENERATION, FIRST_MIGRATION_OF_GENERATION } from './generations';
-import type { HeldDatabase } from './holdDatabase';
+import type { HeldDatabase } from './lockHolder';
+import { ensurePrivateFile } from './privateFile';
+import { temporaryName, TMP_MARK } from './snapshot';
 import { stampOf, writeRecord, type SourceBaseline } from './record';
 
 export type BuildStep = 'copy' | 'migrate' | 'check' | 'record' | 'set-aside' | 'rename' | 'done';
@@ -35,7 +36,6 @@ export class GenerationBuildError extends Error {
   }
 }
 
-const TMP_MARK = '.tmp-';
 const RENAME_ATTEMPTS = 20;
 const RENAME_WAIT_MS = 250;
 const RETRIABLE = new Set(['EPERM', 'EACCES', 'EBUSY']);
@@ -54,16 +54,6 @@ function assertFreeSpace(target: string, source: string): void {
   const free = disk.bavail * disk.bsize;
   if (free < needed) {
     throw new GenerationBuildError(`Not enough free space to copy ${source}: ${Math.ceil(needed / 1e6)} MB needed, ${Math.floor(free / 1e6)} MB free`);
-  }
-}
-
-async function copyInto(tmp: string, source: HeldDatabase): Promise<void> {
-  await source.db.backup(tmp);
-  const copy = new Database(tmp, { fileMustExist: true });
-  try {
-    if (hashContent(copy) !== hashContent(source.db)) throw new GenerationBuildError(`The copy of ${source.file} does not hold the same content`);
-  } finally {
-    copy.close();
   }
 }
 
@@ -99,10 +89,10 @@ function finishCopy(tmp: string, input: BuildInput): void {
   const copy = new Database(tmp);
   try {
     copy.pragma('foreign_keys = ON');
+    // A new install, or an older file nothing was ever written to: there is nothing to confirm.
+    const fresh = !listTables(copy).includes('_migrations');
     migrateAndCheck(copy, input);
     input.onStep?.('record');
-    // An empty older file (nothing was ever written to it) leaves nothing to confirm either.
-    const fresh = input.source === null || !listTables(input.source.db).includes('_migrations');
     const createdAt = new Date().toISOString();
     writeRecord(copy, {
       generation: CURRENT_GENERATION, createdAt, sources: input.sources, updateRun: null,
@@ -156,12 +146,12 @@ async function setAside(target: string): Promise<void> {
  * process ends, the source is unchanged and `target` is either not there or whole.
  */
 export async function buildGeneration(input: BuildInput): Promise<void> {
-  const tmp = `${input.target}${TMP_MARK}${crypto.randomBytes(6).toString('hex')}`;
+  const tmp = temporaryName(input.target);
   try {
     input.onStep?.('copy');
     if (input.source) assertFreeSpace(input.target, input.source.file);
-    input.secretFileGuard.prepareFile(tmp);
-    if (input.source) await copyInto(tmp, input.source);
+    ensurePrivateFile(tmp, input.secretFileGuard);
+    if (input.source) await input.source.backup(tmp);
     finishCopy(tmp, input);
     input.onStep?.('set-aside');
     await setAside(input.target);

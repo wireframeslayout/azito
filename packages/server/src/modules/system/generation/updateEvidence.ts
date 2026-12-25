@@ -81,6 +81,6 @@ export async function confirmedByUpdate(record: GenerationRecord, appVersion: st
 export async function operatorConfirmRefusal(evidence: UpdateEvidence): Promise<string | null> {
   const running = await evidence.updaterRunning();
   if (running === false) return null;
-  if (running === null && evidence.updateState()?.status !== 'running') return null;
-  return 'An update is still in progress. Confirm after it has finished';
+  // Not being able to look is not the same as "it has ended": the updater can still roll back after writing success.
+  return running ? 'An update is still in progress. Confirm after it has finished' : 'Could not check whether an update is still in progress (the processes cannot be listed). Nothing was changed';
 }

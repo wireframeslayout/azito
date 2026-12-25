@@ -6,7 +6,16 @@ import { Button, Notice } from '../ui';
 
 interface DatabaseStatus {
   confirmed: boolean;
+  blocked: 'upgrade_unconfirmed' | 'rollback_in_progress' | 'locks_lost' | null;
+  /** 'unrecognized': the installed `azito` script is not one AZITO wrote, so it is not brought up to date. */
+  cliWrapper: string;
 }
+
+const TITLES = {
+  upgrade_unconfirmed: ['upgrade.title', 'upgrade.paused'],
+  rollback_in_progress: ['upgrade.rollback', 'upgrade.rollbackSub'],
+  locks_lost: ['upgrade.locks', 'upgrade.locksSub'],
+} as const;
 
 const POLL_MS = 5000;
 
@@ -18,13 +27,15 @@ export function UpgradeBanner() {
   const { t } = useTranslation('common');
   const { data, refresh } = useApi<DatabaseStatus>('/system/db');
   // Kept across polls: `useApi` reports loading again on each one.
-  const [pending, setPending] = useState(false);
+  const [state, setState] = useState<DatabaseStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (data) setPending(data.confirmed === false);
+    if (data) setState(data);
   }, [data]);
+
+  const pending = !!state?.blocked;
 
   useEffect(() => {
     if (!pending) return;
@@ -32,14 +43,15 @@ export function UpgradeBanner() {
     return () => clearInterval(timer);
   }, [pending, refresh]);
 
-  if (!pending) return null;
+  if (!state?.blocked) return null;
+  const [title, detail] = TITLES[state.blocked];
 
   const confirm = async (): Promise<void> => {
     setBusy(true);
     setError(null);
     try {
       const { status, body } = await apiWithStatus<{ error?: string }>('/system/db/confirm', { method: 'POST' });
-      if (status === 200) setPending(false);
+      if (status === 200) setState(null);
       else setError(body.error ?? t('upgrade.failed'));
     } catch (err) {
       setError(err instanceof Error ? err.message : t('upgrade.failed'));
@@ -53,10 +65,13 @@ export function UpgradeBanner() {
       {/* One row (wrapping on a narrow screen): the band stays out of the way of the work. */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
         <div style={{ minWidth: 0 }}>
-          {t('upgrade.title')}
-          <span style={{ color: 'var(--text-dim)', marginLeft: 8 }}>{error ?? t('upgrade.paused')}</span>
+          {t(title)}
+          <span style={{ color: 'var(--text-dim)', marginLeft: 8 }}>{error ?? t(detail)}</span>
+          {state.cliWrapper === 'unrecognized' && <div style={{ color: 'var(--text-dim)' }}>{t('upgrade.cli')}</div>}
         </div>
-        <Button size="sm" variant="primary" loading={busy} onClick={() => { void confirm(); }}>{t('upgrade.confirm')}</Button>
+        {state.blocked === 'upgrade_unconfirmed' && (
+          <Button size="sm" variant="primary" loading={busy} onClick={() => { void confirm(); }}>{t('upgrade.confirm')}</Button>
+        )}
       </div>
     </Notice>
   );

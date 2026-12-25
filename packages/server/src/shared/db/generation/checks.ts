@@ -21,7 +21,8 @@ export interface GenerationCheck {
 
 export function foreignKeyViolations(db: SqliteDatabase): Set<string> {
   const rows = db.pragma('foreign_key_check') as Array<{ table: string; rowid: number | null; parent: string; fkid: number }>;
-  return new Set(rows.map((r) => `${r.table} row ${r.rowid} -> ${r.parent} (#${r.fkid})`));
+  // Not the parent's name: a migration that renames the parent table would make an old broken reference look new.
+  return new Set(rows.map((r) => `${r.table} row ${r.rowid} (reference #${r.fkid})`));
 }
 
 /** Every column the repositories `seal()`. */

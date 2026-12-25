@@ -5,7 +5,7 @@ import path from 'path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { renameWithRetry } from './build';
-import { DatabaseInUseError, holdDatabase } from './holdDatabase';
+import { DatabaseInUseError, LockHolder } from './lockHolder';
 
 // Real Windows file sharing: what a scanner or another process holding a file does to the rename and to the hold.
 describe.runIf(process.platform === 'win32')('generation files on Windows', () => {
@@ -46,15 +46,19 @@ describe.runIf(process.platform === 'win32')('generation files on Windows', () =
     expect(fs.existsSync(from)).toBe(true);
   });
 
-  it('holds a WAL database against another connection and releases it on close', () => {
+  it('holds a WAL database against another connection and releases it on close', async () => {
     const file = path.join(dir, 'data.db');
     const setup = new Database(file);
     setup.pragma('journal_mode = WAL');
     setup.exec('CREATE TABLE t (x)');
     setup.close();
-    const held = holdDatabase(file, 100);
-    expect(() => holdDatabase(file, 100)).toThrow(DatabaseInUseError);
-    held.close();
-    holdDatabase(file, 100).close();
+    const holder = new LockHolder();
+    const other = new LockHolder();
+    const held = await holder.hold(file, 100);
+    await expect(other.hold(file, 100)).rejects.toThrow(DatabaseInUseError);
+    await held.close();
+    await other.hold(file, 100);
+    await other.stop();
+    await holder.stop();
   });
 });

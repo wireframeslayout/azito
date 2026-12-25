@@ -134,6 +134,8 @@ import { UsageService } from '../modules/usage/UsageService';
 import { UpdateChannelResolver } from '../modules/system/UpdateChannelResolver';
 import { UpdateStateManager } from '../modules/system/UpdateStateManager';
 import { ConfirmationGate } from '../modules/system/generation/ConfirmationGate';
+import { inspectCliWrapper, type CliWrapperState } from '../modules/system/generation/cliWrapper';
+import { guardMuxClient } from '../modules/system/generation/guardMuxClient';
 import { createUpdateEvidence } from '../modules/system/generation/updateEvidence';
 import { isRollbackInProgress } from '../modules/system/generation/rollbackState';
 import { DeployModeDetector } from '../modules/system/DeployModeDetector';
@@ -252,11 +254,13 @@ export interface SystemUpdateModule {
   channelResolver: UpdateChannelResolver;
   /** The AZITO-managed misao service. Separate from the hub's own update: a hub update never touches it. */
   misaoService: MisaoServiceService;
-  /** Holds startup recovery and new runs back until an upgrade to a new database generation is confirmed. */
-  confirmationGate: ConfirmationGate;
 }
 
 export interface Wiring extends SharedInfra, Repositories, PushNotificationModule, ApplicationServices, SystemUpdateModule {
+  /** Holds startup recovery and new runs back until an upgrade to a new database generation is confirmed. */
+  confirmationGate: ConfirmationGate;
+  /** How the installed `azito` script stands ('absent' for a source checkout). */
+  cliWrapperState: () => CliWrapperState;
   storageStatusService: StorageStatusService;
   uiToken: string;
   mediaSigningKey: Buffer;
@@ -683,7 +687,17 @@ function buildMisaoService(misao: MisaoHandle, hostEnv: HostEnv, secretFileGuard
   });
 }
 
-function buildSystemUpdateModule(db: SqliteDatabase, dataPaths: DataPaths, repos: Repositories, misao: MisaoHandle, hostEnv: HostEnv, secretFileGuard: SecretFileGuard, launchedByTaskScheduler: boolean): SystemUpdateModule {
+function buildConfirmationGate(db: SqliteDatabase, dataPaths: DataPaths, hostEnv: HostEnv, secretFileGuard: SecretFileGuard): ConfirmationGate {
+  const appVersion = getReleaseInfo()?.version ?? null;
+  return new ConfirmationGate({
+    db,
+    appVersion,
+    evidence: createUpdateEvidence({ dataPaths, hostEnv, secretFileGuard, bundleRoot: getBundleRoot() }),
+    rollbackInProgress: () => isRollbackInProgress(dataPaths.dir, appVersion),
+  });
+}
+
+function buildSystemUpdateModule(dataPaths: DataPaths, repos: Repositories, misao: MisaoHandle, hostEnv: HostEnv, secretFileGuard: SecretFileGuard, launchedByTaskScheduler: boolean): SystemUpdateModule {
   const channelResolver = new UpdateChannelResolver(dataPaths.updateChannel, secretFileGuard);
   const stateManager = new UpdateStateManager(dataPaths.updateState, dataPaths.updateLog, secretFileGuard);
   const deployModeDetector = new DeployModeDetector(hostEnv.homeDir, launchedByTaskScheduler, hostEnv.arch);
@@ -697,13 +711,7 @@ function buildSystemUpdateModule(db: SqliteDatabase, dataPaths: DataPaths, repos
     { platform: hostEnv.platform, arch: hostEnv.arch, bundleRoot: getBundleRoot() },
     { githubApiBase: resolveGithubApiBase(process.env), windowsUpdate },
   );
-  const confirmationGate = new ConfirmationGate({
-    db,
-    appVersion: getReleaseInfo()?.version ?? null,
-    evidence: createUpdateEvidence({ dataPaths, hostEnv, secretFileGuard, bundleRoot: getBundleRoot() }),
-    rollbackInProgress: () => isRollbackInProgress(dataPaths.dir),
-  });
-  return { deployModeDetector, systemUpdateService, channelResolver, confirmationGate, misaoService: buildMisaoService(misao, hostEnv, secretFileGuard) };
+  return { deployModeDetector, systemUpdateService, channelResolver, misaoService: buildMisaoService(misao, hostEnv, secretFileGuard) };
 }
 
 function buildAgentActivityMonitor(
@@ -801,7 +809,12 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const scopedAuthEnabled = resolveScopedAuthEnabled();
   // '' = no prefix. Resolved once here and handed to everything that names the harness folder (install, prompt azitoctl path).
   const harnessPrefix = resolveHarnessPrefix(process.env.AZITO_HARNESS_PREFIX);
-  const infra = buildSharedInfra(agentBundler, publicUrl, localUrl, dataPaths, uiToken, webhookToken, scopedAuthEnabled, harnessPrefix, misaoRuntime, hostEnv, secretFileGuard, hubHost, resolveWindowsAgentOptions(process.env), (name) => repos.serverRepo.findByName(name), db, fingerprintStore, repos.auditLogService);
+  // Built first: every start and keystroke of the hub goes through the clients it guards.
+  const confirmationGate = buildConfirmationGate(db, dataPaths, hostEnv, secretFileGuard);
+  const built = buildSharedInfra(agentBundler, publicUrl, localUrl, dataPaths, uiToken, webhookToken, scopedAuthEnabled, harnessPrefix, misaoRuntime, hostEnv, secretFileGuard, hubHost, resolveWindowsAgentOptions(process.env), (name) => repos.serverRepo.findByName(name), db, fingerprintStore, repos.auditLogService);
+  const blocked = () => confirmationGate.blockedReason();
+  built.muxDriverRegistry.wrapDrivers((driver) => guardMuxClient(driver, blocked));
+  const infra = { ...built, tmuxClient: guardMuxClient(built.tmuxClient, blocked) };
   const storageStatusService = new StorageStatusService(repos.storageSettingsRepo, infra.storageClient, resolveStorageOnboarding(getDistributionInfo()));
   const pushNotification = buildPushNotificationModule(repos.pushSubRepo);
   const agentHostRecorder = new AgentHostRecorder(repos.serverRepo, infra.transportFactory, Date.now, console);
@@ -831,10 +844,15 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const interactionMonitor = new InteractionMonitor(repos.windowRepo, paneHandleResolver);
   const agentActivityMonitor = buildAgentActivityMonitor(infra, repos, executeTaskUseCase, appServices.sessionCaptureService, appServices.windowActivityStatusService, paneHandleResolver, infra.muxDriverRegistry, interactionMonitor);
   executeTaskUseCase.setActivitySource(agentActivityMonitor);
-  const systemUpdateModule = buildSystemUpdateModule(db, dataPaths, repos, infra.misao, hostEnv, secretFileGuard, launchedByTaskScheduler);
+  const systemUpdateModule = buildSystemUpdateModule(dataPaths, repos, infra.misao, hostEnv, secretFileGuard, launchedByTaskScheduler);
 
   return {
     uiToken,
+    confirmationGate,
+    cliWrapperState: () => {
+      const bundleRoot = getBundleRoot();
+      return bundleRoot === null ? 'absent' : inspectCliWrapper({ platform: hostEnv.platform, homeDir: hostEnv.homeDir, bundleRoot });
+    },
     mediaSigningKey: Buffer.from(hkdfSync('sha256', uiToken, 'azito', 'media-url', 32)),
     webhookToken,
     storageStatusService,

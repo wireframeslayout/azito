@@ -1,6 +1,7 @@
 import path from 'path';
 import type { SecretFileGuard } from '../../os/secretFileGuard';
-import { DatabaseInUseError, holdDatabase, type HeldDatabase } from './holdDatabase';
+import { DatabaseInUseError, type HeldDatabase, type LockHolder } from './lockHolder';
+import { ensurePrivateFile } from './privateFile';
 
 /** One file per data directory, whatever the generation: whoever holds it is the hub (or a command that changes the database). */
 const LOCK_FILE = 'hub-run.lock';
@@ -13,14 +14,14 @@ export class HubAlreadyRunningError extends Error {
 }
 
 /**
- * Takes the run lock and keeps it until `close()` or the end of the process. It is an SQLite file held exclusively: the OS
- * releases it however the holder ends, on every OS, so there is no stale lock to judge.
+ * Takes the run lock and keeps it until `close()` or the end of this process. It is an SQLite file held exclusively by the
+ * lock holder process: the OS releases it however that ends, on every OS, so there is no stale lock to judge.
  */
-export function acquireRunLock(dbPath: string, guard: SecretFileGuard, waitMs: number): HeldDatabase {
+export async function acquireRunLock(holder: LockHolder, dbPath: string, guard: SecretFileGuard, waitMs: number): Promise<HeldDatabase> {
   const file = path.join(path.dirname(dbPath), LOCK_FILE);
-  guard.prepareFile(file);
+  ensurePrivateFile(file, guard);
   try {
-    return holdDatabase(file, waitMs, { create: true });
+    return await holder.hold(file, waitMs, { create: true });
   } catch (err) {
     if (err instanceof DatabaseInUseError) throw new HubAlreadyRunningError(file);
     throw err;

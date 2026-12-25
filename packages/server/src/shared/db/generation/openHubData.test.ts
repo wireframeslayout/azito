@@ -13,7 +13,7 @@ import { applyMigrations } from '../Database';
 import { hashContent, listTables } from './contentHash';
 import { GenerationsDivergedError } from './currentGeneration';
 import { generationDbPath } from './generations';
-import { DatabaseInUseError } from './holdDatabase';
+import { DatabaseInUseError } from './lockHolder';
 import { openHubData, type HubData } from './openHubData';
 import { readRecord } from './record';
 import { HubAlreadyRunningError } from './runLock';
@@ -32,8 +32,8 @@ beforeEach(() => {
   opened = [];
 });
 
-afterEach(() => {
-  for (const data of opened) data.release();
+afterEach(async () => {
+  for (const data of opened) await data.release();
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
@@ -98,7 +98,7 @@ describe('the current generation', () => {
   it('is a migrated copy of the older one, which is left as it was', async () => {
     makeOld();
     const before = contentOf(oldDb());
-    (await open()).release();
+    await (await open()).release();
     opened = [];
     expect(titles(newDb())).toEqual(['first']);
     expect(contentOf(oldDb())).toBe(before);
@@ -132,21 +132,56 @@ describe('the current generation', () => {
     expect(oldHubStarts()).toContain('SQLITE_BUSY');
   });
 
-  it('keeps holding after the caller has dropped what it was given', async () => {
+  it('keeps holding when this process opens and closes the held files itself (the file screen does)', async () => {
     makeOld();
-    const holder = await startChild(`
+    await open();
+    for (const name of ['data.db', 'hub-run.lock']) fs.closeSync(fs.openSync(path.join(dir, name), 'r'));
+    expect(oldHubStarts()).toContain('SQLITE_BUSY');
+    const second = runChild(`
+      const { openHubData } = await import(${moduleUrl('openHubData.ts')});
+      try { await openHubData(${childInput()}); console.log('opened'); } catch (err) { console.log(err.name); }
+      process.exit(0);
+    `);
+    expect(second.output).toContain('HubAlreadyRunningError');
+  });
+
+  it.skipIf(process.platform === 'win32')('makes every file readable by the owner only, from the start', async () => {
+    const previous = process.umask(0o022);
+    try {
+      makeOld();
+      fs.chmodSync(oldDb(), 0o644);
+      const modes: number[] = [];
+      await open({ onStep: (step) => {
+        if (step !== 'migrate' && step !== 'rename') return;
+        const tmp = fs.readdirSync(dir).find((name) => name.includes('.tmp-'))!;
+        modes.push(fs.statSync(path.join(dir, tmp)).mode & 0o777);
+      } });
+      const files = [newDb(), oldDb(), path.join(dir, 'hub-run.lock')];
+      expect([...modes, ...files.map((file) => fs.statSync(file).mode & 0o777)]).toEqual([0o600, 0o600, 0o600, 0o600, 0o600]);
+    } finally {
+      process.umask(previous);
+    }
+  });
+
+  it('takes the locks again when the holder process dies, and says so', async () => {
+    makeOld();
+    const data = await open();
+    const lost = new Promise<boolean>((resolve) => data.onLocksLost(resolve));
+    process.kill(data.holderPid()!, 'SIGKILL');
+    expect(await lost).toBe(true);
+    expect(oldHubStarts()).toContain('SQLITE_BUSY');
+  });
+
+  it('lets the locks go when this process is killed', async () => {
+    makeOld();
+    const hub = await startChild(`
       const { openHubData } = await import(${moduleUrl('openHubData.ts')});
       await openHubData(${childInput()});
-      for (let i = 0; i < 5; i++) { gc(); await new Promise((r) => setTimeout(r, 20)); }
       console.log('ready');
       setInterval(() => {}, 1000);
-    `, ['--expose-gc']);
-    try {
-      expect(oldHubStarts()).toContain('SQLITE_BUSY');
-      await expect(open()).rejects.toBeInstanceOf(HubAlreadyRunningError);
-    } finally {
-      await holder.stop();
-    }
+    `);
+    await hub.stop();
+    await open({ waitMs: 5000 });
   });
 
   it('does not start while an older hub is running, and makes nothing', async () => {
@@ -178,7 +213,7 @@ describe('the current generation', () => {
 describe('when the older database changed afterwards', () => {
   async function upgradeThenOldWrites(confirmed: boolean): Promise<void> {
     makeOld();
-    (await open()).release();
+    await (await open()).release();
     opened = [];
     addTask(newDb(), 'written by the new version');
     if (confirmed) confirmNew();
@@ -202,7 +237,7 @@ describe('when the older database changed afterwards', () => {
 
   it('sees a change that touches no timestamp column', async () => {
     makeOld();
-    (await open()).release();
+    await (await open()).release();
     opened = [];
     confirmNew();
     query(oldDb(), (db) => db.prepare("UPDATE servers SET default_mux = 'misao' WHERE name = 'local'").run());
@@ -211,7 +246,7 @@ describe('when the older database changed afterwards', () => {
 
   it('goes on when only the file time changed', async () => {
     makeOld();
-    (await open()).release();
+    await (await open()).release();
     opened = [];
     confirmNew();
     fs.utimesSync(oldDb(), new Date(), new Date(Date.now() + 5000));

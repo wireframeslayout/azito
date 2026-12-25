@@ -3,7 +3,8 @@ import path from 'path';
 import type { DataPaths, LegacyPaths } from './dataDir';
 import type { SecretFileGuard } from './os/secretFileGuard';
 import { anyGenerationExists, CURRENT_GENERATION, generationDbPath } from './db/generation/generations';
-import { DatabaseInUseError, holdDatabase } from './db/generation/holdDatabase';
+import { DatabaseInUseError, LockHolder } from './db/generation/lockHolder';
+import { ensurePrivateFile } from './db/generation/privateFile';
 
 function exists(p: string): boolean {
   return fs.existsSync(p);
@@ -44,17 +45,18 @@ function removeFiles(filePaths: string[]): void {
  * connection: what is in the WAL is included and the old files' content is not changed. Another process using one aborts.
  */
 async function copyLegacyDatabases(legacyDb: string, stagingDir: string, guard: SecretFileGuard): Promise<void> {
-  for (let generation = 1; generation <= CURRENT_GENERATION; generation++) {
-    const source = generationDbPath(legacyDb, generation);
-    if (!exists(source)) continue;
-    const held = holdDatabase(source, LEGACY_WAIT_MS);
-    try {
+  const holder = new LockHolder();
+  try {
+    for (let generation = 1; generation <= CURRENT_GENERATION; generation++) {
+      const source = generationDbPath(legacyDb, generation);
+      if (!exists(source)) continue;
+      const held = await holder.hold(source, LEGACY_WAIT_MS);
       const destination = generationDbPath(path.join(stagingDir, 'data.db'), generation);
-      guard.prepareFile(destination);
-      await held.db.backup(destination);
-    } finally {
-      held.close();
+      ensurePrivateFile(destination, guard);
+      await held.backup(destination);
     }
+  } finally {
+    await holder.stop();
   }
 }
 

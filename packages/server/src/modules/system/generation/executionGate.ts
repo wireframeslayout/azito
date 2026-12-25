@@ -1,5 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import type { ConfirmationGate, BlockedReason } from './ConfirmationGate';
+import type { ConfirmationGate } from './ConfirmationGate';
+import { BLOCKED_MESSAGES } from './ExecutionBlockedError';
 
 type StartsWork = (body: Record<string, unknown>) => boolean;
 
@@ -19,14 +20,18 @@ export const EXECUTION_ROUTES: Readonly<Record<string, StartsWork>> = {
   'POST /api/tasks/:id/restore': always,
   'POST /api/windows/:id/launch-agent': always,
   'POST /api/windows/:id/respawn': always,
+  'POST /api/windows/:id/panes/:ordinal/send-keys': always,
+  'POST /api/servers/:name/sessions': withCommand,
+  'POST /api/servers/:name/panes/:target/send-keys': always,
+  'POST /api/servers/:name/mux/windows/:ref/panes/:ordinal/send-keys': always,
+  'POST /api/transcripts/window-input': always,
+  'POST /api/transcripts/window-signal': always,
+  'POST /api/transcripts/:agent/:id/input': always,
+  'POST /api/transcripts/:agent/:id/signal': always,
+  'POST /api/transcripts/:sessionId/input': always,
   'POST /api/servers/:name/mux/workspaces': withLaunch,
   'POST /api/servers/:name/mux/workspaces/:workspace/windows': withLaunch,
   'POST /api/servers/:name/mux/windows/:ref/panes/open': withCommand,
-};
-
-const MESSAGES: Record<BlockedReason, string> = {
-  upgrade_unconfirmed: 'この版の確認中のため、実行できません（「この版を使う」または azito db confirm） / Not confirmed yet: press "Use this version" or run `azito db confirm`',
-  rollback_in_progress: '前の版に戻す処理中のため、実行できません / A rollback is in progress',
 };
 
 /** A preHandler for every route: refuses the ones above with 409 while the gate is closed, before anything has changed. */
@@ -35,6 +40,6 @@ export function executionGateHook(gate: ConfirmationGate) {
     const startsWork = EXECUTION_ROUTES[`${request.method} ${request.routeOptions.url}`];
     if (!startsWork || !startsWork((request.body ?? {}) as Record<string, unknown>)) return;
     const reason = gate.blockedReason();
-    if (reason) return reply.status(409).send({ error: MESSAGES[reason], code: reason });
+    if (reason) return reply.status(409).send({ error: BLOCKED_MESSAGES[reason], code: reason });
   };
 }

@@ -2,11 +2,11 @@ import fs from 'fs';
 import Database from 'better-sqlite3';
 import { initSecretBox } from '../shared/crypto/SecretBox';
 import { getLegacyPaths, resolveDataDir, type DataPaths } from '../shared/dataDir';
-import { baselinesOf, buildFrom, holdPreviousGenerations, withCurrentDatabase } from '../shared/db/generation/currentGeneration';
+import { applyChoice, holdPreviousGenerations, withCurrentDatabase } from '../shared/db/generation/currentGeneration';
 import { CURRENT_GENERATION, existingPreviousGenerations, generationDbPath } from '../shared/db/generation/generations';
-import { DatabaseInUseError } from '../shared/db/generation/holdDatabase';
+import { LockHolder } from '../shared/db/generation/lockHolder';
 import { openHubData } from '../shared/db/generation/openHubData';
-import { confirmRecord, readRecord, setSources } from '../shared/db/generation/record';
+import { confirmRecord, readRecord } from '../shared/db/generation/record';
 import { acquireRunLock } from '../shared/db/generation/runLock';
 import { describeSummary, summarize } from '../shared/db/generation/summary';
 import type { HostEnv } from '../shared/os/hostEnv';
@@ -54,7 +54,7 @@ function status(paths: DataPaths): void {
 
 async function prepare(paths: DataPaths, guard: SecretFileGuard): Promise<void> {
   const data = await openHubData({ paths, legacy: getLegacyPaths(), secretFileGuard: guard, waitMs: LOCK_WAIT_MS });
-  data.release();
+  await data.release();
   console.log(`Ready: ${data.dbPath}`);
 }
 
@@ -70,22 +70,15 @@ async function confirm(paths: DataPaths, host: HostEnv, guard: SecretFileGuard, 
 
 /** `n` = the current generation keeps it and takes the older ones as they are now; an older `n` is copied again. */
 async function choose(paths: DataPaths, guard: SecretFileGuard, generation: number): Promise<void> {
-  const lock = acquireRunLock(paths.db, guard, LOCK_WAIT_MS);
+  const holder = new LockHolder();
   try {
+    await acquireRunLock(holder, paths.db, guard, LOCK_WAIT_MS);
     initSecretBox(paths.masterKey, guard);
-    const input = { dbPath: paths.db, secretFileGuard: guard, waitMs: LOCK_WAIT_MS };
     if (!fs.existsSync(generationDbPath(paths.db, CURRENT_GENERATION))) throw new Error('There is nothing to choose: this version has no database yet');
-    const previous = holdPreviousGenerations(input, withCurrentDatabase(paths.db, readRecord));
-    try {
-      const source = previous.find((p) => p.generation === generation);
-      if (generation === CURRENT_GENERATION) withCurrentDatabase(paths.db, (db) => setSources(db, baselinesOf(previous)));
-      else if (source) await buildFrom(input, previous, source);
-      else throw new Error(`There is no database of generation ${generation}`);
-    } finally {
-      for (const p of previous) p.held.close();
-    }
+    const input = { dbPath: paths.db, secretFileGuard: guard, holder, waitMs: LOCK_WAIT_MS };
+    await applyChoice(input, await holdPreviousGenerations(input, withCurrentDatabase(paths.db, readRecord)), generation);
   } finally {
-    lock.close();
+    await holder.stop();
   }
   console.log(`Continuing with generation ${generation}.`);
 }
@@ -105,7 +98,7 @@ export async function dbCommand(argv: string[], host: HostEnv, guard: SecretFile
     else if (command === 'confirm') await confirm(paths, host, guard, bundleRoot);
     else await choose(paths, guard, generation);
   } catch (err) {
-    const message = err instanceof DatabaseInUseError ? `${err.message}. Stop the older hub first` : (err as Error).message;
+    const message = (err as Error).message;
     console.error(`azito db: ${message}`);
     process.exitCode = 1;
   }

@@ -87,9 +87,27 @@ describe('confirmation by the operator', () => {
     expect(gate.blockedReason()).toBeNull();
   });
 
+  it.each(['success', 'failed', 'running'] as const)('is refused when the processes cannot be listed (state: %s)', async (status) => {
+    const { gate, work } = setup({ update: state(status), updater: null });
+    expect(await gate.confirmByOperator()).toMatch(/Could not check/);
+    expect(work).not.toHaveBeenCalled();
+    gate.stop();
+  });
+
   it('made from the command line is seen by the running hub', async () => {
     const { db, gate, work } = setup();
     confirmRecord(db, 'operator');
+    await gate.check();
+    expect(work).toHaveBeenCalledOnce();
+  });
+});
+
+describe('startup work and a rollback', () => {
+  it('does not run on a restart in the middle of a rollback, even when confirmed; it runs once that is over', async () => {
+    const { gate, now, work } = setup({ rollback: true }, { confirmedAt: 'x', confirmedBy: 'operator' });
+    await gate.check();
+    expect(work).not.toHaveBeenCalled();
+    now.rollback = false;
     await gate.check();
     expect(work).toHaveBeenCalledOnce();
   });
@@ -128,7 +146,7 @@ describe('the gate on routes', () => {
 
   it('names only routes that exist', () => {
     const src = path.resolve(__dirname, '../../..');
-    const files = ['units/routes.ts', 'tasks/routes.ts', 'windows/routes.ts', 'tmux/routes/sessions.ts'];
+    const files = ['units/routes.ts', 'tasks/routes.ts', 'windows/routes.ts', 'tmux/routes/sessions.ts', 'transcripts/routes.ts'];
     const source = files.map((file) => fs.readFileSync(path.join(src, 'modules', file), 'utf-8')).join('\n');
     for (const route of Object.keys(EXECUTION_ROUTES)) expect(source).toContain(`'${route.split(' ')[1]}'`);
   });

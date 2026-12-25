@@ -1,11 +1,20 @@
 import fs from 'fs';
 import path from 'path';
 import Database from 'better-sqlite3';
-import { resolveDataDir } from '../shared/dataDir';
+import { resolveDataDir, type DataPaths } from '../shared/dataDir';
 import { CURRENT_GENERATION, generationDbPath } from '../shared/db/generation/generations';
-import { listTables } from '../shared/db/generation/contentHash';
 import { readRecord } from '../shared/db/generation/record';
+import { LockHolder } from '../shared/db/generation/lockHolder';
 import { acquireRunLock } from '../shared/db/generation/runLock';
+import { targetDatabaseProblem } from '../shared/db/generation/targetDatabase';
+import { initSecretBox } from '../shared/crypto/SecretBox';
+import { resolveHubHostProfile, HostProfileError } from '../shared/os/hostProfile';
+import { TaskTempFiles } from '../shared/os/taskTempFiles';
+import { openDoctorMux } from './doctorMuxRegistry';
+import { SqliteServerRepository } from '../modules/servers/SqliteServerRepository';
+import { SqliteWindowRepository } from '../modules/windows/SqliteWindowRepository';
+import { agentProcessSource, databaseSources, findActiveWork, type ActiveWorkSource } from '../modules/system/generation/activeWork';
+import { agentWindowsOf } from '../modules/system/generation/agentWindows';
 import type { HostEnv } from '../shared/os/hostEnv';
 import type { SecretFileGuard } from '../shared/os/secretFileGuard';
 import { resolveHubInstallPaths } from '../modules/system/hubInstall';
@@ -16,7 +25,6 @@ import { HUB_SERVICE, runCommand, type ServiceManager } from '../modules/system/
 import { resolveWindowsHub, runOnWindows, type ServiceCommandContext } from '../modules/system/windowsHubOperations';
 import { runRollback, type RollbackHost } from '../modules/system/generation/rollback';
 import { clearRollbackState, readRollbackState, writeRollbackState } from '../modules/system/generation/rollbackState';
-import { NON_TERMINAL_TASK_STATUSES } from '../modules/tasks/TaskStatus';
 
 const USAGE = `Usage: azito rollback [--to <version>] [--yes]
 
@@ -25,16 +33,22 @@ what was written after the upgrade is not shown there (it is kept). Without --ye
 
 const STOP_WAIT_MS = 30_000;
 
-function activeTasks(dbPath: string): string[] {
-  const file = generationDbPath(dbPath, CURRENT_GENERATION);
+/** What is still running or waiting, from the database and from the panes themselves. The database is only read. */
+async function activeWork(paths: DataPaths, host: HostEnv, guard: SecretFileGuard): Promise<string[]> {
+  const file = generationDbPath(paths.db, CURRENT_GENERATION);
   if (!fs.existsSync(file)) return [];
+  initSecretBox(paths.masterKey, guard);
   const db = new Database(file, { readonly: true });
+  const mux = await openDoctorMux(host, TaskTempFiles.fromHostEnv(host));
   try {
-    if (!listTables(db).includes('tasks')) return [];
-    const marks = NON_TERMINAL_TASK_STATUSES.map(() => '?').join(', ');
-    const rows = db.prepare(`SELECT id, status, title FROM tasks WHERE status IN (${marks})`).all(...NON_TERMINAL_TASK_STATUSES);
-    return (rows as Array<{ id: number; status: string; title: string }>).map((t) => `task ${t.id} (${t.status}): ${t.title}`);
+    const hubHost = resolveHubHostProfile(host);
+    const servers = new SqliteServerRepository(db, hubHost instanceof HostProfileError ? null : hubHost);
+    const windows = new SqliteWindowRepository(db);
+    // A new kind of work (a runner) is added here.
+    const sources: ActiveWorkSource[] = [...databaseSources(db), agentProcessSource(() => agentWindowsOf(windows, servers, mux))];
+    return await findActiveWork(sources);
   } finally {
+    mux.close();
     db.close();
   }
 }
@@ -93,15 +107,22 @@ function createRollbackHost(host: HostEnv, guard: SecretFileGuard, context: Serv
   return {
     ...versionPointer(host, hubDir),
     isInstalled: (version) => fs.existsSync(path.join(hubDir, version, 'azito-hub.cjs')),
-    activeWork: () => activeTasks(paths.db),
+    databaseProblem: (version, read) => targetDatabaseProblem(paths.db, path.join(hubDir, version), read),
+    activeWork: () => activeWork(paths, host, guard),
     readState: () => readRollbackState(paths.dir),
     writeState: (state) => writeRollbackState(paths.dir, state, guard),
     clearState: () => clearRollbackState(paths.dir),
     stopHub: () => service.stop(),
     startHub: () => service.start(),
-    confirmStopped: () => {
-      const lock = acquireRunLock(paths.db, guard, STOP_WAIT_MS);
-      return () => lock.close();
+    confirmStopped: async () => {
+      const holder = new LockHolder();
+      try {
+        await acquireRunLock(holder, paths.db, guard, STOP_WAIT_MS);
+      } catch (err) {
+        await holder.stop();
+        throw err;
+      }
+      return () => holder.stop();
     },
     log: (message) => console.log(message),
   };

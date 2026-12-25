@@ -282,6 +282,21 @@
     "title": "Update not confirmed",
     "paused": "Runs and recovery are paused until you confirm",
     "confirm": "Use this version",
-    "failed": "Could not confirm"
+    "failed": "Could not confirm",
+    "rollback": "Rollback unfinished",
+    "rollbackSub": "Runs are paused",
+    "locks": "Data not protected",
+    "locksSub": "Restart the hub",
+    "cli": "The azito command is left as it is; see the documentation",
+    "choice": {
+      "title": "Choose the data to continue with",
+      "body": "Both this version and the older one changed their data. Nothing is merged, and the other one is kept.",
+      "current": "This version's data",
+      "older": "The older version's data",
+      "summary": "Last written {{at}} · {{tasks}} tasks · {{projects}} projects",
+      "never": "never",
+      "use": "Continue with this",
+      "starting": "Starting"
+    }
   }
 }

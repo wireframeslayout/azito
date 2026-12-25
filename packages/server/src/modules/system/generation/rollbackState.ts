@@ -17,14 +17,21 @@ export function readRollbackState(dataDir: string): RollbackState | null {
   return schema.parse(JSON.parse(fs.readFileSync(file, 'utf-8')));
 }
 
-/** Once the version is switched ('starting'), a hub of this version that runs again was put back on purpose. */
-export function isRollbackInProgress(dataDir: string): boolean {
+/**
+ * Whether a rollback away from the running version is unfinished. A record of another version's rollback, or one whose
+ * version is already switched ('starting'), is over: this version running again was put back on purpose.
+ */
+export function isRollbackInProgress(dataDir: string, runningVersion: string | null): boolean {
   const state = readRollbackState(dataDir);
-  return state !== null && state.step !== 'starting';
+  return state !== null && state.step !== 'starting' && state.fromVersion === runningVersion;
 }
 
+/** Replaces the record in one rename: a process that ends while writing leaves the previous record, never half of one. */
 export function writeRollbackState(dataDir: string, state: RollbackState, guard: SecretFileGuard): void {
-  guard.writeSecretFile(rollbackStatePath(dataDir), JSON.stringify(state));
+  const file = rollbackStatePath(dataDir);
+  const tmp = `${file}.tmp`;
+  guard.writeSecretFile(tmp, JSON.stringify(state));
+  fs.renameSync(tmp, file);
 }
 
 export function clearRollbackState(dataDir: string): void {

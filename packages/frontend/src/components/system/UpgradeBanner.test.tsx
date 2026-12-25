@@ -19,14 +19,14 @@ afterEach(() => {
 
 describe('UpgradeBanner', () => {
   it('shows nothing once confirmed', async () => {
-    api.mockResolvedValue({ confirmed: true });
+    api.mockResolvedValue({ confirmed: true, blocked: null });
     render(<UpgradeBanner />);
     await waitFor(() => expect(api).toHaveBeenCalled());
     expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('confirms and goes away', async () => {
-    api.mockResolvedValue({ confirmed: false });
+    api.mockResolvedValue({ confirmed: false, blocked: 'upgrade_unconfirmed' });
     apiWithStatus.mockResolvedValue({ status: 200, body: { confirmed: true } });
     render(<UpgradeBanner />);
     fireEvent.click(await screen.findByRole('button'));
@@ -35,7 +35,7 @@ describe('UpgradeBanner', () => {
   });
 
   it('stays with the reason when the hub refuses', async () => {
-    api.mockResolvedValue({ confirmed: false });
+    api.mockResolvedValue({ confirmed: false, blocked: 'upgrade_unconfirmed' });
     apiWithStatus.mockResolvedValue({ status: 409, body: { error: 'still updating' } });
     render(<UpgradeBanner />);
     fireEvent.click(await screen.findByRole('button'));
