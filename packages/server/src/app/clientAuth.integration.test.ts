@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
 import multipart from '@fastify/multipart';
@@ -154,8 +154,7 @@ describe.each([false, true])('registered clients (AZITO_SCOPED_AUTH=%s)', (scope
     const { id, token } = await register('operator');
     const head = '--b\r\nContent-Disposition: form-data; name="file"; filename="a.txt"\r\n\r\nfirst half ';
     const post = beginPost('/api/upload', token, 'multipart/form-data; boundary=b', head, 'second half\r\n--b--\r\n');
-    await settle();
-    expect(executed).toEqual(['upload started']);
+    await vi.waitFor(() => expect(executed).toEqual(['upload started']), { timeout: 10_000 });
     await call('POST', `/api/clients/${id}/${action}`, UI_TOKEN);
     expect(await post.outcome).toBe('cut');
     await settle();

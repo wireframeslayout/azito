@@ -1,21 +1,13 @@
 {
   "toast": {
     "agentInstallFellBack": "Agent install failed: {{error}}. Server registered as SSH instead.",
-    "agentStartedViaNohup": "Agent started via nohup (systemd unavailable). Manual restart required after server reboot.",
-    "reinstallFailed": "Reinstall failed: {{error}}"
+    "agentStartedViaNohup": "Agent started via nohup (systemd unavailable). Manual restart required after server reboot."
   },
   "validation": {
     "nameRequired": "Name is required",
     "hostRequired": "Host is required",
     "portRequired": "Port is required",
     "tokenRequired": "Token is required"
-  },
-  "prompts": {
-    "newSessionName": "New session name:",
-    "initialCommand": "Initial command (optional):",
-    "renameSession": "Rename session:",
-    "renameWindow": "Rename window:",
-    "renamePane": "Rename pane:"
   },
   "sessionState": { "loading": "Loading sessions…", "error": "Could not load sessions", "partial": "Some session lists are unavailable" },
   "status": {
@@ -305,12 +297,6 @@
     }
   },
   "confirm": {
-    "reinstallAgent": "Reinstall Agent",
-    "reinstallAgentMessage": "Reinstall agent on \"{{name}}\"?",
-    "removeServer": "Remove Server",
-    "removeServerMessage": "Remove server \"{{name}}\"?",
-    "killSession": "Kill Session",
-    "killSessionMessage": "Kill session \"{{name}}\"?",
     "killWindow": "Kill Window",
     "killWindowMessage": "Kill window \"{{name}}\"?",
     "killPane": "Kill Pane",
