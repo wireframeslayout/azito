@@ -1,4 +1,4 @@
-import { apiWithStatus } from './client';
+import { callApiWithStatus } from './contractClient';
 import { ClientRefusedError } from './operatorRequired';
 
 /** A hub that has not answered by then is treated like a dropped connection, so that the caller's retry goes on. */
@@ -9,9 +9,8 @@ export const TICKET_TIMEOUT_MS = 10_000;
  * the connection it opens: every (re)connect asks for a new one.
  */
 export async function buildWsUrl(params: Record<string, string>, signal?: AbortSignal): Promise<string> {
-  const { body } = await apiWithStatus<{ ticket?: string }>('/ws-ticket', {
-    method: 'POST', body: JSON.stringify({ mode: params.mode ?? null }), signal,
-  });
+  const answer = await callApiWithStatus('POST /api/ws-ticket', { body: { mode: params.mode ?? null } }, { signal });
+  const body = answer.body as { ticket?: string };
   if (!body.ticket) throw new Error('The hub did not issue a WebSocket ticket');
   const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${protocol}//${location.host}/ws?${new URLSearchParams({ ...params, ticket: body.ticket })}`;

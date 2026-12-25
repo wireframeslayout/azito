@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../../../api/client';
+import { callApi } from '../../../api/contractClient';
 import { canStoreToken, setUiToken } from '../../../api/token';
 import { guessDevice } from '../../../lib/deviceIdentity';
 import { errorMessageOf } from '../../../lib/apiResult';
@@ -31,7 +31,7 @@ export default function RegisterThisDeviceDialog({ onClose }: { onClose: () => v
     setBusy(true);
     setError(null);
     try {
-      const issued = await api<IssuedPairingCode>('/pairing-codes', { method: 'POST', body: JSON.stringify({ scope: 'operator' }) });
+      const issued = await callApi('POST /api/pairing-codes', { body: { scope: 'operator' } });
       if (errorMessageOf(issued) === null) {
         const outcome = await claimPairingCode({ code: issued.code, name: name.trim(), kind: device.kind });
         if (outcome.ok && setUiToken(outcome.token)) {

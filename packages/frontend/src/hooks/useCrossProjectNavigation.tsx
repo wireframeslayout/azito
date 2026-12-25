@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { apiWithStatus } from '../api/client';
+import { callApiWithStatusAt } from '../api/contractClient';
 import { matchWorkspacePath, paths } from '../paths';
 import type { TerminalOpenTarget } from '../lib/terminalTargetOpen';
 import { useWorkspaceTargets } from './useWorkspaceTargets';
@@ -54,7 +54,7 @@ export function CrossProjectNavigationProvider({ children }: { children: React.R
     const known = allTasks.find(task => task.id === taskId);
     const resolved = known?.projectId;
     if (typeof resolved === 'number') { queue({ type: 'task', taskId, projectId: resolved }); return; }
-    void apiWithStatus<unknown>(`/tasks/${taskId}`).then(({ status, body }) => {
+    void callApiWithStatusAt('GET /api/tasks/:id', `/tasks/${taskId}`).then(({ status, body }) => {
       if (request !== sequence.current) return;
       if (status < 200 || status >= 300 || typeof body !== 'object' || body === null || typeof (body as { projectId?: unknown }).projectId !== 'number') throw new Error('Task project unavailable');
       queue({ type: 'task', taskId, projectId: (body as { projectId: number }).projectId });

@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../../api/client';
+import { callApi, callApiAt } from '../../api/contractClient';
 import { failureOf } from '../../lib/failureReason';
 import { useApi } from '../../hooks/useApi';
 import { useToast } from '../../hooks/useToast';
@@ -66,10 +66,10 @@ export default function ProviderSection({ layout, open, onClose }: ProviderSecti
     setFormError('');
     setAddLoading(true);
     try {
-      const failure = await failureOf(api('/providers', { method: 'POST', body: JSON.stringify({
+      const failure = await failureOf(callApi('POST /api/providers', { body: {
         id: provId.trim(), name: provName.trim(), type: provType,
         api_key: provKey.trim(), base_url: provUrl.trim() || null,
-      }) }));
+      } }));
       if (failure) return showToast(t('common:errors.saveFailed', { error: failure }));
       resetForm();
       refresh();
@@ -82,7 +82,7 @@ export default function ProviderSection({ layout, open, onClose }: ProviderSecti
     if (!deleteTarget) return;
     setDeleteLoading(true);
     try {
-      const failure = await failureOf(api(`/providers/${deleteTarget}`, { method: 'DELETE' }));
+      const failure = await failureOf(callApiAt('DELETE /api/providers/:id', `/providers/${deleteTarget}`));
       if (failure) return showToast(t('common:errors.deleteFailed', { error: failure }));
       refresh();
     } finally {
@@ -96,7 +96,7 @@ export default function ProviderSection({ layout, open, onClose }: ProviderSecti
     const report = (kind: TestResult['kind'], message: string) => setTestResult((prev) => ({ ...prev, [pid]: { kind, message } }));
     report('testing', t('providers.testing'));
     try {
-      const res = await api<{ ok?: boolean; error?: string }>(`/providers/${pid}/test`, { method: 'POST' });
+      const res = await (callApiAt('POST /api/providers/:id/test', `/providers/${pid}/test`) as Promise<unknown> as Promise<{ ok?: boolean; error?: string }>);
       if (res.ok) report('success', t('providers.connectedSuccessfully'));
       else report('failure', res.error || t('providers.connectionFailed'));
     } catch {
