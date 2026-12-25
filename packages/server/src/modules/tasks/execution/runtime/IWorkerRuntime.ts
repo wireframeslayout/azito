@@ -4,6 +4,7 @@ import type { ServerConfig } from '../../../servers/Server';
 import type { WorkerExecutionMode } from '../../../units/Unit';
 import type { IPaneStream } from '../../../tmux/PaneStream';
 import type { AgentTurn } from '../../turns/AgentTurn';
+import type { RunRef } from '../../../runs/Run';
 import type { EnvelopeHost, PhaseSignalCapability } from '../../../prompt/executionEnvelope';
 import type { TaskTempServer } from '../../../../shared/os/taskTempFiles';
 import type { TuiAgentKind } from './workerScreen';
@@ -14,7 +15,8 @@ export interface WorkerLaunchContext {
   handle: PaneHandle;
   driver: IMuxClient;
   supervisorTarget: string;
-  taskId: number;
+  /** The run being worked on: its task names files and panes, its records take what the worker does. */
+  run: RunRef;
   unitId: number;
   windowId?: number;
   /** The mux kind of the launched window (its `MuxRef.kind`); decides whether it runs under a supervisor. */
@@ -39,7 +41,7 @@ export interface WorkerContext {
   handle: PaneHandle;
   driver: IMuxClient;
   supervisorTarget: string;
-  taskId: number;
+  run: RunRef;
   unitId: number;
   /** The agent whose screen is read before a prompt is sent; null for a generic worker. */
   agentKind: TuiAgentKind | null;
@@ -49,7 +51,7 @@ export interface EnvelopeBuildContext {
   phase: string;
   capability: PhaseSignalCapability;
   nonce: string;
-  taskId: number;
+  run: RunRef;
   unitId: number;
   workerExecutionMode: WorkerExecutionMode;
   server: ServerConfig;

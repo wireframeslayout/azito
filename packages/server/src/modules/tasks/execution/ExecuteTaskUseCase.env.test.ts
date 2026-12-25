@@ -1,4 +1,4 @@
-import { runKeyed, runOf, type TaskKeyedRepo } from '../testing/runKeyedTaskRepo';
+import { runKeyed, runOf, type TaskKeyedRepo, runKeyedLog, type TaskKeyedLog } from '../testing/runKeyedTaskRepo';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'events';
 import { mkdtempSync, mkdirSync, realpathSync, rmSync } from 'fs';
@@ -179,16 +179,23 @@ class FakeAgentTurnRepo {
   private nextId = 1;
   private nextEventId = 1;
 
+  supersedeRunningOfRun(run: { runId: number }): void {
+    for (const t of this.turns) {
+      if (t.runId === run.runId && t.status === 'running') t.status = 'superseded';
+    }
+  }
+
   supersedeRunning(taskId: number, exceptTurnId?: number): void {
     for (const t of this.turns) {
       if (t.taskId === taskId && t.status === 'running' && t.id !== exceptTurnId) t.status = 'superseded';
     }
   }
 
-  create(data: { taskId: number; unitId?: number | null; kind: 'phase' | 'follow_up'; phase?: string | null; nonce: string; serverName?: string | null; tmuxTarget?: string | null; outputFilePath?: string | null }): AgentTurn {
+  create(data: { run: { taskId: number; runId: number }; unitId?: number | null; kind: 'phase' | 'follow_up'; phase?: string | null; nonce: string; serverName?: string | null; tmuxTarget?: string | null; outputFilePath?: string | null }): AgentTurn {
     const turn: AgentTurn = {
       id: this.nextId++,
-      taskId: data.taskId,
+      taskId: data.run.taskId,
+      runId: data.run.runId,
       unitId: data.unitId ?? null,
       kind: data.kind,
       phase: data.phase ?? null,
@@ -432,6 +439,7 @@ function buildUseCase(opts: {
   const sidekickSyncService = { sync: vi.fn(async () => {}) };
   const turnRepo = {
     supersedeRunning: vi.fn(),
+    supersedeRunningOfRun: vi.fn(),
     create: vi.fn(),
     findById: vi.fn(() => null),
     findLatestEventByType: vi.fn(() => null),
@@ -476,7 +484,7 @@ function buildUseCase(opts: {
     projectRepo,
     projectServerRepo,
     sidekickLoader as any,
-    logRepo as any,
+    runKeyedLog(logRepo as unknown as TaskKeyedLog),
     worktreeServiceFactory as any,
     gitProvider as any,
     transportFactory as any,
@@ -1861,7 +1869,7 @@ describe('ExecuteTaskUseCase.followUp http-signal execution mode (Issue: AZITOç›
       projectRepo,
       projectServerRepo,
       sidekickLoader as any,
-      logRepo as any,
+      runKeyedLog(logRepo as unknown as TaskKeyedLog),
       worktreeServiceFactory as any,
       gitProvider as any,
       transportFactory as any,
@@ -3099,7 +3107,7 @@ describe('ExecuteTaskUseCase.execute() execution-gate self-invalidation regressi
     };
     const sessionStrategyFactory = { create: vi.fn(() => ({ supportsSession: false })) };
     const sidekickSyncService = { sync: vi.fn(async () => {}) };
-    const turnRepo = { supersedeRunning: vi.fn(), create: vi.fn(), findById: vi.fn(() => null), findLatestEventByType: vi.fn(() => null), markEnded: vi.fn(), appendEvent: vi.fn() };
+    const turnRepo = { supersedeRunning: vi.fn(), supersedeRunningOfRun: vi.fn(), create: vi.fn(), findById: vi.fn(() => null), findLatestEventByType: vi.fn(() => null), markEnded: vi.fn(), appendEvent: vi.fn() };
     const turnSignalHub = { emitSignal: vi.fn(), subscribe: vi.fn(() => () => {}) };
     const supervisorRegistry = { isConnected: vi.fn(() => false), isBoundConnected: vi.fn(() => false), sendCommand: vi.fn(async () => {}), clearExitMarker: vi.fn(), issueLaunch: vi.fn(() => undefined) };
 
@@ -3110,7 +3118,7 @@ describe('ExecuteTaskUseCase.execute() execution-gate self-invalidation regressi
       projectRepo,
       projectServerRepo,
       sidekickLoader as any,
-      logRepo as any,
+      runKeyedLog(logRepo as unknown as TaskKeyedLog),
       worktreeServiceFactory as any,
       gitProvider as any,
       transportFactory as any,

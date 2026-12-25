@@ -307,6 +307,12 @@ export class SqliteTaskRepository implements ITaskRepository {
     return row ? this.toEntity(row) : null;
   }
 
+  findForWindow(windowId: number): Task | null {
+    const window = this.db.prepare('SELECT task_id AS taskId, run_id AS runId FROM windows WHERE id = ?').get(windowId) as { taskId: number | null; runId: number | null } | undefined;
+    if (!window || window.taskId === null || window.runId === null) return null;
+    return this.findByRun({ taskId: window.taskId, runId: window.runId });
+  }
+
   currentRun(taskId: number): RunRef {
     return this.runs.current(taskId);
   }

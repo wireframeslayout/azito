@@ -133,7 +133,7 @@ function makeOpts(task: Task, unit: Unit, opts: { gateAllows: boolean }): { opts
       updateStatusIfWindowMatches: vi.fn(() => true),
     },
     logRepo: {
-      findByTask: vi.fn(() => []),
+      findByTask: vi.fn(() => []), findByRun: vi.fn(() => []),
       findByUnit: vi.fn(() => []),
       append: vi.fn(),
     },

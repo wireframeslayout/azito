@@ -1,4 +1,4 @@
-import { runKeyed } from '../testing/runKeyedTaskRepo';
+import { runKeyed, runKeyedLog } from '../testing/runKeyedTaskRepo';
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'fs';
 import { RecoverStuckTasksUseCase } from './RecoverStuckTasksUseCase';
@@ -45,10 +45,10 @@ describe('RecoverStuckTasksUseCase with a misao server whose driver is unavailab
       { findByName: (name: string) => servers[name] ?? null } as never,
       { findById: vi.fn().mockReturnValue({ id: 1, defaultUnitId: null }) } as never,
       { find: vi.fn().mockReturnValue(null), findByProject: vi.fn().mockReturnValue([]) } as never,
-      { findByTask: vi.fn().mockReturnValue([]), append: vi.fn() } as never,
+      runKeyedLog({ findByTask: vi.fn().mockReturnValue([]), append: vi.fn() } as never),
       registry,
       { getRunning: vi.fn().mockReturnValue({}), resumeStateMachine, isPushCompleted: vi.fn().mockResolvedValue(false) } as never,
-      { findLatestByTaskPhase: vi.fn().mockReturnValue(null), supersedeRunning: vi.fn(), findLatestEventByType: vi.fn().mockReturnValue(null) } as never,
+      { findLatestByRunPhase: vi.fn().mockReturnValue(null), supersedeRunningOfRun: vi.fn(), findLatestEventByType: vi.fn().mockReturnValue(null) } as never,
       logger,
       { getOrThrow: vi.fn(() => devopsType), get: vi.fn(() => devopsType) } as never,
       // The misao task's window is a misao one (its row says so); a task without a row is read by its window string.
@@ -97,10 +97,10 @@ describe('RecoverStuckTasksUseCase with a connected misao driver', () => {
       { findByName: () => ({ name: 'misao-server', type: 'local', defaultMux: 'misao' as const, muxRuntime: 'system' }) } as never,
       { findById: vi.fn().mockReturnValue({ id: 1, defaultUnitId: null }) } as never,
       { find: vi.fn().mockReturnValue(null), findByProject: vi.fn().mockReturnValue([]) } as never,
-      { findByTask: vi.fn().mockReturnValue([]), append: vi.fn() } as never,
+      runKeyedLog({ findByTask: vi.fn().mockReturnValue([]), append: vi.fn() } as never),
       registry,
       { getRunning: vi.fn().mockReturnValue({}), resumeStateMachine, isPushCompleted: vi.fn().mockResolvedValue(false) } as never,
-      { findLatestByTaskPhase: vi.fn().mockReturnValue(null), supersedeRunning: vi.fn(), findLatestEventByType: vi.fn().mockReturnValue(null) } as never,
+      { findLatestByRunPhase: vi.fn().mockReturnValue(null), supersedeRunningOfRun: vi.fn(), findLatestEventByType: vi.fn().mockReturnValue(null) } as never,
       logger,
       { getOrThrow: vi.fn(() => devopsType), get: vi.fn(() => devopsType) } as never,
       { findByTask: vi.fn().mockReturnValue(windows) } as never,
@@ -197,11 +197,11 @@ describe('RecoverStuckTasksUseCase.runSkippedForDaemon', () => {
       { findByName: (name: string) => servers[name] ?? null } as never,
       { findById: vi.fn().mockReturnValue({ id: 1, defaultUnitId: null }) } as never,
       { find: vi.fn().mockReturnValue(null), findByProject: vi.fn().mockReturnValue([]) } as never,
-      { findByTask: vi.fn().mockReturnValue([]), append: vi.fn() } as never,
+      runKeyedLog({ findByTask: vi.fn().mockReturnValue([]), append: vi.fn() } as never),
       registry,
       // resumeStateMachine registers the run only after it awaits, so a second full run would pick the tmux task again
       { getRunning: vi.fn().mockReturnValue({}), resumeStateMachine, isPushCompleted: vi.fn().mockResolvedValue(false) } as never,
-      { findLatestByTaskPhase: vi.fn().mockReturnValue(null), supersedeRunning: vi.fn(), findLatestEventByType: vi.fn().mockReturnValue(null) } as never,
+      { findLatestByRunPhase: vi.fn().mockReturnValue(null), supersedeRunningOfRun: vi.fn(), findLatestEventByType: vi.fn().mockReturnValue(null) } as never,
       { info: vi.fn(), warn: vi.fn() },
       { getOrThrow: vi.fn(() => devopsType), get: vi.fn(() => devopsType) } as never,
       // The misao task's primary window row carries its misao ref (stored data without a ref is tmux).
@@ -248,10 +248,10 @@ describe('RecoverStuckTasksUseCase keeps a task pending while the daemon keeps d
       { findByName: () => ({ name: 'misao-server', type: 'local', defaultMux: 'misao' as const, muxRuntime: 'system' }) } as never,
       { findById: vi.fn().mockReturnValue({ id: 1, defaultUnitId: null }) } as never,
       { find: vi.fn().mockReturnValue(null), findByProject: vi.fn().mockReturnValue([]) } as never,
-      { findByTask: vi.fn().mockReturnValue([]), append: vi.fn() } as never,
+      runKeyedLog({ findByTask: vi.fn().mockReturnValue([]), append: vi.fn() } as never),
       registry,
       { getRunning: vi.fn().mockReturnValue({}), resumeStateMachine, isPushCompleted: vi.fn().mockResolvedValue(false) } as never,
-      { findLatestByTaskPhase: vi.fn().mockReturnValue(null), supersedeRunning: vi.fn(), findLatestEventByType: vi.fn().mockReturnValue(null) } as never,
+      { findLatestByRunPhase: vi.fn().mockReturnValue(null), supersedeRunningOfRun: vi.fn(), findLatestEventByType: vi.fn().mockReturnValue(null) } as never,
       logger,
       { getOrThrow: vi.fn(() => devopsType), get: vi.fn(() => devopsType) } as never,
       // The misao task's primary window row carries its misao ref (stored data without a ref is tmux).

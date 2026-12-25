@@ -1,3 +1,4 @@
+import { currentRunSql } from '../../shared/db/currentRun';
 import type { Database as SqliteDatabase } from 'better-sqlite3';
 
 /**
@@ -22,7 +23,7 @@ export class SqliteBrowserGroupRepository {
 
   constructor(private db: SqliteDatabase) {
     this.recordStmt = db.prepare(
-      'INSERT INTO browser_groups (group_id, server_name, task_id) VALUES (?, ?, ?)',
+      `INSERT INTO browser_groups (group_id, server_name, task_id, run_id) VALUES (?, ?, ?, ${currentRunSql('?')})`,
     );
     this.findStmt = db.prepare(
       'SELECT task_id FROM browser_groups WHERE server_name = ? AND group_id = ?',
@@ -37,7 +38,7 @@ export class SqliteBrowserGroupRepository {
 
   /** Called once, right after `POST /api/browser/open` successfully mints a new group. */
   recordOwner(serverName: string, groupId: string, taskId: number | null): void {
-    this.recordStmt.run(groupId, serverName, taskId);
+    this.recordStmt.run(groupId, serverName, taskId, taskId);
   }
 
   /**

@@ -164,8 +164,10 @@ export function reverifyExecutionGateInLock(
   if (task.inputTrust !== 'untrusted') return;
 
   const effective = resolveEffectiveInputPolicy(projectServer, freshServer, scopedAuthEnabled);
+  // An execution's block waits on the run that will carry it out; any other stays on the current one.
+  const run = operation === 'execute' ? deps.taskRepo.prepareRun(task.id) : deps.taskRepo.currentRun(task.id);
   if (unitId !== null && effective.allowDegradedReason) {
-    appendLogAndEmit(deps.logRepo, deps.events, task.id, unitId, 'command', {
+    appendLogAndEmit(deps.logRepo, deps.events, run, unitId, 'command', {
       type: 'execution_policy_degraded',
       requestedPolicy: effective.requestedPolicy,
       effectivePolicy: effective.effectivePolicy,
@@ -178,10 +180,9 @@ export function reverifyExecutionGateInLock(
   if (gate.allowed) return;
 
   if (unitId !== null) {
-    appendLogAndEmit(deps.logRepo, deps.events, task.id, unitId, 'command', { type: 'execution_gate_blocked', reason: gate.reason, reverifiedInLock: true });
+    appendLogAndEmit(deps.logRepo, deps.events, run, unitId, 'command', { type: 'execution_gate_blocked', reason: gate.reason, reverifiedInLock: true });
   }
   if (gate.reason === 'pending_approval') {
-    const run = operation === 'execute' ? deps.taskRepo.prepareRun(task.id) : deps.taskRepo.currentRun(task.id);
     const recorded = deps.taskRepo.recordExecutionGateBlock(run, {
       pendingOperation: operation,
       priorStatus: task.status,
@@ -192,9 +193,9 @@ export function reverifyExecutionGateInLock(
     });
     if (unitId !== null) {
       if (recorded) {
-        appendLogAndEmit(deps.logRepo, deps.events, task.id, unitId, 'status_change', { status: 'pending_approval', operation });
+        appendLogAndEmit(deps.logRepo, deps.events, run, unitId, 'status_change', { status: 'pending_approval', operation });
       } else {
-        appendLogAndEmit(deps.logRepo, deps.events, task.id, unitId, 'command', { type: 'execution_gate_already_pending', operation });
+        appendLogAndEmit(deps.logRepo, deps.events, run, unitId, 'command', { type: 'execution_gate_already_pending', operation });
       }
     }
     throw new ExecutionGatePendingApprovalError(task.id);

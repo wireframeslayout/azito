@@ -52,9 +52,9 @@ export class PullRequestCreator {
         body,
       });
       this.taskRepo.updateRun(run, { prUrl: pr.htmlUrl });
-      this.appendLog(taskId, unitId, 'command', { type: 'pr_auto_created', prUrl: pr.htmlUrl });
+      this.appendLog(run, unitId, 'command', { type: 'pr_auto_created', prUrl: pr.htmlUrl });
     } catch (err) {
-      this.appendLog(taskId, unitId, 'command', {
+      this.appendLog(run, unitId, 'command', {
         type: 'pr_auto_create_failed',
         message: err instanceof Error ? err.message : String(err),
       });

@@ -1,3 +1,4 @@
+import { currentRunSql } from '../../shared/db/currentRun';
 import type { Database as SqliteDatabase, Statement } from 'better-sqlite3';
 import type { Window, PaneLayout, IWindowRepository } from './Window';
 import { isSameWindowTarget } from '@azito/shared';
@@ -74,8 +75,8 @@ export class SqliteWindowRepository implements IWindowRepository {
 
   constructor(private db: SqliteDatabase) {
     this.addStmt = db.prepare(`
-      INSERT INTO windows (owner_type, project_id, task_id, server_name, tmux_target, mux_ref, label, label_source, is_primary, window_type, worker_type, worker_model, agent_session_id, launch_command, working_directory, pane_layout)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO windows (owner_type, project_id, task_id, server_name, tmux_target, mux_ref, label, label_source, is_primary, window_type, worker_type, worker_model, agent_session_id, launch_command, working_directory, pane_layout, run_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${currentRunSql('?')})
     `);
     this.findAllStmt = db.prepare('SELECT * FROM windows');
     this.findByIdStmt = db.prepare('SELECT * FROM windows WHERE id = ?');
@@ -132,6 +133,7 @@ export class SqliteWindowRepository implements IWindowRepository {
       window.launchCommand,
       window.workingDirectory,
       window.paneLayout ? JSON.stringify(window.paneLayout) : null,
+      window.taskId,
     );
     return Number(result.lastInsertRowid);
   }
@@ -211,7 +213,7 @@ export class SqliteWindowRepository implements IWindowRepository {
   }
 
   adoptForTask(id: number, taskId: number): void {
-    this.db.prepare("UPDATE windows SET owner_type = 'task', task_id = ? WHERE id = ?").run(taskId, id);
+    this.db.prepare(`UPDATE windows SET owner_type = 'task', task_id = ?, run_id = ${currentRunSql('?')} WHERE id = ?`).run(taskId, taskId, id);
   }
 
   /** The task's current run holds the name; it follows the rename only while it still holds the old one. */

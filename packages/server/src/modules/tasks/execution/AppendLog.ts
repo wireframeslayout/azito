@@ -33,12 +33,15 @@ import type { RunRef } from '../../runs/Run';
 export function appendLogAndEmit(
   logRepo: IExecutionLogRepository,
   events: EventEmitter,
-  taskId: number,
+  run: RunRef,
   unitId: number,
   type: LogType,
   content: unknown,
 ): void {
-  logRepo.append(taskId, unitId, type, content);
+  const isCurrent = logRepo.append(run, unitId, type, content);
+  // A status from a run that a later one replaced is kept on that run, and announced to nobody.
+  if (!isCurrent && type === 'status_change') return;
+  const { taskId } = run;
   events.emit('log', { taskId, unitId, type, content, createdAt: new Date().toISOString() });
 }
 
@@ -84,7 +87,7 @@ export function failAsyncTaskOperation(
   log.error({ err, taskId, operation }, logMessage);
   taskRepo.updateStatus(run, 'failed');
   if (unitId !== null) {
-    appendLogAndEmit(logRepo, events, taskId, unitId, 'command', { type: 'approved_operation_failed', operation, message });
-    appendLogAndEmit(logRepo, events, taskId, unitId, 'status_change', { status: 'failed', operation, message });
+    appendLogAndEmit(logRepo, events, run, unitId, 'command', { type: 'approved_operation_failed', operation, message });
+    appendLogAndEmit(logRepo, events, run, unitId, 'status_change', { status: 'failed', operation, message });
   }
 }

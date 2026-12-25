@@ -136,7 +136,7 @@ function makeOpts(
       remove: vi.fn(),
     },
     logRepo: {
-      findByTask: vi.fn(() => []),
+      findByTask: vi.fn(() => []), findByRun: vi.fn(() => []),
       findByUnit: vi.fn(() => []),
       append: vi.fn(),
     },

@@ -1,9 +1,10 @@
 import type { RunRef } from '../../runs/Run';
+import type { ExecutionLog, IExecutionLogRepository, LogType } from '../ExecutionLog';
 import type { ITaskRepository, Task } from '../Task';
 import type { TaskStatus } from '../TaskStatus';
 
 type RunMethods =
-  | 'findByRun' | 'currentRun' | 'prepareRun' | 'startRun' | 'update' | 'updateRun' | 'updateStatus' | 'updateCurrentPhase'
+  | 'findForWindow' | 'findByRun' | 'currentRun' | 'prepareRun' | 'startRun' | 'update' | 'updateRun' | 'updateStatus' | 'updateCurrentPhase'
   | 'touch' | 'consumePendingApproval' | 'recordExecutionGateBlock' | 'preApproveExecution' | 'clearTmuxWindowIfMatches'
   | 'updateStatusIfWindowMatches';
 
@@ -34,6 +35,7 @@ export function runOf(taskId: number): RunRef {
  */
 export function runKeyed(fake: TaskKeyedRepo): ITaskRepository {
   const overrides: Pick<ITaskRepository, RunMethods> = {
+    findForWindow: () => null,
     findByRun: (run) => fake.findById(run.taskId),
     currentRun: runOf,
     prepareRun: runOf,
@@ -58,10 +60,33 @@ export function runKeyed(fake: TaskKeyedRepo): ITaskRepository {
   }) as unknown as ITaskRepository;
 }
 
+/** A fake execution log that knows tasks only. */
+export interface TaskKeyedLog {
+  append(taskId: number | null, unitId: number, type: LogType, content: unknown): unknown;
+  findByTask?(taskId: number): ExecutionLog[];
+}
+
+/** The same for the execution log: every line is the current run's. */
+export function runKeyedLog(fake: TaskKeyedLog): IExecutionLogRepository {
+  const overrides = {
+    append: (run: RunRef, unitId: number, type: LogType, content: unknown): boolean => {
+      fake.append(run.taskId, unitId, type, content);
+      return true;
+    },
+    findByRun: (run: RunRef): ExecutionLog[] => fake.findByTask?.(run.taskId) ?? [],
+  };
+  return new Proxy(fake, {
+    get: (target, property, receiver) => (property in overrides
+      ? overrides[property as keyof typeof overrides]
+      : Reflect.get(target, property, receiver)),
+  }) as unknown as IExecutionLogRepository;
+}
+
 /** Route options or dependencies of an operation, holding such a fake where the repository goes. */
 export type WithTaskKeyedRepo<T> = Omit<T, 'taskRepo'> & { taskRepo: TaskKeyedRepo };
 
 /** The options as the code under test takes them. The original keeps the fake, for assertions on it. */
 export function withRunKeys<T extends { taskRepo: unknown }>(options: T): Omit<T, 'taskRepo'> & { taskRepo: ITaskRepository } {
-  return { ...options, taskRepo: runKeyed(options.taskRepo as TaskKeyedRepo) };
+  const { logRepo } = options as T & { logRepo?: TaskKeyedLog };
+  return { ...options, ...(logRepo ? { logRepo: runKeyedLog(logRepo) } : {}), taskRepo: runKeyed(options.taskRepo as TaskKeyedRepo) };
 }

@@ -417,7 +417,7 @@ export class WindowSessionResolver {
     if (!detection || detection.processStartMs === null) return OFFLINE_PROBE_RESULT;
 
     const sessionId = window.agentSessionId
-      ?? (window.taskId !== null ? this.taskRepo.findById(window.taskId)?.agentSessionId ?? null : null);
+      ?? (window.taskId !== null ? this.taskRepo.findForWindow(window.id)?.agentSessionId ?? null : null);
     if (!sessionId) return IDLE_PROBE_RESULT;
     const sources = this.sourceProvider.forServer(server, configDirForSession(window, sessionId));
     if (!sources) return OFFLINE_PROBE_RESULT;
@@ -542,7 +542,7 @@ export class WindowSessionResolver {
   /** 優先順位2: タスク連携。session が存在しなければ null（呼び出し元がフォールバックする）。 */
   private async resolveViaTask(sources: TranscriptSource[], window: Window): Promise<{ agentType: string; sessionId: string } | null> {
     if (window.taskId === null) return null;
-    const task = this.taskRepo.findById(window.taskId);
+    const task = this.taskRepo.findForWindow(window.id);
     if (!task || !task.agentSessionId) return null;
     return this.resolveSessionForId(sources, task.agentSessionId, window.workerType);
   }

@@ -1,4 +1,4 @@
-import { runKeyed, runOf, type TaskKeyedRepo } from '../testing/runKeyedTaskRepo';
+import { runKeyed, runOf, type TaskKeyedRepo, runKeyedLog, type TaskKeyedLog } from '../testing/runKeyedTaskRepo';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import fs from 'fs';
 import { RecoverStuckTasksUseCase, type RecoveryLogger } from './RecoverStuckTasksUseCase';
@@ -105,6 +105,7 @@ function makeAgentTurn(overrides: Partial<AgentTurn> = {}): AgentTurn {
   return {
     id: 1,
     taskId: 1,
+    runId: null,
     unitId: 1,
     kind: 'phase',
     phase: 'implementing',
@@ -173,8 +174,8 @@ interface Mocks {
     [key: string]: unknown;
   };
   turnRepo: {
-    findLatestByTaskPhase: ReturnType<typeof vi.fn>;
-    supersedeRunning: ReturnType<typeof vi.fn>;
+    findLatestByRunPhase: ReturnType<typeof vi.fn>;
+    supersedeRunningOfRun: ReturnType<typeof vi.fn>;
     findLatestEventByType: ReturnType<typeof vi.fn>;
     [key: string]: unknown;
   };
@@ -232,8 +233,8 @@ function createMocks(): Mocks {
       isPushCompleted: vi.fn().mockResolvedValue(false),
     },
     turnRepo: {
-      findLatestByTaskPhase: vi.fn().mockReturnValue(null),
-      supersedeRunning: vi.fn(),
+      findLatestByRunPhase: vi.fn().mockReturnValue(null),
+      supersedeRunningOfRun: vi.fn(),
       findLatestEventByType: vi.fn().mockReturnValue(null),
     },
     logger: {
@@ -252,7 +253,7 @@ function createUseCase(mocks: Mocks, registry?: any, windowRows: unknown[] = [],
     mocks.serverRepo as any,
     mocks.projectRepo as any,
     mocks.projectServerRepo as any,
-    mocks.logRepo as any,
+    runKeyedLog(mocks.logRepo as unknown as TaskKeyedLog),
     mockRegistry,
     mocks.executeTaskUseCase as any,
     mocks.turnRepo as any,
@@ -589,7 +590,7 @@ describe('RecoverStuckTasksUseCase', () => {
       status === 'running' ? [task] : [],
     );
     mocks.unitRepo.findById.mockReturnValue(makeUnit({ workerExecutionMode: 'http-signal' }));
-    mocks.turnRepo.findLatestByTaskPhase.mockReturnValue(
+    mocks.turnRepo.findLatestByRunPhase.mockReturnValue(
       makeAgentTurn({ id: 5, taskId: 22, phase: 'implementing', status: 'completed' }),
     );
     const callsBefore = vi.mocked(fs.readdirSync).mock.calls.length;
@@ -597,7 +598,7 @@ describe('RecoverStuckTasksUseCase', () => {
     const useCase = createUseCase(mocks);
     await useCase.run();
 
-    expect(mocks.turnRepo.findLatestByTaskPhase).toHaveBeenCalledWith(22, 'implementing');
+    expect(mocks.turnRepo.findLatestByRunPhase).toHaveBeenCalledWith(runOf(22), 'implementing');
     expect(vi.mocked(fs.readdirSync).mock.calls.length).toBe(callsBefore);
     expect(mocks.taskRepo.updateStatus).toHaveBeenCalledWith(22, 'running');
     expect(mocks.taskRepo.updateCurrentPhase).toHaveBeenCalledWith(22, 'reviewing');
@@ -610,7 +611,7 @@ describe('RecoverStuckTasksUseCase', () => {
       status === 'running' ? [task] : [],
     );
     mocks.unitRepo.findById.mockReturnValue(makeUnit({ workerExecutionMode: 'http-signal' }));
-    mocks.turnRepo.findLatestByTaskPhase.mockReturnValue(
+    mocks.turnRepo.findLatestByRunPhase.mockReturnValue(
       makeAgentTurn({ id: 6, taskId: 23, phase: 'implementing', status: 'running' }),
     );
     const callsBefore = vi.mocked(fs.readdirSync).mock.calls.length;
@@ -629,7 +630,7 @@ describe('RecoverStuckTasksUseCase', () => {
       status === 'running' ? [task] : [],
     );
     mocks.unitRepo.findById.mockReturnValue(makeUnit({ workerExecutionMode: 'tmux-pipe' }));
-    mocks.turnRepo.findLatestByTaskPhase.mockReturnValue(null);
+    mocks.turnRepo.findLatestByRunPhase.mockReturnValue(null);
     const doneMarker = 'AZITO_DONE_24_tmux1';
     mocks.logRepo.findByTask.mockReturnValue([
       makePhasePromptLog(24, 'implementing', doneMarker),
@@ -655,7 +656,7 @@ describe('RecoverStuckTasksUseCase', () => {
     );
     mocks.unitRepo.findById.mockReturnValue(makeUnit({ workerExecutionMode: 'http-signal' }));
     mocks.serverRepo.findByName.mockReturnValue(makeServer({ type: 'agent' }));
-    mocks.turnRepo.findLatestByTaskPhase.mockReturnValue(
+    mocks.turnRepo.findLatestByRunPhase.mockReturnValue(
       makeAgentTurn({ id: 7, taskId: 25, phase: 'implementing', status: 'completed' }),
     );
 
@@ -688,7 +689,7 @@ describe('RecoverStuckTasksUseCase', () => {
     );
     mocks.unitRepo.findById.mockReturnValue(makeUnit({ workerExecutionMode: 'http-signal' }));
     mocks.serverRepo.findByName.mockReturnValue(makeServer({ type: 'agent' }));
-    mocks.turnRepo.findLatestByTaskPhase.mockReturnValue(
+    mocks.turnRepo.findLatestByRunPhase.mockReturnValue(
       makeAgentTurn({ id: 9, taskId: 28, phase: 'implementing', status: 'completed' }),
     );
     const callsBefore = vi.mocked(fs.readdirSync).mock.calls.length;
@@ -708,7 +709,7 @@ describe('RecoverStuckTasksUseCase', () => {
       status === 'running' ? [task] : [],
     );
     mocks.unitRepo.findById.mockReturnValue(makeUnit({ workerExecutionMode: 'tmux-pipe' }));
-    mocks.turnRepo.findLatestByTaskPhase.mockReturnValue(null);
+    mocks.turnRepo.findLatestByRunPhase.mockReturnValue(null);
     const doneMarker = 'AZITO_DONE_29_tmux2';
     mocks.logRepo.findByTask.mockReturnValue([
       makePhasePromptLog(29, 'implementing', doneMarker),
@@ -727,21 +728,21 @@ describe('RecoverStuckTasksUseCase', () => {
     expect(mocks.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(1, 29);
   });
 
-  it('should call supersedeRunning before resuming', async () => {
+  it('should call supersedeRunningOfRun before resuming', async () => {
     const task = makeTask({ id: 27 });
     mocks.taskRepo.findByStatus.mockImplementation((status: TaskStatus) =>
       status === 'running' ? [task] : [],
     );
     mocks.unitRepo.findById.mockReturnValue(makeUnit({ workerExecutionMode: 'http-signal' }));
-    mocks.turnRepo.findLatestByTaskPhase.mockReturnValue(
+    mocks.turnRepo.findLatestByRunPhase.mockReturnValue(
       makeAgentTurn({ id: 8, taskId: 27, phase: 'implementing', status: 'running' }),
     );
 
     const useCase = createUseCase(mocks);
     await useCase.run();
 
-    expect(mocks.turnRepo.supersedeRunning).toHaveBeenCalledWith(27);
-    expect(mocks.turnRepo.supersedeRunning.mock.invocationCallOrder[0]).toBeLessThan(
+    expect(mocks.turnRepo.supersedeRunningOfRun).toHaveBeenCalledWith(runOf(27));
+    expect(mocks.turnRepo.supersedeRunningOfRun.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.executeTaskUseCase.resumeStateMachine.mock.invocationCallOrder[0],
     );
   });
@@ -752,7 +753,7 @@ describe('RecoverStuckTasksUseCase', () => {
       status === 'running' ? [task] : [],
     );
     mocks.unitRepo.findById.mockReturnValue(makeUnit({ workerExecutionMode: 'http-signal' }));
-    mocks.turnRepo.findLatestByTaskPhase.mockReturnValue(
+    mocks.turnRepo.findLatestByRunPhase.mockReturnValue(
       makeAgentTurn({ id: 9, taskId: 28, phase: 'planning', status: 'completed' }),
     );
     mocks.turnRepo.findLatestEventByType.mockReturnValue({
@@ -774,7 +775,7 @@ describe('RecoverStuckTasksUseCase', () => {
       status === 'running' ? [task] : [],
     );
     mocks.unitRepo.findById.mockReturnValue(makeUnit({ workerExecutionMode: 'http-signal' }));
-    mocks.turnRepo.findLatestByTaskPhase.mockReturnValue(
+    mocks.turnRepo.findLatestByRunPhase.mockReturnValue(
       makeAgentTurn({ id: 10, taskId: 29, phase: 'planning', status: 'completed' }),
     );
     mocks.turnRepo.findLatestEventByType.mockReturnValue({
@@ -798,7 +799,7 @@ describe('RecoverStuckTasksUseCase', () => {
     mocks.unitRepo.findById.mockReturnValue(
       makeUnit({ workerExecutionMode: 'http-signal', selfReviewMaxAttempts: 2 }),
     );
-    mocks.turnRepo.findLatestByTaskPhase.mockReturnValue(
+    mocks.turnRepo.findLatestByRunPhase.mockReturnValue(
       makeAgentTurn({ id: 11, taskId: 30, phase: 'testing', status: 'test_failed' }),
     );
 
@@ -819,7 +820,7 @@ describe('RecoverStuckTasksUseCase', () => {
     mocks.unitRepo.findById.mockReturnValue(
       makeUnit({ workerExecutionMode: 'http-signal', selfReviewMaxAttempts: 2 }),
     );
-    mocks.turnRepo.findLatestByTaskPhase.mockReturnValue(
+    mocks.turnRepo.findLatestByRunPhase.mockReturnValue(
       makeAgentTurn({ id: 12, taskId: 31, phase: 'testing', status: 'test_failed' }),
     );
 
@@ -838,7 +839,7 @@ describe('RecoverStuckTasksUseCase', () => {
       status === 'running' ? [task] : [],
     );
     mocks.unitRepo.findById.mockReturnValue(makeUnit({ workerExecutionMode: 'http-signal' }));
-    mocks.turnRepo.findLatestByTaskPhase.mockReturnValue(
+    mocks.turnRepo.findLatestByRunPhase.mockReturnValue(
       makeAgentTurn({ id: 13, taskId: 32, phase: 'implementing', status: 'questions' }),
     );
     const questions = [{ question: 'Which base branch?', type: 'text' }];
@@ -861,7 +862,7 @@ describe('RecoverStuckTasksUseCase', () => {
       status === 'running' ? [task] : [],
     );
     mocks.unitRepo.findById.mockReturnValue(makeUnit({ workerExecutionMode: 'http-signal' }));
-    mocks.turnRepo.findLatestByTaskPhase.mockReturnValue(
+    mocks.turnRepo.findLatestByRunPhase.mockReturnValue(
       makeAgentTurn({ id: 14, taskId: 33, phase: 'implementing', status: 'questions' }),
     );
     mocks.turnRepo.findLatestEventByType.mockReturnValue(null);
@@ -880,7 +881,7 @@ describe('RecoverStuckTasksUseCase', () => {
       status === 'running' ? [task] : [],
     );
     mocks.unitRepo.findById.mockReturnValue(makeUnit({ workerExecutionMode: 'http-signal' }));
-    mocks.turnRepo.findLatestByTaskPhase.mockReturnValue(
+    mocks.turnRepo.findLatestByRunPhase.mockReturnValue(
       makeAgentTurn({ id: 21, taskId: 41, phase: 'implementing', status: 'completed' }),
     );
 
@@ -898,7 +899,7 @@ describe('RecoverStuckTasksUseCase', () => {
       status === 'running' ? [task] : [],
     );
     mocks.unitRepo.findById.mockReturnValue(makeUnit({ workerExecutionMode: 'http-signal' }));
-    mocks.turnRepo.findLatestByTaskPhase.mockReturnValue(
+    mocks.turnRepo.findLatestByRunPhase.mockReturnValue(
       makeAgentTurn({ id: 22, taskId: 43, phase: 'implementing', status: 'completed' }),
     );
     const staleRow = { isPrimary: true, ownerType: 'task', tmuxTarget: 'other:stale', muxRef: { kind: 'tmux', workspace: 'other', window: 'stale' } };

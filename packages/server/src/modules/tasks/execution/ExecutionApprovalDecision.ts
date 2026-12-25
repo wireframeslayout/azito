@@ -363,7 +363,7 @@ export function denyPendingApproval(
   // context (that this was a denial, not just any transition to
   // denyStatus) lives in `reason`, a field those bridges don't read.
   if (unitId !== null) {
-    appendLogAndEmit(logRepo, executeTaskUseCase.events, task.id, unitId, 'status_change', { status: denyStatus, reason: 'execution_denied' });
+    appendLogAndEmit(logRepo, executeTaskUseCase.events, taskRepo.currentRun(task.id), unitId, 'status_change', { status: denyStatus, reason: 'execution_denied' });
   }
   // Best-effort (see recordAuditBestEffort's doc comment) — a write failure
   // here must never turn an already-committed denial into an error
@@ -415,7 +415,7 @@ export async function decideExecutionApproval(
   // already emit on (see ExecuteTaskUseCase's constructor doc comment) —
   // reused here rather than adding a second dependency for the same emitter.
   const appendLogIfUnitKnown = (type: Parameters<IExecutionLogRepository['append']>[2], content: unknown): void => {
-    if (unitId !== null) appendLogAndEmit(logRepo, executeTaskUseCase.events, taskId, unitId, type, content);
+    if (unitId !== null) appendLogAndEmit(logRepo, executeTaskUseCase.events, taskRepo.currentRun(taskId), unitId, type, content);
   };
 
   if (!approved) {
@@ -806,7 +806,7 @@ export async function decideExecutionPreApproval(
   }
 
   if (unitId !== null) {
-    appendLogAndEmit(logRepo, events, taskId, unitId, 'command', { type: 'execution_pre_approved', origin });
+    appendLogAndEmit(logRepo, events, taskRepo.currentRun(taskId), unitId, 'command', { type: 'execution_pre_approved', origin });
   }
   return { status: 200, body: { ok: true } };
 }

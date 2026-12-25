@@ -1,3 +1,4 @@
+import type { RunRef } from '../../runs/Run';
 import type { SqliteAgentTurnRepository } from '../turns/SqliteAgentTurnRepository';
 import type { TurnSignalHub } from '../turns/TurnSignalHub';
 import { InProcessSignalStream } from '../turns/InProcessSignalStream';
@@ -9,7 +10,7 @@ import type { IPaneStream } from '../../tmux/PaneStream';
 import type { PaneClassification, PaneQuestion } from '../../llm/PaneClassifier';
 
 export interface StartHttpSignalTurnOpts {
-  taskId: number;
+  run: RunRef;
   unitId: number;
   kind: 'phase' | 'follow_up';
   /** null only for kind: 'follow_up', which has no phase of its own. */
@@ -56,9 +57,9 @@ export class HttpSignalTurnCoordinator {
    * lost).
    */
   start(opts: StartHttpSignalTurnOpts): HttpSignalTurnHandle {
-    this.turnRepo.supersedeRunning(opts.taskId);
+    this.turnRepo.supersedeRunningOfRun(opts.run);
     const turn = this.turnRepo.create({
-      taskId: opts.taskId,
+      run: opts.run,
       unitId: opts.unitId,
       kind: opts.kind,
       phase: opts.phase,

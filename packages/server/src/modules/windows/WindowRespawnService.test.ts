@@ -1,4 +1,4 @@
-import { runKeyed, runOf, type TaskKeyedRepo } from '../tasks/testing/runKeyedTaskRepo';
+import { runKeyed, runOf, type TaskKeyedRepo, runKeyedLog, type TaskKeyedLog } from '../tasks/testing/runKeyedTaskRepo';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'events';
 import { execFileSync } from 'node:child_process';
@@ -340,7 +340,7 @@ function buildService(opts: {
     (opts.projectServerRepo ?? defaultProjectServerRepo()) as any,
     (opts.projectRepo ?? defaultProjectRepo()) as any,
     (opts.transportFactory ?? defaultTransportFactory()) as any,
-    logRepo,
+    runKeyedLog(logRepo as unknown as TaskKeyedLog),
     unitTypeLoader,
     sidekickLoader,
     serverRepo,
@@ -1880,7 +1880,7 @@ describe('WindowRespawnService.respawn — concurrent respawns for the same task
       defaultProjectServerRepo() as any,
       defaultProjectRepo() as any,
       defaultTransportFactory() as any,
-      logRepo,
+      runKeyedLog(logRepo as unknown as TaskKeyedLog),
       unitTypeLoader,
       sidekickLoader,
       serverRepo,

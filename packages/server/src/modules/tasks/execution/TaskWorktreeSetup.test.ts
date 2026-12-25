@@ -53,7 +53,7 @@ describe('createTaskWorktree — host trust for the worker', () => {
     const { deps, appendLog } = depsFor(null);
     await createTaskWorktree(deps, request('codex'), async () => {});
     expect(readFileSync(join(home, '.codex', 'config.toml'), 'utf8')).toBe(`[projects.${JSON.stringify(worktree)}]\ntrust_level = "trusted"\n`);
-    expect(appendLog).toHaveBeenCalledWith(1, 7, 'command', { type: 'codex_trust_registered', path: worktree });
+    expect(appendLog).toHaveBeenCalledWith(runOf(1), 7, 'command', { type: 'codex_trust_registered', path: worktree });
   });
 
   it('honours CODEX_HOME of the hub for its own server', async () => {
@@ -76,7 +76,7 @@ describe('createTaskWorktree — host trust for the worker', () => {
     writeFileSync(join(home, '.codex', 'config.toml'), 'not = = toml');
     const { deps, appendLog } = depsFor(null);
     await createTaskWorktree(deps, request('codex'), async () => {});
-    expect(appendLog).toHaveBeenCalledWith(1, 7, 'command', expect.objectContaining({ type: 'codex_trust_failed' }));
+    expect(appendLog).toHaveBeenCalledWith(runOf(1), 7, 'command', expect.objectContaining({ type: 'codex_trust_failed' }));
     expect(readFileSync(join(home, '.codex', 'config.toml'), 'utf8')).toBe('not = = toml');
   });
 });

@@ -119,7 +119,7 @@ function makeOpts(existingTask: Task, opts: { gateAllows: boolean }): { opts: Wi
       remove: vi.fn(),
     },
     logRepo: {
-      findByTask: vi.fn(() => []),
+      findByTask: vi.fn(() => []), findByRun: vi.fn(() => []),
       findByUnit: vi.fn(() => []),
       append: vi.fn(),
     },

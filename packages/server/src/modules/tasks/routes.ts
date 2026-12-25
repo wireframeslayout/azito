@@ -1091,7 +1091,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       // Clear pending questions and resume task
       const run = taskRepo.currentRun(id);
       taskRepo.updateRun(run, { pendingQuestions: null });
-      logRepo.append(id, answerUnitId, 'status_change', { status: 'answers_submitted', answers });
+      logRepo.append(run, answerUnitId, 'status_change', { status: 'answers_submitted', answers });
 
       // Resume execution via followUp with actual answer content
       // Keep current status (waiting_input) so followUp can resolve the correct phase.

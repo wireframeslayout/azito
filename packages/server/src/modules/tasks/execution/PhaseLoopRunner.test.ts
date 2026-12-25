@@ -374,7 +374,7 @@ describe('PhaseLoopRunner phase:completed lifecycle log (#263)', () => {
 
     await runner.stateMachineLoop(unit, 'local', task, server, asPaneHandle('sess:1.1'), {} as any, new AbortController().signal, 'sess:1', null, false);
 
-    expect(appendLog).toHaveBeenCalledWith(task.id, unit.id, 'command', { type: 'git_info_failed', message: 'Agent /api/run failed (503)' });
+    expect(appendLog).toHaveBeenCalledWith(task.run, unit.id, 'command', { type: 'git_info_failed', message: 'Agent /api/run failed (503)' });
     expect(taskRepo.updateStatus).toHaveBeenCalledWith(task.id, 'review');
     expect(taskRepo.updateStatus).not.toHaveBeenCalledWith(task.id, 'failed');
   });
@@ -420,7 +420,7 @@ describe('PhaseLoopRunner http-signal execution mode (Issue: AZITO監視強化 P
     await runner.stateMachineLoop(unit, 'local', task, server, asPaneHandle('sess:1.1'), {} as any, new AbortController().signal, 'sess:1', null, false);
 
     expect(httpSignalCoordinator.start).toHaveBeenCalledWith(expect.objectContaining({
-      taskId: 1, unitId: 1, kind: 'phase', phase: 'planning', server, target: 'sess:1.1',
+      run: runOf(1), unitId: 1, kind: 'phase', phase: 'planning', server, target: 'sess:1.1',
     }));
     expect(workerWaiter.startSignalStream).not.toHaveBeenCalled();
     expect(workerInput.sendPrompt.mock.calls[0][2]).toBe('http-signal prompt');
@@ -520,7 +520,7 @@ describe('PhaseLoopRunner http-signal execution mode (Issue: AZITO監視強化 P
     await runner.stateMachineLoop(unit, 'local', task, server, asPaneHandle('sess:1.1'), {} as any, new AbortController().signal, 'sess:1', null, false);
 
     expect(httpSignalCoordinator.rejectInferredCompletion).toHaveBeenCalledWith(1);
-    expect(appendLog).toHaveBeenCalledWith(1, 1, 'command', expect.objectContaining({
+    expect(appendLog).toHaveBeenCalledWith(runOf(1), 1, 'command', expect.objectContaining({
       type: 'phase_complete_without_output_rejected', phase: 'planning', turnId: 1,
     }));
     expect(taskRepo.updateStatus).toHaveBeenCalledWith(1, 'failed');
@@ -1011,7 +1011,7 @@ describe('PhaseLoopRunner hub push notarization actualBranch handling (#423 revi
 
     await runner.stateMachineLoop(unit, 'isolated-1', { ...task, status: 'running' as const, currentPhase: 'pushing' }, isolatedServer, asPaneHandle('sess:1.1'), {} as any, new AbortController().signal, 'sess:1', repo, true);
 
-    expect(appendLog).toHaveBeenCalledWith(1, 1, 'command', expect.objectContaining({
+    expect(appendLog).toHaveBeenCalledWith(runOf(1), 1, 'command', expect.objectContaining({
       type: 'push_branch_mismatch', expected: 'task/1-slug', actual: 'fix/xxx',
     }));
     expect(taskRepo.update).toHaveBeenCalledWith(1, { worktreeBranch: 'fix/xxx' });
@@ -1043,10 +1043,10 @@ describe('PhaseLoopRunner hub push notarization actualBranch handling (#423 revi
 
     await runner.stateMachineLoop(unit, 'isolated-1', { ...task, status: 'running' as const, currentPhase: 'pushing' }, isolatedServer, asPaneHandle('sess:1.1'), {} as any, new AbortController().signal, 'sess:1', repo, true);
 
-    expect(appendLog).toHaveBeenCalledWith(1, 1, 'command', expect.objectContaining({
+    expect(appendLog).toHaveBeenCalledWith(runOf(1), 1, 'command', expect.objectContaining({
       type: 'push_branch_mismatch', expected: 'task/1-slug', actual: 'main',
     }));
-    expect(appendLog).toHaveBeenCalledWith(1, 1, 'status_change', expect.objectContaining({
+    expect(appendLog).toHaveBeenCalledWith(runOf(1), 1, 'status_change', expect.objectContaining({
       status: 'hub_push_failed',
     }));
     expect(taskRepo.updateStatus).toHaveBeenCalledWith(1, 'failed');
@@ -1217,7 +1217,7 @@ describe('PhaseLoopRunner hub push notarization fails closed when the locked rep
     expect(notarize).not.toHaveBeenCalled();
     expect(pullRequestCreator.ensureCreated).not.toHaveBeenCalled();
     expect(taskRepo.updateStatus).toHaveBeenCalledWith(1, 'failed');
-    expect(appendLog).toHaveBeenCalledWith(1, 1, 'status_change', expect.objectContaining({ status: 'hub_push_failed' }));
+    expect(appendLog).toHaveBeenCalledWith(runOf(1), 1, 'status_change', expect.objectContaining({ status: 'hub_push_failed' }));
   });
 
   it('fails the task when the locked repository resolves but has no token on an isolated server', async () => {
@@ -1245,7 +1245,7 @@ describe('PhaseLoopRunner hub push notarization fails closed when the locked rep
     expect(notarize).not.toHaveBeenCalled();
     expect(pullRequestCreator.ensureCreated).not.toHaveBeenCalled();
     expect(taskRepo.updateStatus).toHaveBeenCalledWith(1, 'failed');
-    expect(appendLog).toHaveBeenCalledWith(1, 1, 'status_change', expect.objectContaining({ status: 'hub_push_failed' }));
+    expect(appendLog).toHaveBeenCalledWith(runOf(1), 1, 'status_change', expect.objectContaining({ status: 'hub_push_failed' }));
     // Both stages of credential resolution were consulted before reaching
     // the hard-fail verdict.
     expect(getCliTokenMock).toHaveBeenCalledWith({ provider: 'github', host: 'github.com' });
@@ -1277,7 +1277,7 @@ describe('PhaseLoopRunner hub push notarization fails closed when the locked rep
 
     expect(notarize).not.toHaveBeenCalled();
     expect(taskRepo.updateStatus).toHaveBeenCalledWith(1, 'failed');
-    expect(appendLog).toHaveBeenCalledWith(1, 1, 'status_change', expect.objectContaining({
+    expect(appendLog).toHaveBeenCalledWith(runOf(1), 1, 'status_change', expect.objectContaining({
       status: 'hub_push_failed',
       error: expect.stringContaining('worktree'),
     }));
@@ -1340,7 +1340,7 @@ describe('PhaseLoopRunner hub push notarization resolves PAT then hub CLI token 
 
     expect(getCliTokenMock).toHaveBeenCalledWith({ provider: 'github', host: 'github.com' });
     expect(notarize).toHaveBeenCalledWith(expect.objectContaining({ repo: repoNoToken, token: 'gh-cli-token' }));
-    expect(appendLog).not.toHaveBeenCalledWith(1, 1, 'status_change', expect.objectContaining({ status: 'hub_push_failed' }));
+    expect(appendLog).not.toHaveBeenCalledWith(runOf(1), 1, 'status_change', expect.objectContaining({ status: 'hub_push_failed' }));
     expect(taskRepo.updateStatus).not.toHaveBeenCalledWith(1, 'failed');
   });
 
@@ -1359,8 +1359,8 @@ describe('PhaseLoopRunner hub push notarization resolves PAT then hub CLI token 
 
     await runPushingPhase(runner, repoNoToken);
 
-    expect(appendLog).toHaveBeenCalledWith(1, 1, 'command', expect.objectContaining({ type: 'hub_push_start', resolvedCredentialSource: 'cli' }));
-    expect(appendLog).toHaveBeenCalledWith(1, 1, 'command', expect.objectContaining({ type: 'hub_push_completed', resolvedCredentialSource: 'cli' }));
+    expect(appendLog).toHaveBeenCalledWith(runOf(1), 1, 'command', expect.objectContaining({ type: 'hub_push_start', resolvedCredentialSource: 'cli' }));
+    expect(appendLog).toHaveBeenCalledWith(runOf(1), 1, 'command', expect.objectContaining({ type: 'hub_push_completed', resolvedCredentialSource: 'cli' }));
     const logged = JSON.stringify(appendLog.mock.calls);
     expect(logged).not.toContain('gh-cli-token');
     expect(logged).not.toContain('ghp_stored');
@@ -1371,7 +1371,7 @@ describe('PhaseLoopRunner hub push notarization resolves PAT then hub CLI token 
 
     await runPushingPhase(runner, repoWithToken);
 
-    expect(appendLog).toHaveBeenCalledWith(1, 1, 'command', expect.objectContaining({ type: 'hub_push_start', resolvedCredentialSource: 'repository' }));
+    expect(appendLog).toHaveBeenCalledWith(runOf(1), 1, 'command', expect.objectContaining({ type: 'hub_push_start', resolvedCredentialSource: 'repository' }));
     expect(JSON.stringify(appendLog.mock.calls)).not.toContain('ghp_stored');
   });
 });
@@ -1424,7 +1424,7 @@ describe('PhaseLoopRunner pushing probe fails closed when distribution is requir
     await expect(capturedProbe!()).resolves.toBe(false);
     expect(pullRequestCreator.ensureCreated).not.toHaveBeenCalled();
     expect(pushVerifier.verifyPushCompleted).not.toHaveBeenCalled();
-    expect(appendLog).toHaveBeenCalledWith(1, 1, 'command', expect.objectContaining({ type: 'pushing_probe_blocked_unresolved_repository' }));
+    expect(appendLog).toHaveBeenCalledWith(runOf(1), 1, 'command', expect.objectContaining({ type: 'pushing_probe_blocked_unresolved_repository' }));
   });
 
   it('still verifies via SHA match alone (pre-existing behavior) when distribution is not required, even with no repository registered', async () => {
@@ -1504,7 +1504,7 @@ describe('PhaseLoopRunner pushing probe fails closed when distribution is requir
     await expect(capturedProbe!()).resolves.toBe(false);
     expect(pullRequestCreator.ensureCreated).not.toHaveBeenCalled();
     expect(pushVerifier.verifyPushCompleted).not.toHaveBeenCalled();
-    expect(appendLog).toHaveBeenCalledWith(1, 1, 'command', expect.objectContaining({ type: 'pushing_probe_blocked_unresolved_repository' }));
+    expect(appendLog).toHaveBeenCalledWith(runOf(1), 1, 'command', expect.objectContaining({ type: 'pushing_probe_blocked_unresolved_repository' }));
   });
 });
 
@@ -1524,7 +1524,7 @@ describe('PhaseLoopRunner isolation cutoff (Issue #29 docs review, finding 1)', 
     // 4 phases (planning/implementing/reviewing/testing) actually run the
     // worker; pushing hits the notary-not-wired branch and fails.
     expect(workerWaiter.waitForWorker).toHaveBeenCalledTimes(4);
-    expect(appendLog).toHaveBeenCalledWith(1, 1, 'status_change', expect.objectContaining({
+    expect(appendLog).toHaveBeenCalledWith(runOf(1), 1, 'status_change', expect.objectContaining({
       status: 'hub_push_failed',
     }));
     expect(taskRepo.updateStatus).toHaveBeenCalledWith(1, 'failed');
@@ -1617,14 +1617,14 @@ describe('PhaseLoopRunner isolation cutoff (Issue #29 docs review, finding 1)', 
     // Only the first 4 phases sent prompts; pushing was neither failed
     // (notary-not-wired) nor sent — it was blocked at the gate.
     expect(workerInput.sendPrompt).toHaveBeenCalledTimes(4);
-    expect(appendLog).not.toHaveBeenCalledWith(1, 1, 'status_change', expect.objectContaining({ status: 'hub_push_failed' }));
+    expect(appendLog).not.toHaveBeenCalledWith(runOf(1), 1, 'status_change', expect.objectContaining({ status: 'hub_push_failed' }));
     expect(taskRepo.recordExecutionGateBlock).toHaveBeenCalledWith(1, {
       pendingOperation: 'resume',
       priorStatus: 'running',
       manifestHash: expect.any(String),
     });
     expect(taskRepo.updateStatus).not.toHaveBeenCalledWith(1, 'review');
-    expect(appendLog).toHaveBeenCalledWith(1, 1, 'status_change', { status: 'pending_approval', operation: 'resume' });
+    expect(appendLog).toHaveBeenCalledWith(runOf(1), 1, 'status_change', { status: 'pending_approval', operation: 'resume' });
   });
 });
 
@@ -1768,7 +1768,7 @@ describe('PhaseLoopRunner execution gate re-check per phase (Issue #328 ninth-ro
     // bridge only turns a 'status_change' entry into a `task:status` WS
     // event. Without this, the task silently sat at pending_approval with no
     // notification ever reaching a human.
-    expect(appendLog).toHaveBeenCalledWith(1, 1, 'status_change', { status: 'pending_approval', operation: 'resume' });
+    expect(appendLog).toHaveBeenCalledWith(runOf(1), 1, 'status_change', { status: 'pending_approval', operation: 'resume' });
   });
 
   it('does not fall back to a dummy unit id (0) when the Unit is deleted mid-run — the task-level gate block is still recorded, but no gate-related log entry is attached to a nonexistent Unit (Issue #328 review round fix 4)', async () => {
@@ -1870,7 +1870,7 @@ describe('PhaseLoopRunner auto-sleep after push completion', () => {
 
     expect(taskRepo.updateStatus).toHaveBeenCalledWith(1, 'review');
     expect(sleepFn).toHaveBeenCalledWith(1);
-    expect(appendLog).toHaveBeenCalledWith(1, 1, 'command', { type: 'window_sleep', windowIds: [10, 11] });
+    expect(appendLog).toHaveBeenCalledWith(runOf(1), 1, 'command', { type: 'window_sleep', windowIds: [10, 11] });
   });
 
   it('does not sleep when unit.sleepAfterPush is true but task overrides to false', async () => {

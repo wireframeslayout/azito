@@ -225,6 +225,7 @@ describe('SupervisorRegistry', () => {
       serverName: 'local',
       target: 'test:0.1',
       taskId: 42,
+      runId: null,
       unitId: 7,
       state: 'active',
       status: undefined,
@@ -410,7 +411,9 @@ describe('SupervisorRegistry — launch binding (Issue #28 Phase C, design v3 §
   function buildDb(): Database.Database {
     const d = new Database(':memory:');
     d.exec(`
+      CREATE TABLE runs (id INTEGER PRIMARY KEY, task_id INTEGER, number INTEGER);
       CREATE TABLE supervisor_launches (
+        run_id INTEGER,
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         launch_id TEXT NOT NULL,
         server_name TEXT NOT NULL,
@@ -1086,7 +1089,9 @@ describe('SqliteSupervisorLaunchRepository.verifyBootstrap — pending bootstrap
   beforeEach(() => {
     db = new Database(':memory:');
     db.exec(`
+      CREATE TABLE runs (id INTEGER PRIMARY KEY, task_id INTEGER, number INTEGER);
       CREATE TABLE supervisor_launches (
+        run_id INTEGER,
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         launch_id TEXT NOT NULL,
         server_name TEXT NOT NULL,

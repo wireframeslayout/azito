@@ -58,7 +58,7 @@ beforeAll(async () => {
     projectServerRepo: { findByProject: () => [] }, projectRepo: {}, serverRepo: { findByName: () => null }, muxDriverRegistry: {},
   } as unknown as UnitsRouteOptions);
   unitRepo.create({ name: 'first', unitType: 'devops', systemPrompt: null, selfReviewMaxAttempts: 2, reviewSubagent: null, implementSubagent: null, phaseConfig: null, workerType: null, workerModel: null, workerExtraArgs: null, workerExecutionMode: 'tmux-pipe', workerRuntime: 'tui', sleepAfterPush: false });
-  logRepo.append(1, 1, 'status_change', { status: 'x' });
+  logRepo.append({ taskId: 1, runId: 0 }, 1, 'status_change', { status: 'x' });
   await app.register(phasePromptsRoutes, { sidekickLoader: loader, unitTypeLoader, renderSkillPromptUseCase: { render: async () => ({ phase: 'planning', prompt: 'p', nextPhase: null }) } } as unknown as PhasePromptsRouteOptions);
   await app.register(sidekicksRoutes, {
     sidekickService: new SidekickPackageService(loader, user), unitTypeLoader, scopedAuthEnabled: false,

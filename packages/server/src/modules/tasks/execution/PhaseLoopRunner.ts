@@ -219,7 +219,7 @@ export class PhaseLoopRunner {
     // through unattended (Issue #29 Step 3a).
     const unitId = manifest.unit?.id ?? (this.unitRepo.findById(loopUnitId) ? loopUnitId : null);
     if (unitId !== null && effective.allowDegradedReason) {
-      this.appendLog(taskId, unitId, 'command', {
+      this.appendLog(run, unitId, 'command', {
         type: 'execution_policy_degraded',
         requestedPolicy: effective.requestedPolicy,
         effectivePolicy: effective.effectivePolicy,
@@ -229,7 +229,7 @@ export class PhaseLoopRunner {
     if (gate.allowed) return { allowed: true, serverConfig };
 
     if (unitId !== null) {
-      this.appendLog(taskId, unitId, 'command', { type: 'execution_gate_blocked', reason: gate.reason });
+      this.appendLog(run, unitId, 'command', { type: 'execution_gate_blocked', reason: gate.reason });
     }
     if (gate.reason === 'pending_approval') {
       // Same 'resume' semantics as ExecuteTaskUseCase.followUp()/
@@ -261,9 +261,9 @@ export class PhaseLoopRunner {
           // entry logged above. Without this, a drift block that happens
           // mid-run (as opposed to at execute()/resumeStateMachine() entry)
           // silently sat at pending_approval with nobody notified.
-          this.appendLog(taskId, unitId, 'status_change', { status: 'pending_approval', operation: 'resume' });
+          this.appendLog(run, unitId, 'status_change', { status: 'pending_approval', operation: 'resume' });
         } else {
-          this.appendLog(taskId, unitId, 'command', { type: 'execution_gate_already_pending', operation: 'resume' });
+          this.appendLog(run, unitId, 'command', { type: 'execution_gate_already_pending', operation: 'resume' });
         }
       }
     } else {
@@ -273,7 +273,7 @@ export class PhaseLoopRunner {
       // it alone" state to return to — fail it, the same outcome any other
       // hard stop mid-loop produces (send_error, stopped classification, etc).
       if (unitId !== null) {
-        this.appendLog(taskId, unitId, 'status_change', { status: 'error', message: 'Execution denied by project server input policy (untrusted-origin task)' });
+        this.appendLog(run, unitId, 'status_change', { status: 'error', message: 'Execution denied by project server input policy (untrusted-origin task)' });
       }
       this.taskRepo.updateStatus(run, 'failed');
     }
@@ -358,7 +358,7 @@ export class PhaseLoopRunner {
 
     while (currentPhaseIndex < enabledPhases.length) {
       if (signal.aborted) {
-        this.appendLog(task.id, unit.id, 'status_change', { status: 'stopped_by_user' });
+        this.appendLog(task.run, unit.id, 'status_change', { status: 'stopped_by_user' });
         this.taskRepo.updateStatus(task.run, 'failed');
         return;
       }
@@ -405,7 +405,7 @@ export class PhaseLoopRunner {
       // complete with nothing pushed — fail instead.
       if (currentIsolationIntent === true && phaseDef.pushVerify && !this.pushNotaryService) {
         this.taskRepo.updateCurrentPhase(task.run, phase);
-        this.appendLog(task.id, unit.id, 'status_change', {
+        this.appendLog(task.run, unit.id, 'status_change', {
           status: 'hub_push_failed',
           error: 'PushNotaryService is not wired but is required for hub-proxied push on an isolated server',
         });
@@ -415,7 +415,7 @@ export class PhaseLoopRunner {
 
       this.taskRepo.updateStatus(task.run, 'running');
       this.taskRepo.updateCurrentPhase(task.run, phase);
-      this.appendLog(task.id, unit.id, 'status_change', { status: 'phase_started', phase });
+      this.appendLog(task.run, unit.id, 'status_change', { status: 'phase_started', phase });
 
       const sidekick = resolvePhaseSidekick(this.sidekickLoader, phase, unit.phaseConfig, phaseDef);
       const sidekickDir = await resolveSidekickDirOnHost(sidekick, server, this.transportFactory);
@@ -483,7 +483,7 @@ export class PhaseLoopRunner {
       const questionsMarker = `AZITO_QUESTIONS_${task.id}_${nonce}`;
       const testFailedMarker = `AZITO_TEST_FAILED_${task.id}_${nonce}`;
 
-      const phaseStream = this.workerWaiter.startPaneStream(server, tempServer, handle, task.id, unit.id);
+      const phaseStream = this.workerWaiter.startPaneStream(server, tempServer, handle, task.run, unit.id);
       if (!phaseStream) return;
 
       const outputFilePath = this.taskTempFiles.outputFile(tempServer, task.id, nonce);
@@ -499,7 +499,7 @@ export class PhaseLoopRunner {
         const runtime = this.runtimeRegistry.get(unit.workerRuntime);
         const envelopeResult = runtime.buildEnvelope({
           phase, capability, nonce,
-          taskId: task.id, unitId: unit.id, workerExecutionMode: unit.workerExecutionMode,
+          run: task.run, unitId: unit.id, workerExecutionMode: unit.workerExecutionMode,
           server, host: envelopeHost, tempServer, handle, supervisorTarget: supervisorTarget, prompt, outputFilePath,
           doneMarker, questionsMarker, testFailedMarker,
         });
@@ -508,18 +508,18 @@ export class PhaseLoopRunner {
         httpSignalTurn = envelopeResult.httpSignalTurn;
 
         // Paths are recorded as created: recovery and cleanup read them back instead of re-deriving the layout.
-        this.appendLog(task.id, unit.id, 'command', {
+        this.appendLog(task.run, unit.id, 'command', {
           type: 'phase_prompt', phase, text: markerizedPromptWithSignal, doneMarker, questionsMarker, outputFilePath,
           ...(httpSignalMode ? {} : { signalFilePath: phaseSignalStream.getFilePath() }),
           ...(rulesFilePath ? { rulesFilePath } : {}),
         });
 
-        const workerContext: WorkerContext = { server, handle, driver, supervisorTarget: supervisorTarget, taskId: task.id, unitId: unit.id, agentKind: tuiAgentKindOfWorkerType(unit.workerType) };
+        const workerContext: WorkerContext = { server, handle, driver, supervisorTarget: supervisorTarget, run: task.run, unitId: unit.id, agentKind: tuiAgentKindOfWorkerType(unit.workerType) };
         // A pane stream that already failed (e.g. an agent too old to register it) cannot see the answer: fail with the reason, do not prompt.
         const streamFailure = this.workerWaiter.streamFailure(phaseStream) ?? this.workerWaiter.streamFailure(phaseSignalStream);
         if (streamFailure) {
           phaseSignalStream.stop();
-          this.appendLog(task.id, unit.id, 'status_change', { status: 'error', message: streamFailure.message });
+          this.appendLog(task.run, unit.id, 'status_change', { status: 'error', message: streamFailure.message });
           this.taskRepo.updateStatus(task.run, 'failed');
           return;
         }
@@ -528,7 +528,7 @@ export class PhaseLoopRunner {
         } catch (err: unknown) {
           phaseSignalStream.stop();
           const notReady = workerNotReadyReason(err);
-          this.appendLog(task.id, unit.id, 'status_change', {
+          this.appendLog(task.run, unit.id, 'status_change', {
             status: notReady ? 'worker_not_ready' : 'send_error',
             ...(notReady ? { reason: notReady } : {}),
             message: (err as Error).message,
@@ -573,7 +573,7 @@ export class PhaseLoopRunner {
               // re-derivation — see this method's `distributionRequired`
               // parameter doc comment.
               if (isDistributionRequiredButRepositoryUnresolved(distributionRequired, probeRepo)) {
-                this.appendLog(task.id, unit.id, 'command', { type: 'pushing_probe_blocked_unresolved_repository' });
+                this.appendLog(task.run, unit.id, 'command', { type: 'pushing_probe_blocked_unresolved_repository' });
                 return false;
               }
               // #423 review: resolve on every invocation; log only on change.
@@ -581,7 +581,7 @@ export class PhaseLoopRunner {
               const resolvedEffectiveBranch = (headBranch && headBranch !== probeBranch) ? headBranch : probeBranch;
               if (resolvedEffectiveBranch !== lastResolvedBranch) {
                 if (resolvedEffectiveBranch !== probeBranch) {
-                  this.appendLog(task.id, unit.id, 'command', {
+                  this.appendLog(task.run, unit.id, 'command', {
                     type: 'push_branch_mismatch', expected: probeBranch, actual: resolvedEffectiveBranch,
                   });
                   this.taskRepo.updateRun(task.run, { worktreeBranch: resolvedEffectiveBranch });
@@ -625,16 +625,16 @@ export class PhaseLoopRunner {
       }
 
       if (classification.status === 'question') {
-        this.appendLog(task.id, unit.id, 'output', output);
+        this.appendLog(task.run, unit.id, 'output', output);
         this.taskRepo.updateRun(task.run, { pendingQuestions: JSON.stringify(classification.questions || []) });
-        this.appendLog(task.id, unit.id, 'status_change', { status: 'waiting_for_human', question: output });
+        this.appendLog(task.run, unit.id, 'status_change', { status: 'waiting_for_human', question: output });
         this.taskRepo.updateStatus(task.run, 'waiting_input');
         return;
       }
 
       if (classification.status === 'stopped') {
-        this.appendLog(task.id, unit.id, 'output', output);
-        this.appendLog(task.id, unit.id, 'status_change', { status: 'error', message: classification.reason ?? 'Agent stopped unexpectedly' });
+        this.appendLog(task.run, unit.id, 'output', output);
+        this.appendLog(task.run, unit.id, 'status_change', { status: 'error', message: classification.reason ?? 'Agent stopped unexpectedly' });
         this.taskRepo.updateStatus(task.run, 'failed');
         return;
       }
@@ -643,27 +643,27 @@ export class PhaseLoopRunner {
         ? this.httpSignalCoordinator.readOutput(httpSignalFinalTurn.id) ?? await this.workerWaiter.readPhaseOutputFile(server, outputFilePath)
         : await this.workerWaiter.readPhaseOutputFile(server, outputFilePath);
       if (phaseOutput !== null) {
-        this.appendLog(task.id, unit.id, 'command', { type: 'phase_output_read', length: phaseOutput.length });
+        this.appendLog(task.run, unit.id, 'command', { type: 'phase_output_read', length: phaseOutput.length });
       } else {
-        this.appendLog(task.id, unit.id, 'command', { type: 'phase_output_missing' });
+        this.appendLog(task.run, unit.id, 'command', { type: 'phase_output_missing' });
       }
 
       if (httpSignalMode && httpSignalFinalTurn && phaseOutput === null
           && httpSignalFinalTurn.completionSource !== 'azitoctl' && !pushingProbe) {
         this.httpSignalCoordinator.rejectInferredCompletion(httpSignalFinalTurn.id);
-        this.appendLog(task.id, unit.id, 'command', { type: 'phase_complete_without_output_rejected', phase, turnId: httpSignalFinalTurn.id });
-        this.appendLog(task.id, unit.id, 'output', output);
-        this.appendLog(task.id, unit.id, 'status_change', { status: 'error', message: 'Agent stopped unexpectedly' });
+        this.appendLog(task.run, unit.id, 'command', { type: 'phase_complete_without_output_rejected', phase, turnId: httpSignalFinalTurn.id });
+        this.appendLog(task.run, unit.id, 'output', output);
+        this.appendLog(task.run, unit.id, 'status_change', { status: 'error', message: 'Agent stopped unexpectedly' });
         this.taskRepo.updateStatus(task.run, 'failed');
         return;
       }
 
       const rawOutput = phaseOutput !== null ? phaseOutput : output;
       const { cleanOutput, summary: phaseSummary } = extractPhaseSummary(rawOutput);
-      this.appendLog(task.id, unit.id, 'output', cleanOutput);
+      this.appendLog(task.run, unit.id, 'output', cleanOutput);
 
       if (phaseSummary) {
-        this.appendLog(task.id, unit.id, 'command', { type: 'phase_summary_extracted', phase });
+        this.appendLog(task.run, unit.id, 'command', { type: 'phase_summary_extracted', phase });
         try {
           const currentTask = this.taskRepo.findByRun(task.run);
           const existing = currentTask?.summaryJson ? JSON.parse(currentTask.summaryJson) as Record<string, unknown> : { phases: [] };
@@ -671,13 +671,13 @@ export class PhaseLoopRunner {
           (existing.phases as Record<string, unknown>[]).push(phaseSummary);
           this.taskRepo.updateRun(task.run, { summaryJson: JSON.stringify(existing) });
         } catch (e) {
-          this.appendLog(task.id, unit.id, 'command', { type: 'phase_summary_accumulate_error', error: String(e) });
+          this.appendLog(task.run, unit.id, 'command', { type: 'phase_summary_accumulate_error', error: String(e) });
         }
       } else {
-        this.appendLog(task.id, unit.id, 'command', { type: 'phase_summary_missing', phase });
+        this.appendLog(task.run, unit.id, 'command', { type: 'phase_summary_missing', phase });
       }
 
-      this.appendLog(task.id, unit.id, 'command', { type: 'phase_completed', phase, summary: phaseSummary ?? null });
+      this.appendLog(task.run, unit.id, 'command', { type: 'phase_completed', phase, summary: phaseSummary ?? null });
 
       // Hub push notarization for isolated servers (Issue #87 Phase 2)
       if (currentIsolationIntent && phaseDef.pushVerify && this.pushNotaryService
@@ -703,7 +703,7 @@ export class PhaseLoopRunner {
           // fell through to) would instead let the phase advance as if the
           // push had happened when nothing was ever pushed. Neither is
           // acceptable for a write-capable operation — fail the task.
-          this.appendLog(task.id, unit.id, 'status_change', {
+          this.appendLog(task.run, unit.id, 'status_change', {
             status: 'hub_push_failed',
             error: 'Fetch distribution repository could not be resolved for hub push notarization (unset or deleted distribution target repository)',
           });
@@ -726,7 +726,7 @@ export class PhaseLoopRunner {
           // exists" — the same hard-fail this method already applies above
           // when `distributionRepoEntry` itself is null. Treat it the same
           // way: fail the task, never silently skip.
-          this.appendLog(task.id, unit.id, 'status_change', {
+          this.appendLog(task.run, unit.id, 'status_change', {
             status: 'hub_push_failed',
             error: 'Fetch distribution repository was removed during execution and could not be resolved for hub push notarization',
           });
@@ -747,7 +747,7 @@ export class PhaseLoopRunner {
         // in one and skipped in the other.
         const pushCredential = await resolvePushCredential(probeRepo);
         if (pushCredential) {
-          this.appendLog(task.id, unit.id, 'command', { type: 'hub_push_start', resolvedCredentialSource: pushCredential.source });
+          this.appendLog(task.run, unit.id, 'command', { type: 'hub_push_start', resolvedCredentialSource: pushCredential.source });
           const currentTaskForPush = this.taskRepo.findByRun(task.run);
           const probeDir = await (async () => {
             const wtPath = currentTaskForPush?.worktreePath;
@@ -773,11 +773,11 @@ export class PhaseLoopRunner {
             });
             if (notaryResult.status === 'failed') {
               if (notaryResult.actualBranch) {
-                this.appendLog(task.id, unit.id, 'command', {
+                this.appendLog(task.run, unit.id, 'command', {
                   type: 'push_branch_mismatch', expected: probeBranch, actual: notaryResult.actualBranch,
                 });
               }
-              this.appendLog(task.id, unit.id, 'status_change', { status: 'hub_push_failed', error: notaryResult.error });
+              this.appendLog(task.run, unit.id, 'status_change', { status: 'hub_push_failed', error: notaryResult.error });
               this.taskRepo.updateStatus(task.run, 'failed');
               return;
             }
@@ -791,12 +791,12 @@ export class PhaseLoopRunner {
             // environment that `gh auth logout` removes without any AZITO
             // configuration changing, so a later reader of this log must be
             // able to tell which credential a past push actually used.
-            this.appendLog(task.id, unit.id, 'command', { type: 'hub_push_completed', sha: notaryResult.sha, status: notaryResult.status, resolvedCredentialSource: pushCredential.source });
+            this.appendLog(task.run, unit.id, 'command', { type: 'hub_push_completed', sha: notaryResult.sha, status: notaryResult.status, resolvedCredentialSource: pushCredential.source });
             // #423: when the worker committed on a different branch, update
             // the task record and use the actual branch for PR creation.
             let notaryBranch = probeBranch;
             if (notaryResult.actualBranch) {
-              this.appendLog(task.id, unit.id, 'command', {
+              this.appendLog(task.run, unit.id, 'command', {
                 type: 'push_branch_mismatch', expected: probeBranch, actual: notaryResult.actualBranch,
               });
               this.taskRepo.updateRun(task.run, { worktreeBranch: notaryResult.actualBranch });
@@ -812,14 +812,14 @@ export class PhaseLoopRunner {
               } catch (prErr) {
                 // #124 Bug 3: log PR creation failures so "push succeeded but
                 // no PR was created" is distinguishable in execution logs.
-                this.appendLog(task.id, unit.id, 'command', {
+                this.appendLog(task.run, unit.id, 'command', {
                   type: 'hub_pr_create_failed',
                   error: prErr instanceof Error ? prErr.message : String(prErr),
                 });
               }
             }
           } else {
-            this.appendLog(task.id, unit.id, 'status_change', {
+            this.appendLog(task.run, unit.id, 'status_change', {
               status: 'hub_push_failed',
               error: 'Hub-proxied push requires a worktree path and branch, but neither could be resolved for this task',
             });
@@ -835,7 +835,7 @@ export class PhaseLoopRunner {
           // real success. Same verdict the unresolved-repository branch
           // above already applies: a write-capable operation that cannot
           // write must fail, not silently succeed.
-          this.appendLog(task.id, unit.id, 'status_change', {
+          this.appendLog(task.run, unit.id, 'status_change', {
             status: 'hub_push_failed',
             error: 'Hub-proxied push is the only push path for an isolated server, but neither a repository PAT nor a hub gh/glab CLI token is available',
           });
@@ -855,7 +855,7 @@ export class PhaseLoopRunner {
 
         const currentTask = this.taskRepo.findByRun(task.run);
         if (currentTask && currentTask.requirePlanApproval) {
-          this.appendLog(task.id, unit.id, 'status_change', { status: 'phase_review', planOutput: cleanOutput });
+          this.appendLog(task.run, unit.id, 'status_change', { status: 'phase_review', planOutput: cleanOutput });
           this.taskRepo.updateStatus(task.run, 'phase_review');
           return;
         }
@@ -905,7 +905,7 @@ export class PhaseLoopRunner {
     try {
       gitInfo = await this.gitInfoCollector.collectGitInfo(server, workingDir, baseBranchForDiff);
     } catch (err) {
-      this.appendLog(task.id, unit.id, 'command', { type: 'git_info_failed', message: err instanceof Error ? err.message : String(err) });
+      this.appendLog(task.run, unit.id, 'command', { type: 'git_info_failed', message: err instanceof Error ? err.message : String(err) });
     }
     // Uses the caller-locked `distributionRepoEntry` (Issue #87 review,
     // forge/87-mirror follow-up, Important finding 1), not a fresh
@@ -942,11 +942,11 @@ export class PhaseLoopRunner {
         summary.completedAt = new Date().toISOString();
         this.taskRepo.updateRun(task.run, { summaryJson: JSON.stringify(summary) });
       } catch (e) {
-        this.appendLog(task.id, unit.id, 'command', { type: 'summary_finalize_error', error: String(e) });
+        this.appendLog(task.run, unit.id, 'command', { type: 'summary_finalize_error', error: String(e) });
       }
     }
 
-    this.appendLog(task.id, unit.id, 'status_change', { status: 'done', summary: 'All phases completed.', ...gitInfo });
+    this.appendLog(task.run, unit.id, 'status_change', { status: 'done', summary: 'All phases completed.', ...gitInfo });
     this.taskRepo.updateStatus(task.run, 'review');
 
     const shouldSleep = (finalTask ?? task).sleepAfterPush ?? unit.sleepAfterPush;
@@ -954,7 +954,7 @@ export class PhaseLoopRunner {
       try {
         const sleptIds = await this.sleepTaskWindows(task.id);
         if (sleptIds.length > 0) {
-          this.appendLog(task.id, unit.id, 'command', { type: 'window_sleep', windowIds: sleptIds });
+          this.appendLog(task.run, unit.id, 'command', { type: 'window_sleep', windowIds: sleptIds });
         }
       } catch {
         // sleep failure must not block task completion

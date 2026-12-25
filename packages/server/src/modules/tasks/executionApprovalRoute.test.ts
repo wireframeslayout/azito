@@ -108,7 +108,7 @@ function makeOpts(existingTask: Task | null): WithTaskKeyedRepo<TasksRouteOption
       remove: vi.fn(),
     },
     logRepo: {
-      findByTask: vi.fn(() => []),
+      findByTask: vi.fn(() => []), findByRun: vi.fn(() => []),
       findByUnit: vi.fn(() => []),
       append: vi.fn(),
     },

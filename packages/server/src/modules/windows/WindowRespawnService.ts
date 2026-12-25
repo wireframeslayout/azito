@@ -14,6 +14,7 @@ import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
 import { muxRefFromTmuxTarget, type MuxDriverKind, type MuxRef, type PaneHandle } from '@azito/shared';
 import type { ISessionStrategyFactory } from '../agents/SessionStrategy';
 import type { ITaskRepository, Task } from '../tasks/Task';
+import type { RunRef } from '../runs/Run';
 import type { IUnitRepository } from '../units/Unit';
 import type { IProjectRepository } from '../projects/Project';
 import type { IProjectServerRepository } from '../projects/ProjectServer';
@@ -326,7 +327,7 @@ export class WindowRespawnService {
     // The conversation each pane resumes is looked for on the host here too, before anything is destroyed: one that cannot be told
     // stops the respawn with its reason, and one that was never written is started fresh under the same id (#542).
     const launchPlan = opts?.skipAgentLaunch ? null : await this.planAgentLaunches(server, win, windowId);
-    this.logDaemonCheckUnavailable(launchPlan, task, unitId);
+    this.logDaemonCheckUnavailable(launchPlan, taskRun, unitId);
 
     const resumeEnv: Record<string, string> = {};
     if (server.type === 'local' && !this.startsWorkerAsProgram(server) && launchPlan) {
@@ -531,7 +532,7 @@ export class WindowRespawnService {
           // The gate was verified for `fs` just before this: a Claude worker is about to be started in the new window (as its program, or
           // typed into its shell below), so the host's Claude Code settings are prepared before the window exists. Only for a task's window:
           // a window that is not a task's (Add Window) is looked at by a person, who can accept the dialog.
-          if (!opts?.skipAgentLaunch && task && this.launchesClaude(win)) await this.prepareClaudeLaunchFor(fs, task.id, unitId);
+          if (!opts?.skipAgentLaunch && task && this.launchesClaude(win)) await this.prepareClaudeLaunchFor(fs, taskRun!, unitId);
           const freshWorkspaces = await createDriver.listWorkspaces(fs);
           const freshWorkspaceExists = freshWorkspaces.some((s) => s.name === sessionName && (s.kind ?? windowKind) === windowKind);
           createdViaNewSession = !freshWorkspaceExists;
@@ -672,7 +673,7 @@ export class WindowRespawnService {
     // error could still close the window. Fire-and-forget: an exception (a vanished transport, an unreadable screen)
     // is logged, never propagated — the window is done and persisted either way.
     if (verifyPaneHandle !== null && task && unitId !== null) {
-      void this.verifyWorkerStarted(verifiedServer, verifyPaneHandle, task.id, unitId).catch((err: unknown) => {
+      void this.verifyWorkerStarted(verifiedServer, verifyPaneHandle, taskRun!, unitId).catch((err: unknown) => {
         console.error(`[WindowRespawnService] post-launch verification of task ${task.id} failed:`, err);
       });
     }
@@ -798,6 +799,7 @@ export class WindowRespawnService {
     respawnInput?: RespawnManifestInput,
     baseBranchOverride?: string | null,
   ): number | null {
+    const run = this.taskRepo.currentRun(task.id);
     // `server` here is the ACTUAL server this respawn/legacy-recover will
     // run on (respawn()/resumeLegacySession() both resolve it from the
     // Window/task before calling in — see their call sites above) — not
@@ -827,7 +829,7 @@ export class WindowRespawnService {
     // resolveEffectiveInputPolicy's doc comment.
     const effective = resolveEffectiveInputPolicy(projectServer, server, this.scopedAuthEnabled);
     if (unitId !== null && effective.allowDegradedReason) {
-      appendLogAndEmit(this.logRepo, this.events, task.id, unitId, 'command', {
+      appendLogAndEmit(this.logRepo, this.events, run, unitId, 'command', {
         type: 'execution_policy_degraded',
         requestedPolicy: effective.requestedPolicy,
         effectivePolicy: effective.effectivePolicy,
@@ -838,7 +840,7 @@ export class WindowRespawnService {
     if (gate.allowed) return unitId;
 
     if (unitId !== null) {
-      appendLogAndEmit(this.logRepo, this.events, task.id, unitId, 'command', { type: 'execution_gate_blocked', reason: gate.reason });
+      appendLogAndEmit(this.logRepo, this.events, run, unitId, 'command', { type: 'execution_gate_blocked', reason: gate.reason });
     }
     if (gate.reason === 'pending_approval') {
       // Atomic compare-and-swap (Issue #328 review round fix 1): this used to
@@ -852,7 +854,7 @@ export class WindowRespawnService {
       // (recordExecutionGateBlock's `fields.pendingOperationWindowId`) rather
       // than a separate call, so the two never observably diverge. See
       // recordExecutionGateBlock's doc comment on ITaskRepository.
-      const recorded = this.taskRepo.recordExecutionGateBlock(this.taskRepo.currentRun(task.id), {
+      const recorded = this.taskRepo.recordExecutionGateBlock(run, {
         pendingOperation: operation,
         priorStatus: task.status,
         manifestHash,
@@ -873,10 +875,10 @@ export class WindowRespawnService {
       // block's own 'status_change'.
       if (recorded) {
         if (unitId !== null) {
-          appendLogAndEmit(this.logRepo, this.events, task.id, unitId, 'status_change', { status: 'pending_approval', operation });
+          appendLogAndEmit(this.logRepo, this.events, run, unitId, 'status_change', { status: 'pending_approval', operation });
         }
       } else if (unitId !== null) {
-        appendLogAndEmit(this.logRepo, this.events, task.id, unitId, 'command', { type: 'execution_gate_already_pending', operation });
+        appendLogAndEmit(this.logRepo, this.events, run, unitId, 'command', { type: 'execution_gate_already_pending', operation });
       }
       throw new ExecutionGatePendingApprovalError(task.id);
     }
@@ -926,7 +928,7 @@ export class WindowRespawnService {
    * Issue #639: records why a daemon check could not be asked — once per respawn, in the execution log when the
    * window's task has a unit, on the console otherwise (a window with no task has no execution log to write to).
    */
-  private logDaemonCheckUnavailable(launchPlan: { single: AgentLaunchPlan | null; panes: Map<number, AgentLaunchPlan> } | null, task: Task | null, unitId: number | null): void {
+  private logDaemonCheckUnavailable(launchPlan: { single: AgentLaunchPlan | null; panes: Map<number, AgentLaunchPlan> } | null, run: RunRef | null, unitId: number | null): void {
     if (!launchPlan) return;
     const reasons = [
       ...(launchPlan.single?.daemonCheckUnknownReason ? [launchPlan.single.daemonCheckUnknownReason] : []),
@@ -934,8 +936,8 @@ export class WindowRespawnService {
     ];
     if (!reasons.length) return;
     const reason = reasons.join('; ');
-    if (task && unitId !== null) {
-      appendLogAndEmit(this.logRepo, this.events, task.id, unitId, 'command', { type: 'daemon_check_unavailable', reason });
+    if (run && unitId !== null) {
+      appendLogAndEmit(this.logRepo, this.events, run, unitId, 'command', { type: 'daemon_check_unavailable', reason });
     } else {
       console.warn(`[WindowRespawnService] daemon_check_unavailable: ${reason}`);
     }
@@ -949,7 +951,7 @@ export class WindowRespawnService {
    * notification goes out through the status_change bridge with a NOTIFICATION-ONLY status (`worker_launch_failed`,
    * never a real task status — re-emitting the current one would re-announce "done" / "plan review" and so on).
    */
-  private async verifyWorkerStarted(server: ServerConfig, handle: PaneHandle, taskId: number, unitId: number): Promise<void> {
+  private async verifyWorkerStarted(server: ServerConfig, handle: PaneHandle, run: RunRef, unitId: number): Promise<void> {
     const result: VerifyLaunchedResult = await verifyLaunchedWorker({
       driver: this.resolveDriver(server),
       server,
@@ -958,21 +960,21 @@ export class WindowRespawnService {
       ...(this.verifySleep ? { sleep: this.verifySleep } : {}),
     });
     if (result.unverifiableReason) {
-      appendLogAndEmit(this.logRepo, this.events, taskId, unitId, 'command', { type: 'worker_launch_unverified', reason: result.unverifiableReason });
+      appendLogAndEmit(this.logRepo, this.events, run, unitId, 'command', { type: 'worker_launch_unverified', reason: result.unverifiableReason });
       return;
     }
     if (result.running) return;
     const message = 'The claude worker did not come up after the respawn (the CLI likely refused the launch — see the pane for its message). The window was left as it is.';
-    appendLogAndEmit(this.logRepo, this.events, taskId, unitId, 'command', { type: 'worker_launch_failed', message, ...(result.screenTail ? { screen: result.screenTail } : {}) });
+    appendLogAndEmit(this.logRepo, this.events, run, unitId, 'command', { type: 'worker_launch_failed', message, ...(result.screenTail ? { screen: result.screenTail } : {}) });
     // Notification-only status_change: the task's actual status is never read nor changed here. The reason is a
     // short CODE, not this English sentence — the notification text is the frontend's i18n's job (#639 review round 2).
-    appendLogAndEmit(this.logRepo, this.events, taskId, unitId, 'status_change', { status: 'worker_launch_failed', reason: 'not_running' });
+    appendLogAndEmit(this.logRepo, this.events, run, unitId, 'status_change', { status: 'worker_launch_failed', reason: 'not_running' });
   }
 
   /** Before a Claude worker is started on `server` (see {@link prepareClaudeLaunch}); reported in the execution log of the task's unit when there is one. */
-  private async prepareClaudeLaunchFor(server: ServerConfig, taskId: number, unitId: number | null): Promise<void> {
+  private async prepareClaudeLaunchFor(server: ServerConfig, run: RunRef, unitId: number | null): Promise<void> {
     await prepareClaudeLaunch(this.transportFactory.getTransport(server), (entry) => {
-      if (unitId !== null) appendLogAndEmit(this.logRepo, this.events, taskId, unitId, 'command', entry);
+      if (unitId !== null) appendLogAndEmit(this.logRepo, this.events, run, unitId, 'command', entry);
     });
   }
 
@@ -1033,7 +1035,7 @@ export class WindowRespawnService {
     const { windowName, verifyPaneHandle } = await runExclusiveForTask(taskId, async () => {
       const created = await createRotatedWindow(this.paneEnvService, this.serverIsolationLock, server, task, 'resume_legacy_create_failed', async (freshServer, env) => {
           const d = this.resolveDriver(freshServer);
-          await this.prepareClaudeLaunchFor(freshServer, task.id, unitId);
+          await this.prepareClaudeLaunchFor(freshServer, taskRun, unitId);
           const opened = await d.openWindow(freshServer, tmuxSession, taskResourceName(task.id), { extraEnv: env });
           return { result: opened.result, windowName: opened.ref.window, ref: opened.ref, label: opened.windowName ?? opened.ref.window };
         },
@@ -1101,7 +1103,7 @@ export class WindowRespawnService {
           const daemonVerdict = await this.daemonSessionChecker.check(server, legacySessionId, null);
           if (daemonVerdict.status === 'unknown') {
             if (unitId !== null) {
-              appendLogAndEmit(this.logRepo, this.events, task.id, unitId, 'command', { type: 'daemon_check_unavailable', reason: daemonVerdict.reason });
+              appendLogAndEmit(this.logRepo, this.events, taskRun, unitId, 'command', { type: 'daemon_check_unavailable', reason: daemonVerdict.reason });
             } else {
               console.warn(`[WindowRespawnService] daemon_check_unavailable: ${daemonVerdict.reason}`);
             }
@@ -1176,7 +1178,7 @@ export class WindowRespawnService {
     // waits must not block this task's execute / follow-up / restore behind the lock. Fire-and-forget: an exception
     // is logged, never propagated — the window is done and persisted either way.
     if (verifyPaneHandle !== null && unitId !== null) {
-      void this.verifyWorkerStarted(server, verifyPaneHandle, task.id, unitId).catch((err: unknown) => {
+      void this.verifyWorkerStarted(server, verifyPaneHandle, taskRun, unitId).catch((err: unknown) => {
         console.error(`[WindowRespawnService] post-launch verification of task ${task.id} failed:`, err);
       });
     }

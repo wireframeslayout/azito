@@ -5,10 +5,11 @@ import type { ServerConfig } from '../../servers/Server';
 import type { SupervisorRegistry } from '../../supervisors/SupervisorRegistry';
 import { SupervisorCommandError } from '../../supervisors/SupervisorRegistry';
 import type { LogType } from '../ExecutionLog';
+import type { RunRef } from '../../runs/Run';
 import { isBareShellCommand } from '../../../shared/os/shellCommands';
 
 export interface WorkerInputContext {
-  taskId: number;
+  run: RunRef;
   unitId: number;
 }
 
@@ -16,7 +17,7 @@ export interface WorkerInputContext {
 // importing it) to avoid a WorkerInputService <-> WorkerWaiter import cycle —
 // WorkerWaiter depends on WorkerInputService (for autoConfirm), and this class
 // must stay a leaf with respect to it.
-export type AppendLogFn = (taskId: number, unitId: number, type: LogType, content: unknown) => void;
+export type AppendLogFn = (run: RunRef, unitId: number, type: LogType, content: unknown) => void;
 
 export class WorkerNotRunningError extends Error {
   constructor(public readonly foreground: string) {
@@ -143,7 +144,7 @@ export class WorkerInputService {
     const foreground = await driver.paneCommandByHandle(server, handle);
     if (foreground !== null && isBareShellCommand(foreground)) {
       if (ctx) {
-        this.appendLog(ctx.taskId, ctx.unitId, 'command', {
+        this.appendLog(ctx.run, ctx.unitId, 'command', {
           type: 'send_aborted_dead_worker',
           foreground,
         });
@@ -158,11 +159,11 @@ export class WorkerInputService {
 
   private logFallback(ctx: WorkerInputContext | undefined, reason: string): void {
     if (!ctx) return;
-    this.appendLog(ctx.taskId, ctx.unitId, 'command', { type: 'supervisor_inject_fallback', reason });
+    this.appendLog(ctx.run, ctx.unitId, 'command', { type: 'supervisor_inject_fallback', reason });
   }
 
   private logAmbiguousTimeout(ctx: WorkerInputContext | undefined, reason: string): void {
     if (!ctx) return;
-    this.appendLog(ctx.taskId, ctx.unitId, 'command', { type: 'supervisor_inject_ambiguous_timeout', reason });
+    this.appendLog(ctx.run, ctx.unitId, 'command', { type: 'supervisor_inject_ambiguous_timeout', reason });
   }
 }

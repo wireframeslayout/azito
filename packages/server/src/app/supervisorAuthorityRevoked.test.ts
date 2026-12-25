@@ -60,7 +60,9 @@ function registerMessage(overrides: Partial<RegisterMessage> = {}): RegisterMess
 function buildLaunchDb(): Database.Database {
   const d = new Database(':memory:');
   d.exec(`
+    CREATE TABLE runs (id INTEGER PRIMARY KEY, task_id INTEGER, number INTEGER);
     CREATE TABLE supervisor_launches (
+      run_id INTEGER,
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       launch_id TEXT NOT NULL,
       server_name TEXT NOT NULL,

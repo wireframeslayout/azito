@@ -47,7 +47,7 @@ describe('PullRequestCreator (git provider abstraction Phase 4-A)', () => {
     const body = (gitProvider.createPullRequest as any).mock.calls[0][1].body as string;
     expect(body.length).toBeLessThan(600);
     expect(taskRepo.update).toHaveBeenCalledWith(1, { prUrl: 'https://github.com/acme/widgets/pull/1' });
-    expect(appendLog).toHaveBeenCalledWith(1, 2, 'command', { type: 'pr_auto_created', prUrl: 'https://github.com/acme/widgets/pull/1' });
+    expect(appendLog).toHaveBeenCalledWith(runOf(1), 2, 'command', { type: 'pr_auto_created', prUrl: 'https://github.com/acme/widgets/pull/1' });
   });
 
   it('does not create a PR when one already exists for the branch', async () => {
@@ -79,7 +79,7 @@ describe('PullRequestCreator (git provider abstraction Phase 4-A)', () => {
     ).resolves.toBeUndefined();
 
     expect(taskRepo.update).not.toHaveBeenCalled();
-    expect(appendLog).toHaveBeenCalledWith(1, 2, 'command', { type: 'pr_auto_create_failed', message: '403 Forbidden' });
+    expect(appendLog).toHaveBeenCalledWith(runOf(1), 2, 'command', { type: 'pr_auto_create_failed', message: '403 Forbidden' });
   });
 
   it('passes task.targetBranch through as the PR base when set', async () => {

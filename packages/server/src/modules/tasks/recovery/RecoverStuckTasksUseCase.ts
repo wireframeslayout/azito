@@ -116,7 +116,7 @@ export class RecoverStuckTasksUseCase {
       this.logger.warn(`Periodic recovery skip: no unit resolvable for task ${task.id}`);
       return;
     }
-    this.logRepo.append(task.id, unitId, 'status_change', {
+    this.logRepo.append(task.run, unitId, 'status_change', {
       status: 'error',
       message: 'Task has no running execution; marked failed by periodic stuck-task detection',
     });
@@ -281,7 +281,7 @@ export class RecoverStuckTasksUseCase {
     await sleep(500);
 
     if (usesHttpSignalPath(unit.workerExecutionMode)) {
-      const turn = this.turnRepo.findLatestByTaskPhase(task.id, phase);
+      const turn = this.turnRepo.findLatestByRunPhase(task.run, phase);
       if (turn && this.applyTurnRecovery(task, phase, turn, unit, phaseDef, unitType)) return;
     }
 
@@ -313,7 +313,7 @@ export class RecoverStuckTasksUseCase {
   }
 
   private resume(unit: Unit, task: StuckTask): void {
-    this.turnRepo.supersedeRunning(task.id);
+    this.turnRepo.supersedeRunningOfRun(task.run);
 
     this.executeTaskUseCase.resumeStateMachine(unit.id, task.id)
       .catch((err: Error) => this.logger.warn(`Recovery resume failed for task ${task.id}: ${err.message}`));
@@ -404,7 +404,7 @@ export class RecoverStuckTasksUseCase {
       return task.currentPhase;
     }
 
-    const logs = this.logRepo.findByTask(task.id);
+    const logs = this.logRepo.findByRun(task.run);
     for (let i = logs.length - 1; i >= 0; i--) {
       if (logs[i].type !== 'command') continue;
       try {
@@ -419,7 +419,7 @@ export class RecoverStuckTasksUseCase {
   }
 
   private async isPhaseComplete(task: StuckTask, phase: string, unit: Unit, pushVerify: boolean): Promise<boolean> {
-    const latestTurn = this.turnRepo.findLatestByTaskPhase(task.id, phase);
+    const latestTurn = this.turnRepo.findLatestByRunPhase(task.run, phase);
 
     if (latestTurn && latestTurn.status !== 'running' && latestTurn.status !== 'superseded') {
       if (latestTurn.status === 'completed') return true;
@@ -440,7 +440,7 @@ export class RecoverStuckTasksUseCase {
   }
 
   private findDoneMarkerInSignalFiles(task: StuckTask, phase: string): boolean {
-    const logs = this.logRepo.findByTask(task.id);
+    const logs = this.logRepo.findByRun(task.run);
     const phasePromptLogs = logs
       .filter((l) => l.type === 'command')
       .map((l) => {

@@ -423,13 +423,13 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
             if (replyToExecutionGateError(err, reply)) return reply;
             throw err;
           }
-          logRepo.append(taskId, id, 'status_change', { status: 'plan_changes_requested', feedback });
+          logRepo.append(run, id, 'status_change', { status: 'plan_changes_requested', feedback });
           taskRepo.updateStatus(run, 'running');
           taskRepo.updateCurrentPhase(run, 'planning');
           executeTaskUseCase.followUp(id, taskId, feedback).catch((err: unknown) => failResumedOperation('follow-up', err));
         } else {
           // No feedback = full rejection — no worker is resumed, so no gate check needed.
-          logRepo.append(taskId, id, 'status_change', { status: 'plan_rejected' });
+          logRepo.append(run, id, 'status_change', { status: 'plan_rejected' });
           taskRepo.updateStatus(run, 'failed' as TaskStatus);
         }
         return { ok: true as const };
@@ -447,7 +447,7 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
         if (replyToExecutionGateError(err, reply)) return reply;
         throw err;
       }
-      logRepo.append(taskId, id, 'status_change', { status: 'plan_approved', feedback: feedback || undefined });
+      logRepo.append(run, id, 'status_change', { status: 'plan_approved', feedback: feedback || undefined });
       if (feedback) {
         const plan = task.planMarkdown || '';
         taskRepo.updateRun(run, { planMarkdown: plan + '\n\n### 追加指示\n' + feedback });

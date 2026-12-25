@@ -204,7 +204,7 @@ export class TaskRestoreService {
     // resolveEffectiveInputPolicy's doc comment.
     const effective = resolveEffectiveInputPolicy(projectServer, server, scopedAuthEnabled);
     if (unitId !== null && effective.allowDegradedReason) {
-      appendLogAndEmit(logRepo, events, task.id, unitId, 'command', {
+      appendLogAndEmit(logRepo, events, run, unitId, 'command', {
         type: 'execution_policy_degraded',
         requestedPolicy: effective.requestedPolicy,
         effectivePolicy: effective.effectivePolicy,
@@ -214,7 +214,7 @@ export class TaskRestoreService {
     const gate = checkExecutionGate(task, effective.effectivePolicy, manifestHash);
     if (!gate.allowed) {
       if (unitId !== null) {
-        appendLogAndEmit(logRepo, events, task.id, unitId, 'command', { type: 'execution_gate_blocked', reason: gate.reason });
+        appendLogAndEmit(logRepo, events, run, unitId, 'command', { type: 'execution_gate_blocked', reason: gate.reason });
       }
       if (gate.reason === 'pending_approval') {
         // pendingOperation records that the blocked operation was a restore
@@ -262,10 +262,10 @@ export class TaskRestoreService {
         // branch).
         if (recorded) {
           if (unitId !== null) {
-            appendLogAndEmit(logRepo, events, task.id, unitId, 'status_change', { status: 'pending_approval', operation: 'restore' });
+            appendLogAndEmit(logRepo, events, run, unitId, 'status_change', { status: 'pending_approval', operation: 'restore' });
           }
         } else if (unitId !== null) {
-          appendLogAndEmit(logRepo, events, task.id, unitId, 'command', { type: 'execution_gate_already_pending', operation: 'restore' });
+          appendLogAndEmit(logRepo, events, run, unitId, 'command', { type: 'execution_gate_already_pending', operation: 'restore' });
         }
         throw new ExecutionGatePendingApprovalError(task.id);
       }
@@ -308,7 +308,7 @@ export class TaskRestoreService {
       // reads as "never attempted") instead of letting the generic 500
       // handler in routes.ts leave status untouched.
       if (err instanceof ServerSnapshotMismatchError) {
-        if (unitId !== null) appendLogAndEmit(logRepo, events, task.id, unitId, 'command', { type: 'server_snapshot_mismatch', message: err.message });
+        if (unitId !== null) appendLogAndEmit(logRepo, events, run, unitId, 'command', { type: 'server_snapshot_mismatch', message: err.message });
         taskRepo.updateStatus(run, 'failed' as TaskStatus);
       }
       throw err;
@@ -482,7 +482,7 @@ export class TaskRestoreService {
         });
         if (distOutcome.required && !distOutcome.ok) {
           if (unitId !== null) {
-            appendLogAndEmit(logRepo, events, task.id, unitId, 'command', { type: 'fetch_distribution_failed', error: distOutcome.message });
+            appendLogAndEmit(logRepo, events, run, unitId, 'command', { type: 'fetch_distribution_failed', error: distOutcome.message });
           }
           // No write here — and whether one already happened depends on
           // which stage failed. `onBeforeDistribute` (passed to
@@ -504,7 +504,7 @@ export class TaskRestoreService {
         }
         if (distOutcome.required) {
           if (unitId !== null) {
-            appendLogAndEmit(logRepo, events, task.id, unitId, 'command', { type: 'fetch_distributed', sha: distOutcome.sha, bundleType: distOutcome.bundleType });
+            appendLogAndEmit(logRepo, events, run, unitId, 'command', { type: 'fetch_distributed', sha: distOutcome.sha, bundleType: distOutcome.bundleType });
           }
           // Already persisted via `onBeforeDistribute` inside
           // `performDistribution()` (see above) — `distOutcome.repositoryId`
@@ -566,7 +566,7 @@ export class TaskRestoreService {
           const transport = transportFactory.getTransport(server);
           const worktreeService = worktreeServiceFactory.create(transport);
           const wt = await worktreeService.create(workingDir, task.id, slug, worktreeCreateBaseBranch, branch, { path: task.worktreePath, branch: task.worktreeBranch });
-          if (wt.keptAside !== undefined && unitId !== null) appendLogAndEmit(logRepo, events, task.id, unitId, 'command', { type: 'worktree_kept_aside', path: wt.keptAside });
+          if (wt.keptAside !== undefined && unitId !== null) appendLogAndEmit(logRepo, events, run, unitId, 'command', { type: 'worktree_kept_aside', path: wt.keptAside });
           worktreePath = wt.path;
           worktreeBranch = wt.branch;
           effectiveDir = wt.path;
@@ -582,13 +582,13 @@ export class TaskRestoreService {
           try {
             const identityResult = await ensureGitIdentity(transport, worktreePath, hubGitIdentity);
             if (unitId !== null && identityResult.action === 'applied') {
-              appendLogAndEmit(logRepo, events, task.id, unitId, 'command', { type: 'git_identity_applied', fields: identityResult.fields });
+              appendLogAndEmit(logRepo, events, run, unitId, 'command', { type: 'git_identity_applied', fields: identityResult.fields });
             } else if (unitId !== null && identityResult.action === 'hub_missing') {
-              appendLogAndEmit(logRepo, events, task.id, unitId, 'command', { type: 'git_identity_missing' });
+              appendLogAndEmit(logRepo, events, run, unitId, 'command', { type: 'git_identity_missing' });
             }
           } catch (err) {
             if (unitId !== null) {
-              appendLogAndEmit(logRepo, events, task.id, unitId, 'command', { type: 'git_identity_failed', message: err instanceof Error ? err.message : String(err) });
+              appendLogAndEmit(logRepo, events, run, unitId, 'command', { type: 'git_identity_failed', message: err instanceof Error ? err.message : String(err) });
             }
           }
         }
@@ -628,7 +628,7 @@ export class TaskRestoreService {
             // The worker is the window's first process: the host's Claude Code settings are prepared before the window exists.
             if (unit?.workerType === 'claude') {
               await prepareClaudeLaunch(transportFactory.getTransport(freshServer), (entry) => {
-                if (unitId !== null) appendLogAndEmit(logRepo, events, task.id, unitId, 'command', entry);
+                if (unitId !== null) appendLogAndEmit(logRepo, events, run, unitId, 'command', entry);
               });
             }
           } else {
@@ -816,7 +816,7 @@ export class TaskRestoreService {
       // disagreed with the server row this run's checks ran against, so mark
       // the task failed rather than leaving it at 'archived'.
       if (err instanceof ServerSnapshotMismatchError) {
-        if (unitId !== null) appendLogAndEmit(logRepo, events, task.id, unitId, 'command', { type: 'server_snapshot_mismatch', message: err.message });
+        if (unitId !== null) appendLogAndEmit(logRepo, events, run, unitId, 'command', { type: 'server_snapshot_mismatch', message: err.message });
         taskRepo.updateStatus(run, 'failed' as TaskStatus);
       }
       throw err;

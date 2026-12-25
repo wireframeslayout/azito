@@ -340,6 +340,8 @@ export interface ITaskRepository {
   findById(id: number): Task | null;
   /** The task as one of its runs shows it. */
   findByRun(run: RunRef): Task | null;
+  /** The task as the run a window was opened for shows it: not a later run's session. Null for a window of no run. */
+  findForWindow(windowId: number): Task | null;
   /** The run an operation that begins now writes to (see SqliteRunRepository). */
   currentRun(taskId: number): RunRef;
   prepareRun(taskId: number): RunRef;
