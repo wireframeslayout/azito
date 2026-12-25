@@ -1,4 +1,4 @@
-# HTTP routes not yet in the API contract (see contractRatchet.test.ts). Sorted. Lines are only ever removed.
+# Routes (WebSockets as `WS <path>`) not yet in the API contract (see contractRatchet.test.ts). Sorted. Lines are only ever removed.
 DELETE /api/agent-watches
 DELETE /api/notifications/unsubscribe
 DELETE /api/projects/:id
@@ -231,3 +231,5 @@ PUT /api/units/:id
 PUT /api/windows/:id
 PUT /api/windows/:id/panes/:ordinal/rename
 PUT /api/windows/:id/rename
+WS /ws
+WS /ws/supervisor

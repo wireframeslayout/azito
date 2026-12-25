@@ -1,9 +1,10 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import Fastify, { type FastifyInstance, type RouteOptions } from 'fastify';
 import * as fs from 'fs';
 import * as path from 'path';
-import { API_VERSION, contract, renderOpenApi, webSockets } from '@azito/contract';
+import { API_VERSION, contract, renderOpenApi, webSockets, type RouteDefinition } from '@azito/contract';
 import { buildServer } from './buildServer';
+import { listClientReadRoutes } from '../shared/auth/clientReadRoutes';
 import type { Wiring } from './wiring';
 
 /**
@@ -13,9 +14,18 @@ import type { Wiring } from './wiring';
  * - a route that is registered and not listed: write its contract entry; do not add the line;
  * - a listed route that is gone or now in the contract: delete the line, so the list only ever shrinks.
  *
- * The routes are read from the server as buildServer assembles it, so a plugin, a prefix or a computed path cannot hide one.
+ * The routes are read from the server as buildServer assembles it, so a plugin, a prefix or a computed path cannot hide one:
+ * every path counts, WebSockets included (`WS <path>`). Adding a line also takes raising UNCONTRACTED_COUNT.
  */
 const LIST = path.join(__dirname, 'uncontractedRoutes.txt');
+/** The number of lines of the list. Lower it with each line removed; it is never raised. */
+const UNCONTRACTED_COUNT = 234;
+
+// The built frontend's files are served only where `public/` exists: without it, the routes are the same on every machine.
+vi.mock('../shared/releaseInfo', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../shared/releaseInfo')>()),
+  resolveRoot: () => '/nonexistent-azito-root',
+}));
 
 /**
  * A Wiring whose every member can be read, called and constructed with, and does nothing: enough for buildServer to
@@ -48,7 +58,9 @@ const GUARDS = path.join(__dirname, 'routeGuards.txt');
 /** What a route asks of a caller beyond the hook's default (the operator), and the body it takes: empty for none of these. */
 function guardsOf(route: RouteOptions): string[] {
   const { auth } = route.config ?? {};
-  const preHandlers = [route.preHandler ?? []].flat().length;
+  // The input check registerRoute adds itself is not the route's guard.
+  const added = (contract as Record<string, RouteDefinition>)[route.config?.contract ?? '']?.validateInput ? 1 : 0;
+  const preHandlers = [route.preHandler ?? []].flat().length - added;
   return [
     ...(auth ? [`classes=${auth.classes.join('|')}`, `operation=${auth.operation}`] : []),
     ...(auth?.condition ? ['condition'] : []),
@@ -60,9 +72,8 @@ function guardsOf(route: RouteOptions): string[] {
 beforeAll(async () => {
   app = Fastify({ exposeHeadRoutes: false });
   app.addHook('onRoute', (route) => {
-    // WebSockets (/ws...) and the built frontend's files are not the HTTP API.
-    if (!/^\/(api|devtools-fe)(\/|$)/.test(route.url)) return;
-    for (const method of [route.method].flat()) {
+    const methods = (route as { websocket?: boolean }).websocket ? ['WS'] : [route.method].flat();
+    for (const method of methods) {
       if (method === 'OPTIONS') continue;
       const key = `${method} ${route.url}`;
       const entry = route.config?.contract;
@@ -90,6 +101,12 @@ describe('API contract ratchet', () => {
       stale: listed.filter((key) => !actual.includes(key)),
     }).toEqual({ notListed: [], stale: [] });
     expect(listed).toEqual(actual);
+    expect(listed.length).toBe(UNCONTRACTED_COUNT);
+  });
+
+  it('has a GET for every route a read client may call', () => {
+    const registered = new Set([...contracted, ...uncontracted]);
+    expect(listClientReadRoutes().filter((url) => !registered.has(`GET ${url}`))).toEqual([]);
   });
 });
 
@@ -107,7 +124,16 @@ describe('openapi.json', () => {
     expect(fs.readFileSync(file, 'utf8')).toBe(renderOpenApi(contract, API_VERSION, webSockets));
   });
 
-  it('never forbids an extra field', () => {
-    expect(renderOpenApi(contract, API_VERSION, webSockets)).not.toContain('"additionalProperties": false');
+  // Only the body of a route that validates its input may say so: a response, or an input the server does not check, never.
+  it('forbids an extra field nowhere but in the body of a route with validateInput', () => {
+    const forbidding: string[] = [];
+    const definitions = contract as Record<string, RouteDefinition>;
+    for (const [key, definition] of Object.entries(definitions)) {
+      const rendered = JSON.parse(renderOpenApi({ [key]: definition }, API_VERSION)) as { paths: Record<string, Record<string, { requestBody?: unknown }>> };
+      const operation = Object.values(Object.values(rendered.paths)[0])[0];
+      if (definition.validateInput) delete operation.requestBody;
+      if (JSON.stringify(operation).includes('"additionalProperties":false')) forbidding.push(key);
+    }
+    expect(forbidding).toEqual([]);
   });
 });

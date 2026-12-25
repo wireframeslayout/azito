@@ -29,5 +29,6 @@ export const serverResourceRouteContract = {
       windows: z.array(z.object({ target: z.string(), ref: z.string(), rssBytes: z.number() })).optional(),
     }),
     errors: { 404: apiErrorSchema },
+    clientRead: true,
   },
 } satisfies Record<string, RouteDefinition>;
