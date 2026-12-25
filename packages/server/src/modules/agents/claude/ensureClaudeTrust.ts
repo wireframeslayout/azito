@@ -34,13 +34,13 @@ export function claudeProjectKeys(platform: HostPlatform, projectPath: string): 
 }
 
 /**
- * Marks `projectPath` as trusted in the server host's `~/.claude.json`, so Claude Code does not stop at its trust dialog.
+ * Marks `projectPath` as trusted in the server host's `~/.claude.json` (`configDir`: the one `CLAUDE_CONFIG_DIR` names), so Claude Code does not stop at its trust dialog.
  * The file is read and replaced through the host's file operations: the replace is atomic and keeps the file's permission bits
  * (the file holds credentials), and it is refused if the file changed between the read and the write.
  */
-export async function ensureClaudeTrust(transport: IServerTransport, projectPath: string): Promise<EnsureClaudeTrustResult> {
+export async function ensureClaudeTrust(transport: IServerTransport, projectPath: string, configDir: string | null = null): Promise<EnsureClaudeTrustResult> {
   const ops = transport.files();
-  const configPath = await resolveClaudeConfigPath(ops);
+  const configPath = await resolveClaudeConfigPath(ops, configDir);
   // The whole read, update and save of one config file is one step for this process; the write's own check
   // (the hash of what was read) is the guard against anything else that changes the file.
   return configLocks.withLock(configPath, () => registerTrust(ops, configPath, claudeProjectKeys(ops.platform, projectPath)));
