@@ -3,13 +3,15 @@ import Fastify from 'fastify';
 import projectsRoutes from './routes';
 import type { ClientScope } from '../../shared/auth/Principal';
 
+const repository = (id: number, url: string) => ({ id, url, name: null, provider: 'github', owner: 'o', repoName: 'r', hasToken: false });
 const PROJECT = {
-  id: 1,
+  id: 1, name: 'p', slug: 'p', description: null, defaultBranch: null, sidekickPrompt: null, icon: null, color: null, defaultUnitId: null,
+  createdAt: 'c', updatedAt: 'u', windows: [],
   repositoryUrl: 'https://user:secret-pat@github.com/o/r.git?token=secret-query',
   repositories: [
-    { id: 1, url: 'https://secret-pat@github.com/o/r.git' },
-    { id: 2, url: 'git@github.com:o/r.git' },
-    { id: 3, url: 'https://secret-pat@[broken' },
+    repository(1, 'https://secret-pat@github.com/o/r.git'),
+    repository(2, 'git@github.com:o/r.git'),
+    repository(3, 'https://secret-pat@[broken'),
   ],
 };
 

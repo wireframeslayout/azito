@@ -422,15 +422,11 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
    * comment), so it IS available at the onRequest stage this condition runs
    * at, and a `condition` (not an in-handler check) is the right shape here.
    */
-  const storageUploadAuth: RouteAuthRequirement = {
-    classes: ['task'],
-    operation: 'storage.upload',
-    condition: (principal, request) => {
-      const projectId = Number((request.params as { id: string }).id);
-      if (!Number.isInteger(projectId)) return false;
-      const task = principal.id !== undefined ? taskRepo.findById(principal.id) : undefined;
-      return task !== undefined && task !== null && task.projectId === projectId;
-    },
+  const storageUploadCondition: NonNullable<RouteAuthRequirement['condition']> = (principal, request) => {
+    const projectId = Number((request.params as { id: string }).id);
+    if (!Number.isInteger(projectId)) return false;
+    const task = principal.id !== undefined ? taskRepo.findById(principal.id) : undefined;
+    return task !== undefined && task !== null && task.projectId === projectId;
   };
 
   // Before any route is registered; authentication (onRequest) has already run when a preHandler does.
@@ -639,7 +635,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   );
 
   await app.register(phasePromptsRoutes, { sidekickLoader: sidekickPackageLoader, renderSkillPromptUseCase, unitTypeLoader });
-  await app.register(storageRoutes, { projectRepo, storageSettingsRepo, storageClient, storageStatusService, uploadAuth: storageUploadAuth });
+  await app.register(storageRoutes, { projectRepo, storageSettingsRepo, storageClient, storageStatusService, uploadCondition: storageUploadCondition });
   await app.register(resourceGuardRoutes, { settingsRepo: resourceGuardSettingsRepo, resourceGuard, serverRepo, transportFactory, muxDriverRegistry });
   await app.register(notificationRoutes, { pushSubRepo, pushService, vapidKeys, agentWatchRepo, windowRepo });
   await app.register(usageRoutes, { usageService });
@@ -851,7 +847,8 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
         return;
       }
 
-      handleTerminalConnection(socket, resolved.server, resolved.ref, resolvedOrdinal, cols, rows, muxDriverRegistry, undefined, () => confirmationGate.terminalRefusal());
+      handleTerminalConnection(socket, resolved.server, resolved.ref, resolvedOrdinal, cols, rows, muxDriverRegistry, undefined, () => confirmationGate.terminalRefusal(),
+        wsUrl.searchParams.get('frames') === 'split' ? 'split' : 'mixed');
     });
   });
 

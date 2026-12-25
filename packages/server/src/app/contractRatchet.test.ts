@@ -19,7 +19,7 @@ import type { Wiring } from './wiring';
  */
 const LIST = path.join(__dirname, 'uncontractedRoutes.txt');
 /** The number of lines of the list. Lower it with each line removed; it is never raised. */
-const UNCONTRACTED_COUNT = 189;
+const UNCONTRACTED_COUNT = 64;
 
 // The built frontend's files are served only where `public/` exists: without it, the routes are the same on every machine.
 vi.mock('../shared/releaseInfo', async (importOriginal) => ({
@@ -115,6 +115,17 @@ describe('route guards', () => {
   it('are what routeGuards.txt records', () => {
     const recorded = fs.readFileSync(GUARDS, 'utf8').split('\n').filter((line) => line && !line.startsWith('#'));
     expect([...guards].sort()).toEqual(recorded);
+  });
+});
+
+describe('WebSocket modes', () => {
+  // `/ws` stays on the list above (one route); its modes are what the contract writes. No `mode` is a terminal.
+  it('has a contract entry for every mode the hub serves', () => {
+    const source = fs.readFileSync(path.join(__dirname, 'buildServer.ts'), 'utf8');
+    const modes = [...source.matchAll(/mode === '([a-z-]+)'/g)].map((match) => match[1]);
+    expect(modes.length).toBeGreaterThan(0);
+    expect(modes.filter((mode) => !(mode in webSockets))).toEqual([]);
+    expect(webSockets).toHaveProperty('terminal');
   });
 });
 

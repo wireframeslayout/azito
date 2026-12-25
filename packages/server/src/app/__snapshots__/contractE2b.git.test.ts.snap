@@ -1,0 +1,40 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`git routes > answer as recorded 1`] = `
+[
+  "GET /api/servers/local/git/commits?path=<root>/repo  -> 200 application/json; charset=utf-8
+[{"hash":"09659a77200aa371a7723dc7a267663f6e4a9bfe","shortHash":"09659a7","author":"t","date":"<time>","subject":"first"}]",
+  "GET /api/servers/local/git/commits?path=<root>/repo&base=main  -> 200 application/json; charset=utf-8
+[]",
+  "GET /api/servers/local/git/commits?path=<root>/repo&base=--x  -> 500 application/json; charset=utf-8
+{"error":"Unsafe base branch: --x"}",
+  "GET /api/servers/local/git/commits  -> 400 application/json; charset=utf-8
+{"error":"path query parameter required"}",
+  "GET /api/servers/local/git/commits?path=<root>  -> 500 application/json; charset=utf-8
+{"error":"git log failed: fatal: not a git repository (or any of the parent directories): .git"}",
+  "GET /api/servers/none/git/commits?path=/x  -> 404 application/json; charset=utf-8
+{"error":"Server not found"}",
+  "GET /api/servers/local/git/diff?path=<root>/repo  -> 200 application/json; charset=utf-8
+{"baseBranch":"HEAD","headBranch":"main","files":[{"file":"a.txt","status":"M","additions":1,"deletions":1,"hunks":[{"oldStart":1,"oldLines":1,"newStart":1,"newLines":1,"header":"@@ -1 +1 @@","lines":[{"type":"del","content":"one","oldLine":1,"newLine":null},{"type":"add","content":"two","oldLine":null,"newLine":1}]}],"isBinary":false}],"truncated":false}",
+  "GET /api/servers/local/git/diff?path=<root>/repo&scope=base&base=main&includeUncommitted=false  -> 200 application/json; charset=utf-8
+{"baseBranch":"main","headBranch":"main","files":[],"truncated":false}",
+  "GET /api/servers/local/git/diff?path=<root>/repo&scope=nope  -> 400 application/json; charset=utf-8
+{"error":"Invalid scope"}",
+  "GET /api/servers/local/git/diff?path=<root>/repo&commit=zz  -> 400 application/json; charset=utf-8
+{"error":"Invalid commit hash"}",
+  "GET /api/servers/local/git/diff  -> 400 application/json; charset=utf-8
+{"error":"path query parameter required"}",
+  "GET /api/servers/local/git/worktrees?project_id=1  -> 200 application/json; charset=utf-8
+{"worktrees":[{"path":"<root>/repo","branch":"main","head":"09659a77200aa371a7723dc7a267663f6e4a9bfe","isMain":true,"locked":false,"taskId":null,"taskTitle":null,"taskStatus":null,"orphaned":false,"changedCount":2},{"path":"<root>/repo/.worktrees/task-1","branch":"feat","head":"09659a77200aa371a7723dc7a267663f6e4a9bfe","isMain":false,"locked":false,"taskId":1,"taskTitle":"t","taskStatus":"open","orphaned":false,"changedCount":0},{"path":"<root>/repo/.worktrees/task-9","branch":"gone","head":"09659a77200aa371a7723dc7a267663f6e4a9bfe","isMain":false,"locked":false,"taskId":null,"taskTitle":null,"taskStatus":null,"orphaned":true,"changedCount":0}]}",
+  "GET /api/servers/local/git/worktrees  -> 400 application/json; charset=utf-8
+{"error":"project_id query parameter required"}",
+  "GET /api/servers/local/git/worktrees?project_id=2  -> 400 application/json; charset=utf-8
+{"error":"No working directory configured for this project server"}",
+  "GET /api/repository-candidates  -> 200 application/json; charset=utf-8
+{"candidates":[{"source":"registered","provider":"github","owner":"o","repoName":"r","httpsUrl":"https://github.com/o/r.git","defaultBranch":null,"private":null,"updatedAt":null,"hasToken":true}],"truncated":false,"providerErrors":[{"provider":"github","message":"no login"},{"provider":"gitlab","message":"no login"}]}",
+  "GET /api/repository-candidates?q=r&provider=github  -> 200 application/json; charset=utf-8
+{"candidates":[{"source":"registered","provider":"github","owner":"o","repoName":"r","httpsUrl":"https://github.com/o/r.git","defaultBranch":null,"private":null,"updatedAt":null,"hasToken":true}],"truncated":false,"providerErrors":[{"provider":"github","message":"no login"}]}",
+  "GET /api/repository-candidates?provider=x  -> 400 application/json; charset=utf-8
+{"error":"Invalid provider"}",
+]
+`;
