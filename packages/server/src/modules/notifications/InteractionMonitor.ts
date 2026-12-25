@@ -2,7 +2,7 @@ import type { IWindowRepository } from '../windows/Window';
 import { isAgentWindow } from '../windows/Window';
 import { windowSpecMatches } from '../tmux/types';
 import { parseWindowTarget } from '../operations/AgentActivityMonitor';
-import { asPaneHandle } from '@azito/shared';
+import { asPaneHandle, muxPaneIndex, hasPaneNumber, type MuxPaneIndex } from '@azito/shared';
 import type { PaneHandleResolver } from '../operations/PaneHandleResolver';
 import { askStepIndex, type AskStep } from './askStep';
 import { contentBlocker, isAnswerSet, isCompleteAnswerSet, MAX_DIGIT_KEY_OPTIONS, type DigitKeyBlocker, type InteractionContent, type InteractionContentIssue } from './interactionContent';
@@ -211,14 +211,15 @@ export interface PendingAnswerTicket {
  * rather than shared: it is a few lines of pure logic and the two monitors are
  * deliberately independent, see the class doc comment on InteractionMonitor).
  */
-function extractPaneIndex(windowSpec: string, windowIndex: number, windowName: string): number | null {
+/** The `.N` of a stored target: tmux's own pane number, never an ordinal. */
+function extractPaneIndex(windowSpec: string, windowIndex: number, windowName: string): MuxPaneIndex | null {
   const specMatchesWindow = (spec: string): boolean =>
     spec !== '' && (/^\d+$/.test(spec) ? spec === String(windowIndex) : spec === windowName);
   if (specMatchesWindow(windowSpec)) return null;
   const m = windowSpec.match(/\.(\d+)$/);
   if (!m) return null;
   const stripped = windowSpec.slice(0, -m[0].length);
-  return specMatchesWindow(stripped) ? parseInt(m[1], 10) : null;
+  return specMatchesWindow(stripped) ? muxPaneIndex(parseInt(m[1], 10)) : null;
 }
 
 /** Why the panel on the screen cannot be answered as a set: it is not one of the questions the hook reported, or something was put in its free input. */
@@ -649,7 +650,7 @@ export class InteractionMonitor {
       if (!windowSpecMatches(windowSpec, target.windowIndex, target.windowName)) continue;
 
       const paneIndex = extractPaneIndex(windowSpec, target.windowIndex, target.windowName);
-      if (paneIndex !== null && paneIndex !== target.paneIndex) continue;
+      if (paneIndex !== null && !hasPaneNumber({ index: target.paneIndex }, paneIndex)) continue;
 
       windowIds.push(w.id);
     }

@@ -35,7 +35,8 @@ export interface CliToolsDeps {
   root: string;
   dbGeneration: number;
   guard: SecretFileGuard;
-  host(session: Session): CliHost;
+  /** Null for a conversation of another machine: its CLI is opened without the tools (the file would be written here). */
+  host(session: Session): CliHost | null;
   warn(message: string): void;
 }
 
@@ -48,6 +49,7 @@ export function cliToolsFiles(deps: CliToolsDeps): CliToolsFor {
     const dir = sessionDir(deps.root, deps.dbGeneration, session.id);
     const configFile = path.join(dir, 'cli-mcp.json');
     const host = deps.host(session);
+    if (!host) return without('it runs on an agent server');
     // Windows starts the CLI as a program, often a `.cmd` shim: cmd.exe would read such characters of the path again.
     if (host.platform === 'win32' && !isSafeForCmd(configFile)) return without(`cmd.exe cannot be given the path ${configFile}`);
     try {

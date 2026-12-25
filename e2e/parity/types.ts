@@ -54,3 +54,19 @@ export const see = async (locator: Locator): Promise<void> => {
 export const gone = async (locator: Locator): Promise<void> => {
   await expect(locator).toHaveCount(0);
 };
+
+/**
+ * One changing request of the screen (a route of the contract): an operation that makes it. Every such request is answered
+ * here and never reaches the hub, so nothing changes between checks and nothing goes outside (GitHub, a push service, a
+ * remote machine). What is compared between the builds is what was sent.
+ */
+export interface Write {
+  /** As the contract names it: `POST /api/units/:id/execute`. */
+  route: string;
+  screen: string;
+  run(ctx: Ctx): Promise<void>;
+  /** Answers by `METHOD /path-pattern`, for what the screen has to read to get there, or for a reply the operation needs. */
+  stubs?: Record<string, unknown>;
+}
+
+export const write = (route: string, screen: string, run: Write['run'], stubs?: Write['stubs']): Write => ({ route, screen, run, ...(stubs && { stubs }) });

@@ -129,10 +129,12 @@ export class ServerConversations {
 
   private recorded(server: ServerConfig): number[] {
     if (server.type !== 'agent') return [];
-    return this.deps.sessions.list({ archived: false }).filter((s) => s.serverName === server.name && s.runnerInstance > 0).map((s) => s.id);
+    return this.deps.sessions.list({ archived: false })
+      .filter((s) => s.serverName === server.name && (s.runnerInstance > 0 || s.owner === 'cli')).map((s) => s.id);
   }
 
   private async work(host: ServerRunners, id: number): Promise<string | null> {
+    if (this.deps.sessions.find(id)?.owner === 'cli') return `conversation ${id} is open in a CLI window: go back to the chat first`;
     if (this.deps.turns.unfinished(id).length > 0) return `conversation ${id} has a message that has not ended`;
     if (this.deps.requests.hasWaiting(id)) return `conversation ${id} is waiting for an answer`;
     try {

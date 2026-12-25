@@ -69,6 +69,38 @@ function screenDifferences(base, head, anywhere) {
   return found;
 }
 
+/** `'POST /api/x': 'new',` lines of writes/uncovered.ts. */
+const uncovered = () => Object.fromEntries([...fs.readFileSync(path.join(here, 'writes', 'uncovered.ts'), 'utf8').matchAll(/^\s*'([A-Z]+ [^']+)': '(\w+)',$/gm)].map((m) => [m[1], m[2]]));
+
+/** By route: what the operation sent in each build. */
+function routeSection(base, head) {
+  const count = { same: 0, differ: 0, lost: 0, fails_on_base: 0 };
+  const details = [];
+  for (const [route, before] of Object.entries(base.writes ?? {})) {
+    const after = head.writes?.[route];
+    if (!before.pass) {
+      count.fails_on_base += 1;
+      details.push(`- BASE \`${route}\`: ${before.error}`);
+    } else if (!after?.pass) {
+      count.lost += 1;
+      details.push(`- LOST \`${route}\`: ${after?.error ?? 'not run'}`);
+    } else {
+      // Only what changes something: what a screen reads is compared by the rows and the screens.
+      const differences = sendDifferences({ ...before.sent, reads: [] }, { ...after.sent, reads: [] }, { base: new Set(), head: new Set() });
+      if (differences.length === 0) count.same += 1;
+      else {
+        count.differ += 1;
+        details.push(`- SENDS \`${route}\``, ...differences.map((line) => `  - \`${line}\``));
+      }
+    }
+  }
+  const reasons = {};
+  for (const [route, reason] of Object.entries(uncovered())) if (!base.writes?.[route]) (reasons[reason] ??= []).push(route);
+  const lines = ['', '## Changing requests, by route', '', `compared and the same: ${count.same}, differ: ${count.differ}, lost: ${count.lost}, fails on base: ${count.fails_on_base}`, '', ...details];
+  for (const [reason, routes] of Object.entries(reasons)) lines.push('', `### Not compared: ${reason} (${routes.length})`, '', ...routes.map((route) => `- \`${route}\``));
+  return { lines, lost: count.lost + count.differ };
+}
+
 export function report(base, head) {
   const why = unreached();
   const rows = ledger();
@@ -106,5 +138,7 @@ export function report(base, head) {
   lines.push('', '### Asked by the base, never by the head', '', ...byLine(screens.readsGone));
   lines.push('', '### Asked by the head, never by the base', '', ...byLine(screens.readsNew));
   lines.push('', '### Other writes while a screen opens', '', ...byLine(screens.writes));
-  return { markdown: `${lines.join('\n')}\n`, lost: lost + screens.itemsGone.length };
+  const routes = routeSection(base, head);
+  lines.push(...routes.lines);
+  return { markdown: `${lines.join('\n')}\n`, lost: lost + screens.itemsGone.length + routes.lost };
 }

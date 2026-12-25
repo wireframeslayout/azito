@@ -34,8 +34,8 @@ export interface ISessionTerminal {
   exists(server: ServerConfig, windowId: number): Promise<boolean>;
   /** Null when the window is gone. Rejects when that cannot be told. */
   find(server: ServerConfig, windowId: number, conversationIds: readonly string[]): Promise<TerminalWindow | null>;
-  /** Ends these processes and what runs below them. Nothing else of the window. */
-  end(server: ServerConfig, processes: readonly ProcessId[]): Promise<void>;
+  /** Ends these processes (`claude` with one of these conversations) and what runs below them. Nothing else of the window. */
+  end(server: ServerConfig, processes: readonly ProcessId[], conversationIds: readonly string[]): Promise<void>;
   /** Closes the window with what runs in it. Rejects when it is still there afterwards. */
   close(server: ServerConfig, windowId: number): Promise<void>;
 }

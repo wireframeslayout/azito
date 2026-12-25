@@ -10,7 +10,7 @@ import { mapAppError } from './mapAppError';
 import { bodyVariants, recordResponses, type Call } from '../test/recordResponses';
 
 const ok = { code: 0, stdout: 'out', stderr: '' };
-const sessions = [{ name: 's', windowCount: 1, attached: false, created: 1, windows: [{ index: 0, name: 'w', active: true, activity: 2, panes: [{ index: 0, command: 'bash', title: 't', width: 80, height: 24, active: true, pid: 3, handle: '%1', commandKnown: true }] }] }];
+const sessions = [{ name: 's', windowCount: 1, attached: false, created: 1, windows: [{ index: 0, name: 'w', active: true, activity: 2, panes: [{ index: 0, ordinal: 1, command: 'bash', title: 't', width: 80, height: 24, active: true, pid: 3, handle: '%1', commandKnown: true }] }] }];
 const ref = { kind: 'tmux', workspace: 's', window: 'w' };
 const mux = {
   listSessions: async () => sessions, cleanupLinkedSessions: async () => 0,

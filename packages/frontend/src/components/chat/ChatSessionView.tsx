@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useConfirm } from '../../hooks/useConfirm';
-import { useServerStatuses } from '../../hooks/useServerStatuses';
 import { Button, LoadingState, Notice } from '../ui';
 import ChatComposer from '../transcript/ChatComposer';
 import { deriveContextHistory } from '../transcript/inputHistory';
@@ -69,8 +68,6 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
   const controls = useSessionControls(session.id, refresh);
   const handoff = useHandoff(session, refresh);
   const inCli = session.owner === 'cli';
-  // Until the CLI can be opened on an agent's server too (the hub refuses it: `cli_not_on_agent`).
-  const offHub = useServerStatuses().servers.some((server) => server.name === session.serverName && server.type !== 'local');
   const commands = useChatCommands('claude');
   const contextHistory = useMemo(() => deriveContextHistory(feed.entries), [feed.entries]);
   const entries = withoutWaiting(feed.entries, earlier === null ? waitingTurns(detail.turns) : []);
@@ -98,7 +95,7 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
         onShow={(id) => setEarlier(id === session.harnessSessionId ? null : id)}
         onSettings={() => setSettingsOpen(true)}
         onArchive={() => void archive()}
-        onOpenCli={inCli || offHub || session.problem ? undefined : () => void handoff.openCli()}
+        onOpenCli={inCli || session.problem ? undefined : () => void handoff.openCli()}
       />
       <HandoffRefusal handoff={handoff} />
       <TranscriptLog

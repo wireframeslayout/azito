@@ -1,6 +1,7 @@
 import path from 'path';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import { conversationFiles } from './conversationExists';
+import { claudeFolders } from './claudeFolder';
 import type { SqliteDatabase } from '../../shared/db/Database';
 import type { HostEnv } from '../../shared/os/hostEnv';
 import type { SecretFileGuard } from '../../shared/os/secretFileGuard';
@@ -155,9 +156,10 @@ export function createSessions(deps: SessionsDeps): Sessions {
     }
     events.changed(id);
   };
+  const claudeFolder = claudeFolders(deps.transportFactory, deps.configDir);
   const conversationExists = gate.call(conversationFiles({
     transportFactory: deps.transportFactory, transcriptSourceProvider: deps.transcriptSourceProvider,
-    agentConfigDir: (server) => agentHostOf(agentHosts, server).claudeConfigDir(),
+    claudeFolder,
   }));
   const runners = new SessionRunners({
     host, sessions, turns, locations, resourceGuard: gate.object(deps.resourceGuard), storedOnMachine, requests, tools: deps.tools, maxRunners: deps.maxRunners, warn: deps.warn, blocked: deps.blocked,
@@ -205,7 +207,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
   };
   const handoff = new SessionHandoff({
     sessions, turns, requests, runners, delivery, conversationExists, changed, warn: deps.warn, tools: deps.tools,
-    defaultConfigDir: deps.configDir ?? path.join(deps.hostEnv.homeDir, '.claude'),
+    claudeFolder: gate.call(claudeFolder),
     terminal: gate.object(deps.terminal(gate)), server: (name) => deps.serverRepo.findByName(name) ?? null,
   });
   const reconcile = (id: number): Promise<void> => pickUp(id).catch((err: unknown) => {

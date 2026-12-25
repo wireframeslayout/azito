@@ -37,7 +37,7 @@ function makeWindow(overrides: Partial<Window>): Window {
 }
 
 function makePane(overrides: Partial<TmuxPane>): TmuxPane {
-  return { index: 1, command: 'claude', title: '', width: 80, height: 24, active: true, pid: 1, ...overrides };
+  return { index: 1, ordinal: 1, command: 'claude', title: '', width: 80, height: 24, active: true, pid: 1, ...overrides };
 }
 
 /**
