@@ -12,6 +12,7 @@ import { useIsMobile } from '../../hooks/useIsMobile';
 import { useVirtualKeyboard } from '../../hooks/useVirtualKeyboard';
 import { useActiveWindowRows } from '../../hooks/useActiveWindowRows';
 import { useSearchServerStatus } from '../../hooks/useSearchServerStatus';
+import { useSearchChats } from '../../hooks/useSearchChats';
 import { buildWindowIndex } from '../../lib/windowDisplay';
 import { recentItems } from '../../lib/globalSearch/recentItems';
 import { buildSearchIndex, compareOwnMatch, searchIndex, type SearchItem, type SearchKind } from '../../lib/globalSearch/searchIndex';
@@ -34,10 +35,10 @@ export function useOpenGlobalSearch(): (fallbackFocusTo?: HTMLElement | null) =>
 }
 
 type Category = 'all' | SearchKind;
-const categories: Category[] = ['all', 'window', 'task', 'project'];
+const categories: Category[] = ['all', 'window', 'task', 'chat', 'project'];
 /** Rows of each kind while all kinds are shown; the rest is one row away (`more`). */
 const PER_KIND = 5;
-const PER_KIND_RECENT: Record<SearchKind, number> = { window: 6, task: 4, project: 3 };
+const PER_KIND_RECENT: Record<SearchKind, number> = { window: 6, task: 4, chat: 3, project: 3 };
 const MAX_ROWS = 50;
 
 /** A row the arrow keys stop at: a result, or the one that shows all results of its kind. */
@@ -66,7 +67,7 @@ function GlobalSearchPalette({ onClose, fallbackFocusTo }: { onClose: () => void
   const { t } = useTranslation('navigation');
   const { allProjects, allTasks, loading, error, refresh } = useWorkspaceCatalog();
   useFreshWorkspaceCatalog();
-  const { openTask, openTerminal } = useCrossProjectNavigation();
+  const { openTask, openTerminal, openChat } = useCrossProjectNavigation();
   const { openedAt } = useRecentTasks();
   const rail = useProjectRail();
   const { rows } = useActiveWindowRows({ windowById: buildWindowIndex(allProjects, allTasks, null), taskById: new Map(allTasks.map(task => [task.id, task])) });
@@ -95,7 +96,8 @@ function GlobalSearchPalette({ onClose, fallbackFocusTo }: { onClose: () => void
   for (const window of windows) {
     if (activeTargets.has(windowKey(window.serverName, window.tmuxTarget))) activeIds.add(window.id);
   }
-  const index = buildSearchIndex(allProjects, allTasks, openedAt, activeIds, sessions);
+  const chats = useSearchChats();
+  const index = buildSearchIndex(allProjects, allTasks, openedAt, activeIds, sessions, chats);
   const matches = query.trim() ? searchIndex(index, query) : recentItems(index, rail.recentIds);
   const groups = categories.slice(1).map(kind => ({ kind: kind as SearchKind, items: matches.filter(item => item.kind === kind) }));
   // A kind whose best item the query names (number, name) goes above the others, so that Enter opens what was asked for.
@@ -118,6 +120,7 @@ function GlobalSearchPalette({ onClose, fallbackFocusTo }: { onClose: () => void
   useEffect(() => { if (currentId) document.getElementById(currentId)?.scrollIntoView?.({ block: 'nearest' }); }, [currentId]);
   const choose = (item: SearchItem) => {
     if (item.kind === 'task') openTask(item.id);
+    else if (item.kind === 'chat') { rail.touch(item.projectId); openChat(item.projectId, item.id, item.title); }
     else if (item.window) openTerminal({ serverName: item.window.serverName, target: item.window.tmuxTarget, windowId: item.id }, item.projectId);
     else { rail.touch(item.id); navigate(paths.workspace(item.id)); }
     onClose();

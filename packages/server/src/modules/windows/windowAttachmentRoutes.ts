@@ -1,4 +1,4 @@
-import type { FastifyBaseLogger, FastifyPluginCallback, FastifyReply } from 'fastify';
+import type { FastifyBaseLogger, FastifyPluginCallback, FastifyReply, FastifyRequest } from 'fastify';
 import { requireOperator } from '../../shared/auth/requireOperator';
 import { registerRoute } from '../../shared/http/registerRoute';
 import { AttachmentError } from './AttachmentError';
@@ -12,6 +12,7 @@ function replyForAttachmentError(reply: FastifyReply, err: unknown, log: Pick<Fa
   if (!(err instanceof AttachmentError)) throw err;
   switch (err.reason) {
     case 'window_not_found': return reply.status(404).send({ error: 'window_not_found' });
+    case 'session_not_found': return reply.status(404).send({ error: 'session_not_found' });
     case 'empty': return reply.status(400).send({ error: 'empty' });
     case 'too_large': return reply.status(413).send({ error: 'too_large', maxBytes: MAX_ATTACHMENT_BYTES });
     // The agent cannot say where its user's home is: it has to be updated, and nothing is guessed.
@@ -25,15 +26,17 @@ function replyForAttachmentError(reply: FastifyReply, err: unknown, log: Pick<Fa
 
 /** Operator only: the default-deny of the global hook, and `requireOperator` for compat mode, where that hook lets a task token through. */
 const windowAttachmentRoutes: FastifyPluginCallback<WindowAttachmentRouteOptions> = (fastify, opts, done) => {
-  // ── POST /api/windows/:id/attachments ── multipart, one file. Stored in the host user's `~/.azito/attachments`; answers its absolute path.
-  registerRoute(fastify, 'POST /api/windows/:id/attachments', async (request, reply) => {
-    const windowId = Number(request.params.id);
-    if (!Number.isSafeInteger(windowId) || windowId <= 0) return reply.status(400).send({ error: 'Invalid window id' });
+  const { attachmentService } = opts;
 
-    // The window is looked up before the body is read: a request for a window that is not there must not make us read 25 MiB.
+  /** One file of a multipart body, stored for the conversation `resolve` names; answers its absolute path on that host. */
+  async function store(request: FastifyRequest, reply: FastifyReply, id: string, resolve: (id: number) => AttachmentTarget) {
+    const number = Number(id);
+    if (!Number.isSafeInteger(number) || number <= 0) return reply.status(400).send({ error: 'Invalid id' });
+
+    // Looked up before the body is read: a request for something that is not there must not make us read 25 MiB.
     let target: AttachmentTarget;
     try {
-      target = opts.attachmentService.resolveTarget(windowId);
+      target = resolve(number);
     } catch (err) {
       return replyForAttachmentError(reply, err, request.log);
     }
@@ -50,11 +53,19 @@ const windowAttachmentRoutes: FastifyPluginCallback<WindowAttachmentRouteOptions
     }
 
     try {
-      return await opts.attachmentService.store(target, part.filename, data, request.log);
+      return await attachmentService.store(target, part.filename, data, request.log);
     } catch (err) {
       return replyForAttachmentError(reply, err, request.log);
     }
-  }, { preHandler: requireOperator('windows.attachment') });
+  }
+
+  const options = { preHandler: requireOperator('windows.attachment') };
+  registerRoute(fastify, 'POST /api/windows/:id/attachments', async (request, reply) => (
+    store(request, reply, request.params.id, (id) => attachmentService.resolveTarget(id))
+  ), options);
+  registerRoute(fastify, 'POST /api/sessions/:id/attachments', async (request, reply) => (
+    store(request, reply, request.params.id, (id) => attachmentService.resolveSessionTarget(id))
+  ), options);
 
   done();
 };

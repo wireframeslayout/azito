@@ -113,6 +113,11 @@ export class SqliteSessionRepository {
     `).get({ id: harnessSessionId }) !== undefined;
   }
 
+  /** Names a conversation that has no name; one a person gave stays. */
+  nameIfUnnamed(id: number, title: string): void {
+    this.db.prepare('UPDATE sessions SET title = ? WHERE id = ? AND title IS NULL').run(title, id);
+  }
+
   touch(id: number): void {
     this.db.prepare("UPDATE sessions SET updated_at = datetime('now') WHERE id = ?").run(id);
   }

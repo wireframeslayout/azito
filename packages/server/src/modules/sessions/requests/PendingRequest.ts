@@ -1,3 +1,5 @@
+import type { SessionAllowanceItem } from './sessionAllowance';
+
 export type RequestKind = 'question' | 'permission';
 /** `answered`: written down and not yet known to be with claude. */
 export type RequestState = 'open' | 'answered' | 'delivered' | 'expired';
@@ -47,6 +49,8 @@ export interface RequestView {
   reason: string | null;
   /** Whether "allow for this conversation" can be chosen. */
   canAllowForSession: boolean;
+  /** What that would allow; null when it cannot be said, and then it is not to be offered. */
+  sessionAllowance: SessionAllowanceItem[] | null;
   createdAt: string;
   answeredAt: string | null;
 }
