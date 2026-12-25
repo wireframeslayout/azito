@@ -191,7 +191,7 @@ async function checkStart(azitoCmd: string, prefix: string): Promise<void> {
   try {
     const status = await waitForHealth(`http://127.0.0.1:${port}/api/health`, () => failure);
     console.log(`[smoke-install] /api/health -> ${status}`);
-    assert(fs.existsSync(path.join(prefix, 'data', 'data.db')), 'the hub must use the AZITO_DATA_DIR from hub/.env', output);
+    assert(fs.existsSync(path.join(prefix, 'data', 'data.g2.db')), 'the hub must use the AZITO_DATA_DIR from hub/.env', output);
   } catch (err) {
     console.error(`[smoke-install] hub output:\n${output}`);
     throw err;
@@ -210,7 +210,7 @@ function checkAccessRules(prefix: string): void {
   const targets: Array<[string, 'file' | 'dir']> = [
     [path.join(prefix, 'hub', '.env'), 'file'],
     [path.join(prefix, 'data'), 'dir'],
-    [path.join(prefix, 'data', 'data.db'), 'file'],
+    [path.join(prefix, 'data', 'data.g2.db'), 'file'],
   ];
   for (const [target, kind] of targets) {
     assert(fs.existsSync(target), `expected to exist: ${target}`);

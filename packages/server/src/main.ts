@@ -4,6 +4,7 @@ import Fastify from 'fastify';
 import { resolveDataDir, getLegacyPaths } from './shared/dataDir';
 import { getBundleRoot, getReleaseInfo } from './shared/releaseInfo';
 import { migrateDataIfNeeded } from './shared/dataMigration';
+import { openHubData } from './shared/db/generation/openHubData';
 import { initSecretBox } from './shared/crypto/SecretBox';
 import { initVapidKeyManager } from './modules/notifications/push/VapidKeyManager';
 import { openDatabase } from './shared/db/Database';
@@ -12,8 +13,7 @@ import { buildWiring } from './app/wiring';
 import { buildServer } from './app/buildServer';
 import { resolvePublicUrl } from './app/resolvePublicUrl';
 import { TaskTempFiles } from './shared/os/taskTempFiles';
-import { RecoverStuckTasksUseCase } from './modules/tasks/recovery/RecoverStuckTasksUseCase';
-import { scheduleStartupRecovery } from './modules/tasks/recovery/scheduleStartupRecovery';
+import { startLiveWork } from './app/startLiveWork';
 import { recoverInterruptedIsolationCleanup } from './modules/servers/recoverInterruptedIsolationCleanup';
 import { writeHubCanary } from './modules/servers/hubCanary';
 import { AgentEventStream } from './modules/servers/transport/AgentEventStream';
@@ -31,6 +31,9 @@ import { misaoWindowsTaskExists } from './modules/system/misao/misaoLocalWindows
 import { runUpdate } from './modules/system/updateScript';
 import { serializeRequestForLog } from './shared/redactUrlSecrets';
 import { startHubExitWithParent, takeExitWithPid } from './app/hubExitWithParent';
+
+/** How long to wait for a hub that is still closing (a restart) before saying that another one is running. */
+const DATABASE_WAIT_MS = 10_000;
 
 // ─── Graceful shutdown ───
 
@@ -76,7 +79,7 @@ async function main(): Promise<void> {
     // normal server startup does (but nothing heavier — no DB open, no
     // Fastify) so decryption has a key to work with.
     const doctorPaths = resolveDataDir(secretFileGuard);
-    migrateDataIfNeeded(doctorPaths, getLegacyPaths(), secretFileGuard);
+    await migrateDataIfNeeded(doctorPaths, getLegacyPaths(), secretFileGuard);
     initSecretBox(doctorPaths.masterKey, secretFileGuard);
     await authDoctorCommand(hostEnv, secretFileGuard, TaskTempFiles.fromHostEnv(hostEnv));
     return;
@@ -103,10 +106,6 @@ async function main(): Promise<void> {
     console.log(`[azito] Data directory: ${paths.dir}`);
   }
 
-  migrateDataIfNeeded(paths, legacy, secretFileGuard);
-
-  initSecretBox(paths.masterKey, secretFileGuard);
-  initVapidKeyManager(paths.vapidKeys, secretFileGuard);
 
   // Isolation doctor FS-boundary canary (Issue #29 review, Critical finding
   // 1): best-effort, write failure only warns — never blocks startup. See
@@ -130,7 +129,17 @@ async function main(): Promise<void> {
     }
   }
   const hasMisao = releaseInfo !== null && hasMisaoToRelyOn(process.env, hostEnv.homeDir, fs.existsSync, windowsTaskDefined);
-  const db = openDatabase(paths.db, { freshLocalDefaultMux: hasMisao ? 'misao' : 'tmux', secretFileGuard });
+  // The one entry to the database: run lock, data from the old location, the generation. What it holds is held until the process ends.
+  const data = await openHubData({
+    paths,
+    legacy,
+    secretFileGuard,
+    waitMs: DATABASE_WAIT_MS,
+    freshLocalDefaultMux: hasMisao ? 'misao' : 'tmux',
+    onStep: (step) => console.log(`[db] generation build: ${step}`),
+  });
+  initVapidKeyManager(paths.vapidKeys, secretFileGuard);
+  const db = openDatabase(data.dbPath, { secretFileGuard });
   const uiToken = resolveUiToken(paths.uiToken, secretFileGuard);
   const webhookToken = resolveWebhookToken(paths.webhookToken, secretFileGuard);
 
@@ -263,71 +272,9 @@ async function main(): Promise<void> {
     }
   }
 
-  // ─── Startup GC: clean leaked linked sessions ───
+  // ─── Startup: what acts on running work ───
 
-  for (const srv of tmuxServers.filter(hostRunsTmux)) {
-    wiring.tmuxClient.cleanupLinkedSessions(srv).then((n) => {
-      if (n > 0) app.log.info(`Startup GC: cleaned ${n} linked session(s) on ${srv.name}`);
-    }).catch(() => {});
-  }
-
-  // ─── Startup: recover stuck tasks ───
-
-  const recoverStuckTasks = new RecoverStuckTasksUseCase(
-    wiring.taskRepo,
-    wiring.unitRepo,
-    wiring.serverRepo,
-    wiring.projectRepo,
-    wiring.projectServerRepo,
-    wiring.logRepo,
-    wiring.muxDriverRegistry,
-    wiring.executeTaskUseCase,
-    wiring.agentTurnRepo,
-    app.log,
-    wiring.unitTypeLoader,
-    wiring.windowRepo,
-    wiring.taskTempFiles,
-  );
-  // tmux tasks are recovered at once; misao tasks need the daemon, so recovery runs once more on its first connect (only the tasks the first run skipped).
-  void scheduleStartupRecovery(
-    {
-      recover: () => recoverStuckTasks.run().catch((err) => { app.log.warn(`Startup recovery failed: ${err}`); }),
-      recoverSkipped: () => recoverStuckTasks.runSkippedForDaemon().catch((err) => { app.log.warn(`Startup recovery of misao tasks failed: ${err}`); }),
-      hasPending: () => recoverStuckTasks.hasPendingForDaemon(),
-    },
-    misao.connection,
-  );
-
-  setInterval(() => {
-    recoverStuckTasks.runPeriodic(wiring.executeTaskUseCase.getRunning()).catch((err) => {
-      app.log.warn(`Periodic stuck task recovery failed: ${err}`);
-    });
-  }, 5 * 60_000);
-
-  // ─── Startup: check agent versions ───
-
-  wiring.agentUpdater.checkAllServers().then((results) => {
-    for (const r of results) {
-      if (r.status === 'updated') app.log.info(`Agent updated on ${r.name} → ${r.currentVersion}`);
-      else if (r.status === 'deferred') app.log.info(`Agent update deferred on ${r.name}: ${r.message}`);
-      else if (r.status === 'error') app.log.warn(`Agent update error on ${r.name}: ${r.message}`);
-      if (r.hostError) app.log.warn(`Could not record the host of agent server ${r.name}: ${r.hostError}`);
-    }
-  }).catch(() => {}).finally(() => {
-    // After the start-up version check, which brings back an agent that is down by itself: the two never try at once.
-    wiring.agentRecoveryWatchdog.start();
-    wiring.localMisaoWatchdog?.start();
-  });
-
-  // ─── Startup: check harness versions ───
-
-  wiring.harnessUpdater.checkAllServers().then((results) => {
-    for (const r of results) {
-      if (r.status === 'updated') app.log.info(`Harness updated on ${r.name}`);
-      else if (r.status === 'skipped') app.log.info(`Harness update skipped on ${r.name}: ${r.message}`);
-      else if (r.status === 'error') app.log.warn(`Harness update error on ${r.name}: ${r.message}`);
-    }
-  }).catch(() => {});
+  startLiveWork(app, wiring);
 }
 
 main().catch((err) => {
