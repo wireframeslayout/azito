@@ -1,3 +1,4 @@
+import { runKeyed, type TaskKeyedRepo } from './testing/runKeyedTaskRepo';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import tasksRoutes from './routes';
@@ -83,7 +84,7 @@ function buildApp(scopedAuthEnabled: boolean, db: SqliteDatabase, createCalls: R
     [1, makeTask(1)],
     [2, makeTask(2)],
   ]);
-  const taskRepo: TasksRouteOptions['taskRepo'] = {
+  const fake: TaskKeyedRepo = {
     findAll: vi.fn(() => [...tasks.values()]),
     findByProject: vi.fn(() => []),
     findByUnit: vi.fn(() => []),
@@ -104,7 +105,8 @@ function buildApp(scopedAuthEnabled: boolean, db: SqliteDatabase, createCalls: R
     clearTmuxWindowIfMatches: vi.fn(() => true),
     updateStatusIfWindowMatches: vi.fn(() => true),
   };
-  const originationService = new TaskOriginationService(taskRepo as unknown as ITaskRepository, auditLogService);
+  const taskRepo = runKeyed(fake);
+  const originationService = new TaskOriginationService(taskRepo, auditLogService);
 
   const opts: TasksRouteOptions = {
     taskRepo,

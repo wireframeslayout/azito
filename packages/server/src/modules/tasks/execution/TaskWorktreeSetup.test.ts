@@ -1,3 +1,4 @@
+import { runKeyed, runOf, type TaskKeyedRepo } from '../testing/runKeyedTaskRepo';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, mkdirSync, readFileSync, existsSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,7 +15,7 @@ function depsFor(codexHome: string | null) {
   const transport = { files: () => files, run: vi.fn(async () => ({ exitCode: 1, signal: null, stdout: '', stderr: '' })) };
   const appendLog = vi.fn();
   const deps: TaskWorktreeDeps = {
-    taskRepo: { update: vi.fn() },
+    taskRepo: runKeyed({ update: vi.fn() } as unknown as TaskKeyedRepo),
     contentExtractor: { generateSlug: vi.fn(async () => 'slug') },
     transportFactory: { getTransport: () => transport, getFileOps: () => files },
     worktreeServiceFactory: { create: () => ({ create: async () => ({ path: worktree, branch: 'azito/task-1' }), remove: vi.fn() }) },
@@ -28,6 +29,7 @@ function depsFor(codexHome: string | null) {
 const request = (workerType: string): TaskWorktreeRequest => ({
   server: { name: 'local', type: 'local' } as never,
   task: { id: 1, title: 't', branch: null, worktreePath: null, worktreeBranch: null },
+  run: runOf(1),
   unitId: 7,
   workerType,
   workingDir: home,

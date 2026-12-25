@@ -1,3 +1,4 @@
+import { withRunKeys, type WithTaskKeyedRepo } from './testing/runKeyedTaskRepo';
 import { describe, it, expect, vi } from 'vitest';
 import Fastify from 'fastify';
 import tasksRoutes from './routes';
@@ -52,7 +53,7 @@ function makeTask(overrides: Partial<Task> = {}): Task {
   };
 }
 
-function makeOpts(taskOverrides?: Partial<Task>): TasksRouteOptions {
+function makeOpts(taskOverrides?: Partial<Task>): WithTaskKeyedRepo<TasksRouteOptions> {
   const task = makeTask(taskOverrides);
   return {
     taskRepo: {
@@ -194,7 +195,7 @@ describe('POST /api/tasks/:id/archive', () => {
   it('archives a task: stops execution, cleans up, removes windows, sets status to archived', async () => {
     const opts = makeOpts({ status: 'open' });
     const app = Fastify();
-    await app.register(tasksRoutes, opts);
+    await app.register(tasksRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/archive' });
@@ -203,13 +204,13 @@ describe('POST /api/tasks/:id/archive', () => {
     expect(JSON.parse(res.payload)).toEqual({ ok: true });
     expect(opts.executeTaskUseCase.stopByTaskId).toHaveBeenCalledWith(1);
     expect(opts.windowRepo.remove).toHaveBeenCalledWith(50);
-    expect(opts.taskRepo.update).toHaveBeenCalledWith(1, { status: 'archived', tmuxWindow: null });
+    expect(opts.taskRepo.update).toHaveBeenCalledWith(1, { status: 'archived' });
   });
 
   it('returns ok when task is already archived (idempotent)', async () => {
     const opts = makeOpts({ status: 'archived' });
     const app = Fastify();
-    await app.register(tasksRoutes, opts);
+    await app.register(tasksRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/archive' });
@@ -222,7 +223,7 @@ describe('POST /api/tasks/:id/archive', () => {
   it('returns 404 when task does not exist', async () => {
     const opts = makeOpts();
     const app = Fastify();
-    await app.register(tasksRoutes, opts);
+    await app.register(tasksRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/999/archive' });
@@ -269,7 +270,7 @@ describe('POST /api/tasks/:id/archive', () => {
     });
 
     const app = Fastify();
-    await app.register(tasksRoutes, opts);
+    await app.register(tasksRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/archive' });
@@ -303,7 +304,7 @@ describe('POST /api/tasks/:id/archive', () => {
     });
     opts.taskRepo.consumePendingApproval = vi.fn(() => false);
     const app = Fastify();
-    await app.register(tasksRoutes, opts);
+    await app.register(tasksRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/archive' });
@@ -318,7 +319,7 @@ describe('POST /api/tasks/:id/restore', () => {
   it('restores an archived task via taskRestoreService', async () => {
     const opts = makeOpts({ status: 'archived' });
     const app = Fastify();
-    await app.register(tasksRoutes, opts);
+    await app.register(tasksRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/restore' });
@@ -331,7 +332,7 @@ describe('POST /api/tasks/:id/restore', () => {
   it('returns 400 when task is not archived', async () => {
     const opts = makeOpts({ status: 'open' });
     const app = Fastify();
-    await app.register(tasksRoutes, opts);
+    await app.register(tasksRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/restore' });
@@ -344,7 +345,7 @@ describe('POST /api/tasks/:id/restore', () => {
     const opts = makeOpts({ status: 'archived' });
     (opts.taskRestoreService.restore as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('Server unreachable'));
     const app = Fastify();
-    await app.register(tasksRoutes, opts);
+    await app.register(tasksRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/restore' });
@@ -356,7 +357,7 @@ describe('POST /api/tasks/:id/restore', () => {
   it('returns 404 when task does not exist', async () => {
     const opts = makeOpts();
     const app = Fastify();
-    await app.register(tasksRoutes, opts);
+    await app.register(tasksRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/999/restore' });

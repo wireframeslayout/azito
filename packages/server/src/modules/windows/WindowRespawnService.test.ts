@@ -1,3 +1,4 @@
+import { runKeyed, runOf, type TaskKeyedRepo } from '../tasks/testing/runKeyedTaskRepo';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'events';
 import { execFileSync } from 'node:child_process';
@@ -254,7 +255,7 @@ function buildService(opts: {
   };
   const sessionStrategyFactory = (opts.strategyFactory ?? stubStrategyFactory) as typeof stubStrategyFactory;
 
-  const taskRepo: Pick<ITaskRepository, 'findById' | 'updateStatus' | 'update' | 'recordExecutionGateBlock'> = {
+  const taskRepo: Pick<TaskKeyedRepo, 'findById' | 'updateStatus' | 'update' | 'recordExecutionGateBlock'> = {
     findById: vi.fn(() => opts.task ?? null),
     updateStatus: vi.fn(),
     update: vi.fn(),
@@ -333,7 +334,7 @@ function buildService(opts: {
     windowRepo,
     muxDriverRegistry,
     sessionStrategyFactory as any,
-    taskRepo as any,
+    runKeyed(taskRepo as unknown as TaskKeyedRepo),
     unitRepo as any,
     supervisorRegistry,
     (opts.projectServerRepo ?? defaultProjectServerRepo()) as any,
@@ -1841,7 +1842,7 @@ describe('WindowRespawnService.respawn — concurrent respawns for the same task
         conversationLogAgentType: null,
       })),
     };
-    const taskRepo: Pick<ITaskRepository, 'findById' | 'updateStatus' | 'update' | 'recordExecutionGateBlock'> = {
+    const taskRepo: Pick<TaskKeyedRepo, 'findById' | 'updateStatus' | 'update' | 'recordExecutionGateBlock'> = {
       findById: vi.fn(() => task),
       updateStatus: vi.fn(),
       update: vi.fn(),
@@ -1873,7 +1874,7 @@ describe('WindowRespawnService.respawn — concurrent respawns for the same task
       windowRepo,
       muxDriverRegistry,
       sessionStrategyFactory as any,
-      taskRepo as any,
+      runKeyed(taskRepo as unknown as TaskKeyedRepo),
       unitRepo as any,
       supervisorRegistry,
       defaultProjectServerRepo() as any,

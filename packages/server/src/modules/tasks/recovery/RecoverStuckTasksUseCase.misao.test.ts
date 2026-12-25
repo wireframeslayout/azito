@@ -1,3 +1,4 @@
+import { runKeyed } from '../testing/runKeyedTaskRepo';
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'fs';
 import { RecoverStuckTasksUseCase } from './RecoverStuckTasksUseCase';
@@ -39,7 +40,7 @@ describe('RecoverStuckTasksUseCase with a misao server whose driver is unavailab
     const tasks = [task(20, 'misao-server'), task(21, 'tmux-server')];
 
     const useCase = new RecoverStuckTasksUseCase(
-      { findByStatus: vi.fn((status: string) => (status === 'running' ? tasks : [])), updateStatus: vi.fn(), updateCurrentPhase: vi.fn() } as never,
+      runKeyed({ findByStatus: vi.fn((status: string) => (status === 'running' ? tasks : [])), updateStatus: vi.fn(), updateCurrentPhase: vi.fn() } as never),
       { findById: vi.fn().mockReturnValue({ id: 1, workerExecutionMode: 'tmux-pipe', unitType: 'devops' }) } as never,
       { findByName: (name: string) => servers[name] ?? null } as never,
       { findById: vi.fn().mockReturnValue({ id: 1, defaultUnitId: null }) } as never,
@@ -91,7 +92,7 @@ describe('RecoverStuckTasksUseCase with a connected misao driver', () => {
     const resumeStateMachine = vi.fn().mockResolvedValue(undefined);
     const logger = { info: vi.fn(), warn: vi.fn() };
     const useCase = new RecoverStuckTasksUseCase(
-      { findByStatus: vi.fn((status: string) => (status === 'running' ? [taskRow] : [])), updateStatus: vi.fn(), updateCurrentPhase: vi.fn() } as never,
+      runKeyed({ findByStatus: vi.fn((status: string) => (status === 'running' ? [taskRow] : [])), updateStatus: vi.fn(), updateCurrentPhase: vi.fn() } as never),
       { findById: vi.fn().mockReturnValue({ id: 1, workerExecutionMode: 'tmux-pipe', unitType: 'devops' }) } as never,
       { findByName: () => ({ name: 'misao-server', type: 'local', defaultMux: 'misao' as const, muxRuntime: 'system' }) } as never,
       { findById: vi.fn().mockReturnValue({ id: 1, defaultUnitId: null }) } as never,
@@ -191,7 +192,7 @@ describe('RecoverStuckTasksUseCase.runSkippedForDaemon', () => {
       task(41, 'tmux-server'),
     ];
     const useCase = new RecoverStuckTasksUseCase(
-      { findByStatus: vi.fn((status: string) => (status === 'running' ? tasks : [])), updateStatus: vi.fn(), updateCurrentPhase: vi.fn() } as never,
+      runKeyed({ findByStatus: vi.fn((status: string) => (status === 'running' ? tasks : [])), updateStatus: vi.fn(), updateCurrentPhase: vi.fn() } as never),
       { findById: vi.fn().mockReturnValue({ id: 1, workerExecutionMode: 'tmux-pipe', unitType: 'devops' }) } as never,
       { findByName: (name: string) => servers[name] ?? null } as never,
       { findById: vi.fn().mockReturnValue({ id: 1, defaultUnitId: null }) } as never,
@@ -242,7 +243,7 @@ describe('RecoverStuckTasksUseCase keeps a task pending while the daemon keeps d
     const resumeStateMachine = vi.fn().mockResolvedValue(undefined);
     const logger = { info: vi.fn(), warn: vi.fn() };
     const useCase = new RecoverStuckTasksUseCase(
-      { findByStatus: vi.fn((status: string) => (status === 'running' ? [{ ...task(50, 'misao-server'), tmuxWindow: WINDOW_ID }] : [])), updateStatus: vi.fn(), updateCurrentPhase: vi.fn() } as never,
+      runKeyed({ findByStatus: vi.fn((status: string) => (status === 'running' ? [{ ...task(50, 'misao-server'), tmuxWindow: WINDOW_ID }] : [])), updateStatus: vi.fn(), updateCurrentPhase: vi.fn() } as never),
       { findById: vi.fn().mockReturnValue({ id: 1, workerExecutionMode: 'tmux-pipe', unitType: 'devops' }) } as never,
       { findByName: () => ({ name: 'misao-server', type: 'local', defaultMux: 'misao' as const, muxRuntime: 'system' }) } as never,
       { findById: vi.fn().mockReturnValue({ id: 1, defaultUnitId: null }) } as never,

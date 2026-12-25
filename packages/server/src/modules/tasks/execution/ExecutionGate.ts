@@ -149,7 +149,7 @@ export function checkExecutionGate(
  * needed in the first place.
  */
 export function reverifyExecutionGateInLock(
-  deps: { taskRepo: Pick<ITaskRepository, 'recordExecutionGateBlock'>; logRepo: IExecutionLogRepository; events: EventEmitter },
+  deps: { taskRepo: Pick<ITaskRepository, 'recordExecutionGateBlock' | 'prepareRun' | 'currentRun'>; logRepo: IExecutionLogRepository; events: EventEmitter },
   task: Pick<Task, 'id' | 'status' | 'inputTrust' | 'executionApprovedFingerprintHash' | 'pendingOperation'>,
   unitId: number | null,
   operation: NonNullable<Task['pendingOperation']>,
@@ -181,7 +181,8 @@ export function reverifyExecutionGateInLock(
     appendLogAndEmit(deps.logRepo, deps.events, task.id, unitId, 'command', { type: 'execution_gate_blocked', reason: gate.reason, reverifiedInLock: true });
   }
   if (gate.reason === 'pending_approval') {
-    const recorded = deps.taskRepo.recordExecutionGateBlock(task.id, {
+    const run = operation === 'execute' ? deps.taskRepo.prepareRun(task.id) : deps.taskRepo.currentRun(task.id);
+    const recorded = deps.taskRepo.recordExecutionGateBlock(run, {
       pendingOperation: operation,
       priorStatus: task.status,
       manifestHash,

@@ -1,7 +1,8 @@
-import type { ITaskRepository, Task } from '../Task';
+import type { ITaskRepository } from '../Task';
 import type { ProjectRepositoryWithToken as ProjectRepository } from '../../projects/Project';
 import type { GitProviderService } from '../../git/providers/GitProviderService';
 import type { AppendLogFn } from './WorkerWaiter';
+import type { RunRef } from '../../runs/Run';
 
 /** Minimal task fields needed to build a PR title/body/base. */
 export interface PullRequestSourceTask {
@@ -30,12 +31,13 @@ export class PullRequestCreator {
   ) {}
 
   async ensureCreated(
-    taskId: number,
+    run: RunRef,
     unitId: number,
     repo: ProjectRepository | null,
     branch: string,
     task: PullRequestSourceTask,
   ): Promise<void> {
+    const { taskId } = run;
     if (!repo || !repo.owner || !repo.repoName) return;
     try {
       const existing = await this.gitProvider.findPullRequestByBranch(repo, branch);
@@ -49,7 +51,7 @@ export class PullRequestCreator {
         title: task.title,
         body,
       });
-      this.taskRepo.update(taskId, { prUrl: pr.htmlUrl } as Partial<Task>);
+      this.taskRepo.updateRun(run, { prUrl: pr.htmlUrl });
       this.appendLog(taskId, unitId, 'command', { type: 'pr_auto_created', prUrl: pr.htmlUrl });
     } catch (err) {
       this.appendLog(taskId, unitId, 'command', {

@@ -1,5 +1,6 @@
 import { TaskStatus } from './TaskStatus';
 import type { SubagentConfig } from '../units/Unit';
+import type { RunPlacement, RunRef } from '../runs/Run';
 
 export interface Task {
   id: number;
@@ -318,6 +319,18 @@ export function validateTaskSourceFields(
   };
 }
 
+/** The fields of a task that belong to one run of it. A `Task` shows the current run's; they are written through a `RunRef`. */
+export type RunStateField =
+  | 'status' | 'currentPhase' | 'selfReviewCount' | 'tmuxWindow' | 'worktreePath' | 'worktreeBranch' | 'planMarkdown'
+  | 'pendingQuestions' | 'changedFiles' | 'summaryJson' | 'prUrl' | 'agentSessionId' | 'distributionRepositoryId'
+  | 'executionApprovedFingerprintHash' | 'pendingOperation' | 'pendingOperationWindowId' | 'pendingOperationPriorStatus'
+  | 'pendingFollowUpBody' | 'pendingFollowUpPhases';
+
+export type TaskRunUpdate = Partial<Pick<Task, RunStateField>>;
+
+/** What is asked of a task. Naming a run field here does not compile. */
+export type TaskRequestUpdate = Partial<Omit<Task, RunStateField>> & { [K in RunStateField]?: never };
+
 export interface ITaskRepository {
   findAll(): Task[];
   findByProject(projectId: number): Task[];
@@ -325,11 +338,18 @@ export interface ITaskRepository {
   findByStatus(status: TaskStatus): Task[];
   findAgentSessionIdsByServer(serverName: string): Set<string>;
   findById(id: number): Task | null;
+  /** The task as one of its runs shows it. */
+  findByRun(run: RunRef): Task | null;
+  /** The run an operation that begins now writes to (see SqliteRunRepository). */
+  currentRun(taskId: number): RunRef;
+  prepareRun(taskId: number): RunRef;
+  startRun(taskId: number, placement: RunPlacement): RunRef;
   create(data: Omit<Task, 'id' | 'createdAt' | 'updatedAt'>): number;
-  update(id: number, data: Partial<Task>): void;
-  updateStatus(id: number, status: TaskStatus): void;
-  updateCurrentPhase(id: number, phase: string | null): void;
-  touch(id: number): void;
+  update(id: number, data: TaskRequestUpdate): void;
+  updateRun(run: RunRef, data: TaskRunUpdate): void;
+  updateStatus(run: RunRef, status: TaskStatus): void;
+  updateCurrentPhase(run: RunRef, phase: string | null): void;
+  touch(run: RunRef): void;
   delete(id: number): void;
   /**
    * Atomically consumes ("claims") this task's pending execution-gate
@@ -369,7 +389,7 @@ export interface ITaskRepository {
    * neither needs to clear an existing hash, so the type no longer offers a
    * capability ("pass null to clear") the implementation doesn't provide.
    */
-  consumePendingApproval(id: number, fields: { status?: TaskStatus; executionApprovedFingerprintHash?: string }): boolean;
+  consumePendingApproval(run: RunRef, fields: { status?: TaskStatus; executionApprovedFingerprintHash?: string }): boolean;
   /**
    * Atomically records that the untrusted-input execution gate has blocked
    * `id` pending human approval (Issue #328 review round) — the compare-and-
@@ -460,7 +480,7 @@ export interface ITaskRepository {
    * matching `pendingOperationWindowId`'s own doc comment.
    */
   recordExecutionGateBlock(
-    id: number,
+    run: RunRef,
     fields: {
       pendingOperation: NonNullable<Task['pendingOperation']>;
       priorStatus: TaskStatus;
@@ -493,7 +513,7 @@ export interface ITaskRepository {
    * under the caller between resolving the manifest and writing this (the
    * caller must reject, not silently retry with a different manifest).
    */
-  preApproveExecution(id: number, fingerprintHash: string): boolean;
+  preApproveExecution(run: RunRef, fingerprintHash: string): boolean;
 
   /**
    * Count of tasks with `createdByKind: 'task'` and `createdById:
@@ -547,7 +567,7 @@ export interface ITaskRepository {
    * unconditionally, since that part only ever affects the generation this
    * specific call created.
    */
-  clearTmuxWindowIfMatches(id: number, expectedWindowName: string): boolean;
+  clearTmuxWindowIfMatches(run: RunRef, expectedWindowName: string): boolean;
 
   /**
    * Atomically writes `status` — but ONLY if the row's generation still
@@ -608,7 +628,7 @@ export interface ITaskRepository {
    * `extraFields` are written.
    */
   updateStatusIfWindowMatches(
-    id: number,
+    run: RunRef,
     expectedWindowName: string,
     status: TaskStatus,
     tokenId: number,

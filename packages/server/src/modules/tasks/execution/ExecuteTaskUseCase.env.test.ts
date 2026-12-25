@@ -1,3 +1,4 @@
+import { runKeyed, runOf, type TaskKeyedRepo } from '../testing/runKeyedTaskRepo';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'events';
 import { mkdtempSync, mkdirSync, realpathSync, rmSync } from 'fs';
@@ -263,7 +264,7 @@ function buildUseCase(opts: {
    */
   distributionStateRepo?: { find: ReturnType<typeof vi.fn> } | null;
 }) {
-  const taskRepo: ITaskRepository = {
+  const taskRepo: TaskKeyedRepo = {
     findAll: vi.fn(() => []),
     findByProject: vi.fn(() => []),
     findByUnit: vi.fn(() => []),
@@ -469,7 +470,7 @@ function buildUseCase(opts: {
   const primaryWindowWaker = { wake: vi.fn(async () => ({ tmuxTarget: 'azito:task-1' })), findRunningSession: vi.fn(async () => null) };
 
   const useCase = new ExecuteTaskUseCase(
-    taskRepo,
+    runKeyed(taskRepo),
     unitRepo,
     serverRepo,
     projectRepo,
@@ -1715,7 +1716,7 @@ describe('ExecuteTaskUseCase.followUp http-signal execution mode (Issue: AZITOç›
     const unit = makeUnit({ id: 42, workerExecutionMode: 'http-signal' });
     const task = makeTask({ id: 1, serverName: 'local-server', unitId: 42, tmuxWindow: 'task-1', status: 'open' });
 
-    const taskRepo: ITaskRepository = {
+    const taskRepo: TaskKeyedRepo = {
       findAll: vi.fn(() => []),
       findByProject: vi.fn(() => []),
       findByUnit: vi.fn(() => []),
@@ -1854,7 +1855,7 @@ describe('ExecuteTaskUseCase.followUp http-signal execution mode (Issue: AZITOç›
     const projectSecretRepo = { findByProjectWithValues: vi.fn(() => []), findByProject: vi.fn(() => []) };
 
     const useCase = new ExecuteTaskUseCase(
-      taskRepo,
+      runKeyed(taskRepo),
       unitRepo,
       serverRepo,
       projectRepo,
@@ -1958,7 +1959,7 @@ describe('ExecuteTaskUseCase working-directory containment (Issue #27)', () => {
     await expect(useCase.execute(10, 1)).rejects.toThrow(/Task working directory rejected/);
 
     expect(worktreeCreate).not.toHaveBeenCalled();
-    expect(taskRepo.update).toHaveBeenCalledWith(1, expect.objectContaining({ status: 'failed' }));
+    expect(taskRepo.updateStatus).toHaveBeenCalledWith(1, 'failed');
     expect(windowRepo.add).not.toHaveBeenCalled();
     expect(logRepo.append).toHaveBeenCalledWith(1, 10, 'command', expect.objectContaining({ type: 'working_directory_rejected' }));
   });
@@ -1977,7 +1978,7 @@ describe('ExecuteTaskUseCase working-directory containment (Issue #27)', () => {
 
     await expect(useCase.execute(11, 2)).rejects.toThrow(/Task working directory rejected/);
     expect(worktreeCreate).not.toHaveBeenCalled();
-    expect(taskRepo.update).toHaveBeenCalledWith(2, expect.objectContaining({ status: 'failed' }));
+    expect(taskRepo.updateStatus).toHaveBeenCalledWith(2, 'failed');
     expect(windowRepo.add).not.toHaveBeenCalled();
   });
 
@@ -2822,7 +2823,7 @@ describe('ExecuteTaskUseCase.followUp working-directory containment (Issue #27 r
 
     await expect(useCase.followUp(20, 7, 'please continue')).rejects.toThrow(/Follow-up working directory rejected/);
 
-    expect(taskRepo.update).toHaveBeenCalledWith(7, expect.objectContaining({ status: 'failed' }));
+    expect(taskRepo.updateStatus).toHaveBeenCalledWith(7, 'failed');
     // Issue #28 third-party review fix: this branch only runs when
     // !windowExists just created a fresh window (and rotated the task
     // token) for this follow-up â€” 'failed' doesn't auto-revoke, so the
@@ -2846,7 +2847,7 @@ describe('ExecuteTaskUseCase.followUp working-directory containment (Issue #27 r
 
     await expect(useCase.followUp(21, 8, 'please continue')).rejects.toThrow(/Follow-up working directory rejected/);
 
-    expect(taskRepo.update).toHaveBeenCalledWith(8, expect.objectContaining({ status: 'failed' }));
+    expect(taskRepo.updateStatus).toHaveBeenCalledWith(8, 'failed');
   });
 
   it('allows a task.workingDirectory nested inside the project working directory', async () => {
@@ -2867,7 +2868,7 @@ describe('ExecuteTaskUseCase.followUp working-directory containment (Issue #27 r
     // Containment passed â€” the run reaches the normal in_progress transition
     // rather than being short-circuited into 'failed'.
     expect(taskRepo.updateStatus).toHaveBeenCalledWith(9, 'in_progress');
-    expect(taskRepo.update).not.toHaveBeenCalledWith(9, expect.objectContaining({ status: 'failed' }));
+    expect(taskRepo.updateStatus).not.toHaveBeenCalledWith(9, 'failed');
   });
 });
 
@@ -3103,7 +3104,7 @@ describe('ExecuteTaskUseCase.execute() execution-gate self-invalidation regressi
     const supervisorRegistry = { isConnected: vi.fn(() => false), isBoundConnected: vi.fn(() => false), sendCommand: vi.fn(async () => {}), clearExitMarker: vi.fn(), issueLaunch: vi.fn(() => undefined) };
 
     const useCase = new ExecuteTaskUseCase(
-      taskRepo as any,
+      runKeyed(taskRepo as unknown as TaskKeyedRepo),
       unitRepo,
       serverRepo,
       projectRepo,
@@ -4590,7 +4591,7 @@ describe('ExecuteTaskUseCase.isPushCompleted repository selection agrees with di
     });
     harness.projectRepo.findRepositoryById = vi.fn((id: number) => (id === repoB.id ? repoBWithToken : repoAWithToken));
 
-    await harness.useCase.isPushCompleted(1);
+    await harness.useCase.isPushCompleted(runOf(1));
 
     expect(harness.gitProvider.findPullRequestByBranch).toHaveBeenCalledWith(repoBWithToken, 'task/1-slug');
     expect(harness.gitProvider.findPullRequestByBranch).not.toHaveBeenCalledWith(repoAWithToken, expect.anything());
@@ -4614,7 +4615,7 @@ describe('ExecuteTaskUseCase.isPushCompleted repository selection agrees with di
     });
     harness.projectRepo.findRepositoryById = vi.fn((id: number) => (id === repoB.id ? repoBWithToken : repoAWithToken));
 
-    await harness.useCase.isPushCompleted(1);
+    await harness.useCase.isPushCompleted(runOf(1));
 
     expect(harness.gitProvider.findPullRequestByBranch).toHaveBeenCalledWith(repoAWithToken, 'task/1-slug');
   });
@@ -4643,7 +4644,7 @@ describe('ExecuteTaskUseCase.isPushCompleted fails closed when a required distri
       projectServer: { workingDirectory: '/work', branch: null, tmuxSession: 'azito', distributeCode: false, distributionRepositoryId: null },
     });
 
-    const result = await harness.useCase.isPushCompleted(1);
+    const result = await harness.useCase.isPushCompleted(runOf(1));
 
     expect(result).toBe(false);
     expect(harness.gitProvider.findPullRequestByBranch).not.toHaveBeenCalled();
@@ -4672,7 +4673,7 @@ describe('ExecuteTaskUseCase.isPushCompleted fails closed when a required distri
       }),
     })) as unknown as typeof harness.transportFactory.getTransport;
 
-    const result = await harness.useCase.isPushCompleted(1);
+    const result = await harness.useCase.isPushCompleted(runOf(1));
 
     expect(result).toBe(true);
   });
@@ -4706,7 +4707,7 @@ describe('ExecuteTaskUseCase.isPushCompleted fails closed when a required distri
     // `project.repositories` above, but the full row (with token) is gone.
     harness.projectRepo.findRepositoryById = vi.fn(() => null);
 
-    const result = await harness.useCase.isPushCompleted(1);
+    const result = await harness.useCase.isPushCompleted(runOf(1));
 
     expect(result).toBe(false);
     expect(harness.gitProvider.findPullRequestByBranch).not.toHaveBeenCalled();
@@ -4746,7 +4747,7 @@ describe('ExecuteTaskUseCase.isPushCompleted uses the task-recorded distribution
     });
     harness.projectRepo.findRepositoryById = vi.fn((id: number) => (id === repoA.id ? repoAWithToken : repoBWithToken));
 
-    await harness.useCase.isPushCompleted(1);
+    await harness.useCase.isPushCompleted(runOf(1));
 
     expect(harness.gitProvider.findPullRequestByBranch).toHaveBeenCalledWith(repoAWithToken, 'task/1-slug');
     expect(harness.gitProvider.findPullRequestByBranch).not.toHaveBeenCalledWith(repoBWithToken, expect.anything());
@@ -4768,7 +4769,7 @@ describe('ExecuteTaskUseCase.isPushCompleted uses the task-recorded distribution
       projectServer: { workingDirectory: '/work', branch: null, tmuxSession: 'azito', distributeCode: false, distributionRepositoryId: repoB.id },
     });
 
-    const result = await harness.useCase.isPushCompleted(1);
+    const result = await harness.useCase.isPushCompleted(runOf(1));
 
     expect(result).toBe(false);
     expect(harness.gitProvider.findPullRequestByBranch).not.toHaveBeenCalled();
@@ -4791,7 +4792,7 @@ describe('ExecuteTaskUseCase.isPushCompleted uses the task-recorded distribution
     });
     harness.projectRepo.findRepositoryById = vi.fn((id: number) => (id === repoA.id ? repoAWithToken : repoBWithToken));
 
-    await harness.useCase.isPushCompleted(1);
+    await harness.useCase.isPushCompleted(runOf(1));
 
     expect(harness.gitProvider.findPullRequestByBranch).toHaveBeenCalledWith(repoAWithToken, 'task/1-slug');
   });

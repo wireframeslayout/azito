@@ -92,6 +92,22 @@ function createTables(db: Database.Database): void {
     CREATE INDEX idx_run_snapshots_run ON run_snapshots(run_id, id);
     CREATE TRIGGER run_snapshots_are_not_rewritten BEFORE UPDATE ON run_snapshots
     BEGIN SELECT RAISE(ABORT, 'a run snapshot is never rewritten'); END;
+
+    -- A run has ended while its status says nothing is working and it has begun; a resumed run has not ended.
+    CREATE TRIGGER runs_end_follows_status AFTER UPDATE OF status ON runs WHEN NEW.status IS NOT OLD.status
+    BEGIN
+      UPDATE runs SET ended_at = CASE WHEN NEW.status IN ('running', 'in_progress', 'waiting_input', 'phase_review', 'pending_approval', 'open')
+        THEN NULL ELSE datetime('now') END WHERE id = NEW.id;
+    END;
+
+    -- What a closed run tried to write and was not allowed to: the write's name only, never a value.
+    CREATE TABLE run_discarded_writes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+      run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+      write TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
 }
 

@@ -214,6 +214,14 @@ export class SqliteWindowRepository implements IWindowRepository {
     this.db.prepare("UPDATE windows SET owner_type = 'task', task_id = ? WHERE id = ?").run(taskId, id);
   }
 
+  /** The task's current run holds the name; it follows the rename only while it still holds the old one. */
+  private renameTaskWindow(taskId: number, oldName: string, newName: string): void {
+    const renamed = this.db.prepare(
+      'UPDATE runs SET tmux_window = ? WHERE tmux_window = ? AND id = (SELECT id FROM runs WHERE task_id = ? ORDER BY number DESC LIMIT 1)',
+    ).run(newName, oldName, taskId).changes;
+    if (renamed > 0) this.db.prepare("UPDATE tasks SET updated_at = datetime('now') WHERE id = ?").run(taskId);
+  }
+
   update(id: number, data: Partial<Pick<Window,
     'tmuxTarget' | 'muxRef' | 'label' | 'labelSource' | 'agentSessionId' | 'launchCommand' | 'paneLayout' | 'workerModel' | 'workingDirectory' | 'windowType' | 'workerType' | 'sleeping' | 'projectId'
   >>): void {
@@ -227,7 +235,7 @@ export class SqliteWindowRepository implements IWindowRepository {
       if (row && rowKind(row) === 'tmux' && row.owner_type === 'task' && row.is_primary && row.task_id !== null) {
         const oldName = muxRefFromTmuxTarget(row.tmux_target).window;
         const newName = muxRefFromTmuxTarget(data.tmuxTarget).window;
-        this.db.prepare("UPDATE tasks SET tmux_window = ?, updated_at = datetime('now') WHERE id = ? AND tmux_window = ?").run(newName, row.task_id, oldName);
+        this.renameTaskWindow(row.task_id, oldName, newName);
       }
     }
 

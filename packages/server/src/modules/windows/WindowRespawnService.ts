@@ -249,6 +249,8 @@ export class WindowRespawnService {
     if (win.taskId !== null) {
       task = this.taskRepo.findById(win.taskId);
     }
+    // A respawn continues the run the task is on now; a session that starts later does not move it.
+    const taskRun = task ? this.taskRepo.currentRun(task.id) : null;
     if (task && !opts?.gateAlreadyEnforced) {
       // Issue #63: detect and persist baseBranch before the gate so the
       // fingerprint matches the approval screen's detection.
@@ -260,7 +262,7 @@ export class WindowRespawnService {
           this.transportFactory.getTransport(server), rspProjectServer?.workingDirectory || null,
         );
         if (respawnBaseBranch) {
-          this.taskRepo.update(task.id, { baseBranch: respawnBaseBranch } as Partial<Task>);
+          this.taskRepo.update(task.id, { baseBranch: respawnBaseBranch });
           task.baseBranch = respawnBaseBranch;
         }
       }
@@ -584,7 +586,7 @@ export class WindowRespawnService {
           muxRef: newRef,
           ...(wake ? { sleeping: false } : {}),
         });
-        if (task && isPrimary && task.tmuxWindow !== newRef.window) this.taskRepo.update(task.id, { tmuxWindow: newRef.window } as Partial<Task>);
+        if (task && isPrimary && task.tmuxWindow !== newRef.window) this.taskRepo.updateRun(taskRun!, { tmuxWindow: newRef.window });
       };
 
       // Pane restoration now runs INSIDE this same lock turn, before the
@@ -850,7 +852,7 @@ export class WindowRespawnService {
       // (recordExecutionGateBlock's `fields.pendingOperationWindowId`) rather
       // than a separate call, so the two never observably diverge. See
       // recordExecutionGateBlock's doc comment on ITaskRepository.
-      const recorded = this.taskRepo.recordExecutionGateBlock(task.id, {
+      const recorded = this.taskRepo.recordExecutionGateBlock(this.taskRepo.currentRun(task.id), {
         pendingOperation: operation,
         priorStatus: task.status,
         manifestHash,
@@ -997,6 +999,7 @@ export class WindowRespawnService {
     }
     const task = this.taskRepo.findById(taskId);
     if (!task) throw new Error(`Task ${taskId} not found`);
+    const taskRun = this.taskRepo.currentRun(taskId);
     const legacySessionId = task.agentSessionId;
     if (!legacySessionId) throw new Error(`Task ${taskId} has no agent session ID`);
 
@@ -1010,7 +1013,7 @@ export class WindowRespawnService {
         this.transportFactory.getTransport(server), legacyPs?.workingDirectory || null,
       );
       if (legacyBaseBranch) {
-        this.taskRepo.update(task.id, { baseBranch: legacyBaseBranch } as Partial<Task>);
+        this.taskRepo.update(task.id, { baseBranch: legacyBaseBranch });
       }
     }
     const unitId = this.enforceExecutionGate(task, server, 'recover_session_legacy', null, undefined, legacyBaseBranch);
@@ -1157,7 +1160,7 @@ export class WindowRespawnService {
             () => {},
             () => {
               this.registerLegacyPrimaryWindow(task, server.name, legacyRef, created.label ?? created.windowName, unitId);
-              this.taskRepo.update(taskId, { tmuxWindow: created.windowName } as Partial<Task>);
+              this.taskRepo.updateRun(taskRun, { tmuxWindow: created.windowName });
             },
           );
         } catch {}
@@ -1166,7 +1169,7 @@ export class WindowRespawnService {
       // The window's identity (its mux_ref) is saved with the task in one synchronous step: a `tmuxWindow` without a
       // primary row carrying the ref would be read as a tmux window by everything that reads stored data (#313).
       this.registerLegacyPrimaryWindow(task, server.name, legacyRef, created.label ?? created.windowName, unitId);
-      this.taskRepo.update(taskId, { tmuxWindow: created.windowName } as Partial<Task>);
+      this.taskRepo.updateRun(taskRun, { tmuxWindow: created.windowName });
       return { windowName: created.windowName, verifyPaneHandle };
     });
     // Issue #639 post-launch verification: runs AFTER runExclusiveForTask has released the task lock — its ~6s of

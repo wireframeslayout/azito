@@ -1,4 +1,5 @@
 import type { ITaskRepository, Task } from '../Task';
+import type { RunRef } from '../../runs/Run';
 import type { LogType } from '../ExecutionLog';
 import type { ServerConfig } from '../../servers/Server';
 import type { TransportFactory } from '../../servers/transport/TransportFactory';
@@ -15,7 +16,7 @@ import { resolveWorktreeCreateBaseBranch } from './TaskExecutionEnv';
 
 /** What a task's worktree step needs from the use case that runs it (the collaborators, not the use case itself). */
 export interface TaskWorktreeDeps {
-  taskRepo: Pick<ITaskRepository, 'update'>;
+  taskRepo: Pick<ITaskRepository, 'update' | 'updateRun'>;
   contentExtractor: IContentExtractor;
   transportFactory: TransportFactory;
   worktreeServiceFactory: WorktreeServiceFactory;
@@ -26,6 +27,8 @@ export interface TaskWorktreeDeps {
 }
 
 export interface TaskWorktreeRequest {
+  /** The run this worktree is made for. */
+  run: RunRef;
   server: ServerConfig;
   task: Pick<Task, 'id' | 'title' | 'branch' | 'worktreePath' | 'worktreeBranch'>;
   unitId: number;
@@ -108,7 +111,8 @@ export async function createTaskWorktree(
   // `task.branch` is not written: it is hashed into the execution-gate fingerprint (`branches.work`), and writing the resolved branch
   // back would change the fingerprint the approval was granted under. `worktreeBranch` is the field for the branch the system resolved.
   if (wt.keptAside !== undefined) deps.appendLog(task.id, unitId, 'command', { type: 'worktree_kept_aside', path: wt.keptAside });
-  taskRepo.update(task.id, { worktreePath: wt.path, worktreeBranch: wt.branch, baseBranch } as Partial<Task>);
+  taskRepo.updateRun(request.run, { worktreePath: wt.path, worktreeBranch: wt.branch });
+  writeBaseBranch(taskRepo, task.id, baseBranch);
   deps.appendLog(task.id, unitId, 'command', { type: 'worktree_created', worktreePath: wt.path, worktreeBranch: wt.branch, baseBranch });
 
   await applyGitIdentity(deps, server, task.id, unitId, wt.path);
@@ -170,4 +174,9 @@ async function registerCodexTrust(deps: TaskWorktreeDeps, server: ServerConfig, 
   } catch (err) {
     deps.appendLog(taskId, unitId, 'command', { type: 'codex_trust_failed', reason: err instanceof Error ? err.message : String(err) });
   }
+}
+
+/** The base branch is part of what is asked of the task, not of the run. */
+function writeBaseBranch(taskRepo: TaskWorktreeDeps['taskRepo'], taskId: number, baseBranch: string): void {
+  taskRepo.update(taskId, { baseBranch });
 }

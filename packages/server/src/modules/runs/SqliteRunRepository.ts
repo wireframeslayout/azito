@@ -1,0 +1,104 @@
+import type { SqliteDatabase } from '../../shared/db/Database';
+import type { RunEndReason, RunPlacement, RunRef } from './Run';
+
+interface LatestRun {
+  id: number;
+  number: number;
+  started_at: string | null;
+  working: number;
+}
+
+/** What a new run starts from, as the task showed it before: the next write of the new run replaces it. */
+const INHERITED_COLUMNS = [
+  'status', 'current_phase', 'self_review_count', 'tmux_window', 'worktree_path', 'worktree_branch', 'plan_markdown',
+  'changed_files', 'summary_json', 'pr_url', 'agent_session_id', 'distribution_repository_id',
+  'execution_approved_fingerprint_hash',
+] as const;
+
+const WORKING = "('running', 'in_progress', 'waiting_input', 'phase_review', 'pending_approval')";
+
+/**
+ * The life of a task's runs: which one is current, when the next one is made, and how the previous one is closed. The state a
+ * run holds is written by the task repository.
+ */
+export class SqliteRunRepository {
+  constructor(private db: SqliteDatabase) {}
+
+  /** The current run; a task without one gets a run that has not started, to hold what is written about it. */
+  current(taskId: number): RunRef {
+    const latest = this.latest(taskId);
+    return { taskId, runId: latest ? latest.id : this.insert(taskId, 1) };
+  }
+
+  /**
+   * The run the next execution will use: the current one while it has not started or is still working, else a successor that
+   * has not started yet.
+   */
+  prepare(taskId: number): RunRef {
+    return this.db.transaction((): RunRef => {
+      const latest = this.latest(taskId);
+      if (!latest) return { taskId, runId: this.insert(taskId, 1) };
+      if (latest.started_at === null || latest.working === 1) return { taskId, runId: latest.id };
+      return { taskId, runId: this.succeed(taskId, latest) };
+    })();
+  }
+
+  /** Starts an execution: the run that waited for it, or a new one that closes the previous. */
+  start(taskId: number, placement: RunPlacement): RunRef {
+    return this.db.transaction((): RunRef => {
+      const latest = this.latest(taskId);
+      const waiting = latest && latest.started_at === null ? latest.id : null;
+      const runId = waiting ?? (latest ? this.succeed(taskId, latest) : this.insert(taskId, 1));
+      this.db.prepare(`
+        UPDATE runs SET started_at = datetime('now'), unit_id = ?, server_name = ?,
+          base_branch = (SELECT base_branch FROM tasks WHERE tasks.id = runs.task_id) WHERE id = ?
+      `).run(placement.unitId, placement.serverName, runId);
+      return { taskId, runId };
+    })();
+  }
+
+  isCurrent(run: RunRef): boolean {
+    return this.latest(run.taskId)?.id === run.runId;
+  }
+
+  recordDiscarded(run: RunRef, write: string): void {
+    // A run that went away with its task has nothing left to say.
+    const recorded = this.db.prepare('INSERT INTO run_discarded_writes (task_id, run_id, write) SELECT task_id, id, ? FROM runs WHERE id = ?').run(write, run.runId);
+    if (recorded.changes > 0) console.warn(`[runs] ${write} of run ${run.runId} (task ${run.taskId}) was discarded: a later run has taken its place`);
+  }
+
+  private latest(taskId: number): LatestRun | null {
+    const row = this.db.prepare(
+      `SELECT id, number, started_at, status IN ${WORKING} AS working FROM runs WHERE task_id = ? ORDER BY number DESC LIMIT 1`,
+    ).get(taskId) as LatestRun | undefined;
+    return row ?? null;
+  }
+
+  /** 0 (no run) for a task that is gone: what is still written about it goes nowhere, as a write to its row did. */
+  private insert(taskId: number, number: number): number {
+    const made = this.db.prepare('INSERT INTO runs (task_id, number) SELECT id, ? FROM tasks WHERE id = ?').run(number, taskId);
+    return made.changes > 0 ? Number(made.lastInsertRowid) : 0;
+  }
+
+  /** The successor of `previous`, not yet started. A previous run that was still working ends as superseded. */
+  private succeed(taskId: number, previous: LatestRun): number {
+    const columns = INHERITED_COLUMNS.join(', ');
+    const inherited = this.db.prepare(`SELECT ${columns} FROM runs WHERE id = ?`).get(previous.id) as Record<string, unknown>;
+    if (previous.working === 1) this.close(previous.id, 'superseded');
+    const runId = this.insert(taskId, previous.number + 1);
+    this.db.prepare(`UPDATE runs SET (${columns}) = (${INHERITED_COLUMNS.map(() => '?').join(', ')}) WHERE id = ?`)
+      .run(...INHERITED_COLUMNS.map((column) => inherited[column]), runId);
+    this.recordInherited(runId, previous.id, inherited);
+    return runId;
+  }
+
+  /** Keeps apart what a run was given from what it made: the same plan on two runs was written once. */
+  private recordInherited(runId: number, fromRunId: number, values: Record<string, unknown>): void {
+    const content = JSON.stringify({ fromRunId, values });
+    this.db.prepare("INSERT INTO run_snapshots (run_id, kind, content) VALUES (?, 'inherited', ?)").run(runId, content);
+  }
+
+  private close(runId: number, reason: RunEndReason): void {
+    this.db.prepare("UPDATE runs SET status = 'failed', end_reason = ? WHERE id = ?").run(reason, runId);
+  }
+}

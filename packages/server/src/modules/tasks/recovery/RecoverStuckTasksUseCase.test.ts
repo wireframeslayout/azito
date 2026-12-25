@@ -1,3 +1,4 @@
+import { runKeyed, runOf, type TaskKeyedRepo } from '../testing/runKeyedTaskRepo';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import fs from 'fs';
 import { RecoverStuckTasksUseCase, type RecoveryLogger } from './RecoverStuckTasksUseCase';
@@ -246,7 +247,7 @@ function createMocks(): Mocks {
 function createUseCase(mocks: Mocks, registry?: any, windowRows: unknown[] = [], taskTempFiles: TaskTempFiles = new TaskTempFiles('/tmp', 'linux')): RecoverStuckTasksUseCase {
   const mockRegistry = registry ?? { resolve: () => mocks.tmuxClient, availabilityFor: () => ({ available: true }), supportedKinds: () => ['tmux'] } as any;
   return new RecoverStuckTasksUseCase(
-    mocks.taskRepo as any,
+    runKeyed(mocks.taskRepo as unknown as TaskKeyedRepo),
     mocks.unitRepo as any,
     mocks.serverRepo as any,
     mocks.projectRepo as any,
@@ -507,7 +508,7 @@ describe('RecoverStuckTasksUseCase', () => {
     const useCase = createUseCase(mocks);
     await useCase.run();
 
-    expect(mocks.executeTaskUseCase.isPushCompleted).toHaveBeenCalledWith(17);
+    expect(mocks.executeTaskUseCase.isPushCompleted).toHaveBeenCalledWith(runOf(17));
     expect(mocks.taskRepo.updateStatus).toHaveBeenCalledWith(17, 'review');
     expect(mocks.executeTaskUseCase.resumeStateMachine).not.toHaveBeenCalled();
   });

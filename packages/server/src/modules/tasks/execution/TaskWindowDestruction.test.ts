@@ -1,7 +1,7 @@
+import { runKeyed, type TaskKeyedRepo } from '../testing/runKeyedTaskRepo';
 import { describe, it, expect, vi } from 'vitest';
 import { destroyPrimaryTaskWindow, destroyPrimaryTaskWindowsForSessionKill } from './TaskWindowDestruction';
 import { runExclusiveForTask } from './WindowRotation';
-import type { ITaskRepository } from '../Task';
 import type { TaskPaneEnvironmentService } from './TaskPaneEnvironmentService';
 
 /** Resolves/rejects a promise only once `release`/`fail` is called — lets tests control interleaving. */
@@ -29,7 +29,7 @@ function makeTaskRepo(initialTmuxWindow: string | null) {
     return true;
   });
   return {
-    repo: { clearTmuxWindowIfMatches } as unknown as Pick<ITaskRepository, 'clearTmuxWindowIfMatches'>,
+    repo: runKeyed({ clearTmuxWindowIfMatches } as unknown as TaskKeyedRepo),
     clearTmuxWindowIfMatches,
     setTmuxWindow: (name: string | null) => { tmuxWindow = name; },
   };
@@ -187,7 +187,7 @@ function makeMultiTaskRepo(initial: Record<number, string | null>) {
     return true;
   });
   return {
-    repo: { clearTmuxWindowIfMatches } as unknown as Pick<ITaskRepository, 'clearTmuxWindowIfMatches'>,
+    repo: runKeyed({ clearTmuxWindowIfMatches } as unknown as TaskKeyedRepo),
     clearTmuxWindowIfMatches,
     setTmuxWindow: (id: number, name: string | null) => tmuxWindows.set(id, name),
   };

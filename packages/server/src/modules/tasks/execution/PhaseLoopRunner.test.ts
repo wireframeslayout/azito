@@ -1,3 +1,4 @@
+import { runKeyed, runOf, type TaskKeyedRepo } from '../testing/runKeyedTaskRepo';
 import { buildHarnessInstallOptions } from '../../servers/agent-deploy/harnessInstallOptions';
 import { harnessLocation } from '../../servers/agent-deploy/harnessLocation';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -188,7 +189,7 @@ function makeRunner(overrides: {
   const sleepTaskWindows = overrides.sleepTaskWindows ?? vi.fn(async () => []);
 
   const runner = new PhaseLoopRunner(
-    taskRepo as any,
+    runKeyed(taskRepo as unknown as TaskKeyedRepo),
     projectRepo as any,
     projectServerRepo as any,
     unitRepo as any,
@@ -224,7 +225,7 @@ function makeRunner(overrides: {
 }
 
 const server = { name: 'local', type: 'local' } as any;
-const task = { id: 1, projectId: 10, title: 'Test Task', description: null, status: 'open' as const, currentPhase: 'planning' as string | null, sleepAfterPush: null as boolean | null };
+const task = { id: 1, projectId: 10, title: 'Test Task', description: null, status: 'open' as const, currentPhase: 'planning' as string | null, sleepAfterPush: null as boolean | null, run: runOf(1) };
 
 function makeUnitForRun(overrides: Record<string, unknown> = {}) {
   return {
@@ -732,7 +733,7 @@ describe('PhaseLoopRunner pushing-phase PR auto-creation (git provider abstracti
     expect(capturedProbe).toBeDefined();
     await capturedProbe!();
 
-    expect(pullRequestCreator.ensureCreated).toHaveBeenCalledWith(1, 1, repo, 'task/1-slug', expect.objectContaining({
+    expect(pullRequestCreator.ensureCreated).toHaveBeenCalledWith(runOf(1), 1, repo, 'task/1-slug', expect.objectContaining({
       title: 'Test Task', description: 'desc', targetBranch: null,
     }));
     // Order matters: creation runs before verification sees the (now-existing) PR.
@@ -843,8 +844,8 @@ describe('PhaseLoopRunner repository selection agrees with distribution target (
     expect(capturedProbe).toBeDefined();
     await capturedProbe!();
 
-    expect(pullRequestCreator.ensureCreated).toHaveBeenCalledWith(1, 1, repoB, 'task/1-slug', expect.anything());
-    expect(pullRequestCreator.ensureCreated).not.toHaveBeenCalledWith(1, 1, repoA, expect.anything(), expect.anything());
+    expect(pullRequestCreator.ensureCreated).toHaveBeenCalledWith(runOf(1), 1, repoB, 'task/1-slug', expect.anything());
+    expect(pullRequestCreator.ensureCreated).not.toHaveBeenCalledWith(runOf(1), 1, repoA, expect.anything(), expect.anything());
     expect(pushVerifier.verifyPushCompleted).toHaveBeenCalledWith(distributionServer, '/work', 'task/1-slug', false, repoB);
   });
 
@@ -874,7 +875,7 @@ describe('PhaseLoopRunner repository selection agrees with distribution target (
 
     expect(notarize).toHaveBeenCalledWith(expect.objectContaining({ repo: repoB }));
     expect(notarize).not.toHaveBeenCalledWith(expect.objectContaining({ repo: repoA }));
-    expect(pullRequestCreator.ensureCreated).toHaveBeenCalledWith(1, 1, repoB, 'task/1-slug', expect.anything());
+    expect(pullRequestCreator.ensureCreated).toHaveBeenCalledWith(runOf(1), 1, repoB, 'task/1-slug', expect.anything());
   });
 
   it('falls back to repositories[0] (A) when distribution is not active for this project/server', async () => {
@@ -1014,7 +1015,7 @@ describe('PhaseLoopRunner hub push notarization actualBranch handling (#423 revi
       type: 'push_branch_mismatch', expected: 'task/1-slug', actual: 'fix/xxx',
     }));
     expect(taskRepo.update).toHaveBeenCalledWith(1, { worktreeBranch: 'fix/xxx' });
-    expect(pullRequestCreator.ensureCreated).toHaveBeenCalledWith(1, 1, repo, 'fix/xxx', expect.anything());
+    expect(pullRequestCreator.ensureCreated).toHaveBeenCalledWith(runOf(1), 1, repo, 'fix/xxx', expect.anything());
   });
 
   it('fails task and logs push_branch_mismatch when notarize returns push_branch_rejected', async () => {
@@ -1104,8 +1105,8 @@ describe('PhaseLoopRunner uses the caller-locked distributionRepoEntry, not a fr
     expect(capturedProbe).toBeDefined();
     await capturedProbe!();
 
-    expect(pullRequestCreator.ensureCreated).toHaveBeenCalledWith(1, 1, repoA, 'task/1-slug', expect.anything());
-    expect(pullRequestCreator.ensureCreated).not.toHaveBeenCalledWith(1, 1, repoB, expect.anything(), expect.anything());
+    expect(pullRequestCreator.ensureCreated).toHaveBeenCalledWith(runOf(1), 1, repoA, 'task/1-slug', expect.anything());
+    expect(pullRequestCreator.ensureCreated).not.toHaveBeenCalledWith(runOf(1), 1, repoB, expect.anything(), expect.anything());
     expect(pushVerifier.verifyPushCompleted).toHaveBeenCalledWith(distributionServer, '/work', 'task/1-slug', false, repoA);
   });
 
@@ -1132,7 +1133,7 @@ describe('PhaseLoopRunner uses the caller-locked distributionRepoEntry, not a fr
 
     expect(notarize).toHaveBeenCalledWith(expect.objectContaining({ repo: repoA }));
     expect(notarize).not.toHaveBeenCalledWith(expect.objectContaining({ repo: repoB }));
-    expect(pullRequestCreator.ensureCreated).toHaveBeenCalledWith(1, 1, repoA, 'task/1-slug', expect.anything());
+    expect(pullRequestCreator.ensureCreated).toHaveBeenCalledWith(runOf(1), 1, repoA, 'task/1-slug', expect.anything());
   });
 
   it('the pushing prompt AZITO_GIT_PROVIDER reflects the locked repo (A, github), not a freshly re-read repo B (gitlab)', async () => {

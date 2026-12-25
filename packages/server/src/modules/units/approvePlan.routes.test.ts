@@ -1,3 +1,4 @@
+import { withRunKeys, type WithTaskKeyedRepo } from '../tasks/testing/runKeyedTaskRepo';
 import { describe, it, expect, vi } from 'vitest';
 import { HostProfileError } from '../../shared/os/hostProfile';
 import Fastify from 'fastify';
@@ -86,14 +87,14 @@ function makeUnit(overrides: Partial<Unit> = {}): Unit {
   };
 }
 
-function makeOpts(task: Task, unit: Unit, opts: { gateAllows: boolean }): { opts: UnitsRouteOptions; currentTask: () => Task } {
+function makeOpts(task: Task, unit: Unit, opts: { gateAllows: boolean }): { opts: WithTaskKeyedRepo<UnitsRouteOptions>; currentTask: () => Task } {
   let currentTask: Task = task;
   const enforceExecutionGate = vi.fn(() => {
     if (!opts.gateAllows) throw new ExecutionGatePendingApprovalError(task.id);
     return { project: null, projectServer: null };
   });
 
-  const routeOpts: UnitsRouteOptions = {
+  const routeOpts: WithTaskKeyedRepo<UnitsRouteOptions> = {
     unitRepo: {
       findAll: vi.fn(() => []),
       findById: vi.fn((id: number) => (id === unit.id ? unit : null)),
@@ -165,7 +166,7 @@ describe('POST /api/units/:id/follow-up — a host that refuses the operation (u
     const { opts } = makeOpts(makeTask({ status: 'review' }), makeUnit(), { gateAllows: true });
     (opts.executeTaskUseCase.followUp as ReturnType<typeof vi.fn>).mockRejectedValue(new HostProfileError('unsupported_os', 'Resuming a worker is not available on this host.'));
     const app = Fastify();
-    await app.register(unitsRoutes, opts);
+    await app.register(unitsRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/units/20/follow-up', payload: { taskId: 1, comment: 'please continue' } });
@@ -180,7 +181,7 @@ describe('POST /api/units/:id/approve-plan — untrusted-input execution gate (I
     const task = makeTask({ status: 'phase_review', currentPhase: 'planning' });
     const { opts, currentTask } = makeOpts(task, makeUnit(), { gateAllows: false });
     const app = Fastify();
-    await app.register(unitsRoutes, opts);
+    await app.register(unitsRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({
@@ -199,7 +200,7 @@ describe('POST /api/units/:id/approve-plan — untrusted-input execution gate (I
     const task = makeTask({ status: 'phase_review', currentPhase: 'planning' });
     const { opts, currentTask } = makeOpts(task, makeUnit(), { gateAllows: true });
     const app = Fastify();
-    await app.register(unitsRoutes, opts);
+    await app.register(unitsRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({
@@ -221,7 +222,7 @@ describe('POST /api/units/:id/approve-plan — untrusted-input execution gate (I
     const task = makeTask({ status: 'phase_review', currentPhase: 'planning', planMarkdown: 'original plan' });
     const { opts, currentTask } = makeOpts(task, makeUnit(), { gateAllows: false });
     const app = Fastify();
-    await app.register(unitsRoutes, opts);
+    await app.register(unitsRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({
@@ -241,7 +242,7 @@ describe('POST /api/units/:id/approve-plan — untrusted-input execution gate (I
     const task = makeTask({ status: 'phase_review', currentPhase: 'planning' });
     const { opts, currentTask } = makeOpts(task, makeUnit(), { gateAllows: true });
     const app = Fastify();
-    await app.register(unitsRoutes, opts);
+    await app.register(unitsRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({
@@ -263,7 +264,7 @@ describe('POST /api/units/:id/approve-plan — untrusted-input execution gate (I
     const task = makeTask({ status: 'phase_review', currentPhase: 'planning' });
     const { opts, currentTask } = makeOpts(task, makeUnit(), { gateAllows: false });
     const app = Fastify();
-    await app.register(unitsRoutes, opts);
+    await app.register(unitsRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({
@@ -289,7 +290,7 @@ describe('POST /api/units/:id/approve-plan — untrusted-input execution gate (I
     const { opts, currentTask } = makeOpts(task, makeUnit(), { gateAllows: true });
     (opts.executeTaskUseCase.resumeStateMachine as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('tmux window creation failed'));
     const app = Fastify();
-    await app.register(unitsRoutes, opts);
+    await app.register(unitsRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({

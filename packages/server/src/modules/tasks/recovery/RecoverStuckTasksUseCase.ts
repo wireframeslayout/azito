@@ -2,6 +2,10 @@ import fs from 'fs';
 import path from 'path';
 import type { ITaskRepository, Task } from '../Task';
 import type { TaskStatus } from '../TaskStatus';
+import type { RunRef } from '../../runs/Run';
+
+/** A stuck task with the run it is being recovered for, fixed when the recovery begins. */
+type StuckTask = Task & { run: RunRef };
 import type { IUnitRepository, Unit } from '../../units/Unit';
 import { usesHttpSignalPath } from '../../units/Unit';
 import type { IExecutionLogRepository } from '../ExecutionLog';
@@ -88,6 +92,10 @@ export class RecoverStuckTasksUseCase {
     }
   }
 
+  private pinRun(task: Task): StuckTask {
+    return { ...task, run: this.taskRepo.currentRun(task.id) };
+  }
+
   private failOrphanedTasks(running: RunningExecutions): void {
     const runningTaskIds = collectRunningTaskIds(running);
     const now = Date.now();
@@ -97,11 +105,11 @@ export class RecoverStuckTasksUseCase {
       if (runningTaskIds.has(task.id)) continue;
       const updatedAtMs = Date.parse(`${task.updatedAt.replace(' ', 'T')}Z`);
       if (now - updatedAtMs < ORPHAN_GRACE_MS) continue;
-      this.failOrphanedTask(task);
+      this.failOrphanedTask(this.pinRun(task));
     }
   }
 
-  private failOrphanedTask(task: Task): void {
+  private failOrphanedTask(task: StuckTask): void {
     const project = this.projectRepo.findById(task.projectId);
     const unitId = resolveUnitId(task, project);
     if (unitId === null) {
@@ -112,7 +120,7 @@ export class RecoverStuckTasksUseCase {
       status: 'error',
       message: 'Task has no running execution; marked failed by periodic stuck-task detection',
     });
-    this.taskRepo.updateStatus(task.id, 'failed');
+    this.taskRepo.updateStatus(task.run, 'failed');
     this.logger.warn(`Periodic recovery: task ${task.id} (${task.status}) has no running execution -> failed`);
   }
 
@@ -156,12 +164,12 @@ export class RecoverStuckTasksUseCase {
 
     this.logger.info(`Startup recovery: found ${candidates.length} stuck task(s)`);
 
-    const tasks = candidates.map((task) => () => this.recoverTask(task));
+    const tasks = candidates.map((task) => () => this.recoverTask(this.pinRun(task)));
     await throttled(tasks, MAX_CONCURRENT);
   }
 
   /** Any mux operation during recovery can find the daemon down: the task is kept pending for its next connection. */
-  private async recoverTask(task: Task): Promise<void> {
+  private async recoverTask(task: StuckTask): Promise<void> {
     this.pendingForDaemon.delete(task.id);
     try {
       await this.recoverTaskNow(task);
@@ -172,7 +180,7 @@ export class RecoverStuckTasksUseCase {
     }
   }
 
-  private async recoverTaskNow(task: Task): Promise<void> {
+  private async recoverTaskNow(task: StuckTask): Promise<void> {
     const project = this.projectRepo.findById(task.projectId);
     const resolvedUnitId = resolveUnitId(task, project);
     if (resolvedUnitId === null) {
@@ -283,20 +291,20 @@ export class RecoverStuckTasksUseCase {
       const phaseIdx = phaseNames.indexOf(phase);
       const isLastPhase = phaseIdx === phaseNames.length - 1;
       if (isLastPhase) {
-        this.taskRepo.updateStatus(task.id, 'review');
+        this.taskRepo.updateStatus(task.run, 'review');
         this.logger.info(`Recovery: task ${task.id} last phase "${phase}" already complete -> review`);
         return;
       }
       const nextPhase = phaseNames[phaseIdx + 1];
       if (nextPhase) {
-        this.taskRepo.updateStatus(task.id, 'running');
-        this.taskRepo.updateCurrentPhase(task.id, nextPhase);
+        this.taskRepo.updateStatus(task.run, 'running');
+        this.taskRepo.updateCurrentPhase(task.run, nextPhase);
         this.logger.info(`Recovery: task ${task.id} advance ${phase} -> ${nextPhase}`);
       }
     } else {
       if (task.currentPhase !== phase) {
-        this.taskRepo.updateStatus(task.id, 'running');
-        this.taskRepo.updateCurrentPhase(task.id, phase);
+        this.taskRepo.updateStatus(task.run, 'running');
+        this.taskRepo.updateCurrentPhase(task.run, phase);
       }
       this.logger.info(`Recovery: task ${task.id} retry current phase ${phase}`);
     }
@@ -304,14 +312,14 @@ export class RecoverStuckTasksUseCase {
     this.resume(unit, task);
   }
 
-  private resume(unit: Unit, task: Task): void {
+  private resume(unit: Unit, task: StuckTask): void {
     this.turnRepo.supersedeRunning(task.id);
 
     this.executeTaskUseCase.resumeStateMachine(unit.id, task.id)
       .catch((err: Error) => this.logger.warn(`Recovery resume failed for task ${task.id}: ${err.message}`));
   }
 
-  private applyTurnRecovery(task: Task, phase: string, turn: AgentTurn, unit: Unit, phaseDef: UnitTypePhase, unitType: UnitType): boolean {
+  private applyTurnRecovery(task: StuckTask, phase: string, turn: AgentTurn, unit: Unit, phaseDef: UnitTypePhase, unitType: UnitType): boolean {
     if (turn.status === 'questions') return this.recoverQuestions(task, turn);
     if (phaseDef.planApproval && turn.status === 'completed') return this.recoverCompletedPlanning(task, turn);
     if (phaseDef.testFailedRollbackTo && turn.status === 'test_failed') {
@@ -321,47 +329,47 @@ export class RecoverStuckTasksUseCase {
     return false;
   }
 
-  private recoverQuestions(task: Task, turn: AgentTurn): boolean {
+  private recoverQuestions(task: StuckTask, turn: AgentTurn): boolean {
     const questions = this.readTurnQuestions(turn.id);
     if (questions === null) return false;
-    this.taskRepo.update(task.id, { pendingQuestions: JSON.stringify(questions) } as Partial<Task>);
-    this.taskRepo.updateStatus(task.id, 'waiting_input');
+    this.taskRepo.updateRun(task.run, { pendingQuestions: JSON.stringify(questions) });
+    this.taskRepo.updateStatus(task.run, 'waiting_input');
     this.logger.info(`Recovery: task ${task.id} restored pending questions -> waiting_input`);
     return true;
   }
 
-  private recoverCompletedPlanning(task: Task, turn: AgentTurn): boolean {
+  private recoverCompletedPlanning(task: StuckTask, turn: AgentTurn): boolean {
     const output = this.readTurnOutput(turn.id);
     if (output !== null) {
       const { cleanOutput } = extractPhaseSummary(output);
       if (cleanOutput) {
-        this.taskRepo.update(task.id, { planMarkdown: cleanOutput } as Partial<Task>);
+        this.taskRepo.updateRun(task.run, { planMarkdown: cleanOutput });
       }
     }
     if (!task.requirePlanApproval) return false;
-    this.taskRepo.updateStatus(task.id, 'phase_review');
+    this.taskRepo.updateStatus(task.run, 'phase_review');
     this.logger.info(`Recovery: task ${task.id} planning complete -> phase_review (awaiting approval)`);
     return true;
   }
 
-  private recoverTestFailed(task: Task, unit: Unit, phaseDef: UnitTypePhase, unitType: UnitType): void {
+  private recoverTestFailed(task: StuckTask, unit: Unit, phaseDef: UnitTypePhase, unitType: UnitType): void {
     const maxSelfReview = task.selfReviewMaxAttempts ?? unit.selfReviewMaxAttempts ?? 2;
     const phaseNames = unitType.phases.map((p) => p.name);
     if (task.selfReviewCount + 1 < maxSelfReview && phaseDef.testFailedRollbackTo) {
       const selfReviewCount = task.selfReviewCount + 1;
-      this.taskRepo.update(task.id, { selfReviewCount } as Partial<Task>);
-      this.taskRepo.updateStatus(task.id, 'running');
-      this.taskRepo.updateCurrentPhase(task.id, phaseDef.testFailedRollbackTo);
+      this.taskRepo.updateRun(task.run, { selfReviewCount }); // not stored (it never was)
+      this.taskRepo.updateStatus(task.run, 'running');
+      this.taskRepo.updateCurrentPhase(task.run, phaseDef.testFailedRollbackTo);
       this.logger.info(`Recovery: task ${task.id} test failed -> ${phaseDef.testFailedRollbackTo} (self-review ${selfReviewCount}/${maxSelfReview})`);
     } else {
       const currentIdx = phaseNames.indexOf(phaseDef.name);
       const nextPhase = phaseNames[currentIdx + 1];
       if (nextPhase) {
-        this.taskRepo.updateStatus(task.id, 'running');
-        this.taskRepo.updateCurrentPhase(task.id, nextPhase);
+        this.taskRepo.updateStatus(task.run, 'running');
+        this.taskRepo.updateCurrentPhase(task.run, nextPhase);
         this.logger.info(`Recovery: task ${task.id} test failed at self-review limit -> ${nextPhase}`);
       } else {
-        this.taskRepo.updateStatus(task.id, 'review');
+        this.taskRepo.updateStatus(task.run, 'review');
         this.logger.info(`Recovery: task ${task.id} test failed at self-review limit (last phase) -> review`);
         return;
       }
@@ -391,7 +399,7 @@ export class RecoverStuckTasksUseCase {
     }
   }
 
-  private resolvePhase(task: Task, phaseNames: string[]): string | null {
+  private resolvePhase(task: StuckTask, phaseNames: string[]): string | null {
     if (task.currentPhase && phaseNames.includes(task.currentPhase)) {
       return task.currentPhase;
     }
@@ -410,7 +418,7 @@ export class RecoverStuckTasksUseCase {
     return null;
   }
 
-  private async isPhaseComplete(task: Task, phase: string, unit: Unit, pushVerify: boolean): Promise<boolean> {
+  private async isPhaseComplete(task: StuckTask, phase: string, unit: Unit, pushVerify: boolean): Promise<boolean> {
     const latestTurn = this.turnRepo.findLatestByTaskPhase(task.id, phase);
 
     if (latestTurn && latestTurn.status !== 'running' && latestTurn.status !== 'superseded') {
@@ -425,13 +433,13 @@ export class RecoverStuckTasksUseCase {
     }
 
     if (pushVerify) {
-      return this.executeTaskUseCase.isPushCompleted(task.id);
+      return this.executeTaskUseCase.isPushCompleted(task.run);
     }
 
     return false;
   }
 
-  private findDoneMarkerInSignalFiles(task: Task, phase: string): boolean {
+  private findDoneMarkerInSignalFiles(task: StuckTask, phase: string): boolean {
     const logs = this.logRepo.findByTask(task.id);
     const phasePromptLogs = logs
       .filter((l) => l.type === 'command')

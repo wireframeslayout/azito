@@ -1,3 +1,4 @@
+import { runKeyed, withRunKeys, type TaskKeyedRepo, type WithTaskKeyedRepo } from './testing/runKeyedTaskRepo';
 import { describe, it, expect, vi } from 'vitest';
 import Fastify from 'fastify';
 import tasksRoutes from './routes';
@@ -77,9 +78,9 @@ function makeOpts(
   taskOverrides?: Partial<Task>,
   killWindowImpl?: () => Promise<{ stdout: string; stderr: string; code: number }>,
   paneEnvService: Pick<TaskPaneEnvironmentService, 'revokeForDestroyedWindow'> = makePaneEnvServiceSpy(),
-): TasksRouteOptions & { paneEnvService: Pick<TaskPaneEnvironmentService, 'revokeForDestroyedWindow'> } {
+): WithTaskKeyedRepo<TasksRouteOptions> & { paneEnvService: Pick<TaskPaneEnvironmentService, 'revokeForDestroyedWindow'> } {
   const task = makeTask(taskOverrides);
-  const taskRepo: TasksRouteOptions['taskRepo'] = {
+  const taskRepo: TaskKeyedRepo = {
     findAll: vi.fn(() => [task]),
     findByProject: vi.fn(() => [task]),
     findByUnit: vi.fn(() => []),
@@ -214,7 +215,7 @@ function makeOpts(
     originationService: { create: vi.fn(() => 1) } as unknown as TasksRouteOptions['originationService'],
     taskTokenRepo: { issue: vi.fn(), verify: vi.fn(() => false), revokeAllForTask: vi.fn(() => 0), issueNextGeneration: vi.fn(), getActiveGeneration: vi.fn(() => null) } as unknown as TasksRouteOptions['taskTokenRepo'],
     destroyPrimaryTaskWindow: (taskId, windowName, _serverName, _target, reason, kill, onDestroyed) =>
-      destroyPrimaryTaskWindow(taskId, windowName, taskRepo, paneEnvService as TaskPaneEnvironmentService, reason, kill, onDestroyed),
+      destroyPrimaryTaskWindow(taskId, windowName, runKeyed(taskRepo), paneEnvService as TaskPaneEnvironmentService, reason, kill, onDestroyed),
     paneEnvService,
     scopedAuthEnabled: true,
     taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
@@ -245,7 +246,7 @@ describe('POST /api/tasks/:id/retry', () => {
   it('kills the abandoned tmux window and revokes its token generation before clearing tmuxWindow', async () => {
     const opts = makeOpts({ status: 'failed', tmuxWindow: 'task-1' });
     const app = Fastify();
-    await app.register(tasksRoutes, opts);
+    await app.register(tasksRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/retry' });
@@ -258,7 +259,7 @@ describe('POST /api/tasks/:id/retry', () => {
     );
     expect(opts.executeTaskUseCase.stopByTaskId).toHaveBeenCalledWith(1);
     expect(opts.paneEnvService.revokeForDestroyedWindow).toHaveBeenCalledWith(1, 'retry_abandoned_window');
-    expect(opts.taskRepo.update).toHaveBeenCalledWith(1, { status: 'open', tmuxWindow: null });
+    expect(opts.taskRepo.update).toHaveBeenCalledWith(1, { status: 'open' });
   });
 
   it('retries a task whose primary window is a misao window (ref carries no tmux target)', async () => {
@@ -267,7 +268,7 @@ describe('POST /api/tasks/:id/retry', () => {
     const baseWindow = (opts.windowRepo.findByTask as any)(1)[0];
     (opts.windowRepo.findByTask as any).mockReturnValue([{ ...baseWindow, muxRef: misaoRef }]);
     const app = Fastify();
-    await app.register(tasksRoutes, opts);
+    await app.register(tasksRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/retry' });
@@ -277,7 +278,7 @@ describe('POST /api/tasks/:id/retry', () => {
       expect.objectContaining({ name: 'test-server' }),
       misaoRef,
     );
-    expect(opts.taskRepo.update).toHaveBeenCalledWith(1, { status: 'open', tmuxWindow: null });
+    expect(opts.taskRepo.update).toHaveBeenCalledWith(1, { status: 'open' });
   });
 
   it('fails closed and leaves the task/execution untouched when the kill fails (still-live pane)', async () => {
@@ -286,7 +287,7 @@ describe('POST /api/tasks/:id/retry', () => {
       async () => ({ stdout: '', stderr: 'some other tmux error', code: 1 }),
     );
     const app = Fastify();
-    await app.register(tasksRoutes, opts);
+    await app.register(tasksRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/retry' });
@@ -308,7 +309,7 @@ describe('POST /api/tasks/:id/retry', () => {
     const opts = makeOpts({ status: 'failed', tmuxWindow: 'task-1' });
     (opts.serverRepo.findByName as ReturnType<typeof vi.fn>).mockReturnValue(null);
     const app = Fastify();
-    await app.register(tasksRoutes, opts);
+    await app.register(tasksRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/retry' });
@@ -324,7 +325,7 @@ describe('POST /api/tasks/:id/retry', () => {
   it('skips the kill/revoke step entirely when the task has no tmuxWindow, but still stops the execution', async () => {
     const opts = makeOpts({ status: 'failed', tmuxWindow: null });
     const app = Fastify();
-    await app.register(tasksRoutes, opts);
+    await app.register(tasksRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/retry' });
@@ -338,7 +339,7 @@ describe('POST /api/tasks/:id/retry', () => {
   it('returns 400 for a non-retryable status', async () => {
     const opts = makeOpts({ status: 'open' });
     const app = Fastify();
-    await app.register(tasksRoutes, opts);
+    await app.register(tasksRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/retry' });
@@ -350,7 +351,7 @@ describe('POST /api/tasks/:id/retry', () => {
   it('returns 404 when the task does not exist', async () => {
     const opts = makeOpts();
     const app = Fastify();
-    await app.register(tasksRoutes, opts);
+    await app.register(tasksRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/999/retry' });
@@ -370,7 +371,7 @@ describe('tasks routes while the mux daemon is down', () => {
     const opts = makeOpts({ status: 'in_progress', tmuxWindow: 'w_01J9Z8Y7X6W5V4T3S2R1Q0P9N8' });
     opts.muxDriverRegistry = daemonDown();
     const app = Fastify();
-    await app.register(tasksRoutes, opts);
+    await app.register(tasksRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({ method: 'GET', url: '/api/tasks/1' });
@@ -389,7 +390,7 @@ describe('tasks routes while the mux daemon is down', () => {
       resolveKind: vi.fn(() => bothHaveIt),
     } as unknown as TasksRouteOptions['muxDriverRegistry'];
     const app = Fastify();
-    await app.register(tasksRoutes, opts);
+    await app.register(tasksRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({ method: 'GET', url: '/api/tasks/1' });
@@ -414,7 +415,7 @@ describe('tasks routes while the mux daemon is down', () => {
     const opts = makeOpts({ status: 'running', tmuxWindow: 'w_01J9Z8Y7X6W5V4T3S2R1Q0P9N8' });
     opts.muxDriverRegistry = daemonDown();
     const app = appWithErrorMapping();
-    await app.register(tasksRoutes, opts);
+    await app.register(tasksRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({ method: 'DELETE', url: '/api/tasks/1' });
@@ -427,7 +428,7 @@ describe('tasks routes while the mux daemon is down', () => {
   it('archiving a pending_approval task whose approval was already resolved answers 409 and does not close the window or stop anything', async () => {
     const opts = makeOpts({ status: 'pending_approval', pendingOperation: 'execute', tmuxWindow: 'task-1' } as Partial<Task>);
     const app = Fastify();
-    await app.register(tasksRoutes, opts);
+    await app.register(tasksRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/archive' });
@@ -440,7 +441,7 @@ describe('tasks routes while the mux daemon is down', () => {
   it('tmux: DELETE stops the execution first, then closes the window, then deletes the task (original order)', async () => {
     const opts = makeOpts({ status: 'running', tmuxWindow: 'task-1' });
     const app = Fastify();
-    await app.register(tasksRoutes, opts);
+    await app.register(tasksRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({ method: 'DELETE', url: '/api/tasks/1' });
@@ -454,7 +455,7 @@ describe('tasks routes while the mux daemon is down', () => {
   it('tmux: archive stops the execution first, then closes the window, then archives (original order)', async () => {
     const opts = makeOpts({ status: 'running', tmuxWindow: 'task-1' });
     const app = Fastify();
-    await app.register(tasksRoutes, opts);
+    await app.register(tasksRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/archive' });
@@ -469,7 +470,7 @@ describe('tasks routes while the mux daemon is down', () => {
     const opts = makeOpts({ status: 'pending_approval', pendingOperation: 'execute', tmuxWindow: 'w_01J9Z8Y7X6W5V4T3S2R1Q0P9N8' } as Partial<Task>);
     opts.muxDriverRegistry = daemonDown();
     const app = appWithErrorMapping();
-    await app.register(tasksRoutes, opts);
+    await app.register(tasksRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/archive' });
@@ -486,7 +487,7 @@ describe('tasks routes while the mux daemon is down', () => {
     const opts = makeOpts({ status: 'open', tmuxWindow: 'w_01J9Z8Y7X6W5V4T3S2R1Q0P9N8' });
     opts.muxDriverRegistry = daemonDown();
     const app = appWithErrorMapping();
-    await app.register(tasksRoutes, opts);
+    await app.register(tasksRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({ method: 'DELETE', url: '/api/tasks/1' });
@@ -501,7 +502,7 @@ describe('tasks routes while the mux daemon is down', () => {
     const opts = makeOpts({ status: 'open', tmuxWindow: 'w_01J9Z8Y7X6W5V4T3S2R1Q0P9N8' });
     opts.muxDriverRegistry = daemonDown();
     const app = appWithErrorMapping();
-    await app.register(tasksRoutes, opts);
+    await app.register(tasksRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/archive' });
@@ -515,7 +516,7 @@ describe('tasks routes while the mux daemon is down', () => {
     const opts = makeOpts({ status: 'failed', tmuxWindow: 'w_01J9Z8Y7X6W5V4T3S2R1Q0P9N8' });
     (opts.respawnService.respawn as ReturnType<typeof vi.fn>).mockResolvedValue({ tmuxTarget: 'azito:w_01J9Z8Y7X6W5V4T3S2R1Q0P9N9' });
     const app = Fastify();
-    await app.register(tasksRoutes, opts);
+    await app.register(tasksRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/recover-session' });

@@ -1,3 +1,4 @@
+import { runOf } from '../testing/runKeyedTaskRepo';
 import { describe, it, expect, vi } from 'vitest';
 import { EventEmitter } from 'events';
 import { asPaneHandle } from '@azito/shared';
@@ -70,7 +71,7 @@ describe('WorkerWaiter.waitForWorker cleanup', () => {
   ])('%s', async (_name, filePath, stopCalls) => {
     const { waiter, stream, driver } = setup(filePath);
     const abort = new AbortController();
-    const waiting = waiter.waitForWorker(server, handle, 1, 2, abort.signal, stream as unknown as IPaneStream);
+    const waiting = waiter.waitForWorker(server, handle, runOf(1), 2, abort.signal, stream as unknown as IPaneStream);
     abort.abort();
     await waiting;
     expect(driver.stopOutputStream).toHaveBeenCalledTimes(stopCalls);
@@ -140,7 +141,7 @@ describe('WorkerWaiter with a local file stream that fails', () => {
     );
     waiter.startPaneStream(server, tempServer, handle, 1, 2);
     real.on('data', () => { throw new Error('disk read failed'); });
-    const waiting = waiter.waitForWorker(server, handle, 1, 2, new AbortController().signal, real);
+    const waiting = waiter.waitForWorker(server, handle, runOf(1), 2, new AbortController().signal, real);
     fs.appendFileSync(file, 'x\n');
     await expect(waiting).resolves.toMatchObject({ classification: { status: 'stopped', reason: 'disk read failed' } });
     expect(waiter.streamFailure(real)?.message).toBe('disk read failed');
@@ -151,7 +152,7 @@ describe('WorkerWaiter stream_failed', () => {
   it('ends the wait as a stopped worker when a stream fails during it, and releases the stream', async () => {
     const { waiter, stream, appendLog } = setup('/tmp/azito-pipe-1.log');
     waiter.startPaneStream(server, tempServer, handle, 1, 2);
-    const waiting = waiter.waitForWorker(server, handle, 1, 2, new AbortController().signal, stream as unknown as IPaneStream);
+    const waiting = waiter.waitForWorker(server, handle, runOf(1), 2, new AbortController().signal, stream as unknown as IPaneStream);
     stream.emit('stream_failed', new Error('agent_outdated: x'));
     await expect(waiting).resolves.toMatchObject({ classification: { status: 'stopped' } });
     expect(stream.stop).toHaveBeenCalled();
@@ -162,7 +163,7 @@ describe('WorkerWaiter stream_failed', () => {
     const { waiter, stream } = setup('/tmp/azito-pipe-1.log');
     waiter.startPaneStream(server, tempServer, handle, 1, 2);
     stream.emit('stream_failed', new Error('early'));
-    const waiting = waiter.waitForWorker(server, handle, 1, 2, new AbortController().signal, stream as unknown as IPaneStream);
+    const waiting = waiter.waitForWorker(server, handle, runOf(1), 2, new AbortController().signal, stream as unknown as IPaneStream);
     await expect(waiting).resolves.toMatchObject({ classification: { status: 'stopped' } });
     expect(stream.stop).toHaveBeenCalled();
   });

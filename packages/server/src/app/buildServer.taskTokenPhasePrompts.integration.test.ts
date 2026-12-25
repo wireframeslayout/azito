@@ -255,7 +255,7 @@ describe("task token survives a 'review' transition (Issue #28 review finding 1 
 
     // Task completes a run and lands on 'review' — the same call
     // PhaseLoopRunner.finalize() makes.
-    taskRepo.updateStatus(taskId, 'review');
+    taskRepo.updateStatus(taskRepo.currentRun(taskId), 'review');
 
     // The task pane is resumed via follow-up onto the SAME window (never
     // rotated), so this is still the only token that pane has. It must

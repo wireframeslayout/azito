@@ -1,3 +1,4 @@
+import { runKeyed, runOf, type TaskKeyedRepo } from '../testing/runKeyedTaskRepo';
 import { describe, it, expect, vi } from 'vitest';
 import { PullRequestCreator } from './PullRequestCreator';
 import type { ProjectRepositoryWithToken } from '../../projects/Project';
@@ -22,7 +23,7 @@ function makeCreator(overrides: { findPullRequestByBranch?: ReturnType<typeof vi
     createPullRequest: overrides.createPullRequest ?? vi.fn(async () => ({ htmlUrl: 'https://github.com/acme/widgets/pull/1' })),
   };
   const appendLog = vi.fn();
-  const creator = new PullRequestCreator(taskRepo as any, gitProvider as any, appendLog as any);
+  const creator = new PullRequestCreator(runKeyed(taskRepo as unknown as TaskKeyedRepo), gitProvider as any, appendLog as any);
   return { creator, taskRepo, gitProvider, appendLog };
 }
 
@@ -30,7 +31,7 @@ describe('PullRequestCreator (git provider abstraction Phase 4-A)', () => {
   it('creates a PR and stores prUrl when the branch is pushed and no PR exists yet', async () => {
     const { creator, taskRepo, gitProvider, appendLog } = makeCreator();
 
-    await creator.ensureCreated(1, 2, makeRepo(), 'task/1-slug', {
+    await creator.ensureCreated(runOf(1), 2, makeRepo(), 'task/1-slug', {
       title: 'Add feature',
       description: 'A'.repeat(600),
       targetBranch: null,
@@ -54,7 +55,7 @@ describe('PullRequestCreator (git provider abstraction Phase 4-A)', () => {
     const createPullRequest = vi.fn();
     const { creator, taskRepo } = makeCreator({ findPullRequestByBranch, createPullRequest } as any);
 
-    await creator.ensureCreated(1, 2, makeRepo(), 'task/1-slug', { title: 'x', description: null, targetBranch: null });
+    await creator.ensureCreated(runOf(1), 2, makeRepo(), 'task/1-slug', { title: 'x', description: null, targetBranch: null });
 
     expect(createPullRequest).not.toHaveBeenCalled();
     expect(taskRepo.update).not.toHaveBeenCalled();
@@ -63,7 +64,7 @@ describe('PullRequestCreator (git provider abstraction Phase 4-A)', () => {
   it('skips silently when the project has no repository configured', async () => {
     const { creator, gitProvider } = makeCreator();
 
-    await creator.ensureCreated(1, 2, null, 'task/1-slug', { title: 'x', description: null, targetBranch: null });
+    await creator.ensureCreated(runOf(1), 2, null, 'task/1-slug', { title: 'x', description: null, targetBranch: null });
 
     expect(gitProvider.findPullRequestByBranch).not.toHaveBeenCalled();
     expect(gitProvider.createPullRequest).not.toHaveBeenCalled();
@@ -74,7 +75,7 @@ describe('PullRequestCreator (git provider abstraction Phase 4-A)', () => {
     const { creator, taskRepo, appendLog } = makeCreator({ createPullRequest } as any);
 
     await expect(
-      creator.ensureCreated(1, 2, makeRepo(), 'task/1-slug', { title: 'x', description: null, targetBranch: null }),
+      creator.ensureCreated(runOf(1), 2, makeRepo(), 'task/1-slug', { title: 'x', description: null, targetBranch: null }),
     ).resolves.toBeUndefined();
 
     expect(taskRepo.update).not.toHaveBeenCalled();
@@ -84,7 +85,7 @@ describe('PullRequestCreator (git provider abstraction Phase 4-A)', () => {
   it('passes task.targetBranch through as the PR base when set', async () => {
     const { creator, gitProvider } = makeCreator();
 
-    await creator.ensureCreated(1, 2, makeRepo(), 'task/1-slug', { title: 'x', description: null, targetBranch: 'release/2.0' });
+    await creator.ensureCreated(runOf(1), 2, makeRepo(), 'task/1-slug', { title: 'x', description: null, targetBranch: 'release/2.0' });
 
     expect(gitProvider.createPullRequest).toHaveBeenCalledWith(makeRepo(), expect.objectContaining({ base: 'release/2.0' }));
   });

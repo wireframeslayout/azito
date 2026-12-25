@@ -1,4 +1,5 @@
 import { muxKindOfPaneHandle, type MuxDriverKind, type PaneHandle } from '@azito/shared';
+import type { RunRef } from '../../runs/Run';
 import { taskResourceName } from '../../../shared/resourceNames';
 import type { IMuxClient } from '../../tmux/IMuxClient';
 import type { MuxDriverRegistry } from '../../tmux/MuxDriverRegistry';
@@ -66,7 +67,7 @@ export class WorkerWaiter {
     private contentExtractor: IContentExtractor,
     private paneStreamFactory: IPaneStreamFactory,
     private appendLog: AppendLogFn,
-    private touchTask: (taskId: number) => void,
+    private touchTask: (run: RunRef) => void,
     private workerInput: WorkerInputService,
   ) {}
 
@@ -194,7 +195,7 @@ export class WorkerWaiter {
   async waitForWorker(
     server: ServerConfig,
     handle: PaneHandle,
-    taskId: number,
+    run: RunRef,
     unitId: number,
     signal: AbortSignal,
     paneStream: IPaneStream,
@@ -205,6 +206,7 @@ export class WorkerWaiter {
     options?: { stillWorkingLimit?: number; activitySource?: { isWorking(): boolean } },
   ): Promise<WaitResult> {
     const MAX_IDLE = 300_000;
+    const { taskId } = run;
     const IDLE_TIMEOUT = 120_000;
     const HEARTBEAT_INTERVAL = 10_000;
     const MARKER_ENABLE_DELAY = 3_000;
@@ -377,7 +379,7 @@ export class WorkerWaiter {
 
       heartbeatTimer = setInterval(async () => {
         if (resolved) return;
-        try { this.touchTask(taskId); } catch {}
+        try { this.touchTask(run); } catch {}
 
         let activity: number | null = null;
         const heartbeatDriver = this.resolveDriver(server);

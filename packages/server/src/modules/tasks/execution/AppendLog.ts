@@ -1,6 +1,7 @@
 import type { EventEmitter } from 'events';
 import type { IExecutionLogRepository, LogType } from '../ExecutionLog';
 import type { ITaskRepository } from '../Task';
+import type { RunRef } from '../../runs/Run';
 
 /**
  * Writes an execution-log entry AND emits it on the shared task-events
@@ -70,17 +71,18 @@ export interface FailureLogger {
  * the fact" case, not a general-purpose failure path.
  */
 export function failAsyncTaskOperation(
-  deps: { taskRepo: Pick<ITaskRepository, 'update'>; logRepo: IExecutionLogRepository; events: EventEmitter; log: FailureLogger },
-  taskId: number,
+  deps: { taskRepo: Pick<ITaskRepository, 'updateStatus'>; logRepo: IExecutionLogRepository; events: EventEmitter; log: FailureLogger },
+  run: RunRef,
   unitId: number | null,
   operation: string,
   err: unknown,
   logMessage: string,
 ): void {
   const { taskRepo, logRepo, events, log } = deps;
+  const { taskId } = run;
   const message = err instanceof Error ? err.message : String(err);
   log.error({ err, taskId, operation }, logMessage);
-  taskRepo.update(taskId, { status: 'failed' });
+  taskRepo.updateStatus(run, 'failed');
   if (unitId !== null) {
     appendLogAndEmit(logRepo, events, taskId, unitId, 'command', { type: 'approved_operation_failed', operation, message });
     appendLogAndEmit(logRepo, events, taskId, unitId, 'status_change', { status: 'failed', operation, message });

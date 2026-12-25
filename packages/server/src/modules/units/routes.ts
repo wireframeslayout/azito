@@ -400,8 +400,9 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
       // logRepo.append()), and therefore reaches other connected clients as
       // a `task:status` WS event / push notification instead of leaving
       // them stuck showing `phase_review` forever.
+      const run = taskRepo.currentRun(taskId);
       const failResumedOperation = (op: string, err: unknown): void => {
-        failAsyncTaskOperation({ taskRepo, logRepo, events: executeTaskUseCase.events, log: request.log }, taskId, id, op, err, `approve-plan ${op} failed`);
+        failAsyncTaskOperation({ taskRepo, logRepo, events: executeTaskUseCase.events, log: request.log }, run, id, op, err, `approve-plan ${op} failed`);
       };
 
       if (!approved) {
@@ -415,13 +416,13 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
             throw err;
           }
           logRepo.append(taskId, id, 'status_change', { status: 'plan_changes_requested', feedback });
-          taskRepo.updateStatus(taskId, 'running');
-          taskRepo.updateCurrentPhase(taskId, 'planning');
+          taskRepo.updateStatus(run, 'running');
+          taskRepo.updateCurrentPhase(run, 'planning');
           executeTaskUseCase.followUp(id, taskId, feedback).catch((err: unknown) => failResumedOperation('follow-up', err));
         } else {
           // No feedback = full rejection — no worker is resumed, so no gate check needed.
           logRepo.append(taskId, id, 'status_change', { status: 'plan_rejected' });
-          taskRepo.updateStatus(taskId, 'failed' as TaskStatus);
+          taskRepo.updateStatus(run, 'failed' as TaskStatus);
         }
         return { ok: true };
       }
@@ -441,10 +442,10 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
       logRepo.append(taskId, id, 'status_change', { status: 'plan_approved', feedback: feedback || undefined });
       if (feedback) {
         const plan = task.planMarkdown || '';
-        taskRepo.update(taskId, { planMarkdown: plan + '\n\n### 追加指示\n' + feedback } as Partial<import('../tasks/Task').Task>);
+        taskRepo.updateRun(run, { planMarkdown: plan + '\n\n### 追加指示\n' + feedback });
       }
-      taskRepo.updateStatus(taskId, 'running');
-      taskRepo.updateCurrentPhase(taskId, 'implementing');
+      taskRepo.updateStatus(run, 'running');
+      taskRepo.updateCurrentPhase(run, 'implementing');
       executeTaskUseCase.resumeStateMachine(id, taskId).catch((err: unknown) => failResumedOperation('resume', err));
       return { ok: true };
     },

@@ -350,7 +350,7 @@ export function denyPendingApproval(
   const { taskRepo, logRepo, executeTaskUseCase, auditLog } = deps;
   const operation = task.pendingOperation as NonNullable<Task['pendingOperation']>;
   const denyStatus = targetStatus ?? ((operation === 'restore' ? 'archived' : 'failed') as TaskStatus);
-  const consumed = taskRepo.consumePendingApproval(task.id, { status: denyStatus });
+  const consumed = taskRepo.consumePendingApproval(taskRepo.currentRun(task.id), { status: denyStatus });
   if (!consumed) {
     return { consumed: false, status: denyStatus };
   }
@@ -492,7 +492,8 @@ export async function decideExecutionApproval(
   // for this fix, see that function's doc comment for the per-operation
   // reasoning).
   const nextStatus = resolveApprovedStatus(operation, priorStatus);
-  const consumed = taskRepo.consumePendingApproval(taskId, { executionApprovedFingerprintHash: currentHash, status: nextStatus });
+  const run = taskRepo.currentRun(taskId);
+  const consumed = taskRepo.consumePendingApproval(run, { executionApprovedFingerprintHash: currentHash, status: nextStatus });
   if (!consumed) {
     return { status: 409, body: { error: `Task ${taskId}'s pending approval was already resolved by a concurrent request` } };
   }
@@ -544,7 +545,7 @@ export async function decideExecutionApproval(
   // catch and POST /api/units/:id/approve-plan's failResumedOperation also
   // need, now written once instead of three times (Issue #328 review round).
   const failApprovedOperation = (op: string, err: unknown): void => {
-    failAsyncTaskOperation({ taskRepo, logRepo, events: executeTaskUseCase.events, log }, taskId, unitId, op, err, `approved ${op} failed`);
+    failAsyncTaskOperation({ taskRepo, logRepo, events: executeTaskUseCase.events, log }, run, unitId, op, err, `approved ${op} failed`);
   };
 
   if (operation === 'resume_await_answer' || operation === 'resume_await_plan_review') {
@@ -791,7 +792,7 @@ export async function decideExecutionPreApproval(
     };
   }
 
-  const written = taskRepo.preApproveExecution(taskId, currentHash);
+  const written = taskRepo.preApproveExecution(taskRepo.currentRun(taskId), currentHash);
   if (!written) {
     // Lost a race against something else that changed the task's state
     // between the read above and this write (e.g. a concurrent execute()
