@@ -1,0 +1,53 @@
+import type { SqliteDatabase } from '../../shared/db/Database';
+import type { ActiveWorkSource } from '../system/generation/activeWork';
+import type { RunnerDirectory } from './host/RunnerDirectory';
+
+// What `azito rollback` must know and do about conversations: an earlier version knows nothing of them, so none may be
+// working when it is switched to, and no runner may be left.
+
+/** How long an idle runner gets to end. */
+const STOP_WAIT_MS = 20_000;
+const POLL_MS = 100;
+
+async function describeRunner(runners: RunnerDirectory, id: number): Promise<string | null> {
+  const running = await runners.whatRuns(id);
+  if (!running) return null;
+  const state = await runners.probe(id);
+  if (!state) return `conversation ${id}: ${running.reason}`;
+  if (!state.busy) return null;
+  const tasks = state.work.background.map((task) => task.description).join(', ');
+  return tasks ? `conversation ${id} has background work running: ${tasks}` : `conversation ${id} is working`;
+}
+
+/** Messages that have not ended and runners that are in a turn or have background tasks. (An idle runner is not work.) */
+export function conversationWork(db: SqliteDatabase, runners: RunnerDirectory): ActiveWorkSource {
+  return {
+    name: 'conversations',
+    async find() {
+      const lines = new Map<number, string>();
+      const unfinished = db.prepare("SELECT DISTINCT session_id AS id FROM session_turns WHERE state IN ('accepted', 'running')").all() as { id: number }[];
+      for (const { id } of unfinished) lines.set(id, `conversation ${id} has a message that has not ended`);
+      for (const id of runners.storedSessionIds()) {
+        const line = await describeRunner(runners, id);
+        if (line) lines.set(id, line);
+      }
+      return [...lines.values()];
+    },
+  };
+}
+
+/**
+ * Ends the runners that are left. Each is asked to end only if it is idle (the look before may be out of date), and one
+ * that does not end makes this throw: the version is not switched then.
+ */
+export async function stopRunners(runners: RunnerDirectory): Promise<void> {
+  for (const id of runners.storedSessionIds()) {
+    if (!(await runners.isRunning(id))) continue;
+    await runners.stop(id, true);
+    const deadline = Date.now() + STOP_WAIT_MS;
+    while (await runners.isRunning(id)) {
+      if (Date.now() > deadline) throw new Error(`The process of conversation ${id} did not end`);
+      await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    }
+  }
+}

@@ -1,0 +1,345 @@
+import { NO_WORK, type OutputRecord, type RunnerWork } from '../../shared/sessionRunner/protocol';
+import type { RunnerDirRef } from '../../shared/sessionRunner/sessionFiles';
+import { requestIdOf } from '../../shared/sessionRunner/records';
+import { ResourceExhaustedError, type ResourceGuard, type ResourceUnavailable } from '../servers/resources/ResourceGuard';
+import type { ServerConfig } from '../servers/Server';
+import type { BlockedReason } from '../system/generation/ConfirmationGate';
+import { ExecutionBlockedError } from '../system/generation/ExecutionBlockedError';
+import type { IRunnerHost } from './host/IRunnerHost';
+import { RunnerUnreachableError, type RunnerLink, type RunnerLinkHandlers, type Welcome } from './host/RunnerLink';
+import { applyRunnerRecord } from './applyRunnerRecord';
+import { buildClaudeArgs, launchSignature } from './claudeArgs';
+import { RunnerSlots } from './RunnerSlots';
+import type { RequestAnswerer } from './refuseRequest';
+import { SessionError, type Session } from './Session';
+import type { SqliteSessionRepository } from './SqliteSessionRepository';
+import type { SqliteTurnRepository } from './SqliteTurnRepository';
+import type { StartLocationPolicy } from './StartLocationPolicy';
+
+export const MAX_RUNNERS = 8;
+const CONNECT_TIMEOUT_MS = 30_000;
+const CONNECT_POLL_MS = 100;
+const RETIRE_TIMEOUT_MS = 15_000;
+/** How long a runner that is ending gets before a conversation that does not answer is given up on. */
+const ENDING_WAIT_MS = 3000;
+
+export interface RunnerEvents {
+  /** Turns of a conversation changed. */
+  changed(sessionId: number): void;
+  /** Text the agent is writing now; not stored. */
+  partial(sessionId: number, data: Record<string, unknown>): void;
+  /** The connection to a conversation's runner ended. */
+  lost(sessionId: number): void;
+  /** Runs `work` if nothing else is at this conversation's runner; false otherwise. */
+  ifFree(sessionId: number, work: () => Promise<boolean>): Promise<boolean>;
+}
+
+export interface SessionRunnersDeps {
+  host: IRunnerHost;
+  sessions: SqliteSessionRepository;
+  turns: SqliteTurnRepository;
+  locations: StartLocationPolicy;
+  resourceGuard: ResourceGuard;
+  /** Whether the harness already has a file for this conversation on the server. Rejects when that cannot be told. */
+  conversationExists(server: ServerConfig, session: Session): Promise<boolean>;
+  answerRequest: RequestAnswerer;
+  blocked(): BlockedReason | null;
+  maxRunners: number;
+  warn(message: string): void;
+}
+
+export interface LiveRunner {
+  link: RunnerLink;
+  launchSignature: string;
+  closed: Promise<void>;
+  instance: number;
+  work: RunnerWork;
+  lastUsedAt: number;
+  /** What `claude` left on stderr when it ended; null while it has not. */
+  claudeExit: string | null;
+}
+
+/** A conversation the hub stopped following is not sent to or resumed. */
+export function assertNoProblem(session: Session): void {
+  if (session.problem === null) return;
+  throw new SessionError(409, session.problem, 'This conversation was given an ID that another one already has: it was stopped. Start a new conversation');
+}
+
+const NO_EVENTS: RunnerEvents = { changed: () => {}, partial: () => {}, lost: () => {}, ifFree: async () => false };
+
+const ref = (session: Session): RunnerDirRef => ({ sessionId: session.id, sessionGeneration: session.generation });
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * The hub's connections to the session runners. A runner is started in one place only (`start`), so that every condition
+ * on starting an agent is checked there. The caller serializes the calls for one conversation.
+ */
+export class SessionRunners {
+  private readonly live = new Map<number, LiveRunner>();
+  private events: RunnerEvents = NO_EVENTS;
+
+  readonly slots: RunnerSlots;
+
+  constructor(private readonly deps: SessionRunnersDeps) {
+    this.slots = new RunnerSlots(deps.maxRunners, {
+      isRunning: (id) => deps.host.isRunning(id),
+      isConnected: (id) => this.live.has(id),
+      existing: () => this.existing(),
+      endIdle: (id) => this.endIdle(id),
+    });
+  }
+
+  /** Throws while an upgrade is not confirmed (or a rollback is under way): nothing is started or sent then. */
+  assertNotBlocked(): void {
+    const reason = this.deps.blocked();
+    if (reason) throw new ExecutionBlockedError(reason);
+  }
+
+  get isBlocked(): boolean {
+    return this.deps.blocked() !== null;
+  }
+
+  work(sessionId: number): RunnerWork {
+    return this.live.get(sessionId)?.work ?? NO_WORK;
+  }
+
+  /** Waits for a process that is ending; false when it is still there after `ms`. */
+  async waitUntilGone(sessionId: number, ms: number = ENDING_WAIT_MS): Promise<boolean> {
+    const deadline = Date.now() + ms;
+    while (await this.deps.host.isRunning(sessionId)) {
+      if (Date.now() > deadline) return false;
+      await sleep(CONNECT_POLL_MS);
+    }
+    return true;
+  }
+
+  /** The conversations with a process from before this hub started: they count toward the limit whether or not they answer. */
+  private async existing(): Promise<number[]> {
+    const found: number[] = [];
+    for (const id of this.deps.host.storedSessionIds()) if (await this.deps.host.isRunning(id)) found.push(id);
+    return found;
+  }
+
+  /**
+   * Ends the idle runner used longest ago. Only one that nothing is working on or waiting for, and whose conversation no one
+   * is busy with right now; the runner itself refuses if it began something in the meantime.
+   */
+  private async endIdle(wanted: number): Promise<boolean> {
+    const oldestFirst = [...this.live].sort(([, a], [, b]) => a.lastUsedAt - b.lastUsedAt).map(([id]) => id);
+    for (const id of oldestFirst) {
+      if (id === wanted || !this.isIdle(id)) continue;
+      const ended = await this.events.ifFree(id, async () => this.isIdle(id) && this.endRunner(id, true));
+      if (ended) return true;
+    }
+    return false;
+  }
+
+  private isIdle(sessionId: number): boolean {
+    const runner = this.live.get(sessionId);
+    if (!runner || runner.work.selfTurn !== null || runner.work.background.length > 0) return false;
+    return this.deps.turns.unfinished(sessionId).length === 0 && this.deps.turns.undelivered(sessionId).length === 0;
+  }
+
+  listen(events: RunnerEvents): void {
+    this.events = events;
+  }
+
+  get(sessionId: number): LiveRunner | null {
+    return this.live.get(sessionId) ?? null;
+  }
+
+  /** The connection to the runner that is already there, or null when none answers. */
+  async attach(session: Session): Promise<LiveRunner | null> {
+    const existing = this.live.get(session.id);
+    if (existing) return existing;
+    if (session.runnerInstance === 0) return null;
+    try {
+      return await this.connect(session, session.runnerInstance);
+    } catch (err) {
+      if (err instanceof RunnerUnreachableError) return null;
+      throw err;
+    }
+  }
+
+  /**
+   * The runner to send to: the connected one, or a new start. A runner started with other settings is ended first. While
+   * a runner or a claude of this conversation is still a process, no second one is started.
+   */
+  async ensure(session: Session): Promise<LiveRunner> {
+    assertNoProblem(this.deps.sessions.find(session.id)!);
+    const current = await this.attach(session);
+    if (current && current.launchSignature === launchSignature(session)) return current;
+    if (current) await this.retire(session.id);
+    else await this.assertNoOtherProcess(session.id);
+    return this.start(session);
+  }
+
+  async assertNoOtherProcess(sessionId: number): Promise<void> {
+    if (await this.waitUntilGone(sessionId)) return;
+    const running = await this.deps.host.whatRuns(sessionId);
+    const code = running?.confirmable ? 'unconfirmed_processes' : 'runner_unreachable';
+    const details = running?.confirmable ? { launches: running.launches } : {};
+    throw new SessionError(409, code, `This conversation was not started a second time: ${running?.reason ?? 'its process did not answer'}`, details);
+  }
+
+  /** What is checked before a runner is started. Asked before a message is accepted, so that a refusal is an answer. */
+  async assertMayStart(session: Session): Promise<{ server: ServerConfig; skipped: ResourceUnavailable | null }> {
+    this.assertNotBlocked();
+    const location = await this.deps.locations.resolve(session.projectId, session.serverName, session.cwd);
+    if (!this.deps.sessions.isTrusted(session.projectId, location.server.name, location.root)) {
+      throw new SessionError(409, 'trust_required', 'The project folder has not been trusted yet', { path: location.root });
+    }
+    if (location.cwd !== session.cwd) throw new SessionError(409, 'folder_moved', 'The folder of this conversation now resolves to another place');
+    const status = await this.deps.resourceGuard.check(location.server);
+    if (!status.ok) throw new ResourceExhaustedError(location.server.name, status);
+    await this.slots.reserve(session.id);
+    return { server: location.server, skipped: status.skipped };
+  }
+
+  /** Ends a runner and waits until it and its claude are gone (not only until the connection is). */
+  async retire(sessionId: number): Promise<void> {
+    if (this.live.has(sessionId) && !(await this.endRunner(sessionId, false))) {
+      throw new SessionError(409, 'runner_still_running', 'The process of this conversation did not end');
+    }
+  }
+
+  private async endRunner(sessionId: number, ifIdle: boolean): Promise<boolean> {
+    const runner = this.live.get(sessionId);
+    if (!runner) return false;
+    runner.link.shutdown(ifIdle);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([runner.closed, new Promise<void>((resolve) => { timer = setTimeout(resolve, RETIRE_TIMEOUT_MS); })]);
+    clearTimeout(timer);
+    // A runner that stayed connected did not take it (or is stuck): it still holds the conversation.
+    return this.live.get(sessionId) !== runner && this.waitUntilGone(sessionId, RETIRE_TIMEOUT_MS);
+  }
+
+  /** Drops the connections without ending the runners (the hub is going away). */
+  close(): void {
+    this.events = NO_EVENTS;
+    for (const { link } of this.live.values()) link.close();
+    this.live.clear();
+  }
+
+  /** Reads what runners left in the file while nobody was connected. */
+  drainFile(session: Session): boolean {
+    let changed = false;
+    for (const record of this.deps.host.readOutput(ref(session), this.deps.turns.cursor(session.id, session.generation))) {
+      if (this.deps.sessions.find(session.id)!.problem !== null) break;
+      changed = this.apply(session, record).changed || changed;
+    }
+    return changed;
+  }
+
+  private async start(session: Session): Promise<LiveRunner> {
+    const { server } = await this.assertMayStart(session);
+    this.drainFile(session);
+    // What was just read may have moved the conversation to another ID.
+    const current = this.deps.sessions.find(session.id)!;
+    const resume = await this.deps.conversationExists(server, current);
+    const instance = this.deps.sessions.nextRunnerInstance(session.id);
+    // Asked again after everything that took time: the gate may have closed meanwhile.
+    this.assertNotBlocked();
+    try {
+      await this.deps.host.launch({
+        ref: ref(current),
+        instance,
+        cwd: current.cwd,
+        args: buildClaudeArgs(current, resume),
+        configDir: current.configDir,
+        launchSignature: launchSignature(current),
+      });
+    } catch (err) {
+      if (err instanceof SessionError) throw err; // it says why in words for the user
+      this.deps.warn(`[sessions] conversation ${session.id}: the runner could not be started: ${err instanceof Error ? err.message : String(err)}`);
+      throw new SessionError(502, 'start_failed', 'Claude Code could not be started on this machine (see the hub log)');
+    }
+    return this.connectStarted(current, instance);
+  }
+
+  private async connectStarted(session: Session, instance: number): Promise<LiveRunner> {
+    const deadline = Date.now() + CONNECT_TIMEOUT_MS;
+    for (;;) {
+      try {
+        return await this.connect(session, instance);
+      } catch (err) {
+        if (!(err instanceof RunnerUnreachableError)) throw err;
+        // It wrote who it is and is gone: `claude` could not be started, or ended at once.
+        const ended = this.deps.host.hasStarted(ref(session), instance) && !(await this.deps.host.isRunning(session.id));
+        if (ended || Date.now() > deadline) return this.failedStart(session);
+        await sleep(CONNECT_POLL_MS);
+      }
+    }
+  }
+
+  private failedStart(session: Session): never {
+    const records = this.deps.host.readOutput(ref(session), this.deps.turns.cursor(session.id, session.generation));
+    const exit = records.find((r) => r.source === 'runner' && r.data.type === 'claude_exit');
+    this.drainFile(session);
+    const detail = String(exit?.data.stderrTail ?? '') || this.deps.host.errorText(ref(session));
+    throw new SessionError(502, 'start_failed', `Claude Code did not start: ${detail || 'the runner did not answer'}`);
+  }
+
+  private async connect(session: Session, instance: number): Promise<LiveRunner> {
+    let onClosed = (): void => {};
+    const closed = new Promise<void>((resolve) => { onClosed = resolve; });
+    let runner: LiveRunner | null = null;
+    const early: OutputRecord[] = [];
+    let earlyWork: RunnerWork | null = null;
+    const handlers: RunnerLinkHandlers = {
+      onRecord: (record) => (runner ? this.receive(session, runner, record) : early.push(record)),
+      onPartial: (data) => this.events.partial(session.id, data),
+      onWork: (work) => {
+        if (!runner) {
+          earlyWork = work;
+          return;
+        }
+        runner.work = work;
+        runner.lastUsedAt = Date.now();
+        this.events.changed(session.id);
+      },
+      onClose: () => {
+        onClosed();
+        if (this.live.get(session.id) !== runner) return;
+        this.live.delete(session.id);
+        this.events.lost(session.id);
+      },
+    };
+    const afterSeq = this.deps.turns.cursor(session.id, session.generation);
+    const { link, welcome } = await this.deps.host.connect(ref(session), instance, afterSeq, handlers);
+    const lastUsedAt = Date.parse(`${session.updatedAt.replace(' ', 'T')}Z`);
+    runner = { link, closed, instance, lastUsedAt, work: earlyWork ?? welcome.work, launchSignature: welcome.launchSignature, claudeExit: null };
+    this.live.set(session.id, runner);
+    this.slots.occupy(session.id);
+    for (const record of early) this.receive(session, runner, record);
+    this.answerOpenRequests(link, welcome);
+    return runner;
+  }
+
+  private receive(session: Session, runner: LiveRunner, record: OutputRecord): void {
+    const { link } = runner;
+    runner.lastUsedAt = Date.now();
+    if (record.source === 'runner' && record.data.type === 'claude_exit') runner.claudeExit = String(record.data.stderrTail ?? '');
+    // The conversation may have been removed with its project while its runner lived on.
+    if (!this.deps.sessions.find(session.id)) return link.shutdown();
+    if (this.deps.sessions.find(session.id)!.problem !== null) return;
+    const { changed } = this.apply(session, record);
+    if (this.deps.sessions.find(session.id)!.problem !== null) {
+      link.shutdown(false);
+    } else {
+      if (record.source === 'claude' && requestIdOf(record.data)) link.respond(requestIdOf(record.data)!, this.deps.answerRequest(record.data));
+      link.ack(record.seq);
+    }
+    if (changed) this.events.changed(session.id);
+  }
+
+  /** Requests that were recorded while the answer did not reach the runner (the hub ended in between). */
+  private answerOpenRequests(link: RunnerLink, welcome: Welcome): void {
+    for (const request of welcome.openRequests) link.respond(String(request.request_id), this.deps.answerRequest(request));
+  }
+
+  private apply(session: Session, record: OutputRecord): { changed: boolean } {
+    return applyRunnerRecord(this.deps, session, record);
+  }
+}
+

@@ -2,6 +2,12 @@
 # Claude Code SubagentStart / SubagentStop: request a refresh for the current parent.
 set -euo pipefail
 
+# A headless conversation of AZITO (its runner sets this) is reported by the runner itself: nothing is sent from here.
+if [[ -n "${AZITO_HEADLESS_SESSION:-}" ]]; then
+  cat >/dev/null 2>&1 || true
+  exit 0
+fi
+
 # ── Destination profile resolution ──
 # Same single-profile rule as azito-activity.sh (see "Destination profile resolution"
 # there): URL / token / server name are never merged per-variable.

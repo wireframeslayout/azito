@@ -14,8 +14,14 @@ const PERIODIC_RECOVERY_MS = 5 * 60_000;
 export function startLiveWork(app: FastifyInstance, wiring: Wiring): void {
   cleanLinkedSessions(app, wiring);
   recoverTasks(app, wiring);
+  recoverConversations(app, wiring);
   updateAgents(app, wiring);
   updateHarnesses(app, wiring);
+}
+
+/** The headless conversations whose runners outlived the hub. */
+function recoverConversations(app: FastifyInstance, wiring: Wiring): void {
+  void wiring.sessions.recover().catch((err) => { app.log.warn(`Recovery of conversations failed: ${err}`); });
 }
 
 /** Linked sessions leaked by an earlier run. */

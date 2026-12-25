@@ -37,6 +37,8 @@ export interface SessionStrategyDeps {
   transportFactory: TransportFactory;
   /** Overrides of the agent CLIs' directories on the hub's own machine (resolved at the composition root). */
   localHomes: LocalAgentHomes;
+  /** Conversations something else owns (the headless chats): a scan never takes one of their files for a window's. */
+  isReservedConversation(sessionId: string): boolean;
 }
 
 // ─── Token usage (エージェントごとに形が異なるため緩く型付けする) ───

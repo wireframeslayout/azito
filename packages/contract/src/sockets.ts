@@ -112,6 +112,12 @@ export const hubWebSockets = {
     path: '/ws',
     query: z.object({ mode: z.literal('devtools'), target: z.string(), server: z.string().optional(), token: z.string() }),
   },
+  session: {
+    summary: "`/ws?mode=session&sessionId=`: the text of a headless conversation's agent while it is being written (not stored), one stream event per message.",
+    path: '/ws',
+    query: z.object({ mode: z.literal('session'), sessionId: z.string(), token: z.string() }),
+    serverMessage: z.union([z.object({ type: z.literal('partial'), sessionId: z.number(), event: z.record(z.string(), z.unknown()) }), refusalSchema]),
+  },
   'agent-file-tail': {
     summary: 'On an agent (not the hub): the text of a registered pane-stream file as it grows. `{"error":...}` before closing.',
     path: '/ws',

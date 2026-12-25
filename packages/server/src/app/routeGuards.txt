@@ -3,6 +3,8 @@ GET /api/auth/me classes=client operation=auth.me
 GET /api/clients preHandler=1
 GET /api/pairing-codes/:id preHandler=1
 GET /api/phase-prompts/:phase classes=task operation=phase-prompts.render condition
+GET /api/sessions preHandler=1
+GET /api/sessions/:id preHandler=1
 GET /api/sidekicks classes=task operation=sidekicks.list
 GET /api/sidekicks/:name classes=task operation=sidekicks.render condition
 GET /api/tasks/:id classes=task operation=tasks.detail condition
@@ -16,6 +18,7 @@ GET /api/wiki/search preHandler=1
 GET /api/wiki/settings preHandler=1
 GET /api/wiki/status preHandler=1
 PATCH /api/clients/:id preHandler=1
+PATCH /api/sessions/:id preHandler=1
 POST /api/browser/close-group classes=task operation=browser.close_group
 POST /api/browser/open classes=task operation=browser.open
 POST /api/clients preHandler=1
@@ -28,6 +31,14 @@ POST /api/servers/:name/agent/uninstall preHandler=1
 POST /api/servers/:name/files/upload/check bodyLimit=8388608
 POST /api/servers/:name/install-misao preHandler=1
 POST /api/servers/:name/update-misao preHandler=1
+POST /api/sessions preHandler=1
+POST /api/sessions/:id/archive preHandler=1
+POST /api/sessions/:id/background/stop preHandler=1
+POST /api/sessions/:id/confirm-stopped preHandler=1
+POST /api/sessions/:id/interrupt preHandler=1
+POST /api/sessions/:id/turns preHandler=1
+POST /api/sessions/:id/turns/:turnId/resolve preHandler=1
+POST /api/sessions/trust preHandler=1
 POST /api/system/db/confirm preHandler=1
 POST /api/system/misao/install preHandler=1
 POST /api/system/misao/start preHandler=1
