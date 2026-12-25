@@ -112,6 +112,8 @@ A limit on Windows: descendants of claude are recorded every 5 seconds. A proces
 
 ## Between the chat and the CLI
 
+On screen: "Open in CLI" in the chat header. While the CLI has the conversation, "In use in the CLI. The chat is read-only." with "Show CLI" and "Back to chat" is shown above the input, and the list marks it. Going back asks before ending what runs in the CLI, and asks which conversation to continue when the CLI has moved to another one.
+
 Only one of the chat and a CLI window may write to a conversation (`owner`); each switch starts a new generation.
 
 - **Open in the CLI**: refused while a message waits to be delivered, a question or permission request waits, a turn runs or background tasks run (nothing is dropped). The chat's process is ended and seen to be gone, then `claude --resume` is started with the same model, effort and permission mode in window `g2-chat-<conversation>-...` of workspace `g2-chat`. If that fails the chat keeps the conversation

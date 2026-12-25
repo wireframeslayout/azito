@@ -42847,6 +42847,71 @@
                           "description"
                         ]
                       }
+                    },
+                    "applied": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "model": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "effort": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "low",
+                                    "medium",
+                                    "high",
+                                    "xhigh",
+                                    "max"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "permissionMode": {
+                              "type": "string",
+                              "enum": [
+                                "bypassPermissions",
+                                "default"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "model",
+                            "effort",
+                            "permissionMode"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "lastTurn": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "accepted",
+                            "running",
+                            "completed",
+                            "interrupted",
+                            "broken",
+                            "failed"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -42872,7 +42937,9 @@
                     "updatedAt",
                     "archivedAt",
                     "activity",
-                    "background"
+                    "background",
+                    "applied",
+                    "lastTurn"
                   ]
                 }
               }
