@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import Modal from './Modal';
 import FormField from './FormField';
 import { FormInput, FormSelect, Button, LoadingState } from './ui';
-import { api } from '../api/client';
+import { callApiAt } from '../api/contractClient';
 import { isSupportedProvider } from '../lib/gitProvider';
 import { useToast } from '../hooks/useToast';
 import { isImeKey } from '../lib/ime';
@@ -49,7 +49,7 @@ export default function IssueImportModal({ open, onClose, projectId, repositorie
     if (!rid || !projectId) return;
     setLoading(true);
     try {
-      const res = await api<{ issues: RemoteIssue[]; hasMore: boolean }>(`/projects/${projectId}/remote-issues?repo_id=${rid}&page=${p}&per_page=20`);
+      const res = await callApiAt('GET /api/projects/:id/remote-issues', `/projects/${projectId}/remote-issues?repo_id=${rid}&page=${p}&per_page=20`);
       setIssues((prev) => p === 1 ? res.issues : [...prev, ...res.issues]);
       setHasMore(res.hasMore);
       setPage(p);
@@ -64,7 +64,7 @@ export default function IssueImportModal({ open, onClose, projectId, repositorie
     if (!rid || !q.trim() || !projectId) return;
     setLoading(true);
     try {
-      const res = await api<{ issues: RemoteIssue[] }>(`/projects/${projectId}/remote-issues/search?repo_id=${rid}&q=${encodeURIComponent(q.trim())}`);
+      const res = await callApiAt('GET /api/projects/:id/remote-issues/search', `/projects/${projectId}/remote-issues/search?repo_id=${rid}&q=${encodeURIComponent(q.trim())}`);
       setIssues(res.issues);
       setHasMore(false);
     } catch (err) {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../api/client';
+import { callApiAt } from '../api/contractClient';
 import { timeAgo } from '../utils/time';
 import MarkdownRenderer from './MarkdownRenderer';
 import { LoadingState } from './ui';
@@ -28,7 +28,7 @@ export default function IssueDetailPanel({
   useEffect(() => {
     setLoading(true);
     setError(null);
-    api<RemoteIssue>(`/projects/${projectId}/remote-issues/${issueNumber}?repo_id=${repoId}`)
+    callApiAt('GET /api/projects/:id/remote-issues/:number', `/projects/${projectId}/remote-issues/${issueNumber}?repo_id=${repoId}`)
       .then(setIssue)
       .catch((err: Error) => {
         setError(err.message);

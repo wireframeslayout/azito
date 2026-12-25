@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { api } from '../api/client';
+import { callApi } from '../api/contractClient';
 import AzitoLogoShort from './AzitoLogoShort';
 import { usePwaInstall } from '../hooks/usePwaInstall';
 import UsageDropdown from './UsageDropdown';
@@ -45,7 +45,7 @@ export default function ProjectSidebar() {
   useEffect(() => {
     const fetchProjects = () => {
       const seq = ++projectsRequestSeqRef.current;
-      api<ProjectItem[]>('/projects').then((data) => {
+      callApi('GET /api/projects').then((data) => {
         if (seq !== projectsRequestSeqRef.current) return; // 古い応答は破棄
         setProjects(data);
         // 取得が成功し、実際のプロジェクト一覧が確定した時にだけ正規化する。初期レンダー時の
