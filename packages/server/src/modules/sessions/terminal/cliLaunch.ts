@@ -1,18 +1,31 @@
 import { CLAUDE_LAUNCH_ENV } from '../../agents/claude/suggestionEnv';
 import { flag, value, type ProgramLaunch } from '../../agents/WorkerLaunch';
-import type { Session } from '../Session';
+import type { ClaudeFolder } from '../claudeFolder';
+import { SessionError, type Session } from '../Session';
 import type { CliToolsFiles } from './cliTools';
 
 /**
  * The interactive `claude` that continues a conversation in a terminal, with the settings the chat had. `resume`: the
- * conversation's file exists. `command` is the program that is Claude Code.
+ * conversation's file exists. `command` is the program that is Claude Code. `folder`: where the server keeps a conversation
+ * that names no folder of its own.
+ *
+ * Where neither the conversation nor an agent's environment names one, the CLI is started WITHOUT `CLAUDE_CONFIG_DIR`, as the
+ * chat's `claude` is: naming the default folder is not the same as naming none (Claude Code then reads
+ * `<folder>/.claude.json` instead of `~/.claude.json`: another sign-in, other trusted folders and MCP servers).
  */
-export function buildCliLaunch(session: Session, resume: boolean, command: string[], tools: CliToolsFiles | null): ProgramLaunch {
+export function buildCliLaunch(
+  session: Session, resume: boolean, command: string[], tools: CliToolsFiles | null, folder: Pick<ClaudeFolder, 'named' | 'inherited' | 'asProgram'>,
+): ProgramLaunch {
   const [file, ...leading] = command;
+  const configDir = session.configDir ?? folder.named;
+  if (configDir === null && folder.asProgram && folder.inherited !== null) {
+    throw new SessionError(409, 'config_dir_differs', 'This conversation is kept in the default folder of Claude Code, but its CLI would get another one (CLAUDE_CONFIG_DIR): it is not opened');
+  }
   return {
     kind: 'program',
     file,
-    env: { ...CLAUDE_LAUNCH_ENV, ...(session.configDir ? { CLAUDE_CONFIG_DIR: session.configDir } : {}), ...tools?.env },
+    env: { ...CLAUDE_LAUNCH_ENV, ...(configDir ? { CLAUDE_CONFIG_DIR: configDir } : {}), ...tools?.env },
+    ...(configDir === null ? { unsetEnv: ['CLAUDE_CONFIG_DIR'] } : {}),
     args: [
       ...leading.map(value),
       flag(resume ? '--resume' : '--session-id'),

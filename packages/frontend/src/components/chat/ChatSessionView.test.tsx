@@ -26,8 +26,8 @@ vi.mock('./SessionHeader', () => ({ default: ({ onOpenCli }: { onOpenCli?: () =>
 
 afterEach(cleanup);
 
-it.each([['local', true], ['agent', false]])('offers the CLI for a conversation on a %s server: %s', (type, offered) => {
+it.each(['local', 'agent'])('offers the CLI for a conversation on a %s server', (type) => {
   seen.type = type;
   render(<ChatSessionView sessionId={1} onTitle={() => {}} />);
-  expect(seen.onOpenCli !== undefined).toBe(offered);
+  expect(seen.onOpenCli).toBeDefined();
 });
