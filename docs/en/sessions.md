@@ -40,7 +40,7 @@ Operator only (a task token is refused in compat mode too). Shapes: `packages/co
 | `POST /api/sessions/:id/turns` | Send. `id` is a UUID made by the sender; the same one is accepted once |
 | `POST /api/sessions/:id/interrupt` | Stop the current turn (also one the agent started). Background tasks may stop with it |
 | `POST /api/sessions/:id/terminal` | Open in the CLI (`claude --resume` in a new window); the same `windowId` when it is open already |
-| `POST /api/sessions/:id/chat` | Back to the chat, closing the CLI window. `end`, `conversation` (`terminal` / `chat`), `seen` |
+| `POST /api/sessions/:id/chat` | Back to the chat, closing the CLI window. `end` with `endSeen` (the `running` of the `terminal_running` refusal), `conversation` (`terminal` / `chat`), `seen` |
 | `POST /api/sessions/:id/confirm-stopped` | After a refusal with `unconfirmed_processes`, continue for the checked `launches` the refusal named (ends nothing) |
 | `POST /api/sessions/:id/background/stop` | Stop one background task (`taskId`) |
 | `PATCH /api/sessions/:id` | Name, model, effort, permission mode (from the next start) |

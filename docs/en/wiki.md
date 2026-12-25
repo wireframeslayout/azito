@@ -7,12 +7,12 @@ Knowledge that agents read and propose changes to, and that people apply. There 
 1. **Write a page**: under **Pages**, choose **New page**, give it a scope (global or a project), a title, a kind (rule, procedure, fact, caution), a source and a body, and save.
 2. **Look at proposals**: what agents propose is listed under **Proposals**. Open one, check the difference, then **Apply** or **Reject**.
 3. **Check what was applied by itself**: a small change of a fact page is applied without waiting. For a page marked as not seen, look at the changes, then **Mark as seen** or **Revert to last seen**.
-4. **Undo**: revert single changes under **History**.
+4. **Undo**: revert single changes under **History**. A change that later changes built on cannot be reverted by itself.
 5. **Turn automatic apply off** under **Settings**.
 
 ### How Claude uses it
 
-Claude in a chat searches and reads the wiki of its project and the global wiki, and proposes changes and new pages. It is given the table of contents when the chat starts. A person applies what it proposes (only a small change of a fact is applied by itself). Terminal windows and agent servers cannot use it yet.
+Claude in a chat searches and reads the wiki of its project and the global wiki, and proposes changes and new pages. It is given the table of contents when the chat starts. A person applies what it proposes (only a small change of a fact is applied by itself). A chat opened in the CLI keeps these tools. Other terminal windows and agent servers cannot use them yet.
 
 Do not write secrets (passwords, keys) into the wiki.
 
@@ -23,7 +23,7 @@ The rules and how it works in detail follow.
 ## The screen
 
 - **Pages**: list, search, read, create and edit. For a page with an unseen automatic update, look at the changes since it was last seen, then mark it as seen or revert to that state.
-- **Proposals**: open one, look at the difference, apply or reject. Those you have opened can be selected and applied together; a possible secret, an overlap with an unseen update or a reported conflict is decided one at a time. ↑ ↓ move between cards, Enter opens one.
+- **Proposals**: open one, look at the difference, apply or reject. Those you have opened can be selected and applied together; a possible secret, an overlap with an unseen update, or a conflict that is reported or unchecked is decided one at a time, and only one proposal per page can be selected. A global rule can be marked Locked: it is listed first and shown to agents as a locked rule. ↑ ↓ move between cards, Enter opens one.
 - **History**: automatic or by a person, from which conversation; each applied change can be reverted.
 - **Settings**: automatic apply on or off, and the line limit.
 
@@ -40,7 +40,7 @@ A git repository of Markdown files under `<data dir>/wiki/` (`data/wiki/` in a s
 Only a proposal that meets all of these. A person applies everything else.
 
 - It changes only the body of an existing "fact" page of a project.
-- Its difference from **what a person last saw** is within 10 lines (configurable) and 2,000 characters in total.
+- Its difference from **what a person last saw** is within 10 lines (configurable; added plus removed lines, so a rewritten line counts as two) and 2,000 characters in total.
 - No proposal of the page was rejected and no change of it reverted.
 - The proposer answered that it conflicts with nothing.
 - No other proposal waits on the page, no page has the same title, nothing looks like a secret.
@@ -64,7 +64,7 @@ When a person applies a proposal that touches the same or neighbouring lines as 
 
 ## From a conversation's agent (MCP)
 
-The `claude` of a headless conversation uses the wiki through three tools of the MCP server `azito`.
+The `claude` of a conversation (in the chat, or opened in the CLI) uses the wiki through three tools of the MCP server `azito`.
 
 | Tool | What it does |
 |---|---|
@@ -74,15 +74,15 @@ The `claude` of a headless conversation uses the wiki through three tools of the
 
 - When the conversation starts, the table of contents is passed as the MCP `instructions`.
 - The hub records which conversation a proposal comes from and treats it as having read outside material. At most 20 proposals of one conversation wait for a decision.
-- Only conversations on the hub's machine have the tools. Terminal windows and agent machines do not yet.
+- Only conversations on the hub's machine have the tools, in the chat and in the CLI window opened from it. Other terminal windows and agent machines do not yet.
 - `claude` connects to the address and port the hub is listening on (so it works with `AZITO_BIND` set to a Tailscale IP). Only an address of the machine itself is used, so the key does not leave it.
 - Where a proxy is used, the hub adds that address to the `NO_PROXY` of `claude`. **A `NO_PROXY` set in Claude Code's own settings (`env` in `settings.json`) takes precedence: add the hub's address there too.** Without it the requests, with the key, go to the proxy.
 
 ### The key of a conversation
 
-At every start of a runner the hub makes a key and puts it in the environment of `claude` as `AZITO_SESSION_TOKEN`. **Commands that `claude` runs can read it**, so what it can do is limited:
+At every start of a runner the hub makes a key and puts it in the environment of `claude` as `AZITO_SESSION_TOKEN`. **Commands that `claude` runs can read it**, so what it can do is limited: For a conversation opened in the CLI, a new key is written to that conversation's `--mcp-config` file (readable by its owner only) instead of the environment.
 
 - It opens `/api/mcp` only. Every other route and WebSocket refuses it, in compat mode too.
 - It reads the wiki of the conversation's project and the global wiki only.
-- It works only while the runner holds the conversation: not after `claude` ends, after the next start, after archiving, or after the project or the server is removed. It expires after 24 hours; each use extends it, and so does the hub while it is connected to the runner (after a long stop of the hub it works again once reconnected).
+- It works only while the runner, or the CLI window, holds the conversation: not after `claude` ends, after the next start, after archiving, or after the project or the server is removed. It expires after 24 hours; each use extends it, and so does the hub while it is connected to the runner (after a long stop of the hub it works again once reconnected).
 - The hub keeps only its hash and writes it to no log and no audit entry. If `claude` prints it, it stays in Claude Code's transcript and in the runner's output (and stops working when the conversation's process ends). A proposal that contains it is refused.
