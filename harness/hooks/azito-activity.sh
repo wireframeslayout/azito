@@ -5,6 +5,12 @@
 # the Tier 2 sliding-window heuristic (AgentActivityMonitor).
 set -euo pipefail
 
+# A headless conversation of AZITO (its runner sets this) is reported by the runner itself: nothing is sent from here.
+if [[ -n "${AZITO_HEADLESS_SESSION:-}" ]]; then
+  cat >/dev/null 2>&1 || true
+  exit 0
+fi
+
 # ── Destination profile resolution ──
 # AZITO_URL / AZITO_WEBHOOK_TOKEN / AZITO_SERVER_NAME are always resolved as ONE
 # profile, never merged per-variable. Overriding just the URL inline while the

@@ -15,5 +15,6 @@ export function resolveTabLabel(
   if (tab.type === 'project-tasks' && projectName !== undefined) return t('tab.labels.projectTasks', { name: projectName });
   if (tab.type === 'diff' && tab.diffData) return t('tab.labels.diff', { base: tab.diffData.baseBranch || 'HEAD' });
   if (tab.type === 'browser' && tab.browserData) return t('tab.labels.browser', { server: tab.browserData.serverName });
+  if (tab.type === 'chat' && tab.chatData?.sessionId === undefined) return t('tab.labels.chat');
   return tab.label;
 }

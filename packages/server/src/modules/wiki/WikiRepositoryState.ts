@@ -66,6 +66,11 @@ export class WikiRepositoryState {
     }
   }
 
+  /** For what only needs the database: nothing is written once the hub is shutting down. */
+  assertNotClosed(): void {
+    if (this.closed) throw new WikiError(501, 'wiki_unavailable', 'The hub is shutting down');
+  }
+
   async assertAvailable(): Promise<void> {
     const status = await this.status();
     if (!status.available) throw new WikiError(501, 'wiki_unavailable', status.reason ?? 'The wiki is unavailable');

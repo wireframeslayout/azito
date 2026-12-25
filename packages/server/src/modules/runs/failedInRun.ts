@@ -5,13 +5,19 @@ import type { RunRef } from './Run';
  * run it saw before the operation (which may since have been replaced by the one the operation made) and instead of asking
  * for the newest again (which may be yet another).
  */
-const runOfError = new WeakMap<object, RunRef>();
+const failures = new WeakMap<object, RunFailure>();
 
-export function failedInRun<T>(err: T, run: RunRef): T {
-  if (typeof err === 'object' && err !== null) runOfError.set(err, run);
+export interface RunFailure {
+  run: RunRef;
+  /** The operation already set the run's status and announced it: the caller must not do it again. */
+  recorded: boolean;
+}
+
+export function failedInRun<T>(err: T, run: RunRef, { recorded = false }: { recorded?: boolean } = {}): T {
+  if (typeof err === 'object' && err !== null) failures.set(err, { run, recorded });
   return err;
 }
 
-export function runOfFailure(err: unknown): RunRef | null {
-  return typeof err === 'object' && err !== null ? runOfError.get(err) ?? null : null;
+export function runFailureOf(err: unknown): RunFailure | null {
+  return typeof err === 'object' && err !== null ? failures.get(err) ?? null : null;
 }

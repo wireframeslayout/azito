@@ -299,6 +299,12 @@ jobs:
 
       # Keep the zip that passed every smoke above, so a real Windows machine can be checked with it
       # (install.ps1 -ZipPath <zip> -Sha256Sums <SHA256SUMS>) without cutting a release.
+      # How a headless conversation's runner must be started so that it outlives the hub task: one-shot task (asserted), WMI
+      # and a detached child (reported), from inside a task that is then ended.
+      - name: A session runner outlives the hub's task on Windows
+        timeout-minutes: 6
+        run: npx -w packages/server tsx scripts/smoke-runner-win32.ts
+
       - name: Upload the Windows hub bundle
         uses: actions/upload-artifact@v4
         with:

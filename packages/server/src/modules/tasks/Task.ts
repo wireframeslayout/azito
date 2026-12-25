@@ -344,6 +344,10 @@ export interface ITaskRepository {
   findForWindow(windowId: number): Task | null;
   /** The run an operation that begins now writes to (see SqliteRunRepository). */
   currentRun(taskId: number): RunRef;
+  /** The run a follow-up, resume or respawn goes on with (see SqliteRunRepository.continuation). */
+  continueRun(taskId: number): RunRef;
+  /** Whether a later run has taken this one's place: nothing of it may be sent, registered or removed any more. */
+  isReplaced(run: RunRef): boolean;
   prepareRun(taskId: number): RunRef;
   startRun(taskId: number, placement: RunPlacement): RunRef;
   recordSnapshot(run: RunRef, snapshot: RunSnapshot): number | null;

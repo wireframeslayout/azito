@@ -1,0 +1,109 @@
+# Headless conversations
+
+Chatting with Claude Code without a terminal. A process of its own per conversation (the runner) holds `claude -p --input-format stream-json --output-format stream-json`, so work goes on across a restart or an update of the hub. The hub's own machine only for now. Agents use the wiki over MCP ([wiki.md](wiki.md)).
+
+## The screen
+
+A tab opened from "Chat" in the workspace sidebar (windows).
+
+- Open a chat from the list (open / archived, most recently used first) or from the global search. The list shows a state mark, the folder's name (a worktree's branch) and a relative time. A chat with no name is titled by the first line of its first message
+- "New chat" picks the folder, a first message (optional), model, effort and permissions; the last settings are offered again
+- Under the input, the server, folder, branch, model and permissions are always shown. Model and permissions are those of the running process; a saved value that differs is added as "from the next start"
+- A message waiting behind another is marked "Queued" (there is no per-message cancel; Stop ends the running one)
+- A message whose outcome is not known is kept in the browser with its ID, and checked under the same ID after a reload, so it never runs twice
+- Attachments go to `POST /api/sessions/:id/attachments` (same limit and placement as a window's, under `~/.azito/attachments/g<generation>-s<id>/`). `@` finds file names in the conversation's folder (a worktree too)
+- Questions and permission requests are answered with cards in the chat (questions like the terminal chat's, with one's own words and previews; a permission shows the tool's whole input, with invisible and direction-changing characters as their codes: once, for this chat, or deny; "for this chat" is offered only with what it would allow, `sessionAllowance`, written beside it). The list marks a chat that waits, and the notification opens it. Nothing appears until the hub's questions API is in
+
+## Conditions
+
+- A conversation starts only in a folder registered for the project, or the same folder in one of its git worktrees (registering part of a repository does not open what is around it; naming the top of an added worktree starts in the same folder inside it), judged on the real path resolved on that machine. A project with no folder is refused.
+- A folder is trusted once (send the path shown by the `trust_required` answer to `POST /api/sessions/trust`).
+- Not available on an isolated server.
+- No permission prompts by default (`bypassPermissions`). With `default` (ask first), a permission request comes before changes and commands. Questions (AskUserQuestion) come in either mode.
+- At most 8 run at once (those starting, and those with a process but no connection, count; after a start of the hub nothing is started before they are counted). When no place is free, the process of the idle conversation (no background work either) used longest ago is ended, and resumed by its next message; only when none can be ended is the request refused.
+- Until an upgrade is confirmed (`azito db confirm`), and during a rollback, nothing is started or sent. The resource check is made before a start.
+
+## API
+
+Operator only (a task token is refused in compat mode too). Shapes: `packages/contract/openapi.json`.
+
+| Route | |
+|---|---|
+| `GET /api/sessions` / `GET /api/sessions/:id` | List (`projectId`, `archived`), and one with its turns |
+| `GET /api/sessions/start-folders?projectId=&serverName=` | Folders a conversation may start in (the registered one, and the same place in each worktree) |
+| `GET /api/sessions/:id/files?q=` | File names in a conversation's folder (checked as a start would, every time) |
+| `POST /api/sessions` | Create. The process starts with the first message |
+| `POST /api/sessions/:id/turns` | Send. `id` is a UUID made by the sender; the same one is accepted once |
+| `POST /api/sessions/:id/interrupt` | Stop the current turn (also one the agent started). Background tasks may stop with it |
+| `POST /api/sessions/:id/confirm-stopped` | After a refusal with `unconfirmed_processes`, continue for the checked `launches` the refusal named (ends nothing) |
+| `POST /api/sessions/:id/background/stop` | Stop one background task (`taskId`) |
+| `PATCH /api/sessions/:id` | Name, model, effort, permission mode (from the next start) |
+| `POST /api/sessions/:id/archive` | Archive an idle conversation |
+| `POST /api/sessions/:id/turns/:turnId/resolve` | `continue` or `end` a broken turn |
+| `/ws?mode=session&sessionId=` | Text as it is being written (not stored) |
+
+`activity` is `waiting` (a question or permission request is for the user), `running` (in a turn, also one the agent started by itself), `background` (only background tasks run), `needs_resolution` or `idle`.
+
+When the harness gives the conversation a new ID (`/clear`), `harnessSessionId` follows it. Earlier IDs are in `conversations` of the detail, and the turn where it changed carries a `conversation_reset` notice.
+
+The text of a conversation is not copied into the database: read `GET /api/transcripts/claude/<harnessSessionId>`.
+
+## Going back to an earlier version (`azito rollback`)
+
+Refused while a conversation is in a turn or has background work. Idle runners are ended after the hub is stopped and before the version is switched; if one does not end, nothing is changed and the hub is started again.
+
+## Terminal windows
+
+A feature that guesses a terminal window's conversation from its folder (window session resolution, the scan after a launch) never takes a headless conversation's ID, so a `claude` window in the same folder is not mixed up with a chat.
+
+## Questions and permission requests
+
+A request is written to `pending_requests` before it is shown, and a push notification is sent. They are listed in `requests` of `GET /api/sessions/:id` and in the `requests` messages of `/ws?mode=session`.
+
+| State | |
+|---|---|
+| `open` | Waiting for the user. The process is not ended for being idle meanwhile |
+| `answered` | The answer is written down, and sent until `claude` has it |
+| `delivered` | `claude` has it |
+| `expired` | It can no longer be delivered. `reason`: `cancelled` (the turn was stopped), `claude_exited`, `runner_lost`, `delivery_unknown`, `no_hub` (no hub for 10 minutes) |
+
+Answer with `POST /api/sessions/:id/requests/:requestId/answer`. The first answer is taken; a later one gets 409 `already_answered`.
+
+- Question: `{"action":"answer","answers":[{"selected":["..."],"text":"..."}]}` (one entry per question, in order; a single choice takes one selection or one text)
+- Permission: `{"action":"allow","scope":"once"}` or `"session"` (for this conversation, when `canAllowForSession`)
+- Either: `{"action":"deny","message":"..."}`
+
+"For this conversation" adds only the allow rules and folders Claude Code proposes. When it proposes only a mode (a file edit), it turns on accept-edits (`acceptEdits`, which also lets basic file commands such as `touch` and `mkdir` run without asking). Nothing is written to a settings file: it is remembered in the database, and the same request from a later process is answered by itself.
+
+What was asked and answered is text of the conversation, so it is removed from the database once the request is closed.
+
+## Background work
+
+A `run_in_background` command and the like keeps running after its turn is completed, and when it ends `claude` starts a turn of its own. While any runs, the process is not ended for being idle. One that never ends (a dev server) is not ended behind the user's back: it is listed in `background` with an operation to stop it. A conversation with background work cannot be archived, and after a settings change a message is refused until the work is stopped. The exception: with no hub for 10 minutes the runner ends once the current turn is over, background tasks included, and the next hub puts a `background_ended` notice on the turn.
+
+## Delivery
+
+1. A message is written to `session_commands` before it is sent.
+2. The runner writes down the ID before it hands the message to `claude`, then answers with a receipt. An ID is never handed over twice.
+3. A message without a receipt is sent again only when it is certain `claude` never had it.
+4. Messages and interrupts go in the order they were accepted; no new message is sent until the earlier ones are decided. An interrupt is bound to its message and runner: it is delivered or expires, and never stops a later one.
+5. When that cannot be told it is not sent again: the turn is `broken`, and no further message is accepted until the user decides.
+
+## The runner
+
+- One per conversation: the runner holds `conversation.lock` exclusively from start to end (the OS releases it if it dies). While that lock, a starting runner, a recorded process or a claude with the conversation open is there, the hub starts no other one and deletes no file.
+
+The rules for processes:
+
+1. **What may be ended**: only a process whose PID and start time match what a runner recorded, and what lives below it (started after its parent). Nothing grows from a dead parent's ID. What hangs from a dead one is only reported (a `processes_maybe_left` notice or the hub log): never ended, and it blocks neither a start nor a rollback.
+2. **A start is refused** for a process of this user whose arguments name the claude program or the `@anthropic-ai/claude-code` script and have one of the conversation's IDs after `--resume` / `--session-id` (a user's own terminal on that conversation too; it is never ended).
+3. **An unreadable command line** (claude, node) refuses a start only while a launch of this conversation has no recorded result, answering `unconfirmed_processes` with the PID. After checking, send the answer's `launches` (generation and instance) to `POST /api/sessions/:id/confirm-stopped`; only those are closed, and it answers 409 while something is starting, running or known to be alive. A recorded PID that is listed but whose start time is unknown is treated the same way (not ended, not freed, closable here).
+4. A runner whose last check failed records it as unverified. The conversation and its place are given up only once the hub could list processes and found nothing recorded left.
+
+A limit on Windows: descendants of claude are recorded every 5 seconds. A process born, and orphaned, between two looks cannot be followed (no Job Object is used).
+- If the harness gives a conversation an ID another one has, it is stopped and reports `problem: conversation_conflict`. A `claude` left by a runner that died can be ended with interrupt.
+- Files: `<data dir>/sessions/g2-<conversation>/<owner generation>/` (`output.jsonl`, the taken IDs `commands.log`, the key, `runner.log`). Removed on archive, and at start for conversations that are gone.
+- Endpoint: `/tmp/azito-run-<uid>/` on Unix, a named pipe on Windows. Both sides prove the key; a hub of another database generation is refused.
+- It ends after 5 idle minutes (not in a turn, not while waiting for an answer, not while background work runs), or, with no hub for 10 minutes, when the current message is done.
+- Start: a detached child on Linux and macOS; `systemd-run --scope` in a systemd service whose `KillMode` is not `process` / `none`; surviving a restart comes first: when `KillMode=process` cannot be confirmed and no scope can be made (a system service without root), nothing is started and the answer says what to change (the user bus is looked for under `/run/user/<uid>` when `XDG_RUNTIME_DIR` is not set); a one-shot task on Windows (`AzitoRunner-…`, which deletes itself).
+- `claude` gets only the user's basic variables and `ANTHROPIC_*`: never `AZITO_*`, `CLAUDECODE` or `CLAUDE_CODE_*`. `AZITO_HEADLESS_SESSION` is set, so the harness hooks send no activity or question signals (only the completion notice).

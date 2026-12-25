@@ -15,6 +15,9 @@ import { assertOperator, GLOBAL_FOLDER, type WikiScopes } from './wikiScope';
 import { parseWikiInput, proposalInputSchema } from './wikiSchemas';
 import { WikiError, type PageContent, type ProposalInput, type ProposalResult, type WikiAccess, type WikiScope } from './wikiTypes';
 
+/** How many proposals of one conversation may wait for a person at once. */
+export const SESSION_PENDING_LIMIT = 20;
+
 export const pageChanged = (): WikiError => new WikiError(409, 'page_changed', 'The page changed since it was read: read it again and submit again');
 
 interface Draft {
@@ -34,6 +37,12 @@ export interface ApplyOptions {
   acknowledgeSecrets?: boolean | undefined;
 }
 
+/** A conversation's own word is not taken for which one it is, and it counts as having read outside material: that cannot be checked. */
+function provenanceOf(access: WikiAccess, given: ProposalInput['provenance']): ProposalInput['provenance'] {
+  if (access.role === 'session') return { ...given, sessionId: String(access.sessionId), external: true };
+  return { ...given, external: given.external ?? true };
+}
+
 export class WikiChangeService {
   constructor(
     private readonly state: WikiRepositoryState,
@@ -50,18 +59,21 @@ export class WikiChangeService {
     const pageId = input.pageId ?? `page-${randomBytes(5).toString('hex')}`;
     if (!isValidPageId(pageId)) throw new WikiError(400, 'invalid_page_id', 'A page id is lower-case letters, digits and hyphens');
     return this.state.write(async () => {
+      // The write may have waited for another one; from here to the proposal being written down nothing waits.
+      if (access.role === 'session' && !access.isCurrent()) throw new WikiError(403, 'key_revoked', 'The key of this conversation is no longer good');
+      this.assertRoomForMore(access);
       const current = this.readCurrent(folder, pageId, input.baseVersion);
       const proposed = this.validate(input.scope, current, input);
       const findings = inspectProposal(current, proposed, input);
       const draft = { scope: input.scope, folder, pageId, current, proposed };
-      const manualReasons = this.manualReasons(draft, input, findings.length > 0);
-      // A conversation cannot be checked: it counts as having read outside material.
-      const external = access.role === 'session' ? true : input.provenance.external ?? true;
+      const rules = this.manualReasons(draft, input, findings.length > 0);
+      // Asking for no automatic update can only make it stricter.
+      const manualReasons = input.autoApply === false ? [...rules, 'manual_requested'] : rules;
       const proposalId = this.store.insertProposal({
         folder, pageId, manualReasons, conflict: input.conflict, secretFindings: findings,
         baseContent: current ? serializePage(current) : null,
         content: serializePage(proposed),
-        provenance: { ...input.provenance, external },
+        provenance: provenanceOf(access, input.provenance),
       });
       const autoApplied = manualReasons.length === 0;
       const operationId = autoApplied ? await this.applyByItself(draft, proposalId) : null;
@@ -91,16 +103,30 @@ export class WikiChangeService {
     });
   }
 
-  /** A refusal stops automatic updates of the page until a person allows them again. */
+  /**
+   * A refusal stops automatic updates of the page until a person allows them again. A proposal that can no longer be
+   * applied is only put away.
+   */
   async reject(access: WikiAccess, proposalId: number): Promise<void> {
     assertOperator(access);
     await this.state.write(async () => {
+      const status = this.store.findProposal(proposalId)?.status;
+      if (status === 'stale' || status === 'failed') {
+        this.store.setProposalStatus(proposalId, 'rejected');
+        return;
+      }
       const { folder, pageId } = this.pending(proposalId);
       this.store.transaction(() => {
         this.store.setProposalStatus(proposalId, 'rejected');
         this.store.setAutoBlocked(folder, pageId, true);
       });
     });
+  }
+
+  /** Asked inside the write, so that calls arriving together cannot all pass. */
+  private assertRoomForMore(access: WikiAccess): void {
+    if (access.role !== 'session' || this.store.countPendingOfSession(String(access.sessionId)) < SESSION_PENDING_LIMIT) return;
+    throw new WikiError(409, 'too_many_pending', `${SESSION_PENDING_LIMIT} proposals of this conversation are already waiting for a person: propose again after they are decided`);
   }
 
   private applyByItself(draft: Draft, proposalId: number): Promise<number> {

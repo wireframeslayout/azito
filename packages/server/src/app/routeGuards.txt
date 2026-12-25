@@ -1,13 +1,19 @@
 # What each guarded route asks for (see contractRatchet.test.ts). Change a line only when the change of guard is meant.
 GET /api/auth/me classes=client operation=auth.me
 GET /api/clients preHandler=1
+GET /api/mcp classes=session operation=mcp
 GET /api/pairing-codes/:id preHandler=1
 GET /api/phase-prompts/:phase classes=task operation=phase-prompts.render condition
+GET /api/sessions preHandler=1
+GET /api/sessions/:id preHandler=1
+GET /api/sessions/:id/files preHandler=1
+GET /api/sessions/start-folders preHandler=1
 GET /api/sidekicks classes=task operation=sidekicks.list
 GET /api/sidekicks/:name classes=task operation=sidekicks.render condition
 GET /api/tasks/:id classes=task operation=tasks.detail condition
 GET /api/tasks/:id/runs classes=task operation=tasks.detail condition
 GET /api/wiki/history preHandler=1
+GET /api/wiki/operations/:id/diff preHandler=1
 GET /api/wiki/pages preHandler=1
 GET /api/wiki/pages/:pageId preHandler=1
 GET /api/wiki/proposals preHandler=1
@@ -16,11 +22,13 @@ GET /api/wiki/search preHandler=1
 GET /api/wiki/settings preHandler=1
 GET /api/wiki/status preHandler=1
 PATCH /api/clients/:id preHandler=1
+PATCH /api/sessions/:id preHandler=1
 POST /api/browser/close-group classes=task operation=browser.close_group
 POST /api/browser/open classes=task operation=browser.open
 POST /api/clients preHandler=1
 POST /api/clients/:id/revoke preHandler=1
 POST /api/clients/:id/token preHandler=1
+POST /api/mcp classes=session operation=mcp bodyLimit=2097152
 POST /api/pairing-codes preHandler=1
 POST /api/pairing/claim bodyLimit=1024
 POST /api/projects/:id/storage/upload classes=task operation=storage.upload condition
@@ -28,6 +36,16 @@ POST /api/servers/:name/agent/uninstall preHandler=1
 POST /api/servers/:name/files/upload/check bodyLimit=8388608
 POST /api/servers/:name/install-misao preHandler=1
 POST /api/servers/:name/update-misao preHandler=1
+POST /api/sessions preHandler=1
+POST /api/sessions/:id/archive preHandler=1
+POST /api/sessions/:id/attachments preHandler=1
+POST /api/sessions/:id/background/stop preHandler=1
+POST /api/sessions/:id/confirm-stopped preHandler=1
+POST /api/sessions/:id/interrupt preHandler=1
+POST /api/sessions/:id/requests/:requestId/answer preHandler=1
+POST /api/sessions/:id/turns preHandler=1
+POST /api/sessions/:id/turns/:turnId/resolve preHandler=1
+POST /api/sessions/trust preHandler=1
 POST /api/system/db/confirm preHandler=1
 POST /api/system/misao/install preHandler=1
 POST /api/system/misao/start preHandler=1

@@ -146,6 +146,7 @@ export class TuiWorkerRuntime implements IWorkerRuntime {
             taskId: ctx.run.taskId,
             unitId: ctx.unitId ?? null,
             windowId: ctx.windowId ?? null,
+            runId: ctx.run.runId,
           }),
         })
       : ctx.childEnv ? ctx.dialect.withEnv(ctx.childEnv, ctx.effectiveLaunchCommand) : ctx.effectiveLaunchCommand;

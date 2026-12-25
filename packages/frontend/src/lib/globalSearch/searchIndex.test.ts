@@ -67,3 +67,10 @@ describe('what the query names goes first', () => {
     expect(searchIndex(index, 'alp')[0]?.kind).toBe('project');
   });
 });
+
+describe('chats', () => {
+  it('are found by their name, within their project', () => {
+    const index = buildSearchIndex(projects, [], {}, new Set(), {}, [{ id: 5, projectId: 1, title: 'Fix the login', activity: 'idle' }, { id: 6, projectId: 99, title: 'login elsewhere', activity: 'idle' }]);
+    expect(searchIndex(index, 'login').map(item => [item.kind, item.id])).toEqual([['chat', 5]]);
+  });
+});

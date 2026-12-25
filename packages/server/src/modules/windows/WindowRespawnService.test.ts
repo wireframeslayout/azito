@@ -457,6 +457,29 @@ describe('WindowRespawnService — prepares the host for a Claude worker (Bypass
   });
 });
 
+describe('WindowRespawnService — a run that started while this waited for the task lock (#787 second review)', () => {
+  const task = () => makeTask({ id: 7, unitId: 10, agentSessionId: 'sess-abc', inputTrust: 'trusted' });
+
+  it('respawns nothing for the replaced run', async () => {
+    const { service, tmux, taskRepo } = buildService({ window: makeWindow({ taskId: 7 }), task: task(), unit: makeUnit({ id: 10 }) });
+    (taskRepo as unknown as { isReplaced: () => boolean }).isReplaced = () => true;
+
+    await expect(service.respawn(1, makeServer())).rejects.toThrow(/replaced/);
+
+    expect(tmux.closeWindow).not.toHaveBeenCalled();
+    expect(tmux.openWindow).not.toHaveBeenCalled();
+  });
+
+  it('recovers nothing for the replaced run', async () => {
+    const { service, tmux, taskRepo } = buildService({ window: makeWindow({ taskId: 7 }), task: task(), unit: makeUnit({ id: 10 }) });
+    (taskRepo as unknown as { isReplaced: () => boolean }).isReplaced = () => true;
+
+    await expect(service.resumeLegacySession(7, makeServer())).rejects.toThrow(/replaced/);
+
+    expect(tmux.openWindow).not.toHaveBeenCalled();
+  });
+});
+
 describe('WindowRespawnService.respawn — supervisor wrap', () => {
   it('wraps the respawn command for agent windows on a local server', async () => {
     const task = makeTask({ id: 5, unitId: 10 });
@@ -2686,7 +2709,7 @@ describe('WindowRespawnService.respawn — a conversation that was never written
     writeFileSync(path.join(projects, folder, `${id}.jsonl`), '{}\n');
   }
 
-  const claude = new ClaudeSessionStrategy({ getFileOps: () => { throw new Error('not used'); } } as unknown as TransportFactory, { claudeConfigDir: null, codexHome: null });
+  const claude = new ClaudeSessionStrategy({ getFileOps: () => { throw new Error('not used'); } } as unknown as TransportFactory, { claudeConfigDir: null, codexHome: null }, () => false);
   const claudeFactory = { create: () => claude };
 
   /** The production probe over the hub's own conversation logs (a Claude reader on `projects`), or over whatever source is given. */
@@ -2967,7 +2990,7 @@ describe('WindowRespawnService.respawn — a conversation that was never written
 describe('WindowRespawnService.respawn — a conversation the Claude Code daemon holds (#639)', () => {
   const SESSION = '14b46fcb-1234-4def-8abc-000000000001';
 
-  const claude = new ClaudeSessionStrategy({ getFileOps: () => { throw new Error('not used'); } } as unknown as TransportFactory, { claudeConfigDir: null, codexHome: null });
+  const claude = new ClaudeSessionStrategy({ getFileOps: () => { throw new Error('not used'); } } as unknown as TransportFactory, { claudeConfigDir: null, codexHome: null }, () => false);
   const claudeFactory = { create: () => claude };
 
   it('attaches with the short id the daemon printed, instead of a --resume it would refuse', async () => {
@@ -3171,7 +3194,7 @@ describe('WindowRespawnService.respawn — a conversation the Claude Code daemon
 describe('WindowRespawnService.resumeLegacySession — a conversation the Claude Code daemon holds (#639)', () => {
   const SESSION = '14b46fcb-1234-4def-8abc-000000000001';
 
-  const claude = new ClaudeSessionStrategy({ getFileOps: () => { throw new Error('not used'); } } as unknown as TransportFactory, { claudeConfigDir: null, codexHome: null });
+  const claude = new ClaudeSessionStrategy({ getFileOps: () => { throw new Error('not used'); } } as unknown as TransportFactory, { claudeConfigDir: null, codexHome: null }, () => false);
   const claudeFactory = { create: () => claude };
 
   it('attaches to a daemon-held conversation instead of a --resume it would refuse', async () => {

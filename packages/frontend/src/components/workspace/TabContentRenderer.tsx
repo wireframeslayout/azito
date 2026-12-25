@@ -23,6 +23,7 @@ import TaskListView from '../TaskListView';
 import { SettingsContent, useProjectSettings } from '../ProjectSettings';
 import { DiffViewer } from '../diff';
 import BrowserView from '../BrowserView';
+import ChatTab from '../chat/ChatTab';
 import { Button, LoadingState, Notice } from '../ui';
 import type { PersistedTab } from '../../hooks/useTabPersistence';
 import { useServerPathApi } from '../../hooks/useServerPath';
@@ -71,6 +72,8 @@ interface TabContentRendererProps {
   onPaneDisconnect?: () => void;
   openIssue?: (repoId: number, owner: string, repo: string, issueNumber: number, title: string) => void;
   openProjectTasks?: (projectId: number, projectName: string) => void;
+  openChat: (projectId: number, sessionId?: number, title?: string | null) => void;
+  renameTab: (tabId: string, label: string) => void;
   updateBrowserActiveTab?: (tabId: string, chromiumTabId: string) => void;
   openFile?: (serverName: string, filePath: string, projectId?: number) => void;
   setTabDirty?: (tabId: string, dirty: boolean) => void;
@@ -113,6 +116,8 @@ export default function TabContentRenderer({
   onPaneDisconnect,
   openIssue,
   openProjectTasks,
+  openChat,
+  renameTab,
   updateBrowserActiveTab,
   openFile,
   setTabDirty,
@@ -380,6 +385,14 @@ export default function TabContentRenderer({
           />
         );
       })()}
+      {tab.type === 'chat' && tab.projectId !== undefined && (
+        <ChatTab
+          projectId={tab.projectId}
+          sessionId={tab.chatData?.sessionId}
+          onOpenSession={(sessionId, title) => openChat(tab.projectId!, sessionId, title)}
+          onTitle={(title) => renameTab(tab.id, title)}
+        />
+      )}
       {tab.type === 'project-tasks' && (
         <TaskListView
           tasks={tasks}

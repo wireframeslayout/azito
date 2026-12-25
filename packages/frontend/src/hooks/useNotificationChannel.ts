@@ -1,11 +1,14 @@
 import { useEffect, useRef } from 'react';
-import type { AgentActivityPayload, BrowserOpenedPayload, FirewallDiagnosis, NotificationEvent, WindowRenamedPayload } from '../types/notification';
+import type { AgentActivityPayload, BrowserOpenedPayload, FirewallDiagnosis, NotificationEvent, WindowRenamedPayload, SessionWaitingPayload } from '../types/notification';
 import { openSocket } from '../api/wsUrl';
 
 export interface NotificationHandlers {
   onServerFirewall?: (payload: { serverName: string; diagnosis: FirewallDiagnosis }) => void;
   onWindowRenamed?: (payload: WindowRenamedPayload) => void;
   onSessionsUpdated?: (serverName: string) => void;
+  /** A headless conversation changed (its state, turns or name). */
+  onAgentSessionUpdated?: (sessionId: number) => void;
+  onAgentSessionWaiting?: (payload: SessionWaitingPayload) => void;
   onTaskStatus?: (payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string }) => void;
   onPaneExited?: (serverName: string) => void;
   onAgentActivity?: (payload: AgentActivityPayload) => void;
@@ -114,6 +117,12 @@ export function useNotificationChannel(handlers: NotificationHandlers): void {
           break;
         case 'sessions:updated':
           h.onSessionsUpdated?.(event.payload.serverName);
+          break;
+        case 'agent-session:updated':
+          h.onAgentSessionUpdated?.(event.payload.sessionId);
+          break;
+        case 'agent-session:waiting':
+          h.onAgentSessionWaiting?.(event.payload);
           break;
         case 'task:status':
           h.onTaskStatus?.(event.payload);

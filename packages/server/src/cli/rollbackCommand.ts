@@ -15,6 +15,12 @@ import { SqliteServerRepository } from '../modules/servers/SqliteServerRepositor
 import { SqliteWindowRepository } from '../modules/windows/SqliteWindowRepository';
 import { agentProcessSource, databaseSources, findActiveWork, type ActiveWorkSource } from '../modules/system/generation/activeWork';
 import { agentWindowsOf } from '../modules/system/generation/agentWindows';
+import { processInspector } from '../modules/sessions/host/processInspect';
+import { RunnerDirectory } from '../modules/sessions/host/RunnerDirectory';
+import { conversationWork, stopRunners } from '../modules/sessions/runningConversations';
+import { SqliteSessionRepository } from '../modules/sessions/SqliteSessionRepository';
+import { listProcessesWith } from '../shared/os/processList';
+import { runCommandSpec, runHostOf } from '../shared/exec/runCommandSpec';
 import type { HostEnv } from '../shared/os/hostEnv';
 import type { SecretFileGuard } from '../shared/os/secretFileGuard';
 import { resolveHubInstallPaths } from '../modules/system/hubInstall';
@@ -34,6 +40,31 @@ what was written after the upgrade is not shown there (it is kept). Without --ye
 
 const STOP_WAIT_MS = 30_000;
 
+/** The headless conversations of this machine as their files and processes show them; the database is only read. */
+function runnersOf(paths: DataPaths, host: HostEnv, db: Database.Database): RunnerDirectory {
+  const sessions = new SqliteSessionRepository(db);
+  return new RunnerDirectory({
+    root: path.join(paths.dir, 'sessions'),
+    dbGeneration: CURRENT_GENERATION,
+    platform: host.platform,
+    uid: process.getuid?.() ?? 0,
+    listProcesses: () => listProcessesWith(host.platform, (spec) => runCommandSpec(spec, runHostOf(host))),
+    conversationIds: (id) => sessions.conversationIds(id),
+    inspect: processInspector(host.platform, process.getuid?.() ?? 0, (spec) => runCommandSpec(spec, runHostOf(host))),
+  });
+}
+
+async function stopIdleRunners(paths: DataPaths, host: HostEnv): Promise<void> {
+  const file = generationDbPath(paths.db, CURRENT_GENERATION);
+  if (!fs.existsSync(file)) return;
+  const db = new Database(file, { readonly: true });
+  try {
+    await stopRunners(runnersOf(paths, host, db));
+  } finally {
+    db.close();
+  }
+}
+
 /** What is still running or waiting, from the database and from the panes themselves. The database is only read. */
 async function activeWork(paths: DataPaths, host: HostEnv, guard: SecretFileGuard, accepted: ReadonlySet<string>): Promise<string[]> {
   const file = generationDbPath(paths.db, CURRENT_GENERATION);
@@ -45,8 +76,11 @@ async function activeWork(paths: DataPaths, host: HostEnv, guard: SecretFileGuar
     const hubHost = resolveHubHostProfile(host);
     const servers = new SqliteServerRepository(db, hubHost instanceof HostProfileError ? null : hubHost);
     const windows = new SqliteWindowRepository(db);
-    // A new kind of work (a runner) is added here.
-    const sources: ActiveWorkSource[] = [...databaseSources(db), agentProcessSource(() => agentWindowsOf(windows, servers, mux), accepted, (line) => console.log(line))];
+    const sources: ActiveWorkSource[] = [
+      ...databaseSources(db),
+      agentProcessSource(() => agentWindowsOf(windows, servers, mux), accepted, (line) => console.log(line)),
+      conversationWork(db, runnersOf(paths, host, db)),
+    ];
     return await findActiveWork(sources);
   } finally {
     mux.close();
@@ -110,6 +144,7 @@ function createRollbackHost(host: HostEnv, guard: SecretFileGuard, context: Serv
     isInstalled: (version) => fs.existsSync(path.join(hubDir, version, 'azito-hub.cjs')),
     databaseProblem: (version, read) => targetDatabaseProblem(paths.db, path.join(hubDir, version), read),
     activeWork: () => activeWork(paths, host, guard, accepted),
+    stopRunners: () => stopIdleRunners(paths, host),
     readState: () => readRollbackState(paths.dir),
     writeState: (state) => writeRollbackState(paths.dir, state, guard),
     clearState: () => clearRollbackState(paths.dir),

@@ -87,6 +87,12 @@ import type { RouteAuthRequirement } from '../shared/auth/routeAuth';
 import { handleTerminalConnection } from '../modules/tmux/ws/terminalHandler';
 import { handleTaskLogStream } from '../modules/tasks/ws/taskLogHandler';
 import { handleNotificationStream } from '../modules/notifications/ws/notificationHandler';
+import sessionRoutes from '../modules/sessions/routes';
+import sessionBrowseRoutes from '../modules/sessions/browseRoutes';
+import { StartFolders } from '../modules/sessions/StartFolders';
+import { StartLocationPolicy } from '../modules/sessions/StartLocationPolicy';
+import mcpRoutes from '../modules/mcp/routes';
+import { handleSessionStream } from '../modules/sessions/ws/sessionStreamHandler';
 import browserRoutes from '../modules/browser/routes';
 import devtoolsRoutes, { handleDevtoolsRelay } from '../modules/browser/devtools';
 import { DevtoolsToken } from '../modules/browser/devtoolsToken';
@@ -174,6 +180,18 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   notificationBus.on((event) => {
     if (event.type !== 'server:firewall') return;
     void notifyFirewallPush(event.payload.serverName, event.payload.diagnosis, pushSubRepo, pushService).catch((err: unknown) => app.log.warn({ err }, 'Firewall push failed'));
+  });
+
+  // ─── A headless conversation waits for the user (question / permission request) ───
+  notificationBus.on((event) => {
+    if (event.type !== 'agent-session:waiting') return;
+    const { sessionId, serverName, title, kind } = event.payload;
+    const label = title ?? `#${sessionId}`;
+    pushService.sendToAll(pushSubRepo.findAll(), (sub) => ({
+      ...getPushMessage(sub.lang, kind === 'question' ? 'chat.question' : 'chat.permission', { label, serverName }),
+      // The chat screen does not exist yet: the notification opens the app.
+      data: { url: '/', serverName, sessionId },
+    })).catch((err: unknown) => app.log.warn({ err }, 'Chat push failed'));
   });
 
   // ─── Idle-watch push notifications (agent:activity → push, one-shot) ───
@@ -437,6 +455,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     verifyUiToken,
     taskTokenRepo,
     clients: clientService,
+    sessionKeys: wiring.mcp.keys,
     connections: clientConnections,
     isDevtoolsPath: (path) => devtoolsToken.accepts(path),
     isMediaToken: (token) => Boolean(mediaService.parse(token)),
@@ -619,7 +638,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     },
   });
   await app.register(windowAttachmentRoutes, {
-    attachmentService: new WindowAttachmentService(windowRepo, serverRepo, transportFactory),
+    attachmentService: new WindowAttachmentService(windowRepo, serverRepo, transportFactory, wiring.headlessConversations),
   });
   await app.register(wikiRoutes, { wiki: wiring.wiki });
   // Settles what the last run left unfinished; not awaited, so that the wiki never delays the start. It does not throw.
@@ -696,6 +715,17 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     resolveAssignedSidekickNames: resolveAssignedSidekickNamesForTask,
     scopedAuthEnabled,
   });
+  await app.register(sessionRoutes, { sessionService: wiring.sessions.service });
+  await app.register(sessionBrowseRoutes, {
+    sessionService: wiring.sessions.service,
+    searchService: fileSearchService,
+    startFolders: new StartFolders({
+      transportFactory, worktreeServiceFactory,
+      locations: new StartLocationPolicy({ serverRepo, projectServerRepo, transportFactory, worktreeServiceFactory }),
+    }),
+  });
+  await app.register(mcpRoutes, { protocol: wiring.mcp.protocol, keys: wiring.mcp.keys });
+  app.addHook('onClose', async () => wiring.sessions.stop());
   await app.register(chatCommandsRoutes, { chatCommandLoader });
   await app.register(supervisorsRoutes, { supervisorRegistry });
   await app.register(healthRoutes, { deployModeDetector, scopedAuthEnabled });
@@ -760,6 +790,11 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
 
       if (mode === 'events') {
         handleNotificationStream(socket, notificationBus);
+        return;
+      }
+
+      if (mode === 'session') {
+        handleSessionStream(socket, wiring.sessions.events, wiring.sessions.requests, Number(wsUrl.searchParams.get('sessionId')));
         return;
       }
 

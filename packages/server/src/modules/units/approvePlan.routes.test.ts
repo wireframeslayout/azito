@@ -1,4 +1,4 @@
-import { withRunKeys, type WithTaskKeyedRepo } from '../tasks/testing/runKeyedTaskRepo';
+import { runOf, withRunKeys, type WithTaskKeyedRepo } from '../tasks/testing/runKeyedTaskRepo';
 import { describe, it, expect, vi } from 'vitest';
 import { HostProfileError } from '../../shared/os/hostProfile';
 import Fastify from 'fastify';
@@ -215,7 +215,7 @@ describe('POST /api/units/:id/approve-plan — untrusted-input execution gate (I
     expect(opts.executeTaskUseCase.followUp).toHaveBeenCalledWith(20, 1, 'please redo this part');
     // 'resume_await_plan_review', not plain 'resume' (Issue #328 seventh-round
     // review symptom A) — see Task.pendingOperation's transition table.
-    expect(opts.executeTaskUseCase.enforceExecutionGate).toHaveBeenCalledWith(expect.anything(), 20, 'resume_await_plan_review');
+    expect(opts.executeTaskUseCase.enforceExecutionGate).toHaveBeenCalledWith(expect.anything(), 20, expect.objectContaining({ operation: 'resume_await_plan_review' }));
   });
 
   it('approval, blocked by the gate: 409s and leaves task.status/currentPhase at phase_review/planning, planMarkdown untouched', async () => {
@@ -254,10 +254,10 @@ describe('POST /api/units/:id/approve-plan — untrusted-input execution gate (I
     expect(res.statusCode).toBe(200);
     expect(currentTask().status).toBe('running');
     expect(currentTask().currentPhase).toBe('implementing');
-    expect(opts.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(20, 1);
+    expect(opts.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(20, runOf(1));
     // 'resume_await_plan_review', not plain 'resume' (Issue #328 seventh-round
     // review symptom A) — see Task.pendingOperation's transition table.
-    expect(opts.executeTaskUseCase.enforceExecutionGate).toHaveBeenCalledWith(expect.anything(), 20, 'resume_await_plan_review');
+    expect(opts.executeTaskUseCase.enforceExecutionGate).toHaveBeenCalledWith(expect.anything(), 20, expect.objectContaining({ operation: 'resume_await_plan_review' }));
   });
 
   it('full rejection (no feedback) never checks the gate — no worker is resumed either way', async () => {

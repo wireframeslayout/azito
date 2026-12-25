@@ -18,6 +18,7 @@ import { PageContainer, PageHeader, PageBody, LoadingState, EyebrowBack } from '
 
 const AppearanceSection = lazy(() => import('./appearance/AppearanceSection'));
 const SystemSection = lazy(() => import('./SystemSection'));
+const WikiSection = lazy(() => import('./wiki/WikiSection'));
 const DevicesSection = lazy(() => import('./devices/DevicesSection'));
 
 /** What these show is this browser's own, or says itself what a device may not do. The rest a `read` device cannot fetch. */
@@ -77,6 +78,7 @@ export default function GlobalSettingsPage({ initialSection }: GlobalSettingsPag
       {activeSection === 'storage' && <StorageSection />}
       {activeSection === 'resources' && <ResourceGuardSection />}
       {activeSection === 'notifications' && <NotificationsSection />}
+      {activeSection === 'wiki' && <WikiSection />}
       {activeSection === 'devices' && <DevicesSection />}
       {activeSection === 'security' && <AuditLogSection />}
       {activeSection === 'system' && <SystemSection />}

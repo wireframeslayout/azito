@@ -3,7 +3,7 @@ import { SqliteTaskRepository } from './SqliteTaskRepository';
 import { applyMigrations } from '../../shared/db/Database';
 import Database from 'better-sqlite3';
 import { failedInRun } from '../runs/failedInRun';
-import { withRunKeys, type WithTaskKeyedRepo } from './testing/runKeyedTaskRepo';
+import { runOf, withRunKeys, type WithTaskKeyedRepo } from './testing/runKeyedTaskRepo';
 import { describe, it, expect, vi } from 'vitest';
 import Fastify from 'fastify';
 import tasksRoutes from './routes';
@@ -685,7 +685,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
 
     expect(res.statusCode).toBe(200);
     expect(getTask().status).toBe('running');
-    expect(opts.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(20, 1);
+    expect(opts.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(20, runOf(1));
     expect(opts.executeTaskUseCase.execute).not.toHaveBeenCalled();
     expect(opts.taskRestoreService.restore).not.toHaveBeenCalled();
   });
@@ -911,6 +911,23 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     await new Promise((r) => setImmediate(r));
 
     expect(append).toHaveBeenCalledWith(executionRun, 20, 'status_change', expect.objectContaining({ status: 'failed', operation: 'execute' }));
+  });
+
+  it('announces a failure once when the execution already recorded it on its own run', async () => {
+    const task = makeTask({ pendingOperation: 'execute' });
+    const { opts } = makeStatefulOpts(task);
+    const fingerprint = currentFingerprint(opts, task);
+    (opts.executeTaskUseCase.execute as ReturnType<typeof vi.fn>).mockRejectedValueOnce(failedInRun(new Error('pane gone'), { taskId: 1, runId: 17 }, { recorded: true }));
+    const app = Fastify();
+    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.ready();
+
+    await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
+    await new Promise((r) => setImmediate(r));
+
+    expect(opts.taskRepo.updateStatus).not.toHaveBeenCalled();
+    expect(opts.logRepo.append).not.toHaveBeenCalledWith(1, 20, 'status_change', expect.objectContaining({ status: 'failed' }));
+    expect(opts.logRepo.append).toHaveBeenCalledWith(1, 20, 'command', expect.objectContaining({ type: 'approved_operation_failed', message: 'pane gone' }));
   });
 
   // Issue #328 review round, fix 2: before this fix, consumePendingApproval()
@@ -1167,7 +1184,7 @@ describe('GET fingerprint satisfies POST (Issue #328 fourteenth-round review —
     const { getRes, postRes } = await approveWithGetFingerprint(opts);
     expect(getRes.statusCode).toBe(200);
     expect(postRes.statusCode).toBe(200);
-    expect(opts.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(20, 1);
+    expect(opts.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(20, runOf(1));
     expect(getTask().status).toBe('running');
   });
 

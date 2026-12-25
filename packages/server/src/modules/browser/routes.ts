@@ -173,6 +173,8 @@ const browserRoutes: FastifyPluginCallback<BrowserRouteOptions> = (fastify, opts
       const principal = request.principal;
       const isTaskPrincipal = principal?.class === 'task' && typeof principal.id === 'number';
       const ownerTaskId = isTaskPrincipal ? (principal.id as number) : null;
+      // The run of the worker calling, read before the open below is awaited.
+      const ownerRunId = ownerTaskId === null ? null : opts.browserGroupRepo.callerRun(ownerTaskId);
       // Notification-only metadata — kept as a separate variable from
       // `ownerTaskId` above so it can never accidentally flow into an
       // authorization decision. An operator's client-supplied `taskId` is
@@ -203,7 +205,7 @@ const browserRoutes: FastifyPluginCallback<BrowserRouteOptions> = (fastify, opts
         }
         const body = await res.json() as Record<string, unknown>;
         if (typeof body.groupId === 'string') {
-          opts.browserGroupRepo.recordOwner(serverName, body.groupId, ownerTaskId);
+          opts.browserGroupRepo.recordOwner(serverName, body.groupId, ownerTaskId, ownerRunId);
         }
         // Agent path: notification is relayed via AgentEventStream (browser-opened WS event),
         // so do NOT call onTabOpened here — that would cause a duplicate browser:opened emission.
@@ -212,7 +214,7 @@ const browserRoutes: FastifyPluginCallback<BrowserRouteOptions> = (fastify, opts
 
       const hubOrigin = `${request.protocol}://${request.hostname}`;
       const result = await openBrowserTab(browserSessionManager, serverName, { url, holdSeconds, hubOrigin });
-      opts.browserGroupRepo.recordOwner(serverName, result.groupId, ownerTaskId);
+      opts.browserGroupRepo.recordOwner(serverName, result.groupId, ownerTaskId, ownerRunId);
       const validLabel = typeof label === 'string' ? label : undefined;
       opts.onTabOpened?.({ serverName, groupId: result.groupId, tabId: result.tabId, url: url ?? null, taskId: notifyTaskId, label: validLabel });
       return redactCdpEndpointForTask(result, isTaskPrincipal);

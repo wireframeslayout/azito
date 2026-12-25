@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { AuditLogService } from '../shared/audit/AuditLogService';
 import type { Principal } from '../shared/auth/Principal';
-import { resolvePrincipal, type ClientTokenVerifier, type TaskTokenVerifier } from '../shared/auth/resolvePrincipal';
+import { resolvePrincipal, type ClientTokenVerifier, type SessionKeyVerifier, type TaskTokenVerifier } from '../shared/auth/resolvePrincipal';
 import { evaluateRouteAuth, UNMATCHED_ROUTE } from '../shared/auth/routeAuth';
 import { needsApiToken } from './apiAuthScope';
 import type { ClientConnections } from '../modules/clients/ClientConnections';
@@ -10,6 +10,7 @@ export interface AuthHookDeps {
   verifyUiToken: (authHeader: string | undefined) => boolean;
   taskTokenRepo: TaskTokenVerifier;
   clients: ClientTokenVerifier;
+  sessionKeys: SessionKeyVerifier;
   /** Where a client's requests in progress are kept, for revocation to cut. */
   connections: ClientConnections;
   isMediaToken: (token: string) => boolean;
@@ -35,7 +36,7 @@ export function registerAuthHook(app: FastifyInstance, deps: AuthHookDeps): void
     if (principal.class === 'client') holdForRevocation(principal.id!, request, reply, deps.connections);
     return authorizeRoute(principal, request, reply, deps);
   });
-  recheckClientBeforeHandler(app, deps);
+  recheckBeforeHandler(app, deps);
 }
 
 /** For the routes whose URL carries the credential: whether it is good. Null for every other request. */
@@ -53,13 +54,14 @@ function holdForRevocation(clientId: number, request: FastifyRequest, reply: Fas
 }
 
 /**
- * `onRequest` runs before the body is read, so a client revoked while it was arriving is checked again with the token it
- * presented (a re-issue keeps the client but not the token). This covers the case where cutting the connection does not reach
- * the peer at once, e.g. behind a proxy that has already forwarded the body.
+ * `onRequest` runs before the body is read, so what can stop being good while it arrives (a revoked client, the key of a
+ * conversation that ended) is checked again with the token presented (a re-issue keeps the client but not the token). For a
+ * client this covers the case where cutting the connection does not reach the peer at once, e.g. behind a proxy that has
+ * already forwarded the body.
  */
-function recheckClientBeforeHandler(app: FastifyInstance, deps: AuthHookDeps): void {
+function recheckBeforeHandler(app: FastifyInstance, deps: AuthHookDeps): void {
   app.addHook('preHandler', async (request, reply) => {
-    if (request.principal?.class !== 'client') return;
+    if (request.principal?.class !== 'client' && request.principal?.class !== 'session') return;
     if (!resolvePrincipal(request.headers.authorization, deps)) return reply.status(401).send({ error: 'Unauthorized' });
   });
 }

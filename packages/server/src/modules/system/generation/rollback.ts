@@ -12,6 +12,8 @@ export interface RollbackHost {
    * a line too: it is never taken as stopped.
    */
   activeWork(): Promise<string[]>;
+  /** Ends what is still there but idle (the headless conversations' runners), once nothing works; throws when one stays. */
+  stopRunners(): Promise<void>;
   readState(): RollbackState | null;
   writeState(state: RollbackState): void;
   clearState(): void;
@@ -32,13 +34,20 @@ async function stopAndCheck(host: RollbackHost, toVersion: string): Promise<() =
   await host.stopHub();
   const release = await host.confirmStopped();
   // Work may have begun between the first look and the stop.
-  const active = await host.activeWork();
-  const problem = host.databaseProblem(toVersion, true);
-  if (active.length === 0 && problem === null) return release;
+  const failure = await whatForbidsSwitching(host, toVersion);
+  if (failure === null) return release;
   await release();
   host.clearState();
   await host.startHub();
-  throw problem === null ? refusal(active) : new Error(`Nothing was changed: ${problem}`);
+  throw failure;
+}
+
+async function whatForbidsSwitching(host: RollbackHost, toVersion: string): Promise<Error | null> {
+  const active = await host.activeWork();
+  if (active.length > 0) return refusal(active);
+  const problem = host.databaseProblem(toVersion, true);
+  if (problem !== null) return new Error(`Nothing was changed: ${problem}`);
+  return host.stopRunners().then(() => null, (err: unknown) => new Error(`Nothing was changed: ${(err as Error).message}`));
 }
 
 function begin(host: RollbackHost, toVersion: string | undefined): RollbackState {

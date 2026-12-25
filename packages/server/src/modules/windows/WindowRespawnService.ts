@@ -1,3 +1,4 @@
+import { RunReplacedError } from '../../shared/runReplaced';
 import { isPrimaryTaskWindow, type IWindowRepository, type PaneLayout, type Window } from './Window';
 import { taskResourceName } from '../../shared/resourceNames';
 import { workerStartsAsProgram } from '../../shared/os/hostFeature';
@@ -106,6 +107,8 @@ interface SupervisionContext {
   taskId: number | null;
   unitId: number | null;
   windowId?: number;
+  /** The task run that launches; null for a window of no task. */
+  runId: number | null;
 }
 
 /** What a worker pane is started with by a respawn: the conversation id (null = a fresh start) and whether to resume it, start it under the same id, or attach to the daemon holding it. */
@@ -251,7 +254,7 @@ export class WindowRespawnService {
       task = this.taskRepo.findById(win.taskId);
     }
     // A respawn continues the run the task is on now; a session that starts later does not move it.
-    const taskRun = task ? this.taskRepo.currentRun(task.id) : null;
+    const taskRun = task ? this.taskRepo.continueRun(task.id) : null;
     if (task && !opts?.gateAlreadyEnforced) {
       // Issue #63: detect and persist baseBranch before the gate so the
       // fingerprint matches the approval screen's detection.
@@ -267,7 +270,7 @@ export class WindowRespawnService {
           task.baseBranch = respawnBaseBranch;
         }
       }
-      unitId = this.enforceExecutionGate(task, server, 'respawn', windowId, buildRespawnManifestInput(win), respawnBaseBranch);
+      unitId = this.enforceExecutionGate(task, server, taskRun!, 'respawn', windowId, buildRespawnManifestInput(win), respawnBaseBranch);
     }
 
     // Issue #274 / #540: duplicate session detection — the conversation this
@@ -340,7 +343,7 @@ export class WindowRespawnService {
     const supervise = shouldSupervise(server.type, win.windowType, windowKindOf(win));
     // task/unitId already resolved above for the execution gate — reused
     // here instead of re-querying the repositories a second time.
-    const supervision: SupervisionContext = { supervise, taskId: win.taskId, unitId, windowId };
+    const supervision: SupervisionContext = { supervise, taskId: win.taskId, unitId, windowId, runId: taskRun?.runId ?? null };
 
     // A host that starts a worker as a program (Windows) gets it as the first pane of the window created below: argv and directory are
     // decided here, before anything is destroyed, and nothing is typed into a shell or replaced afterwards.
@@ -408,6 +411,8 @@ export class WindowRespawnService {
     // no owning task has no generation to protect and no concurrent rotation
     // to race, so it still runs unlocked.
     const run = async (): Promise<{ tmuxTarget: string; verifyPaneHandle: PaneHandle | null; respawnServer: ServerConfig }> => {
+      // A run may have started while this waited for the lock: its window must not be taken down for the earlier one.
+      if (taskRun) this.assertNotReplaced(taskRun);
       // Re-read the window's CURRENT tmuxTarget from the DB inside the lock
       // (mirrors ExecuteTaskUseCase's `currentTask` re-read — see its own
       // comment on the TOCTOU this closes): a prior queued rotation for this
@@ -498,7 +503,7 @@ export class WindowRespawnService {
             { taskRepo: this.taskRepo, logRepo: this.logRepo, events: this.events },
             task!,
             lockUnitId,
-            'respawn',
+            { operation: 'respawn', run: taskRun! },
             freshProjectServer,
             freshServer,
             this.scopedAuthEnabled,
@@ -794,12 +799,13 @@ export class WindowRespawnService {
   private enforceExecutionGate(
     task: Task,
     server: ServerConfig,
+    /** The run this goes on with: its gate notes and a block are written there. */
+    run: RunRef,
     operation: 'respawn' | 'recover_session_legacy',
     windowId: number | null,
     respawnInput?: RespawnManifestInput,
     baseBranchOverride?: string | null,
   ): number | null {
-    const run = this.taskRepo.currentRun(task.id);
     // `server` here is the ACTUAL server this respawn/legacy-recover will
     // run on (respawn()/resumeLegacySession() both resolve it from the
     // Window/task before calling in — see their call sites above) — not
@@ -1001,7 +1007,7 @@ export class WindowRespawnService {
     }
     const task = this.taskRepo.findById(taskId);
     if (!task) throw new Error(`Task ${taskId} not found`);
-    const taskRun = this.taskRepo.currentRun(taskId);
+    const taskRun = this.taskRepo.continueRun(taskId);
     const legacySessionId = task.agentSessionId;
     if (!legacySessionId) throw new Error(`Task ${taskId} has no agent session ID`);
 
@@ -1018,7 +1024,7 @@ export class WindowRespawnService {
         this.taskRepo.update(task.id, { baseBranch: legacyBaseBranch });
       }
     }
-    const unitId = this.enforceExecutionGate(task, server, 'recover_session_legacy', null, undefined, legacyBaseBranch);
+    const unitId = this.enforceExecutionGate(task, server, taskRun, 'recover_session_legacy', null, undefined, legacyBaseBranch);
 
     const tmuxSession = resolveMuxWorkspace(task.projectId, server.name, this.projectServerRepo);
     // Window generation point — rotates the task token via createRotatedWindow,
@@ -1033,6 +1039,7 @@ export class WindowRespawnService {
     // WindowRotation.ts) so a concurrent rotation for this task cannot
     // revoke this generation out from under it.
     const { windowName, verifyPaneHandle } = await runExclusiveForTask(taskId, async () => {
+      this.assertNotReplaced(taskRun);
       const created = await createRotatedWindow(this.paneEnvService, this.serverIsolationLock, server, task, 'resume_legacy_create_failed', async (freshServer, env) => {
           const d = this.resolveDriver(freshServer);
           await this.prepareClaudeLaunchFor(freshServer, taskRun, unitId);
@@ -1070,7 +1077,7 @@ export class WindowRespawnService {
             { taskRepo: this.taskRepo, logRepo: this.logRepo, events: this.events },
             task,
             unitId,
-            'recover_session_legacy',
+            { operation: 'recover_session_legacy', run: taskRun },
             freshProjectServer,
             freshServer,
             this.scopedAuthEnabled,
@@ -1130,6 +1137,7 @@ export class WindowRespawnService {
                 taskId: task.id,
                 unitId: task.unitId ?? null,
                 windowId: null,
+                runId: taskRun.runId,
               }),
             })
           : renderLaunchLine(resumeLaunch, this.dialectOf(server));
@@ -1300,6 +1308,10 @@ export class WindowRespawnService {
     }
   }
 
+  private assertNotReplaced(run: RunRef): void {
+    if (this.taskRepo.isReplaced(run)) throw new RunReplacedError(run.taskId, run.runId);
+  }
+
   private wrapIfSupervised(launch: WorkerLaunch, server: ServerConfig, supervisorTarget: string, supervision: SupervisionContext): string {
     if (!supervision.supervise) return renderLaunchLine(launch, this.dialectOf(server));
     const cmd = renderLaunchLine({ ...launch, env: undefined }, this.dialectOf(server));
@@ -1318,6 +1330,7 @@ export class WindowRespawnService {
         taskId: supervision.taskId ?? null,
         unitId: supervision.unitId ?? null,
         windowId: supervision.windowId ?? null,
+        runId: supervision.runId,
       }),
     });
   }

@@ -1,6 +1,6 @@
 import { ExecutionGatePendingApprovalError } from './ExecutionGate';
 import { resolveExecutionManifest, hashExecutionManifest } from './ExecutionManifest';
-import { runOfFailure } from '../../runs/failedInRun';
+import { runFailureOf } from '../../runs/failedInRun';
 import { SqliteTaskTokenRepository } from '../tokens/SqliteTaskTokenRepository';
 import { SqliteTaskRepository } from '../SqliteTaskRepository';
 import { applyMigrations } from '../../../shared/db/Database';
@@ -871,7 +871,7 @@ describe('ExecuteTaskUseCase execution-env resolution', () => {
       units: [unit],
       daemonChecker,
       // The real claude strategy: the launch plan only asks the daemon for a worker whose strategy supports sessions.
-      sessionStrategyFactory: { create: () => new ClaudeSessionStrategy(null as never, { claudeConfigDir: null, codexHome: null }) },
+      sessionStrategyFactory: { create: () => new ClaudeSessionStrategy(null as never, { claudeConfigDir: null, codexHome: null }, () => false) },
     });
     (windowRepo.findByTask as ReturnType<typeof vi.fn>).mockReturnValue([
       { id: 10, ownerType: 'task', isPrimary: true, taskId: 4, serverName: 'local-server', tmuxTarget: 'azito:task-4.1', label: 'task-4', projectId: null, windowType: 'agent', workerType: 'claude', workerModel: 'opus', agentSessionId: SESSION, launchCommand: null, workingDirectory: null, paneLayout: null, createdAt: '2026-01-01T00:00:00Z' },
@@ -901,7 +901,7 @@ describe('ExecuteTaskUseCase execution-env resolution', () => {
       project: makeProject({ defaultUnitId: null }),
       units: [unit],
       daemonChecker,
-      sessionStrategyFactory: { create: () => new ClaudeSessionStrategy(null as never, { claudeConfigDir: null, codexHome: null }) },
+      sessionStrategyFactory: { create: () => new ClaudeSessionStrategy(null as never, { claudeConfigDir: null, codexHome: null }, () => false) },
     });
     (windowRepo.findByTask as ReturnType<typeof vi.fn>).mockReturnValue([
       { id: 10, ownerType: 'task', isPrimary: true, taskId: 4, serverName: 'local-server', tmuxTarget: 'azito:task-4.1', label: 'task-4', projectId: null, windowType: 'agent', workerType: 'claude', workerModel: 'opus', agentSessionId: SESSION, launchCommand: null, workingDirectory: null, paneLayout: null, claudeConfigDir: '/home/user/.claude', claudeConfigDirExplicit: false, createdAt: '2026-01-01T00:00:00Z' },
@@ -1110,7 +1110,7 @@ describe('ExecuteTaskUseCase execution-env resolution', () => {
       units: [makeUnit({ id: 42 }), makeUnit({ id: 43, name: 'other-unit' })],
     });
 
-    await expect(useCase.resumeStateMachine(43, 1)).rejects.toThrow(/Unit mismatch/);
+    await expect(useCase.resumeStateMachine(43, runOf(1))).rejects.toThrow(/Unit mismatch/);
   });
 });
 
@@ -1439,7 +1439,7 @@ describe('ExecuteTaskUseCase execution gate (Issue #328)', () => {
     // which continues on into real worker-wait machinery this harness does
     // not mock) — this is the exact same gate call resumeStateMachine()
     // itself makes before doing anything else.
-    expect(() => useCase.enforceExecutionGate(task, 10, 'resume')).not.toThrow();
+    expect(() => useCase.enforceExecutionGate(task, 10, { operation: 'resume', run: runOf(task.id) })).not.toThrow();
   });
 
   it('execute(): denies outright under a "deny" project server policy, without changing task status', async () => {
@@ -1498,7 +1498,7 @@ describe('ExecuteTaskUseCase execution gate (Issue #328)', () => {
       projectServer: gateProjectServer,
     });
 
-    await expect(useCase.resumeStateMachine(10, 1)).rejects.toThrow(/requires approval/);
+    await expect(useCase.resumeStateMachine(10, runOf(1))).rejects.toThrow(/requires approval/);
 
     expect(taskRepo.recordExecutionGateBlock).toHaveBeenCalledWith(1, { pendingOperation: 'resume', priorStatus: 'open', manifestHash: expect.any(String) });
   });
@@ -2275,7 +2275,7 @@ describe('ExecuteTaskUseCase window-rotation rollback safety (Issue #28 third-pa
       });
       (tmux as { kind: string }).kind = 'misao'; // the routing driver of a misao-default server reports its default kind
 
-      await useCase.resumeStateMachine(36, 47);
+      await useCase.resumeStateMachine(36, runOf(47));
 
       expect(tmux.resolvePane).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ kind: 'tmux', window: tmuxWindow }), 1);
     }
@@ -4160,7 +4160,7 @@ describe('ExecuteTaskUseCase.resumeStateMachine uses the task-recorded distribut
       server,
     });
 
-    await useCase.resumeStateMachine(10, 1);
+    await useCase.resumeStateMachine(10, runOf(1));
 
     expect(taskRepo.updateStatus).toHaveBeenCalledWith(1, 'failed');
   });
@@ -4181,7 +4181,7 @@ describe('ExecuteTaskUseCase.resumeStateMachine uses the task-recorded distribut
       server,
     });
 
-    await useCase.resumeStateMachine(10, 1);
+    await useCase.resumeStateMachine(10, runOf(1));
 
     expect(taskRepo.updateStatus).not.toHaveBeenCalledWith(1, 'failed');
   });
@@ -4197,7 +4197,7 @@ describe('ExecuteTaskUseCase.resumeStateMachine uses the task-recorded distribut
       server,
     });
 
-    await useCase.resumeStateMachine(10, 1);
+    await useCase.resumeStateMachine(10, runOf(1));
 
     expect(taskRepo.updateStatus).not.toHaveBeenCalledWith(1, 'failed');
   });
@@ -4219,7 +4219,7 @@ describe('ExecuteTaskUseCase.resumeStateMachine uses the task-recorded distribut
     // for a null distributionRepoEntry) — this test only pins that
     // resumeStateMachine itself does not crash and does not mark the task
     // failed synchronously for a merely-never-distributed task.
-    await expect(useCase.resumeStateMachine(10, 1)).resolves.toBeUndefined();
+    await expect(useCase.resumeStateMachine(10, runOf(1))).resolves.toBeUndefined();
   });
 
   // Issue #87 review (forge/87-mirror follow-up), Important finding 2
@@ -4257,7 +4257,7 @@ describe('ExecuteTaskUseCase.resumeStateMachine uses the task-recorded distribut
     const stateMachineLoop = vi.fn(async () => {});
     (useCase as any).phaseLoopRunner.stateMachineLoop = stateMachineLoop;
 
-    await useCase.resumeStateMachine(10, 1);
+    await useCase.resumeStateMachine(10, runOf(1));
 
     expect(stateMachineLoop).toHaveBeenCalledWith(
       expect.anything(), expect.anything(), expect.anything(), expect.anything(), expect.anything(), expect.anything(), expect.anything(), expect.anything(),
@@ -5402,7 +5402,7 @@ describe('ExecuteTaskUseCase.resumeStateMachine — primary window (Issue #276)'
       windows: [{ name: 'task-16', index: 0, active: true, panes: [], activity: 0 }],
     }]);
 
-    await useCase.resumeStateMachine(91, 16);
+    await useCase.resumeStateMachine(91, runOf(16));
 
     // Should use primary window muxRef (task-16), NOT task.tmuxWindow (dead-window-xyz).
     expect(tmux.resolvePane).toHaveBeenCalledWith(
@@ -5443,7 +5443,7 @@ describe('ExecuteTaskUseCase.resumeStateMachine — primary window (Issue #276)'
       windows: [{ name: 'task-17', index: 0, active: true, panes: [], activity: 0 }],
     }]);
 
-    await useCase.resumeStateMachine(92, 17);
+    await useCase.resumeStateMachine(92, runOf(17));
 
     // Wake called with gateAlreadyEnforced + inLockGate, but WITHOUT skipAgentLaunch
     // (unlike followUp which passes skipAgentLaunch: true).
@@ -5658,7 +5658,7 @@ describe('ExecuteTaskUseCase.execute — a failure after the run started (#787 r
     expect(failure).toBeInstanceOf(Error);
     expect((failure as Error).message).toContain('pane gone');
     expect(tmux.openWindow).toHaveBeenCalled();
-    const run = runOfFailure(failure);
+    const run = runFailureOf(failure)?.run;
     expect(run?.runId).not.toBe(earlier.runId);
     expect(realTaskRepo.findById(taskId)?.status).toBe('failed');
     expect(realTaskRepo.findByRun(run!)?.status).toBe('failed');
@@ -5687,5 +5687,142 @@ describe('ExecuteTaskUseCase.execute — the content that is launched passes the
     await expect(harness.useCase.execute(10, task.id)).rejects.toBeInstanceOf(ExecutionGatePendingApprovalError);
 
     expect(harness.tmux.openWindow).not.toHaveBeenCalled();
+  });
+});
+
+describe('ExecuteTaskUseCase — where a run begins (#787 second review)', () => {
+  const projectServer = { workingDirectory: null, branch: 'main', tmuxSession: 'azito' };
+
+  function realTask(overrides: Partial<Task> = {}) {
+    const db = new Database(':memory:');
+    applyMigrations(db, {});
+    db.prepare("INSERT INTO projects (name) VALUES ('p')").run();
+    const realTaskRepo = new SqliteTaskRepository(db, new SqliteTaskTokenRepository(db));
+    const task = makeTask({ unitId: null, serverName: null, ...overrides });
+    const taskId = realTaskRepo.create({ ...task, projectId: 1 });
+    const earlier = realTaskRepo.startRun(taskId, { unitId: null, serverName: null });
+    realTaskRepo.updateStatus(earlier, 'review');
+    const unit = makeUnit({ id: 10 });
+    const harness = buildUseCase({ task: { ...task, id: taskId, projectId: 1 }, project: makeProject({ defaultUnitId: unit.id }), units: [unit], realTaskRepo, projectServer });
+    const runCount = (): number => (db.prepare('SELECT COUNT(*) AS n FROM runs').get() as { n: number }).n;
+    return { db, realTaskRepo, taskId, earlier, unit, runCount, ...harness };
+  }
+
+  it('makes no run for an execution refused before it starts', async () => {
+    const t = realTask();
+    (t.tmux.listWorkspaces as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    (t.useCase as unknown as { resourceGuard: { check: () => Promise<unknown> } }).resourceGuard.check = async () => ({ ok: false, reasons: [] });
+
+    await expect(t.useCase.execute(t.unit.id, t.taskId)).rejects.toThrow();
+
+    expect(t.runCount()).toBe(1);
+    expect(t.realTaskRepo.findById(t.taskId)?.status).toBe('review');
+    t.db.close();
+  });
+
+  it('refuses a follow-up while a successor of the worker waits for an approval', async () => {
+    const t = realTask({ inputTrust: 'untrusted' });
+    const waiting = t.realTaskRepo.prepareRun(t.taskId);
+    t.realTaskRepo.recordExecutionGateBlock(waiting, { pendingOperation: 'execute', priorStatus: 'review', manifestHash: 'h' });
+
+    await expect(t.useCase.followUp(t.unit.id, t.taskId, 'go on')).rejects.toThrow(/承認を待っています/);
+
+    expect(t.tmux.openWindow).not.toHaveBeenCalled();
+    expect(t.realTaskRepo.findById(t.taskId)).toMatchObject({ status: 'pending_approval', pendingOperation: 'execute' });
+    t.db.close();
+  });
+
+  it('writes the gate of a continuation on the run it was given, not on one that started meanwhile', () => {
+    const t = realTask({ inputTrust: 'untrusted' });
+    const later = t.realTaskRepo.startRun(t.taskId, { unitId: null, serverName: null });
+
+    expect(() => t.useCase.enforceExecutionGate(t.realTaskRepo.findById(t.taskId)!, t.unit.id, { operation: 'resume', run: t.earlier }))
+      .toThrow(ExecutionGatePendingApprovalError);
+
+    expect(t.realTaskRepo.findByRun(later)).toMatchObject({ pendingOperation: null });
+    expect(t.realTaskRepo.findByRun(later)?.status).not.toBe('pending_approval');
+    expect((t.logRepo.append as ReturnType<typeof vi.fn>).mock.calls.every(([taskId]) => taskId === t.taskId)).toBe(true);
+    t.db.close();
+  });
+
+  it('does not resume a run that another has replaced', async () => {
+    const t = realTask();
+    t.realTaskRepo.startRun(t.taskId, { unitId: null, serverName: null });
+
+    await t.useCase.resumeStateMachine(t.unit.id, t.earlier);
+
+    expect(t.tmux.resolvePane).not.toHaveBeenCalled();
+    expect(t.useCase.getRunning()).toEqual({});
+    t.db.close();
+  });
+});
+
+describe('ExecuteTaskUseCase.execute — one set of launch data (#787 second review)', () => {
+  it('does not start on a branch read before a change that was approved meanwhile', async () => {
+    const unit = makeUnit({ id: 10 });
+    const task = makeTask({ inputTrust: 'untrusted', unitId: 10, branch: 'branch-b' });
+    const harness = buildUseCase({ task, project: makeProject({ defaultUnitId: null }), units: [unit], projectServer: { workingDirectory: null, branch: 'main', tmuxSession: 'azito' } });
+    task.executionApprovedFingerprintHash = hashExecutionManifest(resolveExecutionManifest(task, {
+      unitRepo: harness.unitRepo, projectRepo: harness.projectRepo, projectServerRepo: harness.projectServerRepo, serverRepo: harness.serverRepo,
+      projectSecretRepo: harness.projectSecretRepo, unitTypeLoader: harness.unitTypeLoader, sidekickLoader: harness.sidekickLoader,
+    } as unknown as Parameters<typeof resolveExecutionManifest>[1], 'execute').manifest);
+    // execute() reads the task as it was before the change to branch B, with the approval it had then.
+    const before = { ...task, branch: 'branch-a' };
+    before.executionApprovedFingerprintHash = hashExecutionManifest(resolveExecutionManifest(before, {
+      unitRepo: harness.unitRepo, projectRepo: harness.projectRepo, projectServerRepo: harness.projectServerRepo, serverRepo: harness.serverRepo,
+      projectSecretRepo: harness.projectSecretRepo, unitTypeLoader: harness.unitTypeLoader, sidekickLoader: harness.sidekickLoader,
+    } as unknown as Parameters<typeof resolveExecutionManifest>[1], 'execute').manifest);
+    vi.mocked(harness.taskRepo.findById).mockReturnValueOnce(before);
+
+    await expect(harness.useCase.execute(10, task.id)).rejects.toBeInstanceOf(ExecutionGatePendingApprovalError);
+
+    expect(harness.tmux.openWindow).not.toHaveBeenCalled();
+  });
+});
+
+describe('ExecuteTaskUseCase.execute — the working directory is launch data (#787 third review)', () => {
+  it('does not start in a directory read before the approval was given to another', async () => {
+    const unit = makeUnit({ id: 10 });
+    const task = makeTask({ inputTrust: 'untrusted', unitId: 10, workingDirectory: null });
+    const projectServer = { workingDirectory: '/srv/approved', branch: 'main', tmuxSession: 'azito' };
+    const harness = buildUseCase({ task, project: makeProject({ defaultUnitId: null }), units: [unit], projectServer });
+    task.executionApprovedFingerprintHash = hashExecutionManifest(resolveExecutionManifest(task, {
+      unitRepo: harness.unitRepo, projectRepo: harness.projectRepo, projectServerRepo: harness.projectServerRepo, serverRepo: harness.serverRepo,
+      projectSecretRepo: harness.projectSecretRepo, unitTypeLoader: harness.unitTypeLoader, sidekickLoader: harness.sidekickLoader,
+    } as unknown as Parameters<typeof resolveExecutionManifest>[1], 'execute').manifest);
+    // What execute() reads before the lock is the earlier directory; what is approved is what the lock reads.
+    const before = { ...harness.projectServerRepo.find(1, 'local')!, workingDirectory: '/srv/before' };
+    const gate = vi.spyOn(harness.useCase, 'enforceExecutionGate')
+      .mockImplementation(() => ({ project: makeProject({ defaultUnitId: null }), projectServer: before }) as never);
+
+    await expect(harness.useCase.execute(10, task.id)).rejects.toBeInstanceOf(ExecutionGatePendingApprovalError);
+
+    expect(gate).toHaveBeenCalled();
+    expect(harness.tmux.openWindow).not.toHaveBeenCalled();
+  });
+});
+
+describe('ExecuteTaskUseCase.execute — a launch value that can no longer be told (#787 fourth review)', () => {
+  it.each([null, 'task-1'])('stops with the reason when the project is unlinked from the server while the launch waits (window: %s)', async (tmuxWindow) => {
+    const unit = makeUnit({ id: 10 });
+    const task = makeTask({ unitId: 10, workingDirectory: null, tmuxWindow });
+    const harness = buildUseCase({ task, project: makeProject({ defaultUnitId: null }), units: [unit], projectServer: { workingDirectory: '/srv/before', branch: 'main', tmuxSession: 'azito' } });
+    const before = harness.projectServerRepo.find(1, 'local')!;
+    if (tmuxWindow) {
+      vi.mocked(harness.tmux.listWorkspaces).mockResolvedValue([
+        { name: 'azito', windowCount: 1, attached: true, created: 0, windows: [{ index: 0, name: tmuxWindow, active: true, panes: [], activity: 0 }] },
+      ] as never);
+    }
+    vi.spyOn(harness.useCase, 'enforceExecutionGate').mockImplementation(() => {
+      // Unlinked right after what the launch reads before the lock.
+      vi.mocked(harness.projectServerRepo.find).mockReturnValue(null);
+      return { project: makeProject({ defaultUnitId: null }), projectServer: before } as never;
+    });
+
+    await expect(harness.useCase.execute(10, task.id)).rejects.toThrow(/結び付きが起動を待つ間に削除された/);
+
+    expect(harness.tmux.openWindow).not.toHaveBeenCalled();
+    // The worker that is there stays: nothing would take its place.
+    expect(harness.tmux.closeWindow).not.toHaveBeenCalled();
   });
 });

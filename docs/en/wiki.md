@@ -1,6 +1,6 @@
 # Wiki
 
-Knowledge that agents read and propose changes to, and that people apply. There is a global wiki and one per project. There is no screen yet (API: `/api/wiki/*`, operator only).
+Knowledge that agents read and propose changes to, and that people apply. There is a global wiki and one per project. The screen is Settings → Wiki; the API is `/api/wiki/*` (operator only).
 
 ## Where it lives
 
@@ -32,3 +32,39 @@ What only looks like a secret is passed to a person with its line and kind.
 - The limit counts from what a person last saw. Marking a page as seen without reading the difference starts the count again.
 
 When a person applies a proposal that touches the same or neighbouring lines as an automatic update nobody has seen, the difference starts from what was last seen and applying needs a confirmation.
+
+## The screen
+
+- **Pages**: list, search, read, create and edit. For a page with an unseen automatic update, look at the changes since it was last seen, then mark it as seen or revert to that state.
+- **Proposals**: open one, look at the difference, apply or reject. Those you have opened can be selected and applied together; a possible secret, an overlap with an unseen update or a reported conflict is decided one at a time. ↑ ↓ move between cards, Enter opens one.
+- **History**: automatic or by a person, from which conversation; each applied change can be reverted.
+- **Settings**: automatic apply on or off, and the line limit.
+
+What a person edits on the screen is never an automatic update.
+
+Images and other outside resources in a page are not loaded by themselves: the address is shown, and a click loads it.
+
+## From a conversation's agent (MCP)
+
+The `claude` of a headless conversation uses the wiki through three tools of the MCP server `azito`.
+
+| Tool | What it does |
+|---|---|
+| `wiki_search` | Searches the wiki of its project and the global wiki |
+| `wiki_read` | Reads a page. A long page continues at `nextOffset` |
+| `wiki_propose` | Proposes a change or a new page. A person applies it (only a small change of a fact is applied by itself) |
+
+- When the conversation starts, the table of contents is passed as the MCP `instructions`.
+- The hub records which conversation a proposal comes from and treats it as having read outside material. At most 20 proposals of one conversation wait for a decision.
+- Only conversations on the hub's machine have the tools. Terminal windows and agent machines do not yet.
+- `claude` connects to the address and port the hub is listening on (so it works with `AZITO_BIND` set to a Tailscale IP). Only an address of the machine itself is used, so the key does not leave it.
+- Where a proxy is used, the hub adds that address to the `NO_PROXY` of `claude`. **A `NO_PROXY` set in Claude Code's own settings (`env` in `settings.json`) takes precedence: add the hub's address there too.** Without it the requests, with the key, go to the proxy.
+
+### The key of a conversation
+
+At every start of a runner the hub makes a key and puts it in the environment of `claude` as `AZITO_SESSION_TOKEN`. **Commands that `claude` runs can read it**, so what it can do is limited:
+
+- It opens `/api/mcp` only. Every other route and WebSocket refuses it, in compat mode too.
+- It reads the wiki of the conversation's project and the global wiki only.
+- It works only while the runner holds the conversation: not after `claude` ends, after the next start, after archiving, or after the project or the server is removed. It expires after 24 hours; each use extends it, and so does the hub while it is connected to the runner (after a long stop of the hub it works again once reconnected).
+- The hub keeps only its hash and writes it to no log and no audit entry. If `claude` prints it, it stays in Claude Code's transcript and in the runner's output (and stops working when the conversation's process ends). A proposal that contains it is refused.

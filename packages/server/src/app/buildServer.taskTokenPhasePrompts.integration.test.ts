@@ -46,7 +46,7 @@ function buildApp(opts: { scopedAuthEnabled: boolean }): {
   app.addHook('onRequest', async (request, reply) => {
     if (!request.url.startsWith('/api')) return;
 
-    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo, clients });
+    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo, clients, sessionKeys: { authenticate: () => null } });
     if (!principal) return reply.status(401).send({ error: 'Unauthorized' });
     request.principal = principal;
 
@@ -230,7 +230,7 @@ describe("task token survives a 'review' transition (Issue #28 review finding 1 
     const app = Fastify();
     app.addHook('onRequest', async (request, reply) => {
       if (!request.url.startsWith('/api')) return;
-      const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken: () => false, taskTokenRepo, clients });
+      const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken: () => false, taskTokenRepo, clients, sessionKeys: { authenticate: () => null } });
       if (!principal) return reply.status(401).send({ error: 'Unauthorized' });
       request.principal = principal;
       const { allowed, operation } = evaluateRouteAuth(principal, request);
