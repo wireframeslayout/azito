@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../api/client';
-import { failureOf } from '../../lib/apiResult';
+import { failureOf } from '../../lib/failureReason';
 import { useApi } from '../../hooks/useApi';
 import { useToast } from '../../hooks/useToast';
 import ConfirmDialog from '../ConfirmDialog';

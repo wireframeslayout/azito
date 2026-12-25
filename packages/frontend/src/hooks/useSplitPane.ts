@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
-import { failureOf } from '../lib/apiResult';
+import { failureOf } from '../lib/failureReason';
 import { useToast } from './useToast';
 
 /** Splits the pane a menu was opened on, addressed by windowId, by mux ref, or by a tmux target. */

@@ -2,7 +2,7 @@ import { useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatWindowId, type MuxDriverKind, type MuxRef } from '@azito/shared';
 import { api } from '../api/client';
-import { failureOf } from '../lib/apiResult';
+import { failureOf } from '../lib/failureReason';
 import type { ContextMenuItem } from '../components/ContextMenu';
 import type { PersistedTab } from './useTabPersistence';
 import type { Task } from '../pages/workspace/types';

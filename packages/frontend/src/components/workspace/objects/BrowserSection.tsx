@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Icon } from '../../ui/Icon';
 import { Spinner, Notice } from '../../ui';
 import { api } from '../../../api/client';
-import { failureOf } from '../../../lib/apiResult';
+import { failureOf } from '../../../lib/failureReason';
 import { useToast } from '../../../hooks/useToast';
 import { useLongPress, longPressStyle } from '../../../hooks/useLongPress';
 import type { BrowserObject } from '../../../lib/workspaceObjects';

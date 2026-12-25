@@ -16,6 +16,7 @@ vi.mock('./useAgentDefinitions', () => ({
 vi.mock('./useServerStatuses', () => ({
   useServerStatuses: () => ({ statuses: {} }),
 }));
+vi.mock('./useConfirm', () => ({ useConfirm: () => vi.fn() }));
 vi.mock('./useToast', () => ({
   useToast: () => ({ showToast: vi.fn() }),
 }));

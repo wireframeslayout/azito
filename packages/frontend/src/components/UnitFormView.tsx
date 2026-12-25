@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
-import { errorMessageOf, failureOf, readableReason } from '../lib/apiResult';
+import { errorMessageOf } from '../lib/apiResult';
+import { failureOf, readableReason } from '../lib/failureReason';
 import { useApi } from '../hooks/useApi';
 import { useAgentDefinitions } from '../hooks/useAgentDefinitions';
 import type { AgentDefinition } from '../hooks/useAgentDefinitions';

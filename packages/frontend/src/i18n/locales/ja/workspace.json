@@ -142,7 +142,10 @@
     "muxKindUnavailable": "{{kind}} では作成できません（{{reason}}）",
     "addFailed": "ウィンドウを追加できませんでした: {{error}}",
     "cdFailed": "ウィンドウは作りましたが、作業ディレクトリへ移動できませんでした: {{error}}",
-    "agentLaunchFailed": "ウィンドウは作りましたが、エージェントを起動できませんでした: {{error}}"
+    "agentLaunchFailed": "ウィンドウは作りましたが、エージェントを起動できませんでした: {{error}}",
+    "registerFailed": "ウィンドウ {{name}}（{{server}}）は作りましたが、登録できませんでした: {{error}}。もう一度追加すると、登録だけをやり直します",
+    "leftBehindTitle": "登録していないウィンドウが残っています",
+    "leftBehindMessage": "ウィンドウ {{name}}（{{server}}）は作成済みですが、プロジェクトに登録していません。サーバーに残っています。使う場合は既存のウィンドウとして登録し、不要なら削除してください。"
   },
   "serverModals": {
     "addTitle": "サーバーを追加",

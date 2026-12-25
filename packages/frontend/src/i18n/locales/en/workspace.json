@@ -142,7 +142,10 @@
     "muxKindUnavailable": "Cannot create in {{kind}} ({{reason}})",
     "addFailed": "Could not add the window: {{error}}",
     "cdFailed": "The window was created, but could not move to the working directory: {{error}}",
-    "agentLaunchFailed": "The window was created, but the agent could not be started: {{error}}"
+    "agentLaunchFailed": "The window was created, but the agent could not be started: {{error}}",
+    "registerFailed": "The window {{name}} ({{server}}) was created, but could not be registered: {{error}}. Adding again only retries the registration",
+    "leftBehindTitle": "A window is left unregistered",
+    "leftBehindMessage": "The window {{name}} ({{server}}) was created but is not registered to the project. It is still on the server: register it as an existing window to use it, or delete it."
   },
   "serverModals": {
     "addTitle": "Add Server",

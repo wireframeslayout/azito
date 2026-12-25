@@ -5,7 +5,7 @@ import { buildIssueUrl, parseSourceRef } from '../../lib/issueRef';
 import { isSupportedProvider } from '../../lib/gitProvider';
 import { Icon } from '../ui/Icon';
 import { api } from '../../api/client';
-import { failureOf } from '../../lib/apiResult';
+import { failureOf } from '../../lib/failureReason';
 import Modal from '../Modal';
 import IssueImportModal from '../IssueImportModal';
 import type { RemoteIssue, IssueImportRepository } from '../IssueImportModal';
