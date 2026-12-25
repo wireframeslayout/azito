@@ -73,7 +73,7 @@ const toChat = async (end = false, conversation: 'terminal' | 'chat' | null = nu
 };
 const repo = () => new SqliteSessionRepository(hub.db);
 const gate = (mutex = new KeyedMutex()) => new ConversationGate({
-    sessions: repo(), mutex, claudeCommand: ['claude'], cliTools: terminal.cliTools, isRunning: async () => terminal.live().length > 0, defaultConfigDir: path.join(fixture.root, '.claude'), conversationExists: async (s) => fs.existsSync(path.join(fixture.fakeStore, `${s.harnessSessionId}.jsonl`)),
+    sessions: repo(), mutex, claudeCommand: ['claude'], cliTools: terminal.cliTools, isRunning: async () => terminal.live().length > 0, claudeFolder: async () => ({ folder: path.join(fixture.root, '.claude'), named: null, inherited: null, asProgram: false }), conversationExists: async (s) => fs.existsSync(path.join(fixture.fakeStore, `${s.harnessSessionId}.jsonl`)),
   });
 /** What the hooks record for a window: the conversation its CLI is in. */
 const hook = (windowId: number, conversation: string, configDir = path.join(fixture.root, '.claude')) => (
@@ -159,6 +159,14 @@ describe('handing a conversation to a terminal', () => {
     expect(isAlive(runnerRecord(fixture, session).claudePid)).toBe(true);
   });
 
+  // The window's shell is the user's: what it has set is not what the conversation is kept in.
+  it('starts the CLI without a CLAUDE_CONFIG_DIR of the shell, when neither the conversation nor the server names one', async () => {
+    await run('one');
+    terminal.shellEnv = { CLAUDE_CONFIG_DIR: path.join(fixture.root, 'elsewhere') };
+    await open();
+    expect(terminal.starts().at(-1)!.configDir).toBeNull();
+  });
+
   it('stays with the chat when the terminal cannot be opened', async () => {
     await run('one');
     terminal.failTyping = true;
@@ -188,15 +196,6 @@ describe('handing a conversation to a terminal', () => {
     expect(view().owner).toBe('chat');
     expect(terminal.windowNames()).toEqual([]);
     expect(windows().findAll()).toEqual([]);
-  });
-
-  it('is refused at once for a conversation on another machine than the hub\'s', async () => {
-    await run('one');
-    hub.db.prepare("INSERT INTO servers (name, type, host, agent_port) VALUES ('far', 'agent', 'h', 1)").run();
-    hub.db.prepare('UPDATE sessions SET server_name = ? WHERE id = ?').run('far', session);
-    await expect(handoff().toTerminal(session)).rejects.toMatchObject({ status: 409, code: 'cli_not_on_agent' });
-    expect(view().owner).toBe('chat');
-    expect(terminal.starts()).toEqual([]);
   });
 
   it('can go either way when the hub ended between handing over and the window', async () => {

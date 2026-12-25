@@ -49,7 +49,6 @@ it.each([
   [{ error: 'x', code: 'terminal_failed' }, 'errors.terminal_failed'],
   [{ error: 'x', code: 'terminal_failed', windowId: 12 }, 'errors.terminal_failed_window'],
   [{ error: 'x', code: 'conversation_missing' }, 'errors.conversation_missing'],
-  [{ error: 'x', code: 'cli_not_on_agent' }, 'errors.cli_not_on_agent'],
 ])('words a refusal to open the CLI: %o', async (body, text) => {
   answers = [json(body.code === 'terminal_failed' ? 502 : 409, body)];
   const view = open();

@@ -121,7 +121,7 @@
     "waiting_input": "Answer the question or permission request.",
     "terminal_failed": "The CLI window could not be opened. You can go on in the chat.",
     "terminal_failed_window": "The CLI could not be started, but its window is still there. Choose “Back to chat” to clear it.",
-    "cli_not_on_agent": "A conversation on an agent server cannot be opened in the CLI yet.",
+    "config_dir_differs": "Not opened: the CLI would read another configuration folder (CLAUDE_CONFIG_DIR). Unset CLAUDE_CONFIG_DIR on the server.",
     "conversation_missing": "This conversation’s record was not found, so it cannot be resumed (no empty one is started). Start a new chat to go on.",
     "owned_by_terminal": "In use in the CLI. Choose “Back to chat” first.",
     "open_elsewhere": "Another claude has this conversation open. End it, then send.",

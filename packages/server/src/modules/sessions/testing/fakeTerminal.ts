@@ -12,13 +12,14 @@ import { TransportFactory } from '../../servers/transport/TransportFactory';
 import { TaskTempFiles } from '../../../shared/os/taskTempFiles';
 import type { MuxDriverRegistry } from '../../tmux/MuxDriverRegistry';
 import { SqliteWindowRepository } from '../../windows/SqliteWindowRepository';
+import { claudeFolders } from '../claudeFolder';
 import type { CliToolsFor } from '../terminal/cliTools';
 import { SessionTerminal } from '../terminal/SessionTerminal';
 import { isAlive, type Fixture } from './sessionHarness';
 
 const CLI = `
 const fs = require('fs');
-fs.appendFileSync(process.env.FAKE_CLI_LOG, JSON.stringify({ pid: process.pid, argv: process.argv.slice(2), cwd: process.cwd() }) + '\\n');
+fs.appendFileSync(process.env.FAKE_CLI_LOG, JSON.stringify({ pid: process.pid, argv: process.argv.slice(2), cwd: process.cwd(), configDir: process.env.CLAUDE_CONFIG_DIR ?? null }) + '\\n');
 setInterval(() => {}, 1000);
 `;
 
@@ -26,12 +27,16 @@ export interface CliStart {
   pid: number;
   argv: string[];
   cwd: string;
+  /** The `CLAUDE_CONFIG_DIR` it was started with; null when none was set. */
+  configDir: string | null;
 }
 
 export class FakeTerminal {
   private readonly shells = new Map<string, ChildProcess>();
   private readonly log: string;
   private readonly script: string;
+  /** What the windows' shells have in their environment besides the test's own. */
+  shellEnv: Record<string, string> = {};
   private readonly configFile: string;
   /** Replaced by a test that looks at the keys. */
   cliTools: CliToolsFor = () => ({ configFile: this.configFile, allowedTools: ['mcp__azito__wiki_search'], env: {} });
@@ -96,14 +101,16 @@ export class FakeTerminal {
   build(db: SqliteDatabase): SessionTerminal {
     const hostEnv = resolveCurrentHostEnv();
     const serverRepo = new SqliteServerRepository(db, null);
+    const transportFactory = new TransportFactory('http://localhost:0', hostEnv, TaskTempFiles.fromHostEnv(hostEnv), null as never);
     return new SessionTerminal({
       windowRepo: new SqliteWindowRepository(db),
       muxDriverRegistry: { resolve: () => this.mux() } as unknown as MuxDriverRegistry,
       serverRepo,
       serverIsolationMutex: new KeyedMutex(),
-      transportFactory: new TransportFactory('http://localhost:0', hostEnv, TaskTempFiles.fromHostEnv(hostEnv), null as never),
+      transportFactory,
       uiTokenEnv: () => ({}),
       claudeCommand: [process.execPath, this.script],
+      claudeFolder: claudeFolders(transportFactory, null),
       cliTools: (session) => this.cliTools(session),
       warn: () => {},
       windowsChanged: () => {},
@@ -131,7 +138,7 @@ export class FakeTerminal {
     const ok = { code: 0, stdout: '', stderr: '' };
     const open = (workspace: string, window: string) => {
       // Its own process group, like a pane: closing the window ends what runs in it.
-      this.shells.set(window, spawn('sh', [], { detached: true, stdio: ['pipe', 'ignore', 'ignore'], env: { ...process.env, FAKE_CLI_LOG: this.log } }));
+      this.shells.set(window, spawn('sh', [], { detached: true, stdio: ['pipe', 'ignore', 'ignore'], env: { ...process.env, ...this.shellEnv, FAKE_CLI_LOG: this.log } }));
       return { ref: { kind: 'tmux' as const, workspace, window }, result: ok, windowName: window };
     };
     return {
@@ -148,6 +155,7 @@ export class FakeTerminal {
       },
       // As tmux: false also when it did not answer, which only the strict listing tells apart.
       windowExists: async (_s: unknown, ref: { window: string }) => !this.hidden && !this.unanswering && this.shells.has(ref.window),
+      paneCommandByHandle: async () => 'sh',
       listPanesByRef: async (_s: unknown, ref: { window: string }) => [{ ordinal: 1, handle: ref.window, title: '', command: 'sh', active: true }],
       closeWindow: async (_s: unknown, ref: { window: string }) => {
         this.beforeClose?.();

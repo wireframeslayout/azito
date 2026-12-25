@@ -10,6 +10,9 @@ import type { LaunchRequest } from '../modules/sessions/host/IRunnerHost';
 import type { CgroupProbe } from '../modules/sessions/host/posixLaunch';
 import { processInspector } from '../modules/sessions/host/processInspect';
 import { SessionError } from '../modules/sessions/Session';
+import { isClaudeProcess, opensConversation, splitCommandLine } from '../modules/sessions/host/commandLine';
+import { endProcesses } from '../modules/sessions/host/endProcesses';
+import type { ProcessId } from '../shared/sessionRunner/processTree';
 import { localAgentHomesFromEnv } from '../modules/agents/agentHomes';
 
 export interface RunnerScope {
@@ -91,6 +94,21 @@ export class AgentRunners {
     this.host(scope);
     const refused = await this.deps.logoutEndsRunners();
     if (refused) throw new SessionError(409, 'linger_required', refused);
+  }
+
+  /**
+   * Ends the `claude` of a terminal window, and what runs below it. Only what still is the process that was seen and still is
+   * a `claude` with one of these conversations open: nothing else is ended at anyone's word.
+   */
+  async endClaudes(conversationIds: readonly string[], processes: readonly ProcessId[]): Promise<void> {
+    const { hostEnv } = this.deps;
+    const list = () => listProcessesWith(hostEnv.platform, (spec) => runCommandSpec(spec, runHostOf(hostEnv)));
+    const ids = new Set(conversationIds);
+    const claudes = (await list()).filter((p) => {
+      const argv = splitCommandLine(hostEnv.platform, p.commandLine);
+      return isClaudeProcess(argv) && opensConversation(argv, ids);
+    });
+    await endProcesses(list, processes.filter((wanted) => claudes.some((p) => p.pid === wanted.pid)));
   }
 
   /** `request` is what came over the wire: what the hub is told back with a function is this agent's to log. */
