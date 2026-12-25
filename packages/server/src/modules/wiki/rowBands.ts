@@ -1,6 +1,6 @@
 // The row numbers of a folder's pages lie in one band of their own, so that a search reads the index for those rows only:
 // what other projects hold is never looked at, whatever its size. The index is rebuilt from the files, so this needs no
-// column of its own.
+// column of its own. A band only narrows what is read: which pages may be seen is always asked by folder as well.
 import type { Database } from 'better-sqlite3';
 
 /** Rows of one folder. Numbers stay exact in JavaScript for two million folders. */
@@ -32,5 +32,7 @@ export function nextRowId(db: Database, folder: string): number {
   const slot = slotOf(db, folder) ?? (last === null ? 1 : Math.floor(last / BAND) + 1);
   const [first, end] = rangeOf(slot);
   const top = db.prepare(`SELECT MAX(id) FROM wiki_pages WHERE id ${BETWEEN_ROWS}`).pluck().get(first, end) as number | null;
-  return (top ?? first) + 1;
+  const next = (top ?? first) + 1;
+  if (next > end) throw new Error('The wiki index of this folder is out of row numbers; restarting the hub builds it anew');
+  return next;
 }
