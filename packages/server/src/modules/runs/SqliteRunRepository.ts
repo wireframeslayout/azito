@@ -1,5 +1,5 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
-import type { RunEndReason, RunPlacement, RunRef } from './Run';
+import type { RunEndReason, RunPlacement, RunRef, RunSnapshot } from './Run';
 
 interface LatestRun {
   id: number;
@@ -63,6 +63,27 @@ export class SqliteRunRepository {
 
   isCurrent(run: RunRef): boolean {
     return this.latest(run.taskId)?.id === run.runId;
+  }
+
+  /**
+   * Keeps what a run is approved for or started with. A snapshot is added, never changed; the same content twice in a row is
+   * one snapshot. Returns its id, or null for a run that is gone.
+   */
+  recordSnapshot(run: RunRef, snapshot: RunSnapshot): number | null {
+    return this.db.transaction((): number | null => {
+      const last = this.db.prepare("SELECT id, fingerprint FROM run_snapshots WHERE run_id = ? AND kind = 'execution' ORDER BY id DESC LIMIT 1")
+        .get(run.runId) as { id: number; fingerprint: string } | undefined;
+      if (last?.fingerprint === snapshot.fingerprint) return last.id;
+      const made = this.db.prepare(
+        "INSERT INTO run_snapshots (run_id, kind, content, fingerprint) SELECT id, 'execution', ?, ? FROM runs WHERE id = ?",
+      ).run(snapshot.content, snapshot.fingerprint, run.runId);
+      return made.changes > 0 ? Number(made.lastInsertRowid) : null;
+    })();
+  }
+
+  /** Marks the snapshot the run's approval was given to. */
+  approveSnapshot(run: RunRef, snapshotId: number): void {
+    this.db.prepare('UPDATE runs SET approved_snapshot_id = ? WHERE id = ?').run(snapshotId, run.runId);
   }
 
   recordDiscarded(run: RunRef, write: string): void {

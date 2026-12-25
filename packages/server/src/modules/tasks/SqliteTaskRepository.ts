@@ -1,6 +1,6 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
 import type { Task, ITaskRepository, TaskRequestUpdate, TaskRunUpdate } from './Task';
-import type { RunPlacement, RunRef } from '../runs/Run';
+import type { RunPlacement, RunRef, RunSnapshot } from '../runs/Run';
 import { SqliteRunRepository } from '../runs/SqliteRunRepository';
 import type { TaskStatus } from './TaskStatus';
 import type { SubagentConfig } from '../units/Unit';
@@ -323,6 +323,14 @@ export class SqliteTaskRepository implements ITaskRepository {
 
   startRun(taskId: number, placement: RunPlacement): RunRef {
     return this.runs.start(taskId, placement);
+  }
+
+  recordSnapshot(run: RunRef, snapshot: RunSnapshot): number | null {
+    return this.runs.recordSnapshot(run, snapshot);
+  }
+
+  approveSnapshot(run: RunRef, snapshotId: number): void {
+    this.runs.approveSnapshot(run, snapshotId);
   }
 
   create(data: Omit<Task, 'id' | 'createdAt' | 'updatedAt'>): number {

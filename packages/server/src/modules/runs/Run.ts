@@ -13,3 +13,10 @@ export interface RunPlacement {
   unitId: number | null;
   serverName: string | null;
 }
+
+/** The unchanging record of what a run was approved for or started with. */
+export interface RunSnapshot {
+  /** `hashExecutionManifest` of its content: what an approval names. */
+  fingerprint: string;
+  content: string;
+}

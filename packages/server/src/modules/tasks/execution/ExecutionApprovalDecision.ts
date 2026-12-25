@@ -18,6 +18,7 @@ import { resolveTaskServerName, resolveAndDetectBaseBranch } from './TaskExecuti
 import type { TransportFactory } from '../../servers/transport/TransportFactory';
 import { appendLogAndEmit, failAsyncTaskOperation } from './AppendLog';
 import { runOfFailure } from '../../runs/failedInRun';
+import { buildExecutionSnapshot, recordApprovedSnapshot } from './ExecutionSnapshot';
 import type { AuditLogService } from '../../../shared/audit/AuditLogService';
 import { recordAuditBestEffort } from '../../../shared/audit/recordAuditBestEffort';
 import type { Principal } from '../../../shared/auth/Principal';
@@ -498,6 +499,7 @@ export async function decideExecutionApproval(
   if (!consumed) {
     return { status: 409, body: { error: `Task ${taskId}'s pending approval was already resolved by a concurrent request` } };
   }
+  recordApprovedSnapshot(taskRepo, run, buildExecutionSnapshot(manifest, task.sourceRef, sidekickLoader));
   // Audit-only entry (Issue #328 review round fix 3): 'execution_approved' is
   // not a real task.status value — it's a marker that the REAL transition
   // (`nextStatus` above, already committed by the atomic UPDATE this line
@@ -794,7 +796,8 @@ export async function decideExecutionPreApproval(
     };
   }
 
-  const written = taskRepo.preApproveExecution(taskRepo.currentRun(taskId), currentHash);
+  const run = taskRepo.currentRun(taskId);
+  const written = taskRepo.preApproveExecution(run, currentHash);
   if (!written) {
     // Lost a race against something else that changed the task's state
     // between the read above and this write (e.g. a concurrent execute()
@@ -807,8 +810,10 @@ export async function decideExecutionPreApproval(
     };
   }
 
+  recordApprovedSnapshot(taskRepo, run, buildExecutionSnapshot(manifest, task.sourceRef, sidekickLoader));
+
   if (unitId !== null) {
-    appendLogAndEmit(logRepo, events, taskRepo.currentRun(taskId), unitId, 'command', { type: 'execution_pre_approved', origin });
+    appendLogAndEmit(logRepo, events, run, unitId, 'command', { type: 'execution_pre_approved', origin });
   }
   return { status: 200, body: { ok: true } };
 }

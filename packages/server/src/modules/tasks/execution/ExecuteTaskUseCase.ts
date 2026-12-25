@@ -61,6 +61,7 @@ import { shouldSupervise } from '../../supervisors/SupervisorLaunch';
 import { ResourceExhaustedError, type ResourceGuard } from '../../servers/resources/ResourceGuard';
 import { checkExecutionGate, ExecutionGateDeniedError, ExecutionGatePendingApprovalError, reverifyExecutionGateInLock } from './ExecutionGate';
 import { resolveExecutionManifest, hashExecutionManifest } from './ExecutionManifest';
+import { buildExecutionSnapshot } from './ExecutionSnapshot';
 import { TuiWorkerRuntime, TuiNotReadyError, workerNotReadyReason } from './runtime/TuiWorkerRuntime';
 import { PromptFileDelivery } from './PromptFileDelivery';
 import { tuiAgentKindOfWorkerType } from './runtime/workerScreen';
@@ -524,14 +525,20 @@ export class ExecuteTaskUseCase {
     baseBranchOverride?: string | null,
     followUpBody?: string | null,
     followUpPhases?: string | null,
-  ): { project: ReturnType<typeof resolveExecutionManifest>['project']; projectServer: ReturnType<typeof resolveExecutionManifest>['projectServer'] } {
+    /** The Unit the launch uses, when the check is of what is about to be launched instead of what is stored now. */
+    launchedUnit?: Unit,
+  ): {
+    project: ReturnType<typeof resolveExecutionManifest>['project'];
+    projectServer: ReturnType<typeof resolveExecutionManifest>['projectServer'];
+    manifest: ReturnType<typeof resolveExecutionManifest>['manifest'];
+  } {
     // Same 'execute' vs 'continuation' mapping as enforceExecutionGate()
     // above — only a FRESH execute() (never distributed anything this run)
     // may hash the CURRENT project-server repository config; every other
     // `operation` value re-verifies a run that is already resuming/
     // continuing past distribution.
     const { manifest, project, projectServer } = resolveExecutionManifest(currentTask, {
-      unitRepo: this.unitRepo,
+      unitRepo: launchedUnit ? { findById: () => launchedUnit } as unknown as IUnitRepository : this.unitRepo,
       projectRepo: this.projectRepo,
       projectServerRepo: this.projectServerRepo,
       serverRepo: this.serverRepo,
@@ -553,7 +560,7 @@ export class ExecuteTaskUseCase {
       followUpBody,
       followUpPhases,
     );
-    return { project, projectServer };
+    return { project, projectServer, manifest };
   }
 
   private appendLog(run: RunRef, unitId: number, type: LogType, content: unknown): void {
@@ -1136,8 +1143,15 @@ export class ExecuteTaskUseCase {
                 lockedProject = locked.project;
                 lockedProjectServer = locked.projectServer;
                 // Only now, past every check, does the execution start: a refused one leaves no run of its own behind.
+                // What this launch actually uses was read before the lock. It passes the same gate, so that an approval given
+                // to newer content does not start older content, and it is what the run keeps as its snapshot.
+                const launched = this.reverifyGateInLock({ ...currentTask, title: task.title, description: task.description }, unitId, 'execute', fs, detectedBaseBranch, undefined, undefined, unit);
                 prepared.run = this.taskRepo.startRun(taskId, { unitId: unit.id, serverName });
                 attempt.started = prepared.run;
+                const snapshotId = this.taskRepo.recordSnapshot(prepared.run, buildExecutionSnapshot(launched.manifest, currentTask.sourceRef, this.sidekickLoader));
+                if (snapshotId !== null && currentTask.executionApprovedFingerprintHash === hashExecutionManifest(launched.manifest)) {
+                  this.taskRepo.approveSnapshot(prepared.run, snapshotId);
+                }
                 this.turnRepo.supersedeRunning(taskId);
               },
             );

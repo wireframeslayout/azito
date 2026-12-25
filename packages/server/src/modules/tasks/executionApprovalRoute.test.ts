@@ -1,3 +1,7 @@
+import { SqliteTaskTokenRepository } from './tokens/SqliteTaskTokenRepository';
+import { SqliteTaskRepository } from './SqliteTaskRepository';
+import { applyMigrations } from '../../shared/db/Database';
+import Database from 'better-sqlite3';
 import { failedInRun } from '../runs/failedInRun';
 import { withRunKeys, type WithTaskKeyedRepo } from './testing/runKeyedTaskRepo';
 import { describe, it, expect, vi } from 'vitest';
@@ -1427,5 +1431,70 @@ describe('Creation-time pre-approval (task/328 follow-up)', () => {
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint, origin: 'not-a-real-origin' } });
 
     expect(res.statusCode).toBe(400);
+  });
+});
+
+describe('an execution approval is given to a snapshot of the run (#787)', () => {
+  const unit = { id: 20, name: 'Devops Unit', unitType: 'devops', systemPrompt: null as string | null, selfReviewMaxAttempts: 2, reviewSubagent: null, implementSubagent: null, phaseConfig: null, workerType: 'claude', workerModel: 'opus', workerExtraArgs: null, workerExecutionMode: 'tmux-pipe' as const, workerRuntime: 'tui' as const, sleepAfterPush: false, createdAt: '', updatedAt: '' };
+
+  async function pendingTask() {
+    const db = new Database(':memory:');
+    applyMigrations(db, {});
+    db.prepare("INSERT INTO projects (id, name) VALUES (10, 'P')").run();
+    db.prepare("INSERT INTO units (id, name) VALUES (20, 'Devops Unit')").run();
+    const taskRepo = new SqliteTaskRepository(db, new SqliteTaskTokenRepository(db));
+    const taskId = taskRepo.create(makeTask({ unitId: 20, serverName: null, status: 'open', pendingOperation: null, inputTrust: 'untrusted' }));
+    taskRepo.recordExecutionGateBlock(taskRepo.currentRun(taskId), { pendingOperation: 'execute', priorStatus: 'open', manifestHash: 'none' });
+
+    const stored = { unit: { ...unit }, sidekickBody: 'do the thing' };
+    const opts = withRunKeys(makeOpts(null));
+    opts.executeTaskUseCase = { ...opts.executeTaskUseCase, execute: vi.fn(async () => {}) } as unknown as TasksRouteOptions['executeTaskUseCase'];
+    opts.unitRepo = { ...opts.unitRepo, findById: () => stored.unit };
+    opts.sidekickLoader = {
+      findDefaultForTag: () => ({ name: 'implementing-default', dir: '/tmp/does-not-exist', body: stored.sidekickBody, tags: ['implementing'] }),
+      findByName: () => ({ body: stored.sidekickBody }),
+    } as unknown as TasksRouteOptions['sidekickLoader'];
+    const app = Fastify();
+    await app.register(tasksRoutes, { ...opts, taskRepo });
+    await app.ready();
+
+    const show = async (): Promise<string> => (await app.inject({ method: 'GET', url: `/api/tasks/${taskId}/execution-approval` })).json().fingerprint;
+    const approve = (fingerprint: string) => app.inject({ method: 'POST', url: `/api/tasks/${taskId}/approve-execution`, payload: { approved: true, fingerprint } });
+    const snapshots = () => db.prepare("SELECT id, fingerprint, content FROM run_snapshots WHERE kind = 'execution' ORDER BY id").all() as Array<{ id: number; fingerprint: string; content: string }>;
+    const approvedId = () => (db.prepare('SELECT approved_snapshot_id AS id FROM runs WHERE task_id = ?').get(taskId) as { id: number | null }).id;
+    return { db, taskRepo, taskId, stored, show, approve, snapshots, approvedId };
+  }
+
+  it('keeps what was shown, and ties the approval to it', async () => {
+    const t = await pendingTask();
+    const shown = await t.show();
+    await t.show();
+    expect(t.snapshots()).toMatchObject([{ fingerprint: shown }]);
+    expect(JSON.parse(t.snapshots()[0].content)).toMatchObject({ manifest: { task: { title: expect.any(String) } }, sidekickBodies: expect.arrayContaining([expect.objectContaining({ body: 'do the thing' })]) });
+
+    expect((await t.approve(shown)).statusCode).toBe(200);
+    expect(t.approvedId()).toBe(t.snapshots()[0].id);
+    t.db.close();
+  });
+
+  it.each([
+    ['the instructions', (t: Awaited<ReturnType<typeof pendingTask>>) => t.taskRepo.update(t.taskId, { description: 'changed' })],
+    ['the Unit', (t: Awaited<ReturnType<typeof pendingTask>>) => { t.stored.unit = { ...t.stored.unit, systemPrompt: 'changed' }; }],
+    ['a Sidekick', (t: Awaited<ReturnType<typeof pendingTask>>) => { t.stored.sidekickBody = 'changed'; }],
+    ['a setting', (t: Awaited<ReturnType<typeof pendingTask>>) => t.taskRepo.update(t.taskId, { skipPr: true })],
+  ])('asks again, of a new snapshot, when %s changed while it waited', async (_what, change) => {
+    const t = await pendingTask();
+    const shown = await t.show();
+    change(t);
+
+    expect((await t.approve(shown)).statusCode).toBe(409);
+    expect(t.approvedId()).toBeNull();
+
+    const shownAgain = await t.show();
+    expect(shownAgain).not.toBe(shown);
+    expect(t.snapshots().map((s) => s.fingerprint)).toEqual([shown, shownAgain]);
+    expect((await t.approve(shownAgain)).statusCode).toBe(200);
+    expect(t.approvedId()).toBe(t.snapshots()[1].id);
+    t.db.close();
   });
 });

@@ -1,6 +1,6 @@
 import { TaskStatus } from './TaskStatus';
 import type { SubagentConfig } from '../units/Unit';
-import type { RunPlacement, RunRef } from '../runs/Run';
+import type { RunPlacement, RunRef, RunSnapshot } from '../runs/Run';
 
 export interface Task {
   id: number;
@@ -346,6 +346,8 @@ export interface ITaskRepository {
   currentRun(taskId: number): RunRef;
   prepareRun(taskId: number): RunRef;
   startRun(taskId: number, placement: RunPlacement): RunRef;
+  recordSnapshot(run: RunRef, snapshot: RunSnapshot): number | null;
+  approveSnapshot(run: RunRef, snapshotId: number): void;
   create(data: Omit<Task, 'id' | 'createdAt' | 'updatedAt'>): number;
   update(id: number, data: TaskRequestUpdate): void;
   updateRun(run: RunRef, data: TaskRunUpdate): void;

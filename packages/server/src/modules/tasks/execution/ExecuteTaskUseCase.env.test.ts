@@ -1,3 +1,5 @@
+import { ExecutionGatePendingApprovalError } from './ExecutionGate';
+import { resolveExecutionManifest, hashExecutionManifest } from './ExecutionManifest';
 import { runOfFailure } from '../../runs/failedInRun';
 import { SqliteTaskTokenRepository } from '../tokens/SqliteTaskTokenRepository';
 import { SqliteTaskRepository } from '../SqliteTaskRepository';
@@ -5648,17 +5650,42 @@ describe('ExecuteTaskUseCase.execute — a failure after the run started (#787 r
     const earlier = realTaskRepo.startRun(taskId, { unitId: null, serverName: null });
     realTaskRepo.updateStatus(earlier, 'review');
     const unit = makeUnit({ id: 10 });
-    const { useCase, tmux } = buildUseCase({ task: { ...task, id: taskId, projectId: 1 }, project: makeProject({ defaultUnitId: unit.id }), units: [unit], realTaskRepo });
+    const { useCase, tmux } = buildUseCase({ task: { ...task, id: taskId, projectId: 1 }, project: makeProject({ defaultUnitId: unit.id }), units: [unit], realTaskRepo, projectServer: { workingDirectory: null, branch: 'main', tmuxSession: 'azito' } });
     (tmux.resolvePane as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('pane gone'));
 
     const failure = await useCase.execute(unit.id, taskId).then(() => null, (err: unknown) => err);
 
     expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toContain('pane gone');
+    expect(tmux.openWindow).toHaveBeenCalled();
     const run = runOfFailure(failure);
     expect(run?.runId).not.toBe(earlier.runId);
     expect(realTaskRepo.findById(taskId)?.status).toBe('failed');
     expect(realTaskRepo.findByRun(run!)?.status).toBe('failed');
     expect(realTaskRepo.findByRun(earlier)?.status).toBe('review');
+    // The run keeps what it was started with.
+    const kept = db.prepare("SELECT content FROM run_snapshots WHERE run_id = ? AND kind = 'execution'").get(run!.runId) as { content: string };
+    expect(JSON.parse(kept.content)).toMatchObject({ manifest: { task: { title: task.title }, unit: { id: unit.id } } });
     db.close();
+  });
+});
+
+describe('ExecuteTaskUseCase.execute — the content that is launched passes the gate (#787)', () => {
+  it('does not start a Unit read before the lock when the approval was given to newer content', async () => {
+    const stale = makeUnit({ id: 10, systemPrompt: 'old instructions' });
+    const fresh = makeUnit({ id: 10, systemPrompt: 'approved instructions' });
+    const task = makeTask({ inputTrust: 'untrusted', unitId: 10 });
+    const harness = buildUseCase({ task, project: makeProject({ defaultUnitId: null }), units: [fresh], projectServer: { workingDirectory: null, branch: 'main', tmuxSession: 'azito' } });
+    // Approved: the content as it is stored now.
+    task.executionApprovedFingerprintHash = hashExecutionManifest(resolveExecutionManifest(task, {
+      unitRepo: harness.unitRepo, projectRepo: harness.projectRepo, projectServerRepo: harness.projectServerRepo, serverRepo: harness.serverRepo,
+      projectSecretRepo: harness.projectSecretRepo, unitTypeLoader: harness.unitTypeLoader, sidekickLoader: harness.sidekickLoader,
+    } as unknown as Parameters<typeof resolveExecutionManifest>[1], 'execute').manifest);
+    // What execute() reads first, before the lock, is the older Unit.
+    vi.mocked(harness.unitRepo.findById).mockReturnValueOnce(stale).mockReturnValueOnce(stale);
+
+    await expect(harness.useCase.execute(10, task.id)).rejects.toBeInstanceOf(ExecutionGatePendingApprovalError);
+
+    expect(harness.tmux.openWindow).not.toHaveBeenCalled();
   });
 });

@@ -29,6 +29,7 @@ import { replyToExecutionGateError } from './execution/ExecutionGate';
 import { DuplicateAgentSessionError } from '../windows/DuplicateAgentSessionError';
 import { hashExecutionManifest } from './execution/ExecutionManifest';
 import { failAsyncTaskOperation } from './execution/AppendLog';
+import { buildExecutionSnapshot } from './execution/ExecutionSnapshot';
 import { decideExecutionApproval, decideExecutionPreApproval, denyPendingApproval, resolvePendingApprovalManifest, type ApprovalOrigin } from './execution/ExecutionApprovalDecision';
 import type { UnitTypeLoader } from '../sidekicks/UnitTypeLoader';
 import type { SidekickPackageLoader } from '../sidekicks/SidekickPackageLoader';
@@ -493,6 +494,10 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       // `null` when the requested policy was never 'allow' in the first
       // place (nothing to explain).
       const effectivePolicy = resolveEffectiveInputPolicy(projectServer, resolvedServer, scopedAuthEnabled);
+
+      // What is shown is kept: when the source changed since the last look, this is a new snapshot and the approval is asked
+      // of it (an approval names the fingerprint it was shown).
+      taskRepo.recordSnapshot(taskRepo.currentRun(task.id), buildExecutionSnapshot(manifest, task.sourceRef, sidekickLoader));
 
       return {
         taskId: task.id,

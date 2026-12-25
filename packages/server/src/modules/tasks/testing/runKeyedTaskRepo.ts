@@ -4,7 +4,7 @@ import type { ITaskRepository, Task } from '../Task';
 import type { TaskStatus } from '../TaskStatus';
 
 type RunMethods =
-  | 'findForWindow' | 'findByRun' | 'currentRun' | 'prepareRun' | 'startRun' | 'update' | 'updateRun' | 'updateStatus' | 'updateCurrentPhase'
+  | 'recordSnapshot' | 'approveSnapshot' | 'findForWindow' | 'findByRun' | 'currentRun' | 'prepareRun' | 'startRun' | 'update' | 'updateRun' | 'updateStatus' | 'updateCurrentPhase'
   | 'touch' | 'consumePendingApproval' | 'recordExecutionGateBlock' | 'preApproveExecution' | 'clearTmuxWindowIfMatches'
   | 'updateStatusIfWindowMatches';
 
@@ -36,6 +36,8 @@ export function runOf(taskId: number): RunRef {
 export function runKeyed(fake: TaskKeyedRepo): ITaskRepository {
   const overrides: Pick<ITaskRepository, RunMethods> = {
     findForWindow: () => null,
+    recordSnapshot: () => null,
+    approveSnapshot: () => {},
     findByRun: (run) => fake.findById(run.taskId),
     currentRun: runOf,
     prepareRun: runOf,
