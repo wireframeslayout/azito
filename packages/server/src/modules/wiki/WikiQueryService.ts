@@ -1,6 +1,7 @@
 // Every read of the wiki (and its settings). Access is checked here, at the entrance.
 import { annotatedDiff, changedLines } from './lineDiff';
 import { isValidPageId, parsePage, versionOf } from './pageFormat';
+import { isSentence, piecesOf, rankPartial } from './partialSearch';
 import type { IndexedPage, SqliteWikiIndexRepository } from './SqliteWikiIndexRepository';
 import type { SqliteWikiRepository } from './SqliteWikiRepository';
 import { normalizeText } from './textNormalize';
@@ -17,11 +18,14 @@ const MAX_TERMS = 10;
 /** A query is split at spaces and at Japanese punctuation. */
 const TERM_SEPARATORS = /[\s、。「」『』【】・]+/;
 
-/** Around the first place a term is found, else the start of the body. */
+/** Around the term in the line that holds the most of them, else the start of the body. */
 function snippetOf(body: string, terms: string[]): string {
   const lines = body.split('\n').filter((l) => l.trim() !== '');
-  const hit = lines.find((line) => terms.some((term) => normalizeText(line).includes(term)));
-  const chars = [...(hit ?? lines[0] ?? '')];
+  const held = lines.map((line) => {
+    const normalized = normalizeText(line);
+    return terms.filter((term) => normalized.includes(term)).length;
+  });
+  const chars = [...(lines[Math.max(0, held.indexOf(Math.max(...held, 1)))] ?? '')];
   const normalized = normalizeText(chars.join(''));
   const at = Math.max(0, ...terms.map((term) => normalized.indexOf(term)).filter((i) => i >= 0).slice(0, 1));
   // Normalizing can change the length a little: the window starts well before the match.
@@ -56,13 +60,29 @@ export class WikiQueryService {
   async search(access: WikiAccess, query: { q: string; projectId?: number | undefined; limit?: number | undefined }): Promise<SearchHit[]> {
     const folders = this.scopes.visibleFolders(access, query.projectId);
     await this.state.assertAvailable();
-    const terms = normalizeText(query.q).split(TERM_SEPARATORS).filter((t) => t !== '').slice(0, MAX_TERMS);
+    const limit = query.limit ?? SEARCH_DEFAULT_LIMIT;
+    const exact = this.exactSearch(folders, query.q, limit);
+    // A sentence rarely stands in a page word for word: offer what shares the most with it, and say so.
+    return exact.length > 0 || !isSentence(query.q) ? exact : this.partialSearch(folders, query.q, limit);
+  }
+
+  private exactSearch(folders: string[], query: string, limit: number): SearchHit[] {
+    const terms = normalizeText(query).split(TERM_SEPARATORS).filter((t) => t !== '').slice(0, MAX_TERMS);
     if (terms.length === 0) return [];
     const inTitle = (page: IndexedPage): number => Number(terms.every((t) => normalizeText(page.title).includes(t)));
     return this.index.search(folders, terms)
       .sort((a, b) => priorityOf(a) - priorityOf(b) || inTitle(b) - inTitle(a) || a.title.localeCompare(b.title))
-      .slice(0, query.limit ?? SEARCH_DEFAULT_LIMIT)
-      .map((page) => ({ ...this.summary(page), snippet: snippetOf(page.body, terms) }));
+      .slice(0, limit)
+      .map((page) => ({ ...this.summary(page), match: 'all' as const, snippet: snippetOf(page.body, terms) }));
+  }
+
+  /** Best first; the priority of the scopes only settles equal scores, so that a weak match never hides the right page. */
+  private partialSearch(folders: string[], query: string, limit: number): SearchHit[] {
+    const pieces = piecesOf(query);
+    return rankPartial(this.index.list(folders), pieces)
+      .sort((a, b) => b.score - a.score || priorityOf(a.page) - priorityOf(b.page))
+      .slice(0, limit)
+      .map(({ page }) => ({ ...this.summary(page), match: 'partial' as const, snippet: snippetOf(page.body, pieces) }));
   }
 
   async readPage(access: WikiAccess, scope: WikiScope, pageId: string): Promise<PageView> {

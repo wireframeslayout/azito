@@ -6,6 +6,7 @@ import { mediaRouteContract } from './routes/media';
 import { notificationRouteContract } from './routes/notifications';
 import { phasePromptRouteContract } from './routes/phasePrompts';
 import { serverResourceRouteContract } from './routes/serverResources';
+import { wikiRouteContract } from './routes/wiki';
 import { windowAttachmentRouteContract } from './routes/windowAttachments';
 
 export { apiErrorSchema, fileField, invalidRequestSchema, type ApiError, type InvalidRequest } from './common';
@@ -30,6 +31,7 @@ export const contract = {
   ...notificationRouteContract,
   ...phasePromptRouteContract,
   ...serverResourceRouteContract,
+  ...wikiRouteContract,
   ...windowAttachmentRouteContract,
 } satisfies Record<string, RouteDefinition>;
 

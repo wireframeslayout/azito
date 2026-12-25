@@ -13,6 +13,8 @@ export interface PageSummary {
 }
 
 export interface SearchHit extends PageSummary {
+  /** `all`: every word of the query is in the page. `partial`: the query is a sentence and the page shares the most with it. */
+  match: 'all' | 'partial';
   snippet: string;
 }
 
