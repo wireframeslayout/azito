@@ -1,0 +1,66 @@
+// @vitest-environment jsdom
+import { fireEvent, render, screen } from '@testing-library/react';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import i18n from '../i18n';
+import { WindowStatusDropdown } from './WindowStatusDropdown';
+
+const server = vi.hoisted(() => ({ status: 'online' as string | undefined }));
+vi.mock('../hooks/useServerStatuses', () => ({
+  useServerStatuses: () => ({ statuses: server.status ? { local: { status: server.status } } : {} }),
+}));
+vi.mock('../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
+vi.mock('../hooks/useAgentDefinitions', () => ({ useAgentDefinitions: () => ({ agents: [] }) }));
+
+const win = { id: 1, ownerType: 'project', serverName: 'local', tmuxTarget: 'main:1', windowType: 'agent', workerType: 'claude', isPrimary: false };
+const listed = [{ name: 'main', windows: [{ index: 1, name: 'w', windowId: 1, ref: 'r', panes: [] }] }];
+
+function open(over: { window?: object; sessions?: object[] | null } = {}) {
+  const project = { id: 1, name: 'P', windows: [{ ...win, ...over.window }] };
+  const sessions = over.sessions === null ? undefined : (over.sessions ?? listed);
+  render(<WindowStatusDropdown serverName="local" target="main:1" project={project as never} allTasks={[]} sessions={sessions as never} />);
+  fireEvent.click(screen.getByRole('button', { expanded: false }));
+}
+
+beforeAll(async () => { await i18n.changeLanguage('ja'); });
+beforeEach(() => { server.status = 'online'; });
+
+describe('WindowStatusDropdown の文言', () => {
+  it('日本語で表示する', () => {
+    open();
+    expect(screen.getByRole('button', { name: 'ウィンドウの状態' })).toBeInTheDocument();
+    for (const text of ['ウィンドウの状態', '種類', '状態', 'プロジェクト', 'タスク', 'セッションを取得', 'ペインを保存', '未取得']) {
+      expect(screen.getByText(text)).toBeInTheDocument();
+    }
+  });
+});
+
+describe('WindowStatusDropdown の状態欄', () => {
+  it('サーバーに届き、一覧にウィンドウがあるときはオンライン', () => {
+    open();
+    expect(screen.getByText('オンライン')).toBeInTheDocument();
+  });
+
+  it('サーバーがオフラインならオフライン', () => {
+    server.status = 'offline';
+    open();
+    expect(screen.getByText('オフライン')).toBeInTheDocument();
+    expect(screen.queryByText('オンライン')).not.toBeInTheDocument();
+  });
+
+  it('スリープ中はスリープ中', () => {
+    open({ window: { sleeping: true } });
+    expect(screen.getByText('スリープ中')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['サーバーの状態が確認中', 'checking', undefined],
+    ['一覧がまだ無い', 'online', null],
+    ['一覧が古い', 'online', [{ ...listed[0], stale: true }]],
+    ['一覧にウィンドウが無い', 'online', []],
+  ])('%sときは状態欄を出さない', (_label, status, sessions) => {
+    server.status = status as string;
+    open({ sessions: sessions as never });
+    expect(screen.queryByText('状態')).not.toBeInTheDocument();
+    expect(screen.queryByText(/オンライン|online/)).not.toBeInTheDocument();
+  });
+});
