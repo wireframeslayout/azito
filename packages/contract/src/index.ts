@@ -8,6 +8,7 @@ import { systemRouteContract } from './routes/system';
 import { unitRouteContract } from './routes/units';
 import { usageRouteContract } from './routes/usage';
 import { webhookRouteContract } from './routes/webhooks';
+import { eventsWebSocket } from './events';
 import { clientRouteContract } from './routes/clients';
 import { healthRouteContract } from './routes/health';
 import { mediaRouteContract } from './routes/media';
@@ -18,6 +19,7 @@ import { windowAttachmentRouteContract } from './routes/windowAttachments';
 
 export { apiErrorSchema, fileField, invalidRequestSchema, type ApiError, type InvalidRequest } from './common';
 export { buildOpenApi, renderOpenApi } from './openapi';
+export { notificationEventSchema, type NotificationEventMessage } from './events';
 export {
   parseRouteKey, successStatuses,
   type HttpMethod, type RouteAccess, type RouteDefinition, type RouteKey, type SuccessStatus, type WebSocketDefinition,
@@ -49,5 +51,5 @@ export const contract = {
   ...windowAttachmentRouteContract,
 } satisfies Record<string, RouteDefinition>;
 
-/** The WebSockets written in the contract so far: none yet (they are added with the areas that move onto it). */
-export const webSockets = {} satisfies Record<string, WebSocketDefinition>;
+/** The WebSockets written in the contract so far (the others are added with the areas that move onto it). */
+export const webSockets = { events: eventsWebSocket } satisfies Record<string, WebSocketDefinition>;

@@ -9171,5 +9171,575 @@
         }
       }
     }
+  },
+  "x-websockets": {
+    "events": {
+      "summary": "What changed in the hub, pushed as it happens. The client sends nothing. The token is a query parameter.",
+      "path": "/ws",
+      "parameters": [
+        {
+          "name": "mode",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "const": "events"
+          }
+        },
+        {
+          "name": "token",
+          "in": "query",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "serverMessage": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "server:firewall"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "serverName": {
+                    "type": "string"
+                  },
+                  "diagnosis": {
+                    "type": "object",
+                    "properties": {
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "blocked",
+                          "missing_allow",
+                          "unknown"
+                        ]
+                      },
+                      "blockedBy": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "commands": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "checkedAt": {
+                        "type": "number"
+                      },
+                      "networkCategory": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "state",
+                      "blockedBy",
+                      "commands",
+                      "checkedAt",
+                      "networkCategory"
+                    ]
+                  }
+                },
+                "required": [
+                  "serverName",
+                  "diagnosis"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "payload"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "subagents:updated"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "windowId": {
+                    "type": "number"
+                  },
+                  "sessionId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "windowId",
+                  "sessionId"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "payload"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "sessions:updated"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "serverName": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "serverName"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "payload"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "task:status"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "taskId": {
+                    "type": "number"
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "projectId": {
+                    "type": "number"
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "taskId",
+                  "status"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "payload"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "phase:completed"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "taskId": {
+                    "type": "number"
+                  },
+                  "unitId": {
+                    "type": "number"
+                  },
+                  "phase": {
+                    "type": "string"
+                  },
+                  "summary": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "taskId",
+                  "unitId",
+                  "phase",
+                  "summary"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "payload"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "window:created"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "serverName": {
+                    "type": "string"
+                  },
+                  "sessionName": {
+                    "type": "string"
+                  },
+                  "windowName": {
+                    "type": "string"
+                  },
+                  "windowId": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "serverName",
+                  "sessionName",
+                  "windowName"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "payload"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "window:destroyed"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "serverName": {
+                    "type": "string"
+                  },
+                  "sessionName": {
+                    "type": "string"
+                  },
+                  "windowName": {
+                    "type": "string"
+                  },
+                  "windowId": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "serverName",
+                  "sessionName",
+                  "windowName"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "payload"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "window:renamed"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "serverName": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "string"
+                  },
+                  "newName": {
+                    "type": "string"
+                  },
+                  "windowId": {
+                    "type": "number"
+                  },
+                  "newTarget": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "serverName",
+                  "target",
+                  "newName"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "payload"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "pane:exited"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "serverName": {
+                    "type": "string"
+                  },
+                  "sessionName": {
+                    "type": "string"
+                  },
+                  "windowName": {
+                    "type": "string"
+                  },
+                  "windowId": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "serverName",
+                  "sessionName",
+                  "windowName"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "payload"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "agent:activity"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "serverName": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "operation",
+                      "manual",
+                      "supervised"
+                    ]
+                  },
+                  "operation": {
+                    "type": "boolean"
+                  },
+                  "taskId": {
+                    "type": "number"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "labelSource": {
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "user"
+                    ]
+                  },
+                  "taskTitle": {
+                    "type": "string"
+                  },
+                  "workerType": {
+                    "type": "string"
+                  },
+                  "windowType": {
+                    "type": "string"
+                  },
+                  "paneTitle": {
+                    "type": "string"
+                  },
+                  "paneCommand": {
+                    "type": "string"
+                  },
+                  "projectId": {
+                    "type": "number"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "working",
+                      "blocked"
+                    ]
+                  },
+                  "paneName": {
+                    "type": "string"
+                  },
+                  "windowId": {
+                    "type": "number"
+                  },
+                  "running": {
+                    "type": "boolean"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "completed",
+                      "interrupted",
+                      "deleted",
+                      "offline",
+                      "api_error",
+                      "unknown"
+                    ]
+                  }
+                },
+                "required": [
+                  "serverName",
+                  "target",
+                  "source",
+                  "operation",
+                  "running"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "payload"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "supervisor:ready"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "serverName": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "string"
+                  },
+                  "taskId": {
+                    "type": "number"
+                  },
+                  "windowId": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "serverName",
+                  "target"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "payload"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "browser:opened"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "serverName": {
+                    "type": "string"
+                  },
+                  "groupId": {
+                    "type": "string"
+                  },
+                  "tabId": {
+                    "type": "string"
+                  },
+                  "url": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "taskId": {
+                    "type": "number"
+                  },
+                  "label": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "serverName",
+                  "groupId",
+                  "tabId",
+                  "url"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "payload"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "workspace:refresh"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "type",
+              "payload"
+            ]
+          }
+        ]
+      }
+    }
   }
 }
