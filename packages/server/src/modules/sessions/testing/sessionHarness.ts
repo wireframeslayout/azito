@@ -16,6 +16,7 @@ import type { ResourceGuard } from '../../servers/resources/ResourceGuard';
 import type { TranscriptSourceProvider } from '../../transcripts/sources/TranscriptSourceProvider';
 import { createSessions, type Sessions, type SessionsDeps } from '../createSessions';
 import { KeyedMutex } from '../../../shared/keyedMutex';
+import type { ConversationTools } from '../ConversationTools';
 import type { ISessionTerminal } from '../terminal/ISessionTerminal';
 import type { CgroupProbe } from '../host/posixLaunch';
 import type { RunnerTiming } from '../host/LocalRunnerHost';
@@ -77,6 +78,7 @@ export interface HarnessOptions {
   /** Runs while a start is checking the machine's resources. */
   duringStartCheck?: () => void;
   mutex?: KeyedMutex;
+  tools?: (db: ReturnType<typeof openDatabase>) => ConversationTools;
   terminal?: (db: ReturnType<typeof openDatabase>) => ISessionTerminal;
   /** What holds runs back (an upgrade not confirmed yet). */
   blocked?: () => BlockedReason | null;
@@ -85,6 +87,16 @@ export interface HarnessOptions {
 export function runnerCommandOf(crashable: boolean): string[] {
   return [process.execPath, '--import', tsx, path.join(SRC, crashable ? 'runner/testing/crashRunner.ts' : 'runner/main.ts')];
 }
+
+const NO_TOOLS: ConversationTools = {
+  grant: () => ({ mcpConfig: '{"mcpServers":{}}', env: {}, allowedTools: [], directHost: '127.0.0.1' }),
+  runnerEnded: () => {},
+  archived: () => {},
+  runnerAlive: () => {},
+  cliGrant: () => ({ mcpConfig: '{"mcpServers":{}}', allowedTools: [], directHost: '127.0.0.1' }),
+  cliAlive: () => {},
+  handedBack: () => {},
+};
 
 const unused = async (): Promise<never> => { throw new Error('This test has no terminal'); };
 const NO_TERMINAL: ISessionTerminal = { open: unused, locate: unused, find: unused, end: unused, close: unused };
@@ -119,12 +131,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     } as unknown as TranscriptSourceProvider,
     taskBelongsTo: () => false,
     notify: () => {},
-    tools: {
-      grant: () => ({ mcpConfig: '{"mcpServers":{}}', env: {}, allowedTools: [], directHost: '127.0.0.1' }),
-      runnerEnded: () => {},
-      archived: () => {},
-      runnerAlive: () => {},
-    },
+    tools: options.tools?.(db) ?? NO_TOOLS,
     waiting: options.waiting ?? (() => {}),
     warn: () => {},
   };

@@ -12,6 +12,7 @@ import { TransportFactory } from '../../servers/transport/TransportFactory';
 import { TaskTempFiles } from '../../../shared/os/taskTempFiles';
 import type { MuxDriverRegistry } from '../../tmux/MuxDriverRegistry';
 import { SqliteWindowRepository } from '../../windows/SqliteWindowRepository';
+import type { CliToolsFor } from '../terminal/cliTools';
 import { SessionTerminal } from '../terminal/SessionTerminal';
 import { isAlive, type Fixture } from './sessionHarness';
 
@@ -31,6 +32,9 @@ export class FakeTerminal {
   private readonly shells = new Map<string, ChildProcess>();
   private readonly log: string;
   private readonly script: string;
+  private readonly configFile: string;
+  /** Replaced by a test that looks at the keys. */
+  cliTools: CliToolsFor = () => ({ configFile: this.configFile, allowedTools: ['mcp__azito__wiki_search'], directHost: '127.0.0.1' });
   /** Set to make closing a window fail, leaving it there. */
   failClosing = false;
   /** Run just before a window is closed. */
@@ -44,6 +48,7 @@ export class FakeTerminal {
     this.script = path.join(dir, 'cli.js');
     fs.writeFileSync(this.script, CLI);
     this.log = path.join(fixture.root, 'cli.log');
+    this.configFile = path.join(fixture.root, 'cli-mcp.json');
   }
 
   starts(): CliStart[] {
@@ -54,6 +59,9 @@ export class FakeTerminal {
   live(): number[] {
     return this.starts().map((start) => start.pid).filter(isAlive);
   }
+
+  /** Every line typed into a window, as it would stay on its screen. */
+  readonly typed: string[] = [];
 
   /** What a user types into a window's shell. */
   type(window: string, line: string): void {
@@ -90,6 +98,7 @@ export class FakeTerminal {
       transportFactory: new TransportFactory('http://localhost:0', hostEnv, TaskTempFiles.fromHostEnv(hostEnv), null as never),
       uiTokenEnv: () => ({}),
       claudeCommand: [process.execPath, this.script],
+      cliTools: (session) => this.cliTools(session),
       warn: () => {},
       windowsChanged: () => {},
     });
@@ -127,6 +136,7 @@ export class FakeTerminal {
       resolvePane: async (_s: unknown, ref: { window: string }) => ref.window,
       sendKeysToHandle: async (_s: unknown, name: string, keys: string[]) => {
         if (this.failTyping) throw new Error('the pane is gone');
+        this.typed.push(keys[0]);
         this.shells.get(name)!.stdin!.write(`${keys[0]}\n`);
       },
       windowExists: async (_s: unknown, ref: { window: string }) => this.shells.has(ref.window),

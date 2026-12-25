@@ -115,7 +115,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     sessions, turns, requests, runners, delivery, host, locations, tools: deps.tools, configDir: deps.configDir, taskBelongsTo: deps.taskBelongsTo, changed,
   });
   const handoff = new SessionHandoff({
-    sessions, turns, requests, runners, delivery, conversationExists, changed, warn: deps.warn,
+    sessions, turns, requests, runners, delivery, conversationExists, changed, warn: deps.warn, tools: deps.tools,
     defaultConfigDir: deps.configDir ?? path.join(deps.hostEnv.homeDir, '.claude'),
     terminal: deps.terminal, server: (name) => deps.serverRepo.findByName(name) ?? null,
   });
@@ -162,6 +162,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
       timer = setInterval(() => {
         if (runners.isBlocked) return;
         for (const session of sessions.list({ archived: false })) {
+          if (session.owner === 'cli') deps.tools.cliAlive(session.id, session.generation);
           // A connected runner needs only the answers held back while the gate was closed.
           const runner = runners.get(session.id);
           if (runner) {

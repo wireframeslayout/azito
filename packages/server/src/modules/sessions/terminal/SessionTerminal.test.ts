@@ -27,7 +27,7 @@ function build(platform: 'linux' | 'win32', serverInUse: unknown = server) {
   const terminal = new SessionTerminal({
     windowRepo, muxDriverRegistry: { resolve: () => driver }, serverRepo: { findByName: (name: string) => (name === 'local' ? serverInUse : null) },
     serverIsolationMutex: new KeyedMutex(), transportFactory: { hostProfileFor: () => ({ platform, arch: 'x64' }) },
-    uiTokenEnv: () => ({}), claudeCommand: ['claude'], windowsChanged: () => {}, warn: () => {},
+    uiTokenEnv: () => ({}), claudeCommand: ['claude'], cliTools: () => ({ configFile: '/data/it/cli-mcp.json', allowedTools: ['a', 'b'], directHost: '127.0.0.1' }), windowsChanged: () => {}, warn: () => {},
   } as unknown as SessionTerminalDeps);
   return { terminal, driver, windowRepo };
 }
@@ -39,7 +39,7 @@ describe('opening a conversation in a terminal', () => {
     await terminal.open(session, server, true, 'g2-chat-7-2', opened);
     expect(opened).toHaveBeenCalledWith(3);
     expect(driver.sendKeysToHandle.mock.calls[0][2]).toEqual([
-      `cd -- '/work/it' && CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION='false' CLAUDE_CONFIG_DIR='/cfg' claude --resume ${ID} --permission-mode default --model 'opus[1m]' --effort high`,
+      `cd -- '/work/it' && CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION='false' CLAUDE_CONFIG_DIR='/cfg' NO_PROXY='127.0.0.1' no_proxy='127.0.0.1' claude --resume ${ID} --permission-mode default --model 'opus[1m]' --effort high --mcp-config '/data/it/cli-mcp.json' --allowedTools 'a,b'`,
       'Enter',
     ]);
   });
@@ -48,7 +48,7 @@ describe('opening a conversation in a terminal', () => {
     const { terminal, driver } = build('win32');
     await terminal.open({ ...session, cwd: 'C:\\work', permissionMode: 'bypassPermissions' }, server, false, 'g2-chat-7-2', () => {});
     expect(driver.openWorkspace.mock.calls[0][2].program).toMatchObject({
-      argv: ['claude', '--session-id', ID, '--dangerously-skip-permissions', '--model', 'opus[1m]', '--effort', 'high'],
+      argv: ['claude', '--session-id', ID, '--dangerously-skip-permissions', '--model', 'opus[1m]', '--effort', 'high', '--mcp-config', '/data/it/cli-mcp.json', '--allowedTools', 'a,b'],
       cwd: 'C:\\work',
       env: expect.objectContaining({ CLAUDE_CONFIG_DIR: '/cfg' }),
     });

@@ -4,12 +4,15 @@ import { SessionError, type Session } from './Session';
 import { asRecorded, resumesConversation } from './startMode';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import { buildCliLaunch } from './terminal/cliLaunch';
+import type { CliToolsFor } from './terminal/cliTools';
 
 export interface ConversationGateDeps {
   sessions: SqliteSessionRepository;
   /** The same mutex the conversations are sent to and handed over under. */
   mutex: KeyedMutex;
   claudeCommand: string[];
+  /** A new key for the window's CLI: a window made again is given one again. */
+  cliTools: CliToolsFor;
   /** The harness's configuration folder where a conversation names none. */
   defaultConfigDir: string;
   conversationExists(session: Session): Promise<boolean>;
@@ -71,7 +74,7 @@ export class ConversationGate implements IConversationGate {
         const current = cliConversation(this.deps.sessions.find(session.id)!, this.deps.defaultConfigDir);
         const resume = resumesConversation(current, await this.deps.conversationExists(current));
         if (resume) this.deps.sessions.markSeen(current.id, current);
-        return buildCliLaunch(current, resume, this.deps.claudeCommand);
+        return buildCliLaunch(current, resume, this.deps.claudeCommand, this.deps.cliTools(current));
       },
     };
   }

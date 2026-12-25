@@ -16,6 +16,7 @@ import { muxWindowTarget } from '../../tmux/muxWindowTarget';
 import type { IWindowRepository, Window } from '../../windows/Window';
 import type { Session } from '../Session';
 import { buildCliLaunch } from './cliLaunch';
+import type { CliToolsFor } from './cliTools';
 import { windowProcesses } from './windowProcesses';
 import { WindowLeftError, type ISessionTerminal, type TerminalWindow } from './ISessionTerminal';
 
@@ -27,6 +28,7 @@ export interface SessionTerminalDeps {
   transportFactory: TransportFactory;
   uiTokenEnv(server: ServerConfig): Record<string, string>;
   claudeCommand: string[];
+  cliTools: CliToolsFor;
   warn(message: string): void;
   /** A window was made or closed: the screens list them again. */
   windowsChanged(serverName: string): void;
@@ -36,7 +38,7 @@ export class SessionTerminal implements ISessionTerminal {
   constructor(private readonly deps: SessionTerminalDeps) {}
 
   async open(session: Session, server: ServerConfig, resume: boolean, name: string, opened: (windowId: number) => void): Promise<void> {
-    const launch = buildCliLaunch(session, resume, this.deps.claudeCommand);
+    const launch = buildCliLaunch(session, resume, this.deps.claudeCommand, this.deps.cliTools(session));
     const profile = this.deps.transportFactory.hostProfileFor(server);
     const files = () => this.deps.transportFactory.getTransport(server).files();
     // A Windows host starts it as the window's first pane; any other types it into the window's shell (#371).

@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import { chatWindowName } from '../../shared/resourceNames';
 import { asRecorded, conversationKey, resumesConversation } from './startMode';
 import { SessionError, type Session } from './Session';
+import type { ConversationTools } from './ConversationTools';
 import type { SessionDelivery } from './SessionDelivery';
 import { assertNoProblem, RunnerBusyError, type SessionRunners } from './SessionRunners';
 import type { SessionRequests } from './requests/SessionRequests';
@@ -19,6 +20,7 @@ export interface SessionHandoffDeps {
   terminal: ISessionTerminal;
   server(name: string): ServerConfig | null;
   conversationExists(server: ServerConfig, session: Session): Promise<boolean>;
+  tools: Pick<ConversationTools, 'handedBack'>;
   /** The harness's configuration folder where a conversation names none. */
   defaultConfigDir: string;
   changed(sessionId: number): void;
@@ -100,6 +102,7 @@ export class SessionHandoff {
       const next = this.follow(session, back);
       if (next) await this.takeOver(server, session, next);
       this.deps.sessions.setOwner(sessionId, 'chat', null);
+      this.deps.tools.handedBack(sessionId);
       this.deps.changed(sessionId);
     });
   }

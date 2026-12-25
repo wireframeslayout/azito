@@ -11,6 +11,14 @@ export interface ToolsGrant {
   directHost: string;
 }
 
+/** The same for the CLI in a window. Its command is typed into a shell, so the key is in the config file itself. */
+export interface CliGrant {
+  /** The content of `--mcp-config`, with the key: written where only the owner reads it. */
+  mcpConfig: string;
+  allowedTools: string[];
+  directHost: string;
+}
+
 /** The hub's tools as the conversations see them (implemented by modules/mcp). */
 export interface ConversationTools {
   /** For the runner about to start. */
@@ -20,4 +28,10 @@ export interface ConversationTools {
   archived(sessionId: number): void;
   /** The hub is connected to that runner of the conversation. */
   runnerAlive(sessionId: number, generation: number, runnerInstance: number): void;
+  /** For the CLI about to be started in the conversation's window: good while that window has the conversation. */
+  cliGrant(session: Session): CliGrant;
+  /** A window still has the conversation. */
+  cliAlive(sessionId: number, generation: number): void;
+  /** The chat has the conversation again. */
+  handedBack(sessionId: number): void;
 }
