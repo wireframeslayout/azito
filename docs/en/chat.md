@@ -47,7 +47,7 @@ When Claude asks something, or needs permission in an **Ask first** chat, a card
 - Characters you cannot see, or that change the reading order, are shown as codes such as `U+202E`.
 - A card says so when it was answered on another screen, or the work was stopped.
 
-When a chat you are not looking at asks something, a notification appears; click it to open the chat. With [push notifications](push-notifications.md) on, you are told even with the browser closed (tapping a push notification opens AZITO).
+When a chat you are not looking at asks something, a notification appears; click it to open the chat. With [push notifications](push-notifications.md) on, you are told even with the browser closed (tapping a push notification opens the chat).
 
 ## Background work
 
