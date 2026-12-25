@@ -34,7 +34,7 @@ it('offers the same part of the repository in each worktree when a part of it is
     transportFactory, worktreeServiceFactory,
   });
 
-  const folders = await new StartFolders({ locations, transportFactory, worktreeServiceFactory }).list(1, 'local');
+  const folders = await new StartFolders({ locations, transportFactory, worktreeServiceFactory, assertServerReady: async () => {} }).list(1, 'local');
 
   expect(folders).toEqual([
     { cwd: part, branch: expect.any(String), isProjectFolder: true },

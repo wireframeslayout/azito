@@ -2,10 +2,13 @@ import type { MuxWorkspace } from '@azito/shared';
 import type { ServerConfig } from './Server';
 import type { IWindowRepository } from '../windows/SqliteWindowRepository';
 import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
+import type { ServerConversationsPort } from './ServerConversationsPort';
 
 export interface IsolationBlockerDeps {
   windowRepo: Pick<IWindowRepository, 'findByServer'>;
   muxDriverRegistry: Pick<MuxDriverRegistry, 'downKinds' | 'resolve'>;
+  /** The chat conversations (they run outside the muxes). */
+  conversations?: Pick<ServerConversationsPort, 'running'>;
 }
 
 /**
@@ -64,6 +67,27 @@ srv: ServerConfig,
         error: 'isolation_intent_blocked_by_live_sessions',
         message: `${liveWorkspaces.length} 件の稼働中ワークスペースがこのサーバー上に存在するため隔離を有効化できません。ワークスペースを終了してから再度有効化してください。`,
         sessionCount: liveWorkspaces.length,
+      },
+    };
+  }
+  try {
+    const running = await deps.conversations?.running(srv) ?? 0;
+    if (running > 0) {
+      return {
+        status: 409,
+        body: {
+          error: 'isolation_intent_blocked_by_live_sessions',
+          message: `${running} 件の会話がこのサーバー上で実行中のため隔離を有効化できません。会話を止めるか、終わるのを待ってから再度有効化してください。`,
+          sessionCount: running,
+        },
+      };
+    }
+  } catch (err: unknown) {
+    return {
+      status: 409,
+      body: {
+        error: 'isolation_intent_blocked_by_session_check_failure',
+        message: `隔離対象サーバーの会話の確認に失敗したため、安全側に倒して隔離を有効化できません（${(err as Error).message}）。サーバーの疎通を確認してから再度お試しください。`,
       },
     };
   }

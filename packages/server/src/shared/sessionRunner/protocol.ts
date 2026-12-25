@@ -28,6 +28,8 @@ export interface RunnerSpec {
   idleMs: number;
   hublessMs: number;
   maxOutputBytes: number;
+  /** Records are numbered after this one at least. */
+  outputFrom: number;
   /** The one-shot Windows task that started the runner: it deletes it when it ends. Null elsewhere. */
   windowsTask: { name: string; schtasks: string } | null;
 }

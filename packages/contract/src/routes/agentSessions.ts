@@ -40,7 +40,7 @@ const sessionSchema = z.object({
   updatedAt: z.string(),
   archivedAt: z.string().nullable(),
   /** `waiting`: a question or permission request is for the user. `background`: only background tasks of the agent run. */
-  activity: z.enum(['idle', 'running', 'waiting', 'background', 'needs_resolution']),
+  activity: z.enum(['idle', 'running', 'waiting', 'background', 'needs_resolution', 'unreachable']),
   background: z.array(z.object({ id: z.string(), description: z.string() })),
   /** What the running agent process was started with; null when none is known to run. */
   applied: z.object({ model: z.string().nullable(), effort: effort.nullable(), permissionMode }).nullable(),

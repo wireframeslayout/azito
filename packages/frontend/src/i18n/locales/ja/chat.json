@@ -15,6 +15,7 @@
     "background": "裏で作業中",
     "needs_resolution": "途切れ",
     "idle": "待機",
+    "unreachable": "接続できません",
     "error": "エラー",
     "waiting": "回答待ち"
   },
@@ -55,6 +56,7 @@
     "earlier": "前の会話 {{number}}"
   },
   "readOnly": {
+    "unreachable": "サーバーに接続できません。つながると続きを送れます。",
     "archived": "アーカイブ済みのチャットです。",
     "earlier": "/clear より前の会話は読むだけです。",
     "cli": "CLI で使用中です。チャットは閲覧のみです。",
@@ -87,6 +89,10 @@
   "errors": {
     "insufficient_resources": "サーバーの空きが足りないため始められません。",
     "too_many_conversations": "同時に動かせる上限に達しました。ほかのチャットの終了を待ってください。",
+    "agent_outdated": "サーバーの AZITO agent が古いため始められません。agent を更新してください。",
+    "harness_outdated": "サーバーのハーネスが古いため始められません。サーバーの設定から更新してください。",
+    "server_unreachable": "サーバーに接続できません。サーバーと agent が動いていることを確かめてください。",
+    "linger_required": "サーバーで linger が有効になっていないため始められません。そのサーバーで `loginctl enable-linger` を実行してください。",
     "archived": "アーカイブ済みです。",
     "background_running": "裏の作業を止めてから実行してください。",
     "busy": "停止してから実行してください。",
@@ -96,7 +102,7 @@
     "id_reused": "このメッセージは送れません。書き直して送ってください。",
     "isolated_server": "隔離したサーバーではチャットを使えません。",
     "needs_resolution": "途切れた発言をどうするか選んでください。",
-    "no_project_folder": "このプロジェクトには、ハブのマシンに登録したフォルダーがありません。",
+    "no_project_folder": "このプロジェクトには、チャットで使えるサーバーに登録したフォルダーがありません。",
     "outside_project": "登録したフォルダーと、その worktree でだけ始められます。",
     "runner_still_running": "前のプロセスが終わっていません。少し待ってください。",
     "runner_unreachable": "実行中のプロセスにつながりません。",
@@ -104,7 +110,7 @@
     "settings_pending": "設定を変えたため、いまの作業が終わってから送ってください。",
     "start_failed": "Claude Code を起動できませんでした。",
     "trust_required": "フォルダーを信頼してください。",
-    "unsupported_server": "チャットは、いまはハブのマシンだけで使えます。",
+    "unsupported_server": "Windows の agent サーバーでは、まだチャットを使えません。",
     "outcome_unknown": "送れたか分かりません。もう一度送ると、二重にならずに確かめます。",
     "earlier_unknown": "前の発言の結果を確認できません。つながってから送ってください。",
     "cannot_keep": "このブラウザーに保存できないため送れません。",

@@ -485,7 +485,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   const localRepoCloneService = new LocalRepoCloneService(wiring.hubGitSupport);
   await app.register(serversRoutes, {
     firewallStatus: (server) => wiring.agentRecoveryWatchdog.firewallStatus(server),
-    serverRepo, serverAliasRepo, tmux: tmuxClient, transportFactory, agentHostRecorder: wiring.agentHostRecorder, agentInstaller, agentBundler, harnessInstaller, tmuxInstaller, projectRepo, projectServerRepo, windowRepo, webhookToken, uiToken: wiring.uiToken, harnessPrefix, harnessHash: wiring.harnessUpdater.getHarnessHash(), harnessUpdater: wiring.harnessUpdater, auditLogService, serverIsolationMutex, scopedAuthEnabled, muxDriverRegistry, repoDiscovery,
+    serverRepo, serverAliasRepo, tmux: tmuxClient, transportFactory, conversations: wiring.sessions.servers, agentHostRecorder: wiring.agentHostRecorder, agentInstaller, agentBundler, harnessInstaller, tmuxInstaller, projectRepo, projectServerRepo, windowRepo, webhookToken, uiToken: wiring.uiToken, harnessPrefix, harnessHash: wiring.harnessUpdater.getHarnessHash(), harnessUpdater: wiring.harnessUpdater, auditLogService, serverIsolationMutex, scopedAuthEnabled, muxDriverRegistry, repoDiscovery,
     misaoDaemonStatus: async (srv) => {
       if (srv.type === 'local') return describeMisaoDaemon(wiring.misao.connection);
       // An agent server's row also says whether this hub can install misao there, and when its daemon is another release.
@@ -521,6 +521,8 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
         .then(() => syncTmuxChangeHooks(tmuxHookManager, next, app.log));
     },
     onServerChanged: ({ previous, next }) => {
+      // Connections to its conversations were made with what the server was: dropped, and made again.
+      if (previous) wiring.sessions.serverChanged(previous);
       // An agent server's misao node is bound to the endpoint and token it was made with: any edit, reinstall or delete
       // drops it, and a server that still uses misao gets a fresh one.
       if (next === null) {
@@ -719,7 +721,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     sessionService: wiring.sessions.service,
     searchService: fileSearchService,
     startFolders: new StartFolders({
-      transportFactory, worktreeServiceFactory,
+      transportFactory, worktreeServiceFactory, assertServerReady: (name) => wiring.sessions.assertServerReady(name),
       locations: new StartLocationPolicy({ serverRepo, projectServerRepo, transportFactory, worktreeServiceFactory }),
     }),
   });

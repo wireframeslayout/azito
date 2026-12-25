@@ -143,6 +143,18 @@ export class SqliteTurnRepository {
     if (changed > 0 && state !== 'broken') this.dropBody(commandId);
   }
 
+  /**
+   * Every turn that has not ended is cut off, and interrupts not yet taken are dropped: nothing of them is sent again by
+   * itself.
+   */
+  breakUnfinished(reason: string): void {
+    this.transaction(() => {
+      const open = this.db.prepare(`SELECT command_id AS id FROM session_turns WHERE ${UNFINISHED}`).all() as { id: string }[];
+      for (const { id } of open) this.finish(id, 'broken', reason);
+      this.db.prepare("UPDATE session_commands SET state = 'expired' WHERE kind = 'interrupt' AND state != 'received'").run();
+    });
+  }
+
   setUsage(commandId: string, usage: Record<string, unknown>): void {
     this.db.prepare('UPDATE session_turns SET usage = ? WHERE command_id = ?').run(JSON.stringify(usage), commandId);
   }

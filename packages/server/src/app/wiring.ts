@@ -575,7 +575,11 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
       const server = repos.serverRepo.findByName(session.serverName);
       if (!server) throw new Error(`Server not found: ${session.serverName}`);
       // The provider is made below; this runs only when something is launched.
-      return conversationFiles({ transportFactory: infra.transportFactory, transcriptSourceProvider, homeDir: os.homedir() })(server, session);
+      return conversationFiles({
+        transportFactory: infra.transportFactory, transcriptSourceProvider,
+        // A conversation on an agent server is never the CLI's (`cli_not_on_agent`), so nothing is started for one here.
+        agentConfigDir: () => Promise.reject(new Error(`A conversation on ${server.name} is not opened in a CLI window`)),
+      })(server, session);
     },
   });
   const sessionStrategyFactory = new SessionStrategyFactory(infra.agentRegistry, infra.transportFactory, localAgentHomesFromEnv(process.env), isHeadless, conversationGate);
@@ -954,6 +958,8 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     timing: DEFAULT_RUNNER_TIMING,
     reconcileIntervalMs: RECONCILE_INTERVAL_MS,
     maxRunners: MAX_RUNNERS,
+    serverLock: infra.serverIsolationMutex,
+    harnessPrefix,
     blocked,
     configDir: localAgentHomesFromEnv(process.env).claudeConfigDir,
     serverRepo: repos.serverRepo,

@@ -1,4 +1,5 @@
 import { hostPathFor } from '@azito/shared';
+import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
 import { assertPathContained } from '../git/PathContainment';
 import { runGit } from '../git/runGit';
 import type { IFileOps } from '../../shared/fs/fileOps';
@@ -48,6 +49,7 @@ export class StartLocationPolicy {
     try {
       root = await files.realpath(folder);
     } catch (err) {
+      if (err instanceof AgentUnreachableError) throw err;
       throw new SessionError(409, 'folder_unavailable', `The project folder cannot be opened: ${err instanceof Error ? err.message : String(err)}`);
     }
     if (requested === null) return { server, root, cwd: root };
@@ -99,7 +101,6 @@ export class StartLocationPolicy {
     const server = this.deps.serverRepo.findByName(name);
     if (!server) throw new SessionError(404, 'server_not_found', `Server not found: ${name}`);
     if (server.isolationIntent) throw new SessionError(409, 'isolated_server', 'Chat is not available on an isolated server');
-    if (server.type !== 'local') throw new SessionError(409, 'unsupported_server', "Chat runs on the hub's own machine for now");
     return server;
   }
 }

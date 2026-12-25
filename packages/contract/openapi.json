@@ -25016,7 +25016,8 @@
                           "running",
                           "waiting",
                           "background",
-                          "needs_resolution"
+                          "needs_resolution",
+                          "unreachable"
                         ]
                       },
                       "background": {
@@ -25801,7 +25802,8 @@
                         "running",
                         "waiting",
                         "background",
-                        "needs_resolution"
+                        "needs_resolution",
+                        "unreachable"
                       ]
                     },
                     "background": {
@@ -26544,7 +26546,8 @@
                             "running",
                             "waiting",
                             "background",
-                            "needs_resolution"
+                            "needs_resolution",
+                            "unreachable"
                           ]
                         },
                         "background": {
@@ -27670,7 +27673,8 @@
                         "running",
                         "waiting",
                         "background",
-                        "needs_resolution"
+                        "needs_resolution",
+                        "unreachable"
                       ]
                     },
                     "background": {
@@ -53278,7 +53282,8 @@
                         "running",
                         "waiting",
                         "background",
-                        "needs_resolution"
+                        "needs_resolution",
+                        "unreachable"
                       ]
                     },
                     "background": {
