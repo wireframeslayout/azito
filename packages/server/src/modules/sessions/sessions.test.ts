@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runnerEndpoint } from '../../shared/sessionRunner/sessionFiles';
 import { buildClaudeEnv } from './host/runnerEnv';
 import { RunnerLink, RunnerRefusedError } from './host/RunnerLink';
-import { createFixture, deliveries, destroyFixture, fakeLog, newConversation, startHarness, until, type Fixture, type Harness, type HarnessOptions } from './testing/sessionHarness';
+import { ON_AGENT, createFixture, deliveries, destroyFixture, fakeLog, newConversation, startHarness, until, type Fixture, type Harness, type HarnessOptions } from './testing/sessionHarness';
 
 // Each test starts real processes; on a busy machine that takes well over the default timeout.
 vi.setConfig({ testTimeout: 90_000, hookTimeout: 60_000 });
@@ -254,7 +254,8 @@ describe('a conversation', () => {
     await expect(send(session, 'hi')).rejects.toMatchObject({ code: 'archived' });
   });
 
-  it('is heard only by a hub of the same database generation that has the key', async () => {
+  // The test dials the runner where the hub's own machine would put it.
+  it.skipIf(ON_AGENT)('is heard only by a hub of the same database generation that has the key', async () => {
     const release = path.join(fixture.root, 'release');
     await send(session, `hold:${release}`);
     const dir = path.join(fixture.dataDir, 'sessions', `g2-${session}`, '1');

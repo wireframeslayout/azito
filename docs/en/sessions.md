@@ -2,7 +2,7 @@
 
 For how to use it, see [Chat](chat.md). This page is about how it works, and the API.
 
-Chatting with Claude Code without a terminal. A process of its own per conversation (the runner) holds `claude -p --input-format stream-json --output-format stream-json`, so work goes on across a restart or an update of the hub. The hub's own machine only for now. Agents use the wiki over MCP ([wiki.md](wiki.md)).
+Chatting with Claude Code without a terminal. A process of its own per conversation (the runner) holds `claude -p --input-format stream-json --output-format stream-json`, so work goes on across a restart or an update of the hub. It runs on the hub's machine and on Linux and macOS agent servers. Agents use the wiki over MCP ([wiki.md](wiki.md)); conversations on an agent server are started without it for now.
 
 ## The screen
 
@@ -13,8 +13,17 @@ See [Chat](chat.md) for how to use it. It opens from **Chat** in the workspace s
 - A conversation starts only in a folder registered for the project, or the same folder in one of its git worktrees (registering part of a repository does not open what is around it; naming the top of an added worktree starts in the same folder inside it), judged on the real path resolved on that machine. A project with no folder is refused.
 - A folder is trusted once (send the path shown by the `trust_required` answer to `POST /api/sessions/trust`).
 - Not available on an isolated server.
+- Agent servers: the runner runs on the agent's machine, and the hub starts and reaches it through the agent. Its files are in `~/.azito/agent-sessions/<hub ID>/` there (the hub ID is `hub-id` in the data dir). A conversation survives a restart of the agent and an upgrade of it. An agent that is too old answers `agent_outdated`. On Linux, an agent running in the user's systemd needs lingering (`loginctl enable-linger`; without it a start is refused with that reason). Not on a Windows agent yet. `ANTHROPIC_*` set only in the user's shell do not reach it.
+- Agent servers, conditions and cleanup:
+  - Nothing is started on a server whose harness hooks are older than chat conversations (`harness_outdated`: update the harness in the server's settings)
+  - A runner keeps working while the server is out of reach, and the hub connects again by itself once it can. After 10 minutes with no hub, a runner finishes the message it is on and ends
+  - Removing a server, or changing it away from agent, is refused while a conversation there has work; idle processes and their files are removed first. A server that cannot be reached can be removed when the hub has no work of it on record (runners left there end by themselves). Declaring it isolated is refused while a conversation has a process. A change of the server's address or token makes its conversations connect again
+  - Files of conversations the hub no longer has are removed from the agent at the next start
+  - `azito rollback` looks at agent conversations too and refuses when a server this hub has started a conversation on cannot be reached (after checking it yourself: `--accept-unreachable <server>`)
+  - A data folder moved to another machine gets a new hub ID: nothing is started while the earlier runner lives, and the same conversation is continued once it has ended. A message that had not ended when the data was moved is not sent again by itself: it is left as cut off, to be continued or ended
+  - macOS agents have not been checked on a real machine (there is no arm64 agent yet)
 - No permission prompts by default (`bypassPermissions`). With `default` (ask first), a permission request comes before changes and commands. Questions (AskUserQuestion) come in either mode.
-- At most 8 run at once (those starting, and those with a process but no connection, count; after a start of the hub nothing is started before they are counted). When no place is free, the process of the idle conversation (no background work either) used longest ago is ended, and resumed by its next message; only when none can be ended is the request refused.
+- At most 8 run at once on each machine (the hub's own, and each agent server) (those starting, and those with a process but no connection, count; after a start of the hub nothing is started before they are counted). When no place is free, the process of the idle conversation (no background work either) used longest ago is ended, and resumed by its next message; only when none can be ended is the request refused.
 - Until an upgrade is confirmed (`azito db confirm`), and during a rollback, nothing is started or sent. The resource check is made before a start.
 
 ## API
@@ -39,7 +48,7 @@ Operator only (a task token is refused in compat mode too). Shapes: `packages/co
 | `POST /api/sessions/:id/turns/:turnId/resolve` | `continue` or `end` a broken turn |
 | `/ws?mode=session&sessionId=` | Text as it is being written (not stored) |
 
-`activity` is `waiting` (a question or permission request is for the user), `running` (in a turn, also one the agent started by itself), `background` (only background tasks run), `needs_resolution` or `idle`.
+`activity` is `waiting` (a question or permission request is for the user), `running` (in a turn, also one the agent started by itself), `background` (only background tasks run), `needs_resolution`, `unreachable` (an agent server cannot be reached and a runner there may be working; the hub connects again by itself once it can) or `idle`.
 
 When the harness gives the conversation a new ID (`/clear`), `harnessSessionId` follows it. Earlier IDs are in `conversations` of the detail, and the turn where it changed carries a `conversation_reset` notice.
 

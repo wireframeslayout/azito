@@ -43,6 +43,11 @@ export class ConversationGate implements IConversationGate {
     for (const named of this.named(target)) this.assertHolder(named, target.windowId);
   }
 
+  exclusiveForWindow<T>(windowId: number, run: () => Promise<T>): Promise<T> {
+    const own = this.deps.sessions.held().find(({ session }) => session.owner === 'cli' && session.windowId === windowId);
+    return own ? this.deps.mutex.withLock(`session:${own.session.id}`, run) : run();
+  }
+
   windowStopped(windowId: number): void {
     for (const { session } of this.deps.sessions.held()) {
       if (session.owner === 'cli' && session.windowId === windowId) this.deps.sessions.setWindowState(session.id, 'cli_window_gone');

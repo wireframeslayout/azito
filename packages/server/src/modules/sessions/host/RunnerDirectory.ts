@@ -1,4 +1,5 @@
 import { spawn } from 'child_process';
+import { SessionError } from '../Session';
 import fs from 'fs';
 import path from 'path';
 import { readLedger, type LedgerPhase } from '../../../shared/sessionRunner/ledgerFile';
@@ -191,6 +192,10 @@ export class RunnerDirectory {
   }
 
   async remove(sessionId: number): Promise<void> {
+    // Whoever asks has seen it gone; a runner that took the conversation since is not to lose its files.
+    if (this.holdsRunner(sessionId) || this.isStarting(sessionId)) {
+      throw new SessionError(409, 'runner_still_running', 'A runner holds this conversation: its files are kept');
+    }
     fs.rmSync(this.sessionDir(sessionId), { recursive: true, force: true });
   }
 

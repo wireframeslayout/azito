@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import { HubStoppingError } from './stopGate';
 import { chatWindowName } from '../../shared/resourceNames';
 import { asRecorded, conversationKey, resumesConversation } from './startMode';
 import { SessionError, type Session } from './Session';
@@ -203,6 +204,8 @@ export class SessionHandoff {
         this.deps.sessions.setWindow(sessionId, id);
       });
     } catch (err) {
+      // Nothing is written: the window's name is on record, and the next start looks for it.
+      if (err instanceof HubStoppingError) throw err;
       if (err instanceof WindowLeftError) {
         // Written down or not: an unwritten one is looked for by name.
         if (windowId !== null) this.deps.sessions.setWindowState(sessionId, null);

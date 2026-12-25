@@ -1,4 +1,5 @@
 import net from 'net';
+import type { Duplex } from 'stream';
 import { createLineReader } from '../../../shared/sessionRunner/ndjson';
 import { newNonce, proof, proofMatches } from '../../../shared/sessionRunner/handshake';
 import type { HubMessage, OutputRecord, ReceiptOutcome, RunnerCommand, RunnerMessage, RunnerWork } from '../../../shared/sessionRunner/protocol';
@@ -41,11 +42,25 @@ export class RunnerLink {
   private readonly waiting = new Map<string, { resolve(receipt: Receipt): void; reject(err: Error): void }>();
   private closed = false;
 
-  private constructor(private readonly socket: net.Socket) {}
+  private constructor(private readonly socket: Duplex) {}
 
+  /** Connects to a runner of this machine. */
   static connect(endpoint: string, auth: RunnerAuth, handlers: RunnerLinkHandlers): Promise<{ link: RunnerLink; welcome: Welcome }> {
+    const socket = net.createConnection(endpoint);
+    return RunnerLink.open(socket, auth, handlers, (hello) => socket.on('connect', hello));
+  }
+
+  /** Speaks to a runner over a pipe that is open already (an agent server's relay). */
+  static over(stream: Duplex, auth: RunnerAuth, handlers: RunnerLinkHandlers): Promise<{ link: RunnerLink; welcome: Welcome }> {
+    // The far end going away only ends the reading side of such a pipe.
+    stream.on('end', () => stream.destroy());
+    return RunnerLink.open(stream, auth, handlers, (hello) => hello());
+  }
+
+  private static open(
+    socket: Duplex, auth: RunnerAuth, handlers: RunnerLinkHandlers, whenOpen: (hello: () => void) => void,
+  ): Promise<{ link: RunnerLink; welcome: Welcome }> {
     return new Promise((resolve, reject) => {
-      const socket = net.createConnection(endpoint);
       const link = new RunnerLink(socket);
       const nonce = newNonce();
       let welcomed = false;
@@ -68,7 +83,6 @@ export class RunnerLink {
         const { dbGeneration, sessionGeneration, afterSeq } = auth;
         link.send({ type: 'auth', mac: proof(auth.key, 'hub', message.nonce, nonce), dbGeneration, sessionGeneration, afterSeq });
       };
-      socket.on('connect', () => link.send({ type: 'hello', nonce }));
       socket.on('data', createLineReader((value) => handle(value as unknown as RunnerMessage), () => socket.destroy()));
       socket.on('error', (err) => {
         if (!welcomed) fail(new RunnerUnreachableError(err.message));
@@ -79,6 +93,7 @@ export class RunnerLink {
         link.dropped();
         handlers.onClose();
       });
+      whenOpen(() => link.send({ type: 'hello', nonce }));
     });
   }
 

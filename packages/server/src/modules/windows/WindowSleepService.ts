@@ -26,7 +26,12 @@ export class WindowSleepService {
     );
   }
 
+  /** For a conversation's CLI window, not at the same time as the window is made again. */
   async sleep(winId: number): Promise<void> {
+    await this.sessionStrategyFactory.conversations.exclusiveForWindow(winId, () => this.closeAndMark(winId));
+  }
+
+  private async closeAndMark(winId: number): Promise<void> {
     const win = this.windowRepo.findById(winId);
     if (!win) throw new Error('Window not found');
     if (!this.canSleep(win)) {

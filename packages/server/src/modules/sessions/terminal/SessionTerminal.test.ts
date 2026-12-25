@@ -88,13 +88,16 @@ describe('opening a conversation in a terminal', () => {
     expect(windowRepo.remove).not.toHaveBeenCalled();
   });
 
-  it('does not say that a window is gone when tmux does not answer', async () => {
+  it('says a window is gone only when the strict listing can be had and lacks it', async () => {
     const { terminal, driver, windowRepo } = build('linux');
     Object.assign(windowRepo, { findById: () => ({ id: 3, serverName: 'local', tmuxTarget: 'g2-chat:w', muxRef: { kind: 'tmux', workspace: 'g2-chat', window: 'w' }, sleeping: false }) });
-    Object.assign(driver, { probePane: vi.fn(async () => ({ alive: false, verified: false })) });
-    await expect(terminal.exists(server, 3)).rejects.toThrow('cannot be told');
-    Object.assign(driver, { probePane: vi.fn(async () => ({ alive: false, verified: true })) });
+    // tmux answers false to "is it there" also when it did not answer at all.
+    driver.listWorkspacesStrict.mockRejectedValueOnce(new Error('tmux list-panes failed: timeout'));
+    await expect(terminal.exists(server, 3)).rejects.toThrow('timeout');
+    // As after a restart of the machine: no server and no socket, which the listing takes as nothing there.
     await expect(terminal.exists(server, 3)).resolves.toBe(false);
+    driver.listWorkspacesStrict.mockResolvedValueOnce([{ name: 'g2-chat', kind: 'tmux', windows: [{ name: 'w' }] }] as never);
+    await expect(terminal.exists(server, 3)).resolves.toBe(true);
   });
 
   it('leaves no window when it cannot be started', async () => {

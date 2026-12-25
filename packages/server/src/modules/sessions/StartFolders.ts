@@ -15,6 +15,7 @@ export interface StartFoldersDeps {
   locations: StartLocationPolicy;
   transportFactory: TransportFactory;
   worktreeServiceFactory: WorktreeServiceFactory;
+  assertServerReady(serverName: string): Promise<void>;
 }
 
 /**
@@ -26,6 +27,8 @@ export class StartFolders {
   constructor(private readonly deps: StartFoldersDeps) {}
 
   async list(projectId: number, serverName: string): Promise<StartFolder[]> {
+    // First: a server that is out of reach would otherwise be told as a folder that cannot be opened.
+    await this.deps.assertServerReady(serverName);
     const { server, root } = await this.deps.locations.resolve(projectId, serverName, null);
     const transport = this.deps.transportFactory.getTransport(server);
     const worktrees = await this.deps.worktreeServiceFactory.create(transport).list(root);

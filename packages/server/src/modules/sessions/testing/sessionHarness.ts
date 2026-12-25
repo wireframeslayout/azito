@@ -1,11 +1,13 @@
 // A hub's conversation part on a throwaway database, with real runner processes and a fake `claude`. Used in-process by
 // the tests and by `hubRole.ts`, a process of its own that the fault tests kill.
+import { KeyedMutex } from '../../../shared/keyedMutex';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { pathToFileURL } from 'url';
 import { openDatabase } from '../../../shared/db/Database';
 import { createSecretFileGuard } from '../../../shared/os/secretFileGuard';
+import { initSecretBox } from '../../../shared/crypto/SecretBox';
 import { resolveCurrentHostEnv } from '../../../shared/os/hostEnv';
 import { TaskTempFiles } from '../../../shared/os/taskTempFiles';
 import { TransportFactory } from '../../servers/transport/TransportFactory';
@@ -15,9 +17,9 @@ import { WorktreeServiceFactory } from '../../git/WorktreeServiceFactory';
 import type { ResourceGuard } from '../../servers/resources/ResourceGuard';
 import type { TranscriptSourceProvider } from '../../transcripts/sources/TranscriptSourceProvider';
 import { createSessions, type Sessions, type SessionsDeps } from '../createSessions';
-import { KeyedMutex } from '../../../shared/keyedMutex';
 import type { ConversationTools } from '../ConversationTools';
 import type { SecretFileGuard } from '../../../shared/os/secretFileGuard';
+import { startTestAgent, type TestAgent } from './agentServer';
 import type { ISessionTerminal } from '../terminal/ISessionTerminal';
 import type { CgroupProbe } from '../host/posixLaunch';
 import type { RunnerTiming } from '../host/LocalRunnerHost';
@@ -78,6 +80,8 @@ export interface HarnessOptions {
   cgroup?: CgroupProbe;
   /** Runs while a start is checking the machine's resources. */
   duringStartCheck?: () => void;
+  /** The lock a server is removed or changed under; the test takes it to stand in for those routes. */
+  serverLock?: KeyedMutex;
   mutex?: KeyedMutex;
   tools?: (db: ReturnType<typeof openDatabase>) => ConversationTools;
   secretFileGuard?: SecretFileGuard;
@@ -107,6 +111,8 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
   // A home of its own, where Claude Code has been run before: nothing here depends on this machine's ~/.claude.
   const hostEnv = { ...resolveCurrentHostEnv(), homeDir: fixture.root };
   const serverRepo = new SqliteServerRepository(db, null);
+  // The agent's token is stored sealed (a hub in a process of its own opens it too).
+  if (ON_AGENT) initSecretBox(path.join(fixture.dataDir, 'master.key'), createSecretFileGuard(hostEnv.platform, process.env));
   return {
     db,
     dataDir: fixture.dataDir,
@@ -121,6 +127,8 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     timing: { idleMs: 60_000, hublessMs: 60_000, maxOutputBytes: 1024 * 1024, ...options.timing },
     reconcileIntervalMs: 200,
     maxRunners: options.maxRunners ?? 8,
+    harnessPrefix: '',
+    serverLock: options.serverLock ?? new KeyedMutex(),
     blocked: options.blocked ?? (() => null),
     configDir: null,
     serverRepo,
@@ -142,18 +150,36 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
 export interface Harness {
   db: ReturnType<typeof openDatabase>;
   sessions: Sessions;
+  serverRepo: SqliteServerRepository;
+  transportFactory: TransportFactory;
   close(): void;
 }
 
+/** `AZITO_SESSIONS_HOST=agent`: the same tests with the fixture's server reached as an agent server (sessionsOnAgent tests). */
+export const ON_AGENT = process.env.AZITO_SESSIONS_HOST === 'agent';
+const agents = new Map<string, TestAgent>();
+
+/** The network between the hub and the fixture's agent (agent mode only). */
+export const networkOf = (fixture: Fixture) => agents.get(fixture.root)!.network;
+
 export async function startHarness(fixture: Fixture, options: HarnessOptions = {}): Promise<Harness> {
+  if (ON_AGENT) {
+    const command = runnerCommandOf(options.crashableRunner ?? false);
+    const agent = agents.get(fixture.root);
+    if (agent) agent.runnerCommand = command;
+    else agents.set(fixture.root, await startTestAgent(fixture, command));
+  }
   const db = openDb(fixture);
-  const sessions = createSessions(sessionsDeps(fixture, db, options));
+  const deps = sessionsDeps(fixture, db, options);
+  const sessions = createSessions(deps);
   if (options.recover !== false) await sessions.recover();
   return {
     db,
     sessions,
+    serverRepo: deps.serverRepo as SqliteServerRepository,
+    transportFactory: deps.transportFactory,
     close: () => {
-      sessions.stop();
+      void sessions.stop();
       db.close();
     },
   };
@@ -206,6 +232,9 @@ export function runnerRecord(fixture: Fixture, session: number, instance = 1): {
 
 /** Ends the runners and claudes this fixture started (each wrote its own pid), then removes the folders. */
 export async function destroyFixture(fixture: Fixture): Promise<void> {
+  agents.get(fixture.root)?.network.close();
+  await agents.get(fixture.root)?.app.close();
+  agents.delete(fixture.root);
   const pids = fakeLog(fixture).flatMap((entry) => (entry.start ? [Number(entry.pid)] : entry.orphanChild ? [Number(entry.orphanChild)] : []));
   const sessionsRoot = path.join(fixture.dataDir, 'sessions');
   for (const entry of fs.existsSync(sessionsRoot) ? fs.readdirSync(sessionsRoot, { recursive: true, encoding: 'utf8' }) : []) {

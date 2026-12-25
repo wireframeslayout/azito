@@ -11,7 +11,7 @@ import { useSessionList } from './useSessions';
 
 /** Said in words beside the dot; an idle one says nothing. */
 const MARK_TONES: Record<Exclude<ReturnType<typeof markOf>, 'idle'>, BadgeTone> = {
-  waiting: 'orange', running: 'green', background: 'accent', needs_resolution: 'orange', error: 'red',
+  waiting: 'orange', running: 'green', background: 'accent', needs_resolution: 'orange', unreachable: 'orange', error: 'red',
 };
 
 interface ChatListProps {
@@ -24,7 +24,7 @@ export default function ChatList({ projectId, onOpen }: ChatListProps) {
   const [archived, setArchived] = useState(false);
   const [starting, setStarting] = useState(false);
   const list = useSessionList(projectId, archived);
-  // Chats run on the hub's own machine for now, so one server's folders name them all.
+  // Folder names come from one server's list: a folder of another server is named after itself.
   const folders = useFolders(projectId, list.data?.[0]?.serverName ?? '');
 
   const row = (session: ChatSession) => {

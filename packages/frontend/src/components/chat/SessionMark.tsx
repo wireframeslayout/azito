@@ -1,6 +1,6 @@
 import type { ChatSession } from './sessionTypes';
 
-export type Mark = 'running' | 'waiting' | 'background' | 'needs_resolution' | 'error' | 'idle';
+export type Mark = 'running' | 'waiting' | 'background' | 'needs_resolution' | 'unreachable' | 'error' | 'idle';
 
 /** What a conversation needs from the person, or is doing. */
 export function markOf(session: Pick<ChatSession, 'activity' | 'lastTurn' | 'problem'>): Mark {

@@ -91,6 +91,7 @@ export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
   private spec(request: LaunchRequest, mcpFile: string | null, dir: string, key: string, taskName: string | null): RunnerSpec {
     const { options } = this;
     if (options.platform !== 'win32') ensurePrivateSocketDir(unixSocketDir(options.uid), options.uid);
+    const env = buildClaudeEnv(options.platform, options.env, request.configDir);
     return {
       protocol: RUNNER_PROTOCOL,
       sessionId: request.ref.sessionId,
@@ -102,9 +103,10 @@ export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
       command: options.claudeCommand,
       args: mcpFile === null ? request.args : [...request.args, '--mcp-config', mcpFile],
       env: mcpFile === null || request.mcp === null
-        ? buildClaudeEnv(options.platform, options.env, request.configDir)
-        : { ...withDirectHost(options.platform, buildClaudeEnv(options.platform, options.env, request.configDir), request.mcp.directHost), ...request.mcp.env },
+        ? env
+        : { ...withDirectHost(options.platform, env, request.mcp.directHost), ...request.mcp.env },
       launchSignature: request.launchSignature,
+      outputFrom: request.outputFrom,
       ...options.timing,
       windowsTask: taskName && options.windows
         ? { name: taskName, schtasks: path.win32.join(options.windows.systemRoot, 'System32', 'schtasks.exe') }

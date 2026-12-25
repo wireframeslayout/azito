@@ -22,8 +22,8 @@ export class OutputLog {
   private compactedSize = 0;
   private dropping = false;
 
-  constructor(private readonly file: string, private readonly maxBytes: number) {
-    this.lastSeq = readOutputRecords(file, 0).at(-1)?.seq ?? 0;
+  constructor(private readonly file: string, private readonly maxBytes: number, from = 0) {
+    this.lastSeq = Math.max(readOutputRecords(file, 0).at(-1)?.seq ?? 0, from);
     this.size = fs.existsSync(file) ? fs.statSync(file).size : 0;
   }
 

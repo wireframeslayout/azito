@@ -1,5 +1,7 @@
 import type { KeyedMutex } from '../../shared/keyedMutex';
 import type { IRunnerHost } from './host/IRunnerHost';
+import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
+import { HubStoppingError } from './stopGate';
 import { RunnerUnreachableError, type Receipt } from './host/RunnerLink';
 import type { SessionRequests } from './requests/SessionRequests';
 import { SessionError, type Session, type SessionCommand } from './Session';
@@ -20,6 +22,14 @@ export interface SessionDeliveryDeps {
 
 /** How often one message is taken up again by this hub before it is given up: a runner that ends on it every time. */
 const MAX_DELIVERIES = 3;
+
+/** The receipt did not come back and the ledger could not be read either: whether `claude` has the message is not known. */
+class UndecidedDelivery extends RunnerUnreachableError {}
+
+/** A machine that could not be asked or reached: what was to happen there has neither happened nor failed. */
+const isOutOfReach = (err: unknown): boolean => (
+  err instanceof AgentUnreachableError || (err instanceof SessionError && err.code === 'server_unreachable')
+);
 
 const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -67,7 +77,14 @@ export class SessionDelivery {
     try {
       receipt = await this.send(session, command, command.body);
     } catch (err) {
-      if (err instanceof RunnerUnreachableError) return;
+      // The hub is stopping: nothing is written, the next start goes on from what is there.
+      if (err instanceof HubStoppingError) {
+        this.attempts.set(commandId, attempt - 1);
+        return;
+      }
+      // Not knowing, or not reaching the machine, is no attempt: it never counts towards giving the message up.
+      if (err instanceof UndecidedDelivery || isOutOfReach(err)) this.attempts.set(commandId, attempt - 1);
+      if (err instanceof RunnerUnreachableError || isOutOfReach(err)) return;
       // Held, not failed: it goes when the runner is done, ahead of whatever is behind it.
       if (err instanceof RunnerBusyError) {
         this.attempts.delete(commandId);
@@ -95,6 +112,7 @@ export class SessionDelivery {
   async catchUp(session: Session): Promise<void> {
     // Attach even when nothing is pending: a runner that hears from no hub ends itself.
     const live = await this.deps.runners.attach(session);
+    if (this.deps.runners.isClosing) return;
     if (!live) {
       // A runner or a claude that is still a process may still deliver or finish: looked at again later.
       if (session.runnerInstance > 0 && await this.deps.host.isRunning(session.id)) return;
@@ -187,9 +205,13 @@ export class SessionDelivery {
     try {
       return await runner.link.command({ id, kind: 'user', text });
     } catch (err) {
-      const neverTaken = err instanceof RunnerUnreachableError && runner.claudeExit !== null
-        && !(await this.deps.host.readLedger({ sessionId: session.id, sessionGeneration: session.generation })).has(id);
-      if (!neverTaken) throw err;
+      if (!(err instanceof RunnerUnreachableError) || runner.claudeExit === null) throw err;
+      const ledger = await this.deps.host.readLedger({ sessionId: session.id, sessionGeneration: session.generation })
+        .catch((unreadable: unknown) => {
+          if (unreadable instanceof HubStoppingError) throw unreadable;
+          throw new UndecidedDelivery(reasonOf(unreadable));
+        });
+      if (ledger.has(id)) throw err;
       return { outcome: 'rejected', reason: 'claude ended' };
     }
   }

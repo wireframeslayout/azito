@@ -10,7 +10,7 @@ vi.mock('react-i18next', async (importOriginal) => {
 const confirm = vi.fn(async () => true);
 vi.mock('../../hooks/useConfirm', () => ({ useConfirm: () => confirm }));
 const { folders } = vi.hoisted(() => ({ folders: { current: {} as Record<string, unknown> } }));
-const LISTED = { loading: false, error: null, refresh: () => {}, servers: [{ serverName: 'local' }], serverName: 'local', folders: [{ cwd: '/p', branch: 'main', isProjectFolder: true }] };
+const LISTED = { loading: false, foldersLoading: false, refusal: null, error: null, refresh: () => {}, servers: [{ serverName: 'local' }], serverName: 'local', folders: [{ cwd: '/p', branch: 'main', isProjectFolder: true }] };
 folders.current = LISTED;
 vi.mock('./useStartFolders', () => ({
   useStartFolders: () => folders.current,
@@ -120,5 +120,14 @@ it('says why the folders could not be listed and offers to read them again', () 
   expect(screen.getByRole('alert')).toHaveTextContent('HTTP 500');
   fireEvent.click(screen.getByRole('button', { name: 'retry' }));
   expect(refresh).toHaveBeenCalled();
+  folders.current = LISTED;
+});
+
+it('keeps the choice of server while one of them cannot be used, and says why', () => {
+  folders.current = { ...LISTED, servers: [{ serverName: 'local' }, { serverName: 'box' }], serverName: 'box', folders: [], refusal: { error: 'no', code: 'linger_required' } };
+  render(<NewChatForm projectId={1} onCreated={() => {}} onCancel={() => {}} />);
+  expect(screen.getByRole('alert')).toHaveTextContent('errors.linger_required');
+  expect(screen.getByRole('combobox', { name: 'server' })).toHaveValue('box');
+  expect(screen.getByRole('button', { name: 'start' })).toBeDisabled();
   folders.current = LISTED;
 });

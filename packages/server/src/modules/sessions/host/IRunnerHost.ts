@@ -3,7 +3,7 @@ import type { OutputRecord } from '../../../shared/sessionRunner/protocol';
 import type { RunnerDirRef } from '../../../shared/sessionRunner/sessionFiles';
 import type { Running } from './RunnerDirectory';
 import type { RunnerLink, RunnerLinkHandlers, Welcome } from './RunnerLink';
-import type { LaunchId } from './RunnerDirectory';
+import type { LaunchId, RunnerState } from './RunnerDirectory';
 
 export interface LaunchRequest {
   ref: RunnerDirRef;
@@ -14,8 +14,13 @@ export interface LaunchRequest {
   configDir: string | null;
   launchSignature: string;
   /**
+   * The number of the last record the hub has taken in. What the runner writes is numbered after it, also where there is no
+   * earlier output file (a hub whose ID changed, an agent whose folder was lost): lower numbers would be passed over.
+   */
+  outputFrom: number;
+  /**
    * The hub's tools: the content of `--mcp-config` (the host writes the file), what it adds to the environment, and the
-   * hub's host, reached without a proxy.
+   * hub's host, reached without a proxy. Null where the conversation is started without them (an agent server, for now).
    */
   mcp: { config: string; env: Record<string, string>; directHost: string } | null;
   /** Told when the host starts `claude` without the hub's tools although `mcp` was given, and why. */
@@ -40,8 +45,6 @@ export interface IRunnerHost {
    * ended says nothing about this. Rejects when it cannot be checked, like `whatRuns` and `endOrphans`.
    */
   isRunning(sessionId: number): Promise<boolean>;
-  /** True while a runner holds the conversation (cheaper than `isRunning`: no processes are listed). */
-  holdsRunner(sessionId: number): boolean;
   /** Why `isRunning` is true; null when it is not. */
   whatRuns(sessionId: number): Promise<Running | null>;
   /**
@@ -60,8 +63,13 @@ export interface IRunnerHost {
   readLedger(ref: RunnerDirRef): Promise<Map<string, LedgerPhase>>;
   /** What a runner that could not start left behind. */
   errorText(ref: RunnerDirRef): Promise<string>;
-  /** Asks whatever runner holds a conversation to end, for one whose record is gone (no generation or instance known). */
-  stop(sessionId: number): Promise<void>;
+  /** What the listening runner says it is doing; null when none answers. */
+  probe(sessionId: number): Promise<RunnerState | null>;
+  /**
+   * Asks whatever runner holds a conversation to end, for one whose record is gone (no generation or instance known).
+   * `ifIdle`: it ignores this while it is working.
+   */
+  stop(sessionId: number, ifIdle?: boolean): Promise<void>;
   remove(sessionId: number): Promise<void>;
   /** The conversations that have files here (of this database generation). */
   storedSessionIds(): Promise<number[]>;
