@@ -13,6 +13,7 @@ import { TaskTempFiles } from '../../../shared/os/taskTempFiles';
 import type { MuxDriverRegistry } from '../../tmux/MuxDriverRegistry';
 import { SqliteWindowRepository } from '../../windows/SqliteWindowRepository';
 import type { CliToolsFor } from '../terminal/cliTools';
+import type { StopGate } from '../stopGate';
 import { SessionTerminal } from '../terminal/SessionTerminal';
 import { isAlive, type Fixture } from './sessionHarness';
 
@@ -93,7 +94,7 @@ export class FakeTerminal {
     return spawn(process.execPath, [this.script, ...args], { stdio: 'ignore', env: { ...process.env, FAKE_CLI_LOG: this.log } });
   }
 
-  build(db: SqliteDatabase): SessionTerminal {
+  build(db: SqliteDatabase, gate: StopGate): SessionTerminal {
     const hostEnv = resolveCurrentHostEnv();
     const serverRepo = new SqliteServerRepository(db, null);
     return new SessionTerminal({
@@ -107,7 +108,7 @@ export class FakeTerminal {
       cliTools: (session) => this.cliTools(session),
       warn: () => {},
       windowsChanged: () => {},
-    });
+    }, gate);
   }
 
   /** Ends what is left; the windows belong to the test. */

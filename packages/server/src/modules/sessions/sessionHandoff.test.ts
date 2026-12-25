@@ -35,7 +35,7 @@ let session: number;
 beforeEach(async () => {
   fixture = createFixture();
   terminal = new FakeTerminal(fixture);
-  hub = await startHarness(fixture, { terminal: (db) => terminal.build(db) });
+  hub = await startHarness(fixture, { terminal: (db, gate) => terminal.build(db, gate) });
   session = await newConversation(hub.sessions, fixture);
 });
 
@@ -218,7 +218,7 @@ describe('handing a conversation to a terminal', () => {
     terminal.openUnrecorded('g2-chat-1-2', `--resume ${view().harnessSessionId}`);
     await until(() => terminal.live().length === 1, 'the CLI');
     hub.close();
-    hub = await startHarness(fixture, { terminal: (db) => terminal.build(db) });
+    hub = await startHarness(fixture, { terminal: (db, gate) => terminal.build(db, gate) });
     expect(view().windowId).not.toBeNull();
     hook(view().windowId!, view().harnessSessionId);
     await toChat(true);
@@ -448,7 +448,7 @@ describe('the hub\'s tools in the CLI window', () => {
     hub.close();
     let tools: ConversationTools | undefined;
     hub = await startHarness(fixture, {
-      terminal: (db) => terminal.build(db),
+      terminal: (db, gate) => terminal.build(db, gate),
       tools: (db) => {
         keys = new SessionKeyService({
           keys: new SqliteSessionKeyRepository(db), findSession: (id) => new SqliteSessionRepository(db).find(id), serverExists: () => true,
@@ -628,7 +628,7 @@ describe('who may open a conversation', () => {
   it('cannot change while what it allowed is being launched', async () => {
     const mutex = new KeyedMutex();
     hub.close();
-    hub = await startHarness(fixture, { terminal: (db) => terminal.build(db), mutex });
+    hub = await startHarness(fixture, { terminal: (db, gate) => terminal.build(db, gate), mutex });
     const windowId = await open();
     let release = () => {};
     const launching = gate(mutex).launching({ ids: [view().harnessSessionId], windowId }, () => new Promise<void>((resolve) => { release = resolve; }));

@@ -15,6 +15,7 @@ import type { IMuxClient } from '../../tmux/IMuxClient';
 import { muxWindowTarget } from '../../tmux/muxWindowTarget';
 import type { IWindowRepository, Window } from '../../windows/Window';
 import type { Session } from '../Session';
+import { HubStoppingError, type StopGate } from '../stopGate';
 import { buildCliLaunch } from './cliLaunch';
 import type { CliToolsFor } from './cliTools';
 import { windowProcesses } from './windowProcesses';
@@ -35,12 +36,16 @@ export interface SessionTerminalDeps {
 }
 
 export class SessionTerminal implements ISessionTerminal {
-  constructor(private readonly deps: SessionTerminalDeps) {}
+  /**
+   * `gate` is asked about every answer of a machine here too, not only about the answers of this object: windows are written
+   * down and removed in between.
+   */
+  constructor(private readonly deps: SessionTerminalDeps, private readonly gate: StopGate) {}
 
   async open(session: Session, server: ServerConfig, resume: boolean, name: string, opened: (windowId: number) => void): Promise<void> {
     const launch = buildCliLaunch(session, resume, this.deps.claudeCommand, this.deps.cliTools(session));
     const profile = this.deps.transportFactory.hostProfileFor(server);
-    const files = () => this.deps.transportFactory.getTransport(server).files();
+    const files = () => this.gate.object(this.transport(server).files());
     // A Windows host starts it as the window's first pane; any other types it into the window's shell (#371).
     const program = workerStartsAsProgram(profile) ? await programFor(launch, session.cwd, files) : null;
     const lock = { serverIsolationMutex: this.deps.serverIsolationMutex, serverRepo: this.deps.serverRepo };
@@ -68,6 +73,8 @@ export class SessionTerminal implements ISessionTerminal {
         await driver.sendKeysToHandle(created.server, await driver.resolvePane(created.server, ref, 1), [line, 'Enter']);
       }
     } catch (err) {
+      // A stopping hub writes and clears nothing: the next one finds the window by what is written, or by its name.
+      if (err instanceof HubStoppingError) throw err;
       // The reason stays the answer, whatever the clearing up does. The row goes only when the window has.
       if (await this.leftAfterClosing(created.server, ref)) throw new WindowLeftError(err);
       if (windowId !== null) this.deps.windowRepo.remove(windowId);
@@ -113,7 +120,7 @@ export class SessionTerminal implements ISessionTerminal {
     if (!(await driver.windowExists(server, ref))) return null;
     const panes: (number | null)[] = [];
     for (const pane of await driver.listPanesByRef(server, ref)) panes.push(await driver.panePidByHandle(server, pane.handle));
-    const transport = this.deps.transportFactory.getTransport(server);
+    const transport = this.transport(server);
     const platform = this.deps.transportFactory.hostProfileFor(server)?.platform ?? 'linux';
     return { windowId, ...windowProcesses(platform, await transport.listProcesses(), panes, new Set(conversationIds)) };
   }
@@ -121,7 +128,7 @@ export class SessionTerminal implements ISessionTerminal {
   async end(server: ServerConfig, processes: readonly ProcessId[]): Promise<void> {
     // A conversation is on the hub's own machine; an agent server's is ended through its agent when it can have one.
     if (server.type !== 'local') throw new Error(`Processes on ${server.name} cannot be ended from here`);
-    const transport = this.deps.transportFactory.getTransport(server);
+    const transport = this.transport(server);
     const left = async () => livingTree(await transport.listProcesses(), [...processes], START_TOLERANCE_MS);
     for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
       // Looked at again each time: an ID is signalled only while it is still the process that was seen.
@@ -149,9 +156,13 @@ export class SessionTerminal implements ISessionTerminal {
   private async leftAfterClosing(server: ServerConfig, ref: MuxRef): Promise<boolean> {
     const driver = this.driver(server);
     const warn = (what: string, err: unknown): void => this.deps.warn(`[sessions] a CLI window that was not finished ${what}: ${err instanceof Error ? err.message : String(err)}`);
-    await driver.closeWindow(server, ref).catch((err: unknown) => warn('could not be closed', err));
+    const failed = (what: string) => (err: unknown): void => {
+      if (err instanceof HubStoppingError) throw err;
+      warn(what, err);
+    };
+    await driver.closeWindow(server, ref).catch(failed('could not be closed'));
     return driver.windowExists(server, ref).catch((err: unknown) => {
-      warn('could not be looked for', err);
+      failed('could not be looked for')(err);
       return true;
     });
   }
@@ -169,7 +180,11 @@ export class SessionTerminal implements ISessionTerminal {
   }
 
   private driver(server: ServerConfig): IMuxClient {
-    return this.deps.muxDriverRegistry.resolve(server);
+    return this.gate.object(this.deps.muxDriverRegistry.resolve(server));
+  }
+
+  private transport(server: ServerConfig) {
+    return this.gate.object(this.deps.transportFactory.getTransport(server));
   }
 }
 
