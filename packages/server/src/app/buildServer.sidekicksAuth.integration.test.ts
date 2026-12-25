@@ -13,6 +13,8 @@ import { resolvePhaseSidekick } from '../modules/sidekicks/resolvePhaseSidekick'
 import { resolveUnitId } from '../modules/tasks/execution/TaskExecutionEnv';
 import type { ITaskPromptVarsResolver, TaskPromptVars } from '../modules/sidekicks/ITaskPromptVarsResolver';
 
+const clients = { authenticate: () => null };
+
 /**
  * Issue #28 third-party review fix 1+2: the azt-sidekick pane flow was
  * severed under AZITO_SCOPED_AUTH=1 —
@@ -125,7 +127,7 @@ function buildApp(scopedAuthEnabled = true): {
   // own task-principal filter unconditionally, even in compat mode.
   app.addHook('onRequest', async (request, reply) => {
     if (!request.url.startsWith('/api')) return;
-    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo });
+    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo, clients });
     if (!principal) return reply.status(401).send({ error: 'Unauthorized' });
     request.principal = principal;
     const { allowed, operation } = evaluateRouteAuth(principal, request);

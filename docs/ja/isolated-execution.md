@@ -57,7 +57,7 @@ C-1（層3が前提）の帰結として、**`isolation_intent` を有効化す�
    [セキュリティ設定・環境構築ガイド](./security-setup.md#azito-auth-doctor) を参照。
 2. **`AZITO_SCOPED_AUTH=1` を有効化する。** ハブを再起動する。
 3. **`azito token rotate` を実行する。** ドレインしきれず残ったペインの旧トークンを無効化する
-   （詳細は security-setup.md の移行手順を参照）。
+   （詳細は security-setup.md の移行手順を参照）。ハブの再起動後に `azito client list` で覚えのない端末が無いことも確認する。
 4. **隔離サーバーを構築する。** `harness/setup.sh --purge-operator-token` を使って harness を
    導入する（下記参照）。
 5. **隔離を宣言する。** `PUT /api/servers/:name` に `isolationIntent: true` を送る。

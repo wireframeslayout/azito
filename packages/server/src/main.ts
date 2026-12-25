@@ -25,6 +25,7 @@ import { authDoctorCommand } from './cli/authDoctorCommand';
 import { misaoCommand } from './cli/misaoCommand';
 import { serviceCommand } from './cli/serviceCommand';
 import { initEnvCommand } from './cli/initEnvCommand';
+import { clientCommand } from './cli/clientCommand';
 import { hostRunsTmux } from './modules/servers/muxKinds';
 import { hasMisaoToRelyOn } from './modules/system/misao/misaoPaths';
 import { misaoWindowsTaskExists } from './modules/system/misao/misaoLocalWindows';
@@ -45,6 +46,11 @@ async function main(): Promise<void> {
   const secretFileGuard = createSecretFileGuard(hostEnv.platform, process.env);
   if (process.argv[2] === 'token') {
     await tokenCommand(process.argv.slice(3), hostEnv.homeDir, secretFileGuard);
+    return;
+  }
+
+  if (process.argv[2] === 'client') {
+    await clientCommand(process.argv.slice(3), secretFileGuard);
     return;
   }
 

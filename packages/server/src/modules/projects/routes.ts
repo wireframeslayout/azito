@@ -34,6 +34,7 @@ import { toDiscoveryResponse, type RepoDiscoveryService } from '../git/RepoDisco
 import { normalizeRemoteUrl } from '../git/parseRemoteUrl';
 import { urlHasEmbeddedCredentials } from '../git/urlHasEmbeddedCredentials';
 import { sanitizeDiscoveredRemoteUrl } from '../git/sanitizeDiscoveredRemoteUrl';
+import { visibleTo } from './visibleTo';
 import { resolveCanonicalRepositoryIdentity } from '../git/resolveCanonicalRepositoryIdentity';
 import { LocalCloneTargetNotEmptyError, type LocalRepoCloneService } from '../git/LocalRepoCloneService';
 // Issue #87 配信状態の可視化: the SAME prerequisite check an actual run
@@ -118,8 +119,8 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
   const SECRET_NAME_PATTERN = /^[A-Z0-9_]{1,64}$/;
 
   // ── GET /api/projects ──
-  fastify.get('/api/projects', async () => {
-    return projectRepo.findAll();
+  fastify.get('/api/projects', async (request) => {
+    return projectRepo.findAll().map((p) => visibleTo(request.principal, p));
   });
 
   // ── POST /api/projects ──
@@ -148,7 +149,7 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
     async (request, reply) => {
       const p = projectRepo.findById(parseInt(request.params.id, 10));
       if (!p) return reply.status(404).send({ error: 'Project not found' });
-      return p;
+      return visibleTo(request.principal, p);
     },
   );
 
