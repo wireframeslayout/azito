@@ -1,8 +1,8 @@
+import { Mark } from './Mark';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useToast } from '../../../hooks/useToast';
-import MarkdownRenderer from '../../MarkdownRenderer';
-import { Button, Chip, EyebrowBack, Notice, SectionHeader } from '../../ui';
+import { Button, EyebrowBack, Notice, SectionHeader } from '../../ui';
 import { invertDiff } from './diffModel';
 import { HistoryList } from './HistoryList';
 import { LoadBoundary } from './LoadBoundary';
@@ -11,6 +11,7 @@ import { RevertDialog } from './RevertDialog';
 import { useLoad } from './useLoad';
 import { messageOf, pageInput, wikiCall } from './wikiApi';
 import { WikiDiff } from './WikiDiff';
+import { WikiMarkdown } from './WikiMarkdown';
 import { pageKey, type PageDetail, type PageRef, type Project } from './wikiTypes';
 
 interface PageViewProps {
@@ -88,7 +89,7 @@ function PageContent({ page, projects, pending, revision, onEdit, onShowProposal
       </div>
       <div className="wiki-row">
         <PageChips page={page} projects={projects} />
-        {page.autoApplyBlocked && <Chip tone="red">{t('mark.blocked')}</Chip>}
+        {page.autoApplyBlocked && <Mark tone="red">{t('mark.blocked')}</Mark>}
       </div>
       <p className="wiki-dim">{t('page.source', { source: page.source })}</p>
       {page.unreviewedAutoUpdate && (
@@ -99,7 +100,7 @@ function PageContent({ page, projects, pending, revision, onEdit, onShowProposal
       )}
       {page.autoApplyBlocked && <Notice tone="warning">{t('page.blockedHint')}</Notice>}
       <SeenActions page={page} onDone={onDone} />
-      <article className="wiki-card wiki-pad wiki-body"><MarkdownRenderer content={page.body} /></article>
+      <article className="wiki-card wiki-pad wiki-body"><WikiMarkdown content={page.body} /></article>
       <section aria-label={t('page.history')}>
         <SectionHeader>{t('page.history')}</SectionHeader>
         <HistoryList scope="all" projects={projects} page={page} revision={revision} onChanged={onDone} />

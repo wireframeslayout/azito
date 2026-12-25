@@ -5,6 +5,11 @@ import type { Confirmations } from './ProposalDetailView';
 import { messageOf, wikiCall } from './wikiApi';
 import { pageKey, type Proposal } from './wikiTypes';
 
+export interface BatchOutcome {
+  applied: number;
+  failures: Array<{ id: number; title: string; reason: string }>;
+}
+
 /** Selecting, applying and rejecting; after a decision the keyboard stays in the queue, on the card that moved up. */
 export function useProposalQueue(proposals: Proposal[], onChanged: () => void) {
   const { t } = useTranslation('wiki');
@@ -12,6 +17,8 @@ export function useProposalQueue(proposals: Proposal[], onChanged: () => void) {
   /** Proposal id to the revision that was looked at. */
   const [picked, setPicked] = useState<Map<number, number>>(new Map());
   const [busy, setBusy] = useState(false);
+  /** What the last "apply together" did, until it is closed. */
+  const [outcome, setOutcome] = useState<BatchOutcome | null>(null);
   const list = useRef<HTMLUListElement>(null);
   const focusAt = useRef<number | null>(null);
 
@@ -64,14 +71,22 @@ export function useProposalQueue(proposals: Proposal[], onChanged: () => void) {
       await wikiCall('POST /api/wiki/proposals/:id/reject', { params: { id: String(p.id) } });
       return t('proposal.rejected');
     }, p),
+    outcome,
+    closeOutcome: () => setOutcome(null),
     applySelected: () => run(async () => {
-      const failures: string[] = [];
+      const failures: BatchOutcome['failures'] = [];
       for (const proposal of selected) {
-        await call(proposal, {}).catch((err: unknown) => failures.push(`${proposal.title}: ${messageOf(err)}`));
+        try {
+          await call(proposal, {});
+          // What failed stays selected, to be looked at again.
+          select(proposal, false);
+        } catch (err) {
+          failures.push({ id: proposal.id, title: proposal.title, reason: messageOf(err) });
+        }
       }
-      setPicked(new Map());
-      if (failures.length > 0) throw new Error(t('proposal.someFailed', { count: failures.length, first: failures[0] }));
-      return t('proposal.applied', { count: selected.length });
+      const applied = selected.length - failures.length;
+      setOutcome({ applied, failures });
+      return t('proposal.outcome', { applied, failed: failures.length });
     }, selected[0]),
   };
 }

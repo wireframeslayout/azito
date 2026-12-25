@@ -9,6 +9,14 @@ export function useProvenanceText(): (from: Proposal['provenance']) => string {
   const { t } = useTranslation('wiki');
   return (from) => {
     if (from.by === MANUAL_EDIT.by && from.source === MANUAL_EDIT.source) return t('manualEdit');
-    return [from.by, from.source, ...(from.sessionId ? [t('conversation', { id: from.sessionId })] : [])].join(' ・ ');
+    return [
+      from.by,
+      from.source,
+      ...(from.sourceVersion ? [t('sourceVersion', { version: from.sourceVersion })] : []),
+      ...(from.sessionId ? [t('conversation', { id: from.sessionId })] : []),
+    ].join(' ・ ');
   };
 }
+
+/** The order in which the hub looks through the provenance: a finding's line number is the place in this list. */
+export const PROVENANCE_FIELDS = ['by', 'source', 'sourceVersion', 'sessionId'] as const;

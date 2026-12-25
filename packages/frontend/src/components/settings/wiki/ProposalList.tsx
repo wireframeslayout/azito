@@ -1,10 +1,11 @@
+import { Mark } from './Mark';
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useToastClearance } from '../../../hooks/useToast';
-import { Button, Chip, EmptyState, SectionHeader } from '../../ui';
+import { Button, EmptyState, SectionHeader } from '../../ui';
 import { ProposalCard } from './ProposalCard';
 import { useProvenanceText } from './provenance';
-import { useProposalQueue } from './useProposalQueue';
+import { useProposalQueue, type BatchOutcome } from './useProposalQueue';
 import { inScope, type Project, type Proposal, type ScopeFilter } from './wikiTypes';
 
 interface ProposalListProps {
@@ -27,6 +28,23 @@ function moveBetweenCards(event: KeyboardEvent<HTMLUListElement>): void {
   heads[at + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
 }
 
+function Outcome({ outcome, onClose }: { outcome: BatchOutcome; onClose: () => void }) {
+  const { t } = useTranslation(['wiki', 'common']);
+  return (
+    <section className="wiki-card wiki-stack wiki-pad" aria-label={t('proposal.outcomeTitle')}>
+      <div className="wiki-row">
+        <span className="wiki-grow wiki-card-title">{t('proposal.outcome', { applied: outcome.applied, failed: outcome.failures.length })}</span>
+        <Button size="sm" onClick={onClose}>{t('common:actions.close')}</Button>
+      </div>
+      {outcome.failures.length > 0 && (
+        <ul className="wiki-findings wiki-dim">
+          {outcome.failures.map((failure) => <li key={failure.id}>{failure.title}: {failure.reason}</li>)}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function Stuck({ proposals, busy, onDismiss }: { proposals: Proposal[]; busy: boolean; onDismiss: (p: Proposal) => void }) {
   const { t } = useTranslation('wiki');
   const provenanceText = useProvenanceText();
@@ -39,7 +57,7 @@ function Stuck({ proposals, busy, onDismiss }: { proposals: Proposal[]; busy: bo
             <div className="wiki-grow">
               <span className="wiki-card-title">{p.title}</span>
               <div className="wiki-row">
-                <Chip tone="orange">{t(p.status === 'failed' ? 'proposal.failed' : 'proposal.stale')}</Chip>
+                <Mark tone="orange">{t(p.status === 'failed' ? 'proposal.failed' : 'proposal.stale')}</Mark>
                 <span className="wiki-dim">{provenanceText(p.provenance)}</span>
               </div>
             </div>
@@ -62,6 +80,7 @@ export function ProposalList({ scope, projects, waiting, stuck, initialOpen, onC
 
   return (
     <div className="wiki-stack">
+      {queue.outcome && <Outcome outcome={queue.outcome} onClose={queue.closeOutcome} />}
       {shown.length === 0 && <EmptyState title={t('proposal.none')} description={t('proposal.noneHint')} />}
       {shown.length > 0 && (
         <ul ref={queue.list} className="wiki-stack wiki-list" onKeyDown={moveBetweenCards} aria-label={t('tabs.proposals')}>

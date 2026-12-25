@@ -41,3 +41,5 @@ When a person applies a proposal that touches the same or neighbouring lines as 
 - **Settings**: automatic apply on or off, and the line limit.
 
 What a person edits on the screen is never an automatic update.
+
+Images and other outside resources in a page are not loaded by themselves: the address is shown, and a click loads it.

@@ -28,6 +28,7 @@ export interface Attribute {
   type: DiffLine['type'];
   key: string;
   value: string;
+  flags?: DiffLine['flags'];
 }
 
 /**
@@ -40,7 +41,9 @@ export function splitHeader(lines: DiffLine[]): { attributes: Attribute[]; body:
   const attributes = lines.slice(1, fences[1]).flatMap((line): Attribute[] => {
     const at = line.text.indexOf(':');
     if (line.type === 'same' || at < 0) return [];
-    return [{ type: line.type, key: line.text.slice(0, at), value: line.text.slice(at + 1).trim().replace(/^"(.*)"$/, '$1') }];
+    // Only the separating space is dropped: a space at the end is something to see.
+    const value = line.text.slice(at + 1).replace(/^ /, '').replace(/^"(.*)"$/, '$1');
+    return [{ type: line.type, key: line.text.slice(0, at), value, ...(line.flags ? { flags: line.flags } : {}) }];
   });
   const after = lines.slice(fences[1] + 1);
   return { attributes, body: after[0]?.text === '' ? after.slice(1) : after };

@@ -138,14 +138,20 @@
     "applied_one": "Applied {{count}}",
     "applied_other": "Applied {{count}}",
     "rejected": "Rejected",
-    "someFailed_one": "{{count}} not applied. {{first}}",
-    "someFailed_other": "{{count}} not applied. {{first}}",
     "selection": "Selected proposals",
     "selectedCount_one": "{{count}} selected",
     "selectedCount_other": "{{count}} selected",
     "clear": "Clear",
     "applyMany_one": "Apply {{count}}",
-    "applyMany_other": "Apply {{count}}"
+    "applyMany_other": "Apply {{count}}",
+    "provenanceField": {
+      "by": "Proposer",
+      "source": "Source",
+      "sourceVersion": "Source version",
+      "sessionId": "Conversation"
+    },
+    "outcome": "Applied {{applied}}, failed {{failed}}",
+    "outcomeTitle": "Result of applying together"
   },
   "reason": {
     "auto_apply_disabled": "Auto apply off",
@@ -178,7 +184,10 @@
     "saved": "Saved",
     "needsReview": "Check it, then apply",
     "discard": "Discard changes?",
-    "discardConfirm": "Discard"
+    "discardConfirm": "Discard",
+    "checkFailed": "The proposal is made, but reading it back failed ({{error}})",
+    "resume": "Continue",
+    "openProposal": "Open proposal"
   },
   "settings": {
     "auto": "Auto apply",
@@ -219,5 +228,7 @@
     "lock_not_allowed": "Only global rules can be locked",
     "page_not_found": "No such page"
   },
-  "manualEdit": "Edited by a person"
+  "manualEdit": "Edited by a person",
+  "loadImage": "Load image: {{url}}",
+  "sourceVersion": "version {{version}}"
 }

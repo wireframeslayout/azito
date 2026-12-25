@@ -37,6 +37,8 @@ function toPage(row: PageRow): IndexedPage {
   };
 }
 
+const SNIPPET_MARGIN = 2000;
+
 const inList = (values: string[]): string => values.map(() => '?').join(', ');
 
 export class SqliteWikiIndexRepository {
@@ -72,9 +74,17 @@ export class SqliteWikiIndexRepository {
     return rows.map(toPage);
   }
 
-  /** The first `chars` characters of a page's body, as written. */
-  bodyStart(rowid: number, chars: number): string {
-    return this.db.prepare('SELECT substr(body, 1, ?) FROM wiki_pages WHERE id = ?').pluck().get(chars, rowid) as string;
+  /** The page's body as written, around the first of the terms (given rarest first) it holds; else its start. */
+  bodyAround(rowid: number, terms: string[]): string {
+    // Found in the normalized text, whose length differs little from the written one: the margin covers it.
+    const find = this.db.prepare('SELECT instr(body, ?) FROM wiki_fts WHERE rowid = ?').pluck();
+    let at = 0;
+    for (const term of terms) {
+      at = find.get(term, rowid) as number;
+      if (at > 0) break;
+    }
+    return this.db.prepare('SELECT substr(body, ?, ?) FROM wiki_pages WHERE id = ?').pluck()
+      .get(Math.max(1, at - SNIPPET_MARGIN), SNIPPET_MARGIN * 3, rowid) as string;
   }
 
   /** The pages worth ranking for the pieces of a sentence. */

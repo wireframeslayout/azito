@@ -81,14 +81,30 @@ test('設定の Wiki で、提案を見て決め、確認し、戻す', async ({
   await card('リリースの手順').getByRole('checkbox', { name: 'まとめて反映に選ぶ' }).check();
   await open('言葉づかい');
   await card('言葉づかい').getByRole('checkbox', { name: 'まとめて反映に選ぶ' }).check();
+  // 通知は、選択の帯に重ならない
+  await open('Mac の検証機の注意');
+  await card('Mac の検証機の注意').getByRole('button', { name: '反映', exact: true }).click();
+  const toast = app.getByRole('status').getByText('1 件を反映しました');
+  await expect(toast).toBeVisible();
+  const bar = app.getByRole('region', { name: '選択中の提案' });
+  const overlap = async () => {
+    const [t, b] = [(await toast.boundingBox())!, (await bar.boundingBox())!];
+    return Math.max(0, Math.min(t.y + t.height, b.y + b.height) - Math.max(t.y, b.y));
+  };
+  await expect.poll(overlap).toBe(0);
+  // 帯が画面の下端に張り付く高さでも重ならない
+  await app.setViewportSize({ width: 1280, height: 520 });
+  await expect.poll(overlap).toBe(0);
+  await app.setViewportSize({ width: 1280, height: 860 });
   await shot(app, '05-proposals-selected');
   await app.getByRole('button', { name: '2 件を反映' }).click();
-  await expect(app.getByRole('tab', { name: '提案 2' })).toBeVisible();
+  await expect(app.getByRole('region', { name: 'まとめて反映の結果' })).toContainText('成功 2・失敗 0');
+  await expect(app.getByRole('tab', { name: '提案 1' })).toBeVisible();
 
   // 狭い画面: 横に流れない
   await app.setViewportSize({ width: 320, height: 720 });
   await app.goto(`${harness.baseUrl}/settings/wiki`);
-  await app.getByRole('tab', { name: '提案 2' }).click();
+  await app.getByRole('tab', { name: '提案 1' }).click();
   await open('ストレージの場所');
   await expect(card('ストレージの場所')).toContainText('パスワード・トークン');
   expect(await app.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
@@ -110,6 +126,8 @@ test('設定の Wiki で、提案を見て決め、確認し、戻す', async ({
   await app.getByRole('tab', { name: '履歴' }).click();
   await shot(app, '08-history');
   await app.getByRole('button', { name: /^「言葉づかい」の .* の変更を戻す$/ }).first().click();
-  await app.getByRole('alertdialog').getByRole('button', { name: '戻す' }).click();
+  await expect(app.getByRole('dialog')).toContainText('復活する行');
+  await shot(app, '09-revert-one');
+  await app.getByRole('dialog').getByRole('button', { name: '戻す' }).click();
   await expect(app.getByText('戻しました')).toBeVisible();
 });

@@ -1,3 +1,4 @@
+import { Mark } from './Mark';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useToast } from '../../../hooks/useToast';
@@ -43,10 +44,10 @@ function Entry({ entry, projects, page, onOpen, busy, onRevert }: EntryProps) {
         )}
         <div className="wiki-row wiki-dim">
           <span>{t(`history.kind.${entry.kind}`)}</span>
-          {entry.auto && <Chip tone="orange">{t('history.auto')}</Chip>}
+          {entry.auto && <Mark tone="orange">{t('history.auto')}</Mark>}
           {!entry.auto && entry.kind === 'apply' && <Chip>{t('history.person')}</Chip>}
           {entry.reverted && <Chip>{t('history.reverted')}</Chip>}
-          {entry.status === 'conflict' && <Chip tone="red">{t('history.conflict')}</Chip>}
+          {entry.status === 'conflict' && <Mark tone="red">{t('history.conflict')}</Mark>}
           {!page && <span>{scopeLabel(entry.scope)}</span>}
           <time dateTime={entry.createdAt}>{when}</time>
         </div>

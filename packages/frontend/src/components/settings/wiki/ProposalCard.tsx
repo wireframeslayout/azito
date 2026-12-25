@@ -1,3 +1,4 @@
+import { Mark } from './Mark';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatRelativeTime } from '../../../utils/time';
@@ -44,11 +45,11 @@ export function ProposalCard(props: ProposalCardProps) {
         <span className="wiki-grow">
           <span className="wiki-card-title">{proposal.title}</span>
           <span className="wiki-row">
-            {selected && <Chip tone="green">{t('proposal.selected')}</Chip>}
-            {proposal.isNewPage && <Chip tone="accent">{t('proposal.newPage')}</Chip>}
-            {proposal.revision > 1 && <Chip tone="purple">{t('proposal.rebased')}</Chip>}
-            {proposal.secretFindings.length > 0 && <Chip tone="red">{t('proposal.blocker.secret')}</Chip>}
-            {proposal.conflict !== 'none' && <Chip tone="orange">{t('proposal.blocker.conflict')}</Chip>}
+            {selected && <Mark tone="green">{t('proposal.selected')}</Mark>}
+            {proposal.isNewPage && <Mark tone="accent">{t('proposal.newPage')}</Mark>}
+            {proposal.revision > 1 && <Mark tone="purple">{t('proposal.rebased')}</Mark>}
+            {proposal.secretFindings.length > 0 && <Mark tone="red">{t('proposal.blocker.secret')}</Mark>}
+            {proposal.conflict !== 'none' && <Mark tone="orange">{t('proposal.blocker.conflict')}</Mark>}
             {proposal.external && <Chip>{t('proposal.external')}</Chip>}
             <ScopeChip scope={proposal.scope} projects={projects} />
             <time className="wiki-dim" dateTime={proposal.createdAt}>{formatRelativeTime(proposal.createdAt)}</time>

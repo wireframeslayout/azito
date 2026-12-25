@@ -5,21 +5,30 @@ import type { DiffLine } from './wikiTypes';
 
 const SIGN = { same: ' ', add: '+', remove: '−' } as const;
 
+/** A text with what the eye cannot tell marked, and the line's notes. */
+function Marked({ text, flags }: { text: string; flags: DiffLine['flags'] }) {
+  const { t } = useTranslation('wiki');
+  return (
+    <>
+      {splitUnusual(text, flags?.unusualCharacters).map((piece, i) => (piece.code
+        ? <mark key={i} className="wiki-odd" title={piece.code}>{piece.code}</mark>
+        : <span key={i}>{piece.text}</span>))}
+      {text === '' && '\u00a0'}
+      {flags?.whitespaceOnly && <span className="wiki-diff-note">{t('diff.whitespaceOnly')}</span>}
+      {flags?.trailingWhitespace && <span className="wiki-diff-note">{t('diff.trailingWhitespace')}</span>}
+      {flags?.unusualCharacters && <span className="wiki-diff-note">{t('diff.unusual')}</span>}
+    </>
+  );
+}
+
 function Line({ line }: { line: DiffLine }) {
   const { t } = useTranslation('wiki');
-  const flags = line.flags;
   return (
     <li className={`wiki-diff-line is-${line.type}`}>
       <span aria-hidden="true" className="wiki-diff-sign">{SIGN[line.type]}</span>
       <span>
         {line.type !== 'same' && <span className="sr-only">{t(`diff.${line.type}`)}: </span>}
-        {splitUnusual(line.text, flags?.unusualCharacters).map((piece, i) => (piece.code
-          ? <mark key={i} className="wiki-odd" title={piece.code}>{piece.code}</mark>
-          : <span key={i}>{piece.text}</span>))}
-        {line.text === '' && '\u00a0'}
-        {flags?.whitespaceOnly && <span className="wiki-diff-note">{t('diff.whitespaceOnly')}</span>}
-        {flags?.trailingWhitespace && <span className="wiki-diff-note">{t('diff.trailingWhitespace')}</span>}
-        {flags?.unusualCharacters && <span className="wiki-diff-note">{t('diff.unusual')}</span>}
+        <Marked text={line.text} flags={line.flags} />
       </span>
     </li>
   );
@@ -53,7 +62,7 @@ function Attributes({ attributes }: { attributes: Attribute[] }) {
           <span aria-hidden="true">{SIGN[attribute.type]}</span>
           <span>
             <span className="sr-only">{t(`diff.${attribute.type}`)}: </span>
-            {ATTRIBUTE_KEYS.has(attribute.key) ? t(`diff.attribute.${attribute.key}`) : attribute.key}: {valueOf(attribute)}
+            {ATTRIBUTE_KEYS.has(attribute.key) ? t(`diff.attribute.${attribute.key}`) : attribute.key}: <Marked text={valueOf(attribute)} flags={attribute.flags} />
           </span>
         </li>
       ))}

@@ -1,6 +1,5 @@
 // Every read of the wiki (and its settings). Access is checked here, at the entrance.
 import { annotatedDiff, changedLines } from './lineDiff';
-import { RANKED_BODY_CHARS } from './pageCandidates';
 import { isValidPageId, parsePage, serializePage, versionOf } from './pageFormat';
 import { seenAfterPersonChange } from './pageSeen';
 import { isSentence, piecesOf, rankPartial } from './partialSearch';
@@ -88,7 +87,8 @@ export class WikiQueryService {
   }
 
   private snippet(page: IndexedPage, terms: string[]): string {
-    return snippetOf(this.index.bodyStart(page.rowid, RANKED_BODY_CHARS), terms);
+    // Longer terms tell more about where to look.
+    return snippetOf(this.index.bodyAround(page.rowid, [...terms].sort((a, b) => b.length - a.length)), terms);
   }
 
   async readPage(access: WikiAccess, scope: WikiScope, pageId: string): Promise<PageView> {
@@ -195,6 +195,7 @@ export class WikiQueryService {
 
   updateSettings(access: WikiAccess, settings: WikiSettings): void {
     assertOperator(access);
+    this.state.assertNotClosed();
     this.store.updateSettings(settings);
   }
 
