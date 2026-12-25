@@ -67,6 +67,7 @@ import { WindowInputService } from '../modules/transcripts/WindowInputService';
 
 import { createTokenVerifier } from '../modules/servers/auth/tokenAuth';
 import { resolvePrincipal } from '../shared/auth/resolvePrincipal';
+import { needsApiToken } from './apiAuthScope';
 import { evaluateRouteAuth, UNMATCHED_ROUTE } from '../shared/auth/routeAuth';
 import { ISOLATION_MASKED_ENV } from '../shared/auth/isolationMaskedEnv';
 import { resolveUnitId } from '../modules/tasks/execution/TaskExecutionEnv';
@@ -431,11 +432,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   };
 
   app.addHook('onRequest', async (request, reply) => {
-    if (!request.url.startsWith('/api')) return;
-    if (request.url.startsWith('/api/health')) return;
-    if (request.url.startsWith('/api/webhooks/')) return;
-    if (request.url.startsWith('/api/hooks/')) return;
-    if (request.url.startsWith('/api/agent-signal')) return;
+    if (!needsApiToken(request)) return;
     if (request.method === 'GET' && request.routeOptions.url === '/api/media/*') {
       const token = (request.params as { '*': string })['*'];
       if (mediaService.parse(token)) return;
