@@ -21,7 +21,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const request = (over: Partial<SessionRequest>): SessionRequest => ({ id: 3, turnId: 1, kind: 'permission', tool: 'Bash', input: { command: 'rm -r build', dangerouslyDisableSandbox: true }, state: 'open', reason: null, canAllowForSession: true, createdAt: '', answeredAt: null, ...over });
+const request = (over: Partial<SessionRequest>): SessionRequest => ({ id: 3, turnId: 1, kind: 'permission', tool: 'Bash', input: { command: 'rm -r build', dangerouslyDisableSandbox: true }, state: 'open', reason: null, canAllowForSession: true, sessionAllowance: [{ type: 'accept_edits' }], createdAt: '', answeredAt: null, ...over });
 const press = (name: string) => act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
 const cards = (r: SessionRequest, turnId = 1) => <RequestCards sessionId={7} requests={[r]} latestTurnId={turnId} onSettled={() => {}} />;
 
@@ -71,4 +71,30 @@ it('takes a closed request off the screen once a later message is the one being 
   expect(screen.getByText('request.elsewhere')).toBeInTheDocument();
   view.rerender(cards(request({ state: 'delivered', input: null }), 2));
   expect(view.container).toBeEmptyDOMElement();
+});
+
+it('shows every field of a tool input under its name, beside the parts it lays out', () => {
+  render(cards(request({ tool: 'MultiEdit', input: { file_path: '/a', edits: [{ old_string: 'x', new_string: 'y', replace_all: true, path: '/other' }], extra: 1 } })));
+  const shown = screen.getByRole('region').textContent!;
+  for (const part of ['file_path', '/a', 'replace_all', 'true', '/other', 'extra']) expect(shown).toContain(part);
+});
+
+it('shows the whole input where it does not know the tool or the form', () => {
+  render(cards(request({ tool: 'mcp__x__send', input: { file_path: '/a', content: 'body', to: 'someone' } })));
+  expect(screen.getByRole('region').querySelector('pre')!.textContent).toBe(JSON.stringify({ file_path: '/a', content: 'body', to: 'someone' }, null, 2));
+});
+
+it('shows invisible and direction-changing characters as their code, not as themselves', () => {
+  render(cards(request({ input: { command: 'rm \u202eexe.txt\u200b\u00a0x' } })));
+  const shown = screen.getByRole('region').textContent!;
+  for (const code of ['U+202E', 'U+200B', 'U+00A0']) expect(shown).toContain(code);
+  expect(shown).not.toMatch(/[\u202e\u200b\u00a0]/);
+});
+
+it('offers "for this chat" only with what it would allow written beside it', async () => {
+  const view = render(cards(request({ sessionAllowance: [{ type: 'rule', tool: 'Bash', content: 'npm test:*' }, { type: 'directory', path: '/w' }] })));
+  expect(screen.getByRole('button', { name: 'request.allowSession' })).toHaveAccessibleDescription(/request\.allowance\.prefix.*request\.allowance\.directory/);
+  view.unmount();
+  render(cards(request({ canAllowForSession: true, sessionAllowance: null })));
+  expect(screen.queryByRole('button', { name: 'request.allowSession' })).not.toBeInTheDocument();
 });

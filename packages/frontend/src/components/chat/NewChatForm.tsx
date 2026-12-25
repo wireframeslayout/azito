@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useToast } from '../../hooks/useToast';
@@ -32,44 +32,60 @@ export default function NewChatForm({ projectId, onCreated, onCancel }: NewChatF
   const [refusal, setRefusal] = useState<SessionRefusal | null>(null);
   const [busy, setBusy] = useState(false);
   const start = useStartFolders(projectId, selectedServer);
+  // Set at once, unlike `busy`: a second press before the next render must not start a second chat.
+  const starting = useRef(false);
+  /** A conversation made whose first message could not be kept: the next press uses it instead of making another. */
+  const made = useRef<{ input: string; session: ChatSession } | null>(null);
   const serverId = useId();
   const folderId = useId();
   const messageId = useId();
   const selected = start.folders.find((folder) => folder.cwd === cwd) ?? start.folders[0];
 
-  /** Sends what was written here; if it cannot be, it waits in the chat's input with its ID. */
-  const sendFirst = async (session: ChatSession, text: string) => {
+  /** Sends what was written here. False, and nothing sent, when it cannot be kept first: then it stays on this screen. */
+  const sendFirst = async (session: ChatSession, text: string): Promise<boolean> => {
     const id = randomUuid();
+    if (!savePendingSend(session.id, { id, text })) return false;
     saveDraft(`session-${session.id}`, text);
-    savePendingSend(session.id, { id, text });
     const failed = await sendFirstMessage(session.id, id, text);
     if (failed) showToast(sessionErrorText(t, failed), { error: true });
+    return true;
   };
 
-  /** Creates the conversation; a folder used for the first time is asked about once. */
-  const create = async (input: NewSession) => {
+  /** The conversation to start with; a folder used for the first time is asked about once. Null when none was made. */
+  const make = async (input: NewSession): Promise<ChatSession | null> => {
+    const wanted = JSON.stringify(input);
+    if (made.current?.input === wanted) return made.current.session;
     let result = await createSession(input);
     if ('refusal' in result && result.refusal.code === 'trust_required' && result.refusal.path) {
       const trusted = await confirm({ title: t('trust.title'), message: t('trust.message', { path: result.refusal.path }), confirmLabel: t('trust.confirm') });
-      if (!trusted) return;
+      if (!trusted) return null;
       const failed = await trustFolder(input.projectId, input.serverName, result.refusal.path);
       result = failed ? { refusal: failed } : await createSession(input);
     }
-    if (!('session' in result)) { setRefusal(result.refusal); return; }
+    if (!('session' in result)) { setRefusal(result.refusal); return null; }
+    made.current = { input: wanted, session: result.session };
+    return result.session;
+  };
+
+  const create = async (input: NewSession) => {
+    const session = await make(input);
+    if (!session) return;
     saveChatDefaults(settings);
     const text = message.trim();
-    if (text) await sendFirst(result.session, text);
-    onCreated(result.session, result.session.title ?? (text.split('\n')[0] || null));
+    if (text && !await sendFirst(session, text)) { setRefusal({ error: t('errors.cannot_keep') }); return; }
+    onCreated(session, session.title ?? (text.split('\n')[0] || null));
   };
 
   const submit = async () => {
+    if (starting.current || !selected) return;
+    starting.current = true;
     setBusy(true);
     setRefusal(null);
     try {
       await create({
         projectId,
         serverName: start.serverName,
-        cwd: selected && !selected.isProjectFolder ? selected.cwd : undefined,
+        cwd: selected.isProjectFolder ? undefined : selected.cwd,
         model: settings.model || undefined,
         effort: settings.effort || undefined,
         permissionMode: settings.permissionMode,
@@ -77,10 +93,27 @@ export default function NewChatForm({ projectId, onCreated, onCancel }: NewChatF
     } catch (err) {
       setRefusal({ error: err instanceof Error ? err.message : String(err) });
     }
+    starting.current = false;
     setBusy(false);
   };
 
   if (start.loading) return <LoadingState />;
+  if (start.error) {
+    return (
+      <Notice
+        tone="danger"
+        role="alert"
+        action={(
+          <div className="chat-actions">
+            <Button size="sm" onClick={start.refresh}>{t('retry')}</Button>
+            <Button size="sm" onClick={onCancel}>{t('common:actions.close')}</Button>
+          </div>
+        )}
+      >
+        {start.error}
+      </Notice>
+    );
+  }
   if (start.servers.length === 0) {
     return <Notice tone="warning" action={<Button size="sm" onClick={onCancel}>{t('common:actions.close')}</Button>}>{t('errors.no_project_folder')}</Notice>;
   }

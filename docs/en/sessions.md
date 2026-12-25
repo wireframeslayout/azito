@@ -12,7 +12,7 @@ A tab opened from "Chat" in the workspace sidebar (windows).
 - A message waiting behind another is marked "Queued" (there is no per-message cancel; Stop ends the running one)
 - A message whose outcome is not known is kept in the browser with its ID, and checked under the same ID after a reload, so it never runs twice
 - Attachments go to `POST /api/sessions/:id/attachments` (same limit and placement as a window's, under `~/.azito/attachments/g<generation>-s<id>/`). `@` finds file names in the conversation's folder (a worktree too)
-- Questions and permission requests are answered with cards in the chat (questions like the terminal chat's, with one's own words and previews; a permission shows the tool's whole input: once, for this chat, or deny). The list marks a chat that waits, and the notification opens it. Nothing appears until the hub's questions API is in
+- Questions and permission requests are answered with cards in the chat (questions like the terminal chat's, with one's own words and previews; a permission shows the tool's whole input, with invisible and direction-changing characters as their codes: once, for this chat, or deny; "for this chat" is offered only with what it would allow, `sessionAllowance`, written beside it). The list marks a chat that waits, and the notification opens it. Nothing appears until the hub's questions API is in
 
 ## Conditions
 
@@ -31,7 +31,7 @@ Operator only (a task token is refused in compat mode too). Shapes: `packages/co
 |---|---|
 | `GET /api/sessions` / `GET /api/sessions/:id` | List (`projectId`, `archived`), and one with its turns |
 | `GET /api/sessions/start-folders?projectId=&serverName=` | Folders a conversation may start in (the registered one, and the same place in each worktree) |
-| `GET /api/sessions/:id/files?q=` | File names in a conversation's folder |
+| `GET /api/sessions/:id/files?q=` | File names in a conversation's folder (checked as a start would, every time) |
 | `POST /api/sessions` | Create. The process starts with the first message |
 | `POST /api/sessions/:id/turns` | Send. `id` is a UUID made by the sender; the same one is accepted once |
 | `POST /api/sessions/:id/interrupt` | Stop the current turn (also one the agent started). Background tasks may stop with it |

@@ -137,6 +137,14 @@
       "no_hub": "Expired: the hub was not connected",
       "not_waiting": "No longer waiting for an answer",
       "other": "Expired"
+    },
+    "allowance": {
+      "label": "For this chat:",
+      "prefix": "{{tool}} starting with “{{prefix}}”",
+      "rule": "{{tool}} “{{content}}”",
+      "tool": "everything {{tool}} does",
+      "directory": "{{path}} added to the working folders",
+      "edits": "all edits in this chat’s folder (including commands that create or delete files)"
     }
   },
   "confirmStopped": {

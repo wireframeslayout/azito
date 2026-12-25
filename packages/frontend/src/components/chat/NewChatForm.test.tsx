@@ -9,8 +9,11 @@ vi.mock('react-i18next', async (importOriginal) => {
 });
 const confirm = vi.fn(async () => true);
 vi.mock('../../hooks/useConfirm', () => ({ useConfirm: () => confirm }));
+const { folders } = vi.hoisted(() => ({ folders: { current: {} as Record<string, unknown> } }));
+const LISTED = { loading: false, error: null, refresh: () => {}, servers: [{ serverName: 'local' }], serverName: 'local', folders: [{ cwd: '/p', branch: 'main', isProjectFolder: true }] };
+folders.current = LISTED;
 vi.mock('./useStartFolders', () => ({
-  useStartFolders: () => ({ loading: false, servers: [{ serverName: 'local' }], serverName: 'local', folders: [{ cwd: '/p', branch: 'main', isProjectFolder: true }] }),
+  useStartFolders: () => folders.current,
   folderName: () => 'p',
 }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
@@ -49,4 +52,53 @@ it('sends what was written on the start screen as the first message, and remembe
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'start' })); });
   expect(sent[1]).toMatchObject({ url: '/api/sessions/5/turns', body: { text: 'hello' } });
   expect(JSON.parse(localStorage.getItem('azito:chat-defaults')!)).toMatchObject({ permissionMode: 'default' });
+});
+
+it('starts once however often start is pressed before the answer', async () => {
+  localStorage.clear();
+  const sent: string[] = [];
+  let answer!: (response: Response) => void;
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    sent.push(url);
+    return url === '/api/sessions' ? new Promise<Response>((resolve) => { answer = resolve; }) : Promise.resolve(new Response('{"turn":{}}', { status: 202 }));
+  }));
+  render(<NewChatForm projectId={1} onCreated={() => {}} onCancel={() => {}} />);
+  const box = screen.getByRole('textbox', { name: 'firstMessage' });
+  fireEvent.change(box, { target: { value: 'hello' } });
+  await act(async () => {
+    fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true });
+    fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true });
+  });
+  await act(async () => { answer(new Response('{"id":5,"title":null}', { status: 201 })); });
+  expect(sent).toEqual(['/api/sessions', '/api/sessions/5/turns']);
+});
+
+it('does not send a first message it could not keep, and keeps it on the screen', async () => {
+  localStorage.clear();
+  const sent: string[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => { sent.push(url); return new Response('{"id":5,"title":null}', { status: 201 }); }));
+  const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+  const created = vi.fn();
+  render(<NewChatForm projectId={1} onCreated={created} onCancel={() => {}} />);
+  const box = screen.getByRole('textbox', { name: 'firstMessage' });
+  fireEvent.change(box, { target: { value: 'hello' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'start' })); });
+  expect(sent).toEqual(['/api/sessions']);
+  expect(created).not.toHaveBeenCalled();
+  expect(box).toHaveValue('hello');
+  expect(screen.getByRole('alert')).toHaveTextContent('errors.cannot_keep');
+  full.mockRestore();
+  // Pressed again with room: the same conversation, not another one.
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'start' })); });
+  expect(sent).toEqual(['/api/sessions', '/api/sessions/5/turns']);
+});
+
+it('says why the folders could not be listed and offers to read them again', () => {
+  const refresh = vi.fn();
+  folders.current = { ...LISTED, folders: [], error: 'HTTP 500', refresh };
+  render(<NewChatForm projectId={1} onCreated={() => {}} onCancel={() => {}} />);
+  expect(screen.getByRole('alert')).toHaveTextContent('HTTP 500');
+  fireEvent.click(screen.getByRole('button', { name: 'retry' }));
+  expect(refresh).toHaveBeenCalled();
+  folders.current = LISTED;
 });

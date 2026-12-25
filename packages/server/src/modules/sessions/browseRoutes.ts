@@ -1,7 +1,6 @@
 import type { FastifyPluginCallback } from 'fastify';
 import { requireOperator } from '../../shared/auth/requireOperator';
 import { registerRoute } from '../../shared/http/registerRoute';
-import type { IServerRepository } from '../servers/Server';
 import type { FileSearchService } from '../files/FileSearchService';
 import { SessionError } from './Session';
 import type { SessionService } from './SessionService';
@@ -9,7 +8,6 @@ import type { StartFolders } from './StartFolders';
 
 export interface SessionBrowseRouteOptions {
   sessionService: SessionService;
-  serverRepo: IServerRepository;
   startFolders: StartFolders;
   searchService: FileSearchService;
 }
@@ -28,19 +26,16 @@ const sessionBrowseRoutes: FastifyPluginCallback<SessionBrowseRouteOptions> = (f
     }
   }, options);
 
-  // The folder is the conversation's own, checked when it was created: the general file search (the project folder only) stays as it is.
+  // The folder is the conversation's own, checked again as a start would: the general file search (the project folder only) stays as it is.
   registerRoute(fastify, 'GET /api/sessions/:id/files', async (request, reply) => {
-    let session;
+    let location;
     try {
-      session = opts.sessionService.detail(Number(request.params.id)).session;
+      location = await opts.sessionService.location(Number(request.params.id));
     } catch (err) {
       if (!(err instanceof SessionError)) throw err;
       return reply.status(err.status).send({ error: err.message, code: err.code });
     }
-    const server = opts.serverRepo.findByName(session.serverName);
-    if (!server || session.archivedAt) return reply.status(409).send({ error: 'The folder of this conversation is not available', code: 'folder_unavailable' });
-    const found = await opts.searchService.search(server, { query: request.query.q, root: session.cwd, caseSensitive: false, wholeWord: false, regex: false });
-    return { files: found.nameMatches };
+    return { files: await opts.searchService.searchNames(location.server, request.query.q, location.cwd) };
   }, options);
 
   done();

@@ -22,6 +22,9 @@ export default function RequestCards({ sessionId, requests, latestTurnId, onSett
   }
   const shown = requests.filter((request) => inputs.current.has(request.id)
     && (request.state === 'open' || request.state === 'answered' || request.turnId === null || request.turnId === latestTurnId));
+  // Only what is on the screen is held: the inputs can be large, and a chat long.
+  const held = new Set(shown.map((request) => request.id));
+  for (const id of inputs.current.keys()) if (!held.has(id)) inputs.current.delete(id);
   return shown.map((request) => {
     const Card = request.kind === 'question' ? QuestionRequestCard : PermissionRequestCard;
     return <Card key={request.id} sessionId={sessionId} request={request} input={inputs.current.get(request.id) ?? null} onSettled={onSettled} />;

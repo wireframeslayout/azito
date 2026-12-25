@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import type { ResourceUnavailable } from '../servers/resources/ResourceGuard';
+import type { ServerConfig } from '../servers/Server';
 import type { Answer, RequestView } from './requests/PendingRequest';
 import type { SessionRequests } from './requests/SessionRequests';
 import type { RunnerWork } from '../../shared/sessionRunner/protocol';
@@ -257,6 +258,11 @@ export class SessionService {
       await this.deps.delivery.deliver(session, choice.id);
       return { turn: this.deps.turns.turnOfCommand(choice.id) };
     });
+  }
+
+  /** The machine and folder of a conversation, checked as a start would check them. */
+  async location(id: number): Promise<{ server: ServerConfig; cwd: string }> {
+    return this.deps.runners.locate(this.requireOpen(id));
   }
 
   private record(session: Session, id: string, text: string): void {

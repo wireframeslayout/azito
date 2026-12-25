@@ -714,7 +714,6 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(sessionRoutes, { sessionService: wiring.sessions.service });
   await app.register(sessionBrowseRoutes, {
     sessionService: wiring.sessions.service,
-    serverRepo,
     searchService: fileSearchService,
     startFolders: new StartFolders({
       transportFactory, worktreeServiceFactory,

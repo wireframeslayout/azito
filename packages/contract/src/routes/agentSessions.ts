@@ -76,6 +76,13 @@ export const sessionRequestSchema = z.object({
   /** Why it expired: `cancelled`, `claude_exited`, `runner_lost`, `delivery_unknown`, `no_hub`, `not_waiting`. */
   reason: z.string().nullable(),
   canAllowForSession: z.boolean(),
+  /** What allowing for this conversation would apply; null when it cannot be said (then only offer `once`). */
+  sessionAllowance: z.array(z.union([
+    z.object({ type: z.literal('rule'), tool: z.string(), content: z.string().nullable() }),
+    z.object({ type: z.literal('directory'), path: z.string() }),
+    /** File edits, and the file commands the harness counts as edits. */
+    z.object({ type: z.literal('accept_edits') }),
+  ])).nullable(),
   createdAt: z.string(),
   answeredAt: z.string().nullable(),
 });

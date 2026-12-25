@@ -137,6 +137,14 @@
       "no_hub": "ハブにつながらなかったため期限切れです",
       "not_waiting": "もう回答を待っていません",
       "other": "期限切れです"
+    },
+    "allowance": {
+      "label": "この会話の間:",
+      "prefix": "{{tool}}「{{prefix}}」で始まるもの",
+      "rule": "{{tool}}「{{content}}」",
+      "tool": "{{tool}} のすべて",
+      "directory": "{{path}} を作業フォルダーに追加",
+      "edits": "このチャットのフォルダーの編集すべて（ファイルを作る・消すコマンドを含む）"
     }
   },
   "confirmStopped": {
