@@ -18,7 +18,7 @@ export const windowSchema = z.object({
   agentSessionId: z.string().nullable(),
   claudeConfigDir: z.string().nullable().optional(),
   claudeConfigDirExplicit: z.boolean().nullable().optional(),
-  claudePaneSessions: z.array(z.object({ sessionId: z.string(), configDir: z.string() })).optional(),
+  claudePaneSessions: z.array(z.object({ sessionId: z.string(), configDir: z.string(), configDirExplicit: z.boolean().optional() })).optional(),
   launchCommand: z.string().nullable(),
   workingDirectory: z.string().nullable(),
   paneLayout: z.object({

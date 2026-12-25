@@ -28,6 +28,10 @@ const sessionSchema = z.object({
   permissionMode,
   owner: z.enum(['chat', 'cli', 'none']),
   generation: z.number(),
+  /** The CLI window the conversation is open in, while `owner` is `cli`. */
+  windowId: z.number().nullable(),
+  /** The conversation that window last said it is in; another than `harnessSessionId` after `/clear` or a resume there. */
+  cliSessionId: z.string().nullable(),
   runnerInstance: z.number(),
   title: z.string().nullable(),
   /** `conversation_conflict`: the conversation was stopped and takes no more messages. */
@@ -107,7 +111,12 @@ const sentSchema = z.object({
 const launchSchema = z.object({ generation: z.number().int().nonnegative(), instance: z.number().int().nonnegative() });
 
 /** `code` says why; `path` is the folder to trust (`trust_required`), `launches` what to confirm, `reason` why a request expired. */
-const refusalSchema = apiErrorSchema.extend({ path: z.string().optional(), launches: z.array(launchSchema).optional(), reason: z.string().nullable().optional() });
+const refusalSchema = apiErrorSchema.extend({ path: z.string().optional(), launches: z.array(launchSchema).optional(), reason: z.string().nullable().optional(),
+  windowId: z.number().optional(), harnessSessionId: z.string().optional(), tasks: z.array(z.string()).optional(),
+  processes: z.array(z.string()).optional(),
+  /** `conversation_changed` / `conversation_unknown`: what to give back with the choice. */
+  seen: z.string().nullable().optional(),
+});
 const resourcesSchema = z.object({ error: z.literal('insufficient_resources'), resources: z.record(z.string(), z.unknown()) });
 
 const errors = {
@@ -172,6 +181,30 @@ export const agentSessionRouteContract = {
       model: model.nullable().optional(),
       effort: effort.nullable().optional(),
       permissionMode: permissionMode.optional(),
+    }),
+    response: sessionSchema,
+    errors,
+    validateInput: true,
+  },
+  'POST /api/sessions/:id/terminal': {
+    summary: 'Open the conversation in a CLI window (`claude --resume`). The chat cannot write to it until it is taken back. '
+      + 'Refused while something of the chat is running or waiting (`busy`, `waiting_input`, `background_running`, `earlier_pending`).',
+    params,
+    response: z.object({ windowId: z.number() }),
+    errors,
+    validateInput: true,
+  },
+  'POST /api/sessions/:id/chat': {
+    summary: 'Take the conversation back into the chat; its CLI window is closed. `terminal_running`: send `end` to end what runs there. '
+      + '`conversation_changed` / `conversation_unknown`: say which conversation to go on with (`conversation`, `seen`). '
+      + '`terminal_occupied`: another claude runs in the window.',
+    params,
+    body: z.object({
+      /** End the `claude` that has the conversation in the CLI window. */
+      end: z.boolean().optional(),
+      conversation: z.enum(['terminal', 'chat']).optional(),
+      /** With `conversation`: the refusal's `seen`, given back as it was (null when it gave none). */
+      seen: z.string().max(100).nullable().optional(),
     }),
     response: sessionSchema,
     errors,

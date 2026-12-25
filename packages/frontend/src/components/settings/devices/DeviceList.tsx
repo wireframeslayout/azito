@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../../../api/client';
+import { callApi } from '../../../api/contractClient';
 import { useApi } from '../../../hooks/useApi';
 import { useToast } from '../../../hooks/useToast';
 import { failureOf } from '../../../lib/failureReason';
@@ -34,7 +34,10 @@ export default function DeviceList({ current }: { current: ReactNode }) {
     if (!pending) return;
     const { action, client } = pending;
     setBusy(true);
-    const request = api<{ token?: string }>(`/clients/${client.id}/${action === 'revoke' ? 'revoke' : 'token'}`, { method: 'POST' });
+    const path = { params: { id: String(client.id) } };
+    const request = (action === 'revoke'
+      ? callApi('POST /api/clients/:id/revoke', path)
+      : callApi('POST /api/clients/:id/token', path)) as Promise<unknown> as Promise<{ token?: string }>;
     const failure = await failureOf(request);
     setBusy(false);
     setPending(null);

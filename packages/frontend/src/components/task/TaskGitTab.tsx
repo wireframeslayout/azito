@@ -4,7 +4,6 @@ import type { SecretNamesState } from '../ui';
 import { buildIssueUrl, parseSourceRef } from '../../lib/issueRef';
 import { isSupportedProvider } from '../../lib/gitProvider';
 import { Icon } from '../ui/Icon';
-import { api } from '../../api/client';
 import { callApiAt } from '../../api/contractClient';
 import { failureOf } from '../../lib/failureReason';
 import Modal from '../Modal';
@@ -101,7 +100,7 @@ export default function TaskGitTab({ task, projectId, onSwitchToDiff, onRefresh 
       payload.title = issue.title;
       payload.description = issue.body || '';
     }
-    const failure = await failureOf(api(`/tasks/${task.id}`, { method: 'PUT', body: JSON.stringify(payload) }));
+    const failure = await failureOf(callApiAt('PUT /api/tasks/:id', `/tasks/${task.id}`, { body: payload }));
     setLinking(false);
     if (failure) return showToast(t('common:errors.saveFailed', { error: failure }));
     setConfirmIssue(null);

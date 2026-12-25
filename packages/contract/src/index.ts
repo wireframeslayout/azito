@@ -1,11 +1,14 @@
 import type { RouteDefinition, WebSocketDefinition } from './route';
 import { chatCommandRouteContract } from './routes/chatCommands';
+import { agentRouteContract } from './routes/agents';
 import { auditRouteContract } from './routes/audit';
 import { operationRouteContract } from './routes/operations';
 import { runRouteContract } from './routes/runs';
 import { sidekickRouteContract } from './routes/sidekicks';
 import { supervisorRouteContract } from './routes/supervisors';
 import { systemRouteContract } from './routes/system';
+import { taskRouteContract } from './routes/tasks';
+import { transcriptRouteContract } from './routes/transcripts';
 import { unitRouteContract } from './routes/units';
 import { usageRouteContract } from './routes/usage';
 import { webhookRouteContract } from './routes/webhooks';
@@ -33,6 +36,7 @@ import { wikiRouteContract } from './routes/wiki';
 import { mcpRouteContract } from './routes/mcp';
 export { WIKI_CONFLICTS, WIKI_PAGE_KINDS, WIKI_PROPOSAL_STATUSES } from './routes/wiki';
 import { windowAttachmentRouteContract } from './routes/windowAttachments';
+import { windowRouteContract } from './routes/windows';
 
 export { apiErrorSchema, fileField, invalidRequestSchema, type ApiError, type InvalidRequest } from './common';
 export { buildOpenApi, renderOpenApi } from './openapi';
@@ -63,12 +67,15 @@ export const contract = {
   ...projectRemoteRouteContract,
   ...projectRouteContract,
   ...storageRouteContract,
+  ...agentRouteContract,
   ...auditRouteContract,
   ...operationRouteContract,
   ...runRouteContract,
   ...sidekickRouteContract,
   ...supervisorRouteContract,
   ...systemRouteContract,
+  ...taskRouteContract,
+  ...transcriptRouteContract,
   ...unitRouteContract,
   ...usageRouteContract,
   ...webhookRouteContract,
@@ -87,6 +94,7 @@ export const contract = {
   ...wikiRouteContract,
   ...mcpRouteContract,
   ...windowAttachmentRouteContract,
+  ...windowRouteContract,
 } satisfies Record<string, RouteDefinition>;
 
 /** Every `/ws` mode a client uses (`/ws/supervisor` and the agent's misao relay are not written). */

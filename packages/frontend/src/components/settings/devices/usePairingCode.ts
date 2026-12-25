@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api } from '../../../api/client';
+import { callApi, callApiAt } from '../../../api/contractClient';
 import { errorMessageOf } from '../../../lib/apiResult';
 import type { ClientScope, IssuedPairingCode, PairingCodeStatus } from '../../../types/client';
 
@@ -24,7 +24,7 @@ export function usePairingCode(onRegistered: () => void) {
     setIssuing(true);
     setFailed(false);
     try {
-      const body = await api<IssuedPairingCode>('/pairing-codes', { method: 'POST', body: JSON.stringify({ scope }) });
+      const body = await callApi('POST /api/pairing-codes', { body: { scope } });
       if (errorMessageOf(body) !== null) setFailed(true);
       else {
         setNow(Date.now());
@@ -42,7 +42,7 @@ export function usePairingCode(onRegistered: () => void) {
     const clock = setInterval(() => setNow(Date.now()), 1000);
     const poll = setInterval(() => {
       // A missed poll is simply asked again.
-      api<{ status?: PairingCodeStatus }>(`/pairing-codes/${pendingId}`).then(({ status }) => {
+      callApiAt('GET /api/pairing-codes/:id', `/pairing-codes/${pendingId}`).then(({ status }) => {
         if (!status || status === 'pending') return;
         setShown((current) => (current?.id === pendingId ? { ...current, status } : current));
         if (status === 'used') onRegistered();

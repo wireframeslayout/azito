@@ -1,3 +1,5 @@
+import type { HeldConversation } from '../agents/ConversationGate';
+import type { ProgramLaunch } from '../agents/WorkerLaunch';
 import { RunReplacedError } from '../../shared/runReplaced';
 import { isPrimaryTaskWindow, type IWindowRepository, type PaneLayout, type Window } from './Window';
 import { taskResourceName } from '../../shared/resourceNames';
@@ -117,6 +119,8 @@ interface AgentLaunchPlan {
   conversation: RespawnConversation;
   /** The short id `claude attach` takes, when `conversation` is `attach` (#639). */
   attachId?: string | null;
+  /** Instead of what the strategy would build. */
+  launch?: ProgramLaunch;
   configDir?: string | null;
   configDirExplicit?: boolean | null;
   /** Why the daemon check could not be asked (`unknown`): logged once by the caller, never swallowed silently. */
@@ -221,6 +225,15 @@ export class WindowRespawnService {
   }
 
   async respawn(windowId: number, server: ServerConfig, opts?: { skipAgentLaunch?: boolean; gateAlreadyEnforced?: boolean; inLockGate?: (freshServer: ServerConfig) => void }): Promise<{ tmuxTarget: string }> {
+    const win = this.windowRepo.findById(windowId);
+    if (!win) throw new Error('Window not found');
+    // Every conversation this window would resume goes through the one gate, and cannot change hands while it is made.
+    const task = win.taskId !== null && isPrimaryTaskWindow(win) ? this.taskRepo.findById(win.taskId) : null;
+    const ids = [win.agentSessionId ?? task?.agentSessionId, ...(win.paneLayout?.panes.map((pane) => pane.agentSessionId) ?? [])];
+    return this.sessionStrategyFactory.conversations.launching({ ids, windowId }, (held) => this.respawnHeld(windowId, server, held, opts));
+  }
+
+  private async respawnHeld(windowId: number, server: ServerConfig, held: HeldConversation | null, opts?: { skipAgentLaunch?: boolean; gateAlreadyEnforced?: boolean; inLockGate?: (freshServer: ServerConfig) => void }): Promise<{ tmuxTarget: string }> {
     const win = this.windowRepo.findById(windowId);
     if (!win) throw new Error('Window not found');
     // Before the window is destroyed or any row changes: what a host that starts a worker as a program (Windows, #371) cannot restore keeps the window as it is.
@@ -330,6 +343,7 @@ export class WindowRespawnService {
     // The conversation each pane resumes is looked for on the host here too, before anything is destroyed: one that cannot be told
     // stops the respawn with its reason, and one that was never written is started fresh under the same id (#542).
     const launchPlan = opts?.skipAgentLaunch ? null : await this.planAgentLaunches(server, win, windowId);
+    if (held && launchPlan) await this.useHeldLaunch(launchPlan, held);
     this.logDaemonCheckUnavailable(launchPlan, taskRun, unitId);
 
     const resumeEnv: Record<string, string> = {};
@@ -351,7 +365,7 @@ export class WindowRespawnService {
     if (this.startsWorkerAsProgram(server) && win.workerType && !opts?.skipAgentLaunch) {
       if (supervise) throw new Error(`A worker started as a program cannot run under a supervisor (${server.name}).`);
       const single = launchPlan?.single;
-      const launch = this.sessionStrategyFactory.create(win.workerType).buildRespawnLaunch(single?.sessionId ?? null, win.workerModel, null, blockMcp, single?.conversation, single?.attachId ?? null);
+      const launch = single?.launch ?? this.sessionStrategyFactory.create(win.workerType).buildRespawnLaunch(single?.sessionId ?? null, win.workerModel, null, blockMcp, single?.conversation, single?.attachId ?? null);
       // A window whose launch cannot be rebuilt (a custom command is not stored, so a generic worker has none) would be destroyed and
       // recreated as a bare shell with nothing started: refused before anything is touched.
       if (!launch) {
@@ -1009,6 +1023,7 @@ export class WindowRespawnService {
     if (!task) throw new Error(`Task ${taskId} not found`);
     const taskRun = this.taskRepo.continueRun(taskId);
     const legacySessionId = task.agentSessionId;
+    if (legacySessionId) this.sessionStrategyFactory.conversations.assert({ ids: [legacySessionId], windowId: null });
     if (!legacySessionId) throw new Error(`Task ${taskId} has no agent session ID`);
 
     // Issue #63: same detection safety net as respawn().
@@ -1298,6 +1313,17 @@ export class WindowRespawnService {
    * directory change into: a window with a worker restarts in its directory; a window with a saved pane layout (several panes), or a
    * plain shell with a directory to restore, cannot be restored there yet. Refused before the window is touched.
    */
+  /** The pane that resumes a conversation this window holds is started with that conversation's own settings. */
+  private async useHeldLaunch(plan: { single: AgentLaunchPlan | null; panes: Map<number, AgentLaunchPlan> }, held: HeldConversation): Promise<void> {
+    for (const pane of [plan.single, ...plan.panes.values()]) {
+      if (!pane?.sessionId || !held.ids.includes(pane.sessionId)) continue;
+      pane.launch = await held.launch();
+      // The launch carries its own configuration folder.
+      pane.configDir = null;
+      pane.configDirExplicit = null;
+    }
+  }
+
   private assertRespawnable(win: Window, server: ServerConfig): void {
     if (!this.startsWorkerAsProgram(server)) return;
     if (win.paneLayout) {
@@ -1376,7 +1402,8 @@ export class WindowRespawnService {
       // and the probe (#542) finds the transcript. A window whose recorded id is not this session's own (a scanned
       // session, another pane) has no dir of its own to ask with. Both lookups take the same value: they answer the
       // same question from the same place.
-      const probeConfigDir = (recorded === sessionId ? configDir : null) ?? null;
+      // A worker started as a program gets no configuration folder with it, so the conversation is looked for where it will be run.
+      const probeConfigDir = (recorded === sessionId && !this.startsWorkerAsProgram(server) ? configDir : null) ?? null;
       const planConfigDir = server.type === 'local' && !this.startsWorkerAsProgram(server) && agentType === 'claude' && recorded === sessionId ? configDir : null;
       const planConfigDirExplicit = planConfigDir ? configDirExplicit : null;
       if (agentType === 'claude' && !this.startsWorkerAsProgram(server)) {
@@ -1462,7 +1489,7 @@ export class WindowRespawnService {
         if (workerType) {
           const strategy = this.sessionStrategyFactory.create(workerType);
           const plan = panePlans?.get(pane.index);
-          const launch = strategy.buildRespawnLaunch(plan?.sessionId ?? null, win.workerModel, null, blockMcp, plan?.conversation, plan?.attachId ?? null);
+          const launch = plan?.launch ?? strategy.buildRespawnLaunch(plan?.sessionId ?? null, win.workerModel, null, blockMcp, plan?.conversation, plan?.attachId ?? null);
           if (launch) {
             const wrapped = this.wrapIfSupervised(launch, server, baseTarget, supervision);
             const sendCmd = plan?.configDirExplicit === true ? `CLAUDE_CONFIG_DIR="$AZITO_RESUME_CLAUDE_CONFIG_DIR_${pane.index}" ${wrapped}` : plan?.configDirExplicit === false ? this.dialectOf(server).withoutEnv('CLAUDE_CONFIG_DIR', wrapped, await driver.paneCommandByHandle(server, paneId).catch(() => null)) : wrapped;
@@ -1492,7 +1519,7 @@ export class WindowRespawnService {
 
     if (win.workerType) {
       const strategy = this.sessionStrategyFactory.create(win.workerType);
-      const launch = strategy.buildRespawnLaunch(plan?.sessionId ?? null, win.workerModel, null, blockMcp, plan?.conversation, plan?.attachId ?? null);
+      const launch = plan?.launch ?? strategy.buildRespawnLaunch(plan?.sessionId ?? null, win.workerModel, null, blockMcp, plan?.conversation, plan?.attachId ?? null);
       if (launch) {
         const wrapped = this.wrapIfSupervised(launch, server, supervisorTarget, supervision);
         const sendCmd = plan?.configDirExplicit === true ? `CLAUDE_CONFIG_DIR="$AZITO_RESUME_CLAUDE_CONFIG_DIR" ${wrapped}` : plan?.configDirExplicit === false ? this.dialectOf(server).withoutEnv('CLAUDE_CONFIG_DIR', wrapped, await driver.paneCommandByHandle(server, handle).catch(() => null)) : wrapped;

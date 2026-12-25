@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api } from '../api/client';
 import { callApi, callApiAt, callApiWithStatusAt } from '../api/contractClient';
 import type { Server, Session, ServerStatus } from './useServerManagement';
 import { useServerStatuses } from './useServerStatuses';
@@ -245,7 +244,7 @@ export function useServerDetail(serverName: string | null): UseServerDetailResul
       // requests so they don't wait for install-status / sessions to finish.
       void Promise.allSettled([
         callApi('GET /api/projects') as Promise<unknown> as Promise<Array<{ windows?: Window[] }>>,
-        api<Array<{ id: number; title?: string; windows?: Window[] }>>('/tasks'),
+        (callApi('GET /api/tasks') as Promise<unknown> as Promise<Array<{ id: number; title?: string; windows?: Window[] }>>),
       ]).then(([projResult, taskResult]) => {
         if (fetchGenRef.current !== gen) return;
         const projectsOk = projResult.status === 'fulfilled' && Array.isArray(projResult.value);

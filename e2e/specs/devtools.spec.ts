@@ -32,7 +32,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async ({ harness }) => {
-  await harness.api('/browser/stop', { method: 'POST', body: JSON.stringify({ server: 'local' }) }).catch(() => {});
+  await harness.api('/browser/stop?server=local', { method: 'POST' });
 });
 
 test('画面の DevTools から要素とコンソールが使える', async ({ app, harness }) => {

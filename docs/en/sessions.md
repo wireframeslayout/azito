@@ -30,6 +30,8 @@ Operator only (a task token is refused in compat mode too). Shapes: `packages/co
 | `POST /api/sessions` | Create. The process starts with the first message |
 | `POST /api/sessions/:id/turns` | Send. `id` is a UUID made by the sender; the same one is accepted once |
 | `POST /api/sessions/:id/interrupt` | Stop the current turn (also one the agent started). Background tasks may stop with it |
+| `POST /api/sessions/:id/terminal` | Open in the CLI (`claude --resume` in a new window); the same `windowId` when it is open already |
+| `POST /api/sessions/:id/chat` | Back to the chat, closing the CLI window. `end`, `conversation` (`terminal` / `chat`), `seen` |
 | `POST /api/sessions/:id/confirm-stopped` | After a refusal with `unconfirmed_processes`, continue for the checked `launches` the refusal named (ends nothing) |
 | `POST /api/sessions/:id/background/stop` | Stop one background task (`taskId`) |
 | `PATCH /api/sessions/:id` | Name, model, effort, permission mode (from the next start) |
@@ -102,3 +104,19 @@ A limit on Windows: descendants of claude are recorded every 5 seconds. A proces
 - It ends after 5 idle minutes (not in a turn, not while waiting for an answer, not while background work runs), or, with no hub for 10 minutes, when the current message is done.
 - Start: a detached child on Linux and macOS; `systemd-run --scope` in a systemd service whose `KillMode` is not `process` / `none`; surviving a restart comes first: when `KillMode=process` cannot be confirmed and no scope can be made (a system service without root), nothing is started and the answer says what to change (the user bus is looked for under `/run/user/<uid>` when `XDG_RUNTIME_DIR` is not set); a one-shot task on Windows (`AzitoRunner-…`, which deletes itself).
 - `claude` gets only the user's basic variables and `ANTHROPIC_*`: never `AZITO_*`, `CLAUDECODE` or `CLAUDE_CODE_*`. `AZITO_HEADLESS_SESSION` is set, so the harness hooks send no activity or question signals (only the completion notice).
+
+## Between the chat and the CLI
+
+Only one of the chat and a CLI window may write to a conversation (`owner`); each switch starts a new generation. A conversation is its ID together with its configuration folder.
+
+- **One way in**: waking, respawning, launch commands, adding a window and resuming a task are refused for anyone but the holding window (`conversation_held`). A launch command counts when a conversation ID of the ledger appears anywhere in it. Waking or respawning the holding CLI window starts it with the conversation's settings (model, effort, permission mode, configuration folder). A resume that names no ID (`claude --continue`) cannot be told apart here
+- **Open in the CLI**: refused while a message waits to be delivered, a question or permission request waits, a turn runs or background tasks run (nothing is dropped). The chat's process is ended only while it is idle, and seen to be gone. The window's name (`g2-chat-<conversation>-<generation>`, workspace `g2-chat`) is written down before the window is made, so a hub that ends half way finds it again. If it cannot be opened the chat keeps the conversation
+- **While in the CLI**: the chat is read only (`owned_by_terminal`)
+- **Back to the chat**: only the `claude` in that window that has this conversation is ended (`end`). The window is closed only when nothing else runs in it, and kept otherwise. When another claude took its place nothing is ended (`terminal_occupied`)
+- **Which conversation goes on**: asked when the CLI did `/clear` or resumed another one (`conversation_changed`), and when it never said which it is in, as on a machine without the azito hooks (`conversation_unknown`). Answer with `conversation` and `seen` (the `seen` of the refusal, given back as it is); it is compared again after the CLI has been seen to end
+- **When the configuration folder is not known** (including hosts whose hooks do not send it): the same ID is not assumed to be the same conversation. You are asked to go on with the chat's own, and the window is not respawned
+- **When the conversation's file is gone**: one that was seen before is not made anew under the same ID; the reason is answered (`conversation_missing`)
+- **A conversation on an agent server** cannot be opened in the CLI yet (`cli_not_on_agent`)
+- **Claude Code's trust prompt**: in a folder it does not trust, the CLI's claude asks by itself ("Trust this folder?"). AZITO's trust does not carry over; answer it in the window
+- **The process listing at each message**: while the chat's process is alive, each message first checks that the conversation is not open elsewhere. Measured: about 0.1 s on Linux (242 processes), 0.75 to 0.87 s on Windows 11 (254 processes)
+- **Going back to an earlier version**: it has no conversations, so a CLI window is an ordinary claude window (the rollback is refused while claude runs in it)

@@ -1,3 +1,4 @@
+import type { IConversationGate } from './ConversationGate';
 import type { ISessionStrategy, ISessionStrategyFactory } from './SessionStrategy';
 import type { TransportFactory } from '../servers/transport/TransportFactory';
 import type { AgentRegistry } from './registry';
@@ -10,6 +11,7 @@ export class SessionStrategyFactory implements ISessionStrategyFactory {
     private transportFactory: TransportFactory,
     private localHomes: LocalAgentHomes,
     private isReservedConversation: (sessionId: string) => boolean,
+    readonly conversations: IConversationGate,
   ) {}
 
   create(workerType: string | null): ISessionStrategy {

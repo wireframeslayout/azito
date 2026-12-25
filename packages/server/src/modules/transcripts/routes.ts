@@ -20,6 +20,7 @@ import { RecoveryThrottle, createScreenWatchThrottle, syncQuestionWithTranscript
 import { answerQuestion } from './answerQuestion';
 import { answerQuestionSet } from './answerQuestionSet';
 import { pendingQuestionView, type PendingQuestionView } from './pendingQuestionView';
+import { registerRoute } from '../../shared/http/registerRoute';
 
 export interface TranscriptsRouteOptions {
   /** ハブ自身のマシン（local）の会話ログ。windowId の無い読み取り・一覧・旧ルートの対象。 */
@@ -260,7 +261,7 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
 
   // ── GET /api/transcripts/resolve-window ── ウィンドウからエージェント会話セッションを自動解決する
   // （Issue #69 Phase E-1）。windowId は数値検証、該当ウィンドウが存在しなければ 404。
-  fastify.get<{ Querystring: { windowId?: string } }>('/api/transcripts/resolve-window', async (request, reply) => {
+  registerRoute(fastify, 'GET /api/transcripts/resolve-window', async (request, reply) => {
     const raw = request.query.windowId;
     const windowId = raw === undefined ? NaN : Number(raw);
     if (!Number.isSafeInteger(windowId) || windowId <= 0) {
@@ -309,27 +310,26 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
     return source as SubagentTranscriptSource;
   }
 
-  fastify.get<{ Params: { windowId: string }; Querystring: { sessionId?: string } }>('/api/transcripts/windows/:windowId/subagents', async (request, reply) => {
+  registerRoute(fastify, 'GET /api/transcripts/windows/:windowId/subagents', async (request, reply) => {
     const expectedSession = request.query.sessionId;
     if (expectedSession !== undefined && !sessionIdSchema.safeParse(expectedSession).success) return reply.status(400).send({ error: 'invalid_id' });
     const window = findSubagentWindow(request.params.windowId, reply);
-    if (!window) return;
+    if (!window) return reply;
     try {
       // 子の一覧そのものは毎回読み直す（通知直後の新しい子を落とさない）。重いのは親の解決だけなので、
       // それは直近の結果を使い回す（PARENT_SESSION_TTLS 参照）。
       const cached = parentSessions.get(window);
       const sessionId = cached && (expectedSession === undefined || cached === expectedSession) ? cached : await resolveParentSession(window, reply);
-      if (!sessionId) return;
+      if (!sessionId) return reply;
       const source = findSubagentSource(window, sessionId, reply);
-      if (!source) return;
+      if (!source) return reply;
       const subagents = await source.listSubagents(sessionId);
       if (!subagents) return reply.status(404).send({ error: 'session_not_found' });
       return { sessionId, subagents };
     } catch (err) { return replyHostReadError(err, reply); }
   });
 
-  fastify.get<{ Params: { windowId: string; agentId: string }; Querystring: { sessionId?: string; offset?: string; before?: string } }>(
-    '/api/transcripts/windows/:windowId/subagents/:agentId/entries', async (request, reply) => {
+  registerRoute(fastify, 'GET /api/transcripts/windows/:windowId/subagents/:agentId/entries', async (request, reply) => {
       const { offset: rawOffset, before: rawBefore } = request.query;
       const parsedSessionId = sessionIdSchema.safeParse(request.query.sessionId);
       if (!parsedSessionId.success || !subagentIdSchema.safeParse(request.params.agentId).success)
@@ -340,16 +340,16 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
       if (offset === 'invalid' || before === 'invalid' || (offset !== undefined && before !== undefined))
         return reply.status(400).send({ error: 'invalid_paging' });
       const window = findSubagentWindow(request.params.windowId, reply);
-      if (!window) return;
+      if (!window) return reply;
       try {
         // 親セッション照合: 直近の解決結果と一致すればそれを使い、無い・一致しないときは解決し直して照合する。
         if (parentSessions.get(window) !== sessionId) {
           const parent = await resolveParentSession(window, reply);
-          if (!parent) return;
+          if (!parent) return reply;
           if (sessionId !== parent) return reply.status(409).send({ error: 'parent_session_changed' });
         }
         const source = findSubagentSource(window, sessionId, reply);
-        if (!source) return;
+        if (!source) return reply;
         const result = await source.readSubagent(sessionId, request.params.agentId, offset, before);
         if (!result) return reply.status(404).send({ error: 'session_not_found' });
         return 'prevOffset' in result ? toReadBeforeResponse(result) : toReadResponse(result);
@@ -360,8 +360,8 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
   // ── POST /api/transcripts/window-input ── ウィンドウの pane へ直接テキストを送信する
   // （Issue #69 仕様調整3）。セッション JSONL の存在を前提としないため、resolve-window が
   // resolved:false でも paneId さえ得られていれば呼べる。ウィンドウ・pane の実在のみ検証する。
-  fastify.post<{ Body: { windowId?: unknown; paneId?: unknown; text?: unknown } }>('/api/transcripts/window-input', async (request, reply) => {
-    const { windowId, paneId, text } = request.body ?? {};
+  registerRoute(fastify, 'POST /api/transcripts/window-input', async (request, reply) => {
+    const { windowId, paneId, text } = (request.body ?? {}) as Record<string, unknown>;
 
     if (typeof windowId !== 'number' || !Number.isSafeInteger(windowId) || windowId <= 0) {
       return reply.status(400).send({ error: 'Invalid windowId' });
@@ -378,7 +378,7 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
     if (result === 'window_not_found') return reply.status(404).send({ error: 'Window not found' });
     if (result === 'pane_not_found') return reply.status(404).send({ error: 'Pane not found' });
     if (typeof result === 'object') return reply.status(409).send(result);
-    return { ok: true };
+    return { ok: true as const };
   });
 
   // ── POST /api/transcripts/window-signal ── ウィンドウの pane へ制御キーを送出する
@@ -399,10 +399,9 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
   // 消費と同じ1ステップ（claimPendingAnswer）で行い、成立しなかった場合は pending を消さない。
   // 送る直前の画面の確認（指紋の一致）と、その結果の扱いは answerQuestion.ts。
   // サービス側は「画面を調べる」「キーを送る」だけの責務に留め、回答としての意味づけはルート側に閉じる。
-  fastify.post<{ Body: { windowId?: unknown; paneId?: unknown; action?: unknown; key?: unknown; toolUseId?: unknown; fingerprint?: unknown; answers?: unknown } }>(
-    '/api/transcripts/window-signal',
+  registerRoute(fastify, 'POST /api/transcripts/window-signal',
     async (request, reply) => {
-      const { windowId, paneId, action, key, toolUseId, fingerprint, answers } = request.body ?? {};
+      const { windowId, paneId, action, key, toolUseId, fingerprint, answers } = (request.body ?? {}) as Record<string, unknown>;
 
       if (typeof windowId !== 'number' || !Number.isSafeInteger(windowId) || windowId <= 0) {
         return reply.status(400).send({ error: 'Invalid windowId' });
@@ -433,12 +432,12 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
       const result = await windowInputService.sendSignal(windowId, asPaneHandle(paneId), action, action === 'key' ? (key as InterruptKey) : undefined);
       if (result === 'window_not_found') return reply.status(404).send({ error: 'Window not found' });
       if (result === 'pane_not_found') return reply.status(404).send({ error: 'Pane not found' });
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
   // ── GET /api/transcripts ── 全ソース横断のセッション一覧（mtime 降順）。?agent= で絞り込み可。
-  fastify.get<{ Querystring: { agent?: string } }>('/api/transcripts', async (request) => {
+  registerRoute(fastify, 'GET /api/transcripts', async (request) => {
     const { agent } = request.query;
     const targetSources = agent ? sources.filter((s) => s.agentType === agent) : sources;
     const sessions = (await Promise.all(targetSources.map((s) => s.listSessions()))).flat();
@@ -448,8 +447,7 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
 
   // ── GET /api/transcripts/:agent/:id ── 単一セッションの読み取り（offset で差分読み、before で後方ページング）。
   // windowId（任意）を渡すと応答に pendingInteraction が乗る（Phase B、ConversationView の2秒ポーリングが利用）。
-  fastify.get<{ Params: { agent: string; id: string }; Querystring: { offset?: string; before?: string; windowId?: string } }>(
-    '/api/transcripts/:agent/:id',
+  registerRoute(fastify, 'GET /api/transcripts/:agent/:id',
     async (request, reply) => {
       const scoped = sourcesForRead(request.query.windowId, request.params.id);
       if (scoped === 'window_not_found') return reply.status(404).send({ error: 'Window not found' });
@@ -466,7 +464,7 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
   );
 
   // ── GET /api/transcripts/:agent/:id/panes ── cwd ベースの候補ペイン一覧（claude のみ対応）
-  fastify.get<{ Params: { agent: string; id: string } }>('/api/transcripts/:agent/:id/panes', async (request, reply) => {
+  registerRoute(fastify, 'GET /api/transcripts/:agent/:id/panes', async (request, reply) => {
     if (request.params.agent !== PANE_CAPABLE_AGENT_TYPE) {
       return reply.status(501).send({ error: `Pane matching is not supported for agent type "${request.params.agent}"` });
     }
@@ -476,32 +474,29 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
   });
 
   // ── POST /api/transcripts/:agent/:id/input ── 指定ペインへプロンプトを送信（claude のみ対応）
-  fastify.post<{ Params: { agent: string; id: string }; Body: { paneId?: unknown; text?: unknown } }>(
-    '/api/transcripts/:agent/:id/input',
+  registerRoute(fastify, 'POST /api/transcripts/:agent/:id/input',
     async (request, reply) => {
       if (request.params.agent !== PANE_CAPABLE_AGENT_TYPE) {
         return reply.status(501).send({ error: `Sending input is not supported for agent type "${request.params.agent}"` });
       }
-      return handleSendInput(transcriptPaneService, request.params.id, request.body, reply);
+      return handleSendInput(transcriptPaneService, request.params.id, request.body as { paneId?: unknown; text?: unknown } | undefined, reply);
     },
   );
 
   // ── POST /api/transcripts/:agent/:id/signal ── 実行中エージェントへ割り込み/制御キーを送出。
   // paneId 検証・pane 404 は /input と同様だが、cwd 一致を前提にしないため claude 以外（プロファイルが
   // 定義されたエージェント種別）にも許可する。新機能のためレガシー :id ルートには追加しない。
-  fastify.post<{ Params: { agent: string; id: string }; Body: { paneId?: unknown; action?: unknown; key?: unknown } }>(
-    '/api/transcripts/:agent/:id/signal',
+  registerRoute(fastify, 'POST /api/transcripts/:agent/:id/signal',
     async (request, reply) => {
       const source = findSource(sources, request.params.agent);
       if (!source) return reply.status(404).send({ error: 'Unknown agent type' });
-      return handleSendSignal(transcriptPaneService, source, request.params.agent, request.params.id, request.body, reply);
+      return handleSendSignal(transcriptPaneService, source, request.params.agent, request.params.id, request.body as { paneId?: unknown; action?: unknown; key?: unknown } | undefined, reply);
     },
   );
 
   // ── 後方互換ルート（旧 UUID 直下パス、claude 固定） ──
 
-  fastify.get<{ Params: { sessionId: string }; Querystring: { offset?: string; before?: string } }>(
-    '/api/transcripts/:sessionId',
+  registerRoute(fastify, 'GET /api/transcripts/:sessionId',
     async (request, reply) => {
       const source = findSource(sources, PANE_CAPABLE_AGENT_TYPE);
       if (!source) return reply.status(404).send({ error: 'Unknown agent type' });
@@ -510,15 +505,14 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
     },
   );
 
-  fastify.get<{ Params: { sessionId: string } }>('/api/transcripts/:sessionId/panes', async (request, reply) => {
+  registerRoute(fastify, 'GET /api/transcripts/:sessionId/panes', async (request, reply) => {
     const result = await transcriptPaneService.listPaneCandidates(request.params.sessionId);
     if (!result) return reply.status(404).send({ error: 'Session not found' });
     return result;
   });
 
-  fastify.post<{ Params: { sessionId: string }; Body: { paneId?: unknown; text?: unknown } }>(
-    '/api/transcripts/:sessionId/input',
-    async (request, reply) => handleSendInput(transcriptPaneService, request.params.sessionId, request.body, reply),
+  registerRoute(fastify, 'POST /api/transcripts/:sessionId/input',
+    async (request, reply) => handleSendInput(transcriptPaneService, request.params.sessionId, request.body as { paneId?: unknown; text?: unknown } | undefined, reply),
   );
 
   done();
@@ -543,7 +537,7 @@ async function handleSendInput(
   if (result === 'session_not_found') return reply.status(404).send({ error: 'Session not found' });
   if (result === 'pane_not_found') return reply.status(404).send({ error: 'Pane not found' });
   if (typeof result === 'object') return reply.status(409).send(result);
-  return { ok: true };
+  return { ok: true as const };
 }
 
 function isInterruptKey(value: unknown): value is InterruptKey {
@@ -592,7 +586,7 @@ async function handleSendSignal(
   const result = await transcriptPaneService.sendSignal(source, sessionId, asPaneHandle(paneId), resolvedKey);
   if (result === 'session_not_found') return reply.status(404).send({ error: 'Session not found' });
   if (result === 'pane_not_found') return reply.status(404).send({ error: 'Pane not found' });
-  return { ok: true };
+  return { ok: true as const };
 }
 
 export default transcriptsRoutes;

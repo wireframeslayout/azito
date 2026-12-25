@@ -59,7 +59,7 @@ async function stopIdleRunners(paths: DataPaths, host: HostEnv): Promise<void> {
   if (!fs.existsSync(file)) return;
   const db = new Database(file, { readonly: true });
   try {
-    await stopRunners(runnersOf(paths, host, db));
+    await stopRunners(db, runnersOf(paths, host, db));
   } finally {
     db.close();
   }

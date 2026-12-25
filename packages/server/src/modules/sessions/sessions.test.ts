@@ -198,6 +198,19 @@ describe('a conversation', () => {
     expect(starts()).toEqual([]);
   });
 
+  it('says why claude ended, although its end was read before the word that it had the message', async () => {
+    fs.writeFileSync(fixture.fakeClaude, "process.stdin.once('data', () => { process.stderr.write('not logged in'); process.exit(1); });");
+    const original = RunnerLink.prototype.command;
+    vi.spyOn(RunnerLink.prototype, 'command').mockImplementation(async function (this: RunnerLink, command) {
+      const receipt = await original.call(this, command);
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      return receipt;
+    });
+    const error = await send(session, 'hi').then(() => null, (err: Error) => err);
+    await finished(session);
+    expect(error?.message ?? lastTurn(session).reason).toContain('not logged in');
+  });
+
   it('removes the files of a conversation that went away with its project, at the next start', async () => {
     await send(session, 'hi');
     await finished(session);

@@ -22,8 +22,8 @@ beforeEach(() => {
 const test = async () => { await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Test' })); }); };
 
 it.each([
-  ['a success', { ok: true }, '接続に成功しました', 'var(--success)'],
-  ['a failure', { ok: false, error: 'success was not reached' }, 'success was not reached', 'var(--danger)'],
+  ['a success', { valid: true, response: 'ok' }, '接続に成功しました', 'var(--success)'],
+  ['a failure', { valid: false, error: 'success was not reached' }, 'success was not reached', 'var(--danger)'],
 ])('colours %s by the kind of result', async (_name, answer, text, color) => {
   mocks.api.mockResolvedValue(answer);
   render(<HotkeyProvider><ProviderSection layout="inline" /></HotkeyProvider>);
