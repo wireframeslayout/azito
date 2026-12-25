@@ -1,7 +1,7 @@
 import type { KeyedMutex } from '../../shared/keyedMutex';
 import type { IRunnerHost } from './host/IRunnerHost';
 import { RunnerUnreachableError, type Receipt } from './host/RunnerLink';
-import type { Session, SessionCommand, SessionTurn } from './Session';
+import { SessionError, type Session, type SessionCommand, type SessionTurn } from './Session';
 import type { LiveRunner, SessionRunners } from './SessionRunners';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import type { SqliteTurnRepository } from './SqliteTurnRepository';
@@ -16,6 +16,9 @@ export interface SessionDeliveryDeps {
   warn(message: string): void;
 }
 
+/** How often one message is taken up again by this hub before it is given up: a runner that ends on it every time. */
+const MAX_DELIVERIES = 3;
+
 const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 /**
@@ -23,6 +26,8 @@ const reasonOf = (err: unknown): string => (err instanceof Error ? err.message :
  * (no receipt and, with the runner gone, not in its ledger). What cannot be told is shown as broken for the user to decide.
  */
 export class SessionDelivery {
+  private readonly attempts = new Map<string, number>();
+
   constructor(private readonly deps: SessionDeliveryDeps) {}
 
   /** Runs `work` alone among what touches this conversation's runner. */
@@ -37,6 +42,13 @@ export class SessionDelivery {
   async deliver(session: Session, commandId: string): Promise<void> {
     const command = this.deps.turns.command(commandId);
     if (!command || command.state === 'received' || command.body === null) return;
+    const attempt = (this.attempts.get(commandId) ?? 0) + 1;
+    this.attempts.set(commandId, attempt);
+    if (attempt > MAX_DELIVERIES) {
+      this.deps.turns.finish(commandId, 'failed', 'delivery_failed');
+      this.deps.changed(session.id);
+      return;
+    }
     let receipt: Receipt;
     try {
       receipt = await this.send(session, command, command.body);
@@ -94,15 +106,33 @@ export class SessionDelivery {
     }
   }
 
+  /**
+   * A message the runner did not write down (its `claude` had ended, or a later start replaced it) is given to a new
+   * runner once. When that one ends too, `claude` does not run here, and the reason is the answer.
+   */
   private async send(session: Session, command: SessionCommand, text: string): Promise<Receipt> {
-    let runner: LiveRunner = await this.deps.runners.ensure(session);
-    this.deps.turns.markSent(command.id);
-    const receipt = await runner.link.command({ id: command.id, kind: 'user', text });
-    if (receipt.outcome !== 'rejected') return receipt;
-    // Not written down by that runner (its claude had ended): a new one can take it.
-    await this.deps.runners.retire(session.id);
-    runner = await this.deps.runners.ensure(this.deps.sessions.find(session.id)!);
-    return runner.link.command({ id: command.id, kind: 'user', text });
+    let runner = await this.deps.runners.ensure(session);
+    for (let attempt = 1; ; attempt += 1) {
+      this.deps.turns.markSent(command.id);
+      const receipt = await this.offer(runner, session, command.id, text);
+      if (receipt.outcome !== 'rejected') return receipt;
+      if (attempt === 2) {
+        throw new SessionError(502, 'start_failed', `Claude Code ended before it took the message: ${runner.claudeExit || receipt.reason || 'no reason given'}`);
+      }
+      await this.deps.runners.retire(session.id);
+      runner = await this.deps.runners.ensure(this.deps.sessions.find(session.id)!);
+    }
+  }
+
+  private async offer(runner: LiveRunner, session: Session, id: string, text: string): Promise<Receipt> {
+    try {
+      return await runner.link.command({ id, kind: 'user', text });
+    } catch (err) {
+      const neverTaken = err instanceof RunnerUnreachableError && runner.claudeExit !== null
+        && !this.deps.host.readLedger({ sessionId: session.id, sessionGeneration: session.generation }).has(id);
+      if (!neverTaken) throw err;
+      return { outcome: 'rejected', reason: 'claude ended' };
+    }
   }
 
   private settle(sessionId: number, commandId: string, receipt: Receipt): void {

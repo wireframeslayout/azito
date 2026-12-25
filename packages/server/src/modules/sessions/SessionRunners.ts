@@ -43,6 +43,8 @@ export interface LiveRunner {
   link: RunnerLink;
   launchSignature: string;
   closed: Promise<void>;
+  /** What `claude` left on stderr when it ended; null while it has not. */
+  claudeExit: string | null;
 }
 
 const ref = (session: Session): RunnerDirRef => ({ sessionId: session.id, sessionGeneration: session.generation });
@@ -184,7 +186,7 @@ export class SessionRunners {
     let runner: LiveRunner | null = null;
     const early: OutputRecord[] = [];
     const handlers: RunnerLinkHandlers = {
-      onRecord: (record) => (runner ? this.receive(session, runner.link, record) : early.push(record)),
+      onRecord: (record) => (runner ? this.receive(session, runner, record) : early.push(record)),
       onPartial: (data) => this.events.partial(session.id, data),
       onClose: () => {
         onClosed();
@@ -195,14 +197,16 @@ export class SessionRunners {
     };
     const afterSeq = this.deps.turns.cursor(session.id, session.generation);
     const { link, welcome } = await this.deps.host.connect(ref(session), instance, afterSeq, handlers);
-    runner = { link, closed, launchSignature: welcome.launchSignature };
+    runner = { link, closed, launchSignature: welcome.launchSignature, claudeExit: null };
     this.live.set(session.id, runner);
-    for (const record of early) this.receive(session, link, record);
+    for (const record of early) this.receive(session, runner, record);
     this.answerOpenRequests(link, welcome);
     return runner;
   }
 
-  private receive(session: Session, link: RunnerLink, record: OutputRecord): void {
+  private receive(session: Session, runner: LiveRunner, record: OutputRecord): void {
+    const { link } = runner;
+    if (record.source === 'runner' && record.data.type === 'claude_exit') runner.claudeExit = String(record.data.stderrTail ?? '');
     // The conversation may have been removed with its project while its runner lived on.
     if (!this.deps.sessions.find(session.id)) return link.shutdown();
     const { changed } = this.apply(session, record);

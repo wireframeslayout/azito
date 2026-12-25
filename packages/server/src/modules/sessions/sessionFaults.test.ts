@@ -5,10 +5,13 @@ import fs from 'fs';
 import path from 'path';
 import { pathToFileURL } from 'url';
 import { randomUUID } from 'crypto';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFixture, deliveries, destroyFixture, fakeLog, newConversation, startHarness, until, type Fixture, type Harness } from './testing/sessionHarness';
 
 const tsx = pathToFileURL(require.resolve('tsx')).href;
+// Each test starts real processes; on a busy machine that takes well over the default timeout.
+vi.setConfig({ testTimeout: 90_000, hookTimeout: 60_000 });
+
 let fixture: Fixture;
 let hub: Harness;
 let session: number;

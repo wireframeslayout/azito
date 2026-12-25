@@ -25,9 +25,11 @@ function applyEvent(turns: SqliteTurnRepository, event: ClaudeEvent): boolean {
  * `claude` is gone: what it is known to have been given and had not finished is broken. A message without a receipt is left:
  * its receipt, or the runner's ledger, says whether `claude` ever had it.
  */
-function breakGivenTurns(turns: SqliteTurnRepository, sessionId: number): boolean {
+function breakGivenTurns(turns: SqliteTurnRepository, sessionId: number, stderr: unknown): boolean {
+  const said = typeof stderr === 'string' ? stderr.trim().slice(-500) : '';
+  const reason = said ? `claude_exited: ${said}` : 'claude_exited';
   const given = turns.unfinished(sessionId).filter((turn) => turns.command(turn.commandId)?.state === 'received');
-  for (const turn of given) turns.finish(turn.commandId, 'broken', 'claude_exited');
+  for (const turn of given) turns.finish(turn.commandId, 'broken', reason);
   return given.length > 0;
 }
 
@@ -46,7 +48,7 @@ export function applyRunnerRecord(turns: SqliteTurnRepository, session: Session,
     if (record.seq <= turns.cursor(session.id, session.generation)) return { fresh: false, changed: false };
     let changed = false;
     if (record.source === 'runner') {
-      if (record.data.type === 'claude_exit') changed = breakGivenTurns(turns, session.id);
+      if (record.data.type === 'claude_exit') changed = breakGivenTurns(turns, session.id, record.data.stderrTail);
     } else if (requestIdOf(record.data)) {
       changed = recordRefusal(turns, session.id, record.data);
     } else {

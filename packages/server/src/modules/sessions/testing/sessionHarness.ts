@@ -48,7 +48,7 @@ export function createFixture(): Fixture {
   ].join('\n'));
   const db = openDb(fixture);
   db.prepare("INSERT INTO projects (id, name) VALUES (1, 'p')").run();
-  new SqliteProjectServerRepository(db).upsert({ projectId: 1, serverName: 'local', workingDirectory: fixture.project, tmuxSession: 'azito' });
+  new SqliteProjectServerRepository(db).upsert({ projectId: 1, serverName: 'local', workingDirectory: fixture.project, tmuxSession: 'azito', branch: null, inputPolicy: 'deny', distributeCode: false, distributionRepositoryId: null });
   db.close();
   return fixture;
 }
