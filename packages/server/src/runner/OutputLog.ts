@@ -48,8 +48,9 @@ export class OutputLog {
 
   /** Writes a record and returns it with its number; a record that is not kept is still returned, for the live hub. */
   append(source: OutputRecord['source'], data: Record<string, unknown>): OutputRecord {
-    const record: OutputRecord = { seq: ++this.lastSeq, source, data };
+    // Before the number is taken: compacting may write a record of its own, and the numbers follow the order in the file.
     if (this.size > this.maxBytes) this.compact();
+    const record: OutputRecord = { seq: ++this.lastSeq, source, data };
     if (this.dropping && !isEssential(record)) return record;
     let line = JSON.stringify(record);
     if (line.length > MAX_RECORD_BYTES) line = JSON.stringify(shortened(record));
