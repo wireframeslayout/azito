@@ -5,6 +5,7 @@ import type { Principal } from '../../shared/auth/Principal';
 import sessionRoutes from './routes';
 import { SessionError } from './Session';
 import type { SessionService } from './SessionService';
+import type { SessionHandoff } from './SessionHandoff';
 
 const PRINCIPALS: Record<string, Principal> = {
   operator: { class: 'operator' },
@@ -16,13 +17,13 @@ let app: FastifyInstance;
 afterEach(() => app.close());
 
 /** buildServer's decision, with the principal taken from a header instead of a token. */
-async function build(service: Partial<SessionService>, scopedAuthEnabled = false): Promise<void> {
+async function build(service: Partial<SessionService>, scopedAuthEnabled = false, handoff: Partial<SessionHandoff> = {}): Promise<void> {
   app = Fastify();
   app.addHook('onRequest', async (request, reply) => {
     request.principal = PRINCIPALS[(request.headers['x-who'] as string | undefined) ?? 'operator'];
     if (!evaluateRouteAuth(request.principal, request).allowed && scopedAuthEnabled) return reply.status(403).send({ error: 'operator_required' });
   });
-  await app.register(sessionRoutes, { sessionService: service as SessionService });
+  await app.register(sessionRoutes, { handoff: handoff as SessionHandoff, sessionService: service as SessionService });
 }
 
 const ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
@@ -61,5 +62,20 @@ describe('the conversation routes', () => {
     expect(response.statusCode).toBe(409);
     expect(response.json()).toEqual({ error: 'not trusted', code: 'trust_required', path: '/p' });
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ permissionMode: 'bypassPermissions', cwd: null }));
+  });
+});
+
+describe('the routes between the chat and a terminal', () => {
+  it('are for the operator only, and pass what the user chose', async () => {
+    const toTerminal = vi.fn(async () => ({ windowId: 4 }));
+    const toChat = vi.fn(async () => { throw new SessionError(409, 'conversation_changed', 'x', { harnessSessionId: ID }); });
+    await build({}, false, { toTerminal, toChat });
+    for (const url of ['/api/sessions/1/terminal', '/api/sessions/1/chat']) {
+      expect((await app.inject({ method: 'POST', url, headers: { 'x-who': 'task7' }, payload: {} })).statusCode).toBe(403);
+    }
+    expect((await app.inject({ method: 'POST', url: '/api/sessions/1/terminal' })).json()).toEqual({ windowId: 4 });
+    const back = await app.inject({ method: 'POST', url: '/api/sessions/1/chat', payload: { end: true, conversation: 'terminal' } });
+    expect(back.json()).toEqual({ error: 'x', code: 'conversation_changed', harnessSessionId: ID });
+    expect(toChat).toHaveBeenCalledWith(1, { end: true, conversation: 'terminal' });
   });
 });

@@ -72,6 +72,7 @@ function buildService(overrides: {
   };
 
   const sessionStrategyFactory: ISessionStrategyFactory = {
+    assertTerminalMayResume: () => {},
     create: (workerType: string | null) => ({
       supportsSession: supportsSessionMap[workerType ?? ''] ?? (workerType !== 'generic'),
       needsPostLaunchScan: false,

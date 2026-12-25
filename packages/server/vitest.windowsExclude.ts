@@ -56,4 +56,8 @@ export const WINDOWS_EXCLUDED_UNIT_TESTS: readonly WindowsExcludeEntry[] = [
     file: 'src/cli/hubBundleOutput.test.ts',
     reason: '秘密のファイルを POSIX の権限で作る。Windows の束ねた版は「Hub bundle (Windows)」で確かめる',
   },
+  {
+    file: 'src/modules/sessions/sessionHandoff.test.ts',
+    reason: 'sessions.test.ts と同じ。ランナーと端末の見本を POSIX の経路で起こす試験',
+  },
 ];

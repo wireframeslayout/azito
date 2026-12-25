@@ -63,6 +63,7 @@ describe('SessionCaptureService', () => {
     scanSessionId = vi.fn();
     excludeSessionId = vi.fn();
     strategyFactory = {
+      assertTerminalMayResume: () => {},
       create: () => ({
         supportsSession: true,
         needsPostLaunchScan: true,
@@ -108,6 +109,7 @@ describe('SessionCaptureService', () => {
       const win = makeWindow({ workerType: 'claude' });
       windowRepo.findById.mockReturnValue(win);
       strategyFactory = {
+        assertTerminalMayResume: () => {},
         create: () => ({
           supportsSession: true,
           needsPostLaunchScan: false,

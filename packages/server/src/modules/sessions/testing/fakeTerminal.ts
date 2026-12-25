@@ -1,0 +1,112 @@
+// The terminal side of a test: the real `SessionTerminal` over a mux whose windows are real shells, and a stand-in for the
+// interactive `claude` whose path says it is Claude Code (so that the process is told apart as a real one is).
+import { spawn, type ChildProcess } from 'child_process';
+import fs from 'fs';
+import path from 'path';
+import { KeyedMutex } from '../../../shared/keyedMutex';
+import type { SqliteDatabase } from '../../../shared/db/Database';
+import { resolveCurrentHostEnv } from '../../../shared/os/hostEnv';
+import { SqliteServerRepository } from '../../servers/SqliteServerRepository';
+import { TransportFactory } from '../../servers/transport/TransportFactory';
+import { TaskTempFiles } from '../../../shared/os/taskTempFiles';
+import type { MuxDriverRegistry } from '../../tmux/MuxDriverRegistry';
+import { SqliteWindowRepository } from '../../windows/SqliteWindowRepository';
+import { SessionTerminal } from '../terminal/SessionTerminal';
+import { isAlive, type Fixture } from './sessionHarness';
+
+const CLI = `
+const fs = require('fs');
+fs.appendFileSync(process.env.FAKE_CLI_LOG, JSON.stringify({ pid: process.pid, argv: process.argv.slice(2), cwd: process.cwd() }) + '\\n');
+setInterval(() => {}, 1000);
+`;
+
+export interface CliStart {
+  pid: number;
+  argv: string[];
+  cwd: string;
+}
+
+export class FakeTerminal {
+  private readonly shells = new Map<string, ChildProcess>();
+  private readonly log: string;
+  private readonly script: string;
+  private windows = 0;
+  /** Set to make the next command that is typed fail. */
+  failTyping = false;
+
+  constructor(fixture: Fixture) {
+    const dir = path.join(fixture.root, 'node_modules', '@anthropic-ai', 'claude-code');
+    fs.mkdirSync(dir, { recursive: true });
+    this.script = path.join(dir, 'cli.js');
+    fs.writeFileSync(this.script, CLI);
+    this.log = path.join(fixture.root, 'cli.log');
+  }
+
+  starts(): CliStart[] {
+    if (!fs.existsSync(this.log)) return [];
+    return fs.readFileSync(this.log, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as CliStart);
+  }
+
+  live(): number[] {
+    return this.starts().map((start) => start.pid).filter(isAlive);
+  }
+
+  /** `claude` started by a user in a terminal that is not one of the windows. */
+  startElsewhere(args: string[]): ChildProcess {
+    return spawn(process.execPath, [this.script, ...args], { stdio: 'ignore', env: { ...process.env, FAKE_CLI_LOG: this.log } });
+  }
+
+  build(db: SqliteDatabase): SessionTerminal {
+    const hostEnv = resolveCurrentHostEnv();
+    const serverRepo = new SqliteServerRepository(db, null);
+    return new SessionTerminal({
+      windowRepo: new SqliteWindowRepository(db),
+      muxDriverRegistry: { resolve: () => this.mux() } as unknown as MuxDriverRegistry,
+      serverRepo,
+      serverIsolationMutex: new KeyedMutex(),
+      transportFactory: new TransportFactory('http://localhost:0', hostEnv, TaskTempFiles.fromHostEnv(hostEnv), null as never),
+      uiTokenEnv: () => ({}),
+      claudeCommand: [process.execPath, this.script],
+      windowsChanged: () => {},
+    });
+  }
+
+  /** Ends what is left; the windows belong to the test. */
+  destroy(): void {
+    for (const name of [...this.shells.keys()]) this.close(name);
+    for (const pid of this.live()) process.kill(pid, 'SIGKILL');
+  }
+
+  private close(name: string): void {
+    const shell = this.shells.get(name);
+    if (!shell) return;
+    this.shells.delete(name);
+    process.kill(-shell.pid!, 'SIGKILL');
+  }
+
+  private mux() {
+    const ok = { code: 0, stdout: '', stderr: '' };
+    const open = (workspace: string, base: string) => {
+      const window = `${base}-${(this.windows += 1)}`;
+      // Its own process group, like a pane: closing the window ends what runs in it.
+      this.shells.set(window, spawn('sh', [], { detached: true, stdio: ['pipe', 'ignore', 'ignore'], env: { ...process.env, FAKE_CLI_LOG: this.log } }));
+      return { ref: { kind: 'tmux' as const, workspace, window }, result: ok, windowName: window };
+    };
+    return {
+      listWorkspacesStrict: async () => (this.shells.size > 0 ? [{ name: 'azito-chat' }] : []),
+      openWorkspace: async (_s: unknown, name: string, opts: { windowName: string }) => open(name, opts.windowName),
+      openWindow: async (_s: unknown, workspace: string, base: string) => open(workspace, base),
+      resolvePane: async (_s: unknown, ref: { window: string }) => ref.window,
+      sendKeysToHandle: async (_s: unknown, name: string, keys: string[]) => {
+        if (this.failTyping) throw new Error('the pane is gone');
+        this.shells.get(name)!.stdin!.write(`${keys[0]}\n`);
+      },
+      windowExists: async (_s: unknown, ref: { window: string }) => this.shells.has(ref.window),
+      listPanesByRef: async () => [{ ordinal: 1, handle: 'p', title: '', command: this.live().length > 0 ? 'node' : 'sh', active: true }],
+      closeWindow: async (_s: unknown, ref: { window: string }) => {
+        this.close(ref.window);
+        return ok;
+      },
+    };
+  }
+}

@@ -75,7 +75,7 @@ export interface HarnessOptions {
   cgroup?: CgroupProbe;
   /** Runs while a start is checking the machine's resources. */
   duringStartCheck?: () => void;
-  terminal?: ISessionTerminal;
+  terminal?: (db: ReturnType<typeof openDatabase>) => ISessionTerminal;
   /** What holds runs back (an upgrade not confirmed yet). */
   blocked?: () => BlockedReason | null;
 }
@@ -100,7 +100,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     secretFileGuard: createSecretFileGuard(hostEnv.platform, process.env),
     runnerCommand: runnerCommandOf(options.crashableRunner ?? false),
     claudeCommand: [process.execPath, fixture.fakeClaude],
-    terminal: options.terminal ?? NO_TERMINAL,
+    terminal: options.terminal?.(db) ?? NO_TERMINAL,
     timing: { idleMs: 60_000, hublessMs: 60_000, maxOutputBytes: 1024 * 1024, ...options.timing },
     reconcileIntervalMs: 200,
     maxRunners: options.maxRunners ?? 8,

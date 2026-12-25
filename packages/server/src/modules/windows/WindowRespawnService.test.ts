@@ -1,3 +1,4 @@
+import { ChatOwnedConversationError } from '../agents/ChatOwnedConversationError';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'events';
 import { execFileSync } from 'node:child_process';
@@ -188,7 +189,7 @@ function buildService(opts: {
   /** The strategy cannot rebuild a launch (a generic worker: its custom command is not stored). */
   noRespawnLaunch?: boolean;
   /** Real strategies instead of the stub: the launch and the conversation check are then the production ones. */
-  strategyFactory?: { create(workerType: string | null): unknown };
+  strategyFactory?: { create(workerType: string | null): unknown; assertTerminalMayResume?(id: string): void };
   /** Answers whether a recorded conversation exists; the default says it does. */
   conversationProbe?: ConversationProbe;
   /** Answers whether the Claude daemon holds a conversation; the default answers resume (no daemon holds anything). */
@@ -246,13 +247,14 @@ function buildService(opts: {
   };
 
   const stubStrategyFactory = {
+    assertTerminalMayResume: vi.fn(),
     create: vi.fn(() => ({
       supportsSession: true,
       buildRespawnLaunch: vi.fn(() => (opts.noRespawnLaunch ? null : { ...program('claude', ['--resume', 'abc', '--dangerously-skip-permissions']), env: { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'false' } })),
       conversationLogAgentType: null,
     })),
   };
-  const sessionStrategyFactory = (opts.strategyFactory ?? stubStrategyFactory) as typeof stubStrategyFactory;
+  const sessionStrategyFactory = { assertTerminalMayResume: () => {}, ...(opts.strategyFactory ?? stubStrategyFactory) } as typeof stubStrategyFactory;
 
   const taskRepo: Pick<ITaskRepository, 'findById' | 'updateStatus' | 'update' | 'recordExecutionGateBlock'> = {
     findById: vi.fn(() => opts.task ?? null),
@@ -1835,6 +1837,7 @@ describe('WindowRespawnService.respawn — concurrent respawns for the same task
     const muxDriverRegistry = { resolve: vi.fn(() => tmux) } as any;
 
     const sessionStrategyFactory = {
+      assertTerminalMayResume: vi.fn(),
       create: vi.fn(() => ({
         supportsSession: true,
         buildRespawnLaunch: vi.fn(() => ({ ...program('claude', ['--resume', 'abc', '--dangerously-skip-permissions']), env: { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'false' } })),
@@ -3202,5 +3205,19 @@ describe('WindowRespawnService.resumeLegacySession — a conversation the Claude
     await service.resumeLegacySession(7, makeServer());
     expect(sentCommands[0]).toMatch(/supervisor/);
     expect(sentCommands[0]).toContain('claude attach 14b46fcb');
+  });
+});
+
+describe('WindowRespawnService.respawn — a conversation the chat holds', () => {
+  it('is refused before the window is touched', async () => {
+    const win = makeWindow({ taskId: null, windowType: 'agent', workerType: 'claude', agentSessionId: 'abc' });
+    const assertTerminalMayResume = vi.fn((id: string) => { throw new ChatOwnedConversationError(id); });
+    const { service, sentCommands, tmux } = buildService({ window: win, strategyFactory: { create: vi.fn(), assertTerminalMayResume } });
+
+    await expect(service.respawn(1, makeServer())).rejects.toThrow(ChatOwnedConversationError);
+
+    expect(assertTerminalMayResume).toHaveBeenCalledWith('abc');
+    expect(tmux.closeWindow).not.toHaveBeenCalled();
+    expect(sentCommands).toEqual([]);
   });
 });

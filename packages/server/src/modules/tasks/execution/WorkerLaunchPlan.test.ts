@@ -3,6 +3,7 @@ import { planResumeWorkerLaunch, planResumeWorkerLaunchDaemonAware } from './Wor
 import type { ISessionStrategy, ISessionStrategyFactory } from '../../agents/SessionStrategy';
 import { DaemonSessionChecker, type DaemonSessionVerdict } from '../../agents/claude/DaemonSessionChecker';
 import { launchArgv } from '../../agents/WorkerLaunch';
+import { ChatOwnedConversationError } from '../../agents/ChatOwnedConversationError';
 import type { ServerConfig } from '../../servers/Server';
 
 const SESSION_ID = '14b46fcb-1234-4def-8abc-000000000001';
@@ -31,7 +32,7 @@ function strategyOf(overrides: Partial<Pick<ISessionStrategy, 'supportsSession' 
 }
 
 function factoryOf(strategy: ISessionStrategy): ISessionStrategyFactory {
-  return { create: vi.fn(() => strategy) };
+  return { assertTerminalMayResume: () => {}, create: vi.fn(() => strategy) };
 }
 
 function checkerOf(verdict: DaemonSessionVerdict): DaemonSessionChecker {
@@ -42,6 +43,20 @@ describe('planResumeWorkerLaunch', () => {
   it('keeps the plain resume launch (the daemon-unaware form is unchanged for its existing callers)', () => {
     const launch = planResumeWorkerLaunch(unit(), SESSION_ID, factoryOf(strategyOf()));
     expect(launchArgv(launch!)).toEqual([...claudeBaseArgv(), '--resume', SESSION_ID]);
+  });
+});
+
+describe('a conversation the chat holds', () => {
+  const held = (): ISessionStrategyFactory => ({
+    ...factoryOf(strategyOf()),
+    assertTerminalMayResume: (id) => { throw new ChatOwnedConversationError(id); },
+  });
+
+  it('is not resumed by a task, and the daemon is not asked either', async () => {
+    expect(() => planResumeWorkerLaunch(unit(), SESSION_ID, held())).toThrow(ChatOwnedConversationError);
+    const checker = checkerOf({ status: 'attach', attachId: '14b46fcb' });
+    await expect(planResumeWorkerLaunchDaemonAware(unit(), SESSION_ID, held(), checker, server)).rejects.toThrow(ChatOwnedConversationError);
+    expect(checker.check).not.toHaveBeenCalled();
   });
 });
 
