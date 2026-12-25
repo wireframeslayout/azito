@@ -123,6 +123,8 @@
     "muxSystem": "System",
     "misaoConnected": "Connected",
     "misaoUnreachableChip": "Unreachable",
+    "misaoBlocked": "Windows Smart App Control (application control) is blocking misao.exe",
+    "misaoBlockedSub": "This setting does not let unsigned programs run. Smart App Control is under Windows Security > App & browser control. On some versions of Windows it cannot be turned on again once turned off.",
     "misaoUnreachable": "Cannot connect to misao. You can check it from a terminal with misao status.",
     "misaoUnreachableSub": "Check that the daemon is running and that MISAO_SOCKET is correct.",
     "misaoIncompatibleChip": "Incompatible",
@@ -333,6 +335,8 @@
     "replaceSocketConfirm": "Rewrite and install",
     "actionsBlocked": "Unavailable while the service is loaded twice.",
     "notice": {
+      "blocked": "Windows Smart App Control (application control) is blocking misao.exe",
+      "blockedSub": "This setting does not let unsigned programs run. Smart App Control is under Windows Security > App & browser control. On some versions of Windows it cannot be turned on again once turned off.",
       "duplicateLoad": "The misao service is loaded into both launchd domains (two copies)",
       "duplicateLoadSub": "Install, start and update are refused until one copy is booted out. Run `launchctl bootout gui/$UID/com.azito.misao` and `launchctl bootout user/$UID/com.azito.misao` (this ends the panes it hosts), then press start here or run `azito misao start`.",
       "incompatible": "The misao protocol does not match this hub",

@@ -9,6 +9,8 @@ export type MisaoServiceErrorCode =
   | 'duplicate_load'
   | 'not_installed'
   | 'daemon_not_ready'
+  /** Windows does not let the (unsigned) `misao.exe` run. */
+  | 'app_control_blocked'
   | 'update_failed'
   /** An agent server's host cannot take misao (not Linux x86_64, no node-pty, an agent too old to report its host). */
   | 'unsupported_host'

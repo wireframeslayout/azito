@@ -1,4 +1,5 @@
 import type { SecretFileGuard } from '../shared/os/secretFileGuard';
+import { APP_CONTROL_MESSAGE } from '../modules/system/misao/misaoAppControl';
 import readline from 'readline';
 import type { MisaoServiceStatus } from '@azito/shared';
 import { getBundleRoot } from '../shared/releaseInfo';
@@ -81,6 +82,7 @@ function printStatus(status: MisaoServiceStatus): void {
     `socket:    ${status.socketPath ?? '-'}`,
   ];
   console.log(lines.join('\n'));
+  if (status.daemon.detail === 'app_control_blocked') console.log(`warning: ${APP_CONTROL_MESSAGE}`);
   if (status.windowsTaskOwner === 'other') console.log('warning: the AzitoMisao task starts a misao of another folder. `azito misao install --replace-socket` takes it over (that installation loses its daemon).');
   if (status.windowsTaskOwner === 'unknown') console.log('warning: the owner of the AzitoMisao task could not be determined. Check its task definition.');
   if (!status.managed) console.log(`note: this hub cannot manage the service (${status.unmanagedReason}).`);
