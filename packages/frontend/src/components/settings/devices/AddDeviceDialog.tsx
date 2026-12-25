@@ -1,0 +1,74 @@
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { isLoopbackHost, pairingLink } from '../../../lib/pairingLink';
+import type { ClientScope } from '../../../types/client';
+import Modal from '../../Modal';
+import { Button, CopyableCommand, Notice, SegmentedToggle } from '../../ui';
+import { usePairingCode, type ShownCode } from './usePairingCode';
+
+function PairingCodeView({ shown, secondsLeft }: { shown: ShownCode; secondsLeft: number }) {
+  const { t } = useTranslation('settings');
+  if (shown.status === 'used') return <Notice tone="success">{t('devices.pairing.used')}</Notice>;
+  if (shown.status !== 'pending' || secondsLeft === 0) {
+    const reason = shown.status === 'pending' ? 'expired' : shown.status;
+    return <Notice tone="warning">{t(`devices.pairing.${reason}`)}</Notice>;
+  }
+  const time = `${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}`;
+  return (
+    <div aria-live="polite">
+      <p className="device-meta">{t('devices.pairing.enter')}</p>
+      <p className="pairing-code" aria-label={t('devices.pairing.codeLabel', { code: shown.code.split('').join(' ') })}>{shown.code}</p>
+      {/* A timer is not read out on every tick. */}
+      <p className="device-meta" role="timer" aria-live="off">{t('devices.pairing.timeLeft', { time })}</p>
+      <p className="device-meta pairing-link-label">{t('devices.pairing.orOpen')}</p>
+      <CopyableCommand command={pairingLink(window.location.origin, shown.code)} />
+      {isLoopbackHost(window.location.hostname) && (
+        <Notice tone="warning" style={{ marginTop: 'var(--space-2)' }}>{t('devices.pairing.loopback')}</Notice>
+      )}
+    </div>
+  );
+}
+
+export default function AddDeviceDialog({ onClose, onRegistered }: { onClose: () => void; onRegistered: () => void }) {
+  const { t } = useTranslation(['settings', 'common']);
+  const [scope, setScope] = useState<ClientScope>('operator');
+  const { shown, secondsLeft, issuing, failed, issue } = usePairingCode(onRegistered);
+  const live = shown?.status === 'pending' && secondsLeft > 0;
+
+  return (
+    <Modal
+      title={t('devices.add')}
+      open
+      onClose={onClose}
+      hideCancel
+      maxWidth={440}
+      actions={(
+        <>
+          <Button onClick={onClose}>{t('common:actions.close')}</Button>
+          {!live && shown?.status !== 'used' && (
+            <Button variant="primary" onClick={() => void issue(scope)} loading={issuing}>
+              {t(shown ? 'devices.pairing.again' : 'devices.pairing.issue')}
+            </Button>
+          )}
+        </>
+      )}
+    >
+      {!live && shown?.status !== 'used' && (
+        <div className="pairing-scope">
+          <SegmentedToggle
+            ariaLabel={t('devices.scope')}
+            value={scope}
+            onChange={setScope}
+            options={[
+              { value: 'operator', label: t('devices.scopes.operator.label') },
+              { value: 'read', label: t('devices.scopes.read.label') },
+            ]}
+          />
+          <p className="device-meta">{t(`devices.scopes.${scope}.description`)}</p>
+        </div>
+      )}
+      {failed && <Notice tone="danger" role="alert">{t('devices.pairing.failed')}</Notice>}
+      {shown && <PairingCodeView shown={shown} secondsLeft={secondsLeft} />}
+    </Modal>
+  );
+}

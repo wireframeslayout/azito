@@ -102,7 +102,23 @@
     "instruction": "Enter the UI token to continue.",
     "tokenRequired": "Token is required",
     "invalidChars": "The token contains unsupported characters (use printable ASCII only, no spaces)",
-    "storageDuration": "Saved in this browser for 60 days (extended on each visit)"
+    "storageDuration": "Saved in this browser for 60 days (extended on each visit)",
+    "methodLabel": "Sign-in method",
+    "methodToken": "UI token",
+    "methodPairing": "Pairing code",
+    "pairing": {
+      "instruction": "Enter a code from Settings → Devices on a signed-in screen, or from azito pair on the hub.",
+      "code": "Code",
+      "name": "Device name",
+      "defaultName": "This device",
+      "register": "Register",
+      "registering": "Registering...",
+      "codeRequired": "Enter the code.",
+      "nameRequired": "Enter a device name.",
+      "invalidCode": "The code is wrong or no longer usable. Get a new one.",
+      "tooManyAttempts": "Too many attempts. Wait about {{minutes}} min.",
+      "failed": "Could not register. Check that the hub is reachable."
+    }
   },
   "windowPaneTree": {
     "noWindows": "No windows attached",
@@ -259,7 +275,8 @@
     "deleteFailed": "Could not delete: {{error}}",
     "muxUnavailable": "The terminal type is not available",
     "muxKindUnavailable": "{{kind}} is not available",
-    "unknownCode": "The hub refused the request ({{code}})"
+    "unknownCode": "The hub refused the request ({{code}})",
+    "clientRefused": "This device's access does not allow that."
   },
   "docs": {
     "learnMore": "Learn more in the docs"
@@ -277,5 +294,8 @@
     "windowsDeferred": "Not available for Windows agents in this release (tracked in #{{issue}})",
     "windowsNoTmux": "Windows has no tmux. Its pane server is misao",
     "apiRefused": "This operation is not available yet on this server's OS: {{reason}}"
+  },
+  "readOnly": {
+    "banner": "Read only — this device cannot make changes."
   }
 }

@@ -111,6 +111,14 @@ export function clearUiToken(reason?: TokenClearedDetail): void {
   window.dispatchEvent(new CustomEvent<TokenClearedDetail>('azito:token-changed', { detail: reason }));
 }
 
+/**
+ * A task's own token (`azt.task.…`), pasted into the prompt by mistake. Only this one is thrown away when the hub asks for more
+ * rights: a registered device's token stays, whatever it may not do.
+ */
+export function isTaskToken(token: string): boolean {
+  return token.startsWith('azt.task.');
+}
+
 export function hasUiToken(): boolean {
   return getUiToken() !== '';
 }

@@ -69,6 +69,7 @@ import { createTokenVerifier } from '../modules/servers/auth/tokenAuth';
 import { registerAuthHook } from './authHook';
 import { admitWebSocket } from './wsAuth';
 import clientRoutes from '../modules/clients/routes';
+import pairingRoutes from '../modules/clients/pairingRoutes';
 import { ISOLATION_MASKED_ENV } from '../shared/auth/isolationMaskedEnv';
 import { resolveUnitId } from '../modules/tasks/execution/TaskExecutionEnv';
 import { destroyPrimaryTaskWindow, destroyPrimaryTaskWindowsForSessionKill } from '../modules/tasks/execution/TaskWindowDestruction';
@@ -119,7 +120,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     sidekickSyncService, unitTypeLoader, chatCommandLoader, agentSignalService, supervisorRegistry, agentTurnRepo, turnSignalHub,
     browserSessionManager, browserGroupRepo, deployModeDetector, systemUpdateService, channelResolver, auditLogService,
     originationService, scopedAuthEnabled, taskPaneEnvironmentService,
-    clientService, clientConnections,
+    clientService, clientConnections, pairingService,
   } = wiring;
 
   // ─── Webhook token ───
@@ -586,6 +587,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(operationsRoutes, { executeTaskUseCase, agentActivityMonitor, supervisorRegistry, windowRepo, paneHandleResolver });
   await app.register(auditLogRoutes, { auditLogService });
   await app.register(clientRoutes, { clientService });
+  await app.register(pairingRoutes, { pairingService });
   await app.register(tasksRoutes, {
     muxDriverRegistry,
     taskRepo, auditLogService, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService: windowRespawnService, taskRestoreService, unitTypeLoader, sidekickLoader: sidekickPackageLoader, projectSecretRepo, originationService, taskTokenRepo, scopedAuthEnabled, taskTempFiles: wiring.taskTempFiles,

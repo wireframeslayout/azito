@@ -1,9 +1,11 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FormInput } from './ui/FormInput';
-import { Button } from './ui/Button';
-import { hasUiToken, setUiToken, validateTokenInput, type TokenClearedDetail } from '../api/token';
+import { hasUiToken, type TokenClearedDetail } from '../api/token';
 import { Notice } from './ui/Notice';
+import { SegmentedToggle } from './ui/SegmentedToggle';
+import TokenForm from './tokenGate/TokenForm';
+import PairingForm from './tokenGate/PairingForm';
+import { openedPairingCode } from '../lib/pairingLink';
 
 interface TokenGateProps {
   children: React.ReactNode;
@@ -12,8 +14,9 @@ interface TokenGateProps {
 export function TokenGate({ children }: TokenGateProps) {
   const { t } = useTranslation('common');
   const [authenticated, setAuthenticated] = useState(hasUiToken());
-  const [inputValue, setInputValue] = useState('');
-  const [error, setError] = useState('');
+  // Read even when signed in, so that a code in the address never stays there.
+  const [pairingCode] = useState(openedPairingCode);
+  const [method, setMethod] = useState<'pair' | 'token'>(pairingCode ? 'pair' : 'token');
   // The toast about a refused operation unmounts with the app, so the prompt itself says why it is back.
   const [refusedOperation, setRefusedOperation] = useState<string | null>(null);
 
@@ -29,17 +32,6 @@ export function TokenGate({ children }: TokenGateProps) {
     return () => window.removeEventListener('azito:token-changed', handler);
   }, []);
 
-  const handleSubmit = useCallback(() => {
-    const result = validateTokenInput(inputValue);
-    if (!result.ok) {
-      setError(t(result.reason === 'empty' ? 'tokenGate.tokenRequired' : 'tokenGate.invalidChars'));
-      return;
-    }
-    setUiToken(result.token);
-    setInputValue('');
-    setError('');
-  }, [inputValue, t]);
-
   if (authenticated) return <>{children}</>;
 
   return (
@@ -51,7 +43,8 @@ export function TokenGate({ children }: TokenGateProps) {
       alignItems: 'center',
       justifyContent: 'center',
       zIndex: 200,
-      padding: 16,
+      padding: 'var(--space-4)',
+      overflow: 'auto',
     }}>
       <div className="raised-surface" style={{
         background: 'var(--bg-elevated)',
@@ -61,38 +54,27 @@ export function TokenGate({ children }: TokenGateProps) {
         width: '100%',
         maxWidth: 400,
       }}>
-        <h2 style={{ fontSize: 'var(--font-xl)', marginBottom: 8 }}>{t('tokenGate.title')}</h2>
-        <p id="token-gate-instruction" style={{ fontSize: 'var(--font-base)', color: 'var(--text-dim)', marginBottom: 4 }}>
-          {t('tokenGate.instruction')}
-        </p>
-        <p style={{ fontSize: 'var(--font-sm)', color: 'var(--text-dim)', marginBottom: 16 }}>
-          {t('tokenGate.storageDuration')}
-        </p>
+        <h2 style={{ fontSize: 'var(--font-xl)', marginBottom: 'var(--space-3)' }}>{t('tokenGate.title')}</h2>
         {refusedOperation !== null && (
           <Notice tone="warning" style={{ marginBottom: 'var(--space-3)' }}>
             {t('errors.operatorRequired', { operation: refusedOperation })}
           </Notice>
         )}
-        <form onSubmit={(e) => { e.preventDefault(); handleSubmit(); }}>
-          <FormInput
-            type="password"
-            placeholder="AZITO_UI_TOKEN"
-            value={inputValue}
-            onChange={(e) => { setInputValue(e.target.value); setError(''); }}
-            autoFocus
-            aria-labelledby="token-gate-instruction"
-            aria-invalid={error !== ''}
-            aria-describedby={error ? 'token-gate-error' : undefined}
-          />
-          {error && (
-            <p id="token-gate-error" role="alert" style={{ color: 'var(--danger)', fontSize: 'var(--font-sm)', marginTop: 4 }}>
-              {error}
-            </p>
-          )}
-          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
-            <Button variant="primary" type="submit">{t('actions.connect')}</Button>
-          </div>
-        </form>
+        <SegmentedToggle
+          ariaLabel={t('tokenGate.methodLabel')}
+          value={method}
+          onChange={setMethod}
+          options={[
+            { value: 'token', label: t('tokenGate.methodToken') },
+            { value: 'pair', label: t('tokenGate.methodPairing') },
+          ]}
+        />
+        <div role="tabpanel" style={{ marginTop: 'var(--space-3)' }}>
+          {method === 'token' ? <TokenForm /> : <PairingForm initialCode={pairingCode} />}
+        </div>
+        <p style={{ fontSize: 'var(--font-sm)', color: 'var(--text-dim)', marginTop: 'var(--space-3)' }}>
+          {t('tokenGate.storageDuration')}
+        </p>
       </div>
     </div>
   );

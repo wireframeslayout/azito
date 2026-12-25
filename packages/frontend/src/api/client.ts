@@ -1,5 +1,23 @@
-import { getUiToken, clearUiToken } from './token';
-import { isOperatorRequiredError, reportIfOperatorRequired } from './operatorRequired';
+import i18n from 'i18next';
+import { getUiToken, clearUiToken, isTaskToken } from './token';
+import { isOperatorRequiredError, reportIfOperatorRequired, ClientRefusedError, dispatchClientRefused } from './operatorRequired';
+
+/**
+ * What a refusal for lack of rights does. A task token is not what this screen should hold, so it goes back to the token prompt.
+ * A registered device keeps its token: its scope simply does not cover the operation, which is said when the person asked for a change
+ * (reads that fail show in the view that asked).
+ */
+function throwIfRefused(status: number, body: unknown, method = 'GET'): void {
+  if (!isOperatorRequiredError(status, body)) return;
+  if (!isTaskToken(getUiToken())) {
+    if (method !== 'GET') dispatchClientRefused();
+    throw new ClientRefusedError(i18n.t('common:errors.clientRefused'));
+  }
+  reportIfOperatorRequired(status, body);
+  // Cleared, so the caller never treats this 403 body as a success value.
+  clearUiToken({ refusedOperation: body.operation });
+  throw new Error('OperatorRequired');
+}
 
 export async function api<T = unknown>(
   path: string,
@@ -20,15 +38,7 @@ export async function api<T = unknown>(
     throw new Error('Unauthorized');
   }
   const body = await res.json();
-  if (isOperatorRequiredError(res.status, body)) {
-    reportIfOperatorRequired(res.status, body);
-    // The stored token is task-shaped, not the operator's `AZITO_UI_TOKEN`
-    // (see operatorRequired.ts) — clear it and drop back to TokenGate, same
-    // as the 401 branch above, so the caller never treats this 403 body as
-    // a success value.
-    clearUiToken({ refusedOperation: body.operation });
-    throw new Error('OperatorRequired');
-  }
+  throwIfRefused(res.status, body, options?.method);
   return body;
 }
 
@@ -56,11 +66,7 @@ export async function apiWithStatus<T = unknown>(
     throw new Error('Unauthorized');
   }
   const body = (await res.json()) as T;
-  if (isOperatorRequiredError(res.status, body)) {
-    reportIfOperatorRequired(res.status, body);
-    clearUiToken({ refusedOperation: body.operation });
-    throw new Error('OperatorRequired');
-  }
+  throwIfRefused(res.status, body, options?.method);
   return { status: res.status, body };
 }
 
@@ -107,11 +113,7 @@ export async function uploadFile<T = unknown>(
     throw new Error('Unauthorized');
   }
   const body = await res.json();
-  if (isOperatorRequiredError(res.status, body)) {
-    reportIfOperatorRequired(res.status, body);
-    clearUiToken({ refusedOperation: body.operation });
-    throw new Error('OperatorRequired');
-  }
+  throwIfRefused(res.status, body, 'POST');
   return body;
 }
 
@@ -142,10 +144,10 @@ export function postFormWithProgress<T>(
       }
       let body: T;
       try { body = JSON.parse(request.responseText) as T; } catch { reject(new Error(`HTTP ${request.status}`)); return; }
-      if (isOperatorRequiredError(request.status, body)) {
-        reportIfOperatorRequired(request.status, body);
-        clearUiToken({ refusedOperation: body.operation });
-        reject(new Error('OperatorRequired'));
+      try {
+        throwIfRefused(request.status, body, 'POST');
+      } catch (err) {
+        reject(err);
         return;
       }
       resolve({ status: request.status, body });

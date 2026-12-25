@@ -7,7 +7,8 @@
     "notifications": "通知",
     "security": "セキュリティ",
     "system": "システム",
-    "keyboard": "キーボード"
+    "keyboard": "キーボード",
+    "devices": "端末"
   },
   "auditLog": {
     "description": "直近{{count}}件のセキュリティ監査イベント（task トークンの発行/失効、拒否されたリクエスト、承認、supervisor 登録など）。これは運用上の記録であり、改ざん耐性はありません。",
@@ -284,5 +285,82 @@
     "saved": "保存しました",
     "saveFailed": "保存できませんでした",
     "loadFailed": "上限を読み込めませんでした"
+  },
+  "devices": {
+    "registered": "登録した端末",
+    "add": "端末を追加",
+    "retry": "再読み込み",
+    "loadFailed": "端末の情報を読み込めませんでした。",
+    "empty": "登録した端末はありません",
+    "emptyDescription": "端末を追加すると、端末ごとに取り消せるトークンを持たせられます。",
+    "thisDevice": "この端末",
+    "uiTokenDevice": "このブラウザー",
+    "uiTokenMeta": "UI トークンで接続中",
+    "restricted": "端末のトークンで開いているため、端末の一覧と操作はできません。",
+    "restrictedWhere": "UI トークンで開いた画面の「設定 → 端末」か、ハブのマシンで次の命令を使います。",
+    "name": "名前",
+    "nameRequired": "名前を入力してください。",
+    "scope": "範囲",
+    "kinds": {
+      "browser": "ブラウザー",
+      "mobile": "スマホ",
+      "desktop": "デスクトップ",
+      "cli": "CLI",
+      "other": "その他"
+    },
+    "scopes": {
+      "operator": {
+        "label": "操作",
+        "description": "端末の管理を除く、すべての操作ができます。"
+      },
+      "read": {
+        "label": "閲覧のみ",
+        "description": "一覧・状態の確認と通知の受信だけができます。端末画面、ファイル、会話、実行ログは開けません。"
+      }
+    },
+    "lastUsed": "最後の利用: {{time}}",
+    "neverUsed": "未使用",
+    "revoked": "取り消し済み",
+    "showRevoked": "取り消し済みを表示（{{count}}）",
+    "rename": "名前を変更",
+    "renameLabel": "{{name}} の名前を変更",
+    "renameTitle": "名前の変更",
+    "reissue": "トークンを再発行",
+    "reissueLabel": "{{name}} のトークンを再発行",
+    "reissueTitle": "トークンの再発行",
+    "reissueMessage": "「{{name}}」のいまのトークンは直ちに使えなくなります。新しいトークンは一度だけ表示します。",
+    "reissueFailed": "再発行できませんでした: {{error}}",
+    "newTokenTitle": "{{name}} の新しいトークン",
+    "newTokenOnce": "このトークンは、この画面を閉じると表示できません。端末の「UI トークン」の欄に入力してください。",
+    "revoke": "取り消し",
+    "revokeLabel": "{{name}} を取り消し",
+    "revokeTitle": "端末の取り消し",
+    "revokeMessage": "「{{name}}」は直ちに接続できなくなります。元に戻せません。",
+    "revokeFailed": "取り消せませんでした: {{error}}",
+    "revokedToast": "「{{name}}」を取り消しました。",
+    "pairing": {
+      "issue": "コードを表示",
+      "again": "新しいコードを表示",
+      "failed": "コードを出せませんでした。",
+      "enter": "新しい端末の「ペアリングコード」に入力します。",
+      "codeLabel": "ペアリングコード {{code}}",
+      "timeLeft": "残り {{time}}（1 回だけ使えます）",
+      "orOpen": "または、この URL を新しい端末で開きます。",
+      "loopback": "この URL はこのマシンでしか開けません。ほかの端末では、ふだんの URL でハブを開いてコードを入力してください。",
+      "used": "端末を登録しました。",
+      "expired": "コードの期限が切れました。",
+      "replaced": "別のコードが出されたため、このコードは使えません。",
+      "exhausted": "入力の失敗が続いたため、このコードは使えなくなりました。"
+    },
+    "rotate": {
+      "title": "端末を登録し終えたら、UI トークンを新しくしてください。",
+      "why": "UI トークンを知っている相手は、端末を取り消しても接続できます。",
+      "steps": "手順",
+      "replace": "ハブの .env（install で入れた環境は ~/.azito/hub/.env）の AZITO_UI_TOKEN を新しい値にします。どこにも書いていない場合は azito token rotate を使います。",
+      "restart": "ハブを再起動します（再起動するまで古いトークンが使えます）。",
+      "review": "この画面か azito client list で、覚えのない端末を取り消します。",
+      "signIn": "ブラウザーに新しいトークンを入力し、各サーバーで harness/setup.sh --ui-token をやり直します。",
+      "docs": "詳しい手順（トークンが漏れたとき）"
+    }
   }
 }

@@ -17,6 +17,7 @@ import { PageContainer, PageHeader, PageBody, LoadingState, EyebrowBack } from '
 
 const AppearanceSection = lazy(() => import('./appearance/AppearanceSection'));
 const SystemSection = lazy(() => import('./SystemSection'));
+const DevicesSection = lazy(() => import('./devices/DevicesSection'));
 
 interface GlobalSettingsPageProps {
   initialSection?: string;
@@ -72,6 +73,7 @@ export default function GlobalSettingsPage({ initialSection }: GlobalSettingsPag
       {activeSection === 'storage' && <StorageSection />}
       {activeSection === 'resources' && <ResourceGuardSection />}
       {activeSection === 'notifications' && <NotificationsSection />}
+      {activeSection === 'devices' && <DevicesSection />}
       {activeSection === 'security' && <AuditLogSection />}
       {activeSection === 'system' && <SystemSection />}
     </Suspense>

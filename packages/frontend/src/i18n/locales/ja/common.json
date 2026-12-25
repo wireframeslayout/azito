@@ -102,7 +102,23 @@
     "instruction": "UIトークンを入力してください。",
     "tokenRequired": "トークンは必須です",
     "invalidChars": "トークンに使えない文字が含まれています（半角英数字と記号のみ使えます）",
-    "storageDuration": "このブラウザに60日間保存されます（使うたびに延長）"
+    "storageDuration": "このブラウザに60日間保存されます（使うたびに延長）",
+    "methodLabel": "登録の方法",
+    "methodToken": "UI トークン",
+    "methodPairing": "ペアリングコード",
+    "pairing": {
+      "instruction": "登録済みの画面の「設定 → 端末」か、ハブの azito pair で出したコードを入力します。",
+      "code": "コード",
+      "name": "端末の名前",
+      "defaultName": "この端末",
+      "register": "登録",
+      "registering": "登録中...",
+      "codeRequired": "コードを入力してください。",
+      "nameRequired": "端末の名前を入力してください。",
+      "invalidCode": "コードが違うか、使えなくなっています。新しいコードを出してください。",
+      "tooManyAttempts": "試行が多すぎます。{{minutes}} 分ほど待ってください。",
+      "failed": "登録できませんでした。ハブに接続できるか確認してください。"
+    }
   },
   "windowPaneTree": {
     "noWindows": "ウィンドウが割り当てられていません",
@@ -259,7 +275,8 @@
     "deleteFailed": "削除できませんでした: {{error}}",
     "muxUnavailable": "ターミナル方式を利用できません",
     "muxKindUnavailable": "{{kind}} を利用できません",
-    "unknownCode": "ハブが操作を受け付けませんでした（{{code}}）"
+    "unknownCode": "ハブが操作を受け付けませんでした（{{code}}）",
+    "clientRefused": "この端末の範囲では、この操作はできません。"
   },
   "docs": {
     "learnMore": "詳しくはドキュメント"
@@ -277,5 +294,8 @@
     "windowsDeferred": "Windows のエージェントでは、このリリースでは使えません（#{{issue}} で扱います）",
     "windowsNoTmux": "Windows には tmux がありません。ペインサーバーは misao を使います",
     "apiRefused": "このサーバーの OS では、まだ使えない操作です: {{reason}}"
+  },
+  "readOnly": {
+    "banner": "閲覧のみ — この端末からは変更できません。"
   }
 }

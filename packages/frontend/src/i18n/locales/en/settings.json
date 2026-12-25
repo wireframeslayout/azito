@@ -7,7 +7,8 @@
     "notifications": "Notifications",
     "security": "Security",
     "system": "System",
-    "keyboard": "Keyboard"
+    "keyboard": "Keyboard",
+    "devices": "Devices"
   },
   "auditLog": {
     "description": "The {{count}} most recent security audit events (task token issuance/revocation, denied requests, approvals, supervisor registration, etc.). This is an operational record, not tamper-evident.",
@@ -284,5 +285,82 @@
     "saved": "Saved",
     "saveFailed": "Could not save",
     "loadFailed": "Could not load the limit"
+  },
+  "devices": {
+    "registered": "Registered devices",
+    "add": "Add device",
+    "retry": "Reload",
+    "loadFailed": "Could not load device information.",
+    "empty": "No registered devices",
+    "emptyDescription": "A registered device has its own token, which you can revoke on its own.",
+    "thisDevice": "This device",
+    "uiTokenDevice": "This browser",
+    "uiTokenMeta": "Signed in with the UI token",
+    "restricted": "This screen is signed in with a device token, so it cannot list or manage devices.",
+    "restrictedWhere": "Use Settings → Devices on a screen signed in with the UI token, or run these on the hub machine.",
+    "name": "Name",
+    "nameRequired": "Enter a name.",
+    "scope": "Access",
+    "kinds": {
+      "browser": "Browser",
+      "mobile": "Phone",
+      "desktop": "Desktop",
+      "cli": "CLI",
+      "other": "Other"
+    },
+    "scopes": {
+      "operator": {
+        "label": "Full access",
+        "description": "Everything except managing devices."
+      },
+      "read": {
+        "label": "Read only",
+        "description": "Lists, status and notifications only. No terminals, files, conversations or run logs."
+      }
+    },
+    "lastUsed": "Last used: {{time}}",
+    "neverUsed": "never",
+    "revoked": "Revoked",
+    "showRevoked": "Show revoked ({{count}})",
+    "rename": "Rename",
+    "renameLabel": "Rename {{name}}",
+    "renameTitle": "Rename device",
+    "reissue": "New token",
+    "reissueLabel": "New token for {{name}}",
+    "reissueTitle": "Issue a new token",
+    "reissueMessage": "The current token of \"{{name}}\" stops working at once. The new one is shown only once.",
+    "reissueFailed": "Could not issue a token: {{error}}",
+    "newTokenTitle": "New token for {{name}}",
+    "newTokenOnce": "This token cannot be shown again after you close this. Enter it in the \"UI token\" field on the device.",
+    "revoke": "Revoke",
+    "revokeLabel": "Revoke {{name}}",
+    "revokeTitle": "Revoke device",
+    "revokeMessage": "\"{{name}}\" loses access at once. This cannot be undone.",
+    "revokeFailed": "Could not revoke: {{error}}",
+    "revokedToast": "Revoked \"{{name}}\".",
+    "pairing": {
+      "issue": "Show code",
+      "again": "Show a new code",
+      "failed": "Could not issue a code.",
+      "enter": "Enter this under \"Pairing code\" on the new device.",
+      "codeLabel": "Pairing code {{code}}",
+      "timeLeft": "{{time}} left (usable once)",
+      "orOpen": "Or open this address on the new device.",
+      "loopback": "This address only opens on this machine. On another device, open the hub by its usual address and enter the code.",
+      "used": "The device is registered.",
+      "expired": "The code has expired.",
+      "replaced": "Another code was issued, so this one no longer works.",
+      "exhausted": "Too many wrong entries, so this code no longer works."
+    },
+    "rotate": {
+      "title": "Once your devices are registered, renew the UI token.",
+      "why": "Someone who knows the UI token keeps access even after a device is revoked.",
+      "steps": "Steps",
+      "replace": "Set a new AZITO_UI_TOKEN in the hub's .env (~/.azito/hub/.env for an installed hub). If it is not written anywhere, run azito token rotate.",
+      "restart": "Restart the hub (the old token works until you do).",
+      "review": "Revoke any device you do not know, here or with azito client list.",
+      "signIn": "Enter the new token in your browser and re-run harness/setup.sh --ui-token on each server.",
+      "docs": "Full procedure (if a token leaks)"
+    }
   }
 }

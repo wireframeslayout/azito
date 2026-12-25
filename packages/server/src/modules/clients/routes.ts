@@ -29,6 +29,13 @@ const clientRoutes: FastifyPluginCallback<ClientRouteOptions> = (fastify, opts, 
     return client;
   }
 
+  // Who the presented token is: the screen uses it to tell what this device may do.
+  fastify.get('/api/auth/me', { config: { auth: { classes: ['client'], operation: 'auth.me' } } }, async (request) => {
+    const principal = request.principal ?? OPERATOR_PRINCIPAL;
+    if (principal.class !== 'client') return { kind: principal.class };
+    return { kind: 'client', client: clientService.find(principal.id!) };
+  });
+
   fastify.get('/api/clients', { preHandler }, async () => clientService.list());
 
   fastify.post('/api/clients', { preHandler }, async (request, reply) => {

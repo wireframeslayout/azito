@@ -120,21 +120,16 @@ Run it on the hub's machine while the hub is running (from a source checkout: `n
 | `operator` | Everything the UI token can, except registering, revoking and re-issuing clients |
 | `read` | Lists, status and notifications only (no terminal, files, conversations or execution logs) |
 
-Revoking and re-issuing also cut the client's open WebSockets and HTTP requests in progress (uploads included). Two things remain:
+### Registering with a pairing code
 
-- push notification subscriptions registered from that device (notifications keep arriving)
-- signed media URLs already issued (for 10 minutes)
+Instead of copying a token to a new device, register it with a short code.
 
-**A hub upgraded through the in-app update** keeps its old `azito` command, which has no `client` (the old Linux / macOS command prints its usage and exits 0). Call the bundled CLI directly:
+1. Get a code from Settings → Devices → Add device on a screen signed in with the UI token, or run `azito pair [--scope <operator|read>]` on the hub's machine. A screen signed in with a device token cannot issue one.
+2. Open the hub on the new device and enter the code under "Pairing code". Opening the shown address (`https://<hub>/#pair=XXXX-XXXX`) fills it in. The code travels in the URL fragment, so it does not reach server logs.
 
-```bash
-~/.azito/hub/current/node ~/.azito/hub/current/azito-hub.cjs client list
-```
+A code is 8 characters (30 symbols without the easily confused ones, about 39 bits), lasts 5 minutes and works once. Issuing a new code voids the previous one. After 5 wrong entries a peer waits 5 minutes, and after 20 in total the code is voided. Only its hash is stored.
 
-```powershell
-$hub = "$env:USERPROFILE\.azito\hub"; $v = Get-Content "$hub\current.txt"
-& "$hub\$v\node.exe" "$hub\$v\azito-hub.cjs" client list
-```
+The same Devices screen (signed in with the UI token) lists, renames and revokes devices and re-issues their tokens.
 
 ### When a token leaks
 
