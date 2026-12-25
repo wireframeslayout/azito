@@ -21,6 +21,7 @@ function machine() {
     stopHub: async () => { step('stop'); world.hub = false; },
     startHub: async () => { step('start'); world.hub = true; },
     confirmStopped: async () => { step('locked'); expect(world.hub).toBe(false); return async () => undefined; },
+    stopRunners: async () => { step('runners'); },
     switchTo: async (version) => { step('switch'); world.version = version; },
     log: () => undefined,
   };
@@ -31,7 +32,7 @@ describe('rollback', () => {
   it('stops the hub, sees it stopped, switches and starts', async () => {
     const { world, host } = machine();
     await runRollback(host, 'v0.13.0');
-    expect(world.calls).toEqual(['stop', 'locked', 'switch', 'start']);
+    expect(world.calls).toEqual(['stop', 'locked', 'runners', 'switch', 'start']);
     expect(world).toMatchObject({ version: 'v0.13.0', hub: true, state: null });
   });
 
@@ -49,6 +50,14 @@ describe('rollback', () => {
     expect(world).toMatchObject({ version: 'v0.14.0', hub: true, state: null });
   });
 
+  it('starts the hub again, without switching, when an idle runner does not end', async () => {
+    const { world, host } = machine();
+    host.stopRunners = async () => { throw new Error('conversation 3 did not end'); };
+    await expect(runRollback(host, 'v0.13.0')).rejects.toThrow(/conversation 3/);
+    expect(world).toMatchObject({ version: 'v0.14.0', hub: true, state: null });
+  });
+
+  // A runner that does not end is a failure the command handles (the test above), not a cut.
   it.each(['stop', 'locked', 'switch', 'start'])('goes on after being cut at "%s"', async (at) => {
     const { world, host, cut } = machine();
     cut.at = at;

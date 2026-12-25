@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { STORAGE_UPLOAD_LIMIT_MAX_MB, UPLOAD_LIMIT_MIN_MB } from '@azito/shared';
-import { api } from '../../../api/client';
+import { callApi } from '../../../api/contractClient';
 import { errorMessageOf } from '../../../lib/apiResult';
 import { readableReason } from '../../../lib/failureReason';
 import FormField from '../../FormField';
@@ -34,7 +34,7 @@ export default function StorageSection() {
   const load = useCallback(() => {
     setLoading(true);
     setLoadError(null);
-    api<StorageSettingsData>('/storage/settings')
+    callApi('GET /api/storage/settings')
       .then((data) => {
         const refused = errorMessageOf(data);
         if (refused) throw new Error(readableReason(refused));
@@ -63,9 +63,7 @@ export default function StorageSection() {
       };
       if (accessKey.trim()) body.access_key = accessKey.trim();
       if (secretKey.trim()) body.secret_key = secretKey.trim();
-      const res = await api<{ ok?: boolean; error?: string }>('/storage/settings', {
-        method: 'PUT', body: JSON.stringify(body),
-      });
+      const res = await callApi('PUT /api/storage/settings', { body: body });
       if (res.ok) {
         setStatus({ type: 'success', message: t('storage.saved') });
         setAccessKey('');

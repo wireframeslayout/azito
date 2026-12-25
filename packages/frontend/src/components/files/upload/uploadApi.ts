@@ -1,4 +1,5 @@
-import { apiWithStatus, postFormWithProgress } from '../../../api/client';
+import { postFormWithProgress } from '../../../api/client';
+import { callApiWithStatusAt, contractPathAt } from '../../../api/contractClient';
 
 export type ConflictMode = 'fail' | 'keepBoth' | 'overwrite';
 
@@ -30,22 +31,22 @@ export class UploadRefused extends Error {
 export interface UploadPlace { serverName: string; projectId: number; destination: string }
 
 const MAX_CHECKED_PATHS = 10_000;
-const root = (serverName: string): string => `/servers/${encodeURIComponent(serverName)}/files/upload`;
+const root = (serverName: string): `/servers/${string}/files/upload` => `/servers/${encodeURIComponent(serverName)}/files/upload`;
 
 function unwrap<T>({ status, body }: { status: number; body: T & { error?: string; code?: string } }): T {
   if (status >= 400) throw new UploadRefused(body.code, body.error ?? `HTTP ${status}`);
   return body;
 }
 
-async function post<T>(path: string, body: object): Promise<T> {
-  return unwrap(await apiWithStatus<T & { error?: string; code?: string }>(path, { method: 'POST', body: JSON.stringify(body) }));
-}
+type Refusable<T> = Promise<{ status: number; body: T & { error?: string; code?: string } }>;
 
 export async function checkUpload({ serverName, projectId, destination }: UploadPlace, paths: string[]): Promise<UploadCheck> {
   const result: UploadCheck = { maxFileSize: 0, conflicts: [], rejected: [] };
   // Asked at least once, so that a host that cannot take an upload says so even for empty folders.
   for (let start = 0; start === 0 || start < paths.length; start += MAX_CHECKED_PATHS) {
-    const part = await post<UploadCheck>(`${root(serverName)}/check`, { projectId, destination, paths: paths.slice(start, start + MAX_CHECKED_PATHS) });
+    const part = unwrap(await (callApiWithStatusAt('POST /api/servers/:name/files/upload/check', `${root(serverName)}/check`, {
+      body: { projectId, destination, paths: paths.slice(start, start + MAX_CHECKED_PATHS) },
+    }) as Refusable<UploadCheck>));
     result.maxFileSize = part.maxFileSize;
     result.conflicts.push(...part.conflicts);
     result.rejected.push(...part.rejected);
@@ -54,7 +55,7 @@ export async function checkUpload({ serverName, projectId, destination }: Upload
 }
 
 export async function createUploadFolder({ serverName, projectId, destination }: UploadPlace, path: string): Promise<void> {
-  await post(`${root(serverName)}/directory`, { projectId, destination, path });
+  unwrap(await (callApiWithStatusAt('POST /api/servers/:name/files/upload/directory', `${root(serverName)}/directory`, { body: { projectId, destination, path } }) as Refusable<unknown>));
 }
 
 export async function sendUpload(
@@ -71,6 +72,6 @@ export async function sendUpload(
   }
   for (const [name, value] of Object.entries(fields)) form.append(name, value);
   form.append('file', file);
-  const answer = await postFormWithProgress<{ file: { name: string }; error?: string; code?: string }>(root(serverName), form, options);
+  const answer = await postFormWithProgress<{ file: { name: string }; error?: string; code?: string }>(contractPathAt('POST /api/servers/:name/files/upload', root(serverName)), form, options);
   return unwrap(answer).file;
 }

@@ -78,7 +78,7 @@ export const projectRouteContract = {
     params: id,
     body: z.object({
       name: z.string().optional(), ...projectFields,
-      repository_url: z.string().optional(), default_branch: z.string().optional(),
+      repository_url: z.string().nullable().optional(), default_branch: z.string().optional(),
       icon: z.string().nullable().optional(), color: z.string().nullable().optional(), default_unit_id: z.number().nullable().optional(),
     }),
     response: okSchema,

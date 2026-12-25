@@ -2,7 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../../ui/Icon';
 import { Spinner, Notice } from '../../ui';
-import { api } from '../../../api/client';
+import { callApi } from '../../../api/contractClient';
 import { failureOf } from '../../../lib/failureReason';
 import { useToast } from '../../../hooks/useToast';
 import { useLongPress, longPressStyle } from '../../../hooks/useLongPress';
@@ -51,10 +51,7 @@ export default function BrowserSection({
         return;
       }
       setClosingIds((prev) => new Set(prev).add(b.groupId));
-      const failure = await failureOf(api('/browser/close-group', {
-        method: 'POST',
-        body: JSON.stringify({ server: b.serverName, group: b.groupId }),
-      }));
+      const failure = await failureOf(callApi('POST /api/browser/close-group', { body: { server: b.serverName, group: b.groupId } }));
       setClosingIds((prev) => {
         const n = new Set(prev);
         n.delete(b.groupId);

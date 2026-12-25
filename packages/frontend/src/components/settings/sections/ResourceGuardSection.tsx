@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { unavailableText } from '../../statusbar/ResourceDropdown';
 import type { ResourceUnavailable } from '../../../hooks/useServerResources';
-import { api } from '../../../api/client';
+import { callApi } from '../../../api/contractClient';
 import FormField from '../../FormField';
 import { FormInput, Button, LoadingState, EmptyState } from '../../ui';
 
@@ -50,7 +50,7 @@ export default function ResourceGuardSection() {
     let cancelled = false;
     const load = async () => {
       try {
-        const data = await api<ResourceGuardSettingsData>('/settings/resource-guard');
+        const data = await callApi('GET /api/settings/resource-guard');
         if (cancelled) return;
         const isValidShape = typeof data.enabled === 'boolean'
           && typeof data.memAvailablePercentMin === 'number'
@@ -85,7 +85,7 @@ export default function ResourceGuardSection() {
       if (inFlight) return;
       inFlight = true;
       try {
-        const data = await api<AllServersResourceData>('/servers/resources');
+        const data = await callApi('GET /api/servers/resources');
         if (cancelled) return;
         const isValidShape = Array.isArray(data.servers)
           && typeof data.memAvailablePercentMin === 'number'
@@ -124,10 +124,7 @@ export default function ResourceGuardSection() {
     setSaving(true);
     setStatus(null);
     try {
-      const res = await api<{ ok?: boolean; error?: string }>('/settings/resource-guard', {
-        method: 'PUT',
-        body: JSON.stringify({ enabled, memAvailablePercentMin: memValue, loadPerCoreMax: loadValue }),
-      });
+      const res = await callApi('PUT /api/settings/resource-guard', { body: { enabled, memAvailablePercentMin: memValue, loadPerCoreMax: loadValue } });
       if (res.ok) {
         setStatus({ type: 'success', message: t('resourceGuard.saved') });
         setThresholds({ memAvailablePercentMin: memValue, loadPerCoreMax: loadValue });

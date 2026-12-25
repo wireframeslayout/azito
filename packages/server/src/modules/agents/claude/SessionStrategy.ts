@@ -14,7 +14,11 @@ export class ClaudeSessionStrategy implements ISessionStrategy {
   /** Claude creates the conversation file at the first message, so a window never typed into has an id but no file (#542). */
   readonly conversationLogAgentType = 'claude';
 
-  constructor(private transportFactory: TransportFactory, private localHomes: LocalAgentHomes) {}
+  constructor(
+    private transportFactory: TransportFactory,
+    private localHomes: LocalAgentHomes,
+    private isReservedConversation: (sessionId: string) => boolean,
+  ) {}
 
   buildNewSessionArgs(sessionId: string): string[] {
     return ['--session-id', sessionId];
@@ -46,11 +50,12 @@ export class ClaudeSessionStrategy implements ISessionStrategy {
       const projectDir = pathApiFor(files.platform).join(configDir, 'projects', dirName);
       for (const file of await findFilesByMtime(files, projectDir, (name) => name.endsWith('.jsonl'), afterTimestamp, deadline)) found.push(file);
     }
-    const candidates = found.sort((a, b) => a.mtimeMs - b.mtimeMs);
-    const latest = candidates[candidates.length - 1];
-    if (!latest) return null;
-
-    const match = latest.path.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i);
-    return match ? match[1] : null;
+    const newestFirst = found.sort((a, b) => b.mtimeMs - a.mtimeMs);
+    for (const file of newestFirst) {
+      const id = file.path.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i)?.[1];
+      if (!id) return null;
+      if (!this.isReservedConversation(id)) return id;
+    }
+    return null;
   }
 }

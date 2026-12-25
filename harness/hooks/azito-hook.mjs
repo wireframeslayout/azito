@@ -210,6 +210,9 @@ export function buildQuestionContent(stdinText) {
 export async function planHook({ args, env, homeDir, stdinText, readFile = (p) => fs.readFileSync(p, 'utf8'), tmux = askTmux, hostname = os.hostname, platform = process.platform, now = Date.now, cwd = process.cwd }) {
   const { kind, event, prefix } = args;
 
+  // A headless conversation of AZITO (its runner sets this) is reported by the runner itself; only the completion notice goes.
+  if (env.AZITO_HEADLESS_SESSION && kind !== 'notify') return null;
+
   if (kind === 'notify') {
     const { url, token } = resolveNotifyProfile({ env, homeDir, prefix, readFile });
     if (!token) return null;

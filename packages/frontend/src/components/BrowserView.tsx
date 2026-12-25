@@ -8,8 +8,8 @@ import { WheelVelocityTracker, BrowserWheelInertia } from './browserWheelGesture
 import BrowserDialog from './BrowserDialog';
 import type { BrowserDialogInfo } from './BrowserDialog';
 import { useToast } from '../hooks/useToast';
-import { api } from '../api/client';
 import { openSocket } from '../api/wsUrl';
+import { callApi } from '../api/contractClient';
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
@@ -1191,10 +1191,9 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
   const openDevtools = useCallback(async () => {
     const win = window.open('about:blank', '_blank');
     try {
-      const { inspectorUrl } = await api<{ inspectorUrl: string }>(
-        `/browser/devtools?server=${encodeURIComponent(serverName)}`
-        + `&group=${encodeURIComponent(groupId)}&page=${encodeURIComponent(activeTabId)}`,
-      );
+      const { inspectorUrl } = await callApi('GET /api/browser/devtools', {
+        query: { server: serverName, group: groupId, page: activeTabId },
+      });
       if (!inspectorUrl) throw new Error('inspectorUrl missing');
       if (win) {
         win.opener = null;

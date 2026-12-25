@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FILE_UPLOAD_LIMIT_MAX_MB, UPLOAD_LIMIT_MIN_MB } from '@azito/shared';
-import { apiWithStatus } from '../../../api/client';
+import { callApiWithStatus } from '../../../api/contractClient';
 import FormField from '../../FormField';
 import { Button, FormInput, LoadingState, Notice } from '../../ui';
 
@@ -22,10 +22,10 @@ export function FileUploadLimitField() {
   const isValid = Number.isInteger(megabytes) && megabytes >= MIN_MB && megabytes <= MAX_MB;
 
   useEffect(() => {
-    apiWithStatus<{ maxFileSize: number }>('/files/upload-settings')
+    callApiWithStatus('GET /api/files/upload-settings')
       .then(({ status: code, body }) => {
         if (code >= 400) throw new Error(`HTTP ${code}`);
-        setValue(String(Math.round(body.maxFileSize / MB)));
+        setValue(String(Math.round((body as { maxFileSize: number }).maxFileSize / MB)));
       })
       .catch(() => setError(t('fileUpload.loadFailed')))
       .finally(() => setStatus('ready'));
@@ -37,7 +37,7 @@ export function FileUploadLimitField() {
     setStatus('saving');
     setError(null);
     try {
-      const { status: code } = await apiWithStatus('/files/upload-settings', { method: 'PUT', body: JSON.stringify({ maxFileSize: megabytes * MB }) });
+      const { status: code } = await callApiWithStatus('PUT /api/files/upload-settings', { body: { maxFileSize: megabytes * MB } });
       if (code >= 400) throw new Error(`HTTP ${code}`);
       setStatus('saved');
     } catch {

@@ -142,6 +142,7 @@ describe('chat API over a real agent process', () => {
       provider,
       { adoptResolvedSession: () => false } as unknown as SessionCaptureService,
       { getTransport: () => transport } as unknown as TransportFactory,
+      () => false,
     );
 
     windows = {

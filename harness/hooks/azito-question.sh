@@ -21,6 +21,12 @@
 # returns immediately, before any work — no output, no delay, no side effects.
 set -euo pipefail
 
+# A headless conversation of AZITO (its runner sets this) is reported by the runner itself: nothing is sent from here.
+if [[ -n "${AZITO_HEADLESS_SESSION:-}" ]]; then
+  cat >/dev/null 2>&1 || true
+  exit 0
+fi
+
 # Read stdin once, up front: every exit path below must consume it (a hook that leaves the
 # payload unread can make the caller's write block).
 STDIN_JSON="$(cat 2>/dev/null || true)"
