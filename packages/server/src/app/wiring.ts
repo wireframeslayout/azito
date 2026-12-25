@@ -761,6 +761,7 @@ function buildMisaoService(misao: MisaoHandle, hostEnv: HostEnv, secretFileGuard
     secretFileGuard,
     ...(windowsUser && paths ? { windows: createLocalMisaoWindows(hostEnv, paths, windowsUser.userName, process.env, secretFileGuard) } : {}),
     hub: { probeDaemon: () => probeMisaoDaemon(misao.connection), socketPath: misao.socketPath },
+    onAppControl: (blocked) => misao.connection.setBlockedByAppControl(blocked),
   });
 }
 

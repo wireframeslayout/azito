@@ -11,6 +11,7 @@ export const MISAO_ERROR_STATUS: Record<MisaoServiceErrorCode, number> = {
   busy: 409,
   lock_foreign: 409,
   daemon_not_ready: 502,
+  app_control_blocked: 409,
   update_failed: 502,
   unsupported_host: 409,
   transfer_failed: 502,

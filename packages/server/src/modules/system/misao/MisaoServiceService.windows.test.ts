@@ -52,7 +52,7 @@ describe('MisaoServiceService on Windows (the hub\'s own misao)', () => {
     install = vi.fn(async () => RESULT);
     update = vi.fn(async () => RESULT);
     windows = {
-      installer: { install, update, taskOwnedByCurrentUser: vi.fn(async () => true) } as unknown as LocalMisaoWindows['installer'],
+      installer: { install, update, taskOwnedByCurrentUser: vi.fn(async () => true), isBlockedByAppControl: vi.fn(async () => false) } as unknown as LocalMisaoWindows['installer'],
       target: { fetchMisaoStatus: async () => ({ host: { windows: { systemRoot: 'C:\\Windows' } } }) } as unknown as LocalMisaoWindows['target'],
       tasks: {
         query: async () => ({ exists: taskExists, running: false }),
@@ -80,7 +80,8 @@ describe('MisaoServiceService on Windows (the hub\'s own misao)', () => {
 
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-  const service = (): MisaoServiceService => new MisaoServiceService({
+  const service = (extra: { onAppControl?: (blocked: boolean) => void } = {}): MisaoServiceService => new MisaoServiceService({
+    ...extra,
     paths,
     bundle: BUNDLE,
     controller,
@@ -194,6 +195,17 @@ describe('MisaoServiceService on Windows (the hub\'s own misao)', () => {
     expect(query).toHaveBeenCalledTimes(1);
   });
 
+  it('says that Windows does not let misao.exe run, and tells the driver', async () => {
+    fs.writeFileSync(paths.current, '0.3.0\n');
+    vi.mocked(windows.installer.isBlockedByAppControl).mockResolvedValue(true);
+    const noted: boolean[] = [];
+    const onAppControl = (blocked: boolean): void => { noted.push(blocked); };
+    const status = await service({ onAppControl }).status();
+    expect(status.daemon).toMatchObject({ reachable: false, detail: 'app_control_blocked' });
+    expect(windows.installer.isBlockedByAppControl).toHaveBeenCalledWith(windows.target, expect.stringContaining('misao.exe'));
+    expect(noted).toEqual([true]);
+  });
+
   it('reads the installed version from the current file, and is not installed without the task', async () => {
     fs.writeFileSync(paths.current, '0.3.0\n');
     expect(service().installedVersion()).toBe('0.3.0');
@@ -206,7 +218,7 @@ describe('MisaoServiceService on Windows (the hub\'s own misao)', () => {
     let revive: ReturnType<typeof vi.fn>;
     beforeEach(() => {
       revive = vi.fn(async () => 'started');
-      windows = { ...windows, installer: { install, update, reviveDaemon: revive, taskOwnedByCurrentUser: vi.fn(async () => true) } as unknown as LocalMisaoWindows['installer'] };
+      windows = { ...windows, installer: { install, update, reviveDaemon: revive, taskOwnedByCurrentUser: vi.fn(async () => true), isBlockedByAppControl: vi.fn(async () => false) } as unknown as LocalMisaoWindows['installer'] };
       fs.writeFileSync(paths.hubEnvFile, `MISAO_SOCKET=${PIPE}\n`);
       taskExists = true;
     });

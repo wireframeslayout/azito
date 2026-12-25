@@ -92,6 +92,7 @@ export class MisaoConnection implements MisaoRpc, MisaoEventSource, MisaoDisconn
   /** Set while the daemon's protocol is incompatible with this hub's SDK; cleared on the next successful connect. */
   private incompatibility: MisaoProtocolVersionErrorLike | undefined;
   private retryTimer: NodeJS.Timeout | undefined;
+  private blockedByAppControl = false;
   /** One entry per registration, so registering the same function twice stays two independent registrations. */
   private readonly eventHandlers = new Set<{ handler: EventHandler }>();
   private eventSubscription: Subscription | undefined;
@@ -125,7 +126,18 @@ export class MisaoConnection implements MisaoRpc, MisaoEventSource, MisaoDisconn
 
   availability(): MuxDriverAvailability {
     if (this.status === 'connected') return { available: true };
-    return { available: false, reason: this.incompatibility ? 'protocol_incompatible' : 'daemon_unreachable' };
+    return { available: false, reason: this.downReason() };
+  }
+
+  /** Found out by whoever starts the daemon: Windows does not let its program run. Forgotten once it is connected. */
+  setBlockedByAppControl(blocked: boolean): void {
+    this.blockedByAppControl = blocked;
+  }
+
+  /** Why nothing answers, as far as it is known. */
+  downReason(): 'protocol_incompatible' | 'app_control_blocked' | 'daemon_unreachable' {
+    if (this.incompatibility) return 'protocol_incompatible';
+    return this.blockedByAppControl ? 'app_control_blocked' : 'daemon_unreachable';
   }
 
   private createClient(): MisaoClient {
@@ -159,7 +171,7 @@ export class MisaoConnection implements MisaoRpc, MisaoEventSource, MisaoDisconn
               this.deadlineClosingClient = client;
               client.close();
             }
-            reject(new MuxDriverUnavailableError('misao', 'daemon_unreachable'));
+            reject(new MuxDriverUnavailableError('misao', this.downReason()));
           }, 10_000);
         }),
       ]);
@@ -404,12 +416,12 @@ export class MisaoConnection implements MisaoRpc, MisaoEventSource, MisaoDisconn
   }
 
   private requireClient(): MisaoClient {
-    if (!this.client) throw new MuxDriverUnavailableError('misao', 'daemon_unreachable');
+    if (!this.client) throw new MuxDriverUnavailableError('misao', this.downReason());
     return this.client;
   }
 
   private translate(err: unknown): unknown {
-    return err instanceof this.options.sdk.MisaoConnectionError ? new MuxDriverUnavailableError('misao', 'daemon_unreachable') : err;
+    return err instanceof this.options.sdk.MisaoConnectionError ? new MuxDriverUnavailableError('misao', this.downReason()) : err;
   }
 
   private handleState(state: ConnectionState): void {
@@ -417,6 +429,7 @@ export class MisaoConnection implements MisaoRpc, MisaoEventSource, MisaoDisconn
     if (state.status === 'connected') {
       this.status = 'connected';
       this.incompatibility = undefined;
+      this.blockedByAppControl = false;
       this.restoreLines();
       this.retryEventSubscription();
       for (const listener of this.connectedListeners) listener();

@@ -1,12 +1,13 @@
 import type { MuxDriverKind } from '@azito/shared';
 
-export type MuxDriverUnavailableReason = 'driver_not_registered' | 'daemon_unreachable' | 'protocol_incompatible' | 'not_installed' | 'unsupported_os';
+export type MuxDriverUnavailableReason = 'driver_not_registered' | 'daemon_unreachable' | 'protocol_incompatible' | 'not_installed' | 'unsupported_os' | 'app_control_blocked';
 
 const UNAVAILABLE_MESSAGES: Record<MuxDriverUnavailableReason, (kind: MuxDriverKind) => string> = {
   driver_not_registered: (kind) => `No mux driver registered for kind "${kind}"`,
   daemon_unreachable: (kind) => `The "${kind}" daemon is not reachable`,
   protocol_incompatible: (kind) => `The "${kind}" daemon speaks a protocol this hub cannot use`,
   not_installed: (kind) => `"${kind}" is not installed on this server`,
+  app_control_blocked: (kind) => `Windows does not let the "${kind}" program run (Smart App Control or another application control setting)`,
   unsupported_os: (kind) => `"${kind}" does not run on this server's operating system`,
 };
 

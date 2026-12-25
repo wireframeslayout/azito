@@ -12,7 +12,7 @@ export type RequestOutcome<T> =
 /** `agent_unreachable` reasons under which the request was never sent (the breaker is open, the connection refused). */
 const NOT_SENT = ['circuit_open', 'refused'];
 /** Mux reasons under which no command ran. `daemon_unreachable` is not one: the hub also says it for a connection lost mid-call. */
-const MUX_NOT_USED = ['driver_not_registered', 'protocol_incompatible', 'not_installed', 'unsupported_os', 'binary_missing'];
+const MUX_NOT_USED = ['driver_not_registered', 'protocol_incompatible', 'not_installed', 'unsupported_os', 'binary_missing', 'app_control_blocked'];
 /** 501 codes the hub checks before it does anything. */
 const UNSUPPORTED = ['unsupported_os', 'unsupported_host', 'git_not_found'];
 

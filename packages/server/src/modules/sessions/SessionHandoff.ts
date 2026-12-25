@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import { HubStoppingError } from './stopGate';
+import { MuxDriverUnavailableError } from '../tmux/MuxCapabilityError';
 import { chatWindowName } from '../../shared/resourceNames';
 import { asRecorded, conversationKey, resumesConversation } from './startMode';
 import type { ClaudeFolderOf } from './claudeFolder';
@@ -220,6 +221,7 @@ export class SessionHandoff {
       this.deps.tools.handedBack(sessionId);
       this.deps.changed(sessionId);
       this.deps.warn(`[sessions] conversation ${sessionId}: it could not be opened in a CLI window: ${reasonOf(err)}`);
+      if (err instanceof MuxDriverUnavailableError && err.reason === 'app_control_blocked') throw new SessionError(502, 'app_control_blocked', err.message);
       if (err instanceof SessionError) throw err; // it says why in words for the user
       throw new SessionError(502, 'terminal_failed', 'The CLI window could not be opened (see the hub log)');
     } finally {

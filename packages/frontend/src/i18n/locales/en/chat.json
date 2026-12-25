@@ -125,6 +125,7 @@
     "background_running_cli": "Wait for the background work, or stop it, then open.",
     "waiting_input_cli": "Answer the question or permission request, then open.",
     "waiting_input": "Answer the question or permission request.",
+    "app_control_blocked": "Windows Smart App Control (application control) is blocking misao.exe. You can go on in the chat.",
     "terminal_failed": "The CLI window could not be opened. You can go on in the chat.",
     "terminal_failed_window": "The CLI could not be started, but its window is still there. Choose “Back to chat” to clear it.",
     "config_dir_differs": "Not opened: the CLI would read another configuration folder (CLAUDE_CONFIG_DIR). Unset CLAUDE_CONFIG_DIR on the server.",

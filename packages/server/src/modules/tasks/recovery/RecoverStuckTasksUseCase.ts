@@ -48,7 +48,7 @@ function collectRunningTaskIds(running: RunningExecutions): Set<number> {
 
 /** The daemon is not usable right now but the connection keeps retrying: the work waits for it instead of failing. */
 function isWaitingForDaemon(err: unknown): boolean {
-  return err instanceof MuxDriverUnavailableError && (err.reason === 'daemon_unreachable' || err.reason === 'protocol_incompatible');
+  return err instanceof MuxDriverUnavailableError && (err.reason === 'daemon_unreachable' || err.reason === 'app_control_blocked' || err.reason === 'protocol_incompatible');
 }
 
 export class RecoverStuckTasksUseCase {

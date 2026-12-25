@@ -15,6 +15,7 @@ const STATE_CHIP: Record<MisaoServiceChipState, { key: string; tone: ChipTone }>
 
 const NOTICE_TONE: Record<MisaoNotice, 'danger' | 'warning' | 'info'> = {
   duplicateLoad: 'danger',
+  blocked: 'danger',
   incompatible: 'warning',
   updateAvailable: 'warning',
   needsHubRestart: 'info',
