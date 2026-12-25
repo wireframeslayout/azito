@@ -33,8 +33,6 @@ export const FINISHED_TURN_STATES: readonly TurnState[] = ['completed', 'interru
 
 /** Something that happened during or after a turn that the screen has to say. */
 export type TurnNotice =
-  /** A request of the agent that could not be answered and was refused. */
-  | { kind: 'request_refused'; requestId: string; tool: string }
   /** From here on it is a new conversation: what was said before is not part of it. */
   | { kind: 'conversation_reset'; previousSessionId: string }
   /** Background tasks that were still running when `claude` ended. */

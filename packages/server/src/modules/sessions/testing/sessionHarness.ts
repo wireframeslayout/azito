@@ -69,6 +69,8 @@ export interface HarnessOptions {
   recover?: boolean;
   /** Told of each request that starts waiting for the user. */
   waiting?: (event: SessionWaiting) => void;
+  /** Runs while a start is checking the machine's resources. */
+  duringStartCheck?: () => void;
   /** What holds runs back (an upgrade not confirmed yet). */
   blocked?: () => BlockedReason | null;
 }
@@ -97,7 +99,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     projectServerRepo: new SqliteProjectServerRepository(db),
     transportFactory: new TransportFactory('http://localhost:0', hostEnv, TaskTempFiles.fromHostEnv(hostEnv), null as never),
     worktreeServiceFactory: new WorktreeServiceFactory(),
-    resourceGuard: { check: async () => ({ ok: true, skipped: null }) } as unknown as ResourceGuard,
+    resourceGuard: { check: async () => { options.duringStartCheck?.(); return { ok: true, skipped: null }; } } as unknown as ResourceGuard,
     transcriptSourceProvider: {
       forServer: () => [{ agentType: 'claude', sessionExists: async (id: string) => fs.existsSync(path.join(fixture.fakeStore, `${id}.jsonl`)) }],
     } as unknown as TranscriptSourceProvider,

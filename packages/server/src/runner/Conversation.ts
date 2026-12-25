@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { backgroundTasksOf, controlResponseLine, denyResponse, readClaudeEvent, requestIdOf, type ClaudeEvent } from '../shared/sessionRunner/records';
+import { backgroundTasksOf, controlErrorLine, controlResponseLine, denyResponse, isToolRequest, readClaudeEvent, requestIdOf, type ClaudeEvent } from '../shared/sessionRunner/records';
 import type { OutputRecord, ReceiptOutcome, RunnerCommand, RunnerWork } from '../shared/sessionRunner/protocol';
 import type { CommandLedger } from './CommandLedger';
 import type { OutputLog } from './OutputLog';
@@ -34,6 +34,8 @@ export class Conversation {
   private selfTurn: string | null = null;
   private background: RunnerWork['background'] = [];
   private readonly openRequests = new Map<string, Record<string, unknown>>();
+  /** Requests whose answer is being written now. */
+  private readonly responding = new Set<string>();
   private readonly inFlight = new Map<string, Promise<Receipt>>();
   private claude: ClaudeProcess | null = null;
   private listener: ConversationListener | null = null;
@@ -83,11 +85,12 @@ export class Conversation {
     const before = JSON.stringify(this.work);
     this.track(data, readClaudeEvent(data));
     const requestId = requestIdOf(data);
+    if (requestId && !isToolRequest(data)) return void this.claude?.write(controlErrorLine(requestId)).catch(() => undefined);
     if (requestId) this.openRequests.set(requestId, data);
     if (data.type === 'control_cancel_request' && typeof data.request_id === 'string') this.openRequests.delete(data.request_id);
     this.emit('claude', data);
     if (JSON.stringify(this.work) !== before) this.listener?.work(this.work);
-    if (requestId && this.draining) void this.respond(requestId, denyResponse(NO_HUB_MESSAGE));
+    if (requestId && this.draining) void this.refuse(requestId);
   }
 
   onExit(exit: ClaudeExit): void {
@@ -116,19 +119,43 @@ export class Conversation {
     return delivery;
   }
 
+  /**
+   * Gives claude the answer to a request, once: the ID is written down first, and the hub is told with a record when claude
+   * has it (again when asked again), or that the request is not waiting any more.
+   */
   async respond(requestId: string, response: Record<string, unknown>): Promise<void> {
-    const request = this.openRequests.get(requestId);
-    if (!request || !this.claude?.alive) return;
+    if (this.responding.has(requestId)) return;
+    const key = `response:${requestId}`;
+    const phase = this.ledger.phase(key);
+    if (phase === 'delivered') return this.emit('runner', { type: 'request_answered', request_id: requestId });
+    if (!this.openRequests.has(requestId) || !this.claude?.alive) {
+      return this.emit('runner', { type: 'request_gone', request_id: requestId, reason: phase === 'accepted' ? 'delivery_unknown' : 'not_waiting' });
+    }
     this.openRequests.delete(requestId);
+    this.responding.add(requestId);
     this.lastActivity = Date.now();
-    await this.claude.write(controlResponseLine(request, response)).catch((err: unknown) => {
-      this.emit('runner', { type: 'response_failed', request_id: requestId, error: String(err) });
-    });
+    try {
+      this.ledger.record(key, 'accepted');
+      await this.claude.write(controlResponseLine(requestId, response));
+      this.ledger.record(key, 'delivered');
+      this.emit('runner', { type: 'request_answered', request_id: requestId });
+    } catch {
+      this.emit('runner', { type: 'request_gone', request_id: requestId, reason: 'delivery_unknown' });
+    } finally {
+      this.responding.delete(requestId);
+    }
   }
 
   drain(on: boolean): void {
     this.draining = on;
-    if (on) for (const id of [...this.openRequests.keys()]) void this.respond(id, denyResponse(NO_HUB_MESSAGE));
+    if (on) for (const id of [...this.openRequests.keys()]) void this.refuse(id);
+  }
+
+  /** No hub is there to ask: claude is told so, and the hub learns why the request ended when it is back. */
+  private async refuse(requestId: string): Promise<void> {
+    if (!this.openRequests.delete(requestId) || !this.claude?.alive) return;
+    this.emit('runner', { type: 'request_gone', request_id: requestId, reason: 'no_hub' });
+    await this.claude.write(controlResponseLine(requestId, denyResponse(NO_HUB_MESSAGE))).catch(() => undefined);
   }
 
   private async deliver(command: RunnerCommand, claude: ClaudeProcess): Promise<Receipt> {

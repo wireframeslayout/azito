@@ -1,6 +1,7 @@
 import type { KeyedMutex } from '../../shared/keyedMutex';
 import type { IRunnerHost } from './host/IRunnerHost';
 import { RunnerUnreachableError, type Receipt } from './host/RunnerLink';
+import type { SessionRequests } from './requests/SessionRequests';
 import { SessionError, type Session, type SessionCommand } from './Session';
 import type { LiveRunner, SessionRunners } from './SessionRunners';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
@@ -11,6 +12,7 @@ export interface SessionDeliveryDeps {
   runners: SessionRunners;
   sessions: SqliteSessionRepository;
   turns: SqliteTurnRepository;
+  requests: SessionRequests;
   mutex: KeyedMutex;
   changed(sessionId: number): void;
   warn(message: string): void;
@@ -93,9 +95,11 @@ export class SessionDelivery {
       if (session.runnerInstance > 0 && await this.deps.host.isRunning(session.id)) return;
       // What the runner left unread is taken in even when no message is open (background work it cut off, say).
       if (this.deps.runners.drainFile(session)) this.deps.changed(session.id);
-      this.settleOrphans(session);
+      if (this.settleOrphans(session)) this.deps.changed(session.id);
     }
-    if (!this.deps.runners.isBlocked) await this.pump(session.id);
+    if (this.deps.runners.isBlocked) return;
+    this.deps.runners.flushAnswers(session.id);
+    await this.pump(session.id);
   }
 
   /** Sends an interrupt to the runner and the turn it was meant for, or lets it expire: never to another one. */
@@ -139,14 +143,16 @@ export class SessionDelivery {
   }
 
   /** The runner is gone. What it wrote down or gave a receipt for is broken; interrupts meant for it expire. */
-  private settleOrphans(session: Session): void {
+  private settleOrphans(session: Session): boolean {
     const ledger = this.deps.host.readLedger({ sessionId: session.id, sessionGeneration: session.generation });
+    const answered = this.deps.requests.settle(session.id, (requestId) => ledger.get(`response:${requestId}`) ?? 'none');
     for (const command of this.deps.turns.undelivered(session.id)) if (command.kind === 'interrupt') this.deps.turns.expire(command.id);
     for (const turn of this.deps.turns.unfinished(session.id)) {
       const phase = ledger.get(turn.commandId);
       if (this.deps.turns.command(turn.commandId)!.state !== 'received' && phase === undefined) continue;
       this.deps.turns.finish(turn.commandId, 'broken', phase === 'accepted' ? 'delivery_unknown' : 'runner_lost');
     }
+    return answered;
   }
 
   /**
@@ -169,6 +175,8 @@ export class SessionDelivery {
   }
 
   private async offer(runner: LiveRunner, session: Session, id: string, text: string): Promise<Receipt> {
+    // The last moment before it is sent: nothing is, once the gate has closed.
+    this.deps.runners.assertNotBlocked();
     try {
       return await runner.link.command({ id, kind: 'user', text });
     } catch (err) {

@@ -1,5 +1,7 @@
 import { randomUUID } from 'crypto';
 import type { ResourceUnavailable } from '../servers/resources/ResourceGuard';
+import type { Answer, RequestView } from './requests/PendingRequest';
+import type { SessionRequests } from './requests/SessionRequests';
 import type { RunnerWork } from '../../shared/sessionRunner/protocol';
 import { launchSignature } from './claudeArgs';
 import { SessionError, type Effort, type PermissionMode, type Session, type SessionTurn } from './Session';
@@ -12,12 +14,19 @@ import type { StartLocationPolicy } from './StartLocationPolicy';
 
 const TURNS_SHOWN = 100;
 
-/** `background`: no turn is going on, but background tasks of the agent still run. */
-export type SessionActivity = 'idle' | 'running' | 'background' | 'needs_resolution';
+/** `waiting`: a question or permission request is for the user. `background`: only background tasks of the agent run. */
+export type SessionActivity = 'idle' | 'running' | 'waiting' | 'background' | 'needs_resolution';
 
 export interface SessionView extends Session {
   activity: SessionActivity;
   background: RunnerWork['background'];
+}
+
+export interface SessionDetail {
+  session: SessionView;
+  turns: SessionTurn[];
+  requests: RequestView[];
+  conversations: { harnessSessionId: string; endedAt: string }[];
 }
 
 export interface CreateSessionInput {
@@ -40,6 +49,7 @@ export interface SendResult {
 export interface SessionServiceDeps {
   sessions: SqliteSessionRepository;
   turns: SqliteTurnRepository;
+  requests: SessionRequests;
   runners: SessionRunners;
   delivery: SessionDelivery;
   host: IRunnerHost;
@@ -62,9 +72,28 @@ export class SessionService {
     return this.deps.sessions.list(filter).map((session) => this.view(session));
   }
 
-  detail(id: number): { session: SessionView; turns: SessionTurn[]; conversations: { harnessSessionId: string; endedAt: string }[] } {
+  detail(id: number): SessionDetail {
     const session = this.require(id);
-    return { session: this.view(session), turns: this.deps.turns.recent(id, TURNS_SHOWN), conversations: this.deps.sessions.conversations(id) };
+    return {
+      session: this.view(session),
+      turns: this.deps.turns.recent(id, TURNS_SHOWN),
+      requests: this.deps.requests.list(id),
+      conversations: this.deps.sessions.conversations(id),
+    };
+  }
+
+  /** The user's answer to a question or permission request. Taken once; sent until claude has it. */
+  answer(sessionId: number, requestId: number, answer: Answer): Promise<{ request: RequestView }> {
+    return this.deps.delivery.exclusive(sessionId, async () => {
+      this.requireOpen(sessionId);
+      this.deps.runners.assertNotBlocked();
+      // A runner that is gone expires its requests first: an answer is not taken for one nobody can be given.
+      await this.deps.delivery.catchUp(this.require(sessionId));
+      this.deps.requests.answer(sessionId, requestId, answer);
+      await this.deps.delivery.catchUp(this.require(sessionId));
+      this.deps.changed(sessionId);
+      return { request: this.deps.requests.one(sessionId, requestId) };
+    });
   }
 
   async create(input: CreateSessionInput): Promise<SessionView> {
@@ -267,6 +296,7 @@ export class SessionService {
   private view(session: Session): SessionView {
     const { selfTurn, background } = this.deps.runners.work(session.id);
     const activity: SessionActivity = this.deps.turns.unresolved(session.id) ? 'needs_resolution'
+      : this.deps.requests.isWaitingForUser(session.id) ? 'waiting'
       : selfTurn !== null || this.deps.turns.unfinished(session.id).length > 0 ? 'running'
         : background.length > 0 ? 'background' : 'idle';
     return { ...session, activity, background };

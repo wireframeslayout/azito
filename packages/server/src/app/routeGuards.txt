@@ -22,6 +22,7 @@ POST /api/sessions preHandler=1
 POST /api/sessions/:id/archive preHandler=1
 POST /api/sessions/:id/background/stop preHandler=1
 POST /api/sessions/:id/interrupt preHandler=1
+POST /api/sessions/:id/requests/:requestId/answer preHandler=1
 POST /api/sessions/:id/turns preHandler=1
 POST /api/sessions/:id/turns/:turnId/resolve preHandler=1
 POST /api/sessions/trust preHandler=1

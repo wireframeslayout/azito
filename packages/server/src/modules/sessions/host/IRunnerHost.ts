@@ -27,7 +27,9 @@ export interface IRunnerHost {
    * ended says nothing about this.
    */
   isRunning(sessionId: number): Promise<boolean>;
-  /** Ends the `claude`s whose runner is gone. False: a runner is there, or there was none to end. */
+  /** Why `isRunning` is true, in words for the user; null when it is not. */
+  whatRuns(sessionId: number): Promise<string | null>;
+  /** Ends what a runner that is gone recorded having started. False: a runner is there, or there was none to end. */
   endOrphans(sessionId: number): Promise<boolean>;
   /** Whether that runner wrote down who it is (it does so as soon as `claude` is started). */
   hasStarted(ref: RunnerDirRef, instance: number): boolean;
