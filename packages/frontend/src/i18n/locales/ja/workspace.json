@@ -66,6 +66,7 @@
     "deletePaneFailed": "ペインの削除に失敗しました: {{error}}",
     "detachFailed": "ウィンドウを切り離せませんでした: {{error}}",
     "renameFailed": "名前を変更できませんでした: {{error}}",
+    "renamedLabelNotSaved": "ウィンドウ名は変わりましたが、ラベルを保存できませんでした",
     "renameLabel": "ラベルを変更",
     "renameLabelPrompt": "ラベル:",
     "renameWindow": "ウィンドウ名を変更",
@@ -138,7 +139,10 @@
     "window": "ウィンドウ",
     "sessionWindowCount_one": "{{name}} ({{count}} ウィンドウ)",
     "sessionWindowCount_other": "{{name}} ({{count}} ウィンドウ)",
-    "muxKindUnavailable": "{{kind}} では作成できません（{{reason}}）"
+    "muxKindUnavailable": "{{kind}} では作成できません（{{reason}}）",
+    "addFailed": "ウィンドウを追加できませんでした: {{error}}",
+    "cdFailed": "ウィンドウは作りましたが、作業ディレクトリへ移動できませんでした: {{error}}",
+    "agentLaunchFailed": "ウィンドウは作りましたが、エージェントを起動できませんでした: {{error}}"
   },
   "serverModals": {
     "addTitle": "サーバーを追加",
@@ -295,7 +299,6 @@
     "copyUrl": "URL をコピー",
     "urlCopied": "URL をコピーしました",
     "closeGroupAction": "グループを閉じる",
-    "closeGroupFailed": "グループを閉じられませんでした",
     "deleteBrowserTitle": "ブラウザを削除",
     "deleteBrowserMessage": "「{{label}}」を閉じてタスクから削除しますか？"
   },

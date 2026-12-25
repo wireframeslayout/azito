@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
-import { errorMessageOf, failureOf } from '../lib/apiResult';
+import { errorMessageOf, failureOf, readableReason } from '../lib/apiResult';
 import { useApi } from '../hooks/useApi';
 import { useAgentDefinitions } from '../hooks/useAgentDefinitions';
 import type { AgentDefinition } from '../hooks/useAgentDefinitions';
@@ -189,7 +189,7 @@ export default function UnitFormView({ mode, unitId, onSaved, onCancel, backLabe
       const saved = await api<{ id: number }>(isEdit ? `/units/${unitId}` : '/units', { method: isEdit ? 'PUT' : 'POST', body: JSON.stringify(payload) });
       const refused = errorMessageOf(saved);
       if (refused) {
-        setError(t('common:errors.saveFailed', { error: refused }));
+        setError(t('common:errors.saveFailed', { error: readableReason(refused) }));
         return;
       }
       if (isEdit) refresh();

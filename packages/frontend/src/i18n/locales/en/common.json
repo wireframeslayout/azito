@@ -251,7 +251,9 @@
   "errors": {
     "operatorRequired": "Operator privileges are required for this operation ({{operation}}). If you pasted a task token into the token prompt by mistake, use your operator UI token instead.",
     "saveFailed": "Could not save: {{error}}",
-    "deleteFailed": "Could not delete: {{error}}"
+    "deleteFailed": "Could not delete: {{error}}",
+    "muxUnavailable": "Cannot connect to the terminal daemon (misao)",
+    "unknownCode": "The hub refused the request ({{code}})"
   },
   "docs": {
     "learnMore": "Learn more in the docs"

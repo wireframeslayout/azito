@@ -79,7 +79,7 @@ describe('project settings report a refused change', () => {
     expect(view.result.current.psWorkDir).toBe('/srv/app');
   });
 
-  it('adding and deleting a secret', async () => {
+  it('adding a secret', async () => {
     mocks.data['/projects/1/secrets'] = [{ name: 'TOKEN', createdAt: '2026-01-01' }];
     render(<SettingsContent settings={{ project: { id: 1, repositories: [], windows: [] }, servers: [], projectServers: [], section: 'secrets', refresh: vi.fn() } as never} />);
     const name = document.querySelector('input:not([type="password"])') as HTMLInputElement;
@@ -90,6 +90,14 @@ describe('project settings report a refused change', () => {
     expect(screen.getByText(/refused by the hub/)).toBeInTheDocument();
     expect(name.value).toBe('API_KEY');
     expect(value.value).toBe('secret');
+  });
+
+  it('deleting a secret', async () => {
+    mocks.data['/projects/1/secrets'] = [{ name: 'TOKEN', createdAt: '2026-01-01' }];
+    render(<SettingsContent settings={{ project: { id: 1, repositories: [], windows: [] }, servers: [], projectServers: [], section: 'secrets', refresh: vi.fn() } as never} />);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /deleteSecretLabel/ })); });
+    expect(mocks.api).toHaveBeenCalledWith('/projects/1/secrets/TOKEN', { method: 'DELETE' });
+    expect(screen.getByText(/refused by the hub/)).toBeInTheDocument();
   });
 });
 

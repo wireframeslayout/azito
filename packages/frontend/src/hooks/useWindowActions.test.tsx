@@ -55,3 +55,11 @@ describe('a window change the hub refuses is reported', () => {
     expect(closeTab).not.toHaveBeenCalled();
   });
 });
+
+it('says what happened when the window was renamed but its label was not saved, and reads the list again', async () => {
+  mocks.api.mockResolvedValue({ error: 'Window renamed, but saving its label failed' });
+  const view = setup();
+  await act(async () => { await view.result.current.handleRenameWindow('local', 's:w', 'old', 7); });
+  expect(mocks.toast.mock.calls).toEqual([['windows.renamedLabelNotSaved']]);
+  expect(refresh).toHaveBeenCalled();
+});

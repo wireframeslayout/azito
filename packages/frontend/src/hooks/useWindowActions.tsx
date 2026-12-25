@@ -15,6 +15,9 @@ import { canRenamePane } from '../lib/windowRowPlan';
 import { buildWindowMenuItems, type WindowMenuItemDescriptor, type WindowMenuParams } from '../lib/windowMenuItems';
 import { paneDeletePath, refTabMatchesTarget, tabsToCloseAfterPaneDelete } from '../lib/terminalRef';
 
+/** The hub's answer when the mux renamed the window and only the stored label failed. */
+const RENAMED_WITHOUT_LABEL = 'Window renamed, but saving its label failed';
+
 interface ConfirmDialog {
   title: string;
   message: string;
@@ -133,7 +136,9 @@ export function useWindowActions(
 
   const applyRename = useCallback(async (request: Promise<unknown>) => {
     const failure = await failureOf(request);
-    if (failure) return showToast(t('windows.renameFailed', { error: failure }));
+    if (failure === RENAMED_WITHOUT_LABEL) showToast(t('windows.renamedLabelNotSaved'));
+    else if (failure) showToast(t('windows.renameFailed', { error: failure }));
+    // Read again either way: a refused rename may still have renamed the window in the mux.
     refreshWorkspace();
   }, [refreshWorkspace, showToast, t]);
 

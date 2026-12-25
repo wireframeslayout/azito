@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
+import { errorMessageOf, failureOf, readableReason } from '../lib/apiResult';
 import { emptyTaskForm, buildTaskPayload, compareExecutionApprovalContext } from '../lib/taskForm';
 import type { TaskFormValue, DisplayedExecutionContext } from '../lib/taskForm';
 import { resolveEnabledPhaseNames } from '../lib/taskPhases';
@@ -255,6 +256,11 @@ export default function TaskFormView({ mode, taskId, initial, projects, units, r
         const displayedContext = canPreApprove ? buildDisplayedContext() : null;
         const payload = buildTaskPayload(form, 'create');
         const res = await api<{ id: number }>('/tasks', { method: 'POST', body: JSON.stringify(payload) });
+        const refused = errorMessageOf(res);
+        if (refused) {
+          setError(t('common:errors.saveFailed', { error: readableReason(refused) }));
+          return;
+        }
         // Creation-time pre-approval (task/328 follow-up, part A-2/A-3) —
         // ONLY when the untrusted-import banner above was actually shown for
         // this submission AND its secret names loaded successfully
@@ -268,6 +274,8 @@ export default function TaskFormView({ mode, taskId, initial, projects, units, r
         if (displayedContext) {
           try {
             const approval = await api<ExecutionApprovalData>(`/tasks/${res.id}/execution-approval`);
+            const unread = errorMessageOf(approval);
+            if (unread) throw new Error(readableReason(unread));
             // The TOCTOU close this whole flow exists for (third-party
             // review, task/328 follow-up): only pre-approve when the
             // server's ACTUALLY resolved manifest matches what the banner
@@ -293,10 +301,11 @@ export default function TaskFormView({ mode, taskId, initial, projects, units, r
             if (!comparison.matches) {
               showToast(t('untrustedImport.contentMismatchToast', { fields: comparison.mismatches.join(', ') }));
             } else {
-              await api(`/tasks/${res.id}/approve-execution`, {
+              const refused = await failureOf(api(`/tasks/${res.id}/approve-execution`, {
                 method: 'POST',
                 body: JSON.stringify({ approved: true, fingerprint: approval.fingerprint, origin: 'creation_form' }),
-              });
+              }));
+              if (refused) throw new Error(refused);
               showToast(t('untrustedImport.preApprovedToast'));
             }
           } catch (approvalErr: unknown) {
@@ -306,7 +315,11 @@ export default function TaskFormView({ mode, taskId, initial, projects, units, r
         onSaved(res.id, form.title.trim());
       } else {
         const payload = buildTaskPayload(form, 'edit', originalForm ?? undefined);
-        await api(`/tasks/${taskId}`, { method: 'PUT', body: JSON.stringify(payload) });
+        const failure = await failureOf(api(`/tasks/${taskId}`, { method: 'PUT', body: JSON.stringify(payload) }));
+        if (failure) {
+          setError(t('common:errors.saveFailed', { error: failure }));
+          return;
+        }
         onSaved(taskId, form.title.trim());
       }
     } catch (err: unknown) {

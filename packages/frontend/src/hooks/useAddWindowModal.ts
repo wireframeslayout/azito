@@ -2,6 +2,7 @@ import { useState, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { api } from '../api/client';
+import { failureOf } from '../lib/apiResult';
 import type { MuxDriverKind } from '@azito/shared';
 import type { Project, Server, Session } from '../pages/workspace/types';
 import type { ResourceStatus } from '../components/ResourceWarningDialog';
@@ -271,8 +272,13 @@ export function useAddWindowModal(
       });
       return false;
     }
+    const failure = await failureOf(Promise.resolve(res));
+    if (failure) {
+      showToast(t('addWindow.agentLaunchFailed', { error: failure }));
+      return false;
+    }
     return true;
-  }, []);
+  }, [showToast, t]);
 
   const handleAddWindow = useCallback(async function perform(force = false) {
     if (addWindowLoading) return;
@@ -298,7 +304,8 @@ export function useAddWindowModal(
         const sess = findSessionByKey(awSessionData[awServer] || [], awSelectedSession);
         if (!sess) throw new Error(`session ${awSelectedSession} is not listed on ${awServer}`);
         const sessionKind = sessionKindOf(sess);
-        await api(`/projects/${effectiveProjectId}/windows/session`, { method: 'POST', body: JSON.stringify({ server_name: awServer, session: sess.name, kind: sessionKind }) });
+        const refused = await failureOf(api(`/projects/${effectiveProjectId}/windows/session`, { method: 'POST', body: JSON.stringify({ server_name: awServer, session: sess.name, kind: sessionKind }) }));
+        if (refused) return showToast(t('addWindow.addFailed', { error: refused }));
         if (sess.windows.length > 0) {
           if (awTaskId != null) {
             try {
@@ -333,6 +340,8 @@ export function useAddWindowModal(
           : option.ref;
         if (!existingRef) throw new Error(`window ref is not resolved for ${awTarget}`);
         const registered = await api<{ ok: boolean; id: number }>(`/projects/${effectiveProjectId}/windows`, { method: 'POST', body: JSON.stringify({ server_name: awServer, tmux_target: awTarget, ref: existingRef, label: awLabel.trim() }) });
+        const refused = await failureOf(Promise.resolve(registered));
+        if (refused) return showToast(t('addWindow.addFailed', { error: refused }));
         if (awTaskId != null) {
           try {
             const reg = taskWindowRegistration({ muxKind, target: awTarget, ref: existingRef });
@@ -395,6 +404,8 @@ export function useAddWindowModal(
           windowBody['working_directory'] = awWorkDir.trim() || undefined;
         }
         const created = await api<{ ok: boolean; id: number }>(`/projects/${effectiveProjectId}/windows`, { method: 'POST', body: JSON.stringify(windowBody) });
+        const refused = await failureOf(Promise.resolve(created));
+        if (refused) return showToast(t('addWindow.addFailed', { error: refused }));
         const extra = awAgent !== 'none'
           ? { windowType: 'agent' as const, workerType: awAgent === 'custom' ? 'generic' : awAgent, workerModel: awAgentModel || undefined, workingDirectory: awWorkDir.trim() || undefined }
           : undefined;
@@ -406,15 +417,21 @@ export function useAddWindowModal(
         }
 
         if (!newWindowLaunch) {
+          let moved = true;
           if (awWorkDir.trim()) {
-            if (created.id) {
-              await api(`/windows/${created.id}/panes/1/send-keys`, { method: 'POST', body: JSON.stringify({ keys: [`cd ${awWorkDir.trim()}`, 'Enter'] }) });
+            const path = created.id
+              ? `/windows/${created.id}/panes/1/send-keys`
+              : `/servers/${encodeURIComponent(awServer)}/mux/windows/${encodeURIComponent(newRef)}/panes/1/send-keys`;
+            const notMoved = await failureOf(api(path, { method: 'POST', body: JSON.stringify({ keys: [`cd ${awWorkDir.trim()}`, 'Enter'] }) }));
+            if (notMoved) {
+              // The window exists, so the dialog still closes; the agent is not started in the wrong directory.
+              showToast(t('addWindow.cdFailed', { error: notMoved }));
+              moved = false;
             } else {
-              await api(`/servers/${encodeURIComponent(awServer)}/mux/windows/${encodeURIComponent(newRef)}/panes/1/send-keys`, { method: 'POST', body: JSON.stringify({ keys: [`cd ${awWorkDir.trim()}`, 'Enter'] }) });
+              await new Promise((r) => setTimeout(r, 500));
             }
-            await new Promise((r) => setTimeout(r, 500));
           }
-          if (agentCmd) {
+          if (moved && agentCmd) {
             // ウィンドウ作成後の launch-agent が 409 になった場合はウィンドウ自体は残し、
             // retry では launch-agent のみ force 再送する（ウィンドウを二重作成しない）
             await launchAgent(created.id, agentCmd, force);

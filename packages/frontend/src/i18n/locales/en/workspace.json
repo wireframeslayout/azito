@@ -66,6 +66,7 @@
     "deletePaneFailed": "Failed to delete pane: {{error}}",
     "detachFailed": "Could not detach the window: {{error}}",
     "renameFailed": "Could not rename: {{error}}",
+    "renamedLabelNotSaved": "The window was renamed, but its label could not be saved",
     "renameLabel": "Rename label",
     "renameLabelPrompt": "Label:",
     "renameWindow": "Rename window",
@@ -138,7 +139,10 @@
     "window": "Window",
     "sessionWindowCount_one": "{{name}} ({{count}} window)",
     "sessionWindowCount_other": "{{name}} ({{count}} windows)",
-    "muxKindUnavailable": "Cannot create in {{kind}} ({{reason}})"
+    "muxKindUnavailable": "Cannot create in {{kind}} ({{reason}})",
+    "addFailed": "Could not add the window: {{error}}",
+    "cdFailed": "The window was created, but could not move to the working directory: {{error}}",
+    "agentLaunchFailed": "The window was created, but the agent could not be started: {{error}}"
   },
   "serverModals": {
     "addTitle": "Add Server",
@@ -295,7 +299,6 @@
     "copyUrl": "Copy URL",
     "urlCopied": "URL copied",
     "closeGroupAction": "Close group",
-    "closeGroupFailed": "Failed to close the group",
     "deleteBrowserTitle": "Delete browser",
     "deleteBrowserMessage": "Close \"{{label}}\" and remove it from the task?"
   },

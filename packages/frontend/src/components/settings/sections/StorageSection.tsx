@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { STORAGE_UPLOAD_LIMIT_MAX_MB, UPLOAD_LIMIT_MIN_MB } from '@azito/shared';
 import { api } from '../../../api/client';
-import { errorMessageOf } from '../../../lib/apiResult';
+import { errorMessageOf, readableReason } from '../../../lib/apiResult';
 import FormField from '../../FormField';
 import { FileUploadLimitField } from './FileUploadLimitField';
 import { FormInput, Button, LoadingState, Notice } from '../../ui';
@@ -36,7 +36,7 @@ export default function StorageSection() {
     api<StorageSettingsData>('/storage/settings')
       .then((data) => {
         const refused = errorMessageOf(data);
-        if (refused) throw new Error(refused);
+        if (refused) throw new Error(readableReason(refused));
         setEndpoint(data.endpoint || '');
         setBucket(data.bucket || '');
         setRegion(data.region || '');
