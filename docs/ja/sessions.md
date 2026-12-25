@@ -40,7 +40,7 @@
 | `POST /api/sessions/:id/turns` | 発言。`id` は送る側が作る UUID で、同じ ID は 1 回だけ受け付ける |
 | `POST /api/sessions/:id/interrupt` | いまの回を止める（自分で始めた回も）。裏の作業も一緒に止まることがある |
 | `POST /api/sessions/:id/terminal` | CLI で開く（新しいウィンドウで `claude --resume`）。もう開いていれば同じ `windowId` |
-| `POST /api/sessions/:id/chat` | チャットに戻る。CLI のウィンドウを閉じる。`end`（この会話の claude を終わらせる）、`conversation`（`terminal`・`chat`）、`seen` |
+| `POST /api/sessions/:id/chat` | チャットに戻る。CLI のウィンドウを閉じる。`end`（この会話の claude を終わらせる）と `endSeen`（`terminal_running` の断りの `running`）、`conversation`（`terminal`・`chat`）、`seen` |
 | `POST /api/sessions/:id/confirm-stopped` | `unconfirmed_processes` で断られたあと、人が確かめた起動（`launches`。断りの返りのもの）を指定して続ける（何も終わらせない） |
 | `POST /api/sessions/:id/background/stop` | 裏の作業を 1 つ止める（`taskId`） |
 | `PATCH /api/sessions/:id` | 名前、モデル、考える深さ、許可の方式（次の起動から効く） |

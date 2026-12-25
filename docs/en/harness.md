@@ -99,6 +99,10 @@ The question hook used to be registered for PermissionRequest; a PermissionReque
 
 > **Note:** To enable webhook notifications, the AZITO server and the hook must share the same `AZITO_WEBHOOK_TOKEN`.
 
+### Chat conversations
+
+In the process of a [chat](chat.md) (`AZITO_HEADLESS_SESSION`), the hooks send only the completion notice. An agent server whose hooks predate this cannot start a chat (`harness_outdated`): install the harness again from the server's settings.
+
 ## Setup
 
 `harness/setup.sh` installs the skills, rules, MCP server, and hook into your Claude Code environment (`~/.claude/`) in one go.

@@ -6,35 +6,14 @@ AZITO は MinIO（S3 互換オブジェクトストレージ）を使ったフ�
 
 ## MinIO のセットアップ
 
-プロジェクトルートに `docker-compose.yml` が用意されています。
-
-```yaml
-services:
-  minio:
-    image: minio/minio
-    container_name: azito-minio
-    ports:
-      - "9000:9000"   # S3 API
-      - "9001:9001"   # Web コンソール
-    environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
-    volumes:
-      - minio-data:/data
-    command: server /data --console-address ":9001"
-    restart: unless-stopped
-
-volumes:
-  minio-data:
-```
-
-MinIO を起動します。
+プロジェクトルートに `docker-compose.yml` が用意されています。起動の前に、リポジトリ直下の `.env` に `MINIO_ROOT_USER` と `MINIO_ROOT_PASSWORD` を設定してください（たとえば `openssl rand -hex 24` で作ります）。設定が無いと `docker compose up` は起動しません。
 
 ```bash
 docker compose up -d
+docker compose ps   # azito-minio が running なら起動しています
 ```
 
-起動後、MinIO Web コンソール（`http://localhost:9001`）にアクセスして動作を確認できます（ユーザー: `minioadmin` / パスワード: `minioadmin`）。
+起動後、MinIO Web コンソール（`http://localhost:9001`）に `.env` の値でサインインして確認できます。
 
 ## AZITO での設定
 
@@ -45,8 +24,8 @@ docker compose up -d
 | 項目 | 値（デフォルト） | 説明 |
 |---|---|---|
 | Endpoint URL | `http://localhost:9000` | MinIO の S3 API エンドポイント |
-| Access Key | `minioadmin` | MinIO のアクセスキー |
-| Secret Key | `minioadmin` | MinIO のシークレットキー |
+| Access Key | `.env` の `MINIO_ROOT_USER` | MinIO のアクセスキー |
+| Secret Key | `.env` の `MINIO_ROOT_PASSWORD` | MinIO のシークレットキー |
 | Bucket Name | `azito-files` | ファイル保存先バケット名（自動作成） |
 | Region | `us-east-1` | リージョン（MinIO ではデフォルト値で可） |
 | Max File Size | `100` MB | アップロード可能な最大ファイルサイズ（1〜500 MB）。新しく入れた環境の初期値が 100 MB で、以前からの環境は保存されている値のままです |
@@ -132,10 +111,16 @@ https://<host>/api/projects/<projectId>/storage/<filename>/raw
 ファイルは MinIO 上で以下のパスに保存されます。
 
 ```
-<bucket>/projects/<projectId>/<timestamp>_<filename>
+<bucket>/projects/<projectId>/[<folder>/]<timestamp>_<filename>
 ```
 
 プロジェクトごとにディレクトリが分離されています。
+
+## 本番で使うとき
+
+- **強い認証情報** -- `MINIO_ROOT_USER` と `MINIO_ROOT_PASSWORD` は、リポジトリ直下の `.env` と AZITO のストレージ設定の両方で管理します。
+- **データの保存** -- Docker ボリューム `minio-data` は、コンテナを作り直しても残ります。バックアップするなら、ホストのディレクトリをマウントする方法もあります。
+- **HTTPS** -- MinIO にネットワーク越しでアクセスする場合は、TLS を設定するか、リバースプロキシの後ろに置いてください。
 
 ## 配布物の案内と接続状態
 

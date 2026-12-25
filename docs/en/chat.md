@@ -11,7 +11,7 @@ For how it works and the API, see [Headless conversations](sessions.md).
 - Chat is not available on an isolated server.
 - Up to 8 chats run at the same time on each machine. At the limit, the process of an idle chat is ended to make room (its next message resumes it).
 
-Chat also works on agent servers (Linux and macOS), from the same screen. Choose the server when you start. That server needs:
+Chat also works on agent servers (Linux and macOS; macOS agents have not been checked on a real machine), from the same screen. Choose the server when you start. That server needs:
 
 - Claude Code installed and signed in
 - An up-to-date AZITO agent and harness (the screen says so when they are too old)
@@ -64,18 +64,18 @@ Work that goes on after the answer, such as a development server, is listed unde
 
 - When you see **The previous message was cut off.**, choose **Continue** or **End**. No new message is sent until you do.
 - `/clear` starts a new conversation. Earlier ones can be read from the list at the top (read only).
-- Put away a finished chat with **Chat actions → Archive**. An archived chat takes no more messages.
+- Put away a finished chat with **Chat actions → Archive**. An archived chat takes no more messages. A chat in use in the CLI cannot be archived.
 
-<!-- #784 待ち -->
 ## Open in CLI, and back to chat
 
 You can continue the same conversation in Claude Code in a terminal. Only one of the chat and the CLI can write to it at a time.
 
+A chat on an agent server opens in a window on that server. The wiki tools work there too, in the chat and in the CLI, when the server can reach the hub (the hub's `AZITO_PUBLIC_URL`); otherwise it starts without them.
+
 1. Choose **Open in CLI** above the chat. The conversation resumes in a new window. It cannot be opened while Claude is working, waiting for an answer, or has background work: follow the reason shown, then try again.
 2. While it is in the CLI, the chat is read only. **Show CLI** shows the window.
-3. To come back, choose **Back to chat** in the chat or in the CLI window. If something is running there, you are asked before it is ended.
-4. If the conversation changed in the CLI (`/clear` and so on), choose which one to continue.
-<!-- /#784 待ち -->
+3. To come back, choose **Back to chat** in the chat or in the CLI window. If something is running there, you are asked first. Only the Claude of this conversation (and what it started) is ended; anything else running in the window is left running and the window stays open.
+4. If the conversation changed in the CLI (`/clear` and so on), choose which one to continue. If it is not known which conversation the CLI is in (the harness on that machine is old or missing), you can only go back with this chat's own; what was done in another conversation is not carried over.
 
 ## Restarting or updating the hub
 
