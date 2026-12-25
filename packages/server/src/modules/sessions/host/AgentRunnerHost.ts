@@ -1,4 +1,5 @@
 import type { Duplex } from 'stream';
+import { AgentUnreachableError } from '../../servers/transport/AgentUnreachableError';
 import type { LedgerPhase } from '../../../shared/sessionRunner/ledgerFile';
 import type { OutputRecord } from '../../../shared/sessionRunner/protocol';
 import type { RunnerDirRef } from '../../../shared/sessionRunner/sessionFiles';
@@ -51,7 +52,11 @@ export class AgentRunnerHost implements IRunnerHost {
     const { key } = await this.call('key', { ...this.scope(), ref });
     if (typeof key !== 'string') throw new RunnerUnreachableError('No runner was started for this conversation');
     const auth = { key, dbGeneration: this.options.dbGeneration, sessionGeneration: ref.sessionGeneration, afterSeq };
-    const stream = await this.options.agent.connectRunnerRelay({ ...this.scope(), ...ref, instance });
+    // A relay that cannot be opened is a runner that cannot be reached, whatever the reason.
+    const stream = await this.options.agent.connectRunnerRelay({ ...this.scope(), ...ref, instance }).catch((err: unknown) => {
+      if (err instanceof AgentUnreachableError) throw err;
+      throw new RunnerUnreachableError(err instanceof Error ? err.message : String(err));
+    });
     return RunnerLink.over(stream, auth, handlers);
   }
 
