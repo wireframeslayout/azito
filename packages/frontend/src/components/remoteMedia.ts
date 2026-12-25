@@ -9,13 +9,16 @@ const LOADABLE = /^(https?:\/\/|data:image\/)/i;
 
 /** Sanitized HTML that loads nothing. `label` words the button that stands for an image. */
 export function sanitizeWithoutRemote(html: string, label: (url: string) => string): string {
-  // A parsed document is inert: nothing in it is fetched.
-  const parsed = new DOMParser().parseFromString(html, 'text/html');
+  // The content of a template belongs to a document without a browsing context: nothing in it is fetched (HTML, "template
+  // contents"). e2e/specs/wiki-remote.spec.ts counts the requests in a real browser.
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  const parsed = template.content;
   // A button written in the text must not pass for one of ours.
   parsed.querySelectorAll('button').forEach((button) => button.replaceWith(...button.childNodes));
   parsed.querySelectorAll('img').forEach((image) => {
     const url = image.getAttribute('src') ?? '';
-    const button = parsed.createElement('button');
+    const button = template.content.ownerDocument.createElement('button');
     button.type = 'button';
     button.className = BUTTON_CLASS;
     button.dataset.url = url;
@@ -23,7 +26,7 @@ export function sanitizeWithoutRemote(html: string, label: (url: string) => stri
     button.textContent = label(url);
     image.replaceWith(button);
   });
-  return DOMPurify.sanitize(parsed.body.innerHTML, { FORBID_TAGS, FORBID_ATTR });
+  return DOMPurify.sanitize(template.innerHTML, { FORBID_TAGS, FORBID_ATTR });
 }
 
 /** A click on such a button loads that one image. */

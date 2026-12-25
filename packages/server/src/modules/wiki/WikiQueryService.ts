@@ -14,25 +14,9 @@ import { WikiError, type PageContent, type ProposalStatus, type WikiAccess, type
 import type { HistoryEntry, PageSummary, PageView, ProposalDetail, ProposalView, RevertPreview, SearchHit } from './wikiViews';
 
 export const SEARCH_DEFAULT_LIMIT = 20;
-const SNIPPET_LENGTH = 160;
 const MAX_TERMS = 10;
 /** A query is split at spaces and at Japanese punctuation. */
 const TERM_SEPARATORS = /[\s、。「」『』【】・]+/;
-
-/** Around the term in the line that holds the most of them, else the start of the body. */
-function snippetOf(body: string, terms: string[]): string {
-  const lines = body.split('\n').filter((l) => l.trim() !== '');
-  const held = lines.map((line) => {
-    const normalized = normalizeText(line);
-    return terms.filter((term) => normalized.includes(term)).length;
-  });
-  const chars = [...(lines[Math.max(0, held.indexOf(Math.max(...held, 1)))] ?? '')];
-  const normalized = normalizeText(chars.join(''));
-  const at = Math.max(0, ...terms.map((term) => normalized.indexOf(term)).filter((i) => i >= 0).slice(0, 1));
-  // Normalizing can change the length a little: the window starts well before the match.
-  const start = Math.max(0, Math.min(at - SNIPPET_LENGTH / 4, chars.length - SNIPPET_LENGTH));
-  return chars.slice(start, start + SNIPPET_LENGTH).join('');
-}
 
 /** Locked global rules first, then the project, then the global wiki. */
 function priorityOf(page: { folder: string; locked: boolean }): number {
@@ -88,7 +72,7 @@ export class WikiQueryService {
 
   private snippet(page: IndexedPage, terms: string[]): string {
     // Longer terms tell more about where to look.
-    return snippetOf(this.index.bodyAround(page.rowid, [...terms].sort((a, b) => b.length - a.length)), terms);
+    return this.index.snippet(page.rowid, [...terms].sort((a, b) => b.length - a.length));
   }
 
   async readPage(access: WikiAccess, scope: WikiScope, pageId: string): Promise<PageView> {
