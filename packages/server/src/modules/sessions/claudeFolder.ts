@@ -1,4 +1,5 @@
 import { hostPathFor } from '@azito/shared';
+import { workerStartsAsProgram } from '../../shared/os/hostFeature';
 import type { ServerConfig } from '../servers/Server';
 import type { TransportFactory } from '../servers/transport/TransportFactory';
 import { SessionError } from './Session';
@@ -8,6 +9,10 @@ export interface ClaudeFolder {
   folder: string;
   /** The one an agent server's own environment names (what is started there is given it); null when none is named. */
   named: string | null;
+  /** What a program started there without a shell would inherit, as far as the hub knows it (its own environment). */
+  inherited: string | null;
+  /** The server starts a program without a shell (Windows), where a variable cannot be taken away. */
+  asProgram: boolean;
 }
 
 export type ClaudeFolderOf = (server: ServerConfig) => Promise<ClaudeFolder>;
@@ -18,7 +23,7 @@ export function claudeFolders(transportFactory: TransportFactory, localConfigDir
     const named = server.type === 'agent' ? await agentClaudeConfigDir(transportFactory, server) : null;
     const own = server.type === 'agent' ? null : localConfigDir;
     const folder = named ?? own ?? hostPathFor(transportFactory.getTransport(server).files().platform).join(await transportFactory.hostHomeDir(server), '.claude');
-    return { folder, named };
+    return { folder, named, inherited: own, asProgram: workerStartsAsProgram(transportFactory.hostProfileFor(server)) };
   };
 }
 

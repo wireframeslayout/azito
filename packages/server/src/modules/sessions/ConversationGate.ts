@@ -85,13 +85,13 @@ export class ConversationGate implements IConversationGate {
       },
       launch: async () => {
         const found = this.deps.sessions.find(session.id)!;
-        const { folder, named } = await this.deps.claudeFolder(found.serverName);
-        const current = cliConversation(found, folder);
+        const claude = await this.deps.claudeFolder(found.serverName);
+        const current = cliConversation(found, claude.folder);
         const resume = resumesConversation(current, await this.deps.conversationExists(current));
         if (resume) this.deps.sessions.markSeen(current.id, current);
         // The key is for the window about to run it, whatever was last seen.
         this.deps.sessions.setWindowState(current.id, null);
-        return buildCliLaunch(current, resume, this.deps.claudeCommand, await this.deps.cliTools(current), named);
+        return buildCliLaunch(current, resume, this.deps.claudeCommand, await this.deps.cliTools(current), claude);
       },
     };
   }

@@ -19,6 +19,7 @@ function build(platform: 'linux' | 'win32', serverInUse: unknown = server) {
       { ref: { kind: 'misao', workspace: name, window: 'w1' }, result: { code: 0, stdout: '', stderr: '' }, program: opts.program }
     )),
     resolvePane: vi.fn(async () => 'p1'),
+    paneCommandByHandle: vi.fn(async () => 'zsh'),
     sendKeysToHandle: vi.fn(async (_s: unknown, _h: unknown, _keys: string[]) => {}),
     closeWindow: vi.fn(async () => ({ code: 0, stdout: '', stderr: '' })),
     windowExists: vi.fn(async () => false),
@@ -27,12 +28,19 @@ function build(platform: 'linux' | 'win32', serverInUse: unknown = server) {
   const terminal = new SessionTerminal({
     windowRepo, muxDriverRegistry: { resolve: () => driver }, serverRepo: { findByName: (name: string) => (name === 'local' ? serverInUse : null) },
     serverIsolationMutex: new KeyedMutex(), transportFactory: { hostProfileFor: () => ({ platform, arch: 'x64' }) },
-    uiTokenEnv: () => ({}), claudeCommand: ['claude'], claudeFolder: async () => ({ folder: '/home/u/.claude', named: null }), cliTools: () => ({ configFile: '/data/it/cli-mcp.json', allowedTools: ['a', 'b'], env: { NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' } }), windowsChanged: () => {}, warn: () => {},
+    uiTokenEnv: () => ({}), claudeCommand: ['claude'], claudeFolder: async () => ({ folder: '/home/u/.claude', named: null, inherited: null, asProgram: platform === 'win32' }), cliTools: () => ({ configFile: '/data/it/cli-mcp.json', allowedTools: ['a', 'b'], env: { NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' } }), windowsChanged: () => {}, warn: () => {},
   } as unknown as SessionTerminalDeps);
   return { terminal, driver, windowRepo };
 }
 
 describe('opening a conversation in a terminal', () => {
+  it('takes the shell\'s CLAUDE_CONFIG_DIR away, and names none, for a conversation that has none', async () => {
+    const { terminal, driver } = build('linux');
+    await terminal.open({ ...session, configDir: null }, server, true, 'g2-chat-7-2', () => {});
+    const [line] = driver.sendKeysToHandle.mock.calls[0][2];
+    expect(line).toBe(`cd -- '/work/it' && (unset CLAUDE_CONFIG_DIR; CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION='false' claude --resume ${ID} --permission-mode default --model 'opus[1m]' --effort high)`);
+  });
+
   it('types the resume, with the chat\'s settings, into the shell of a POSIX host once the window is written down', async () => {
     const { terminal, driver, windowRepo } = build('linux');
     const opened = vi.fn(() => expect(driver.sendKeysToHandle).not.toHaveBeenCalled());

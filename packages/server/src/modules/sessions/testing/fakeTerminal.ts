@@ -19,7 +19,7 @@ import { isAlive, type Fixture } from './sessionHarness';
 
 const CLI = `
 const fs = require('fs');
-fs.appendFileSync(process.env.FAKE_CLI_LOG, JSON.stringify({ pid: process.pid, argv: process.argv.slice(2), cwd: process.cwd() }) + '\\n');
+fs.appendFileSync(process.env.FAKE_CLI_LOG, JSON.stringify({ pid: process.pid, argv: process.argv.slice(2), cwd: process.cwd(), configDir: process.env.CLAUDE_CONFIG_DIR ?? null }) + '\\n');
 setInterval(() => {}, 1000);
 `;
 
@@ -27,6 +27,8 @@ export interface CliStart {
   pid: number;
   argv: string[];
   cwd: string;
+  /** The `CLAUDE_CONFIG_DIR` it was started with; null when none was set. */
+  configDir: string | null;
 }
 
 export class FakeTerminal {
@@ -36,6 +38,8 @@ export class FakeTerminal {
   private readonly configFile: string;
   /** Replaced by a test that looks at the keys. */
   cliTools: CliToolsFor = () => ({ configFile: this.configFile, allowedTools: ['mcp__azito__wiki_search'], env: {} });
+  /** What the windows' shells have in their environment besides the test's own. */
+  shellEnv: Record<string, string> = {};
   /** Set to make closing a window fail, leaving it there. */
   failClosing = false;
   /** Run just before a window is closed. */
@@ -134,7 +138,7 @@ export class FakeTerminal {
     const ok = { code: 0, stdout: '', stderr: '' };
     const open = (workspace: string, window: string) => {
       // Its own process group, like a pane: closing the window ends what runs in it.
-      this.shells.set(window, spawn('sh', [], { detached: true, stdio: ['pipe', 'ignore', 'ignore'], env: { ...process.env, FAKE_CLI_LOG: this.log } }));
+      this.shells.set(window, spawn('sh', [], { detached: true, stdio: ['pipe', 'ignore', 'ignore'], env: { ...process.env, ...this.shellEnv, FAKE_CLI_LOG: this.log } }));
       return { ref: { kind: 'tmux' as const, workspace, window }, result: ok, windowName: window };
     };
     return {
@@ -154,6 +158,7 @@ export class FakeTerminal {
       probePane: async (_s: unknown, target: string) => (this.unanswering
         ? { alive: false, verified: false }
         : { alive: !this.hidden && this.shells.has(target.split(':').at(-1)!), verified: true }),
+      paneCommandByHandle: async () => 'sh',
       listPanesByRef: async (_s: unknown, ref: { window: string }) => [{ ordinal: 1, handle: ref.window, title: '', command: 'sh', active: true }],
       closeWindow: async (_s: unknown, ref: { window: string }) => {
         this.beforeClose?.();
