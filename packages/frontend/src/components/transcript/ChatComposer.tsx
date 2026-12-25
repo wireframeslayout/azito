@@ -302,13 +302,13 @@ export default function ChatComposer({ readOnlyReason, draftKey, send, upload, c
   }, []);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    // IME変換中のキー（確定、矢印での候補選択）は変換の操作: 送信・履歴・パレットの対象外とする。
+    if (isImeKey(e.nativeEvent)) return;
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       handleSend();
       return;
     }
-    // IME変換中の矢印キーは候補選択に使われるため履歴ナビゲーション/パレット操作の対象外とする。
-    if (isImeKey(e.nativeEvent)) return;
 
     if (files.mention) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); files.move(e.key === 'ArrowDown' ? 1 : -1); return; }
