@@ -1679,6 +1679,131 @@
         }
       }
     },
+    "/api/agent-activity": {
+      "get": {
+        "summary": "The agents running now (operation runs and manually started agent windows).",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "serverName": {
+                        "type": "string"
+                      },
+                      "target": {
+                        "type": "string"
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "operation",
+                          "manual",
+                          "supervised"
+                        ]
+                      },
+                      "operation": {
+                        "type": "boolean"
+                      },
+                      "taskId": {
+                        "type": "number"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "labelSource": {
+                        "type": "string",
+                        "enum": [
+                          "auto",
+                          "user"
+                        ]
+                      },
+                      "taskTitle": {
+                        "type": "string"
+                      },
+                      "workerType": {
+                        "type": "string"
+                      },
+                      "windowType": {
+                        "type": "string"
+                      },
+                      "paneTitle": {
+                        "type": "string"
+                      },
+                      "paneCommand": {
+                        "type": "string"
+                      },
+                      "projectId": {
+                        "type": "number"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "working",
+                          "blocked"
+                        ]
+                      },
+                      "paneName": {
+                        "type": "string"
+                      },
+                      "windowId": {
+                        "type": "number"
+                      },
+                      "running": {
+                        "type": "boolean",
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "serverName",
+                      "target",
+                      "source",
+                      "operation",
+                      "running"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error from a layer above the route (401, 403, 500, ...)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/audit-log": {
       "get": {
         "summary": "The newest audit log rows first. `limit`: a positive integer, 100 by default, at most 500.",
@@ -2301,6 +2426,367 @@
         }
       }
     },
+    "/api/debug/activity": {
+      "get": {
+        "summary": "Which tier decided each window state (read-only diagnostics).",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "serverName": {
+                        "type": "string"
+                      },
+                      "target": {
+                        "type": "string"
+                      },
+                      "taskId": {
+                        "type": "number"
+                      },
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "working",
+                          "blocked",
+                          "error",
+                          "idle",
+                          "offline",
+                          "none"
+                        ]
+                      },
+                      "decidedBy": {
+                        "type": "string",
+                        "enum": [
+                          "tier0_supervisor",
+                          "tier0_mux",
+                          "tier1_hook",
+                          "tier2_title",
+                          "tier3_heuristic",
+                          "tier4_probe",
+                          "none"
+                        ]
+                      },
+                      "evidenceAt": {
+                        "type": "number"
+                      },
+                      "refinedBy": {
+                        "type": "string",
+                        "enum": [
+                          "tier2_title",
+                          "tier1_hook_stop"
+                        ]
+                      },
+                      "heldForStopHook": {
+                        "type": "boolean"
+                      },
+                      "hook": {
+                        "type": "object",
+                        "properties": {
+                          "lastSignalAt": {
+                            "type": "number"
+                          },
+                          "lastEvent": {
+                            "type": "string",
+                            "enum": [
+                              "start",
+                              "stop"
+                            ]
+                          },
+                          "matchedBy": {
+                            "type": "string",
+                            "enum": [
+                              "muxPaneRef",
+                              "windowSpec"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "lastSignalAt",
+                          "lastEvent"
+                        ]
+                      },
+                      "mux": {
+                        "type": "object",
+                        "properties": {
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "working",
+                              "idle",
+                              "blocked",
+                              "done",
+                              "unknown"
+                            ]
+                          },
+                          "decidedBy": {
+                            "type": "string"
+                          },
+                          "at": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "status",
+                          "at"
+                        ]
+                      },
+                      "sessionUpdate": {
+                        "type": "object",
+                        "properties": {
+                          "from": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "to": {
+                            "type": "string"
+                          },
+                          "at": {
+                            "type": "number"
+                          },
+                          "event": {
+                            "type": "string",
+                            "enum": [
+                              "start",
+                              "stop",
+                              "session"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "from",
+                          "to",
+                          "at",
+                          "event"
+                        ]
+                      },
+                      "probe": {
+                        "type": "object",
+                        "properties": {
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "working",
+                              "idle",
+                              "offline"
+                            ]
+                          },
+                          "tailState": {
+                            "type": "string"
+                          },
+                          "lastEntryTimestampMs": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "completedAt": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "interruptedAt": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "snapshotAgeMs": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "status",
+                          "completedAt",
+                          "interruptedAt",
+                          "snapshotAgeMs"
+                        ]
+                      },
+                      "lastTransition": {
+                        "type": "object",
+                        "properties": {
+                          "running": {
+                            "type": "boolean"
+                          },
+                          "reason": {
+                            "type": "string",
+                            "enum": [
+                              "completed",
+                              "interrupted",
+                              "deleted",
+                              "offline",
+                              "api_error",
+                              "unknown"
+                            ]
+                          },
+                          "at": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "running",
+                          "at"
+                        ]
+                      },
+                      "windowId": {
+                        "type": "number"
+                      },
+                      "projectId": {
+                        "type": "number"
+                      },
+                      "supervisor": {
+                        "type": "object",
+                        "properties": {
+                          "pid": {
+                            "type": "number"
+                          },
+                          "ready": {
+                            "type": "boolean"
+                          },
+                          "connectedAt": {
+                            "type": "number"
+                          },
+                          "lastActivityFrameAt": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "lastReportedState": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "active",
+                                  "idle"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "lastReportedStatus": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "working",
+                                  "blocked"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "lastReportedDecidedBy": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "screen",
+                                  "title",
+                                  "bytes"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "bound": {
+                            "type": "boolean"
+                          },
+                          "muxPaneRef": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "pid",
+                          "ready",
+                          "connectedAt",
+                          "lastActivityFrameAt",
+                          "lastReportedState",
+                          "lastReportedStatus",
+                          "lastReportedDecidedBy",
+                          "bound",
+                          "muxPaneRef"
+                        ]
+                      },
+                      "supervisorMatchedBy": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "muxPaneRef",
+                              "windowKey"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "serverName",
+                      "target",
+                      "state",
+                      "decidedBy"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error from a layer above the route (401, 403, 500, ...)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health": {
       "get": {
         "summary": "Liveness, version and hub-wide capability flags. No authentication.",
@@ -2554,6 +3040,80 @@
                   "required": [
                     "publicKey"
                   ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error from a layer above the route (401, 403, 500, ...)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/operations": {
+      "get": {
+        "summary": "The execution runs going on now.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "unitId": {
+                        "type": "number"
+                      },
+                      "taskId": {
+                        "type": "number"
+                      },
+                      "target": {
+                        "type": "string"
+                      },
+                      "serverName": {
+                        "type": "string"
+                      },
+                      "windowId": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "unitId",
+                      "taskId",
+                      "target",
+                      "serverName"
+                    ]
+                  }
                 }
               }
             }

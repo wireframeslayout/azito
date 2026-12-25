@@ -17,13 +17,10 @@ DELETE /api/tasks/:id
 DELETE /api/windows/:id
 DELETE /api/windows/:id/kill
 DELETE /api/windows/:id/panes/:ordinal
-GET /api/agent-activity
 GET /api/agents
 GET /api/browser/devtools
 GET /api/browser/status
-GET /api/debug/activity
 GET /api/files/upload-settings
-GET /api/operations
 GET /api/projects
 GET /api/projects/:id
 GET /api/projects/:id/remote-issues
