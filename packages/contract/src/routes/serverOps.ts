@@ -47,7 +47,6 @@ export const serverOpsRouteContract = {
         serverName: z.string(), type: z.enum(['local', 'agent']), measurement: measurementSchema.nullable(), unavailable: unavailableSchema.nullable(),
       })),
     }),
-    clientRead: true,
   },
   'GET /api/servers/:name/resources': {
     summary: 'Measured resources of one server; `detail=1` adds the memory of each window.',
@@ -62,7 +61,6 @@ export const serverOpsRouteContract = {
       windows: z.array(z.object({ target: z.string(), ref: z.string(), rssBytes: z.number() })).optional(),
     }),
     errors: { 404: apiErrorSchema },
-    clientRead: true,
   },
   'POST /api/servers/:name/agent/uninstall': {
     summary: 'Remove the agent from a Windows host. Operator only.',

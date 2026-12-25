@@ -2,10 +2,11 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import Fastify, { type FastifyInstance, type RouteOptions } from 'fastify';
 import * as fs from 'fs';
 import * as path from 'path';
-import { API_VERSION, contract, renderOpenApi, webSockets, type RouteDefinition } from '@azito/contract';
+import { isDeepStrictEqual } from 'node:util';
+import { API_VERSION, contract, renderOpenApi, webSockets, routeAccess, type RouteAccess, type RouteDefinition } from '@azito/contract';
 import { buildServer } from './buildServer';
 import { listClientReadRoutes } from '../shared/auth/clientReadRoutes';
-import type { Wiring } from './wiring';
+import { stubWiring } from '../test/stubWiring';
 
 /**
  * Ratchet (#772, same idea as execStringRatchet): a new HTTP route is written in the contract (packages/contract) and
@@ -27,32 +28,12 @@ vi.mock('../shared/releaseInfo', async (importOriginal) => ({
   resolveRoot: () => '/nonexistent-azito-root',
 }));
 
-/**
- * A Wiring whose every member can be read, called and constructed with, and does nothing: enough for buildServer to
- * register its routes (no request is ever sent). The few values it reads for real are given.
- */
-function stubWiring(): Wiring {
-  const stub = (): unknown => new Proxy(function () {}, {
-    // Not a thenable, so awaiting a stubbed call ends.
-    get: (_target, key) => (key === 'then' ? undefined : key === Symbol.iterator ? [][Symbol.iterator].bind([]) : stub()),
-    apply: () => stub(),
-  });
-  const values: Record<string, unknown> = {
-    uiToken: 'a'.repeat(64),
-    webhookToken: 'b'.repeat(64),
-    mediaSigningKey: Buffer.alloc(32),
-    harnessPrefix: '',
-    scopedAuthEnabled: false,
-  };
-  return new Proxy(values, {
-    get: (target, key) => (typeof key === 'string' && key in target ? target[key] : stub()),
-  }) as unknown as Wiring;
-}
-
 let app: FastifyInstance;
 const contracted: string[] = [];
 const uncontracted: string[] = [];
 const guards: string[] = [];
+/** What each route's registration asks of a caller, to hold its access line against. */
+const asked = new Map<string, { classes?: string[]; operation?: string; condition: boolean; guards: string[] }>();
 const GUARDS = path.join(__dirname, 'routeGuards.txt');
 
 /** What a route asks of a caller beyond the hook's default (the operator), and the body it takes: empty for none of these. */
@@ -78,6 +59,11 @@ beforeAll(async () => {
       const key = `${method} ${route.url}`;
       const entry = route.config?.contract;
       const guard = guardsOf(route);
+      const { auth } = route.config ?? {};
+      asked.set(key, {
+        classes: auth?.classes, operation: auth?.operation, condition: Boolean(auth?.condition),
+        guards: [route.preHandler ?? []].flat().flatMap((handler) => (handler as { guard?: string }).guard ?? []),
+      });
       if (guard.length) guards.push([key, ...guard].join(' '));
       if (entry === key) contracted.push(key);
       else uncontracted.push(key);
@@ -115,6 +101,37 @@ describe('route guards', () => {
   it('are what routeGuards.txt records', () => {
     const recorded = fs.readFileSync(GUARDS, 'utf8').split('\n').filter((line) => line && !line.startsWith('#'));
     expect([...guards].sort()).toEqual(recorded);
+  });
+});
+
+// Who may call a route is its line in packages/contract/src/access.ts; a route without one fails here.
+describe('route access', () => {
+  const lines = routeAccess as Record<string, RouteAccess>;
+
+  it('declares every route of the server, and no other', () => {
+    const registered = [...asked.keys()];
+    expect({
+      undeclared: registered.filter((key) => !(key in lines)),
+      stale: Object.keys(lines).filter((key) => !asked.has(key)),
+    }).toEqual({ undeclared: [], stale: [] });
+  });
+
+  /** What the registration must look like for a line. */
+  function askedBy(access: RouteAccess) {
+    const task = access.who === 'operator' ? access.task : undefined;
+    let guards: string[] = [];
+    if (access.who === 'ui-token') guards = ['ui-token'];
+    else if (access.who === 'operator' && access.always === true) guards = ['operator'];
+    const client = access.who === 'operator' ? access.client : undefined;
+    let classes: string[] | undefined;
+    if (task) classes = ['task'];
+    if (client) classes = ['client'];
+    return { classes, operation: task?.operation ?? client?.operation, condition: Boolean(task?.conditional), guards };
+  }
+
+  it('is what the server asks of each route', () => {
+    const differing = [...asked].filter(([key, actual]) => key in lines && !isDeepStrictEqual(actual, askedBy(lines[key])));
+    expect(differing.map(([key, actual]) => ({ key, actual, declared: askedBy(lines[key]) }))).toEqual([]);
   });
 });
 

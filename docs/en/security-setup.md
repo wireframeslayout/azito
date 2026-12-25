@@ -83,6 +83,24 @@ the operator's full-power token out of files that task-side processes read.
 skill works whether it's invoked from inside a task pane or from a human's manually-started
 terminal.
 
+### What each principal can use
+
+Who may call each API route is declared in one list, `packages/contract/src/access.ts` (CI fails on a route that is not in it).
+
+| Kind of route | UI token | `operator` device | `read` device | Task key (`AZITO_SCOPED_AUTH` on) | Task key (compat mode) |
+|---|---|---|---|---|---|
+| Lists and state (`read: true`) | yes | yes | yes | no | yes (recorded) |
+| Routes opened to tasks (below) | yes | yes | task detail only | its own task's | yes (another task's is recorded) |
+| Registering and revoking devices (`/api/clients`) | yes | no | no | no | no |
+| Operator only in compat mode too (`always: true`) | yes | yes | no | no | no |
+| Everything else (operator) | yes | yes | no | no | yes (recorded) |
+
+- Routes opened to tasks: a task's detail, creating a child task, a phase prompt, uploading to the project's storage, the Sidekick list and bodies, and the shared browser's open / close-group. The list and open / close-group limit a task to its own inside the route.
+- Operator only in compat mode too: updating the hub (`POST /api/system/update`), installing / starting / updating misao, removing an agent, confirming the DB generation, changing the upload limit, chat attachments, the Wiki (`/api/wiki/*`), WebSocket tickets (`POST /api/ws-ticket`, refused by the route itself).
+- Besides reading, a `read` device can ask who it is (`GET /api/auth/me`) and get a ticket for the notification WebSocket. Issuing and checking pairing codes (`/api/pairing-codes`) takes the UI token, like registering devices.
+- "Recorded" means the call would be refused with the setting on. It is kept in the audit log as `route_auth.would_deny`, so you can check before turning it on.
+- Routes that take no API token check something of their own: webhooks (the webhook token), agent-signals (the turn's nonce), media and the DevTools frontend files (short-lived signed URLs; 24 hours for DevTools), `/ws` (`ticket` or `token`; a `read` device gets notifications only), `/api/pairing/claim` (the pairing code), `/api/health` (nothing).
+
 ### MCP blocking scope
 
 Agent processes launched in a task's worker window (`is_primary = 1`) receive flags that block

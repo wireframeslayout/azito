@@ -39,8 +39,9 @@ export {
 } from './sockets';
 export {
   parseRouteKey, successStatuses,
-  type HttpMethod, type RouteAccess, type RouteDefinition, type RouteKey, type SuccessStatus, type WebSocketDefinition,
+  type HttpMethod, type RouteDefinition, type RouteKey, type SuccessStatus, type WebSocketDefinition,
 } from './route';
+export { routeAccess, type AccessKey, type RouteAccess, type TaskAccess } from './access';
 export type * from './types';
 
 /** Raised when a change breaks an existing client (adding routes or fields does not). */

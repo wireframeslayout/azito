@@ -13,6 +13,8 @@ export interface AuthHookDeps {
   /** Where a client's requests in progress are kept, for revocation to cut. */
   connections: ClientConnections;
   isMediaToken: (token: string) => boolean;
+  /** Whether the path below `/devtools-fe/` carries a valid signature (modules/browser/devtoolsToken.ts). */
+  isDevtoolsPath: (path: string) => boolean;
   auditLogService: AuditLogService;
   /** AZITO_SCOPED_AUTH, resolved once in app/wiring.ts. */
   scopedAuthEnabled: boolean;
@@ -22,10 +24,8 @@ export interface AuthHookDeps {
 export function registerAuthHook(app: FastifyInstance, deps: AuthHookDeps): void {
   app.addHook('onRequest', async (request, reply) => {
     if (!needsApiToken(request)) return;
-    if (request.method === 'GET' && request.routeOptions.url === '/api/media/*') {
-      if (deps.isMediaToken((request.params as { '*': string })['*'])) return;
-      return reply.status(401).send({ error: 'Unauthorized' });
-    }
+    const signed = signedUrlCheck(request, deps);
+    if (signed !== null) return signed ? undefined : reply.status(401).send({ error: 'Unauthorized' });
 
     const principal = resolvePrincipal(request.headers.authorization, deps);
     if (!principal) {
@@ -36,6 +36,15 @@ export function registerAuthHook(app: FastifyInstance, deps: AuthHookDeps): void
     return authorizeRoute(principal, request, reply, deps);
   });
   recheckClientBeforeHandler(app, deps);
+}
+
+/** For the routes whose URL carries the credential: whether it is good. Null for every other request. */
+function signedUrlCheck(request: FastifyRequest, deps: AuthHookDeps): boolean | null {
+  const route = request.routeOptions.url;
+  const rest = () => (request.params as { '*': string })['*'];
+  if (route === '/api/media/*' && request.method === 'GET') return deps.isMediaToken(rest());
+  if (route === '/devtools-fe/*') return deps.isDevtoolsPath(rest());
+  return null;
 }
 
 /** A request can wait for its body as long as the peer likes, and an upload or download runs on: revocation cuts the connection. */
