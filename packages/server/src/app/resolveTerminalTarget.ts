@@ -24,7 +24,7 @@ export interface TerminalTargetDeps {
  * is attached by its stored ref, any other target is looked up in the muxes of the server (`resolveRawTarget`: the mux
  * that has the window decides; a window in both throws `AmbiguousWindowKindError`, the client must use windowId / ref).
  */
-export async function resolveTerminalTarget(params: TerminalTargetParams, deps: TerminalTargetDeps): Promise<{ server: ServerConfig; ref: MuxRef } | null> {
+export async function resolveTerminalTarget(params: TerminalTargetParams, deps: TerminalTargetDeps): Promise<{ server: ServerConfig; ref: MuxRef } | 'window_not_found' | null> {
   let server = params.serverName ? deps.serverRepo.findByName(params.serverName) : null;
   let ref: MuxRef | null = null;
 
@@ -50,7 +50,10 @@ export async function resolveTerminalTarget(params: TerminalTargetParams, deps: 
       const storedRef = stored.muxRef ?? muxRefFromTmuxTarget(stored.tmuxTarget);
       if (isRefKindCompatible(storedRef, server)) ref = storedRef;
     } else {
-      ref = (await resolveRawTarget(deps.probe, server, target))?.ref ?? null;
+      const found = await resolveRawTarget(deps.probe, server, target);
+      // No mux of the server has it: said as such, so the browser shows a missing window and does not keep reconnecting.
+      if (!found) return 'window_not_found';
+      ref = found.ref;
     }
   }
 
