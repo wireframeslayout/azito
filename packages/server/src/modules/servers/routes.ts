@@ -11,6 +11,7 @@ import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
 import { MuxDriverUnavailableError, type MuxDriverUnavailableReason } from '../tmux/MuxCapabilityError';
 import { supportedMuxKinds } from './muxKinds';
 import { updateServer } from './updateServer';
+import type { RouteResponse } from '@azito/contract';
 import type { MuxCapabilities, MuxDriverKind, MuxStatusItem, MuxWorkspace } from '@azito/shared';
 import { checkTmuxStatus, describeDefaultMuxProblem, misaoStatusItem } from './muxStatus';
 import { probeOutput, resolveOsName } from './installProbe';
@@ -45,6 +46,7 @@ import { assertServerIdentityUnchanged, ServerSnapshotMismatchError } from './Se
 import { runGit } from '../git/runGit';
 import { GitNotFoundError } from '../../shared/exec/commandSpec';
 import { toDiscoveryResponse, type RepoDiscoveryService } from '../git/RepoDiscoveryService';
+import { registerRoute } from '../../shared/http/registerRoute';
 
 // ─── Hub identity helpers ───
 
@@ -147,7 +149,7 @@ function describeMuxKind(registry: MuxDriverRegistry, srv: ServerConfig, kind: M
  * `kind`/`driverAvailable`/`caps`/`reason` describe the default mux. A server that can host more than one mux (a local
  * server) also gets `kinds`, one entry per mux; a tmux-only server keeps its former shape.
  */
-function describeMux(registry: MuxDriverRegistry, srv: ServerConfig): Record<string, unknown> {
+function describeMux(registry: MuxDriverRegistry, srv: ServerConfig): RouteResponse<'GET /api/servers/:name'>['mux'] {
   const kinds = supportedMuxKinds(srv).map((kind) => describeMuxKind(registry, srv, kind));
   const { kind, driverAvailable, caps, reason } = kinds.find((k) => k.kind === srv.defaultMux)!;
   return { runtime: srv.muxRuntime, kind, driverAvailable, caps, ...(reason ? { reason } : {}), ...(kinds.length > 1 ? { kinds } : {}) };
@@ -248,7 +250,7 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
   }
 
   // ── GET /api/servers ──
-  fastify.get('/api/servers', async () => {
+  registerRoute(fastify, 'GET /api/servers', async () => {
     // Bundle content hash (what deployed agents report at /health) — not the hub git
     // SHA. Read-only accessor: never triggers a build; null until the bundle exists.
     const hubBundleHash = agentBundler ? agentBundler.getBundleHashIfBuilt() : null;
@@ -276,7 +278,7 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
   // of this route file relies on (no per-route principal check here matches
   // every other route in this file); nothing operator-sensitive beyond what
   // PUT/DELETE on the same path already exposes to the same caller class.
-  fastify.get<{ Params: { name: string } }>('/api/servers/:name', async (request, reply) => {
+  registerRoute(fastify, 'GET /api/servers/:name', async (request, reply) => {
     const srv = serverRepo.findByName(request.params.name);
     if (!srv) return reply.status(404).send({ error: 'Server not found' });
     const hubBundleHash = agentBundler ? agentBundler.getBundleHashIfBuilt() : null;
@@ -295,7 +297,7 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
   // (also-locked) probe/persist span for the SAME name was still running
   // against the OLD row — closing that race is the whole point of taking the
   // lock here, not just validating input.
-  fastify.post('/api/servers', async (request, reply) => {
+  registerRoute(fastify, 'POST /api/servers', async (request, reply) => {
     const { name, type, host, agentPort, agentToken, autoInstall, muxRuntime, defaultMux } = request.body as {
       name?: string;
       type?: string;
@@ -326,7 +328,7 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
           const defaultMux = validDefaultMux ?? (result.tmuxFound === false ? 'misao' : undefined);
           serverRepo.create(name, 'agent', result.host, result.port, result.token, result.version, host, validMuxRuntime, defaultMux, result.hostProfile);
           notifyServerCreated(name);
-          return { ok: true, type: 'agent', steps, startMethod: result.startMethod, ...(result.misaoError ? { misaoError: result.misaoError } : {}) };
+          return { ok: true as const, type: 'agent', steps, startMethod: result.startMethod, ...(result.misaoError ? { misaoError: result.misaoError } : {}) };
         }
 
         return reply.status(500).send({ error: result.error, steps, ...(result.code ? { code: result.code, detail: result.detail } : {}) });
@@ -346,7 +348,7 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
       try {
         serverRepo.create(name, type, host, agentPort, agentToken, undefined, undefined, validMuxRuntime, validDefaultMux);
         notifyServerCreated(name);
-        return { ok: true };
+        return { ok: true as const };
       } catch (err: unknown) {
         return reply.status(500).send({ error: (err as Error).message });
       }
@@ -354,20 +356,18 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
   });
 
   // ── PUT /api/servers/:name ──
-  fastify.put<{ Params: { name: string } }>(
-    '/api/servers/:name',
+  registerRoute(fastify, 'PUT /api/servers/:name',
     async (request, reply) => serverIsolationMutex.withLock(request.params.name, async () => {
       const answer = await updateServer({
         serverRepo, transportFactory, agentHostRecorder, harnessInstaller, windowRepo, muxDriverRegistry, webhookToken, uiToken,
         harnessPrefix, auditLogService, scopedAuthEnabled, onMuxChanged, notifyServerChanged,
       }, request.params.name, request.body, request.principal);
-      return answer.status === 200 ? answer.body : reply.status(answer.status).send(answer.body);
+      return answer.saved ?? reply.status(answer.refusal.status).send(answer.refusal.body);
     }),
   );
 
   // ── POST /api/servers/:name/agent/install ──
-  fastify.post<{ Params: { name: string } }>(
-    '/api/servers/:name/agent/install',
+  registerRoute(fastify, 'POST /api/servers/:name/agent/install',
     // Issue #29 review, Important finding 2 (this pass): this route reads
     // `srv` (for `sshHost`/`muxRuntime`) and, on success, writes the fresh
     // `host`/`agentPort`/`agentToken` connection snapshot straight back to
@@ -425,7 +425,7 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
         if (result.hostProfile) serverRepo.updateHostProfile(srv.name, result.hostProfile);
         transportFactory.invalidate(srv.name);
         notifyServerChanged(srv);
-        return { ok: true, steps, startMethod: result.startMethod, ...(result.misaoError ? { misaoError: result.misaoError } : {}) };
+        return { ok: true as const, steps, startMethod: result.startMethod, ...(result.misaoError ? { misaoError: result.misaoError } : {}) };
       }
 
       return reply.status(500).send({ error: result.error, steps, ...(result.code ? { code: result.code, detail: result.detail } : {}) });
@@ -433,8 +433,7 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
   );
 
   // ── POST /api/servers/:name/harness/install ──
-  fastify.post<{ Params: { name: string } }>(
-    '/api/servers/:name/harness/install',
+  registerRoute(fastify, 'POST /api/servers/:name/harness/install',
     // Issue #29 review, Important finding 1: this route reads
     // `srv.isolationIntent` and threads it into `installOptions` (it decides
     // whether the remote install withholds --ui-token / forces
@@ -491,7 +490,7 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
         return reply.status(500).send({ ok: false, steps: result.steps, error: result.error });
       }
 
-      return { ok: true, steps: result.steps };
+      return { ok: true as const, steps: result.steps };
     }),
   );
 
@@ -518,8 +517,7 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
   // serverIsolationMutex), and re-fetches + re-validates the agent/isolated
   // precondition INSIDE the lock — the pre-lock `findByName` above is gone;
   // only the post-lock one is authoritative.
-  fastify.post<{ Params: { name: string } }>(
-    '/api/servers/:name/isolation/doctor',
+  registerRoute(fastify, 'POST /api/servers/:name/isolation/doctor',
     async (request, reply) => serverIsolationMutex.withLock(request.params.name, async () => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -646,8 +644,7 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
   // isolation doctor route below — see POST's doc comment for the race this
   // closes (a delete racing a concurrent doctor probe/persist on the same
   // name).
-  fastify.delete<{ Params: { name: string } }>(
-    '/api/servers/:name',
+  registerRoute(fastify, 'DELETE /api/servers/:name',
     async (request, reply) => serverIsolationMutex.withLock(request.params.name, async () => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -656,7 +653,7 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
         agentHostRecorder.forget(request.params.name);
         transportFactory.invalidate(request.params.name);
         onServerChanged?.({ previous: srv, next: null });
-        return { ok: true };
+        return { ok: true as const };
       } catch (err: unknown) {
         return reply.status(500).send({ error: (err as Error).message });
       }
@@ -667,8 +664,7 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
   // One entry per mux kind the server can host (`mux`), each checked on its own terms: tmux by running the binary,
   // misao by asking its daemon. A kind that is down is reported on its entry — it does not make the server offline,
   // and a missing tmux is not an error on a server whose default mux is misao.
-  fastify.get<{ Params: { name: string } }>(
-    '/api/servers/:name/status',
+  registerRoute(fastify, 'GET /api/servers/:name/status',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -719,8 +715,7 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
   );
 
   // ── GET /api/servers/:name/install-status ──
-  fastify.get<{ Params: { name: string } }>(
-    '/api/servers/:name/install-status',
+  registerRoute(fastify, 'GET /api/servers/:name/install-status',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -828,13 +823,13 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
       if (agentResult) result.agent = agentResult;
       if (chromiumResult) result.chromium = chromiumResult;
 
-      return result;
+      // `node` and `aztHarness` are always set above, the rest by what the server is.
+      return result as RouteResponse<'GET /api/servers/:name/install-status'>;
     },
   );
 
   // ── POST /api/servers/:name/install-tmux ──
-  fastify.post<{ Params: { name: string } }>(
-    '/api/servers/:name/install-tmux',
+  registerRoute(fastify, 'POST /api/servers/:name/install-tmux',
     async (request, reply) => {
       if (!tmuxInstaller) return reply.status(501).send({ error: 'Tmux installer not available' });
       const srv = serverRepo.findByName(request.params.name);
@@ -845,13 +840,12 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
       const transport = transportFactory.getTransport(srv);
       const result = await tmuxInstaller.install(transport);
       if (!result.success) return reply.status(500).send({ error: result.error });
-      return { ok: true, version: result.version };
+      return { ok: true as const, version: result.version };
     },
   );
 
   // ── POST /api/servers/:name/install-browser-runtime ──
-  fastify.post<{ Params: { name: string } }>(
-    '/api/servers/:name/install-browser-runtime',
+  registerRoute(fastify, 'POST /api/servers/:name/install-browser-runtime',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -860,13 +854,12 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
       const installer = new BrowserRuntimeInstaller();
       const result = await installer.install(transport);
       if (!result.success) return reply.status(500).send({ error: result.error, warning: result.warning });
-      return { ok: true, chromiumVersion: result.chromiumVersion, fontInstalled: result.fontInstalled, warning: result.warning };
+      return { ok: true as const, chromiumVersion: result.chromiumVersion, fontInstalled: result.fontInstalled, warning: result.warning };
     },
   );
 
   // ── POST /api/servers/:name/apply-tmux-config ──
-  fastify.post<{ Params: { name: string } }>(
-    '/api/servers/:name/apply-tmux-config',
+  registerRoute(fastify, 'POST /api/servers/:name/apply-tmux-config',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -877,13 +870,12 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
       for (const cmd of commands) {
         await transport.exec(cmd);
       }
-      return { ok: true, applied: true };
+      return { ok: true as const, applied: true as const };
     },
   );
 
   // ── GET /api/servers/:name/branches ──
-  fastify.get<{ Params: { name: string }; Querystring: { q?: string; project_id?: string; working_directory?: string } }>(
-    '/api/servers/:name/branches',
+  registerRoute(fastify, 'GET /api/servers/:name/branches',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -948,8 +940,7 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
   // them from one shared `discover()` call (a repo at `path` itself shows
   // up as `relativePath: '.'`) avoids a second round-trip and a second
   // place that could disagree about whether `path` is a git repo.
-  fastify.get<{ Params: { name: string }; Querystring: { path?: string } }>(
-    '/api/servers/:name/discover-repositories',
+  registerRoute(fastify, 'GET /api/servers/:name/discover-repositories',
     async (request, reply) => {
       if (!repoDiscovery) return reply.status(501).send({ error: 'Repository discovery not available' });
 
@@ -1004,8 +995,7 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
   );
 
   // ── GET /api/servers/:name/editor-uri ──
-  fastify.get<{ Params: { name: string }; Querystring: { path?: string; editor?: string } }>(
-    '/api/servers/:name/editor-uri',
+  registerRoute(fastify, 'GET /api/servers/:name/editor-uri',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -1048,7 +1038,7 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
   );
 
   // ── GET /api/server-info/base-urls ──
-  fastify.get('/api/server-info/base-urls', () => {
+  registerRoute(fastify, 'GET /api/server-info/base-urls', async () => {
     const port = process.env.PORT || '3001';
     return {
       candidates: buildBaseUrlCandidates(
@@ -1062,13 +1052,12 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
   });
 
   // ── DELETE /api/servers/:name/ssh-fingerprint ──
-  fastify.delete<{ Params: { name: string } }>(
-    '/api/servers/:name/ssh-fingerprint',
+  registerRoute(fastify, 'DELETE /api/servers/:name/ssh-fingerprint',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
       serverRepo.clearFingerprint(request.params.name);
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 

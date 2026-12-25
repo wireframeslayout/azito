@@ -33,3 +33,8 @@ export const windowSchema = z.object({
 });
 
 export const repositoryProviderSchema = z.enum(['github', 'gitlab', 'other']);
+
+export const muxKindSchema = z.enum(['tmux', 'misao']);
+export const hostProfileSchema = z.object({ platform: z.enum(['linux', 'darwin', 'win32']), arch: z.enum(['x64', 'arm64']) }).nullable();
+/** Why a server could not be measured before something was started on it (the start went ahead). */
+export const resourceCheckSchema = z.object({ skipped: z.object({ reason: z.enum(['agent_outdated', 'unreachable', 'timeout', 'failed']) }) });

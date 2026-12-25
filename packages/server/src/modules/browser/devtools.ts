@@ -5,6 +5,7 @@ import type { SqliteServerRepository } from '../servers/SqliteServerRepository';
 import type { ServerConfig } from '../servers/Server';
 import type { BrowserSessionManager } from './BrowserSessionManager';
 import { createBufferedMessageRelay, messageByteSize } from '../../shared/utils/BufferedMessageRelay';
+import { registerRoute } from '../../shared/http/registerRoute';
 
 export interface DevtoolsRouteOptions {
   serverRepo: SqliteServerRepository;
@@ -58,7 +59,7 @@ async function getDevtoolsRev(srv: ServerConfig | null): Promise<string> {
 const devtoolsRoutes: FastifyPluginCallback<DevtoolsRouteOptions> = (fastify, opts, done) => {
   const { serverRepo, browserSessionManager } = opts;
 
-  fastify.get<{ Querystring: { server?: string; page?: string; group?: string } }>('/api/browser/devtools', async (request, reply) => {
+  registerRoute(fastify, 'GET /api/browser/devtools', async (request, reply) => {
     const serverName = request.query.server;
     if (!serverName) return reply.status(400).send({ error: 'server query parameter required' });
     // A caller that explicitly passes `page` wants that specific tab; falling
@@ -134,7 +135,7 @@ const devtoolsRoutes: FastifyPluginCallback<DevtoolsRouteOptions> = (fastify, op
     }
   });
 
-  fastify.get('/devtools-fe/*', async (request, reply) => {
+  registerRoute(fastify, 'GET /devtools-fe/*', async (request, reply) => {
     const rawPath = (request.params as Record<string, string>)['*'];
     if (!rawPath) return reply.status(400).send({ error: 'path required' });
 

@@ -117,7 +117,7 @@ exports[`mux session and browser routes > answer as recorded 1`] = `
   "DELETE /api/servers/local/sessions/bad  -> 500 application/json; charset=utf-8
 {"error":"kill-session failed: boom"}",
   "GET /api/browser/status?server=local  -> 200 application/json; charset=utf-8
-{"running":false,"server":"local"}",
+{"running":false,"clientCount":0,"pages":[]}",
   "GET /api/browser/status  -> 400 application/json; charset=utf-8
 {"error":"server query parameter required"}",
   "POST /api/browser/stop?server=local  -> 200 application/json; charset=utf-8

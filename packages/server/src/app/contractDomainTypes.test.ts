@@ -15,6 +15,8 @@ import type { UpdateProgressResponse, UpdateStatusResponse, VersionEntry } from 
 import type { ExecutionLog } from '../modules/tasks/ExecutionLog';
 import type { Unit } from '../modules/units/Unit';
 import type { AuditLogRow } from '../shared/audit/AuditLogRepository';
+import type { ServerConfig } from '../modules/servers/Server';
+import type { WindowsUninstallResult } from '../modules/servers/agent-deploy/windowsAgentUninstall';
 import type { FileEntry } from '../modules/files/FileBrowseService';
 import type { SearchResult } from '../modules/files/FileSearchService';
 import type { StoredFile } from '../modules/files/storage/MinioStorageClient';
@@ -33,6 +35,15 @@ type Keys<T> = T extends readonly (infer I)[] ? Keys<I>
     : never;
 
 type KeysByType<T extends { type: string }> = { [K in T['type']]: Keys<Extract<T, { type: K }>> };
+
+describe('contract types against the domain types (servers, mux)', () => {
+  it('have the same fields', () => {
+    type Listed = Omit<ServerConfig, 'agentToken'> & { hasAgentToken: boolean; hubVersion: string | null };
+    expectTypeOf<Keys<Omit<RouteResponse<'GET /api/servers/:name'>, 'mux'>>>().toEqualTypeOf<Keys<Listed>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/servers'>>>().toEqualTypeOf<Keys<(Omit<Listed, 'isolationReport' | 'isolationCleanupReport'> & { aliases: string[] })[]>>();
+    expectTypeOf<Keys<RouteResponse<'POST /api/servers/:name/agent/uninstall'>>>().toEqualTypeOf<Keys<WindowsUninstallResult>>();
+  });
+});
 
 describe('contract types against the domain types (projects, files, git)', () => {
   it('have the same fields', () => {

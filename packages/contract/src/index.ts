@@ -20,7 +20,9 @@ import { healthRouteContract } from './routes/health';
 import { mediaRouteContract } from './routes/media';
 import { notificationRouteContract } from './routes/notifications';
 import { phasePromptRouteContract } from './routes/phasePrompts';
-import { serverResourceRouteContract } from './routes/serverResources';
+import { browserRouteContract } from './routes/browser';
+import { serverOpsRouteContract } from './routes/serverOps';
+import { serverRouteContract } from './routes/servers';
 import { windowAttachmentRouteContract } from './routes/windowAttachments';
 
 export { apiErrorSchema, fileField, invalidRequestSchema, type ApiError, type InvalidRequest } from './common';
@@ -59,7 +61,9 @@ export const contract = {
   ...mediaRouteContract,
   ...notificationRouteContract,
   ...phasePromptRouteContract,
-  ...serverResourceRouteContract,
+  ...browserRouteContract,
+  ...serverOpsRouteContract,
+  ...serverRouteContract,
   ...windowAttachmentRouteContract,
 } satisfies Record<string, RouteDefinition>;
 

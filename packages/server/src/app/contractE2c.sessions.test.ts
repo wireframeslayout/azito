@@ -47,7 +47,7 @@ beforeAll(async () => {
     resourceGuard: { check: async () => status },
     windowRepo: { findByServerAndRef: () => undefined, findByServerAndTarget: () => undefined, findByServerAndSession: () => [], now: () => 't', remove: () => {}, removeByServerAndTarget: () => 0 },
   } as unknown as SessionsRouteOptions);
-  const manager = { getStatus: (name: string) => ({ running: false, server: name }), stop: async () => {}, keepalive: () => {}, closeGroup: async () => {}, getOrCreate: async () => null };
+  const manager = { getStatus: () => ({ running: false, clientCount: 0, pages: [] }), stop: async () => {}, keepalive: () => {}, closeGroup: async () => {}, getOrCreate: async () => null };
   await app.register(browserRoutes, { browserSessionManager: manager, serverRepo, browserGroupRepo: { recordOwner: () => {}, findOwnerTaskId: () => 1, remove: () => {} }, auditLogService: { record: () => {} } } as never);
   await app.register(devtoolsRoutes, { serverRepo, browserSessionManager: manager } as never);
 });

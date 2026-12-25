@@ -1,3 +1,4 @@
+import type { RouteResponse } from '@azito/contract';
 import type { IServerRepository, ServerConfig } from './Server';
 import type { TransportFactory } from './transport/TransportFactory';
 import type { AgentHostRecorder } from './agent-deploy/AgentHostRecorder';
@@ -29,13 +30,12 @@ export interface UpdateServerDeps {
   notifyServerChanged: (previous: ServerConfig) => void;
 }
 
-/** The answer of the update: the route sends `body` with `status`. */
-export interface UpdateServerAnswer {
-  status: number;
-  body: unknown;
-}
+/** What the route sends: the saved answer, or a refusal with its status. */
+export type UpdateServerAnswer =
+  | { saved: RouteResponse<'PUT /api/servers/:name'>; refusal?: never }
+  | { refusal: { status: number; body: unknown }; saved?: never };
 
-const refused = (status: number, body: unknown): UpdateServerAnswer => ({ status, body });
+const refused = (status: number, body: unknown): UpdateServerAnswer => ({ refusal: { status, body } });
 
 export async function updateServer(deps: UpdateServerDeps, name: string, rawBody: unknown, principal: Principal | undefined): Promise<UpdateServerAnswer> {
   const {
@@ -491,7 +491,7 @@ export async function updateServer(deps: UpdateServerDeps, name: string, rawBody
     // when no cleanup ran this request, so callers can distinguish "no
     // cleanup was attempted" from an actual result without probing
     // isolation_report separately.
-    return { status: 200, body: { ok: true as const, ...(isolationCleanup !== undefined ? { isolationCleanup } : {}) } };
+    return { saved: { ok: true, ...(isolationCleanup !== undefined ? { isolationCleanup } : {}) } };
   } catch (err: unknown) {
     return refused(500, { error: (err as Error).message });
   }
