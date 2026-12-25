@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, apiWithStatus } from './client';
-import { callApi, callApiWithStatus, contractPath } from './contractClient';
+import { callApi, callApiAt, callApiWithStatus, contractPath } from './contractClient';
 
 vi.mock('./client', () => ({ api: vi.fn(), apiWithStatus: vi.fn() }));
 
@@ -62,5 +62,29 @@ describe('callApi', () => {
       return result.status === 404 ? result.body.error : null;
     };
     expect([read, conflict]).toHaveLength(2);
+  });
+});
+
+describe('callApiAt', () => {
+  it('sends the path as it is written, with the method of the route', async () => {
+    await callApiAt('GET /api/servers/:name/resources', `/servers/${'a b#'}/resources`);
+    await callApiAt('DELETE /api/projects/:id', `/projects/${3}`);
+    expect(vi.mocked(api).mock.calls).toEqual([['/servers/a b#/resources'], ['/projects/3', { method: 'DELETE' }]]);
+  });
+
+  it('passes a signal on', async () => {
+    const { signal } = new AbortController();
+    await callApi('GET /api/projects', undefined, { signal });
+    expect(api).toHaveBeenCalledWith('/projects', { signal });
+  });
+
+  it('is checked against the contract at compile time', () => {
+    const misuse = () => {
+      // @ts-expect-error not the path of the route
+      void callApiAt('GET /api/servers/:name/resources', '/projects/1');
+      // @ts-expect-error the path of another route under it
+      void callApiAt('GET /api/servers/:name/resources', `/servers/x/status`);
+    };
+    expect(misuse).toBeTypeOf('function');
   });
 });

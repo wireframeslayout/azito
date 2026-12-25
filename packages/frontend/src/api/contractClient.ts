@@ -8,7 +8,18 @@ type Given<Name extends string, T> = [T] extends [never]
 type PathInput<K extends ContractKey> = Given<'params', RouteParams<K>> & Given<'query', RouteQuery<K>>;
 type CallInput<K extends ContractKey> = PathInput<K> & Given<'body', RouteBody<K>>;
 
-type Args<Input> = object extends Input ? [input?: Input] : [input: Input];
+type Args<Input> = object extends Input ? [input?: Input, init?: CallInit] : [input: Input, init?: CallInit];
+
+/** What a call may pass on to `fetch` besides what the route says. */
+type CallInit = Pick<RequestInit, 'signal'>;
+
+/** The path of a route (without `/api`), each `:name` and `*` being any text. */
+type PathShape<P extends string> =
+  P extends `${infer Head}:${infer Rest}`
+    ? `${Head}${string}${Rest extends `${string}/${infer Tail}` ? `/${PathShape<Tail>}` : ''}`
+    : P extends `${infer Head}*` ? `${Head}${string}` : P;
+
+type RoutePath<K extends ContractKey> = K extends `${string} /api${infer P}` ? PathShape<P> | `${PathShape<P>}?${string}` : never;
 
 interface RawInput {
   params?: Record<string, string>;
@@ -30,31 +41,55 @@ function pathOf(key: ContractKey, input: RawInput): string {
   return query ? `${path}?${query}` : path;
 }
 
-/** The arguments of `api()` for a route: its path and, for anything but a bare GET, its options. */
-function toRequest(key: ContractKey, input: RawInput = {}): [string, RequestInit?] {
-  const url = pathOf(key, input);
+/** The arguments of `api()` for a route at `url`: nothing but the URL for a bare GET. */
+function toOptions(key: ContractKey, url: string, body: unknown, init?: CallInit): [string, RequestInit?] {
   const method = key.slice(0, key.indexOf(' '));
-  if (method === 'GET') return [url];
-  return [url, { method, ...(input.body !== undefined && { body: JSON.stringify(input.body) }) }];
+  if (method === 'GET') return init ? [url, init] : [url];
+  return [url, { method, ...(body !== undefined && { body: JSON.stringify(body) }), ...init }];
+}
+
+function toRequest(key: ContractKey, input: RawInput = {}, init?: CallInit): [string, RequestInit?] {
+  return toOptions(key, pathOf(key, input), input.body, init);
 }
 
 /**
  * The path (without `/api`) of a route that `callApi` cannot call, for `uploadFile` / `postFormWithProgress` (multipart)
  * and `fetchBlob` (files).
  */
-export function contractPath<K extends ContractKey>(key: K, ...[input]: Args<PathInput<K>>): string {
-  return pathOf(key, (input ?? {}) as RawInput);
+export function contractPath<K extends ContractKey>(key: K, ...[input]: Args<PathInput<K>>): RoutePath<K> {
+  return pathOf(key, (input ?? {}) as RawInput) as RoutePath<K>;
 }
 
 /**
  * `api()` typed by the contract: the same 401 / operator_required handling, and like it the error body is returned, not
  * thrown (hence `error`).
  */
-export function callApi<K extends JsonRouteKey>(key: K, ...[input]: Args<CallInput<K>>): Promise<RouteResponse<K> & Partial<ApiError>> {
-  return api(...toRequest(key, input as RawInput | undefined));
+export function callApi<K extends JsonRouteKey>(key: K, ...[input, init]: Args<CallInput<K>>): Promise<RouteResponse<K> & Partial<ApiError>> {
+  return api(...toRequest(key, input as RawInput | undefined, init));
 }
 
 /** `apiWithStatus()` typed by the contract, for a caller that acts on the status: `status` narrows `body`. */
-export function callApiWithStatus<K extends JsonRouteKey>(key: K, ...[input]: Args<CallInput<K>>): Promise<RouteResult<K>> {
-  return apiWithStatus(...toRequest(key, input as RawInput | undefined)) as Promise<RouteResult<K>>;
+export function callApiWithStatus<K extends JsonRouteKey>(key: K, ...[input, init]: Args<CallInput<K>>): Promise<RouteResult<K>> {
+  return apiWithStatus(...toRequest(key, input as RawInput | undefined, init)) as Promise<RouteResult<K>>;
+}
+
+type BodyArgs<K extends ContractKey> = Args<Given<'body', RouteBody<K>>>;
+
+/**
+ * `callApi` with the path as the caller writes it, for one that `callApi` would spell differently (a `URLSearchParams`
+ * query, a segment that is not percent-encoded) or that is built elsewhere. The types come from `key`.
+ */
+export function callApiAt<K extends JsonRouteKey>(
+  key: K, path: RoutePath<K>, ...[input, init]: BodyArgs<K>
+): Promise<RouteResponse<K> & Partial<ApiError>> {
+  return api(...toOptions(key, path, (input as RawInput | undefined)?.body, init));
+}
+
+export function callApiWithStatusAt<K extends JsonRouteKey>(key: K, path: RoutePath<K>, ...[input, init]: BodyArgs<K>): Promise<RouteResult<K>> {
+  return apiWithStatus(...toOptions(key, path, (input as RawInput | undefined)?.body, init)) as Promise<RouteResult<K>>;
+}
+
+/** `contractPath` for a path the caller writes itself (see `callApiAt`): the path, checked against the route. */
+export function contractPathAt<K extends ContractKey>(_key: K, path: RoutePath<K>): RoutePath<K> {
+  return path;
 }
