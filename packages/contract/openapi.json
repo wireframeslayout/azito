@@ -9401,6 +9401,24 @@
                   },
                   "sidekick_prompt": {
                     "type": "string"
+                  },
+                  "default_branch": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "icon": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "color": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
