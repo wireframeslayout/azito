@@ -4,7 +4,7 @@
 
 ## 使える条件
 
-- 始められる場所は、プロジェクトに登録したフォルダーと、git の各 worktree の中の同じフォルダーだけ（リポジトリの一部を登録した場合、親や隣では始められない）。相手のマシンで解決した実際のパスで判定する。登録が無ければ断る
+- 始められる場所は、プロジェクトに登録したフォルダーと、git の各 worktree の中の同じフォルダーだけ（リポジトリの一部を登録した場合、親や隣では始められない）。追加の worktree の先頭を指定すると、その中の同じフォルダーで始まる。相手のマシンで解決した実際のパスで判定する。登録が無ければ断る
 - フォルダーは、最初に 1 回だけ信頼する（`trust_required` の答えに出るパスを `POST /api/sessions/trust` に送る）
 - 隔離した環境のサーバーでは使えない
 - 許可の既定は確認なし（`bypassPermissions`）。`default`（確認する）にすると、変更とコマンドの前に許可の問い合わせが来る。質問（AskUserQuestion）は、どちらの方式でも来る
@@ -91,5 +91,5 @@ Windows の限界: claude の子孫は 5 秒ごとに記録する。2 回の走�
 - ファイル: `<データの場所>/sessions/g2-<会話>/<持ち主の世代>/`（出力 `output.jsonl`、受け付けた ID `commands.log`、鍵、`runner.log`）。アーカイブと、消えた会話は起動時に削除する
 - 口: Unix は `/tmp/azito-run-<uid>/`、Windows は名前付きパイプ。鍵を互いに確かめ、DB の世代が違うハブは受けない
 - 終わり方: 5 分の無活動（回の途中、答え待ち、裏の作業がある間は除く）。ハブが 10 分つながらなければ、いまの発言を終えて終わる
-- 起動: Linux と macOS は切り離した子プロセス。systemd の `KillMode` が `process` / `none` でないサービスでは `systemd-run --scope`。Windows は 1 回きりのタスク（`AzitoRunner-…`、終わると自分で消す）
+- 起動: Linux と macOS は切り離した子プロセス。systemd の `KillMode` が `process` / `none` でないサービスでは `systemd-run --scope`。ハブの再起動で会話が終わらないことを優先し、`KillMode=process` を確かめられず scope も作れないとき（root でないシステムサービスなど）は、起動せず、直し方を理由として返す。ユーザーの bus は、`XDG_RUNTIME_DIR` が無ければ `/run/user/<uid>` で探す。Windows は 1 回きりのタスク（`AzitoRunner-…`、終わると自分で消す）
 - `claude` に渡す環境は、利用者の基本の変数と `ANTHROPIC_*` だけ。`AZITO_*`・`CLAUDECODE`・`CLAUDE_CODE_*` は渡さない。`AZITO_HEADLESS_SESSION` を付けるので、ハーネスのフックは稼働と質問の知らせを送らない（完了の通知だけ送る）

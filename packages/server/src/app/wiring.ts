@@ -39,6 +39,7 @@ import { createSessions, RECONCILE_INTERVAL_MS, type Sessions } from '../modules
 import { SqliteSessionRepository } from '../modules/sessions/SqliteSessionRepository';
 import { runnerCommand } from '../modules/sessions/host/runnerEntry';
 import { DEFAULT_RUNNER_TIMING } from '../modules/sessions/host/LocalRunnerHost';
+import { systemdProbe } from '../modules/sessions/host/posixLaunch';
 import { MAX_RUNNERS } from '../modules/sessions/SessionRunners';
 import { readMisaoBundle } from '../modules/system/misao/MisaoBundle';
 import { HUB_SERVICE, runCommand } from '../modules/system/serviceManager';
@@ -871,6 +872,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     secretFileGuard,
     runnerCommand: runnerCommand(getReleaseInfo() ? getBundleRoot() : null),
     claudeCommand: ['claude'],
+    cgroup: hostEnv.platform === 'linux' ? systemdProbe(process.getuid!(), process.env) : null,
     timing: DEFAULT_RUNNER_TIMING,
     reconcileIntervalMs: RECONCILE_INTERVAL_MS,
     maxRunners: MAX_RUNNERS,

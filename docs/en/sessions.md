@@ -4,7 +4,7 @@ Chatting with Claude Code without a terminal. A process of its own per conversat
 
 ## Conditions
 
-- A conversation starts only in a folder registered for the project, or the same folder in one of its git worktrees (registering part of a repository does not open what is around it), judged on the real path resolved on that machine. A project with no folder is refused.
+- A conversation starts only in a folder registered for the project, or the same folder in one of its git worktrees (registering part of a repository does not open what is around it; naming the top of an added worktree starts in the same folder inside it), judged on the real path resolved on that machine. A project with no folder is refused.
 - A folder is trusted once (send the path shown by the `trust_required` answer to `POST /api/sessions/trust`).
 - Not available on an isolated server.
 - No permission prompts by default (`bypassPermissions`). With `default` (ask first), a permission request comes before changes and commands. Questions (AskUserQuestion) come in either mode.
@@ -91,5 +91,5 @@ A limit on Windows: descendants of claude are recorded every 5 seconds. A proces
 - Files: `<data dir>/sessions/g2-<conversation>/<owner generation>/` (`output.jsonl`, the taken IDs `commands.log`, the key, `runner.log`). Removed on archive, and at start for conversations that are gone.
 - Endpoint: `/tmp/azito-run-<uid>/` on Unix, a named pipe on Windows. Both sides prove the key; a hub of another database generation is refused.
 - It ends after 5 idle minutes (not in a turn, not while waiting for an answer, not while background work runs), or, with no hub for 10 minutes, when the current message is done.
-- Start: a detached child on Linux and macOS; `systemd-run --scope` in a systemd service whose `KillMode` is not `process` / `none`; a one-shot task on Windows (`AzitoRunner-…`, which deletes itself).
+- Start: a detached child on Linux and macOS; `systemd-run --scope` in a systemd service whose `KillMode` is not `process` / `none`; surviving a restart comes first: when `KillMode=process` cannot be confirmed and no scope can be made (a system service without root), nothing is started and the answer says what to change (the user bus is looked for under `/run/user/<uid>` when `XDG_RUNTIME_DIR` is not set); a one-shot task on Windows (`AzitoRunner-…`, which deletes itself).
 - `claude` gets only the user's basic variables and `ANTHROPIC_*`: never `AZITO_*`, `CLAUDECODE` or `CLAUDE_CODE_*`. `AZITO_HEADLESS_SESSION` is set, so the harness hooks send no activity or question signals (only the completion notice).

@@ -116,7 +116,7 @@ export class SessionService {
   /** The user's answer to "do you trust this folder?". `path` is the folder that was shown. */
   async trust(projectId: number, serverName: string, path: string): Promise<void> {
     const location = await this.deps.locations.resolve(projectId, serverName, null);
-    if (location.root !== path) {
+    if (!(await this.deps.locations.isSameFolder(location.server, path, location.root))) {
       throw new SessionError(409, 'folder_moved', 'The project folder is not the one that was shown', { path: location.root });
     }
     this.deps.sessions.trust(projectId, location.server.name, location.root);

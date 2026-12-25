@@ -1,7 +1,4 @@
-import fs from 'fs';
 import path from 'path';
-import { execFile } from 'child_process';
-import { promisify } from 'util';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import type { SqliteDatabase } from '../../shared/db/Database';
 import type { HostEnv } from '../../shared/os/hostEnv';
@@ -45,6 +42,8 @@ export interface SessionsDeps {
   /** The command that starts a runner, and the program that is Claude Code. */
   runnerCommand: string[];
   claudeCommand: string[];
+  /** How to tell whether a restart of the hub would take a runner with it (systemd); null where it cannot. */
+  cgroup: CgroupProbe | null;
   timing: RunnerTiming;
   reconcileIntervalMs: number;
   /** How many conversations may have a process at once. */
@@ -95,6 +94,9 @@ export function createSessions(deps: SessionsDeps): Sessions {
   const runners = new SessionRunners({
     host, sessions, turns, locations, resourceGuard: deps.resourceGuard, requests, maxRunners: deps.maxRunners, warn: deps.warn, blocked: deps.blocked,
     conversationExists: async (server, session) => {
+      // Claude Code has not been run there yet: it has no conversations, and makes its folder when it starts.
+      const files = deps.transportFactory.getTransport(server).files();
+      if ((await files.stat(session.configDir ?? path.join(deps.hostEnv.homeDir, '.claude'))) === null) return false;
       const source = deps.transcriptSourceProvider.forServer(server, session.configDir)?.find((s) => s.agentType === 'claude');
       if (!source?.sessionExists) throw new Error(`The conversation files of ${server.name} cannot be read`);
       return source.sessionExists(session.harnessSessionId);
@@ -166,19 +168,8 @@ function hostOptions(deps: SessionsDeps, conversationIds: (sessionId: number) =>
       return deps.transportFactory.getTransport(local).listProcesses();
     },
     timing: deps.timing,
-    ...(hostEnv.platform === 'linux' ? { cgroup: cgroupProbe() } : {}),
+    ...(deps.cgroup ? { cgroup: deps.cgroup } : {}),
     ...(hostEnv.platform === 'win32' ? { windows: windowsTaskEnv(hostEnv) } : {}),
-  };
-}
-
-function cgroupProbe(): CgroupProbe {
-  return {
-    cgroup: fs.readFileSync('/proc/self/cgroup', 'utf8'),
-    killMode: async (unit, userManager) => {
-      const args = [...(userManager ? ['--user'] : []), 'show', '-p', 'KillMode', '--value', unit];
-      const { stdout } = await promisify(execFile)('systemctl', args, { timeout: 10_000 });
-      return stdout.trim();
-    },
   };
 }
 
