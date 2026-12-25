@@ -47,6 +47,8 @@ import { SqliteSessionRepository } from '../modules/sessions/SqliteSessionReposi
 import { runnerCommand } from '../modules/sessions/host/runnerEntry';
 import { SessionTerminal } from '../modules/sessions/terminal/SessionTerminal';
 import { ConversationGate } from '../modules/sessions/ConversationGate';
+import { CURRENT_GENERATION } from '../shared/db/generation/generations';
+import { cliToolsFiles, type CliToolsFor } from '../modules/sessions/terminal/cliTools';
 import { conversationFiles } from '../modules/sessions/conversationExists';
 import { DEFAULT_RUNNER_TIMING } from '../modules/sessions/host/LocalRunnerHost';
 import { systemdProbe } from '../modules/sessions/host/posixLaunch';
@@ -566,10 +568,13 @@ function buildFetchDistributionService(infra: SharedInfra, hubGitSupport: HubGit
   return new FetchDistributionService(hubRepoCache, remoteBundleOps, sftpService, distributionStateRepo, infra.sshClient, hubGitIdentity);
 }
 
-function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiToken: string, scopedAuthEnabled: boolean, fetchDistributionService: FetchDistributionService, distributionStateRepo: SqliteDistributionStateRepository, hubGitIdentity: GitIdentity | null, harnessPrefix: string): ApplicationServices {
+function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiToken: string, scopedAuthEnabled: boolean, fetchDistributionService: FetchDistributionService, distributionStateRepo: SqliteDistributionStateRepository, hubGitIdentity: GitIdentity | null, harnessPrefix: string, cliTools: CliToolsFor, conversations: Pick<Sessions, 'isRunning'>): ApplicationServices {
   const isHeadless = (sessionId: string): boolean => repos.headlessConversations.isHeadlessConversation(sessionId);
   const conversationGate = new ConversationGate({
     sessions: repos.headlessConversations, mutex: infra.sessionMutex, claudeCommand: ['claude'],
+    cliTools,
+    // Made below; asked only when something is launched.
+    isRunning: (id) => conversations.isRunning(id),
     defaultConfigDir: localAgentHomesFromEnv(process.env).claudeConfigDir ?? path.join(os.homedir(), '.claude'),
     conversationExists: (session) => {
       const server = repos.serverRepo.findByName(session.serverName);
@@ -907,7 +912,13 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const hubGitIdentity = readHubGitIdentity();
   const hubGitSupport = new HubGitSupport(hostEnv, secretFileGuard, path.join(dataPaths.dir, 'git-support'));
   const fetchDistributionService = buildFetchDistributionService(infra, hubGitSupport, dataPaths, distributionStateRepo, hubGitIdentity);
-  const appServices = buildApplicationServices(infra, repos, uiToken, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, hubGitIdentity, harnessPrefix);
+  // Made below, with the MCP module; asked only when a CLI is launched.
+  let cliToolsFor: CliToolsFor | undefined;
+  const cliTools: CliToolsFor = (session) => {
+    if (!cliToolsFor) throw new Error('The hub is still starting');
+    return cliToolsFor(session);
+  };
+  const appServices = buildApplicationServices(infra, repos, uiToken, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, hubGitIdentity, harnessPrefix, cliTools, { isRunning: (id) => sessions.isRunning(id) });
   const resourceGuard = new ResourceGuard(infra.transportFactory, repos.resourceGuardSettingsRepo);
   const executeTaskUseCase = buildExecuteTaskUseCase(infra, repos, appServices, resourceGuard, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, dataPaths, hubGitSupport, hubGitIdentity, harnessPrefix);
   const wiki = createWikiModule({
@@ -927,7 +938,17 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     // Not `localUrl` (the hooks' 127.0.0.1): a hub bound to a Tailscale address is not listening there.
     hubAddress: () => ownHubUrl(listeningAddress(), Object.values(os.networkInterfaces()).flatMap((list) => list ?? []).map((i) => i.address)),
     holdsRunner: (sessionId) => sessions.holdsRunner(sessionId),
+    isOpening: (sessionId) => sessions.isOpening(sessionId),
     warn: (message) => console.warn(message),
+  });
+  cliToolsFor = cliToolsFiles({
+    tools: mcp.tools, root: path.join(dataPaths.dir, 'sessions'), dbGeneration: CURRENT_GENERATION, guard: secretFileGuard,
+    warn: (message) => console.warn(message),
+    host: (session) => {
+      const server = repos.serverRepo.findByName(session.serverName);
+      if (!server) throw new Error(`Server not found: ${session.serverName}`);
+      return { platform: infra.transportFactory.hostProfileFor(server)?.platform ?? 'linux', env: server.type === 'local' ? process.env : {} };
+    },
   });
   const sessions = createSessions({
     db,
@@ -946,6 +967,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
       transportFactory: infra.transportFactory,
       uiTokenEnv: (server) => uiTokenEnvForServer(uiToken, server),
       claudeCommand: ['claude'],
+      cliTools,
       warn: (message) => console.warn(message),
       windowsChanged: (serverName) => {
         invalidateSessionCache(serverName);

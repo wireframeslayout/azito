@@ -30,6 +30,8 @@ export interface ISessionTerminal {
   open(session: Session, server: ServerConfig, resume: boolean, name: string, opened: (windowId: number) => void): Promise<void>;
   /** The window of that name, with a row made for it; null when there is none. Rejects when that cannot be told. */
   locate(session: Session, server: ServerConfig, name: string): Promise<number | null>;
+  /** Whether the window is there and awake. Rejects when that cannot be told. */
+  exists(server: ServerConfig, windowId: number): Promise<boolean>;
   /** Null when the window is gone. Rejects when that cannot be told. */
   find(server: ServerConfig, windowId: number, conversationIds: readonly string[]): Promise<TerminalWindow | null>;
   /** Ends these processes and what runs below them. Nothing else of the window. */

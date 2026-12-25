@@ -93,9 +93,13 @@ export class AgentRunners {
     if (refused) throw new SessionError(409, 'linger_required', refused);
   }
 
-  async launch(scope: RunnerScope, timing: RunnerTiming, request: LaunchRequest): Promise<void> {
+  /** `request` is what came over the wire: what the hub is told back with a function is this agent's to log. */
+  async launch(scope: RunnerScope, timing: RunnerTiming, request: Omit<LaunchRequest, 'toolsUnavailable'>): Promise<void> {
     await this.ready(scope);
-    await this.host(scope, undefined, timing).launch({ ...request, configDir: request.configDir ?? this.claudeConfigDir });
+    await this.host(scope, undefined, timing).launch({
+      ...request, configDir: request.configDir ?? this.claudeConfigDir,
+      toolsUnavailable: (reason) => console.warn(`[sessions] conversation ${request.ref.sessionId}: started without the hub's tools: ${reason}`),
+    });
   }
 
   endpointOf({ hubId, dbGeneration, sessionId, sessionGeneration, instance }: RunnerRelayQuery): string | null {

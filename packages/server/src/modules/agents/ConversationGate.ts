@@ -16,6 +16,11 @@ export interface ResumeTarget {
 export interface HeldConversation {
   /** Every ID the conversation has had or its CLI is in. */
   ids: readonly string[];
+  /**
+   * Rejects while a `claude` of the conversation is still running. Asked before a line is typed into the window: a new
+   * launch makes a new key, and the one that runs would lose the hub's tools.
+   */
+  assertNotRunning(): Promise<void>;
   /** The CLI with the conversation's own settings (model, effort, permission mode, configuration folder). */
   launch(): Promise<ProgramLaunch>;
 }
@@ -25,6 +30,10 @@ export interface IConversationGate {
   assert(target: ResumeTarget): void;
   /** `assert`, then `run`, with no conversation changing hands in between. */
   launching<T>(target: ResumeTarget, run: (held: HeldConversation | null) => Promise<T>): Promise<T>;
+  /** Runs `run` while nothing else is done with the conversation whose CLI window this is; at once for any other window. */
+  exclusiveForWindow<T>(windowId: number, run: () => Promise<T>): Promise<T>;
+  /** The window was put to sleep or closed: what was given to what ran in it stops. */
+  windowStopped(windowId: number): void;
 }
 
 /** Two writers would fork the conversation. */

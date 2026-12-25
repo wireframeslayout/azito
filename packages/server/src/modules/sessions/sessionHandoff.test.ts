@@ -10,6 +10,10 @@ import { sessionKeyFormat } from '../../shared/auth/resolvePrincipal';
 import { ConversationHeldError } from '../agents/ConversationGate';
 import { SessionKeyService } from '../mcp/SessionKeyService';
 import { SqliteSessionKeyRepository } from '../mcp/SqliteSessionKeyRepository';
+import { createConversationTools } from '../mcp/conversationTools';
+import { createSecretFileGuard } from '../../shared/os/secretFileGuard';
+import { cliToolsFiles, type CliToolsFor } from './terminal/cliTools';
+import type { ConversationTools } from './ConversationTools';
 import { ConversationGate } from './ConversationGate';
 import type { SessionError } from './Session';
 import { seenToken } from './SessionHandoff';
@@ -69,7 +73,7 @@ const toChat = async (end = false, conversation: 'terminal' | 'chat' | null = nu
 };
 const repo = () => new SqliteSessionRepository(hub.db);
 const gate = (mutex = new KeyedMutex()) => new ConversationGate({
-    sessions: repo(), mutex, claudeCommand: ['claude'], defaultConfigDir: path.join(fixture.root, '.claude'), conversationExists: async (s) => fs.existsSync(path.join(fixture.fakeStore, `${s.harnessSessionId}.jsonl`)),
+    sessions: repo(), mutex, claudeCommand: ['claude'], cliTools: terminal.cliTools, isRunning: async () => terminal.live().length > 0, defaultConfigDir: path.join(fixture.root, '.claude'), conversationExists: async (s) => fs.existsSync(path.join(fixture.fakeStore, `${s.harnessSessionId}.jsonl`)),
   });
 /** What the hooks record for a window: the conversation its CLI is in. */
 const hook = (windowId: number, conversation: string, configDir = path.join(fixture.root, '.claude')) => (
@@ -94,7 +98,10 @@ describe('handing a conversation to a terminal', () => {
       const windowId = await open();
       expect(isAlive(runner.pid) || isAlive(runner.claudePid)).toBe(false);
       expect(view()).toMatchObject({ owner: 'cli', windowId, generation: generation + 2 * round - 1 });
-      expect(terminal.starts().at(-1)!.argv).toEqual(['--resume', harnessSessionId, '--dangerously-skip-permissions', '--model', 'sonnet']);
+      expect(terminal.starts().at(-1)!.argv).toEqual([
+        '--resume', harnessSessionId, '--dangerously-skip-permissions', '--model', 'sonnet',
+        '--mcp-config', path.join(fixture.root, 'cli-mcp.json'), '--allowedTools', 'mcp__azito__wiki_search',
+      ]);
       expect(terminal.starts().at(-1)!.cwd).toBe(fixture.project);
       await expect(send('not from the chat')).rejects.toMatchObject({ code: 'owned_by_terminal' });
       await expect(service().archive(session)).rejects.toMatchObject({ code: 'owned_by_terminal' });
@@ -120,7 +127,7 @@ describe('handing a conversation to a terminal', () => {
     await run('one');
     // A runner is said to be held whatever happens: what refuses the key is the hand-over itself.
     const keys = new SessionKeyService({
-      keys: new SqliteSessionKeyRepository(hub.db), findSession: (id) => repo().find(id), serverExists: () => true, holdsRunner: () => true, now: () => new Date(),
+      keys: new SqliteSessionKeyRepository(hub.db), findSession: (id) => repo().find(id), serverExists: () => true, holdsRunner: () => true, isOpening: () => false, now: () => new Date(),
     });
     const key = sessionKeyFormat.parseHeader(`Bearer ${keys.issue(repo().find(session)!, view().runnerInstance)}`)!;
     expect(keys.authenticate(key.subjectId, key.secret)).not.toBeNull();
@@ -430,6 +437,169 @@ describe('a conversation whose file is gone', () => {
     expect(view().owner).toBe('chat');
     await expect(send('two')).rejects.toMatchObject({ code: 'conversation_missing' });
     expect(terminal.starts()).toEqual([]);
+  });
+});
+
+describe('the hub\'s tools in the CLI window', () => {
+  let keys: SessionKeyService;
+  let cliTools: CliToolsFor;
+
+  beforeEach(async () => {
+    hub.close();
+    let tools: ConversationTools | undefined;
+    hub = await startHarness(fixture, {
+      terminal: (db) => terminal.build(db),
+      tools: (db) => {
+        keys = new SessionKeyService({
+          keys: new SqliteSessionKeyRepository(db), findSession: (id) => new SqliteSessionRepository(db).find(id), serverExists: () => true,
+          holdsRunner: () => true, isOpening: (id) => hub.sessions.isOpening(id), now: () => new Date(),
+        });
+        tools = createConversationTools(keys, () => ({ url: 'http://127.0.0.1:1', host: '127.0.0.1' }));
+        return tools;
+      },
+    });
+    cliTools = cliToolsFiles({
+      tools: tools!, root: path.join(fixture.dataDir, 'sessions'), dbGeneration: 2, guard: createSecretFileGuard(process.platform, process.env),
+      warn: () => {}, host: () => ({ platform: 'linux', env: {} }),
+    });
+    terminal.cliTools = cliTools;
+  });
+
+  const configFile = () => path.join(fixture.dataDir, 'sessions', `g2-${session}`, 'cli-mcp.json');
+  const keyIn = (file: string) => {
+    const config = JSON.parse(fs.readFileSync(file, 'utf8')) as { mcpServers: { azito: { headers: { Authorization: string } } } };
+    return sessionKeyFormat.parseHeader(config.mcpServers.azito.headers.Authorization)!;
+  };
+  const works = (key: { subjectId: number; secret: string }) => keys.authenticate(key.subjectId, key.secret) !== null;
+
+  it('gives it a key in a file only its owner reads, which is not on the screen, good while the window has the conversation', async () => {
+    await run('one');
+    await open();
+    const key = keyIn(configFile());
+    expect(works(key)).toBe(true);
+    expect(fs.statSync(configFile()).mode & 0o777).toBe(0o600);
+    expect(terminal.typed.join('\n')).toContain(`--mcp-config '${configFile()}' --allowedTools 'mcp__azito__`);
+    expect(terminal.typed.join('\n')).not.toContain(key.secret);
+    await toChat(true);
+    expect(works(key)).toBe(false);
+  });
+
+  it('gives a window made again a new key, and the old one stops', async () => {
+    const windowId = await open();
+    const first = keyIn(configFile());
+    await gate().launching({ ids: [view().harnessSessionId], windowId }, (held) => held!.launch());
+    expect(works(first)).toBe(false);
+    expect(works(keyIn(configFile()))).toBe(true);
+  });
+
+  it('is not made anew while the window\'s claude still runs: that one keeps its tools', async () => {
+    const windowId = await open();
+    const launch = () => gate().launching({ ids: [view().harnessSessionId], windowId }, async (held) => {
+      await held!.assertNotRunning();
+      return held!.launch();
+    });
+    const key = keyIn(configFile());
+    await expect(launch()).rejects.toMatchObject({ code: 'cli_running' });
+    expect(works(key)).toBe(true);
+    for (const pid of terminal.live()) process.kill(pid, 'SIGKILL');
+    await until(() => terminal.live().length === 0, 'the CLI to end');
+    await launch();
+    expect(works(keyIn(configFile()))).toBe(true);
+    expect(works(key)).toBe(false);
+  });
+
+  /** Long enough for the periodic look at the windows to have run. */
+  const looked = () => new Promise((resolve) => setTimeout(resolve, 200));
+
+  it('is good already while the window is being opened', async () => {
+    let during: boolean | null = null;
+    terminal.beforeTyping = () => { during = works(keyIn(configFile())); };
+    await open();
+    expect(during).toBe(true);
+  });
+
+  it('is refused while the window sleeps, and good again once the window is seen awake', async () => {
+    const windowId = await open();
+    const key = keyIn(configFile());
+    terminal.hidden = true;
+    gate().windowStopped(windowId);
+    expect(works(key)).toBe(false);
+    terminal.hidden = false;
+    await until(() => works(key), 'the key to be good again');
+  });
+
+  it('is refused while the window is gone from the mux, and not taken back', async () => {
+    await open();
+    const key = keyIn(configFile());
+    terminal.hidden = true;
+    await until(() => !works(key), 'the key to be refused');
+    terminal.hidden = false;
+    await until(() => works(key), 'the key to be good again');
+  });
+
+  it('holds what is done with the window itself back while the window is being made again', async () => {
+    const windowId = await open();
+    const mutex = new KeyedMutex();
+    const order: string[] = [];
+    let release = (): void => {};
+    const remaking = gate(mutex).launching({ ids: [view().harnessSessionId], windowId }, async () => {
+      await new Promise<void>((resolve) => { release = resolve; });
+      order.push('made again');
+    });
+    const sleeping = gate(mutex).exclusiveForWindow(windowId, async () => { order.push('put to sleep'); });
+    await new Promise((resolve) => setImmediate(resolve));
+    release();
+    await Promise.all([remaking, sleeping]);
+    expect(order).toEqual(['made again', 'put to sleep']);
+    await expect(gate(mutex).exclusiveForWindow(windowId + 100, async () => 'no conversation')).resolves.toBe('no conversation');
+  });
+
+  it('goes on while it cannot be told whether the window is there', async () => {
+    await open();
+    const key = keyIn(configFile());
+    terminal.unanswering = true;
+    await looked();
+    expect(works(key)).toBe(true);
+  });
+
+  it('of a window the hub never saw made waits until the window is found, however often it could not be looked for', async () => {
+    repo().setOwner(session, 'cli', 'g2-chat-lost');
+    repo().setWindowState(session, 'cli_opening');
+    terminal.unanswering = true;
+    cliTools(repo().find(session)!);
+    const key = keyIn(configFile());
+    terminal.openUnrecorded('g2-chat-lost', '--session-id x');
+    await looked();
+    expect(works(key)).toBe(false);
+    expect(repo().find(session)!.windowState).toBe('cli_opening');
+    terminal.unanswering = false;
+    await until(() => works(key), 'the key to be good');
+    expect(repo().find(session)!.windowId).not.toBeNull();
+  });
+
+  it('of a window that was never made is refused once that is certain', async () => {
+    repo().setOwner(session, 'cli', 'g2-chat-none');
+    repo().setWindowState(session, 'cli_opening');
+    await until(() => repo().find(session)!.windowState === 'cli_window_gone', 'the window to be looked for');
+    cliTools(repo().find(session)!);
+    expect(works(keyIn(configFile()))).toBe(false);
+  });
+
+  it('is left out, and the CLI opened all the same, when it cannot be prepared', async () => {
+    terminal.cliTools = cliToolsFiles({
+      tools: { cliGrant: () => { throw new Error('no address'); }, handedBack: () => {} }, root: path.join(fixture.dataDir, 'sessions'),
+      dbGeneration: 2, guard: createSecretFileGuard(process.platform, process.env), warn: () => {}, host: () => ({ platform: 'linux', env: {} }),
+    });
+    await open();
+    expect(terminal.starts()).toHaveLength(1);
+    expect(terminal.starts()[0].argv).not.toContain('--mcp-config');
+  });
+
+  it('stops with the window', async () => {
+    const windowId = await open();
+    const key = keyIn(configFile());
+    windows().remove(windowId);
+    expect(works(key)).toBe(false);
   });
 });
 

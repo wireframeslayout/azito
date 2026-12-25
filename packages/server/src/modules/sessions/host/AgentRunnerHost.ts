@@ -44,7 +44,7 @@ export class AgentRunnerHost implements IRunnerHost {
     return (await this.call('claude-home', this.scope())).configDir as string | null;
   }
 
-  async launch(request: LaunchRequest): Promise<void> {
+  async launch({ toolsUnavailable: _hubOnly, ...request }: LaunchRequest): Promise<void> {
     await this.call('launch', { ...this.scope(), ...request, mcp: null, timing: this.options.timing });
   }
 

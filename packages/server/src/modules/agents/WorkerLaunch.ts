@@ -80,6 +80,11 @@ export function launchArgv(launch: WorkerLaunch): string[] {
 
 const CMD_SPECIAL = /[%^&|<>"!()]/;
 
+/** Whether `word` reaches a program as it is although cmd.exe may run it (`launchArgv` refuses one that does not). */
+export function isSafeForCmd(word: string): boolean {
+  return !CMD_SPECIAL.test(word);
+}
+
 // Characters a shell reads as more than text. A line containing one outside single quotes is not split: on a POSIX host it means
 // something, so the same text cannot be given to a program as arguments without changing what it says.
 const SHELL_SYNTAX = /["`$&|;<>()%^!\r\n]/;

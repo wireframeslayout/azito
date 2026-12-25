@@ -4,15 +4,20 @@ import { SessionError, type Session } from './Session';
 import { asRecorded, resumesConversation } from './startMode';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import { buildCliLaunch } from './terminal/cliLaunch';
+import type { CliToolsFor } from './terminal/cliTools';
 
 export interface ConversationGateDeps {
   sessions: SqliteSessionRepository;
   /** The same mutex the conversations are sent to and handed over under. */
   mutex: KeyedMutex;
   claudeCommand: string[];
+  /** A new key for the window's CLI: a window made again is given one again. */
+  cliTools: CliToolsFor;
   /** The harness's configuration folder where a conversation names none. */
   defaultConfigDir: string;
   conversationExists(session: Session): Promise<boolean>;
+  /** Whether a `claude` of the conversation is a process (`IRunnerHost.isRunning`: rejects when it cannot be told). */
+  isRunning(sessionId: number): Promise<boolean>;
 }
 
 interface Named {
@@ -36,6 +41,17 @@ export class ConversationGate implements IConversationGate {
 
   assert(target: ResumeTarget): void {
     for (const named of this.named(target)) this.assertHolder(named, target.windowId);
+  }
+
+  exclusiveForWindow<T>(windowId: number, run: () => Promise<T>): Promise<T> {
+    const own = this.deps.sessions.held().find(({ session }) => session.owner === 'cli' && session.windowId === windowId);
+    return own ? this.deps.mutex.withLock(`session:${own.session.id}`, run) : run();
+  }
+
+  windowStopped(windowId: number): void {
+    for (const { session } of this.deps.sessions.held()) {
+      if (session.owner === 'cli' && session.windowId === windowId) this.deps.sessions.setWindowState(session.id, 'cli_window_gone');
+    }
   }
 
   async launching<T>(target: ResumeTarget, run: (held: HeldConversation | null) => Promise<T>): Promise<T> {
@@ -67,11 +83,17 @@ export class ConversationGate implements IConversationGate {
   private held({ session, ids }: Named): HeldConversation {
     return {
       ids,
+      assertNotRunning: async () => {
+        if (!(await this.deps.isRunning(session.id))) return;
+        throw new SessionError(409, 'cli_running', 'This conversation\'s claude is still running in the window: end it there first');
+      },
       launch: async () => {
         const current = cliConversation(this.deps.sessions.find(session.id)!, this.deps.defaultConfigDir);
         const resume = resumesConversation(current, await this.deps.conversationExists(current));
         if (resume) this.deps.sessions.markSeen(current.id, current);
-        return buildCliLaunch(current, resume, this.deps.claudeCommand);
+        // The key is for the window about to run it, whatever was last seen.
+        this.deps.sessions.setWindowState(current.id, null);
+        return buildCliLaunch(current, resume, this.deps.claudeCommand, this.deps.cliTools(current));
       },
     };
   }

@@ -12,6 +12,7 @@ import { TransportFactory } from '../../servers/transport/TransportFactory';
 import { TaskTempFiles } from '../../../shared/os/taskTempFiles';
 import type { MuxDriverRegistry } from '../../tmux/MuxDriverRegistry';
 import { SqliteWindowRepository } from '../../windows/SqliteWindowRepository';
+import type { CliToolsFor } from '../terminal/cliTools';
 import { SessionTerminal } from '../terminal/SessionTerminal';
 import { isAlive, type Fixture } from './sessionHarness';
 
@@ -31,10 +32,19 @@ export class FakeTerminal {
   private readonly shells = new Map<string, ChildProcess>();
   private readonly log: string;
   private readonly script: string;
+  private readonly configFile: string;
+  /** Replaced by a test that looks at the keys. */
+  cliTools: CliToolsFor = () => ({ configFile: this.configFile, allowedTools: ['mcp__azito__wiki_search'], env: {} });
   /** Set to make closing a window fail, leaving it there. */
   failClosing = false;
   /** Run just before a window is closed. */
   beforeClose: (() => void) | null = null;
+  /** Set to have the mux say that no window is there, although the shells live on. */
+  hidden = false;
+  /** Set to have tmux not answer: whether a window is there cannot be told. */
+  unanswering = false;
+  /** Run just before a command is typed. */
+  beforeTyping: (() => void) | null = null;
   /** Set to make the next command that is typed fail. */
   failTyping = false;
 
@@ -44,6 +54,7 @@ export class FakeTerminal {
     this.script = path.join(dir, 'cli.js');
     fs.writeFileSync(this.script, CLI);
     this.log = path.join(fixture.root, 'cli.log');
+    this.configFile = path.join(fixture.root, 'cli-mcp.json');
   }
 
   starts(): CliStart[] {
@@ -54,6 +65,9 @@ export class FakeTerminal {
   live(): number[] {
     return this.starts().map((start) => start.pid).filter(isAlive);
   }
+
+  /** Every line typed into a window, as it would stay on its screen. */
+  readonly typed: string[] = [];
 
   /** What a user types into a window's shell. */
   type(window: string, line: string): void {
@@ -90,6 +104,7 @@ export class FakeTerminal {
       transportFactory: new TransportFactory('http://localhost:0', hostEnv, TaskTempFiles.fromHostEnv(hostEnv), null as never),
       uiTokenEnv: () => ({}),
       claudeCommand: [process.execPath, this.script],
+      cliTools: (session) => this.cliTools(session),
       warn: () => {},
       windowsChanged: () => {},
     });
@@ -120,16 +135,19 @@ export class FakeTerminal {
       return { ref: { kind: 'tmux' as const, workspace, window }, result: ok, windowName: window };
     };
     return {
-      listWorkspacesStrict: async () => (this.shells.size > 0 ? [{ name: chatWorkspaceName, windows: [...this.shells.keys()].map((name) => ({ name })) }] : []),
+      listWorkspacesStrict: async () => (this.unanswering ? Promise.reject(new Error('tmux did not answer')) : !this.hidden && this.shells.size > 0 ? [{ name: chatWorkspaceName, windows: [...this.shells.keys()].map((name) => ({ name })) }] : []),
       panePidByHandle: async (_s: unknown, name: string) => this.shells.get(name)?.pid ?? null,
       openWorkspace: async (_s: unknown, name: string, opts: { windowName: string }) => open(name, opts.windowName),
       openWindow: async (_s: unknown, workspace: string, base: string) => open(workspace, base),
       resolvePane: async (_s: unknown, ref: { window: string }) => ref.window,
       sendKeysToHandle: async (_s: unknown, name: string, keys: string[]) => {
         if (this.failTyping) throw new Error('the pane is gone');
+        this.beforeTyping?.();
+        this.typed.push(keys[0]);
         this.shells.get(name)!.stdin!.write(`${keys[0]}\n`);
       },
-      windowExists: async (_s: unknown, ref: { window: string }) => this.shells.has(ref.window),
+      // As tmux: false also when it did not answer, which only the strict listing tells apart.
+      windowExists: async (_s: unknown, ref: { window: string }) => !this.hidden && !this.unanswering && this.shells.has(ref.window),
       listPanesByRef: async (_s: unknown, ref: { window: string }) => [{ ordinal: 1, handle: ref.window, title: '', command: 'sh', active: true }],
       closeWindow: async (_s: unknown, ref: { window: string }) => {
         this.beforeClose?.();

@@ -10,7 +10,7 @@ import type { IRunnerHost } from './host/IRunnerHost';
 import { RunnerUnreachableError, type RunnerLink, type RunnerLinkHandlers, type Welcome } from './host/RunnerLink';
 import { applyRunnerRecord } from './applyRunnerRecord';
 import { buildClaudeArgs, launchSignature } from './claudeArgs';
-import type { ConversationTools } from './ConversationTools';
+import type { ConversationTools, ToolsGrant } from './ConversationTools';
 import { RunnerSlots } from './RunnerSlots';
 import type { SessionRequests } from './requests/SessionRequests';
 import { resumesConversation } from './startMode';
@@ -372,8 +372,18 @@ export class SessionRunners {
     this.deps.requests.forgetLaunches(current.id);
     // Asked again after everything that took time: the gate may have closed meanwhile.
     this.assertNotBlocked();
+    // The hub's tools are never why a conversation does not start.
+    const without = (reason: string): void => {
+      this.deps.tools.runnerEnded(current.id, instance);
+      this.deps.warn(`[sessions] conversation ${current.id}: started without the hub's tools: ${reason}`);
+    };
     // The hub's tools are for this machine's conversations: an agent server cannot reach them yet.
-    const grant = server.type === 'local' ? this.deps.tools.grant(current, instance) : null;
+    let grant: ToolsGrant | null = null;
+    try {
+      grant = server.type === 'local' ? this.deps.tools.grant(current, instance) : null;
+    } catch (err) {
+      without(err instanceof Error ? err.message : String(err));
+    }
     try {
       await this.deps.host.launch({
         ref: ref(current),
@@ -384,6 +394,7 @@ export class SessionRunners {
         launchSignature: launchSignature(current),
         outputFrom: this.deps.turns.cursor(current.id, current.generation),
         mcp: grant && { config: grant.mcpConfig, env: grant.env, directHost: grant.directHost },
+        toolsUnavailable: without,
       });
     } catch (err) {
       if (err instanceof HubStoppingError) throw err; // nothing is written: the next start looks at what is there
