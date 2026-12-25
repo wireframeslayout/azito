@@ -117,7 +117,11 @@
     "owned_by_terminal": "In use in the CLI. Choose “Back to chat” first.",
     "open_elsewhere": "Another claude has this conversation open. End it, then send.",
     "conversation_taken": "The CLI’s conversation belongs to another chat. Choose “This chat’s”.",
-    "conversation_owned_by_chat": "This conversation is in use in a chat."
+    "conversation_held_chat": "This conversation is in use in a chat.",
+    "conversation_held_cli": "This conversation is in use in the CLI.",
+    "terminal_occupied": "Another claude runs in the CLI window. Show the CLI, end it, then go back.",
+    "terminal_running": "Something is still running in the CLI.",
+    "conversation_unknown": "The CLI’s conversation is not known. Go back with “This chat’s”."
   },
   "firstMessage": "First message",
   "firstMessagePlaceholder": "You can also start without one",
@@ -172,7 +176,9 @@
     "changedTitle": "Which conversation do you want to continue?",
     "changedMessage": "The CLI has moved to another conversation (/clear, a resume and so on).",
     "takeCli": "The CLI’s",
-    "keepChat": "This chat’s"
+    "keepChat": "This chat’s",
+    "unknownTitle": "Go back with this chat’s conversation?",
+    "unknownMessage": "Which conversation the CLI is in is not known. If you changed it there, that one is not carried into the chat."
   },
   "openChat": "Open the chat"
 }

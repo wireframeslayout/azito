@@ -1,3 +1,4 @@
+import { NO_CONVERSATIONS } from '../agents/testing/noConversations';
 import { muxRefFromTmuxTarget } from '@azito/shared';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'events';
@@ -193,7 +194,7 @@ function makeDeps(overrides: Partial<TaskRestoreDeps> = {}): TaskRestoreDeps {
     transportFactory: {
       getFileOps: vi.fn(() => hostFiles), hostProfileFor: vi.fn(() => null), getTransport: vi.fn(() => ({})),
     } as unknown as TaskRestoreDeps['transportFactory'],
-    sessionStrategyFactory: { assertTerminalMayResume: () => {}, create: vi.fn(() => ({ supportsSession: false, needsPostLaunchScan: false, buildNewSessionArgs: () => [], buildResumeArgs: () => [] })) } as unknown as TaskRestoreDeps['sessionStrategyFactory'],
+    sessionStrategyFactory: { conversations: NO_CONVERSATIONS, create: vi.fn(() => ({ supportsSession: false, needsPostLaunchScan: false, buildNewSessionArgs: () => [], buildResumeArgs: () => [] })) } as unknown as TaskRestoreDeps['sessionStrategyFactory'],
     contentExtractor: {
       extractPlan: vi.fn(async () => ({ planMarkdown: null })),
       extractQuestions: vi.fn(async () => ({ questions: [] })),

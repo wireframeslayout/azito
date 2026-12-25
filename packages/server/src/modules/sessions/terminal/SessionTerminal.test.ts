@@ -34,7 +34,7 @@ describe('opening a conversation in a terminal', () => {
   it('types the resume, with the chat\'s settings, into the shell of a POSIX host once the window is written down', async () => {
     const { terminal, driver, windowRepo } = build('linux');
     const opened = vi.fn(() => expect(driver.sendKeysToHandle).not.toHaveBeenCalled());
-    await terminal.open(session, server, true, opened);
+    await terminal.open(session, server, true, 'g2-chat-7-2', opened);
     expect(opened).toHaveBeenCalledWith(3);
     expect(windowRepo.update).toHaveBeenCalledWith(3, { labelSource: 'user' });
     expect(driver.sendKeysToHandle.mock.calls[0][2]).toEqual([
@@ -45,7 +45,7 @@ describe('opening a conversation in a terminal', () => {
 
   it('starts it as the first pane of the window on a Windows host, and types nothing', async () => {
     const { terminal, driver } = build('win32');
-    await terminal.open({ ...session, cwd: 'C:\\work', permissionMode: 'bypassPermissions' }, server, false, () => {});
+    await terminal.open({ ...session, cwd: 'C:\\work', permissionMode: 'bypassPermissions' }, server, false, 'g2-chat-7-2', () => {});
     expect(driver.openWorkspace.mock.calls[0][2].program).toMatchObject({
       argv: ['claude', '--session-id', ID, '--dangerously-skip-permissions', '--model', 'opus[1m]', '--effort', 'high'],
       cwd: 'C:\\work',
@@ -54,10 +54,17 @@ describe('opening a conversation in a terminal', () => {
     expect(driver.sendKeysToHandle).not.toHaveBeenCalled();
   });
 
+  it('names the window after the conversation, as a name that the pane\'s title does not replace', async () => {
+    const { terminal, windowRepo } = build('linux');
+    await terminal.open({ ...session, title: 'Fix the importer' }, server, true, 'g2-chat-7-2', () => {});
+    expect(windowRepo.add).toHaveBeenCalledWith(expect.objectContaining({ label: 'Fix the importer' }));
+    expect(windowRepo.update).toHaveBeenCalledWith(3, { labelSource: 'user' });
+  });
+
   it('leaves no window when it cannot be started', async () => {
     const { terminal, driver, windowRepo } = build('linux');
     driver.sendKeysToHandle.mockRejectedValueOnce(new Error('gone'));
-    await expect(terminal.open(session, server, true, () => {})).rejects.toThrow('gone');
+    await expect(terminal.open(session, server, true, 'g2-chat-7-2', () => {})).rejects.toThrow('gone');
     expect(driver.closeWindow).toHaveBeenCalled();
     expect(windowRepo.remove).toHaveBeenCalledWith(3);
   });

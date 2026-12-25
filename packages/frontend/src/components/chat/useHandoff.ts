@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../api/contractClient';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useCrossProjectNavigation } from '../../hooks/useCrossProjectNavigation';
-import { notifyProjectsChanged } from '../../lib/projectsChanged';
 import { refusalOf, sessionErrorText, type SessionRefusal } from './sessionErrors';
 import { useConfirmStopped } from './useConfirmStopped';
 import type { ChatSession } from './sessionTypes';
@@ -21,21 +20,28 @@ export function useHandoff(session: ChatSession, refresh: () => void, onBack?: (
   const { openTerminal } = useCrossProjectNavigation();
   const confirmStopped = useConfirmStopped(session.id);
   const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  /** `showCli`: the next step is in the CLI window. */
+  const [refusal, setRefusal] = useState<{ text: string; processes: string[]; showCli: boolean } | null>(null);
   useEffect(() => {
     if (!refusal) return;
     const timer = setTimeout(() => setRefusal(null), REFUSAL_MS);
     return () => clearTimeout(timer);
   }, [refusal]);
-  /** The CLI moved to another conversation and the person has to say which one to go on with. */
-  const [choosing, setChoosing] = useState(false);
+  /**
+   * The person has to say which conversation the chat goes on with: `seen` is the one the hub asked about, answered with it so that
+   * a change since then is asked again. Where the CLI never said which it is in, only the chat's own can be chosen.
+   */
+  const [choosing, setChoosing] = useState<{ seen: string | null; canTakeCli: boolean } | null>(null);
+  const seen = useRef<string | null>(null);
   const running = useRef(false);
   const end = useRef(false);
   const params = { id: String(session.id) };
 
-  const tell = (refused: SessionRefusal) => setRefusal(
-    refused.code && OWN_WORDING.has(refused.code) ? t(`errors.${refused.code}_cli`) : sessionErrorText(t, refused),
-  );
+  const tell = (refused: SessionRefusal) => setRefusal({
+    text: refused.code && OWN_WORDING.has(refused.code) ? t(`errors.${refused.code}_cli`) : sessionErrorText(t, refused),
+    processes: refused.processes ?? refused.tasks ?? [],
+    showCli: refused.code === 'terminal_occupied',
+  });
 
   /** One operation at a time, however often it is pressed. */
   const once = async (operation: () => Promise<void>) => {
@@ -46,7 +52,7 @@ export function useHandoff(session: ChatSession, refresh: () => void, onBack?: (
     try {
       await operation();
     } catch (err) {
-      setRefusal(err instanceof Error ? err.message : String(err));
+      setRefusal({ text: err instanceof Error ? err.message : String(err), processes: [], showCli: false });
     }
     running.current = false;
     setBusy(false);
@@ -56,25 +62,26 @@ export function useHandoff(session: ChatSession, refresh: () => void, onBack?: (
   const openCli = () => once(async () => {
     const { status, body } = await confirmStopped(() => callApiWithStatus('POST /api/sessions/:id/terminal', { params }));
     if (status !== 200) return tell(refusalOf(body) ?? { error: `HTTP ${status}` });
-    // The hub added a window to the project: the lists that name it read the project again.
-    notifyProjectsChanged();
     openTerminal({ serverName: session.serverName, target: '', windowId: (body as { windowId: number }).windowId }, session.projectId);
   });
 
   const goBack = async (conversation?: 'terminal' | 'chat'): Promise<void> => {
     const { status, body } = await callApiWithStatus('POST /api/sessions/:id/chat', {
-      params, body: { ...(end.current && { end: true }), ...(conversation && { conversation }) },
+      params, body: { ...(end.current && { end: true }), ...(conversation && { conversation, seen: seen.current }) },
     });
-    // Back: the hub removed the window.
     if (status === 200) {
-      notifyProjectsChanged();
       onBack?.();
       return;
     }
     const refusal = refusalOf(body) ?? { error: `HTTP ${status}` };
-    if (refusal.code === 'conversation_changed') return setChoosing(true);
+    if (refusal.code === 'conversation_changed' || refusal.code === 'conversation_unknown') {
+      // Asked about the CLI's conversation again after the chat's own was chosen: it cannot be taken over.
+      seen.current = refusal.harnessSessionId ?? null;
+      return setChoosing({ seen: seen.current, canTakeCli: refusal.code === 'conversation_changed' });
+    }
     if (refusal.code !== 'terminal_running' || end.current) return tell(refusal);
-    if (!await confirm({ title: t('cli.endTitle'), message: t('cli.endMessage'), confirmLabel: t('cli.endConfirm'), danger: true })) return;
+    const running = refusal.processes?.length ? `\n${refusal.processes.join('\n')}` : '';
+    if (!await confirm({ title: t('cli.endTitle'), message: t('cli.endMessage') + running, confirmLabel: t('cli.endConfirm'), danger: true })) return;
     end.current = true;
     await goBack(conversation);
   };
@@ -86,7 +93,7 @@ export function useHandoff(session: ChatSession, refresh: () => void, onBack?: (
     dismiss: () => setRefusal(null),
     openCli,
     backToChat: () => { end.current = false; return once(() => goBack()); },
-    choose: (conversation: 'terminal' | 'chat') => { setChoosing(false); return once(() => goBack(conversation)); },
-    cancelChoice: () => setChoosing(false),
+    choose: (conversation: 'terminal' | 'chat') => { setChoosing(null); return once(() => goBack(conversation)); },
+    cancelChoice: () => setChoosing(null),
   };
 }

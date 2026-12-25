@@ -33,7 +33,7 @@ describe('push subscriptions of a registered device', () => {
     const clientService = new ClientService(new SqliteClientRepository(db), connections, auditLogService, subscriptions);
     app = Fastify();
     registerAuthHook(app, {
-      verifyUiToken: createTokenVerifier(UI_TOKEN), taskTokenRepo: { verify: () => true }, clients: clientService, connections,
+      verifyUiToken: createTokenVerifier(UI_TOKEN), taskTokenRepo: { verify: () => true }, clients: clientService, connections, sessionKeys: { authenticate: () => null },
       isMediaToken: () => false,
       isDevtoolsPath: () => false, auditLogService, scopedAuthEnabled: false,
     });

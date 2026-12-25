@@ -1,6 +1,6 @@
 # Headless conversations
 
-Chatting with Claude Code without a terminal. A process of its own per conversation (the runner) holds `claude -p --input-format stream-json --output-format stream-json`, so work goes on across a restart or an update of the hub. The hub's own machine only for now.
+Chatting with Claude Code without a terminal. A process of its own per conversation (the runner) holds `claude -p --input-format stream-json --output-format stream-json`, so work goes on across a restart or an update of the hub. The hub's own machine only for now. Agents use the wiki over MCP ([wiki.md](wiki.md)).
 
 ## The screen
 
@@ -36,7 +36,7 @@ Operator only (a task token is refused in compat mode too). Shapes: `packages/co
 | `POST /api/sessions/:id/turns` | Send. `id` is a UUID made by the sender; the same one is accepted once |
 | `POST /api/sessions/:id/interrupt` | Stop the current turn (also one the agent started). Background tasks may stop with it |
 | `POST /api/sessions/:id/terminal` | Open in the CLI (`claude --resume` in a new window); the same `windowId` when it is open already |
-| `POST /api/sessions/:id/chat` | Back to the chat, closing the CLI window. `end` (end what runs there), `conversation` (`terminal` / `chat`) |
+| `POST /api/sessions/:id/chat` | Back to the chat, closing the CLI window. `end`, `conversation` (`terminal` / `chat`), `seen` |
 | `POST /api/sessions/:id/confirm-stopped` | After a refusal with `unconfirmed_processes`, continue for the checked `launches` the refusal named (ends nothing) |
 | `POST /api/sessions/:id/background/stop` | Stop one background task (`taskId`) |
 | `PATCH /api/sessions/:id` | Name, model, effort, permission mode (from the next start) |
@@ -114,11 +114,11 @@ A limit on Windows: descendants of claude are recorded every 5 seconds. A proces
 
 On screen: "Open in CLI" in the chat header. While the CLI has the conversation, "In use in the CLI. The chat is read-only." with "Show CLI" and "Back to chat" is shown above the input, and the list marks it. Going back asks before ending what runs in the CLI, and asks which conversation to continue when the CLI has moved to another one.
 
-Only one of the chat and a CLI window may write to a conversation (`owner`); each switch starts a new generation.
+Only one of the chat and a CLI window may write to a conversation (`owner`); each switch starts a new generation. A conversation is its ID together with its configuration folder.
 
-- **Open in the CLI**: refused while a message waits to be delivered, a question or permission request waits, a turn runs or background tasks run (nothing is dropped). The chat's process is ended and seen to be gone, then `claude --resume` is started with the same model, effort and permission mode in window `g2-chat-<conversation>-...` of workspace `g2-chat`. If that fails the chat keeps the conversation
-- **While in the CLI**: the chat is read only (`owned_by_terminal`). Resuming a chat-held conversation by waking or respawning a window, or by a launch command, is refused (`conversation_owned_by_chat`)
-- **Back to the chat**: the window is closed and no `claude` with the conversation may be left. `end` is needed while something runs in the window; a CLI left by hand needs nothing
-- **After `/clear` or a resume of another conversation in the CLI**: you are asked which one to go on with (`conversation_changed`). Noticing it needs the azito hooks; on a machine without them the chat goes back to its own conversation
-- **If the hub ends half way**: either operation can be done again
-- **Going back to an earlier version**: it has no conversations, so a CLI window is an ordinary claude window (the rollback is refused while claude runs in it, as for any agent window)
+- **One way in**: waking, respawning, launch commands, adding a window and resuming a task are refused for anyone but the holding window (`conversation_held`). A launch command counts when a conversation ID of the ledger appears anywhere in it. Waking or respawning the holding CLI window starts it with the conversation's settings (model, effort, permission mode, configuration folder). A resume that names no ID (`claude --continue`) cannot be told apart here
+- **Open in the CLI**: refused while a message waits to be delivered, a question or permission request waits, a turn runs or background tasks run (nothing is dropped). The chat's process is ended only while it is idle, and seen to be gone. The window's name (`g2-chat-<conversation>-<generation>`, workspace `g2-chat`) is written down before the window is made, so a hub that ends half way finds it again. If it cannot be opened the chat keeps the conversation
+- **While in the CLI**: the chat is read only (`owned_by_terminal`)
+- **Back to the chat**: only the `claude` in that window that has this conversation is ended (`end`). The window is closed only when nothing else runs in it, and kept otherwise. When another claude took its place nothing is ended (`terminal_occupied`)
+- **Which conversation goes on**: asked when the CLI did `/clear` or resumed another one (`conversation_changed`), and when it never said which it is in, as on a machine without the azito hooks (`conversation_unknown`). Answer with `conversation` and `seen` (the ID asked about); it is compared again after the CLI has been seen to end
+- **Going back to an earlier version**: it has no conversations, so a CLI window is an ordinary claude window (the rollback is refused while claude runs in it)

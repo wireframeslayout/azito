@@ -5,6 +5,7 @@ import type { Answer, RequestView } from './requests/PendingRequest';
 import type { SessionRequests } from './requests/SessionRequests';
 import type { RunnerWork } from '../../shared/sessionRunner/protocol';
 import { launchSignature } from './claudeArgs';
+import type { ConversationTools } from './ConversationTools';
 import { titleFromMessage } from './conversationTitle';
 import { appliedSettings, type AppliedSettings } from './appliedSettings';
 import { SessionError, type Effort, type PermissionMode, type Session, type SessionTurn, type TurnState } from './Session';
@@ -21,7 +22,7 @@ const TURNS_SHOWN = 100;
 /** `waiting`: a question or permission request is for the user. `background`: only background tasks of the agent run. */
 export type SessionActivity = 'idle' | 'running' | 'waiting' | 'background' | 'needs_resolution';
 
-export interface SessionView extends Session {
+export interface SessionView extends Omit<Session, 'cliConfigDir' | 'cliWindow' | 'cliOpened'> {
   activity: SessionActivity;
   applied: AppliedSettings | null;
   /** The state of the latest message, for a list to show what went wrong. Null before the first one. */
@@ -61,6 +62,7 @@ export interface SessionServiceDeps {
   delivery: SessionDelivery;
   host: IRunnerHost;
   locations: StartLocationPolicy;
+  tools: ConversationTools;
   /** The harness's configuration folder on the hub's machine; null: its default. */
   configDir: string | null;
   taskBelongsTo(taskId: number, projectId: number): boolean;
@@ -232,6 +234,7 @@ export class SessionService {
       await this.deps.runners.assertNoOtherProcess(sessionId);
       await this.deps.host.remove(sessionId);
       this.deps.sessions.archive(sessionId);
+      this.deps.tools.archived(sessionId);
       this.deps.changed(sessionId);
     });
   }
@@ -342,8 +345,9 @@ export class SessionService {
       : this.deps.requests.isWaitingForUser(session.id) ? 'waiting'
       : selfTurn !== null || this.deps.turns.unfinished(session.id).length > 0 ? 'running'
         : background.length > 0 ? 'background' : 'idle';
-    const runner = this.deps.runners.get(session.id);
+    const { cliConfigDir: _dir, cliWindow: _window, cliOpened: _opened, ...shown } = session;
+        const runner = this.deps.runners.get(session.id);
     const applied = runner ? appliedSettings(runner.launchSignature) : null;
-    return { ...session, activity, background, applied, lastTurn: this.deps.turns.latest(session.id)?.state ?? null };
+    return { ...shown, activity, background, applied, lastTurn: this.deps.turns.latest(session.id)?.state ?? null };
   }
 }

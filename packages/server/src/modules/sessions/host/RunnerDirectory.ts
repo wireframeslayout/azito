@@ -97,7 +97,7 @@ export class RunnerDirectory {
    */
   async whatRuns(sessionId: number): Promise<Running | null> {
     const running = (reason: string): Running => ({ reason, confirmable: false });
-    if (this.isHeld(sessionId)) return running('its runner is running');
+    if (this.holdsRunner(sessionId)) return running('its runner is running');
     if (this.isStarting(sessionId)) return running('a runner is starting');
     const processes = await this.directory.listProcesses();
     const [ours] = this.recorded(sessionId, processes);
@@ -125,7 +125,7 @@ export class RunnerDirectory {
    * ever ended: a claude that only has the same conversation open (a user's terminal, say) blocks a start and is left alone.
    */
   async endOrphans(sessionId: number): Promise<boolean> {
-    if (this.isHeld(sessionId)) return false;
+    if (this.holdsRunner(sessionId)) return false;
     const pids = this.recorded(sessionId, await this.directory.listProcesses());
     for (const pid of pids) this.endTree(pid);
     return pids.length > 0;
@@ -221,7 +221,7 @@ export class RunnerDirectory {
     return sessionDir(this.directory.root, this.directory.dbGeneration, sessionId);
   }
 
-  private isHeld(sessionId: number): boolean {
+  holdsRunner(sessionId: number): boolean {
     return isLocked(path.join(this.sessionDir(sessionId), RUNNER_FILES.lock));
   }
 

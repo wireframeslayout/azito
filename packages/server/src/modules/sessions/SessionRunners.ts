@@ -8,6 +8,7 @@ import type { IRunnerHost } from './host/IRunnerHost';
 import { RunnerUnreachableError, type RunnerLink, type RunnerLinkHandlers, type Welcome } from './host/RunnerLink';
 import { applyRunnerRecord } from './applyRunnerRecord';
 import { buildClaudeArgs, launchSignature } from './claudeArgs';
+import type { ConversationTools } from './ConversationTools';
 import { RunnerSlots } from './RunnerSlots';
 import type { SessionRequests } from './requests/SessionRequests';
 import { SessionError, type Session } from './Session';
@@ -44,6 +45,7 @@ export interface SessionRunnersDeps {
   /** Whether the harness already has a file for this conversation on the server. Rejects when that cannot be told. */
   conversationExists(server: ServerConfig, session: Session): Promise<boolean>;
   requests: SessionRequests;
+  tools: ConversationTools;
   blocked(): BlockedReason | null;
   maxRunners: number;
   warn(message: string): void;
@@ -230,14 +232,6 @@ export class SessionRunners {
     throw new SessionError(409, code, `This conversation was not started a second time: ${running?.reason ?? 'its process did not answer'}`, details);
   }
 
-  /** What is checked before a runner is started. Asked before a message is accepted, so that a refusal is an answer. */
-  async assertMayStart(session: Session): Promise<{ server: ServerConfig; skipped: ResourceUnavailable | null }> {
-    assertChatHasIt(this.deps.sessions.find(session.id)!);
-    const allowed = await this.assertMayRun(session);
-    await this.slots.reserve(session.id);
-    return allowed;
-  }
-
   /** The machine and folder of a conversation, as far as they are accepted now. */
   async locate(session: Session): Promise<StartLocation> {
     const location = await this.deps.locations.resolve(session.projectId, session.serverName, session.cwd);
@@ -248,7 +242,15 @@ export class SessionRunners {
     return location;
   }
 
-  /** What any start of an agent for this conversation needs, by the chat or in a terminal. */
+  /** What is checked before a runner is started. Asked before a message is accepted, so that a refusal is an answer. */
+  async assertMayStart(session: Session): Promise<{ server: ServerConfig; skipped: ResourceUnavailable | null }> {
+    assertChatHasIt(this.deps.sessions.find(session.id)!);
+    const allowed = await this.assertMayRun(session);
+    await this.slots.reserve(session.id);
+    return allowed;
+  }
+
+  /** What any start of an agent for this conversation needs, by the chat or in a CLI window. */
   async assertMayRun(session: Session): Promise<{ server: ServerConfig; skipped: ResourceUnavailable | null }> {
     this.assertNotBlocked();
     const location = await this.locate(session);
@@ -312,16 +314,19 @@ export class SessionRunners {
     this.deps.requests.forgetLaunches(session.id);
     // Asked again after everything that took time: the gate may have closed meanwhile.
     this.assertNotBlocked();
+    const grant = this.deps.tools.grant(current, instance);
     try {
       await this.deps.host.launch({
         ref: ref(current),
         instance,
         cwd: current.cwd,
-        args: buildClaudeArgs(current, resume),
+        args: buildClaudeArgs(current, resume, grant.allowedTools),
         configDir: current.configDir,
         launchSignature: launchSignature(current),
+        mcp: { config: grant.mcpConfig, env: grant.env, directHost: grant.directHost },
       });
     } catch (err) {
+      this.deps.tools.runnerEnded(session.id, instance);
       if (err instanceof SessionError) throw err; // it says why in words for the user
       this.deps.warn(`[sessions] conversation ${session.id}: the runner could not be started: ${err instanceof Error ? err.message : String(err)}`);
       throw new SessionError(502, 'start_failed', 'Claude Code could not be started on this machine (see the hub log)');
@@ -384,6 +389,7 @@ export class SessionRunners {
     runner = { link, closed, instance, lastUsedAt, work: earlyWork ?? welcome.work, launchSignature: welcome.launchSignature, claudeExit: null };
     this.live.set(session.id, runner);
     this.slots.occupy(session.id);
+    this.deps.tools.runnerAlive(session.id, session.generation, instance);
     for (const record of early) this.receive(session, runner, record);
     this.takeOpenRequests(session, link, instance, welcome);
     return runner;
@@ -392,7 +398,10 @@ export class SessionRunners {
   private receive(session: Session, runner: LiveRunner, record: OutputRecord): void {
     const { link } = runner;
     runner.lastUsedAt = Date.now();
-    if (record.source === 'runner' && record.data.type === 'claude_exit') runner.claudeExit = String(record.data.stderrTail ?? '');
+    if (record.source === 'runner' && record.data.type === 'claude_exit') {
+      runner.claudeExit = String(record.data.stderrTail ?? '');
+      this.deps.tools.runnerEnded(session.id, runner.instance);
+    }
     // The conversation may have been removed with its project while its runner lived on.
     if (!this.deps.sessions.find(session.id)) return link.shutdown();
     if (this.deps.sessions.find(session.id)!.problem !== null) return;

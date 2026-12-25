@@ -1,4 +1,4 @@
-import OwnedByChatNotice from './chat/OwnedByChatNotice';
+import ConversationHeldNotice from './chat/ConversationHeldNotice';
 import { GlobalSearchProvider } from './search/GlobalSearch';
 import { WorkspaceCatalogProvider } from '../hooks/useWorkspaceCatalog';
 import { CrossProjectNavigationProvider } from '../hooks/useCrossProjectNavigation';
@@ -60,7 +60,7 @@ export default function Layout() {
         <ReadOnlyBanner />
         <PairingOffer />
         <UpgradeBanner />
-        <OwnedByChatNotice />
+        <ConversationHeldNotice />
         <div style={{ flex: 1, overflow: 'hidden', display: 'flex', background: 'var(--bg-card)' }}>
           <div className="project-sidebar-desktop" style={{ height: '100%' }}>
             <ProjectSidebar />

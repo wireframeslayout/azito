@@ -1,10 +1,12 @@
+import path from 'path';
+import { chatWindowName } from '../../shared/resourceNames';
 import { SessionError, type Session } from './Session';
 import type { SessionDelivery } from './SessionDelivery';
-import { assertNoProblem, type SessionRunners } from './SessionRunners';
+import { assertNoProblem, RunnerBusyError, type SessionRunners } from './SessionRunners';
 import type { SessionRequests } from './requests/SessionRequests';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import type { SqliteTurnRepository } from './SqliteTurnRepository';
-import type { ISessionTerminal, TerminalWindow } from './terminal/ISessionTerminal';
+import type { ISessionTerminal } from './terminal/ISessionTerminal';
 import type { ServerConfig } from '../servers/Server';
 
 export interface SessionHandoffDeps {
@@ -16,46 +18,57 @@ export interface SessionHandoffDeps {
   terminal: ISessionTerminal;
   server(name: string): ServerConfig | null;
   conversationExists(server: ServerConfig, session: Session): Promise<boolean>;
+  /** The harness's configuration folder where a conversation names none. */
+  defaultConfigDir: string;
   changed(sessionId: number): void;
   warn(message: string): void;
 }
 
 export interface BackToChat {
-  /** End what is running in the terminal window. */
+  /** End the `claude` that has the conversation in the CLI window. */
   end: boolean;
-  /** Which conversation to go on with, when the terminal moved to another one. */
+  /** Which conversation to go on with, when the CLI moved to another one or did not say which it is in. */
   conversation: 'terminal' | 'chat' | null;
+  /** The CLI's conversation the choice was made against (as the refusal named it); null when it named none. */
+  seen: string | null;
+}
+
+/** The conversation to take over from the CLI. */
+interface Follow {
+  id: string;
+  configDir: string | null;
 }
 
 const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 /**
- * Hands a conversation between the chat and a terminal, so that only one of them can write to it. Each step leaves a state
- * both directions can start from, wherever the hub or a command fails: the chat's process is ended and seen to be gone
- * before the conversation is the terminal's, and the terminal's before it is the chat's again. Who is still there is told
- * by the same rules as before any start (`IRunnerHost.whatRuns`): `claude` carries the conversation's ID.
+ * Hands a conversation between the chat and a CLI window, so that only one of them can write to it. Each step leaves a
+ * state both directions can start from, wherever the hub or a command fails: the chat's process is ended and seen to be
+ * gone before the conversation is the CLI's, and the CLI's before it is the chat's again. Who is still there is told by
+ * the same rules as before any start (`IRunnerHost.whatRuns`): `claude` carries the conversation's ID.
  */
 export class SessionHandoff {
   constructor(private readonly deps: SessionHandoffDeps) {}
 
-  /** Opens the conversation in a terminal window; the one it already has is answered when it is still there. */
+  /** Opens the conversation in a CLI window; the one it already has is answered when it is still there. */
   toTerminal(sessionId: number): Promise<{ windowId: number }> {
     return this.deps.delivery.exclusive(sessionId, async () => {
       this.deps.runners.assertNotBlocked();
       const session = this.require(sessionId);
       const server = this.serverOf(session);
       if (session.owner === 'cli') {
-        const open = session.windowId === null ? null : await this.deps.terminal.find(server, session.windowId);
+        const bound = await this.bind(session, server);
+        const open = bound.windowId === null ? null : await this.deps.terminal.find(server, bound.windowId, this.idsOf(bound));
         if (open) return { windowId: open.windowId };
       } else {
         await this.deps.delivery.catchUp(session);
         this.assertNothingLeft(this.require(sessionId));
       }
       await this.deps.runners.assertMayRun(this.require(sessionId));
-      await this.deps.runners.retire(sessionId);
-      await this.deps.runners.assertNoOtherProcess(sessionId);
-      // What the runner wrote on its way out.
+      await this.endChatProcess(sessionId);
+      // What the runner wrote on its way out; nothing may have begun while it ended.
       await this.deps.runners.drainFile(this.require(sessionId));
+      if (session.owner === 'chat') this.assertNothingLeft(this.require(sessionId));
       return this.open(sessionId, server);
     });
   }
@@ -63,36 +76,67 @@ export class SessionHandoff {
   /** Takes the conversation back into the chat. */
   toChat(sessionId: number, back: BackToChat): Promise<void> {
     return this.deps.delivery.exclusive(sessionId, async () => {
-      const session = this.require(sessionId);
+      let session = this.require(sessionId);
       if (session.owner === 'chat') return;
       const server = this.serverOf(session);
-      const next = this.conversationToFollow(session, back.conversation);
-      const window = session.windowId === null ? null : await this.deps.terminal.find(server, session.windowId);
-      if (window) await this.close(server, window, back.end);
+      session = await this.bind(session, server);
+      // Asked before anything is ended.
+      this.follow(session, back);
+      if (session.windowId !== null) await this.leaveWindow(server, session, back.end);
       // Another terminal may have it open, or a window that is gone may have left `claude` behind.
       await this.deps.runners.assertNoOtherProcess(sessionId);
-      if (next !== null && !this.deps.sessions.changeConversation(sessionId, session.harnessSessionId, next)) {
-        throw new SessionError(409, 'conversation_taken', 'The conversation the CLI is in belongs to another chat: go back to this chat\'s own');
-      }
-      this.deps.sessions.setOwner(sessionId, 'chat');
+      // Read again, now that the CLI has ended: what it said meanwhile (`/clear`) is asked about, not dropped.
+      session = this.require(sessionId);
+      const next = this.follow(session, back);
+      if (next) await this.takeOver(server, session, next);
+      this.deps.sessions.setOwner(sessionId, 'chat', null);
       this.deps.changed(sessionId);
     });
+  }
+
+  /** Ties a conversation to a window whose making the hub did not see to its end (it was written down by name first). */
+  async recover(sessionId: number): Promise<void> {
+    await this.deps.delivery.exclusive(sessionId, async () => {
+      const session = this.require(sessionId);
+      await this.bind(session, this.serverOf(session));
+    });
+  }
+
+  private async bind(session: Session, server: ServerConfig): Promise<Session> {
+    if (session.owner !== 'cli' || session.windowId !== null || session.cliWindow === null || session.cliOpened) return session;
+    const windowId = await this.deps.terminal.locate(session, server, session.cliWindow);
+    if (windowId === null) return session;
+    this.deps.sessions.setWindow(session.id, windowId);
+    return this.require(session.id);
+  }
+
+  /** Stopped only while it is doing nothing, as for any restart of it: a refusal keeps the conversation with the chat. */
+  private async endChatProcess(sessionId: number): Promise<void> {
+    try {
+      if (this.deps.runners.get(sessionId)) await this.deps.runners.endForRestart(sessionId);
+    } catch (err) {
+      if (err instanceof RunnerBusyError) throw new SessionError(409, 'busy', 'The agent is working: wait, or stop it first');
+      throw err;
+    }
+    await this.deps.runners.assertNoOtherProcess(sessionId);
   }
 
   private async open(sessionId: number, server: ServerConfig): Promise<{ windowId: number }> {
     const resume = await this.deps.conversationExists(server, this.require(sessionId));
     // The gate may have closed while the runner ended.
     this.deps.runners.assertNotBlocked();
-    this.deps.sessions.setOwner(sessionId, 'cli');
+    const name = `${chatWindowName(sessionId)}-${this.require(sessionId).generation}`;
+    // Written down before the window is made.
+    this.deps.sessions.setOwner(sessionId, 'cli', name);
     let windowId: number | null = null;
     try {
-      await this.deps.terminal.open(this.require(sessionId), server, resume, (id) => {
+      await this.deps.terminal.open(this.require(sessionId), server, resume, name, (id) => {
         windowId = id;
         this.deps.sessions.setWindow(sessionId, id);
       });
     } catch (err) {
       // No window is left: the chat has it again.
-      this.deps.sessions.setOwner(sessionId, 'chat');
+      this.deps.sessions.setOwner(sessionId, 'chat', null);
       this.deps.changed(sessionId);
       this.deps.warn(`[sessions] conversation ${sessionId}: it could not be opened in a CLI window: ${reasonOf(err)}`);
       throw new SessionError(502, 'terminal_failed', 'The CLI window could not be opened (see the hub log)');
@@ -101,21 +145,61 @@ export class SessionHandoff {
     return { windowId: windowId! };
   }
 
-  private async close(server: ServerConfig, window: TerminalWindow, end: boolean): Promise<void> {
-    if (window.occupied && !end) {
-      throw new SessionError(409, 'terminal_running', 'Something is still running in the CLI window: end it, or go back with `end`', { windowId: window.windowId });
+  /**
+   * Ends what has the conversation in the window, and closes the window only when nothing else runs in it. What is not the
+   * conversation's is never ended.
+   */
+  private async leaveWindow(server: ServerConfig, session: Session, end: boolean): Promise<void> {
+    const window = await this.deps.terminal.find(server, session.windowId!, this.idsOf(session));
+    if (!window) return;
+    const details = { windowId: window.windowId, processes: window.others };
+    if (window.otherClaude) {
+      throw new SessionError(409, 'terminal_occupied', 'Another claude runs in the CLI window: end it there first', details);
     }
-    await this.deps.terminal.close(server, window.windowId);
+    if (!end && (window.claudes.length > 0 || window.others.length > 0)) {
+      throw new SessionError(409, 'terminal_running', 'Something is still running in the CLI window: end it, or go back with `end`', details);
+    }
+    if (window.claudes.length > 0) await this.deps.terminal.end(server, window.claudes);
+    const after = window.claudes.length > 0 ? await this.deps.terminal.find(server, window.windowId, this.idsOf(session)) : window;
+    if (after && after.others.length === 0 && after.claudes.length === 0) await this.deps.terminal.close(server, after.windowId);
   }
 
-  /** The ID to take over when the terminal is in another conversation than the chat left (`/clear`, a resume). */
-  private conversationToFollow(session: Session, choice: BackToChat['conversation']): string | null {
+  /** What to take over from the CLI, or null to go on with the chat's own. Rejects when the user has to say. */
+  private follow(session: Session, back: BackToChat): Follow | null {
+    if (!session.cliOpened) return null;
     const theirs = session.cliSessionId;
-    if (theirs === null || theirs === session.harnessSessionId) return null;
-    if (choice === null) {
+    const answered = back.conversation !== null && back.seen === theirs;
+    if (theirs === null) {
+      if (answered && back.conversation === 'chat') return null;
+      throw new SessionError(409, 'conversation_unknown', 'The CLI has not said which conversation it is in: go on with the chat\'s own?');
+    }
+    const sameFolder = session.cliConfigDir === null || this.folder(session.cliConfigDir) === this.folder(session.configDir);
+    if (theirs === session.harnessSessionId && sameFolder) return null;
+    if (!answered) {
       throw new SessionError(409, 'conversation_changed', 'The CLI is in another conversation now (after /clear or a resume): choose which one the chat goes on with', { harnessSessionId: theirs });
     }
-    return choice === 'terminal' ? theirs : null;
+    return back.conversation === 'terminal' ? { id: theirs, configDir: session.cliConfigDir } : null;
+  }
+
+  private async takeOver(server: ServerConfig, session: Session, next: Follow): Promise<void> {
+    const same = next.configDir === null || this.folder(next.configDir) === this.folder(session.configDir);
+    const configDir = same ? session.configDir : next.configDir;
+    // A folder that was not told is not assumed: the conversation has to be there.
+    if (next.configDir === null && !(await this.deps.conversationExists(server, { ...session, harnessSessionId: next.id }))) {
+      throw new SessionError(409, 'conversation_unknown', 'Where the CLI\'s conversation is kept is not known: go on with the chat\'s own', { harnessSessionId: next.id });
+    }
+    if (next.id === session.harnessSessionId) return;
+    if (!this.deps.sessions.changeConversation(session.id, session.harnessSessionId, next.id, configDir)) {
+      throw new SessionError(409, 'conversation_taken', 'The conversation the CLI is in belongs to another chat: go on with this chat\'s own');
+    }
+  }
+
+  private folder(configDir: string | null): string {
+    return path.resolve(configDir ?? this.deps.defaultConfigDir);
+  }
+
+  private idsOf(session: Session): string[] {
+    return [...this.deps.sessions.conversationIds(session.id), ...(session.cliSessionId ? [session.cliSessionId] : [])];
   }
 
   /** Nothing of the chat is dropped by handing over: what is waiting or running is said, and the user deals with it. */

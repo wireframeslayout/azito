@@ -117,7 +117,11 @@
     "owned_by_terminal": "CLI で使用中です。「チャットに戻る」を押してから操作してください。",
     "open_elsewhere": "この会話は別の claude が開いています。それを終了してから送ってください。",
     "conversation_taken": "CLI の会話は別のチャットで使われています。「このチャットの会話」を選んでください。",
-    "conversation_owned_by_chat": "この会話はチャットで使用中です。"
+    "conversation_held_chat": "この会話はチャットで使用中です。",
+    "conversation_held_cli": "この会話は CLI で使用中です。",
+    "terminal_occupied": "CLI のウィンドウで別の claude が動いています。CLI を開いて終了してから、戻ってください。",
+    "terminal_running": "CLI で実行中のものがあります。",
+    "conversation_unknown": "CLI の会話が分かりません。「このチャットの会話」で戻ってください。"
   },
   "firstMessage": "最初の発言",
   "firstMessagePlaceholder": "空のまま始めることもできます",
@@ -172,7 +176,9 @@
     "changedTitle": "どちらの会話を続けますか",
     "changedMessage": "CLI では別の会話に切り替わっています（/clear や再開など）。",
     "takeCli": "CLI の会話",
-    "keepChat": "このチャットの会話"
+    "keepChat": "このチャットの会話",
+    "unknownTitle": "このチャットの会話で戻りますか",
+    "unknownMessage": "CLI がどの会話にいるか分かりません。CLI で別の会話にした場合、その内容はチャットに引き継がれません。"
   },
   "openChat": "チャットを開く"
 }

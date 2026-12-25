@@ -9,18 +9,18 @@ export function ConversationChoice({ handoff }: { handoff: ReturnType<typeof use
   if (!handoff.choosing) return null;
   return (
     <Modal
-      title={t('cli.changedTitle')}
+      title={t(handoff.choosing.canTakeCli ? 'cli.changedTitle' : 'cli.unknownTitle')}
       open
       onClose={handoff.cancelChoice}
       maxWidth={440}
       actions={(
         <>
-          <Button onClick={() => void handoff.choose('chat')}>{t('cli.keepChat')}</Button>
-          <Button variant="primary" onClick={() => void handoff.choose('terminal')}>{t('cli.takeCli')}</Button>
+          <Button variant={handoff.choosing.canTakeCli ? undefined : 'primary'} onClick={() => void handoff.choose('chat')}>{t('cli.keepChat')}</Button>
+          {handoff.choosing.canTakeCli && <Button variant="primary" onClick={() => void handoff.choose('terminal')}>{t('cli.takeCli')}</Button>}
         </>
       )}
     >
-      <p>{t('cli.changedMessage')}</p>
+      <p>{t(handoff.choosing.canTakeCli ? 'cli.changedMessage' : 'cli.unknownMessage')}</p>
     </Modal>
   );
 }

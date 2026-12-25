@@ -1,3 +1,4 @@
+import { NO_CONVERSATIONS } from '../agents/testing/noConversations';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { SessionCaptureService } from './SessionCaptureService';
 import type { IWindowRepository, Window } from './Window';
@@ -63,7 +64,7 @@ describe('SessionCaptureService', () => {
     scanSessionId = vi.fn();
     excludeSessionId = vi.fn();
     strategyFactory = {
-      assertTerminalMayResume: () => {},
+      conversations: NO_CONVERSATIONS,
       create: () => ({
         supportsSession: true,
         needsPostLaunchScan: true,
@@ -109,7 +110,7 @@ describe('SessionCaptureService', () => {
       const win = makeWindow({ workerType: 'claude' });
       windowRepo.findById.mockReturnValue(win);
       strategyFactory = {
-        assertTerminalMayResume: () => {},
+        conversations: NO_CONVERSATIONS,
         create: () => ({
           supportsSession: true,
           needsPostLaunchScan: false,

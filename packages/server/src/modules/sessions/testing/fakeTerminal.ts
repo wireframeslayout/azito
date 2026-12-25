@@ -31,7 +31,8 @@ export class FakeTerminal {
   private readonly shells = new Map<string, ChildProcess>();
   private readonly log: string;
   private readonly script: string;
-  private windows = 0;
+  /** Run just before a window is closed. */
+  beforeClose: (() => void) | null = null;
   /** Set to make the next command that is typed fail. */
   failTyping = false;
 
@@ -50,6 +51,25 @@ export class FakeTerminal {
 
   live(): number[] {
     return this.starts().map((start) => start.pid).filter(isAlive);
+  }
+
+  /** What a user types into a window's shell. */
+  type(window: string, line: string): void {
+    this.shells.get(window)!.stdin!.write(`${line}\n`);
+  }
+
+  /** A window made by a hub that ended before it wrote it down. */
+  openUnrecorded(name: string, args: string): void {
+    this.mux().openWindow(null, chatWorkspaceName, name).then(() => this.type(name, `exec ${this.command(args)}`));
+  }
+
+  windowNames(): string[] {
+    return [...this.shells.keys()];
+  }
+
+  /** The command a user would type to start the stand-in CLI. */
+  command(args: string): string {
+    return `'${process.execPath}' '${this.script}' ${args}`;
   }
 
   /** `claude` started by a user in a terminal that is not one of the windows. */
@@ -82,19 +102,23 @@ export class FakeTerminal {
     const shell = this.shells.get(name);
     if (!shell) return;
     this.shells.delete(name);
-    process.kill(-shell.pid!, 'SIGKILL');
+    try {
+      process.kill(-shell.pid!, 'SIGKILL');
+    } catch {
+      // Everything in it has ended.
+    }
   }
 
   private mux() {
     const ok = { code: 0, stdout: '', stderr: '' };
-    const open = (workspace: string, base: string) => {
-      const window = `${base}-${(this.windows += 1)}`;
+    const open = (workspace: string, window: string) => {
       // Its own process group, like a pane: closing the window ends what runs in it.
       this.shells.set(window, spawn('sh', [], { detached: true, stdio: ['pipe', 'ignore', 'ignore'], env: { ...process.env, FAKE_CLI_LOG: this.log } }));
       return { ref: { kind: 'tmux' as const, workspace, window }, result: ok, windowName: window };
     };
     return {
-      listWorkspacesStrict: async () => (this.shells.size > 0 ? [{ name: chatWorkspaceName }] : []),
+      listWorkspacesStrict: async () => (this.shells.size > 0 ? [{ name: chatWorkspaceName, windows: [...this.shells.keys()].map((name) => ({ name })) }] : []),
+      panePidByHandle: async (_s: unknown, name: string) => this.shells.get(name)?.pid ?? null,
       openWorkspace: async (_s: unknown, name: string, opts: { windowName: string }) => open(name, opts.windowName),
       openWindow: async (_s: unknown, workspace: string, base: string) => open(workspace, base),
       resolvePane: async (_s: unknown, ref: { window: string }) => ref.window,
@@ -103,8 +127,9 @@ export class FakeTerminal {
         this.shells.get(name)!.stdin!.write(`${keys[0]}\n`);
       },
       windowExists: async (_s: unknown, ref: { window: string }) => this.shells.has(ref.window),
-      listPanesByRef: async () => [{ ordinal: 1, handle: 'p', title: '', command: this.live().length > 0 ? 'node' : 'sh', active: true }],
+      listPanesByRef: async (_s: unknown, ref: { window: string }) => [{ ordinal: 1, handle: ref.window, title: '', command: 'sh', active: true }],
       closeWindow: async (_s: unknown, ref: { window: string }) => {
+        this.beforeClose?.();
         this.close(ref.window);
         return ok;
       },

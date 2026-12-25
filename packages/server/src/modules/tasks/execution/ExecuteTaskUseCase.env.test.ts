@@ -1,3 +1,4 @@
+import { NO_CONVERSATIONS } from '../../agents/testing/noConversations';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'events';
 import { mkdtempSync, mkdirSync, realpathSync, rmSync } from 'fs';
@@ -427,7 +428,7 @@ function buildUseCase(opts: {
     updatePaneLayout: vi.fn(),
   };
 
-  const sessionStrategyFactory = { assertTerminalMayResume: () => {}, ...((opts.sessionStrategyFactory as any) ?? { create: vi.fn(() => ({ supportsSession: false })) }) };
+  const sessionStrategyFactory = { conversations: NO_CONVERSATIONS, ...((opts.sessionStrategyFactory as any) ?? { create: vi.fn(() => ({ supportsSession: false })) }) };
   const sidekickSyncService = { sync: vi.fn(async () => {}) };
   const turnRepo = {
     supersedeRunning: vi.fn(),
@@ -1846,7 +1847,7 @@ describe('ExecuteTaskUseCase.followUp http-signal execution mode (Issue: AZITOç›
       removeByServerAndTarget: vi.fn(() => 0),
       updatePaneLayout: vi.fn(),
     };
-    const sessionStrategyFactory = { assertTerminalMayResume: () => {}, create: vi.fn(() => ({ supportsSession: false })) };
+    const sessionStrategyFactory = { conversations: NO_CONVERSATIONS, create: vi.fn(() => ({ supportsSession: false })) };
     const sidekickSyncService = { sync: vi.fn(async () => {}) };
     const turnRepo = new FakeAgentTurnRepo();
     const turnSignalHub = new TurnSignalHub();
@@ -3096,7 +3097,7 @@ describe('ExecuteTaskUseCase.execute() execution-gate self-invalidation regressi
       removeByServerAndTarget: vi.fn(() => 0),
       updatePaneLayout: vi.fn(),
     };
-    const sessionStrategyFactory = { assertTerminalMayResume: () => {}, create: vi.fn(() => ({ supportsSession: false })) };
+    const sessionStrategyFactory = { conversations: NO_CONVERSATIONS, create: vi.fn(() => ({ supportsSession: false })) };
     const sidekickSyncService = { sync: vi.fn(async () => {}) };
     const turnRepo = { supersedeRunning: vi.fn(), create: vi.fn(), findById: vi.fn(() => null), findLatestEventByType: vi.fn(() => null), markEnded: vi.fn(), appendEvent: vi.fn() };
     const turnSignalHub = { emitSignal: vi.fn(), subscribe: vi.fn(() => () => {}) };

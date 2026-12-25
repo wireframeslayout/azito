@@ -1,4 +1,5 @@
-import { ChatOwnedConversationError } from '../agents/ChatOwnedConversationError';
+import { NO_CONVERSATIONS } from '../agents/testing/noConversations';
+import { ConversationHeldError, type IConversationGate } from '../agents/ConversationGate';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'events';
 import { execFileSync } from 'node:child_process';
@@ -189,7 +190,7 @@ function buildService(opts: {
   /** The strategy cannot rebuild a launch (a generic worker: its custom command is not stored). */
   noRespawnLaunch?: boolean;
   /** Real strategies instead of the stub: the launch and the conversation check are then the production ones. */
-  strategyFactory?: { create(workerType: string | null): unknown; assertTerminalMayResume?(id: string): void };
+  strategyFactory?: { create(workerType: string | null): unknown; conversations?: IConversationGate };
   /** Answers whether a recorded conversation exists; the default says it does. */
   conversationProbe?: ConversationProbe;
   /** Answers whether the Claude daemon holds a conversation; the default answers resume (no daemon holds anything). */
@@ -247,14 +248,14 @@ function buildService(opts: {
   };
 
   const stubStrategyFactory = {
-    assertTerminalMayResume: vi.fn(),
+    conversations: NO_CONVERSATIONS,
     create: vi.fn(() => ({
       supportsSession: true,
       buildRespawnLaunch: vi.fn(() => (opts.noRespawnLaunch ? null : { ...program('claude', ['--resume', 'abc', '--dangerously-skip-permissions']), env: { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'false' } })),
       conversationLogAgentType: null,
     })),
   };
-  const sessionStrategyFactory = { assertTerminalMayResume: () => {}, ...(opts.strategyFactory ?? stubStrategyFactory) } as typeof stubStrategyFactory;
+  const sessionStrategyFactory = { conversations: NO_CONVERSATIONS, ...(opts.strategyFactory ?? stubStrategyFactory) } as typeof stubStrategyFactory;
 
   const taskRepo: Pick<ITaskRepository, 'findById' | 'updateStatus' | 'update' | 'recordExecutionGateBlock'> = {
     findById: vi.fn(() => opts.task ?? null),
@@ -1837,7 +1838,7 @@ describe('WindowRespawnService.respawn — concurrent respawns for the same task
     const muxDriverRegistry = { resolve: vi.fn(() => tmux) } as any;
 
     const sessionStrategyFactory = {
-      assertTerminalMayResume: vi.fn(),
+      conversations: NO_CONVERSATIONS,
       create: vi.fn(() => ({
         supportsSession: true,
         buildRespawnLaunch: vi.fn(() => ({ ...program('claude', ['--resume', 'abc', '--dangerously-skip-permissions']), env: { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'false' } })),
@@ -3208,16 +3209,32 @@ describe('WindowRespawnService.resumeLegacySession — a conversation the Claude
   });
 });
 
-describe('WindowRespawnService.respawn — a conversation the chat holds', () => {
-  it('is refused before the window is touched', async () => {
-    const win = makeWindow({ taskId: null, windowType: 'agent', workerType: 'claude', agentSessionId: 'abc' });
-    const assertTerminalMayResume = vi.fn((id: string) => { throw new ChatOwnedConversationError(id); });
-    const { service, sentCommands, tmux } = buildService({ window: win, strategyFactory: { create: vi.fn(), assertTerminalMayResume } });
+describe('WindowRespawnService.respawn — a conversation in the ledger', () => {
+  const window = () => makeWindow({ taskId: null, windowType: 'agent', workerType: 'claude', agentSessionId: 'abc' });
 
-    await expect(service.respawn(1, makeServer())).rejects.toThrow(ChatOwnedConversationError);
+  it('is refused before the window is touched when another holds it', async () => {
+    const launching = vi.fn(async () => { throw new ConversationHeldError('abc', 'chat'); });
+    const { service, sentCommands, tmux } = buildService({ window: window(), strategyFactory: { create: vi.fn(), conversations: { assert: vi.fn(), launching } } });
 
-    expect(assertTerminalMayResume).toHaveBeenCalledWith('abc');
+    await expect(service.respawn(1, makeServer())).rejects.toThrow(ConversationHeldError);
+
+    expect(launching).toHaveBeenCalledWith({ ids: ['abc'], windowId: 1 }, expect.any(Function));
     expect(tmux.closeWindow).not.toHaveBeenCalled();
     expect(sentCommands).toEqual([]);
+  });
+
+  it('is started with the settings the conversation has when the window holds it: it does not lose its permission prompts', async () => {
+    const held = {
+      ids: ['abc'],
+      launch: vi.fn(async () => ({ kind: 'program' as const, file: 'claude', args: [{ kind: 'flag' as const, text: '--resume' }, { kind: 'flag' as const, text: 'abc' }, { kind: 'flag' as const, text: '--permission-mode' }, { kind: 'flag' as const, text: 'default' }] })),
+    };
+    const conversations: IConversationGate = { assert: vi.fn(), launching: (_target, run) => run(held) };
+    const create = () => ({ supportsSession: true, conversationLogAgentType: null, buildRespawnLaunch: () => program('claude', ['--resume', 'abc', '--dangerously-skip-permissions']) });
+    const { service, sentCommands } = buildService({ window: window(), strategyFactory: { create, conversations } });
+
+    await service.respawn(1, makeServer());
+
+    expect(sentCommands.join('\n')).toContain('claude --resume abc --permission-mode default');
+    expect(sentCommands.join('\n')).not.toContain('--dangerously-skip-permissions');
   });
 });

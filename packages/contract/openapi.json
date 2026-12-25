@@ -6190,7 +6190,8 @@
                           "trigger",
                           "runtime",
                           "agent",
-                          "client"
+                          "client",
+                          "session"
                         ]
                       },
                       "actorId": {
@@ -6385,7 +6386,8 @@
                             "task",
                             "trigger",
                             "runtime",
-                            "agent"
+                            "agent",
+                            "session"
                           ]
                         }
                       },
@@ -8110,6 +8112,245 @@
                     "features",
                     "deployMode",
                     "scopedAuthEnabled"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error from a layer above the route (401, 403, 500, ...)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/mcp": {
+      "get": {
+        "summary": "MCP: there is no server-to-client stream",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": "Success"
+          },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Error"
+          },
+          "default": {
+            "description": "Error from a layer above the route (401, 403, 500, ...)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "MCP: one JSON-RPC message of a conversation",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "jsonrpc": {
+                    "type": "string",
+                    "const": "2.0"
+                  },
+                  "id": {
+                    "type": [
+                      "string",
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "method": {
+                    "type": "string"
+                  },
+                  "params": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                },
+                "required": [
+                  "jsonrpc"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jsonrpc": {
+                      "type": "string",
+                      "const": "2.0"
+                    },
+                    "id": {
+                      "type": [
+                        "string",
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "number"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "jsonrpc",
+                    "id",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
                   ]
                 }
               }
@@ -21840,6 +22081,12 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "processes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
                             }
                           },
                           "required": [
@@ -21953,6 +22200,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
@@ -22048,6 +22301,12 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "processes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -22119,6 +22378,12 @@
                       "type": "string"
                     },
                     "tasks": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "processes": {
                       "type": "array",
                       "items": {
                         "type": "string"
@@ -22576,6 +22841,12 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "processes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
                             }
                           },
                           "required": [
@@ -22689,6 +22960,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
@@ -22784,6 +23061,12 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "processes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -22855,6 +23138,12 @@
                       "type": "string"
                     },
                     "tasks": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "processes": {
                       "type": "array",
                       "items": {
                         "type": "string"
@@ -23601,6 +23890,12 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "processes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
                             }
                           },
                           "required": [
@@ -23714,6 +24009,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
@@ -23809,6 +24110,12 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "processes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -23880,6 +24187,12 @@
                       "type": "string"
                     },
                     "tasks": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "processes": {
                       "type": "array",
                       "items": {
                         "type": "string"
@@ -24349,6 +24662,12 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "processes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
                             }
                           },
                           "required": [
@@ -24462,6 +24781,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
@@ -24557,6 +24882,12 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "processes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -24628,6 +24959,12 @@
                       "type": "string"
                     },
                     "tasks": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "processes": {
                       "type": "array",
                       "items": {
                         "type": "string"
@@ -41625,6 +41962,12 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "processes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
                             }
                           },
                           "required": [
@@ -41738,6 +42081,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
@@ -41833,6 +42182,12 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "processes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -41904,6 +42259,12 @@
                       "type": "string"
                     },
                     "tasks": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "processes": {
                       "type": "array",
                       "items": {
                         "type": "string"
@@ -42335,6 +42696,12 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "processes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
                             }
                           },
                           "required": [
@@ -42448,6 +42815,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
@@ -42543,6 +42916,12 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "processes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -42618,6 +42997,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
@@ -42662,7 +43047,7 @@
     },
     "/api/sessions/{id}/chat": {
       "post": {
-        "summary": "Take the conversation back into the chat; its CLI window is closed. `terminal_running`: send `end` to end what runs there. `conversation_changed`: the CLI is in another conversation: say which one to go on with.",
+        "summary": "Take the conversation back into the chat; its CLI window is closed. `terminal_running`: send `end` to end what runs there. `conversation_changed` / `conversation_unknown`: say which conversation to go on with (`conversation`, `seen`). `terminal_occupied`: another claude runs in the window.",
         "parameters": [
           {
             "name": "id",
@@ -42689,6 +43074,18 @@
                     "enum": [
                       "terminal",
                       "chat"
+                    ]
+                  },
+                  "seen": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   }
                 }
@@ -43049,6 +43446,12 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "processes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
                             }
                           },
                           "required": [
@@ -43162,6 +43565,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
@@ -43257,6 +43666,12 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "processes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -43328,6 +43743,12 @@
                       "type": "string"
                     },
                     "tasks": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "processes": {
                       "type": "array",
                       "items": {
                         "type": "string"
@@ -43551,6 +43972,12 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "processes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
                             }
                           },
                           "required": [
@@ -43664,6 +44091,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
@@ -43759,6 +44192,12 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "processes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -43830,6 +44269,12 @@
                       "type": "string"
                     },
                     "tasks": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "processes": {
                       "type": "array",
                       "items": {
                         "type": "string"
@@ -44013,6 +44458,12 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "processes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
                             }
                           },
                           "required": [
@@ -44126,6 +44577,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
@@ -44221,6 +44678,12 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "processes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -44292,6 +44755,12 @@
                       "type": "string"
                     },
                     "tasks": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "processes": {
                       "type": "array",
                       "items": {
                         "type": "string"
@@ -44709,6 +45178,12 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "processes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
                             }
                           },
                           "required": [
@@ -44822,6 +45297,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
@@ -44917,6 +45398,12 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "processes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -44988,6 +45475,12 @@
                       "type": "string"
                     },
                     "tasks": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "processes": {
                       "type": "array",
                       "items": {
                         "type": "string"
@@ -45171,6 +45664,12 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "processes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
                             }
                           },
                           "required": [
@@ -45284,6 +45783,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
@@ -45379,6 +45884,12 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "processes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -45450,6 +45961,12 @@
                       "type": "string"
                     },
                     "tasks": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "processes": {
                       "type": "array",
                       "items": {
                         "type": "string"
@@ -45833,6 +46350,12 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "processes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
                             }
                           },
                           "required": [
@@ -45946,6 +46469,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
@@ -46041,6 +46570,12 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "processes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -46112,6 +46647,12 @@
                       "type": "string"
                     },
                     "tasks": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "processes": {
                       "type": "array",
                       "items": {
                         "type": "string"
@@ -46497,6 +47038,12 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "processes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
                             }
                           },
                           "required": [
@@ -46610,6 +47157,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
@@ -46705,6 +47258,12 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "processes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -46776,6 +47335,12 @@
                       "type": "string"
                     },
                     "tasks": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "processes": {
                       "type": "array",
                       "items": {
                         "type": "string"
@@ -46981,6 +47546,12 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "processes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
                             }
                           },
                           "required": [
@@ -47094,6 +47665,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
@@ -47189,6 +47766,12 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "processes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -47260,6 +47843,12 @@
                       "type": "string"
                     },
                     "tasks": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "processes": {
                       "type": "array",
                       "items": {
                         "type": "string"

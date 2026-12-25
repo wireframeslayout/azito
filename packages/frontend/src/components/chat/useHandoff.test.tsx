@@ -41,7 +41,7 @@ it('says why it cannot, in words with what to do', async () => {
   answers = [json(409, { error: 'x', code: 'busy' })];
   const view = open();
   await act(async () => { await view.result.current.openCli(); });
-  expect(view.result.current.refusal).toBe('errors.busy_cli');
+  expect(view.result.current.refusal).toMatchObject({ text: 'errors.busy_cli', showCli: false });
   expect(openTerminal).not.toHaveBeenCalled();
 });
 
@@ -54,12 +54,29 @@ it('goes back after the person agrees to end what runs in the CLI', async () => 
 });
 
 it('asks which conversation to go on with, and keeps the other answer already given', async () => {
-  answers = [json(409, { error: 'x', code: 'terminal_running' }), json(409, { error: 'x', code: 'conversation_changed', harnessSessionId: 'b' }), json(200, {})];
+  answers = [json(409, { error: 'x', code: 'terminal_running', processes: ['claude'] }), json(409, { error: 'x', code: 'conversation_changed', harnessSessionId: 'b' }), json(200, {})];
   confirm.mockResolvedValue(true);
   const view = open();
   await act(async () => { await view.result.current.backToChat(); });
-  expect(view.result.current.choosing).toBe(true);
+  expect(view.result.current.choosing).toEqual({ seen: 'b', canTakeCli: true });
   await act(async () => { await view.result.current.choose('terminal'); });
-  expect(calls.at(-1)!.body).toEqual({ end: true, conversation: 'terminal' });
-  expect(view.result.current.choosing).toBe(false);
+  expect(calls.at(-1)!.body).toEqual({ end: true, conversation: 'terminal', seen: 'b' });
+  expect(view.result.current.choosing).toBeNull();
+});
+
+it('offers only the chat’s own where the CLI never said which conversation it is in', async () => {
+  answers = [json(409, { error: 'x', code: 'conversation_unknown' }), json(200, {})];
+  const view = open();
+  await act(async () => { await view.result.current.backToChat(); });
+  expect(view.result.current.choosing).toEqual({ seen: null, canTakeCli: false });
+  await act(async () => { await view.result.current.choose('chat'); });
+  expect(calls.at(-1)!.body).toEqual({ conversation: 'chat', seen: null });
+});
+
+it('never offers to end another claude: it says what runs and offers the CLI', async () => {
+  answers = [json(409, { error: 'x', code: 'terminal_occupied', processes: ['claude --resume other'] })];
+  const view = open();
+  await act(async () => { await view.result.current.backToChat(); });
+  expect(confirm).not.toHaveBeenCalled();
+  expect(view.result.current.refusal).toEqual({ text: 'errors.terminal_occupied', processes: ['claude --resume other'], showCli: true });
 });

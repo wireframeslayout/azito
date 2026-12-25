@@ -1,3 +1,5 @@
+import type { AddressInfo } from 'node:net';
+import os from 'node:os';
 import { isLaunchdHub } from '../modules/servers/launchdHub';
 // ─── Dependency wiring ───
 //
@@ -9,6 +11,8 @@ import { execFileSync } from 'child_process';
 import { hkdfSync } from 'node:crypto';
 import { getDistributionInfo } from '../shared/distributionInfo';
 import { createWikiModule, type WikiModule } from '../modules/wiki/createWikiModule';
+import { createMcpModule, type McpModule } from '../modules/mcp/createMcpModule';
+import { ownHubUrl } from '../modules/mcp/hubAddress';
 import { WikiFiles } from '../modules/wiki/WikiFiles';
 import { wikiGitRunner } from '../modules/wiki/WikiGit';
 import { resolveStorageOnboarding } from '../modules/files/storageOnboarding';
@@ -42,6 +46,8 @@ import { createSessions, RECONCILE_INTERVAL_MS, type Sessions } from '../modules
 import { SqliteSessionRepository } from '../modules/sessions/SqliteSessionRepository';
 import { runnerCommand } from '../modules/sessions/host/runnerEntry';
 import { SessionTerminal } from '../modules/sessions/terminal/SessionTerminal';
+import { ConversationGate } from '../modules/sessions/ConversationGate';
+import { conversationFiles } from '../modules/sessions/conversationExists';
 import { DEFAULT_RUNNER_TIMING } from '../modules/sessions/host/LocalRunnerHost';
 import { systemdProbe } from '../modules/sessions/host/posixLaunch';
 import { MAX_RUNNERS } from '../modules/sessions/SessionRunners';
@@ -205,6 +211,8 @@ export interface SharedInfra {
   // live as a route-registration-only concern) because the application
   // services below are built first and need it too.
   serverIsolationMutex: KeyedMutex;
+  /** One conversation at a time: sending, handing over, and every launch that resumes one. */
+  sessionMutex: KeyedMutex;
 }
 
 export interface Repositories {
@@ -315,6 +323,7 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   harnessPrefix: string;
   /** The wiki's services; the routes and (later) MCP share them. */
   wiki: WikiModule;
+  mcp: McpModule;
   /** GIT_ASKPASS launcher and the empty hooks directory for the git commands that run on the hub's own machine. */
   hubGitSupport: HubGitSupport;
 }
@@ -382,6 +391,7 @@ function buildSharedInfra(agentBundler: AgentBundler, publicUrl: string, localUr
     browserGroupRepo,
   );
   const serverIsolationMutex = new KeyedMutex();
+  const sessionMutex = new KeyedMutex();
 
   return {
     sshClient,
@@ -412,6 +422,7 @@ function buildSharedInfra(agentBundler: AgentBundler, publicUrl: string, localUr
     supervisorRegistry,
     browserSessionManager,
     serverIsolationMutex,
+    sessionMutex,
   };
 }
 
@@ -553,7 +564,16 @@ function buildFetchDistributionService(infra: SharedInfra, hubGitSupport: HubGit
 
 function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiToken: string, scopedAuthEnabled: boolean, fetchDistributionService: FetchDistributionService, distributionStateRepo: SqliteDistributionStateRepository, hubGitIdentity: GitIdentity | null, harnessPrefix: string): ApplicationServices {
   const isHeadless = (sessionId: string): boolean => repos.headlessConversations.isHeadlessConversation(sessionId);
-  const sessionStrategyFactory = new SessionStrategyFactory(infra.agentRegistry, infra.transportFactory, localAgentHomesFromEnv(process.env), isHeadless, (id) => repos.headlessConversations.isChatOwned(id));
+  const conversationGate = new ConversationGate({
+    sessions: repos.headlessConversations, mutex: infra.sessionMutex, claudeCommand: ['claude'],
+    conversationExists: (session) => {
+      const server = repos.serverRepo.findByName(session.serverName);
+      if (!server) throw new Error(`Server not found: ${session.serverName}`);
+      // The provider is made below; this runs only when something is launched.
+      return conversationFiles({ transportFactory: infra.transportFactory, transcriptSourceProvider, homeDir: os.homedir() })(server, session);
+    },
+  });
+  const sessionStrategyFactory = new SessionStrategyFactory(infra.agentRegistry, infra.transportFactory, localAgentHomesFromEnv(process.env), isHeadless, conversationGate);
   const sessionCaptureService = new SessionCaptureService(repos.windowRepo, repos.taskRepo, repos.serverRepo, sessionStrategyFactory);
   // Constructed here (ahead of ExecuteTaskUseCase, built later in
   // buildWiring) and shared with it below — see ApplicationServices.taskEvents'
@@ -796,7 +816,7 @@ function buildAgentActivityMonitor(
 
 // ─── Composition root ───
 
-export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUrl: string, dataPaths: DataPaths, uiToken: string, webhookToken: string, hostEnv: HostEnv, secretFileGuard: SecretFileGuard, launchedByTaskScheduler: boolean): Promise<Wiring> {
+export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUrl: string, dataPaths: DataPaths, uiToken: string, webhookToken: string, hostEnv: HostEnv, secretFileGuard: SecretFileGuard, launchedByTaskScheduler: boolean, listeningAddress: () => AddressInfo | string | null): Promise<Wiring> {
   // Build agent bundle (no-op if already up to date)
   const agentBundler = new AgentBundler();
   try {
@@ -881,6 +901,25 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const appServices = buildApplicationServices(infra, repos, uiToken, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, hubGitIdentity, harnessPrefix);
   const resourceGuard = new ResourceGuard(infra.transportFactory, repos.resourceGuardSettingsRepo);
   const executeTaskUseCase = buildExecuteTaskUseCase(infra, repos, appServices, resourceGuard, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, dataPaths, hubGitSupport, hubGitIdentity, harnessPrefix);
+  const wiki = createWikiModule({
+    db,
+    files: new WikiFiles(dataPaths.wiki),
+    run: wikiGitRunner(hostEnv),
+    platform: hostEnv.platform,
+    env: process.env,
+    projects: repos.projectRepo,
+    log: { warn: (m) => console.warn(m) },
+  });
+
+  const mcp = createMcpModule({
+    db,
+    wiki,
+    serverRepo: repos.serverRepo,
+    // Not `localUrl` (the hooks' 127.0.0.1): a hub bound to a Tailscale address is not listening there.
+    hubAddress: () => ownHubUrl(listeningAddress(), Object.values(os.networkInterfaces()).flatMap((list) => list ?? []).map((i) => i.address)),
+    holdsRunner: (sessionId) => sessions.holdsRunner(sessionId),
+    warn: (message) => console.warn(message),
+  });
   const sessions = createSessions({
     db,
     dataDir: dataPaths.dir,
@@ -889,6 +928,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     secretFileGuard,
     runnerCommand: runnerCommand(getReleaseInfo() ? getBundleRoot() : null),
     claudeCommand: ['claude'],
+    mutex: infra.sessionMutex,
     terminal: new SessionTerminal({
       windowRepo: repos.windowRepo,
       muxDriverRegistry: infra.muxDriverRegistry,
@@ -900,6 +940,8 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
       windowsChanged: (serverName) => {
         invalidateSessionCache(serverName);
         infra.notificationBus.emit({ type: 'sessions:updated', payload: { serverName } });
+        // A project's window list is read again on this one.
+        infra.notificationBus.emit({ type: 'workspace:refresh', payload: {} });
       },
     }),
     cgroup: hostEnv.platform === 'linux' ? systemdProbe(process.getuid!(), process.env) : null,
@@ -916,6 +958,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     transcriptSourceProvider: appServices.transcriptSourceProvider,
     taskBelongsTo: (taskId, projectId) => repos.taskRepo.findById(taskId)?.projectId === projectId,
     notify: (sessionId) => infra.notificationBus.emit({ type: 'agent-session:updated', payload: { sessionId } }),
+    tools: mcp.tools,
     waiting: (event) => infra.notificationBus.emit({ type: 'agent-session:waiting', payload: event }),
     warn: (message) => console.warn(message),
   });
@@ -925,18 +968,9 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   executeTaskUseCase.setActivitySource(agentActivityMonitor);
   const systemUpdateModule = buildSystemUpdateModule(dataPaths, repos, infra.misao, hostEnv, secretFileGuard, launchedByTaskScheduler);
 
-  const wiki = createWikiModule({
-    db,
-    files: new WikiFiles(dataPaths.wiki),
-    run: wikiGitRunner(hostEnv),
-    platform: hostEnv.platform,
-    env: process.env,
-    projects: repos.projectRepo,
-    log: { warn: (m) => console.warn(m) },
-  });
-
   return {
     wiki,
+    mcp,
     uiToken,
     confirmationGate,
     cliWrapperState: () => {

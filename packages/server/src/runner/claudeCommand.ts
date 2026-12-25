@@ -39,8 +39,9 @@ export function planSpawn(
   if (platform !== 'win32') return { file: program, args: all, windowsVerbatimArguments: false };
   const file = path.win32.isAbsolute(program) ? program : findOnPath(program, env, isFile);
   if (!/\.(cmd|bat)$/i.test(file)) return { file, args: all, windowsVerbatimArguments: false };
-  const bad = all.find((word) => CMD_SPECIAL.test(word) || /\s/.test(word));
+  // A word with spaces (a path under a user name with one) is quoted; a backslash at its end would escape that quote.
+  const bad = all.find((word) => CMD_SPECIAL.test(word) || (/\s/.test(word) && word.endsWith('\\')));
   if (bad !== undefined || CMD_SPECIAL.test(file)) throw new Error(`Cannot pass ${bad ?? file} through cmd.exe`);
-  const line = [`"${file}"`, ...all].join(' ');
+  const line = [`"${file}"`, ...all.map((word) => (/\s/.test(word) ? `"${word}"` : word))].join(' ');
   return { file: env.ComSpec ?? 'cmd.exe', args: ['/d', '/s', '/c', `"${line}"`], windowsVerbatimArguments: true };
 }

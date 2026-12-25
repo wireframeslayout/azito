@@ -9,7 +9,10 @@ export type WikiScope = { type: 'global' } | { type: 'project'; projectId: numbe
  * Who is asking. An operator sees every scope and decides; a session (an agent's conversation, via MCP) reads and proposes
  * within its own project and the global wiki, nothing else.
  */
-export type WikiAccess = { role: 'operator' } | { role: 'session'; projectId: number };
+export type WikiAccess =
+  | { role: 'operator' }
+  /** `isCurrent`: whether the conversation may still act; asked again where a write has waited for its turn. */
+  | { role: 'session'; projectId: number; sessionId: number; isCurrent(): boolean };
 
 /** What the wiki needs to know of a project. `createdAt` keeps the folder of a project apart from one that later reuses its id. */
 export interface WikiProjectRef {

@@ -10,7 +10,8 @@ afterEach(() => { harness.close(); fs.rmSync(fixture.root, { recursive: true, fo
 
 it('gives the folder of a conversation only while it still passes what a start checks', async () => {
   const id = await newConversation(harness.sessions, fixture);
-  await expect(harness.sessions.service.location(id)).resolves.toMatchObject({ cwd: fixture.project });
+  // In its full name: the temporary folder of Windows may be given by its short one.
+  await expect(harness.sessions.service.location(id)).resolves.toMatchObject({ cwd: fs.realpathSync.native(fixture.project) });
 
   // The folder is now a link to somewhere else.
   const elsewhere = path.join(fixture.root, 'elsewhere');
