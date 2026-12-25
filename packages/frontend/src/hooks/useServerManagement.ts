@@ -7,10 +7,11 @@ import { useNotificationChannel } from './useNotificationChannel';
 import { useServerStatuses } from './useServerStatuses';
 import type { InstallStep } from '../components/ui';
 import type { PersistedTab } from './useTabPersistence';
+import type { Pane } from '../pages/workspace/types';
 import { useToast } from './useToast';
 import { useMisaoInstallOffer } from './useMisaoInstallOffer';
 import { useConfirm } from './useConfirm';
-import type { MuxDriverKind, MuxPaneProcessState, MuxRuntime, MuxStatusItem } from '@azito/shared';
+import type { MuxDriverKind, MuxRuntime, MuxStatusItem } from '@azito/shared';
 import { defaultMuxOptions, editableDefaultMux, editableMuxRuntime } from '../lib/muxRuntimeForm';
 import { refUsesMuxRoutes, usesMuxRoutes } from '../lib/sessionKind';
 import { fetchSessionListing, keepUnavailableKinds } from '../lib/fetchServerSessions';
@@ -38,18 +39,7 @@ export interface Server {
   isolationVerifiedAt?: string | null;
 }
 
-export interface Pane {
-  index: number;
-  /** Stable pane handle; unlike `index` it does not shift when a sibling pane is deleted. */
-  handle?: string;
-  title: string;
-  command: string;
-  width: number;
-  height: number;
-  active: boolean;
-  /** Reported by the misao driver only; absent for tmux panes. */
-  processState?: MuxPaneProcessState;
-}
+export type { Pane };
 
 export interface TmuxWindow {
   index: number;

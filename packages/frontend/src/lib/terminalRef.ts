@@ -103,12 +103,18 @@ export function splitPaneSuffix(target: string): { windowPart: string; pane: num
  * name a window that does not exist, so the result waits for sessions (or is unresolved once they are loaded).
  */
 export function resolveTerminalRefFromTarget(serverName: string, target: string, ctx: TerminalTargetContext = {}): TargetResolution {
-  const { windowPart, pane } = splitPaneSuffix(target);
+  // A target string carries tmux's own pane number: the ref takes the ordinal of the pane that has it. Where the window
+  // is not listed (or no pane has it), the number is taken as it is, which is right with `pane-base-index 1`.
+  const split = splitPaneSuffix(target);
+  const { windowPart } = split;
+  let pane = Math.max(split.pane, 1);
   // A tmux server keeps its first-match naming; any other mux must name one window, or the server decides.
   const found = ctx.sessions ? findSessionWindowByTarget(ctx.sessions, windowPart, ctx.muxKind !== 'tmux', ctx.muxKind) : null;
   if (found === 'ambiguous') return { status: 'unresolved' };
   const win = found;
   if (win) {
+    const numbered = target !== windowPart ? win.panes.find((p) => String(p.index) === String(split.pane)) : undefined;
+    pane = numbered?.ordinal ?? pane;
     return {
       status: 'ready',
       ref: win.windowId !== null
@@ -347,10 +353,13 @@ function sameMisaoWindow(ref: string, windowId: string): boolean {
   return parsed.kind === 'misao' && parsed.window === windowId;
 }
 
-function findSessionWindow(sessions: Session[] | undefined, match: (w: Session['windows'][number]) => boolean, pane: number): string | null {
+/** A tmux target string carries tmux's own pane number, which is looked up by the ordinal (where no pane is listed there, the ordinal is kept). */
+function findSessionWindow(sessions: Session[] | undefined, match: (w: Session['windows'][number]) => boolean, ordinal: number): string | null {
   for (const sess of sessions ?? []) {
     const win = sess.windows.find(match);
-    if (win) return `${sess.name}:${win.name}.${pane}`;
+    if (!win) continue;
+    const pane = win.panes.find((p) => p.ordinal === ordinal);
+    return `${sess.name}:${win.name}.${pane ? pane.index : ordinal}`;
   }
   return null;
 }

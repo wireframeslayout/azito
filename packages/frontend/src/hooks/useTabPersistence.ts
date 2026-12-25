@@ -275,7 +275,8 @@ export function migrateTerminalTabs(
       if (!tab.resolveOnServer) dropped.add(tab.id); // a server-resolved tab stays: the server decides
       continue;
     }
-    const terminalRef: TerminalRef = { ...resolution.ref, pane: parsed.pane };
+    // A saved tab's suffix has always meant the ordinal; `.0` (a pane-base-index 0 tmux) is its first pane.
+    const terminalRef: TerminalRef = { ...resolution.ref, pane: Math.max(parsed.pane, 1) };
     const newId = terminalTabId(terminalRef);
     migrated.set(tab.id, { ...tab, id: newId, terminalRef, resolveOnServer: undefined });
     migratedIds.add(tab.id);

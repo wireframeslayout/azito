@@ -18,6 +18,11 @@ function isAgentUnreachable(body: unknown): boolean {
     && (body as Record<string, unknown>)['error'] === 'agent_unreachable';
 }
 
+/** A listing as the screen types it: the contract has a pane's `index` as a plain number, the screen as tmux's own (`MuxPaneIndex`). */
+export function listedSessions(body: ReadonlyArray<unknown>): Session[] {
+  return body as Session[];
+}
+
 /**
  * 複数サーバーのセッションを並列取得する。ステータスが offline のサーバーは取得せずスキップし、
  * 1 台の遅延・失敗が他のサーバーの取得を待たせないよう Promise.allSettled で束ねる。
@@ -38,7 +43,7 @@ export async function fetchSessionsForServers(
   );
   results.forEach((r, i) => {
     if (r.status !== 'fulfilled') return;
-    if (Array.isArray(r.value)) data[targets[i].name] = r.value;
+    if (Array.isArray(r.value)) data[targets[i].name] = listedSessions(r.value);
     else if (isAgentUnreachable(r.value)) offline.push(targets[i].name);
   });
   return { data, offline };
@@ -48,7 +53,7 @@ export async function fetchSessionsForServers(
 export async function fetchSessionsOrUndefined(serverName: string): Promise<Session[] | undefined> {
   try {
     const r = await callApiAt('GET /api/servers/:name/sessions', `/servers/${encodeURIComponent(serverName)}/sessions`);
-    return Array.isArray(r) ? r : undefined;
+    return Array.isArray(r) ? listedSessions(r) : undefined;
   } catch {
     return undefined;
   }

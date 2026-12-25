@@ -61,7 +61,7 @@ export default function WindowsSection({ server, sessions, sessionsState = 'read
     if (activeRef.kind === 'windowId') {
       const sessWin = sessions.flatMap(s => s.windows).find(w => w.windowId === activeRef.windowId);
       const pane = sessWin
-        ? (activeRef.pane != null ? sessWin.panes.find(p => p.index === activeRef.pane) : undefined) ?? sessWin.panes.find(p => p.active) ?? sessWin.panes[0]
+        ? (activeRef.pane != null ? sessWin.panes.find(p => p.ordinal === activeRef.pane) : undefined) ?? sessWin.panes.find(p => p.active) ?? sessWin.panes[0]
         : undefined;
       const regWin = windowById.get(activeRef.windowId);
       const display = resolveWindowTitle({

@@ -254,7 +254,7 @@ describe('windowKillRequest', () => {
 
 const win = (windowId: number, paneCount: number): Session => ({
   name: 's',
-  windows: [{ index: 0, name: 'w', ref: '', windowId, panes: Array.from({ length: paneCount }, (_, i) => ({ index: i, title: '', command: '', width: 1, height: 1, active: i === 0 })) }],
+  windows: [{ index: 0, name: 'w', ref: '', windowId, panes: Array.from({ length: paneCount }, (_, i) => ({ index: i as never, ordinal: i + 1, title: '', command: '', width: 1, height: 1, active: i === 0 })) }],
 });
 
 describe('retargetedTerminalRef', () => {
