@@ -48,6 +48,7 @@ export async function planNewWindowProgram(
       // The command carries a session of its own: none is added. It is recorded only if it is an id the window row accepts.
       const given = words[flagAt + 1];
       agentSessionId = given !== undefined && isAgentSessionId(given) ? given : null;
+      if (agentSessionId !== null && words[flagAt] === '--resume') strategies.assertTerminalMayResume(agentSessionId);
     } else {
       const id = randomUUID();
       const args = strategy.buildNewSessionArgs(id);

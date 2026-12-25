@@ -35,6 +35,8 @@ interface SessionRow {
   owner: SessionOwner;
   generation: number;
   runner_instance: number;
+  window_id: number | null;
+  cli_session_id: string | null;
   title: string | null;
   problem: Session['problem'];
   created_at: string;
@@ -47,6 +49,7 @@ function toSession(row: SessionRow): Session {
     id: row.id, taskId: row.task_id, projectId: row.project_id, serverName: row.server_name, harness: row.harness,
     harnessSessionId: row.harness_session_id, cwd: row.cwd, configDir: row.config_dir, model: row.model, effort: row.effort,
     permissionMode: row.permission_mode, owner: row.owner, generation: row.generation, runnerInstance: row.runner_instance,
+    windowId: row.window_id, cliSessionId: row.cli_session_id,
     title: row.title, problem: row.problem, createdAt: row.created_at, updatedAt: row.updated_at, archivedAt: row.archived_at,
   };
 }
@@ -81,6 +84,33 @@ export class SqliteSessionRepository {
       UPDATE sessions SET title = @title, model = @model, effort = @effort, permission_mode = @permissionMode, updated_at = datetime('now')
       WHERE id = @id
     `).run({ id, ...settings });
+  }
+
+  /** Hands the conversation over: a new generation, and nothing of the last one's window. */
+  setOwner(id: number, owner: 'chat' | 'cli'): void {
+    this.db.prepare(`
+      UPDATE sessions SET owner = ?, generation = generation + 1, window_id = NULL, cli_session_id = NULL, updated_at = datetime('now')
+      WHERE id = ?
+    `).run(owner, id);
+  }
+
+  setWindow(id: number, windowId: number): void {
+    this.db.transaction(() => {
+      // A window that was given another conversation before is this one's now.
+      this.db.prepare('UPDATE sessions SET window_id = NULL WHERE window_id = ?').run(windowId);
+      this.db.prepare('UPDATE sessions SET window_id = ? WHERE id = ?').run(windowId, id);
+    })();
+  }
+
+  /** Whether a conversation the chat has, or had before, has this ID and the chat holds it now. */
+  isChatOwned(harnessSessionId: string): boolean {
+    return this.db.prepare(`
+      SELECT 1 FROM sessions s
+      WHERE s.owner = 'chat' AND s.archived_at IS NULL AND (
+        s.harness_session_id = @id
+        OR EXISTS (SELECT 1 FROM session_conversations c WHERE c.session_id = s.id AND c.harness_session_id = @id)
+      )
+    `).get({ id: harnessSessionId }) !== undefined;
   }
 
   touch(id: number): void {

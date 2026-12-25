@@ -15,6 +15,7 @@ import { WorktreeServiceFactory } from '../../git/WorktreeServiceFactory';
 import type { ResourceGuard } from '../../servers/resources/ResourceGuard';
 import type { TranscriptSourceProvider } from '../../transcripts/sources/TranscriptSourceProvider';
 import { createSessions, type Sessions, type SessionsDeps } from '../createSessions';
+import type { ISessionTerminal } from '../terminal/ISessionTerminal';
 import type { CgroupProbe } from '../host/posixLaunch';
 import type { RunnerTiming } from '../host/LocalRunnerHost';
 import type { SessionWaiting } from '../SessionEvents';
@@ -74,6 +75,7 @@ export interface HarnessOptions {
   cgroup?: CgroupProbe;
   /** Runs while a start is checking the machine's resources. */
   duringStartCheck?: () => void;
+  terminal?: ISessionTerminal;
   /** What holds runs back (an upgrade not confirmed yet). */
   blocked?: () => BlockedReason | null;
 }
@@ -81,6 +83,9 @@ export interface HarnessOptions {
 export function runnerCommandOf(crashable: boolean): string[] {
   return [process.execPath, '--import', tsx, path.join(SRC, crashable ? 'runner/testing/crashRunner.ts' : 'runner/main.ts')];
 }
+
+const unused = async (): Promise<never> => { throw new Error('This test has no terminal'); };
+const NO_TERMINAL: ISessionTerminal = { open: unused, find: unused, close: unused };
 
 export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabase>, options: HarnessOptions = {}): SessionsDeps {
   // A home of its own, where Claude Code has been run before: nothing here depends on this machine's ~/.claude.
@@ -95,6 +100,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     secretFileGuard: createSecretFileGuard(hostEnv.platform, process.env),
     runnerCommand: runnerCommandOf(options.crashableRunner ?? false),
     claudeCommand: [process.execPath, fixture.fakeClaude],
+    terminal: options.terminal ?? NO_TERMINAL,
     timing: { idleMs: 60_000, hublessMs: 60_000, maxOutputBytes: 1024 * 1024, ...options.timing },
     reconcileIntervalMs: 200,
     maxRunners: options.maxRunners ?? 8,

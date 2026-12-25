@@ -3,10 +3,12 @@ import { requireOperator } from '../../shared/auth/requireOperator';
 import { registerRoute } from '../../shared/http/registerRoute';
 import { resourceCheckBody } from '../servers/resources/ResourceGuard';
 import { SessionError } from './Session';
+import type { SessionHandoff } from './SessionHandoff';
 import type { SessionService } from './SessionService';
 
 export interface SessionRouteOptions {
   sessionService: SessionService;
+  handoff: SessionHandoff;
 }
 
 type Answered<T> = T | FastifyReply;
@@ -21,7 +23,7 @@ async function answer<T>(reply: FastifyReply, work: () => T | Promise<T>): Promi
   }
 }
 
-const sessionRoutes: FastifyPluginCallback<SessionRouteOptions> = (fastify, { sessionService }, done) => {
+const sessionRoutes: FastifyPluginCallback<SessionRouteOptions> = (fastify, { sessionService, handoff }, done) => {
   // A conversation runs an agent with no permission prompts on the hub's machine: a task token is refused in compat mode too.
   const options = { preHandler: requireOperator('sessions.manage') };
 
@@ -49,6 +51,16 @@ const sessionRoutes: FastifyPluginCallback<SessionRouteOptions> = (fastify, { se
   registerRoute(fastify, 'GET /api/sessions/:id', async (request, reply) => answer(reply, () => sessionService.detail(Number(request.params.id))), options);
 
   registerRoute(fastify, 'PATCH /api/sessions/:id', async (request, reply) => answer(reply, () => sessionService.update(Number(request.params.id), request.body)), options);
+
+  registerRoute(fastify, 'POST /api/sessions/:id/terminal', async (request, reply) => answer(reply, () => (
+    handoff.toTerminal(Number(request.params.id))
+  )), options);
+
+  registerRoute(fastify, 'POST /api/sessions/:id/chat', async (request, reply) => answer(reply, async () => {
+    const id = Number(request.params.id);
+    await handoff.toChat(id, { end: request.body.end ?? false, conversation: request.body.conversation ?? null });
+    return sessionService.detail(id).session;
+  }), options);
 
   registerRoute(fastify, 'POST /api/sessions/:id/turns', async (request, reply) => answer(reply, async () => {
     const { turn, duplicate, resourceCheckSkipped } = await sessionService.send(Number(request.params.id), request.body);

@@ -2,6 +2,7 @@ import { LocalNetworkPermissionError } from '../modules/servers/localNetworkDiag
 import { MuxDriverUnavailableError, MuxOperationUnsupportedError } from '../modules/tmux/MuxCapabilityError';
 import { HostProfileError } from '../shared/os/hostProfile';
 import { AgentLocalNetworkPermissionError, AgentUnreachableError } from '../modules/servers/transport/AgentUnreachableError';
+import { ChatOwnedConversationError } from '../modules/agents/ChatOwnedConversationError';
 import { ConversationCheckError } from '../modules/agents/ConversationCheckError';
 import { GitNotFoundError } from '../shared/exec/commandSpec';
 import { ExecutionBlockedError } from '../modules/system/generation/ExecutionBlockedError';
@@ -28,6 +29,9 @@ export function mapAppError(err: unknown): AppErrorResponse | null {
   if (err instanceof HostProfileError) {
     // `error` is the reason in words, like the other install routes answer: the UI shows it as it is. `code` is `unsupported_os` / `unsupported_host`.
     return { status: 501, body: { error: err.message, code: err.code } };
+  }
+  if (err instanceof ChatOwnedConversationError) {
+    return { status: 409, body: { error: err.message, code: 'conversation_owned_by_chat', sessionId: err.conversationId } };
   }
   if (err instanceof ConversationCheckError) {
     // A respawn stopped before the window was touched because the conversation it would resume could not be looked up: the reason is `error`, like the other reasons here (the UI shows `error`).

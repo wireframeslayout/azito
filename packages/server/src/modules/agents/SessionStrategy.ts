@@ -32,5 +32,7 @@ export interface ISessionStrategy {
 }
 
 export interface ISessionStrategyFactory {
+  /** Throws `ChatOwnedConversationError` when a chat holds that conversation: asked before any launch that resumes one. */
+  assertTerminalMayResume(conversationId: string): void;
   create(workerType: string | null): ISessionStrategy;
 }

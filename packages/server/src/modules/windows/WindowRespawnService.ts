@@ -221,6 +221,7 @@ export class WindowRespawnService {
     if (!win) throw new Error('Window not found');
     // Before the window is destroyed or any row changes: what a host that starts a worker as a program (Windows, #371) cannot restore keeps the window as it is.
     this.assertRespawnable(win, server);
+    this.assertTerminalMayResume(win);
 
     // Validated once here for a fast, early failure on an obviously-corrupt
     // row — the ACTUAL session/window names `rotate` below acts on are
@@ -998,6 +999,7 @@ export class WindowRespawnService {
     const task = this.taskRepo.findById(taskId);
     if (!task) throw new Error(`Task ${taskId} not found`);
     const legacySessionId = task.agentSessionId;
+    if (legacySessionId) this.sessionStrategyFactory.assertTerminalMayResume(legacySessionId);
     if (!legacySessionId) throw new Error(`Task ${taskId} has no agent session ID`);
 
     // Issue #63: same detection safety net as respawn().
@@ -1285,6 +1287,13 @@ export class WindowRespawnService {
    * directory change into: a window with a worker restarts in its directory; a window with a saved pane layout (several panes), or a
    * plain shell with a directory to restore, cannot be restored there yet. Refused before the window is touched.
    */
+  /** Before anything is destroyed: none of the conversations this window resumes is held by a chat. */
+  private assertTerminalMayResume(win: Window): void {
+    const task = win.taskId !== null && isPrimaryTaskWindow(win) ? this.taskRepo.findById(win.taskId) : null;
+    const ids = [win.agentSessionId ?? task?.agentSessionId, ...(win.paneLayout?.panes.map((pane) => pane.agentSessionId) ?? [])];
+    for (const id of ids) if (id) this.sessionStrategyFactory.assertTerminalMayResume(id);
+  }
+
   private assertRespawnable(win: Window, server: ServerConfig): void {
     if (!this.startsWorkerAsProgram(server)) return;
     if (win.paneLayout) {

@@ -45,6 +45,7 @@ export function planResumeWorkerLaunch(
   const base = buildWorkerLaunch(unit.workerType, unit.workerModel, unit.workerExtraArgs);
   if (!base) return null;
   if (!agentSessionId) return base;
+  if (agentSessionId) strategies.assertTerminalMayResume(agentSessionId);
   const strategy = strategies.create(unit.workerType);
   return strategy.supportsSession ? withFlags(base, strategy.buildResumeArgs(agentSessionId)) : base;
 }
@@ -81,6 +82,7 @@ export async function planResumeWorkerLaunchDaemonAware(
   const base = buildWorkerLaunch(unit.workerType, unit.workerModel, unit.workerExtraArgs);
   if (!base) return null;
   if (!agentSessionId) return { launch: base, daemonCheckUnknownReason: '' };
+  strategies.assertTerminalMayResume(agentSessionId);
   const strategy = strategies.create(unit.workerType);
   if (!strategy.supportsSession) return { launch: base, daemonCheckUnknownReason: '' };
   // A win32 host skips the check deliberately (see the doc comment above): a NULL hostProfile is a Unix one, as everywhere.

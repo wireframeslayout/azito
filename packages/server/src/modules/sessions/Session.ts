@@ -18,6 +18,10 @@ export interface Session {
   owner: SessionOwner;
   generation: number;
   runnerInstance: number;
+  /** The terminal window it was opened in, while `owner` is `cli`. */
+  windowId: number | null;
+  /** The conversation that window last said it is in (another one after `/clear`); null when it has said nothing. */
+  cliSessionId: string | null;
   title: string | null;
   /** Why the conversation was stopped for good; null normally. */
   problem: 'conversation_conflict' | null;

@@ -41,6 +41,7 @@ import { getBundleRoot, getReleaseInfo } from '../shared/releaseInfo';
 import { createSessions, RECONCILE_INTERVAL_MS, type Sessions } from '../modules/sessions/createSessions';
 import { SqliteSessionRepository } from '../modules/sessions/SqliteSessionRepository';
 import { runnerCommand } from '../modules/sessions/host/runnerEntry';
+import { SessionTerminal } from '../modules/sessions/terminal/SessionTerminal';
 import { DEFAULT_RUNNER_TIMING } from '../modules/sessions/host/LocalRunnerHost';
 import { systemdProbe } from '../modules/sessions/host/posixLaunch';
 import { MAX_RUNNERS } from '../modules/sessions/SessionRunners';
@@ -552,7 +553,7 @@ function buildFetchDistributionService(infra: SharedInfra, hubGitSupport: HubGit
 
 function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiToken: string, scopedAuthEnabled: boolean, fetchDistributionService: FetchDistributionService, distributionStateRepo: SqliteDistributionStateRepository, hubGitIdentity: GitIdentity | null, harnessPrefix: string): ApplicationServices {
   const isHeadless = (sessionId: string): boolean => repos.headlessConversations.isHeadlessConversation(sessionId);
-  const sessionStrategyFactory = new SessionStrategyFactory(infra.agentRegistry, infra.transportFactory, localAgentHomesFromEnv(process.env), isHeadless);
+  const sessionStrategyFactory = new SessionStrategyFactory(infra.agentRegistry, infra.transportFactory, localAgentHomesFromEnv(process.env), isHeadless, (id) => repos.headlessConversations.isChatOwned(id));
   const sessionCaptureService = new SessionCaptureService(repos.windowRepo, repos.taskRepo, repos.serverRepo, sessionStrategyFactory);
   // Constructed here (ahead of ExecuteTaskUseCase, built later in
   // buildWiring) and shared with it below — see ApplicationServices.taskEvents'
@@ -888,6 +889,19 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     secretFileGuard,
     runnerCommand: runnerCommand(getReleaseInfo() ? getBundleRoot() : null),
     claudeCommand: ['claude'],
+    terminal: new SessionTerminal({
+      windowRepo: repos.windowRepo,
+      muxDriverRegistry: infra.muxDriverRegistry,
+      serverRepo: repos.serverRepo,
+      serverIsolationMutex: infra.serverIsolationMutex,
+      transportFactory: infra.transportFactory,
+      uiTokenEnv: (server) => uiTokenEnvForServer(uiToken, server),
+      claudeCommand: ['claude'],
+      windowsChanged: (serverName) => {
+        invalidateSessionCache(serverName);
+        infra.notificationBus.emit({ type: 'sessions:updated', payload: { serverName } });
+      },
+    }),
     cgroup: hostEnv.platform === 'linux' ? systemdProbe(process.getuid!(), process.env) : null,
     timing: DEFAULT_RUNNER_TIMING,
     reconcileIntervalMs: RECONCILE_INTERVAL_MS,

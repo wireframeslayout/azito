@@ -500,6 +500,7 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
         const existingId = /(?:^|\s)--session-id\s+(\S+)/.exec(effectiveCommand)?.[1]
           ?? /(?:^|\s)--resume\s+(\S+)/.exec(effectiveCommand)?.[1];
         if (existingId) {
+          sessionStrategyFactory.assertTerminalMayResume(existingId);
           windowRepo.updateAgentSessionIdByWindow(win.serverName, win.tmuxTarget, existingId);
         } else {
           const sessionId = randomUUID();

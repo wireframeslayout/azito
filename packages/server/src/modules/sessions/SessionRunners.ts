@@ -64,6 +64,11 @@ export function assertNoProblem(session: Session): void {
   throw new SessionError(409, session.problem, 'This conversation was given an ID that another one already has: it was stopped. Start a new conversation');
 }
 
+/** While a terminal has the conversation, nothing of the chat writes to it. */
+export function assertChatHasIt(session: Session): void {
+  if (session.owner !== 'chat') throw new SessionError(409, 'owned_by_terminal', 'This conversation is open in a terminal: go back to the chat first');
+}
+
 const NO_EVENTS: RunnerEvents = { changed: () => {}, partial: () => {}, lost: () => {}, ifFree: async () => false };
 
 const ref = (session: Session): RunnerDirRef => ({ sessionId: session.id, sessionGeneration: session.generation });
@@ -189,6 +194,14 @@ export class SessionRunners {
 
   /** What is checked before a runner is started. Asked before a message is accepted, so that a refusal is an answer. */
   async assertMayStart(session: Session): Promise<{ server: ServerConfig; skipped: ResourceUnavailable | null }> {
+    assertChatHasIt(this.deps.sessions.find(session.id)!);
+    const allowed = await this.assertMayRun(session);
+    await this.slots.reserve(session.id);
+    return allowed;
+  }
+
+  /** What any start of an agent for this conversation needs, by the chat or in a terminal. */
+  async assertMayRun(session: Session): Promise<{ server: ServerConfig; skipped: ResourceUnavailable | null }> {
     this.assertNotBlocked();
     const location = await this.deps.locations.resolve(session.projectId, session.serverName, session.cwd);
     if (!this.deps.sessions.isTrusted(session.projectId, location.server.name, location.root)) {
@@ -197,7 +210,6 @@ export class SessionRunners {
     if (location.cwd !== session.cwd) throw new SessionError(409, 'folder_moved', 'The folder of this conversation now resolves to another place');
     const status = await this.deps.resourceGuard.check(location.server);
     if (!status.ok) throw new ResourceExhaustedError(location.server.name, status);
-    await this.slots.reserve(session.id);
     return { server: location.server, skipped: status.skipped };
   }
 
