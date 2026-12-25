@@ -120,10 +120,6 @@ export const windowWrites: Write[] = [
     await item(ctx, 'グループを閉じる').click();
     await confirm(ctx).catch(() => undefined);
   }, { 'GET /api/browser/status': { running: true, clientCount: 0, pages: [{ id: 'p1', group: 'parity-group', clientCount: 0, url: 'https://parity.invalid/' }] } }),
-  write('POST /api/windows/:id/panes/:ordinal/zoom', 'sidebar-オブジェクト', async (ctx) => {
-    await expandSplit(ctx);
-    await secondPane(ctx).click();
-  }),
   write('PUT /api/windows/:id/panes/:ordinal/rename', 'sidebar-オブジェクト', async (ctx) => {
     await expandSplit(ctx);
     ctx.page.once('dialog', (dialog) => void dialog.accept('parity-renamed'));

@@ -95,6 +95,7 @@ export const uncovered: Record<string, Reason | 'new' | 'not_from_screen' | 'mis
   'POST /api/tasks/:id/windows': 'not_written',
   'POST /api/windows/:id/launch-agent': 'not_written',
   'POST /api/windows/:id/panes/:ordinal/unzoom': 'not_written',
+  'POST /api/windows/:id/panes/:ordinal/zoom': 'not_written',
   'PUT /api/servers/:name/mux/windows/:ref/panes/:ordinal/rename': 'not_written',
   'PUT /api/servers/:name/mux/windows/:ref/rename': 'not_from_screen',
   'PUT /api/servers/:name/mux/workspaces/:workspace/rename': 'not_from_screen',

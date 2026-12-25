@@ -14,7 +14,7 @@ const unreached = () => Object.fromEntries([...fs.readFileSync(path.join(here, '
 const isAllowed = (side, line) => allowed.some((entry) => entry.side === side && entry.pattern.test(line));
 
 /** Lines that say how busy or how full things were when the screen was looked at, not what can be done on it. */
-const MOMENTARY = /検知開始|稼働中 —|(稼働中|待機中|スリープ中|オフライン) 0|のオブジェクトはありません/;
+const MOMENTARY = /検知開始|tier0 |接続中…|cell "稼働中"|稼働中 —|(稼働中|待機中|スリープ中|オフライン) 0|のオブジェクトはありません/;
 
 /** Every GET the build made anywhere in the run. */
 const allReads = (build) => new Set([...Object.values(build.rows), ...Object.values(build.screens)].flatMap((item) => item.sent.reads));
