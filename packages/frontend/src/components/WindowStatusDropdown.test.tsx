@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '../i18n';
 import { WindowStatusDropdown } from './WindowStatusDropdown';
@@ -61,7 +61,6 @@ describe('WindowStatusDropdown の状態欄', () => {
     ['サーバーの状態が確認中', 'checking', undefined],
     ['一覧がまだ無い', 'online', null],
     ['一覧が古い', 'online', [{ ...listed[0], stale: true }]],
-    ['ウィンドウの mux の一覧が古くて載っていない', 'online', [{ name: 'other', stale: true, windows: [] }]],
   ])('%sときは状態欄を出さない', (_label, status, sessions) => {
     server.status = status as string;
     open({ sessions: sessions as never });
@@ -71,9 +70,37 @@ describe('WindowStatusDropdown の状態欄', () => {
 });
 
 describe('WindowStatusDropdown の一覧に無いウィンドウ', () => {
-  it('新しい一覧に無ければ、左の一覧と同じくオフライン', () => {
+  const misaoRef = { kind: 'misao', workspace: 'ws', window: 'w_01J8ZK3M5N7P9Q2R4S6T8V0WXY' };
+  const answer = (unavailable: object[], sessions: object[] = []) => api.mockResolvedValue({ sessions, unavailable });
+  const settled = () => act(async () => {});
+
+  it('取り直した一覧にも無ければ、左の一覧と同じくオフライン', async () => {
+    answer([]);
     open({ sessions: [] });
-    expect(screen.getByText('オフライン')).toBeInTheDocument();
+    expect(await screen.findByText('オフライン')).toBeInTheDocument();
+    expect(api).toHaveBeenCalledWith('/servers/local/sessions?detail=1', undefined);
+  });
+
+  it('ウィンドウの mux が一覧を取れないときは状態欄を出さない（過去の一覧が無い初回）', async () => {
+    answer([{ kind: 'misao', reason: 'daemon_unreachable' }]);
+    open({ sessions: [], window: { muxRef: misaoRef } });
+    await settled();
+    expect(api).toHaveBeenCalled();
+    expect(screen.queryByText('状態')).not.toBeInTheDocument();
+  });
+
+  it('取れないのがほかの mux だけなら、オフライン', async () => {
+    answer([{ kind: 'misao', reason: 'daemon_unreachable' }]);
+    open({ sessions: [], window: { muxRef: { kind: 'tmux', workspace: 'main', window: 'w' } } });
+    expect(await screen.findByText('オフライン')).toBeInTheDocument();
+  });
+
+  it('一覧の取り直しに失敗したら状態欄を出さない', async () => {
+    api.mockRejectedValue(new Error('boom'));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    open({ sessions: [] });
+    await settled();
+    expect(screen.queryByText('状態')).not.toBeInTheDocument();
   });
 
   it('terminalRef の windowId で窓を見つける（target が合わなくても）', () => {

@@ -9,7 +9,7 @@ import type { ServerStatus } from '../hooks/useServerManagement';
 import { useToast } from '../hooks/useToast';
 import { useServerStatuses } from '../hooks/useServerStatuses';
 import { findSessionWindow } from '../lib/windowMatch';
-import { sessionKindOf } from '../lib/sessionKind';
+import { fetchSessionListing, type SessionListing } from '../lib/fetchServerSessions';
 import { useAgentDefinitions } from '../hooks/useAgentDefinitions';
 import { AgentIcon } from './ui/AgentIcons';
 import { Icon } from './ui/Icon';
@@ -77,21 +77,43 @@ type LiveWindowStatus = 'online' | 'offline' | 'sleeping';
 const STATUS_DOT_COLOR: Record<LiveWindowStatus, string> = { online: 'var(--success)', offline: 'var(--danger)', sleeping: 'var(--text-dim)' };
 
 /**
- * Judged like the sidebar and the search: a window a current list does not have is offline. Null = not known (server
- * still being checked, no session list, or the list of the window's mux is out of date): nothing is claimed then.
+ * Null = not known (server still being checked, no session list, or the window's mux could not be listed): nothing is
+ * claimed then. `confirmation` is a listing asked for when `sessions` do not have the window.
  */
-function resolveWindowStatus({ win, serverStatus, sessions }: {
+function resolveWindowStatus({ win, serverStatus, sessions, confirmation }: {
   win: Window;
   serverStatus: ServerStatus['status'] | undefined;
   sessions: Session[] | undefined;
+  confirmation: SessionListing<Session> | null;
 }): LiveWindowStatus | null {
   if (win.sleeping) return 'sleeping';
   if (serverStatus === 'offline') return 'offline';
   if (serverStatus !== 'online' || !sessions) return null;
   const match = findSessionWindow(win, sessions);
   if (match) return match.session.stale ? null : 'online';
-  const isListOutdated = sessions.some((s) => s.stale && (!win.muxRef || sessionKindOf(s) === win.muxRef.kind));
-  return isListOutdated ? null : 'offline';
+  if (!confirmation) return null;
+  if (findSessionWindow(win, confirmation.sessions)) return 'online';
+  const isMuxUnlisted = confirmation.unavailable.some((u) => !win.muxRef || u.kind === win.muxRef.kind);
+  return isMuxUnlisted ? null : 'offline';
+}
+
+/**
+ * A list without the window does not say why: its mux may not have been listed at all (the sessions passed around keep
+ * no record of that when there was no earlier list). So the server is asked again, with what it could not list.
+ */
+function useListingConfirmation(serverName: string, isNeeded: boolean, sessions: Session[] | undefined): SessionListing<Session> | null {
+  const [confirmation, setConfirmation] = useState<SessionListing<Session> | null>(null);
+  useEffect(() => {
+    setConfirmation(null);
+    if (!isNeeded) return;
+    let isCancelled = false;
+    fetchSessionListing<Session>(serverName)
+      .then((listing) => { if (!isCancelled) setConfirmation(listing); })
+      // The status stays unknown (no row) when the server cannot be asked.
+      .catch((err) => console.warn('[WindowStatusDropdown] session listing failed:', serverName, err));
+    return () => { isCancelled = true; };
+  }, [serverName, isNeeded, sessions]);
+  return confirmation;
 }
 
 interface ApiFailureBody { error?: string; message?: string }
@@ -170,7 +192,10 @@ export function WindowStatusDropdown({ serverName, target, sessions, muxKind, te
   const registerRef = resolveWindowRegistrationRef({ muxKind, target, terminalRef, sessions });
   const task = win ? findTaskForWindow(win, allTasks) : null;
   const { statuses } = useServerStatuses();
-  const liveStatus = win ? resolveWindowStatus({ win, serverStatus: statuses[serverName]?.status, sessions }) : null;
+  const serverStatus = statuses[serverName]?.status;
+  const isUnlisted = !!win && serverStatus === 'online' && !!sessions && !findSessionWindow(win, sessions);
+  const confirmation = useListingConfirmation(serverName, open && isUnlisted, sessions);
+  const liveStatus = win ? resolveWindowStatus({ win, serverStatus, sessions, confirmation }) : null;
 
   useEffect(() => {
     if (!open) return;
