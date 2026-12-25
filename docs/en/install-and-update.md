@@ -562,6 +562,8 @@ Tags follow SemVer 2.0 pre-release identifiers with dot-separated numeric parts 
 
 ## Database generations (from v0.14)
 
+For the steps alone, see [Updating to v0.14.0](upgrade-0.14.md).
+
 A release with a large change does not rewrite the previous version's database: it migrates a copy.
 
 | Generation | File | Used by |

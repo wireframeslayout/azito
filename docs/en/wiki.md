@@ -1,6 +1,35 @@
 # Wiki
 
-Knowledge that agents read and propose changes to, and that people apply. There is a global wiki and one per project. The screen is Settings → Wiki; the API is `/api/wiki/*` (operator only).
+Knowledge that agents read and propose changes to, and that people apply. There is a global wiki and one per project. The screen is **Settings → Wiki**. The hub's machine needs Git (without it the wiki alone is unavailable, with the reason).
+
+## How to use it
+
+1. **Write a page**: under **Pages**, choose **New page** and give it a title, a kind (rule, procedure, fact, caution) and a body.
+2. **Look at proposals**: what agents propose is listed under **Proposals**. Open one, check the difference, then **Apply** or **Reject**.
+3. **Check what was applied by itself**: a small change of a fact page is applied without waiting. For a page marked as not seen, look at the changes, then **Mark as seen** or **Revert to last seen**.
+4. **Undo**: revert single changes under **History**.
+5. **Turn automatic apply off** under **Settings**.
+
+### How Claude uses it
+
+Claude in a chat searches and reads the wiki of its project and the global wiki, and proposes changes and new pages. It is given the table of contents when the chat starts. A person applies what it proposes (only a small change of a fact is applied by itself). Terminal windows and agent servers cannot use it yet.
+
+Do not write secrets (passwords, keys) into the wiki.
+
+---
+
+The rules and how it works in detail follow.
+
+## The screen
+
+- **Pages**: list, search, read, create and edit. For a page with an unseen automatic update, look at the changes since it was last seen, then mark it as seen or revert to that state.
+- **Proposals**: open one, look at the difference, apply or reject. Those you have opened can be selected and applied together; a possible secret, an overlap with an unseen update or a reported conflict is decided one at a time. ↑ ↓ move between cards, Enter opens one.
+- **History**: automatic or by a person, from which conversation; each applied change can be reverted.
+- **Settings**: automatic apply on or off, and the line limit.
+
+What a person edits on the screen is never an automatic update.
+
+Images and other outside resources in a page are not loaded by themselves: the address is shown, and a click loads it.
 
 ## Where it lives
 
@@ -32,17 +61,6 @@ What only looks like a secret is passed to a person with its line and kind.
 - The limit counts from what a person last saw. Marking a page as seen without reading the difference starts the count again.
 
 When a person applies a proposal that touches the same or neighbouring lines as an automatic update nobody has seen, the difference starts from what was last seen and applying needs a confirmation.
-
-## The screen
-
-- **Pages**: list, search, read, create and edit. For a page with an unseen automatic update, look at the changes since it was last seen, then mark it as seen or revert to that state.
-- **Proposals**: open one, look at the difference, apply or reject. Those you have opened can be selected and applied together; a possible secret, an overlap with an unseen update or a reported conflict is decided one at a time. ↑ ↓ move between cards, Enter opens one.
-- **History**: automatic or by a person, from which conversation; each applied change can be reverted.
-- **Settings**: automatic apply on or off, and the line limit.
-
-What a person edits on the screen is never an automatic update.
-
-Images and other outside resources in a page are not loaded by themselves: the address is shown, and a click loads it.
 
 ## From a conversation's agent (MCP)
 
