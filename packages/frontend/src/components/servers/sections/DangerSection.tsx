@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../../../api/client';
+import { callApiAt } from '../../../api/contractClient';
 import { failureOf } from '../../../lib/failureReason';
 import type { Server } from '../../../hooks/useServerManagement';
 import { Button } from '../../ui';
@@ -22,7 +22,7 @@ export default function DangerSection({ server, onDeleted }: DangerSectionProps)
 
   const handleResetFingerprint = useCallback(async () => {
     setResettingFp(true);
-    const failure = await failureOf(api(`/servers/${encodeURIComponent(server.name)}/ssh-fingerprint`, { method: 'DELETE' }));
+    const failure = await failureOf(callApiAt('DELETE /api/servers/:name/ssh-fingerprint', `/servers/${encodeURIComponent(server.name)}/ssh-fingerprint`));
     setResettingFp(false);
     if (failure) return showToast(t('common:errors.deleteFailed', { error: failure }));
     setConfirmingFp(false);

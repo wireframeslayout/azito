@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, apiWithStatus } from '../api/client';
+import { api } from '../api/client';
+import { callApi, callApiAt, callApiWithStatusAt } from '../api/contractClient';
 import type { Server, Session, ServerStatus } from './useServerManagement';
 import { useServerStatuses } from './useServerStatuses';
 import { fetchSessionListing, sessionListingState, keepUnavailableKinds } from '../lib/fetchServerSessions';
@@ -125,7 +126,7 @@ export function hasIsolationCleanupReportField(body: unknown): body is { isolati
 
 async function fetchInstallStatus(encodedName: string): Promise<{ status: InstallStatusResponse | null; error: 'offline' | 'failed' | null; detail?: string }> {
   try {
-    const r = await api<InstallStatusResponse | { error: string; code?: string; detail?: string }>(`/servers/${encodedName}/install-status`);
+    const r = await (callApiAt('GET /api/servers/:name/install-status', `/servers/${encodedName}/install-status`) as Promise<InstallStatusResponse | { error: string; code?: string; detail?: string }>);
     if ('error' in r) return { status: null, error: r.error === 'agent_unreachable' ? 'offline' : 'failed', ...(r.code === 'macos_local_network_permission' ? { detail: r.detail } : {}) };
     return { status: r, error: null };
   } catch {
@@ -243,7 +244,7 @@ export function useServerDetail(serverName: string | null): UseServerDetailResul
       // Window metadata (projects/tasks) fetched in parallel with the main
       // requests so they don't wait for install-status / sessions to finish.
       void Promise.allSettled([
-        api<Array<{ windows?: Window[] }>>('/projects'),
+        callApi('GET /api/projects') as Promise<unknown> as Promise<Array<{ windows?: Window[] }>>,
         api<Array<{ id: number; title?: string; windows?: Window[] }>>('/tasks'),
       ]).then(([projResult, taskResult]) => {
         if (fetchGenRef.current !== gen) return;
@@ -266,7 +267,7 @@ export function useServerDetail(serverName: string | null): UseServerDetailResul
         refreshStatuses(),
         // 到達不能なサーバー（503 agent_unreachable）でも詳細全体を落とさず、失敗の種類を区別して返す
         fetchInstallStatus(encoded),
-        apiWithStatus<unknown>(`/servers/${encoded}`).catch(() => null),
+        callApiWithStatusAt('GET /api/servers/:name', `/servers/${encoded}`).catch(() => null),
       ]);
       const [srvList, installRes, detailResult] = await mainPromise;
       if (!srvList.some((s) => s.name === serverName)) throw new Error(`Server "${serverName}" not found`);

@@ -1,7 +1,9 @@
+import type { RouteBody } from '@azito/contract';
 import type { FirewallDiagnosis } from '../types/notification';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
+import { callApi, callApiAt } from '../api/contractClient';
 import { useNotificationChannel } from './useNotificationChannel';
 import { useServerStatuses } from './useServerStatuses';
 import type { InstallStep } from '../components/ui';
@@ -243,10 +245,9 @@ export function useServerManagement({ tabs, closeTab }: UseServerManagementParam
     if (addAutoInstall) {
       setAddLoading(true);
       setAddInstallSteps([]);
-      const res = await api<{ ok?: boolean; error?: string; code?: string; steps?: InstallStep[]; type?: string; fallback?: boolean; startMethod?: string; misaoError?: string }>('/servers', {
-        method: 'POST',
-        body: JSON.stringify({ name: addName.trim(), host: addHost.trim(), autoInstall: true }),
-      });
+      const res = await (callApi('POST /api/servers', { body: { name: addName.trim(), host: addHost.trim(), autoInstall: true } }) as Promise<{
+        ok?: boolean; error?: string; code?: string; steps?: InstallStep[]; type?: string; fallback?: boolean; startMethod?: string; misaoError?: string;
+      }>);
       setAddLoading(false);
       if (res.steps) setAddInstallSteps(res.steps);
       if (res.error && !res.fallback) return showToast(res.code === 'macos_local_network_permission' ? t('localNetwork.guidance') : res.error, { error: true });
@@ -280,9 +281,7 @@ export function useServerManagement({ tabs, closeTab }: UseServerManagementParam
       body.agentPort = parseInt(addPort.trim(), 10);
       body.agentToken = addToken.trim();
     }
-    const res = await api<{ error?: string }>('/servers', {
-      method: 'POST', body: JSON.stringify(body),
-    });
+    const res = await callApi('POST /api/servers', { body: body as RouteBody<'POST /api/servers'> });
     if (res.error) return showToast(res.error, { error: true });
     setAddServerModal(false); setAddName(''); setAddHost('');
     setAddAutoInstall(true); setAddType('agent'); setAddPort('3002'); setAddToken('');
@@ -320,9 +319,7 @@ export function useServerManagement({ tabs, closeTab }: UseServerManagementParam
       }
       body.isolationIntent = editIsolationIntent;
     }
-    const res = await api<{ error?: string; windowCount?: number; sessionCount?: number; isolationCleanup?: 'done' | 'failed' | 'skipped' }>(`/servers/${editServer.name}`, {
-      method: 'PUT', body: JSON.stringify(body),
-    });
+    const res = await (callApiAt('PUT /api/servers/:name', `/servers/${editServer.name}`, { body: body }) as Promise<{ error?: string; windowCount?: number; sessionCount?: number; isolationCleanup?: 'done' | 'failed' | 'skipped' }>);
     if (res.error) {
       // Issue #29 review, Critical finding 1: see useServerEditForm's
       // identical handling — this hook drives the other edit path
@@ -359,10 +356,7 @@ export function useServerManagement({ tabs, closeTab }: UseServerManagementParam
     if (!ok) return;
     setReinstalling(serverName);
     setReinstallSteps([]);
-    const res = await api<{ ok?: boolean; error?: string; code?: string; steps?: InstallStep[] }>(
-      `/servers/${serverName}/agent/install`,
-      { method: 'POST' },
-    );
+    const res = await callApiAt('POST /api/servers/:name/agent/install', `/servers/${serverName}/agent/install`);
     if (res.steps) setReinstallSteps(res.steps);
     setReinstalling(null);
     if (res.error) {
@@ -385,7 +379,7 @@ export function useServerManagement({ tabs, closeTab }: UseServerManagementParam
   const removeServer = useCallback(async (name: string) => {
     const ok = await confirm({ title: t('confirm.removeServer'), message: t('confirm.removeServerMessage', { name }), danger: true });
     if (!ok) return;
-    const res = await api<{ error?: string }>(`/servers/${name}`, { method: 'DELETE' });
+    const res = await callApiAt('DELETE /api/servers/:name', `/servers/${name}`);
     if (res.error) return showToast(res.error, { error: true });
     tabs.filter((t) => t.type === 'terminal' && t.serverName === name).forEach((t) => closeTab(t.id));
     refreshAll();
@@ -396,9 +390,9 @@ export function useServerManagement({ tabs, closeTab }: UseServerManagementParam
     if (!name) return;
     if (!sessionUsesMuxRoutes(serverName)) {
       const command = prompt(t('prompts.initialCommand'), '');
-      await api(`/servers/${serverName}/sessions`, { method: 'POST', body: JSON.stringify({ name, command: command || undefined }) });
+      await callApiAt('POST /api/servers/:name/sessions', `/servers/${serverName}/sessions`, { body: { name, command: command || undefined } });
     } else {
-      await api(`/servers/${encodeURIComponent(serverName)}/mux/workspaces`, { method: 'POST', body: JSON.stringify({ name }) });
+      await callApiAt('POST /api/servers/:name/mux/workspaces', `/servers/${encodeURIComponent(serverName)}/mux/workspaces`, { body: { name } });
     }
     refreshAll();
   }, [refreshAll, sessionUsesMuxRoutes, t]);
@@ -407,9 +401,9 @@ export function useServerManagement({ tabs, closeTab }: UseServerManagementParam
     const newName = prompt(t('prompts.renameSession'), sessionName);
     if (!newName || newName === sessionName) return;
     if (!sessionUsesMuxRoutes(serverName, kind)) {
-      await api(`/servers/${serverName}/sessions/${sessionName}/rename`, { method: 'PUT', body: JSON.stringify({ name: newName }) });
+      await callApiAt('PUT /api/servers/:name/sessions/:session/rename', `/servers/${serverName}/sessions/${sessionName}/rename`, { body: { name: newName } });
     } else {
-      await api(`/servers/${encodeURIComponent(serverName)}/mux/workspaces/${encodeURIComponent(sessionName)}/rename`, { method: 'PUT', body: JSON.stringify({ name: newName, kind }) });
+      await callApiAt('PUT /api/servers/:name/mux/workspaces/:workspace/rename', `/servers/${encodeURIComponent(serverName)}/mux/workspaces/${encodeURIComponent(sessionName)}/rename`, { body: { name: newName, kind } });
     }
     refreshAll();
   }, [refreshAll, sessionUsesMuxRoutes, t]);
@@ -418,16 +412,16 @@ export function useServerManagement({ tabs, closeTab }: UseServerManagementParam
     const ok = await confirm({ title: t('confirm.killSession'), message: t('confirm.killSessionMessage', { name: sessionName }), danger: true });
     if (!ok) return;
     if (!sessionUsesMuxRoutes(serverName, kind)) {
-      await api(`/servers/${serverName}/sessions/${sessionName}`, { method: 'DELETE' });
+      await callApiAt('DELETE /api/servers/:name/sessions/:session', `/servers/${serverName}/sessions/${sessionName}`);
     } else {
-      await api(`/servers/${encodeURIComponent(serverName)}/mux/workspaces/${encodeURIComponent(sessionName)}${kindQuery(kind)}`, { method: 'DELETE' });
+      await callApiAt('DELETE /api/servers/:name/mux/workspaces/:workspace', `/servers/${encodeURIComponent(serverName)}/mux/workspaces/${encodeURIComponent(sessionName)}${kindQuery(kind)}`);
     }
     tabs.filter((t) => t.id.startsWith(`terminal:${serverName}/${sessionName}:`)).forEach((t) => closeTab(t.id));
     refreshAll();
   }, [refreshAll, tabs, closeTab, confirm, t, sessionUsesMuxRoutes]);
 
   const handleAddWindow = useCallback(async (serverName: string, sessionName: string, kind?: MuxDriverKind) => {
-    const res = await withMisaoInstall(serverName, () => api<unknown>(`/servers/${encodeURIComponent(serverName)}/mux/workspaces/${encodeURIComponent(sessionName)}/windows`, { method: 'POST', body: JSON.stringify({ kind: kind ?? defaultKindOf(serverName) }) }));
+    const res = await withMisaoInstall(serverName, () => callApiAt('POST /api/servers/:name/mux/workspaces/:workspace/windows', `/servers/${encodeURIComponent(serverName)}/mux/workspaces/${encodeURIComponent(sessionName)}/windows`, { body: { kind: kind ?? defaultKindOf(serverName) } }));
     const failure = muxCreateFailureText(res, tw);
     if (failure !== null) {
       showToast(failure, { error: true });
@@ -442,9 +436,9 @@ export function useServerManagement({ tabs, closeTab }: UseServerManagementParam
     if (windowId != null) {
       await api(`/windows/${windowId}/rename`, { method: 'PUT', body: JSON.stringify({ name: newName }) });
     } else if (refUsesMuxRoutes(ref)) {
-      await api(`/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(ref)}/rename`, { method: 'PUT', body: JSON.stringify({ name: newName }) });
+      await callApiAt('PUT /api/servers/:name/mux/windows/:ref/rename', `/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(ref)}/rename`, { body: { name: newName } });
     } else {
-      await api(`/servers/${serverName}/windows/${encodeURIComponent(target)}/rename`, { method: 'PUT', body: JSON.stringify({ name: newName }) });
+      await callApiAt('PUT /api/servers/:name/windows/:target/rename', `/servers/${serverName}/windows/${encodeURIComponent(target)}/rename`, { body: { name: newName } });
     }
     refreshAll();
   }, [refreshAll, t]);
@@ -455,9 +449,9 @@ export function useServerManagement({ tabs, closeTab }: UseServerManagementParam
     if (windowId != null && paneOrdinal != null) {
       await api(`/windows/${windowId}/panes/${paneOrdinal}/rename`, { method: 'PUT', body: JSON.stringify({ name: newTitle }) });
     } else if (refUsesMuxRoutes(ref) && paneOrdinal != null) {
-      await api(`/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(ref)}/panes/${paneOrdinal}/rename`, { method: 'PUT', body: JSON.stringify({ name: newTitle }) });
+      await callApiAt('PUT /api/servers/:name/mux/windows/:ref/panes/:ordinal/rename', `/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(ref)}/panes/${paneOrdinal}/rename`, { body: { name: newTitle } });
     } else {
-      await api(`/servers/${serverName}/panes/${encodeURIComponent(target)}/rename`, { method: 'PUT', body: JSON.stringify({ title: newTitle }) });
+      await callApiAt('PUT /api/servers/:name/panes/:target/rename', `/servers/${serverName}/panes/${encodeURIComponent(target)}/rename`, { body: { title: newTitle } });
     }
     refreshAll();
   }, [refreshAll, t]);
@@ -468,9 +462,9 @@ export function useServerManagement({ tabs, closeTab }: UseServerManagementParam
     if (windowId != null) {
       await api(`/windows/${windowId}/kill`, { method: 'DELETE' });
     } else if (refUsesMuxRoutes(ref)) {
-      await api(`/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(ref)}/kill`, { method: 'POST' });
+      await callApiAt('POST /api/servers/:name/mux/windows/:ref/kill', `/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(ref)}/kill`);
     } else {
-      await api(`/servers/${serverName}/windows/${encodeURIComponent(target)}`, { method: 'DELETE' });
+      await callApiAt('DELETE /api/servers/:name/windows/:target', `/servers/${serverName}/windows/${encodeURIComponent(target)}`);
     }
     tabs.filter((t) => t.type === 'terminal' && t.serverName === serverName && t.target && (t.target === target || t.target.startsWith(`${target}.`))).forEach((t) => closeTab(t.id));
     refreshAll();
@@ -482,9 +476,9 @@ export function useServerManagement({ tabs, closeTab }: UseServerManagementParam
     if (windowId != null && paneOrdinal != null) {
       await api(`/windows/${windowId}/panes/${paneOrdinal}`, { method: 'DELETE' });
     } else if (refUsesMuxRoutes(ref) && paneOrdinal != null) {
-      await api(`/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(ref)}/panes/${paneOrdinal}`, { method: 'DELETE' });
+      await callApiAt('DELETE /api/servers/:name/mux/windows/:ref/panes/:ordinal', `/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(ref)}/panes/${paneOrdinal}`);
     } else {
-      await api(`/servers/${serverName}/panes/${encodeURIComponent(target)}`, { method: 'DELETE' });
+      await callApiAt('DELETE /api/servers/:name/panes/:target', `/servers/${serverName}/panes/${encodeURIComponent(target)}`);
     }
     const matchTarget = (tab: PersistedTab) =>
       tab.type === 'terminal' && tab.serverName === serverName && (

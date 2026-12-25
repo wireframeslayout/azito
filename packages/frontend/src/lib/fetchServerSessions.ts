@@ -1,5 +1,5 @@
 import type { MuxDriverKind } from '@azito/shared';
-import { api } from '../api/client';
+import { callApiAt } from '../api/contractClient';
 import type { Session } from '../pages/workspace/types';
 import { sessionKindOf } from './sessionKind';
 
@@ -34,7 +34,7 @@ export async function fetchSessionsForServers(
     return false;
   });
   const results = await Promise.allSettled(
-    targets.map((s) => api<Session[] | { error: string }>(`/servers/${s.name}/sessions`)),
+    targets.map((s) => callApiAt('GET /api/servers/:name/sessions', `/servers/${s.name}/sessions`)),
   );
   results.forEach((r, i) => {
     if (r.status !== 'fulfilled') return;
@@ -47,7 +47,7 @@ export async function fetchSessionsForServers(
 /** The server's current session list, or undefined when it cannot be read (callers fall back conservatively). */
 export async function fetchSessionsOrUndefined(serverName: string): Promise<Session[] | undefined> {
   try {
-    const r = await api<Session[] | { error: string }>(`/servers/${encodeURIComponent(serverName)}/sessions`);
+    const r = await callApiAt('GET /api/servers/:name/sessions', `/servers/${encodeURIComponent(serverName)}/sessions`);
     return Array.isArray(r) ? r : undefined;
   } catch {
     return undefined;
@@ -75,7 +75,7 @@ function isSessionListing<S>(body: unknown): body is SessionListing<S> {
 
 /** `GET /sessions?detail=1`. Throws when the reply is not a listing (an error body), so callers never read "no windows". */
 export async function fetchSessionListing<S extends Session | ListedSession = Session>(serverName: string, options?: RequestInit): Promise<SessionListing<S>> {
-  const body = await api<unknown>(`/servers/${encodeURIComponent(serverName)}/sessions?detail=1`, options);
+  const body = await callApiAt('GET /api/servers/:name/sessions', `/servers/${encodeURIComponent(serverName)}/sessions?detail=1`, undefined, options);
   if (!isSessionListing<S>(body)) throw new Error(`sessions of ${serverName} unavailable`);
   return body;
 }

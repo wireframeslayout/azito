@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
+import { callApiAt } from '../api/contractClient';
 import { failureOf } from '../lib/failureReason';
 import { useToast } from './useToast';
 
@@ -13,7 +14,7 @@ export function useSplitPane() {
     if (windowId != null) {
       request = api(`/windows/${windowId}/panes`, { method: 'POST', body: JSON.stringify({ direction, ordinal }) });
     } else if (ref) {
-      request = api(`/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(ref)}/panes`, { method: 'POST', body: JSON.stringify({ direction, ordinal }) });
+      request = callApiAt('POST /api/servers/:name/mux/windows/:ref/panes', `/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(ref)}/panes`, { body: { direction, ordinal } });
     } else {
       const colonIdx = target.indexOf(':');
       if (colonIdx < 0) {
@@ -26,7 +27,7 @@ export function useSplitPane() {
       if (dotIdx < 0) return;
       const windowIndex = parseInt(rest.substring(0, dotIdx), 10);
       if (isNaN(windowIndex)) return;
-      request = api(`/servers/${serverName}/sessions/${sessionName}/windows/${windowIndex}/panes`, { method: 'POST', body: JSON.stringify({ direction }) });
+      request = callApiAt('POST /api/servers/:name/sessions/:session/windows/:window/panes', `/servers/${serverName}/sessions/${sessionName}/windows/${windowIndex}/panes`, { body: { direction } });
     }
     const failure = await failureOf(request);
     if (failure) return showToast(t('workspace:pane.splitFailed', { error: failure }));
