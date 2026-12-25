@@ -86,6 +86,9 @@ export interface HarnessOptions {
   tools?: (db: ReturnType<typeof openDatabase>) => ConversationTools;
   secretFileGuard?: SecretFileGuard;
   terminal?: (db: ReturnType<typeof openDatabase>) => ISessionTerminal;
+  /** Where an agent server reaches the hub. */
+  publicHubEndpoint?: { url: string; host: string } | null;
+  warn?: (message: string) => void;
   /** What holds runs back (an upgrade not confirmed yet). */
   blocked?: () => BlockedReason | null;
 }
@@ -128,6 +131,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     reconcileIntervalMs: 200,
     maxRunners: options.maxRunners ?? 8,
     harnessPrefix: '',
+    publicHubEndpoint: options.publicHubEndpoint ?? null,
     serverLock: options.serverLock ?? new KeyedMutex(),
     blocked: options.blocked ?? (() => null),
     configDir: null,
@@ -143,7 +147,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     notify: () => {},
     tools: options.tools?.(db) ?? NO_TOOLS,
     waiting: options.waiting ?? (() => {}),
-    warn: () => {},
+    warn: options.warn ?? (() => {}),
   };
 }
 

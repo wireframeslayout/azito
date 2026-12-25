@@ -451,7 +451,7 @@ describe('the hub\'s tools in the CLI window', () => {
     });
     cliTools = cliToolsFiles({
       tools: tools!, root: path.join(fixture.dataDir, 'sessions'), dbGeneration: 2, guard: createSecretFileGuard(process.platform, process.env),
-      warn: () => {}, host: () => ({ platform: 'linux', env: {} }),
+      warn: () => {}, host: () => ({ platform: 'linux', env: {} }), remote: async () => null,
     });
     terminal.cliTools = cliTools;
   });
@@ -540,7 +540,7 @@ describe('the hub\'s tools in the CLI window', () => {
     repo().setOwner(session, 'cli', 'g2-chat-lost');
     repo().setWindowState(session, 'cli_opening');
     terminal.unanswering = true;
-    cliTools(repo().find(session)!);
+    await cliTools(repo().find(session)!);
     const key = keyIn(configFile());
     terminal.openUnrecorded('g2-chat-lost', '--session-id x');
     await looked();
@@ -555,14 +555,14 @@ describe('the hub\'s tools in the CLI window', () => {
     repo().setOwner(session, 'cli', 'g2-chat-none');
     repo().setWindowState(session, 'cli_opening');
     await until(() => repo().find(session)!.windowState === 'cli_window_gone', 'the window to be looked for');
-    cliTools(repo().find(session)!);
+    await cliTools(repo().find(session)!);
     expect(works(keyIn(configFile()))).toBe(false);
   });
 
   it('is left out, and the CLI opened all the same, when it cannot be prepared', async () => {
     terminal.cliTools = cliToolsFiles({
       tools: { cliGrant: () => { throw new Error('no address'); }, handedBack: () => {} }, root: path.join(fixture.dataDir, 'sessions'),
-      dbGeneration: 2, guard: createSecretFileGuard(process.platform, process.env), warn: () => {}, host: () => ({ platform: 'linux', env: {} }),
+      dbGeneration: 2, guard: createSecretFileGuard(process.platform, process.env), warn: () => {}, host: () => ({ platform: 'linux', env: {} }), remote: async () => null,
     });
     await open();
     expect(terminal.starts()).toHaveLength(1);

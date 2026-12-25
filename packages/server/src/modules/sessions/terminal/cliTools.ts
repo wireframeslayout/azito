@@ -4,7 +4,7 @@ import { isSafeForCmd } from '../../agents/WorkerLaunch';
 import type { SecretFileGuard } from '../../../shared/os/secretFileGuard';
 import { sessionDir } from '../../../shared/sessionRunner/sessionFiles';
 import { withDirectHost } from '../host/runnerEnv';
-import type { ConversationTools } from '../ConversationTools';
+import type { ConversationTools, HubEndpoint } from '../ConversationTools';
 import type { Session } from '../Session';
 
 /** What a CLI is started with to reach the hub's tools. */
@@ -27,7 +27,10 @@ export interface CliHost {
  * A new key for the conversation's window, in a file of its folder (which goes with the conversation). Null when that could
  * not be prepared: the hub's tools are never why a CLI does not open. The reason is logged.
  */
-export type CliToolsFor = (session: Session) => CliToolsFiles | null;
+export type CliToolsFor = (session: Session) => CliToolsFiles | null | Promise<CliToolsFiles | null>;
+
+/** For a conversation on an agent server: where the hub is from there, and writing the file there; or why not. */
+export type RemoteCliTarget = { at: HubEndpoint; write(content: string): Promise<string> } | { without: string };
 
 export interface CliToolsDeps {
   tools: Pick<ConversationTools, 'cliGrant' | 'handedBack'>;
@@ -36,18 +39,31 @@ export interface CliToolsDeps {
   dbGeneration: number;
   guard: SecretFileGuard;
   host(session: Session): CliHost;
+  /** Null for a conversation of the hub's machine. */
+  remote(session: Session): Promise<RemoteCliTarget | null>;
   warn(message: string): void;
 }
 
 export function cliToolsFiles(deps: CliToolsDeps): CliToolsFor {
-  return (session) => {
+  return async (session) => {
     const without = (why: string): null => {
       deps.warn(`[sessions] conversation ${session.id}: its CLI is opened without the hub's tools: ${why}`);
       return null;
     };
+    const host = deps.host(session);
+    const remote = await deps.remote(session).catch((err: unknown) => ({ without: err instanceof Error ? err.message : String(err) }));
+    if (remote) {
+      if ('without' in remote) return without(remote.without);
+      try {
+        const { mcpConfig, allowedTools, directHost } = deps.tools.cliGrant(session, remote.at);
+        return { configFile: await remote.write(mcpConfig), allowedTools, env: directHostEnv(host, directHost) };
+      } catch (err) {
+        deps.tools.handedBack(session.id);
+        return without(err instanceof Error ? err.message : String(err));
+      }
+    }
     const dir = sessionDir(deps.root, deps.dbGeneration, session.id);
     const configFile = path.join(dir, 'cli-mcp.json');
-    const host = deps.host(session);
     // Windows starts the CLI as a program, often a `.cmd` shim: cmd.exe would read such characters of the path again.
     if (host.platform === 'win32' && !isSafeForCmd(configFile)) return without(`cmd.exe cannot be given the path ${configFile}`);
     try {

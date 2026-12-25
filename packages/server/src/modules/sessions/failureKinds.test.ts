@@ -74,7 +74,7 @@ describe('a CLI window being opened while the hub stops', () => {
   it('is left to the next start: the conversation stays the CLI\'s', async () => {
     const setOwner = vi.fn();
     const deps = {
-      sessions: { find: () => session, setOwner, markSeen: () => {}, setWindow: () => {} },
+      sessions: { find: () => session, setOwner, markSeen: () => {}, setWindow: () => {}, setWindowState: () => {} },
       conversationExists: async () => false,
       runners: { assertNotBlocked: () => {} },
       terminal: { open: async () => { throw new HubStoppingError(); } },

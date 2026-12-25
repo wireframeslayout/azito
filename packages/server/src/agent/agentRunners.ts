@@ -1,9 +1,10 @@
+import fs from 'fs';
 import path from 'path';
 import { runCommandSpec, runHostOf } from '../shared/exec/runCommandSpec';
 import { listProcessesWith } from '../shared/os/processList';
 import type { HostEnv } from '../shared/os/hostEnv';
 import type { SecretFileGuard } from '../shared/os/secretFileGuard';
-import type { RunnerDirRef } from '../shared/sessionRunner/sessionFiles';
+import { sessionDir, type RunnerDirRef } from '../shared/sessionRunner/sessionFiles';
 import type { RunnerRelayQuery } from '../shared/sessionRunner/agentWire';
 import { LocalRunnerHost, type LocalRunnerHostOptions, type RunnerTiming } from '../modules/sessions/host/LocalRunnerHost';
 import type { LaunchRequest } from '../modules/sessions/host/IRunnerHost';
@@ -60,7 +61,7 @@ export class AgentRunners {
     if (deps.hostEnv.platform === 'win32') throw new SessionError(409, 'unsupported_server', 'Chat is not available on a Windows agent yet');
     const run = runHostOf(deps.hostEnv);
     return new RunnersOfHub({
-      root: path.join(deps.hostEnv.homeDir, '.azito', 'agent-sessions', scope.hubId),
+      root: this.root(scope),
       dbGeneration: scope.dbGeneration,
       platform: deps.hostEnv.platform,
       uid: deps.uid,
@@ -74,6 +75,10 @@ export class AgentRunners {
       inspect: processInspector(deps.hostEnv.platform, deps.uid, (spec) => runCommandSpec(spec, run)),
       ...known,
     });
+  }
+
+  private root(scope: RunnerScope): string {
+    return path.join(this.deps.hostEnv.homeDir, '.azito', 'agent-sessions', scope.hubId);
   }
 
   /**
@@ -111,12 +116,26 @@ export class AgentRunners {
     await endProcesses(list, processes.filter((wanted) => claudes.some((p) => p.pid === wanted.pid)));
   }
 
-  async launch(scope: RunnerScope, timing: RunnerTiming, request: Omit<LaunchRequest, 'toolsUnavailable'>): Promise<void> {
+  /** Starts a runner; answers why it was started without the hub's tools although they were given, or null. */
+  async launch(scope: RunnerScope, timing: RunnerTiming, request: Omit<LaunchRequest, 'toolsUnavailable'>): Promise<string | null> {
     await this.ready(scope);
-    // A conversation here is started without the hub's tools, so there is nothing to report as unavailable (a function
-    // cannot come over the wire). Built apart from the call so that it holds with and without that member of the request.
-    const complete = { ...request, configDir: request.configDir ?? this.claudeConfigDir, toolsUnavailable: (): void => {} };
+    let toolsUnavailable: string | null = null;
+    // A function cannot come over the wire: what it is told is answered instead.
+    const complete = {
+      ...request, configDir: request.configDir ?? this.claudeConfigDir, toolsUnavailable: (reason: string): void => { toolsUnavailable = reason; },
+    };
     await this.host(scope, undefined, timing).launch(complete);
+    return toolsUnavailable;
+  }
+
+  /** The `--mcp-config` file of a conversation's CLI window, with its key; only its owner reads it. */
+  writeCliTools(scope: RunnerScope, sessionId: number, content: string): string {
+    this.host(scope);
+    const dir = sessionDir(this.root(scope), scope.dbGeneration, sessionId);
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const file = path.join(dir, 'cli-mcp.json');
+    this.deps.guard.writeSecretFile(file, content);
+    return file;
   }
 
   endpointOf({ hubId, dbGeneration, sessionId, sessionGeneration, instance }: RunnerRelayQuery): string | null {

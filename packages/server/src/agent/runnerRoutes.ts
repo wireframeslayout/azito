@@ -1,4 +1,5 @@
 import type { FastifyPluginCallback } from 'fastify';
+import { reachHub } from './reachHub';
 import {
   RUNNER_ROUTES_PREFIX, runnerRequests, type RunnerOp, type RunnerRequest,
 } from '../shared/sessionRunner/agentWire';
@@ -11,10 +12,11 @@ type Handlers = { [K in RunnerOp]: (request: RunnerRequest<K>) => Promise<object
 function handlers(runners: AgentRunners): Handlers {
   const known = (ids: string[]) => ({ conversationIds: () => ids });
   return {
-    launch: async ({ hubId, dbGeneration, timing, ...request }) => {
-      await runners.launch({ hubId, dbGeneration }, timing, request);
-      return {};
-    },
+    launch: async ({ hubId, dbGeneration, timing, ...request }) => (
+      { toolsUnavailable: await runners.launch({ hubId, dbGeneration }, timing, request) }
+    ),
+    'reach-hub': async ({ url }) => ({ reachable: await reachHub(url) }),
+    'write-cli-tools': async ({ sessionId, content, ...scope }) => ({ path: runners.writeCliTools(scope, sessionId, content) }),
     ready: async (scope) => {
       await runners.ready(scope);
       return { ready: true };

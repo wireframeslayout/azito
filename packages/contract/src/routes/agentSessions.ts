@@ -62,6 +62,8 @@ const turnSchema = z.object({
     z.object({ kind: z.literal('background_ended'), tasks: z.array(z.string()) }),
     /** Processes that may have been left running; they are not ended, since nothing says they are the agent's. */
     z.object({ kind: z.literal('processes_maybe_left'), pids: z.array(z.number()) }),
+    /** The agent was started for this message without the hub's tools (the wiki). */
+    z.object({ kind: z.literal('tools_unavailable'), reason: z.enum(['hub_address_local', 'hub_unreachable', 'agent_outdated', 'failed']) }),
   ])),
   createdAt: z.string(),
   startedAt: z.string().nullable(),

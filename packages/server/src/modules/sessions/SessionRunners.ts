@@ -11,6 +11,7 @@ import { RunnerUnreachableError, type RunnerLink, type RunnerLinkHandlers, type 
 import { applyRunnerRecord } from './applyRunnerRecord';
 import { buildClaudeArgs, launchSignature } from './claudeArgs';
 import type { ConversationTools, ToolsGrant } from './ConversationTools';
+import type { RemoteHub, ToolsUnavailableReason } from './remoteTools';
 import { RunnerSlots } from './RunnerSlots';
 import type { SessionRequests } from './requests/SessionRequests';
 import { resumesConversation } from './startMode';
@@ -47,6 +48,8 @@ export interface SessionRunnersDeps {
   resourceGuard: ResourceGuard;
   /** Rejects with the reason when a server is not ready to run a conversation. */
   assertServerReady(server: ServerConfig): Promise<void>;
+  /** Where the hub's tools are reached from an agent server, or why they cannot be. */
+  remoteHub(server: ServerConfig): Promise<RemoteHub>;
   /**
    * Runs `work` while the server cannot be removed or changed (the lock those take). Rejects without running it when the
    * server is no longer the one `server` was read as.
@@ -112,6 +115,8 @@ export class SessionRunners {
   readonly slots: RunnerSlots;
   /** Conversations with a message held back until their runner is done. */
   private readonly deferred = new Set<number>();
+  /** Being started now: `claude` may call the hub before the hub is connected to its runner. */
+  private readonly starting = new Set<number>();
   private closing = false;
   /** Counted for each change of a server: a connection asked for before it is not used after it. */
   private readonly serverChanges = new Map<string, number>();
@@ -125,6 +130,15 @@ export class SessionRunners {
       existing: (id) => this.existing(deps.machineOf(id)),
       endIdle: (id) => this.endIdle(id),
     });
+  }
+
+  /**
+   * Whether the hub is connected to the runner of an agent server's conversation, or is starting it now. What a key of such a
+   * conversation is good by: the runner's lock is on the other machine.
+   */
+  holdsRemote(sessionId: number): boolean {
+    const runner = this.live.get(sessionId);
+    return this.starting.has(sessionId) || (runner !== undefined && runner.instance === this.deps.sessions.find(sessionId)?.runnerInstance);
   }
 
   /** Throws while an upgrade is not confirmed (or a rollback is under way): nothing is started or sent then. */
@@ -362,26 +376,38 @@ export class SessionRunners {
     const current = this.deps.sessions.find(session.id)!;
     const resume = resumesConversation(current, await this.deps.conversationExists(server, current));
     if (resume) this.deps.sessions.markSeen(current.id, current);
-    const instance = await this.deps.underServerLock(server, () => this.launch(server, current, resume));
-    return this.connectStarted(current, instance);
+    const hub = server.type === 'agent' ? await this.deps.remoteHub(server) : null;
+    try {
+      const instance = await this.deps.underServerLock(server, () => this.launch(server, current, resume, hub));
+      return await this.connectStarted(current, instance);
+    } finally {
+      this.starting.delete(session.id);
+    }
   }
 
-  private async launch(server: ServerConfig, current: Session, resume: boolean): Promise<number> {
+  private async launch(server: ServerConfig, current: Session, resume: boolean, hub: RemoteHub | null): Promise<number> {
     const instance = this.deps.sessions.nextRunnerInstance(current.id);
     // Every earlier start has been seen to end before this one.
     this.deps.requests.forgetLaunches(current.id);
     // Asked again after everything that took time: the gate may have closed meanwhile.
     this.assertNotBlocked();
     // The hub's tools are never why a conversation does not start.
-    const without = (reason: string): void => {
+    let missing: ToolsUnavailableReason | null = null;
+    const without = (reason: string, kind: ToolsUnavailableReason = 'failed'): void => {
+      missing = kind;
       this.deps.tools.runnerEnded(current.id, instance);
       this.deps.warn(`[sessions] conversation ${current.id}: started without the hub's tools: ${reason}`);
     };
     let grant: ToolsGrant | null = null;
-    try {
-      grant = server.type === 'local' ? this.deps.tools.grant(current, instance) : null;
-    } catch (err) {
-      without(err instanceof Error ? err.message : String(err));
+    this.starting.add(current.id);
+    if (hub && 'without' in hub) {
+      without(hub.without, hub.without);
+    } else {
+      try {
+        grant = this.deps.tools.grant(current, instance, hub?.at);
+      } catch (err) {
+        without(err instanceof Error ? err.message : String(err));
+      }
     }
     try {
       await this.deps.host.launch({
@@ -403,7 +429,16 @@ export class SessionRunners {
       this.deps.warn(`[sessions] conversation ${current.id}: the runner could not be started: ${err instanceof Error ? err.message : String(err)}`);
       throw new SessionError(502, 'start_failed', 'Claude Code could not be started on this machine (see the hub log)');
     }
+    this.noteToolsMissing(current.id, missing);
     return instance;
+  }
+
+  /** Said with the message the start is for. */
+  private noteToolsMissing(sessionId: number, reason: ToolsUnavailableReason | null): void {
+    const turn = reason === null ? undefined : this.deps.turns.unfinished(sessionId)[0];
+    if (!turn) return;
+    this.deps.turns.addNotice(turn.id, { kind: 'tools_unavailable', reason: reason! });
+    this.events.changed(sessionId);
   }
 
   private async connectStarted(session: Session, instance: number): Promise<LiveRunner> {
