@@ -23,10 +23,16 @@ import type { AuditLogEntry, AuditLogRow, IAuditLogRepository } from './AuditLog
 const FLOOD_WINDOW_MS = 30_000;
 
 /**
+ * A registered device's refused request is remembered longer: a screen (or a script) that polls every 30 seconds or so would pass the
+ * short window each time and push everything else out of the log.
+ */
+const CLIENT_DENIAL_WINDOW_MS = 60 * 60_000;
+
+/**
  * Upper bound on how many distinct dedup keys are tracked at once. Without
  * this, a long-running process that sees an ever-growing set of distinct
  * actor/event/detail combinations (e.g. one key per taskId) would grow
- * `lastLoggedAt` forever (Issue #28 third-party review finding 5). Expired
+ * `suppressedUntil` forever (Issue #28 third-party review finding 5). Expired
  * entries are swept lazily on each record() call; if the map is still over
  * the cap after sweeping, the oldest entries are evicted (insertion order —
  * Map iterates oldest-first).
@@ -34,7 +40,8 @@ const FLOOD_WINDOW_MS = 30_000;
 const MAX_TRACKED_KEYS = 10_000;
 
 export class AuditLogService {
-  private lastLoggedAt = new Map<string, number>();
+  /** Until when an identical event is not written again. */
+  private suppressedUntil = new Map<string, number>();
 
   constructor(
     private repo: IAuditLogRepository,
@@ -54,10 +61,10 @@ export class AuditLogService {
     const key = `${entry.actorClass}:${entry.actorId ?? ''}:${entry.event}:${JSON.stringify(entry.detail ?? {})}`;
     const nowMs = this.now();
     this.sweepExpired(nowMs);
-    const last = this.lastLoggedAt.get(key);
-    if (last !== undefined && nowMs - last < FLOOD_WINDOW_MS) return;
+    if (nowMs < (this.suppressedUntil.get(key) ?? 0)) return;
     this.repo.record(entry);
-    this.lastLoggedAt.set(key, nowMs);
+    const isClientDenial = entry.actorClass === 'client' && entry.event === 'route_auth.denied';
+    this.suppressedUntil.set(key, nowMs + (isClientDenial ? CLIENT_DENIAL_WINDOW_MS : FLOOD_WINDOW_MS));
     this.evictOldestIfOverCap();
   }
 
@@ -67,16 +74,16 @@ export class AuditLogService {
   }
 
   private sweepExpired(nowMs: number): void {
-    for (const [key, loggedAt] of this.lastLoggedAt) {
-      if (nowMs - loggedAt >= FLOOD_WINDOW_MS) this.lastLoggedAt.delete(key);
+    for (const [key, until] of this.suppressedUntil) {
+      if (nowMs >= until) this.suppressedUntil.delete(key);
     }
   }
 
   private evictOldestIfOverCap(): void {
-    while (this.lastLoggedAt.size > MAX_TRACKED_KEYS) {
-      const oldestKey = this.lastLoggedAt.keys().next().value;
+    while (this.suppressedUntil.size > MAX_TRACKED_KEYS) {
+      const oldestKey = this.suppressedUntil.keys().next().value;
       if (oldestKey === undefined) break;
-      this.lastLoggedAt.delete(oldestKey);
+      this.suppressedUntil.delete(oldestKey);
     }
   }
 }

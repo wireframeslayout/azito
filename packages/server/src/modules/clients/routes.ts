@@ -1,5 +1,6 @@
 import type { FastifyPluginCallback, FastifyReply } from 'fastify';
 import { OPERATOR_PRINCIPAL } from '../../shared/auth/Principal';
+import { listClientReadRoutes } from '../../shared/auth/clientReadRoutes';
 import { requireUiTokenOperator } from '../../shared/auth/requireOperator';
 import { registerRoute } from '../../shared/http/registerRoute';
 import type { Client } from './Client';
@@ -24,7 +25,10 @@ const clientRoutes: FastifyPluginCallback<ClientRouteOptions> = (fastify, opts, 
     const principal = request.principal ?? OPERATOR_PRINCIPAL;
     if (principal.class !== 'client') return { kind: principal.class };
     // Authentication has just read this client, so it exists.
-    return { kind: principal.class, client: clientService.find(principal.id!)! };
+    const client = clientService.find(principal.id!)!;
+    // The screen asks for nothing outside these, so that its polling is not refused (and audited) over and over.
+    const readableRoutes = principal.scope === 'read' ? ['/api/health', '/api/auth/me', ...listClientReadRoutes()] : undefined;
+    return { kind: principal.class, client, readableRoutes };
   });
 
   registerRoute(fastify, 'GET /api/clients', async () => clientService.list(), { preHandler });

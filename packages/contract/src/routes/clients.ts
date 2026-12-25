@@ -31,7 +31,8 @@ export const clientRouteContract = {
   'GET /api/auth/me': {
     summary: 'Whose token this is. Any signed-in caller, `read` devices included.',
     response: z.union([
-      z.object({ kind: z.literal('client'), client: clientSchema }),
+      // `readableRoutes`: only for a `read` device, the route patterns it may GET.
+      z.object({ kind: z.literal('client'), client: clientSchema, readableRoutes: z.array(z.string()).optional() }),
       z.object({ kind: z.enum(['operator', 'task', 'trigger', 'runtime', 'agent']) }),
     ]),
     access: { classes: ['client'], operation: 'auth.me' },

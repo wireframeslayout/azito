@@ -18,7 +18,8 @@ export function formatPairingCode(code: string): string {
 
 /** What a person typed or a URL carried, reduced to the hashed form. */
 export function normalizePairingCode(input: string): string {
-  return input.replace(/[\s-]/g, '').toUpperCase();
+  // NFKC: a Japanese input method types full-width letters and digits. Whatever separates them is dropped.
+  return input.normalize('NFKC').toUpperCase().replace(/[^0-9A-Z]/g, '');
 }
 
 export function hashPairingCode(code: string): Buffer {

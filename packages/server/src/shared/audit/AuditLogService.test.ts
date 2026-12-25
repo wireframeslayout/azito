@@ -103,7 +103,7 @@ describe('AuditLogService dedup marks AFTER a successful write (Issue #28 review
 });
 
 describe('AuditLogService bounded dedup cache (Issue #28 review finding 5)', () => {
-  it('does not grow lastLoggedAt without bound as distinct keys accumulate — expired entries are swept', () => {
+  it('does not grow the dedup cache without bound as distinct keys accumulate — expired entries are swept', () => {
     const repo = makeRepo();
     let now = 1_000;
     const svc = new AuditLogService(repo, () => now);
@@ -129,5 +129,32 @@ describe('AuditLogService bounded dedup cache (Issue #28 review finding 5)', () 
     // its entry didn't linger forever.
     svc.record({ actorClass: 'task', actorId: 0, event: 'task_token.issued', detail: { taskId: 0 } });
     expect(repo.record).toHaveBeenCalledTimes(502);
+  });
+});
+
+describe('AuditLogService and a registered device that keeps being refused', () => {
+  const denial = { actorClass: 'client' as const, actorId: 3, event: 'route_auth.denied', detail: { url: '/api/browser/status' } };
+
+  it('writes it once an hour, however far apart the repeats are within it', () => {
+    const repo = makeRepo();
+    let now = 1_000;
+    const svc = new AuditLogService(repo, () => now);
+    for (let i = 0; i < 120; i++) {
+      svc.record(denial);
+      now += 30_000;
+    }
+    expect(repo.record).toHaveBeenCalledTimes(1);
+    svc.record(denial);
+    expect(repo.record).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves the window of everything else as it was', () => {
+    const repo = makeRepo();
+    let now = 1_000;
+    const svc = new AuditLogService(repo, () => now);
+    svc.record({ ...denial, actorClass: 'task' });
+    now += 30_000;
+    svc.record({ ...denial, actorClass: 'task' });
+    expect(repo.record).toHaveBeenCalledTimes(2);
   });
 });

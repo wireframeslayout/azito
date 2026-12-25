@@ -74,6 +74,12 @@
                             "lastUsedAt",
                             "revokedAt"
                           ]
+                        },
+                        "readableRoutes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [

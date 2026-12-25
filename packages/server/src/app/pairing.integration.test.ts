@@ -78,6 +78,19 @@ describe.each([false, true])('pairing (AZITO_SCOPED_AUTH=%s)', (scopedAuthEnable
     expect(await statusOf(issued.id)).toEqual({ status: 'used', clientId: res.json().client.id });
   });
 
+  it('accepts a code typed with a Japanese input method', async () => {
+    const { code } = (await issue(UI_TOKEN)).json() as { code: string };
+    const fullWidth = [...code.toLowerCase()].map((c) => (c === '-' ? 'ー' : String.fromCharCode(c.charCodeAt(0) + 0xfee0))).join('');
+    expect((await claim(fullWidth)).statusCode).toBe(200);
+  });
+
+  it('tells a read device which routes it may read, and no one else', async () => {
+    const read = (await claim((await issue(UI_TOKEN, 'read')).json().code)).json().token as string;
+    const full = (await claim((await issue(UI_TOKEN)).json().code)).json().token as string;
+    expect((await me(read)).readableRoutes).toEqual(expect.arrayContaining(['/api/auth/me', '/api/tasks/:id']));
+    expect(await me(full)).not.toHaveProperty('readableRoutes');
+  });
+
   it('keeps only the hash of a code', async () => {
     const { code } = (await issue(UI_TOKEN)).json();
     const stored = JSON.stringify([db.prepare('SELECT * FROM pairing_codes').all(), db.prepare('SELECT * FROM audit_log').all()]);
