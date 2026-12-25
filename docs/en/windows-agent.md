@@ -140,7 +140,7 @@ The delete-server confirmation has two choices (they apply to Windows agents onl
 
 What happens on the host (each step answers `removed` / `was not there` / `failed` / `not done`):
 
-- **Chat conversations**: removal is refused while a conversation of this hub has work. Idle processes, files and tasks of its conversations are removed first (another hub's are not touched).
+- **Chat conversations**: removal is refused while a conversation of this hub has work. Idle processes, files and tasks of its conversations are removed first (another hub's are not touched). It is also refused while the agent cannot be reached (start it and try again; the API's `evenIfUnreachable` goes on without the check).
 - **The task `AzitoAgent`** is ended and unregistered. Only a task that is exactly what the install writes (its single Exec action matches the install's, with this host's node.exe) is touched; otherwise it is left alone and the step says why.
 - **The agent folder** `%USERPROFILE%\.azito\agent` is deleted, and only when no link lies on its path up to the drive root.
 - **AZITO stops no process.** If a process is still running from the folder after the task is ended, the folder is kept and the step names its pid and path for you to stop. "Running from the folder" is read widely, on purpose: a process whose program or command line contains the folder in any spelling (`/` or `\`, any case, the long or the 8.3 name, or its part below the home). A process of yours whose program or command line the host does not give is reported too. Processes of other users cannot be seen from the SSH session.

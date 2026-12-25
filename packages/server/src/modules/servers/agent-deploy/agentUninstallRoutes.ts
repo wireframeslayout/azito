@@ -7,6 +7,7 @@ import { HostProfileError } from '../../../shared/os/hostProfile';
 import type { IServerRepository } from '../Server';
 import { runningConversationsRefusal, type ServerConversationsPort } from '../ServerConversationsPort';
 import type { AgentInstaller } from './AgentInstaller';
+import { AgentUnreachableError } from '../transport/AgentUnreachableError';
 
 export interface AgentUninstallRoutesOptions {
   serverRepo: Pick<IServerRepository, 'findByName'>;
@@ -17,7 +18,17 @@ export interface AgentUninstallRoutesOptions {
   conversations: Pick<ServerConversationsPort, 'release'>;
 }
 
-const bodySchema = z.object({ removeMisao: z.boolean().default(false) }).strict();
+const bodySchema = z.object({
+  removeMisao: z.boolean().default(false),
+  /** Go on although the agent cannot be reached to say what still runs there: what is left is then left. */
+  evenIfUnreachable: z.boolean().default(false),
+}).strict();
+
+const notCheckedRefusal = {
+  error: 'conversations_not_checked',
+  message: 'agent に届かないため、このサーバーの会話を確かめられません。agent を起こしてから、もう一度実行してください。'
+    + '確かめずに消す場合は、evenIfUnreachable を付けて実行してください（残ったランナーは、自分で終わるまで残ります）。',
+};
 
 /**
  * `POST /api/servers/:name/agent/uninstall`: takes the agent off its host (Windows only in this release; Linux / macOS are #499).
@@ -48,7 +59,13 @@ const agentUninstallRoutes: FastifyPluginCallback<AgentUninstallRoutesOptions> =
         const sshHost = srv.sshHost || srv.host;
         if (!sshHost) return reply.status(400).send({ error: 'No SSH host configured for this server' });
         // Only this hub's: the runners of another hub are not touched (the folder stays while one of them runs from it).
-        const working = await conversations.release(srv);
+        let working: string[];
+        try {
+          working = await conversations.release(srv, { mustReach: !body.data.evenIfUnreachable });
+        } catch (err) {
+          if (!(err instanceof AgentUnreachableError)) throw err;
+          return reply.status(409).send(notCheckedRefusal);
+        }
         if (working.length > 0) return reply.status(409).send(runningConversationsRefusal(working));
         return agentInstaller.uninstallFromWindowsHost(sshHost, { removeMisao: body.data.removeMisao });
       });

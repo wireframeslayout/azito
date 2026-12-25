@@ -45569,6 +45569,9 @@
                 "properties": {
                   "removeMisao": {
                     "type": "boolean"
+                  },
+                  "evenIfUnreachable": {
+                    "type": "boolean"
                   }
                 }
               }

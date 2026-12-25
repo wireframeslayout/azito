@@ -191,11 +191,15 @@ export class RunnerDirectory {
     return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').slice(-2000).trim() : '';
   }
 
-  async remove(sessionId: number): Promise<void> {
-    // Whoever asks has seen it gone; a runner that took the conversation since is not to lose its files.
+  /** Whoever asks has seen it gone; a runner that took the conversation since is not to lose its files. */
+  protected assertRemovable(sessionId: number): void {
     if (this.holdsRunner(sessionId) || this.isStarting(sessionId)) {
       throw new SessionError(409, 'runner_still_running', 'A runner holds this conversation: its files are kept');
     }
+  }
+
+  async remove(sessionId: number): Promise<void> {
+    this.assertRemovable(sessionId);
     fs.rmSync(this.sessionDir(sessionId), { recursive: true, force: true });
   }
 

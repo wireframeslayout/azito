@@ -71,7 +71,8 @@ export class AgentRunners {
       claudeCommand: deps.claudeCommand,
       timing: timing ?? { idleMs: 0, hublessMs: 0, maxOutputBytes: 0 },
       ...(deps.cgroup ? { cgroup: deps.cgroup } : {}),
-      ...(deps.windows ? { windows: deps.windows } : {}),
+      // Outside the agent's own (protected) folder, and a mode means nothing to Windows.
+      ...(deps.windows ? { windows: deps.windows, protectedRoot: path.join(deps.hostEnv.homeDir, '.azito', 'agent-sessions') } : {}),
       listProcesses: () => listProcessesWith(deps.hostEnv.platform, (spec) => runCommandSpec(spec, run)),
       inspect: processInspector(deps.hostEnv.platform, deps.uid, (spec) => runCommandSpec(spec, run)),
       ...known,

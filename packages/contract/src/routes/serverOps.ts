@@ -65,7 +65,7 @@ export const serverOpsRouteContract = {
   'POST /api/servers/:name/agent/uninstall': {
     summary: 'Remove the agent from a Windows host. Operator only.',
     params: name,
-    body: z.object({ removeMisao: z.boolean().optional() }).optional(),
+    body: z.object({ removeMisao: z.boolean().optional(), evenIfUnreachable: z.boolean().optional() }).optional(),
     response: z.object({
       ok: z.boolean(),
       steps: z.array(z.object({ id: z.string(), outcome: z.enum(['done', 'absent', 'failed', 'skipped']), detail: z.string().optional() })),
