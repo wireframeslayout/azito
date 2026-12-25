@@ -64,6 +64,8 @@
     "deleteMessage": "この tmux ウィンドウを終了してプロジェクトから削除しますか？すべてのペインが終了されます。",
     "deleteFailed": "ウィンドウの削除に失敗しました: {{error}}",
     "deletePaneFailed": "ペインの削除に失敗しました: {{error}}",
+    "detachFailed": "ウィンドウを切り離せませんでした: {{error}}",
+    "renameFailed": "名前を変更できませんでした: {{error}}",
     "renameLabel": "ラベルを変更",
     "renameLabelPrompt": "ラベル:",
     "renameWindow": "ウィンドウ名を変更",

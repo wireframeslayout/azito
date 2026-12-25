@@ -64,6 +64,8 @@
     "deleteMessage": "Kill this tmux window and remove it from the project? All panes will be terminated.",
     "deleteFailed": "Failed to delete window: {{error}}",
     "deletePaneFailed": "Failed to delete pane: {{error}}",
+    "detachFailed": "Could not detach the window: {{error}}",
+    "renameFailed": "Could not rename: {{error}}",
     "renameLabel": "Rename label",
     "renameLabelPrompt": "Label:",
     "renameWindow": "Rename window",
