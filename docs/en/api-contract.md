@@ -13,7 +13,7 @@ The contract describes what is accepted and answered today. A route without `val
 - The contract's Zod is run neither by Fastify nor on a request. Nothing is refused, coerced or stripped. A handler keeps the refusals it has.
 - In a handler's types only the path parameters are certain. A query field may be missing and the body is `unknown`.
 - Objects are `z.object`. The OpenAPI output never says `additionalProperties: false`, so extra fields are allowed.
-- Do not use `strictObject`, `transform`, `default` or `coerce`: no value is replaced, so they would mean nothing.
+- Do not use `strictObject`, `transform`, `default` or `coerce`: without `validateInput` they mean nothing.
 - Names (the mix of snake_case and camelCase) and error shapes are written as they are.
 
 ## Validating the input of a new route
@@ -24,7 +24,9 @@ A new route (sessions, runs, wiki, clients, mcp) says `validateInput: true`. A r
 { "error": "Invalid request", "code": "invalid_request", "issues": [{ "path": "query.name", "code": "invalid_type" }] }
 ```
 
-Refusing the caller (authorization, `preHandler`) comes first. A multipart or raw body is not checked (the rest is). Leave it out when moving an existing route.
+Refusing the caller (authorization, `preHandler`) comes first. A multipart or raw body is not checked (the rest is). Leave it out when moving an existing route. A route that also refuses unknown fields may write its body as `z.strictObject`. `trim` only affects the check, the value is not replaced, so the handler trims (`/api/clients` is the example).
+
+A route a `read` client may call says `clientRead: true`. What opens it is the list in `shared/auth/clientReadRoutes.ts`; a test fails when the two differ.
 
 ## Shapes of a route
 
@@ -70,9 +72,10 @@ The `npm run dev` hub reads the contract's source directly (`--conditions=azito-
 `contractRatchet.test.ts` reads the routes of the assembled server and fails when:
 
 - a route outside the contract was added (write it in the contract instead of listing it);
-- a line of the list is stale (delete it);
+- a line of the list is stale (delete it); the number of lines must equal the test's `UNCONTRACTED_COUNT` (lower it when removing, never raise it);
+- a route on the read clients' list does not exist;
 - a contract entry is not registered;
 - a route's authorization, condition, number of `preHandler`s or `bodyLimit` differs from `routeGuards.txt`;
 - `openapi.json` differs from the definitions.
 
-The frontend's static files, the agent process's API and the `/ws` connections themselves are out of scope.
+WebSocket connections are listed as `WS <path>`. The frontend's static files and the agent process's API are out of scope.
