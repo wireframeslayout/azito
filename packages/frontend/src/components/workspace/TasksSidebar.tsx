@@ -305,7 +305,7 @@ function SkeletonRows() {
             padding: '8px 8px',
           }}
         >
-          <span
+          <span className="raised-surface"
             style={{
               width: 8,
               height: 8,

@@ -80,7 +80,7 @@ export function ProjectSearchPopover({ open, onClose, allProjects, currentProjec
   if (!open) return null;
 
   return (
-    <div
+    <div className="raised-surface"
       ref={ref}
       style={{
         position: 'fixed',

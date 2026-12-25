@@ -183,7 +183,7 @@ export function Tooltip({ content, children }: TooltipProps) {
       ref={tooltipRef}
       role="tooltip"
       id={tooltipId}
-      className="ui-tooltip"
+      className="ui-tooltip raised-surface"
       style={{
         position: 'fixed',
         left,

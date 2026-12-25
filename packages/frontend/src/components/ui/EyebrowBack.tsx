@@ -17,6 +17,7 @@ export function EyebrowBack({ label, onBack }: EyebrowBackProps) {
 
   return (
     <button
+      className={hover ? 'raised-surface' : undefined}
       type="button"
       onClick={onBack}
       onMouseEnter={() => setHover(true)}

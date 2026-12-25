@@ -133,7 +133,7 @@ export default function AddWindowModal({
                   ))}
             </FormSelect>
             {agentPresetsError && (
-              <div role="alert" style={{
+              <div className="raised-surface" role="alert" style={{
                 marginTop: 6, padding: '6px 10px', borderRadius: 'var(--radius-sm)',
                 background: 'var(--danger-a15)', border: '1px solid var(--danger-a35)',
                 color: 'var(--danger)', fontSize: 'var(--font-sm)',

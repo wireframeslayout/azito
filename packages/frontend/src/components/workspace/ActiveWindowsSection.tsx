@@ -142,7 +142,7 @@ export default function ActiveWindowsSection({ titleData, connectPane, openTask,
               <div key={row.key}>
               {historyStart && <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)', padding: 'var(--space-1) var(--space-2)', color: 'var(--text-dim)', fontSize: 'var(--font-xs)' }}><Icon name="history" size={14} /><span style={{ flex: 1 }}>{t('activeWindows.history', { count: historyCount, max: retention.maxCount })}</span><IconButton size="sm" type="button" title={t('activeWindows.clearHistory')} aria-label={t('activeWindows.clearHistory')} onClick={clearSeenFinished}><Icon name="trash" size={14} /></IconButton></div>}
               <div
-                className={`row-hover aw-history-row${!isFinished && !isBlocked ? ' aw-row-working' : ''}`}
+                className={[`row-hover aw-history-row${!isFinished && !isBlocked ? ' aw-row-working' : ''}`, isBlocked ? 'raised-surface' : undefined].filter(Boolean).join(' ')}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -181,6 +181,7 @@ export default function ActiveWindowsSection({ titleData, connectPane, openTask,
                 {isFinished && row.seenAt == null && <span style={{ fontSize: 'var(--font-2xs)', color: 'var(--success)', background: 'var(--bg)', borderRadius: 'var(--radius-sm)', padding: '0 var(--space-1)', flexShrink: 0, whiteSpace: 'nowrap' }}>{t('activeWindows.done')}{row.finishedAt != null && ` · ${formatRelativeTime(row.finishedAt)}`}</span>}
                 {isBlocked && (
                   <span
+                    className="raised-surface"
                     style={{
                       fontSize: 'var(--font-2xs)', color: 'var(--warning)', background: 'var(--warning-a15)',
                       borderRadius: 'var(--radius-sm)', padding: '0 var(--space-1)', flexShrink: 0,

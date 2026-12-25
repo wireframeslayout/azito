@@ -39,8 +39,11 @@
   /* [5] 箱の輪郭線は全廃 */
   --border: transparent;
 
-  --text: #e6edf3;
-  --text-dim: #8b949e;
+  /* app スコープでは useTerminalTheme がテーマから計算した値で上書きする（themes/textColors.ts） */
+  --text-default: #e6edf3;
+  --text-dim-default: #8b949e;
+  --text: var(--text-default);
+  --text-dim: var(--text-dim-default);
 
   /* 浮遊UI（--bg-elevated）の上の文字。--text-dim と --danger はそこでは 4.5:1 に届かない */
   --floating-text: color-mix(in srgb, var(--surface-fg) 80%, var(--surface-base));
@@ -95,6 +98,11 @@
   --success-a08: var(--green-a08);  --success-a15: var(--green-a15);  --success-a35: var(--green-a35);
   --warning-a08: var(--orange-a08); --warning-a15: var(--orange-a15); --warning-a35: var(--orange-a35);
   --danger-a08: var(--red-a08);     --danger-a15: var(--red-a15);     --danger-a35: var(--red-a35);
+
+  /* segmented controls: the track, and the selected segment of SegmentedToggle */
+  --segment-track: var(--bg-hover);
+  --segment-selected: var(--bg-solid);
+  --segment-selected-text: var(--accent);
 
   --selected-bg: var(--accent-a08);
   --selected-bg-strong: var(--accent-a15);
@@ -157,6 +165,10 @@
   --bg-card:         color-mix(in srgb, color-mix(in srgb, var(--surface-fg) 9%, var(--surface-base)) 66%, transparent);
   --bg-hover:        color-mix(in srgb, var(--surface-fg) 13%, transparent);
   --ws-content: transparent;
+  /* A resting track: the unselected labels keep --text-dim, well below the selected one (themes/textColors.ts). */
+  --segment-track: var(--input-bg);
+  --segment-selected: var(--bg-elevated);
+  --segment-selected-text: var(--text);
   /* 不透明を保つ面: 浮遊UI・記入面（可読性の不変則） */
 }
 
@@ -981,7 +993,7 @@ button:focus-within .diff-open-btn {
 /* ---- Segmented control ---- */
 .azito-segmented {
   display: flex;
-  background: var(--bg-hover);
+  background: var(--segment-track);
   border: none;
   border-radius: 9px;
   padding: 2px;
@@ -1000,7 +1012,7 @@ button:focus-within .diff-open-btn {
 }
 .azito-segmented button:hover { color: var(--text); background: var(--bg-hover); }
 .azito-segmented button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.azito-segmented button[aria-pressed="true"] { background: var(--accent-a15); color: var(--accent); font-weight: 600; }
+.azito-segmented button[aria-pressed="true"] { background: var(--accent-a15); color: var(--segment-selected-text); font-weight: 600; }
 
 /* ---- Shared browser: loading ring / tab favicon spinner / progress bar ---- */
 .browser-reload-ring {
@@ -1190,6 +1202,30 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
 /* On a floating surface the dim and the danger text are the ones that can be read there. */
 .floating-surface { --text-dim: var(--floating-text); --danger: var(--danger-text); }
 
+/* In a whole-app theme --text-dim is computed for surfaces at rest (themes/textColors.ts). On the lighter ones
+   (raised containers, hovered and selected rows, hovered and focused fields) the dim text is the floating one.
+   .raised-surface / .raised-hover mark the places whose background is set inline.
+   :where() keeps this weak, so that .fixed-dark-surface below wins. */
+:root[data-bg-scope="app"] :where(
+  .raised-surface, .raised-hover:hover, .overlay-panel, .upload-conflicts, .storage-selection-bar,
+  .row-hover:hover, .row-selected, .row-hover.is-drop-target, .row-hover.is-drop-inside, .row-hover.is-uploaded,
+  .list-row:hover:not(:disabled), .data-table tr:hover, .log-entry, .storage-row.is-open,
+  .storage-list.is-drop-target, .file-tree-area.is-drop-target, .tool-run > summary:hover, .tool-run[open] > summary,
+  .azt-settings-row:hover, .hf-card:hover, .option-row-choice.is-operable:hover,
+  input:hover, input:focus, select:hover, select:focus, textarea:hover, textarea:focus,
+  .btn, .icon-btn:hover, .file-pick-btn:hover, .file-pick-btn:active, .kbd-key, .toolbar-btn[aria-expanded="true"],
+  .toolbar-text-btn[aria-expanded="true"], .notification-bell-btn:hover, .notification-row:hover,
+  .storage-row.is-drop-target, .storage-info-name, .cm-activeLineGutter
+) { --text-dim: var(--floating-text); }
+
+/* Surfaces that stay dark whatever the theme: they keep the default text colors. */
+:root[data-bg-scope="app"] :is(.glass-popover, .fixed-dark-surface),
+:root[data-bg-scope="app"] :is(.glass-popover, .fixed-dark-surface) :where(*) {
+  --text: var(--text-default);
+  --text-dim: var(--text-dim-default);
+}
+:root[data-bg-scope="app"] :is(.glass-popover, .fixed-dark-surface) { color: var(--text); }
+
 @media (prefers-reduced-motion: reduce) { .floating-surface { transition: none !important; } }
 
 /* ---- Menus (ContextMenu / ActionSheet) ---- */
@@ -1359,8 +1395,6 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
 
 /* ---- Storage sidebar ---- */
 .storage-panel { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: hidden; font-family: var(--font-prose); }
-/* A theme's own surfaces are lighter than the default ones: the fixed dim text is too faint there. */
-:root[data-bg-scope="app"] .storage-panel { --text-dim: var(--floating-text); }
 .storage-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); height: 40px; padding: 0 var(--space-3); flex-shrink: 0; }
 .storage-header-title { font-size: var(--font-md); font-weight: 600; }
 .storage-usage { flex-shrink: 0; color: var(--text-dim); font-size: var(--font-sm); }

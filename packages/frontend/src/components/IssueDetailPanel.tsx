@@ -53,7 +53,7 @@ export default function IssueDetailPanel({
           )}
           <span style={{ fontSize: 'var(--font-lg)', fontWeight: 600, color: 'var(--text-dim)' }}>#{issue.number}</span>
           <span style={{ fontSize: 'var(--font-lg)', fontWeight: 600, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{issue.title}</span>
-          <span style={{
+          <span className={issue.state === 'open' ? 'raised-surface' : undefined} style={{
             padding: '3px 10px', borderRadius: 'var(--radius-lg)', fontSize: 'var(--font-sm)', fontWeight: 500,
             background: issue.state === 'open' ? 'var(--success-a15)' : 'rgba(163,113,247,0.15)',
             color: issue.state === 'open' ? 'var(--success)' : 'var(--purple, #a371f7)',
@@ -69,7 +69,7 @@ export default function IssueDetailPanel({
               {t('issues.openOnGitHub')}
             </a>
             {linkedTask && onOpenTask ? (
-              <button onClick={() => onOpenTask(linkedTask.id, linkedTask.title)}
+              <button className="raised-surface" onClick={() => onOpenTask(linkedTask.id, linkedTask.title)}
                 style={{ padding: '4px 12px', background: 'var(--accent-a15)', border: '1px solid var(--accent)', borderRadius: 'var(--radius-sm)', color: 'var(--accent)', fontSize: 'var(--font-sm)', fontWeight: 500, cursor: 'pointer' }}>
                 {t('issues.viewTask')}
               </button>

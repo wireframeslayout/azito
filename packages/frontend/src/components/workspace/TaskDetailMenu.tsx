@@ -380,7 +380,7 @@ export default function TaskDetailMenu({
   return (
     <>
       <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 49 }} />
-      <div
+      <div className="raised-surface"
         role="dialog"
         aria-modal="true"
         aria-label={t('workspace:taskDetailMenu.title')}
@@ -431,6 +431,7 @@ export default function TaskDetailMenu({
 
             <div style={{ display: 'flex', gap: 'var(--space-2)', padding: '8px 16px 4px' }}>
               <button
+                className="raised-surface"
                 type="button"
                 onClick={() => { onClose(); onExecute(); }}
                 disabled={!canExecute}

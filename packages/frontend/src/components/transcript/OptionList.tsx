@@ -116,7 +116,7 @@ export function OptionList({ options, kind = 'listbox', ariaLabelledBy, disabled
             key={option.value}
             ref={(element) => { rowRefs.current[index] = element; }}
             role={rowRole(kind, interactive)}
-            className={isChoice ? `option-row-choice${operable ? ' is-operable' : ''}` : undefined}
+            className={[isChoice && 'option-row-choice', isChoice && operable && 'is-operable', (isSelected || isActive) && 'raised-surface'].filter(Boolean).join(' ') || undefined}
             aria-selected={interactive && !isChoice ? isActive : undefined}
             aria-checked={interactive && isChoice ? isSelected : undefined}
             aria-disabled={interactive && disabled ? true : undefined}

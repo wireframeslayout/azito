@@ -20,7 +20,7 @@ export function NotificationRow({ notification, onSelect }: { notification: AppN
   return (
     <button
       onClick={onSelect}
-      className="notification-row"
+      className={['notification-row', notification.read ? undefined : 'raised-surface'].filter(Boolean).join(' ')}
       style={{
         display: 'flex',
         alignItems: 'flex-start',
@@ -104,7 +104,7 @@ export function NotificationCenterPanel({ anchor, onClose }: NotificationCenterP
   }, [isFullscreen, onClose]);
 
   return (
-    <div
+    <div className="raised-surface"
       role="dialog"
       aria-label={t('center.ariaLabel')}
       style={{

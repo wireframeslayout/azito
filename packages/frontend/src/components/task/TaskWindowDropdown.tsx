@@ -41,7 +41,7 @@ export default function TaskWindowDropdown({
   }, [windowIndicator, findFinished]);
 
   return (
-    <div
+    <div className="raised-surface"
       ref={ref}
       style={{
         // Anchored to the trigger's top-right (matches TabBar's own ▾ tab-list menu

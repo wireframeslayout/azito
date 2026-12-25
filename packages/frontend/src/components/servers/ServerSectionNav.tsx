@@ -54,6 +54,7 @@ export default function ServerSectionNav({ servers, currentServerName, activeSec
           <button
             key={sec.id}
             onClick={() => navigate(serverSectionPath(currentServerName, sec.id))}
+            className={isActive ? 'raised-surface' : 'raised-hover'}
             style={{
               display: 'flex',
               alignItems: 'center',

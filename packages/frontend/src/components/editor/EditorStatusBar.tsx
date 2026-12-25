@@ -65,6 +65,7 @@ export default function EditorStatusBar({
 
       {/* VIM toggle */}
       <button
+        className={vimEnabled ? 'raised-surface' : undefined}
         onClick={onVimToggle}
         title={vimEnabled ? 'Disable Vim mode' : 'Enable Vim mode'}
         aria-pressed={vimEnabled}

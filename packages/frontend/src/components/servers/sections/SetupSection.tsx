@@ -505,7 +505,7 @@ function TmuxSetupCards({ server, refresh }: { server: Server; refresh: () => vo
         gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
         gap: 'var(--space-3)',
       }}>
-        <div style={{
+        <div className="raised-surface" style={{
           border: '1px solid var(--accent)',
           borderRadius: 'var(--radius-md)',
           background: 'var(--accent-a08)',

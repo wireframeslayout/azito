@@ -71,7 +71,7 @@ export function FormPage({ title, submitLabel, onSubmit, onCancel, loading, load
       </div>
 
       {error && (
-        <div role="alert" style={{
+        <div className="raised-surface" role="alert" style={{
           padding: '8px 12px', margin: 'var(--space-4) var(--space-4) 0', borderRadius: 'var(--radius-sm)',
           background: 'var(--danger-a15)', border: '1px solid var(--danger-a35)',
           color: 'var(--danger)', fontSize: 'var(--font-md)',

@@ -87,7 +87,7 @@ export function MobileActiveWindowsPanel({ titleData, onClose, connectPane, open
             <button
               type="button"
               onClick={handleRowOpen}
-              className="row-hover"
+              className={['row-hover', isBlocked ? 'raised-surface' : undefined].filter(Boolean).join(' ')}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -118,7 +118,7 @@ export function MobileActiveWindowsPanel({ titleData, onClose, connectPane, open
                 </div>
               </div>
               {isBlocked && (
-                <span style={{ fontSize: 'var(--font-2xs)', color: 'var(--warning)', background: 'var(--warning-a15)', borderRadius: 'var(--radius-sm)', padding: '1px 5px', flexShrink: 0 }}>
+                <span className="raised-surface" style={{ fontSize: 'var(--font-2xs)', color: 'var(--warning)', background: 'var(--warning-a15)', borderRadius: 'var(--radius-sm)', padding: '1px 5px', flexShrink: 0 }}>
                   {t('activeWindows.planReview')}
                 </span>
               )}

@@ -47,6 +47,7 @@ export function CollapsibleBlock({ icon, label, expandedLabel, tone = 'default',
       style={{ margin: '2px 0' }}
     >
       <summary
+        className="raised-surface"
         style={{
           display: 'inline-flex',
           alignItems: 'center',
@@ -93,6 +94,7 @@ export function CollapsibleBlock({ icon, label, expandedLabel, tone = 'default',
         )}
       </summary>
       <div
+        className={tone === 'danger' ? 'raised-surface' : undefined}
         style={{
           marginTop: 4,
           padding: '8px 10px',

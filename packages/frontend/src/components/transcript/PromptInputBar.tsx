@@ -390,6 +390,7 @@ export default function PromptInputBar({ readOnlyReason, windowId, paneId, draft
     >
       {dropTarget.isDragging && (
         <div
+          className="raised-surface"
           aria-hidden="true"
           style={{
             position: 'absolute',
@@ -431,7 +432,7 @@ export default function PromptInputBar({ readOnlyReason, windowId, paneId, draft
 
       {/* 復元注記はレイアウト幅に影響させないよう、バー上に絶対配置の1.5秒オーバーレイとして表示する（F2/SP狭幅対策）。 */}
       {!readOnlyReason && showRestoredHint && (
-        <div
+        <div className="raised-surface"
           role="status"
           style={{
             position: 'absolute',
@@ -469,6 +470,7 @@ export default function PromptInputBar({ readOnlyReason, windowId, paneId, draft
           コマンドが動いていない場合の注意書き。送信自体はブロックしない。 */}
       {!readOnlyReason && !agentDetected && (
         <div
+          className="raised-surface"
           role="note"
           style={{
             display: 'flex',
@@ -561,6 +563,7 @@ export default function PromptInputBar({ readOnlyReason, windowId, paneId, draft
 
         <div style={{ position: 'relative', flexShrink: 0 }}>
           <button
+            className={historyOpen ? 'raised-surface' : undefined}
             type="button"
             onClick={() => setHistoryOpen((o) => !o)}
             disabled={!!readOnlyReason}

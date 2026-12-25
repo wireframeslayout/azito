@@ -27,7 +27,7 @@ export const StatusBarItem = forwardRef<StatusBarItemRef, StatusBarItemProps>(
         onClick={onClick}
         aria-haspopup="true"
         aria-expanded={active}
-        className={active ? undefined : 'row-hover'}
+        className={active ? 'raised-surface' : 'row-hover'}
         style={{
           display: 'flex',
           alignItems: 'center',

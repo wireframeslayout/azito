@@ -374,7 +374,7 @@ export default function ObjectsSidebar({
         cursor: 'pointer',
         fontVariantNumeric: 'tabular-nums',
       }}
-      className="icon-btn"
+      className="icon-btn raised-surface"
     >
       #{taskId}
     </button>
@@ -574,6 +574,7 @@ export default function ObjectsSidebar({
             <br />
             <div style={{ display: 'inline-flex', gap: 8, marginTop: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
               <button
+                className="raised-surface"
                 type="button"
                 onClick={() => onOpenAddWindow()}
                 style={{
@@ -591,6 +592,7 @@ export default function ObjectsSidebar({
               {browserCapableServerNames.length > 0 && (
                 browserCapableServerNames.length === 1 ? (
                   <button
+                    className="raised-surface"
                     type="button"
                     onClick={() => handleOpenBrowser(browserCapableServerNames[0])}
                     style={{
@@ -606,6 +608,7 @@ export default function ObjectsSidebar({
                 ) : (
                   <ServerSelectMenu serverNames={browserCapableServerNames} onSelect={(name) => handleOpenBrowser(name)}>
                     <button
+                      className="raised-surface"
                       type="button"
                       style={{
                         display: 'inline-flex', alignItems: 'center', gap: 6,
@@ -994,7 +997,7 @@ function ServerSelectMenu({ serverNames, onSelect, children }: {
             style={{ position: 'fixed', inset: 0, zIndex: 100 }}
             onClick={() => setOpen(false)}
           />
-          <div
+          <div className="raised-surface"
             role="menu"
             style={{
               position: 'absolute',

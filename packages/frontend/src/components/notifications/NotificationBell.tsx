@@ -67,7 +67,7 @@ export default function NotificationBell() {
           color: 'var(--text-dim)',
           transition: 'background 0.15s ease, color 0.15s ease',
         }}
-        className="notification-bell-btn"
+        className={['notification-bell-btn', open ? 'raised-surface' : undefined].filter(Boolean).join(' ')}
       >
         <Icon name="bell" size={16} />
         {unreadCount > 0 && (

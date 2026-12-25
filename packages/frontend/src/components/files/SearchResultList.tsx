@@ -40,7 +40,7 @@ function HighlightedText({ text, matchStart, matchEnd }: { text: string; matchSt
   return (
     <span>
       {text.slice(0, matchStart)}
-      <span style={{ background: 'var(--accent-a35)', borderRadius: 2 }}>
+      <span className="raised-surface" style={{ background: 'var(--accent-a35)', borderRadius: 2 }}>
         {text.slice(matchStart, matchEnd)}
       </span>
       {text.slice(matchEnd)}
@@ -97,7 +97,7 @@ export function SearchResultList({
 
       {/* Truncation warning */}
       {truncated && (
-        <div style={{
+        <div className="raised-surface" style={{
           padding: '6px 12px',
           fontSize: 'var(--font-xs)',
           color: 'var(--warning)',
@@ -154,6 +154,7 @@ export function SearchResultList({
                   <button
                     key={`${hit.line}:${i}`}
                     onClick={() => onSelect(hit.path, hit.line)}
+                    className={isActive ? 'raised-surface' : 'raised-hover'}
                     style={{
                       width: '100%',
                       display: 'flex',
@@ -187,6 +188,7 @@ export function SearchResultList({
               {!isCollapsed && group.isNameMatch && group.hits.length === 0 && (
                 <button
                   onClick={() => onSelect(group.path, 1)}
+                  className="raised-hover"
                   style={{
                     width: '100%',
                     padding: '4px 12px 4px 24px',

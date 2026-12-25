@@ -359,7 +359,7 @@ function NotificationToastStack() {
         <div
           key={toast.id}
           role="status"
-          className="notification-toast"
+          className="notification-toast raised-surface"
           onClick={() => openNotification(toast.notification)}
           style={{
             display: 'flex',

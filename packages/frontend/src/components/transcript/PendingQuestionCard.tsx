@@ -41,6 +41,7 @@ function QuestionBlock({ question, index, total, choice }: {
     <section aria-labelledby={questionId} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--space-2)' }}>
         <span
+          className="raised-surface"
           style={{
             display: 'inline-flex',
             alignItems: 'center',

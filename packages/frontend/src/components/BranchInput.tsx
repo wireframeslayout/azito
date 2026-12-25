@@ -129,6 +129,7 @@ export default function BranchInput({ value, onChange, serverName, projectId, wo
 
     return (
       <div
+        className={idx === highlightIdx ? 'raised-surface' : undefined}
         key={item}
         onMouseDown={(e) => { e.preventDefault(); selectItem(item); }}
         onMouseEnter={() => setHighlightIdx(idx)}
@@ -165,7 +166,7 @@ export default function BranchInput({ value, onChange, serverName, projectId, wo
       {/* Always in the DOM so a screen reader announces the reason when it appears. */}
       <div id={reasonId} role="status" style={gitNotFoundReason ? { marginTop: 4, fontSize: 'var(--font-xs)', color: 'var(--text-dim)' } : undefined}>{gitNotFoundReason}</div>
       {open && suggestions.length > 0 && (
-        <div
+        <div className="raised-surface"
           ref={listRef}
           style={{
             position: 'absolute',

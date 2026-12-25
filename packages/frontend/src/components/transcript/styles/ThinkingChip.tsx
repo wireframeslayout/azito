@@ -20,6 +20,7 @@ export function ThinkingChip({ text, seconds }: ThinkingChipProps) {
   return (
     <details style={{ margin: '6px 0' }}>
       <summary
+        className="raised-surface"
         style={{
           display: 'inline-flex',
           alignItems: 'center',

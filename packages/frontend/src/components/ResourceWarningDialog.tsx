@@ -32,7 +32,7 @@ function MetricRow({ label, value, threshold, exceeded }: {
   exceeded: boolean;
 }) {
   return (
-    <div style={{
+    <div className="raised-surface" style={{
       display: 'flex', alignItems: 'baseline', justifyContent: 'space-between',
       padding: 'var(--space-2) var(--space-3)',
       background: 'var(--bg-solid)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)',

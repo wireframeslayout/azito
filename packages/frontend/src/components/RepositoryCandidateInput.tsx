@@ -187,7 +187,7 @@ export default function RepositoryCandidateInput({ value, onChange, onSelectCand
         autoComplete="off"
       />
       {open && (
-        <div
+        <div className="raised-surface"
           ref={listRef}
           id={listboxId}
           role="listbox"
@@ -216,6 +216,7 @@ export default function RepositoryCandidateInput({ value, onChange, onSelectCand
 
           {!loading && result && result.providerErrors.map((pe) => (
             <div
+              className="raised-surface"
               key={pe.provider}
               role="alert"
               style={{ padding: '8px 12px', fontSize: 'var(--font-xs)', color: 'var(--danger)', background: 'var(--danger-a08)' }}
@@ -248,6 +249,7 @@ export default function RepositoryCandidateInput({ value, onChange, onSelectCand
                   const label = candidate.owner && candidate.repoName ? `${candidate.owner}/${candidate.repoName}` : candidate.httpsUrl;
                   return (
                     <div
+                      className={idx === highlightIdx ? 'raised-surface' : undefined}
                       key={`${group.groupKey}:${candidate.httpsUrl}`}
                       id={`${listboxId}-opt-${idx}`}
                       role="option"

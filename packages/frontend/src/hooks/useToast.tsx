@@ -42,7 +42,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     <ToastContext.Provider value={{ showToast }}>
       {children}
       {toast && (
-        <div style={{
+        <div className="raised-surface" style={{
           position: 'absolute', bottom: 20, left: '50%', transform: 'translateX(-50%)',
           background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)',
           padding: '8px 20px', fontSize: 'var(--font-md)', color: 'var(--text)', zIndex: 300,

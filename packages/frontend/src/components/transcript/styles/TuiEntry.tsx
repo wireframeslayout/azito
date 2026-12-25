@@ -23,6 +23,7 @@ function TuiText({ text }: { text: string }) {
       {segments.map((seg, i) => seg.kind === 'code'
         ? (
           <pre
+            className="raised-surface"
             key={i}
             style={{
               margin: '4px 0',

@@ -222,7 +222,7 @@ export default function IssueListPanel({
                   const linked = linkedTasksByRef?.get(ref);
                   if (linked && onOpenTask) {
                     return (
-                      <button onClick={(e) => { e.stopPropagation(); onOpenTask(linked.id, linked.title); }} title={t('issues.viewTaskLink')}
+                      <button className="raised-surface" onClick={(e) => { e.stopPropagation(); onOpenTask(linked.id, linked.title); }} title={t('issues.viewTaskLink')}
                         style={{ padding: '4px 10px', background: 'var(--accent-a08)', border: '1px solid var(--accent)', borderRadius: 'var(--radius-sm)', color: 'var(--accent)', fontSize: 'var(--font-sm)', cursor: 'pointer', flexShrink: 0, whiteSpace: 'nowrap', fontWeight: 500 }}>
                         {t('issues.viewTask')}
                       </button>

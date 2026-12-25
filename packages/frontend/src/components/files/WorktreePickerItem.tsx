@@ -29,6 +29,7 @@ export function WorktreePickerItem({ item, pathApi, isSelected, isHighlighted, o
 
   return (
     <div
+      className={[isHighlighted ? 'raised-surface' : isSelected ? 'raised-surface' : undefined, 'raised-hover'].filter(Boolean).join(' ')}
       role="option"
       aria-selected={isSelected}
       onClick={onClick}

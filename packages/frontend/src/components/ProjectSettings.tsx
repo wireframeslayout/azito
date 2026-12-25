@@ -438,7 +438,7 @@ export function SettingsSidebar({ section, setSection }: { section: SettingsSect
         {t('settings.title')}
       </div>
       {SECTIONS.map((s) => (
-        <div key={s.id} onClick={() => setSection(s.id)}
+        <div className={section === s.id ? 'raised-surface' : undefined} key={s.id} onClick={() => setSection(s.id)}
           style={{
             padding: '10px 12px', fontSize: 'var(--font-md)', cursor: 'pointer', borderRadius: 'var(--radius-sm)', margin: '1px 8px',
             display: 'flex', alignItems: 'center', gap: 8, minHeight: 40,
@@ -629,7 +629,7 @@ function RepositoriesSection({ settings: s }: { settings: ReturnType<typeof useP
       </div>
 
       {s.discoverSuggestion && (
-        <div style={{
+        <div className="raised-surface" style={{
           display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
           marginBottom: 12, padding: '10px 14px', borderRadius: 'var(--radius-md)',
           background: 'var(--accent-a08)', border: '1px solid var(--accent-a35)',
@@ -973,7 +973,7 @@ function SecretsSection({ projectId }: { projectId: number }) {
 
   return (
     <div>
-      <div style={{
+      <div className="raised-surface" style={{
         padding: '12px 16px',
         marginBottom: 20,
         borderRadius: 'var(--radius-md)',

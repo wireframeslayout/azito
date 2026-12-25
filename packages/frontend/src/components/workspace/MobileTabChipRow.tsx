@@ -58,7 +58,7 @@ export function MobileTabChipRow({
         type="button"
         onClick={onOpenSwitcher}
         aria-label={t('mobile.tabSwitcherOpen', { count: tabCount })}
-        className="icon-btn"
+        className="icon-btn raised-surface"
         style={{
           display: 'flex',
           alignItems: 'center',

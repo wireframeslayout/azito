@@ -125,7 +125,7 @@ export default function SystemSection() {
         )}
 
         {channel === 'rc' && (
-          <div style={{
+          <div className="raised-surface" style={{
             marginTop: 12, padding: '8px 10px', borderRadius: 'var(--radius-sm)',
             background: 'var(--warning-a08)', border: '1px solid var(--warning-a35)',
             color: 'var(--warning)', fontSize: 'var(--font-md)',
@@ -189,7 +189,7 @@ export default function SystemSection() {
         )}
 
         {status.runningTasks > 0 && (
-          <div style={{
+          <div className="raised-surface" style={{
             marginTop: 12,
             padding: '8px 10px',
             borderRadius: 'var(--radius-sm)',
@@ -203,7 +203,7 @@ export default function SystemSection() {
         )}
 
         {startError && (
-          <div role="alert" style={{
+          <div className="raised-surface" role="alert" style={{
             marginTop: 12,
             padding: '8px 10px',
             borderRadius: 'var(--radius-sm)',
@@ -251,7 +251,7 @@ function VersionRow({ entry, isCurrent, hasBorder, onInstall, disabled }: {
 }) {
   const { t } = useTranslation('settings');
   return (
-    <div style={{
+    <div className={isCurrent ? 'raised-surface' : undefined} style={{
       display: 'flex', alignItems: 'center', justifyContent: 'space-between',
       padding: '8px 12px',
       borderBottom: hasBorder ? '1px solid var(--border)' : 'none',

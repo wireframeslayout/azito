@@ -124,7 +124,7 @@ export function MobileNavSheet({
       {open && (
         <>
           <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 49 }} />
-          <div
+          <div className="raised-surface"
             role="dialog"
             aria-modal="true"
             aria-label={t('workspace:mobile.navMenu')}
@@ -242,7 +242,7 @@ function MobileProjectSwitchList({
             type="button"
             onClick={() => onSelect(p.id)}
             aria-current={isCurrent ? 'true' : undefined}
-            className="glass-popover-item"
+            className={['glass-popover-item', isCurrent ? 'raised-surface' : undefined].filter(Boolean).join(' ')}
             style={{
               display: 'flex', alignItems: 'center', gap: 10, width: '100%', minHeight: 44,
               padding: '0 10px', border: 'none', background: isCurrent ? 'var(--bg-hover)' : 'none',

@@ -169,7 +169,7 @@ export function MobileStatusBar({ titleData, allTasks, openTask, connectPane }: 
   return (
     <div ref={containerRef} style={{ position: 'relative' }}>
       {open && (
-        <div
+        <div className="raised-surface"
           role="dialog"
           aria-label={t('workspace:activityPill.ariaLabel')}
           style={{

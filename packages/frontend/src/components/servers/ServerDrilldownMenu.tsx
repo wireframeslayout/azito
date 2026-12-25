@@ -69,6 +69,7 @@ export default function ServerDrilldownMenu({
           <button
             key={sec.id}
             onClick={() => navigate(serverSectionPath(currentServerName, sec.id))}
+            className="raised-hover"
             style={{
               display: 'flex',
               alignItems: 'center',

@@ -82,14 +82,14 @@ export default function FileDropZone({
     >
       {children}
       {fileHover && !mobile && (
-        <div style={{
+        <div className="raised-surface" style={{
           position: 'absolute', inset: 0, zIndex: 100,
           background: hasProject ? 'var(--accent-a08)' : 'var(--orange-a15)',
           border: `2px dashed ${hasProject ? 'var(--accent)' : 'var(--orange)'}`,
           display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
           gap: 6, pointerEvents: 'none',
         }}>
-          <span style={{
+          <span className="raised-surface" style={{
             background: 'var(--bg-solid)', padding: '10px 20px', borderRadius: 'var(--radius-md)',
             fontSize: 'var(--font-base)', fontWeight: 600,
             color: hasProject ? 'var(--accent)' : 'var(--orange)',

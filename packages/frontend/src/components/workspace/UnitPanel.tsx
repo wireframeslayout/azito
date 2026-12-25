@@ -333,6 +333,7 @@ function TasksSection({ unitTasks, loading, error, onOpenTask }: {
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {[...statusCounts.entries()].map(([status, count]) => (
               <button
+                className={activeFilters.has(status) ? 'raised-surface' : undefined}
                 key={status}
                 type="button"
                 onClick={() => toggleFilter(status)}
@@ -355,7 +356,7 @@ function TasksSection({ unitTasks, loading, error, onOpenTask }: {
       {loading ? (
         <div style={{ color: 'var(--text-dim)', fontSize: 'var(--font-md)' }}>{t('taskList.loading')}</div>
       ) : error ? (
-        <div role="alert" style={{
+        <div className="raised-surface" role="alert" style={{
           padding: '8px 12px', borderRadius: 'var(--radius-sm)', fontSize: 'var(--font-md)',
           background: 'var(--danger-a15)', border: '1px solid var(--danger-a35)', color: 'var(--danger)',
         }}>

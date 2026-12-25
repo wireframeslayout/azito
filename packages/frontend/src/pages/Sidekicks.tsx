@@ -53,7 +53,7 @@ export default function Sidekicks({ onOpenSidekick, onCreate }: SidekicksProps) 
       <PageContainer style={{ height: undefined, overflowY: undefined, padding: 0 }}>
         <PageHeader title={t('title')} />
         <PageBody>
-          <div role="alert" style={{
+          <div className="raised-surface" role="alert" style={{
             padding: '10px 14px', borderRadius: 'var(--radius-md)',
             background: 'var(--danger-a15)', border: '1px solid var(--danger-a35)',
             color: 'var(--danger)', fontSize: 'var(--font-md)',

@@ -205,7 +205,7 @@ export function StatusBar({ servers }: StatusBarProps) {
       </div>
 
       {openItem && (
-        <div
+        <div className="raised-surface"
           ref={panelRef}
           style={{
             position: 'fixed',

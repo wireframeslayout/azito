@@ -23,6 +23,7 @@ function RailRow({ glyph, glyphColor, highlight, children }: {
 }) {
   return (
     <div
+      className={highlight ? 'raised-surface' : undefined}
       style={{
         display: 'grid',
         gridTemplateColumns: '22px 1fr',

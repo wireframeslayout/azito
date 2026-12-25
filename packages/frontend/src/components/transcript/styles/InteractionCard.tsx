@@ -66,6 +66,7 @@ export function InteractionCard({ entry }: { entry: TranscriptEntry }) {
         }}
       >
         <span
+          className="raised-surface"
           style={{
             alignSelf: 'flex-start',
             display: 'inline-flex',

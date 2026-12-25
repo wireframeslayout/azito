@@ -167,6 +167,8 @@ export default function CodeEditorView({
         },
         '.cm-activeLineGutter': {
           background: 'var(--bg-hover)',
+          // Declared here, not inherited from .cm-gutters, so that the row's own --text-dim is used (global.css).
+          color: 'var(--text-dim)',
         },
         '.cm-cursor': {
           borderLeftColor: 'var(--accent)',

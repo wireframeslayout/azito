@@ -126,6 +126,7 @@ export default function DirectoryInput({ value, onChange, serverName, placeholde
 
     return (
       <div
+        className={idx === highlightIdx ? 'raised-surface' : undefined}
         key={item}
         onMouseDown={(e) => { e.preventDefault(); selectItem(item); }}
         onMouseEnter={() => setHighlightIdx(idx)}
@@ -160,7 +161,7 @@ export default function DirectoryInput({ value, onChange, serverName, placeholde
         autoComplete="off"
       />
       {open && suggestions.length > 0 && (
-        <div
+        <div className="raised-surface"
           ref={listRef}
           style={{
             position: 'absolute',

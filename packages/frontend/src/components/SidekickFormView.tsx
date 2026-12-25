@@ -182,7 +182,7 @@ export default function SidekickFormView({ mode, sidekickName, onSaved, onCancel
   if (isEdit && loadError) {
     return (
       <div style={{ maxWidth: 800, margin: '0 auto', padding: '24px 16px' }}>
-        <div role="alert" style={{ padding: '10px 14px', borderRadius: 'var(--radius-md)', background: 'var(--danger-a15)', border: '1px solid var(--danger-a35)', color: 'var(--danger)', fontSize: 'var(--font-md)' }}>
+        <div className="raised-surface" role="alert" style={{ padding: '10px 14px', borderRadius: 'var(--radius-md)', background: 'var(--danger-a15)', border: '1px solid var(--danger-a35)', color: 'var(--danger)', fontSize: 'var(--font-md)' }}>
           {t('errors.loadFailed', { error: loadError })}
         </div>
       </div>
@@ -213,7 +213,7 @@ export default function SidekickFormView({ mode, sidekickName, onSaved, onCancel
       </div>
 
       {isBuiltinUnedited && (
-        <div style={{ padding: '10px 14px', marginBottom: 16, borderRadius: 'var(--radius-md)', background: 'var(--warning-a15)', border: '1px solid var(--warning-a35)', color: 'var(--warning)', fontSize: 'var(--font-md)', lineHeight: 1.5 }}>
+        <div className="raised-surface" style={{ padding: '10px 14px', marginBottom: 16, borderRadius: 'var(--radius-md)', background: 'var(--warning-a15)', border: '1px solid var(--warning-a35)', color: 'var(--warning)', fontSize: 'var(--font-md)', lineHeight: 1.5 }}>
           {t('form.builtInWarning')}
         </div>
       )}
