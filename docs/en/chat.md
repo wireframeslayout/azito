@@ -8,7 +8,7 @@ For how it works and the API, see [Headless conversations](sessions.md).
 
 - Install Claude Code (`claude`) on the machine the chat runs on and sign in.
 - Register the working folder of your server in the project.
-- Chat is not available on an SSH server or on an isolated server.
+- Chat is not available on an isolated server.
 - Up to 8 chats run at the same time on each machine. At the limit, the process of an idle chat is ended to make room (its next message resumes it).
 
 Chat also works on agent servers (Linux and macOS; macOS agents have not been checked on a real machine), from the same screen. Choose the server when you start. That server needs:
@@ -70,7 +70,7 @@ Work that goes on after the answer, such as a development server, is listed unde
 
 You can continue the same conversation in Claude Code in a terminal. Only one of the chat and the CLI can write to it at a time.
 
-This is for chats on the hub's machine only; chats on agent servers have no **Open in CLI** button yet.
+A chat on an agent server opens in a window on that server. Its CLI does not have the wiki tools yet.
 
 1. Choose **Open in CLI** above the chat. The conversation resumes in a new window. It cannot be opened while Claude is working, waiting for an answer, or has background work: follow the reason shown, then try again.
 2. While it is in the CLI, the chat is read only. **Show CLI** shows the window.
