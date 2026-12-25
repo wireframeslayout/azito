@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../api/client';
+import { callApiAt } from '../api/contractClient';
 import { createWithMisaoInstallOffer } from '../lib/misaoInstallOffer';
 import { useConfirm } from './useConfirm';
 import { useToast } from './useToast';
@@ -18,7 +18,7 @@ export function useMisaoInstallOffer(): <T>(serverName: string, create: () => Pr
     confirm: () => confirm({ title: t('misaoInstall.title'), message: t('misaoInstall.message', { server: serverName }), confirmLabel: t('misaoInstall.confirm') }),
     install: () => {
       showToast(t('misaoInstall.installing', { server: serverName }));
-      return api(`/servers/${encodeURIComponent(serverName)}/install-misao`, { method: 'POST' });
+      return callApiAt('POST /api/servers/:name/install-misao', `/servers/${encodeURIComponent(serverName)}/install-misao`);
     },
   }), [confirm, showToast, t]);
 }

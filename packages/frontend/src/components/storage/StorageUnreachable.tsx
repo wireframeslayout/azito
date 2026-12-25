@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { apiWithStatus } from '../../api/client';
+import { callApiWithStatusAt } from '../../api/contractClient';
 import { canCreateBucket } from './bucketAction';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -16,7 +16,7 @@ export function StorageUnreachable({ projectId, reason, onRetry }: Props) {
   const createBucket = async () => {
     setBusy(true); setError(false);
     try {
-      const response = await apiWithStatus(`/projects/${projectId}/storage/bucket`, { method: 'POST' });
+      const response = await callApiWithStatusAt('POST /api/projects/:id/storage/bucket', `/projects/${projectId}/storage/bucket`);
       if (response.status < 200 || response.status >= 300) throw new Error('Bucket creation failed');
       onRetry();
     } catch { setError(true); } finally { setBusy(false); }

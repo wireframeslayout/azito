@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../api/client';
+import { callApiAt } from '../api/contractClient';
 import { useToast } from './useToast';
 
 // Issue #29 Step 2 C: drives POST /api/servers/:name/isolation/doctor from
@@ -17,10 +17,7 @@ export function useIsolationDoctor(serverName: string | null, onDone: () => void
     if (!serverName || running) return;
     setRunning(true);
     try {
-      const res = await api<{ error?: string; message?: string }>(
-        `/servers/${encodeURIComponent(serverName)}/isolation/doctor`,
-        { method: 'POST' },
-      );
+      const res = await callApiAt('POST /api/servers/:name/isolation/doctor', `/servers/${encodeURIComponent(serverName)}/isolation/doctor`);
       if (res.error) {
         showToast(t('overview.isolationDoctorFailedToast', { error: res.message ?? res.error }));
         return;

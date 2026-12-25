@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { api, apiWithStatus } from '../api/client';
+import { api } from '../api/client';
+import { callApiAt, callApiWithStatus } from '../api/contractClient';
 import { isFailureNewerThanSuccess, serverListFrom } from '../lib/serversFetch';
 import type { Server, ServerStatus } from './useServerManagement';
 
@@ -78,7 +79,7 @@ export function ServerStatusProvider({ children }: { children: React.ReactNode }
       // 結果到着時、同一フィンガープリント（name+type+host+agentPort）のサーバーが
       // 最新の確定済み servers 一覧にまだ存在していれば反映する（世代番号ではなく設定の
       // 存在で判定するため、遅く返ってきた結果も無条件に捨てないが、設定変更後の結果は帰属させない）
-      const promise = api<ServerStatus>(`/servers/${encodeURIComponent(srv.name)}/status`)
+      const promise = (callApiAt('GET /api/servers/:name/status', `/servers/${encodeURIComponent(srv.name)}/status`) as Promise<unknown> as Promise<ServerStatus>)
         .then((status) => {
           if (serversRef.current.some((s) => getServerFingerprint(s) === fingerprint)) {
             setStatuses((prev) => ({ ...prev, [srv.name]: status }));
@@ -107,7 +108,7 @@ export function ServerStatusProvider({ children }: { children: React.ReactNode }
     let srvs: Server[];
     try {
       // Not `api()`: it returns the JSON body of an HTTP 500 / 502 as if it were the list.
-      srvs = serverListFrom(await apiWithStatus<unknown>('/servers'));
+      srvs = serverListFrom(await callApiWithStatus('GET /api/servers'));
     } catch (err) {
       // Only a failure newer than the last success counts; an older request failing late must not undo a newer success.
       if (isFailureNewerThanSuccess(seq, activeSeqRef.current)) setServersError(err instanceof Error ? err.message : String(err));

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../../api/client';
+import { callApiAt } from '../../api/contractClient';
 import { formatRelativeTime } from '../../utils/time';
 import { LoadingState, EmptyState } from '../ui';
 
@@ -34,7 +34,7 @@ export default function CommitList({ serverName, path, baseBranch, selectedHash,
     const params = new URLSearchParams({ path });
     if (baseBranch) params.set('base', baseBranch);
 
-    api<GitCommit[] & { error?: string }>(`/servers/${serverName}/git/commits?${params.toString()}`)
+    callApiAt('GET /api/servers/:name/git/commits', `/servers/${serverName}/git/commits?${params.toString()}`)
       .then((res) => {
         if (!Array.isArray(res)) throw new Error((res as { error?: string }).error || t('diff.errors.invalidCommitResponse'));
         setCommits(res);

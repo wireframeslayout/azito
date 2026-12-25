@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { apiWithStatus } from '../../api/client';
+import { callApiWithStatus } from '../../api/contractClient';
 import { paths } from '../../paths';
 import { Button, CopyableCommand, ListRow } from '../ui';
 import { Icon } from '../ui/Icon';
@@ -27,9 +27,7 @@ export function StorageOnboarding({ onboarding, onConfigured, onLater }: Props) 
     setSaving(true);
     setError(false);
     try {
-      const result = await apiWithStatus('/storage/settings', {
-        method: 'PUT', body: JSON.stringify({ endpoint: option.defaults.endpoint, bucket: option.defaults.bucket }),
-      });
+      const result = await callApiWithStatus('PUT /api/storage/settings', { body: { endpoint: option.defaults.endpoint, bucket: option.defaults.bucket } });
       if (result.status < 200 || result.status >= 300) throw new Error('save failed');
       onConfigured();
     } catch { setError(true); } finally { setSaving(false); }

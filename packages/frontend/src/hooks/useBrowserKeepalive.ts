@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { api } from '../api/client';
+import { callApi } from '../api/contractClient';
 
 const KEEPALIVE_INTERVAL_MS = 60 * 1000;
 
@@ -34,10 +34,7 @@ export function useBrowserKeepalive(groups: BrowserGroupRef[]): void {
       if (groupsByServer.size === 0) return;
 
       for (const [serverName, groupIds] of groupsByServer) {
-        api('/browser/keepalive', {
-          method: 'POST',
-          body: JSON.stringify({ server: serverName, groups: Array.from(groupIds) }),
-        }).catch(() => {});
+        callApi('POST /api/browser/keepalive', { body: { server: serverName, groups: Array.from(groupIds) } }).catch(() => {});
       }
     };
 

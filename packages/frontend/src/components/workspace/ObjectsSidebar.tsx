@@ -2,6 +2,7 @@ import React, { useMemo, useCallback, useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../ui/Icon';
 import { api } from '../../api/client';
+import { callApi, callApiAt } from '../../api/contractClient';
 import { failureOf } from '../../lib/failureReason';
 import { useAgentDefinitions } from '../../hooks/useAgentDefinitions';
 import { WindowPaneTree, AGENT_ICON_MAP, TerminalIcon } from '../ui';
@@ -309,9 +310,9 @@ export default function ObjectsSidebar({
         if (windowId != null && paneOrdinal != null) {
           await api(`/windows/${windowId}/panes/${paneOrdinal}/zoom`, { method: 'POST' });
         } else if (muxRef && paneOrdinal != null) {
-          await api(`/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(muxRef)}/panes/${paneOrdinal}/zoom`, { method: 'POST' });
+          await callApiAt('POST /api/servers/:name/mux/windows/:ref/panes/:ordinal/zoom', `/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(muxRef)}/panes/${paneOrdinal}/zoom`);
         } else {
-          await api(`/servers/${serverName}/panes/${encodeURIComponent(target)}/zoom`, { method: 'POST' });
+          await callApiAt('POST /api/servers/:name/panes/:target/zoom', `/servers/${serverName}/panes/${encodeURIComponent(target)}/zoom`);
         }
       } catch { /* best-effort */ }
     }
@@ -502,7 +503,7 @@ export default function ObjectsSidebar({
       closeTab(tabId);
       return;
     }
-    const failure = await failureOf(api('/browser/close-group', { method: 'POST', body: JSON.stringify({ server: b.serverName, group: b.groupId }) }));
+    const failure = await failureOf(callApi('POST /api/browser/close-group', { body: { server: b.serverName, group: b.groupId } }));
     if (failure) return showToast(t('objects.browserCloseFailed', { error: failure }));
     refreshBrowserGroups();
   }, [tabs, closeTab, refreshBrowserGroups, showToast, t]);
