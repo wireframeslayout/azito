@@ -131,6 +131,26 @@ azito client revoke <id>                                                        
 
 端末の一覧・名前の変更・取り消し・トークンの再発行は、同じ「端末」の画面（UI トークンで開いたとき）でできます。
 
+### WebSocket のチケット
+
+画面の WebSocket の URL には、トークンではなく、30 秒（DevTools は 60 秒）で切れる 1 回だけのチケット（`?ticket=`）が載ります。以前の `?token=` も v0.14 の間は受け付けます。
+
+取り消しと再発行は、開いている WebSocket と、途中の HTTP の要求（アップロードを含む）も切ります。ただし次の 2 つは残ります。
+
+- その端末で登録したプッシュ通知の購読（通知は届き続けます）
+- 発行済みの署名付きメディア URL（発行から 10 分間）
+
+**アプリ内の更新で上げた環境**では `azito` コマンドが古いままで、`azito client` が使えません（Linux / macOS の古いコマンドは、使い方を表示して終了コード 0 で終わります）。同梱の CLI を直接呼んでください。
+
+```bash
+~/.azito/hub/current/node ~/.azito/hub/current/azito-hub.cjs client list
+```
+
+```powershell
+$hub = "$env:USERPROFILE\.azito\hub"; $v = Get-Content "$hub\current.txt"
+& "$hub\$v\node.exe" "$hub\$v\azito-hub.cjs" client list
+```
+
 ### トークンが漏れたとき
 
 `operator` の端末は、ハブの端末操作を通じて UI トークンを読めます。UI トークンを持つ人は別の端末を登録でき、その端末のトークンは UI トークンを替えても有効なままです。次の順に行ってください（UI トークンだけが漏れた場合は 2 から）。

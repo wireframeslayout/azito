@@ -9,7 +9,7 @@ import BrowserDialog from './BrowserDialog';
 import type { BrowserDialogInfo } from './BrowserDialog';
 import { useToast } from '../hooks/useToast';
 import { api } from '../api/client';
-import { buildWsUrl } from '../api/wsUrl';
+import { openSocket } from '../api/wsUrl';
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
@@ -295,153 +295,160 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
       if (ctx) ctx.clearRect(0, 0, prevCanvas.width, prevCanvas.height);
     }
 
-    const ws = new WebSocket(
-      buildWsUrl({ mode: 'browser', server: serverName, group: groupId, page: activeTabId }),
-    );
-    wsRef.current = ws;
-
     const img = new Image();
     imgRef.current = img;
+    let ws: WebSocket | null = null;
 
-    ws.onopen = () => {
-      if (wsRef.current !== ws) return;
-      setConnectionState('connected');
-      setErrorMessage(null);
-    };
+    const attach = (socket: WebSocket) => {
+      ws = socket;
+      wsRef.current = socket;
 
-    ws.onmessage = (e: MessageEvent) => {
-      // A previous tab's connection may still be closing (async) when a new
-      // one is opened; ignore anything from a socket that is no longer the
-      // active one so its state (frame/url/tabs/...) can't overwrite the new
-      // tab's.
-      if (wsRef.current !== ws) return;
-      try {
-        const msg = JSON.parse(e.data);
-        if (msg.type === 'frame') {
-          const prev = frameDimensionsRef.current;
-          frameDimensionsRef.current = { cssW: msg.cssW, cssH: msg.cssH };
-          // Only trigger a re-render (and the touch effect's dependents,
-          // were it to depend on this state) when the size actually
-          // changed — {type:'frame'} arrives on every screencast frame,
-          // most of which don't resize anything.
-          if (prev.cssW !== msg.cssW || prev.cssH !== msg.cssH) {
-            setFrameDimensions({ cssW: msg.cssW, cssH: msg.cssH });
-          }
-          img.onload = () => {
-            if (wsRef.current !== ws) return;
-            const canvas = canvasRef.current;
-            if (!canvas) return;
-            canvas.width = img.naturalWidth;
-            canvas.height = img.naturalHeight;
-            const ctx = canvas.getContext('2d');
-            if (ctx) ctx.drawImage(img, 0, 0);
-          };
-          img.src = `data:image/jpeg;base64,${msg.data}`;
-        } else if (msg.type === 'url') {
-          latestUrlRef.current = msg.url;
-          setReceivedUrl(msg.url);
-          if (!urlEditedRef.current) {
-            setUrl(msg.url);
-          }
-          if (msg.url && msg.url !== 'about:blank') {
-            setHistory((prev) =>
-              prev[prev.length - 1] === msg.url ? prev : [...prev, msg.url].slice(-50),
-            );
-          }
-        } else if (msg.type === 'clipboard') {
-          if (typeof msg.text === 'string') {
-            navigator.clipboard.writeText(msg.text).catch(() => {
-              showToast(t('clipboardDenied'), { error: true });
-            });
-          }
-        } else if (msg.type === 'loading') {
-          setIsLoading(Boolean(msg.loading));
-        } else if (msg.type === 'cursor') {
-          const cursor = typeof msg.cursor === 'string' && CSS_CURSOR_RE.test(msg.cursor) ? msg.cursor : 'default';
-          setCursorStyle(cursor);
-        } else if (msg.type === 'peerCursor') {
-          setPeerCursors((prev) => {
-            const next = new Map(prev);
-            next.set(msg.id, { x: msg.x, y: msg.y, lastSeen: Date.now() });
-            return next;
-          });
-        } else if (msg.type === 'editable') {
-          // #401（キーボードトグル導入）までの暫定対応。タッチ起点の focus が
-          // 実際に編集可能な要素でなかった場合のみ blur してソフトキーボードを
-          // 閉じる。デスクトップのマウスクリック focus は対象外
-          // （touchFocusPendingRef が立つのはタッチのタップ時のみ）。
-          // requestId が直近タップの pending と一致する場合のみ処理し、連打で
-          // 交錯した古い応答は無視する。
-          if (touchFocusPendingRef.current !== null && msg.requestId === touchFocusPendingRef.current) {
-            touchFocusPendingRef.current = null;
-            if (msg.editable !== true) {
-              hiddenInputRef.current?.blur();
+      socket.onopen = () => {
+        if (wsRef.current !== socket) return;
+        setConnectionState('connected');
+        setErrorMessage(null);
+      };
+
+      socket.onmessage = (e: MessageEvent) => {
+        // A previous tab's connection may still be closing (async) when a new
+        // one is opened; ignore anything from a socket that is no longer the
+        // active one so its state (frame/url/tabs/...) can't overwrite the new
+        // tab's.
+        if (wsRef.current !== socket) return;
+        try {
+          const msg = JSON.parse(e.data);
+          if (msg.type === 'frame') {
+            const prev = frameDimensionsRef.current;
+            frameDimensionsRef.current = { cssW: msg.cssW, cssH: msg.cssH };
+            // Only trigger a re-render (and the touch effect's dependents,
+            // were it to depend on this state) when the size actually
+            // changed — {type:'frame'} arrives on every screencast frame,
+            // most of which don't resize anything.
+            if (prev.cssW !== msg.cssW || prev.cssH !== msg.cssH) {
+              setFrameDimensions({ cssW: msg.cssW, cssH: msg.cssH });
             }
+            img.onload = () => {
+              if (wsRef.current !== socket) return;
+              const canvas = canvasRef.current;
+              if (!canvas) return;
+              canvas.width = img.naturalWidth;
+              canvas.height = img.naturalHeight;
+              const ctx = canvas.getContext('2d');
+              if (ctx) ctx.drawImage(img, 0, 0);
+            };
+            img.src = `data:image/jpeg;base64,${msg.data}`;
+          } else if (msg.type === 'url') {
+            latestUrlRef.current = msg.url;
+            setReceivedUrl(msg.url);
+            if (!urlEditedRef.current) {
+              setUrl(msg.url);
+            }
+            if (msg.url && msg.url !== 'about:blank') {
+              setHistory((prev) =>
+                prev[prev.length - 1] === msg.url ? prev : [...prev, msg.url].slice(-50),
+              );
+            }
+          } else if (msg.type === 'clipboard') {
+            if (typeof msg.text === 'string') {
+              navigator.clipboard.writeText(msg.text).catch(() => {
+                showToast(t('clipboardDenied'), { error: true });
+              });
+            }
+          } else if (msg.type === 'loading') {
+            setIsLoading(Boolean(msg.loading));
+          } else if (msg.type === 'cursor') {
+            const cursor = typeof msg.cursor === 'string' && CSS_CURSOR_RE.test(msg.cursor) ? msg.cursor : 'default';
+            setCursorStyle(cursor);
+          } else if (msg.type === 'peerCursor') {
+            setPeerCursors((prev) => {
+              const next = new Map(prev);
+              next.set(msg.id, { x: msg.x, y: msg.y, lastSeen: Date.now() });
+              return next;
+            });
+          } else if (msg.type === 'editable') {
+            // #401（キーボードトグル導入）までの暫定対応。タッチ起点の focus が
+            // 実際に編集可能な要素でなかった場合のみ blur してソフトキーボードを
+            // 閉じる。デスクトップのマウスクリック focus は対象外
+            // （touchFocusPendingRef が立つのはタッチのタップ時のみ）。
+            // requestId が直近タップの pending と一致する場合のみ処理し、連打で
+            // 交錯した古い応答は無視する。
+            if (touchFocusPendingRef.current !== null && msg.requestId === touchFocusPendingRef.current) {
+              touchFocusPendingRef.current = null;
+              if (msg.editable !== true) {
+                hiddenInputRef.current?.blur();
+              }
+            }
+          } else if (msg.type === 'peerLeft') {
+            setPeerCursors((prev) => {
+              if (!prev.has(msg.id)) return prev;
+              const next = new Map(prev);
+              next.delete(msg.id);
+              return next;
+            });
+          } else if (msg.type === 'tabs') {
+            const nextTabs: BrowserTab[] = Array.isArray(msg.tabs) ? msg.tabs : [];
+            setTabs(nextTabs);
+            // The server's loading state is authoritative; resync isLoading
+            // from the active tab's entry here so a missed/dropped
+            // {type:'loading'} message self-heals on the next tab-list update
+            // instead of leaving the reload button stuck showing "stop".
+            const activeTab = nextTabs.find((t) => t.tabId === activeTabId);
+            if (activeTab) setIsLoading(activeTab.loading);
+            // {type:'tabs'} is sent unconditionally right after the server's
+            // session.getOrCreatePage() resolves (see browserHandler.ts), so this
+            // is the first reliable "the page now exists server-side" signal on
+            // every (re)connect — the moment a sidebar list keyed off server-side
+            // page existence should refetch. It also re-fires on later tab
+            // open/close/title changes (potentially several times per page
+            // load), so only call onPageReady on the first {type:'tabs'} of
+            // this connection; pageReadyFiredRef is reset per-connection above.
+            if (!pageReadyFiredRef.current) {
+              pageReadyFiredRef.current = true;
+              onPageReadyRef.current?.();
+            }
+          } else if (msg.type === 'dialog') {
+            setPendingDialog({ type: msg.dialogType, message: msg.message, defaultValue: msg.defaultValue });
+          } else if (msg.type === 'dialog-dismissed') {
+            setPendingDialog(null);
+          } else if (msg.type === 'auth') {
+            setPendingDialog({ type: 'auth', message: '', defaultValue: '', origin: msg.origin });
+          } else if (msg.type === 'auth-dismissed') {
+            setPendingDialog(null);
+          } else if (msg.type === 'filechooser') {
+            handleFileChooserRef.current(Boolean(msg.multiple));
+          } else if (msg.type === 'filechooser-dismissed') {
+            // no-op: native file dialog already closed on client side
+          } else if (msg.type === 'error') {
+            setConnectionState('error');
+            setErrorMessage(msg.message);
           }
-        } else if (msg.type === 'peerLeft') {
-          setPeerCursors((prev) => {
-            if (!prev.has(msg.id)) return prev;
-            const next = new Map(prev);
-            next.delete(msg.id);
-            return next;
-          });
-        } else if (msg.type === 'tabs') {
-          const nextTabs: BrowserTab[] = Array.isArray(msg.tabs) ? msg.tabs : [];
-          setTabs(nextTabs);
-          // The server's loading state is authoritative; resync isLoading
-          // from the active tab's entry here so a missed/dropped
-          // {type:'loading'} message self-heals on the next tab-list update
-          // instead of leaving the reload button stuck showing "stop".
-          const activeTab = nextTabs.find((t) => t.tabId === activeTabId);
-          if (activeTab) setIsLoading(activeTab.loading);
-          // {type:'tabs'} is sent unconditionally right after the server's
-          // session.getOrCreatePage() resolves (see browserHandler.ts), so this
-          // is the first reliable "the page now exists server-side" signal on
-          // every (re)connect — the moment a sidebar list keyed off server-side
-          // page existence should refetch. It also re-fires on later tab
-          // open/close/title changes (potentially several times per page
-          // load), so only call onPageReady on the first {type:'tabs'} of
-          // this connection; pageReadyFiredRef is reset per-connection above.
-          if (!pageReadyFiredRef.current) {
-            pageReadyFiredRef.current = true;
-            onPageReadyRef.current?.();
-          }
-        } else if (msg.type === 'dialog') {
-          setPendingDialog({ type: msg.dialogType, message: msg.message, defaultValue: msg.defaultValue });
-        } else if (msg.type === 'dialog-dismissed') {
-          setPendingDialog(null);
-        } else if (msg.type === 'auth') {
-          setPendingDialog({ type: 'auth', message: '', defaultValue: '', origin: msg.origin });
-        } else if (msg.type === 'auth-dismissed') {
-          setPendingDialog(null);
-        } else if (msg.type === 'filechooser') {
-          handleFileChooserRef.current(Boolean(msg.multiple));
-        } else if (msg.type === 'filechooser-dismissed') {
-          // no-op: native file dialog already closed on client side
-        } else if (msg.type === 'error') {
-          setConnectionState('error');
-          setErrorMessage(msg.message);
-        }
-      } catch { /* ignore malformed */ }
+        } catch { /* ignore malformed */ }
+      };
+
+      socket.onclose = () => {
+        if (wsRef.current !== socket) return;
+        setConnectionState('disconnected');
+        setPeerCursors(new Map());
+        // #401 暫定対応: 切断で queryEditable の応答は二度と来ないので、応答待ち
+        // のまま開きっぱなしになっているソフトキーボードを閉じる。
+        touchFocusPendingRef.current = null;
+        hiddenInputRef.current?.blur();
+      };
+
+      socket.onerror = () => {
+        if (wsRef.current !== socket) return;
+        setConnectionState('error');
+      };
     };
 
-    ws.onclose = () => {
-      if (wsRef.current !== ws) return;
-      setConnectionState('disconnected');
-      setPeerCursors(new Map());
-      // #401 暫定対応: 切断で queryEditable の応答は二度と来ないので、応答待ち
-      // のまま開きっぱなしになっているソフトキーボードを閉じる。
-      touchFocusPendingRef.current = null;
-      hiddenInputRef.current?.blur();
-    };
-
-    ws.onerror = () => {
-      if (wsRef.current !== ws) return;
-      setConnectionState('error');
-    };
+    const cancelOpening = openSocket({ mode: 'browser', server: serverName, group: groupId, page: activeTabId }, {
+      onSocket: attach,
+      onFailure: () => setConnectionState('error'),
+    });
 
     return () => {
-      ws.close();
+      cancelOpening();
+      ws?.close();
       // Only clear the ref if it still points at this effect's socket — a
       // later effect run (tab switch) may already have replaced it with a
       // newer connection, and this cleanup must not null that out.

@@ -505,6 +505,7 @@ packages/
 ### Terminal Handling
 - **Linked sessions**: Each browser tab creates `tmux new-session -t <source> -s <unique>` to allow independent window selection across tabs
 - **Resize guard**: ResizeObserver skips fit when container < 10px (prevents 0-size on hidden tabs)
+- **WebSocket auth**: one-time `ticket` query parameter (see "Client tokens")
 - **WebSocket modes**: `terminal` (node-pty / agent proxy), `task-logs` (EventEmitter), `events` (notification stream), `file-tail` (agent-process WS, streaming file content)
 
 ### Startup Task Recovery
@@ -530,6 +531,7 @@ packages/
 - A `read` client gets project repository URLs without credentials (`modules/projects/visibleTo.ts`); a new route added to the read list must be checked for stored secrets the same way
 - A registered client cannot register another one, so pairing codes come only from a screen signed in with the UI token or `azito pair`
 - Pairing (#779, `modules/clients/PairingService`, migration 096): one active code at a time (8 symbols of 30, 5 min, once, sha256 only). `POST /api/pairing/claim` is the one token-less route (exact path in `app/apiAuthScope.ts`); wrong entries are limited per peer (`PairingAttemptLimiter`, in memory; loopback peers are told apart by `X-Forwarded-For`) and per code (20). The code goes into a URL only as a fragment (`#pair=`). Screen: Settings → Devices (`components/settings/devices/`), `GET /api/auth/me` says whose token is in use
+- WebSocket tickets (#781): the screen never puts a token into a `/ws` URL. `POST /api/ws-ticket {mode}` (`app/wsTicketRoute.ts`) issues a one-time, 30 s ticket bound to the principal and the mode, kept in memory (`shared/auth/WsTicketStore`, no table); revocation drops it. A task token gets none. The DevTools URL carries a 60 s one issued by `GET /api/browser/devtools`. `?token=` is accepted through v0.14. New screen sockets use `openSocket` (`frontend/src/api/wsUrl.ts`)
 - The frontend clears its stored token on `operator_required` only when it is a task token; a client keeps it and gets `ClientRefusedError`
 
 ### SSH (Tailscale)

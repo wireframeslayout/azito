@@ -99,6 +99,7 @@ import { ClientConnections } from '../modules/clients/ClientConnections';
 import { SqlitePairingCodeRepository } from '../modules/clients/SqlitePairingCodeRepository';
 import { PairingService } from '../modules/clients/PairingService';
 import { PairingAttemptLimiter } from '../modules/clients/PairingAttemptLimiter';
+import { WsTicketStore } from '../shared/auth/WsTicketStore';
 import { TaskOriginationService } from '../modules/tasks/origination/TaskOriginationService';
 import { TaskPaneEnvironmentService } from '../modules/tasks/execution/TaskPaneEnvironmentService';
 import { resolveHarnessPrefix } from './harnessPrefix';
@@ -251,6 +252,7 @@ export interface ApplicationServices {
   clientService: ClientService;
   clientConnections: ClientConnections;
   pairingService: PairingService;
+  wsTickets: WsTicketStore;
   /** Issue #28 Phase A後半: the sole task-pane env builder — see TaskPaneEnvironmentService's own doc comment. */
   taskPaneEnvironmentService: TaskPaneEnvironmentService;
 }
@@ -534,6 +536,7 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
   const clientConnections = new ClientConnections();
   const clientService = new ClientService(repos.clientRepo, clientConnections, repos.auditLogService);
   const pairingService = new PairingService(repos.pairingCodeRepo, clientService, new PairingAttemptLimiter(), repos.auditLogService);
+  const wsTickets = new WsTicketStore(clientConnections);
   const taskPaneEnvironmentService = new TaskPaneEnvironmentService(repos.taskTokenRepo, repos.projectSecretRepo, uiToken, scopedAuthEnabled, repos.auditLogService);
   const uiTokenEnvFn = (server: ServerConfig) => uiTokenEnvForServer(uiToken, server);
   const transcriptSourceProvider = new HostTranscriptSourceProvider(TRANSCRIPT_SOURCES, infra.transportFactory);
@@ -578,7 +581,7 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
   return {
     sessionStrategyFactory, sessionCaptureService, daemonSessionChecker, transcriptSourceProvider, windowSessionResolver, windowActivityStatusService,
     windowRespawnService, windowSleepService, taskRestoreService, usageService, agentSignalService, taskEvents,
-    originationService, taskPaneEnvironmentService, clientService, clientConnections, pairingService,
+    originationService, taskPaneEnvironmentService, clientService, clientConnections, pairingService, wsTickets,
   };
 }
 

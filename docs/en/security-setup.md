@@ -131,6 +131,26 @@ A code is 8 characters (30 symbols without the easily confused ones, about 39 bi
 
 The same Devices screen (signed in with the UI token) lists, renames and revokes devices and re-issues their tokens.
 
+### WebSocket tickets
+
+The screen's WebSocket URLs carry a one-time ticket (`?ticket=`) that expires in 30 seconds (60 for DevTools), not a token. The older `?token=` is still accepted during v0.14.
+
+Revoking and re-issuing also cut the client's open WebSockets and HTTP requests in progress (uploads included). Two things remain:
+
+- push notification subscriptions registered from that device (notifications keep arriving)
+- signed media URLs already issued (for 10 minutes)
+
+**A hub upgraded through the in-app update** keeps its old `azito` command, which has no `client` (the old Linux / macOS command prints its usage and exits 0). Call the bundled CLI directly:
+
+```bash
+~/.azito/hub/current/node ~/.azito/hub/current/azito-hub.cjs client list
+```
+
+```powershell
+$hub = "$env:USERPROFILE\.azito\hub"; $v = Get-Content "$hub\current.txt"
+& "$hub\$v\node.exe" "$hub\$v\azito-hub.cjs" client list
+```
+
 ### When a token leaks
 
 An `operator` device can read the UI token through the hub's terminal. Whoever holds the UI token can register further clients, whose tokens stay valid after the UI token is changed. Do the following in order (start at 2 if only the UI token leaked):

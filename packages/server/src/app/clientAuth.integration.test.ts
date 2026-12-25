@@ -20,6 +20,7 @@ import { ClientService } from '../modules/clients/ClientService';
 import clientRoutes from '../modules/clients/routes';
 import { registerAuthHook } from './authHook';
 import { admitWebSocket } from './wsAuth';
+import { WsTicketStore } from '../shared/auth/WsTicketStore';
 
 const UI_TOKEN = 'a'.repeat(64);
 const TASK_TOKEN = `azt.task.7.${'b'.repeat(64)}`;
@@ -84,7 +85,7 @@ describe.each([false, true])('registered clients (AZITO_SCOPED_AUTH=%s)', (scope
     await app.register(async (fastify) => {
       fastify.get('/ws', { websocket: true }, (socket, request) => {
         const url = new URL(request.url, 'http://localhost');
-        if (!admitWebSocket(socket, url, { verifyUiToken, clients: clientService, connections })) return;
+        if (!admitWebSocket(socket, url, { verifyUiToken, clients: clientService, connections, tickets: new WsTicketStore(connections) })) return;
         socket.on('message', (data) => { received.push(String(data)); onInput(); });
         socket.send('admitted');
       });
