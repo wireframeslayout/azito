@@ -1,0 +1,135 @@
+import Database from 'better-sqlite3';
+import Fastify from 'fastify';
+import fs from 'fs';
+import path from 'path';
+import { describe, expect, it, vi } from 'vitest';
+import { confirmRecord, readRecord, writeRecord, type GenerationRecord } from '../../../shared/db/generation/record';
+import { ConfirmationGate } from './ConfirmationGate';
+import { EXECUTION_ROUTES, executionGateHook } from './executionGate';
+import type { UpdateEvidence } from './updateEvidence';
+import type { UpdateState } from '../UpdateStateManager';
+
+const RUN = { fromVersion: 'v0.13.0', toVersion: 'v0.14.0', startedAt: '2026-01-01T00:00:00.000Z' };
+const state = (status: UpdateState['status']): UpdateState => ({ ...RUN, status, step: 'health-check', steps: [] });
+
+interface World {
+  update: UpdateState | null;
+  updater: boolean | null;
+  pointer: string | null;
+  rollback: boolean;
+}
+
+function setup(world: Partial<World> = {}, record: Partial<GenerationRecord> = {}) {
+  const db = new Database(':memory:');
+  writeRecord(db, { generation: 2, createdAt: 'x', sources: {}, updateRun: null, confirmedAt: null, confirmedBy: null, ...record });
+  const now: World = { update: state('running'), updater: true, pointer: 'v0.14.0', rollback: false, ...world };
+  const evidence: UpdateEvidence = {
+    updateState: () => now.update,
+    updaterRunning: async () => now.updater,
+    pointedVersion: () => now.pointer,
+  };
+  const gate = new ConfirmationGate({ db, appVersion: 'v0.14.0', evidence, rollbackInProgress: () => now.rollback, pollMs: 60_000 });
+  const work = vi.fn();
+  gate.onConfirmed(work);
+  gate.start();
+  return { db, gate, now, work };
+}
+
+describe('confirmation by the in-app update', () => {
+  it('comes once the run succeeded, its process ended and current names this version', async () => {
+    const { db, gate, now, work } = setup();
+    await gate.check();
+    expect(work).not.toHaveBeenCalled();
+    now.update = state('success');
+    now.updater = false;
+    await gate.check();
+    expect(readRecord(db)?.confirmedBy).toBe('update');
+    expect(work).toHaveBeenCalledOnce();
+    gate.stop();
+  });
+
+  it.each<[string, Partial<World>]>([
+    ['the run failed', { update: state('failed'), updater: false }],
+    ['another run succeeded', { update: { ...state('success'), startedAt: '2027-01-01T00:00:00.000Z' }, updater: false }],
+    ['the updater still runs', { update: state('success'), updater: true }],
+    ['the processes cannot be listed', { update: state('success'), updater: null }],
+    ['current names the old version', { update: state('success'), updater: false, pointer: 'v0.13.0' }],
+    ['the state is gone', { update: null, updater: false }],
+  ])('does not come when %s', async (_name, later) => {
+    const { gate, now, work } = setup();
+    Object.assign(now, later);
+    await gate.check();
+    expect(work).not.toHaveBeenCalled();
+    expect(gate.blockedReason()).toBe('upgrade_unconfirmed');
+    gate.stop();
+  });
+
+  it('does not come from a success that was not seen running when this hub started', async () => {
+    const { gate, work } = setup({ update: state('success'), updater: false });
+    await gate.check();
+    expect(work).not.toHaveBeenCalled();
+    gate.stop();
+  });
+});
+
+describe('confirmation by the operator', () => {
+  it('is refused while an update-run process exists', async () => {
+    const { gate, work } = setup();
+    expect(await gate.confirmByOperator()).toMatch(/still in progress/);
+    expect(work).not.toHaveBeenCalled();
+    gate.stop();
+  });
+
+  it('is taken when the updater is gone without a result', async () => {
+    const { gate, work } = setup({ updater: false });
+    expect(await gate.confirmByOperator()).toBeNull();
+    expect(work).toHaveBeenCalledOnce();
+    expect(gate.blockedReason()).toBeNull();
+  });
+
+  it('made from the command line is seen by the running hub', async () => {
+    const { db, gate, work } = setup();
+    confirmRecord(db, 'operator');
+    await gate.check();
+    expect(work).toHaveBeenCalledOnce();
+  });
+});
+
+describe('the gate on routes', () => {
+  async function app(world: Partial<World>, record: Partial<GenerationRecord> = {}) {
+    const { gate } = setup(world, record);
+    const fastify = Fastify();
+    fastify.addHook('preHandler', executionGateHook(gate));
+    const reached = vi.fn(async () => ({ ok: true }));
+    fastify.post('/api/units/:id/execute', reached);
+    fastify.post('/api/servers/:name/mux/workspaces', reached);
+    fastify.post('/api/units/:id/stop', reached);
+    return { fastify, gate, reached };
+  }
+
+  it('refuses what starts work, before the handler, and lets the rest through', async () => {
+    const { fastify, gate, reached } = await app({});
+    const refused = await fastify.inject({ method: 'POST', url: '/api/units/1/execute', payload: {} });
+    expect([refused.statusCode, refused.json().code]).toEqual([409, 'upgrade_unconfirmed']);
+    const launch = await fastify.inject({ method: 'POST', url: '/api/servers/local/mux/workspaces', payload: { name: 'w', launch: { command: 'claude' } } });
+    expect(launch.statusCode).toBe(409);
+    expect(reached).not.toHaveBeenCalled();
+    expect((await fastify.inject({ method: 'POST', url: '/api/servers/local/mux/workspaces', payload: { name: 'w' } })).statusCode).toBe(200);
+    expect((await fastify.inject({ method: 'POST', url: '/api/units/1/stop' })).statusCode).toBe(200);
+    gate.stop();
+  });
+
+  it('is open once confirmed, and closed again during a rollback', async () => {
+    const open = await app({}, { confirmedAt: 'x', confirmedBy: 'operator' });
+    expect((await open.fastify.inject({ method: 'POST', url: '/api/units/1/execute' })).statusCode).toBe(200);
+    const rolling = await app({ rollback: true }, { confirmedAt: 'x', confirmedBy: 'operator' });
+    expect((await rolling.fastify.inject({ method: 'POST', url: '/api/units/1/execute' })).json().code).toBe('rollback_in_progress');
+  });
+
+  it('names only routes that exist', () => {
+    const src = path.resolve(__dirname, '../../..');
+    const files = ['units/routes.ts', 'tasks/routes.ts', 'windows/routes.ts', 'tmux/routes/sessions.ts'];
+    const source = files.map((file) => fs.readFileSync(path.join(src, 'modules', file), 'utf-8')).join('\n');
+    for (const route of Object.keys(EXECUTION_ROUTES)) expect(source).toContain(`'${route.split(' ')[1]}'`);
+  });
+});

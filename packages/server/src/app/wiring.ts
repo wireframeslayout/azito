@@ -34,7 +34,7 @@ import { TransportFactory } from '../modules/servers/transport/TransportFactory'
 import { TmuxClient } from '../modules/tmux/TmuxClient';
 import { MuxDriverRegistry } from '../modules/tmux/MuxDriverRegistry';
 import { probeMisaoDaemon, registerMisaoDriver, resolveMisaoRuntimeForHub, type MisaoHandle, type MisaoRuntime } from '../modules/tmux/misao/misaoDriver';
-import { getBundleRoot } from '../shared/releaseInfo';
+import { getBundleRoot, getReleaseInfo } from '../shared/releaseInfo';
 import { readMisaoBundle } from '../modules/system/misao/MisaoBundle';
 import { HUB_SERVICE, runCommand } from '../modules/system/serviceManager';
 import { createMisaoServiceManager, createServiceManager } from '../modules/system/createServiceManager';
@@ -133,6 +133,9 @@ import { localAgentHomesFromEnv } from '../modules/agents/agentHomes';
 import { UsageService } from '../modules/usage/UsageService';
 import { UpdateChannelResolver } from '../modules/system/UpdateChannelResolver';
 import { UpdateStateManager } from '../modules/system/UpdateStateManager';
+import { ConfirmationGate } from '../modules/system/generation/ConfirmationGate';
+import { createUpdateEvidence } from '../modules/system/generation/updateEvidence';
+import { isRollbackInProgress } from '../modules/system/generation/rollbackState';
 import { DeployModeDetector } from '../modules/system/DeployModeDetector';
 import { SystemUpdateService, resolveGithubApiBase, type WindowsUpdateHost } from '../modules/system/SystemUpdateService';
 import { runCommandSpec, runHostOf } from '../shared/exec/runCommandSpec';
@@ -249,6 +252,8 @@ export interface SystemUpdateModule {
   channelResolver: UpdateChannelResolver;
   /** The AZITO-managed misao service. Separate from the hub's own update: a hub update never touches it. */
   misaoService: MisaoServiceService;
+  /** Holds startup recovery and new runs back until an upgrade to a new database generation is confirmed. */
+  confirmationGate: ConfirmationGate;
 }
 
 export interface Wiring extends SharedInfra, Repositories, PushNotificationModule, ApplicationServices, SystemUpdateModule {
@@ -678,7 +683,7 @@ function buildMisaoService(misao: MisaoHandle, hostEnv: HostEnv, secretFileGuard
   });
 }
 
-function buildSystemUpdateModule(dataPaths: DataPaths, repos: Repositories, misao: MisaoHandle, hostEnv: HostEnv, secretFileGuard: SecretFileGuard, launchedByTaskScheduler: boolean): SystemUpdateModule {
+function buildSystemUpdateModule(db: SqliteDatabase, dataPaths: DataPaths, repos: Repositories, misao: MisaoHandle, hostEnv: HostEnv, secretFileGuard: SecretFileGuard, launchedByTaskScheduler: boolean): SystemUpdateModule {
   const channelResolver = new UpdateChannelResolver(dataPaths.updateChannel, secretFileGuard);
   const stateManager = new UpdateStateManager(dataPaths.updateState, dataPaths.updateLog, secretFileGuard);
   const deployModeDetector = new DeployModeDetector(hostEnv.homeDir, launchedByTaskScheduler, hostEnv.arch);
@@ -692,7 +697,13 @@ function buildSystemUpdateModule(dataPaths: DataPaths, repos: Repositories, misa
     { platform: hostEnv.platform, arch: hostEnv.arch, bundleRoot: getBundleRoot() },
     { githubApiBase: resolveGithubApiBase(process.env), windowsUpdate },
   );
-  return { deployModeDetector, systemUpdateService, channelResolver, misaoService: buildMisaoService(misao, hostEnv, secretFileGuard) };
+  const confirmationGate = new ConfirmationGate({
+    db,
+    appVersion: getReleaseInfo()?.version ?? null,
+    evidence: createUpdateEvidence({ dataPaths, hostEnv, secretFileGuard, bundleRoot: getBundleRoot() }),
+    rollbackInProgress: () => isRollbackInProgress(dataPaths.dir),
+  });
+  return { deployModeDetector, systemUpdateService, channelResolver, confirmationGate, misaoService: buildMisaoService(misao, hostEnv, secretFileGuard) };
 }
 
 function buildAgentActivityMonitor(
@@ -820,7 +831,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const interactionMonitor = new InteractionMonitor(repos.windowRepo, paneHandleResolver);
   const agentActivityMonitor = buildAgentActivityMonitor(infra, repos, executeTaskUseCase, appServices.sessionCaptureService, appServices.windowActivityStatusService, paneHandleResolver, infra.muxDriverRegistry, interactionMonitor);
   executeTaskUseCase.setActivitySource(agentActivityMonitor);
-  const systemUpdateModule = buildSystemUpdateModule(dataPaths, repos, infra.misao, hostEnv, secretFileGuard, launchedByTaskScheduler);
+  const systemUpdateModule = buildSystemUpdateModule(db, dataPaths, repos, infra.misao, hostEnv, secretFileGuard, launchedByTaskScheduler);
 
   return {
     uiToken,

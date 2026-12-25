@@ -21,6 +21,7 @@ import { ServerStatusProvider } from '../hooks/useServerStatuses';
 import { SystemUpdateProvider } from '../hooks/useSystemUpdate';
 import { HealthProvider } from '../hooks/useHealth';
 import { UpdateOverlay } from './system/UpdateOverlay';
+import { UpgradeBanner } from './system/UpgradeBanner';
 import { LoadingState } from './ui';
 import { MOBILE_SHELL_SLOT_ID, MOBILE_STATUS_SLOT_ID } from '../hooks/useMobileShellPortalNode';
 
@@ -53,6 +54,7 @@ export default function Layout() {
       <SystemUpdateProvider>
       <HealthProvider>
       <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+        <UpgradeBanner />
         <div style={{ flex: 1, overflow: 'hidden', display: 'flex', background: 'var(--bg-card)' }}>
           <div className="project-sidebar-desktop" style={{ height: '100%' }}>
             <ProjectSidebar />

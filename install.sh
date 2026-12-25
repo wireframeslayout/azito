@@ -414,6 +414,9 @@ case "${1:-}" in
     shift
     exec "${CURRENT}/node" "${CURRENT}/azito-hub.cjs" service "$@"
     ;;
+  db|rollback)
+    exec "${CURRENT}/node" "${CURRENT}/azito-hub.cjs" "$@"
+    ;;
   version)
     if [ -f "${CURRENT}/version.txt" ]; then
       head -1 "${CURRENT}/version.txt"
@@ -422,7 +425,7 @@ case "${1:-}" in
     fi
     ;;
   *)
-    echo "Usage: azito {start|stop|status|token show|token rotate|misao status|misao install|misao update|misao start|service status|service reload|version}"
+    echo "Usage: azito {start|stop|status|token show|token rotate|misao status|misao install|misao update|misao start|service status|service reload|db status|db prepare|db confirm|rollback|version}"
     ;;
 esac
 WRAPPER

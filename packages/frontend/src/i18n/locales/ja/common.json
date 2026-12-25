@@ -277,5 +277,11 @@
     "windowsDeferred": "Windows のエージェントでは、このリリースでは使えません（#{{issue}} で扱います）",
     "windowsNoTmux": "Windows には tmux がありません。ペインサーバーは misao を使います",
     "apiRefused": "このサーバーの OS では、まだ使えない操作です: {{reason}}"
+  },
+  "upgrade": {
+    "title": "更新の確認中",
+    "paused": "確認まで、実行と復旧は停止中です",
+    "confirm": "この版を使う",
+    "failed": "確認できませんでした"
   }
 }

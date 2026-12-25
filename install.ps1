@@ -93,12 +93,14 @@ if /i "%AZITO_CMD%"=="run" goto :run
 if /i "%AZITO_CMD%"=="token" goto :forward
 if /i "%AZITO_CMD%"=="misao" goto :forward
 if /i "%AZITO_CMD%"=="service" goto :forward
+if /i "%AZITO_CMD%"=="db" goto :forward
+if /i "%AZITO_CMD%"=="rollback" goto :forward
 if /i "%AZITO_CMD%"=="version" goto :version
 if not defined AZITO_CMD goto :usage
 setlocal EnableDelayedExpansion
 echo Unknown command: !AZITO_CMD! 1>&2
 echo. 1>&2
-echo Usage: azito {start^|stop^|restart^|status^|run^|token show^|token rotate^|misao status^|service status^|version} 1>&2
+echo Usage: azito {start^|stop^|restart^|status^|run^|token show^|token rotate^|misao status^|service status^|db status^|db confirm^|rollback^|version} 1>&2
 exit /b 1
 
 :forward
@@ -134,7 +136,7 @@ echo current: %AZITO_VER%
 exit /b %ERRORLEVEL%
 
 :usage
-echo Usage: azito {start^|stop^|restart^|status^|run^|token show^|token rotate^|misao status^|service status^|version}
+echo Usage: azito {start^|stop^|restart^|status^|run^|token show^|token rotate^|misao status^|service status^|db status^|db confirm^|rollback^|version}
 exit /b 0
 
 :notinstalled

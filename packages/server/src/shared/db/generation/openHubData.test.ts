@@ -5,7 +5,7 @@ import os from 'os';
 import path from 'path';
 import { pathToFileURL } from 'url';
 import Database from 'better-sqlite3';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initSecretBox, seal } from '../../crypto/SecretBox';
 import type { DataPaths, LegacyPaths } from '../../dataDir';
 import { createSecretFileGuard } from '../../os/secretFileGuard';
@@ -19,6 +19,8 @@ import { readRecord } from './record';
 import { HubAlreadyRunningError } from './runLock';
 
 const WAIT_MS = 100;
+// Several tests start processes that compile TypeScript first; under the full suite that takes well over the default 5 s.
+vi.setConfig({ testTimeout: 60_000 });
 const guard = createSecretFileGuard(process.platform, process.env);
 const SERVER_ROOT = path.resolve(__dirname, '../../../..');
 

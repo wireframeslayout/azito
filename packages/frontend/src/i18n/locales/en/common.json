@@ -277,5 +277,11 @@
     "windowsDeferred": "Not available for Windows agents in this release (tracked in #{{issue}})",
     "windowsNoTmux": "Windows has no tmux. Its pane server is misao",
     "apiRefused": "This operation is not available yet on this server's OS: {{reason}}"
+  },
+  "upgrade": {
+    "title": "Update not confirmed",
+    "paused": "Runs and recovery are paused until you confirm",
+    "confirm": "Use this version",
+    "failed": "Could not confirm"
   }
 }

@@ -24,6 +24,9 @@ import { tokenCommand } from './cli/tokenCommand';
 import { authDoctorCommand } from './cli/authDoctorCommand';
 import { misaoCommand } from './cli/misaoCommand';
 import { serviceCommand } from './cli/serviceCommand';
+import { dbCommand } from './cli/dbCommand';
+import { loadHubDataEnv } from './cli/loadHubEnv';
+import { rollbackCommand } from './cli/rollbackCommand';
 import { initEnvCommand } from './cli/initEnvCommand';
 import { hostRunsTmux } from './modules/servers/muxKinds';
 import { hasMisaoToRelyOn } from './modules/system/misao/misaoPaths';
@@ -63,6 +66,18 @@ async function main(): Promise<void> {
 
   if (process.argv[2] === 'service') {
     await serviceCommand(process.argv.slice(3), hostEnv, { bundleRoot: getBundleRoot(), pid: process.pid, secretFileGuard });
+    return;
+  }
+
+  if (process.argv[2] === 'db') {
+    loadHubDataEnv();
+    await dbCommand(process.argv.slice(3), hostEnv, secretFileGuard, getBundleRoot());
+    return;
+  }
+
+  if (process.argv[2] === 'rollback') {
+    loadHubDataEnv();
+    await rollbackCommand(process.argv.slice(3), hostEnv, secretFileGuard, { bundleRoot: getBundleRoot(), pid: process.pid, secretFileGuard });
     return;
   }
 
@@ -272,9 +287,13 @@ async function main(): Promise<void> {
     }
   }
 
-  // ─── Startup: what acts on running work ───
+  // ─── Startup: what acts on running work waits for a confirmed upgrade ───
 
-  startLiveWork(app, wiring);
+  wiring.confirmationGate.onConfirmed(() => startLiveWork(app, wiring));
+  wiring.confirmationGate.start();
+  if (wiring.confirmationGate.blockedReason() === 'upgrade_unconfirmed') {
+    app.log.warn('This version has not been confirmed yet: startup recovery and new runs wait. Press "Use this version" in the browser, or run `azito db confirm` (from source: `npx tsx packages/server/src/main.ts db confirm`)');
+  }
 }
 
 main().catch((err) => {

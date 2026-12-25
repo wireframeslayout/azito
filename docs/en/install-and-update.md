@@ -560,6 +560,34 @@ Tags follow SemVer 2.0 pre-release identifiers with dot-separated numeric parts 
 | Promotion to stable | Tag the same commit as the last rc with the stable version |
 | GitHub treatment | Tags containing a hyphen are published as pre-releases |
 
+## Database generations (from v0.14)
+
+A release with a large change does not rewrite the previous version's database: it migrates a copy.
+
+| Generation | File | Used by |
+|---|---|---|
+| 1 | `data.db` | up to v0.13 |
+| 2 | `data.g2.db` | v0.14 |
+
+- Before it starts listening the hub copies, migrates, checks and renames. It needs free space of twice the database, and the same `master.key` (or `AZITO_MASTER_KEY`).
+- While it runs it holds the older database exclusively, so an older hub cannot run at the same time, and the new one does not start while an older one is running. Only one new hub runs per data directory.
+- `azito db prepare` (hub stopped) does the migration ahead of time; `azito db status` shows the state.
+
+### Confirming an upgrade
+
+After a generation upgrade, **startup recovery and new runs wait until it is confirmed**. An in-app update confirms itself once the success record, the end of the updater and the version pointer all agree. After an installer or a source checkout, press "Use this version" or run `azito db confirm` (from source: `npx tsx packages/server/src/main.ts db confirm`; once).
+
+### When both databases changed
+
+If you go back to the older version, use it, and upgrade again, the new version does not start; it prints the last write time and row counts of both.
+
+```bash
+azito db choose 2   # continue with this version's database
+azito db choose 1   # copy the older one again (the current data.g2.db is kept as .replaced-…)
+```
+
+Nothing is merged. If the older database changed before the confirmation, the copy is simply made again.
+
 ## Agent Server Auto-Update
 
 On hub startup, all registered Agent servers are automatically version-checked. Updates are determined by a content hash (SHA256 of the bundle file).
@@ -579,6 +607,17 @@ Servers → Add → Agent adds a Windows host over SSH as an agent server (insta
 A Windows agent is also updated automatically when the hub starts and its version differs (the same test as in [Agent Server Auto-Update](#agent-server-auto-update); the steps are in [Update](./windows-agent.md#update)).
 
 ## Rollback
+
+### From v0.14: `azito rollback`
+
+```bash
+azito rollback --yes                # after an in-app update: back to the version it came from
+azito rollback --to v0.13.0 --yes   # name the version
+```
+
+It refuses while tasks are running or questions are unanswered. It stops the hub, checks that it stopped, switches the version and starts it. If it was cut off, run it again to finish (after the switch, `azito start`). **What was written after the upgrade is not shown by the older version** (it stays in `data.g2.db`). From a source checkout, stop the hub and check out the older version.
+
+Switching by hand, below, does not check for running work.
 
 ```bash
 # List available versions
@@ -608,6 +647,8 @@ azito token rotate   # Regenerate UI token
 azito misao status   # misao service state (install / update / start take the same form)
 azito service status # the hub's own service (start / stop / restart / reload take the same form; macOS also shows the launchd domain)
 azito version        # Show version
+azito db status      # database generation and confirmation (prepare / confirm / choose)
+azito rollback --yes # go back to the previous version
 ```
 
 > **Note:** The `azito` CLI is only available in release installs (deployed via `install.sh`). Source checkouts (`git clone` + `npm run dev`) have no CLI wrapper — check the token directly in `packages/server/.env` or `data/ui-token`.
