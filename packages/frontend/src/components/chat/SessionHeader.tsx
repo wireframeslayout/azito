@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { FormSelect, MenuButton } from '../ui';
+import { Button, FormSelect, MenuButton } from '../ui';
 import { Icon } from '../ui/Icon';
 import { StyleSwitcher } from '../transcript/StyleSwitcher';
 import { useTranscriptStyle } from '../transcript/transcriptStyle';
@@ -12,9 +12,11 @@ interface SessionHeaderProps {
   onShow: (harnessSessionId: string) => void;
   onSettings: () => void;
   onArchive: () => void;
+  /** Absent where the conversation cannot be opened there (already there, archived, stopped). */
+  onOpenCli?: () => void;
 }
 
-export default function SessionHeader({ detail, shown, onShow, onSettings, onArchive }: SessionHeaderProps) {
+export default function SessionHeader({ detail, shown, onShow, onSettings, onArchive, onOpenCli }: SessionHeaderProps) {
   const { t } = useTranslation('chat');
   const [style, setStyle] = useTranscriptStyle();
   const { session, conversations } = detail;
@@ -31,13 +33,14 @@ export default function SessionHeader({ detail, shown, onShow, onSettings, onArc
       )}
       {!session.archivedAt && (
         <>
+          {onOpenCli && <Button size="sm" onClick={onOpenCli}>{t('cli.open')}</Button>}
           <StyleSwitcher value={style} onChange={setStyle} compact />
           <MenuButton
             label={t('menu')}
             className="icon-btn toolbar-btn"
             items={[
               { label: t('settings'), onClick: onSettings },
-              { label: t('archive'), onClick: onArchive, disabled: session.activity !== 'idle' },
+              { label: t('archive'), onClick: onArchive, disabled: session.activity !== 'idle' || session.owner === 'cli' },
             ]}
           >
             <Icon name="more" size={16} />

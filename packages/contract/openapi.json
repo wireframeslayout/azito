@@ -53106,7 +53106,7 @@
     },
     "/api/sessions/{id}/chat": {
       "post": {
-        "summary": "Take the conversation back into the chat; its CLI window is closed. `terminal_running`: send `end` to end what runs there. `conversation_changed` / `conversation_unknown`: say which conversation to go on with (`conversation`, `seen`). `terminal_occupied`: another claude runs in the window.",
+        "summary": "Take the conversation back into the chat; its CLI window is closed. `terminal_running`: send `end` and its `running` as `endSeen` to end what runs there. `conversation_changed` / `conversation_unknown`: say which conversation to go on with (`conversation`, `seen`). `terminal_occupied`: another claude runs in the window.",
         "parameters": [
           {
             "name": "id",
@@ -53127,6 +53127,10 @@
                 "properties": {
                   "end": {
                     "type": "boolean"
+                  },
+                  "endSeen": {
+                    "type": "string",
+                    "maxLength": 1000
                   },
                   "conversation": {
                     "type": "string",
