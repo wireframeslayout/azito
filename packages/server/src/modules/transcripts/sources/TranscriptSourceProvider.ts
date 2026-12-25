@@ -45,7 +45,7 @@ export class HostTranscriptSourceProvider implements TranscriptSourceProvider {
 
   forServer(server: TranscriptServer, claudeConfigDir?: string | null): TranscriptSource[] | null {
     if (server.type === 'local') {
-      if (!claudeConfigDir || process.platform === 'win32') return this.localSources;
+      if (!claudeConfigDir) return this.localSources;
       let sources = this.configuredLocalSources.get(claudeConfigDir);
       if (!sources) {
         const claude = new LocalTranscriptSource(new ClaudeTranscriptSource(path.join(claudeConfigDir, 'projects')));

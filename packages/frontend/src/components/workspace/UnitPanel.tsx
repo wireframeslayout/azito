@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { api } from '../../api/client';
+import { callApiAt } from '../../api/contractClient';
 import { paths } from '../../paths';
 import { Button, Chip, EyebrowBack, ListRow, ListRowGroup } from '../ui';
 import { Icon } from '../ui/Icon';
@@ -67,7 +67,7 @@ export default function UnitPanel({ unitId, allUnits, onOpenTask, onBack, connec
     let cancelled = false;
     setTasksLoading(true);
     setTasksError(null);
-    api<Task[]>(`/tasks?unit_id=${unitId}`)
+    (callApiAt('GET /api/tasks', `/tasks?unit_id=${unitId}`) as Promise<unknown> as Promise<Task[]>)
       .then((list) => { if (!cancelled) setUnitTasks(list); })
       .catch((err: unknown) => { if (!cancelled) setTasksError(err instanceof Error ? err.message : String(err)); })
       .finally(() => { if (!cancelled) setTasksLoading(false); });

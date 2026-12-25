@@ -1,7 +1,6 @@
 import React, { useMemo, useCallback, useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../ui/Icon';
-import { api } from '../../api/client';
 import { callApi, callApiAt } from '../../api/contractClient';
 import { failureOf } from '../../lib/failureReason';
 import { useAgentDefinitions } from '../../hooks/useAgentDefinitions';
@@ -308,7 +307,7 @@ export default function ObjectsSidebar({
     if (mobile) {
       try {
         if (windowId != null && paneOrdinal != null) {
-          await api(`/windows/${windowId}/panes/${paneOrdinal}/zoom`, { method: 'POST' });
+          await callApiAt('POST /api/windows/:id/panes/:ordinal/zoom', `/windows/${windowId}/panes/${paneOrdinal}/zoom`);
         } else if (muxRef && paneOrdinal != null) {
           await callApiAt('POST /api/servers/:name/mux/windows/:ref/panes/:ordinal/zoom', `/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(muxRef)}/panes/${paneOrdinal}/zoom`);
         } else {

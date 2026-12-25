@@ -41,7 +41,7 @@ const pendingQuestionSchema = z.object({
   })),
   /** The picker the pane shows; `fingerprint` goes back with an answer. */
   screen: z.object({
-    header: z.string().nullable(),
+    header: z.string(),
     question: z.string(),
     options: z.array(z.object({ number: z.number(), label: z.string(), description: z.string().nullable() })),
     fingerprint: z.string(),

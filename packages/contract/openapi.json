@@ -33148,10 +33148,7 @@
                               "type": "object",
                               "properties": {
                                 "header": {
-                                  "type": [
-                                    "string",
-                                    "null"
-                                  ]
+                                  "type": "string"
                                 },
                                 "question": {
                                   "type": "string"
@@ -34212,10 +34209,7 @@
                               "type": "object",
                               "properties": {
                                 "header": {
-                                  "type": [
-                                    "string",
-                                    "null"
-                                  ]
+                                  "type": "string"
                                 },
                                 "question": {
                                   "type": "string"
@@ -61556,10 +61550,7 @@
                           "type": "object",
                           "properties": {
                             "header": {
-                              "type": [
-                                "string",
-                                "null"
-                              ]
+                              "type": "string"
                             },
                             "question": {
                               "type": "string"
@@ -61712,10 +61703,7 @@
                           "type": "object",
                           "properties": {
                             "header": {
-                              "type": [
-                                "string",
-                                "null"
-                              ]
+                              "type": "string"
                             },
                             "question": {
                               "type": "string"
