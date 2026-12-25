@@ -75,6 +75,10 @@ function wasAgreed(token: string | null, session: Session, window: TerminalWindo
 
 const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
+/** How long, and how often, a window is looked at again for what ends right after its CLI. */
+const LEFTOVER_WAIT_MS = 5000;
+const LEFTOVER_LOOK_MS = 250;
+
 /**
  * Hands a conversation between the chat and a CLI window, so that only one of them can write to it. Each step leaves a
  * state both directions can start from, wherever the hub or a command fails: the chat's process is ended and seen to be
@@ -229,6 +233,19 @@ export class SessionHandoff {
   }
 
   /**
+   * What started the CLI may end a moment after it (cmd.exe after a `.cmd` shim on Windows): where nothing else ran in the
+   * window, it is given that moment before the window is taken to be in use.
+   */
+  private async lookAfterEnding(server: ServerConfig, session: Session, before: TerminalWindow): Promise<TerminalWindow | null> {
+    const deadline = Date.now() + LEFTOVER_WAIT_MS;
+    for (;;) {
+      const after = await this.deps.terminal.find(server, before.windowId, this.idsOf(session));
+      if (!after || after.others.length === 0 || before.others.length > 0 || Date.now() >= deadline) return after;
+      await new Promise((resolve) => setTimeout(resolve, LEFTOVER_LOOK_MS));
+    }
+  }
+
+  /**
    * Ends what has the conversation in the window, and closes the window only when nothing else runs in it. What is not the
    * conversation's is never ended.
    */
@@ -244,7 +261,7 @@ export class SessionHandoff {
       throw new SessionError(409, 'terminal_running', 'Something is still running in the CLI window: end it, or go back with `end` and this `running`', details);
     }
     if (window.claudes.length > 0) await this.deps.terminal.end(server, window.claudes, this.idsOf(session));
-    const after = window.claudes.length > 0 ? await this.deps.terminal.find(server, window.windowId, this.idsOf(session)) : window;
+    const after = window.claudes.length > 0 ? await this.lookAfterEnding(server, session, window) : window;
     if (after && after.others.length === 0 && after.claudes.length === 0) await this.deps.terminal.close(server, after.windowId);
   }
 

@@ -15,6 +15,7 @@ import { SqliteWindowRepository } from '../../windows/SqliteWindowRepository';
 import { claudeFolders } from '../claudeFolder';
 import type { CliToolsFor } from '../terminal/cliTools';
 import type { StopGate } from '../stopGate';
+import type { PaneProgram } from '../../tmux/IMuxClient';
 import { SessionTerminal } from '../terminal/SessionTerminal';
 import { isAlive, type Fixture } from './sessionHarness';
 
@@ -23,6 +24,11 @@ const fs = require('fs');
 fs.appendFileSync(process.env.FAKE_CLI_LOG, JSON.stringify({ pid: process.pid, argv: process.argv.slice(2), cwd: process.cwd(), configDir: process.env.CLAUDE_CONFIG_DIR ?? null }) + '\\n');
 setInterval(() => {}, 1000);
 `;
+
+/** The same machine, taken for a Windows host where how a CLI is started is decided. */
+function windowsHosts(factory: TransportFactory): TransportFactory {
+  return Object.assign(Object.create(factory) as TransportFactory, { hostProfileFor: () => ({ platform: 'win32' as const, arch: 'x64' as const }) });
+}
 
 export interface CliStart {
   pid: number;
@@ -51,6 +57,14 @@ export class FakeTerminal {
   unanswering = false;
   /** Run just before a command is typed. */
   beforeTyping: (() => void) | null = null;
+  /** Set before the hub is built to have the CLI started as the window's first pane, as on a Windows host. */
+  asProgram = false;
+  /** Set to have the next window made, and the answer of its making lost. */
+  loseAnswer = false;
+  /** With `asProgram`: the pane ends with the CLI, as a Windows pane does; the mux keeps it. */
+  paneEndsWithCli = false;
+  /** With `asProgram`: what started the CLI takes a moment to end after it (cmd.exe after a `.cmd` shim). */
+  startedByLingers = false;
   /** Set to make the next command that is typed fail. */
   failTyping = false;
 
@@ -108,7 +122,7 @@ export class FakeTerminal {
       muxDriverRegistry: { resolve: () => this.mux() } as unknown as MuxDriverRegistry,
       serverRepo,
       serverIsolationMutex: new KeyedMutex(),
-      transportFactory,
+      transportFactory: this.asProgram ? windowsHosts(transportFactory) : transportFactory,
       uiTokenEnv: () => ({}),
       claudeCommand: [process.execPath, this.script],
       claudeFolder: claudeFolders(transportFactory, null),
@@ -142,11 +156,25 @@ export class FakeTerminal {
       this.shells.set(window, spawn('sh', [], { detached: true, stdio: ['pipe', 'ignore', 'ignore'], env: { ...process.env, ...this.shellEnv, FAKE_CLI_LOG: this.log } }));
       return { ref: { kind: 'tmux' as const, workspace, window }, result: ok, windowName: window };
     };
+    const made = (workspace: string, window: string, program?: PaneProgram) => {
+      const created = open(workspace, window);
+      if (program) {
+        const env = Object.entries(program.env ?? {}).map(([key, value]) => `${key}='${value}' `).join('');
+        const exec = this.paneEndsWithCli ? 'exec ' : '';
+        const after = this.startedByLingers ? '; sleep 2' : '';
+        this.type(window, `cd '${program.cwd}' && ${env}${exec}${program.argv.map((word) => `'${word}'`).join(' ')}${after}`);
+      }
+      if (this.loseAnswer) {
+        this.loseAnswer = false;
+        throw new Error('the connection was lost');
+      }
+      return created;
+    };
     return {
       listWorkspacesStrict: async () => (this.unanswering ? Promise.reject(new Error('tmux did not answer')) : !this.hidden && this.shells.size > 0 ? [{ name: chatWorkspaceName, windows: [...this.shells.keys()].map((name) => ({ name })) }] : []),
       panePidByHandle: async (_s: unknown, name: string) => this.shells.get(name)?.pid ?? null,
-      openWorkspace: async (_s: unknown, name: string, opts: { windowName: string }) => open(name, opts.windowName),
-      openWindow: async (_s: unknown, workspace: string, base: string) => open(workspace, base),
+      openWorkspace: async (_s: unknown, name: string, opts: { windowName: string; program?: PaneProgram }) => made(name, opts.windowName, opts.program),
+      openWindow: async (_s: unknown, workspace: string, base: string, opts?: { program?: PaneProgram }) => made(workspace, base, opts?.program),
       resolvePane: async (_s: unknown, ref: { window: string }) => ref.window,
       sendKeysToHandle: async (_s: unknown, name: string, keys: string[]) => {
         if (this.failTyping) throw new Error('the pane is gone');
@@ -156,9 +184,11 @@ export class FakeTerminal {
       },
       // As tmux: false also when it did not answer, which only the strict listing tells apart.
       windowExists: async (_s: unknown, ref: { window: string }) => !this.hidden && !this.unanswering && this.shells.has(ref.window),
-      probePane: async (_s: unknown, target: string) => (this.unanswering
-        ? { alive: false, verified: false }
-        : { alive: !this.hidden && this.shells.has(target.split(':').at(-1)!), verified: true }),
+      probePane: async (_s: unknown, target: string) => {
+        if (this.unanswering) return { alive: false, verified: false };
+        const shell = this.shells.get(target.split(':').at(-1)!);
+        return { alive: !this.hidden && !!shell && shell.exitCode === null && shell.signalCode === null, verified: true };
+      },
       paneCommandByHandle: async () => 'sh',
       listPanesByRef: async (_s: unknown, ref: { window: string }) => [{ ordinal: 1, handle: ref.window, title: '', command: 'sh', active: true }],
       closeWindow: async (_s: unknown, ref: { window: string }) => {

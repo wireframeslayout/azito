@@ -11,7 +11,7 @@ import type { IServerRepository, ServerConfig } from '../../servers/Server';
 import type { TransportFactory } from '../../servers/transport/TransportFactory';
 import { createPlainWindow } from '../../tasks/execution/WindowRotation';
 import type { MuxDriverRegistry } from '../../tmux/MuxDriverRegistry';
-import type { IMuxClient } from '../../tmux/IMuxClient';
+import type { IMuxClient, PaneProgram } from '../../tmux/IMuxClient';
 import { muxWindowTarget } from '../../tmux/muxWindowTarget';
 import type { IWindowRepository, Window } from '../../windows/Window';
 import type { Session } from '../Session';
@@ -51,17 +51,7 @@ export class SessionTerminal implements ISessionTerminal {
     const files = () => this.gate.object(this.transport(server).files());
     // A Windows host starts it as the window's first pane; any other types it into the window's shell (#371).
     const program = workerStartsAsProgram(profile) ? await programFor(launch, session.cwd, files) : null;
-    const lock = { serverIsolationMutex: this.deps.serverIsolationMutex, serverRepo: this.deps.serverRepo };
-    const created = await createPlainWindow(this.deps.uiTokenEnv, lock, server, async (fresh, env) => {
-      const driver = this.driver(fresh);
-      const options = { extraEnv: env, exactName: true, ...(program ? { program } : {}) };
-      // A server may have two muxes, each with its own workspace of this name: the new window goes to the default one.
-      const exists = (await driver.listWorkspacesStrict(fresh))
-        .some((workspace) => workspace.name === chatWorkspaceName && (workspace.kind ?? fresh.defaultMux) === fresh.defaultMux);
-      return exists
-        ? driver.openWindow(fresh, chatWorkspaceName, name, options).then(toCreated)
-        : driver.openWorkspace(fresh, chatWorkspaceName, { ...options, windowName: name }).then(toCreated);
-    });
+    const created = await this.createWindow(server, name, program);
     const driver = this.driver(created.server);
     const ref = created.ref!;
     let windowId: number | null = null;
@@ -85,6 +75,42 @@ export class SessionTerminal implements ISessionTerminal {
       if (windowId !== null) this.deps.windowRepo.remove(windowId);
       this.deps.windowsChanged(server.name);
       throw err;
+    }
+  }
+
+  private async createWindow(server: ServerConfig, name: string, program: PaneProgram | null) {
+    const lock = { serverIsolationMutex: this.deps.serverIsolationMutex, serverRepo: this.deps.serverRepo };
+    let asked = false;
+    try {
+      return await createPlainWindow(this.deps.uiTokenEnv, lock, server, async (fresh, env) => {
+        const driver = this.driver(fresh);
+        const options = { extraEnv: env, exactName: true, ...(program ? { program } : {}) };
+        // A server may have two muxes, each with its own workspace of this name: the new window goes to the default one.
+        const exists = (await driver.listWorkspacesStrict(fresh))
+          .some((workspace) => workspace.name === chatWorkspaceName && (workspace.kind ?? fresh.defaultMux) === fresh.defaultMux);
+        asked = true;
+        return exists
+          ? driver.openWindow(fresh, chatWorkspaceName, name, options).then(toCreated)
+          : driver.openWorkspace(fresh, chatWorkspaceName, { ...options, windowName: name }).then(toCreated);
+      });
+    } catch (err) {
+      // A program runs as soon as the mux has the request: an answer that does not come does not say it was not started.
+      // (A shell window left this way has nothing of the conversation in it: the line is typed later.)
+      if (err instanceof HubStoppingError || !program || !asked) throw err;
+      if (await this.mayBeThere(server, name)) throw new WindowLeftError(err);
+      throw err;
+    }
+  }
+
+  /** False only when the mux answers that it has no window of this name. */
+  private async mayBeThere(server: ServerConfig, name: string): Promise<boolean> {
+    try {
+      return (await this.driver(server).listWorkspacesStrict(server))
+        .some((workspace) => workspace.name === chatWorkspaceName && workspace.windows.some((window) => window.name === name));
+    } catch (err) {
+      if (err instanceof HubStoppingError) throw err;
+      this.deps.warn(`[sessions] the CLI window ${name} could not be looked for: ${err instanceof Error ? err.message : String(err)}`);
+      return true;
     }
   }
 
@@ -124,7 +150,12 @@ export class SessionTerminal implements ISessionTerminal {
     const ref = refOf(window);
     if (!(await driver.windowExists(server, ref))) return null;
     const panes: (number | null)[] = [];
-    for (const pane of await driver.listPanesByRef(server, ref)) panes.push(await driver.panePidByHandle(server, pane.handle));
+    for (const pane of await driver.listPanesByRef(server, ref)) {
+      // A pane whose process has ended holds nothing: misao keeps it in the window (on Windows it ends with the CLI).
+      const { alive, verified } = await driver.probePane(server, pane.handle);
+      if (!alive && verified) continue;
+      panes.push(await driver.panePidByHandle(server, pane.handle));
+    }
     const transport = this.transport(server);
     const platform = this.deps.transportFactory.hostProfileFor(server)?.platform ?? 'linux';
     return { windowId, ...windowProcesses(platform, await transport.listProcesses(), panes, new Set(conversationIds)) };

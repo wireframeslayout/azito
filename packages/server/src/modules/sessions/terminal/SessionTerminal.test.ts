@@ -119,6 +119,42 @@ describe('opening a conversation in a terminal', () => {
   });
 });
 
+// The program runs from the moment the mux is asked: an answer that does not come does not say it was not started.
+describe('a Windows host whose mux does not answer the making of the window', () => {
+  const start = () => {
+    const built = build('win32');
+    built.driver.openWorkspace.mockRejectedValueOnce(new Error('connection lost'));
+    const open = () => built.terminal.open(session, server, false, 'g2-chat-7-2', () => {});
+    return { ...built, open };
+  };
+  const listed = (...names: string[]) => [{ name: 'g2-chat', windows: names.map((name) => ({ name })) }] as never;
+
+  it('keeps it the conversation\'s when the window is there', async () => {
+    const { driver, open } = start();
+    driver.listWorkspacesStrict.mockResolvedValueOnce([]).mockResolvedValueOnce(listed('g2-chat-7-2'));
+    await expect(open()).rejects.toBeInstanceOf(WindowLeftError);
+  });
+
+  it('keeps it the conversation\'s when that cannot be told', async () => {
+    const { driver, open } = start();
+    driver.listWorkspacesStrict.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('daemon_unreachable'));
+    await expect(open()).rejects.toBeInstanceOf(WindowLeftError);
+  });
+
+  it('gives it up when no window of that name is there', async () => {
+    const { driver, open } = start();
+    driver.listWorkspacesStrict.mockResolvedValueOnce([]).mockResolvedValueOnce(listed('another'));
+    await expect(open()).rejects.toThrow('connection lost');
+  });
+
+  it('gives it up when the making was never asked for', async () => {
+    const { driver, terminal } = build('win32');
+    driver.listWorkspacesStrict.mockRejectedValue(new Error('daemon_unreachable'));
+    await expect(terminal.open(session, server, false, 'g2-chat-7-2', () => {})).rejects.toThrow('daemon_unreachable');
+    expect(driver.openWorkspace).not.toHaveBeenCalled();
+  });
+});
+
 // What the mux answers after the hub began to stop is not written down: the database may be closed, or be the next hub's.
 describe('a hub that stops while the mux has not answered', () => {
   function stopping() {

@@ -258,4 +258,34 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('a conversation on an agent server an
     await until(() => starts().filter((s) => s.pid !== first.pid && isAlive(s.pid)).length === 1, 'the CLI again', 60_000);
     expect(view()).toMatchObject({ owner: 'cli', windowId: again.windowId });
   });
+
+  // Where the CLI is started with its window, a lost answer leaves it running: the conversation must stay the CLI's.
+  it.runIf(WINDOWS)('keeps a CLI whose making was not answered, finds it again and takes it back', async () => {
+    const back = () => sessions.handoff.toChat(session, { end: true, endSeen: null, conversation: 'chat', seen: null })
+      .catch((err: { details: { running: string } }) => sessions.handoff.toChat(session, { end: true, endSeen: err.details.running, conversation: 'chat', seen: null }));
+    await back();
+    const before = starts().length;
+    const { connection } = misao.servers.nodeFor(serverRow());
+    const request = connection.request.bind(connection) as (method: string, params: unknown) => Promise<never>;
+    // The daemon does what it is asked; the answer to the pane does not arrive, and the window cannot be closed either.
+    const lost = vi.spyOn(connection, 'request').mockImplementation((async (method: string, params: unknown) => {
+      if (method === 'window.close') throw new Error('the connection was lost');
+      const answer = await request(method, params);
+      if (method === 'pane.open') throw new Error('the connection was lost');
+      return answer;
+    }) as never);
+    try {
+      await expect(sessions.handoff.toTerminal(session)).rejects.toMatchObject({ code: 'terminal_failed' });
+    } finally {
+      lost.mockRestore();
+    }
+    expect(view().owner).toBe('cli');
+    await until(() => starts().length === before + 1, 'the CLI', 60_000);
+    await vi.waitFor(() => expect(view().windowId).not.toBeNull(), { timeout: 30_000, interval: 300 });
+    const windowId = view().windowId!;
+    await back();
+    await until(() => !isAlive(starts().at(-1)!.pid), 'the CLI to end', 30_000);
+    expect(view()).toMatchObject({ owner: 'chat', windowId: null });
+    await vi.waitFor(async () => expect(await windowThere(windowId)).toBe(false), { timeout: 30_000, interval: 300 });
+  });
 });
