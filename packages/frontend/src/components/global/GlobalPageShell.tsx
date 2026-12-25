@@ -58,13 +58,15 @@ export default function GlobalPageShell() {
     return (
       <GlobalPageLayout title="New Unit">
         <Suspense fallback={<LoadingFallback />}>
-          <UnitFormView
-            mode="create"
-            onSaved={() => navigate(paths.units())}
-            onCancel={() => navigate(paths.units())}
-            backLabel="Units"
-            onBack={() => navigate(paths.units())}
-          />
+          <ReadScopeGate>
+            <UnitFormView
+              mode="create"
+              onSaved={() => navigate(paths.units())}
+              onCancel={() => navigate(paths.units())}
+              backLabel="Units"
+              onBack={() => navigate(paths.units())}
+            />
+          </ReadScopeGate>
         </Suspense>
       </GlobalPageLayout>
     );
@@ -77,14 +79,16 @@ export default function GlobalPageShell() {
       return (
         <GlobalPageLayout title="Edit Unit">
           <Suspense fallback={<LoadingFallback />}>
-            <UnitFormView
-              mode="edit"
-              unitId={unitId}
-              onSaved={() => navigate(paths.units())}
-              onCancel={() => navigate(paths.units())}
-              backLabel="Units"
-              onBack={() => navigate(paths.units())}
-            />
+            <ReadScopeGate>
+              <UnitFormView
+                mode="edit"
+                unitId={unitId}
+                onSaved={() => navigate(paths.units())}
+                onCancel={() => navigate(paths.units())}
+                backLabel="Units"
+                onBack={() => navigate(paths.units())}
+              />
+            </ReadScopeGate>
           </Suspense>
         </GlobalPageLayout>
       );
@@ -163,7 +167,9 @@ export default function GlobalPageShell() {
         onBack={() => navigate(paths.servers())}
       >
         <Suspense fallback={<LoadingFallback />}>
-          <ServerDetailPage serverName={serverMatch.name} section={serverMatch.section} />
+          {serverMatch.section === 'setup' || serverMatch.section === 'danger'
+            ? <ReadScopeGate><ServerDetailPage serverName={serverMatch.name} section={serverMatch.section} /></ReadScopeGate>
+            : <ServerDetailPage serverName={serverMatch.name} section={serverMatch.section} />}
         </Suspense>
       </GlobalPageLayout>
     );
@@ -193,12 +199,14 @@ export default function GlobalPageShell() {
     return (
       <GlobalPageLayout title="New Project">
         <Suspense fallback={<LoadingFallback />}>
-          <ProjectFormView
-            onSaved={() => navigate(paths.projects())}
-            onCancel={() => navigate(paths.projects())}
-            backLabel="Projects"
-            onBack={() => navigate(paths.projects())}
-          />
+          <ReadScopeGate>
+            <ProjectFormView
+              onSaved={() => navigate(paths.projects())}
+              onCancel={() => navigate(paths.projects())}
+              backLabel="Projects"
+              onBack={() => navigate(paths.projects())}
+            />
+          </ReadScopeGate>
         </Suspense>
       </GlobalPageLayout>
     );

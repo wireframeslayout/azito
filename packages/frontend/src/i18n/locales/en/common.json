@@ -115,7 +115,7 @@
       "registering": "Registering...",
       "codeRequired": "Enter the code.",
       "nameRequired": "Enter a device name.",
-      "invalidCode": "The code is wrong or no longer usable. Get a new one.",
+      "invalidCode": "The code is wrong or has expired. Check what you typed, or get a new one.",
       "tooManyAttempts": "Too many attempts. Wait about {{minutes}} min.",
       "failed": "Could not register. Check that the hub is reachable."
     }
@@ -276,7 +276,8 @@
     "muxUnavailable": "The terminal type is not available",
     "muxKindUnavailable": "{{kind}} is not available",
     "unknownCode": "The hub refused the request ({{code}})",
-    "clientRefused": "This device's access does not allow that."
+    "clientRefused": "This device's access does not allow that.",
+    "deviceRevoked": "This device's registration was revoked, or its token was replaced."
   },
   "docs": {
     "learnMore": "Learn more in the docs"
@@ -320,5 +321,9 @@
       "use": "Continue with this",
       "starting": "Starting"
     }
+  },
+  "pairingOffer": {
+    "title": "Register this device?",
+    "body": "Registering switches this browser to the new device's token."
   }
 }

@@ -358,9 +358,16 @@
       "steps": "Steps",
       "replace": "Set a new AZITO_UI_TOKEN in the hub's .env (~/.azito/hub/.env for an installed hub). If it is not written anywhere, run azito token rotate.",
       "restart": "Restart the hub (the old token works until you do).",
-      "review": "Revoke any device you do not know, here or with azito client list.",
+      "review": "Revoke any device you do not know, with azito client list or on the Devices screen signed in with the UI token.",
       "signIn": "Enter the new token in your browser, then reinstall AZITO Harness under each server's details → Setup.",
       "docs": "Full procedure (if a token leaks)"
+    },
+    "registerThis": {
+      "title": "Register this device",
+      "confirm": "Register",
+      "body": "This browser switches from the UI token to a device token (full access). After that it can no longer open the device list.",
+      "order": "Add your other devices first, then register this one, then renew the UI token.",
+      "failed": "Could not register."
     }
   }
 }

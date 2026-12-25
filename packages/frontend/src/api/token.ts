@@ -101,9 +101,10 @@ export function setUiToken(token: string): void {
 }
 
 /** Why the hub threw the token away, carried on `azito:token-changed` so the token prompt can say it. */
-export interface TokenClearedDetail {
-  refusedOperation: string;
-}
+export type TokenClearedDetail =
+  | { refusedOperation: string }
+  /** The device's registration was revoked, or its token re-issued. */
+  | { deviceRevoked: true };
 
 export function clearUiToken(reason?: TokenClearedDetail): void {
   localStorage.removeItem(STORAGE_KEY);
@@ -117,6 +118,11 @@ export function clearUiToken(reason?: TokenClearedDetail): void {
  */
 export function isTaskToken(token: string): boolean {
   return token.startsWith('azt.task.');
+}
+
+/** A registered device's own token (`azt.client.…`). */
+export function isClientToken(token: string): boolean {
+  return token.startsWith('azt.client.');
 }
 
 export function hasUiToken(): boolean {

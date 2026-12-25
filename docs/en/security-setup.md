@@ -131,6 +131,8 @@ A code is 8 characters (30 symbols without the easily confused ones, about 39 bi
 
 When the connection comes from loopback (behind `tailscale serve`, for instance), peers are told apart by `X-Forwarded-For`. **Limit:** a program on the hub's own machine can write that header, and so dodge the per-peer wait, make another peer wait 5 minutes, or use up a code so that a new one has to be issued. Guessing is still bounded by the 20 tries per code and its roughly 39 bits. Counting all of loopback as one peer would instead make it easy for anyone behind the proxy to void the code for everyone.
 
+A browser signed in with the UI token can switch to a device token with "Register this device" on its card there, or by opening a pairing address and confirming. Add your other devices first, then register this one, then renew the UI token.
+
 The same Devices screen (signed in with the UI token) lists, renames and revokes devices and re-issues their tokens.
 
 ### WebSocket tickets

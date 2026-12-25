@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isLoopbackHost, pairingLink } from '../../../lib/pairingLink';
 import type { ClientScope } from '../../../types/client';
@@ -8,6 +8,9 @@ import { usePairingCode, type ShownCode } from './usePairingCode';
 
 function PairingCodeView({ shown, secondsLeft }: { shown: ShownCode; secondsLeft: number }) {
   const { t } = useTranslation('settings');
+  const codeRef = useRef<HTMLParagraphElement>(null);
+  // The button that asked for the code is gone by now: focus goes to the code, which also has it read out.
+  useEffect(() => { codeRef.current?.focus(); }, [shown.id]);
   if (shown.status === 'used') return <Notice tone="success">{t('devices.pairing.used')}</Notice>;
   if (shown.status !== 'pending' || secondsLeft === 0) {
     const reason = shown.status === 'pending' ? 'expired' : shown.status;
@@ -15,9 +18,13 @@ function PairingCodeView({ shown, secondsLeft }: { shown: ShownCode; secondsLeft
   }
   const time = `${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}`;
   return (
-    <div aria-live="polite">
+    <div>
       <p className="device-meta">{t('devices.pairing.enter')}</p>
-      <p className="pairing-code" aria-label={t('devices.pairing.codeLabel', { code: shown.code.split('').join(' ') })}>{shown.code}</p>
+      <p ref={codeRef} tabIndex={-1} className="pairing-code">
+        <span aria-hidden="true">{shown.code}</span>
+        {/* Spelled out, one character at a time. */}
+        <span className="sr-only">{t('devices.pairing.codeLabel', { code: shown.code.split('').join(' ') })}</span>
+      </p>
       {/* A timer is not read out on every tick. */}
       <p className="device-meta" role="timer" aria-live="off">{t('devices.pairing.timeLeft', { time })}</p>
       <p className="device-meta pairing-link-label">{t('devices.pairing.orOpen')}</p>
@@ -69,7 +76,8 @@ export default function AddDeviceDialog({ onClose, onRegistered }: { onClose: ()
         </div>
       )}
       {failed && <Notice tone="danger" role="alert">{t('devices.pairing.failed')}</Notice>}
-      {shown && <PairingCodeView shown={shown} secondsLeft={secondsLeft} />}
+      {/* Present before its content, so that what happens to the code is announced. */}
+      <div aria-live="polite">{shown && <PairingCodeView shown={shown} secondsLeft={secondsLeft} />}</div>
     </Modal>
   );
 }

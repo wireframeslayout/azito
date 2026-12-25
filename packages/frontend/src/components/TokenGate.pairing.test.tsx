@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { TokenGate } from './TokenGate';
 import { getUiToken } from '../api/token';
+import { api } from '../api/client';
 
 vi.mock('react-i18next', async (importOriginal) => {
   const t = (key: string) => key;
@@ -55,4 +56,13 @@ it('ties a missing name to the name input, not to the code', async () => {
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'tokenGate.pairing.register' })); });
   expect(screen.getByLabelText('tokenGate.pairing.name')).toHaveAccessibleDescription('tokenGate.pairing.nameRequired');
   expect(screen.getByLabelText('tokenGate.pairing.code')).toHaveAttribute('aria-invalid', 'false');
+});
+
+it('says why a revoked device is back at the prompt, and offers the pairing code', async () => {
+  localStorage.setItem('azito_ui_token', JSON.stringify({ token: `azt.client.1.${'a'.repeat(64)}`, expiresAt: Date.now() + 60_000 }));
+  respond(401, {});
+  render(<TokenGate><div>app</div></TokenGate>);
+  await act(async () => { await api('/x').catch(() => {}); });
+  expect(screen.getByRole('status')).toHaveTextContent('errors.deviceRevoked');
+  expect(screen.getByLabelText('tokenGate.pairing.code')).toBeInTheDocument();
 });

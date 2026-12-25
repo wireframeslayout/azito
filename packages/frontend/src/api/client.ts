@@ -1,5 +1,6 @@
 import i18n from 'i18next';
-import { getUiToken, clearUiToken, isTaskToken } from './token';
+import { getUiToken, clearUiToken, isTaskToken, isClientToken } from './token';
+import { isOutOfReach } from './readScope';
 import { isOperatorRequiredError, reportIfOperatorRequired, ClientRefusedError, dispatchClientRefused } from './operatorRequired';
 
 /**
@@ -19,10 +20,23 @@ function throwIfRefused(status: number, body: unknown, method = 'GET'): void {
   throw new Error('OperatorRequired');
 }
 
+/** A `read` device sends nothing outside its scope (see readScope.ts); a change it asked for is said like the hub's refusal. */
+function assertWithinReach(path: string, method = 'GET'): void {
+  if (!isOutOfReach(method, path)) return;
+  if (method !== 'GET') dispatchClientRefused();
+  throw new ClientRefusedError(i18n.t('common:errors.clientRefused'));
+}
+
+/** A 401: the token is dropped and the token prompt comes back, saying so when it was a device's. */
+function signOut(): void {
+  clearUiToken(isClientToken(getUiToken()) ? { deviceRevoked: true } : undefined);
+}
+
 export async function api<T = unknown>(
   path: string,
   options?: RequestInit,
 ): Promise<T> {
+  assertWithinReach(path, options?.method);
   const token = getUiToken();
   const headers: Record<string, string> = {};
   if (token) headers['Authorization'] = `Bearer ${token}`;
@@ -34,7 +48,7 @@ export async function api<T = unknown>(
     headers,
   });
   if (res.status === 401) {
-    clearUiToken();
+    signOut();
     throw new Error('Unauthorized');
   }
   const body = await res.json();
@@ -51,6 +65,7 @@ export async function apiWithStatus<T = unknown>(
   path: string,
   options?: RequestInit,
 ): Promise<{ status: number; body: T }> {
+  assertWithinReach(path, options?.method);
   const token = getUiToken();
   const headers: Record<string, string> = {};
   if (token) headers['Authorization'] = `Bearer ${token}`;
@@ -62,7 +77,7 @@ export async function apiWithStatus<T = unknown>(
     headers,
   });
   if (res.status === 401) {
-    clearUiToken();
+    signOut();
     throw new Error('Unauthorized');
   }
   const body = (await res.json()) as T;
@@ -71,12 +86,13 @@ export async function apiWithStatus<T = unknown>(
 }
 
 export async function fetchBlob(path: string): Promise<Blob> {
+  assertWithinReach(path);
   const token = getUiToken();
   const headers: Record<string, string> = {};
   if (token) headers['Authorization'] = `Bearer ${token}`;
   const res = await fetch(`/api${path}`, { headers });
   if (res.status === 401) {
-    clearUiToken();
+    signOut();
     throw new Error('Unauthorized');
   }
   if (res.status === 403) {
@@ -98,6 +114,7 @@ export async function uploadFile<T = unknown>(
   path: string,
   file: File,
 ): Promise<T> {
+  assertWithinReach(path, 'POST');
   const token = getUiToken();
   const headers: Record<string, string> = {};
   if (token) headers['Authorization'] = `Bearer ${token}`;
@@ -109,7 +126,7 @@ export async function uploadFile<T = unknown>(
     headers,
   });
   if (res.status === 401) {
-    clearUiToken();
+    signOut();
     throw new Error('Unauthorized');
   }
   const body = await res.json();
@@ -126,6 +143,11 @@ export function postFormWithProgress<T>(
   form: FormData,
   { onProgress, signal }: { onProgress: (fraction: number) => void; signal: AbortSignal },
 ): Promise<{ status: number; body: T }> {
+  try {
+    assertWithinReach(path, 'POST');
+  } catch (err) {
+    return Promise.reject(err);
+  }
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
     const abort = () => request.abort();
@@ -138,7 +160,7 @@ export function postFormWithProgress<T>(
     request.onerror = () => settle(() => reject(new TypeError('Network request failed')));
     request.onload = () => settle(() => {
       if (request.status === 401) {
-        clearUiToken();
+        signOut();
         reject(new Error('Unauthorized'));
         return;
       }

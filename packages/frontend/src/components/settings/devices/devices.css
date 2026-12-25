@@ -16,4 +16,5 @@
 .device-rotate ol { margin: var(--space-2) 0 0; padding-left: var(--space-4); display: flex; flex-direction: column; gap: var(--space-1); }
 .pairing-scope { margin-bottom: var(--space-3); }
 .pairing-code { font-family: var(--mono); font-size: var(--font-xl); font-weight: 700; letter-spacing: 0.12em; text-align: center; margin: var(--space-3) 0 var(--space-1); user-select: all; }
+.pairing-code:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pairing-link-label { margin: var(--space-3) 0 var(--space-1); }

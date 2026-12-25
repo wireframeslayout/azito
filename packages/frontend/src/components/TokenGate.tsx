@@ -18,15 +18,17 @@ export function TokenGate({ children }: TokenGateProps) {
   const [pairingCode] = useState(openedPairingCode);
   const [method, setMethod] = useState<'pair' | 'token'>(pairingCode ? 'pair' : 'token');
   // The toast about a refused operation unmounts with the app, so the prompt itself says why it is back.
-  const [refusedOperation, setRefusedOperation] = useState<string | null>(null);
+  const [cleared, setCleared] = useState<TokenClearedDetail | null>(null);
 
   useEffect(() => {
     const handler = (event: Event) => {
       const reason = (event as CustomEvent<TokenClearedDetail | null | undefined>).detail;
       const signedIn = hasUiToken();
       setAuthenticated(signedIn);
-      if (reason) setRefusedOperation(reason.refusedOperation);
-      else if (signedIn) setRefusedOperation(null);
+      if (reason) setCleared(reason);
+      else if (signedIn) setCleared(null);
+      // A device that was revoked comes back with a new code, not with the UI token.
+      if (reason && 'deviceRevoked' in reason) setMethod('pair');
     };
     window.addEventListener('azito:token-changed', handler);
     return () => window.removeEventListener('azito:token-changed', handler);
@@ -55,9 +57,11 @@ export function TokenGate({ children }: TokenGateProps) {
         maxWidth: 400,
       }}>
         <h2 style={{ fontSize: 'var(--font-xl)', marginBottom: 'var(--space-3)' }}>{t('tokenGate.title')}</h2>
-        {refusedOperation !== null && (
+        {cleared !== null && (
           <Notice tone="warning" style={{ marginBottom: 'var(--space-3)' }}>
-            {t('errors.operatorRequired', { operation: refusedOperation })}
+            {'deviceRevoked' in cleared
+              ? t('errors.deviceRevoked')
+              : t('errors.operatorRequired', { operation: cleared.refusedOperation })}
           </Notice>
         )}
         <SegmentedToggle

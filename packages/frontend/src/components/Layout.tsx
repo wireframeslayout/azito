@@ -24,7 +24,7 @@ import { UpdateOverlay } from './system/UpdateOverlay';
 import { UpgradeBanner } from './system/UpgradeBanner';
 import { LoadingState } from './ui';
 import ReadOnlyBanner from './ReadOnlyBanner';
-import { AuthSelfProvider } from '../hooks/useAuthSelf';
+import PairingOffer from './PairingOffer';
 import { MOBILE_SHELL_SLOT_ID, MOBILE_STATUS_SLOT_ID } from '../hooks/useMobileShellPortalNode';
 
 const Workspace = lazy(() => import('../pages/Workspace'));
@@ -38,7 +38,6 @@ export default function Layout() {
 
   return (
     <TerminalThemeProvider>
-    <AuthSelfProvider>
     <ToastProvider>
     {/* Above the panels: an upload goes on when the file panel is closed. */}
     <FileUploadProvider>
@@ -58,6 +57,7 @@ export default function Layout() {
       <HealthProvider>
       <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
         <ReadOnlyBanner />
+        <PairingOffer />
         <UpgradeBanner />
         <div style={{ flex: 1, overflow: 'hidden', display: 'flex', background: 'var(--bg-card)' }}>
           <div className="project-sidebar-desktop" style={{ height: '100%' }}>
@@ -130,7 +130,6 @@ export default function Layout() {
     </HotkeyProvider>
     </FileUploadProvider>
     </ToastProvider>
-    </AuthSelfProvider>
     </TerminalThemeProvider>
   );
 }

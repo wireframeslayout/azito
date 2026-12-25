@@ -1,5 +1,9 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useApi } from './useApi';
+import { api } from '../api/client';
+import { setReadableRoutes } from '../api/readScope';
+import { isClientToken, getUiToken } from '../api/token';
+import { LoadingState } from '../components/ui/LoadingState';
 import type { AuthSelf } from '../types/client';
 
 interface AuthSelfState {
@@ -12,22 +16,45 @@ interface AuthSelfState {
 
 const AuthSelfContext = createContext<AuthSelfState | null>(null);
 
-function useFetchedSelf(path: string | null): AuthSelfState {
-  const { data, loading, error, refresh } = useApi<AuthSelf>(path);
-  const self = data && (data.kind === 'operator' || (data.kind === 'client' && data.client)) ? data : null;
-  return { self, loading, failed: path !== null && !loading && (error !== null || self === null), refresh };
+function asSelf(data: AuthSelf | null): AuthSelf | null {
+  return data && (data.kind === 'operator' || (data.kind === 'client' && data.client)) ? data : null;
 }
 
-/** Asks once for the whole app, so that the screens that depend on it do not each wait for their own answer. */
+/**
+ * Asks once who this token is, around the whole app. With a device token nothing inside is mounted until the answer is in, so that a
+ * `read` device never starts a request it may not make. The UI token waits for nothing.
+ */
 export function AuthSelfProvider({ children }: { children: ReactNode }) {
-  return <AuthSelfContext.Provider value={useFetchedSelf('/auth/me')}>{children}</AuthSelfContext.Provider>;
+  const [state, setState] = useState<{ self: AuthSelf | null; loading: boolean }>({ self: null, loading: true });
+  const [gated] = useState(() => isClientToken(getUiToken()));
+
+  const load = useCallback(() => {
+    const settle = (self: AuthSelf | null) => {
+      // Before the state update, so that it is in place when the children mount.
+      setReadableRoutes(self?.kind === 'client' ? self.readableRoutes ?? null : null);
+      setState({ self, loading: false });
+    };
+    api<AuthSelf>('/auth/me').then((body) => settle(asSelf(body)), () => settle(null));
+  }, []);
+
+  useEffect(() => {
+    load();
+    return () => setReadableRoutes(null);
+  }, [load]);
+
+  if (gated && state.loading) return <LoadingState />;
+  const failed = !state.loading && state.self === null;
+  return <AuthSelfContext.Provider value={{ ...state, failed, refresh: load }}>{children}</AuthSelfContext.Provider>;
 }
 
 /** Whose token this screen is using. */
 export function useAuthSelf(): AuthSelfState {
   const shared = useContext(AuthSelfContext);
-  const own = useFetchedSelf(shared ? null : '/auth/me');
-  return shared ?? own;
+  // Outside the provider (a component on its own) the question is asked here.
+  const { data, loading, error, refresh } = useApi<AuthSelf>(shared ? null : '/auth/me');
+  if (shared) return shared;
+  const self = asSelf(data);
+  return { self, loading, failed: !loading && (error !== null || self === null), refresh };
 }
 
 /** True for a registered device that may only look. */

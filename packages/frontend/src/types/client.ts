@@ -12,7 +12,7 @@ export interface Client {
 }
 
 /** `GET /api/auth/me`: whose token this screen is using. */
-export type AuthSelf = { kind: 'operator' } | { kind: 'client'; client: Client };
+export type AuthSelf = { kind: 'operator' } | { kind: 'client'; client: Client; readableRoutes?: string[] };
 
 export type PairingCodeStatus = 'pending' | 'used' | 'replaced' | 'exhausted' | 'expired';
 

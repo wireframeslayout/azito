@@ -3,11 +3,21 @@ import { useTranslation } from 'react-i18next';
 import { FormInput } from '../ui/FormInput';
 import { Button } from '../ui/Button';
 import { setUiToken } from '../../api/token';
+import { discardPairingCode } from '../../lib/pairingLink';
 import { guessDevice } from '../../lib/deviceIdentity';
 import { claimPairingCode } from './claimPairingCode';
 
 /** Registering this device with a pairing code; the hub answers with the device's own token. */
-export default function PairingForm({ initialCode }: { initialCode: string }) {
+interface PairingFormProps {
+  initialCode: string;
+  onRegistered?: () => void;
+  /** Where the form is a dialog: its way out, beside the submit button. */
+  onCancel?: () => void;
+  /** Where the form's surroundings already say what it is for. */
+  hideInstruction?: boolean;
+}
+
+export default function PairingForm({ initialCode, onRegistered, onCancel, hideInstruction = false }: PairingFormProps) {
   const { t } = useTranslation('common');
   const [device] = useState(() => guessDevice(navigator.userAgent));
   const [code, setCode] = useState(initialCode);
@@ -27,13 +37,16 @@ export default function PairingForm({ initialCode }: { initialCode: string }) {
     setError(null);
     const outcome = await claimPairingCode({ code: code.trim(), name: name.trim(), kind: device.kind });
     setSending(false);
-    if (outcome.ok) setUiToken(outcome.token);
-    else setError({ field: 'code', message: t(`tokenGate.pairing.${outcome.reason}`, outcome.reason === 'tooManyAttempts' ? { minutes: outcome.minutes } : undefined) });
+    if (outcome.ok) {
+      discardPairingCode();
+      setUiToken(outcome.token);
+      onRegistered?.();
+    } else setError({ field: 'code', message: t(`tokenGate.pairing.${outcome.reason}`, outcome.reason === 'tooManyAttempts' ? { minutes: outcome.minutes } : undefined) });
   };
 
   return (
     <form onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-      <p className="token-gate-instruction">{t('tokenGate.pairing.instruction')}</p>
+      {!hideInstruction && <p className="token-gate-instruction">{t('tokenGate.pairing.instruction')}</p>}
       <label className="token-gate-label" htmlFor="pairing-code">{t('tokenGate.pairing.code')}</label>
       <FormInput
         id="pairing-code"
@@ -60,6 +73,7 @@ export default function PairingForm({ initialCode }: { initialCode: string }) {
       />
       {error && <p id="pairing-error" role="alert" className="token-gate-error">{error.message}</p>}
       <div className="token-gate-actions">
+        {onCancel && <Button type="button" onClick={onCancel}>{t('actions.cancel')}</Button>}
         <Button variant="primary" type="submit" loading={sending} loadingLabel={t('tokenGate.pairing.registering')}>
           {t('tokenGate.pairing.register')}
         </Button>

@@ -17,6 +17,11 @@ export function openedPairingCode(): string {
   return taken;
 }
 
+/** Used or dismissed: it is not offered again. */
+export function discardPairingCode(): void {
+  taken = '';
+}
+
 export function pairingLink(origin: string, code: string): string {
   return `${origin}/#pair=${code}`;
 }
