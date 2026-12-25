@@ -5,7 +5,7 @@ const WORDED_CODES: ReadonlySet<string> = new Set([
   'archived', 'background_running', 'busy', 'earlier_pending', 'folder_moved', 'folder_unavailable', 'id_reused', 'isolated_server',
   'needs_resolution', 'no_project_folder', 'outside_project', 'runner_still_running', 'runner_unreachable', 'session_not_found',
   'settings_pending', 'start_failed', 'too_many_conversations', 'trust_required', 'unconfirmed_processes', 'unsupported_server', 'terminal_failed', 'owned_by_terminal', 'open_elsewhere', 'conversation_taken', 'terminal_occupied', 'terminal_running',
-  'conversation_unknown', 'conversation_missing',
+  'conversation_unknown', 'conversation_missing', 'cli_not_on_agent',
   'waiting_input',
 ]);
 
@@ -18,7 +18,8 @@ export interface SessionRefusal {
   /** What runs in the CLI window (`terminal_running`, `terminal_occupied`). */
   processes?: string[];
   tasks?: string[];
-  harnessSessionId?: string;
+  /** What a choice of conversation is about (`conversation_changed`, `conversation_unknown`): given back as it is. */
+  seen?: string | null;
   /** The CLI window that is still there (`terminal_failed`). */
   windowId?: number;
 }

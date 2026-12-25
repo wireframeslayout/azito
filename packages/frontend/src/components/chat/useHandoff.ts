@@ -76,7 +76,7 @@ export function useHandoff(session: ChatSession, refresh: () => void, onBack?: (
     const refusal = refusalOf(body) ?? { error: `HTTP ${status}` };
     if (refusal.code === 'conversation_changed' || refusal.code === 'conversation_unknown') {
       // Asked about the CLI's conversation again after the chat's own was chosen: it cannot be taken over.
-      seen.current = refusal.harnessSessionId ?? null;
+      seen.current = refusal.seen ?? null;
       return setChoosing({ seen: seen.current, canTakeCli: refusal.code === 'conversation_changed' });
     }
     if (refusal.code !== 'terminal_running' || end.current) return tell(refusal);

@@ -49,6 +49,7 @@ it.each([
   [{ error: 'x', code: 'terminal_failed' }, 'errors.terminal_failed'],
   [{ error: 'x', code: 'terminal_failed', windowId: 12 }, 'errors.terminal_failed_window'],
   [{ error: 'x', code: 'conversation_missing' }, 'errors.conversation_missing'],
+  [{ error: 'x', code: 'cli_not_on_agent' }, 'errors.cli_not_on_agent'],
 ])('words a refusal to open the CLI: %o', async (body, text) => {
   answers = [json(body.code === 'terminal_failed' ? 502 : 409, body)];
   const view = open();
@@ -65,13 +66,13 @@ it('goes back after the person agrees to end what runs in the CLI', async () => 
 });
 
 it('asks which conversation to go on with, and keeps the other answer already given', async () => {
-  answers = [json(409, { error: 'x', code: 'terminal_running', processes: ['claude'] }), json(409, { error: 'x', code: 'conversation_changed', harnessSessionId: 'b' }), json(200, {})];
+  answers = [json(409, { error: 'x', code: 'terminal_running', processes: ['claude'] }), json(409, { error: 'x', code: 'conversation_changed', harnessSessionId: 'b', seen: 'b@/conf' }), json(200, {})];
   confirm.mockResolvedValue(true);
   const view = open();
   await act(async () => { await view.result.current.backToChat(); });
-  expect(view.result.current.choosing).toEqual({ seen: 'b', canTakeCli: true });
+  expect(view.result.current.choosing).toEqual({ seen: 'b@/conf', canTakeCli: true });
   await act(async () => { await view.result.current.choose('terminal'); });
-  expect(calls.at(-1)!.body).toEqual({ end: true, conversation: 'terminal', seen: 'b' });
+  expect(calls.at(-1)!.body).toEqual({ end: true, conversation: 'terminal', seen: 'b@/conf' });
   expect(view.result.current.choosing).toBeNull();
 });
 
