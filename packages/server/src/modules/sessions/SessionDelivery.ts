@@ -100,6 +100,7 @@ export class SessionDelivery {
   async catchUp(session: Session): Promise<void> {
     // Attach even when nothing is pending: a runner that hears from no hub ends itself.
     const live = await this.deps.runners.attach(session);
+    if (this.deps.runners.isClosing) return;
     if (!live) {
       // A runner or a claude that is still a process may still deliver or finish: looked at again later.
       if (session.runnerInstance > 0 && await this.deps.host.isRunning(session.id)) return;

@@ -1,5 +1,6 @@
 // What is running is a process, not a connection: one conversation never has two claudes, background work and turns the
 // agent starts by itself count as working, and a conversation that changes its ID is followed.
+import type { SqliteServerRepository } from '../servers/SqliteServerRepository';
 import { execFileSync, spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
@@ -270,7 +271,7 @@ describe.skipIf(ON_AGENT)('a machine where Claude Code has not been run yet', ()
     const base = sessionsDeps(fixture, db);
     const sources = new HostTranscriptSourceProvider(TRANSCRIPT_SOURCES, base.transportFactory);
     const sessions = createSessions({ ...base, configDir: file('no-such-claude'), transcriptSourceProvider: sources });
-    hub = { db, sessions, close: () => { sessions.stop(); db.close(); } };
+    hub = { db, sessions, serverRepo: base.serverRepo as SqliteServerRepository, transportFactory: base.transportFactory, close: () => { void sessions.stop(); db.close(); } };
     const fresh = await newConversation(sessions, fixture);
     await send('hi', fresh);
     await until(() => detail(fresh).turns[0].state === 'completed', 'the turn');

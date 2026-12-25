@@ -521,6 +521,8 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
         .then(() => syncTmuxChangeHooks(tmuxHookManager, next, app.log));
     },
     onServerChanged: ({ previous, next }) => {
+      // Connections to its conversations were made with what the server was: dropped, and made again.
+      if (previous) wiring.sessions.serverChanged(previous);
       // An agent server's misao node is bound to the endpoint and token it was made with: any edit, reinstall or delete
       // drops it, and a server that still uses misao gets a fresh one.
       if (next === null) {

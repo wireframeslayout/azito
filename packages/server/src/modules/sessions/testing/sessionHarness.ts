@@ -1,5 +1,6 @@
 // A hub's conversation part on a throwaway database, with real runner processes and a fake `claude`. Used in-process by
 // the tests and by `hubRole.ts`, a process of its own that the fault tests kill.
+import { KeyedMutex } from '../../../shared/keyedMutex';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -76,6 +77,8 @@ export interface HarnessOptions {
   cgroup?: CgroupProbe;
   /** Runs while a start is checking the machine's resources. */
   duringStartCheck?: () => void;
+  /** The lock a server is removed or changed under; the test takes it to stand in for those routes. */
+  serverLock?: KeyedMutex;
   /** What holds runs back (an upgrade not confirmed yet). */
   blocked?: () => BlockedReason | null;
 }
@@ -103,6 +106,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     reconcileIntervalMs: 200,
     maxRunners: options.maxRunners ?? 8,
     harnessPrefix: '',
+    serverLock: options.serverLock ?? new KeyedMutex(),
     blocked: options.blocked ?? (() => null),
     configDir: null,
     serverRepo,
@@ -129,6 +133,8 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
 export interface Harness {
   db: ReturnType<typeof openDatabase>;
   sessions: Sessions;
+  serverRepo: SqliteServerRepository;
+  transportFactory: TransportFactory;
   close(): void;
 }
 
@@ -147,13 +153,16 @@ export async function startHarness(fixture: Fixture, options: HarnessOptions = {
     else agents.set(fixture.root, await startTestAgent(fixture, command));
   }
   const db = openDb(fixture);
-  const sessions = createSessions(sessionsDeps(fixture, db, options));
+  const deps = sessionsDeps(fixture, db, options);
+  const sessions = createSessions(deps);
   if (options.recover !== false) await sessions.recover();
   return {
     db,
     sessions,
+    serverRepo: deps.serverRepo as SqliteServerRepository,
+    transportFactory: deps.transportFactory,
     close: () => {
-      sessions.stop();
+      void sessions.stop();
       db.close();
     },
   };

@@ -10,7 +10,7 @@ export interface RunnerHostsDeps {
   /** The host of the server a conversation is on; the hub's own for one it has no record of. Throws when that server is gone. */
   of(sessionId: number): IRunnerHost;
   /** The conversations on agent servers that may have files there, from the hub's records (their machines are not asked). */
-  remoteSessionIds(): number[];
+  remoteSessionIds(): Promise<number[]>;
 }
 
 /** Every machine's runners as one host: each conversation is answered by the machine it is on. */
@@ -70,6 +70,6 @@ export class RunnerHosts implements IRunnerHost {
   }
 
   async storedSessionIds(): Promise<number[]> {
-    return [...new Set([...await this.deps.local.storedSessionIds(), ...this.deps.remoteSessionIds()])];
+    return [...new Set([...await this.deps.local.storedSessionIds(), ...await this.deps.remoteSessionIds()])];
   }
 }

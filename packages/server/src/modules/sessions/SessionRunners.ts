@@ -44,6 +44,13 @@ export interface SessionRunnersDeps {
   resourceGuard: ResourceGuard;
   /** Rejects with the reason when a server is not ready to run a conversation. */
   assertServerReady(server: ServerConfig): Promise<void>;
+  /**
+   * Runs `work` while the server cannot be removed or changed (the lock those take). Rejects without running it when the
+   * server is no longer the one `server` was read as.
+   */
+  underServerLock<T>(server: ServerConfig, work: () => Promise<T>): Promise<T>;
+  /** The server a conversation is (or, once its record is gone, was) on: each has places of its own. */
+  machineOf(sessionId: number): string;
   /** Whether the harness already has a file for this conversation on the server. Rejects when that cannot be told. */
   conversationExists(server: ServerConfig, session: Session): Promise<boolean>;
   requests: SessionRequests;
@@ -95,11 +102,14 @@ export class SessionRunners {
   readonly slots: RunnerSlots;
   /** Conversations with a message held back until their runner is done. */
   private readonly deferred = new Set<number>();
+  private closing = false;
+  /** Counted for each change of a server: a connection asked for before it is not used after it. */
+  private readonly serverChanges = new Map<string, number>();
 
   constructor(private readonly deps: SessionRunnersDeps) {
     this.slots = new RunnerSlots(deps.maxRunners, {
       // The server's name stands for its machine (a local server's rows are one since the merge of servers).
-      machineOf: (id) => deps.sessions.find(id)?.serverName ?? '',
+      machineOf: (id) => deps.machineOf(id),
       isRunning: (id) => deps.host.isRunning(id),
       isConnected: (id) => this.live.has(id),
       existing: () => this.existing(),
@@ -145,9 +155,9 @@ export class SessionRunners {
    */
   private async endIdle(wanted: number): Promise<boolean> {
     const oldestFirst = [...this.live].sort(([, a], [, b]) => a.lastUsedAt - b.lastUsedAt).map(([id]) => id);
-    const machine = this.deps.sessions.find(wanted)!.serverName;
+    const machine = this.deps.machineOf(wanted);
     for (const id of oldestFirst) {
-      if (id === wanted || this.deps.sessions.find(id)?.serverName !== machine || !this.isIdle(id)) continue;
+      if (id === wanted || this.deps.machineOf(id) !== machine || !this.isIdle(id)) continue;
       const ended = await this.events.ifFree(id, async () => this.isIdle(id) && this.endRunner(id, true));
       if (ended) return true;
     }
@@ -279,8 +289,27 @@ export class SessionRunners {
     if (runner && session) this.sendAnswers(session, runner.instance, runner.link);
   }
 
+  get isClosing(): boolean {
+    return this.closing;
+  }
+
+  /**
+   * The server was edited: its connections were made with what it was before, so they are dropped (the runners stay) and
+   * made again with what it is now.
+   */
+  disconnect(serverName: string): void {
+    this.serverChanges.set(serverName, (this.serverChanges.get(serverName) ?? 0) + 1);
+    for (const [sessionId, runner] of [...this.live]) {
+      if (this.deps.machineOf(sessionId) !== serverName) continue;
+      this.live.delete(sessionId);
+      runner.link.close();
+      this.events.lost(sessionId);
+    }
+  }
+
   /** Drops the connections without ending the runners (the hub is going away). */
   close(): void {
+    this.closing = true;
     this.events = NO_EVENTS;
     for (const { link } of this.live.values()) link.close();
     this.live.clear();
@@ -288,11 +317,12 @@ export class SessionRunners {
 
   /** Reads what runners left in the file while nobody was connected. */
   async drainFile(session: Session): Promise<boolean> {
+    if (this.closing) return false;
     let changed = false;
     // A record already taken in meanwhile is passed over when it is applied (the cursor is looked at again there).
     const records = await this.deps.host.readOutput(ref(session), this.deps.turns.cursor(session.id, session.generation));
     for (const record of records) {
-      if (this.deps.sessions.find(session.id)!.problem !== null) break;
+      if (this.closing || this.deps.sessions.find(session.id)!.problem !== null) break;
       changed = this.apply(session, record).changed || changed;
     }
     return changed;
@@ -304,9 +334,14 @@ export class SessionRunners {
     // What was just read may have moved the conversation to another ID.
     const current = this.deps.sessions.find(session.id)!;
     const resume = await this.deps.conversationExists(server, current);
-    const instance = this.deps.sessions.nextRunnerInstance(session.id);
+    const instance = await this.deps.underServerLock(server, () => this.launch(server, current, resume));
+    return this.connectStarted(current, instance);
+  }
+
+  private async launch(server: ServerConfig, current: Session, resume: boolean): Promise<number> {
+    const instance = this.deps.sessions.nextRunnerInstance(current.id);
     // Every earlier start has been seen to end before this one.
-    this.deps.requests.forgetLaunches(session.id);
+    this.deps.requests.forgetLaunches(current.id);
     // Asked again after everything that took time: the gate may have closed meanwhile.
     this.assertNotBlocked();
     // The hub's tools are for this machine's conversations: an agent server cannot reach them yet.
@@ -323,12 +358,12 @@ export class SessionRunners {
         mcp: grant && { config: grant.mcpConfig, env: grant.env, directHost: grant.directHost },
       });
     } catch (err) {
-      this.deps.tools.runnerEnded(session.id, instance);
+      this.deps.tools.runnerEnded(current.id, instance);
       if (err instanceof SessionError) throw err; // it says why in words for the user
-      this.deps.warn(`[sessions] conversation ${session.id}: the runner could not be started: ${err instanceof Error ? err.message : String(err)}`);
+      this.deps.warn(`[sessions] conversation ${current.id}: the runner could not be started: ${err instanceof Error ? err.message : String(err)}`);
       throw new SessionError(502, 'start_failed', 'Claude Code could not be started on this machine (see the hub log)');
     }
-    return this.connectStarted(current, instance);
+    return instance;
   }
 
   private async connectStarted(session: Session, instance: number): Promise<LiveRunner> {
@@ -361,7 +396,11 @@ export class SessionRunners {
     const early: OutputRecord[] = [];
     let earlyWork: RunnerWork | null = null;
     const handlers: RunnerLinkHandlers = {
-      onRecord: (record) => (runner ? this.receive(session, runner, record) : early.push(record)),
+      onRecord: (record) => {
+        if (this.closing) return;
+        if (runner) this.receive(session, runner, record);
+        else early.push(record);
+      },
       onPartial: (data) => this.events.partial(session.id, data),
       onWork: (work) => {
         if (!runner) {
@@ -381,7 +420,12 @@ export class SessionRunners {
       },
     };
     const afterSeq = this.deps.turns.cursor(session.id, session.generation);
+    const changes = this.serverChanges.get(session.serverName);
     const { link, welcome } = await this.deps.host.connect(ref(session), instance, afterSeq, handlers);
+    if (this.closing || this.serverChanges.get(session.serverName) !== changes) {
+      link.close();
+      throw new RunnerUnreachableError(this.closing ? 'The hub is stopping' : 'The server was changed while connecting');
+    }
     const lastUsedAt = Date.parse(`${session.updatedAt.replace(' ', 'T')}Z`);
     runner = { link, closed, instance, lastUsedAt, work: earlyWork ?? welcome.work, launchSignature: welcome.launchSignature, claudeExit: null };
     this.live.set(session.id, runner);

@@ -7,7 +7,7 @@ import type { SecretFileGuard } from '../../shared/os/secretFileGuard';
 import { SchtasksClient, rawRunnerOf } from '../../shared/os/taskScheduler/schtasks';
 import { runCommandSpec, runHostOf } from '../../shared/exec/runCommandSpec';
 import type { ResourceGuard } from '../servers/resources/ResourceGuard';
-import type { IServerRepository } from '../servers/Server';
+import type { IServerRepository, ServerConfig } from '../servers/Server';
 import type { TransportFactory } from '../servers/transport/TransportFactory';
 import type { WorktreeServiceFactory } from '../git/WorktreeServiceFactory';
 import type { IProjectServerRepository } from '../projects/ProjectServer';
@@ -22,6 +22,7 @@ import { LocalRunnerHost, type LocalRunnerHostOptions, type RunnerTiming } from 
 import type { CgroupProbe } from './host/posixLaunch';
 import type { WindowsTaskEnv } from './host/windowsLaunch';
 import type { ConversationTools } from './ConversationTools';
+import { SessionError } from './Session';
 import { SessionRequests } from './requests/SessionRequests';
 import { SqliteRequestRepository } from './requests/SqliteRequestRepository';
 import { SessionDelivery } from './SessionDelivery';
@@ -32,7 +33,7 @@ import { SqliteSessionRepository } from './SqliteSessionRepository';
 import { SqliteTurnRepository } from './SqliteTurnRepository';
 import { StartLocationPolicy } from './StartLocationPolicy';
 import { RunnerHosts } from './host/RunnerHosts';
-import { readHubId } from './host/hubId';
+import { onHubMoved, readHubId } from './host/hubId';
 import { Reconnections } from './Reconnections';
 import { ServerConversations } from './ServerConversations';
 import { assertServerReady } from './serverReady';
@@ -56,6 +57,8 @@ export interface SessionsDeps {
   reconcileIntervalMs: number;
   /** How many conversations may have a process at once. */
   maxRunners: number;
+  /** The lock the routes that remove or change a server take, by the server's name. */
+  serverLock: KeyedMutex;
   /** The prefix the harness is installed under on the servers. */
   harnessPrefix: string;
   /** Why nothing may be started or sent now (an upgrade not confirmed); null when it may. */
@@ -81,7 +84,10 @@ export interface Sessions {
   requests: SessionRequests;
   /** Picks up the conversations after a start of the hub, and keeps looking at the unfinished ones. */
   recover(): Promise<void>;
-  stop(): void;
+  /** Drops the connections (the runners stay) and waits for what is being picked up. */
+  stop(): Promise<void>;
+  /** The server was edited or reinstalled: its conversations are reached again as it is now. */
+  serverChanged(previous: ServerConfig): void;
   /** Whether a runner holds the conversation now (the key of a conversation works only then). */
   holdsRunner(sessionId: number): boolean;
   /** Rejects with the reason when no conversation could be started on the server now. */
@@ -98,7 +104,14 @@ export function createSessions(deps: SessionsDeps): Sessions {
   const turns = new SqliteTurnRepository(deps.db);
   const local = new LocalRunnerHost(hostOptions(deps, (id) => sessions.conversationIds(id)));
   const agentHosts = { sessions, serverRepo: deps.serverRepo, transportFactory: deps.transportFactory, hubId: readHubId(deps.dataDir), timing: deps.timing };
-  const host = createRunnerHosts(deps, local, agentHosts);
+  // Kept for a conversation whose record is removed while its runner lives: it still counts, and is still reached.
+  const machines = new Map<number, string>();
+  const machineOf = (sessionId: number): string => {
+    const name = sessions.find(sessionId)?.serverName;
+    if (name !== undefined) machines.set(sessionId, name);
+    return machines.get(sessionId) ?? '';
+  };
+  const host = createRunnerHosts(deps, local, agentHosts, machines, machineOf);
   const readiness = { ...agentHosts, transportFactory: deps.transportFactory, harnessPrefix: deps.harnessPrefix };
   const locations = new StartLocationPolicy(deps);
   const requests = new SessionRequests(new SqliteRequestRepository(deps.db));
@@ -113,6 +126,13 @@ export function createSessions(deps: SessionsDeps): Sessions {
   };
   const runners = new SessionRunners({
     host, sessions, turns, locations, resourceGuard: deps.resourceGuard, requests, tools: deps.tools, maxRunners: deps.maxRunners, warn: deps.warn, blocked: deps.blocked,
+    machineOf,
+    underServerLock: (server, work) => deps.serverLock.withLock(server.name, async () => {
+      const now = deps.serverRepo.findByName(server.name);
+      if (!now || now.type !== server.type) throw new SessionError(409, 'server_changed', `${server.name} was removed or changed: nothing was started`);
+      if (now.isolationIntent) throw new SessionError(409, 'isolated_server', 'Chat is not available on an isolated server');
+      return work();
+    }),
     // This machine's hooks come with the hub; an agent server's are updated on their own.
     assertServerReady: (server) => assertServerReady(readiness, server),
     conversationExists: async (server, session) => {
@@ -127,10 +147,12 @@ export function createSessions(deps: SessionsDeps): Sessions {
       return source.sessionExists(session.harnessSessionId);
     },
   });
+  // Before anything is picked up: a message a copy of the data may have delivered already is not sent again by itself.
+  onHubMoved(deps.dataDir, () => turns.breakUnfinished('hub_moved'));
   const delivery = new SessionDelivery({ host, runners, sessions, turns, requests, mutex: new KeyedMutex(), changed, warn: deps.warn });
   // Only an agent server's connection can be lost while its runner stays out of reach.
   const reconnections = new Reconnections({
-    reconcile: (id) => delivery.reconcile(id),
+    reconcile: (id) => pickUp(id),
     isConnected: (id) => runners.get(id) !== null,
     isRunning: (id) => host.isRunning(id),
     isOpen: (id) => sessions.find(id)?.archivedAt === null,
@@ -143,7 +165,18 @@ export function createSessions(deps: SessionsDeps): Sessions {
     sessions, turns, requests, runners, delivery, host, locations, tools: deps.tools, configDir: deps.configDir, taskBelongsTo: deps.taskBelongsTo, changed,
     isUnreachable: (id) => reconnections.isUnreachable(id),
   });
-  const reconcile = (id: number): Promise<void> => delivery.reconcile(id).catch((err: unknown) => {
+  let stopped = false;
+  // What is being picked up now: waited for before the hub closes its database.
+  const underWay = new Set<Promise<void>>();
+  const pickUp = (id: number): Promise<void> => {
+    if (stopped) return Promise.resolve();
+    const run = delivery.reconcile(id);
+    const settled = run.catch(() => undefined);
+    underWay.add(settled);
+    void settled.then(() => underWay.delete(settled));
+    return run;
+  };
+  const reconcile = (id: number): Promise<void> => pickUp(id).catch((err: unknown) => {
     deps.warn(`[sessions] conversation ${id} could not be picked up: ${err instanceof Error ? err.message : String(err)}`);
   });
   runners.listen({
@@ -156,9 +189,8 @@ export function createSessions(deps: SessionsDeps): Sessions {
     resume: (id) => void reconcile(id),
     ifFree: (id, work) => delivery.ifFree(id, work),
   });
-  const servers = new ServerConversations({ sessions, turns, requests, host, hostOf: (server) => agentHostOf(agentHosts, server) });
+  const servers = new ServerConversations({ sessions, turns, requests, ifFree: (id, work) => delivery.ifFree(id, work), hostOf: (server) => agentHostOf(agentHosts, server) });
   let timer: ReturnType<typeof setInterval> | null = null;
-  let stopped = false;
   return {
     service,
     events,
@@ -199,12 +231,17 @@ export function createSessions(deps: SessionsDeps): Sessions {
       }, deps.reconcileIntervalMs);
       timer.unref();
     },
-    stop: () => {
+    stop: async () => {
       stopped = true;
       if (timer) clearInterval(timer);
       reconnections.stop();
       runners.close();
+      // A host that does not answer is not waited for long: what comes back after the stop touches nothing.
+      let waited: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([Promise.all(underWay), new Promise<void>((resolve) => { waited = setTimeout(resolve, STOP_WAIT_MS); })]);
+      clearTimeout(waited);
     },
+    serverChanged: (previous) => runners.disconnect(previous.name),
     servers,
     assertServerReady: async (serverName) => {
       const server = deps.serverRepo.findByName(serverName);
@@ -218,18 +255,30 @@ export function createSessions(deps: SessionsDeps): Sessions {
   };
 }
 
+const STOP_WAIT_MS = 10_000;
+
 /** The host of each conversation: this machine's, or the agent server's it is on. */
-function createRunnerHosts(deps: SessionsDeps, local: LocalRunnerHost, agents: AgentHostsDeps): RunnerHosts {
-  const { sessions } = agents;
+function createRunnerHosts(
+  deps: SessionsDeps, local: LocalRunnerHost, agents: AgentHostsDeps, machines: Map<number, string>, machineOf: (id: number) => string,
+): RunnerHosts {
   return new RunnerHosts({
     local,
     of: (sessionId) => {
       // A server that was removed (its runners were ended first, or end by themselves) is not asked: the conversation can
       // still be archived. Nothing starts for it: there is no folder to start in.
-      const server = agentServerOf(agents, sessionId);
-      return server ? agentHostOf(agents, server) : local;
+      const server = deps.serverRepo.findByName(machineOf(sessionId));
+      return server?.type === 'agent' ? agentHostOf(agents, server) : local;
     },
-    remoteSessionIds: () => remoteSessionIds(agents),
+    // What the hub has on record, and what the agent servers hold that it no longer has (counted toward their limit). One
+    // that cannot be listed now starts nothing either.
+    remoteSessionIds: async () => {
+      for (const server of deps.serverRepo.findAll().filter((s) => s.type === 'agent')) {
+        const stored = await agentHostOf(agents, server).storedSessionIds().catch(() => []);
+        for (const id of stored) if (!agents.sessions.find(id)) machines.set(id, server.name);
+      }
+      const gone = [...machines].filter(([id]) => !agents.sessions.find(id)).map(([id]) => id);
+      return [...remoteSessionIds(agents), ...gone];
+    },
   });
 }
 

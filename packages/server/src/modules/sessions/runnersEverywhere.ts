@@ -6,6 +6,7 @@ import { AgentRunnerHost } from './host/AgentRunnerHost';
 import type { IRunnerHost } from './host/IRunnerHost';
 import { DEFAULT_RUNNER_TIMING, type RunnerTiming } from './host/LocalRunnerHost';
 import type { ConversationRunners } from './runningConversations';
+import { SessionError } from './Session';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 
 export interface AgentHostsDeps {
@@ -50,23 +51,36 @@ export interface EverywhereDeps extends AgentHostsDeps {
 }
 
 /**
- * The runners of every machine, for a command run while the hub is stopped. A server that cannot be reached makes the look
- * fail (nothing is taken as stopped), unless the user named it.
+ * The runners of every machine, for a command run while the hub is stopped. What each agent server holds is listed there
+ * (a conversation the hub no longer has may still have its runner). A server that cannot be listed or reached makes the
+ * look fail (nothing is taken as stopped), unless the user named it.
  */
 export function runnersEverywhere(deps: EverywhereDeps): ConversationRunners {
-  async function on<T>(sessionId: number, gone: T, ask: (runners: ConversationRunners | IRunnerHost) => Promise<T>): Promise<T> {
-    const server = agentServerOf(deps, sessionId);
-    if (!server) return ask(deps.local);
+  /** Where a conversation the hub has no record of was found. */
+  const found = new Map<number, ServerConfig>();
+  async function reachable<T>(server: ServerConfig, gone: T, ask: () => Promise<T>): Promise<T> {
     try {
-      return await ask(agentHostOf(deps, server));
+      return await ask();
     } catch (err) {
+      if (err instanceof SessionError && err.code === 'agent_outdated') return gone;
       if (!(err instanceof AgentUnreachableError) || !deps.accepted.has(server.name)) throw err;
-      deps.log(`conversation ${sessionId}: ${server.name} cannot be reached, not checked (accepted)`);
+      deps.log(`${server.name} cannot be reached, its conversations are not checked (accepted)`);
       return gone;
     }
   }
+  function on<T>(sessionId: number, gone: T, ask: (runners: ConversationRunners | IRunnerHost) => Promise<T>): Promise<T> {
+    const server = agentServerOf(deps, sessionId) ?? found.get(sessionId);
+    return server ? reachable(server, gone, () => ask(agentHostOf(deps, server))) : ask(deps.local);
+  }
   return {
-    storedSessionIds: async () => [...new Set([...await deps.local.storedSessionIds(), ...remoteSessionIds(deps)])],
+    async storedSessionIds() {
+      for (const server of deps.serverRepo.findAll().filter((s) => s.type === 'agent')) {
+        for (const id of await reachable(server, [], () => agentHostOf(deps, server).storedSessionIds())) {
+          if (!deps.sessions.find(id)) found.set(id, server);
+        }
+      }
+      return [...new Set([...await deps.local.storedSessionIds(), ...remoteSessionIds(deps), ...found.keys()])];
+    },
     whatRuns: (id) => on(id, null, (runners) => runners.whatRuns(id)),
     isRunning: (id) => on(id, false, (runners) => runners.isRunning(id)),
     probe: (id) => on(id, null, (runners) => runners.probe(id)),

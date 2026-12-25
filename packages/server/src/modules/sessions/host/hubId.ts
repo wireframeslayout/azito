@@ -23,6 +23,8 @@ interface HubIdFile {
   id: string;
   /** A hash of the machine the ID was made on. */
   machine: string;
+  /** The data was moved here and the hub has not yet dealt with what was under way. */
+  moved?: boolean;
 }
 
 /**
@@ -45,7 +47,16 @@ export function readHubId(dataDir: string, identify: () => string = machineIdent
   }
   if (stored?.id && stored.machine === machine) return stored.id;
   if (stored) warn('[sessions] the hub ID was made on another machine (a moved or copied data folder): a new one is made for this one');
-  const made: HubIdFile = { id: randomUUID(), machine };
+  const made: HubIdFile = { id: randomUUID(), machine, ...(stored ? { moved: true } : {}) };
   fs.writeFileSync(file, JSON.stringify(made), { mode: 0o600 });
   return made.id;
+}
+
+/** Runs `deal` once after the data was moved to this machine (also when the ID was made by a command before the hub ran). */
+export function onHubMoved(dataDir: string, deal: () => void): void {
+  const file = path.join(dataDir, 'hub-id');
+  const { moved, ...stored } = JSON.parse(fs.readFileSync(file, 'utf8')) as HubIdFile;
+  if (!moved) return;
+  deal();
+  fs.writeFileSync(file, JSON.stringify(stored), { mode: 0o600 });
 }
