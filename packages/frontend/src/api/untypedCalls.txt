@@ -6,12 +6,6 @@ components/system/GenerationChoiceGate.tsx 1
 components/terminal/EmptyWindowActions.tsx 1
 components/terminal/PaneUnavailableNotice.tsx 1
 components/tokenGate/claimPairingCode.ts 1
-components/transcript/PromptInputBar.tsx 1
-components/transcript/SubagentChat.tsx 1
-components/transcript/WindowChatPanel.tsx 2
-components/transcript/WindowStopButton.tsx 1
-components/transcript/readTranscript.ts 1
-components/transcript/useAnswerSubmission.ts 1
 components/workspace/TaskPanel.tsx 1
 hooks/useAddWindowModal.ts 2
 hooks/useApi.ts 1

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { apiWithStatus } from '../../api/client';
+import { callApiWithStatus } from '../../api/contractClient';
 import { isErrorResponse } from './transcriptFormat';
 import type { PendingQuestion, PendingQuestionItem, TranscriptErrorResponse } from './transcriptTypes';
 
@@ -55,11 +55,6 @@ export interface AnswerRequest {
   entryCount: number;
 }
 
-/** サーバーが「端末の表示が変わっていた」と返したときの本文: 読み直したいまの質問（画面のピッカーつき）を添える。 */
-interface ScreenChangedBody extends TranscriptErrorResponse {
-  pendingQuestion?: PendingQuestion;
-}
-
 interface AnswerSubmissionApi {
   /** この窓・ペインの送信。無ければ null。 */
   submission: AnswerSubmission | null;
@@ -72,8 +67,8 @@ interface AnswerSubmissionApi {
 /** 1 問は画面のピッカーの番号と指紋、まとめて答えるときは質問ごとの番号。番号は 1 始まり。 */
 function answerPayload({ fingerprint, choices }: AnswerRequest) {
   return fingerprint === undefined
-    ? { action: 'answer_set', answers: choices.map((chosen) => chosen.map((index) => index + 1)) }
-    : { action: 'answer', key: String(choices[0][0] + 1), fingerprint };
+    ? { action: 'answer_set' as const, answers: choices.map((chosen) => chosen.map((index) => index + 1)) }
+    : { action: 'answer' as const, key: String(choices[0][0] + 1), fingerprint };
 }
 
 function failureOf(status: number, body: { ok: true } | TranscriptErrorResponse): AnswerFailure {
@@ -123,13 +118,12 @@ export function useAnswerSubmission(windowId: number, paneId: string, onQuestion
     void (async () => {
       let failure: AnswerFailure | null;
       try {
-        const { status, body } = await apiWithStatus<{ ok: true } | ScreenChangedBody>(
-          '/transcripts/window-signal',
-          { method: 'POST', body: JSON.stringify({ windowId, paneId, ...answerPayload(request), ...(request.toolUseId === undefined ? {} : { toolUseId: request.toolUseId }) }) },
-        );
+        const { status, body } = await callApiWithStatus('POST /api/transcripts/window-signal', {
+          body: { windowId, paneId, ...answerPayload(request), ...(request.toolUseId === undefined ? {} : { toolUseId: request.toolUseId }) },
+        });
         failure = status === 200 && !isErrorResponse(body) ? null : failureOf(status, body);
         // 端末の表示が変わっていたら、サーバーが読み直した内容でカードを差し替える（選択は外れ、選び直させる）。
-        if ((failure === 'screenChanged' || failure === 'incomplete') && conversationEpochRef.current === startedIn && 'pendingQuestion' in body && body.pendingQuestion !== undefined) onQuestionChanged(body.pendingQuestion);
+        if ((failure === 'screenChanged' || failure === 'incomplete') && conversationEpochRef.current === startedIn && 'pendingQuestion' in body && body.pendingQuestion !== undefined) onQuestionChanged(body.pendingQuestion as PendingQuestion); // the contract lets `screen.header` be null; the hub sends a string
       } catch {
         failure = 'request';
       }

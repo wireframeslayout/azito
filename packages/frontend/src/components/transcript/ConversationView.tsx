@@ -1,6 +1,6 @@
 import { useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { readTranscript } from './readTranscript';
+import { readConversation, readSubagent } from './readTranscript';
 import { hostUnavailableReason } from './hostUnavailable';
 import { deriveContextHistory } from './inputHistory';
 import { InteractionAnswerCard } from './InteractionAnswerCard';
@@ -43,12 +43,10 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
   const { t } = useTranslation('transcript');
   // Memoized because its identity is the identity of the conversation: a new one reloads it.
   const source = useMemo((): TranscriptSource => {
-    const entriesPath = subagentId
-      ? `/transcripts/windows/${windowId}/subagents/${encodeURIComponent(subagentId)}/entries`
-      : `/transcripts/${encodeURIComponent(agentType)}/${encodeURIComponent(sessionId)}`;
-    const queryPrefix = subagentId ? `?sessionId=${encodeURIComponent(sessionId)}&` : `?windowId=${windowId}&`;
     return {
-      read: <T,>(query: string) => readTranscript<T>(`${entriesPath}${queryPrefix}${query}`),
+      read: <T,>(query: string) => (subagentId
+        ? readSubagent<T>(`/transcripts/windows/${windowId}/subagents/${encodeURIComponent(subagentId)}/entries?sessionId=${encodeURIComponent(sessionId)}&${query}`)
+        : readConversation<T>(`/transcripts/${encodeURIComponent(agentType)}/${encodeURIComponent(sessionId)}?windowId=${windowId}&${query}`)),
       // 409 は、このサブエージェントがもう親の会話のものではないとき。
       onConflict: subagentId ? onParentChanged : undefined,
     };
