@@ -5,7 +5,7 @@ import { useWindowActions } from './useWindowActions';
 const mocks = vi.hoisted(() => ({ api: vi.fn(), toast: vi.fn() }));
 vi.mock('../api/client', () => ({ api: mocks.api }));
 vi.mock('react-i18next', async (importOriginal) => {
-  const t = (key: string, options?: { error?: string }) => (options?.error ? `${key} ${options.error}` : key);
+  const t = (key: string, options?: { error?: string; reasons?: string }) => { const detail = options?.error ?? options?.reasons; return detail ? `${key} ${detail}` : key; };
   return { ...await importOriginal<typeof import('react-i18next')>(), useTranslation: () => ({ t }) };
 });
 vi.mock('./useToast', () => ({ useToast: () => ({ showToast: mocks.toast }) }));
@@ -62,4 +62,11 @@ it('says what happened when the window was renamed but its label was not saved, 
   await act(async () => { await view.result.current.handleRenameWindow('local', 's:w', 'old', 7); });
   expect(mocks.toast.mock.calls).toEqual([['windows.renamedLabelNotSaved']]);
   expect(refresh).toHaveBeenCalled();
+});
+
+it('says which panes did not come back when a window was made again without them', async () => {
+  mocks.api.mockResolvedValue({ ok: true, tmuxTarget: 's:w', windowId: 7, notRestored: ['pane 2 of 2: no space for new pane'] });
+  const view = setup();
+  await act(async () => { await view.result.current.handleRespawnWindow(7); });
+  expect(mocks.toast).toHaveBeenCalledWith(expect.stringContaining('no space for new pane'));
 });

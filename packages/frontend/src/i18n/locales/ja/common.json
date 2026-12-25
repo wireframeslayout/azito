@@ -174,6 +174,7 @@
     "reconnecting": "切断されました。再接続中 ({{attempt}}/{{max}})...",
     "connectionClosed": "接続を閉じました",
     "respawnFailed": "再起動に失敗しました",
+    "respawnPartial": "一部の分割を戻せませんでした（{{reasons}}）",
     "waking": "復帰中",
     "splitHorizontal": "水平分割",
     "splitVertical": "垂直分割",

@@ -573,8 +573,9 @@ describe('WindowRespawnService.respawn — supervisor wrap', () => {
     fail(tmux);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    await service.respawn(1, makeServer());
+    const result = await service.respawn(1, makeServer());
 
+    expect(result.notRestored).toEqual([expect.stringContaining('exit 1')]);
     expect(tmux.closeWindow).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('layout_restore_failed'));
     warn.mockRestore();

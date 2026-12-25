@@ -1113,7 +1113,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         // (Issue #328) itself before touching tmux — this route only needs
         // to translate its errors into a response, same as /api/units/:id/
         // execute|follow-up and /api/windows/:id/respawn.
-        let result: { tmuxTarget: string };
+        let result: Awaited<ReturnType<typeof respawnService.respawn>>;
         try {
           result = await respawnService.respawn(primaryWindow.id, srv);
         } catch (err) {
@@ -1128,7 +1128,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         const windowName = result.tmuxTarget.split(':')[1]?.split('.')[0];
         if (!windowName) throw new Error(`Invalid tmuxTarget after respawn: ${result.tmuxTarget}`);
 
-        return { tmuxWindow: windowName, tmuxTarget: result.tmuxTarget };
+        return { tmuxWindow: windowName, ...result };
       }
 
       // Fallback for tasks without window records (pre-migration 034). This

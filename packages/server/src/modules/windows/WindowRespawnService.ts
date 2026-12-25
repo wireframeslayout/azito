@@ -128,6 +128,12 @@ interface AgentLaunchPlan {
   daemonCheckUnknownReason?: string | null;
 }
 
+export interface RespawnResult {
+  tmuxTarget: string;
+  /** What of the saved pane layout did not come back; left out when all of it did. */
+  notRestored?: string[];
+}
+
 export class WindowRespawnService {
 
   constructor(
@@ -225,7 +231,7 @@ export class WindowRespawnService {
     return this.muxDriverRegistry.resolve(server);
   }
 
-  async respawn(windowId: number, server: ServerConfig, opts?: { skipAgentLaunch?: boolean; gateAlreadyEnforced?: boolean; inLockGate?: (freshServer: ServerConfig) => void }): Promise<{ tmuxTarget: string }> {
+  async respawn(windowId: number, server: ServerConfig, opts?: { skipAgentLaunch?: boolean; gateAlreadyEnforced?: boolean; inLockGate?: (freshServer: ServerConfig) => void }): Promise<RespawnResult> {
     const win = this.windowRepo.findById(windowId);
     if (!win) throw new Error('Window not found');
     // Every conversation this window would resume goes through the one gate, and cannot change hands while it is made.
@@ -234,7 +240,7 @@ export class WindowRespawnService {
     return this.sessionStrategyFactory.conversations.launching({ ids, windowId }, (held) => this.respawnHeld(windowId, server, held, opts));
   }
 
-  private async respawnHeld(windowId: number, server: ServerConfig, held: HeldConversation | null, opts?: { skipAgentLaunch?: boolean; gateAlreadyEnforced?: boolean; inLockGate?: (freshServer: ServerConfig) => void }): Promise<{ tmuxTarget: string }> {
+  private async respawnHeld(windowId: number, server: ServerConfig, held: HeldConversation | null, opts?: { skipAgentLaunch?: boolean; gateAlreadyEnforced?: boolean; inLockGate?: (freshServer: ServerConfig) => void }): Promise<RespawnResult> {
     const win = this.windowRepo.findById(windowId);
     if (!win) throw new Error('Window not found');
     // Before the window is destroyed or any row changes: what a host that starts a worker as a program (Windows, #371) cannot restore keeps the window as it is.
@@ -425,7 +431,7 @@ export class WindowRespawnService {
     // before the next queued rotation for that task can begin. A window with
     // no owning task has no generation to protect and no concurrent rotation
     // to race, so it still runs unlocked.
-    const run = async (): Promise<{ tmuxTarget: string; verifyPaneHandle: PaneHandle | null; respawnServer: ServerConfig }> => {
+    const run = async (): Promise<{ tmuxTarget: string; notRestored: string[]; verifyPaneHandle: PaneHandle | null; respawnServer: ServerConfig }> => {
       // A run may have started while this waited for the lock: its window must not be taken down for the earlier one.
       if (taskRun) this.assertNotReplaced(taskRun);
       // Re-read the window's CURRENT tmuxTarget from the DB inside the lock
@@ -633,6 +639,7 @@ export class WindowRespawnService {
       // no generation to protect, so it only needs the kill + discoverability
       // half (no revoke call).
       let verifyPaneHandle: PaneHandle | null = null;
+      let notRestored: string[] = [];
       try {
         if (opts?.skipAgentLaunch) {
           // Issue #274: only restore working directory, skip agent launch.
@@ -642,10 +649,10 @@ export class WindowRespawnService {
             await restoreDriver.sendKeysToHandle(respawnServer, paneId, [await changeDirectoryLine(() => this.transportFactory.getFileOps(respawnServer), this.dialectOf(respawnServer), resolvedCwds.singleCwd), 'Enter']);
           } else if (win.paneLayout) {
             // Multi-pane: restore layout and cds, but no agent commands.
-            this.reportLayoutFailures(await this.restorePaneLayout(respawnServer, newRef, baseTarget, win.paneLayout, win, supervision, resolvedCwds.paneCwds, windowEnv, true), windowId, taskRun, unitId);
+            notRestored = await this.restorePaneLayout(respawnServer, newRef, baseTarget, win.paneLayout, win, supervision, resolvedCwds.paneCwds, windowEnv, true);
           }
         } else if (win.paneLayout) {
-          this.reportLayoutFailures(await this.restorePaneLayout(respawnServer, newRef, baseTarget, win.paneLayout, win, supervision, resolvedCwds.paneCwds, windowEnv, false, blockMcp, launchPlan?.panes), windowId, taskRun, unitId);
+          notRestored = await this.restorePaneLayout(respawnServer, newRef, baseTarget, win.paneLayout, win, supervision, resolvedCwds.paneCwds, windowEnv, false, blockMcp, launchPlan?.panes);
         } else if (!respawnProgram) {
           // (A worker started as a program is already the window's pane: there is nothing to type.)
           const paneId = await restoreDriver.resolvePane(respawnServer, newRef, 1);
@@ -684,10 +691,11 @@ export class WindowRespawnService {
       // After pane restoration so every pane of the window (including the split ones) is labelled.
       await labelRegisteredWindow(restoreDriver, respawnServer, newRef, { windowId, ...(task ? { taskId: task.id } : {}) });
 
-      return { tmuxTarget: dbTarget, verifyPaneHandle, respawnServer };
+      this.reportLayoutFailures(notRestored, windowId, taskRun, unitId);
+      return { tmuxTarget: dbTarget, notRestored, verifyPaneHandle, respawnServer };
     };
 
-    const { tmuxTarget, verifyPaneHandle, respawnServer: verifiedServer } = task ? await runExclusiveForTask(task.id, run) : await run();
+    const { tmuxTarget, notRestored, verifyPaneHandle, respawnServer: verifiedServer } = task ? await runExclusiveForTask(task.id, run) : await run();
     // Issue #639 post-launch verification: runs AFTER runExclusiveForTask has released the task lock — it waits up to
     // ~6s, which must not block this task's execute / follow-up / restore behind the lock, nor hold it while a DB
     // error could still close the window. Fire-and-forget: an exception (a vanished transport, an unreadable screen)
@@ -697,7 +705,7 @@ export class WindowRespawnService {
         console.error(`[WindowRespawnService] post-launch verification of task ${task.id} failed:`, err);
       });
     }
-    return { tmuxTarget };
+    return { tmuxTarget, ...(notRestored.length > 0 ? { notRestored } : {}) };
   }
 
   /**
@@ -765,7 +773,7 @@ export class WindowRespawnService {
     windowId: number,
     serverName: string,
     opts?: { skipAgentLaunch?: boolean; gateAlreadyEnforced?: boolean; inLockGate?: (freshServer: ServerConfig) => void },
-  ): Promise<{ tmuxTarget: string }> {
+  ): Promise<RespawnResult> {
     const server = this.serverRepo.findByName(serverName);
     if (!server) throw new Error(`Server ${serverName} not found`);
     return this.respawn(windowId, server, opts);
