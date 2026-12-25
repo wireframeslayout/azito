@@ -19,6 +19,14 @@ function maskKey(key?: string): string {
   return key.slice(0, 4) + '...' + key.slice(-4);
 }
 
+type TestResult = { kind: 'testing' | 'success' | 'failure'; message: string };
+
+const TEST_RESULT_COLOR: Record<TestResult['kind'], string> = {
+  testing: 'var(--text-dim)',
+  success: 'var(--success)',
+  failure: 'var(--danger)',
+};
+
 interface ProviderSectionProps {
   layout: 'inline' | 'modal';
   /** 外部からモーダル開閉を制御する場合に指定（layout="modal"のみ有効）。指定時は自前トリガーボタンを描画しない */
@@ -44,7 +52,7 @@ export default function ProviderSection({ layout, open, onClose }: ProviderSecti
   const [deleteLoading, setDeleteLoading] = useState(false);
 
   const [testing, setTesting] = useState<string | null>(null);
-  const [testResult, setTestResult] = useState<Record<string, string>>({});
+  const [testResult, setTestResult] = useState<Record<string, TestResult>>({});
 
   const resetForm = useCallback(() => {
     setProvId(''); setProvName(''); setProvKey(''); setProvUrl(''); setProvType('openai'); setFormError('');
@@ -85,15 +93,17 @@ export default function ProviderSection({ layout, open, onClose }: ProviderSecti
 
   const handleTest = useCallback(async (pid: string) => {
     setTesting(pid);
-    setTestResult((prev) => ({ ...prev, [pid]: t('providers.testing') }));
+    const report = (kind: TestResult['kind'], message: string) => setTestResult((prev) => ({ ...prev, [pid]: { kind, message } }));
+    report('testing', t('providers.testing'));
     try {
       const res = await api<{ ok?: boolean; error?: string }>(`/providers/${pid}/test`, { method: 'POST' });
-      setTestResult((prev) => ({ ...prev, [pid]: res.ok ? t('providers.connectedSuccessfully') : res.error || 'Failed' }));
+      if (res.ok) report('success', t('providers.connectedSuccessfully'));
+      else report('failure', res.error || t('providers.connectionFailed'));
     } catch {
-      setTestResult((prev) => ({ ...prev, [pid]: t('providers.connectionFailed') }));
+      report('failure', t('providers.connectionFailed'));
     }
     setTesting(null);
-  }, []);
+  }, [t]);
 
   const providerList = providers || [];
 
@@ -118,8 +128,8 @@ export default function ProviderSection({ layout, open, onClose }: ProviderSecti
                   <span style={{ color: 'var(--text-dim)', marginLeft: 8 }}>Key: {maskKey(key)}</span>
                   {(p.baseUrl ?? p.base_url) && <span style={{ color: 'var(--text-dim)', marginLeft: 8 }}>{p.baseUrl ?? p.base_url}</span>}
                   {layout === 'inline' && testResult[p.id] && (
-                    <span style={{ marginLeft: 12, fontSize: 'var(--font-sm)', color: testResult[p.id].includes('success') ? 'var(--success)' : testResult[p.id] === 'Testing...' ? 'var(--text-dim)' : 'var(--danger)' }}>
-                      {testResult[p.id]}
+                    <span style={{ marginLeft: 12, fontSize: 'var(--font-sm)', color: TEST_RESULT_COLOR[testResult[p.id].kind] }}>
+                      {testResult[p.id].message}
                     </span>
                   )}
                 </div>
