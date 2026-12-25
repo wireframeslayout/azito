@@ -1,5 +1,6 @@
 import type { ApiError, ContractKey, JsonRouteKey, RouteBody, RouteParams, RouteQuery, RouteResponse, RouteResult } from '@azito/contract';
 import { api, apiWithStatus } from './client';
+import { pathProblem } from './routePath';
 
 type Given<Name extends string, T> = [T] extends [never]
   ? object
@@ -19,7 +20,19 @@ type PathShape<P extends string> =
     ? `${Head}${string}${Rest extends `${string}/${infer Tail}` ? `/${PathShape<Tail>}` : ''}`
     : P extends `${infer Head}*` ? `${Head}${string}` : P;
 
-type RoutePath<K extends ContractKey> = K extends `${string} /api${infer P}` ? PathShape<P> | `${PathShape<P>}?${string}` : never;
+/** A route with a required query value takes a path with a query only. */
+type RoutePath<K extends ContractKey> = K extends `${string} /api${infer P}`
+  ? (object extends RouteQuery<K> ? PathShape<P> : never) | ([RouteQuery<K>] extends [never] ? PathShape<P> : never) | `${PathShape<P>}?${string}`
+  : never;
+
+/** In development a path of another route is said out loud, and in a test it fails; what is sent is not changed. */
+function checkPath(key: ContractKey, path: string): void {
+  if (!import.meta.env.DEV) return;
+  const problem = pathProblem(key, path);
+  if (!problem) return;
+  if (import.meta.env.MODE === 'test') throw new Error(problem);
+  console.error(`[contract] ${problem}`);
+}
 
 interface RawInput {
   params?: Record<string, string>;
@@ -82,14 +95,17 @@ type BodyArgs<K extends ContractKey> = Args<Given<'body', RouteBody<K>>>;
 export function callApiAt<K extends JsonRouteKey>(
   key: K, path: RoutePath<K>, ...[input, init]: BodyArgs<K>
 ): Promise<RouteResponse<K> & Partial<ApiError>> {
+  checkPath(key, path);
   return api(...toOptions(key, path, (input as RawInput | undefined)?.body, init));
 }
 
 export function callApiWithStatusAt<K extends JsonRouteKey>(key: K, path: RoutePath<K>, ...[input, init]: BodyArgs<K>): Promise<RouteResult<K>> {
+  checkPath(key, path);
   return apiWithStatus(...toOptions(key, path, (input as RawInput | undefined)?.body, init)) as Promise<RouteResult<K>>;
 }
 
 /** `contractPath` for a path the caller writes itself (see `callApiAt`): the path, checked against the route. */
-export function contractPathAt<K extends ContractKey>(_key: K, path: RoutePath<K>): RoutePath<K> {
+export function contractPathAt<K extends ContractKey>(key: K, path: RoutePath<K>): RoutePath<K> {
+  checkPath(key, path);
   return path;
 }
