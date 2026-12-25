@@ -11,5 +11,6 @@ const PUBLIC_API_PATHS: ReadonlySet<string> = new Set([PAIRING_CLAIM_PATH]);
  */
 export function needsApiToken(request: { url: string; routeOptions: { url?: string } }): boolean {
   const path = request.routeOptions.url ?? request.url;
+  if (path.startsWith('/devtools-fe')) return true;
   return path.startsWith('/api') && !PUBLIC_API_PATHS.has(path) && !PUBLIC_API_PREFIXES.some((prefix) => path.startsWith(prefix));
 }

@@ -86,7 +86,6 @@ export const serverRouteContract = {
   'GET /api/servers': {
     summary: 'The servers, with the old names each still answers to.',
     response: z.array(z.object({ ...serverFields, aliases: z.array(z.string()) })),
-    clientRead: true,
   },
   'POST /api/servers': {
     summary: 'Register a server; with `autoInstall`, install the agent over SSH first.',
@@ -104,7 +103,6 @@ export const serverRouteContract = {
       mux: z.object({ runtime: muxRuntimeSchema, ...muxKindStatusFields, kinds: z.array(z.object(muxKindStatusFields)).optional() }),
     }),
     errors: { 404: apiErrorSchema },
-    clientRead: true,
   },
   'PUT /api/servers/:name': {
     summary: 'Change a server; a field left out keeps its value.',
@@ -138,7 +136,7 @@ export const serverRouteContract = {
     errors: { 400: apiErrorSchema, 404: apiErrorSchema, 409: apiErrorSchema },
   },
   'GET /api/servers/:name/status': {
-    summary: 'Whether the server and its muxes answer.', params: name, response: statusResponse, errors: { 404: apiErrorSchema }, clientRead: true,
+    summary: 'Whether the server and its muxes answer.', params: name, response: statusResponse, errors: { 404: apiErrorSchema },
   },
   'GET /api/servers/:name/install-status': {
     summary: 'What is installed on the server. The key of the default mux carries no `optional`.',

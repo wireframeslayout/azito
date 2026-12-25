@@ -4,7 +4,6 @@ import type { RouteDefinition } from '../route';
 export const healthRouteContract = {
   'GET /api/health': {
     summary: 'Liveness, version and hub-wide capability flags. No authentication.',
-    selfAuthenticated: true,
     response: z.object({
       status: z.literal('ok'),
       uptime: z.number(),

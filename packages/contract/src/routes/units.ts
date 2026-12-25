@@ -54,14 +54,14 @@ const logSchema = z.object({
 const id = z.object({ id: z.string() });
 
 export const unitRouteContract = {
-  'GET /api/units': { summary: 'The Units.', response: z.array(unitSchema), clientRead: true },
+  'GET /api/units': { summary: 'The Units.', response: z.array(unitSchema) },
   'POST /api/units': {
     summary: 'Create a Unit.',
     body: z.object({ name: z.string(), ...unitFields }),
     response: z.object({ ok: z.literal(true), id: z.number() }),
     errors: { 400: apiErrorSchema, 500: apiErrorSchema },
   },
-  'GET /api/units/:id': { summary: 'One Unit.', params: id, response: unitSchema, errors: { 404: apiErrorSchema }, clientRead: true },
+  'GET /api/units/:id': { summary: 'One Unit.', params: id, response: unitSchema, errors: { 404: apiErrorSchema } },
   'PUT /api/units/:id': {
     summary: 'Change a Unit; a field left out keeps its value.',
     params: id,

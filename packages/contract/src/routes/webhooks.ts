@@ -20,21 +20,18 @@ const interactionResult = z.object({ ok: z.literal(true), recorded: z.boolean(),
 export const webhookRouteContract = {
   'POST /api/webhooks/agent-subagent': {
     summary: 'The subagents of a session changed.',
-    selfAuthenticated: true,
     body: z.object({ ...paneFields, sessionId: z.string(), event: z.literal('subagent') }),
     response: okSchema,
     errors: { 400: apiErrorSchema },
   },
   'POST /api/webhooks/agent-done': {
     summary: 'An agent finished (`taskId`, or `server`).',
-    selfAuthenticated: true,
     body: z.object({ taskId: z.number().optional(), server: z.string().optional(), window: z.string().optional(), status: z.string().optional(), summary: z.string().optional() }),
     response: okSchema,
     errors: { 400: apiErrorSchema, 404: apiErrorSchema },
   },
   'POST /api/webhooks/agent-activity': {
     summary: 'An agent started or stopped a turn, or a session started.',
-    selfAuthenticated: true,
     body: z.object({
       ...paneFields,
       event: z.enum(['start', 'stop', 'session']),
@@ -49,7 +46,6 @@ export const webhookRouteContract = {
   },
   'POST /api/webhooks/agent-interaction': {
     summary: 'An agent is waiting for an answer.',
-    selfAuthenticated: true,
     body: z.object({
       ...paneFields,
       event: z.literal('open'),
@@ -64,7 +60,6 @@ export const webhookRouteContract = {
   },
   'POST /api/hooks/tmux': {
     summary: 'A tmux hook fired: the sessions of the server are listed again.',
-    selfAuthenticated: true,
     query: z.object({ event: z.string(), server: z.string(), session: z.string().optional() }),
     response: z.object({ ok: z.literal(true), ignored: z.literal(true).optional() }),
     errors: { 400: apiErrorSchema },

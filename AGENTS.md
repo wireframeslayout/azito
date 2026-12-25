@@ -628,6 +628,7 @@ packages/
 - All routes return camelCase JSON
 - Request bodies accept snake_case (for historical reasons in some endpoints)
 - Session cache: 5s TTL for tmux session listings
+- Who may call a route is its line in `packages/contract/src/access.ts` (one per route, contracted or not): `registerRoute` takes the task access from it and the `read` clients' list is derived from it. A new route needs a line (`contractRatchet.test.ts` compares the list with what the server registers; `app/compatOpenRoutes.txt` is what a task key still passes in compat mode)
 - File APIs (path containment enforced via `assertDirectoryContained`/`assertPathContained`; write/create/delete/rename
   reject targets outside the project's `workingDirectory`, and delete additionally rejects `.git` and the root itself):
   - `GET /api/servers/:name/files?path=&showHidden=` (listing)

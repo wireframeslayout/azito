@@ -67,6 +67,7 @@ describe.each([false, true])('registered clients (AZITO_SCOPED_AUTH=%s)', (scope
       clients: clientService,
       connections,
       isMediaToken: () => false,
+      isDevtoolsPath: () => false,
       auditLogService,
       scopedAuthEnabled,
     });

@@ -50,7 +50,6 @@ export const sidekickRouteContract = {
   'GET /api/sidekicks': {
     summary: 'The Sidekick packages without their bodies. A task sees those of its Unit.',
     response: z.array(z.object(metaFields)),
-    access: { classes: ['task'], operation: 'sidekicks.list' },
   },
   'GET /api/sidekicks/:name': {
     summary: 'One package with its body; `render=1` answers the expanded prompt (of the task, with `task_id`).',
@@ -58,7 +57,6 @@ export const sidekickRouteContract = {
     query: z.object({ render: z.string().optional(), task_id: z.string().optional() }),
     response: z.union([z.object({ ...metaFields, body: z.string() }), z.object({ name: z.string(), tags: z.array(z.string()), prompt: z.string() })]),
     errors: { 400: apiErrorSchema, 404: apiErrorSchema, 500: apiErrorSchema },
-    access: { classes: ['task'], operation: 'sidekicks.render', conditional: true },
   },
   'POST /api/sidekicks': {
     summary: 'Create a package in the user layer.',
@@ -80,5 +78,5 @@ export const sidekickRouteContract = {
     response: okSchema,
     errors: { 400: apiErrorSchema, 404: apiErrorSchema },
   },
-  'GET /api/unit-types': { summary: 'The UnitTypes.', response: z.array(unitTypeSchema), clientRead: true },
+  'GET /api/unit-types': { summary: 'The UnitTypes.', response: z.array(unitTypeSchema) },
 } satisfies Record<string, RouteDefinition>;

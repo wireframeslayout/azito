@@ -52,12 +52,10 @@ export const operationRouteContract = {
   'GET /api/operations': {
     summary: 'The execution runs going on now.',
     response: z.array(runningOperationSchema),
-    clientRead: true,
   },
   'GET /api/agent-activity': {
     summary: 'The agents running now (operation runs and manually started agent windows).',
     response: z.array(z.object({ ...agentDescriptionFields, running: z.literal(true) })),
-    clientRead: true,
   },
   'GET /api/debug/activity': {
     summary: 'Which tier decided each window state (read-only diagnostics).',

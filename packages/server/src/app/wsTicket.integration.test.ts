@@ -47,7 +47,8 @@ describe.each([false, true])('WebSocket tickets (AZITO_SCOPED_AUTH=%s)', (scoped
     await app.register(websocket);
     registerAuthHook(app, {
       verifyUiToken, taskTokenRepo: { verify: () => true }, clients, connections,
-      isMediaToken: () => false, auditLogService, scopedAuthEnabled,
+      isMediaToken: () => false,
+      isDevtoolsPath: () => false, auditLogService, scopedAuthEnabled,
     });
     await app.register(clientRoutes, { clientService: clients });
     await app.register(wsTicketRoute, { tickets });

@@ -32,7 +32,8 @@ const systemRoutes: FastifyPluginCallback<SystemRouteOptions> = (fastify, opts, 
       return reply.status(409).send({ error: result.error });
     }
     return reply.status(202).send({ started: true });
-  });
+    // Replaces the hub's own program: a task key is refused in compat mode too.
+  }, { preHandler: requireOperator('system.update') });
 
   registerRoute(fastify, 'GET /api/system/update/progress', async () => {
     return systemUpdateService.getProgress();

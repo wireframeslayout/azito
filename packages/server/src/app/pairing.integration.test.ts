@@ -44,6 +44,7 @@ describe.each([false, true])('pairing (AZITO_SCOPED_AUTH=%s)', (scopedAuthEnable
       clients: clientService,
       connections,
       isMediaToken: () => false,
+      isDevtoolsPath: () => false,
       auditLogService,
       scopedAuthEnabled,
     });
