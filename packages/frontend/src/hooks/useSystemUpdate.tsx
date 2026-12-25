@@ -276,7 +276,9 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
   useEffect(() => {
     void fetchStatus();
     void (async () => {
-      const result = await fetchProgress();
+      // Nothing to recover when it cannot be asked (hub unreachable, or a read-only device).
+      const result = await fetchProgress().catch(() => null);
+      if (!result) return;
       if (result.state?.status === 'running') {
         setOverlayDismissed(false);
         if (result.state.step === 'restart') {

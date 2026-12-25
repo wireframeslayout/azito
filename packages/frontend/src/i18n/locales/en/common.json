@@ -102,7 +102,24 @@
     "instruction": "Enter the UI token to continue.",
     "tokenRequired": "Token is required",
     "invalidChars": "The token contains unsupported characters (use printable ASCII only, no spaces)",
-    "storageDuration": "Saved in this browser for 60 days (extended on each visit)"
+    "storageDuration": "Saved in this browser for 60 days (extended on each visit)",
+    "methodLabel": "Sign-in method",
+    "methodToken": "UI token",
+    "methodPairing": "Pairing code",
+    "pairing": {
+      "instruction": "Enter a code from Settings → Devices on a signed-in screen, or from azito pair on the hub.",
+      "code": "Code",
+      "name": "Device name",
+      "defaultName": "This device",
+      "register": "Register",
+      "registering": "Registering...",
+      "codeRequired": "Enter the code.",
+      "nameRequired": "Enter a device name.",
+      "invalidCode": "The code is wrong or has expired. Check what you typed, or get a new one.",
+      "tooManyAttempts": "Too many attempts. Wait about {{minutes}} min.",
+      "failed": "Could not register. Check that the hub is reachable.",
+      "cannotStore": "This browser cannot save the token. Check its storage settings and free space."
+    }
   },
   "windowPaneTree": {
     "noWindows": "No windows attached",
@@ -259,7 +276,9 @@
     "deleteFailed": "Could not delete: {{error}}",
     "muxUnavailable": "The terminal type is not available",
     "muxKindUnavailable": "{{kind}} is not available",
-    "unknownCode": "The hub refused the request ({{code}})"
+    "unknownCode": "The hub refused the request ({{code}})",
+    "clientRefused": "This device's access does not allow that.",
+    "deviceRevoked": "This device's registration was revoked, or its token was replaced."
   },
   "docs": {
     "learnMore": "Learn more in the docs"
@@ -277,6 +296,11 @@
     "windowsDeferred": "Not available for Windows agents in this release (tracked in #{{issue}})",
     "windowsNoTmux": "Windows has no tmux. Its pane server is misao",
     "apiRefused": "This operation is not available yet on this server's OS: {{reason}}"
+  },
+  "readOnly": {
+    "banner": "Read only — this device cannot make changes.",
+    "hidden": "Not available on this device",
+    "hiddenReason": "A read-only device can only see lists and status and receive notifications."
   },
   "upgrade": {
     "title": "Update not confirmed",
@@ -298,5 +322,9 @@
       "use": "Continue with this",
       "starting": "Starting"
     }
+  },
+  "pairingOffer": {
+    "title": "Register this device?",
+    "body": "Registering switches this browser to the new device's token."
   }
 }

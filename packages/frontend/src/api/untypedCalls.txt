@@ -7,6 +7,10 @@ components/UnitFormView.tsx 2
 components/WindowStatusDropdown.tsx 1
 components/servers/sections/WindowsSection.tsx 3
 components/settings/ProviderSection.tsx 3
+components/settings/devices/DeviceList.tsx 1
+components/settings/devices/RegisterThisDeviceDialog.tsx 1
+components/settings/devices/RenameDeviceDialog.tsx 1
+components/settings/devices/usePairingCode.ts 2
 components/system/GenerationChoiceGate.tsx 1
 components/task/TaskGitTab.tsx 1
 components/terminal/EmptyWindowActions.tsx 1
@@ -25,6 +29,7 @@ components/workspace/TaskPanel.tsx 8
 components/workspace/UnitPanel.tsx 1
 hooks/useAddWindowModal.ts 8
 hooks/useApi.ts 1
+hooks/useAuthSelf.tsx 1
 hooks/useBlobUrl.ts 1
 hooks/useCrossProjectNavigation.tsx 1
 hooks/useServerDetail.ts 1

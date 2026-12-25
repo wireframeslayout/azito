@@ -24,8 +24,6 @@ export interface MisaoTerminalStreamOptions {
  */
 export class MisaoTerminalStream extends EventEmitter implements ITerminalStream {
   private readonly decoder = new StringDecoder('utf8');
-  /** `pane.write` takes a string: bytes are decoded across writes, and what is not UTF-8 is lost. */
-  private readonly inputDecoder = new StringDecoder('utf8');
   private finished = false;
   /** Set when the pane itself closed, so the terminal socket tells the browser not to reconnect to that ordinal. */
   closeCode: number | undefined;
@@ -69,13 +67,15 @@ export class MisaoTerminalStream extends EventEmitter implements ITerminalStream
 
   write(input: string | Buffer): void {
     if (this.finished) return;
-    const data = typeof input === 'string' ? input : this.inputDecoder.write(input);
-    if (!data) return;
     const { paneId, clientId } = this.options;
+    // Bytes go as they are (`dataB64`, in every misao release): they may be cut inside a character, or not be UTF-8 at all.
+    const content = typeof input === 'string' ? { data: input } : { dataB64: input.toString('base64') };
     // A write with a clientId makes that client's size the pane's size. The xterm's own replies (focus, device
     // attributes, ...) are not the user operating that terminal: with two browsers attached at different sizes, each
     // reply flipped the size, the app redrew and asked again, and the pane flickered between the two sizes.
-    const params = isTerminalReport(data) ? { paneId, data, source: 'terminal' as const } : { paneId, data, clientId, source: 'terminal' as const };
+    const params = isTerminalReport(input.toString())
+      ? { paneId, ...content, source: 'terminal' as const }
+      : { paneId, ...content, clientId, source: 'terminal' as const };
     void this.send(() => this.options.client.request('pane.write', params));
   }
 

@@ -36,9 +36,10 @@ case "${1:-}" in
     shift
     exec "${CURRENT}/node" "${CURRENT}/azito-hub.cjs" misao "$@"
     ;;
-  client)
+  client|pair)
+    COMMAND="$1"
     shift
-    exec "${CURRENT}/node" "${CURRENT}/azito-hub.cjs" client "$@"
+    exec "${CURRENT}/node" "${CURRENT}/azito-hub.cjs" "$COMMAND" "$@"
     ;;
   service)
     shift
@@ -55,6 +56,6 @@ case "${1:-}" in
     fi
     ;;
   *)
-    echo "Usage: azito {start|stop|status|token show|token rotate|client add|client list|client revoke|misao status|misao install|misao update|misao start|service status|service reload|db status|db prepare|db confirm|db choose|rollback|version}"
+    echo "Usage: azito {start|stop|status|token show|token rotate|client add|client list|client revoke|pair|misao status|misao install|misao update|misao start|service status|service reload|db status|db prepare|db confirm|db choose|rollback|version}"
     ;;
 esac

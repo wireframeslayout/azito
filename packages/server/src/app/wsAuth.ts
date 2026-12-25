@@ -1,6 +1,7 @@
 import type { Principal } from '../shared/auth/Principal';
 import { clientTokenFormat, type ClientTokenVerifier } from '../shared/auth/resolvePrincipal';
 import type { ClientConnections } from '../modules/clients/ClientConnections';
+import type { WsTicketStore } from '../shared/auth/WsTicketStore';
 
 /** The part of a `ws` WebSocket needed to admit, refuse and cut it. */
 export interface AdmittedSocket {
@@ -22,6 +23,7 @@ export interface WsAuthDeps {
   verifyUiToken: (authHeader: string | undefined) => boolean;
   clients: ClientTokenVerifier;
   connections: ClientConnections;
+  tickets: WsTicketStore;
 }
 
 /**
@@ -29,28 +31,32 @@ export interface WsAuthDeps {
  * carries what the task log routes do (see shared/auth/clientReadRoutes.ts). The mode must be asked for exactly: any other value
  * falls through to the terminal.
  */
-function mayOpen(principal: Principal, mode: string | null): boolean {
+export function mayOpen(principal: Principal, mode: string | null): boolean {
   return principal.class !== 'client' || principal.scope === 'operator' || mode === 'events';
 }
 
-/**
- * Authenticates a `/ws` connection by its `token` query parameter (UI token or client token; task tokens have no WebSocket) and
- * keeps a client's socket where revocation can reach it. Returns false after closing a refused one.
- */
-export function admitWebSocket(socket: AdmittedSocket, url: URL, deps: WsAuthDeps): boolean {
-  const token = url.searchParams.get('token');
+/** The `token` query parameter (UI token or client token; task tokens have no WebSocket), accepted through v0.14 beside tickets. */
+function principalOfToken(token: string | null, deps: WsAuthDeps): Principal | null {
   const header = token ? `Bearer ${token}` : undefined;
   const clientToken = clientTokenFormat.parseHeader(header);
-  if (!clientToken) {
-    if (deps.verifyUiToken(header)) return true;
-    socket.close(1008, 'Unauthorized');
-    return false;
-  }
-  const principal = deps.clients.authenticate(clientToken.subjectId, clientToken.secret);
-  if (!principal || !mayOpen(principal, url.searchParams.get('mode'))) {
+  if (clientToken) return deps.clients.authenticate(clientToken.subjectId, clientToken.secret);
+  return deps.verifyUiToken(header) ? { class: 'operator' } : null;
+}
+
+/**
+ * Authenticates a `/ws` connection by its one-time `ticket` (or the older `token`) and keeps a client's socket where revocation can
+ * reach it. Returns false after closing a refused one.
+ */
+export function admitWebSocket(socket: AdmittedSocket, url: URL, deps: WsAuthDeps): boolean {
+  const mode = url.searchParams.get('mode');
+  const ticket = url.searchParams.get('ticket');
+  const principal = ticket === null
+    ? principalOfToken(url.searchParams.get('token'), deps)
+    : deps.tickets.redeem(ticket, mode);
+  if (!principal || !mayOpen(principal, mode)) {
     socket.close(1008, principal ? 'Forbidden' : 'Unauthorized');
     return false;
   }
-  socket.on('close', deps.connections.add(clientToken.subjectId, () => cutSocket(socket)));
+  if (principal.class === 'client') socket.on('close', deps.connections.add(principal.id!, () => cutSocket(socket)));
   return true;
 }

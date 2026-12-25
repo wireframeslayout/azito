@@ -1,10 +1,42 @@
-import { getUiToken, clearUiToken } from './token';
-import { isOperatorRequiredError, reportIfOperatorRequired } from './operatorRequired';
+import i18n from 'i18next';
+import { getUiToken, clearUiToken, isTaskToken, isClientToken } from './token';
+import { isOutOfReach } from './readScope';
+import { isOperatorRequiredError, reportIfOperatorRequired, ClientRefusedError, dispatchClientRefused } from './operatorRequired';
+
+/**
+ * What a refusal for lack of rights does. A task token is not what this screen should hold, so it goes back to the token prompt.
+ * A registered device keeps its token: its scope simply does not cover the operation, which is said when the person asked for a change
+ * (reads that fail show in the view that asked).
+ */
+function throwIfRefused(status: number, body: unknown, method = 'GET'): void {
+  if (!isOperatorRequiredError(status, body)) return;
+  if (!isTaskToken(getUiToken())) {
+    if (method !== 'GET') dispatchClientRefused();
+    throw new ClientRefusedError(i18n.t('common:errors.clientRefused'));
+  }
+  reportIfOperatorRequired(status, body);
+  // Cleared, so the caller never treats this 403 body as a success value.
+  clearUiToken({ refusedOperation: body.operation });
+  throw new Error('OperatorRequired');
+}
+
+/** A `read` device sends nothing outside its scope (see readScope.ts); a change it asked for is said like the hub's refusal. */
+function assertWithinReach(path: string, method = 'GET'): void {
+  if (!isOutOfReach(method, path)) return;
+  if (method !== 'GET') dispatchClientRefused();
+  throw new ClientRefusedError(i18n.t('common:errors.clientRefused'));
+}
+
+/** A 401: the token is dropped and the token prompt comes back, saying so when it was a device's. */
+function signOut(): void {
+  clearUiToken(isClientToken(getUiToken()) ? { deviceRevoked: true } : undefined);
+}
 
 export async function api<T = unknown>(
   path: string,
   options?: RequestInit,
 ): Promise<T> {
+  assertWithinReach(path, options?.method);
   const token = getUiToken();
   const headers: Record<string, string> = {};
   if (token) headers['Authorization'] = `Bearer ${token}`;
@@ -16,19 +48,11 @@ export async function api<T = unknown>(
     headers,
   });
   if (res.status === 401) {
-    clearUiToken();
+    signOut();
     throw new Error('Unauthorized');
   }
   const body = await res.json();
-  if (isOperatorRequiredError(res.status, body)) {
-    reportIfOperatorRequired(res.status, body);
-    // The stored token is task-shaped, not the operator's `AZITO_UI_TOKEN`
-    // (see operatorRequired.ts) — clear it and drop back to TokenGate, same
-    // as the 401 branch above, so the caller never treats this 403 body as
-    // a success value.
-    clearUiToken({ refusedOperation: body.operation });
-    throw new Error('OperatorRequired');
-  }
+  throwIfRefused(res.status, body, options?.method);
   return body;
 }
 
@@ -41,6 +65,7 @@ export async function apiWithStatus<T = unknown>(
   path: string,
   options?: RequestInit,
 ): Promise<{ status: number; body: T }> {
+  assertWithinReach(path, options?.method);
   const token = getUiToken();
   const headers: Record<string, string> = {};
   if (token) headers['Authorization'] = `Bearer ${token}`;
@@ -52,25 +77,22 @@ export async function apiWithStatus<T = unknown>(
     headers,
   });
   if (res.status === 401) {
-    clearUiToken();
+    signOut();
     throw new Error('Unauthorized');
   }
   const body = (await res.json()) as T;
-  if (isOperatorRequiredError(res.status, body)) {
-    reportIfOperatorRequired(res.status, body);
-    clearUiToken({ refusedOperation: body.operation });
-    throw new Error('OperatorRequired');
-  }
+  throwIfRefused(res.status, body, options?.method);
   return { status: res.status, body };
 }
 
 export async function fetchBlob(path: string): Promise<Blob> {
+  assertWithinReach(path);
   const token = getUiToken();
   const headers: Record<string, string> = {};
   if (token) headers['Authorization'] = `Bearer ${token}`;
   const res = await fetch(`/api${path}`, { headers });
   if (res.status === 401) {
-    clearUiToken();
+    signOut();
     throw new Error('Unauthorized');
   }
   if (res.status === 403) {
@@ -92,6 +114,7 @@ export async function uploadFile<T = unknown>(
   path: string,
   file: File,
 ): Promise<T> {
+  assertWithinReach(path, 'POST');
   const token = getUiToken();
   const headers: Record<string, string> = {};
   if (token) headers['Authorization'] = `Bearer ${token}`;
@@ -103,15 +126,11 @@ export async function uploadFile<T = unknown>(
     headers,
   });
   if (res.status === 401) {
-    clearUiToken();
+    signOut();
     throw new Error('Unauthorized');
   }
   const body = await res.json();
-  if (isOperatorRequiredError(res.status, body)) {
-    reportIfOperatorRequired(res.status, body);
-    clearUiToken({ refusedOperation: body.operation });
-    throw new Error('OperatorRequired');
-  }
+  throwIfRefused(res.status, body, 'POST');
   return body;
 }
 
@@ -124,6 +143,11 @@ export function postFormWithProgress<T>(
   form: FormData,
   { onProgress, signal }: { onProgress: (fraction: number) => void; signal: AbortSignal },
 ): Promise<{ status: number; body: T }> {
+  try {
+    assertWithinReach(path, 'POST');
+  } catch (err) {
+    return Promise.reject(err);
+  }
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
     const abort = () => request.abort();
@@ -136,16 +160,16 @@ export function postFormWithProgress<T>(
     request.onerror = () => settle(() => reject(new TypeError('Network request failed')));
     request.onload = () => settle(() => {
       if (request.status === 401) {
-        clearUiToken();
+        signOut();
         reject(new Error('Unauthorized'));
         return;
       }
       let body: T;
       try { body = JSON.parse(request.responseText) as T; } catch { reject(new Error(`HTTP ${request.status}`)); return; }
-      if (isOperatorRequiredError(request.status, body)) {
-        reportIfOperatorRequired(request.status, body);
-        clearUiToken({ refusedOperation: body.operation });
-        reject(new Error('OperatorRequired'));
+      try {
+        throwIfRefused(request.status, body, 'POST');
+      } catch (err) {
+        reject(err);
         return;
       }
       resolve({ status: request.status, body });

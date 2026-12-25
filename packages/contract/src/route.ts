@@ -19,6 +19,8 @@ interface RouteCommon {
   status?: SuccessStatus | readonly SuccessStatus[];
   /** Bodies of the error answers the route itself sends, by status; `null`: no body. */
   errors?: Record<number, z.ZodType | null>;
+  /** The body of an error answer of any other status, for a route that passes another server's status on. */
+  otherErrors?: z.ZodType;
   /**
    * The server refuses a request that does not match `params` / `query` / `body` (see `invalidRequestSchema`). For new
    * routes. A route moved onto the contract leaves this out, so it accepts what it accepted before.

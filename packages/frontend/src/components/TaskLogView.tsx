@@ -7,7 +7,7 @@ import { ansiToHtml } from '../utils/ansi';
 import { EmptyState } from './ui';
 import { Icon } from './ui/Icon';
 import { useTerminalTheme } from '../hooks/useTerminalTheme';
-import { buildWsUrl } from '../api/wsUrl';
+import { openSocket } from '../api/wsUrl';
 import { useToast } from '../hooks/useToast';
 import { useTranslation } from 'react-i18next';
 import { classify } from '../lib/taskLogClassify';
@@ -393,14 +393,22 @@ export default function TaskLogView({ taskId, unitId, taskStatus, maxHeight, fil
 
   // WebSocket connection
   useEffect(() => {
-    const wsUrl = buildWsUrl({ mode: 'task-logs', server: 'local', target: 'logs', taskId: String(taskId) });
     let ws: WebSocket | null = null;
+    let cancelOpening: (() => void) | null = null;
     let reconnectTimeout: ReturnType<typeof setTimeout>;
+    const retry = () => { reconnectTimeout = setTimeout(connect, 3000); };
 
     function connect() {
-      ws = new WebSocket(wsUrl);
-      ws.onopen = () => setConnected(true);
-      ws.onmessage = (event) => {
+      cancelOpening = openSocket({ mode: 'task-logs', server: 'local', target: 'logs', taskId: String(taskId) }, {
+        onSocket: attach,
+        onFailure: (refused) => { if (!refused) retry(); },
+      });
+    }
+
+    function attach(socket: WebSocket) {
+      ws = socket;
+      socket.onopen = () => setConnected(true);
+      socket.onmessage = (event) => {
         try {
           const msg = JSON.parse(event.data);
           if (msg.type === 'init' && Array.isArray(msg.logs)) {
@@ -410,15 +418,16 @@ export default function TaskLogView({ taskId, unitId, taskStatus, maxHeight, fil
           }
         } catch { /* ignore */ }
       };
-      ws.onclose = () => {
+      socket.onclose = () => {
         setConnected(false);
-        reconnectTimeout = setTimeout(connect, 3000);
+        retry();
       };
-      ws.onerror = () => { ws?.close(); };
+      socket.onerror = () => { socket.close(); };
     }
 
     connect();
     return () => {
+      cancelOpening?.();
       clearTimeout(reconnectTimeout);
       if (ws) { ws.onclose = null; ws.close(); }
     };

@@ -26,6 +26,7 @@ GET /api/agent-activity
 GET /api/agent-watches
 GET /api/agents
 GET /api/audit-log
+GET /api/auth/me
 GET /api/browser/devtools
 GET /api/browser/status
 GET /api/chat-commands

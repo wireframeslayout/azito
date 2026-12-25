@@ -58,14 +58,17 @@ function definitionOf(key: ContractKey): RouteDefinition {
   return definition;
 }
 
-/** The auth declaration of a route, from its access line: set only where a task key may call it. */
+/** The auth declaration of a route, from its access line: set only where a task key or a `read` client is let in by it. */
 function authOf(key: ContractKey, condition: AnyOptions['condition']): RouteAuthRequirement | undefined {
   const access = (routeAccess as Record<string, RouteAccess>)[key];
   if (!access) throw new Error(`${key} has no line in the route access list (packages/contract/src/access.ts)`);
   const task = access.who === 'operator' ? access.task : undefined;
+  const client = access.who === 'operator' ? access.client : undefined;
   if (Boolean(task?.conditional) !== Boolean(condition)) {
     throw new Error(`${key}: a conditional task access and a request condition go together`);
   }
+  if (task && client) throw new Error(`${key}: one declared access per route`);
+  if (client) return { classes: ['client'], operation: client.operation };
   if (!task) return undefined;
   return { classes: ['task'], operation: task.operation, ...(condition && { condition }) };
 }
