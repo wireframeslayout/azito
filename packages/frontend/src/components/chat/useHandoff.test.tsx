@@ -45,6 +45,17 @@ it('says why it cannot, in words with what to do', async () => {
   expect(openTerminal).not.toHaveBeenCalled();
 });
 
+it.each([
+  [{ error: 'x', code: 'terminal_failed' }, 'errors.terminal_failed'],
+  [{ error: 'x', code: 'terminal_failed', windowId: 12 }, 'errors.terminal_failed_window'],
+  [{ error: 'x', code: 'conversation_missing' }, 'errors.conversation_missing'],
+])('words a refusal to open the CLI: %o', async (body, text) => {
+  answers = [json(body.code === 'terminal_failed' ? 502 : 409, body)];
+  const view = open();
+  await act(async () => { await view.result.current.openCli(); });
+  expect(view.result.current.refusal).toMatchObject({ text });
+});
+
 it('goes back after the person agrees to end what runs in the CLI', async () => {
   answers = [json(409, { error: 'x', code: 'terminal_running', windowId: 12 }), json(200, {})];
   confirm.mockResolvedValue(true);

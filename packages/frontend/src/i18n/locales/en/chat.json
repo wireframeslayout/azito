@@ -114,6 +114,8 @@
     "waiting_input_cli": "Answer the question or permission request, then open.",
     "waiting_input": "Answer the question or permission request.",
     "terminal_failed": "The CLI window could not be opened. You can go on in the chat.",
+    "terminal_failed_window": "The CLI could not be started, but its window is still there. Choose “Back to chat” to clear it.",
+    "conversation_missing": "This conversation’s record was not found, so it cannot be resumed (no empty one is started). Start a new chat to go on.",
     "owned_by_terminal": "In use in the CLI. Choose “Back to chat” first.",
     "open_elsewhere": "Another claude has this conversation open. End it, then send.",
     "conversation_taken": "The CLI’s conversation belongs to another chat. Choose “This chat’s”.",

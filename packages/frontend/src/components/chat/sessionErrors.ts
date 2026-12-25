@@ -5,7 +5,7 @@ const WORDED_CODES: ReadonlySet<string> = new Set([
   'archived', 'background_running', 'busy', 'earlier_pending', 'folder_moved', 'folder_unavailable', 'id_reused', 'isolated_server',
   'needs_resolution', 'no_project_folder', 'outside_project', 'runner_still_running', 'runner_unreachable', 'session_not_found',
   'settings_pending', 'start_failed', 'too_many_conversations', 'trust_required', 'unconfirmed_processes', 'unsupported_server', 'terminal_failed', 'owned_by_terminal', 'open_elsewhere', 'conversation_taken', 'terminal_occupied', 'terminal_running',
-  'conversation_unknown',
+  'conversation_unknown', 'conversation_missing',
   'waiting_input',
 ]);
 
@@ -19,6 +19,8 @@ export interface SessionRefusal {
   processes?: string[];
   tasks?: string[];
   harnessSessionId?: string;
+  /** The CLI window that is still there (`terminal_failed`). */
+  windowId?: number;
 }
 
 export function refusalOf(body: unknown): SessionRefusal | null {
@@ -29,6 +31,7 @@ export function refusalOf(body: unknown): SessionRefusal | null {
 /** What to tell the person: the worded reason, or else the hub's own sentence. */
 export function sessionErrorText(t: TFunction<'chat'>, refusal: SessionRefusal): string {
   if (refusal.error === 'insufficient_resources') return t('errors.insufficient_resources');
+  if (refusal.code === 'terminal_failed' && refusal.windowId !== undefined) return t('errors.terminal_failed_window');
   if (refusal.code && WORDED_CODES.has(refusal.code)) return t(`errors.${refusal.code}`, { defaultValue: refusal.error });
   return refusal.error;
 }
