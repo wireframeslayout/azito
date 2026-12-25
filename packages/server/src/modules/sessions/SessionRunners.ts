@@ -398,7 +398,6 @@ export class SessionRunners {
       this.deps.tools.runnerEnded(current.id, instance);
       this.deps.warn(`[sessions] conversation ${current.id}: started without the hub's tools: ${reason}`);
     };
-    // The hub's tools are for this machine's conversations: an agent server cannot reach them yet.
     let grant: ToolsGrant | null = null;
     this.starting.add(current.id);
     if (hub && 'without' in hub) {
@@ -424,9 +423,10 @@ export class SessionRunners {
       });
     } catch (err) {
       if (err instanceof HubStoppingError) throw err; // nothing is written: the next start looks at what is there
+      // Not a failed start: whether it started is looked at again, and one that did has the key.
+      if (err instanceof AgentUnreachableError) throw err;
       this.deps.tools.runnerEnded(current.id, instance);
       if (err instanceof SessionError) throw err; // it says why in words for the user
-      if (err instanceof AgentUnreachableError) throw err; // not a failed start: whether it started is looked at again
       this.deps.warn(`[sessions] conversation ${current.id}: the runner could not be started: ${err instanceof Error ? err.message : String(err)}`);
       throw new SessionError(502, 'start_failed', 'Claude Code could not be started on this machine (see the hub log)');
     }

@@ -9,7 +9,8 @@ export type ToolsUnavailableReason = 'hub_address_local' | 'hub_unreachable' | '
 
 export type RemoteHub = { at: HubEndpoint } | { without: ToolsUnavailableReason };
 
-const ITSELF = /^(localhost|127\..*|\[?::1?\]?|0\.0\.0\.0)$/i;
+/** `URL` writes an IPv4 address inside IPv6 in hexadecimal (`::ffff:7f00:1`). */
+const ITSELF = /^((.+\.)?localhost\.?|127\..*|0\.0\.0\.0|\[::1?\]|\[::ffff:(7f[0-9a-f]{2}:[0-9a-f]+|0:0)\])$/i;
 
 /** The hub's public address as another machine would use it; null when that would be the other machine itself. */
 export function remoteHubEndpoint(publicUrl: string): HubEndpoint | null {

@@ -131,6 +131,33 @@ describe('the hub\'s tools on an agent server', () => {
     await until(works, 'the key to work again', 60_000);
   });
 
+  it('go on working when only the answer to the start was lost', async () => {
+    const session = await begin(await answeringHub());
+    const real = hub.transportFactory.getAgentTransport.bind(hub.transportFactory);
+    let lost = false;
+    hub.transportFactory.getAgentTransport = (target) => {
+      const transport = real(target);
+      return Object.assign(Object.create(transport) as typeof transport, {
+        runnerCall: async (name: Parameters<typeof transport.runnerCall>[0], body: Parameters<typeof transport.runnerCall>[1]) => {
+          const answer = await transport.runnerCall(name, body);
+          if (name !== 'launch' || lost) return answer;
+          lost = true;
+          networkOf(fixture).cut();
+          setTimeout(() => networkOf(fixture).restore(), 500);
+          return transport.runnerCall(name, body); // fails as a lost link does
+        },
+      });
+    };
+    await send(session, `bg:${path.join(fixture.root, 'never')}`);
+    await until(() => turns(session).at(-1)!.state === 'completed', 'the turn', 60_000);
+    expect(lost).toBe(true);
+    expect(fakeLog(fixture).filter((entry) => entry.start)).toHaveLength(1);
+    const args = started();
+    const config = JSON.parse(fs.readFileSync(args[args.indexOf('--mcp-config') + 1], 'utf8')) as { mcpServers: { azito: { headers: { Authorization: string } } } };
+    const key = sessionKeyFormat.parseHeader(config.mcpServers.azito.headers.Authorization)!;
+    expect(keys.authenticate(key.subjectId, key.secret)).toMatchObject({ class: 'session', id: session });
+  });
+
   it.each([
     ['hub_unreachable', { url: 'http://127.0.0.1:1', host: '127.0.0.1' }],
     ['hub_address_local', null],

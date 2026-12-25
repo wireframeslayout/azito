@@ -7,7 +7,7 @@ describe('remoteHubEndpoint', () => {
     expect(remoteHubEndpoint('http://100.64.0.1:3001/')).toEqual({ url: 'http://100.64.0.1:3001', host: '100.64.0.1' });
   });
 
-  it.each(['http://127.0.0.1:3001', 'http://localhost:3001', 'http://[::1]:3001', 'http://0.0.0.0:3001', 'not a url'])(
+  it.each(['http://127.0.0.1:3001', 'http://localhost:3001', 'http://[::1]:3001', 'http://0.0.0.0:3001', 'http://localhost.:3001', 'http://hub.localhost:3001', 'http://[::ffff:127.0.0.1]:3001', 'http://[::]:3001', 'not a url'])(
     'is none for %s: an agent would reach itself, or nothing', (url) => {
       expect(remoteHubEndpoint(url)).toBeNull();
     },
