@@ -11,7 +11,7 @@ import { HostProfileError } from '../../shared/os/hostProfile';
 import { composePaneEnv, type HubPaneEnvConfig } from './hubPaneEnv';
 import { type MuxRef, type PaneHandle, type PaneOrdinal, type MuxCapabilities, type MuxDriverKind, asPaneHandle, muxRefFromTmuxTarget, tmuxTargetFromMuxRef } from '@azito/shared';
 import { windowSpecMatches, type TmuxPane, type TmuxWindow, type TmuxSession, type TmuxPaneInfo, type MuxWorkspace, type MuxWindowInfo, type MuxPane, type MuxPaneInfo } from './types';
-import { sanitizedTmuxError, tmuxFailureReason } from './tmuxFailureReason';
+import { sanitizedTmuxError, tmuxAbsence, tmuxFailureReason } from './tmuxFailureReason';
 import { HOOK_EVENTS, buildHookValue, buildHookSetArgs, buildHookUnsetArgs } from './tmuxHooks';
 
 export type { TmuxPane, TmuxWindow, TmuxSession, TmuxPaneInfo, MuxWorkspace, MuxWindowInfo, MuxPane, MuxPaneInfo };
@@ -109,7 +109,8 @@ function parseSessionLines(stdout: string): TmuxSession[] {
  * that must be treated as "cannot confirm no sessions," not as "no sessions."
  */
 function isTmuxNoServerRunning(output: string): boolean {
-  return /no server running on|error connecting to .*\(no such file or directory\)/i.test(output);
+  const absence = tmuxAbsence(output);
+  return absence === 'server' || absence === 'socket';
 }
 
 // ─── TmuxClient ───
@@ -172,17 +173,7 @@ export class TmuxClient implements IMuxClient {
   }
 
   async listSessions(server: ServerConfig): Promise<TmuxSession[]> {
-    try {
-      const stdout = await this.execListPanesAll(server);
-      return parseSessionLines(stdout).filter((s) => !s.name.startsWith('_azito_'));
-    } catch (err: unknown) {
-      const e = err as { message?: string; stderr?: string };
-      const output = `${e.message ?? ''}\n${e.stderr ?? ''}`;
-      if (output.includes('no server running') && !output.includes('no such socket file')) {
-        return [];
-      }
-      throw err;
-    }
+    return parseSessionLines(await this.execListPanesAll(server)).filter((s) => !s.name.startsWith('_azito_'));
   }
 
   /**
@@ -245,10 +236,17 @@ export class TmuxClient implements IMuxClient {
   }
 
   private async execListPanesAll(server: ServerConfig): Promise<string> {
-    const result = await this.runTmuxCommand(server, ['list-panes', '-a', '-F', TMUX_LIST_PANES_FORMAT]);
-    // A host where no tmux server has started yet has no sessions; any other failure is not an empty list.
-    if (result.code !== 0 && !isTmuxNoServerRunning(result.stderr)) throw new Error(result.stderr);
-    return result.stdout;
+    return this.listAcrossServer(server, TMUX_LIST_PANES_FORMAT);
+  }
+
+  /** `list-panes -a`. Empty where there is no tmux server or socket (nothing is there); any other failure rejects. */
+  private async listAcrossServer(server: ServerConfig, format: string): Promise<string> {
+    try {
+      return (await this.runTmuxOrThrow(server, ['list-panes', '-a', '-F', format])).stdout;
+    } catch (err) {
+      if (isTmuxNoServerRunning(err instanceof Error ? err.message : '')) return '';
+      throw err;
+    }
   }
 
   /**
@@ -443,30 +441,21 @@ export class TmuxClient implements IMuxClient {
       '#{pane_id}', '#{session_name}', '#{window_index}', '#{window_name}', '#{pane_index}', '#{pane_current_path}', '#{pane_current_command}',
     ].join('|||');
 
-    try {
-      const { stdout } = await this.runTmuxOrThrow(server, ['list-panes', '-a', '-F', format]);
-      return stdout.trim().split('\n').filter(Boolean)
-        .map((line) => {
-          const [paneId, sessionName, windowIndex, windowName, paneIndex, currentPath, currentCommand] = line.split('|||');
-          return {
-            paneId,
-            sessionName,
-            windowIndex: parseInt(windowIndex, 10),
-            windowName,
-            paneIndex: parseInt(paneIndex, 10),
-            currentPath,
-            currentCommand,
-          };
-        })
-        .filter((pane) => !pane.sessionName.startsWith('_azito_'));
-    } catch (err: unknown) {
-      const e = err as { message?: string; stderr?: string };
-      const output = `${e.message ?? ''}\n${e.stderr ?? ''}`;
-      if (output.includes('no server running') && !output.includes('no such socket file')) {
-        return [];
-      }
-      throw err;
-    }
+    const stdout = await this.listAcrossServer(server, format);
+    return stdout.trim().split('\n').filter(Boolean)
+      .map((line) => {
+        const [paneId, sessionName, windowIndex, windowName, paneIndex, currentPath, currentCommand] = line.split('|||');
+        return {
+          paneId,
+          sessionName,
+          windowIndex: parseInt(windowIndex, 10),
+          windowName,
+          paneIndex: parseInt(paneIndex, 10),
+          currentPath,
+          currentCommand,
+        };
+      })
+      .filter((pane) => !pane.sessionName.startsWith('_azito_'));
   }
 
   /**
@@ -480,7 +469,7 @@ export class TmuxClient implements IMuxClient {
       return true;
     } catch (err) {
       const output = err instanceof Error ? err.message : '';
-      if (/can't find|no such session/.test(output) || isTmuxNoServerRunning(output)) return false;
+      if (tmuxAbsence(output) !== null) return false;
       throw err;
     }
   }
@@ -509,13 +498,8 @@ export class TmuxClient implements IMuxClient {
     }
     if (result.code === 0) return { alive: true, verified: true };
     const output = `${result.stderr || ''}${result.stdout || ''}`;
-    // Same "confirmed absent" phrasing `resolveKillOutcome` matches — see its
-    // doc comment for why each of these three strings means "definitely not
-    // there" rather than "we couldn't tell."
-    const confirmedAbsent =
-      output.includes("can't find") ||
-      output.includes('no such session') ||
-      (output.includes('no server running') && !output.includes('no such socket file'));
+    const absence = tmuxAbsence(`${result.stderr || ''}${result.stdout || ''}`);
+    const confirmedAbsent = absence === 'target' || absence === 'server';
     return { alive: false, verified: confirmedAbsent };
   }
 
@@ -666,6 +650,7 @@ export class TmuxClient implements IMuxClient {
     const check = await this.runTmuxCommand(server, [
       'display-message', '-p', '-t', target, '#{window_zoomed_flag}',
     ]);
+    if (check.code !== 0) return check;
     if (check.stdout.trim() === '1') {
       // Already zoomed — unzoom first so we can zoom the requested pane
       await this.runTmuxCommand(server, ['resize-pane', '-Z', '-t', target]);
@@ -677,6 +662,7 @@ export class TmuxClient implements IMuxClient {
     const check = await this.runTmuxCommand(server, [
       'display-message', '-p', '-t', target, '#{window_zoomed_flag}',
     ]);
+    if (check.code !== 0) return check;
     if (check.stdout.trim() !== '1') return { stdout: '', stderr: '', code: 0 };
     return this.runTmuxCommand(server, ['resize-pane', '-Z', '-t', target]);
   }

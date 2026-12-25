@@ -52,4 +52,21 @@ describe('agent tmux error classification', () => {
   it('lists nothing on an agent where no tmux server has started', async () => {
     expect(await client('error connecting to /tmp/tmux/default (No such file or directory)').listSessions(server)).toEqual([]);
   });
+  const itWindow = { kind: 'tmux', workspace: 'main', window: 'it' } as const;
+  // tmux 1.8 words it this way.
+  it.each(['window not found: it', 'session not found: main', 'pane not found: %1'])('says a window is not there for the older %s, answered or thrown', async (stderr) => {
+    expect(await client(stderr).windowExists(server, itWindow)).toBe(false);
+    const thrown = new TmuxClient({ getTransport: () => ({ execMux: async () => { throw new Error(stderr); } }) } as unknown as TransportFactory, '', '', '', '', '');
+    expect(await thrown.windowExists(server, itWindow)).toBe(false);
+    expect((await thrown.checkPaneLiveness(server, 'main:it')).verified).toBe(true);
+  });
+  it.each(['failed to connect to server', 'config not found: x', 'sh: tmux: command not found'])('cannot tell from %s', async (stderr) => {
+    await expect(client(stderr).windowExists(server, itWindow)).rejects.toThrow('list-panes failed');
+  });
+  it('lists no panes on an agent where no tmux server has started', async () => {
+    expect(await client('error connecting to /tmp/tmux/default (No such file or directory)').listAllPanes(server)).toEqual([]);
+  });
+  it.each(['zoomPane', 'unzoomPane'] as const)('%s answers the failure of the look it makes first', async (method) => {
+    expect((await client('permission denied')[method](server, 'main:it')).code).toBe(1);
+  });
 });
