@@ -1,4 +1,5 @@
 import type { DiffLine } from './wikiTypes';
+import { splitAt, type TextPiece } from '../../../lib/unusualCharacters';
 
 /** Unchanged lines kept around a change. */
 const CONTEXT = 2;
@@ -49,22 +50,9 @@ export function splitHeader(lines: DiffLine[]): { attributes: Attribute[]; body:
   return { attributes, body: after[0]?.text === '' ? after.slice(1) : after };
 }
 
-export interface TextPiece {
-  text: string;
-  /** The `U+XXXX` name when the character is one that cannot be told apart by eye. */
-  code?: string;
-}
-
+/** The characters the hub named (`U+XXXX`), cut out of the text. */
 export function splitUnusual(text: string, codes: string[] | undefined): TextPiece[] {
   if (!codes?.length) return [{ text }];
-  const chars = new Map(codes.map((code) => [String.fromCodePoint(parseInt(code.slice(2), 16)), code]));
-  const pieces: TextPiece[] = [];
-  for (const char of text) {
-    const code = chars.get(char);
-    const last = pieces[pieces.length - 1];
-    if (code) pieces.push({ text: char, code });
-    else if (last && !last.code) last.text += char;
-    else pieces.push({ text: char });
-  }
-  return pieces;
+  const marked = new Set(codes.map((code) => String.fromCodePoint(parseInt(code.slice(2), 16))));
+  return splitAt(text, (char) => marked.has(char));
 }

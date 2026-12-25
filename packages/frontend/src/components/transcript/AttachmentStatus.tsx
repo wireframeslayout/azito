@@ -3,7 +3,7 @@ import type { TFunction } from 'i18next';
 import { IconButton } from '../ui/IconButton';
 import { Icon } from '../ui/Icon';
 import { WindowAttachmentError } from '../../lib/windowAttachment';
-import type { AttachmentFailure } from '../../hooks/useWindowAttachments';
+import type { AttachmentFailure } from '../../hooks/useAttachments';
 import { formatSize } from '../../utils/formatSize';
 
 interface AttachmentStatusProps {

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createFixture, createPage, OPERATOR, type WikiFixture } from './testing/wikiFixture';
 import type { WikiAccess, WikiScope } from './wikiTypes';
 
-const SESSION: WikiAccess = { role: 'session', projectId: 1 };
+const SESSION: WikiAccess = { role: 'session', projectId: 1, sessionId: 1, isCurrent: () => true };
 const OTHER: WikiScope = { type: 'project', projectId: 2 };
 let fx: WikiFixture;
 beforeEach(() => { fx = createFixture(); });

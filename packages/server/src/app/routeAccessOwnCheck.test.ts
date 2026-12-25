@@ -1,6 +1,7 @@
 // The routes and sockets that check something of their own: the server is assembled as buildServer does it, and each is asked
 // without, with a wrong and with the right credential of the kind its access line names. (The agent's server is not the hub.)
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { WebSocket } from 'ws';
 import Fastify, { type FastifyInstance, type InjectOptions } from 'fastify';
 import { routeAccess, type RouteAccess } from '@azito/contract';
 import { buildServer } from './buildServer';
@@ -36,6 +37,7 @@ let pairingService: PairingService;
 type Kind = Extract<RouteAccess, { who: 'own-check' }>['check'];
 
 let app: FastifyInstance;
+let origin: string;
 beforeAll(async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('file')));
   app = Fastify({ exposeHeadRoutes: false });
@@ -55,7 +57,7 @@ beforeAll(async () => {
     verifyUiToken: (header: string | undefined) => header === `Bearer ${'a'.repeat(64)}`,
     mediaSigningKey: KEY,
   }), 0);
-  await app.ready();
+  origin = (await app.listen({ host: '127.0.0.1', port: 0 })).replace('http', 'ws');
 });
 afterAll(async () => {
   await app.close();
@@ -67,16 +69,12 @@ const status = async (options: InjectOptions) => (await app.inject(options)).sta
 
 /** How a socket ends: closed by the server with a code, or still open. */
 async function socketCode(url: string, authorization?: string): Promise<number | 'open'> {
-  let closed: Promise<number | 'open'> | undefined;
-  const socket = await app.injectWS(url, { headers: authorization ? { authorization } : {} }, {
-    onInit: (ws) => {
-      closed = new Promise((resolve) => {
-        ws.once('close', (code) => resolve(code));
-        setTimeout(() => resolve('open'), 300);
-      });
-    },
+  const socket = new WebSocket(`${origin}${url}`, { headers: authorization ? { authorization } : {} });
+  const result = await new Promise<number | 'open'>((resolve, reject) => {
+    socket.once('error', reject);
+    socket.once('close', (code) => resolve(code));
+    socket.once('open', () => setTimeout(() => resolve('open'), 300));
   });
-  const result = await closed!;
   socket.terminate();
   return result;
 }

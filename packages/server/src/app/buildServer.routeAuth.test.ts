@@ -38,7 +38,7 @@ function buildApp(opts: { scopedAuthEnabled: boolean; verifyResult?: boolean; au
   app.addHook('onRequest', async (request, reply) => {
     if (!request.url.startsWith('/api')) return;
 
-    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo, clients });
+    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo, clients, sessionKeys: { authenticate: () => null } });
     if (!principal) return reply.status(401).send({ error: 'Unauthorized' });
     request.principal = principal;
 

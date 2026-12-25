@@ -19,11 +19,11 @@ components/terminal/EmptyWindowActions.tsx 1
 components/terminal/OpenPaneForm.tsx 1
 components/terminal/PaneUnavailableNotice.tsx 1
 components/tokenGate/claimPairingCode.ts 1
-components/transcript/ConversationView.tsx 3
 components/transcript/PromptInputBar.tsx 1
-components/transcript/StopButton.tsx 1
 components/transcript/SubagentChat.tsx 1
 components/transcript/WindowChatPanel.tsx 2
+components/transcript/WindowStopButton.tsx 1
+components/transcript/readTranscript.ts 1
 components/transcript/useAnswerSubmission.ts 1
 components/ui/SubagentConfigCard.tsx 1
 components/ui/WindowPaneTree.tsx 1
