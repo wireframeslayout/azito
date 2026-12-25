@@ -9,6 +9,8 @@ import { unitRouteContract } from './routes/units';
 import { usageRouteContract } from './routes/usage';
 import { webhookRouteContract } from './routes/webhooks';
 import { gitRouteContract } from './routes/git';
+import { projectRemoteRouteContract } from './routes/projectRemote';
+import { projectRouteContract } from './routes/projects';
 import { eventsWebSocket } from './events';
 import { clientRouteContract } from './routes/clients';
 import { healthRouteContract } from './routes/health';
@@ -37,6 +39,8 @@ export const contract = {
   ...healthRouteContract,
   ...chatCommandRouteContract,
   ...gitRouteContract,
+  ...projectRemoteRouteContract,
+  ...projectRouteContract,
   ...auditRouteContract,
   ...operationRouteContract,
   ...sidekickRouteContract,

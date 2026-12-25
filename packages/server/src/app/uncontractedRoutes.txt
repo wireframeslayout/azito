@@ -1,8 +1,4 @@
 # Routes (WebSockets as `WS <path>`) not yet in the API contract (see contractRatchet.test.ts). Sorted. Lines are only ever removed.
-DELETE /api/projects/:id
-DELETE /api/projects/:id/repositories/:rid
-DELETE /api/projects/:id/secrets/:name
-DELETE /api/projects/:id/servers/:serverName
 DELETE /api/projects/:id/storage/:filename
 DELETE /api/providers/:id
 DELETE /api/servers/:name
@@ -21,16 +17,6 @@ GET /api/agents
 GET /api/browser/devtools
 GET /api/browser/status
 GET /api/files/upload-settings
-GET /api/projects
-GET /api/projects/:id
-GET /api/projects/:id/remote-issues
-GET /api/projects/:id/remote-issues/:number
-GET /api/projects/:id/remote-issues/search
-GET /api/projects/:id/remote-pulls
-GET /api/projects/:id/remote-pulls/:number
-GET /api/projects/:id/secrets
-GET /api/projects/:id/servers
-GET /api/projects/:id/servers/:serverName/discover-repositories
 GET /api/projects/:id/storage
 GET /api/projects/:id/storage/:filename/raw
 GET /api/projects/:id/storage/:filename/url
@@ -92,12 +78,6 @@ POST /api/browser/close-group
 POST /api/browser/keepalive
 POST /api/browser/open
 POST /api/browser/stop
-POST /api/projects
-POST /api/projects/:id/import-issue
-POST /api/projects/:id/repositories
-POST /api/projects/:id/repositories/bulk
-POST /api/projects/:id/secrets
-POST /api/projects/:id/servers/:serverName/clone-local
 POST /api/projects/:id/storage/bucket
 POST /api/projects/:id/storage/delete
 POST /api/projects/:id/storage/folders
@@ -162,8 +142,6 @@ POST /api/windows/:id/panes/:ordinal/zoom
 POST /api/windows/:id/respawn
 POST /api/windows/:id/sleep
 PUT /api/files/upload-settings
-PUT /api/projects/:id
-PUT /api/projects/:id/servers/:serverName
 PUT /api/projects/:id/storage/content
 PUT /api/projects/:id/storage/object
 PUT /api/providers/:id

@@ -46,6 +46,7 @@ import { resolveCliTokens, type CliTokenTarget } from '../git/providers/cliToken
 import type { FetchDistributionService } from '../git/hub-transfer/FetchDistributionService';
 import type { IDistributionStateRepository } from '../git/hub-transfer/types';
 import type { ProjectRepositoryCredential } from './Project';
+import { registerRoute } from '../../shared/http/registerRoute';
 
 // ─── Types ───
 
@@ -118,12 +119,12 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
   const SECRET_NAME_PATTERN = /^[A-Z0-9_]{1,64}$/;
 
   // ── GET /api/projects ──
-  fastify.get('/api/projects', async (request) => {
+  registerRoute(fastify, 'GET /api/projects', async (request) => {
     return projectRepo.findAll().map((p) => visibleTo(request.principal, p));
   });
 
   // ── POST /api/projects ──
-  fastify.post('/api/projects', async (request, reply) => {
+  registerRoute(fastify, 'POST /api/projects', async (request, reply) => {
     const { name, slug, description, sidekick_prompt } = request.body as {
       name?: string;
       slug?: string;
@@ -136,15 +137,14 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
       return reply.status(400).send({ error: 'Slug must contain only lowercase letters, numbers, and hyphens' });
     try {
       const id = projectRepo.create(name, finalSlug, description, sidekick_prompt);
-      return { ok: true, id };
+      return { ok: true as const, id };
     } catch (err: unknown) {
       return reply.status(500).send({ error: (err as Error).message });
     }
   });
 
   // ── GET /api/projects/:id ──
-  fastify.get<{ Params: { id: string } }>(
-    '/api/projects/:id',
+  registerRoute(fastify, 'GET /api/projects/:id',
     async (request, reply) => {
       const p = projectRepo.findById(parseInt(request.params.id, 10));
       if (!p) return reply.status(404).send({ error: 'Project not found' });
@@ -153,8 +153,7 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
   );
 
   // ── PUT /api/projects/:id ──
-  fastify.put<{ Params: { id: string } }>(
-    '/api/projects/:id',
+  registerRoute(fastify, 'PUT /api/projects/:id',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const existing = projectRepo.findById(id);
@@ -215,7 +214,7 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
           defaultUnitId:
             default_unit_id !== undefined ? default_unit_id : existing.defaultUnitId,
         });
-        return { ok: true };
+        return { ok: true as const };
       } catch (err: unknown) {
         return reply.status(500).send({ error: (err as Error).message });
       }
@@ -223,20 +222,18 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
   );
 
   // ── DELETE /api/projects/:id ──
-  fastify.delete<{ Params: { id: string } }>(
-    '/api/projects/:id',
+  registerRoute(fastify, 'DELETE /api/projects/:id',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       if (!projectRepo.findById(id))
         return reply.status(404).send({ error: 'Project not found' });
       projectRepo.delete(id);
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
   // ── POST /api/projects/:id/repositories ──
-  fastify.post<{ Params: { id: string } }>(
-    '/api/projects/:id/repositories',
+  registerRoute(fastify, 'POST /api/projects/:id/repositories',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const project = projectRepo.findById(id);
@@ -289,7 +286,7 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
         if (normalizedToken) {
           projectRepo.updateRepositoryToken(existing.id, normalizedToken);
         }
-        return { ok: true, id: existing.id, reused: true };
+        return { ok: true as const, id: existing.id, reused: true };
       }
 
       const repoId = projectRepo.addRepository(
@@ -297,25 +294,23 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
         (provider as RepositoryProvider) || 'github',
         owner, repo_name, normalizedToken || undefined,
       );
-      return { ok: true, id: repoId, reused: false };
+      return { ok: true as const, id: repoId, reused: false };
     },
   );
 
   // ── DELETE /api/projects/:id/repositories/:rid ──
-  fastify.delete<{ Params: { id: string; rid: string } }>(
-    '/api/projects/:id/repositories/:rid',
+  registerRoute(fastify, 'DELETE /api/projects/:id/repositories/:rid',
     async (request) => {
       projectRepo.removeRepository(
         parseInt(request.params.rid, 10),
         parseInt(request.params.id, 10),
       );
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
   // ── GET /api/projects/:id/servers ──
-  fastify.get<{ Params: { id: string } }>(
-    '/api/projects/:id/servers',
+  registerRoute(fastify, 'GET /api/projects/:id/servers',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const project = projectRepo.findById(id);
@@ -445,8 +440,7 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
   );
 
   // ── PUT /api/projects/:id/servers/:serverName ──
-  fastify.put<{ Params: { id: string; serverName: string } }>(
-    '/api/projects/:id/servers/:serverName',
+  registerRoute(fastify, 'PUT /api/projects/:id/servers/:serverName',
     async (request, reply) => {
       const projectId = parseInt(request.params.id, 10);
       const serverName = request.params.serverName;
@@ -461,19 +455,18 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
       const sessionCreated = await bootstrapWorkspaceSession(
         { serverRepo, muxDriverRegistry: opts.muxDriverRegistry, serverIsolationLock, log: request.log }, project, serverName,
       );
-      return { ok: true, sessionCreated };
+      return { ok: true as const, sessionCreated };
     },
   );
 
   // ── DELETE /api/projects/:id/servers/:serverName ──
-  fastify.delete<{ Params: { id: string; serverName: string } }>(
-    '/api/projects/:id/servers/:serverName',
+  registerRoute(fastify, 'DELETE /api/projects/:id/servers/:serverName',
     async (request) => {
       projectServerRepo.remove(
         parseInt(request.params.id, 10),
         request.params.serverName,
       );
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
@@ -492,15 +485,14 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
   }
 
   // ── GET /api/projects/:id/remote-issues ──
-  fastify.get<{ Params: { id: string }; Querystring: { repo_id?: string; state?: string; page?: string; per_page?: string; fresh?: string } }>(
-    '/api/projects/:id/remote-issues',
+  registerRoute(fastify, 'GET /api/projects/:id/remote-issues',
     async (request, reply) => {
       const project = projectRepo.findById(parseInt(request.params.id, 10));
       if (!project) return reply.status(404).send({ error: 'Project not found' });
       const repoId = parseInt(request.query.repo_id || '', 10);
       if (!repoId) return reply.status(400).send({ error: 'repo_id required' });
       const repo = resolveRepo(repoId, reply);
-      if (!repo) return;
+      if (!repo) return reply;
       try {
         const result = await gitProvider.listIssues(repo, {
           state: (request.query.state as 'open' | 'closed' | 'all') || 'open',
@@ -516,15 +508,14 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
   );
 
   // ── GET /api/projects/:id/remote-issues/search ──
-  fastify.get<{ Params: { id: string }; Querystring: { repo_id?: string; q?: string } }>(
-    '/api/projects/:id/remote-issues/search',
+  registerRoute(fastify, 'GET /api/projects/:id/remote-issues/search',
     async (request, reply) => {
       const project = projectRepo.findById(parseInt(request.params.id, 10));
       if (!project) return reply.status(404).send({ error: 'Project not found' });
       const repoId = parseInt(request.query.repo_id || '', 10);
       if (!repoId) return reply.status(400).send({ error: 'repo_id required' });
       const repo = resolveRepo(repoId, reply);
-      if (!repo) return;
+      if (!repo) return reply;
       const q = request.query.q || '';
       if (!q) return reply.status(400).send({ error: 'q (search query) required' });
       try {
@@ -537,15 +528,14 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
   );
 
   // ── GET /api/projects/:id/remote-issues/:number ──
-  fastify.get<{ Params: { id: string; number: string }; Querystring: { repo_id?: string } }>(
-    '/api/projects/:id/remote-issues/:number',
+  registerRoute(fastify, 'GET /api/projects/:id/remote-issues/:number',
     async (request, reply) => {
       const project = projectRepo.findById(parseInt(request.params.id, 10));
       if (!project) return reply.status(404).send({ error: 'Project not found' });
       const repoId = parseInt(request.query.repo_id || '', 10);
       if (!repoId) return reply.status(400).send({ error: 'repo_id required' });
       const repo = resolveRepo(repoId, reply);
-      if (!repo) return;
+      if (!repo) return reply;
       const issueNumber = parseInt(request.params.number, 10);
       if (!issueNumber) return reply.status(400).send({ error: 'Invalid issue number' });
       try {
@@ -558,15 +548,14 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
   );
 
   // ── GET /api/projects/:id/remote-pulls ──
-  fastify.get<{ Params: { id: string }; Querystring: { repo_id?: string; state?: string; page?: string; per_page?: string; fresh?: string } }>(
-    '/api/projects/:id/remote-pulls',
+  registerRoute(fastify, 'GET /api/projects/:id/remote-pulls',
     async (request, reply) => {
       const project = projectRepo.findById(parseInt(request.params.id, 10));
       if (!project) return reply.status(404).send({ error: 'Project not found' });
       const repoId = parseInt(request.query.repo_id || '', 10);
       if (!repoId) return reply.status(400).send({ error: 'repo_id required' });
       const repo = resolveRepo(repoId, reply);
-      if (!repo) return;
+      if (!repo) return reply;
       try {
         const result = await gitProvider.listPullRequests(repo, {
           state: (request.query.state as 'open' | 'closed' | 'all') || 'open',
@@ -582,15 +571,14 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
   );
 
   // ── GET /api/projects/:id/remote-pulls/:number ──
-  fastify.get<{ Params: { id: string; number: string }; Querystring: { repo_id?: string } }>(
-    '/api/projects/:id/remote-pulls/:number',
+  registerRoute(fastify, 'GET /api/projects/:id/remote-pulls/:number',
     async (request, reply) => {
       const project = projectRepo.findById(parseInt(request.params.id, 10));
       if (!project) return reply.status(404).send({ error: 'Project not found' });
       const repoId = parseInt(request.query.repo_id || '', 10);
       if (!repoId) return reply.status(400).send({ error: 'repo_id required' });
       const repo = resolveRepo(repoId, reply);
-      if (!repo) return;
+      if (!repo) return reply;
       const prNumber = parseInt(request.params.number, 10);
       if (!prNumber) return reply.status(400).send({ error: 'Invalid pull request number' });
       try {
@@ -603,8 +591,7 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
   );
 
   // ── POST /api/projects/:id/import-issue ──
-  fastify.post<{ Params: { id: string } }>(
-    '/api/projects/:id/import-issue',
+  registerRoute(fastify, 'POST /api/projects/:id/import-issue',
     async (request, reply) => {
       const projectId = parseInt(request.params.id, 10);
       const project = projectRepo.findById(projectId);
@@ -616,7 +603,7 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
       if (!repo_id || !issue_number || !unit_id)
         return reply.status(400).send({ error: 'repo_id, issue_number, unit_id required' });
       const repo = resolveRepo(repo_id, reply);
-      if (!repo) return;
+      if (!repo) return reply;
       try {
         const issue = await gitProvider.getIssue(repo, issue_number);
         const source = repo.provider === 'gitlab' ? 'gitlab' : 'github';
@@ -667,7 +654,7 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
           pendingFollowUpBody: null,
           pendingFollowUpPhases: null,
         }, originFromPrincipal(request.principal), request.principal ?? OPERATOR_PRINCIPAL);
-        return { ok: true, taskId, issue: { number: issue.number, title: issue.title } };
+        return { ok: true as const, taskId, issue: { number: issue.number, title: issue.title } };
       } catch (err: unknown) {
         return reply.status(502).send({ error: (err as Error).message });
       }
@@ -675,14 +662,14 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
   );
 
   // ── GET /api/projects/:id/secrets ──
-  fastify.get<{ Params: { id: string } }>('/api/projects/:id/secrets', async (request, reply) => {
+  registerRoute(fastify, 'GET /api/projects/:id/secrets', async (request, reply) => {
     const project = projectRepo.findById(Number(request.params.id));
     if (!project) return reply.status(404).send({ error: 'Project not found' });
     return projectSecretRepo.findByProject(project.id);
   });
 
   // ── POST /api/projects/:id/secrets ──
-  fastify.post<{ Params: { id: string }; Body: { name: string; value: string } }>('/api/projects/:id/secrets', async (request, reply) => {
+  registerRoute(fastify, 'POST /api/projects/:id/secrets', async (request, reply) => {
     const project = projectRepo.findById(Number(request.params.id));
     if (!project) return reply.status(404).send({ error: 'Project not found' });
     const body = request.body as Record<string, unknown>;
@@ -695,21 +682,20 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
       return reply.status(400).send({ error: 'Invalid value: must be 1-4096 characters' });
     }
     projectSecretRepo.upsert(project.id, name, value);
-    return { ok: true };
+    return { ok: true as const };
   });
 
   // ── DELETE /api/projects/:id/secrets/:name ──
-  fastify.delete<{ Params: { id: string; name: string } }>('/api/projects/:id/secrets/:name', async (request, reply) => {
+  registerRoute(fastify, 'DELETE /api/projects/:id/secrets/:name', async (request, reply) => {
     const project = projectRepo.findById(Number(request.params.id));
     if (!project) return reply.status(404).send({ error: 'Project not found' });
     const deleted = projectSecretRepo.remove(project.id, request.params.name);
     if (!deleted) return reply.status(404).send({ error: 'Secret not found' });
-    return { ok: true };
+    return { ok: true as const };
   });
 
   // ── GET /api/projects/:id/servers/:serverName/discover-repositories ──
-  fastify.get<{ Params: { id: string; serverName: string } }>(
-    '/api/projects/:id/servers/:serverName/discover-repositories',
+  registerRoute(fastify, 'GET /api/projects/:id/servers/:serverName/discover-repositories',
     async (request, reply) => {
       const projectId = parseInt(request.params.id, 10);
       const project = projectRepo.findById(projectId);
@@ -777,8 +763,7 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
   // no other way to actually get code onto disk. Every other server type
   // instead relies on `distribute_code`/`distribution_repository_id` set on
   // the PUT .../servers/:serverName call — see that handler's own comments.
-  fastify.post<{ Params: { id: string; serverName: string } }>(
-    '/api/projects/:id/servers/:serverName/clone-local',
+  registerRoute(fastify, 'POST /api/projects/:id/servers/:serverName/clone-local',
     async (request, reply) => {
       const projectId = parseInt(request.params.id, 10);
       const project = projectRepo.findById(projectId);
@@ -831,13 +816,12 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
         return reply.status(502).send({ error: err instanceof Error ? err.message : 'Local clone failed' });
       }
 
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
   // ── POST /api/projects/:id/repositories/bulk ──
-  fastify.post<{ Params: { id: string } }>(
-    '/api/projects/:id/repositories/bulk',
+  registerRoute(fastify, 'POST /api/projects/:id/repositories/bulk',
     async (request, reply) => {
       const projectId = parseInt(request.params.id, 10);
       const project = projectRepo.findById(projectId);

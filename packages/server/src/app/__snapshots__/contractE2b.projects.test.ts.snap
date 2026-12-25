@@ -69,7 +69,7 @@ exports[`project routes > answer as recorded 1`] = `
   "GET /api/projects/99/servers  -> 404 application/json; charset=utf-8
 {"error":"Project not found"}",
   "GET /api/projects/1/servers/local/discover-repositories  -> 200 application/json; charset=utf-8
-{"repositories":[{"relativePath":".","absolutePath":"/w","remotes":[{"name":"origin","url":"https://github.com/o/r.git","provider":"github","owner":"o","alreadyRegistered":true}]}]}",
+{"repositories":[{"relativePath":".","absolutePath":"/w","remotes":[{"name":"origin","url":"https://github.com/o/r.git","provider":"github","owner":"o","repoName":"r","alreadyRegistered":true}]}]}",
   "GET /api/projects/1/servers/none/discover-repositories  -> 400 application/json; charset=utf-8
 {"error":"Working directory not configured for this server environment"}",
   "POST /api/projects/1/servers/local/clone-local {"repository_id":1,"target_directory":"/tmp/x"} -> 200 application/json; charset=utf-8

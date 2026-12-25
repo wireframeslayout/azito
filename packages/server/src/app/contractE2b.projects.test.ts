@@ -47,7 +47,7 @@ beforeAll(async () => {
     transportFactory: { hostProfileFor: () => ({ platform: 'linux', arch: 'x64' }) },
     muxDriverRegistry: { resolve: () => { throw new Error('no mux'); } },
     originationService: { create: () => 11 }, serverIsolationMutex: new KeyedMutex(),
-    repoDiscovery: { discover: vi.fn(async () => [{ relativePath: '.', absolutePath: '/w', remotes: [{ name: 'origin', url: 'https://github.com/o/r.git', parsed: { provider: 'github', owner: 'o', repo: 'r' } }] }]) },
+    repoDiscovery: { discover: vi.fn(async () => [{ relativePath: '.', absolutePath: '/w', remotes: [{ name: 'origin', url: 'https://github.com/o/r.git', parsed: { provider: 'github', owner: 'o', repoName: 'r' } }] }]) },
     localRepoCloneService: { clone: async () => {} },
     distributionStateRepo: { findManyByRepositoryIds: () => [] }, fetchDistributionService: null,
   } as unknown as ProjectsRouteOptions);
