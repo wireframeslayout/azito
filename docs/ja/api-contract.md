@@ -38,7 +38,9 @@
 | `responseType` | 書かなければ `json`（`response` が本文）。`binary`・`text`（`contentType` も書ける）、`event-stream`（`response` は 1 件の data）、`empty` |
 | `errors` | ルートが自分で返すエラーの本文。本文の無い状態は `null` |
 
-WebSocket は `WebSocketDefinition`（`path`・`query`・`clientMessage`・`serverMessage`）を `webSockets` に足す。OpenAPI では `x-websockets` に出る。1 通の照合は `webSocketMessageIssues`（SSE の data にも使える形）。いまは 1 本も書いていない（面を移すときに足す）。
+WebSocket は `WebSocketDefinition`（`path`・`query`・`clientMessage`・`serverMessage`）を `webSockets` に足す。OpenAPI では `x-websockets` に出る。1 通の照合は `webSocketMessageIssues`（SSE の data にも使える形）。書いてあるのは `events`（`/ws?mode=events`。通知の型は `notificationEventSchema`）で、ほかのモードは面を移すときに足す。
+
+API トークンの要らないルート（health と、自分で webhook トークンを確かめる webhooks・tmux のフック）は `selfAuthenticated: true`。`app/apiAuthScope.ts` と食い違うと試験が落ちる。
 
 ## 照合
 
@@ -46,6 +48,8 @@ WebSocket は `WebSocketDefinition`（`path`・`query`・`clientMessage`・`serv
 
 - 2xx: 成功の状態が定義にあるか、JSON の応答が実際に JSON か（文字列・Buffer・ストリームを返すと `not_json`）、本文、受け付けた params・query・本文。
 - それ以外: 定義した `errors`。401・403・413・415・500・501・503 は、上の層の共通の形。定義していない状態も知らせる。
+- サーバーの vitest では、`registerRoute` を通るすべての応答をこの照合にかけ、違いがあると試験が落ちる（`src/test/contractCheckSetup.ts`）。わざと契約を破る試験は `vi.unmock` する。
+- 応答の型と `server` の型は `app/contractDomainTypes.test.ts` で項目をそろえる（`tsc` が落ちる）。
 - 契約に書き忘れた応答の項目は `<パス>: undocumented`。和の型（`z.union`）は、最初に合った形で比べる。
 
 ## ルートを契約に替える手順

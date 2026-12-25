@@ -1,3 +1,4 @@
+import { contract } from '@azito/contract';
 import Database from 'better-sqlite3';
 import Fastify from 'fastify';
 import fs from 'fs';
@@ -175,6 +176,8 @@ describe('the gate on routes', () => {
     const src = path.resolve(__dirname, '../../..');
     const files = ['units/routes.ts', 'tasks/routes.ts', 'windows/routes.ts', 'tmux/routes/sessions.ts', 'transcripts/routes.ts'];
     const source = files.map((file) => fs.readFileSync(path.join(src, 'modules', file), 'utf-8')).join('\n');
-    for (const route of Object.keys(EXECUTION_ROUTES)) expect(source).toContain(`'${route.split(' ')[1]}'`);
+    // A route on the contract is registered by its key (registerRoute); the others still name their path.
+    const missing = Object.keys(EXECUTION_ROUTES).filter((route) => !(route in contract) && !source.includes(`'${route.split(' ')[1]}'`));
+    expect(missing).toEqual([]);
   });
 });

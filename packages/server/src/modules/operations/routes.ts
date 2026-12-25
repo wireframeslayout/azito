@@ -5,6 +5,7 @@ import type { SupervisorRegistry } from '../supervisors/SupervisorRegistry';
 import type { AgentActivityMonitor } from './AgentActivityMonitor';
 import { buildActivityDiagnostics } from './activityDiagnostics';
 import type { PaneHandleResolver } from './PaneHandleResolver';
+import { registerRoute } from '../../shared/http/registerRoute';
 
 // ─── Types ───
 
@@ -35,7 +36,7 @@ const operationsRoutes: FastifyPluginCallback<OperationsRouteOptions> = (fastify
   const { executeTaskUseCase, agentActivityMonitor, supervisorRegistry, windowRepo, paneHandleResolver } = opts;
 
   // ── GET /api/operations ── currently running executions (unitId + taskId + tmux target)
-  fastify.get('/api/operations', async () => {
+  registerRoute(fastify, 'GET /api/operations', async () => {
     const running = executeTaskUseCase.getRunning();
     const operations: RunningOperation[] = [];
     for (const [unitId, executions] of Object.entries(running)) {
@@ -48,13 +49,13 @@ const operationsRoutes: FastifyPluginCallback<OperationsRouteOptions> = (fastify
   });
 
   // ── GET /api/agent-activity ── snapshot of currently running agents (operation runs + manual agent windows)
-  fastify.get('/api/agent-activity', async () => agentActivityMonitor.snapshot());
+  registerRoute(fastify, 'GET /api/agent-activity', async () => agentActivityMonitor.snapshot());
 
   // ── GET /api/debug/activity ── read-only Tier attribution for the activity
   // diagnostics panel (Settings → System). Answers "which tier actually decided
   // this window's state, and is Tier 0 alive?" without reading logs. Reads
   // already-collected state only; it never ticks the monitor or probes anything.
-  fastify.get('/api/debug/activity', async () =>
+  registerRoute(fastify, 'GET /api/debug/activity', async () =>
     buildActivityDiagnostics(agentActivityMonitor, supervisorRegistry, windowRepo, paneHandleResolver));
 
   done();

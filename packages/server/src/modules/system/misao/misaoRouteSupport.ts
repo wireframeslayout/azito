@@ -17,7 +17,7 @@ export const MISAO_ERROR_STATUS: Record<MisaoServiceErrorCode, number> = {
 };
 
 /** Runs a misao operation and answers its refusal as `{ error, code }`; anything else is not this route's to explain. */
-export async function runMisaoOperation(reply: FastifyReply, operation: () => Promise<unknown>): Promise<unknown> {
+export async function runMisaoOperation<T>(reply: FastifyReply, operation: () => Promise<T>): Promise<T | FastifyReply> {
   try {
     return await operation();
   } catch (err) {
