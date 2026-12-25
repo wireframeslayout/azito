@@ -65,7 +65,6 @@ export const sessionRouteContract = {
       }),
     ]),
     errors: { 404: apiErrorSchema, 500: apiErrorSchema },
-    clientRead: true,
   },
   'POST /api/servers/:name/sessions': {
     summary: 'Make a tmux session.', params: name,

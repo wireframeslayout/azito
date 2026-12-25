@@ -1,0 +1,329 @@
+// Who may call each route of the hub: one line per route, whether or not it is written in the contract yet. The server
+// registers by it (registerRoute), the `read` clients' list is derived from it (shared/auth/clientReadRoutes.ts), and a
+// test fails when a route of the server has no line, or the server asks for something else than its line says.
+//
+// The UI token and operator-scope clients pass every `who: 'operator'` route. With AZITO_SCOPED_AUTH off, a task key also
+// passes those that are not `always` (recorded as route_auth.would_deny); the other principals never do.
+//
+// Left out of `read` on purpose, although they are GETs, because what they return can be turned into write access or into
+// a secret: files / git / storage / media URLs (the hub's own data folder is readable through them), pane capture and
+// transcripts (whatever was printed on a screen), providers / project secrets / audit log, and the task and unit execution
+// logs (a phase prompt in them carries the turn token that POST /api/agent-signals accepts on its own).
+
+import type { RouteKey } from './route';
+
+/** A task key besides the operator; `conditional`: only for what is the task's own (the server gives the condition). */
+export interface TaskAccess {
+  operation: string;
+  conditional?: true;
+}
+
+export type RouteAccess =
+  | { who: 'operator'; read?: true; task?: TaskAccess; always?: true }
+  /** The UI token itself: no registered client, whatever its scope. */
+  | { who: 'ui-token' }
+  /** No API token: the route checks something of its own, or protects nothing. */
+  | { who: 'own-check'; check: 'none' | 'webhook-token' | 'turn-nonce' | 'signed-url' | 'ws-token' };
+
+export type AccessKey = RouteKey | `WS /${string}`;
+
+const operator = { who: 'operator' } as const;
+/** The operator, and a `read` client. */
+const readable = { who: 'operator', read: true } as const;
+/** Refused to a task key with AZITO_SCOPED_AUTH off too. */
+const operatorAlways = { who: 'operator', always: true } as const;
+const uiToken = { who: 'ui-token' } as const;
+const open = { who: 'own-check', check: 'none' } as const;
+const webhookToken = { who: 'own-check', check: 'webhook-token' } as const;
+const turnNonce = { who: 'own-check', check: 'turn-nonce' } as const;
+/** The URL carries a short-lived signed token; only an operator is given such a URL. */
+const signedUrl = { who: 'own-check', check: 'signed-url' } as const;
+/** The socket checks its `token` itself: the UI token or a client (a `read` client: `mode=events` only). */
+const wsToken = { who: 'own-check', check: 'ws-token' } as const;
+
+export const routeAccess = {
+  // agent-activity
+  'GET /api/agent-activity': readable,
+  // agent-signals
+  'POST /api/agent-signals': turnNonce,
+  // agent-watches
+  'DELETE /api/agent-watches': operator,
+  'GET /api/agent-watches': operator,
+  'POST /api/agent-watches': operator,
+  // agents
+  'GET /api/agents': operator,
+  // audit-log
+  'GET /api/audit-log': operator,
+  // browser
+  'POST /api/browser/close-group': { who: 'operator', task: { operation: 'browser.close_group' } },
+  'GET /api/browser/devtools': operator,
+  'POST /api/browser/keepalive': operator,
+  'POST /api/browser/open': { who: 'operator', task: { operation: 'browser.open' } },
+  'GET /api/browser/status': operator,
+  'POST /api/browser/stop': operator,
+  // chat-commands
+  'GET /api/chat-commands': operator,
+  // clients
+  'GET /api/clients': uiToken,
+  'POST /api/clients': uiToken,
+  'PATCH /api/clients/:id': uiToken,
+  'POST /api/clients/:id/revoke': uiToken,
+  'POST /api/clients/:id/token': uiToken,
+  // debug
+  'GET /api/debug/activity': operator,
+  // devtools-fe
+  'GET /devtools-fe/*': signedUrl,
+  // files
+  'GET /api/files/upload-settings': operator,
+  'PUT /api/files/upload-settings': operatorAlways,
+  // health
+  'GET /api/health': open,
+  // hooks
+  'POST /api/hooks/tmux': webhookToken,
+  // media
+  'GET /api/media/*': signedUrl,
+  // notifications
+  'POST /api/notifications/subscribe': operator,
+  'POST /api/notifications/test': operator,
+  'DELETE /api/notifications/unsubscribe': operator,
+  'GET /api/notifications/vapid-public-key': operator,
+  // operations
+  'GET /api/operations': readable,
+  // phase-prompts
+  'GET /api/phase-prompts': operator,
+  'GET /api/phase-prompts/:phase': { who: 'operator', task: { operation: 'phase-prompts.render', conditional: true } },
+  'PUT /api/phase-prompts/:phase': operator,
+  // projects
+  'GET /api/projects': readable,
+  'POST /api/projects': operator,
+  'DELETE /api/projects/:id': operator,
+  'GET /api/projects/:id': readable,
+  'PUT /api/projects/:id': operator,
+  'POST /api/projects/:id/import-issue': operator,
+  'GET /api/projects/:id/remote-issues': operator,
+  'GET /api/projects/:id/remote-issues/:number': operator,
+  'GET /api/projects/:id/remote-issues/search': operator,
+  'GET /api/projects/:id/remote-pulls': operator,
+  'GET /api/projects/:id/remote-pulls/:number': operator,
+  'POST /api/projects/:id/repositories': operator,
+  'DELETE /api/projects/:id/repositories/:rid': operator,
+  'POST /api/projects/:id/repositories/bulk': operator,
+  'GET /api/projects/:id/secrets': operator,
+  'POST /api/projects/:id/secrets': operator,
+  'DELETE /api/projects/:id/secrets/:name': operator,
+  'GET /api/projects/:id/servers': readable,
+  'DELETE /api/projects/:id/servers/:serverName': operator,
+  'PUT /api/projects/:id/servers/:serverName': operator,
+  'POST /api/projects/:id/servers/:serverName/clone-local': operator,
+  'GET /api/projects/:id/servers/:serverName/discover-repositories': operator,
+  'GET /api/projects/:id/storage': operator,
+  'DELETE /api/projects/:id/storage/:filename': operator,
+  'GET /api/projects/:id/storage/:filename/raw': operator,
+  'GET /api/projects/:id/storage/:filename/url': operator,
+  'POST /api/projects/:id/storage/bucket': operator,
+  'GET /api/projects/:id/storage/content': operator,
+  'PUT /api/projects/:id/storage/content': operator,
+  'POST /api/projects/:id/storage/delete': operator,
+  'GET /api/projects/:id/storage/entries': operator,
+  'PATCH /api/projects/:id/storage/entries': operator,
+  'POST /api/projects/:id/storage/folders': operator,
+  'GET /api/projects/:id/storage/media-url': operator,
+  'POST /api/projects/:id/storage/move': operator,
+  'GET /api/projects/:id/storage/object': operator,
+  'PUT /api/projects/:id/storage/object': operator,
+  'GET /api/projects/:id/storage/stat': operator,
+  'GET /api/projects/:id/storage/status': operator,
+  'POST /api/projects/:id/storage/upload': { who: 'operator', task: { operation: 'storage.upload', conditional: true } },
+  'GET /api/projects/:id/windows': readable,
+  'POST /api/projects/:id/windows': operator,
+  'POST /api/projects/:id/windows/session': operator,
+  // providers
+  'GET /api/providers': operator,
+  'POST /api/providers': operator,
+  'DELETE /api/providers/:id': operator,
+  'PUT /api/providers/:id': operator,
+  'POST /api/providers/:id/test': operator,
+  'GET /api/providers/models/:type': operator,
+  // repository-candidates
+  'GET /api/repository-candidates': operator,
+  // server-info
+  'GET /api/server-info/base-urls': operator,
+  // servers
+  'GET /api/servers': readable,
+  'POST /api/servers': operator,
+  'DELETE /api/servers/:name': operator,
+  'GET /api/servers/:name': readable,
+  'PUT /api/servers/:name': operator,
+  'POST /api/servers/:name/agent/install': operator,
+  'POST /api/servers/:name/agent/uninstall': operatorAlways,
+  'POST /api/servers/:name/apply-tmux-config': operator,
+  'GET /api/servers/:name/branches': operator,
+  'GET /api/servers/:name/directories': operator,
+  'POST /api/servers/:name/directories': operator,
+  'GET /api/servers/:name/discover-repositories': operator,
+  'GET /api/servers/:name/editor-uri': operator,
+  'DELETE /api/servers/:name/files': operator,
+  'GET /api/servers/:name/files': operator,
+  'PATCH /api/servers/:name/files': operator,
+  'POST /api/servers/:name/files': operator,
+  'GET /api/servers/:name/files/binary': operator,
+  'PUT /api/servers/:name/files/binary': operator,
+  'GET /api/servers/:name/files/content': operator,
+  'PUT /api/servers/:name/files/content': operator,
+  'GET /api/servers/:name/files/download': operator,
+  'GET /api/servers/:name/files/media-url': operator,
+  'GET /api/servers/:name/files/search': operator,
+  'POST /api/servers/:name/files/upload': operator,
+  'POST /api/servers/:name/files/upload/check': operator,
+  'POST /api/servers/:name/files/upload/directory': operator,
+  'GET /api/servers/:name/git/commits': operator,
+  'GET /api/servers/:name/git/diff': operator,
+  'GET /api/servers/:name/git/worktrees': operator,
+  'POST /api/servers/:name/harness/install': operator,
+  'POST /api/servers/:name/install-browser-runtime': operator,
+  'GET /api/servers/:name/install-misao': operator,
+  'POST /api/servers/:name/install-misao': operatorAlways,
+  'GET /api/servers/:name/install-status': operator,
+  'POST /api/servers/:name/install-tmux': operator,
+  'POST /api/servers/:name/isolation/doctor': operator,
+  'POST /api/servers/:name/mux/focus': operator,
+  'POST /api/servers/:name/mux/windows/:ref/kill': operator,
+  'POST /api/servers/:name/mux/windows/:ref/panes': operator,
+  'DELETE /api/servers/:name/mux/windows/:ref/panes/:ordinal': operator,
+  'GET /api/servers/:name/mux/windows/:ref/panes/:ordinal/capture': operator,
+  'PUT /api/servers/:name/mux/windows/:ref/panes/:ordinal/rename': operator,
+  'POST /api/servers/:name/mux/windows/:ref/panes/:ordinal/send-keys': operator,
+  'POST /api/servers/:name/mux/windows/:ref/panes/:ordinal/unzoom': operator,
+  'POST /api/servers/:name/mux/windows/:ref/panes/:ordinal/zoom': operator,
+  'POST /api/servers/:name/mux/windows/:ref/panes/open': operator,
+  'PUT /api/servers/:name/mux/windows/:ref/rename': operator,
+  'POST /api/servers/:name/mux/workspaces': operator,
+  'DELETE /api/servers/:name/mux/workspaces/:workspace': operator,
+  'PUT /api/servers/:name/mux/workspaces/:workspace/rename': operator,
+  'POST /api/servers/:name/mux/workspaces/:workspace/windows': operator,
+  'DELETE /api/servers/:name/panes/:target': operator,
+  'GET /api/servers/:name/panes/:target/capture': operator,
+  'PUT /api/servers/:name/panes/:target/rename': operator,
+  'POST /api/servers/:name/panes/:target/send-keys': operator,
+  'POST /api/servers/:name/panes/:target/unzoom': operator,
+  'POST /api/servers/:name/panes/:target/zoom': operator,
+  'GET /api/servers/:name/resources': readable,
+  'GET /api/servers/:name/sessions': readable,
+  'POST /api/servers/:name/sessions': operator,
+  'DELETE /api/servers/:name/sessions/:session': operator,
+  'PUT /api/servers/:name/sessions/:session/rename': operator,
+  'POST /api/servers/:name/sessions/:session/windows': operator,
+  'POST /api/servers/:name/sessions/:session/windows/:window/panes': operator,
+  'DELETE /api/servers/:name/ssh-fingerprint': operator,
+  'GET /api/servers/:name/status': readable,
+  'POST /api/servers/:name/update-misao': operatorAlways,
+  'DELETE /api/servers/:name/windows/:target': operator,
+  'PUT /api/servers/:name/windows/:target/rename': operator,
+  'GET /api/servers/resources': readable,
+  // settings
+  'GET /api/settings/resource-guard': operator,
+  'PUT /api/settings/resource-guard': operator,
+  // sidekicks
+  'GET /api/sidekicks': { who: 'operator', task: { operation: 'sidekicks.list' } },
+  'POST /api/sidekicks': operator,
+  'DELETE /api/sidekicks/:name': operator,
+  'GET /api/sidekicks/:name': { who: 'operator', task: { operation: 'sidekicks.render', conditional: true } },
+  'PUT /api/sidekicks/:name': operator,
+  // storage
+  'GET /api/storage/settings': operator,
+  'PUT /api/storage/settings': operator,
+  // supervisors
+  'GET /api/supervisors': operator,
+  // system
+  'GET /api/system/db': operator,
+  'POST /api/system/db/confirm': operatorAlways,
+  'GET /api/system/misao': operator,
+  'POST /api/system/misao/install': operatorAlways,
+  'POST /api/system/misao/start': operatorAlways,
+  'POST /api/system/misao/update': operatorAlways,
+  'POST /api/system/update': operatorAlways,
+  'GET /api/system/update/channel': operator,
+  'PUT /api/system/update/channel': operator,
+  'GET /api/system/update/progress': operator,
+  'GET /api/system/update/status': operator,
+  'GET /api/system/update/versions': operator,
+  // tasks
+  'GET /api/tasks': readable,
+  'POST /api/tasks': operator,
+  'DELETE /api/tasks/:id': operator,
+  'GET /api/tasks/:id': { who: 'operator', read: true, task: { operation: 'tasks.detail', conditional: true } },
+  'PUT /api/tasks/:id': operator,
+  'POST /api/tasks/:id/answer': operator,
+  'POST /api/tasks/:id/approve-execution': operator,
+  'POST /api/tasks/:id/archive': operator,
+  'POST /api/tasks/:id/children': { who: 'operator', task: { operation: 'tasks.children.create', conditional: true } },
+  'GET /api/tasks/:id/execution-approval': operator,
+  'GET /api/tasks/:id/health': operator,
+  'GET /api/tasks/:id/logs': operator,
+  'POST /api/tasks/:id/recover-session': operator,
+  'POST /api/tasks/:id/restore': operator,
+  'POST /api/tasks/:id/retry': operator,
+  'GET /api/tasks/:id/windows': readable,
+  'POST /api/tasks/:id/windows': operator,
+  // transcripts
+  'GET /api/transcripts': operator,
+  'GET /api/transcripts/:agent/:id': operator,
+  'POST /api/transcripts/:agent/:id/input': operator,
+  'GET /api/transcripts/:agent/:id/panes': operator,
+  'POST /api/transcripts/:agent/:id/signal': operator,
+  'GET /api/transcripts/:sessionId': operator,
+  'POST /api/transcripts/:sessionId/input': operator,
+  'GET /api/transcripts/:sessionId/panes': operator,
+  'GET /api/transcripts/resolve-window': operator,
+  'POST /api/transcripts/window-input': operator,
+  'POST /api/transcripts/window-signal': operator,
+  'GET /api/transcripts/windows/:windowId/subagents': operator,
+  'GET /api/transcripts/windows/:windowId/subagents/:agentId/entries': operator,
+  // unit-types
+  'GET /api/unit-types': readable,
+  // units
+  'GET /api/units': readable,
+  'POST /api/units': operator,
+  'DELETE /api/units/:id': operator,
+  'GET /api/units/:id': readable,
+  'PUT /api/units/:id': operator,
+  'POST /api/units/:id/approve-plan': operator,
+  'POST /api/units/:id/execute': operator,
+  'POST /api/units/:id/follow-up': operator,
+  'GET /api/units/:id/logs': operator,
+  'POST /api/units/:id/stop': operator,
+  // usage
+  'GET /api/usage': readable,
+  // webhooks
+  'POST /api/webhooks/agent-activity': webhookToken,
+  'POST /api/webhooks/agent-done': webhookToken,
+  'POST /api/webhooks/agent-interaction': webhookToken,
+  'POST /api/webhooks/agent-subagent': webhookToken,
+  // windows
+  'DELETE /api/windows/:id': operator,
+  'PUT /api/windows/:id': operator,
+  'POST /api/windows/:id/attachments': operatorAlways,
+  'POST /api/windows/:id/capture-panes': operator,
+  'POST /api/windows/:id/capture-session': operator,
+  'POST /api/windows/:id/focus': operator,
+  'DELETE /api/windows/:id/kill': operator,
+  'POST /api/windows/:id/launch-agent': operator,
+  'POST /api/windows/:id/panes': operator,
+  'DELETE /api/windows/:id/panes/:ordinal': operator,
+  'GET /api/windows/:id/panes/:ordinal/capture': operator,
+  'PUT /api/windows/:id/panes/:ordinal/rename': operator,
+  'POST /api/windows/:id/panes/:ordinal/send-keys': operator,
+  'POST /api/windows/:id/panes/:ordinal/unzoom': operator,
+  'POST /api/windows/:id/panes/:ordinal/zoom': operator,
+  'PUT /api/windows/:id/rename': operator,
+  'POST /api/windows/:id/respawn': operator,
+  'POST /api/windows/:id/sleep': operator,
+  'GET /api/windows/activity-status': readable,
+  'GET /api/windows/pane-loading-state': readable,
+  // workers
+  'GET /api/workers/models/:type': operator,
+  'GET /api/workers/types': operator,
+  // ws
+  'WS /ws': wsToken,
+  'WS /ws/supervisor': webhookToken,
+} as const satisfies Record<AccessKey, RouteAccess>;

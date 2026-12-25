@@ -6,10 +6,12 @@ import type { ServerConfig } from '../servers/Server';
 import type { BrowserSessionManager } from './BrowserSessionManager';
 import { createBufferedMessageRelay, messageByteSize } from '../../shared/utils/BufferedMessageRelay';
 import { registerRoute } from '../../shared/http/registerRoute';
+import { DevtoolsToken } from './devtoolsToken';
 
 export interface DevtoolsRouteOptions {
   serverRepo: SqliteServerRepository;
   browserSessionManager: BrowserSessionManager;
+  devtoolsToken: DevtoolsToken;
 }
 
 async function fetchAgentPageTarget(srv: ServerConfig, groupId: string, tabId: string): Promise<string | null> {
@@ -57,7 +59,7 @@ async function getDevtoolsRev(srv: ServerConfig | null): Promise<string> {
 }
 
 const devtoolsRoutes: FastifyPluginCallback<DevtoolsRouteOptions> = (fastify, opts, done) => {
-  const { serverRepo, browserSessionManager } = opts;
+  const { serverRepo, browserSessionManager, devtoolsToken } = opts;
 
   registerRoute(fastify, 'GET /api/browser/devtools', async (request, reply) => {
     const serverName = request.query.server;
@@ -128,7 +130,7 @@ const devtoolsRoutes: FastifyPluginCallback<DevtoolsRouteOptions> = (fastify, op
 
       const rev = await getDevtoolsRev(srv ?? null);
 
-      const inspectorUrl = `/devtools-fe/@${rev}/devtools_app.html?${proto}=${encodeURIComponent(wsPath)}`;
+      const inspectorUrl = `/devtools-fe/${devtoolsToken.issueSegment()}/@${rev}/devtools_app.html?${proto}=${encodeURIComponent(wsPath)}`;
       return reply.send({ inspectorUrl });
     } catch (err: unknown) {
       return reply.status(500).send({ error: (err as Error).message });
@@ -136,7 +138,8 @@ const devtoolsRoutes: FastifyPluginCallback<DevtoolsRouteOptions> = (fastify, op
   });
 
   registerRoute(fastify, 'GET /devtools-fe/*', async (request, reply) => {
-    const rawPath = (request.params as Record<string, string>)['*'];
+    // The signature segment was checked by the auth hook.
+    const rawPath = DevtoolsToken.strip((request.params as Record<string, string>)['*']);
     if (!rawPath) return reply.status(400).send({ error: 'path required' });
 
     const revMatch = rawPath.match(/^@([0-9a-f]+)\//i);

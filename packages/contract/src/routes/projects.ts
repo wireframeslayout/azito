@@ -62,14 +62,14 @@ const discoveredSchema = z.object({
 });
 
 export const projectRouteContract = {
-  'GET /api/projects': { summary: 'The projects.', response: z.array(projectSchema), clientRead: true },
+  'GET /api/projects': { summary: 'The projects.', response: z.array(projectSchema) },
   'POST /api/projects': {
     summary: 'Create a project.',
     body: z.object({ name: z.string(), ...projectFields }),
     response: z.object({ ok: z.literal(true), id: z.number() }),
     errors: { 400: apiErrorSchema, 500: apiErrorSchema },
   },
-  'GET /api/projects/:id': { summary: 'One project.', params: id, response: projectSchema, errors: { 404: apiErrorSchema }, clientRead: true },
+  'GET /api/projects/:id': { summary: 'One project.', params: id, response: projectSchema, errors: { 404: apiErrorSchema } },
   'PUT /api/projects/:id': {
     summary: 'Change a project; a field left out keeps its value.',
     params: id,
@@ -102,7 +102,6 @@ export const projectRouteContract = {
     params: id,
     response: z.array(projectServerSchema),
     errors: { 404: apiErrorSchema },
-    clientRead: true,
   },
   'PUT /api/projects/:id/servers/:serverName': {
     summary: 'Set a server environment of a project; a field left out keeps its value.',

@@ -1,8 +1,8 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest, preHandlerAsyncHookHandler } from 'fastify';
 import type { Readable } from 'node:stream';
 import {
-  contract, parseRouteKey,
-  type ContractKey, type RouteDefinition, type RouteParams, type RouteQuery, type RouteResponse,
+  contract, parseRouteKey, routeAccess,
+  type ContractKey, type RouteAccess, type RouteDefinition, type RouteParams, type RouteQuery, type RouteResponse,
 } from '@azito/contract';
 import type { RouteAuthRequirement } from '../auth/routeAuth';
 import { validateInput } from './validateInput';
@@ -44,9 +44,9 @@ export interface RouteServerOptions {
   bodyLimit?: number;
 }
 
-/** A route with `access.conditional` cannot be registered without its condition; no other route takes one. */
+/** A route whose task access is `conditional` cannot be registered without its condition; no other route takes one. */
 type OptionsArg<K extends ContractKey> =
-  Definition<K> extends { access: { conditional: true } }
+  (typeof routeAccess)[K] extends { task: { conditional: true } }
     ? [options: RouteServerOptions & { condition: NonNullable<RouteAuthRequirement['condition']> }]
     : [options?: RouteServerOptions & { condition?: never }];
 
@@ -58,16 +58,20 @@ function definitionOf(key: ContractKey): RouteDefinition {
   return definition;
 }
 
-function authOf(key: ContractKey, { access }: RouteDefinition, condition: AnyOptions['condition']): RouteAuthRequirement | undefined {
-  if (Boolean(access?.conditional) !== Boolean(condition)) {
-    throw new Error(`${key}: access.conditional and a request condition go together`);
+/** The auth declaration of a route, from its access line: set only where a task key may call it. */
+function authOf(key: ContractKey, condition: AnyOptions['condition']): RouteAuthRequirement | undefined {
+  const access = (routeAccess as Record<string, RouteAccess>)[key];
+  if (!access) throw new Error(`${key} has no line in the route access list (packages/contract/src/access.ts)`);
+  const task = access.who === 'operator' ? access.task : undefined;
+  if (Boolean(task?.conditional) !== Boolean(condition)) {
+    throw new Error(`${key}: a conditional task access and a request condition go together`);
   }
-  if (!access) return undefined;
-  return { classes: access.classes, operation: access.operation, ...(condition && { condition }) };
+  if (!task) return undefined;
+  return { classes: ['task'], operation: task.operation, ...(condition && { condition }) };
 }
 
 /**
- * Registers a route from its contract entry: method, path and access come from the contract. No schema is handed to
+ * Registers a route from its contract entry: method and path come from the contract, who may call it from the access list. No schema is handed to
  * Fastify, so nothing is coerced or stripped; only a route with `validateInput` refuses what the contract does not allow.
  */
 export function registerRoute<K extends ContractKey>(
@@ -79,7 +83,7 @@ export function registerRoute<K extends ContractKey>(
   const definition = definitionOf(key);
   const { method, path } = parseRouteKey(key);
   const { condition, preHandler, bodyLimit }: AnyOptions = options ?? {};
-  const auth = authOf(key, definition, condition);
+  const auth = authOf(key, condition);
   // The checks run after the caller's own (who may call comes first: no 400 for someone who gets a 403).
   const preHandlers = [...[preHandler ?? []].flat(), ...(definition.validateInput ? [validateInput(definition)] : [])];
   fastify.route<ContractRequest<K>>({

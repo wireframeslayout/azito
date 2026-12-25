@@ -49,7 +49,7 @@ beforeAll(async () => {
   } as unknown as SessionsRouteOptions);
   const manager = { getStatus: () => ({ running: false, clientCount: 0, pages: [] }), stop: async () => {}, keepalive: () => {}, closeGroup: async () => {}, getOrCreate: async () => null };
   await app.register(browserRoutes, { browserSessionManager: manager, serverRepo, browserGroupRepo: { recordOwner: () => {}, findOwnerTaskId: () => 1, remove: () => {} }, auditLogService: { record: () => {} } } as never);
-  await app.register(devtoolsRoutes, { serverRepo, browserSessionManager: manager } as never);
+  await app.register(devtoolsRoutes, { serverRepo, browserSessionManager: manager, devtoolsToken: { issueSegment: () => '~t' } } as never);
 });
 afterAll(() => app.close());
 
