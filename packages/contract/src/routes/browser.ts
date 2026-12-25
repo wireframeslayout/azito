@@ -43,7 +43,8 @@ export const browserRouteContract = {
     params: z.object({ '*': z.string() }),
     selfAuthenticated: true,
     responseType: 'binary',
-    // Besides 400, the CDN's own status is passed on.
-    errors: { 400: apiErrorSchema, 403: apiErrorSchema, 404: apiErrorSchema, 429: apiErrorSchema, 502: apiErrorSchema, 504: apiErrorSchema },
+    errors: { 400: apiErrorSchema },
+    // The CDN's own status is passed on, whatever it is.
+    otherErrors: apiErrorSchema,
   },
 } satisfies Record<string, RouteDefinition>;

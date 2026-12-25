@@ -35,13 +35,16 @@ describe('split framing', () => {
     expect(t.ws.send).toHaveBeenCalledWith(JSON.stringify({ type: 'error', message: 'ioctl failed' }));
   });
 
-  it('a misao pane gets a character cut over two frames whole', async () => {
+  it('a misao pane gets the bytes as they are, UTF-8 or not', async () => {
     const request = vi.fn().mockResolvedValue({});
     const client = { request, onNotification: vi.fn(), onStateChange: vi.fn(), subscribeEvents: vi.fn().mockResolvedValue(undefined), close: vi.fn() };
     const stream = await MisaoTerminalStream.open({ client, paneId: 'p', clientId: 'c', cols: 80, rows: 24 } as never);
-    stream.write(Buffer.from([0xe3]));
-    stream.write(Buffer.from([0x81, 0x82]));
-    expect(request.mock.calls.filter(([method]) => method === 'pane.write').map(([, params]) => params.data)).toEqual(['あ']);
+    const frames = [[0xe3], [0x81, 0x82], [0xff]].map((bytes) => Buffer.from(bytes));
+    for (const frame of frames) receiveFrom(input({ stream: stream as never }).input, frame, true);
+    stream.write('ls');
+    const written = request.mock.calls.filter(([method]) => method === 'pane.write').map(([, params]) => params);
+    expect(written.map((p) => p.dataB64 && Buffer.from(p.dataB64, 'base64'))).toEqual([...frames, undefined]);
+    expect(written.at(-1)).toMatchObject({ data: 'ls' });
   });
 });
 

@@ -26,7 +26,8 @@ function errorSchema(route: RouteDefinition, status: number): Schema | null | un
   const declared = route.errors?.[status];
   if (route.validateInput && status === 400) return declared ? { safeParse: (v) => firstSuccess([invalidRequestSchema, declared], v) } : invalidRequestSchema;
   if (declared !== undefined) return declared;
-  return COMMON_STATUSES.includes(status) ? apiErrorSchema : undefined;
+  if (COMMON_STATUSES.includes(status)) return route.otherErrors ?? apiErrorSchema;
+  return route.otherErrors;
 }
 
 function firstSuccess(schemas: Schema[], value: unknown) {
