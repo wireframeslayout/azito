@@ -56,7 +56,8 @@ describe('opening a conversation in a terminal', () => {
   it('names the window after the conversation, as a name that the pane\'s title does not replace', async () => {
     const { terminal, windowRepo } = build('linux');
     await terminal.open({ ...session, title: 'Fix the importer' }, server, true, 'g2-chat-7-2', () => {});
-    expect(windowRepo.update).toHaveBeenCalledWith(3, { label: 'Fix the importer', labelSource: 'user' });
+    expect(windowRepo.add).toHaveBeenCalledWith(expect.objectContaining({ label: 'Fix the importer' }));
+    expect(windowRepo.update).toHaveBeenCalledWith(3, { labelSource: 'user' });
   });
 
   it('leaves no window when it cannot be started', async () => {

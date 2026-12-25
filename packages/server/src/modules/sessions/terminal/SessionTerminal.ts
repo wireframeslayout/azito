@@ -119,15 +119,14 @@ export class SessionTerminal implements ISessionTerminal {
   }
 
   private addRow(session: Session, server: ServerConfig, ref: MuxRef): number {
-    const label = session.title ?? `chat ${session.id}`;
     const windowId = this.deps.windowRepo.add({
       ownerType: 'project', projectId: session.projectId, taskId: null, serverName: server.name,
-      tmuxTarget: muxWindowTarget(ref), muxRef: ref, label, isPrimary: false,
+      tmuxTarget: muxWindowTarget(ref), muxRef: ref, label: session.title ?? `chat ${session.id}`, isPrimary: false,
       windowType: 'agent', workerType: 'claude', workerModel: session.model, agentSessionId: session.harnessSessionId,
       launchCommand: null, workingDirectory: session.cwd, paneLayout: null, sleeping: false,
     });
-    // As a name a person gave: an automatic label gives way to the pane's title (the host's name until the CLI sets its own).
-    this.deps.windowRepo.update(windowId, { label, labelSource: 'user' });
+    // Named after the chat, as a name a person gave: the title a shell or the CLI puts on the pane does not replace it.
+    this.deps.windowRepo.update(windowId, { labelSource: 'user' });
     return windowId;
   }
 
