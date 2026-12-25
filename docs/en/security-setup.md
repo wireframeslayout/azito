@@ -123,6 +123,8 @@ harness's stdio form (what `harness/setup.sh` / `setup.mjs` add with `codex mcp 
 
 ### Per-device tokens
 
+For how to use it, see [Registering devices](devices.md).
+
 Besides the UI token, each device can be registered with a token of its own. Devices signed in with the UI token keep working.
 
 ```bash

@@ -1,3 +1,4 @@
+import { runOf } from '../testing/runKeyedTaskRepo';
 import { describe, it, expect, vi } from 'vitest';
 import { asPaneHandle } from '@azito/shared';
 import { WorkerInputService, WorkerNotRunningError } from './WorkerInputService';
@@ -52,7 +53,7 @@ describe('WorkerInputService — bound gate (Issue #28 third-party review, Impor
     registry.isConnected.mockReturnValue(true);
     registry.isBoundConnected.mockReturnValue(false);
 
-    await service.sendPrompt(server, target, 'hello worker', { taskId: 1, unitId: 2 });
+    await service.sendPrompt(server, target, 'hello worker', { run: runOf(1), unitId: 2 });
 
     expect(registry.sendCommand).not.toHaveBeenCalled();
     expect(mockDriver.sendKeysToHandle).toHaveBeenCalledWith(server, target, ['hello worker', 'Enter']);
@@ -64,7 +65,7 @@ describe('WorkerInputService — bound gate (Issue #28 third-party review, Impor
     registry.isConnected.mockReturnValue(true);
     registry.isBoundConnected.mockReturnValue(false);
 
-    await service.sendKeys(server, target, ['y', 'Enter'], { taskId: 1, unitId: 2 });
+    await service.sendKeys(server, target, ['y', 'Enter'], { run: runOf(1), unitId: 2 });
 
     expect(registry.sendCommand).not.toHaveBeenCalled();
     expect(mockDriver.sendKeysToHandle).toHaveBeenCalledWith(server, target, ['y', 'Enter']);
@@ -75,7 +76,7 @@ describe('WorkerInputService — bound gate (Issue #28 third-party review, Impor
     registry.isConnected.mockReturnValue(true);
     registry.isBoundConnected.mockReturnValue(true);
 
-    await service.sendPrompt(server, target, 'hello worker', { taskId: 1, unitId: 2 });
+    await service.sendPrompt(server, target, 'hello worker', { run: runOf(1), unitId: 2 });
 
     expect(registry.sendCommand).toHaveBeenCalledWith('local-server', target, {
       type: 'inject_prompt',
@@ -90,7 +91,7 @@ describe('WorkerInputService.sendPrompt', () => {
   it('routes to registry.sendCommand (inject_prompt) when supervisor is connected', async () => {
     const { service, mockDriver, registry, appendLog } = makeHarness();
 
-    await service.sendPrompt(server, target, 'hello worker', { taskId: 1, unitId: 2 });
+    await service.sendPrompt(server, target, 'hello worker', { run: runOf(1), unitId: 2 });
 
     expect(registry.sendCommand).toHaveBeenCalledWith('local-server', target, {
       type: 'inject_prompt',
@@ -105,7 +106,7 @@ describe('WorkerInputService.sendPrompt', () => {
     const { service, mockDriver, registry, appendLog } = makeHarness();
     registry.isBoundConnected.mockReturnValue(false);
 
-    await service.sendPrompt(server, target, 'hello worker', { taskId: 1, unitId: 2 });
+    await service.sendPrompt(server, target, 'hello worker', { run: runOf(1), unitId: 2 });
 
     expect(registry.sendCommand).not.toHaveBeenCalled();
     expect(mockDriver.sendKeysToHandle).toHaveBeenCalledWith(server, target, ['hello worker', 'Enter']);
@@ -117,10 +118,10 @@ describe('WorkerInputService.sendPrompt', () => {
       throw new SupervisorCommandError('supervisor not connected: local-server::azito:1.1', 'not_sent');
     });
 
-    await service.sendPrompt(server, target, 'hello worker', { taskId: 1, unitId: 2 });
+    await service.sendPrompt(server, target, 'hello worker', { run: runOf(1), unitId: 2 });
 
     expect(mockDriver.sendKeysToHandle).toHaveBeenCalledWith(server, target, ['hello worker', 'Enter']);
-    expect(appendLog).toHaveBeenCalledWith(1, 2, 'command', expect.objectContaining({
+    expect(appendLog).toHaveBeenCalledWith(runOf(1), 2, 'command', expect.objectContaining({
       type: 'supervisor_inject_fallback',
       reason: 'supervisor not connected: local-server::azito:1.1',
     }));
@@ -131,10 +132,10 @@ describe('WorkerInputService.sendPrompt', () => {
       throw new SupervisorCommandError('ack timeout: local-server::azito:1.1', 'ack_timeout');
     });
 
-    await service.sendPrompt(server, target, 'hello worker', { taskId: 1, unitId: 2 });
+    await service.sendPrompt(server, target, 'hello worker', { run: runOf(1), unitId: 2 });
 
     expect(mockDriver.sendKeysToHandle).not.toHaveBeenCalled();
-    expect(appendLog).toHaveBeenCalledWith(1, 2, 'command', expect.objectContaining({
+    expect(appendLog).toHaveBeenCalledWith(runOf(1), 2, 'command', expect.objectContaining({
       type: 'supervisor_inject_ambiguous_timeout',
       reason: 'ack timeout: local-server::azito:1.1',
     }));
@@ -143,10 +144,10 @@ describe('WorkerInputService.sendPrompt', () => {
   it('falls back when sendCommand rejects with a plain (non-SupervisorCommandError) error, same as "not_sent"', async () => {
     const { service, mockDriver, appendLog } = makeHarness(async () => { throw new Error('socket write failed'); });
 
-    await service.sendPrompt(server, target, 'hello worker', { taskId: 1, unitId: 2 });
+    await service.sendPrompt(server, target, 'hello worker', { run: runOf(1), unitId: 2 });
 
     expect(mockDriver.sendKeysToHandle).toHaveBeenCalledWith(server, target, ['hello worker', 'Enter']);
-    expect(appendLog).toHaveBeenCalledWith(1, 2, 'command', expect.objectContaining({
+    expect(appendLog).toHaveBeenCalledWith(runOf(1), 2, 'command', expect.objectContaining({
       type: 'supervisor_inject_fallback',
       reason: 'socket write failed',
     }));
@@ -156,7 +157,7 @@ describe('WorkerInputService.sendPrompt', () => {
     const { service, mockDriver, registry, appendLog } = makeHarness();
     registry.isBoundConnected.mockReturnValue(false);
 
-    await service.sendPrompt(server, target, 'hello worker', { taskId: 1, unitId: 2 });
+    await service.sendPrompt(server, target, 'hello worker', { run: runOf(1), unitId: 2 });
 
     expect(registry.sendCommand).not.toHaveBeenCalled();
     expect(mockDriver.sendKeysToHandle).toHaveBeenCalledWith(server, target, ['hello worker', 'Enter']);
@@ -179,11 +180,11 @@ describe('WorkerInputService.sendPrompt', () => {
       });
       mockDriver.paneCommandByHandle.mockResolvedValue('bash');
 
-      await expect(service.sendPrompt(server, target, 'line1\nazitoctl complete --turn 99', { taskId: 1, unitId: 2 }))
+      await expect(service.sendPrompt(server, target, 'line1\nazitoctl complete --turn 99', { run: runOf(1), unitId: 2 }))
         .rejects.toThrow(WorkerNotRunningError);
 
       expect(mockDriver.sendKeysToHandle).not.toHaveBeenCalled();
-      expect(appendLog).toHaveBeenCalledWith(1, 2, 'command', expect.objectContaining({
+      expect(appendLog).toHaveBeenCalledWith(runOf(1), 2, 'command', expect.objectContaining({
         type: 'send_aborted_dead_worker',
         foreground: 'bash',
       }));
@@ -195,7 +196,7 @@ describe('WorkerInputService.sendPrompt', () => {
       });
       mockDriver.paneCommandByHandle.mockResolvedValue('claude');
 
-      await service.sendPrompt(server, target, 'hello worker', { taskId: 1, unitId: 2 });
+      await service.sendPrompt(server, target, 'hello worker', { run: runOf(1), unitId: 2 });
 
       expect(mockDriver.sendKeysToHandle).toHaveBeenCalledWith(server, target, ['hello worker', 'Enter']);
     });
@@ -206,10 +207,10 @@ describe('WorkerInputService.sendPrompt', () => {
       });
       mockDriver.paneCommandByHandle.mockResolvedValue(null);
 
-      await service.sendPrompt(server, target, 'hello worker', { taskId: 1, unitId: 2 });
+      await service.sendPrompt(server, target, 'hello worker', { run: runOf(1), unitId: 2 });
 
       expect(mockDriver.sendKeysToHandle).toHaveBeenCalledWith(server, target, ['hello worker', 'Enter']);
-      expect(appendLog).not.toHaveBeenCalledWith(1, 2, 'command', expect.objectContaining({
+      expect(appendLog).not.toHaveBeenCalledWith(runOf(1), 2, 'command', expect.objectContaining({
         type: 'send_aborted_dead_worker',
       }));
     });
@@ -220,11 +221,11 @@ describe('WorkerInputService.sendPrompt', () => {
       });
       mockDriver.paneCommandByHandle.mockResolvedValue('zsh');
 
-      await expect(service.sendPrompt(server, target, 'hello worker', { taskId: 1, unitId: 2 }))
+      await expect(service.sendPrompt(server, target, 'hello worker', { run: runOf(1), unitId: 2 }))
         .rejects.toThrow(WorkerNotRunningError);
 
       expect(mockDriver.sendKeysToHandle).not.toHaveBeenCalled();
-      expect(appendLog).toHaveBeenCalledWith(1, 2, 'command', expect.objectContaining({
+      expect(appendLog).toHaveBeenCalledWith(runOf(1), 2, 'command', expect.objectContaining({
         type: 'send_aborted_dead_worker',
         foreground: 'zsh',
       }));
@@ -235,7 +236,7 @@ describe('WorkerInputService.sendPrompt', () => {
       registry.isBoundConnected.mockReturnValue(false);
       mockDriver.paneCommandByHandle.mockResolvedValue('bash');
 
-      await expect(service.sendPrompt(server, target, 'hello worker', { taskId: 1, unitId: 2 }))
+      await expect(service.sendPrompt(server, target, 'hello worker', { run: runOf(1), unitId: 2 }))
         .rejects.toThrow(WorkerNotRunningError);
 
       expect(mockDriver.sendKeysToHandle).not.toHaveBeenCalled();
@@ -246,7 +247,7 @@ describe('WorkerInputService.sendPrompt', () => {
       registry.isBoundConnected.mockReturnValue(false);
       mockDriver.paneCommandByHandle.mockResolvedValue(shell);
 
-      await expect(service.sendPrompt(server, target, 'hello worker', { taskId: 1, unitId: 2 }))
+      await expect(service.sendPrompt(server, target, 'hello worker', { run: runOf(1), unitId: 2 }))
         .rejects.toThrow(WorkerNotRunningError);
 
       expect(mockDriver.sendKeysToHandle).not.toHaveBeenCalled();
@@ -257,7 +258,7 @@ describe('WorkerInputService.sendPrompt', () => {
       registry.isBoundConnected.mockReturnValue(false);
       mockDriver.paneCommandByHandle.mockResolvedValue('bash');
 
-      await service.sendKeys(server, target, ['y', 'Enter'], { taskId: 1, unitId: 2 });
+      await service.sendKeys(server, target, ['y', 'Enter'], { run: runOf(1), unitId: 2 });
 
       expect(mockDriver.paneCommandByHandle).not.toHaveBeenCalled();
       expect(mockDriver.sendKeysToHandle).toHaveBeenCalledWith(server, target, ['y', 'Enter']);
@@ -269,7 +270,7 @@ describe('WorkerInputService.sendPrompt', () => {
       });
       mockDriver.paneCommandByHandle.mockResolvedValue('claude');
 
-      await service.sendPrompt(server, target, 'hello worker', { taskId: 1, unitId: 2 });
+      await service.sendPrompt(server, target, 'hello worker', { run: runOf(1), unitId: 2 });
 
       expect(mockDriver.paneCommandByHandle).toHaveBeenCalledTimes(1);
     });
@@ -281,7 +282,7 @@ describe('WorkerInputService.sendKeys', () => {
   it('routes to registry.sendCommand (send_keys) when supervisor is connected', async () => {
     const { service, mockDriver, registry } = makeHarness();
 
-    await service.sendKeys(server, target, ['y', 'Enter'], { taskId: 1, unitId: 2 });
+    await service.sendKeys(server, target, ['y', 'Enter'], { run: runOf(1), unitId: 2 });
 
     expect(registry.sendCommand).toHaveBeenCalledWith('local-server', target, { type: 'send_keys', keys: ['y', 'Enter'] });
     expect(mockDriver.sendKeysToHandle).not.toHaveBeenCalled();
@@ -291,7 +292,7 @@ describe('WorkerInputService.sendKeys', () => {
     const { service, mockDriver, registry } = makeHarness();
     registry.isBoundConnected.mockReturnValue(false);
 
-    await service.sendKeys(server, target, ['y', 'Enter'], { taskId: 1, unitId: 2 });
+    await service.sendKeys(server, target, ['y', 'Enter'], { run: runOf(1), unitId: 2 });
 
     expect(mockDriver.sendKeysToHandle).toHaveBeenCalledWith(server, target, ['y', 'Enter']);
   });
@@ -301,10 +302,10 @@ describe('WorkerInputService.sendKeys', () => {
       throw new SupervisorCommandError('failed to send command: local-server::azito:1.1', 'not_sent');
     });
 
-    await service.sendKeys(server, target, ['y', 'Enter'], { taskId: 1, unitId: 2 });
+    await service.sendKeys(server, target, ['y', 'Enter'], { run: runOf(1), unitId: 2 });
 
     expect(mockDriver.sendKeysToHandle).toHaveBeenCalledWith(server, target, ['y', 'Enter']);
-    expect(appendLog).toHaveBeenCalledWith(1, 2, 'command', expect.objectContaining({ type: 'supervisor_inject_fallback' }));
+    expect(appendLog).toHaveBeenCalledWith(runOf(1), 2, 'command', expect.objectContaining({ type: 'supervisor_inject_fallback' }));
   });
 
   it('does NOT fall back to tmux when sendCommand rejects with reason "ack_timeout"', async () => {
@@ -312,10 +313,10 @@ describe('WorkerInputService.sendKeys', () => {
       throw new SupervisorCommandError('ack timeout: local-server::azito:1.1', 'ack_timeout');
     });
 
-    await service.sendKeys(server, target, ['y', 'Enter'], { taskId: 1, unitId: 2 });
+    await service.sendKeys(server, target, ['y', 'Enter'], { run: runOf(1), unitId: 2 });
 
     expect(mockDriver.sendKeysToHandle).not.toHaveBeenCalled();
-    expect(appendLog).toHaveBeenCalledWith(1, 2, 'command', expect.objectContaining({ type: 'supervisor_inject_ambiguous_timeout' }));
+    expect(appendLog).toHaveBeenCalledWith(runOf(1), 2, 'command', expect.objectContaining({ type: 'supervisor_inject_ambiguous_timeout' }));
   });
 
   it('goes straight to tmux.sendKeysToHandle when supervisor is not connected (regardless of server type)', async () => {
@@ -323,7 +324,7 @@ describe('WorkerInputService.sendKeys', () => {
     registry.isBoundConnected.mockReturnValue(false);
     const agentServer = makeServer({ name: 'agent-server', type: 'agent' });
 
-    await service.sendKeys(agentServer, target, ['y', 'Enter'], { taskId: 1, unitId: 2 });
+    await service.sendKeys(agentServer, target, ['y', 'Enter'], { run: runOf(1), unitId: 2 });
 
     expect(registry.sendCommand).not.toHaveBeenCalled();
     expect(mockDriver.sendKeysToHandle).toHaveBeenCalledWith(agentServer, target, ['y', 'Enter']);
@@ -335,7 +336,7 @@ describe('WorkerInputService.typePrompt / submitPrompt — text and Enter are se
   it('types the text without Enter, and the Enter is a call of its own (keys that arrive together are a paste to codex)', async () => {
     const { service, mockDriver, registry } = makeHarness();
     registry.isBoundConnected.mockReturnValue(false);
-    await service.typePrompt(server, target, 'hello worker', { taskId: 1, unitId: 2 });
+    await service.typePrompt(server, target, 'hello worker', { run: runOf(1), unitId: 2 });
     expect(mockDriver.sendKeysToHandle.mock.calls).toEqual([[server, target, ['hello worker']]]);
     await service.submitPrompt(server, target);
     expect(mockDriver.sendKeysToHandle.mock.calls[1]).toEqual([server, target, ['Enter']]);
@@ -345,16 +346,16 @@ describe('WorkerInputService.typePrompt / submitPrompt — text and Enter are se
     const { service, mockDriver, appendLog, registry } = makeHarness();
     registry.isBoundConnected.mockReturnValue(false);
     mockDriver.paneCommandByHandle.mockResolvedValue('bash');
-    await expect(service.typePrompt(server, target, 'line1\nazitoctl complete --turn 99', { taskId: 1, unitId: 2 })).rejects.toBeInstanceOf(WorkerNotRunningError);
+    await expect(service.typePrompt(server, target, 'line1\nazitoctl complete --turn 99', { run: runOf(1), unitId: 2 })).rejects.toBeInstanceOf(WorkerNotRunningError);
     expect(mockDriver.sendKeysToHandle).not.toHaveBeenCalled();
-    expect(appendLog).toHaveBeenCalledWith(1, 2, 'command', { type: 'send_aborted_dead_worker', foreground: 'bash' });
+    expect(appendLog).toHaveBeenCalledWith(runOf(1), 2, 'command', { type: 'send_aborted_dead_worker', foreground: 'bash' });
   });
 
   it('under a bound supervisor the text is pasted without a submit, and the Enter is a key command of its own', async () => {
     const { service, mockDriver, registry } = makeHarness();
     registry.isBoundConnected.mockReturnValue(true);
-    await service.typePrompt(server, target, 'hello worker', { taskId: 1, unitId: 2 });
-    await service.submitPrompt(server, target, { taskId: 1, unitId: 2 });
+    await service.typePrompt(server, target, 'hello worker', { run: runOf(1), unitId: 2 });
+    await service.submitPrompt(server, target, { run: runOf(1), unitId: 2 });
     expect(registry.sendCommand.mock.calls.map((c: unknown[]) => c[2])).toEqual([
       { type: 'inject_prompt', text: 'hello worker', submit: false },
       { type: 'send_keys', keys: ['Enter'] },
@@ -365,11 +366,11 @@ describe('WorkerInputService.typePrompt / submitPrompt — text and Enter are se
   it('falls back to keys when the supervisor fails, as the combined send does, and still refuses a bare shell', async () => {
     const { service, mockDriver, registry } = makeHarness(async () => { throw new Error('supervisor gone'); });
     registry.isBoundConnected.mockReturnValue(true);
-    await service.typePrompt(server, target, 'hello worker', { taskId: 1, unitId: 2 });
+    await service.typePrompt(server, target, 'hello worker', { run: runOf(1), unitId: 2 });
     expect(mockDriver.sendKeysToHandle.mock.calls).toEqual([[server, target, ['hello worker']]]);
     mockDriver.sendKeysToHandle.mockClear();
     mockDriver.paneCommandByHandle.mockResolvedValue('bash');
-    await expect(service.typePrompt(server, target, 'x', { taskId: 1, unitId: 2 })).rejects.toBeInstanceOf(WorkerNotRunningError);
+    await expect(service.typePrompt(server, target, 'x', { run: runOf(1), unitId: 2 })).rejects.toBeInstanceOf(WorkerNotRunningError);
     expect(mockDriver.sendKeysToHandle).not.toHaveBeenCalled();
   });
 

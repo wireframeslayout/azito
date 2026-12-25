@@ -562,6 +562,8 @@ Tags follow SemVer 2.0 pre-release identifiers with dot-separated numeric parts 
 
 ## Database generations (from v0.14)
 
+For the steps alone, see [Updating to v0.14.0](upgrade-0.14.md).
+
 A release with a large change does not rewrite the previous version's database: it migrates a copy.
 
 | Generation | File | Used by |
@@ -570,6 +572,7 @@ A release with a large change does not rewrite the previous version's database: 
 | 2 | `data.g2.db` | v0.14 |
 
 - Before it starts listening the hub copies, migrates, checks and renames. It needs free space of twice the database, and the same `master.key` (or `AZITO_MASTER_KEY`).
+- How long: a database of about 90 MB (45,000 records) took about 20 seconds. It depends on the machine and the amount of data.
 - While it runs it holds the older database exclusively, so an older hub cannot run at the same time, and the new one does not start while an older one is running. Only one new hub runs per data directory.
 - `azito db prepare` (hub stopped) does the migration ahead of time; `azito db status` shows the state.
 

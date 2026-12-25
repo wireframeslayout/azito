@@ -13,6 +13,8 @@ export function up(db: Database.Database): void {
   db.exec('ALTER TABLE sessions ADD COLUMN cli_session_id TEXT');
   db.exec('ALTER TABLE sessions ADD COLUMN cli_config_dir TEXT');
   db.exec('ALTER TABLE session_conversations ADD COLUMN config_dir TEXT');
+  // The conversation ID that is known to have a file: a start that finds none for it is refused, not made a new one.
+  db.exec('ALTER TABLE sessions ADD COLUMN seen_conversation TEXT');
   // One window holds one conversation.
   db.exec('CREATE UNIQUE INDEX idx_sessions_window ON sessions(window_id) WHERE window_id IS NOT NULL');
   // Whatever records the session of a window (the hooks) is seen here, without that code knowing about conversations.

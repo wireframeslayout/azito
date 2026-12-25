@@ -1,5 +1,6 @@
 import { NO_CONVERSATIONS } from '../agents/testing/noConversations';
 import { ConversationHeldError, type IConversationGate } from '../agents/ConversationGate';
+import { runKeyed, runOf, type TaskKeyedRepo, runKeyedLog, type TaskKeyedLog } from '../tasks/testing/runKeyedTaskRepo';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'events';
 import { execFileSync } from 'node:child_process';
@@ -257,7 +258,7 @@ function buildService(opts: {
   };
   const sessionStrategyFactory = { conversations: NO_CONVERSATIONS, ...(opts.strategyFactory ?? stubStrategyFactory) } as typeof stubStrategyFactory;
 
-  const taskRepo: Pick<ITaskRepository, 'findById' | 'updateStatus' | 'update' | 'recordExecutionGateBlock'> = {
+  const taskRepo: Pick<TaskKeyedRepo, 'findById' | 'updateStatus' | 'update' | 'recordExecutionGateBlock'> = {
     findById: vi.fn(() => opts.task ?? null),
     updateStatus: vi.fn(),
     update: vi.fn(),
@@ -336,13 +337,13 @@ function buildService(opts: {
     windowRepo,
     muxDriverRegistry,
     sessionStrategyFactory as any,
-    taskRepo as any,
+    runKeyed(taskRepo as unknown as TaskKeyedRepo),
     unitRepo as any,
     supervisorRegistry,
     (opts.projectServerRepo ?? defaultProjectServerRepo()) as any,
     (opts.projectRepo ?? defaultProjectRepo()) as any,
     (opts.transportFactory ?? defaultTransportFactory()) as any,
-    logRepo,
+    runKeyedLog(logRepo as unknown as TaskKeyedLog),
     unitTypeLoader,
     sidekickLoader,
     serverRepo,
@@ -456,6 +457,29 @@ describe('WindowRespawnService — prepares the host for a Claude worker (Bypass
 
     expect(prepareClaudeLaunch).toHaveBeenCalledTimes(1);
     expect(vi.mocked(prepareClaudeLaunch).mock.invocationCallOrder[0]).toBeLessThan(tmux.openWindow.mock.invocationCallOrder[0]);
+  });
+});
+
+describe('WindowRespawnService — a run that started while this waited for the task lock (#787 second review)', () => {
+  const task = () => makeTask({ id: 7, unitId: 10, agentSessionId: 'sess-abc', inputTrust: 'trusted' });
+
+  it('respawns nothing for the replaced run', async () => {
+    const { service, tmux, taskRepo } = buildService({ window: makeWindow({ taskId: 7 }), task: task(), unit: makeUnit({ id: 10 }) });
+    (taskRepo as unknown as { isReplaced: () => boolean }).isReplaced = () => true;
+
+    await expect(service.respawn(1, makeServer())).rejects.toThrow(/replaced/);
+
+    expect(tmux.closeWindow).not.toHaveBeenCalled();
+    expect(tmux.openWindow).not.toHaveBeenCalled();
+  });
+
+  it('recovers nothing for the replaced run', async () => {
+    const { service, tmux, taskRepo } = buildService({ window: makeWindow({ taskId: 7 }), task: task(), unit: makeUnit({ id: 10 }) });
+    (taskRepo as unknown as { isReplaced: () => boolean }).isReplaced = () => true;
+
+    await expect(service.resumeLegacySession(7, makeServer())).rejects.toThrow(/replaced/);
+
+    expect(tmux.openWindow).not.toHaveBeenCalled();
   });
 });
 
@@ -1845,7 +1869,7 @@ describe('WindowRespawnService.respawn — concurrent respawns for the same task
         conversationLogAgentType: null,
       })),
     };
-    const taskRepo: Pick<ITaskRepository, 'findById' | 'updateStatus' | 'update' | 'recordExecutionGateBlock'> = {
+    const taskRepo: Pick<TaskKeyedRepo, 'findById' | 'updateStatus' | 'update' | 'recordExecutionGateBlock'> = {
       findById: vi.fn(() => task),
       updateStatus: vi.fn(),
       update: vi.fn(),
@@ -1877,13 +1901,13 @@ describe('WindowRespawnService.respawn — concurrent respawns for the same task
       windowRepo,
       muxDriverRegistry,
       sessionStrategyFactory as any,
-      taskRepo as any,
+      runKeyed(taskRepo as unknown as TaskKeyedRepo),
       unitRepo as any,
       supervisorRegistry,
       defaultProjectServerRepo() as any,
       defaultProjectRepo() as any,
       defaultTransportFactory() as any,
-      logRepo,
+      runKeyedLog(logRepo as unknown as TaskKeyedLog),
       unitTypeLoader,
       sidekickLoader,
       serverRepo,

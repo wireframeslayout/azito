@@ -11,6 +11,7 @@ import { buildClaudeArgs, launchSignature } from './claudeArgs';
 import type { ConversationTools } from './ConversationTools';
 import { RunnerSlots } from './RunnerSlots';
 import type { SessionRequests } from './requests/SessionRequests';
+import { resumesConversation } from './startMode';
 import { SessionError, type Session } from './Session';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import type { SqliteTurnRepository } from './SqliteTurnRepository';
@@ -308,7 +309,8 @@ export class SessionRunners {
     await this.drainFile(session);
     // What was just read may have moved the conversation to another ID.
     const current = this.deps.sessions.find(session.id)!;
-    const resume = await this.deps.conversationExists(server, current);
+    const resume = resumesConversation(current, await this.deps.conversationExists(server, current));
+    if (resume) this.deps.sessions.markSeen(current.id);
     const instance = this.deps.sessions.nextRunnerInstance(session.id);
     // Every earlier start has been seen to end before this one.
     this.deps.requests.forgetLaunches(session.id);

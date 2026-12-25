@@ -2,7 +2,7 @@
 import type { ProcessEntry } from '../../../shared/os/processList';
 import { isBareShellCommand, programFileName } from '../../../shared/os/shellCommands';
 import type { ProcessId } from '../../../shared/sessionRunner/processTree';
-import { isClaudeCommand, opensConversation, splitCommandLine } from '../host/commandLine';
+import { isClaudeCommand, isClaudeProcess, opensConversation, splitCommandLine } from '../host/commandLine';
 
 export interface WindowProcesses {
   claudes: ProcessId[];
@@ -34,7 +34,7 @@ export function windowProcesses(
   }
   const claudes = [...tree].map((pid) => byPid.get(pid)!).filter((p) => {
     const argv = argvOf(p);
-    return isClaudeCommand(argv) && opensConversation(argv, conversationIds);
+    return isClaudeProcess(argv) && opensConversation(argv, conversationIds);
   });
   // What belongs to them: what they started, and what started them (a shell, or a shim on Windows).
   const theirs = new Set(claudes.map((p) => p.pid));

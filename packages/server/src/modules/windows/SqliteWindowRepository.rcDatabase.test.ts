@@ -1,9 +1,9 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type Database from 'better-sqlite3';
+import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { openDatabase } from '../../shared/db/Database';
+import { applyMigrations, openDatabase } from '../../shared/db/Database';
 import { createSecretFileGuard } from '../../shared/os/secretFileGuard';
 import { SqliteWindowRepository } from './SqliteWindowRepository';
 import type { Window } from './Window';
@@ -69,7 +69,10 @@ describe('a database that ran the v0.13.0 RC migrations (084-088)', () => {
   beforeEach(() => {
     dir = mkdtempSync(path.join(tmpdir(), 'azito-rc-db-'));
     dbPath = path.join(dir, 'data.db');
-    const rc = openDatabase(dbPath, { secretFileGuard });
+    // The RC ran before runs existed (093): build the file up to there, and let opening it apply the rest.
+    const rc = new Database(dbPath);
+    rc.pragma('foreign_keys = ON');
+    applyMigrations(rc, {}, 93);
     const projectId = Number(rc.prepare("INSERT INTO projects (name, slug) VALUES ('p', 'p')").run().lastInsertRowid);
     rc.prepare("INSERT INTO windows (owner_type, project_id, server_name, tmux_target, label) VALUES ('project', ?, 'local', 's:1', 'proj-win')").run(projectId);
     applyRcMigrations(rc);

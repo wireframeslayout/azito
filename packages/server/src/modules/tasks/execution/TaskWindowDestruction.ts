@@ -39,7 +39,7 @@ import { runExclusiveForTask, runExclusiveForTasks } from './WindowRotation';
 export async function destroyPrimaryTaskWindow(
   taskId: number,
   windowName: string,
-  taskRepo: Pick<ITaskRepository, 'clearTmuxWindowIfMatches'>,
+  taskRepo: Pick<ITaskRepository, 'clearTmuxWindowIfMatches' | 'currentRun'>,
   paneEnvService: TaskPaneEnvironmentService,
   reason: string,
   kill: () => Promise<ExecResult>,
@@ -50,7 +50,7 @@ export async function destroyPrimaryTaskWindow(
     if (outcome.success) {
       // Reread + generation-specific revoke gate: only revoke if the task's
       // CURRENT primary window is still the one this call just killed.
-      const stillCurrent = taskRepo.clearTmuxWindowIfMatches(taskId, windowName);
+      const stillCurrent = taskRepo.clearTmuxWindowIfMatches(taskRepo.currentRun(taskId), windowName);
       if (stillCurrent) {
         paneEnvService.revokeForDestroyedWindow(taskId, reason);
       }
@@ -152,7 +152,7 @@ function sameTaskIdSet(a: number[], b: number[]): boolean {
  */
 export async function destroyPrimaryTaskWindowsForSessionKill(
   resolveWindows: ResolveSessionKillWindows,
-  taskRepo: Pick<ITaskRepository, 'clearTmuxWindowIfMatches'>,
+  taskRepo: Pick<ITaskRepository, 'clearTmuxWindowIfMatches' | 'currentRun'>,
   paneEnvService: TaskPaneEnvironmentService,
   reason: string,
   killSession: () => Promise<ExecResult>,
@@ -174,7 +174,7 @@ export async function destroyPrimaryTaskWindowsForSessionKill(
       const handledTargets = new Set<string>();
       if (outcome.success) {
         for (const win of freshWindows) {
-          const stillCurrent = taskRepo.clearTmuxWindowIfMatches(win.taskId, win.windowName);
+          const stillCurrent = taskRepo.clearTmuxWindowIfMatches(taskRepo.currentRun(win.taskId), win.windowName);
           if (stillCurrent) {
             paneEnvService.revokeForDestroyedWindow(win.taskId, reason);
           }
