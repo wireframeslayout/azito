@@ -166,8 +166,11 @@ function migratePerProjectTabs(): { tabs: PersistedTab[]; activeTabId: string | 
  * - 'operation:<id>' (detail tab) -> 'unit:<id>'
  * - 'page:operations' (definitions list) -> 'page:units'
  */
-function normalizeLegacyTabId(id: string): string {
+export function normalizeLegacyTabId(id: string): string {
   if (id === 'page:operations') return 'page:units';
+  // Panes are counted from 1. A tab saved as pane 0 came from a listing's tmux number (0 by default): the first pane.
+  const zeroPane = id.match(/^(terminal:.+::(?:w\d+|ref:.+))\.0$/);
+  if (zeroPane) return `${zeroPane[1]}.1`;
   const detailMatch = id.match(/^operation:(\d+)$/);
   if (detailMatch) return `unit:${detailMatch[1]}`;
   return id;
@@ -204,7 +207,10 @@ export function normalizeLegacyTabs(tabs: PersistedTab[]): PersistedTab[] {
   const next: PersistedTab[] = [];
   const seenIds = new Set<string>();
   for (const rawTab of tabs) {
-    const tab = stripDirty(rawTab);
+    const stripped = stripDirty(rawTab);
+    const tab = stripped.terminalRef?.pane === 0
+      ? { ...stripped, id: normalizeLegacyTabId(stripped.id), terminalRef: { ...stripped.terminalRef, pane: 1 } }
+      : stripped;
     const rawType = tab.type as string;
     if (rawType === 'worker-profiles-list' || rawType === 'tasks-list' || rawType === 'operations-running') continue;
     if (rawType === 'projects-list' || rawType === 'units-list' || rawType === 'sidekicks-list' || rawType === 'global-settings' || rawType === 'project-form') continue;
