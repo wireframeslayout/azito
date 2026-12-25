@@ -68,7 +68,7 @@ it('does not bring up requests that were closed before the screen was opened', (
 it('takes a closed request off the screen once a later message is the one being dealt with', () => {
   const view = render(cards(request({})));
   view.rerender(cards(request({ state: 'delivered', input: null })));
-  expect(screen.getByText('request.delivered')).toBeInTheDocument();
+  expect(screen.getByText('request.elsewhere')).toBeInTheDocument();
   view.rerender(cards(request({ state: 'delivered', input: null }), 2));
   expect(view.container).toBeEmptyDOMElement();
 });
