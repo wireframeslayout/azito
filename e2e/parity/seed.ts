@@ -54,6 +54,11 @@ export async function seed(harness: Harness): Promise<Seed> {
   });
   // Registered by hand, on a port nothing listens on: how a server that cannot be reached looks.
   await harness.api('/servers', { method: 'POST', body: JSON.stringify({ name: 'offline-agent', type: 'agent', host: '127.0.0.1', agentPort: 1, agentToken: 'not-a-token' }) });
+  // Something for the screens that change or remove these to act on. The repository's host does not exist.
+  await harness.api(`/projects/${projectId}/repositories`, { method: 'POST', body: JSON.stringify({ url: 'https://git.invalid/example/parity.git', name: 'parity-repo' }) });
+  await harness.api(`/projects/${projectId}/secrets`, { method: 'POST', body: JSON.stringify({ name: 'PARITY_SECRET', value: 'not-a-secret' }) });
+  await harness.api('/sidekicks', { method: 'POST', body: JSON.stringify({ name: 'parity-skill', description: '見本のスキル' }) });
+  fs.writeFileSync(path.join(repo, 'notes.txt'), '見本\n');
   const tasks = {} as Seed['tasks'];
   for (const kind of Object.keys(TITLES) as TaskKind[]) {
     const { id } = await harness.api<{ id: number }>('/tasks', {
@@ -73,6 +78,12 @@ export async function seed(harness: Harness): Promise<Seed> {
   const agent = await harness.startFakeAgent('parity', 'worker', { supervised: false });
   const taskWindow = await harness.registerAgentWindow(projectId, agent.target, { label: 'parity-task-window' });
   const chat = await seedChat(harness, projectId);
+  const split = await harness.startFakeAgent('parity-split', 'two', { supervised: false });
+  await harness.tmux(['split-window', '-d', '-t', split.target]);
+  await harness.registerAgentWindow(projectId, split.target, { label: 'parity-split-window' });
+  const lost = await harness.startFakeAgent('parity-lost', 'gone', { supervised: false });
+  await harness.registerAgentWindow(projectId, lost.target, { label: 'parity-lost-window' });
+  await harness.tmux(['kill-window', '-t', lost.target]);
   inDatabase(harness, (db) => {
     // Since v0.14.0 the state of an execution is a row of `runs`; before, it was columns of the task.
     const hasRuns = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'runs'").get() !== undefined;
