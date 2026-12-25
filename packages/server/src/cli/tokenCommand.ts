@@ -148,6 +148,7 @@ export async function tokenCommand(args: string[], homeDir: string, guard: Secre
       console.log('New token written. Read it from the file above.');
     }
     console.log('Restart the server for the new token to take effect.');
+    console.log('If the old token may have leaked: after the restart, run `azito client list` and revoke any client you do not know (it could have registered one).');
     console.log('Remote servers keep their own harness config — re-run harness/setup.sh --ui-token <token> on each of them (see docs/*/security-setup.md).');
     return;
   }

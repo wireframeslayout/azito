@@ -526,6 +526,9 @@ packages/
 - `operator` scope passes every route and WebSocket mode the UI token does, except client management (`requireUiTokenOperator`). It is not a boundary against the device's owner: a terminal on the hub can read the UI token
 - `read` scope: the fixed list in `shared/auth/clientReadRoutes.ts` and `/ws?mode=events` only. A client's refusal is enforced in compat mode too (`routeAuth.ts` `STRICT_CLASSES`)
 - The auth hook is `app/authHook.ts`, the `/ws` check `app/wsAuth.ts`
+- Revoking / re-issuing cuts the client's `/ws` sockets and HTTP requests in progress (`ClientConnections`), and a `preHandler` checks the token again after the body was read
+- A `read` client gets project repository URLs without credentials (`modules/projects/visibleTo.ts`); a new route added to the read list must be checked for stored secrets the same way
+- A registered client cannot register another one, so pairing codes (F2) come only from a screen signed in with the UI token or `azito pair`
 
 ### SSH (Tailscale)
 - Persistent shell pool with `\x02AGENTMGR_B/E` markers for command execution

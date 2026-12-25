@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { AddressInfo } from 'node:net';
-import { runClientCommand, type HubApi } from './clientCommand';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { createSecretFileGuard } from '../shared/os/secretFileGuard';
+import { resolveLocalHubApi, runClientCommand, type HubApi } from './clientCommand';
 
 describe('azito client', () => {
   let app: FastifyInstance;
@@ -13,7 +17,9 @@ describe('azito client', () => {
     requests = [];
     lines = [];
     app = Fastify();
+    app.get('/api/health', async () => ({ status: 'ok', scopedAuthEnabled: false }));
     app.addHook('preHandler', async (request) => {
+      if (request.url === '/api/health') return;
       requests.push({ method: request.method, url: request.url, auth: request.headers.authorization, body: request.body });
     });
     app.post('/api/clients', async () => ({ client: { id: 3, name: 'phone', scope: 'read' }, token: 'azt.client.3.secret' }));
@@ -54,5 +60,32 @@ describe('azito client', () => {
   it('says so when the hub is not running', async () => {
     hub = { url: 'http://127.0.0.1:1', uiToken: 'ui' };
     await expect(run('list')).rejects.toThrow('Could not reach the hub');
+  });
+
+  it('sends no token to a service that is not the hub', async () => {
+    const other = Fastify();
+    const seen: (string | undefined)[] = [];
+    other.addHook('onRequest', async (request) => { seen.push(request.headers.authorization); });
+    other.get('/api/health', async () => ({ status: 'ok' }));
+    await other.listen({ port: 0, host: '127.0.0.1' });
+    hub = { url: `http://127.0.0.1:${(other.server.address() as AddressInfo).port}`, uiToken: 'ui' };
+    await expect(run('list')).rejects.toThrow('not an AZITO hub');
+    await other.close();
+    expect(seen).toEqual([undefined]);
+  });
+});
+
+describe('hub settings of this machine', () => {
+  it.each([
+    [true, 'http://127.0.0.1:4100', 'file-token'],
+    [false, 'http://127.0.0.1:3000', 'env-token'],
+  ])('are read in the hub\'s own order (release=%s)', (releaseMode, url, uiToken) => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'azito-client-cli-'));
+    const envFile = path.join(dir, '.env');
+    writeFileSync(envFile, 'PORT=4100\nAZITO_UI_TOKEN=file-token\n');
+    const guard = createSecretFileGuard(process.platform, process.env);
+    const env = { PORT: '3000', AZITO_UI_TOKEN: 'env-token' };
+    expect(resolveLocalHubApi(guard, { env, envFile, releaseMode })).toEqual({ url, uiToken });
+    rmSync(dir, { recursive: true, force: true });
   });
 });

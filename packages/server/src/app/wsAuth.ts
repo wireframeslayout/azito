@@ -1,6 +1,22 @@
 import type { Principal } from '../shared/auth/Principal';
 import { clientTokenFormat, type ClientTokenVerifier } from '../shared/auth/resolvePrincipal';
-import type { ClientConnections, CloseableSocket } from '../modules/clients/ClientConnections';
+import type { ClientConnections } from '../modules/clients/ClientConnections';
+
+/** The part of a `ws` WebSocket needed to admit, refuse and cut it. */
+export interface AdmittedSocket {
+  close(code: number, reason: string): void;
+  terminate(): void;
+  removeAllListeners(event: 'message'): unknown;
+  on(event: 'close', listener: () => void): unknown;
+}
+
+function cutSocket(socket: AdmittedSocket): void {
+  // Frames already received are still handed to the listeners after `terminate()`, so those go first.
+  socket.removeAllListeners('message');
+  socket.close(1008, 'Revoked');
+  // Not left to the closing handshake: until the peer answers it (or `ws` gives up, 30 s), its frames are still delivered.
+  socket.terminate();
+}
 
 export interface WsAuthDeps {
   verifyUiToken: (authHeader: string | undefined) => boolean;
@@ -21,7 +37,7 @@ function mayOpen(principal: Principal, mode: string | null): boolean {
  * Authenticates a `/ws` connection by its `token` query parameter (UI token or client token; task tokens have no WebSocket) and
  * keeps a client's socket where revocation can reach it. Returns false after closing a refused one.
  */
-export function admitWebSocket(socket: CloseableSocket, url: URL, deps: WsAuthDeps): boolean {
+export function admitWebSocket(socket: AdmittedSocket, url: URL, deps: WsAuthDeps): boolean {
   const token = url.searchParams.get('token');
   const header = token ? `Bearer ${token}` : undefined;
   const clientToken = clientTokenFormat.parseHeader(header);
@@ -35,6 +51,6 @@ export function admitWebSocket(socket: CloseableSocket, url: URL, deps: WsAuthDe
     socket.close(1008, principal ? 'Forbidden' : 'Unauthorized');
     return false;
   }
-  deps.connections.add(clientToken.subjectId, socket);
+  socket.on('close', deps.connections.add(clientToken.subjectId, () => cutSocket(socket)));
   return true;
 }

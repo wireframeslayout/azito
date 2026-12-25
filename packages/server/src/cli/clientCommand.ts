@@ -1,6 +1,7 @@
 import type { Client, NewClient } from '../modules/clients/Client';
 import { resolveCurrentUiToken } from '../shared/currentUiToken';
 import { readEnvValue, resolveServerEnvPath } from '../shared/envFile';
+import { isReleaseMode } from '../shared/releaseInfo';
 import type { SecretFileGuard } from '../shared/os/secretFileGuard';
 
 const USAGE = `Usage:
@@ -13,36 +14,59 @@ export interface HubApi {
   uiToken: string;
 }
 
+/** Where the hub of this machine takes its settings from. */
+export interface HubSettingsSource {
+  env: NodeJS.ProcessEnv;
+  envFile: string;
+  /** A release hub is started by run.sh / run.ps1, which load `hub/.env` over the environment; `--env-file` (source) does not override. */
+  releaseMode: boolean;
+}
+
 /**
- * The command goes through the running hub, not the database: only the hub can cut the sockets a revoked client holds open.
- * It authenticates with the UI token of this machine, which is what managing clients requires.
+ * The command goes through the running hub, not the database: only the hub can cut what a revoked client holds open.
+ * It authenticates with the UI token of this machine, which is what managing clients requires. The settings are read in the
+ * hub's own order, so that the token is not sent to whatever listens on a port this shell happens to name.
  */
-export function resolveLocalHubApi(guard: SecretFileGuard, env: NodeJS.ProcessEnv = process.env): HubApi {
-  const current = resolveCurrentUiToken(guard);
-  if (!current) throw new Error('UI token not found on this machine. Start the hub once, or set AZITO_UI_TOKEN.');
-  const setting = (key: string): string | undefined => env[key] || readEnvValue(resolveServerEnvPath(), key) || undefined;
+export function resolveLocalHubApi(guard: SecretFileGuard, source: HubSettingsSource): HubApi {
+  const setting = (key: string): string | undefined => {
+    const fromEnv = source.env[key] || undefined;
+    const fromFile = readEnvValue(source.envFile, key) || undefined;
+    return source.releaseMode ? fromFile ?? fromEnv : fromEnv ?? fromFile;
+  };
+  const uiToken = setting('AZITO_UI_TOKEN') ?? resolveCurrentUiToken(guard)?.token;
+  if (!uiToken) throw new Error('UI token not found on this machine. Start the hub once, or set AZITO_UI_TOKEN.');
   // The hub's own defaults (main.ts).
   const port = setting('PORT') ?? '3001';
   const bind = setting('AZITO_BIND') ?? '127.0.0.1';
   const host = bind.includes(':') ? `[${bind}]` : bind;
-  return { url: `http://${host}:${port}`, uiToken: current.token };
+  return { url: `http://${host}:${port}`, uiToken };
+}
+
+/** Asked without a credential first: the UI token must not be handed to another service that took the port. */
+async function assertIsHub(url: string): Promise<void> {
+  let body: unknown;
+  try {
+    const response = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(10_000) });
+    body = await response.json();
+  } catch (err) {
+    throw new Error(`Could not reach the hub at ${url} (is it running?): ${err instanceof Error ? err.message : String(err)}`);
+  }
+  if (typeof body !== 'object' || body === null || !('scopedAuthEnabled' in body)) {
+    throw new Error(`The service at ${url} is not an AZITO hub. Check PORT / AZITO_BIND.`);
+  }
 }
 
 async function call<T>(hub: HubApi, method: string, path: string, body?: unknown): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(`${hub.url}${path}`, {
-      method,
-      headers: {
-        Authorization: `Bearer ${hub.uiToken}`,
-        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(10_000),
-    });
-  } catch (err) {
-    throw new Error(`Could not reach the hub at ${hub.url} (is it running?): ${err instanceof Error ? err.message : String(err)}`);
-  }
+  await assertIsHub(hub.url);
+  const response = await fetch(`${hub.url}${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${hub.uiToken}`,
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    signal: AbortSignal.timeout(10_000),
+  });
   if (!response.ok) throw new Error(`The hub answered ${response.status}: ${await response.text()}`);
   return await response.json() as T;
 }
@@ -92,7 +116,8 @@ export async function runClientCommand(args: string[], resolveHub: () => HubApi,
 
 export async function clientCommand(args: string[], guard: SecretFileGuard): Promise<void> {
   try {
-    await runClientCommand(args, () => resolveLocalHubApi(guard), (line) => console.log(line));
+    const source = { env: process.env, envFile: resolveServerEnvPath(), releaseMode: isReleaseMode() };
+    await runClientCommand(args, () => resolveLocalHubApi(guard, source), (line) => console.log(line));
   } catch (err) {
     console.error(err instanceof Error ? err.message : String(err));
     process.exitCode = 1;

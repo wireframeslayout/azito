@@ -436,6 +436,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     verifyUiToken,
     taskTokenRepo,
     clients: clientService,
+    connections: clientConnections,
     isMediaToken: (token) => Boolean(mediaService.parse(token)),
     auditLogService,
     scopedAuthEnabled,

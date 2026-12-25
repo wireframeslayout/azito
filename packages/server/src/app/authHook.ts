@@ -3,11 +3,14 @@ import type { AuditLogService } from '../shared/audit/AuditLogService';
 import type { Principal } from '../shared/auth/Principal';
 import { resolvePrincipal, type ClientTokenVerifier, type TaskTokenVerifier } from '../shared/auth/resolvePrincipal';
 import { evaluateRouteAuth, UNMATCHED_ROUTE } from '../shared/auth/routeAuth';
+import type { ClientConnections } from '../modules/clients/ClientConnections';
 
 export interface AuthHookDeps {
   verifyUiToken: (authHeader: string | undefined) => boolean;
   taskTokenRepo: TaskTokenVerifier;
   clients: ClientTokenVerifier;
+  /** Where a client's requests in progress are kept, for revocation to cut. */
+  connections: ClientConnections;
   isMediaToken: (token: string) => boolean;
   auditLogService: AuditLogService;
   /** AZITO_SCOPED_AUTH, resolved once in app/wiring.ts. */
@@ -31,7 +34,26 @@ export function registerAuthHook(app: FastifyInstance, deps: AuthHookDeps): void
       return reply.status(401).send({ error: 'Unauthorized' });
     }
     request.principal = principal;
+    if (principal.class === 'client') holdForRevocation(principal.id!, request, reply, deps.connections);
     return authorizeRoute(principal, request, reply, deps);
+  });
+  recheckClientBeforeHandler(app, deps);
+}
+
+/** A request can wait for its body as long as the peer likes, and an upload or download runs on: revocation cuts the connection. */
+function holdForRevocation(clientId: number, request: FastifyRequest, reply: FastifyReply, connections: ClientConnections): void {
+  reply.raw.once('close', connections.add(clientId, () => request.raw.socket.destroy()));
+}
+
+/**
+ * `onRequest` runs before the body is read, so a client revoked while it was arriving is checked again with the token it
+ * presented (a re-issue keeps the client but not the token). This covers the case where cutting the connection does not reach
+ * the peer at once, e.g. behind a proxy that has already forwarded the body.
+ */
+function recheckClientBeforeHandler(app: FastifyInstance, deps: AuthHookDeps): void {
+  app.addHook('preHandler', async (request, reply) => {
+    if (request.principal?.class !== 'client') return;
+    if (!resolvePrincipal(request.headers.authorization, deps)) return reply.status(401).send({ error: 'Unauthorized' });
   });
 }
 

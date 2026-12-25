@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
+import multipart from '@fastify/multipart';
+import http from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -36,6 +38,10 @@ describe.each([false, true])('registered clients (AZITO_SCOPED_AUTH=%s)', (scope
   let app: FastifyInstance;
   let port: number;
   let received: string[];
+  let executed: string[];
+  let repo: SqliteClientRepository;
+  let connectionsOf: ClientConnections;
+  let onInput: () => void;
   const sockets: WebSocket[] = [];
 
   beforeEach(async () => {
@@ -43,16 +49,22 @@ describe.each([false, true])('registered clients (AZITO_SCOPED_AUTH=%s)', (scope
     db = openDatabase(path.join(dir, 'data.db'), { secretFileGuard: createSecretFileGuard(process.platform, process.env) });
     const auditLogService = new AuditLogService(new SqliteAuditLogRepository(db));
     const connections = new ClientConnections();
-    const clientService = new ClientService(new SqliteClientRepository(db), connections, auditLogService);
+    connectionsOf = connections;
+    repo = new SqliteClientRepository(db);
+    const clientService = new ClientService(repo, connections, auditLogService);
+    executed = [];
+    onInput = () => undefined;
     const verifyUiToken = createTokenVerifier(UI_TOKEN);
     received = [];
 
     app = Fastify();
     await app.register(websocket);
+    await app.register(multipart);
     registerAuthHook(app, {
       verifyUiToken,
       taskTokenRepo: { verify: () => true },
       clients: clientService,
+      connections,
       isMediaToken: () => false,
       auditLogService,
       scopedAuthEnabled,
@@ -62,11 +74,18 @@ describe.each([false, true])('registered clients (AZITO_SCOPED_AUTH=%s)', (scope
     app.post('/api/projects', async () => ({ ok: true }));
     app.get('/api/providers', async () => []);
     app.put('/api/guarded', { preHandler: requireOperator('test.guarded') }, async () => ({ ok: true }));
+    app.post('/api/panes/keys', async () => { executed.push('keys'); return { ok: true }; });
+    app.post('/api/upload', async (request) => {
+      executed.push('upload started');
+      await (await request.file())!.toBuffer();
+      executed.push('upload saved');
+      return { ok: true };
+    });
     await app.register(async (fastify) => {
       fastify.get('/ws', { websocket: true }, (socket, request) => {
         const url = new URL(request.url, 'http://localhost');
         if (!admitWebSocket(socket, url, { verifyUiToken, clients: clientService, connections })) return;
-        socket.on('message', (data) => received.push(String(data)));
+        socket.on('message', (data) => { received.push(String(data)); onInput(); });
         socket.send('admitted');
       });
     });
@@ -101,6 +120,80 @@ describe.each([false, true])('registered clients (AZITO_SCOPED_AUTH=%s)', (scope
     });
     return { socket, closed, first };
   }
+
+  /** Sends the headers and the first part of a POST, and holds the rest back until `finish`. */
+  function beginPost(url: string, token: string, contentType: string, head: string, tail: string, agent?: http.Agent) {
+    const request = http.request({
+      host: '127.0.0.1', port, path: url, method: 'POST', agent,
+      headers: { authorization: `Bearer ${token}`, 'content-type': contentType, 'content-length': Buffer.byteLength(head + tail) },
+    });
+    const outcome = new Promise<number | 'cut'>((resolve) => {
+      request.on('response', (res) => { res.resume(); res.on('end', () => resolve(res.statusCode!)); });
+      request.on('error', () => resolve('cut'));
+    });
+    request.write(head);
+    return { outcome, finish: () => request.end(tail) };
+  }
+
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
+  const holdKeys = (token: string, agent?: http.Agent) => beginPost('/api/panes/keys', token, 'application/json', '{"keys":', '"x"}', agent);
+
+  it.each(['revoke', 'token'])('does not run a request whose body was still arriving at %s', async (action) => {
+    const { id, token } = await register('operator');
+    const post = holdKeys(token);
+    await settle();
+    await call('POST', `/api/clients/${id}/${action}`, UI_TOKEN);
+    expect(await post.outcome).toBe('cut');
+    expect(executed).toEqual([]);
+  });
+
+  it.each(['revoke', 'token'])('stops an upload in progress at %s', async (action) => {
+    const { id, token } = await register('operator');
+    const head = '--b\r\nContent-Disposition: form-data; name="file"; filename="a.txt"\r\n\r\nfirst half ';
+    const post = beginPost('/api/upload', token, 'multipart/form-data; boundary=b', head, 'second half\r\n--b--\r\n');
+    await settle();
+    expect(executed).toEqual(['upload started']);
+    await call('POST', `/api/clients/${id}/${action}`, UI_TOKEN);
+    expect(await post.outcome).toBe('cut');
+    await settle();
+    expect(executed).toEqual(['upload started']);
+  });
+
+  it('checks the token again after the body, when the connection was not cut', async () => {
+    const { id, token } = await register('operator');
+    const post = holdKeys(token);
+    await settle();
+    repo.revoke(id, 'test');
+    post.finish();
+    expect(await post.outcome).toBe(401);
+    expect(executed).toEqual([]);
+  });
+
+  it('forgets a finished request, leaving its keep-alive connection to the next caller', async () => {
+    const { id, token } = await register('operator');
+    const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+    const first = holdKeys(token, agent);
+    first.finish();
+    expect(await first.outcome).toBe(200);
+    const next = holdKeys(UI_TOKEN, agent);
+    await settle();
+    await call('POST', `/api/clients/${id}/revoke`, UI_TOKEN);
+    next.finish();
+    expect(await next.outcome).toBe(200);
+    agent.destroy();
+  });
+
+  it('delivers none of the frames already received when it is revoked', async () => {
+    const { id, token } = await register('operator');
+    const opened = open(token, 'terminal');
+    expect(await opened.first).toBe('admitted');
+    // Revoked while the first frame is being handled: the rest of the same TCP segment is still in `ws`'s buffer.
+    onInput = () => { repo.revoke(id, 'test'); connectionsOf.closeAll(id); };
+    for (let i = 0; i < 2_000; i++) opened.socket.send('x'.repeat(64));
+    await opened.closed;
+    await settle();
+    expect(received).toHaveLength(1);
+  });
 
   it('leaves the UI token and task tokens as they were', async () => {
     expect((await call('GET', '/api/projects', UI_TOKEN)).statusCode).toBe(200);
