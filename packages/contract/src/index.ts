@@ -4,6 +4,7 @@ import { auditRouteContract } from './routes/audit';
 import { supervisorRouteContract } from './routes/supervisors';
 import { systemRouteContract } from './routes/system';
 import { usageRouteContract } from './routes/usage';
+import { webhookRouteContract } from './routes/webhooks';
 import { clientRouteContract } from './routes/clients';
 import { healthRouteContract } from './routes/health';
 import { mediaRouteContract } from './routes/media';
@@ -33,6 +34,7 @@ export const contract = {
   ...supervisorRouteContract,
   ...systemRouteContract,
   ...usageRouteContract,
+  ...webhookRouteContract,
   ...clientRouteContract,
   ...mediaRouteContract,
   ...notificationRouteContract,

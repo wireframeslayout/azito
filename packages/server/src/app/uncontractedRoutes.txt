@@ -1,6 +1,4 @@
 # Routes (WebSockets as `WS <path>`) not yet in the API contract (see contractRatchet.test.ts). Sorted. Lines are only ever removed.
-DELETE /api/agent-watches
-DELETE /api/notifications/unsubscribe
 DELETE /api/projects/:id
 DELETE /api/projects/:id/repositories/:rid
 DELETE /api/projects/:id/secrets/:name
@@ -22,13 +20,11 @@ DELETE /api/windows/:id
 DELETE /api/windows/:id/kill
 DELETE /api/windows/:id/panes/:ordinal
 GET /api/agent-activity
-GET /api/agent-watches
 GET /api/agents
 GET /api/browser/devtools
 GET /api/browser/status
 GET /api/debug/activity
 GET /api/files/upload-settings
-GET /api/notifications/vapid-public-key
 GET /api/operations
 GET /api/phase-prompts
 GET /api/projects
@@ -108,13 +104,10 @@ GET /devtools-fe/*
 PATCH /api/projects/:id/storage/entries
 PATCH /api/servers/:name/files
 POST /api/agent-signals
-POST /api/agent-watches
 POST /api/browser/close-group
 POST /api/browser/keepalive
 POST /api/browser/open
 POST /api/browser/stop
-POST /api/hooks/tmux
-POST /api/notifications/test
 POST /api/projects
 POST /api/projects/:id/import-issue
 POST /api/projects/:id/repositories
@@ -180,10 +173,6 @@ POST /api/units/:id/approve-plan
 POST /api/units/:id/execute
 POST /api/units/:id/follow-up
 POST /api/units/:id/stop
-POST /api/webhooks/agent-activity
-POST /api/webhooks/agent-done
-POST /api/webhooks/agent-interaction
-POST /api/webhooks/agent-subagent
 POST /api/windows/:id/capture-panes
 POST /api/windows/:id/capture-session
 POST /api/windows/:id/focus
