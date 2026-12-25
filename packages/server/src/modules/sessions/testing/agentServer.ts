@@ -21,7 +21,13 @@ import { resolveCurrentHostEnv } from '../../../shared/os/hostEnv';
 import { createSecretFileGuard } from '../../../shared/os/secretFileGuard';
 import { initSecretBox, seal } from '../../../shared/crypto/SecretBox';
 import { openDatabase } from '../../../shared/db/Database';
-import type { Fixture } from './sessionHarness';
+
+/** What the agent needs of a fixture (sessionHarness.ts). */
+interface Fixture {
+  root: string;
+  dataDir: string;
+  fakeClaude: string;
+}
 
 export interface TestAgent {
   app: FastifyInstance;
