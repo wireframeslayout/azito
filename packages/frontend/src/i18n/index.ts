@@ -18,6 +18,7 @@ import enNotifications from './locales/en/notifications.json';
 import enBrowser from './locales/en/browser.json';
 import enTranscript from './locales/en/transcript.json';
 import enChat from './locales/en/chat.json';
+import enWiki from './locales/en/wiki.json';
 
 import jaCommon from './locales/ja/common.json';
 import jaNavigation from './locales/ja/navigation.json';
@@ -35,6 +36,7 @@ import jaNotifications from './locales/ja/notifications.json';
 import jaBrowser from './locales/ja/browser.json';
 import jaTranscript from './locales/ja/transcript.json';
 import jaChat from './locales/ja/chat.json';
+import jaWiki from './locales/ja/wiki.json';
 
 const STORAGE_KEY = 'azito-language';
 
@@ -65,6 +67,7 @@ i18n.use(initReactI18next).init({
       browser: enBrowser,
       transcript: enTranscript,
       chat: enChat,
+      wiki: enWiki,
     },
     ja: {
       common: jaCommon,
@@ -83,6 +86,7 @@ i18n.use(initReactI18next).init({
       browser: jaBrowser,
       transcript: jaTranscript,
       chat: jaChat,
+      wiki: jaWiki,
     },
   },
   lng: resolveInitialLanguage(getStored(), navigator.languages),

@@ -7,14 +7,21 @@ export interface TextPiece {
   code?: string;
 }
 
-/** A text cut around the characters the eye cannot tell, without changing any of them. */
-export function splitUnusual(text: string): TextPiece[] {
+const codeOf = (char: string) => `U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`;
+
+/** A text cut around the characters `isMarked` picks, without changing any of them. */
+export function splitAt(text: string, isMarked: (char: string) => boolean): TextPiece[] {
   const pieces: TextPiece[] = [];
   for (const char of text) {
     const last = pieces.at(-1);
-    if (UNUSUAL.test(char)) pieces.push({ text: char, code: `U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}` });
+    if (isMarked(char)) pieces.push({ text: char, code: codeOf(char) });
     else if (last && !last.code) last.text += char;
     else pieces.push({ text: char });
   }
   return pieces;
+}
+
+/** Cut around the characters the eye cannot tell. */
+export function splitUnusual(text: string): TextPiece[] {
+  return splitAt(text, (char) => UNUSUAL.test(char));
 }

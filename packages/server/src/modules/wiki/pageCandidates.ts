@@ -1,67 +1,126 @@
-// Which pages are worth ranking for a sentence: the index names them, so the work does not grow with the size of the wiki.
+// Which pages are worth ranking for a sentence, and which part of each. Only the rows of the folders that may be seen are
+// read, so neither the answer nor the time depends on what other projects hold.
 import type { Database } from 'better-sqlite3';
+import { BETWEEN_ROWS, type RowRange } from './rowBands';
+import { pairQuery } from './shortTerms';
+import { charStart } from './textBytes';
 import { normalizeText } from './textNormalize';
 
 /** Pages ranked at most, and how much of each is read. */
 export const CANDIDATE_LIMIT = 30;
 export const RANKED_BODY_CHARS = 20_000;
-const TITLE_CANDIDATES = 10;
-/** The rarest trigrams tell the most and are the cheapest to look up. */
-const QUERY_GRAMS = 24;
-const EXPANSIONS_PER_PAIR = 4;
+/** Read before and after each place a piece was found (a Japanese character takes three bytes). */
+const WINDOW_BYTES = 1800;
+const RANKED_BODY_BYTES = RANKED_BODY_CHARS * 3;
+/** How often a page says a piece is counted for the likeliest pages, up to this much text. */
+const COUNTED_PAGES = 200;
+const COUNTED_BYTES = 3_000_000;
+const COUNTED_TIMES = 8;
 
 export interface Candidate {
   rowid: number;
-  /** Normalized, the body cut at `RANKED_BODY_CHARS`. */
+  /** Normalized; the body is the start of the page and what surrounds the pieces found in it. */
   title: string;
   body: string;
 }
 
-const inList = (values: unknown[]): string => values.map(() => '?').join(', ');
+interface Visible {
+  title: string;
+  length: number;
+}
 
-/** Trigrams of the pieces. A piece of two characters becomes the indexed trigrams that start with it. */
-function gramsOf(db: Database, pieces: string[]): string[] {
-  const expand = db.prepare('SELECT term FROM wiki_vocab WHERE term >= ? AND term < ? LIMIT ?').pluck();
-  const grams = new Set<string>();
+interface Hit {
+  piece: string;
+  rarity: number;
+  inTitle: boolean;
+}
+
+/** BM25's share of one piece: more for saying it often, less for a long page. */
+const weight = (times: number, lengthRatio: number): number => (times * 2.2) / (times + 1.2 * (0.25 + 0.75 * lengthRatio));
+
+function visiblePages(db: Database, folders: string[], ranges: RowRange[]): Map<number, Visible> {
+  const read = db.prepare(`SELECT id, title, octet_length(body) AS length FROM wiki_pages WHERE id ${BETWEEN_ROWS} AND folder IN (${folders.map(() => '?').join(', ')})`);
+  const rows = ranges.flatMap((range) => read.all(...range, ...folders) as Array<{ id: number; title: string; length: number }>);
+  return new Map(rows.map((row) => [row.id, { title: normalizeText(row.title), length: row.length }]));
+}
+
+function hitsByPage(db: Database, ranges: RowRange[], pieces: string[], pages: Map<number, Visible>): Map<number, Hit[]> {
+  const long = db.prepare(`SELECT rowid FROM wiki_fts WHERE wiki_fts MATCH ? AND rowid ${BETWEEN_ROWS}`).pluck();
+  const short = db.prepare(`SELECT rowid FROM wiki_pairs WHERE wiki_pairs MATCH ? AND rowid ${BETWEEN_ROWS}`).pluck();
+  const hits = new Map<number, Hit[]>();
   for (const piece of pieces) {
-    const chars = [...piece];
-    if (chars.length === 2) (expand.all(piece, `${piece}\u{10ffff}`, EXPANSIONS_PER_PAIR) as string[]).forEach((g) => grams.add(g));
-    for (let i = 0; i + 3 <= chars.length; i++) grams.add(chars.slice(i, i + 3).join(''));
+    const pair = [...piece].length < 3;
+    const query = pair ? pairQuery(piece) : `"${piece.replace(/"/g, '""')}"`;
+    const found = ranges.flatMap((range) => (pair ? short : long).all(query, ...range) as number[]).filter((rowid) => pages.has(rowid));
+    const rarity = Math.log(1 + (pages.size - found.length + 0.5) / (found.length + 0.5));
+    for (const rowid of found) {
+      const hit = { piece, rarity, inTitle: pages.get(rowid)!.title.includes(piece) };
+      hits.get(rowid)?.push(hit) ?? hits.set(rowid, [hit]);
+    }
   }
-  return [...grams];
+  return hits;
 }
 
-/** The rarest of them; one that most pages hold says nothing and costs the most. */
-function rarest(db: Database, grams: string[], pages: number): string[] {
-  const count = db.prepare('SELECT doc FROM wiki_vocab WHERE term = ?').pluck();
-  const found = grams.map((gram) => ({ gram, pages: (count.get(gram) as number | undefined) ?? 0 }))
-    .filter((g) => g.pages > 0)
-    .sort((a, b) => a.pages - b.pages);
-  const telling = found.filter((g) => g.pages <= Math.max(3, pages / 2));
-  return (telling.length > 0 ? telling : found.slice(0, 3)).slice(0, QUERY_GRAMS).map((g) => g.gram);
+function timesIn(body: Buffer, piece: string): number {
+  const wanted = Buffer.from(piece);
+  let times = 0;
+  for (let at = body.indexOf(wanted); at >= 0 && times < COUNTED_TIMES; at = body.indexOf(wanted, at + wanted.length)) times++;
+  return Math.max(1, times);
 }
 
-function matching(db: Database, folders: string[], grams: string[]): number[] {
-  if (grams.length === 0) return [];
-  const query = grams.map((g) => `"${g.replace(/"/g, '""')}"`).join(' OR ');
-  return db.prepare(
-    `SELECT p.id FROM wiki_fts JOIN wiki_pages p ON p.id = wiki_fts.rowid
-     WHERE wiki_fts MATCH ? AND p.folder IN (${inList(folders)}) ORDER BY bm25(wiki_fts) LIMIT ${CANDIDATE_LIMIT}`,
-  ).pluck().all(query, ...folders) as number[];
+/** A page's normalized body as bytes, read once per search. */
+function bodyReader(db: Database): (rowid: number) => Buffer {
+  const read = db.prepare('SELECT CAST(body AS BLOB) FROM wiki_fts WHERE rowid = CAST(? AS INTEGER)').pluck();
+  const kept = new Map<number, Buffer>();
+  return (rowid) => {
+    const body = kept.get(rowid) ?? (read.get(rowid) as Buffer);
+    kept.set(rowid, body);
+    return body;
+  };
 }
 
-/** Titles are short: all of them can be looked at, also for words the trigrams miss. */
-function titled(db: Database, folders: string[], pieces: string[]): number[] {
-  const rows = db.prepare(`SELECT id, title FROM wiki_pages WHERE folder IN (${inList(folders)})`).all(...folders) as Array<{ id: number; title: string }>;
-  return rows.map((row) => {
-    const title = normalizeText(row.title);
-    return { id: row.id, held: pieces.filter((piece) => title.includes(piece)).length };
-  }).filter((row) => row.held > 0).sort((a, b) => b.held - a.held).slice(0, TITLE_CANDIDATES).map((row) => row.id);
+/** The likeliest pages, best first: by which pieces they hold and their length, then by how often for the first of them. */
+function ranked(pages: Map<number, Visible>, hits: Map<number, Hit[]>, bodyOf: (rowid: number) => Buffer): Array<[number, Hit[]]> {
+  const average = [...pages.values()].reduce((sum, page) => sum + page.length, 0) / Math.max(1, pages.size);
+  const score = (rowid: number, times: (piece: string) => number): number => {
+    const ratio = pages.get(rowid)!.length / Math.max(1, average);
+    return hits.get(rowid)!.reduce((sum, hit) => sum + hit.rarity * (weight(times(hit.piece), ratio) + (hit.inTitle ? 1 : 0)), 0);
+  };
+  const order = (rows: Array<{ rowid: number; score: number }>) => rows.sort((a, b) => b.score - a.score || a.rowid - b.rowid);
+  const likely = order([...hits.keys()].map((rowid) => ({ rowid, score: score(rowid, () => 1) }))).slice(0, COUNTED_PAGES);
+  let counted = 0;
+  for (const row of likely) {
+    if (counted >= COUNTED_BYTES) break;
+    const body = bodyOf(row.rowid);
+    counted += body.length;
+    row.score = score(row.rowid, (piece) => timesIn(body, piece));
+  }
+  return order(likely).map((row) => [row.rowid, hits.get(row.rowid)!]);
 }
 
-export function findCandidates(db: Database, folders: string[], pieces: string[]): Candidate[] {
-  const pages = db.prepare('SELECT COUNT(*) FROM wiki_pages').pluck().get() as number;
-  const rowids = [...new Set([...matching(db, folders, rarest(db, gramsOf(db, pieces), pages)), ...titled(db, folders, pieces)])];
-  const read = db.prepare(`SELECT rowid, title, substr(body, 1, ${RANKED_BODY_CHARS}) AS body FROM wiki_fts WHERE rowid = ?`);
-  return rowids.map((rowid) => read.get(rowid) as Candidate);
+/** At most about `RANKED_BODY_CHARS`: the whole body, or the places where the pieces stand (the rarest first). */
+function passageOf(body: Buffer, pieces: string[]): string {
+  if (body.length <= RANKED_BODY_CHARS) return body.toString('utf-8');
+  const windows: Array<[number, number]> = [];
+  let length = 0;
+  for (const piece of pieces) {
+    const at = body.indexOf(piece);
+    if (at < 0 || windows.some(([from, to]) => at >= from && at < to)) continue;
+    const window: [number, number] = [charStart(body, at - WINDOW_BYTES), charStart(body, at + WINDOW_BYTES)];
+    windows.push(window);
+    length += window[1] - window[0];
+    if (length >= RANKED_BODY_BYTES) break;
+  }
+  if (windows.length === 0) return body.toString('utf-8', 0, charStart(body, RANKED_BODY_CHARS));
+  return windows.sort((a, b) => a[0] - b[0]).map(([from, to]) => body.toString('utf-8', from, to)).join('\n').slice(0, RANKED_BODY_CHARS);
+}
+
+export function findCandidates(db: Database, folders: string[], ranges: RowRange[], pieces: string[]): Candidate[] {
+  const pages = visiblePages(db, folders, ranges);
+  const bodyOf = bodyReader(db);
+  const titleOf = db.prepare('SELECT title FROM wiki_fts WHERE rowid = CAST(? AS INTEGER)').pluck();
+  return ranked(pages, hitsByPage(db, ranges, pieces, pages), bodyOf).slice(0, CANDIDATE_LIMIT).map(([rowid, hits]) => {
+    const rarestFirst = [...hits].sort((a, b) => b.rarity - a.rarity).map((hit) => hit.piece);
+    return { rowid, title: titleOf.get(rowid) as string, body: passageOf(bodyOf(rowid), rarestFirst) };
+  });
 }

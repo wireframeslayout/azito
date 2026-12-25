@@ -24,6 +24,7 @@ export const proposalInputSchema = z.object({
   locked: z.boolean().optional(),
   body: z.string().max(BODY_MAX_CHARS).refine((s) => !s.includes('\0'), 'must not contain NUL'),
   conflict: z.enum(WIKI_CONFLICTS),
+  autoApply: z.boolean().optional(),
   provenance: z.object({
     by: line,
     source: line,
