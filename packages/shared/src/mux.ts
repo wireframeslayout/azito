@@ -31,6 +31,12 @@ export type PaneOrdinal = number;
  */
 export type MuxPaneIndex = { readonly __brand: 'MuxPaneIndex' };
 
+/** A pane number read out of a target string, or reported by the mux. */
+export const muxPaneIndex = (value: number): MuxPaneIndex => value as unknown as MuxPaneIndex;
+
+/** Whether a listed pane (`index`) is the one with this number. */
+export const hasPaneNumber = (pane: { index: number | MuxPaneIndex }, number: MuxPaneIndex): boolean => pane.index === (number as unknown);
+
 export interface MuxCapabilities {
   changeEvents: boolean;
   agentState: boolean;

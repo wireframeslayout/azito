@@ -9,6 +9,7 @@ import { Chip } from './Chip';
 import { isPaneLive } from '../../lib/paneState';
 import { paneRowBadge } from '../../lib/paneRowBadge';
 import { resolveWindowTitle } from '@azito/shared';
+import type { ActiveLevel } from '../../lib/windowMatch';
 import { canActOnMux, planWindowRow } from '../../lib/windowRowPlan';
 import { EmptyWindowActions } from '../terminal/EmptyWindowActions';
 import { useGlobalFocus } from '../../hooks/useGlobalFocus';
@@ -32,7 +33,7 @@ function StaleChip() {
 export interface WindowPaneTreeProps {
   windows: WindowItem[];
   sessionData: Record<string, Session[]>;
-  isActive?: (serverName: string, target: string, level: 'window' | 'pane', windowId?: number) => boolean;
+  isActive?: (serverName: string, target: string, level: ActiveLevel, windowId?: number) => boolean;
   /**
    * クリックされた行の `WindowItem` 自体を第3引数で渡す（同じ物理ウィンドウを別々のタスクが
    * 持つ場合、呼び出し元が物理ターゲットから Map で引き直して取り違えないようにするため）。
@@ -121,7 +122,7 @@ export function WindowPaneTree({ windows, sessionData, isActive, onPaneClick, on
 interface WindowRowProps {
   w: WindowItem;
   sessionData: Record<string, Session[]>;
-  isActive?: (serverName: string, target: string, level: 'window' | 'pane', windowId?: number) => boolean;
+  isActive?: (serverName: string, target: string, level: ActiveLevel, windowId?: number) => boolean;
   expandedWindows: Set<string>;
   onToggle: (key: string) => void;
   onUnzoom: (serverName: string, sessionName: string, windowName: string, windowId?: number, ref?: string) => void;
@@ -557,7 +558,7 @@ function WindowRow({ w, sessionData, isActive, expandedWindows, onToggle, onUnzo
       {isExpanded && sw.panes.map((pane, i) => {
         const planned = panes.find((p) => p.ordinal === pane.ordinal)!;
         const target = planned.target;
-        const active = isActive?.(w.serverName, target, 'pane', w.id) ?? false;
+        const active = isActive?.(w.serverName, target, { ordinal: planned.ordinal }, w.id) ?? false;
         const focused = !active && isFocusedPane(w.serverName, target);
         const paneLabel = pane.title && pane.title !== pane.command ? pane.title : pane.command;
         const paneCtxExtra: ContextMenuExtra = { online: true, stale: plan.stale, windowName: sw.name, paneTarget: planned.menuPaneTarget, paneTitle: paneLabel, paneOrdinal: i + 1, paneHandle: pane.handle };

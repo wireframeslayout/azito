@@ -54,13 +54,13 @@ describe('planWindowRow', () => {
     expect(planWindowRow({ id: 42, tmuxTarget: `ws:${ULID}` }, sessions).kind).toBe('offline');
   });
 
-  it('plans a window without panes as empty and clicks it at pane 1', () => {
+  it('plans a window without panes as empty and clicks the window alone', () => {
     const sessions: Session[] = [{ name: 'ws', windows: [win('win--xxxx', [], { windowId: 42, ref: formatMuxRef(misaoRef) })] }];
     const plan = planWindowRow({ id: 42, tmuxTarget: `ws:${ULID}`, muxRef: misaoRef }, sessions);
     expect(plan.kind).toBe('empty');
     if (plan.kind !== 'empty') return;
     expect(plan.panes).toEqual([]);
-    expect(plan.clickTarget).toBe(`ws:${ULID}.1`);
+    expect(plan.clickTarget).toBe(`ws:${ULID}`);
   });
 
   it('plans a sleeping window as sleeping even when a session window matches', () => {

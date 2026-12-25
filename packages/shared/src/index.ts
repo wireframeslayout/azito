@@ -1,4 +1,5 @@
 export { isValidModelId } from './modelId';
+export { muxPaneIndex, hasPaneNumber } from './mux';
 export { stripPaneSuffix, isSameWindowTarget, windowKey } from './windowKey';
 export { formatWindowId, isInternalWindowName, stripGeneratedSuffix } from './windowId';
 export {

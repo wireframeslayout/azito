@@ -1,22 +1,21 @@
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
 import { execFileSync } from 'child_process';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import type { PaneOrdinal } from '@azito/shared';
 import { TmuxClient } from './TmuxClient';
 import { TransportFactory } from '../servers/transport/TransportFactory';
 import type { ServerConfig } from '../servers/Server';
 import { TaskTempFiles } from '../../shared/os/taskTempFiles';
 import { testLocalHost } from '../../shared/os/testing/testLocalHost';
+import { useIsolatedTmux } from '../../test/isolatedTmux';
 
 // Every API names a pane by its ordinal (1-based position); tmux's `pane_index` starts at 0 unless the person's
 // configuration says otherwise. The same calls must reach the same pane with either, on a window AZITO did not make.
 const SERVER = { name: 'local', type: 'local', defaultMux: 'tmux', muxRuntime: 'system' } as ServerConfig;
 
 describe.each([0, 1])('panes by ordinal on a tmux with pane-base-index %i', (base) => {
-  const saved = { TMUX: process.env.TMUX, TMUX_TMPDIR: process.env.TMUX_TMPDIR };
-  let dir: string;
+  useIsolatedTmux();
   const tmux = (...args: string[]): string => execFileSync('tmux', args, { encoding: 'utf8' }).trim();
   const ref = { kind: 'tmux' as const, workspace: 'mine', window: 'own' };
   const client = new TmuxClient(
@@ -28,24 +27,10 @@ describe.each([0, 1])('panes by ordinal on a tmux with pane-base-index %i', (bas
   const ids = () => tmux('list-panes', '-t', 'mine:own', '-F', '#{pane_id}').split('\n');
 
   beforeAll(() => {
-    // A tmux server of its own: the person's is never touched.
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'azito-panes-'));
-    delete process.env.TMUX;
-    process.env.TMUX_TMPDIR = dir;
-    const conf = path.join(dir, 'tmux.conf');
+    const conf = path.join(process.env.TMUX_TMPDIR!, 'tmux.conf');
     fs.writeFileSync(conf, `set -g base-index ${base}\nset -g pane-base-index ${base}\n`);
     tmux('-f', conf, 'new-session', '-d', '-s', 'mine', '-n', 'own', '-x', '200', '-y', '50');
     tmux('split-window', '-t', 'mine:own', '-h');
-  });
-
-  afterAll(() => {
-    if (process.env.TMUX_TMPDIR === dir) {
-      try { tmux('kill-server'); } catch { /* already gone */ }
-    }
-    for (const [name, value] of Object.entries(saved)) {
-      if (value === undefined) delete process.env[name]; else process.env[name] = value;
-    }
-    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   it('lists each pane with its ordinal and its tmux number', async () => {

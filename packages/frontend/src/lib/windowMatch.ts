@@ -43,21 +43,19 @@ export function findSessionWindow(w: MatchableWindow, sessions: Session[]): Sess
   return byLabel ? { session, window: byLabel } : null;
 }
 
-function paneOrdinalOfTarget(target: string): number | null {
-  const m = /\.(\d+)$/.exec(target);
-  return m ? parseInt(m[1], 10) : null;
-}
+/** Which row is asked about: a window's, or the row of the pane at an ordinal. */
+export type ActiveLevel = 'window' | { ordinal: number };
 
 /**
  * Whether the active terminal tab shows the row identified by (`serverName`, `target`, `windowId`).
  * A windowId-form tab is matched by windowId and a ref-form tab by its ref (both, at pane level, also by the pane
- * ordinal in `target`); a legacy tab keeps the exact `terminal:<server>/<target>` comparison.
+ * ordinal the row gives); a legacy tab keeps the exact `terminal:<server>/<target>` comparison.
  */
 export function isTerminalTabActive(
   activeTabId: string | null | undefined,
   serverName: string,
   target: string,
-  level: 'window' | 'pane',
+  level: ActiveLevel,
   windowId?: number,
 ): boolean {
   if (!activeTabId) return false;
@@ -65,11 +63,11 @@ export function isTerminalTabActive(
   if (parsed?.kind === 'windowId') {
     if (parsed.serverName !== serverName || windowId === undefined || parsed.windowId !== windowId) return false;
     if (level === 'window') return true;
-    return parsed.pane === paneOrdinalOfTarget(target);
+    return parsed.pane === level.ordinal;
   }
   if (parsed?.kind === 'ref') {
     if (parsed.serverName !== serverName || !refTabMatchesTarget(parsed.ref, target)) return false;
-    return level === 'window' || parsed.pane === paneOrdinalOfTarget(target);
+    return level === 'window' || parsed.pane === level.ordinal;
   }
   return activeTabId === `terminal:${serverName}/${target}`;
 }

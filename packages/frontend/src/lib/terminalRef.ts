@@ -1,4 +1,4 @@
-import { type MuxRef, type MuxDriverKind, formatMuxRef, formatWindowId, isMisaoWindowId, muxRefFromTmuxTarget, parseMuxRef, stripPaneSuffix, tmuxTargetFromMuxRef } from '@azito/shared';
+import { type MuxRef, type MuxDriverKind, type MuxPaneIndex, formatMuxRef, hasPaneNumber, muxPaneIndex, formatWindowId, isMisaoWindowId, muxRefFromTmuxTarget, parseMuxRef, stripPaneSuffix, tmuxTargetFromMuxRef } from '@azito/shared';
 import { sessionKindOf } from './sessionKind';
 import type { Session, TmuxWindow } from '../pages/workspace/types';
 
@@ -12,7 +12,8 @@ export interface LegacyTerminalTabId {
   kind: 'legacy';
   serverName: string;
   target: string;
-  pane: number;
+  /** The `.N` of the id: tmux's own pane number (misao: the ordinal, the same thing). Null when the id names none. */
+  paneNumber: MuxPaneIndex | null;
 }
 
 export type ParsedTerminalTabId = TerminalRef | LegacyTerminalTabId;
@@ -50,17 +51,8 @@ export function parseTerminalTabId(id: string): ParsedTerminalTabId | null {
   if (slashIdx < 0) return null;
   const serverName = rest.slice(0, slashIdx);
   const target = rest.slice(slashIdx + 1);
-  const dotIdx = target.lastIndexOf('.');
-  let pane = 1;
-  let windowTarget = target;
-  if (dotIdx >= 0) {
-    const suffix = target.slice(dotIdx + 1);
-    if (/^\d+$/.test(suffix)) {
-      pane = parseInt(suffix, 10);
-      windowTarget = target.slice(0, dotIdx);
-    }
-  }
-  return { kind: 'legacy', serverName, target: windowTarget, pane };
+  const { windowPart, paneNumber } = splitPaneSuffix(target);
+  return { kind: 'legacy', serverName, target: windowPart, paneNumber };
 }
 
 export function terminalRefFromWindow(
@@ -89,12 +81,12 @@ export type TargetResolution =
   /** The server's sessions are loaded and the target names no window on a non-tmux server. */
   | { status: 'unresolved' };
 
-export function splitPaneSuffix(target: string): { windowPart: string; pane: number } {
+export function splitPaneSuffix(target: string): { windowPart: string; paneNumber: MuxPaneIndex | null } {
   const dotIdx = target.lastIndexOf('.');
   if (dotIdx >= 0 && /^\d+$/.test(target.slice(dotIdx + 1))) {
-    return { windowPart: target.slice(0, dotIdx), pane: parseInt(target.slice(dotIdx + 1), 10) };
+    return { windowPart: target.slice(0, dotIdx), paneNumber: muxPaneIndex(parseInt(target.slice(dotIdx + 1), 10)) };
   }
-  return { windowPart: target, pane: 1 };
+  return { windowPart: target, paneNumber: null };
 }
 
 /**
@@ -103,18 +95,14 @@ export function splitPaneSuffix(target: string): { windowPart: string; pane: num
  * name a window that does not exist, so the result waits for sessions (or is unresolved once they are loaded).
  */
 export function resolveTerminalRefFromTarget(serverName: string, target: string, ctx: TerminalTargetContext = {}): TargetResolution {
-  // A target string carries tmux's own pane number: the ref takes the ordinal of the pane that has it. Where the window
-  // is not listed (or no pane has it), the number is taken as it is, which is right with `pane-base-index 1`.
-  const split = splitPaneSuffix(target);
-  const { windowPart } = split;
-  let pane = Math.max(split.pane, 1);
+  // A target string carries tmux's own pane number, which only the listing can turn into the ordinal a ref holds.
+  const { windowPart, paneNumber } = splitPaneSuffix(target);
   // A tmux server keeps its first-match naming; any other mux must name one window, or the server decides.
   const found = ctx.sessions ? findSessionWindowByTarget(ctx.sessions, windowPart, ctx.muxKind !== 'tmux', ctx.muxKind) : null;
   if (found === 'ambiguous') return { status: 'unresolved' };
   const win = found;
   if (win) {
-    const numbered = target !== windowPart ? win.panes.find((p) => String(p.index) === String(split.pane)) : undefined;
-    pane = numbered?.ordinal ?? pane;
+    const pane = ordinalOfNumber(win, paneNumber);
     return {
       status: 'ready',
       ref: win.windowId !== null
@@ -123,16 +111,27 @@ export function resolveTerminalRefFromTarget(serverName: string, target: string,
     };
   }
   if (ctx.muxKind === 'tmux') {
+    // Not listed (yet): a number cannot be turned into an ordinal, so wait; the server resolves the target if it never is.
+    if (paneNumber !== null) return { status: 'wait' };
     let muxRef: MuxRef;
     try {
       muxRef = muxRefFromTmuxTarget(windowPart);
     } catch {
       muxRef = { kind: 'tmux', workspace: '', window: windowPart };
     }
-    return { status: 'ready', ref: { kind: 'ref', serverName, ref: formatMuxRef(muxRef), pane } };
+    return { status: 'ready', ref: { kind: 'ref', serverName, ref: formatMuxRef(muxRef), pane: 1 } };
   }
   if (ctx.muxKind === undefined || !ctx.sessions) return { status: 'wait' };
   return { status: 'unresolved' };
+}
+
+/**
+ * The ordinal of the pane a target's number names (1 without a number). A number no listed pane has is kept as the
+ * ordinal (at least 1): a tab saved before numbers and ordinals were told apart means its ordinal by it.
+ */
+function ordinalOfNumber(win: TmuxWindow, paneNumber: MuxPaneIndex | null): number {
+  if (paneNumber === null) return 1;
+  return win.panes.find((p) => hasPaneNumber(p, paneNumber))?.ordinal ?? Math.max(Number(`${paneNumber}`), 1);
 }
 
 export function terminalRefFromTarget(serverName: string, target: string, ctx: TerminalTargetContext = {}): TerminalRef | null {
@@ -194,8 +193,10 @@ export function terminalConnectionKey(serverName: string, target: string, ref: T
 
 /** WS params for a target-only connection: the window part and the pane are sent apart, so `ws:win.2` is pane 2. */
 export function legacyTargetWsParams(serverName: string, target: string, cols: number, rows: number): Record<string, string> {
-  const { windowPart, pane } = splitPaneSuffix(target);
-  return { server: serverName, target: windowPart, pane: String(pane), cols: String(cols), rows: String(rows) };
+  const { windowPart, paneNumber } = splitPaneSuffix(target);
+  // Without a listing the number cannot be turned into an ordinal. A tmux attach shows the window and reads no pane, and on
+  // misao the two are the same, so it goes as `pane`.
+  return { server: serverName, target: windowPart, pane: paneNumber === null ? '1' : `${paneNumber}`, cols: String(cols), rows: String(rows) };
 }
 
 export function terminalWsParams(r: TerminalRef, cols: number, rows: number): Record<string, string> {
@@ -340,7 +341,7 @@ export function resolveTerminalTarget(r: TerminalRef, sessions: Session[] | unde
       const muxRef = parseMuxRef(r.ref);
       // A misao ref carries a window id, not a name: take the name from sessions (null until the window is listed).
       if (muxRef.kind === 'misao') return findSessionWindow(sessions, (w) => sameMisaoWindow(w.ref, muxRef.window), r.pane);
-      return `${tmuxTargetFromMuxRef(muxRef)}.${r.pane}`;
+      return paneTarget(tmuxTargetFromMuxRef(muxRef), sessions, (w) => w.ref === r.ref, r.pane);
     } catch {
       return null;
     }
@@ -353,13 +354,16 @@ function sameMisaoWindow(ref: string, windowId: string): boolean {
   return parsed.kind === 'misao' && parsed.window === windowId;
 }
 
-/** A tmux target string carries tmux's own pane number, which is looked up by the ordinal (where no pane is listed there, the ordinal is kept). */
-function findSessionWindow(sessions: Session[] | undefined, match: (w: Session['windows'][number]) => boolean, ordinal: number): string | null {
+/** `window` with the number of the pane at `ordinal`, or alone where no such pane is listed: an ordinal is never written as a number. */
+function paneTarget(window: string, sessions: Session[] | undefined, match: (w: TmuxWindow) => boolean, ordinal: number): string {
+  const pane = sessions?.flatMap((s) => s.windows).find(match)?.panes.find((p) => p.ordinal === ordinal);
+  return pane ? `${window}.${pane.index}` : window;
+}
+
+function findSessionWindow(sessions: Session[] | undefined, match: (w: TmuxWindow) => boolean, ordinal: number): string | null {
   for (const sess of sessions ?? []) {
     const win = sess.windows.find(match);
-    if (!win) continue;
-    const pane = win.panes.find((p) => p.ordinal === ordinal);
-    return `${sess.name}:${win.name}.${pane ? pane.index : ordinal}`;
+    if (win) return paneTarget(`${sess.name}:${win.name}`, sessions, (w) => w === win, ordinal);
   }
   return null;
 }

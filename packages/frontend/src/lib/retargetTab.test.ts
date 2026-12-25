@@ -100,7 +100,8 @@ describe('persisted tabs broken by the raw-target retarget bug', () => {
   it('rebuilds broken tabs in legacy form so sessions resolve them (tmux and misao targets alike)', () => {
     const mk = (target: string): PersistedTab => ({ id: `terminal:local::ref:${encodeURIComponent(target)}.2`, type: 'terminal', label: target, serverName: 'local', target, terminalRef: { kind: 'ref', serverName: 'local', ref: target, pane: 2 } });
     const out = normalizeLegacyTabs([mk('azito:win'), mk('s:w_01HZZZZZZZZZZZZZZZZZZZZZZZ')]);
-    expect(out.map((t) => t.id)).toEqual(['terminal:local/azito:win.2', 'terminal:local/s:w_01HZZZZZZZZZZZZZZZZZZZZZZZ.2']);
+    // The broken ref's ordinal is not written into the target: a `.N` there is a pane number.
+    expect(out.map((t) => t.id)).toEqual(['terminal:local/azito:win', 'terminal:local/s:w_01HZZZZZZZZZZZZZZZZZZZZZZZ']);
     expect(out.every((t) => t.terminalRef === undefined)).toBe(true);
   });
   it('drops a broken tab whose target is not a window target', () => {
