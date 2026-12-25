@@ -14,6 +14,8 @@ export async function recordResponses(app: FastifyInstance, calls: Call[], repla
     });
     let text = res.body.replace(TIMESTAMP, '<time>');
     for (const [from, to] of Object.entries(replace)) text = text.split(from).join(to);
+    // A path of a Windows host reads as the recorded one: `\\` is one separator in JSON.
+    text = text.replace(/<root>[^"]*/g, (path) => path.replaceAll('\\\\', '/'));
     records.push(`${method} ${url} ${payload === undefined ? '' : JSON.stringify(payload)} -> ${res.statusCode} ${String(res.headers['content-type'] ?? '')}\n${text}`);
   }
   return records;
