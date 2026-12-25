@@ -1,6 +1,8 @@
 import { SessionError } from './Session';
 
 export interface SlotChecks {
+  /** The machine a conversation runs on: each has places of its own. */
+  machineOf(sessionId: number): string;
   isRunning(sessionId: number): Promise<boolean>;
   isConnected(sessionId: number): boolean;
   /** The conversations that had a process before this hub started (the light look: files, locks, the process list). */
@@ -10,7 +12,7 @@ export interface SlotChecks {
 }
 
 /**
- * How many conversations have a process. A place is taken before the start, so that starts at the same time cannot share
+ * How many conversations have a process on each machine. A place is taken before the start, so that starts at the same time cannot share
  * one, and is given up only when the process is certainly gone, not when its connection is. Nothing is given out before
  * what was already running has been counted.
  */
@@ -27,7 +29,7 @@ export class RunnerSlots {
     if (this.isFull(sessionId)) await this.prune();
     while (this.isFull(sessionId)) {
       if (!(await this.checks.endIdle(sessionId))) {
-        throw new SessionError(409, 'too_many_conversations', `${this.max} conversations are running already`);
+        throw new SessionError(409, 'too_many_conversations', `${this.max} conversations are running on that machine already`);
       }
       await this.prune();
     }
@@ -47,7 +49,9 @@ export class RunnerSlots {
   }
 
   private isFull(sessionId: number): boolean {
-    return !this.taken.has(sessionId) && this.taken.size >= this.max;
+    if (this.taken.has(sessionId)) return false;
+    const machine = this.checks.machineOf(sessionId);
+    return [...this.taken].filter((id) => this.checks.machineOf(id) === machine).length >= this.max;
   }
 
   /** Counted once; a count that failed is made again by the next one who asks. */

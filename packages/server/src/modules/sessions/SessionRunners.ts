@@ -96,6 +96,8 @@ export class SessionRunners {
 
   constructor(private readonly deps: SessionRunnersDeps) {
     this.slots = new RunnerSlots(deps.maxRunners, {
+      // The server's name stands for its machine (a local server's rows are one since the merge of servers).
+      machineOf: (id) => deps.sessions.find(id)?.serverName ?? '',
       isRunning: (id) => deps.host.isRunning(id),
       isConnected: (id) => this.live.has(id),
       existing: () => this.existing(),
@@ -141,8 +143,9 @@ export class SessionRunners {
    */
   private async endIdle(wanted: number): Promise<boolean> {
     const oldestFirst = [...this.live].sort(([, a], [, b]) => a.lastUsedAt - b.lastUsedAt).map(([id]) => id);
+    const machine = this.deps.sessions.find(wanted)!.serverName;
     for (const id of oldestFirst) {
-      if (id === wanted || !this.isIdle(id)) continue;
+      if (id === wanted || this.deps.sessions.find(id)?.serverName !== machine || !this.isIdle(id)) continue;
       const ended = await this.events.ifFree(id, async () => this.isIdle(id) && this.endRunner(id, true));
       if (ended) return true;
     }
