@@ -18,8 +18,11 @@ Each build runs in a hub of its own (temporary data, home and tmux server), one 
   does not count as passing.
 - **lost**: passes on the base and not on the head. Look at these.
 - **check fails on base**: the check, or the ledger, is wrong. Fix it before reading anything into the head.
+- **sends differ**: the operation still works on the screen, and asks the hub something else than before (method, address,
+  body or the headers that carry meaning; times, random ids, tokens and temporary folders are evened out, `requests.ts`).
+  A difference that was meant goes in `allowed.mjs` with its reason.
+- **Screens**: every screen of the base (`survey.ts`), wide and narrow: what was on it and is not, and what it asks.
 - **no check**: with the reason in `unreached.ts`. **unaccounted**: a row of a tried area with neither.
-- **On a screen of the base, not on the head**: buttons, menu items and headings that went, also ones no row names.
 
 ## Adding checks
 `PARITY_ROOT=../base PARITY_ONLY=P0835 PARITY_DUMP=/tmp/dump PARITY_RESULT=/tmp/r.json npx playwright test --config e2e/parity.config.ts run.parity`

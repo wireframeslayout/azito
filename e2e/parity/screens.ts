@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import type { Ctx, Screen } from './types';
 import type { TaskKind } from './seed';
 
-const PHONE = { width: 390, height: 844 };
+export const PHONE = { width: 390, height: 844 };
 
 export async function openTask({ page, harness, seed }: Ctx, kind: TaskKind): Promise<void> {
   await page.goto(`${harness.baseUrl}/workspace/${seed.projectId}`);
