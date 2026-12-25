@@ -175,8 +175,9 @@ function normalizeLegacyTabId(id: string): string {
 
 /** The tab for a target the server resolves; its `target` keeps the pane so the WS connects to the right one. */
 export function serverResolvedTerminalTab(serverName: string, target: string, projectId?: number): PersistedTab {
-  const { windowPart, pane } = splitPaneSuffix(target);
-  return { id: `terminal:${serverName}/${windowPart}.${pane}`, type: 'terminal', label: windowPart, serverName, target: `${windowPart}.${pane}`, projectId, resolveOnServer: true };
+  // Kept as given: a `.N` is tmux's pane number, and a target without one must not get one (it would be read as a number).
+  const { windowPart } = splitPaneSuffix(target);
+  return { id: `terminal:${serverName}/${target}`, type: 'terminal', label: windowPart, serverName, target, projectId, resolveOnServer: true };
 }
 
 /**
@@ -217,9 +218,9 @@ export function normalizeLegacyTabs(tabs: PersistedTab[]): PersistedTab[] {
       // Rebuilt as a legacy-form tab so migrateTerminalTabs resolves it against the server's
       // sessions (windowId / the driver's own ref) instead of guessing a tmux ref here — a
       // misao window's target has the same `<session>:<window>` shape.
-      const pane = tab.terminalRef?.pane ?? Number(/\.(\d+)$/.exec(target)?.[1] ?? 1);
       const { terminalRef: _broken, ...rest } = tab;
-      const repairedTab: PersistedTab = { ...rest, id: `terminal:${tab.serverName}/${stripPaneSuffix(target)}.${pane}`, label: stripPaneSuffix(target) };
+      // The target's `.N` (a pane number) is what is kept; the broken ref's pane is an ordinal and does not go into a target.
+      const repairedTab: PersistedTab = { ...rest, id: `terminal:${tab.serverName}/${target}`, label: stripPaneSuffix(target) };
       if (seenIds.has(repairedTab.id)) continue;
       seenIds.add(repairedTab.id);
       next.push(repairedTab);
@@ -266,7 +267,9 @@ export function migrateTerminalTabs(
     // A window that is not listed can only be given a tmux ref; on any other driver that ref is
     // wrong (and is what the broken-tab repair hands over), so the tab is dropped.
     const tmux = isTmuxServer(parsed.serverName);
-    const resolution = resolveTerminalRefFromTarget(parsed.serverName, parsed.target, {
+    // The same resolution as for showing the tab: the id's `.N` is a pane number.
+    const target = parsed.paneNumber === null ? parsed.target : `${parsed.target}.${parsed.paneNumber}`;
+    const resolution = resolveTerminalRefFromTarget(parsed.serverName, target, {
       sessions,
       muxKind: tmux === undefined ? undefined : tmux ? 'tmux' : 'misao',
     });
@@ -275,8 +278,7 @@ export function migrateTerminalTabs(
       if (!tab.resolveOnServer) dropped.add(tab.id); // a server-resolved tab stays: the server decides
       continue;
     }
-    // A saved tab's suffix has always meant the ordinal; `.0` (a pane-base-index 0 tmux) is its first pane.
-    const terminalRef: TerminalRef = { ...resolution.ref, pane: Math.max(parsed.pane, 1) };
+    const terminalRef: TerminalRef = resolution.ref;
     const newId = terminalTabId(terminalRef);
     migrated.set(tab.id, { ...tab, id: newId, terminalRef, resolveOnServer: undefined });
     migratedIds.add(tab.id);

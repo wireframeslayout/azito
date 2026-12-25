@@ -1,3 +1,4 @@
+import type { ActiveLevel } from '../../lib/windowMatch';
 import React, { useMemo, useCallback, useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../ui/Icon';
@@ -162,7 +163,7 @@ export default function ObjectsSidebar({
   const { showToast } = useToast();
   const { collapsed, toggle } = useObjectSectionCollapse();
 
-  const checkActive = useCallback((serverName: string, target: string, level: 'window' | 'pane', windowId?: number) =>
+  const checkActive = useCallback((serverName: string, target: string, level: ActiveLevel, windowId?: number) =>
     isTerminalTabActive(activeTabId, serverName, target, level, windowId),
   [activeTabId]);
 
@@ -897,7 +898,7 @@ interface ServerGroupProps {
   serverName: string;
   windows: Window[];
   sessionData: Record<string, Session[]>;
-  isActive: (serverName: string, target: string, level: 'window' | 'pane', windowId?: number) => boolean;
+  isActive: (serverName: string, target: string, level: ActiveLevel, windowId?: number) => boolean;
   quickAddButtons: QuickAddButton[];
   quickAddIcons: Record<QuickAddAgent, React.FC<{ size?: number }>>;
   agentDefsLoading?: boolean;

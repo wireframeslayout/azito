@@ -2,9 +2,9 @@
 // `pane-base-index 1`. The screen must behave the same with either.
 import { describe, expect, it } from 'vitest';
 import { formatMuxRef } from '@azito/shared';
-import { migrateTerminalTabs } from '../hooks/useTabPersistence';
+import { migrateTerminalTabs, serverResolvedTerminalTab, type PersistedTab } from '../hooks/useTabPersistence';
 import type { Session } from '../pages/workspace/types';
-import { resolveTerminalTarget, terminalRefFromTarget, terminalTabId, type TerminalRef } from './terminalRef';
+import { resolveTerminalRefFromTarget, resolveTerminalTarget, terminalRefFromTabTarget, terminalRefFromTarget, terminalTabId, type TerminalRef } from './terminalRef';
 import { checkWindowExists, findPaneHandle, resolveActivePane, resolveActivePaneByRef } from './tmuxPane';
 import { isTerminalTabActive } from './windowMatch';
 import { planWindowRow } from './windowRowPlan';
@@ -39,21 +39,43 @@ describe.each([0, 1])('tmux with pane-base-index %i', (base) => {
   it('marks the row of the pane the active tab shows', () => {
     const plan = planWindowRow({ id: 7, serverName: 's', tmuxTarget: 'main:own', muxRef: { kind: 'tmux', workspace: 'main', window: 'own' } } as never, sessions);
     if (plan.kind !== 'multi') throw new Error(plan.kind);
-    const active = (ordinal: number) => plan.panes.map((row) => isTerminalTabActive(terminalTabId(terminal(ordinal)), 's', row.target, 'pane', 7));
+    const active = (ordinal: number) => plan.panes.map((row) => isTerminalTabActive(terminalTabId(terminal(ordinal)), 's', row.target, { ordinal: row.ordinal }, 7));
     expect(active(1)).toEqual([true, false]);
     expect(active(2)).toEqual([false, true]);
     expect(plan.panes.map((row) => row.menuPaneTarget)).toEqual([target(1), target(2)]);
   });
 
-  it.each([1, 2])('opens a saved tab of pane %i as it did', (ordinal) => {
-    const saved = { id: `terminal:s/main:own.${ordinal}`, type: 'terminal' as const, label: 'own', serverName: 's', target: `main:own.${ordinal}` };
-    const { tabs } = migrateTerminalTabs([saved], new Map([['s', sessions]]), () => true);
-    expect(tabs[0]).toMatchObject({ id: terminalTabId(terminal(ordinal)), terminalRef: terminal(ordinal) });
+  const migrated = (tab: PersistedTab) => migrateTerminalTabs([tab], new Map([['s', sessions]]), () => true).tabs[0];
+
+  it.each([1, 2])('a tab the server resolves keeps meaning pane %i once it is a ref', (ordinal) => {
+    const tab = serverResolvedTerminalTab('s', target(ordinal));
+    // What the tab shows before the migration and after it.
+    expect(terminalRefFromTabTarget('s', tab.target!, { sessions, muxKind: 'tmux' })).toEqual(terminal(ordinal));
+    expect(migrated(JSON.parse(JSON.stringify(tab)) as PersistedTab)).toMatchObject({ id: terminalTabId(terminal(ordinal)), terminalRef: terminal(ordinal) });
   });
 
-  it('opens a saved tab written with tmux’s pane 0 on its first pane', () => {
-    const saved = { id: 'terminal:s/main:own.0', type: 'terminal' as const, label: 'own', serverName: 's', target: 'main:own.0' };
-    const { tabs } = migrateTerminalTabs([saved], new Map([['s', sessions]]), () => true);
-    expect(tabs[0]).toMatchObject({ terminalRef: terminal(1) });
+  it('a tab the server resolves without a pane number means the first pane', () => {
+    expect(migrated(serverResolvedTerminalTab('s', 'main:own'))).toMatchObject({ terminalRef: terminal(1) });
+  });
+
+  it.each([1, 2])('opens a saved tab written with the number of pane %i on that pane', (ordinal) => {
+    const saved = { id: `terminal:s/${target(ordinal)}`, type: 'terminal' as const, label: 'own', serverName: 's', target: target(ordinal) };
+    expect(migrated(saved)).toMatchObject({ id: terminalTabId(terminal(ordinal)), terminalRef: terminal(ordinal) });
+  });
+
+  it('does not take a number for an ordinal before the window is listed', () => {
+    for (const listed of [undefined, []]) {
+      expect(resolveTerminalRefFromTarget('s', target(2), { sessions: listed, muxKind: 'tmux' })).toEqual({ status: 'wait' });
+    }
+  });
+
+  it.each([1, 2])('writes the number of pane %i into the target of a ref-form terminal', (ordinal) => {
+    expect(resolveTerminalTarget({ kind: 'ref', serverName: 's', ref, pane: ordinal }, sessions)).toBe(target(ordinal));
+  });
+
+  it.each([1, 2])('a row of pane %i hands on a target that opens that pane', (ordinal) => {
+    const plan = planWindowRow({ id: 7, serverName: 's', tmuxTarget: 'main:own', muxRef: { kind: 'tmux', workspace: 'main', window: 'own' } } as never, sessions);
+    if (plan.kind !== 'multi') throw new Error(plan.kind);
+    expect(terminalRefFromTarget('s', plan.panes[ordinal - 1].target, { sessions, muxKind: 'tmux' })).toEqual(terminal(ordinal));
   });
 });

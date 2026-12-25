@@ -126,6 +126,25 @@ describe('PendingOpenQueue', () => {
     expect(t.connect).not.toHaveBeenCalled();
   });
 
+  const numbered = { serverName: 'tmuxsrv', target: 'azito:new.1' };
+  const listed: Session[] = [{ name: 'azito', windows: [{ index: 0, name: 'new', ref: '{"kind":"tmux","workspace":"azito","window":"new"}', windowId: 5,
+    panes: [0, 1].map((index) => ({ index: index as never, ordinal: index + 1, title: '', command: 'sh', width: 1, height: 1, active: false })) }] }];
+
+  it('reads a fresh listing for a numbered target whose window the loaded one lacks, and opens that pane', async () => {
+    const t = setup({ servers, sessions: { tmuxsrv: [] }, fetch: async () => listed });
+    t.queue.open(numbered, 4);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.connect).toHaveBeenCalledWith({ kind: 'windowId', serverName: 'tmuxsrv', windowId: 5, pane: 2 }, 4);
+  });
+
+  it('leaves a numbered target that no listing has to the server, without waiting out the deadline', async () => {
+    const t = setup({ servers, sessions: { tmuxsrv: [] }, fetch: async () => [] });
+    t.queue.open(numbered, 4);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.connectByTarget).toHaveBeenCalledWith(numbered, 4);
+    expect(t.connect).not.toHaveBeenCalled();
+  });
+
   it('opens a tmux target at once and never waits', () => {
     const t = setup({ servers });
     t.queue.open({ serverName: 'tmuxsrv', target: 'azito:win' });
