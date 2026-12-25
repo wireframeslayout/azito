@@ -8,7 +8,8 @@ import type { Session } from '../pages/workspace/types';
 import type { ServerStatus } from '../hooks/useServerManagement';
 import { useToast } from '../hooks/useToast';
 import { useServerStatuses } from '../hooks/useServerStatuses';
-import { checkWindowExists } from '../lib/tmuxPane';
+import { findSessionWindow } from '../lib/windowMatch';
+import { sessionKindOf } from '../lib/sessionKind';
 import { useAgentDefinitions } from '../hooks/useAgentDefinitions';
 import { AgentIcon } from './ui/AgentIcons';
 import { Icon } from './ui/Icon';
@@ -75,19 +76,22 @@ type LiveWindowStatus = 'online' | 'offline' | 'sleeping';
 
 const STATUS_DOT_COLOR: Record<LiveWindowStatus, string> = { online: 'var(--success)', offline: 'var(--danger)', sleeping: 'var(--text-dim)' };
 
-/** Null = not known (server still being checked, no current session list, window not listed): nothing is claimed then. */
-function resolveWindowStatus({ win, serverStatus, sessions, terminalRef, target }: {
+/**
+ * Judged like the sidebar and the search: a window a current list does not have is offline. Null = not known (server
+ * still being checked, no session list, or the list of the window's mux is out of date): nothing is claimed then.
+ */
+function resolveWindowStatus({ win, serverStatus, sessions }: {
   win: Window;
   serverStatus: ServerStatus['status'] | undefined;
   sessions: Session[] | undefined;
-  terminalRef: TerminalRef | undefined;
-  target: string;
 }): LiveWindowStatus | null {
   if (win.sleeping) return 'sleeping';
   if (serverStatus === 'offline') return 'offline';
-  if (serverStatus !== 'online') return null;
-  const isListed = sessions?.some((s) => !s.stale && checkWindowExists([s], terminalRef, target).found);
-  return isListed ? 'online' : null;
+  if (serverStatus !== 'online' || !sessions) return null;
+  const match = findSessionWindow(win, sessions);
+  if (match) return match.session.stale ? null : 'online';
+  const isListOutdated = sessions.some((s) => s.stale && (!win.muxRef || sessionKindOf(s) === win.muxRef.kind));
+  return isListOutdated ? null : 'offline';
 }
 
 /** Real-data ownership check (Issue #28 Phase D-2) — a window is task-owned iff the `windows` row itself says so, never inferred from which screen happened to render it. */
@@ -157,7 +161,7 @@ export function WindowStatusDropdown({ serverName, target, sessions, muxKind, te
   const registerRef = resolveWindowRegistrationRef({ muxKind, target, terminalRef, sessions });
   const task = win ? findTaskForWindow(win, allTasks) : null;
   const { statuses } = useServerStatuses();
-  const liveStatus = win ? resolveWindowStatus({ win, serverStatus: statuses[serverName]?.status, sessions, terminalRef, target }) : null;
+  const liveStatus = win ? resolveWindowStatus({ win, serverStatus: statuses[serverName]?.status, sessions }) : null;
 
   useEffect(() => {
     if (!open) return;

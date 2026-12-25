@@ -8,8 +8,13 @@ const server = vi.hoisted(() => ({ status: 'online' as string | undefined }));
 vi.mock('../hooks/useServerStatuses', () => ({
   useServerStatuses: () => ({ statuses: server.status ? { local: { status: server.status } } : {} }),
 }));
-vi.mock('../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
-vi.mock('../hooks/useAgentDefinitions', () => ({ useAgentDefinitions: () => ({ agents: [] }) }));
+const showToast = vi.hoisted(() => vi.fn());
+const api = vi.hoisted(() => vi.fn());
+vi.mock('../hooks/useToast', () => ({ useToast: () => ({ showToast }) }));
+vi.mock('../api/client', () => ({ api }));
+vi.mock('../hooks/useAgentDefinitions', () => ({
+  useAgentDefinitions: () => ({ agents: [{ type: 'claude', label: 'Claude Code', launchable: true }] }),
+}));
 
 const win = { id: 1, ownerType: 'project', serverName: 'local', tmuxTarget: 'main:1', windowType: 'agent', workerType: 'claude', isPrimary: false };
 const listed = [{ name: 'main', windows: [{ index: 1, name: 'w', windowId: 1, ref: 'r', panes: [] }] }];
@@ -22,7 +27,7 @@ function open(over: { window?: object; sessions?: object[] | null } = {}) {
 }
 
 beforeAll(async () => { await i18n.changeLanguage('ja'); });
-beforeEach(() => { server.status = 'online'; });
+beforeEach(() => { server.status = 'online'; showToast.mockClear(); api.mockReset(); });
 
 describe('WindowStatusDropdown の文言', () => {
   it('日本語で表示する', () => {
@@ -56,11 +61,28 @@ describe('WindowStatusDropdown の状態欄', () => {
     ['サーバーの状態が確認中', 'checking', undefined],
     ['一覧がまだ無い', 'online', null],
     ['一覧が古い', 'online', [{ ...listed[0], stale: true }]],
-    ['一覧にウィンドウが無い', 'online', []],
+    ['ウィンドウの mux の一覧が古くて載っていない', 'online', [{ name: 'other', stale: true, windows: [] }]],
   ])('%sときは状態欄を出さない', (_label, status, sessions) => {
     server.status = status as string;
     open({ sessions: sessions as never });
     expect(screen.queryByText('状態')).not.toBeInTheDocument();
     expect(screen.queryByText(/オンライン|online/)).not.toBeInTheDocument();
+  });
+});
+
+describe('WindowStatusDropdown の一覧に無いウィンドウ', () => {
+  it('新しい一覧に無ければ、左の一覧と同じくオフライン', () => {
+    open({ sessions: [] });
+    expect(screen.getByText('オフライン')).toBeInTheDocument();
+  });
+
+  it('terminalRef の windowId で窓を見つける（target が合わなくても）', () => {
+    const project = { id: 1, name: 'P', windows: [win] };
+    render(
+      <WindowStatusDropdown serverName="local" target="w1" terminalRef={{ kind: 'windowId', serverName: 'local', windowId: 1, pane: 0 }}
+        project={project as never} allTasks={[]} sessions={listed as never} />,
+    );
+    fireEvent.click(screen.getByRole('button', { expanded: false }));
+    expect(screen.getByText('オンライン')).toBeInTheDocument();
   });
 });
