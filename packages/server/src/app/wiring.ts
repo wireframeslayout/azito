@@ -916,6 +916,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     timing: DEFAULT_RUNNER_TIMING,
     reconcileIntervalMs: RECONCILE_INTERVAL_MS,
     maxRunners: MAX_RUNNERS,
+    harnessPrefix,
     blocked,
     configDir: localAgentHomesFromEnv(process.env).claudeConfigDir,
     serverRepo: repos.serverRepo,

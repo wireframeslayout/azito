@@ -35,6 +35,7 @@ import { RunnerHosts } from './host/RunnerHosts';
 import { readHubId } from './host/hubId';
 import { Reconnections } from './Reconnections';
 import { ServerConversations } from './ServerConversations';
+import { assertHarnessKnowsConversations } from './harnessGate';
 import { agentHostOf, agentServerOf, remoteSessionIds, type AgentHostsDeps } from './runnersEverywhere';
 
 /** How often a conversation whose runner is gone or silent, with a message unfinished, is looked at again. */
@@ -55,6 +56,8 @@ export interface SessionsDeps {
   reconcileIntervalMs: number;
   /** How many conversations may have a process at once. */
   maxRunners: number;
+  /** The prefix the harness is installed under on the servers. */
+  harnessPrefix: string;
   /** Why nothing may be started or sent now (an upgrade not confirmed); null when it may. */
   blocked(): BlockedReason | null;
   configDir: string | null;
@@ -107,6 +110,10 @@ export function createSessions(deps: SessionsDeps): Sessions {
   };
   const runners = new SessionRunners({
     host, sessions, turns, locations, resourceGuard: deps.resourceGuard, requests, tools: deps.tools, maxRunners: deps.maxRunners, warn: deps.warn, blocked: deps.blocked,
+    // This machine's hooks come with the hub; an agent server's are updated on their own.
+    assertServerReady: async (server) => {
+      if (server.type === 'agent') await assertHarnessKnowsConversations(deps.transportFactory.getTransport(server).files(), deps.harnessPrefix, server.name);
+    },
     conversationExists: async (server, session) => {
       // Claude Code has not been run there yet: it has no conversations, and makes its folder when it starts.
       const files = deps.transportFactory.getTransport(server).files();

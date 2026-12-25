@@ -102,6 +102,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     timing: { idleMs: 60_000, hublessMs: 60_000, maxOutputBytes: 1024 * 1024, ...options.timing },
     reconcileIntervalMs: 200,
     maxRunners: options.maxRunners ?? 8,
+    harnessPrefix: '',
     blocked: options.blocked ?? (() => null),
     configDir: null,
     serverRepo,

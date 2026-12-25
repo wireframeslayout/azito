@@ -42,6 +42,8 @@ export interface SessionRunnersDeps {
   turns: SqliteTurnRepository;
   locations: StartLocationPolicy;
   resourceGuard: ResourceGuard;
+  /** Rejects with the reason when a server is not ready to run a conversation. */
+  assertServerReady(server: ServerConfig): Promise<void>;
   /** Whether the harness already has a file for this conversation on the server. Rejects when that cannot be told. */
   conversationExists(server: ServerConfig, session: Session): Promise<boolean>;
   requests: SessionRequests;
@@ -239,6 +241,7 @@ export class SessionRunners {
       throw new SessionError(409, 'trust_required', 'The project folder has not been trusted yet', { path: location.root });
     }
     if (location.cwd !== session.cwd) throw new SessionError(409, 'folder_moved', 'The folder of this conversation now resolves to another place');
+    await this.deps.assertServerReady(location.server);
     const status = await this.deps.resourceGuard.check(location.server);
     if (!status.ok) throw new ResourceExhaustedError(location.server.name, status);
     await this.slots.reserve(session.id);
