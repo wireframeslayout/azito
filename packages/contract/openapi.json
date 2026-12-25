@@ -26778,6 +26778,28 @@
                                     "kind",
                                     "pids"
                                   ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "tools_unavailable"
+                                    },
+                                    "reason": {
+                                      "type": "string",
+                                      "enum": [
+                                        "hub_address_local",
+                                        "hub_unreachable",
+                                        "agent_outdated",
+                                        "failed"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "reason"
+                                  ]
                                 }
                               ]
                             }
@@ -56354,6 +56376,28 @@
                                   "kind",
                                   "pids"
                                 ]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "tools_unavailable"
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "enum": [
+                                      "hub_address_local",
+                                      "hub_unreachable",
+                                      "agent_outdated",
+                                      "failed"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "reason"
+                                ]
                               }
                             ]
                           }
@@ -57089,6 +57133,28 @@
                                     "required": [
                                       "kind",
                                       "pids"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "tools_unavailable"
+                                      },
+                                      "reason": {
+                                        "type": "string",
+                                        "enum": [
+                                          "hub_address_local",
+                                          "hub_unreachable",
+                                          "agent_outdated",
+                                          "failed"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "reason"
                                     ]
                                   }
                                 ]
