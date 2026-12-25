@@ -77,6 +77,10 @@ export const WINDOWS_EXCLUDED_UNIT_TESTS: readonly WindowsExcludeEntry[] = [
     reason: 'agent の経路でランナーを POSIX の経路で起こす（POSIX の前提）',
   },
   {
+    file: 'src/modules/sessions/onAgent.network.test.ts',
+    reason: 'agent の経路でランナーを POSIX の経路で起こす（POSIX の前提）',
+  },
+  {
     file: 'src/modules/sessions/onAgent.rollback.test.ts',
     reason: 'agent の経路でランナーを POSIX の経路で起こす（POSIX の前提）',
   },

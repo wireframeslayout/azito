@@ -135,6 +135,9 @@ export interface Harness {
 export const ON_AGENT = process.env.AZITO_SESSIONS_HOST === 'agent';
 const agents = new Map<string, TestAgent>();
 
+/** The network between the hub and the fixture's agent (agent mode only). */
+export const networkOf = (fixture: Fixture) => agents.get(fixture.root)!.network;
+
 export async function startHarness(fixture: Fixture, options: HarnessOptions = {}): Promise<Harness> {
   if (ON_AGENT) {
     const command = runnerCommandOf(options.crashableRunner ?? false);
@@ -202,6 +205,7 @@ export function runnerRecord(fixture: Fixture, session: number, instance = 1): {
 
 /** Ends the runners and claudes this fixture started (each wrote its own pid), then removes the folders. */
 export async function destroyFixture(fixture: Fixture): Promise<void> {
+  agents.get(fixture.root)?.network.close();
   await agents.get(fixture.root)?.app.close();
   agents.delete(fixture.root);
   const pids = fakeLog(fixture).flatMap((entry) => (entry.start ? [Number(entry.pid)] : entry.orphanChild ? [Number(entry.orphanChild)] : []));

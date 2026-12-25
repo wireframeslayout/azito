@@ -34,6 +34,7 @@ import { StartLocationPolicy } from './StartLocationPolicy';
 import { SessionError } from './Session';
 import { RunnerHosts } from './host/RunnerHosts';
 import { readHubId } from './host/hubId';
+import { Reconnections } from './Reconnections';
 import { agentHostOf, agentServerOf, remoteSessionIds, type AgentHostsDeps } from './runnersEverywhere';
 
 /** How often a conversation whose runner is gone or silent, with a message unfinished, is looked at again. */
@@ -123,10 +124,23 @@ export function createSessions(deps: SessionsDeps): Sessions {
   const reconcile = (id: number): Promise<void> => delivery.reconcile(id).catch((err: unknown) => {
     deps.warn(`[sessions] conversation ${id} could not be picked up: ${err instanceof Error ? err.message : String(err)}`);
   });
+  // Only an agent server's connection can be lost while its runner stays out of reach.
+  const reconnections = new Reconnections({
+    reconcile: (id) => delivery.reconcile(id),
+    isConnected: (id) => runners.get(id) !== null,
+    isRunning: (id) => host.isRunning(id),
+    isOpen: (id) => sessions.find(id)?.archivedAt === null,
+  });
+  const reconnectLater = (id: number): void => {
+    if (agentServerOf(agentHosts, id)) reconnections.add(id);
+  };
   runners.listen({
     changed,
     partial: (id, data) => events.partial(id, data),
-    lost: (id) => void reconcile(id),
+    lost: (id) => {
+      reconnectLater(id);
+      void reconcile(id);
+    },
     resume: (id) => void reconcile(id),
     ifFree: (id, work) => delivery.ifFree(id, work),
   });
@@ -150,11 +164,13 @@ export function createSessions(deps: SessionsDeps): Sessions {
         }
       }
       const open = sessions.list({ archived: false });
+      for (const session of open) if (session.runnerInstance > 0) reconnectLater(session.id);
       for (const session of open) await reconcile(session.id);
       // The hub may be going down already (recovering waits on the hosts).
       if (stopped || timer) return;
       timer = setInterval(() => {
         if (runners.isBlocked) return;
+        void reconnections.retry();
         for (const session of sessions.list({ archived: false })) {
           // A connected runner needs only the answers held back while the gate was closed.
           const runner = runners.get(session.id);

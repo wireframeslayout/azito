@@ -13,6 +13,7 @@ import processRoutes from '../../../agent/processRoutes';
 import runnerRoutes from '../../../agent/runnerRoutes';
 import agentRoutes from '../../../agent/routes';
 import { readHubId } from '../host/hubId';
+import { faultyNetwork, type FaultyNetwork } from './faultyNetwork';
 import { createRunnerRelay } from '../../../agent/runnerRelay';
 import { AgentRunners } from '../../../agent/agentRunners';
 import { runCommandSpec, runHostOf } from '../../../shared/exec/runCommandSpec';
@@ -33,6 +34,8 @@ interface Fixture {
 export interface TestAgent {
   app: FastifyInstance;
   runnerCommand: string[];
+  /** What the hub reaches the agent through. */
+  network: FaultyNetwork;
 }
 
 /** Starts the agent of a fixture and registers it in the fixture's database. */
@@ -41,7 +44,7 @@ export async function startTestAgent(fixture: Fixture, runnerCommand: string[]):
   const guard = createSecretFileGuard(hostEnv.platform, process.env);
   const token = randomBytes(16).toString('hex');
   const app = Fastify({ forceCloseConnections: true });
-  const agent: TestAgent = { app, runnerCommand };
+  const agent = { app, runnerCommand } as unknown as TestAgent;
   const run = runHostOf(hostEnv);
   await app.register(websocket);
   // For `/api/run` (git), registered as agent/main.ts does it.
@@ -64,7 +67,8 @@ export async function startTestAgent(fixture: Fixture, runnerCommand: string[]):
     scope.get('/ws', { websocket: true }, (socket, request) => relay(socket, new URL(request.url, 'http://localhost').searchParams));
   });
   await app.listen({ host: '127.0.0.1', port: 0 });
-  register(fixture, token, (app.server.address() as { port: number }).port);
+  agent.network = await faultyNetwork((app.server.address() as { port: number }).port);
+  register(fixture, token, agent.network.port);
   return agent;
 }
 
