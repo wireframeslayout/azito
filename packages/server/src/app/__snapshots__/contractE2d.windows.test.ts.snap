@@ -93,7 +93,7 @@ exports[`window routes > answer as recorded 1`] = `
   "GET /api/windows/pane-loading-state?windowId=99  -> 404 application/json; charset=utf-8
 {"error":"Window not found"}",
   "GET /api/windows/activity-status  -> 200 application/json; charset=utf-8
-[{"windowId":1,"serverName":"local","target":"azito:w","status":"idle","completedAt":null}]",
+[{"windowId":1,"serverName":"local","target":"azito:w","status":"idle","completedAt":null,"interruptedAt":null}]",
   "PUT /api/windows/1/rename {"name":"renamed"} -> 200 application/json; charset=utf-8
 {"ok":true}",
   "PUT /api/windows/1/rename {} -> 400 application/json; charset=utf-8

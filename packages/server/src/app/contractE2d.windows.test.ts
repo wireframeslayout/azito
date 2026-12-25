@@ -55,7 +55,7 @@ beforeAll(async () => {
     sessionStrategyFactory: { create: (type: string | null) => ({ supportsSession: type === 'claude', needsPostLaunchScan: true, buildNewSessionArgs: () => [], scanSessionId: async () => null }) },
     sessionCaptureService: { scheduleInitialScan: () => {} },
     supervisorRegistry: { snapshot: () => [], hasRecentChildExit: () => false, issueLaunch: () => ({}), clearExitMarker: () => {} },
-    windowActivityStatusService: { list: async () => [{ windowId: 1, serverName: 'local', target: 'azito:w', status: 'idle', completedAt: null }] },
+    windowActivityStatusService: { list: async () => [{ windowId: 1, serverName: 'local', target: 'azito:w', status: 'idle', completedAt: null, interruptedAt: null }] },
     harnessPrefix: '', uiToken: 'u', buildSecondaryWindowEnv: () => ({}), serverIsolationMutex: new KeyedMutex(),
     resourceGuard: { check: async () => ({ ok: true, skipped: null }) },
     notificationBus: { emit: vi.fn() },

@@ -32,6 +32,7 @@ import { sessionRouteContract } from './routes/sessions';
 import { wikiRouteContract } from './routes/wiki';
 export { WIKI_CONFLICTS, WIKI_PAGE_KINDS, WIKI_PROPOSAL_STATUSES } from './routes/wiki';
 import { windowAttachmentRouteContract } from './routes/windowAttachments';
+import { windowRouteContract } from './routes/windows';
 
 export { apiErrorSchema, fileField, invalidRequestSchema, type ApiError, type InvalidRequest } from './common';
 export { buildOpenApi, renderOpenApi } from './openapi';
@@ -84,6 +85,7 @@ export const contract = {
   ...sessionRouteContract,
   ...wikiRouteContract,
   ...windowAttachmentRouteContract,
+  ...windowRouteContract,
 } satisfies Record<string, RouteDefinition>;
 
 /** Every `/ws` mode a client uses (`/ws/supervisor` and the agent's misao relay are not written). */

@@ -1,4 +1,5 @@
 import { parseStrictBody } from '../tmux/routes/createBodies';
+import { registerRoute } from '../../shared/http/registerRoute';
 import { nameBody, keysBody, paneBody } from '../tmux/routes/actionBodies';
 import { projectWindowBody, projectSessionBody, taskWindowBody, updateWindowBody, launchAgentBody, forceBody } from './windowBodies';
 import type { FastifyPluginCallback } from 'fastify';
@@ -131,8 +132,7 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
 
 
   // ── GET /api/projects/:id/windows ──
-  fastify.get<{ Params: { id: string } }>(
-    '/api/projects/:id/windows',
+  registerRoute(fastify, 'GET /api/projects/:id/windows',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       if (!projectRepo.findById(id))
@@ -142,8 +142,7 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
   );
 
   // ── POST /api/projects/:id/windows ──
-  fastify.post<{ Params: { id: string } }>(
-    '/api/projects/:id/windows',
+  registerRoute(fastify, 'POST /api/projects/:id/windows',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       if (!projectRepo.findById(id))
@@ -188,7 +187,7 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
           windowRepo.update(existing.id, { projectId: id });
           notifyWindowsChanged(serverName);
         }
-        return { ok: true, id: existing.id };
+        return { ok: true as const, id: existing.id };
       }
 
       const workerType = body.worker_type || null;
@@ -223,13 +222,12 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
       if (givenRef && srv) await labelOrRemoveWindow(srv, givenRef, winId);
       sessionCaptureService.scheduleInitialScan(winId, workerType, serverName, workingDirectory);
       notifyWindowsChanged(serverName);
-      return { ok: true, id: winId };
+      return { ok: true as const, id: winId };
     },
   );
 
   // ── POST /api/projects/:id/windows/session ──
-  fastify.post<{ Params: { id: string } }>(
-    '/api/projects/:id/windows/session',
+  registerRoute(fastify, 'POST /api/projects/:id/windows/session',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       if (!projectRepo.findById(id))
@@ -286,13 +284,12 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
         addedIds.push(winId);
       }
       notifyWindowsChanged(serverName);
-      return { ok: true, count: addedIds.length, ids: addedIds };
+      return { ok: true as const, count: addedIds.length, ids: addedIds };
     },
   );
 
   // ── GET /api/tasks/:id/windows ──
-  fastify.get<{ Params: { id: string } }>(
-    '/api/tasks/:id/windows',
+  registerRoute(fastify, 'GET /api/tasks/:id/windows',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       if (!taskRepo.findById(id))
@@ -302,8 +299,7 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
   );
 
   // ── POST /api/tasks/:id/windows ──
-  fastify.post<{ Params: { id: string } }>(
-    '/api/tasks/:id/windows',
+  registerRoute(fastify, 'POST /api/tasks/:id/windows',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       if (!taskRepo.findById(id))
@@ -357,9 +353,9 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
           const label = existing.labelSource === 'user' ? undefined : body.label || undefined;
           const windowType = body.window_type === 'agent' ? 'agent' as const : undefined;
           if (label || windowType) windowRepo.update(existing.id, { ...(label ? { label } : {}), ...(windowType ? { windowType } : {}) });
-          return { ok: true, id: existing.id, adopted: true, tmuxTarget: existing.tmuxTarget };
+          return { ok: true as const, id: existing.id, adopted: true as const, tmuxTarget: existing.tmuxTarget };
         }
-        return { ok: true, id: existing.id, tmuxTarget: existing.tmuxTarget };
+        return { ok: true as const, id: existing.id, tmuxTarget: existing.tmuxTarget };
       }
 
       if (body.worker_model && !isValidModelId(body.worker_model)) {
@@ -388,13 +384,12 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
       if (givenRef && srv) await labelOrRemoveWindow(srv, givenRef, winId, id);
       sessionCaptureService.scheduleInitialScan(winId, workerType, serverName, workingDirectory);
       notifyWindowsChanged(serverName);
-      return { ok: true, id: winId, tmuxTarget };
+      return { ok: true as const, id: winId, tmuxTarget };
     },
   );
 
   // ── PUT /api/windows/:id ──
-  fastify.put<{ Params: { id: string } }>(
-    '/api/windows/:id',
+  registerRoute(fastify, 'PUT /api/windows/:id',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const win = windowRepo.findById(id);
@@ -433,28 +428,26 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
 
       windowRepo.update(id, data);
       notifyWindowsChanged(win.serverName);
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
   // ── DELETE /api/windows/:id ──
-  fastify.delete<{ Params: { id: string } }>(
-    '/api/windows/:id',
+  registerRoute(fastify, 'DELETE /api/windows/:id',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const win = windowRepo.findById(id);
       if (!win) return reply.status(404).send({ error: 'Window not found' });
       windowRepo.removeByServerAndTarget(win.serverName, win.tmuxTarget);
       notifyWindowsChanged(win.serverName);
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
   // ── POST /api/windows/:id/launch-agent ──
   // Manual (task-unrelated) window agent launch. Agent windows (windowType === 'agent')
   // are always wrapped with tui-supervisor on agent servers.
-  fastify.post<{ Params: { id: string } }>(
-    '/api/windows/:id/launch-agent',
+  registerRoute(fastify, 'POST /api/windows/:id/launch-agent',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const win = windowRepo.findById(id);
@@ -536,13 +529,12 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
         supervisorRegistry.clearExitMarker(srv.name, win.tmuxTarget);
       }
       await driverFor(srv).sendKeysToHandle(srv, paneHandle, [cmd, 'Enter']);
-      return { ok: true, supervised, ...resourceCheckBody(resourceSkipped) };
+      return { ok: true as const, supervised, ...resourceCheckBody(resourceSkipped) };
     },
   );
 
   // ── POST /api/windows/:id/respawn ──
-  fastify.post<{ Params: { id: string } }>(
-    '/api/windows/:id/respawn',
+  registerRoute(fastify, 'POST /api/windows/:id/respawn',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const win = windowRepo.findById(id);
@@ -570,7 +562,7 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
       try {
         result = await respawnService.respawn(id, srv);
       } catch (err) {
-        if (replyToExecutionGateError(err, reply)) return;
+        if (replyToExecutionGateError(err, reply)) return reply;
         if (err instanceof DuplicateAgentSessionError) {
           return reply.status(409).send({ error: 'session_already_running', windowId: err.windowId, sessionId: err.sessionId, message: err.message });
         }
@@ -581,13 +573,12 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
         opts.invalidateSessionCache?.(srv.name);
       }
       notifyWindowsChanged(srv.name);
-      return { ok: true, tmuxTarget: result.tmuxTarget, windowId: id, ...resourceCheckBody(resourceSkipped) };
+      return { ok: true as const, tmuxTarget: result.tmuxTarget, windowId: id, ...resourceCheckBody(resourceSkipped) };
     },
   );
 
   // ── POST /api/windows/:id/sleep ──
-  fastify.post<{ Params: { id: string } }>(
-    '/api/windows/:id/sleep',
+  registerRoute(fastify, 'POST /api/windows/:id/sleep',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const win = windowRepo.findById(id);
@@ -598,13 +589,12 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
 
       await opts.sleepService.sleep(id);
       notifyWindowsChanged(win.serverName);
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
   // ── POST /api/windows/:id/capture-panes ──
-  fastify.post<{ Params: { id: string } }>(
-    '/api/windows/:id/capture-panes',
+  registerRoute(fastify, 'POST /api/windows/:id/capture-panes',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const win = windowRepo.findById(id);
@@ -615,13 +605,12 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
 
       const layout = await respawnService.capturePaneLayout(srv, win.tmuxTarget);
       windowRepo.updatePaneLayout(id, layout);
-      return { ok: true, paneLayout: layout };
+      return { ok: true as const, paneLayout: layout };
     },
   );
 
   // ── POST /api/windows/:id/capture-session ──
-  fastify.post<{ Params: { id: string } }>(
-    '/api/windows/:id/capture-session',
+  registerRoute(fastify, 'POST /api/windows/:id/capture-session',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const win = windowRepo.findById(id);
@@ -640,15 +629,14 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
         return reply.status(404).send({ error: 'No session found' });
 
       windowRepo.updateAgentSessionIdByWindow(win.serverName, win.tmuxTarget, sessionId);
-      return { ok: true, agentSessionId: sessionId };
+      return { ok: true as const, agentSessionId: sessionId };
     },
   );
 
   // ── GET /api/windows/pane-loading-state ──
   // Backs XTermView's loading overlay (see frontend useSupervisedLoadingOverlay). Agent windows
   // are always supervised on agent servers — derived from windowType, not a persisted flag.
-  fastify.get<{ Querystring: { server_name?: string; tmux_target?: string; windowId?: string } }>(
-    '/api/windows/pane-loading-state',
+  registerRoute(fastify, 'GET /api/windows/pane-loading-state',
     async (request, reply) => {
       let serverName: string | undefined;
       let tmuxTarget: string | undefined;
@@ -685,8 +673,7 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
   );
 
   // ── DELETE /api/windows/:id/kill ──
-  fastify.delete<{ Params: { id: string } }>(
-    '/api/windows/:id/kill',
+  registerRoute(fastify, 'DELETE /api/windows/:id/kill',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const { window: win, ref } = resolveWindowById(windowRepo, id);
@@ -704,8 +691,7 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
   );
 
   // ── PUT /api/windows/:id/rename ──
-  fastify.put<{ Params: { id: string } }>(
-    '/api/windows/:id/rename',
+  registerRoute(fastify, 'PUT /api/windows/:id/rename',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const { window: win, ref } = resolveWindowById(windowRepo, id);
@@ -725,28 +711,26 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
       }
       notifyWindowsChanged(win.serverName);
       opts.notificationBus?.emit({ type: 'window:renamed', payload: { serverName: win.serverName, target: win.tmuxTarget, newName: name, windowId: win.id, newTarget: renamedWindowUpdate(win, name).tmuxTarget } });
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
   // ── POST /api/windows/:id/focus ──
-  fastify.post<{ Params: { id: string } }>(
-    '/api/windows/:id/focus',
+  registerRoute(fastify, 'POST /api/windows/:id/focus',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const { window: win, ref } = resolveWindowById(windowRepo, id);
       const srv = serverRepo.findByName(win.serverName);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
       await driverFor(srv).focusWindow(srv, ref);
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
   // ── POST /api/windows/:id/panes ──
   // The window and server rows, the primary/secondary task-window decision, the env and the split all run inside
   // the per-server lock (see serverIsolationMutex's doc comment on SessionsRouteOptions), against rows fetched in it.
-  fastify.post<{ Params: { id: string } }>(
-    '/api/windows/:id/panes',
+  registerRoute(fastify, 'POST /api/windows/:id/panes',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const serverName = resolveWindowById(windowRepo, id).window.serverName;
@@ -768,14 +752,13 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
         const err = execResultError(result);
         if (err) return reply.status(err.status).send({ error: err.error });
         notifyWindowsChanged(win.serverName);
-        return { ok: true };
+        return { ok: true as const };
       });
     },
   );
 
   // ── GET /api/windows/:id/panes/:ordinal/capture ──
-  fastify.get<{ Params: { id: string; ordinal: string }; Querystring: { start?: string; end?: string; history?: string } }>(
-    '/api/windows/:id/panes/:ordinal/capture',
+  registerRoute(fastify, 'GET /api/windows/:id/panes/:ordinal/capture',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const ordinal = parseInt(request.params.ordinal, 10) as PaneOrdinal;
@@ -796,8 +779,7 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
   );
 
   // ── POST /api/windows/:id/panes/:ordinal/send-keys ──
-  fastify.post<{ Params: { id: string; ordinal: string } }>(
-    '/api/windows/:id/panes/:ordinal/send-keys',
+  registerRoute(fastify, 'POST /api/windows/:id/panes/:ordinal/send-keys',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const ordinal = parseInt(request.params.ordinal, 10) as PaneOrdinal;
@@ -811,13 +793,12 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
       if (!keys || !Array.isArray(keys))
         return reply.status(400).send({ error: 'keys array required' });
       await driverFor(srv).sendKeysToHandle(srv, handle, keys);
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
   // ── POST /api/windows/:id/panes/:ordinal/zoom ──
-  fastify.post<{ Params: { id: string; ordinal: string } }>(
-    '/api/windows/:id/panes/:ordinal/zoom',
+  registerRoute(fastify, 'POST /api/windows/:id/panes/:ordinal/zoom',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const ordinal = parseInt(request.params.ordinal, 10) as PaneOrdinal;
@@ -828,13 +809,12 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
       const result = await driverFor(srv).zoomPaneByHandle(srv, handle);
       const err = execResultError(result);
       if (err) return reply.status(err.status).send({ error: err.error });
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
   // ── POST /api/windows/:id/panes/:ordinal/unzoom ──
-  fastify.post<{ Params: { id: string; ordinal: string } }>(
-    '/api/windows/:id/panes/:ordinal/unzoom',
+  registerRoute(fastify, 'POST /api/windows/:id/panes/:ordinal/unzoom',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const ordinal = parseInt(request.params.ordinal, 10) as PaneOrdinal;
@@ -845,13 +825,12 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
       const result = await driverFor(srv).unzoomPaneByHandle(srv, handle);
       const err = execResultError(result);
       if (err) return reply.status(err.status).send({ error: err.error });
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
   // ── PUT /api/windows/:id/panes/:ordinal/rename ──
-  fastify.put<{ Params: { id: string; ordinal: string } }>(
-    '/api/windows/:id/panes/:ordinal/rename',
+  registerRoute(fastify, 'PUT /api/windows/:id/panes/:ordinal/rename',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const ordinal = parseInt(request.params.ordinal, 10) as PaneOrdinal;
@@ -866,13 +845,12 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
       const result = await driverFor(srv).setPaneTitle(srv, handle, name);
       const err = execResultError(result);
       if (err) return reply.status(err.status).send({ error: err.error });
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
   // ── DELETE /api/windows/:id/panes/:ordinal ──
-  fastify.delete<{ Params: { id: string; ordinal: string }; Querystring: { handle?: string } }>(
-    '/api/windows/:id/panes/:ordinal',
+  registerRoute(fastify, 'DELETE /api/windows/:id/panes/:ordinal',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const ordinal = parseInt(request.params.ordinal, 10) as PaneOrdinal;
@@ -881,7 +859,7 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
       await closePaneInWindow(driverFor(srv), srv, ref, { ordinal, handle: request.query.handle });
       notifyWindowsChanged(win.serverName);
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
@@ -891,7 +869,7 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
   // **診断専用**: 稼働表示の単一ソースは /api/agent-activity（AgentActivityMonitor）であり、
   // この判定はそのラダーの Tier 4 として内部で consult 済み。UI はこの API を参照しない
   // （フロントの並行ポーリング＋加算マージは、上位 Tier の idle を再点灯させるため撤去した）。
-  fastify.get('/api/windows/activity-status', async () => windowActivityStatusService.list());
+  registerRoute(fastify, 'GET /api/windows/activity-status', async () => windowActivityStatusService.list());
 
   done();
 };

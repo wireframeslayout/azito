@@ -16,6 +16,7 @@ import type { ExecutionLog } from '../modules/tasks/ExecutionLog';
 import type { Unit } from '../modules/units/Unit';
 import type { Task } from '../modules/tasks/Task';
 import type { Window } from '../modules/windows/Window';
+import type { WindowActivityStatusEntry } from '../modules/windows/WindowActivityStatusService';
 import type { LlmProvider } from '../modules/llm/Provider';
 import type { AgentDefinition } from '../modules/agents/AgentProvider';
 import type { AuditLogRow } from '../shared/audit/AuditLogRepository';
@@ -122,5 +123,7 @@ describe('contract types against the domain types (tasks, agents)', () => {
     expectTypeOf<Keys<RouteResponse<'GET /api/tasks/:id/logs'>>>().toEqualTypeOf<Keys<ExecutionLog[]>>();
     expectTypeOf<Keys<RouteResponse<'GET /api/providers'>>>().toEqualTypeOf<Keys<LlmProvider[]>>();
     expectTypeOf<Keys<RouteResponse<'GET /api/agents'>>>().toEqualTypeOf<Keys<(AgentDefinition & { launchCommand: string | null })[]>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/projects/:id/windows'>>>().toEqualTypeOf<Keys<Window[]>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/windows/activity-status'>>>().toEqualTypeOf<Keys<WindowActivityStatusEntry[]>>();
   });
 });
