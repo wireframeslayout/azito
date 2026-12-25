@@ -701,15 +701,18 @@ function WorkspaceInner() {
   }, [id]);
 
   useEffect(() => {
-    const state = location.state as { openTaskId?: number; openTaskTitle?: string; from?: 'global' | 'workspace'; openTaskForm?: boolean } | null;
-    if (state?.openTaskId) {
+    const state = location.state as { openTaskId?: number; openTaskTitle?: string; from?: 'global' | 'workspace'; openTaskForm?: boolean; openChat?: { sessionId: number; title: string } } | null;
+    if (state?.openChat && currentProjectId) {
+      openChat(currentProjectId, state.openChat.sessionId, state.openChat.title);
+      navigate(location.pathname, { replace: true, state: {} });
+    } else if (state?.openTaskId) {
       openTask(state.openTaskId, state.openTaskTitle || t('tasks:detail.taskRef', { id: state.openTaskId }), state.from);
       navigate(location.pathname, { replace: true, state: {} });
     } else if (state?.openTaskForm) {
       openTaskForm({ mode: 'create', projectId: currentProjectId });
       navigate(location.pathname, { replace: true, state: {} });
     }
-  }, [location.state, openTask, openTaskForm, navigate, location.pathname, sidebarMode, switchSidebarMode, currentProjectId]);
+  }, [location.state, openTask, openTaskForm, openChat, navigate, location.pathname, sidebarMode, switchSidebarMode, currentProjectId]);
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
