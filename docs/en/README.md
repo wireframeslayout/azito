@@ -114,6 +114,7 @@ Click a project name to open its Workspace. The workspace is the main working ar
 - [Sidekick / Unit / Operation Guide](sidekicks.md) -- How Sidekicks (tagged skill packages), Units (the team that runs an operation), and Operations (execution runs of a Unit) fit together
 - [azt-harness Guide](harness.md) -- Native Claude Code execution (/azt-* skills, azt-mcp, prompt-modules, hook, setup.sh)
 - [Task Management Guide](tasks.md) -- Task creation/execution flow, worktrees, stall detection, logs
+- [API contract](api-contract.md) -- The definitions of the hub's HTTP API (`packages/contract`), the rules of the loose contract, moving a route onto it, and the ratchet
 - [File Operations Guide](files.md) -- File explorer, preview, download, external editor integration
 - [tmux Configuration Guide](tmux.md) -- Required/recommended tmux settings for AZITO and how they apply per managed/system mode
 - [misao runtime](misao.md) -- A runtime that uses the misao daemon instead of tmux: how to start using it (the server's default terminal), switching in the server settings, troubleshooting
