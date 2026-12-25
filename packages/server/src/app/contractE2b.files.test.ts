@@ -196,14 +196,14 @@ describe('file and storage routes', () => {
     fs.writeFileSync(path.join(work, 'a b.txt'), 'hi');
     const res = await app.inject({ method: 'GET', url: `/api/servers/local/files/download?path=${encodeURIComponent(path.join(work, 'a b.txt'))}` });
     expect([res.statusCode, res.headers['content-disposition'], res.headers['content-length'], res.body])
-      .toEqual([200, 'attachment; filename="a b.txt"', '2', 'hi']);
+      .toEqual([200, `attachment; filename="a b.txt"; filename*=UTF-8''a%20b.txt`, '2', 'hi']);
   });
 
-  // The name goes into the header as it is, which Node refuses for a character outside latin1 (see the oddities list).
-  it('cannot download a file with a Japanese name', async () => {
+  it('downloads a file with a Japanese name', async () => {
     fs.writeFileSync(path.join(work, '日本 語.txt'), 'hi');
     const res = await app.inject({ method: 'GET', url: `/api/servers/local/files/download?path=${encodeURIComponent(path.join(work, '日本 語.txt'))}` });
-    expect(res.statusCode).toBe(500);
+    expect([res.statusCode, res.headers['content-disposition'], res.body])
+      .toEqual([200, `attachment; filename="__ _.txt"; filename*=UTF-8''${encodeURIComponent('日本 語.txt')}`, 'hi']);
   });
 
   it.each([
