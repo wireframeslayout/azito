@@ -1,3 +1,4 @@
+import type { AgentRecords } from './agentRecords';
 import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
 import type { IServerRepository, ServerConfig } from '../servers/Server';
 import type { TransportFactory } from '../servers/transport/TransportFactory';
@@ -14,6 +15,7 @@ export interface AgentHostsDeps {
   serverRepo: IServerRepository;
   transportFactory: TransportFactory;
   hubId: string;
+  records: AgentRecords;
   timing?: RunnerTiming;
 }
 
@@ -27,6 +29,23 @@ export function agentHostOf(deps: AgentHostsDeps, server: ServerConfig): AgentRu
     timing: deps.timing ?? DEFAULT_RUNNER_TIMING,
     conversationIds: (id) => deps.sessions.conversationIds(id),
   });
+}
+
+/**
+ * The conversations of this hub an agent server holds files of. A server that cannot hold one says none without being
+ * asked (Windows), or by not knowing the question (an agent from before conversations). One that cannot be reached is
+ * taken to hold none only when the hub never started a conversation there; otherwise this rejects.
+ */
+export async function storedOn(deps: AgentHostsDeps, server: ServerConfig): Promise<number[]> {
+  if (server.hostProfile?.platform === 'win32') return [];
+  try {
+    return await agentHostOf(deps, server).storedSessionIds();
+  } catch (err) {
+    if (err instanceof SessionError && err.code === 'agent_outdated') return [];
+    if (err instanceof AgentUnreachableError && !deps.records.has(server.name)
+      && !remoteSessionIds(deps).some((id) => deps.sessions.find(id)?.serverName === server.name)) return [];
+    throw err;
+  }
 }
 
 /** The agent server a conversation is on; null when it is on the hub's machine (or the hub has no record of it). */
@@ -75,7 +94,7 @@ export function runnersEverywhere(deps: EverywhereDeps): ConversationRunners {
   return {
     async storedSessionIds() {
       for (const server of deps.serverRepo.findAll().filter((s) => s.type === 'agent')) {
-        for (const id of await reachable(server, [], () => agentHostOf(deps, server).storedSessionIds())) {
+        for (const id of await reachable(server, [], () => storedOn(deps, server))) {
           if (!deps.sessions.find(id)) found.set(id, server);
         }
       }

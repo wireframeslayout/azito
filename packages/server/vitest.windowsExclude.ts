@@ -89,6 +89,10 @@ export const WINDOWS_EXCLUDED_UNIT_TESTS: readonly WindowsExcludeEntry[] = [
     reason: 'agent の経路でランナーを POSIX の経路で起こす（POSIX の前提）',
   },
   {
+    file: 'src/modules/sessions/stopInFlight.test.ts',
+    reason: 'sessions.test.ts と同じ。ランナーを POSIX の経路で起こし、SIGKILL で終わらせる試験',
+  },
+  {
     file: 'src/modules/sessions/onAgent.removal.test.ts',
     reason: 'agent の経路でランナーを POSIX の経路で起こす（POSIX の前提）',
   },

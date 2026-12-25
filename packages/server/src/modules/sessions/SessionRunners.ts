@@ -52,6 +52,8 @@ export interface SessionRunnersDeps {
   underServerLock<T>(server: ServerConfig, work: () => Promise<T>): Promise<T>;
   /** The server a conversation is (or, once its record is gone, was) on: each has places of its own. */
   machineOf(sessionId: number): string;
+  /** The conversations of one machine that may have a process there. */
+  storedOnMachine(machine: string): Promise<number[]>;
   /** Whether the harness already has a file for this conversation on the server. Rejects when that cannot be told. */
   conversationExists(server: ServerConfig, session: Session): Promise<boolean>;
   requests: SessionRequests;
@@ -118,7 +120,7 @@ export class SessionRunners {
       machineOf: (id) => deps.machineOf(id),
       isRunning: (id) => deps.host.isRunning(id),
       isConnected: (id) => this.live.has(id),
-      existing: () => this.existing(),
+      existing: (id) => this.existing(deps.machineOf(id)),
       endIdle: (id) => this.endIdle(id),
     });
   }
@@ -148,10 +150,10 @@ export class SessionRunners {
   }
 
   /** The conversations with a process from before this hub started: they count toward the limit whether or not they answer. */
-  private async existing(): Promise<number[]> {
+  private async existing(machine: string): Promise<number[]> {
     const found: number[] = [];
     // A machine that cannot be asked keeps its places: they are not known to be free, and the others' starts go on.
-    for (const id of await this.deps.host.storedSessionIds()) if (await this.deps.host.isRunning(id).catch(() => true)) found.push(id);
+    for (const id of await this.deps.storedOnMachine(machine)) if (await this.deps.host.isRunning(id).catch(() => true)) found.push(id);
     return found;
   }
 

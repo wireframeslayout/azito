@@ -20,6 +20,7 @@ import { RunnerDirectory } from '../modules/sessions/host/RunnerDirectory';
 import { conversationWork, stopRunners, type ConversationRunners } from '../modules/sessions/runningConversations';
 import { runnersEverywhere } from '../modules/sessions/runnersEverywhere';
 import { readHubId } from '../modules/sessions/host/hubId';
+import { agentRecords } from '../modules/sessions/agentRecords';
 import { TransportFactory } from '../modules/servers/transport/TransportFactory';
 import { SqliteSessionRepository } from '../modules/sessions/SqliteSessionRepository';
 import { listProcessesWith } from '../shared/os/processList';
@@ -59,13 +60,15 @@ function runnersOf(paths: DataPaths, host: HostEnv, db: Database.Database, accep
     inspect: processInspector(host.platform, process.getuid?.() ?? 0, (spec) => runCommandSpec(spec, runHostOf(host))),
   });
   const hubHost = resolveHubHostProfile(host);
+  const hubId = readHubId(paths.dir);
   return runnersEverywhere({
     local,
     accepted,
     sessions,
     serverRepo: new SqliteServerRepository(db, hubHost instanceof HostProfileError ? null : hubHost),
     transportFactory: new TransportFactory('', host, TaskTempFiles.fromHostEnv(host), hubHost),
-    hubId: readHubId(paths.dir),
+    hubId,
+    records: agentRecords(paths.dir, hubId),
     log: (line) => console.log(line),
   });
 }

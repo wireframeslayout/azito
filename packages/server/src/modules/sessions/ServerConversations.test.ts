@@ -15,12 +15,13 @@ describe('ServerConversations.release', () => {
       sessions: { list: () => [1, 2].map((id) => ({ id, serverName: 'box', runnerInstance: 1 })) as never, find: () => null },
       turns: { unfinished: () => [] },
       requests: { hasWaiting: () => false },
+      storedOn: async () => [],
+      released: () => {},
       ifFree: async (id, work) => {
         held.add(id);
         try { return await work(); } finally { held.delete(id); }
       },
       hostOf: () => ({
-        storedSessionIds: async () => [],
         whatRuns: async () => { await note('look')(); return null; },
         probe: async () => null,
         stop: note('stop'),
