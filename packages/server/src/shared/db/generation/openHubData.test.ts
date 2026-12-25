@@ -163,12 +163,68 @@ describe('the current generation', () => {
     }
   });
 
-  it('takes the locks again when the holder process dies, and says so', async () => {
+  /** The changes of one hub's locks, and a promise of the next `count`. */
+  function changes(data: HubData, count: number): Promise<boolean[]> {
+    const seen: boolean[] = [];
+    return new Promise((resolve) => data.onLocksChange((held) => { seen.push(held); if (seen.length === count) resolve(seen); }));
+  }
+
+  it('says the locks are gone the moment the holder dies, and takes them again over unchanged data', async () => {
     makeOld();
     const data = await open();
-    const lost = new Promise<boolean>((resolve) => data.onLocksLost(resolve));
+    const seen = changes(data, 2);
     process.kill(data.holderPid()!, 'SIGKILL');
-    expect(await lost).toBe(true);
+    expect(await seen).toEqual([false, true]);
+    await data.verifyLocks();
+    expect(oldHubStarts()).toContain('SQLITE_BUSY');
+  });
+
+  it('stays unprotected when an older version wrote while the locks were gone', async () => {
+    makeOld();
+    const data = await open({ waitMs: 3000 });
+    const seen: boolean[] = [];
+    data.onLocksChange((held) => {
+      seen.push(held);
+      // Written the instant the locks are reported gone, before they can be taken back.
+      if (!held) addTask(oldDb(), 'written while unprotected');
+    });
+    process.kill(data.holderPid()!, 'SIGKILL');
+    await expect.poll(() => seen, { timeout: 10_000 }).toEqual([false]);
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    expect(seen).toEqual([false]);
+  });
+
+  it('tells a handler registered after the holder had already died', async () => {
+    makeOld();
+    const data = await open();
+    process.kill(data.holderPid()!, 'SIGKILL');
+    await expect(data.verifyLocks()).rejects.toThrow();
+    const first = await new Promise<boolean>((resolve) => data.onLocksChange(resolve));
+    expect(first).toBe(false);
+  });
+
+  it.skipIf(process.platform !== 'linux')('starts over, and keeps the older version out, when the holder dies while the operator chooses', async () => {
+    makeOld();
+    await (await open()).release();
+    opened = [];
+    addTask(newDb(), 'new');
+    confirmNew();
+    addTask(oldDb(), 'old');
+    let asked = 0;
+    await open({
+      choose: async () => {
+        asked++;
+        if (asked === 1) {
+          // The holder is this process's only child that holds the files.
+          const children = fs.readFileSync(`/proc/${process.pid}/task/${process.pid}/children`, 'utf-8').trim().split(' ').map(Number);
+          for (const child of children) {
+            if (fs.readFileSync(`/proc/${child}/cmdline`, 'utf-8').includes('BEGIN EXCLUSIVE')) process.kill(child, 'SIGKILL');
+          }
+        }
+        return 2;
+      },
+    });
+    expect(asked).toBe(2);
     expect(oldHubStarts()).toContain('SQLITE_BUSY');
   });
 
@@ -319,7 +375,8 @@ describe('data at the old location', () => {
     db.close();
     fs.writeFileSync(path.join(old, 'master.key'), crypto.randomBytes(32).toString('hex'));
     await open({ paths: pathsOf(next).paths, legacy: pathsOf(old).legacy });
-    expect(listTables(new Database(path.join(next, 'data.g2.db'), { readonly: true }))).toContain('_generation');
+    // Closed again by `query`: an open connection keeps Windows from removing the folder afterwards.
+    expect(query(path.join(next, 'data.g2.db'), listTables)).toContain('_generation');
     expect(fs.existsSync(generationDbPath(path.join(next, 'data.db'), 1))).toBe(true);
     expect(fs.existsSync(path.join(old, 'data.g2.db'))).toBe(false);
   });

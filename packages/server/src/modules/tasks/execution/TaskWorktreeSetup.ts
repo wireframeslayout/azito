@@ -107,6 +107,7 @@ export async function createTaskWorktree(
 
   // `task.branch` is not written: it is hashed into the execution-gate fingerprint (`branches.work`), and writing the resolved branch
   // back would change the fingerprint the approval was granted under. `worktreeBranch` is the field for the branch the system resolved.
+  if (wt.keptAside !== undefined) deps.appendLog(task.id, unitId, 'command', { type: 'worktree_kept_aside', path: wt.keptAside });
   taskRepo.update(task.id, { worktreePath: wt.path, worktreeBranch: wt.branch, baseBranch } as Partial<Task>);
   deps.appendLog(task.id, unitId, 'command', { type: 'worktree_created', worktreePath: wt.path, worktreeBranch: wt.branch, baseBranch });
 

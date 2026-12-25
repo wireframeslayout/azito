@@ -339,7 +339,7 @@ done; echo "last:$S"
   `glab mr rebase` (または再push後の再計算待ち) を使う
 - **⑤ worktree の古い起点分岐**: AZITO の worktree 作成は**ローカルブランチ参照**を解決するため、
   ローカルの統合ブランチが古いと古いコミットから分岐する。また一度作られたローカルの
-  `task/<id>-*` ブランチは再実行時に再利用される。是正手順: `POST /api/units/:id/stop` →
+  そのタスクのブランチ（`worktreeBranch`）は再実行時に再利用される。是正手順: `POST /api/units/:id/stop` →
   `git worktree remove -f <そのタスクの worktreePath>` → `git branch -D <そのタスクの worktreeBranch>` →
   ローカル統合ブランチを `git branch -f` で最新化 → `PUT /api/tasks/:id {"status":"open"}` → 再 execute
 - **⑥ 承認待ち検出**: `import-issue` でタスク化した本文は `untrusted` として記録され、実行キック

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
@@ -188,6 +188,24 @@ describe('RemoteWorktreeService over LocalTransport with a real git', () => {
     await svc.remove(repo, created.path);
     expect((await svc.list(repo)).map((e) => e.path)).not.toContain(created.path);
     expect(existsSync(repo)).toBe(true);
+  });
+
+  it("moves a migrated task's folder aside, instead of removing it, when it holds uncommitted changes", async () => {
+    const legacy = join(repo, '.worktrees', 'task-30');
+    git(repo, 'worktree', 'add', '-q', '-b', 'task/30-old', legacy, 'main');
+    writeFileSync(join(legacy, 'unsaved.txt'), 'work of the older version');
+    const made = await svc.create(repo, 30, 'again', 'main', undefined, { path: legacy, branch: 'task/30-old' });
+    expect(made.path).toBe(realpathSync.native(legacy));
+    expect(existsSync(join(made.path, 'unsaved.txt'))).toBe(false);
+    expect(readFileSync(join(made.keptAside!, 'unsaved.txt'), 'utf8')).toBe('work of the older version');
+  });
+
+  it('makes a clean migrated folder again in place', async () => {
+    const legacy = join(repo, '.worktrees', 'task-31');
+    git(repo, 'worktree', 'add', '-q', '-b', 'task/31-old', legacy, 'main');
+    const made = await svc.create(repo, 31, 'again', 'main', undefined, { path: legacy, branch: 'task/31-old' });
+    expect(made.keptAside).toBeUndefined();
+    expect(existsSync(made.path)).toBe(true);
   });
 
   it.skipIf(process.platform === 'win32')('cleanup of a task removes the worktree create() returned, with a symbolic link before `..`', async () => {

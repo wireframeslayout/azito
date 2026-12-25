@@ -140,7 +140,7 @@ import { ConfirmationGate } from '../modules/system/generation/ConfirmationGate'
 import { inspectCliWrapper, type CliWrapperState } from '../modules/system/generation/cliWrapper';
 import { guardMuxClient } from '../modules/system/generation/guardMuxClient';
 import { createUpdateEvidence } from '../modules/system/generation/updateEvidence';
-import { isRollbackInProgress } from '../modules/system/generation/rollbackState';
+import { isRollbackInProgress, isRollbackStoppingHub } from '../modules/system/generation/rollbackState';
 import { DeployModeDetector } from '../modules/system/DeployModeDetector';
 import { SystemUpdateService, resolveGithubApiBase, type WindowsUpdateHost } from '../modules/system/SystemUpdateService';
 import { runCommandSpec, runHostOf } from '../shared/exec/runCommandSpec';
@@ -705,6 +705,7 @@ function buildConfirmationGate(db: SqliteDatabase, dataPaths: DataPaths, hostEnv
     appVersion,
     evidence: createUpdateEvidence({ dataPaths, hostEnv, secretFileGuard, bundleRoot: getBundleRoot() }),
     rollbackInProgress: () => isRollbackInProgress(dataPaths.dir, appVersion),
+    rollbackStoppingHub: () => isRollbackStoppingHub(dataPaths.dir, appVersion),
   });
 }
 

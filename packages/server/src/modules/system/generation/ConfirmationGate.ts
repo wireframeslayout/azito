@@ -15,6 +15,8 @@ export interface ConfirmationGateDeps {
   appVersion: string | null;
   evidence: UpdateEvidence;
   rollbackInProgress: () => boolean;
+  /** The rollback is between stopping the hub and having switched the version. */
+  rollbackStoppingHub: () => boolean;
   pollMs?: number;
 }
 
@@ -42,9 +44,15 @@ export class ConfirmationGate {
     return record !== null && record.confirmedAt === null;
   }
 
-  /** The database locks are gone and could not be taken again: nothing new runs until the hub is restarted. */
-  locksLost(): void {
-    this.lostLocks = true;
+  /** The database locks are gone (`false`): nothing new runs until they are proved good again (`true`). */
+  locksHeld(held: boolean): void {
+    this.lostLocks = !held;
+    if (held && this.blockedReason() === null) this.release();
+  }
+
+  /** Why a person's typing into an attached terminal is refused right now: only while a rollback stops and switches the hub. */
+  terminalRefusal(): string | null {
+    return this.deps.rollbackStoppingHub() ? '前の版に戻す処理中のため、入力できません / Rolling back: input is refused' : null;
   }
 
   blockedReason(): BlockedReason | null {

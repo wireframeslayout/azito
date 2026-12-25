@@ -47,7 +47,10 @@ export class RemoteWorktreeService implements IWorktreeService {
 
     await this.transport.files().create(worktreesDir, 'directory', { recursive: true });
 
-    if ((await this.transport.files().stat(worktreePath))?.kind === 'directory') {
+    let keptAside: string | undefined;
+    if (own !== null && parseTaskResourceName(api.basename(own))?.legacy && !(await this.isClean(own))) {
+      keptAside = await this.moveAside(dir, own);
+    } else if ((await this.transport.files().stat(worktreePath))?.kind === 'directory') {
       // Nothing is removed on the strength of its name alone: another install, or an earlier database, may own it.
       if (own === null) {
         throw new Error(`${worktreePath} already exists and is not recorded as the worktree of task ${taskId}. Nothing was removed: move or delete it, then run the task again`);
@@ -98,7 +101,7 @@ export class RemoteWorktreeService implements IWorktreeService {
       throw new Error(`Worktree directory not found after creation: ${worktreePath}`);
     }
 
-    return { path: worktreePath, branch };
+    return { path: worktreePath, branch, ...(keptAside !== undefined ? { keptAside } : {}) };
   }
 
   /** The recorded worktree, when it is still there under `worktreesDir` with a name of this task; else null. */
@@ -116,6 +119,26 @@ export class RemoteWorktreeService implements IWorktreeService {
     if (parseTaskResourceName(api.basename(actual))?.taskId !== taskId) return null;
     const expected = api.join(worktreesDir, api.basename(actual));
     return api.samePath(actual, expected) ? expected : null;
+  }
+
+  /**
+   * Whether the folder is a worktree of its own with nothing uncommitted. A folder of the older form is shared with the
+   * older version, which may have worked in it after the upgrade.
+   */
+  private async isClean(worktreePath: string): Promise<boolean> {
+    const top = await runGit(this.transport, worktreePath, ['rev-parse', '--show-prefix']);
+    if (top.exitCode !== 0 || top.stdout.trim() !== '') return false;
+    const status = await runGit(this.transport, worktreePath, ['status', '--porcelain']);
+    return status.exitCode === 0 && status.stdout.trim() === '';
+  }
+
+  private async moveAside(dir: string, worktreePath: string): Promise<string> {
+    const aside = `${worktreePath}.kept-${new Date().toISOString().replace(/[:.]/g, '-')}`;
+    const moved = await runGit(this.transport, dir, ['worktree', 'move', worktreePath, aside]);
+    if (moved.exitCode !== 0) {
+      throw new Error(`${worktreePath} holds uncommitted changes and could not be moved aside (${combinedOutput(moved).trim()}). Nothing was removed: commit or move them, then run the task again`);
+    }
+    return aside;
   }
 
   /**

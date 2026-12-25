@@ -42,6 +42,9 @@ const commands = {
     await held.get(file).backup(destination);
     return {};
   },
+  async held() {
+    return { files: [...held.keys()] };
+  },
   async release({ file }) {
     held.get(file).close();
     held.delete(file);

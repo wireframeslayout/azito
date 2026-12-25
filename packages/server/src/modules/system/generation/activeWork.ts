@@ -34,13 +34,20 @@ export function databaseSources(db: SqliteDatabase): ActiveWorkSource[] {
       name: 'tasks',
       find: () => lines(`SELECT id, status, title FROM tasks WHERE status IN (${marks})`, NON_TERMINAL_TASK_STATUSES, (t) => `task ${t.id} (${t.status}): ${t.title}`),
     },
+    // A turn or a question left on a task that has ended is history: nothing waits for it, and it must not block for ever.
     {
       name: 'agent turns',
-      find: () => lines("SELECT id, task_id FROM agent_turns WHERE status = 'running'", [], (t) => `a turn of task ${t.task_id} has not ended`),
+      find: () => lines(
+        `SELECT agent_turns.id, task_id FROM agent_turns JOIN tasks ON tasks.id = agent_turns.task_id WHERE agent_turns.status = 'running' AND tasks.status IN (${marks})`,
+        NON_TERMINAL_TASK_STATUSES, (t) => `a turn of task ${t.task_id} has not ended`,
+      ),
     },
     {
       name: 'unanswered questions',
-      find: () => lines("SELECT id FROM tasks WHERE pending_questions IS NOT NULL AND pending_questions NOT IN ('', '[]')", [], (t) => `task ${t.id} has a question waiting for an answer`),
+      find: () => lines(
+        `SELECT id FROM tasks WHERE pending_questions IS NOT NULL AND pending_questions NOT IN ('', '[]') AND status IN (${marks})`,
+        NON_TERMINAL_TASK_STATUSES, (t) => `task ${t.id} has a question waiting for an answer`,
+      ),
     },
   ];
 }
@@ -48,22 +55,46 @@ export function databaseSources(db: SqliteDatabase): ActiveWorkSource[] {
 /** A window an agent was started in, and how to see what its panes run now. */
 export interface AgentWindow {
   label: string;
-  /** The foreground commands of its panes; an empty list when the window is gone. Throws when it cannot be asked. */
-  foregroundCommands(): Promise<string[]>;
+  server: string;
+  /**
+   * The foreground command of each pane; an empty list when the window is gone. `known: false` = the command is only the
+   * one the pane was started with. Throws `ServerUnreachableError` when its server cannot be asked.
+   */
+  panes(): Promise<Array<{ command: string; known?: boolean }>>;
 }
 
-/** Agents actually running: a pane of an agent window whose foreground is not a bare shell (a supervisor or a CLI). */
-export function agentProcessSource(windows: () => AgentWindow[]): ActiveWorkSource {
+export class ServerUnreachableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ServerUnreachableError';
+  }
+}
+
+function describeFailure(window: AgentWindow, err: unknown): string {
+  const hint = err instanceof ServerUnreachableError ? ` To go on without checking server ${window.server}: --accept-unreachable ${window.server}` : '';
+  return `server ${window.server}, ${window.label}: could not be checked (${(err as Error).message}).${hint}`;
+}
+
+/**
+ * Agents actually running: a pane of an agent window whose foreground is not a bare shell, or is not known (a supervisor or
+ * a CLI may be in it). `accepted` names servers the operator says to go on without when they cannot be reached; what was
+ * skipped is told to `skipped`.
+ */
+export function agentProcessSource(windows: () => AgentWindow[], accepted: ReadonlySet<string> = new Set(), skipped: (line: string) => void = () => undefined): ActiveWorkSource {
   return {
     name: 'agent processes',
     async find() {
       const found: string[] = [];
       for (const window of windows()) {
         try {
-          const running = (await window.foregroundCommands()).filter((command) => !isBareShellCommand(command));
-          if (running.length > 0) found.push(`${window.label} is running ${running.join(', ')}`);
+          const running = (await window.panes()).filter((pane) => pane.known === false || !isBareShellCommand(pane.command));
+          if (running.length > 0) {
+            const commands = running.map((pane) => (pane.known === false ? `an unknown process (started as ${pane.command})` : pane.command));
+            found.push(`${window.label} is running ${commands.join(', ')}`);
+          }
         } catch (err) {
-          found.push(`${window.label}: could not be checked (${(err as Error).message})`);
+          if (err instanceof ServerUnreachableError && accepted.has(window.server)) skipped(`${window.label} on ${window.server}: not checked (${err.message})`);
+          else found.push(describeFailure(window, err));
         }
       }
       return found;

@@ -564,6 +564,7 @@ export class TaskRestoreService {
           const transport = transportFactory.getTransport(server);
           const worktreeService = worktreeServiceFactory.create(transport);
           const wt = await worktreeService.create(workingDir, task.id, slug, worktreeCreateBaseBranch, branch, { path: task.worktreePath, branch: task.worktreeBranch });
+          if (wt.keptAside !== undefined && unitId !== null) appendLogAndEmit(logRepo, events, task.id, unitId, 'command', { type: 'worktree_kept_aside', path: wt.keptAside });
           worktreePath = wt.path;
           worktreeBranch = wt.branch;
           effectiveDir = wt.path;

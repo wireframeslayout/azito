@@ -68,6 +68,8 @@ async function leaveCurrentVersion(host: RollbackHost, state: RollbackState, at:
   const active = await host.activeWork();
   if (active.length > 0) {
     host.clearState();
+    // A run that was cut off after stopping the hub: it is started again as it was.
+    if (state.step !== 'checking') await host.startHub();
     throw refusal(active);
   }
   at('stopping');

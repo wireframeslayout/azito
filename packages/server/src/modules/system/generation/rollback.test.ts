@@ -68,6 +68,15 @@ describe('rollback', () => {
     expect(world.version).toBe('v0.14.0');
   });
 
+  it('starts the hub again when a resumed rollback finds work after the hub was stopped', async () => {
+    const { world, host } = machine();
+    world.state = { fromVersion: 'v0.14.0', toVersion: 'v0.13.0', step: 'stopping' };
+    world.hub = false;
+    world.active = ['window W-1 is running claude'];
+    await expect(runRollback(host, undefined)).rejects.toThrow('W-1');
+    expect(world).toMatchObject({ version: 'v0.14.0', hub: true, state: null });
+  });
+
   it('refuses a version that is not installed', async () => {
     const { host } = machine();
     await expect(runRollback(host, 'v0.1.0')).rejects.toThrow(/not installed/);

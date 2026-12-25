@@ -4,6 +4,8 @@ import type { WorktreeEntry } from './parseWorktreePorcelain';
 export interface WorktreeInfo {
   path: string;
   branch: string;
+  /** Where the previous folder of this task was moved, because it held uncommitted changes. */
+  keptAside?: string;
 }
 
 export interface RecordedWorktree {

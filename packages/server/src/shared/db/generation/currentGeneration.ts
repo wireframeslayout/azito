@@ -160,7 +160,10 @@ async function reconcile(input: GenerationInput, record: GenerationRecord, previ
   }
   const sides = await sidesOf(input, changed);
   if (!input.choose) throw new GenerationsDivergedError(divergedMessage(sides));
-  await applyChoice(input, previous, await input.choose(sides));
+  const chosen = await input.choose(sides);
+  // The answer can take hours. Without the locks all that time an older hub may have written: compare again, do not apply.
+  await input.holder.verifyHeld(previous.map((p) => p.held.file));
+  await applyChoice(input, previous, chosen);
 }
 
 /**

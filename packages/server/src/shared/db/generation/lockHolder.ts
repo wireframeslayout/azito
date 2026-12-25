@@ -23,6 +23,7 @@ interface Answer {
   id: number;
   busy?: boolean;
   error?: string;
+  files?: string[];
 }
 
 type Child = ChildProcessByStdio<Writable, Readable, null>;
@@ -54,8 +55,22 @@ export class LockHolder {
     return this.child.pid;
   }
 
+  /** Told when the process ended on its own; at once when it already has. */
   onLost(handler: () => void): void {
-    this.lostHandlers.push(handler);
+    if (this.died) handler();
+    else this.lostHandlers.push(handler);
+  }
+
+  /** It ended without being asked to: what it held is free for anyone. */
+  get died(): boolean {
+    return this.gone && !this.stopped;
+  }
+
+  /** A round trip that fails unless the process is there and holds every one of `files`. */
+  async verifyHeld(files: readonly string[]): Promise<void> {
+    const answer = await this.ask({ command: 'held' });
+    const missing = files.filter((file) => !answer.files?.includes(file));
+    if (missing.length > 0) throw new Error(`The database lock holder does not hold ${missing.join(', ')}`);
   }
 
   /** Takes the exclusive lock of an SQLite file and keeps it; `create` makes a missing file (the run lock). */

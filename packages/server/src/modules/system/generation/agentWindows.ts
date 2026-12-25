@@ -3,7 +3,7 @@ import type { SqliteServerRepository } from '../../servers/SqliteServerRepositor
 import type { SqliteWindowRepository } from '../../windows/SqliteWindowRepository';
 import type { Window } from '../../windows/Window';
 import { probeWindowLiveness, type DoctorMux } from '../../../cli/doctorMuxRegistry';
-import type { AgentWindow } from './activeWork';
+import { ServerUnreachableError, type AgentWindow } from './activeWork';
 
 function refOf(window: Window): MuxRef {
   if (window.muxRef) return window.muxRef;
@@ -19,17 +19,18 @@ export function agentWindowsOf(windows: Pick<SqliteWindowRepository, 'findAll'>,
     .filter((w) => !w.sleeping && (w.ownerType === 'task' || w.windowType === 'agent' || w.workerType !== null))
     .map((window) => ({
       label: `window W-${window.id} (${window.serverName}:${window.tmuxTarget})`,
-      async foregroundCommands() {
+      server: window.serverName,
+      async panes() {
         const server = servers.findByName(window.serverName);
-        if (!server) throw new Error(`server ${window.serverName} is not registered`);
+        if (!server) throw new ServerUnreachableError(`server ${window.serverName} is not registered`);
         const muxRef = window.muxRef ? JSON.stringify(window.muxRef) : null;
         const { alive, verified } = await probeWindowLiveness(mux, server, { tmuxTarget: window.tmuxTarget, muxRef });
-        if (!verified) throw new Error('its mux cannot be reached');
+        if (!verified) throw new ServerUnreachableError('its mux cannot be reached');
         if (!alive) return [];
         const ref = muxRef ? parseMuxRef(muxRef) : refOf(window);
         const panes = await mux.registry.resolveKind(ref.kind, server).listPanesByRef(server, ref);
         if (panes.length === 0) throw new Error('its panes cannot be listed');
-        return panes.map((pane) => pane.command);
+        return panes.map((pane) => ({ command: pane.command, known: pane.commandKnown }));
       },
     }));
 }

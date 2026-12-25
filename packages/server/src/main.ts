@@ -274,16 +274,19 @@ async function main(): Promise<void> {
     }
   }
 
-  // ─── Startup: what acts on running work waits for a confirmed upgrade ───
+  // ─── Startup: what acts on running work waits for a confirmed upgrade and for the database locks ───
+
+  // Without the locks another hub could start on the same data. Told at once when they went during the start.
+  data.onLocksChange((held) => {
+    app.log.warn(held ? 'The database locks are held again' : 'The database lock holder ended: nothing new runs until the locks are back');
+    wiring.confirmationGate.locksHeld(held);
+  });
+  // The last look of the start: a holder that just died must not let recovery begin.
+  await data.verifyLocks().catch(() => wiring.confirmationGate.locksHeld(false));
 
   wiring.confirmationGate.onConfirmed(() => startLiveWork(app, wiring));
   // The installed `azito` script is brought up to date once the upgrade is the one in use.
   wiring.confirmationGate.onConfirmed(() => refreshCliWrapper(app, hostEnv.homeDir, hostEnv.platform));
-  // Without the locks another hub could start on the same data: nothing new runs until a restart.
-  data.onLocksLost((restored) => {
-    if (restored) app.log.warn('The database lock holder ended; the locks were taken again');
-    else wiring.confirmationGate.locksLost();
-  });
   wiring.confirmationGate.start();
   if (wiring.confirmationGate.blockedReason() === 'upgrade_unconfirmed') {
     app.log.warn('This version has not been confirmed yet: startup recovery and new runs wait. Press "Use this version" in the browser, or run `azito db confirm` (from source: `npx tsx packages/server/src/main.ts db confirm`)');

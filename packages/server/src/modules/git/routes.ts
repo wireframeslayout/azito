@@ -1,6 +1,5 @@
 import type { FastifyPluginCallback } from 'fastify';
 import { hostPathFor } from '@azito/shared';
-import { parseTaskResourceName } from '../../shared/resourceNames';
 import type { IServerRepository, ServerConfig } from '../servers/Server';
 import type { TransportFactory } from '../servers/transport/TransportFactory';
 import type { ITaskRepository } from '../tasks/Task';
@@ -20,13 +19,12 @@ import type { HostPlatform } from '../../shared/os/hostEnv';
 
 const VALID_SCOPES = new Set<string>(['uncommitted', 'base', 'commit']);
 /**
- * Whether a task-named folder can be this task's. A folder of this version's form is. One of the older form (`task-<id>`) is
- * only when the task recorded that name: an older version may have made it for its own task of the same number.
+ * Whether a task-named folder is this task's: only when the task recorded that name. The number alone does not say it — the
+ * other database generation issues the same numbers.
  */
 function isNamedBy(platform: HostPlatform, recorded: string | null | undefined, folder: string): boolean {
   const api = hostPathFor(platform);
   const name = api.basename(api.normalize(folder));
-  if (parseTaskResourceName(name)?.legacy !== true) return true;
   return !!recorded && api.basename(api.normalize(recorded)) === name;
 }
 

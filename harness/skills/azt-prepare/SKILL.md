@@ -70,7 +70,7 @@ SERVERS=$(curl -sf -H "Authorization: Bearer ${AZITO_UI_TOKEN}" "${AZITO}/api/pr
 
 タスクの `branch` が null の場合:
 - タスクタイトルから簡易 slug を生成する（英数字とハイフンのみ、30文字以内）
-- `task/<task_id>-<slug>` 形式でブランチ名を提案し、AskUserQuestion で確認する
+- `task/g2-<task_id>-<slug>` 形式でブランチ名を提案し（`task/<番号>-…` は前の版が使う名前）、AskUserQuestion で確認する
 - 確定前にブランチ名が `^[a-zA-Z0-9._/-]+$` に一致することを確認する。一致しない場合は再入力を求める
 
 ### 3d: 確定値を書き戻す

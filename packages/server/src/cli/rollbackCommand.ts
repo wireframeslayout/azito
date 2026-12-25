@@ -26,15 +26,16 @@ import { resolveWindowsHub, runOnWindows, type ServiceCommandContext } from '../
 import { runRollback, type RollbackHost } from '../modules/system/generation/rollback';
 import { clearRollbackState, readRollbackState, writeRollbackState } from '../modules/system/generation/rollbackState';
 
-const USAGE = `Usage: azito rollback [--to <version>] [--yes]
+const USAGE = `Usage: azito rollback [--to <version>] [--accept-unreachable <server>]... [--yes]
 
 Stops the hub and puts an earlier installed version back. That version uses its own database, as it was at the upgrade:
-what was written after the upgrade is not shown there (it is kept). Without --yes nothing is done.`;
+what was written after the upgrade is not shown there (it is kept). Without --yes nothing is done.
+--accept-unreachable <server>: go on without checking a server that cannot be reached (repeat for each).`;
 
 const STOP_WAIT_MS = 30_000;
 
 /** What is still running or waiting, from the database and from the panes themselves. The database is only read. */
-async function activeWork(paths: DataPaths, host: HostEnv, guard: SecretFileGuard): Promise<string[]> {
+async function activeWork(paths: DataPaths, host: HostEnv, guard: SecretFileGuard, accepted: ReadonlySet<string>): Promise<string[]> {
   const file = generationDbPath(paths.db, CURRENT_GENERATION);
   if (!fs.existsSync(file)) return [];
   initSecretBox(paths.masterKey, guard);
@@ -45,7 +46,7 @@ async function activeWork(paths: DataPaths, host: HostEnv, guard: SecretFileGuar
     const servers = new SqliteServerRepository(db, hubHost instanceof HostProfileError ? null : hubHost);
     const windows = new SqliteWindowRepository(db);
     // A new kind of work (a runner) is added here.
-    const sources: ActiveWorkSource[] = [...databaseSources(db), agentProcessSource(() => agentWindowsOf(windows, servers, mux))];
+    const sources: ActiveWorkSource[] = [...databaseSources(db), agentProcessSource(() => agentWindowsOf(windows, servers, mux), accepted, (line) => console.log(line))];
     return await findActiveWork(sources);
   } finally {
     mux.close();
@@ -101,14 +102,14 @@ function versionPointer(host: HostEnv, hubDir: string): Pick<RollbackHost, 'curr
   };
 }
 
-function createRollbackHost(host: HostEnv, guard: SecretFileGuard, context: ServiceCommandContext, hubDir: string): RollbackHost {
+function createRollbackHost(host: HostEnv, guard: SecretFileGuard, context: ServiceCommandContext, hubDir: string, accepted: ReadonlySet<string>): RollbackHost {
   const paths = resolveDataDir(guard);
   const service = serviceControl(host, context);
   return {
     ...versionPointer(host, hubDir),
     isInstalled: (version) => fs.existsSync(path.join(hubDir, version, 'azito-hub.cjs')),
     databaseProblem: (version, read) => targetDatabaseProblem(paths.db, path.join(hubDir, version), read),
-    activeWork: () => activeWork(paths, host, guard),
+    activeWork: () => activeWork(paths, host, guard, accepted),
     readState: () => readRollbackState(paths.dir),
     writeState: (state) => writeRollbackState(paths.dir, state, guard),
     clearState: () => clearRollbackState(paths.dir),
@@ -128,15 +129,17 @@ function createRollbackHost(host: HostEnv, guard: SecretFileGuard, context: Serv
   };
 }
 
-function parseArgs(argv: string[]): { to: string | undefined; yes: boolean } | null {
+function parseArgs(argv: string[]): { to: string | undefined; yes: boolean; accepted: Set<string> } | null {
   let to: string | undefined;
+  const accepted = new Set<string>();
   let yes = false;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--yes') yes = true;
     else if (argv[i] === '--to' && argv[i + 1] !== undefined) to = argv[++i];
+    else if (argv[i] === '--accept-unreachable' && argv[i + 1] !== undefined) accepted.add(argv[++i]);
     else return null;
   }
-  return { to, yes };
+  return { to, yes, accepted };
 }
 
 export async function rollbackCommand(argv: string[], host: HostEnv, guard: SecretFileGuard, context: ServiceCommandContext): Promise<void> {
@@ -151,7 +154,7 @@ export async function rollbackCommand(argv: string[], host: HostEnv, guard: Secr
       throw new Error('This is a source checkout: stop the hub and check the earlier version out. Its database is as it was');
     }
     const { hubDir } = resolveHubInstallPaths({ platform: host.platform, bundleRoot: context.bundleRoot });
-    const rollback = createRollbackHost(host, guard, context, hubDir);
+    const rollback = createRollbackHost(host, guard, context, hubDir, args.accepted);
     const paths = resolveDataDir(guard);
     const to = args.to ?? (rollback.readState() ? undefined : upgradedFrom(paths.db));
     const run = (): Promise<void> => runRollback(rollback, to);

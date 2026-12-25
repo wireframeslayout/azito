@@ -17,18 +17,19 @@ interface World {
   updater: boolean | null;
   pointer: string | null;
   rollback: boolean;
+  stopping: boolean;
 }
 
 function setup(world: Partial<World> = {}, record: Partial<GenerationRecord> = {}) {
   const db = new Database(':memory:');
   writeRecord(db, { generation: 2, createdAt: 'x', sources: {}, updateRun: null, confirmedAt: null, confirmedBy: null, ...record });
-  const now: World = { update: state('running'), updater: true, pointer: 'v0.14.0', rollback: false, ...world };
+  const now: World = { update: state('running'), updater: true, pointer: 'v0.14.0', rollback: false, stopping: false, ...world };
   const evidence: UpdateEvidence = {
     updateState: () => now.update,
     updaterRunning: async () => now.updater,
     pointedVersion: () => now.pointer,
   };
-  const gate = new ConfirmationGate({ db, appVersion: 'v0.14.0', evidence, rollbackInProgress: () => now.rollback, pollMs: 60_000 });
+  const gate = new ConfirmationGate({ db, appVersion: 'v0.14.0', evidence, rollbackInProgress: () => now.rollback, rollbackStoppingHub: () => now.stopping, pollMs: 60_000 });
   const work = vi.fn();
   gate.onConfirmed(work);
   gate.start();
@@ -110,6 +111,32 @@ describe('startup work and a rollback', () => {
     now.rollback = false;
     await gate.check();
     expect(work).toHaveBeenCalledOnce();
+  });
+});
+
+describe('the database locks and a rollback', () => {
+  it('closes the moment the locks are gone and opens when they are held again', () => {
+    const { gate } = setup({}, { confirmedAt: 'x', confirmedBy: 'operator' });
+    gate.locksHeld(false);
+    expect(gate.blockedReason()).toBe('locks_lost');
+    gate.locksHeld(true);
+    expect(gate.blockedReason()).toBeNull();
+  });
+
+  it('does not run startup work while the locks are gone', async () => {
+    const { gate, work } = setup({ rollback: true }, { confirmedAt: 'x', confirmedBy: 'operator' });
+    gate.locksHeld(false);
+    await gate.check();
+    expect(work).not.toHaveBeenCalled();
+    gate.stop();
+  });
+
+  it("refuses a person's typing only while the hub is being stopped and switched", () => {
+    const { gate, now } = setup();
+    expect(gate.terminalRefusal()).toBeNull();
+    now.stopping = true;
+    expect(gate.terminalRefusal()).toContain('Rolling back');
+    gate.stop();
   });
 });
 
