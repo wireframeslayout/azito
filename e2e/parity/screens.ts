@@ -62,6 +62,7 @@ export const screens: Record<string, Screen> = {
   'server-danger': server('/local/danger'),
   'server-offline': server('/offline-agent'),
   'server-offline-setup': server('/offline-agent/setup'),
+  'server-offline-danger': server('/offline-agent/danger'),
   'm-task': { viewport: 'mobile', open: (ctx) => openTaskOnPhone(ctx, 'running') },
   'm-task-review': { viewport: 'mobile', open: (ctx) => openTaskOnPhone(ctx, 'review') },
   'm-chat': onPhone(openChat),

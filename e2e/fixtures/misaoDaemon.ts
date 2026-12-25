@@ -43,11 +43,14 @@ export class MisaoDaemon {
   private constructor(
     readonly socketPath: string,
     readonly dir: string,
-    readonly pid: number,
-    private readonly process: ChildProcess,
+    private process: ChildProcess,
     private readonly cli: string,
-    private readonly searchPath: string | undefined,
+    private readonly env: NodeJS.ProcessEnv,
   ) {}
+
+  get pid(): number {
+    return this.process.pid!;
+  }
 
   /** misao バイナリのパス。無ければ null（spec はこの場合 skip する）。 */
   static cliPath(): string | null {
@@ -55,8 +58,8 @@ export class MisaoDaemon {
     return fs.existsSync(cli) ? cli : null;
   }
 
-  /** `path` を渡すと、デーモン（とそのペイン）の PATH をそれに置き換える。 */
-  static async start(options: { path?: string } = {}): Promise<MisaoDaemon> {
+  /** `path` / `home` を渡すと、デーモン（とそのペイン）の PATH / HOME をそれに置き換える。 */
+  static async start(options: { path?: string; home?: string } = {}): Promise<MisaoDaemon> {
     const cli = MisaoDaemon.cliPath();
     if (cli === null) throw new Error('misao binary not found (set MISAO_CLI to the misao executable: a release binary, or target/release/misao of a misao checkout)');
 
@@ -66,15 +69,16 @@ export class MisaoDaemon {
       fs.rmSync(dir, { recursive: true, force: true });
       throw new Error(`misao socket path exceeds ${SOCKET_BYTES_MAX} bytes: ${socketPath}`);
     }
-    const child = spawn(cli, ['serve', '--socket', socketPath, '--data', dir], {
-      env: isolatedEnv(socketPath, options.path),
-      stdio: 'ignore',
-    });
-    if (child.pid === undefined) {
+    const env = isolatedEnv(socketPath, options.path);
+    if (options.home !== undefined) env.HOME = options.home;
+    let child: ChildProcess;
+    try {
+      child = serve(cli, socketPath, dir, env);
+    } catch (err) {
       fs.rmSync(dir, { recursive: true, force: true });
-      throw new Error('failed to spawn the misao daemon');
+      throw err;
     }
-    const daemon = new MisaoDaemon(socketPath, dir, child.pid, child, cli, options.path);
+    const daemon = new MisaoDaemon(socketPath, dir, child, cli, env);
     try {
       await daemon.waitUntilReady();
     } catch (err) {
@@ -82,6 +86,13 @@ export class MisaoDaemon {
       throw err;
     }
     return daemon;
+  }
+
+  /** 同じソケットとデータで立て直す。それまでのペインは「停止」として残る。 */
+  async restart(): Promise<void> {
+    await this.stopProcess();
+    this.process = serve(this.cli, this.socketPath, this.dir, this.env);
+    await this.waitUntilReady();
   }
 
   private async waitUntilReady(): Promise<void> {
@@ -102,7 +113,7 @@ export class MisaoDaemon {
   }
 
   private async run(args: string[]): Promise<string> {
-    const { stdout } = await execFileAsync(this.cli, args, { env: isolatedEnv(this.socketPath, this.searchPath) });
+    const { stdout } = await execFileAsync(this.cli, args, { env: this.env });
     return stdout;
   }
 
@@ -141,6 +152,12 @@ export class MisaoDaemon {
     await this.stopProcess();
     fs.rmSync(this.dir, { recursive: true, force: true });
   }
+}
+
+function serve(cli: string, socketPath: string, dir: string, env: NodeJS.ProcessEnv): ChildProcess {
+  const child = spawn(cli, ['serve', '--socket', socketPath, '--data', dir], { env, stdio: 'ignore' });
+  if (child.pid === undefined) throw new Error('failed to spawn the misao daemon');
+  return child;
 }
 
 /** 常駐デーモンの設定を拾わないよう、MISAO_* を一時ソケットだけに固定した環境。 */
