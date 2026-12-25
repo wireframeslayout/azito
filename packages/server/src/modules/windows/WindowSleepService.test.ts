@@ -1,3 +1,4 @@
+import { NO_CONVERSATIONS } from '../agents/testing/noConversations';
 import { describe, it, expect, vi } from 'vitest';
 import { WindowSleepService } from './WindowSleepService';
 import type { Window, IWindowRepository } from './Window';
@@ -72,7 +73,7 @@ function buildService(overrides: {
   };
 
   const sessionStrategyFactory: ISessionStrategyFactory = {
-    assertTerminalMayResume: () => {},
+    conversations: NO_CONVERSATIONS,
     create: (workerType: string | null) => ({
       supportsSession: supportsSessionMap[workerType ?? ''] ?? (workerType !== 'generic'),
       needsPostLaunchScan: false,

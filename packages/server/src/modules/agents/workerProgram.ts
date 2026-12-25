@@ -39,6 +39,8 @@ export async function planNewWindowProgram(
   const strategy = strategies.create(request.workerType);
   let launch: WorkerLaunch = commandLineLaunch(request.command.trim());
   let agentSessionId: string | null = null;
+  // A new window: no conversation is its own yet.
+  strategies.conversations.assert({ command: request.command, windowId: null });
   if (strategy.supportsSession && !strategy.needsPostLaunchScan) {
     // Read from the split argument list, as the program will get it: a standalone `--session-id` / `--resume` and the word after it,
     // not text inside another (quoted) argument.
@@ -48,7 +50,6 @@ export async function planNewWindowProgram(
       // The command carries a session of its own: none is added. It is recorded only if it is an id the window row accepts.
       const given = words[flagAt + 1];
       agentSessionId = given !== undefined && isAgentSessionId(given) ? given : null;
-      if (agentSessionId !== null && words[flagAt] === '--resume') strategies.assertTerminalMayResume(agentSessionId);
     } else {
       const id = randomUUID();
       const args = strategy.buildNewSessionArgs(id);

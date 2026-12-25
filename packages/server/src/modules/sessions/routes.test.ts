@@ -76,6 +76,6 @@ describe('the routes between the chat and a terminal', () => {
     expect((await app.inject({ method: 'POST', url: '/api/sessions/1/terminal' })).json()).toEqual({ windowId: 4 });
     const back = await app.inject({ method: 'POST', url: '/api/sessions/1/chat', payload: { end: true, conversation: 'terminal' } });
     expect(back.json()).toEqual({ error: 'x', code: 'conversation_changed', harnessSessionId: ID });
-    expect(toChat).toHaveBeenCalledWith(1, { end: true, conversation: 'terminal' });
+    expect(toChat).toHaveBeenCalledWith(1, { end: true, conversation: 'terminal', seen: null });
   });
 });

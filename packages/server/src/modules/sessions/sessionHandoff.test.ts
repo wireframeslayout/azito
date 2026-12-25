@@ -1,9 +1,14 @@
 // A conversation goes between the chat and a terminal, and only one of them writes to it at any time: wherever a step
 // fails, one of the two can still open it.
+import fs from 'fs';
 import path from 'path';
 import { randomUUID } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SqliteWindowRepository } from '../windows/SqliteWindowRepository';
+import { KeyedMutex } from '../../shared/keyedMutex';
+import { ConversationHeldError } from '../agents/ConversationGate';
+import { ConversationGate } from './ConversationGate';
+import { RunnerLink } from './host/RunnerLink';
 import { SqliteSessionRepository } from './SqliteSessionRepository';
 import { FakeTerminal } from './testing/fakeTerminal';
 import {
@@ -41,11 +46,17 @@ const run = async (text: string) => {
   await finished();
 };
 const windows = () => new SqliteWindowRepository(hub.db);
-const toChat = (end = false, conversation: 'terminal' | 'chat' | null = null) => handoff().toChat(session, { end, conversation });
+const toChat = (end = false, conversation: 'terminal' | 'chat' | null = null, seen: string | null = view().cliSessionId) => (
+  handoff().toChat(session, { end, conversation, seen })
+);
+const repo = () => new SqliteSessionRepository(hub.db);
+/** What the hooks record for a window: the conversation its CLI is in. */
+const hook = (windowId: number, conversation: string) => windows().update(windowId, { agentSessionId: conversation });
 
-async function open(): Promise<number> {
+async function open({ reports = true } = {}): Promise<number> {
   const { windowId } = await handoff().toTerminal(session);
   await until(() => terminal.live().length > 0, 'the CLI');
+  if (reports) hook(windowId, view().harnessSessionId);
   return windowId;
 }
 
@@ -123,13 +134,39 @@ describe('handing a conversation to a terminal', () => {
   });
 
   it('can go either way when the hub ended between handing over and the window', async () => {
-    new SqliteSessionRepository(hub.db).setOwner(session, 'cli');
+    repo().setOwner(session, 'cli', 'g2-chat-none');
     await open();
     await toChat(true);
-    new SqliteSessionRepository(hub.db).setOwner(session, 'cli');
+    repo().setOwner(session, 'cli', 'g2-chat-none');
     await toChat();
     expect(view().owner).toBe('chat');
     await run('still here');
+  });
+
+  it('finds the window a hub made and did not get to write down', async () => {
+    await run('one');
+    // As the hand-over does: the chat's process is gone before the window is written down.
+    process.kill(runnerRecord(fixture, session).pid, 'SIGTERM');
+    await until(() => !isAlive(runnerRecord(fixture, session).claudePid), 'the chat process to end');
+    repo().setOwner(session, 'cli', 'g2-chat-1-2');
+    terminal.openUnrecorded('g2-chat-1-2', `--resume ${view().harnessSessionId}`);
+    await until(() => terminal.live().length === 1, 'the CLI');
+    hub.close();
+    hub = await startHarness(fixture, { terminal: (db) => terminal.build(db) });
+    expect(view().windowId).not.toBeNull();
+    hook(view().windowId!, view().harnessSessionId);
+    await toChat(true);
+    expect(view().owner).toBe('chat');
+    expect(terminal.live()).toEqual([]);
+  });
+
+  it('ends the chat process only as long as it is doing nothing', async () => {
+    await run('one');
+    const shutdown = vi.spyOn(RunnerLink.prototype, 'shutdown').mockImplementationOnce(() => {});
+    await expect(handoff().toTerminal(session)).rejects.toMatchObject({ code: 'busy' });
+    expect(shutdown.mock.calls).toEqual([[true]]);
+    expect(view().owner).toBe('chat');
+    shutdown.mockRestore();
   });
 });
 
@@ -140,6 +177,36 @@ describe('going back to the chat', () => {
     await until(() => terminal.live().length === 0, 'the CLI to end');
     await toChat();
     expect(view().owner).toBe('chat');
+    expect(terminal.windowNames()).toEqual([]);
+  });
+
+  /** Leaves the CLI and runs `line` in the window's shell instead. */
+  async function replaceCli(line: string): Promise<string> {
+    await open();
+    for (const pid of terminal.live()) process.kill(pid, 'SIGKILL');
+    await until(() => terminal.live().length === 0, 'the CLI to end');
+    const [name] = terminal.windowNames();
+    terminal.type(name, line);
+    return name;
+  }
+
+  it('says what else runs in the window, and ends none of it', async () => {
+    const mark = path.join(fixture.root, 'still');
+    const name = await replaceCli(`sh -c 'sleep 3; touch ${mark}'`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await expect(toChat()).rejects.toMatchObject({ code: 'terminal_running', details: { processes: expect.arrayContaining(['sleep']) } });
+    await toChat(true);
+    expect(view().owner).toBe('chat');
+    expect(terminal.windowNames()).toEqual([name]);
+    await until(() => fs.existsSync(mark), 'the other work to finish');
+  });
+
+  it('does not end another claude that took its place, even when asked to end', async () => {
+    await replaceCli(terminal.command(''));
+    await until(() => terminal.live().length === 1, 'the other claude');
+    await expect(toChat(true)).rejects.toMatchObject({ code: 'terminal_occupied' });
+    expect(terminal.live()).toHaveLength(1);
+    expect(view().owner).toBe('cli');
   });
 
   it('waits for a claude whose window was taken out of the list', async () => {
@@ -158,8 +225,8 @@ describe('going back to the chat', () => {
     const before = view().harnessSessionId;
     const windowId = await open();
     const after = randomUUID();
-    // What the hooks record for the window.
-    windows().update(windowId, { agentSessionId: after });
+    fs.writeFileSync(path.join(fixture.fakeStore, `${after}.jsonl`), '');
+    hook(windowId, after);
     await expect(toChat(true)).rejects.toMatchObject({ code: 'conversation_changed', details: { harnessSessionId: after } });
     expect(view().owner).toBe('cli');
     expect(terminal.live()).toHaveLength(1);
@@ -167,15 +234,77 @@ describe('going back to the chat', () => {
     expect(view().harnessSessionId).toBe(choice === 'terminal' ? after : before);
     expect(service().detail(session).conversations.map((c) => c.harnessSessionId)).toEqual(choice === 'terminal' ? [before] : []);
   });
+
+  it('asks again when the CLI moved on while it was being ended, or after the choice was shown', async () => {
+    const windowId = await open();
+    const [first, second] = [randomUUID(), randomUUID()];
+    terminal.beforeClose = () => hook(windowId, first);
+    await expect(toChat(true)).rejects.toMatchObject({ code: 'conversation_changed', details: { harnessSessionId: first } });
+    terminal.beforeClose = null;
+    expect(view().owner).toBe('cli');
+    repo().held();
+    await expect(toChat(false, 'chat', second)).rejects.toMatchObject({ code: 'conversation_changed', details: { harnessSessionId: first } });
+    await toChat(false, 'chat', first);
+    expect(view().owner).toBe('chat');
+  });
+
+  it('does not take the CLI for the chat\'s conversation when it never said which it is in', async () => {
+    await open({ reports: false });
+    await expect(toChat(true)).rejects.toMatchObject({ code: 'conversation_unknown' });
+    expect(terminal.live()).toHaveLength(1);
+    await toChat(true, 'chat');
+    expect(view().owner).toBe('chat');
+  });
+
+  it('takes the configuration folder along with a conversation from another one', async () => {
+    const windowId = await open();
+    const after = randomUUID();
+    const window = windows().findById(windowId)!;
+    windows().updateClaudeSessionByPane('local', window.tmuxTarget, null, after, '/another/config', true);
+    await expect(toChat(true)).rejects.toMatchObject({ code: 'conversation_changed' });
+    await toChat(true, 'terminal');
+    expect(view()).toMatchObject({ harnessSessionId: after, configDir: '/another/config' });
+  });
 });
 
-describe('who may write', () => {
-  it('a terminal may resume a conversation only while the chat does not hold it', async () => {
-    const repo = new SqliteSessionRepository(hub.db);
-    const id = view().harnessSessionId;
-    expect(repo.isChatOwned(id)).toBe(true);
-    await open();
-    expect(repo.isChatOwned(id)).toBe(false);
+describe('who may open a conversation', () => {
+  const gate = (mutex = new KeyedMutex()) => new ConversationGate({
+    sessions: repo(), mutex, claudeCommand: ['claude'], conversationExists: async () => true,
+  });
+
+  it.each([
+    (id: string) => `claude --resume '${id}'`,
+    (id: string) => `claude --resume="${id}" --x`,
+    (id: string) => `env X=1 claude -r ${id.toUpperCase()}`,
+  ])('is the chat while it holds it, however a command writes the ID', async (command) => {
+    expect(() => gate().assert({ command: command(view().harnessSessionId), windowId: null })).toThrow(ConversationHeldError);
+    expect(() => gate().assert({ command: command(randomUUID()), windowId: null })).not.toThrow();
+  });
+
+  it('is only its own window while a CLI has it, with the conversation\'s permission mode', async () => {
+    await service().update(session, { permissionMode: 'default', effort: 'high' });
+    const windowId = await open();
+    const ids = [view().harnessSessionId];
+    expect(() => gate().assert({ ids, windowId: windowId + 1 })).toThrow(/another CLI window/);
+    expect(() => gate().assert({ ids, windowId: null })).toThrow(ConversationHeldError);
+    const args = await gate().launching({ ids, windowId }, async (held) => (await held!.launch()).args.map((arg) => arg.text));
+    expect(args).toEqual(expect.arrayContaining(['--permission-mode', 'default', '--effort', 'high']));
+    expect(args).not.toContain('--dangerously-skip-permissions');
+  });
+
+  it('cannot change while what it allowed is being launched', async () => {
+    const mutex = new KeyedMutex();
+    hub.close();
+    hub = await startHarness(fixture, { terminal: (db) => terminal.build(db), mutex });
+    const windowId = await open();
+    let release = () => {};
+    const launching = gate(mutex).launching({ ids: [view().harnessSessionId], windowId }, () => new Promise<void>((resolve) => { release = resolve; }));
+    let back = false;
+    const returning = toChat(true).then(() => { back = true; });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(back).toBe(false);
+    release();
+    await Promise.all([launching, returning]);
   });
 
   it('a claude a user started on it stops the next message while the chat process is idle', async () => {

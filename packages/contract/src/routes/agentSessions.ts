@@ -103,6 +103,7 @@ const launchSchema = z.object({ generation: z.number().int().nonnegative(), inst
 /** `code` says why; `path` is the folder to trust (`trust_required`), `launches` what to confirm, `reason` why a request expired. */
 const refusalSchema = apiErrorSchema.extend({ path: z.string().optional(), launches: z.array(launchSchema).optional(), reason: z.string().nullable().optional(),
   windowId: z.number().optional(), harnessSessionId: z.string().optional(), tasks: z.array(z.string()).optional(),
+  processes: z.array(z.string()).optional(),
 });
 const resourcesSchema = z.object({ error: z.literal('insufficient_resources'), resources: z.record(z.string(), z.unknown()) });
 
@@ -182,9 +183,16 @@ export const agentSessionRouteContract = {
   },
   'POST /api/sessions/:id/chat': {
     summary: 'Take the conversation back into the chat; its CLI window is closed. `terminal_running`: send `end` to end what runs there. '
-      + '`conversation_changed`: the CLI is in another conversation: say which one to go on with.',
+      + '`conversation_changed` / `conversation_unknown`: say which conversation to go on with (`conversation`, `seen`). '
+      + '`terminal_occupied`: another claude runs in the window.',
     params,
-    body: z.object({ end: z.boolean().optional(), conversation: z.enum(['terminal', 'chat']).optional() }),
+    body: z.object({
+      /** End the `claude` that has the conversation in the CLI window. */
+      end: z.boolean().optional(),
+      conversation: z.enum(['terminal', 'chat']).optional(),
+      /** With `conversation`: the `harnessSessionId` the refusal named (null when it named none). */
+      seen: uuid.nullable().optional(),
+    }),
     response: sessionSchema,
     errors,
     validateInput: true,

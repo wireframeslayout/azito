@@ -37,6 +37,9 @@ interface SessionRow {
   runner_instance: number;
   window_id: number | null;
   cli_session_id: string | null;
+  cli_config_dir: string | null;
+  cli_window: string | null;
+  cli_opened: number;
   title: string | null;
   problem: Session['problem'];
   created_at: string;
@@ -49,7 +52,7 @@ function toSession(row: SessionRow): Session {
     id: row.id, taskId: row.task_id, projectId: row.project_id, serverName: row.server_name, harness: row.harness,
     harnessSessionId: row.harness_session_id, cwd: row.cwd, configDir: row.config_dir, model: row.model, effort: row.effort,
     permissionMode: row.permission_mode, owner: row.owner, generation: row.generation, runnerInstance: row.runner_instance,
-    windowId: row.window_id, cliSessionId: row.cli_session_id,
+    windowId: row.window_id, cliSessionId: row.cli_session_id, cliConfigDir: row.cli_config_dir, cliWindow: row.cli_window, cliOpened: row.cli_opened === 1,
     title: row.title, problem: row.problem, createdAt: row.created_at, updatedAt: row.updated_at, archivedAt: row.archived_at,
   };
 }
@@ -86,31 +89,29 @@ export class SqliteSessionRepository {
     `).run({ id, ...settings });
   }
 
-  /** Hands the conversation over: a new generation, and nothing of the last one's window. */
-  setOwner(id: number, owner: 'chat' | 'cli'): void {
+  /** Hands the conversation over: a new generation, and nothing of the last one's window. `cliWindow`: the one to be made. */
+  setOwner(id: number, owner: 'chat' | 'cli', cliWindow: string | null): void {
     this.db.prepare(`
-      UPDATE sessions SET owner = ?, generation = generation + 1, window_id = NULL, cli_session_id = NULL, updated_at = datetime('now')
+      UPDATE sessions SET owner = ?, generation = generation + 1, window_id = NULL, cli_window = ?, cli_opened = 0,
+        cli_session_id = NULL, cli_config_dir = NULL, updated_at = datetime('now')
       WHERE id = ?
-    `).run(owner, id);
+    `).run(owner, cliWindow, id);
   }
 
   setWindow(id: number, windowId: number): void {
     this.db.transaction(() => {
       // A window that was given another conversation before is this one's now.
       this.db.prepare('UPDATE sessions SET window_id = NULL WHERE window_id = ?').run(windowId);
-      this.db.prepare('UPDATE sessions SET window_id = ? WHERE id = ?').run(windowId, id);
+      this.db.prepare('UPDATE sessions SET window_id = ?, cli_opened = 1 WHERE id = ?').run(windowId, id);
     })();
   }
 
-  /** Whether a conversation the chat has, or had before, has this ID and the chat holds it now. */
-  isChatOwned(harnessSessionId: string): boolean {
-    return this.db.prepare(`
-      SELECT 1 FROM sessions s
-      WHERE s.owner = 'chat' AND s.archived_at IS NULL AND (
-        s.harness_session_id = @id
-        OR EXISTS (SELECT 1 FROM session_conversations c WHERE c.session_id = s.id AND c.harness_session_id = @id)
-      )
-    `).get({ id: harnessSessionId }) !== undefined;
+  /** Every conversation that is not archived, with every ID it has had or its CLI is in. */
+  held(): { session: Session; ids: string[] }[] {
+    return this.list({ archived: false }).map((session) => ({
+      session,
+      ids: [...this.conversationIds(session.id), ...(session.cliSessionId ? [session.cliSessionId] : [])],
+    }));
   }
 
   touch(id: number): void {
@@ -121,12 +122,17 @@ export class SqliteSessionRepository {
     this.db.prepare("UPDATE sessions SET archived_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(id);
   }
 
-  /** The harness gave the conversation a new ID: the row follows it and the old one is kept. False: another row has it. */
-  changeConversation(id: number, previous: string, next: string): boolean {
+  /**
+   * The conversation goes on under another ID (and, from a terminal, maybe in another configuration folder): the row follows
+   * it and the old pair is kept. False: another row has it.
+   */
+  changeConversation(id: number, previous: string, next: string, configDir?: string | null): boolean {
     try {
       this.db.transaction(() => {
-        this.db.prepare("UPDATE sessions SET harness_session_id = ?, updated_at = datetime('now') WHERE id = ?").run(next, id);
-        this.db.prepare('INSERT OR IGNORE INTO session_conversations (session_id, harness_session_id) VALUES (?, ?)').run(id, previous);
+        this.db.prepare('INSERT OR IGNORE INTO session_conversations (session_id, harness_session_id, config_dir) SELECT id, ?, config_dir FROM sessions WHERE id = ?')
+          .run(previous, id);
+        this.db.prepare("UPDATE sessions SET harness_session_id = ?, config_dir = IIF(?, ?, config_dir), updated_at = datetime('now') WHERE id = ?")
+          .run(next, configDir === undefined ? 0 : 1, configDir ?? null, id);
       })();
       return true;
     } catch (err) {

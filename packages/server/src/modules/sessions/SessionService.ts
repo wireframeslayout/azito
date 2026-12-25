@@ -18,7 +18,7 @@ const TURNS_SHOWN = 100;
 /** `waiting`: a question or permission request is for the user. `background`: only background tasks of the agent run. */
 export type SessionActivity = 'idle' | 'running' | 'waiting' | 'background' | 'needs_resolution';
 
-export interface SessionView extends Session {
+export interface SessionView extends Omit<Session, 'cliConfigDir' | 'cliWindow' | 'cliOpened'> {
   activity: SessionActivity;
   background: RunnerWork['background'];
 }
@@ -326,6 +326,7 @@ export class SessionService {
       : this.deps.requests.isWaitingForUser(session.id) ? 'waiting'
       : selfTurn !== null || this.deps.turns.unfinished(session.id).length > 0 ? 'running'
         : background.length > 0 ? 'background' : 'idle';
-    return { ...session, activity, background };
+    const { cliConfigDir: _dir, cliWindow: _window, cliOpened: _opened, ...shown } = session;
+    return { ...shown, activity, background };
   }
 }

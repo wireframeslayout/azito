@@ -1,3 +1,4 @@
+import os from 'os';
 import { isLaunchdHub } from '../modules/servers/launchdHub';
 // ─── Dependency wiring ───
 //
@@ -42,6 +43,8 @@ import { createSessions, RECONCILE_INTERVAL_MS, type Sessions } from '../modules
 import { SqliteSessionRepository } from '../modules/sessions/SqliteSessionRepository';
 import { runnerCommand } from '../modules/sessions/host/runnerEntry';
 import { SessionTerminal } from '../modules/sessions/terminal/SessionTerminal';
+import { ConversationGate } from '../modules/sessions/ConversationGate';
+import { conversationFiles } from '../modules/sessions/conversationExists';
 import { DEFAULT_RUNNER_TIMING } from '../modules/sessions/host/LocalRunnerHost';
 import { systemdProbe } from '../modules/sessions/host/posixLaunch';
 import { MAX_RUNNERS } from '../modules/sessions/SessionRunners';
@@ -205,6 +208,8 @@ export interface SharedInfra {
   // live as a route-registration-only concern) because the application
   // services below are built first and need it too.
   serverIsolationMutex: KeyedMutex;
+  /** One conversation at a time: sending, handing over, and every launch that resumes one. */
+  sessionMutex: KeyedMutex;
 }
 
 export interface Repositories {
@@ -382,6 +387,7 @@ function buildSharedInfra(agentBundler: AgentBundler, publicUrl: string, localUr
     browserGroupRepo,
   );
   const serverIsolationMutex = new KeyedMutex();
+  const sessionMutex = new KeyedMutex();
 
   return {
     sshClient,
@@ -412,6 +418,7 @@ function buildSharedInfra(agentBundler: AgentBundler, publicUrl: string, localUr
     supervisorRegistry,
     browserSessionManager,
     serverIsolationMutex,
+    sessionMutex,
   };
 }
 
@@ -553,7 +560,16 @@ function buildFetchDistributionService(infra: SharedInfra, hubGitSupport: HubGit
 
 function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiToken: string, scopedAuthEnabled: boolean, fetchDistributionService: FetchDistributionService, distributionStateRepo: SqliteDistributionStateRepository, hubGitIdentity: GitIdentity | null, harnessPrefix: string): ApplicationServices {
   const isHeadless = (sessionId: string): boolean => repos.headlessConversations.isHeadlessConversation(sessionId);
-  const sessionStrategyFactory = new SessionStrategyFactory(infra.agentRegistry, infra.transportFactory, localAgentHomesFromEnv(process.env), isHeadless, (id) => repos.headlessConversations.isChatOwned(id));
+  const conversationGate = new ConversationGate({
+    sessions: repos.headlessConversations, mutex: infra.sessionMutex, claudeCommand: ['claude'],
+    conversationExists: (session) => {
+      const server = repos.serverRepo.findByName(session.serverName);
+      if (!server) throw new Error(`Server not found: ${session.serverName}`);
+      // The provider is made below; this runs only when something is launched.
+      return conversationFiles({ transportFactory: infra.transportFactory, transcriptSourceProvider, homeDir: os.homedir() })(server, session);
+    },
+  });
+  const sessionStrategyFactory = new SessionStrategyFactory(infra.agentRegistry, infra.transportFactory, localAgentHomesFromEnv(process.env), isHeadless, conversationGate);
   const sessionCaptureService = new SessionCaptureService(repos.windowRepo, repos.taskRepo, repos.serverRepo, sessionStrategyFactory);
   // Constructed here (ahead of ExecuteTaskUseCase, built later in
   // buildWiring) and shared with it below — see ApplicationServices.taskEvents'
@@ -889,6 +905,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     secretFileGuard,
     runnerCommand: runnerCommand(getReleaseInfo() ? getBundleRoot() : null),
     claudeCommand: ['claude'],
+    mutex: infra.sessionMutex,
     terminal: new SessionTerminal({
       windowRepo: repos.windowRepo,
       muxDriverRegistry: infra.muxDriverRegistry,
@@ -900,6 +917,8 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
       windowsChanged: (serverName) => {
         invalidateSessionCache(serverName);
         infra.notificationBus.emit({ type: 'sessions:updated', payload: { serverName } });
+        // A project's window list is read again on this one.
+        infra.notificationBus.emit({ type: 'workspace:refresh', payload: {} });
       },
     }),
     cgroup: hostEnv.platform === 'linux' ? systemdProbe(process.getuid!(), process.env) : null,

@@ -15,6 +15,7 @@ import { WorktreeServiceFactory } from '../../git/WorktreeServiceFactory';
 import type { ResourceGuard } from '../../servers/resources/ResourceGuard';
 import type { TranscriptSourceProvider } from '../../transcripts/sources/TranscriptSourceProvider';
 import { createSessions, type Sessions, type SessionsDeps } from '../createSessions';
+import { KeyedMutex } from '../../../shared/keyedMutex';
 import type { ISessionTerminal } from '../terminal/ISessionTerminal';
 import type { CgroupProbe } from '../host/posixLaunch';
 import type { RunnerTiming } from '../host/LocalRunnerHost';
@@ -75,6 +76,7 @@ export interface HarnessOptions {
   cgroup?: CgroupProbe;
   /** Runs while a start is checking the machine's resources. */
   duringStartCheck?: () => void;
+  mutex?: KeyedMutex;
   terminal?: (db: ReturnType<typeof openDatabase>) => ISessionTerminal;
   /** What holds runs back (an upgrade not confirmed yet). */
   blocked?: () => BlockedReason | null;
@@ -85,7 +87,7 @@ export function runnerCommandOf(crashable: boolean): string[] {
 }
 
 const unused = async (): Promise<never> => { throw new Error('This test has no terminal'); };
-const NO_TERMINAL: ISessionTerminal = { open: unused, find: unused, close: unused };
+const NO_TERMINAL: ISessionTerminal = { open: unused, locate: unused, find: unused, end: unused, close: unused };
 
 export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabase>, options: HarnessOptions = {}): SessionsDeps {
   // A home of its own, where Claude Code has been run before: nothing here depends on this machine's ~/.claude.
@@ -100,6 +102,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     secretFileGuard: createSecretFileGuard(hostEnv.platform, process.env),
     runnerCommand: runnerCommandOf(options.crashableRunner ?? false),
     claudeCommand: [process.execPath, fixture.fakeClaude],
+    mutex: options.mutex ?? new KeyedMutex(),
     terminal: options.terminal?.(db) ?? NO_TERMINAL,
     timing: { idleMs: 60_000, hublessMs: 60_000, maxOutputBytes: 1024 * 1024, ...options.timing },
     reconcileIntervalMs: 200,

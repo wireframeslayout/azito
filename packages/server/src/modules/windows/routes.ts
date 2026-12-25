@@ -1,3 +1,4 @@
+import { renderLaunchLine } from '../agents/WorkerLaunch';
 import { parseStrictBody } from '../tmux/routes/createBodies';
 import { nameBody, keysBody, paneBody } from '../tmux/routes/actionBodies';
 import { projectWindowBody, projectSessionBody, taskWindowBody, updateWindowBody, launchAgentBody, forceBody } from './windowBodies';
@@ -492,51 +493,54 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
         linkedTask: win.taskId !== null ? resolveLinkedTaskForMcp(win.taskId, win.serverName) : null,
       });
 
-      const strategy = sessionStrategyFactory.create(win.workerType);
-      let effectiveCommand = command;
+      // A conversation held elsewhere is refused; the one this window holds is started with its own settings.
+      const supervised = await sessionStrategyFactory.conversations.launching({ command, windowId: win.id }, async (held) => {
+        const strategy = sessionStrategyFactory.create(win.workerType);
+        let effectiveCommand = held ? renderLaunchLine(await held.launch(), shellDialectFor(opts.transportFactory.hostProfileFor(srv))) : command;
 
-      // Session ID processing first (operates on the original command)
-      if (strategy.supportsSession && !strategy.needsPostLaunchScan) {
-        const existingId = /(?:^|\s)--session-id\s+(\S+)/.exec(effectiveCommand)?.[1]
-          ?? /(?:^|\s)--resume\s+(\S+)/.exec(effectiveCommand)?.[1];
-        if (existingId) {
-          sessionStrategyFactory.assertTerminalMayResume(existingId);
-          windowRepo.updateAgentSessionIdByWindow(win.serverName, win.tmuxTarget, existingId);
-        } else {
-          const sessionId = randomUUID();
-          const sessionArgs = strategy.buildNewSessionArgs(sessionId);
-          if (sessionArgs.length > 0) {
-            effectiveCommand = `${effectiveCommand} ${sessionArgs.join(' ')}`;
-            windowRepo.updateAgentSessionIdByWindow(win.serverName, win.tmuxTarget, sessionId);
+        // Session ID processing first (operates on the original command)
+        if (!held && strategy.supportsSession && !strategy.needsPostLaunchScan) {
+          const existingId = /(?:^|\s)--session-id\s+(\S+)/.exec(effectiveCommand)?.[1]
+            ?? /(?:^|\s)--resume\s+(\S+)/.exec(effectiveCommand)?.[1];
+          if (existingId) {
+            windowRepo.updateAgentSessionIdByWindow(win.serverName, win.tmuxTarget, existingId);
+          } else {
+            const sessionId = randomUUID();
+            const sessionArgs = strategy.buildNewSessionArgs(sessionId);
+            if (sessionArgs.length > 0) {
+              effectiveCommand = `${effectiveCommand} ${sessionArgs.join(' ')}`;
+              windowRepo.updateAgentSessionIdByWindow(win.serverName, win.tmuxTarget, sessionId);
+            }
           }
         }
-      }
 
-      // MCP flag injection last (just before supervisor wrapping) so it
-      // is never overwritten by the session-id append above.
-      if (blockMcp) {
-        effectiveCommand = ensureMcpBlockByCommand(effectiveCommand);
-      }
-      const childEnv = isClaudeCommand(command) ? CLAUDE_LAUNCH_ENV : undefined;
+        // MCP flag injection last (just before supervisor wrapping) so it
+        // is never overwritten by the session-id append above.
+        if (blockMcp && !held) {
+          effectiveCommand = ensureMcpBlockByCommand(effectiveCommand);
+        }
+        const childEnv = isClaudeCommand(command) ? CLAUDE_LAUNCH_ENV : undefined;
 
-      const supervised = shouldSupervise(srv.type, win.windowType, windowKindOf(win));
-      const paneRef = win.muxRef ?? muxRefFromTmuxTarget(win.tmuxTarget);
-      const paneHandle = await driverFor(srv).resolvePane(srv, paneRef, 1);
-      const cmd = supervised
-        ? wrapWithSupervisor(effectiveCommand, {
-            server: srv,
-            dialect: shellDialectFor(opts.transportFactory.hostProfileFor(srv)),
-            childEnv,
-            target: win.tmuxTarget,
-            harnessPrefix: opts.harnessPrefix,
-            ...supervisorRegistry.issueLaunch({ serverName: srv.name, target: win.tmuxTarget, taskId: null, unitId: null, windowId: win.id }),
-          })
-        : childEnv ? shellDialectFor(opts.transportFactory.hostProfileFor(srv)).withEnv(childEnv, effectiveCommand) : effectiveCommand;
+        const supervised = shouldSupervise(srv.type, win.windowType, windowKindOf(win));
+        const paneRef = win.muxRef ?? muxRefFromTmuxTarget(win.tmuxTarget);
+        const paneHandle = await driverFor(srv).resolvePane(srv, paneRef, 1);
+        const cmd = supervised
+          ? wrapWithSupervisor(effectiveCommand, {
+              server: srv,
+              dialect: shellDialectFor(opts.transportFactory.hostProfileFor(srv)),
+              childEnv,
+              target: win.tmuxTarget,
+              harnessPrefix: opts.harnessPrefix,
+              ...supervisorRegistry.issueLaunch({ serverName: srv.name, target: win.tmuxTarget, taskId: null, unitId: null, windowId: win.id }),
+            })
+          : childEnv ? shellDialectFor(opts.transportFactory.hostProfileFor(srv)).withEnv(childEnv, effectiveCommand) : effectiveCommand;
 
-      if (supervised) {
-        supervisorRegistry.clearExitMarker(srv.name, win.tmuxTarget);
-      }
-      await driverFor(srv).sendKeysToHandle(srv, paneHandle, [cmd, 'Enter']);
+        if (supervised) {
+          supervisorRegistry.clearExitMarker(srv.name, win.tmuxTarget);
+        }
+        await driverFor(srv).sendKeysToHandle(srv, paneHandle, [cmd, 'Enter']);
+        return supervised;
+      });
       return { ok: true, supervised, ...resourceCheckBody(resourceSkipped) };
     },
   );

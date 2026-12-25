@@ -1,5 +1,6 @@
 import path from 'path';
-import { KeyedMutex } from '../../shared/keyedMutex';
+import type { KeyedMutex } from '../../shared/keyedMutex';
+import { conversationFiles } from './conversationExists';
 import type { SqliteDatabase } from '../../shared/db/Database';
 import type { HostEnv } from '../../shared/os/hostEnv';
 import type { SecretFileGuard } from '../../shared/os/secretFileGuard';
@@ -45,6 +46,8 @@ export interface SessionsDeps {
   /** The command that starts a runner, and the program that is Claude Code. */
   runnerCommand: string[];
   claudeCommand: string[];
+  /** What touches one conversation runs alone: shared with the gate other launches go through. */
+  mutex: KeyedMutex;
   /** The terminal side of a conversation. */
   terminal: ISessionTerminal;
   /** How to tell whether a restart of the hub would take a runner with it (systemd); null where it cannot. */
@@ -98,24 +101,18 @@ export function createSessions(deps: SessionsDeps): Sessions {
     }
     events.changed(id);
   };
-  const conversationExists = async (server: ServerConfig, session: Session): Promise<boolean> => {
-    // Claude Code has not been run there yet: it has no conversations, and makes its folder when it starts.
-    const files = deps.transportFactory.getTransport(server).files();
-    if ((await files.stat(session.configDir ?? path.join(deps.hostEnv.homeDir, '.claude'))) === null) return false;
-    const source = deps.transcriptSourceProvider.forServer(server, session.configDir)?.find((s) => s.agentType === 'claude');
-    if (!source?.sessionExists) throw new Error(`The conversation files of ${server.name} cannot be read`);
-    return source.sessionExists(session.harnessSessionId);
-  };
+  const conversationExists = conversationFiles({ transportFactory: deps.transportFactory, transcriptSourceProvider: deps.transcriptSourceProvider, homeDir: deps.hostEnv.homeDir });
   const runners = new SessionRunners({
     host, sessions, turns, locations, resourceGuard: deps.resourceGuard, requests, maxRunners: deps.maxRunners, warn: deps.warn, blocked: deps.blocked,
     conversationExists,
   });
-  const delivery = new SessionDelivery({ host, runners, sessions, turns, requests, mutex: new KeyedMutex(), changed, warn: deps.warn });
+  const delivery = new SessionDelivery({ host, runners, sessions, turns, requests, mutex: deps.mutex, changed, warn: deps.warn });
   const service = new SessionService({
     sessions, turns, requests, runners, delivery, host, locations, configDir: deps.configDir, taskBelongsTo: deps.taskBelongsTo, changed,
   });
   const handoff = new SessionHandoff({
     sessions, turns, requests, runners, delivery, conversationExists, changed, warn: deps.warn,
+    defaultConfigDir: deps.configDir ?? path.join(deps.hostEnv.homeDir, '.claude'),
     terminal: deps.terminal, server: (name) => deps.serverRepo.findByName(name) ?? null,
   });
   const reconcile = (id: number): Promise<void> => delivery.reconcile(id).catch((err: unknown) => {
@@ -149,7 +146,13 @@ export function createSessions(deps: SessionsDeps): Sessions {
         }
       }
       const open = sessions.list({ archived: false });
-      for (const session of open) await reconcile(session.id);
+      for (const session of open) {
+        await reconcile(session.id);
+        if (session.owner !== 'cli') continue;
+        await handoff.recover(session.id).catch((err: unknown) => {
+          deps.warn(`[sessions] conversation ${session.id}: its CLI window could not be looked for: ${err instanceof Error ? err.message : String(err)}`);
+        });
+      }
       // The hub may be going down already (recovering waits on the hosts).
       if (stopped || timer) return;
       timer = setInterval(() => {
