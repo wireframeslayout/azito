@@ -62,8 +62,9 @@ describe('a start and a removal of its server', () => {
     const sent = send(`hold:${release('a')}`);
     // Written down, and now starting: the conversation is held and the start waits for the server.
     await until(() => turns().length === 2, 'the message');
-    await pause(500);
-    expect(starts()).toHaveLength(1);
+    await pause(1500);
+    // Not even numbered: a start takes its number under the server's lock. (`claude` itself takes longer to show.)
+    expect(detail().runnerInstance).toBe(1);
     expect(await hub.sessions.servers.release(server())).toEqual([expect.stringContaining(`conversation ${session}`)]);
     letGo();
     await sent;
