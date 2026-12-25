@@ -22,6 +22,14 @@ describe('AgentRunnerHost', () => {
     const refused = host(async () => ({ status: 502, body: { error: 'Run `loginctl enable-linger`', code: 'start_failed' } }));
     await expect(refused.launch({} as never)).rejects.toMatchObject({ status: 502, code: 'start_failed', message: 'Run `loginctl enable-linger`' });
   });
+
+  it('says why nothing can be started there, before anything is', async () => {
+    const refused = host(async (op) => {
+      expect(op).toBe('ready');
+      return { status: 409, body: { error: 'Run `loginctl enable-linger`', code: 'linger_required' } };
+    });
+    await expect(refused.assertReady()).rejects.toMatchObject({ status: 409, code: 'linger_required' });
+  });
 });
 
 describe('lingering', () => {

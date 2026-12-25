@@ -15,6 +15,10 @@ function handlers(runners: AgentRunners): Handlers {
       await runners.launch({ hubId, dbGeneration }, timing, request);
       return {};
     },
+    ready: async (scope) => {
+      await runners.ready(scope);
+      return { ready: true };
+    },
     'claude-home': async () => ({ configDir: runners.claudeConfigDir }),
     key: async ({ ref, ...scope }) => ({ key: runners.host(scope).keyOf(ref) }),
     'what-runs': async ({ sessionId, conversationIds, ...scope }) => ({ running: await runners.host(scope, known(conversationIds)).whatRuns(sessionId) }),

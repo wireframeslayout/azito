@@ -35,7 +35,7 @@ import { RunnerHosts } from './host/RunnerHosts';
 import { readHubId } from './host/hubId';
 import { Reconnections } from './Reconnections';
 import { ServerConversations } from './ServerConversations';
-import { assertHarnessKnowsConversations } from './harnessGate';
+import { assertServerReady } from './serverReady';
 import { agentHostOf, agentServerOf, remoteSessionIds, type AgentHostsDeps } from './runnersEverywhere';
 
 /** How often a conversation whose runner is gone or silent, with a message unfinished, is looked at again. */
@@ -84,6 +84,8 @@ export interface Sessions {
   stop(): void;
   /** Whether a runner holds the conversation now (the key of a conversation works only then). */
   holdsRunner(sessionId: number): boolean;
+  /** Rejects with the reason when no conversation could be started on the server now. */
+  assertServerReady(serverName: string): Promise<void>;
   /** What servers/ asks before it removes a server or declares it isolated. */
   servers: ServerConversations;
   /** What `azito rollback` asks of the conversations (the command builds its own from the same parts). */
@@ -97,6 +99,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
   const local = new LocalRunnerHost(hostOptions(deps, (id) => sessions.conversationIds(id)));
   const agentHosts = { sessions, serverRepo: deps.serverRepo, transportFactory: deps.transportFactory, hubId: readHubId(deps.dataDir), timing: deps.timing };
   const host = createRunnerHosts(deps, local, agentHosts);
+  const readiness = { ...agentHosts, transportFactory: deps.transportFactory, harnessPrefix: deps.harnessPrefix };
   const locations = new StartLocationPolicy(deps);
   const requests = new SessionRequests(new SqliteRequestRepository(deps.db));
   const events = new SessionEvents(deps.notify);
@@ -111,9 +114,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
   const runners = new SessionRunners({
     host, sessions, turns, locations, resourceGuard: deps.resourceGuard, requests, tools: deps.tools, maxRunners: deps.maxRunners, warn: deps.warn, blocked: deps.blocked,
     // This machine's hooks come with the hub; an agent server's are updated on their own.
-    assertServerReady: async (server) => {
-      if (server.type === 'agent') await assertHarnessKnowsConversations(deps.transportFactory.getTransport(server).files(), deps.harnessPrefix, server.name);
-    },
+    assertServerReady: (server) => assertServerReady(readiness, server),
     conversationExists: async (server, session) => {
       // Claude Code has not been run there yet: it has no conversations, and makes its folder when it starts.
       const files = deps.transportFactory.getTransport(server).files();
@@ -205,6 +206,11 @@ export function createSessions(deps: SessionsDeps): Sessions {
       runners.close();
     },
     servers,
+    assertServerReady: async (serverName) => {
+      const server = deps.serverRepo.findByName(serverName);
+      // An unknown name is the start's own refusal to give.
+      if (server) await assertServerReady(readiness, server);
+    },
     // Only this machine's conversations are given a key, so only its locks answer for one.
     holdsRunner: (id) => local.holdsRunner(id),
     runningWork: conversationWork(deps.db, host),

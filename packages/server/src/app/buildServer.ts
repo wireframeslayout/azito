@@ -719,7 +719,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     sessionService: wiring.sessions.service,
     searchService: fileSearchService,
     startFolders: new StartFolders({
-      transportFactory, worktreeServiceFactory,
+      transportFactory, worktreeServiceFactory, assertServerReady: (name) => wiring.sessions.assertServerReady(name),
       locations: new StartLocationPolicy({ serverRepo, projectServerRepo, transportFactory, worktreeServiceFactory }),
     }),
   });

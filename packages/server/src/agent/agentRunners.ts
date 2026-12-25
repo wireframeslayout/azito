@@ -81,11 +81,16 @@ export class AgentRunners {
     return localAgentHomesFromEnv(this.deps.env).claudeConfigDir;
   }
 
-  async launch(scope: RunnerScope, timing: RunnerTiming, request: LaunchRequest): Promise<void> {
-    const host = this.host(scope, undefined, timing);
+  /** Rejects with the reason when a runner started here now could not be kept. */
+  async ready(scope: RunnerScope): Promise<void> {
+    this.host(scope);
     const refused = await this.deps.logoutEndsRunners();
-    if (refused) throw new SessionError(502, 'start_failed', refused);
-    await host.launch({ ...request, configDir: request.configDir ?? this.claudeConfigDir });
+    if (refused) throw new SessionError(409, 'linger_required', refused);
+  }
+
+  async launch(scope: RunnerScope, timing: RunnerTiming, request: LaunchRequest): Promise<void> {
+    await this.ready(scope);
+    await this.host(scope, undefined, timing).launch({ ...request, configDir: request.configDir ?? this.claudeConfigDir });
   }
 
   endpointOf({ hubId, dbGeneration, sessionId, sessionGeneration, instance }: RunnerRelayQuery): string | null {

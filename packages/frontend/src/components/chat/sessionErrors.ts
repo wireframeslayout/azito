@@ -2,8 +2,8 @@ import type { TFunction } from 'i18next';
 
 /** The refusals of the sessions API that have their own wording (`code` in the error body). */
 const WORDED_CODES: ReadonlySet<string> = new Set([
-  'agent_outdated', 'archived', 'background_running', 'busy', 'earlier_pending', 'folder_moved', 'folder_unavailable', 'harness_outdated', 'id_reused', 'isolated_server',
-  'needs_resolution', 'no_project_folder', 'outside_project', 'runner_still_running', 'runner_unreachable', 'session_not_found',
+  'agent_outdated', 'archived', 'background_running', 'busy', 'earlier_pending', 'folder_moved', 'folder_unavailable', 'harness_outdated', 'id_reused', 'isolated_server', 'linger_required',
+  'needs_resolution', 'no_project_folder', 'outside_project', 'runner_still_running', 'runner_unreachable', 'server_unreachable', 'session_not_found',
   'settings_pending', 'start_failed', 'too_many_conversations', 'trust_required', 'unconfirmed_processes', 'unsupported_server',
 ]);
 

@@ -33,6 +33,11 @@ export interface AgentRunnerHostOptions {
 export class AgentRunnerHost implements IRunnerHost {
   constructor(private readonly options: AgentRunnerHostOptions) {}
 
+  /** Rejects with the reason when nothing could be started on this server now (an old agent, no lingering). */
+  async assertReady(): Promise<void> {
+    await this.call('ready', this.scope());
+  }
+
   /** The configuration folder the agent's own environment names; null for the default one. */
   async claudeConfigDir(): Promise<string | null> {
     return (await this.call('claude-home', this.scope())).configDir as string | null;
