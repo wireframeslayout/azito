@@ -1096,6 +1096,8 @@ export class ExecuteTaskUseCase {
         // `freshServer` row, so a mismatch now aborts before anything is
         // killed.
         const { windowName: newWindowName, label: newWindowLabel, tokenId: newTokenId, server: newServer, ref: newWindowRef } = await withServerLock(this.serverIsolationLock, server, true, async (freshServer) => {
+          // Before the old window goes: a launch that cannot be made leaves its worker running. Asked again at the start itself.
+          assertLaunchValuesHold(this.projectServerRepo, launch);
           if (currentTask.tmuxWindow) {
             const killDriver = this.resolveDriver(freshServer);
             const preWorkspaces = await killDriver.listWorkspaces(freshServer);

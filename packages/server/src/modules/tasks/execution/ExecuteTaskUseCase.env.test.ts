@@ -5803,11 +5803,16 @@ describe('ExecuteTaskUseCase.execute — the working directory is launch data (#
 });
 
 describe('ExecuteTaskUseCase.execute — a launch value that can no longer be told (#787 fourth review)', () => {
-  it('stops with the reason when the project is unlinked from the server while the launch waits', async () => {
+  it.each([null, 'task-1'])('stops with the reason when the project is unlinked from the server while the launch waits (window: %s)', async (tmuxWindow) => {
     const unit = makeUnit({ id: 10 });
-    const task = makeTask({ unitId: 10, workingDirectory: null });
+    const task = makeTask({ unitId: 10, workingDirectory: null, tmuxWindow });
     const harness = buildUseCase({ task, project: makeProject({ defaultUnitId: null }), units: [unit], projectServer: { workingDirectory: '/srv/before', branch: 'main', tmuxSession: 'azito' } });
     const before = harness.projectServerRepo.find(1, 'local')!;
+    if (tmuxWindow) {
+      vi.mocked(harness.tmux.listWorkspaces).mockResolvedValue([
+        { name: 'azito', windowCount: 1, attached: true, created: 0, windows: [{ index: 0, name: tmuxWindow, active: true, panes: [], activity: 0 }] },
+      ] as never);
+    }
     vi.spyOn(harness.useCase, 'enforceExecutionGate').mockImplementation(() => {
       // Unlinked right after what the launch reads before the lock.
       vi.mocked(harness.projectServerRepo.find).mockReturnValue(null);
@@ -5817,5 +5822,7 @@ describe('ExecuteTaskUseCase.execute — a launch value that can no longer be to
     await expect(harness.useCase.execute(10, task.id)).rejects.toThrow(/結び付きが起動を待つ間に削除された/);
 
     expect(harness.tmux.openWindow).not.toHaveBeenCalled();
+    // The worker that is there stays: nothing would take its place.
+    expect(harness.tmux.closeWindow).not.toHaveBeenCalled();
   });
 });
