@@ -1,15 +1,25 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { openSocket } from '../../api/wsUrl';
 import { applyStreamEvent, NOTHING, type Streaming } from './streamText';
 
 const RETRY_MS = 3000;
 
-/** Follows the text being written while a turn is going on. It is not stored: what was missed shows up in the transcript. */
-export function useSessionStream(sessionId: number, active: boolean): Streaming {
+/**
+ * Follows the text being written. It listens for as long as the conversation is shown, not only while a turn is known to run: the
+ * screen learns of a turn a little late, and a message whose start is missed cannot be shown. What is missed otherwise (not stored)
+ * shows up in the transcript. `running` says whether to show it.
+ */
+export function useSessionStream(sessionId: number, running: boolean): Streaming {
   const [streaming, setStreaming] = useState<Streaming>(NOTHING);
 
+  // A turn that is over leaves nothing behind for the next one.
+  const wasRunning = useRef(running);
   useEffect(() => {
-    if (!active) return;
+    if (wasRunning.current && !running) setStreaming(NOTHING);
+    wasRunning.current = running;
+  }, [running]);
+
+  useEffect(() => {
     let socket: WebSocket | null = null;
     let timer: ReturnType<typeof setTimeout>;
     let cancelOpening: (() => void) | null = null;
@@ -38,7 +48,7 @@ export function useSessionStream(sessionId: number, active: boolean): Streaming 
       if (socket) { socket.onclose = null; socket.close(); }
       setStreaming(NOTHING);
     };
-  }, [sessionId, active]);
+  }, [sessionId]);
 
-  return streaming;
+  return running ? streaming : NOTHING;
 }
