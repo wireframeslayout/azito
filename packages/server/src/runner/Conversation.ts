@@ -117,6 +117,8 @@ export class Conversation {
       await claude.write(claudeLine(command));
     } catch (err) {
       this.openCommands.delete(command.id);
+      // A failed write means claude is ending: its exit (with what it said) is reported before this receipt.
+      await claude.closed;
       return { outcome: 'unknown', reason: String(err) };
     }
     this.steps.written?.();

@@ -120,7 +120,8 @@ describe('the runner is killed', () => {
   ])('%s: broken, and never sent again by itself', async (step, reason, atMost) => {
     const id = await sendWithRunnerDyingAt(step);
     // `completed` is possible only if the runner recorded the end before it died.
-    expect(turns().at(-1)).toMatchObject({ state: 'broken', reason, resolution: null });
+    expect(turns().at(-1)).toMatchObject({ state: 'broken', resolution: null });
+    expect(turns().at(-1)!.reason).toContain(reason);
     expect(deliveries(fixture, id)).toBeLessThanOrEqual(atMost);
     expect(hub.sessions.service.detail(session).session.activity).toBe('needs_resolution');
     await expect(hub.sessions.service.send(session, { id: randomUUID(), text: 'next' })).rejects.toMatchObject({ code: 'needs_resolution' });

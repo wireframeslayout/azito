@@ -22,8 +22,12 @@ export class ClaudeProcess {
   private stderrTail = '';
   private exited = false;
   readonly startedAt = Date.now();
+  /** Resolves once the exit has been reported. */
+  readonly closed: Promise<void>;
+  private markClosed = (): void => {};
 
   constructor(command: string[], args: string[], cwd: string, env: Record<string, string>, handlers: ClaudeHandlers) {
+    this.closed = new Promise((resolve) => { this.markClosed = resolve; });
     const plan = planSpawn(process.platform, command, args, env);
     this.child = spawn(plan.file, plan.args, {
       cwd,
@@ -43,6 +47,7 @@ export class ClaudeProcess {
       if (this.exited) return;
       this.exited = true;
       handlers.onExit({ code, signal, stderrTail: error ?? this.stderrTail });
+      this.markClosed();
     };
     this.child.on('error', (err) => finish(null, null, err.message));
     this.child.on('close', (code, signal) => finish(code, signal));

@@ -115,6 +115,7 @@ export class SessionDelivery {
     for (let attempt = 1; ; attempt += 1) {
       this.deps.turns.markSent(command.id);
       const receipt = await this.offer(runner, session, command.id, text);
+      if (receipt.outcome === 'unknown' && runner.claudeExit) return { outcome: 'unknown', reason: runner.claudeExit };
       if (receipt.outcome !== 'rejected') return receipt;
       if (attempt === 2) {
         throw new SessionError(502, 'start_failed', `Claude Code ended before it took the message: ${runner.claudeExit || receipt.reason || 'no reason given'}`);
@@ -141,7 +142,9 @@ export class SessionDelivery {
     } else {
       this.attempts.delete(commandId);
       this.deps.turns.markReceived(commandId);
-      if (receipt.outcome === 'unknown') this.deps.turns.finish(commandId, 'broken', 'delivery_unknown');
+      if (receipt.outcome === 'unknown') {
+        this.deps.turns.finish(commandId, 'broken', receipt.reason ? `delivery_unknown: ${receipt.reason.slice(-500)}` : 'delivery_unknown');
+      }
     }
     this.deps.changed(sessionId);
   }
