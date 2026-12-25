@@ -4,14 +4,14 @@ import type { OutputRecord } from '../shared/sessionRunner/protocol';
 export function isEssential(source: OutputRecord['source'], data: Record<string, unknown>): boolean {
   const { type, subtype } = data;
   if (source === 'runner') return true;
-  return type === 'command_lifecycle' || type === 'result' || type === 'control_request' || type === 'control_response'
+  return type === 'command_lifecycle' || type === 'result' || type === 'control_request' || type === 'control_response' || type === 'control_cancel_request'
     || type === 'conversation_reset' || (type === 'system' && subtype === 'init');
 }
 
 /** What the hub reads of a line: IDs, how it ended, whether it failed, usage. Text is cut, everything else left out. */
 const KEPT_FIELDS = [
   'type', 'subtype', 'uuid', 'session_id', 'request_id', 'command_uuid', 'state', 'user_message_uuid', 'user_message_uuids',
-  'is_error', 'terminal_reason', 'usage', 'code', 'signal', 'background', 'selfTurn',
+  'is_error', 'terminal_reason', 'usage', 'code', 'signal', 'background', 'selfTurn', 'reason',
 ];
 const MAX_TEXT = 2000;
 

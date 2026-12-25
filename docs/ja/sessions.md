@@ -7,7 +7,7 @@
 - 始められる場所は、プロジェクトに登録したフォルダーと、git の各 worktree の中の同じフォルダーだけ（リポジトリの一部を登録した場合、親や隣では始められない）。追加の worktree の先頭を指定すると、その中の同じフォルダーで始まる。相手のマシンで解決した実際のパスで判定する。登録が無ければ断る
 - フォルダーは、最初に 1 回だけ信頼する（`trust_required` の答えに出るパスを `POST /api/sessions/trust` に送る）
 - 隔離した環境のサーバーでは使えない
-- 許可の既定は確認なし（`bypassPermissions`）。`default` にすると Claude Code が確認を求めるが、この版の画面には出せないので、質問と許可の問い合わせは理由を付けて断り、発言の記録（`notices`）に残す
+- 許可の既定は確認なし（`bypassPermissions`）。`default`（確認する）にすると、変更とコマンドの前に許可の問い合わせが来る。質問（AskUserQuestion）は、どちらの方式でも来る
 - 同時に動くのは 8 つまで（起動中と、つながらないがプロセスの残っているものも数える。ハブの起動直後は、数え終わるまで起動しない）。空きが無いときは、止まっている（裏の作業も無い）会話のうち、いちばん長く使われていないもののプロセスを終える（次の発言で再開する）。終えられるものが無いときだけ断る。
 - 版を上げた直後の確認が済むまで（`azito db confirm`）と、前の版に戻す途中は、起動も送信もしない。起動の前にリソースの確認をする
 
@@ -28,7 +28,7 @@
 | `POST /api/sessions/:id/turns/:turnId/resolve` | 途切れた発言を続ける（`continue`）か終える（`end`） |
 | `/ws?mode=session&sessionId=` | 書いている途中の文（保存しない） |
 
-`activity` は `running`（回の途中。エージェントが自分で始めた回を含む）、`background`（裏の作業だけが動いている）、`needs_resolution`、`idle`。
+`activity` は `waiting`（質問か許可の答え待ち）、`running`（回の途中。エージェントが自分で始めた回を含む）、`background`（裏の作業だけが動いている）、`needs_resolution`、`idle`。
 
 `/clear` などで会話の ID が変わると、台帳の `harnessSessionId` が追従する。前の ID は詳細の `conversations` に残り、切り替わった発言には `conversation_reset` の印が付く。
 
@@ -41,6 +41,27 @@
 ## ターミナルのウィンドウとの関係
 
 同じフォルダーで開いたターミナルの `claude` のウィンドウに、ヘッドレスの会話を取り違えないように、フォルダーから会話を推定する仕組み（ウィンドウの会話の解決と、起動後の走査）は、ヘッドレスの会話の ID を対象にしない。
+
+## 質問と許可
+
+問い合わせは `pending_requests` に記録してから見せ、プッシュ通知を送る。一覧は `GET /api/sessions/:id` の `requests` と、`/ws?mode=session` の `requests`。
+
+| 状態 | 意味 |
+|---|---|
+| `open` | 答え待ち。この間は、無活動でもプロセスを終えない |
+| `answered` | 答えを記録した。`claude` に届くまで送り直す |
+| `delivered` | `claude` に届いた |
+| `expired` | 届けられなくなった。`reason`: `cancelled`（途中で止めた）・`claude_exited`・`runner_lost`・`delivery_unknown`・`no_hub`（ハブが 10 分つながらなかった） |
+
+答えは `POST /api/sessions/:id/requests/:requestId/answer`。受け付けるのは 1 回だけで、後からの答えは 409 `already_answered`。
+
+- 質問: `{"action":"answer","answers":[{"selected":["..."],"text":"..."}]}`（質問の順に 1 つずつ。単一選択は、選択か自由記述のどちらか 1 つ）
+- 許可: `{"action":"allow","scope":"once"}` か `"session"`（この会話の間は許可。`canAllowForSession` が true のとき）
+- 拒否: `{"action":"deny","message":"..."}`
+
+「この会話の間は許可」は、Claude Code が提案する許可の規則とフォルダーだけを足す。ファイルの変更のように提案がモードだけのときは、編集の自動許可（`acceptEdits`。`touch`・`mkdir` などの基本的なファイル操作も問い合わせなしになる）を足す。設定ファイルには書かず、DB に覚えて、プロセスが替わっても同じ内容の問い合わせには自動で答える。
+
+質問と入力の中身は会話の本文なので、問い合わせが閉じたら DB から消す。
 
 ## 裏の作業
 
