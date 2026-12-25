@@ -17,6 +17,7 @@ import { RUNNER_RELAY_MODE, RUNNER_ROUTES_PREFIX } from '../src/shared/sessionRu
 import { runCommandSpec, runHostOf } from '../src/shared/exec/runCommandSpec';
 import { resolveCurrentHostEnv, type HostEnv } from '../src/shared/os/hostEnv';
 import { createSecretFileGuard } from '../src/shared/os/secretFileGuard';
+import { createPowerShellRunner, INSPECT_SCRIPT, parseAclSnapshot, resolveWindowsPowerShellPath } from '../src/shared/os/windowsSecretFileGuard';
 import { SchtasksClient, rawRunnerOf } from '../src/shared/os/taskScheduler/schtasks';
 import { powershellEncodedArgs } from '../src/shared/os/shellDialect';
 import { LocalRunnerHost } from '../src/modules/sessions/host/LocalRunnerHost';
@@ -193,7 +194,7 @@ async function agent(dir: string): Promise<void> {
     scope.get('/ws', { websocket: true }, (socket, request) => relay(socket, new URL(request.url, 'http://localhost').searchParams));
   });
   await app.listen({ host: '127.0.0.1', port: 0 });
-  fs.writeFileSync(path.join(dir, 'agent.json'), JSON.stringify({ port: (app.server.address() as { port: number }).port }));
+  fs.writeFileSync(path.join(dir, 'agent.json'), JSON.stringify({ port: (app.server.address() as { port: number }).port, pid: process.pid }));
 }
 
 /** The hub's side, over HTTP and the relay. */
@@ -224,10 +225,17 @@ async function throughAnAgent(): Promise<void> {
   const { client, userId, systemRoot } = tools(hostEnv);
   const host = hubOf(dir);
   const answering = path.join(dir, 'agent.json');
+  let agentPid: number | null = null;
   const startAgent = async (): Promise<void> => {
     fs.rmSync(answering, { force: true });
     await client.start(AGENT_TASK);
     await until(() => fs.existsSync(answering), 'the agent to listen');
+    agentPid = (JSON.parse(fs.readFileSync(answering, 'utf-8')) as { pid: number }).pid;
+  };
+  // `/End` ends only the conhost: the node below it is ended by its pid.
+  const stopAgent = async (): Promise<void> => {
+    await client.stop(AGENT_TASK);
+    if (agentPid !== null) await endAll([agentPid]);
   };
   const send = async (records: OutputRecord[], text: string) => {
     const { link } = await host.connect(REF, 1, records.at(-1)?.seq ?? 0, { onRecord: (record) => records.push(record), onPartial: () => {}, onWork: () => {}, onClose: () => {} });
@@ -250,17 +258,13 @@ async function throughAnAgent(): Promise<void> {
     const records: OutputRecord[] = [];
     (await send(records, 'hi')).close();
     step('a runner started through the agent took a message');
-    const guard = createSecretFileGuard('win32', process.env);
     const kept = path.join(dir, '.azito', 'agent-sessions');
-    for (const folder of [kept, path.join(kept, SCOPE.hubId, 'g2-1', '1')]) {
-      const seen = guard.inspect(folder, 'dir');
-      assert(seen.ok, `Others can reach ${folder}: ${JSON.stringify(seen)}`);
-    }
+    for (const folder of [kept, path.join(kept, SCOPE.hubId, 'g2-1', '1')]) assertOnlyThisUser(folder);
     step('the conversation\'s folders are kept to this user');
     // The runner is one file read at its start: an update that removes the folder it came from leaves it working.
     fs.rmSync(path.join(dir, RELEASE), { recursive: true, force: true, maxRetries: 20, retryDelay: 500 });
     assert(!fs.existsSync(path.join(dir, RELEASE)), 'The release folder is still there');
-    await client.stop(AGENT_TASK);
+    await stopAgent();
     await sleep(5000);
     await startAgent();
     assert((await host.storedSessionIds()).includes(REF.sessionId), 'The restarted agent does not list the conversation');
@@ -275,10 +279,55 @@ async function throughAnAgent(): Promise<void> {
     await until(async () => !(await client.query(name)).exists, `the task ${name} to be gone`, 60_000);
     step('its files and its task are gone');
   } finally {
-    await client.stop(AGENT_TASK).catch(() => undefined);
-    await client.delete(AGENT_TASK).catch(() => undefined);
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 });
+    await tidy('the agent', async () => {
+      await stopAgent();
+      await client.delete(AGENT_TASK);
+    });
+    const session = path.join(dir, '.azito', 'agent-sessions', SCOPE.hubId, 'g2-1', '1');
+    // A runner left by a failed step holds its folders.
+    await tidy('the runner', async () => {
+      await endAll(recordedPids(path.join(session, 'runner-1.json')));
+      const name = runnerTaskName(session, 1);
+      if ((await client.query(name)).exists) await client.delete(name);
+    });
+    await removeFolder(dir);
   }
+}
+
+/**
+ * Only this user is allowed in. The owner is not looked at: what an elevated process makes below a protected folder is
+ * owned by Administrators (this runner's account), who could take it anyway.
+ */
+function assertOnlyThisUser(folder: string): void {
+  const run = createPowerShellRunner(resolveWindowsPowerShellPath(process.env), process.env);
+  const seen = parseAclSnapshot(run(INSPECT_SCRIPT, folder));
+  const allowed = seen.entries.filter((e) => e.type === 'Allow');
+  assert(allowed.length > 0 && allowed.every((e) => e.sid === seen.currentSid), `Others can reach ${folder}: ${JSON.stringify(seen)}`);
+}
+
+/** A failure while cleaning up is told and does not take the place of the check's own. */
+async function tidy(what: string, action: () => Promise<void>): Promise<void> {
+  try {
+    await action();
+  } catch (err) {
+    step(`warning: could not clean up ${what}: ${(err as Error).message}`);
+  }
+}
+
+const removeFolder = (dir: string): Promise<void> => tidy(dir, async () => {
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+});
+
+async function endAll(pids: number[]): Promise<void> {
+  for (const pid of pids) if (alive(pid)) process.kill(pid);
+  await until(() => !pids.some(alive), 'the started processes to end', 30_000);
+}
+
+/** The runner and its claude, as the runner recorded them. */
+function recordedPids(record: string): number[] {
+  if (!fs.existsSync(record)) return [];
+  const { pid, claudePid } = JSON.parse(fs.readFileSync(record, 'utf-8')) as { pid: number | null; claudePid: number | null };
+  return [claudePid, pid].filter((p): p is number => p !== null && p > 0);
 }
 
 /**
@@ -286,18 +335,15 @@ async function throughAnAgent(): Promise<void> {
  * `/End`, which ends only the conhost) and waits until they are gone, so that the folder can be removed.
  */
 async function cleanUp(dir: string, client: SchtasksClient, others: Others | null): Promise<void> {
-  const started = [others?.parent, others?.wmi, others?.detached];
-  const record = path.join(dir, 'sessions', 'g2-1', '1', 'runner-1.json');
-  if (fs.existsSync(record)) {
-    const { pid, claudePid } = JSON.parse(fs.readFileSync(record, 'utf-8')) as { pid: number | null; claudePid: number | null };
-    started.push(claudePid ?? undefined, pid ?? undefined);
-  }
-  const pids = started.filter((pid): pid is number => pid !== undefined && pid > 0);
-  for (const pid of pids) if (alive(pid)) process.kill(pid);
-  await until(() => !pids.some(alive), 'the started processes to end', 30_000);
-  if ((await client.query(PARENT_TASK)).exists) await client.delete(PARENT_TASK);
+  await tidy('the started processes', async () => {
+    const started = [others?.parent, others?.wmi, others?.detached].filter((pid): pid is number => pid !== undefined && pid > 0);
+    await endAll([...started, ...recordedPids(path.join(dir, 'sessions', 'g2-1', '1', 'runner-1.json'))]);
+  });
+  await tidy(PARENT_TASK, async () => {
+    if ((await client.query(PARENT_TASK)).exists) await client.delete(PARENT_TASK);
+  });
   // What is above them (the task's powershell) ends right after its child.
-  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 });
+  await removeFolder(dir);
 }
 
 const run = process.argv[2] === 'parent' ? parent(process.argv[3]) : process.argv[2] === 'agent' ? agent(process.argv[3]) : main();
