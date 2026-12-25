@@ -81,11 +81,6 @@ GET /api/settings/resource-guard
 GET /api/sidekicks
 GET /api/sidekicks/:name
 GET /api/storage/settings
-GET /api/system/misao
-GET /api/system/update/channel
-GET /api/system/update/progress
-GET /api/system/update/status
-GET /api/system/update/versions
 GET /api/tasks
 GET /api/tasks/:id
 GET /api/tasks/:id/execution-approval
@@ -166,10 +161,6 @@ POST /api/servers/:name/sessions/:session/windows
 POST /api/servers/:name/sessions/:session/windows/:window/panes
 POST /api/servers/:name/update-misao
 POST /api/sidekicks
-POST /api/system/misao/install
-POST /api/system/misao/start
-POST /api/system/misao/update
-POST /api/system/update
 POST /api/tasks
 POST /api/tasks/:id/answer
 POST /api/tasks/:id/approve-execution
@@ -222,7 +213,6 @@ PUT /api/servers/:name/windows/:target/rename
 PUT /api/settings/resource-guard
 PUT /api/sidekicks/:name
 PUT /api/storage/settings
-PUT /api/system/update/channel
 PUT /api/tasks/:id
 PUT /api/units/:id
 PUT /api/windows/:id
