@@ -26,7 +26,10 @@ export interface AuditLogRow {
 }
 
 export interface IAuditLogRepository {
-  record(entry: AuditLogEntry): void;
+  /** Returns the new row's id. */
+  record(entry: AuditLogEntry): number;
+  /** Replaces the detail of a row: how a repeated event is summed up in the row of its first occurrence. */
+  updateDetail(id: number, detail: Record<string, unknown>): void;
   /** Most recent rows first (`id DESC`), capped at `limit`. Read-only — used only by the operator-only `GET /api/audit-log` route (Issue #28 Phase D-4), never by anything that gates a security decision on it. */
   listRecent(limit: number): AuditLogRow[];
 }
@@ -43,23 +46,29 @@ interface AuditLogRowRaw {
 export class SqliteAuditLogRepository implements IAuditLogRepository {
   private insertStmt;
   private listRecentStmt;
+  private updateDetailStmt;
 
   constructor(private db: SqliteDatabase) {
     this.insertStmt = db.prepare(
       "INSERT INTO audit_log (ts, actor_class, actor_id, event, detail) VALUES (datetime('now'), ?, ?, ?, ?)",
     );
+    this.updateDetailStmt = db.prepare('UPDATE audit_log SET detail = ? WHERE id = ?');
     this.listRecentStmt = db.prepare(
       'SELECT id, ts, actor_class, actor_id, event, detail FROM audit_log ORDER BY id DESC LIMIT ?',
     );
   }
 
-  record(entry: AuditLogEntry): void {
-    this.insertStmt.run(
+  updateDetail(id: number, detail: Record<string, unknown>): void {
+    this.updateDetailStmt.run(JSON.stringify(detail), id);
+  }
+
+  record(entry: AuditLogEntry): number {
+    return Number(this.insertStmt.run(
       entry.actorClass,
       entry.actorId ?? null,
       entry.event,
       entry.detail !== undefined ? JSON.stringify(entry.detail) : null,
-    );
+    ).lastInsertRowid);
   }
 
   listRecent(limit: number): AuditLogRow[] {

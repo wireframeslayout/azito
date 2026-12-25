@@ -1,0 +1,216 @@
+// Every read of the wiki (and its settings). Access is checked here, at the entrance.
+import { annotatedDiff, changedLines } from './lineDiff';
+import { RANKED_BODY_CHARS } from './pageCandidates';
+import { isValidPageId, parsePage, serializePage, versionOf } from './pageFormat';
+import { seenAfterPersonChange } from './pageSeen';
+import { isSentence, piecesOf, rankPartial } from './partialSearch';
+import type { IndexedPage, SqliteWikiIndexRepository } from './SqliteWikiIndexRepository';
+import type { SqliteWikiRepository } from './SqliteWikiRepository';
+import { normalizeText } from './textNormalize';
+import type { ProposalRecord } from './wikiRecords';
+import type { WikiRepositoryState } from './WikiRepositoryState';
+import { assertOperator, GLOBAL_FOLDER, type WikiScopes } from './wikiScope';
+import { buildToc } from './wikiToc';
+import { WikiError, type PageContent, type ProposalStatus, type WikiAccess, type WikiScope, type WikiSettings, type WikiStatus } from './wikiTypes';
+import type { HistoryEntry, PageSummary, PageView, ProposalDetail, ProposalView, SearchHit } from './wikiViews';
+
+export const SEARCH_DEFAULT_LIMIT = 20;
+const SNIPPET_LENGTH = 160;
+const MAX_TERMS = 10;
+/** A query is split at spaces and at Japanese punctuation. */
+const TERM_SEPARATORS = /[\s、。「」『』【】・]+/;
+
+/** Around the term in the line that holds the most of them, else the start of the body. */
+function snippetOf(body: string, terms: string[]): string {
+  const lines = body.split('\n').filter((l) => l.trim() !== '');
+  const held = lines.map((line) => {
+    const normalized = normalizeText(line);
+    return terms.filter((term) => normalized.includes(term)).length;
+  });
+  const chars = [...(lines[Math.max(0, held.indexOf(Math.max(...held, 1)))] ?? '')];
+  const normalized = normalizeText(chars.join(''));
+  const at = Math.max(0, ...terms.map((term) => normalized.indexOf(term)).filter((i) => i >= 0).slice(0, 1));
+  // Normalizing can change the length a little: the window starts well before the match.
+  const start = Math.max(0, Math.min(at - SNIPPET_LENGTH / 4, chars.length - SNIPPET_LENGTH));
+  return chars.slice(start, start + SNIPPET_LENGTH).join('');
+}
+
+/** Locked global rules first, then the project, then the global wiki. */
+function priorityOf(page: { folder: string; locked: boolean }): number {
+  if (page.folder !== GLOBAL_FOLDER) return 1;
+  return page.locked ? 0 : 2;
+}
+
+export class WikiQueryService {
+  constructor(
+    private readonly state: WikiRepositoryState,
+    private readonly store: SqliteWikiRepository,
+    private readonly index: SqliteWikiIndexRepository,
+    private readonly scopes: WikiScopes,
+  ) {}
+
+  status(): Promise<WikiStatus> {
+    return this.state.status();
+  }
+
+  async listPages(access: WikiAccess, projectId?: number): Promise<PageSummary[]> {
+    const folders = this.scopes.visibleFolders(access, projectId);
+    await this.state.assertAvailable();
+    return this.index.list(folders).sort((a, b) => priorityOf(a) - priorityOf(b)).map((page) => this.summary(page));
+  }
+
+  async search(access: WikiAccess, query: { q: string; projectId?: number | undefined; limit?: number | undefined }): Promise<SearchHit[]> {
+    const folders = this.scopes.visibleFolders(access, query.projectId);
+    await this.state.assertAvailable();
+    const limit = query.limit ?? SEARCH_DEFAULT_LIMIT;
+    const exact = this.exactSearch(folders, query.q, limit);
+    // A sentence rarely stands in a page word for word: offer what shares the most with it, and say so.
+    return exact.length > 0 || !isSentence(query.q) ? exact : this.partialSearch(folders, query.q, limit);
+  }
+
+  private exactSearch(folders: string[], query: string, limit: number): SearchHit[] {
+    const terms = normalizeText(query).split(TERM_SEPARATORS).filter((t) => t !== '').slice(0, MAX_TERMS);
+    if (terms.length === 0) return [];
+    const inTitle = (page: IndexedPage): number => Number(terms.every((t) => normalizeText(page.title).includes(t)));
+    return this.index.search(folders, terms)
+      .sort((a, b) => priorityOf(a) - priorityOf(b) || inTitle(b) - inTitle(a) || a.title.localeCompare(b.title))
+      .slice(0, limit)
+      .map((page) => ({ ...this.summary(page), match: 'all' as const, snippet: this.snippet(page, terms) }));
+  }
+
+  /** Best first; the priority of the scopes only settles equal scores, so that a weak match never hides the right page. */
+  private partialSearch(folders: string[], query: string, limit: number): SearchHit[] {
+    const pieces = piecesOf(query);
+    return rankPartial(this.index.candidates(folders, pieces), pieces)
+      .sort((a, b) => b.score - a.score || priorityOf(a.page.page) - priorityOf(b.page.page))
+      .slice(0, limit)
+      .map(({ page: { page } }) => ({ ...this.summary(page), match: 'partial' as const, snippet: this.snippet(page, pieces) }));
+  }
+
+  private snippet(page: IndexedPage, terms: string[]): string {
+    return snippetOf(this.index.bodyStart(page.rowid, RANKED_BODY_CHARS), terms);
+  }
+
+  async readPage(access: WikiAccess, scope: WikiScope, pageId: string): Promise<PageView> {
+    const folder = this.scopes.folderOf(access, scope);
+    await this.state.assertAvailable();
+    const page: PageContent | null = isValidPageId(pageId) ? this.state.readPage(folder, pageId) : null;
+    if (!page) throw new WikiError(404, 'page_not_found', 'There is no such page');
+    const bodyOf = (content: string | null): string => (content === null ? '' : parsePage(content).body);
+    const unreviewedChanges = this.store.unreviewedAuto(folder, pageId).map((op) => {
+      const { added, removed } = changedLines(bodyOf(op.beforeContent), bodyOf(op.afterContent));
+      return { operationId: op.id, addedLines: added, removedLines: removed };
+    });
+    const { seenContent, autoBlocked } = this.store.pageState(folder, pageId);
+    return {
+      ...this.summary({ ...page, folder, pageId, version: versionOf(page) }),
+      source: page.source,
+      body: page.body,
+      unreviewedChanges,
+      changesSinceSeen: unreviewedChanges.length > 0 ? annotatedDiff(bodyOf(seenContent), page.body) : [],
+      autoApplyBlocked: autoBlocked,
+    };
+  }
+
+  async listProposals(access: WikiAccess, query: { status?: ProposalStatus | undefined; projectId?: number | undefined }): Promise<ProposalView[]> {
+    assertOperator(access);
+    const folders = this.scopes.visibleFolders(access, query.projectId);
+    await this.state.assertAvailable();
+    return this.store.listProposals(folders, query.status).map((p) => this.proposalView(p));
+  }
+
+  async getProposal(access: WikiAccess, id: number): Promise<ProposalDetail> {
+    assertOperator(access);
+    const folders = this.scopes.visibleFolders(access);
+    await this.state.assertAvailable();
+    const proposal = this.store.findProposal(id);
+    if (!proposal || !folders.includes(proposal.folder)) throw new WikiError(404, 'proposal_not_found', 'There is no such proposal');
+    return { ...this.proposalView(proposal), ...this.proposalDiff(proposal) };
+  }
+
+  /**
+   * The difference a person is asked to judge. When the change cannot be told apart from automatic updates nobody has
+   * looked at, it starts from what was last seen, and those updates are listed by themselves too.
+   */
+  private proposalDiff(p: ProposalRecord): Pick<ProposalDetail, 'diff' | 'requiresUnseenConfirmation' | 'unseenChanges'> {
+    const { folder, pageId, baseContent, content } = p;
+    const { seenContent } = this.store.pageState(folder, pageId);
+    const unseen = p.status === 'pending' && this.store.unreviewedAuto(folder, pageId).length > 0;
+    if (unseen && seenContent !== null && baseContent !== null && seenAfterPersonChange(seenContent, baseContent, content, true) === null) {
+      // The mark of an unseen update is the hub's, not a change of the page.
+      const unmarked = (text: string): string => serializePage({ ...parsePage(text), autoUpdated: false });
+      return {
+        diff: annotatedDiff(unmarked(seenContent), unmarked(content)),
+        requiresUnseenConfirmation: true,
+        unseenChanges: annotatedDiff(unmarked(seenContent), unmarked(baseContent)),
+      };
+    }
+    return { diff: annotatedDiff(baseContent ?? '', content), requiresUnseenConfirmation: false, unseenChanges: [] };
+  }
+
+  async history(access: WikiAccess, query: { projectId?: number | undefined; pageId?: string | undefined }): Promise<HistoryEntry[]> {
+    assertOperator(access);
+    const folders = this.scopes.visibleFolders(access, query.projectId);
+    await this.state.assertAvailable();
+    return this.store.history(folders, query.pageId).map((op) => ({
+      operationId: op.id,
+      scope: this.scopes.scopeOf(op.folder)!,
+      pageId: op.pageId,
+      kind: op.kind,
+      status: op.status === 'conflict' ? 'conflict' as const : 'done' as const,
+      auto: op.auto,
+      reverted: op.revertedAt !== null,
+      reviewed: op.reviewedAt !== null,
+      commit: op.commitSha,
+      createdAt: op.createdAt,
+      proposalId: op.proposalId,
+      provenance: op.proposalId === null ? null : this.store.findProposal(op.proposalId)!.provenance,
+    }));
+  }
+
+  /** The short table of contents handed over when a conversation starts, at most `maxBytes` long. */
+  async toc(access: WikiAccess, projectId: number, maxBytes: number): Promise<string> {
+    return buildToc(await this.listPages(access, projectId), maxBytes);
+  }
+
+  getSettings(): WikiSettings {
+    return this.store.getSettings();
+  }
+
+  updateSettings(access: WikiAccess, settings: WikiSettings): void {
+    assertOperator(access);
+    this.store.updateSettings(settings);
+  }
+
+  private summary(page: Omit<PageContent, 'body'> & { folder: string; pageId: string; version: string }): PageSummary {
+    return {
+      scope: this.scopes.scopeOf(page.folder)!,
+      pageId: page.pageId,
+      title: page.title,
+      kind: page.kind,
+      reviewedOn: page.reviewedOn,
+      locked: page.locked,
+      unreviewedAutoUpdate: page.autoUpdated,
+      version: page.version,
+    };
+  }
+
+  private proposalView(p: ProposalRecord): ProposalView {
+    return {
+      id: p.id,
+      scope: this.scopes.scopeOf(p.folder)!,
+      pageId: p.pageId,
+      title: parsePage(p.content).title,
+      status: p.status,
+      isNewPage: p.baseContent === null,
+      provenance: p.provenance,
+      external: p.provenance.external === true,
+      manualReasons: p.manualReasons,
+      conflict: p.conflict,
+      secretFindings: p.secretFindings,
+      revision: p.revision,
+      createdAt: p.createdAt,
+      decidedAt: p.decidedAt,
+    };
+  }
+}

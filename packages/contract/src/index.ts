@@ -26,6 +26,8 @@ import { browserRouteContract } from './routes/browser';
 import { serverOpsRouteContract } from './routes/serverOps';
 import { serverRouteContract } from './routes/servers';
 import { sessionRouteContract } from './routes/sessions';
+import { wikiRouteContract } from './routes/wiki';
+export { WIKI_CONFLICTS, WIKI_PAGE_KINDS, WIKI_PROPOSAL_STATUSES } from './routes/wiki';
 import { windowAttachmentRouteContract } from './routes/windowAttachments';
 
 export { apiErrorSchema, fileField, invalidRequestSchema, type ApiError, type InvalidRequest } from './common';
@@ -74,6 +76,7 @@ export const contract = {
   ...serverOpsRouteContract,
   ...serverRouteContract,
   ...sessionRouteContract,
+  ...wikiRouteContract,
   ...windowAttachmentRouteContract,
 } satisfies Record<string, RouteDefinition>;
 

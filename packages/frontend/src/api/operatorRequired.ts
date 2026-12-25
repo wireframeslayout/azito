@@ -24,6 +24,15 @@ export interface OperatorRequiredEventDetail {
   operation: string;
 }
 
+/** A registered device asked for something its scope does not cover (a `read` device changing anything). */
+export class ClientRefusedError extends Error {}
+
+export const CLIENT_REFUSED_EVENT = 'azito:client-refused';
+
+export function dispatchClientRefused(): void {
+  window.dispatchEvent(new Event(CLIENT_REFUSED_EVENT));
+}
+
 /** Narrows an already-parsed JSON response body to the `operator_required` 403 shape buildServer.ts's onRequest hook sends. */
 export function isOperatorRequiredError(status: number, body: unknown): body is { error: 'operator_required'; operation: string } {
   if (status !== 403) return false;

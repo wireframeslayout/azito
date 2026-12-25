@@ -1,6 +1,7 @@
 // Who may call each route of the hub: one line per route, whether or not it is written in the contract yet. The server
 // registers by it (registerRoute), the `read` clients' list is derived from it (shared/auth/clientReadRoutes.ts), and a
 // test fails when a route of the server has no line, or the server asks for something else than its line says.
+// The routes of the agent process (server/src/agent/) are another server's and are not listed.
 //
 // The UI token and operator-scope clients pass every `who: 'operator'` route. With AZITO_SCOPED_AUTH off, a task key also
 // passes those that are not `always` (recorded as route_auth.would_deny); the other principals never do.
@@ -19,11 +20,15 @@ export interface TaskAccess {
 }
 
 export type RouteAccess =
-  | { who: 'operator'; read?: true; task?: TaskAccess; always?: true }
+  /**
+   * `always`: refused to a task key with AZITO_SCOPED_AUTH off too, by a preHandler (`true`) or by the route's own code.
+   * `client`: a `read` client too, for a route that is not a plain read (the server declares it).
+   */
+  | { who: 'operator'; read?: true; task?: TaskAccess; always?: true | 'in-handler'; client?: { operation: string } }
   /** The UI token itself: no registered client, whatever its scope. */
   | { who: 'ui-token' }
   /** No API token: the route checks something of its own, or protects nothing. */
-  | { who: 'own-check'; check: 'none' | 'webhook-token' | 'turn-nonce' | 'signed-url' | 'ws-token' };
+  | { who: 'own-check'; check: 'none' | 'webhook-token' | 'turn-nonce' | 'signed-url' | 'ws-credential' | 'pairing-code' };
 
 export type AccessKey = RouteKey | `WS /${string}`;
 
@@ -38,10 +43,19 @@ const webhookToken = { who: 'own-check', check: 'webhook-token' } as const;
 const turnNonce = { who: 'own-check', check: 'turn-nonce' } as const;
 /** The URL carries a short-lived signed token; only an operator is given such a URL. */
 const signedUrl = { who: 'own-check', check: 'signed-url' } as const;
-/** The socket checks its `token` itself: the UI token or a client (a `read` client: `mode=events` only). */
-const wsToken = { who: 'own-check', check: 'ws-token' } as const;
+/** The socket checks its `ticket` or `token` itself: the UI token or a client (a `read` client: `mode=events` only). */
+const wsCredential = { who: 'own-check', check: 'ws-credential' } as const;
+/** A device's first token: the pairing code is the credential. */
+const pairingCode = { who: 'own-check', check: 'pairing-code' } as const;
 
 export const routeAccess = {
+  // auth
+  'GET /api/auth/me': { who: 'operator', client: { operation: 'auth.me' } },
+  'POST /api/pairing-codes': uiToken,
+  'GET /api/pairing-codes/:id': uiToken,
+  'POST /api/pairing/claim': pairingCode,
+  // A ticket opens a socket, and a task key has none: the route refuses it itself.
+  'POST /api/ws-ticket': { who: 'operator', always: 'in-handler', client: { operation: 'ws.ticket' } },
   // agent-activity
   'GET /api/agent-activity': readable,
   // agent-signals
@@ -324,6 +338,22 @@ export const routeAccess = {
   'GET /api/workers/models/:type': operator,
   'GET /api/workers/types': operator,
   // ws
-  'WS /ws': wsToken,
+  'WS /ws': wsCredential,
   'WS /ws/supervisor': webhookToken,
+  // wiki
+  'GET /api/wiki/status': operatorAlways,
+  'GET /api/wiki/pages': operatorAlways,
+  'GET /api/wiki/pages/:pageId': operatorAlways,
+  'POST /api/wiki/pages/:pageId/review': operatorAlways,
+  'POST /api/wiki/pages/:pageId/revert-to-seen': operatorAlways,
+  'GET /api/wiki/search': operatorAlways,
+  'POST /api/wiki/proposals': operatorAlways,
+  'GET /api/wiki/proposals': operatorAlways,
+  'GET /api/wiki/proposals/:id': operatorAlways,
+  'POST /api/wiki/proposals/:id/apply': operatorAlways,
+  'POST /api/wiki/proposals/:id/reject': operatorAlways,
+  'GET /api/wiki/history': operatorAlways,
+  'POST /api/wiki/operations/:id/revert': operatorAlways,
+  'GET /api/wiki/settings': operatorAlways,
+  'PUT /api/wiki/settings': operatorAlways,
 } as const satisfies Record<AccessKey, RouteAccess>;

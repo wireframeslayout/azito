@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { API_VERSION, contract, renderOpenApi, webSockets, routeAccess, type RouteAccess, type RouteDefinition } from '@azito/contract';
 import { buildServer } from './buildServer';
 import { listClientReadRoutes } from '../shared/auth/clientReadRoutes';
-import type { Wiring } from './wiring';
+import { stubWiring } from '../test/stubWiring';
 
 /**
  * Ratchet (#772, same idea as execStringRatchet): a new HTTP route is written in the contract (packages/contract) and
@@ -27,28 +27,6 @@ vi.mock('../shared/releaseInfo', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../shared/releaseInfo')>()),
   resolveRoot: () => '/nonexistent-azito-root',
 }));
-
-/**
- * A Wiring whose every member can be read, called and constructed with, and does nothing: enough for buildServer to
- * register its routes (no request is ever sent). The few values it reads for real are given.
- */
-function stubWiring(): Wiring {
-  const stub = (): unknown => new Proxy(function () {}, {
-    // Not a thenable, so awaiting a stubbed call ends.
-    get: (_target, key) => (key === 'then' ? undefined : key === Symbol.iterator ? [][Symbol.iterator].bind([]) : stub()),
-    apply: () => stub(),
-  });
-  const values: Record<string, unknown> = {
-    uiToken: 'a'.repeat(64),
-    webhookToken: 'b'.repeat(64),
-    mediaSigningKey: Buffer.alloc(32),
-    harnessPrefix: '',
-    scopedAuthEnabled: false,
-  };
-  return new Proxy(values, {
-    get: (target, key) => (typeof key === 'string' && key in target ? target[key] : stub()),
-  }) as unknown as Wiring;
-}
 
 let app: FastifyInstance;
 const contracted: string[] = [];
@@ -143,8 +121,12 @@ describe('route access', () => {
     const task = access.who === 'operator' ? access.task : undefined;
     let guards: string[] = [];
     if (access.who === 'ui-token') guards = ['ui-token'];
-    else if (access.who === 'operator' && access.always) guards = ['operator'];
-    return { classes: task && ['task'], operation: task?.operation, condition: Boolean(task?.conditional), guards };
+    else if (access.who === 'operator' && access.always === true) guards = ['operator'];
+    const client = access.who === 'operator' ? access.client : undefined;
+    let classes: string[] | undefined;
+    if (task) classes = ['task'];
+    if (client) classes = ['client'];
+    return { classes, operation: task?.operation ?? client?.operation, condition: Boolean(task?.conditional), guards };
   }
 
   it('is what the server asks of each route', () => {
