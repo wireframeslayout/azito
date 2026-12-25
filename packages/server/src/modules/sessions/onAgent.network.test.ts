@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createFixture, deliveries, destroyFixture, networkOf, newConversation, startHarness, until, type Fixture, type Harness } from './testing/sessionHarness';
 
 vi.hoisted(() => { process.env.AZITO_SESSIONS_HOST = 'agent'; });
-vi.setConfig({ testTimeout: 90_000, hookTimeout: 60_000 });
+vi.setConfig({ testTimeout: 180_000, hookTimeout: 60_000 });
 
 let fixture: Fixture;
 let hub: Harness;
@@ -40,8 +40,8 @@ describe.each([
     await send(`bg:${release('done')}`);
     await until(() => turns()[0].state === 'completed', 'the turn');
     lose();
-    // Longer than the hub needs to notice, also where nothing says the link is gone.
-    await until(() => detail().activity !== 'running' || detail().background.length === 0, 'the hub to let the link go', 45_000);
+    // Where nothing says the link is gone, it takes the heartbeat and then a request that gets no answer.
+    await until(() => detail().activity === 'unreachable', 'the server to be out of reach', 100_000);
     fs.writeFileSync(release('done'), '');
     await pause(1000);
     networkOf(fixture).restore();

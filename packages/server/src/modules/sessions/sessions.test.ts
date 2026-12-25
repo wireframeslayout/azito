@@ -185,8 +185,7 @@ describe('a conversation', () => {
     expect(starts()).toEqual([]);
   });
 
-  // Not yet for an agent server: its files of conversations that are gone are not looked for (step 3 of the agent work).
-  it.skipIf(ON_AGENT)('removes the files of a conversation that went away with its project, at the next start', async () => {
+  it('removes the files of a conversation that went away with its project, at the next start', async () => {
     await send(session, 'hi');
     await finished(session);
     const dir = path.join(fixture.dataDir, 'sessions', `g2-${session}`);

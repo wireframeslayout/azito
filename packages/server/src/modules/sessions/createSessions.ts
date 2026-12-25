@@ -31,10 +31,10 @@ import { SessionService } from './SessionService';
 import { SqliteSessionRepository } from './SqliteSessionRepository';
 import { SqliteTurnRepository } from './SqliteTurnRepository';
 import { StartLocationPolicy } from './StartLocationPolicy';
-import { SessionError } from './Session';
 import { RunnerHosts } from './host/RunnerHosts';
 import { readHubId } from './host/hubId';
 import { Reconnections } from './Reconnections';
+import { ServerConversations } from './ServerConversations';
 import { agentHostOf, agentServerOf, remoteSessionIds, type AgentHostsDeps } from './runnersEverywhere';
 
 /** How often a conversation whose runner is gone or silent, with a message unfinished, is looked at again. */
@@ -81,6 +81,8 @@ export interface Sessions {
   stop(): void;
   /** Whether a runner holds the conversation now (the key of a conversation works only then). */
   holdsRunner(sessionId: number): boolean;
+  /** What servers/ asks before it removes a server or declares it isolated. */
+  servers: ServerConversations;
   /** What `azito rollback` asks of the conversations (the command builds its own from the same parts). */
   runningWork: ActiveWorkSource;
   stopRunners(): Promise<void>;
@@ -118,22 +120,24 @@ export function createSessions(deps: SessionsDeps): Sessions {
     },
   });
   const delivery = new SessionDelivery({ host, runners, sessions, turns, requests, mutex: new KeyedMutex(), changed, warn: deps.warn });
-  const service = new SessionService({
-    sessions, turns, requests, runners, delivery, host, locations, tools: deps.tools, configDir: deps.configDir, taskBelongsTo: deps.taskBelongsTo, changed,
-  });
-  const reconcile = (id: number): Promise<void> => delivery.reconcile(id).catch((err: unknown) => {
-    deps.warn(`[sessions] conversation ${id} could not be picked up: ${err instanceof Error ? err.message : String(err)}`);
-  });
   // Only an agent server's connection can be lost while its runner stays out of reach.
   const reconnections = new Reconnections({
     reconcile: (id) => delivery.reconcile(id),
     isConnected: (id) => runners.get(id) !== null,
     isRunning: (id) => host.isRunning(id),
     isOpen: (id) => sessions.find(id)?.archivedAt === null,
+    changed,
   });
   const reconnectLater = (id: number): void => {
     if (agentServerOf(agentHosts, id)) reconnections.add(id);
   };
+  const service = new SessionService({
+    sessions, turns, requests, runners, delivery, host, locations, tools: deps.tools, configDir: deps.configDir, taskBelongsTo: deps.taskBelongsTo, changed,
+    isUnreachable: (id) => reconnections.isUnreachable(id),
+  });
+  const reconcile = (id: number): Promise<void> => delivery.reconcile(id).catch((err: unknown) => {
+    deps.warn(`[sessions] conversation ${id} could not be picked up: ${err instanceof Error ? err.message : String(err)}`);
+  });
   runners.listen({
     changed,
     partial: (id, data) => events.partial(id, data),
@@ -144,6 +148,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     resume: (id) => void reconcile(id),
     ifFree: (id, work) => delivery.ifFree(id, work),
   });
+  const servers = new ServerConversations({ sessions, turns, requests, host, hostOf: (server) => agentHostOf(agentHosts, server) });
   let timer: ReturnType<typeof setInterval> | null = null;
   let stopped = false;
   return {
@@ -163,6 +168,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
           deps.warn(`[sessions] conversation ${id}: its files are kept, its process could not be checked: ${err instanceof Error ? err.message : String(err)}`);
         }
       }
+      for (const server of deps.serverRepo.findAll()) await servers.sweep(server, deps.warn);
       const open = sessions.list({ archived: false });
       for (const session of open) if (session.runnerInstance > 0) reconnectLater(session.id);
       for (const session of open) await reconcile(session.id);
@@ -190,6 +196,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
       if (timer) clearInterval(timer);
       runners.close();
     },
+    servers,
     // Only this machine's conversations are given a key, so only its locks answer for one.
     holdsRunner: (id) => local.holdsRunner(id),
     runningWork: conversationWork(deps.db, host),
@@ -203,10 +210,8 @@ function createRunnerHosts(deps: SessionsDeps, local: LocalRunnerHost, agents: A
   return new RunnerHosts({
     local,
     of: (sessionId) => {
-      const session = sessions.find(sessionId);
-      if (session && !deps.serverRepo.findByName(session.serverName)) {
-        throw new SessionError(404, 'server_not_found', `Server not found: ${session.serverName}`);
-      }
+      // A server that was removed (its runners were ended first, or end by themselves) is not asked: the conversation can
+      // still be archived. Nothing starts for it: there is no folder to start in.
       const server = agentServerOf(agents, sessionId);
       return server ? agentHostOf(agents, server) : local;
     },

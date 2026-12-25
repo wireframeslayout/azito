@@ -1,3 +1,5 @@
+import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
+
 /**
  * Conversations whose runner may be there with no hub connected (a connection was lost, or the hub has just started): they are
  * tried again until the hub is connected or their process is seen to be gone, also when nothing is left to deliver (background
@@ -5,6 +7,7 @@
  */
 export class Reconnections {
   private readonly waiting = new Set<number>();
+  private readonly unreachable = new Set<number>();
   private running = false;
 
   constructor(private readonly deps: {
@@ -12,7 +15,13 @@ export class Reconnections {
     isConnected(sessionId: number): boolean;
     isRunning(sessionId: number): Promise<boolean>;
     isOpen(sessionId: number): boolean;
+    changed(sessionId: number): void;
   }) {}
+
+  /** The last try found the machine of the conversation out of reach. */
+  isUnreachable(sessionId: number): boolean {
+    return this.unreachable.has(sessionId) && !this.deps.isConnected(sessionId);
+  }
 
   add(sessionId: number): void {
     this.waiting.add(sessionId);
@@ -30,12 +39,26 @@ export class Reconnections {
   }
 
   private async tryOne(id: number): Promise<void> {
-    if (!this.deps.isOpen(id) || this.deps.isConnected(id)) return void this.waiting.delete(id);
+    if (!this.deps.isOpen(id) || this.deps.isConnected(id)) return this.done(id);
     try {
       await this.deps.reconcile(id);
-      if (this.deps.isConnected(id) || !(await this.deps.isRunning(id))) this.waiting.delete(id);
-    } catch {
-      // The host cannot be reached: tried again. (Why is logged where the conversation is picked up.)
+      if (this.deps.isConnected(id) || !(await this.deps.isRunning(id))) return this.done(id);
+      this.mark(id, false);
+    } catch (err) {
+      // Tried again. (Why it could not be picked up is logged where it is picked up.)
+      this.mark(id, err instanceof AgentUnreachableError);
     }
+  }
+
+  private done(id: number): void {
+    this.waiting.delete(id);
+    this.mark(id, false);
+  }
+
+  private mark(id: number, unreachable: boolean): void {
+    if (this.unreachable.has(id) === unreachable) return;
+    if (unreachable) this.unreachable.add(id);
+    else this.unreachable.delete(id);
+    this.deps.changed(id);
   }
 }

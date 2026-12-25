@@ -17,7 +17,8 @@ import type { LaunchId } from './host/RunnerDirectory';
 const TURNS_SHOWN = 100;
 
 /** `waiting`: a question or permission request is for the user. `background`: only background tasks of the agent run. */
-export type SessionActivity = 'idle' | 'running' | 'waiting' | 'background' | 'needs_resolution';
+/** `unreachable`: a runner may be working on a server the hub cannot reach just now. */
+export type SessionActivity = 'idle' | 'running' | 'waiting' | 'background' | 'needs_resolution' | 'unreachable';
 
 export interface SessionView extends Session {
   activity: SessionActivity;
@@ -60,6 +61,7 @@ export interface SessionServiceDeps {
   /** The harness's configuration folder on the hub's machine; null: its default. */
   configDir: string | null;
   taskBelongsTo(taskId: number, projectId: number): boolean;
+  isUnreachable(sessionId: number): boolean;
   changed(sessionId: number): void;
 }
 
@@ -316,6 +318,7 @@ export class SessionService {
   private view(session: Session): SessionView {
     const { selfTurn, background } = this.deps.runners.work(session.id);
     const activity: SessionActivity = this.deps.turns.unresolved(session.id) ? 'needs_resolution'
+      : this.deps.isUnreachable(session.id) ? 'unreachable'
       : this.deps.requests.isWaitingForUser(session.id) ? 'waiting'
       : selfTurn !== null || this.deps.turns.unfinished(session.id).length > 0 ? 'running'
         : background.length > 0 ? 'background' : 'idle';

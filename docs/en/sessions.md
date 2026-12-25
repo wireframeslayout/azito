@@ -29,7 +29,7 @@ Operator only (a task token is refused in compat mode too). Shapes: `packages/co
 | `POST /api/sessions/:id/turns/:turnId/resolve` | `continue` or `end` a broken turn |
 | `/ws?mode=session&sessionId=` | Text as it is being written (not stored) |
 
-`activity` is `waiting` (a question or permission request is for the user), `running` (in a turn, also one the agent started by itself), `background` (only background tasks run), `needs_resolution` or `idle`.
+`activity` is `waiting` (a question or permission request is for the user), `running` (in a turn, also one the agent started by itself), `background` (only background tasks run), `needs_resolution`, `unreachable` (an agent server cannot be reached and a runner there may be working; the hub connects again by itself once it can) or `idle`.
 
 When the harness gives the conversation a new ID (`/clear`), `harnessSessionId` follows it. Earlier IDs are in `conversations` of the detail, and the turn where it changed carries a `conversation_reset` notice.
 

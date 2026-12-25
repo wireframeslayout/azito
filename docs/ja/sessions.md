@@ -29,7 +29,7 @@
 | `POST /api/sessions/:id/turns/:turnId/resolve` | 途切れた発言を続ける（`continue`）か終える（`end`） |
 | `/ws?mode=session&sessionId=` | 書いている途中の文（保存しない） |
 
-`activity` は `waiting`（質問か許可の答え待ち）、`running`（回の途中。エージェントが自分で始めた回を含む）、`background`（裏の作業だけが動いている）、`needs_resolution`、`idle`。
+`activity` は `waiting`（質問か許可の答え待ち）、`running`（回の途中。エージェントが自分で始めた回を含む）、`background`（裏の作業だけが動いている）、`needs_resolution`、`unreachable`（agent サーバーに届かず、ランナーが作業中かもしれない。戻ればハブからつなぎ直す）、`idle`。
 
 `/clear` などで会話の ID が変わると、台帳の `harnessSessionId` が追従する。前の ID は詳細の `conversations` に残り、切り替わった発言には `conversation_reset` の印が付く。
 
