@@ -1067,8 +1067,9 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       // to pendingOperationPriorStatus ('waiting_input') and leaves it for
       // the human to resubmit this same /answer call. See the transition
       // table on Task.pendingOperation.
+      const run = taskRepo.continueRun(id);
       try {
-        executeTaskUseCase.enforceExecutionGate(task, answerUnitId, 'resume_await_answer');
+        executeTaskUseCase.enforceExecutionGate(task, answerUnitId, { operation: 'resume_await_answer', run });
       } catch (err) {
         if (replyToExecutionGateError(err, reply)) return;
         throw err;
@@ -1094,7 +1095,6 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       }
 
       // Clear pending questions and resume task
-      const run = taskRepo.continueRun(id);
       taskRepo.updateRun(run, { pendingQuestions: null });
       logRepo.append(run, answerUnitId, 'status_change', { status: 'answers_submitted', answers });
 

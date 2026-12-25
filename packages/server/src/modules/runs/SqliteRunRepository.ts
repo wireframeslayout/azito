@@ -1,10 +1,9 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
-import { runReplacedSql } from '../../shared/db/currentRun';
+import { NOT_WITHDRAWN, runReplacedSql } from '../../shared/db/currentRun';
 import type { RunEndReason, RunPlacement, RunRef, RunSnapshot, RunSummary } from './Run';
 
 interface LatestRun {
   id: number;
-  number: number;
   started_at: string | null;
   working: number;
 }
@@ -41,7 +40,7 @@ export class SqliteRunRepository {
   /** The current run; a task without one gets a run that has not started, to hold what is written about it. */
   current(taskId: number): RunRef {
     const latest = this.latest(taskId);
-    return { taskId, runId: latest ? latest.id : this.insert(taskId, 1) };
+    return { taskId, runId: latest ? latest.id : this.insert(taskId) };
   }
 
   /**
@@ -51,7 +50,7 @@ export class SqliteRunRepository {
   prepare(taskId: number): RunRef {
     return this.db.transaction((): RunRef => {
       const latest = this.latest(taskId);
-      if (!latest) return { taskId, runId: this.insert(taskId, 1) };
+      if (!latest) return { taskId, runId: this.insert(taskId) };
       if (latest.started_at === null || latest.working === 1) return { taskId, runId: latest.id };
       return { taskId, runId: this.succeed(taskId, latest) };
     })();
@@ -65,7 +64,7 @@ export class SqliteRunRepository {
     return this.db.transaction((): RunRef => {
       const latest = this.latest(taskId);
       const waiting = latest && latest.started_at === null ? latest.id : null;
-      const runId = waiting ?? (latest ? this.succeed(taskId, latest) : this.insert(taskId, 1));
+      const runId = waiting ?? (latest ? this.succeed(taskId, latest) : this.insert(taskId));
       this.db.prepare(`
         UPDATE runs SET started_at = datetime('now'), unit_id = ?, server_name = ?,
           base_branch = (SELECT base_branch FROM tasks WHERE tasks.id = runs.task_id),
@@ -78,7 +77,8 @@ export class SqliteRunRepository {
   /**
    * The run an operation that goes on with a task (a follow-up, a resume, a respawn) writes to: the newest one, unless that
    * one never started (a refused execution, or one waiting for an approval) - then the run before it, whose worker is the one
-   * that is there. A successor that waits for nothing any more is withdrawn; one still waiting stays.
+   * that is there. A successor that waits for nothing any more is withdrawn: closed and set aside when it holds anything of a
+   * person's decision or of what happened, deleted when it holds nothing. One still waiting stays.
    */
   continuation(taskId: number): RunRef {
     return this.db.transaction((): RunRef => {
@@ -88,17 +88,34 @@ export class SqliteRunRepository {
         .get(taskId, latest.id) as { id: number } | undefined;
       if (!worked) return { taskId, runId: latest.id };
       // Waiting for an approval (it is what is asked about): kept.
-      if (latest.working !== 1) {
-        this.moveRecords(latest.id, worked.id);
-        this.db.prepare('DELETE FROM runs WHERE id = ?').run(latest.id);
-      }
+      if (latest.working !== 1) this.withdraw(latest.id, worked.id);
       return { taskId, runId: worked.id };
     })();
   }
 
-  /** What was recorded on a withdrawn run (the refusal in the log, a window added meanwhile) is the continued run's. */
-  private moveRecords(from: number, to: number): void {
-    for (const table of RUN_RECORD_TABLES) this.db.prepare(`UPDATE ${table} SET run_id = ? WHERE run_id = ?`).run(to, from);
+  /**
+   * Takes a successor that never started out of the way of `continued`. Approvals, snapshots and records are an audit trail:
+   * a run holding any of them stays, closed as withdrawn (no query for the current run sees it again).
+   */
+  private withdraw(runId: number, continued: number): void {
+    if (!this.holdsAnything(runId, continued)) {
+      this.db.prepare('DELETE FROM runs WHERE id = ?').run(runId);
+      return;
+    }
+    this.db.prepare("UPDATE runs SET end_reason = 'withdrawn', ended_at = COALESCE(ended_at, datetime('now')) WHERE id = ?").run(runId);
+  }
+
+  /** What a successor was merely handed (the inherited values and their snapshot) is not its own. */
+  private holdsAnything(runId: number, continued: number): boolean {
+    const records = [...RUN_RECORD_TABLES, 'run_discarded_writes'].map((table) => `EXISTS (SELECT 1 FROM ${table} WHERE run_id = runs.id)`);
+    const row = this.db.prepare(`
+      SELECT approved_snapshot_id IS NOT NULL
+        OR execution_approved_fingerprint_hash IS NOT (SELECT execution_approved_fingerprint_hash FROM runs WHERE id = ?)
+        OR EXISTS (SELECT 1 FROM run_snapshots WHERE run_id = runs.id AND kind != 'inherited')
+        OR ${records.join(' OR ')} AS held
+      FROM runs WHERE id = ?
+    `).get(continued, runId) as { held: number };
+    return row.held === 1;
   }
 
   isReplaced(run: RunRef): boolean {
@@ -136,14 +153,17 @@ export class SqliteRunRepository {
 
   private latest(taskId: number): LatestRun | null {
     const row = this.db.prepare(
-      `SELECT id, number, started_at, status IN ${WORKING} AS working FROM runs WHERE task_id = ? ORDER BY number DESC LIMIT 1`,
+      `SELECT id, started_at, status IN ${WORKING} AS working FROM runs WHERE task_id = ? AND ${NOT_WITHDRAWN} ORDER BY number DESC LIMIT 1`,
     ).get(taskId) as LatestRun | undefined;
     return row ?? null;
   }
 
   /** 0 (no run) for a task that is gone: what is still written about it goes nowhere, as a write to its row did. */
-  private insert(taskId: number, number: number): number {
-    const made = this.db.prepare('INSERT INTO runs (task_id, number) SELECT id, ? FROM tasks WHERE id = ?').run(number, taskId);
+  private insert(taskId: number): number {
+    // Numbered after every run there ever was, the withdrawn ones too.
+    const made = this.db.prepare(
+      'INSERT INTO runs (task_id, number) SELECT id, (SELECT COALESCE(MAX(number), 0) + 1 FROM runs WHERE task_id = tasks.id) FROM tasks WHERE id = ?',
+    ).run(taskId);
     return made.changes > 0 ? Number(made.lastInsertRowid) : 0;
   }
 
@@ -154,7 +174,7 @@ export class SqliteRunRepository {
     if (previous.working === 1) this.close(previous.id, 'superseded');
     // A run that had begun has ended once another takes its place, also one a retry had reopened.
     this.db.prepare("UPDATE runs SET ended_at = COALESCE(ended_at, datetime('now')) WHERE id = ? AND started_at IS NOT NULL").run(previous.id);
-    const runId = this.insert(taskId, previous.number + 1);
+    const runId = this.insert(taskId);
     this.db.prepare(`UPDATE runs SET (${columns}) = (${INHERITED_COLUMNS.map(() => '?').join(', ')}) WHERE id = ?`)
       .run(...INHERITED_COLUMNS.map((column) => inherited[column]), runId);
     this.recordInherited(runId, previous.id, inherited);

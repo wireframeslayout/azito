@@ -1,4 +1,3 @@
-import { currentRunSql } from '../../shared/db/currentRun';
 import type { Database as SqliteDatabase } from 'better-sqlite3';
 
 /**
@@ -17,13 +16,17 @@ import type { Database as SqliteDatabase } from 'better-sqlite3';
  */
 export class SqliteBrowserGroupRepository {
   private recordStmt;
+  private callerRunStmt;
   private findStmt;
   private removeStmt;
   private removeAllForServerStmt;
 
   constructor(private db: SqliteDatabase) {
     this.recordStmt = db.prepare(
-      `INSERT INTO browser_groups (group_id, server_name, task_id, run_id) VALUES (?, ?, ?, ${currentRunSql('?')})`,
+      'INSERT INTO browser_groups (group_id, server_name, task_id, run_id) VALUES (?, ?, ?, ?)',
+    );
+    this.callerRunStmt = db.prepare(
+      'SELECT run_id FROM task_tokens WHERE task_id = ? AND revoked_at IS NULL ORDER BY window_generation DESC LIMIT 1',
     );
     this.findStmt = db.prepare(
       'SELECT task_id FROM browser_groups WHERE server_name = ? AND group_id = ?',
@@ -36,9 +39,18 @@ export class SqliteBrowserGroupRepository {
     );
   }
 
+  /**
+   * The run of the worker that is calling: the one the task's active token was made for. A task has one active token at a
+   * time, so this is read when the call arrives, before anything is awaited.
+   */
+  callerRun(taskId: number): number | null {
+    const row = this.callerRunStmt.get(taskId) as { run_id: number | null } | undefined;
+    return row?.run_id ?? null;
+  }
+
   /** Called once, right after `POST /api/browser/open` successfully mints a new group. */
-  recordOwner(serverName: string, groupId: string, taskId: number | null): void {
-    this.recordStmt.run(groupId, serverName, taskId, taskId);
+  recordOwner(serverName: string, groupId: string, taskId: number | null, runId: number | null): void {
+    this.recordStmt.run(groupId, serverName, taskId, runId);
   }
 
   /**

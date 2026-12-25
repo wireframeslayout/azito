@@ -75,7 +75,7 @@ function createTables(db: Database.Database): void {
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       started_at TEXT,
       ended_at TEXT,
-      end_reason TEXT CHECK (end_reason IN ('superseded')),
+      end_reason TEXT CHECK (end_reason IN ('superseded', 'withdrawn')),
       UNIQUE (task_id, number)
     );
     CREATE UNIQUE INDEX idx_runs_one_working ON runs(task_id)

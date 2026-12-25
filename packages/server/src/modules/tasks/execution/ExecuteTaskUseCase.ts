@@ -59,7 +59,8 @@ import { HttpSignalTurnCoordinator } from './HttpSignalTurnCoordinator';
 import type { SupervisorRegistry } from '../../supervisors/SupervisorRegistry';
 import { shouldSupervise } from '../../supervisors/SupervisorLaunch';
 import { ResourceExhaustedError, type ResourceGuard } from '../../servers/resources/ResourceGuard';
-import { checkExecutionGate, ExecutionGateDeniedError, ExecutionGatePendingApprovalError, reverifyExecutionGateInLock } from './ExecutionGate';
+import { checkExecutionGate, ExecutionGateDeniedError, ExecutionGatePendingApprovalError, reverifyExecutionGateInLock, type GateRequest } from './ExecutionGate';
+import { launchProjectServers, type LaunchValues } from './LaunchValues';
 import { resolveExecutionManifest, hashExecutionManifest } from './ExecutionManifest';
 import { buildExecutionSnapshot, freezeSidekicks } from './ExecutionSnapshot';
 import { RunReplacedError } from '../../../shared/runReplaced';
@@ -395,13 +396,14 @@ export class ExecuteTaskUseCase {
   enforceExecutionGate(
     task: Task,
     unitId: number,
-    operation: 'execute' | 'resume' | 'resume_await_answer' | 'resume_await_plan_review' | 'follow_up',
+    request: GateRequest,
     baseBranchOverride?: string | null,
     followUpBody?: string,
     followUpPhases?: string[],
   ) {
-    // What an execution is refused or warned about is written on the run that will carry it out; else on the current one.
-    const gateRun = (): RunRef => (operation === 'execute' ? this.taskRepo.currentRun(task.id) : this.taskRepo.continueRun(task.id));
+    const { operation } = request;
+    // What is refused or warned about is written on the run the operation is for; an execution has none yet.
+    const gateRun = (): RunRef => (request.operation === 'execute' ? this.taskRepo.currentRun(task.id) : request.run);
     // resolveExecutionManifest() re-resolves the same (task.unitId ??
     // project.defaultUnitId) / serverName the caller already resolved via
     // resolveExecutionEnv() — it's what turns the fingerprint into a
@@ -461,7 +463,7 @@ export class ExecuteTaskUseCase {
       // a concurrent approval that already matches this exact manifest
       // (Issue #328 review round fix 2).
       // An execution's block waits on the run that will carry it out, made now; any other stays on the run going on.
-      const run = operation === 'execute' ? this.taskRepo.prepareRun(task.id) : this.taskRepo.continueRun(task.id);
+      const run = request.operation === 'execute' ? this.taskRepo.prepareRun(task.id) : request.run;
       const recorded = this.taskRepo.recordExecutionGateBlock(run, {
         pendingOperation: operation,
         priorStatus: task.status,
@@ -522,13 +524,13 @@ export class ExecuteTaskUseCase {
   private reverifyGateInLock(
     currentTask: Task,
     unitId: number,
-    operation: NonNullable<Task['pendingOperation']>,
+    request: GateRequest,
     freshServer: ServerConfig,
     baseBranchOverride?: string | null,
     followUpBody?: string | null,
     followUpPhases?: string | null,
     /** What the launch uses, when the check is of what is about to be launched instead of what is stored now. */
-    launching?: { unit: Unit; sidekicks: SidekickPackageLoader },
+    launching?: LaunchValues,
   ): {
     project: ReturnType<typeof resolveExecutionManifest>['project'];
     projectServer: ReturnType<typeof resolveExecutionManifest>['projectServer'];
@@ -542,18 +544,18 @@ export class ExecuteTaskUseCase {
     const { manifest, project, projectServer } = resolveExecutionManifest(currentTask, {
       unitRepo: launching ? { findById: () => launching.unit } as unknown as IUnitRepository : this.unitRepo,
       projectRepo: this.projectRepo,
-      projectServerRepo: this.projectServerRepo,
+      projectServerRepo: launching ? launchProjectServers(this.projectServerRepo, launching) : this.projectServerRepo,
       serverRepo: this.serverRepo,
       projectSecretRepo: this.projectSecretRepo,
       unitTypeLoader: this.unitTypeLoader,
       sidekickLoader: launching?.sidekicks ?? this.sidekickLoader,
-    }, operation === 'execute' ? 'execute' : 'continuation', undefined, undefined, baseBranchOverride);
+    }, request.operation === 'execute' ? 'execute' : 'continuation', undefined, launching?.serverName, baseBranchOverride);
     const manifestHash = hashExecutionManifest(manifest);
     reverifyExecutionGateInLock(
       { taskRepo: this.taskRepo, logRepo: this.logRepo, events: this.events },
       currentTask,
       unitId,
-      operation,
+      request,
       projectServer,
       freshServer,
       this.scopedAuthEnabled,
@@ -919,7 +921,7 @@ export class ExecuteTaskUseCase {
     // resource guard, before any tmux window, before any worktree, before
     // any secret is injected. Resolves project/projectServer once for reuse
     // below.
-    const { project, projectServer } = this.enforceExecutionGate(task, unitId, 'execute', detectedBaseBranch);
+    const { project, projectServer } = this.enforceExecutionGate(task, unitId, { operation: 'execute' }, detectedBaseBranch);
 
     // リソースひっ迫時はウィンドウ作成前に中断する（タスクは開始前なので status は変更しない）。
     // force 指定（フロントの「それでも実行」）でスキップできる。
@@ -1057,8 +1059,7 @@ export class ExecuteTaskUseCase {
     // the distribution call below anyway).
     let lockedProject = project;
     let lockedProjectServer = projectServer;
-    // Each Sidekick is read once for this launch.
-    const sidekicks = freezeSidekicks(this.sidekickLoader);
+    const launch: LaunchValues = { task, unit, sidekicks: freezeSidekicks(this.sidekickLoader), serverName, allowedRoot, workingDir };
     try {
       ({ windowName, windowLabel, tokenId, server: createdServer } = await runExclusiveForTask(taskId, async () => {
         // Task/tmux state is re-read HERE, inside the lock (Issue #28
@@ -1153,19 +1154,19 @@ export class ExecuteTaskUseCase {
               return { result, windowName: createdRef.window, ref: createdRef, label: displayName ?? createdRef.window };
             },
               (fs) => {
-                const locked = this.reverifyGateInLock(currentTask, unitId, 'execute', fs, detectedBaseBranch);
-                lockedProject = locked.project;
-                lockedProjectServer = locked.projectServer;
+                this.reverifyGateInLock(currentTask, unitId, { operation: 'execute' }, fs, detectedBaseBranch);
                 // Only now, past every check, does the execution start: a refused one leaves no run of its own behind.
-                // One set of launch data: the task and Unit this run read (they make its worktree, worker and first instruction),
-                // the project as the lock reads it, and the frozen Sidekicks. It passes the same gate, so that an approval
-                // given to newer content does not start older content, and it is what the run keeps as its snapshot.
+                // What is about to be launched passes the same gate with the values read before the lock (`launch`), so that an
+                // approval given to newer content does not start older content; it is what the run keeps as its snapshot, and
+                // what everything from here on is made from.
                 const { status, pendingOperation, executionApprovedFingerprintHash, inputTrust } = currentTask;
-                const launchTask = { ...task, status, pendingOperation, executionApprovedFingerprintHash, inputTrust };
-                const launched = this.reverifyGateInLock(launchTask, unitId, 'execute', fs, detectedBaseBranch, undefined, undefined, { unit, sidekicks });
+                const launchTask = { ...launch.task, status, pendingOperation, executionApprovedFingerprintHash, inputTrust };
+                const launched = this.reverifyGateInLock(launchTask, unitId, { operation: 'execute' }, fs, detectedBaseBranch, undefined, undefined, launch);
+                lockedProject = launched.project;
+                lockedProjectServer = launched.projectServer;
                 prepared.run = this.taskRepo.startRun(taskId, { unitId: unit.id, serverName });
                 attempt.started = prepared.run;
-                const snapshotId = this.taskRepo.recordSnapshot(prepared.run, buildExecutionSnapshot(launched.manifest, task.sourceRef, sidekicks));
+                const snapshotId = this.taskRepo.recordSnapshot(prepared.run, buildExecutionSnapshot(launched.manifest, launch.task.sourceRef, launch.sidekicks));
                 if (snapshotId !== null && currentTask.executionApprovedFingerprintHash === hashExecutionManifest(launched.manifest)) {
                   this.taskRepo.approveSnapshot(prepared.run, snapshotId);
                 }
@@ -1582,7 +1583,7 @@ export class ExecuteTaskUseCase {
       windowTarget,
       distributionRepoEntry,
       distributionRequired,
-      { task, project: lockedProject, projectServer: lockedProjectServer, sidekicks },
+      { task: launch.task, project: lockedProject, projectServer: lockedProjectServer, sidekicks: launch.sidekicks },
     );
 
     runLoop
@@ -1707,7 +1708,7 @@ export class ExecuteTaskUseCase {
     // re-deliver it (Issue #276). After approval the fingerprint matches so
     // the gate passes through; if state changed since approval it re-blocks
     // and body is re-saved automatically.
-    this.enforceExecutionGate(task, unitId, 'follow_up', fuBaseBranch, comment, opts?.phaseNames);
+    this.enforceExecutionGate(task, unitId, { operation: 'follow_up', run }, fuBaseBranch, comment, opts?.phaseNames);
 
     this.taskRepo.updateStatus(run, 'in_progress');
 
@@ -1754,7 +1755,7 @@ export class ExecuteTaskUseCase {
             inLockGate: (fs) => {
               const t = this.taskRepo.findByRun(run);
               if (!t) throw new Error(`Task ${taskId} not found`);
-              this.reverifyGateInLock(t, unitId, 'follow_up', fs, fuBaseBranch, comment, opts?.phaseNames ? JSON.stringify(opts.phaseNames) : null);
+              this.reverifyGateInLock(t, unitId, { operation: 'follow_up', run }, fs, fuBaseBranch, comment, opts?.phaseNames ? JSON.stringify(opts.phaseNames) : null);
             },
           },
         );
@@ -1779,7 +1780,7 @@ export class ExecuteTaskUseCase {
               inLockGate: (fs) => {
                 const t = this.taskRepo.findByRun(run);
                 if (!t) throw new Error(`Task ${taskId} not found`);
-                this.reverifyGateInLock(t, unitId, 'follow_up', fs, fuBaseBranch, comment, opts?.phaseNames ? JSON.stringify(opts.phaseNames) : null);
+                this.reverifyGateInLock(t, unitId, { operation: 'follow_up', run }, fs, fuBaseBranch, comment, opts?.phaseNames ? JSON.stringify(opts.phaseNames) : null);
               },
             },
           );
@@ -1863,7 +1864,7 @@ export class ExecuteTaskUseCase {
               // gate (line 1549) and lock acquisition.
               const freshTask = this.taskRepo.findByRun(run);
               if (!freshTask) throw new Error(`Task ${taskId} not found`);
-              this.reverifyGateInLock(freshTask, unitId, 'follow_up', server, fuBaseBranch, comment, opts?.phaseNames ? JSON.stringify(opts.phaseNames) : null);
+              this.reverifyGateInLock(freshTask, unitId, { operation: 'follow_up', run }, server, fuBaseBranch, comment, opts?.phaseNames ? JSON.stringify(opts.phaseNames) : null);
 
               const wokenWindowName = wakeRef.window;
               this.taskRepo.updateRun(run, { tmuxWindow: wokenWindowName });
@@ -1936,7 +1937,7 @@ export class ExecuteTaskUseCase {
           return { result, windowName: fuRef.window, ref: fuRef, label: displayName ?? fuRef.window };
         },
           true,
-          (fs) => this.reverifyGateInLock(currentTask, unitId, 'follow_up', fs, fuBaseBranch, comment, opts?.phaseNames ? JSON.stringify(opts.phaseNames) : null),
+          (fs) => this.reverifyGateInLock(currentTask, unitId, { operation: 'follow_up', run }, fs, fuBaseBranch, comment, opts?.phaseNames ? JSON.stringify(opts.phaseNames) : null),
         );
         this.taskRepo.updateRun(run, { tmuxWindow: created.windowName });
 
@@ -2370,7 +2371,7 @@ export class ExecuteTaskUseCase {
     // recovery (RecoverStuckTasksUseCase) — both resume a worker that may
     // have gone stale for an untrusted task (description edited since the
     // approval this run started under).
-    this.enforceExecutionGate(task, unitId, 'resume', rsmBaseBranch);
+    this.enforceExecutionGate(task, unitId, { operation: 'resume', run }, rsmBaseBranch);
 
     // Validate currentPhase against unitType phases
     if (task.currentPhase) {
@@ -2395,7 +2396,7 @@ export class ExecuteTaskUseCase {
         inLockGate: (fs) => {
           const t = this.taskRepo.findByRun(run);
           if (!t) throw new Error(`Task ${taskId} not found`);
-          this.reverifyGateInLock(t, unitId, 'resume', fs, rsmBaseBranch);
+          this.reverifyGateInLock(t, unitId, { operation: 'resume', run }, fs, rsmBaseBranch);
         },
       });
     }

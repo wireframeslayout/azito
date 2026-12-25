@@ -1439,7 +1439,7 @@ describe('ExecuteTaskUseCase execution gate (Issue #328)', () => {
     // which continues on into real worker-wait machinery this harness does
     // not mock) — this is the exact same gate call resumeStateMachine()
     // itself makes before doing anything else.
-    expect(() => useCase.enforceExecutionGate(task, 10, 'resume')).not.toThrow();
+    expect(() => useCase.enforceExecutionGate(task, 10, { operation: 'resume', run: runOf(task.id) })).not.toThrow();
   });
 
   it('execute(): denies outright under a "deny" project server policy, without changing task status', async () => {
@@ -5732,6 +5732,19 @@ describe('ExecuteTaskUseCase — where a run begins (#787 second review)', () =>
     t.db.close();
   });
 
+  it('writes the gate of a continuation on the run it was given, not on one that started meanwhile', () => {
+    const t = realTask({ inputTrust: 'untrusted' });
+    const later = t.realTaskRepo.startRun(t.taskId, { unitId: null, serverName: null });
+
+    expect(() => t.useCase.enforceExecutionGate(t.realTaskRepo.findById(t.taskId)!, t.unit.id, { operation: 'resume', run: t.earlier }))
+      .toThrow(ExecutionGatePendingApprovalError);
+
+    expect(t.realTaskRepo.findByRun(later)).toMatchObject({ pendingOperation: null });
+    expect(t.realTaskRepo.findByRun(later)?.status).not.toBe('pending_approval');
+    expect((t.logRepo.append as ReturnType<typeof vi.fn>).mock.calls.every(([taskId]) => taskId === t.taskId)).toBe(true);
+    t.db.close();
+  });
+
   it('does not resume a run that another has replaced', async () => {
     const t = realTask();
     t.realTaskRepo.startRun(t.taskId, { unitId: null, serverName: null });
@@ -5763,6 +5776,28 @@ describe('ExecuteTaskUseCase.execute — one set of launch data (#787 second rev
 
     await expect(harness.useCase.execute(10, task.id)).rejects.toBeInstanceOf(ExecutionGatePendingApprovalError);
 
+    expect(harness.tmux.openWindow).not.toHaveBeenCalled();
+  });
+});
+
+describe('ExecuteTaskUseCase.execute — the working directory is launch data (#787 third review)', () => {
+  it('does not start in a directory read before the approval was given to another', async () => {
+    const unit = makeUnit({ id: 10 });
+    const task = makeTask({ inputTrust: 'untrusted', unitId: 10, workingDirectory: null });
+    const projectServer = { workingDirectory: '/srv/approved', branch: 'main', tmuxSession: 'azito' };
+    const harness = buildUseCase({ task, project: makeProject({ defaultUnitId: null }), units: [unit], projectServer });
+    task.executionApprovedFingerprintHash = hashExecutionManifest(resolveExecutionManifest(task, {
+      unitRepo: harness.unitRepo, projectRepo: harness.projectRepo, projectServerRepo: harness.projectServerRepo, serverRepo: harness.serverRepo,
+      projectSecretRepo: harness.projectSecretRepo, unitTypeLoader: harness.unitTypeLoader, sidekickLoader: harness.sidekickLoader,
+    } as unknown as Parameters<typeof resolveExecutionManifest>[1], 'execute').manifest);
+    // What execute() reads before the lock is the earlier directory; what is approved is what the lock reads.
+    const before = { ...harness.projectServerRepo.find(1, 'local')!, workingDirectory: '/srv/before' };
+    const gate = vi.spyOn(harness.useCase, 'enforceExecutionGate')
+      .mockImplementation(() => ({ project: makeProject({ defaultUnitId: null }), projectServer: before }) as never);
+
+    await expect(harness.useCase.execute(10, task.id)).rejects.toBeInstanceOf(ExecutionGatePendingApprovalError);
+
+    expect(gate).toHaveBeenCalled();
     expect(harness.tmux.openWindow).not.toHaveBeenCalled();
   });
 });

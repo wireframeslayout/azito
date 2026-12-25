@@ -5,7 +5,7 @@ export interface RunRef {
 }
 
 /** Why a run was closed. A closed list: the database and the API contract hold the same one. */
-export const RUN_END_REASONS = ['superseded'] as const;
+export const RUN_END_REASONS = ['superseded', 'withdrawn'] as const;
 export type RunEndReason = (typeof RUN_END_REASONS)[number];
 
 /** Where a run is actually carried out, known when it starts. */

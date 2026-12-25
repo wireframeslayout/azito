@@ -25,15 +25,14 @@ const ALLOWED: Record<string, [count: number, why: string]> = {
   'modules/units/routes.ts': [1, 'a plan approval goes on with the run, asked once'],
   'modules/tasks/execution/ExecutionApprovalDecision.ts': [3, 'a decision is about what is waiting, i.e. shown; asked once per decision'],
   // The start of an operation that goes on with a run.
-  'modules/tasks/execution/ExecuteTaskUseCase.ts': [8, 'execute: refusals on the shown run, a successor only for an approval block, the start; a follow-up goes on and is refused while a successor waits; the two gates'],
-  'modules/tasks/execution/ExecutionGate.ts': [4, 'what the gate notes goes on the run going on; a block waits on the run the operation is for'],
+  'modules/tasks/execution/ExecuteTaskUseCase.ts': [6, 'execute: refusals on the shown run, a successor only for an approval block, the start; a follow-up goes on and is refused while a successor waits'],
+  'modules/tasks/execution/ExecutionGate.ts': [2, "an execution's gate has no run yet: it notes on the shown one and blocks a successor; any other is given its run"],
   'modules/tasks/TaskRestoreService.ts': [1, 'a restore goes on with the run the task was archived with'],
-  'modules/windows/WindowRespawnService.ts': [3, 'a respawn or legacy recovery goes on with the run of the worker'],
+  'modules/windows/WindowRespawnService.ts': [2, 'a respawn or legacy recovery fixes the run of the worker once, when it begins'],
   'modules/tasks/recovery/RecoverStuckTasksUseCase.ts': [1, 'recovery fixes the run when it begins and carries it to the resume'],
   // Rows made for what is current while the per-task lock is held and the run was checked, or for a person's action.
   'modules/windows/SqliteWindowRepository.ts': [3, 'a window made or adopted now; a rename of the window the task shows'],
   'modules/tasks/tokens/SqliteTaskTokenRepository.ts': [1, 'a token is minted with its window, under the per-task lock'],
-  'modules/browser/SqliteBrowserGroupRepository.ts': [1, "a live worker's group, under the run it is working in"],
   'modules/tasks/execution/TaskWindowDestruction.ts': [2, 'forgets the window name the task shows, only if it matches, under the per-task lock'],
   'modules/tasks/turns/SupervisorProgressBridge.ts': [1, 'a supervisor started by hand names no run'],
   'modules/tasks/turns/SqliteAgentTurnRepository.ts': [1, 'the query of the above'],

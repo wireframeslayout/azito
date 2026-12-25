@@ -270,7 +270,7 @@ export class WindowRespawnService {
           task.baseBranch = respawnBaseBranch;
         }
       }
-      unitId = this.enforceExecutionGate(task, server, 'respawn', windowId, buildRespawnManifestInput(win), respawnBaseBranch);
+      unitId = this.enforceExecutionGate(task, server, taskRun!, 'respawn', windowId, buildRespawnManifestInput(win), respawnBaseBranch);
     }
 
     // Issue #274 / #540: duplicate session detection — the conversation this
@@ -503,7 +503,7 @@ export class WindowRespawnService {
             { taskRepo: this.taskRepo, logRepo: this.logRepo, events: this.events },
             task!,
             lockUnitId,
-            'respawn',
+            { operation: 'respawn', run: taskRun! },
             freshProjectServer,
             freshServer,
             this.scopedAuthEnabled,
@@ -799,12 +799,13 @@ export class WindowRespawnService {
   private enforceExecutionGate(
     task: Task,
     server: ServerConfig,
+    /** The run this goes on with: its gate notes and a block are written there. */
+    run: RunRef,
     operation: 'respawn' | 'recover_session_legacy',
     windowId: number | null,
     respawnInput?: RespawnManifestInput,
     baseBranchOverride?: string | null,
   ): number | null {
-    const run = this.taskRepo.continueRun(task.id);
     // `server` here is the ACTUAL server this respawn/legacy-recover will
     // run on (respawn()/resumeLegacySession() both resolve it from the
     // Window/task before calling in — see their call sites above) — not
@@ -1023,7 +1024,7 @@ export class WindowRespawnService {
         this.taskRepo.update(task.id, { baseBranch: legacyBaseBranch });
       }
     }
-    const unitId = this.enforceExecutionGate(task, server, 'recover_session_legacy', null, undefined, legacyBaseBranch);
+    const unitId = this.enforceExecutionGate(task, server, taskRun, 'recover_session_legacy', null, undefined, legacyBaseBranch);
 
     const tmuxSession = resolveMuxWorkspace(task.projectId, server.name, this.projectServerRepo);
     // Window generation point — rotates the task token via createRotatedWindow,
@@ -1076,7 +1077,7 @@ export class WindowRespawnService {
             { taskRepo: this.taskRepo, logRepo: this.logRepo, events: this.events },
             task,
             unitId,
-            'recover_session_legacy',
+            { operation: 'recover_session_legacy', run: taskRun },
             freshProjectServer,
             freshServer,
             this.scopedAuthEnabled,

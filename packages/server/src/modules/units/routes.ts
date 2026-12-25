@@ -418,7 +418,7 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
         if (feedback) {
           // Send feedback and restart planning via followUp
           try {
-            executeTaskUseCase.enforceExecutionGate(task, id, 'resume_await_plan_review');
+            executeTaskUseCase.enforceExecutionGate(task, id, { operation: 'resume_await_plan_review', run });
           } catch (err) {
             if (replyToExecutionGateError(err, reply)) return reply;
             throw err;
@@ -442,7 +442,7 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
       // here must not auto-resume either — see the comment above this
       // handler and the transition table on Task.pendingOperation.
       try {
-        executeTaskUseCase.enforceExecutionGate(task, id, 'resume_await_plan_review');
+        executeTaskUseCase.enforceExecutionGate(task, id, { operation: 'resume_await_plan_review', run });
       } catch (err) {
         if (replyToExecutionGateError(err, reply)) return reply;
         throw err;

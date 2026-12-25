@@ -657,7 +657,7 @@ export class TaskRestoreService {
             { taskRepo, logRepo, events },
             task,
             unitId,
-            'restore',
+            { operation: 'restore', run },
             freshProjectServer,
             freshServer,
             scopedAuthEnabled,

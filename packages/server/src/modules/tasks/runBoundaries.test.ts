@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyMigrations } from '../../shared/db/Database';
 import type { RunRef } from '../runs/Run';
 import { SqliteSupervisorLaunchRepository } from '../supervisors/SupervisorLaunchRepository';
+import { SqliteBrowserGroupRepository } from '../browser/SqliteBrowserGroupRepository';
 import { SqliteTaskRepository } from './SqliteTaskRepository';
 import { SqliteTaskTokenRepository } from './tokens/SqliteTaskTokenRepository';
 
@@ -66,16 +67,28 @@ describe('going on with a task after an execution of it was refused', () => {
     expect(repo.findById(taskId)?.status).toBe('review');
   });
 
-  it('keeps what was recorded on the withdrawn successor', () => {
+  it.each([
+    ['a log line', (runId: number) => db.prepare("INSERT INTO execution_log (task_id, unit_id, type, content, run_id) VALUES (?, 1, 'command', '{}', ?)").run(taskId, runId)],
+    ['a snapshot', (runId: number) => repo.recordSnapshot({ taskId, runId }, { fingerprint: 'f', content: '{}' })],
+    ['an approval', (runId: number) => db.prepare('UPDATE runs SET execution_approved_fingerprint_hash = ? WHERE id = ?').run('approved', runId)],
+  ])('closes a successor that holds %s as withdrawn instead of deleting it', (_what, leave) => {
+    db.prepare("INSERT INTO units (id, name) VALUES (1, 'u')").run();
     const first = start();
     repo.updateStatus(first, 'review');
     const waiting = repo.prepareRun(taskId);
-    db.prepare("INSERT INTO units (id, name) VALUES (1, 'u')").run();
-    db.prepare("INSERT INTO execution_log (task_id, unit_id, type, content, run_id) VALUES (?, 1, 'command', '{}', ?)").run(taskId, waiting.runId);
+    leave(waiting.runId);
 
-    repo.continueRun(taskId);
+    expect(repo.continueRun(taskId)).toEqual(first);
 
-    expect(db.prepare('SELECT run_id FROM execution_log').all()).toEqual([{ run_id: first.runId }]);
+    expect(db.prepare('SELECT end_reason, ended_at IS NOT NULL AS ended FROM runs WHERE id = ?').get(waiting.runId)).toEqual({ end_reason: 'withdrawn', ended: 1 });
+    // The task shows the run that goes on, nothing is written to the withdrawn one, and the next has a number of its own.
+    expect(repo.findById(taskId)?.status).toBe('review');
+    expect(repo.currentRun(taskId)).toEqual(first);
+    expect(repo.isReplaced(waiting)).toBe(true);
+    expect(repo.isReplaced(first)).toBe(false);
+    const next = start();
+    expect(next.runId).not.toBe(waiting.runId);
+    expect(db.prepare('SELECT number FROM runs WHERE task_id = ? ORDER BY number').all(taskId)).toEqual([{ number: 1 }, { number: 2 }, { number: 3 }]);
   });
 
   it('goes on with the run whose worker is there while a successor waits for an approval, and keeps that one', () => {
@@ -116,5 +129,21 @@ describe('the snapshot of a run', () => {
     const first = repo.recordSnapshot(run, { fingerprint: 'f', content: '{"sourceRef":"a"}' });
     expect(repo.recordSnapshot(run, { fingerprint: 'f', content: '{"sourceRef":"a"}' })).toBe(first);
     expect(repo.recordSnapshot(run, { fingerprint: 'f', content: '{"sourceRef":"b"}' })).not.toBe(first);
+  });
+});
+
+describe('the run a browser group belongs to', () => {
+  it("is the one the caller's token was made for, not the newest", () => {
+    const tokens = new SqliteTaskTokenRepository(db);
+    const groups = new SqliteBrowserGroupRepository(db);
+    const first = start();
+    tokens.issueNextGeneration(taskId, 'test');
+    repo.updateStatus(first, 'review');
+    const caller = groups.callerRun(taskId);
+    block(repo.prepareRun(taskId));
+
+    groups.recordOwner('local', 'g1', taskId, caller);
+
+    expect(db.prepare('SELECT run_id FROM browser_groups').get()).toEqual({ run_id: first.runId });
   });
 });
