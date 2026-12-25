@@ -38,9 +38,9 @@ interface Hit {
 /** BM25's share of one piece: more for saying it often, less for a long page. */
 const weight = (times: number, lengthRatio: number): number => (times * 2.2) / (times + 1.2 * (0.25 + 0.75 * lengthRatio));
 
-function visiblePages(db: Database, ranges: RowRange[]): Map<number, Visible> {
-  const read = db.prepare(`SELECT id, title, octet_length(body) AS length FROM wiki_pages WHERE id ${BETWEEN_ROWS}`);
-  const rows = ranges.flatMap((range) => read.all(...range) as Array<{ id: number; title: string; length: number }>);
+function visiblePages(db: Database, folders: string[], ranges: RowRange[]): Map<number, Visible> {
+  const read = db.prepare(`SELECT id, title, octet_length(body) AS length FROM wiki_pages WHERE id ${BETWEEN_ROWS} AND folder IN (${folders.map(() => '?').join(', ')})`);
+  const rows = ranges.flatMap((range) => read.all(...range, ...folders) as Array<{ id: number; title: string; length: number }>);
   return new Map(rows.map((row) => [row.id, { title: normalizeText(row.title), length: row.length }]));
 }
 
@@ -51,7 +51,7 @@ function hitsByPage(db: Database, ranges: RowRange[], pieces: string[], pages: M
   for (const piece of pieces) {
     const pair = [...piece].length < 3;
     const query = pair ? pairQuery(piece) : `"${piece.replace(/"/g, '""')}"`;
-    const found = ranges.flatMap((range) => (pair ? short : long).all(query, ...range) as number[]);
+    const found = ranges.flatMap((range) => (pair ? short : long).all(query, ...range) as number[]).filter((rowid) => pages.has(rowid));
     const rarity = Math.log(1 + (pages.size - found.length + 0.5) / (found.length + 0.5));
     for (const rowid of found) {
       const hit = { piece, rarity, inTitle: pages.get(rowid)!.title.includes(piece) };
@@ -115,8 +115,8 @@ function passageOf(body: Buffer, pieces: string[]): string {
   return windows.sort((a, b) => a[0] - b[0]).map(([from, to]) => body.toString('utf-8', from, to)).join('\n').slice(0, RANKED_BODY_CHARS);
 }
 
-export function findCandidates(db: Database, ranges: RowRange[], pieces: string[]): Candidate[] {
-  const pages = visiblePages(db, ranges);
+export function findCandidates(db: Database, folders: string[], ranges: RowRange[], pieces: string[]): Candidate[] {
+  const pages = visiblePages(db, folders, ranges);
   const bodyOf = bodyReader(db);
   const titleOf = db.prepare('SELECT title FROM wiki_fts WHERE rowid = CAST(? AS INTEGER)').pluck();
   return ranked(pages, hitsByPage(db, ranges, pieces, pages), bodyOf).slice(0, CANDIDATE_LIMIT).map(([rowid, hits]) => {

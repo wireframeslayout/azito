@@ -86,15 +86,16 @@ export class SqliteWikiIndexRepository {
   /** The pages worth ranking for the pieces of a sentence. */
   candidates(folders: string[], pieces: string[]): Array<Candidate & { page: IndexedPage }> {
     const find = this.db.prepare(`SELECT ${COLUMNS} FROM wiki_pages p WHERE p.id = CAST(? AS INTEGER)`);
-    return findCandidates(this.db, rowRanges(this.db, folders), pieces).map((c) => ({ ...c, page: toPage(find.get(c.rowid) as PageRow) }));
+    return this.db.transaction(() =>
+      findCandidates(this.db, folders, rowRanges(this.db, folders), pieces).map((c) => ({ ...c, page: toPage(find.get(c.rowid) as PageRow) })))();
   }
 
   /** The pages that hold every term (already normalized) in their title or body. */
   search(folders: string[], terms: string[]): IndexedPage[] {
     const long = terms.filter((t) => [...t].length >= 3);
     const short = terms.filter((t) => [...t].length < 3);
-    const conditions: string[] = [];
-    const params: Array<(range: RowRange) => Array<string | number>> = [];
+    const conditions = [`p.folder IN (${inList(folders)})`];
+    const params: Array<(range: RowRange) => Array<string | number>> = [() => folders];
     if (long.length > 0) {
       conditions.push(`p.id IN (SELECT rowid FROM wiki_fts WHERE wiki_fts MATCH ? AND rowid ${BETWEEN_ROWS})`);
       params.push((range) => [long.map((t) => `"${t.replace(/"/g, '""')}"`).join(' AND '), ...range]);
@@ -104,6 +105,7 @@ export class SqliteWikiIndexRepository {
       params.push((range) => [short.map(pairQuery).join(' AND '), ...range]);
     }
     const find = this.db.prepare(`SELECT ${COLUMNS} FROM wiki_pages p WHERE ${conditions.join(' AND ')}`);
-    return rowRanges(this.db, folders).flatMap((range) => (find.all(...params.flatMap((of) => of(range))) as PageRow[]).map(toPage));
+    return this.db.transaction(() =>
+      rowRanges(this.db, folders).flatMap((range) => (find.all(...params.flatMap((of) => of(range))) as PageRow[]).map(toPage)))();
   }
 }
