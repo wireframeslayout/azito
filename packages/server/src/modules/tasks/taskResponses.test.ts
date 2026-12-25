@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import Fastify from 'fastify';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyMigrations } from '../../shared/db/Database';
 import { seedHardCases, type HardCases } from '../../shared/db/testing/hardCaseFixtures';
 import runsRoutes from '../runs/routes';
@@ -12,6 +12,9 @@ import type { Task } from './Task';
 import { SqliteTaskTokenRepository } from './tokens/SqliteTaskTokenRepository';
 
 // What the API answers about a task is the same before and after its execution state moved to a run.
+
+// The hard cases hold values no writer produces (on purpose): only the sameness is looked at here, not the contract.
+vi.unmock('../../shared/http/registerRoute');
 
 let db: Database.Database;
 let cases: HardCases;

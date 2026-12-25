@@ -20,7 +20,7 @@ export interface Window {
   agentSessionId: string | null;
   claudeConfigDir?: string | null;
   claudeConfigDirExplicit?: boolean | null;
-  claudePaneSessions?: Array<{ sessionId: string; configDir: string }>;
+  claudePaneSessions?: Array<{ sessionId: string; configDir: string; configDirExplicit?: boolean }>;
   launchCommand: string | null;
   workingDirectory: string | null;
   paneLayout: PaneLayout | null;

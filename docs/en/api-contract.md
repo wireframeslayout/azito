@@ -26,7 +26,7 @@ A new route (sessions, runs, wiki, clients, mcp) says `validateInput: true`. A r
 
 Refusing the caller (authorization, `preHandler`) comes first. A multipart or raw body is not checked (the rest is). Leave it out when moving an existing route. A route that also refuses unknown fields may write its body as `z.strictObject`. `trim` only affects the check, the value is not replaced, so the handler trims (`/api/clients` is the example).
 
-A route a `read` client may call says `clientRead: true`. What opens it is the list in `shared/auth/clientReadRoutes.ts`; a test fails when the two differ.
+Who may call a route is not part of its contract entry: it is one line per route in `packages/contract/src/access.ts` (`read: true` is a GET a `read` client may call; the list in `shared/auth/clientReadRoutes.ts` is made from it). A test fails on a route without a line, or on a line that differs from what the server asks for.
 
 ## Shapes of a route
 
@@ -42,7 +42,7 @@ A WebSocket is a `WebSocketDefinition` (`path`, `query`, `clientMessage`, `serve
 
 With `frames=split` a terminal socket carries the terminal's bytes (input and output) in binary frames and JSON control in text frames (`resize` from the client, `error` from the server). Without it, as before (text frames, one that reads as `{"type":"resize"}` resizes).
 
-A route that needs no API token (health, and the webhooks and tmux hook that check the webhook token themselves) says `selfAuthenticated: true`; a test fails when this differs from `app/apiAuthScope.ts`.
+A route that needs no API token (health, the webhooks and the tmux hook that check the webhook token themselves, and so on) has an `own-check` line in `access.ts`; a test fails when this differs from `app/apiAuthScope.ts`.
 
 ## The check
 
