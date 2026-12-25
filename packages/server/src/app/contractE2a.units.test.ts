@@ -14,7 +14,7 @@ import { SidekickPackageService } from '../modules/sidekicks/SidekickPackageServ
 import { UnitTypeLoader } from '../modules/sidekicks/UnitTypeLoader';
 import { openDatabase, type SqliteDatabase } from '../shared/db/Database';
 import { createSecretFileGuard } from '../shared/os/secretFileGuard';
-import { recordResponses, type Call } from '../test/recordResponses';
+import { bodyVariants, recordResponses, type Call } from '../test/recordResponses';
 
 const UNIT_TYPE = `name = "devops"
 label = "DevOps"
@@ -35,6 +35,8 @@ subagentRole = "review"
 let app: FastifyInstance;
 let db: SqliteDatabase;
 let root: string;
+const execute = vi.fn(async () => {});
+const followUp = vi.fn(async () => {});
 
 beforeAll(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'contract-units-'));
@@ -54,7 +56,7 @@ beforeAll(async () => {
   await app.register(unitsRoutes, {
     unitRepo, logRepo, unitTypeLoader, sidekickLoader: loader,
     taskRepo: { findById: (id: number) => (id === 1 ? { id, status: 'open', projectId: 1 } : null) },
-    executeTaskUseCase: { execute: vi.fn(async () => {}), followUp: vi.fn(async () => {}), stop: () => true, events: {} },
+    executeTaskUseCase: { execute, followUp, stop: () => true, events: {} },
     projectServerRepo: { findByProject: () => [] }, projectRepo: {}, serverRepo: { findByName: () => null }, muxDriverRegistry: {},
   } as unknown as UnitsRouteOptions);
   unitRepo.create({ name: 'first', unitType: 'devops', systemPrompt: null, selfReviewMaxAttempts: 2, reviewSubagent: null, implementSubagent: null, phaseConfig: null, workerType: null, workerModel: null, workerExtraArgs: null, workerExecutionMode: 'tmux-pipe', workerRuntime: 'tui', sleepAfterPush: false });
@@ -140,5 +142,14 @@ const CALLS: Call[] = [
 describe('unit, prompt and sidekick routes', () => {
   it('answer as recorded', async () => {
     expect(await recordResponses(app, CALLS, { [JSON.stringify(root).slice(1, -1)]: '<root>' })).toMatchSnapshot();
+  });
+
+  // The answers are `{ ok: true }` whatever was passed on, so what was passed on is recorded too (from the calls above).
+  it('passes the same arguments on', () => {
+    expect({ execute: execute.mock.calls, followUp: followUp.mock.calls }).toMatchSnapshot();
+  });
+
+  it('treats unusual bodies the same', async () => {
+    expect(await recordResponses(app, bodyVariants('POST', '/api/units'))).toMatchSnapshot();
   });
 });

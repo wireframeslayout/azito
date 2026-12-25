@@ -21,6 +21,8 @@ type Keys<T> = T extends readonly (infer I)[] ? Keys<I>
   : T extends object ? { [K in keyof T & string]-?: K | `${K}.${Keys<NonNullable<T[K]>>}` }[keyof T & string]
     : never;
 
+type KeysByType<T extends { type: string }> = { [K in T['type']]: Keys<Extract<T, { type: K }>> };
+
 describe('contract types against the domain types', () => {
   it('have the same fields and values', () => {
     expectTypeOf<RouteResponse<'GET /api/units/:id'>>().toEqualTypeOf<Unit>();
@@ -40,9 +42,10 @@ describe('contract types against the domain types', () => {
     expectTypeOf<Keys<RouteResponse<'POST /api/notifications/test'>>>().toEqualTypeOf<Keys<PushSendResult & { ok: boolean }>>();
   });
 
-  it('have the same events on the events WebSocket', () => {
+  // Event by event: over the whole union, a field another event already has would hide one this event lacks.
+  it('have the same events on the events WebSocket, each with the same fields', () => {
     expectTypeOf<NotificationEventMessage['type']>().toEqualTypeOf<NotificationEvent['type']>();
-    expectTypeOf<Keys<NotificationEventMessage>>().toEqualTypeOf<Keys<NotificationEvent>>();
+    expectTypeOf<KeysByType<NotificationEventMessage>>().toEqualTypeOf<KeysByType<NotificationEvent>>();
     expectTypeOf<NotificationEvent>().toExtend<NotificationEventMessage>();
   });
 });
