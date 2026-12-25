@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../../../api/client';
+import { callApi } from '../../../api/contractClient';
 import { registerServiceWorker, subscribeToPush, unsubscribeFromPush } from '../../../utils/pushNotifications';
 import { Button, LoadingState } from '../../ui';
 import { Slider } from '../../ui/Slider';
@@ -70,7 +70,7 @@ export default function NotificationsSection() {
     setTesting(true);
     setTestResult(null);
     try {
-      const res = await api<{ ok?: boolean; sent?: number; failed?: number; error?: string }>('/notifications/test', { method: 'POST' });
+      const res = await callApi('POST /api/notifications/test');
       if (res.error) {
         setTestSuccess(false);
         setTestResult(t('notifications.sendFailed'));

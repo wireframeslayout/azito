@@ -56,10 +56,17 @@ export interface ProjectDetail extends Project {
   windows: import('../windows/Window').Window[];
 }
 
+/** What a new project may say besides its name; left out or null: the default ('main', no icon, no color). */
+export interface NewProjectExtras {
+  defaultBranch?: string | null;
+  icon?: string | null;
+  color?: string | null;
+}
+
 export interface IProjectRepository {
   findAll(): ProjectDetail[];
   findById(id: number): ProjectDetail | null;
-  create(name: string, slug: string, description?: string, sidekickPrompt?: string): number;
+  create(name: string, slug: string, description?: string, sidekickPrompt?: string, extras?: NewProjectExtras): number;
   update(id: number, data: Partial<Pick<Project, 'name' | 'slug' | 'description' | 'repositoryUrl' | 'defaultBranch' | 'sidekickPrompt' | 'icon' | 'color' | 'defaultUnitId'>>): void;
   delete(id: number): void;
   addRepository(projectId: number, url: string, name?: string, provider?: RepositoryProvider, owner?: string, repoName?: string, token?: string): number;

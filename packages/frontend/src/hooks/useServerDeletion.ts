@@ -1,11 +1,11 @@
 import { useReducer } from 'react';
-import { api } from '../api/client';
 import { useLeftBehind } from './useLeftBehind';
 import type { Server } from './useServerManagement';
 import {
   deletionReducer, hostRemovalSupport, IDLE_DELETION, isDeletionBusy, runDeletion, runEntryOnly,
   type DeletionCalls, type DeletionEvent, type DeletionState, type HostRemovalSupport,
 } from '../lib/serverDeletion';
+import { callApiAt } from '../api/contractClient';
 
 export interface ServerDeletion extends DeletionState {
   support: HostRemovalSupport;
@@ -30,10 +30,10 @@ export function useServerDeletion(server: Pick<Server, 'name' | 'type' | 'hostPr
   const support = hostRemovalSupport(server);
   const [state, dispatch] = useReducer(deletionReducer, IDLE_DELETION);
   const showLeftBehind = useLeftBehind();
-  const path = `/servers/${encodeURIComponent(server.name)}`;
+  const path = `/servers/${encodeURIComponent(server.name)}` as const;
   const calls: DeletionCalls = {
-    uninstallHost: (request) => api<unknown>(`${path}/agent/uninstall`, { method: 'POST', body: JSON.stringify(request) }),
-    deleteRow: () => api<unknown>(path, { method: 'DELETE' }),
+    uninstallHost: (request) => callApiAt('POST /api/servers/:name/agent/uninstall', `${path}/agent/uninstall`, { body: request }),
+    deleteRow: () => callApiAt('DELETE /api/servers/:name', path),
   };
   const send = (event: DeletionEvent): void => {
     dispatch(event);

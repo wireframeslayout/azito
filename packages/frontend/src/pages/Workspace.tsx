@@ -6,6 +6,7 @@ import { useNavigate, useLocation, matchPath } from 'react-router-dom';
 import { paths, matchWorkspacePath, isGlobalPagePath } from '../paths';
 import { useMobileShellPortalNode, useMobileStatusPortalNode } from '../hooks/useMobileShellPortalNode';
 import { api } from '../api/client';
+import { callApi, callApiAt } from '../api/contractClient';
 import ContextMenu, { useContextMenu, type ContextMenuItem } from '../components/ContextMenu';
 import { fileIconFor } from '../components/files/fileIconFor';
 import { useProjectSettings, type SettingsSection } from '../components/ProjectSettings';
@@ -690,7 +691,7 @@ function WorkspaceInner() {
 
   useEffect(() => {
     if (!id) {
-      api<Array<{ id: number }>>('/projects').then((projects) => {
+      callApi('GET /api/projects').then((projects) => {
         if (projects.length > 0) {
           const firstId = String(projects[0].id);
           setActiveProjectId(firstId);
@@ -755,7 +756,8 @@ function WorkspaceInner() {
       const ok = await confirm({ title: t('workspace:toast.startExecution'), message: t('workspace:toast.startConfirm') });
       if (!ok) return;
     }
-    const res = await api<{ error?: string; code?: string; resources?: ResourceStatus }>(`/units/${unitId}/execute`, { method: 'POST', body: JSON.stringify({ taskId, force }) });
+    // The 409 of `insufficient_resources` also carries the measurement.
+    const res = await (callApiAt('POST /api/units/:id/execute', `/units/${unitId}/execute`, { body: { taskId, force } }) as Promise<{ error?: string; code?: string; resources?: ResourceStatus }>);
     if (isUnsupportedOsAnswer(res)) { showToast(describeUnsupportedOs(res, t)); return; }
     if (res.error === 'insufficient_resources' && res.resources) {
       setExecuteResourceWarning({
@@ -780,7 +782,7 @@ function WorkspaceInner() {
 
   const stopTask = useCallback(async (unitId: number | null, taskId: number) => {
     if (!unitId) return;
-    await api(`/units/${unitId}/stop`, { method: 'POST', body: JSON.stringify({ taskId }) });
+    await callApiAt('POST /api/units/:id/stop', `/units/${unitId}/stop`, { body: { taskId } });
     refreshWorkspace();
   }, [refreshWorkspace]);
 
@@ -850,8 +852,8 @@ function WorkspaceInner() {
     if (forTask && taskProjectId != null && String(taskProjectId) !== id) {
       try {
         const [taskProject, taskProjectServers] = await Promise.all([
-          api<Project>(`/projects/${taskProjectId}`),
-          api<{ serverName: string; workingDirectory?: string }[]>(`/projects/${taskProjectId}/servers`),
+          callApiAt('GET /api/projects/:id', `/projects/${taskProjectId}`) as Promise<unknown> as Promise<Project>,
+          callApiAt('GET /api/projects/:id/servers', `/projects/${taskProjectId}/servers`) as Promise<unknown> as Promise<{ serverName: string; workingDirectory: string }[]>,
         ]);
         addWindowModal.openAddWindow(true, {
           projectId: String(taskProjectId),

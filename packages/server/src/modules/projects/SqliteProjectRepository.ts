@@ -1,13 +1,6 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
 import { seal, open } from '../../shared/crypto/SecretBox';
-import type {
-  Project,
-  ProjectDetail,
-  ProjectRepositoryWithToken as ProjectRepoWithToken,
-  ProjectRepositoryCredential,
-  IProjectRepository,
-  RepositoryProvider,
-} from './Project';
+import type { Project, ProjectDetail, ProjectRepositoryWithToken as ProjectRepoWithToken, ProjectRepositoryCredential, IProjectRepository, RepositoryProvider, NewProjectExtras } from './Project';
 import type { IWindowRepository } from '../windows/Window';
 
 interface ProjectRow {
@@ -51,7 +44,7 @@ export class SqliteProjectRepository implements IProjectRepository {
   constructor(private db: SqliteDatabase, private windowRepo: IWindowRepository) {
     this.listStmt = db.prepare('SELECT * FROM projects ORDER BY created_at DESC');
     this.getStmt = db.prepare('SELECT * FROM projects WHERE id = ?');
-    this.createStmt = db.prepare('INSERT INTO projects (name, slug, description, repository_url, default_branch, sidekick_prompt) VALUES (?, ?, ?, ?, ?, ?)');
+    this.createStmt = db.prepare('INSERT INTO projects (name, slug, description, repository_url, default_branch, sidekick_prompt, icon, color) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
     this.updateStmt = db.prepare("UPDATE projects SET name = ?, slug = ?, description = ?, repository_url = ?, default_branch = ?, sidekick_prompt = ?, icon = ?, color = ?, default_unit_id = ?, updated_at = datetime('now') WHERE id = ?");
     this.deleteStmt = db.prepare('DELETE FROM projects WHERE id = ?');
 
@@ -72,8 +65,9 @@ export class SqliteProjectRepository implements IProjectRepository {
     return row ? this.toDetail(row) : null;
   }
 
-  create(name: string, slug: string, description?: string, sidekickPrompt?: string): number {
-    const result = this.createStmt.run(name, slug, description ?? null, null, 'main', sidekickPrompt ?? null);
+  create(name: string, slug: string, description?: string, sidekickPrompt?: string, look: NewProjectExtras = {}): number {
+    const { defaultBranch, icon, color } = look;
+    const result = this.createStmt.run(name, slug, description ?? null, null, defaultBranch ?? 'main', sidekickPrompt ?? null, icon ?? null, color ?? null);
     return Number(result.lastInsertRowid);
   }
 

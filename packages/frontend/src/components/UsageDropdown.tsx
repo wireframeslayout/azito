@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../api/client';
+import { callApi } from '../api/contractClient';
 import { LoadingState } from './ui';
 import { Icon } from './ui/Icon';
 
@@ -188,7 +188,7 @@ export default function UsageDropdown({ align = 'right' }: UsageDropdownProps) {
     if (!open) return;
     setLoading(true);
     setError(null);
-    api<UsageResponse>('/usage')
+    callApi('GET /api/usage')
       .then(setData)
       .catch((e: Error) => setError(e.message))
       .finally(() => setLoading(false));

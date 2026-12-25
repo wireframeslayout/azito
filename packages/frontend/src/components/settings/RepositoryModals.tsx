@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../../api/client';
+import { callApiAt } from '../../api/contractClient';
 import { failureOf } from '../../lib/failureReason';
 import Modal from '../Modal';
 import { Button } from '../ui';
@@ -51,7 +51,7 @@ export function AddRepositoryModal({ open, projectId, onAdded, onClose }: AddRep
       return;
     }
     setSaving(true);
-    const failure = await failureOf(api(`/projects/${projectId}/repositories`, { method: 'POST', body: JSON.stringify(result.payload) }));
+    const failure = await failureOf(callApiAt('POST /api/projects/:id/repositories', `/projects/${projectId}/repositories`, { body: result.payload }));
     setSaving(false);
     if (failure) return showToast(t('common:errors.saveFailed', { error: failure }));
     setValues(EMPTY_REPOSITORY_FORM);

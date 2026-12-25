@@ -2,6 +2,7 @@ import React, { useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from './Icon';
 import { api } from '../../api/client';
+import { callApiAt } from '../../api/contractClient';
 import { AgentIcon } from './AgentIcons';
 import { WindowIdChip } from './WindowIdChip';
 import { PaneStateChip, DIMMED_PANE_OPACITY } from './PaneStateChip';
@@ -75,10 +76,10 @@ export function WindowPaneTree({ windows, sessionData, isActive, onPaneClick, on
       if (windowId != null) {
         await api(`/windows/${windowId}/panes/1/unzoom`, { method: 'POST' });
       } else if (ref) {
-        await api(`/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(ref)}/panes/1/unzoom`, { method: 'POST' });
+        await callApiAt('POST /api/servers/:name/mux/windows/:ref/panes/:ordinal/unzoom', `/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(ref)}/panes/1/unzoom`);
       } else {
         const target = `${sessionName}:${windowName}`;
-        await api(`/servers/${serverName}/panes/${encodeURIComponent(target)}/unzoom`, { method: 'POST' });
+        await callApiAt('POST /api/servers/:name/panes/:target/unzoom', `/servers/${serverName}/panes/${encodeURIComponent(target)}/unzoom`);
       }
     } catch { /* best-effort */ }
   }, []);
