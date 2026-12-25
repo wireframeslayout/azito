@@ -12,7 +12,7 @@ Knowledge that agents read and propose changes to, and that people apply. There 
 
 ### How Claude uses it
 
-Claude in a chat searches and reads the wiki of its project and the global wiki, and proposes changes and new pages. It is given the table of contents when the chat starts. A person applies what it proposes (only a small change of a fact is applied by itself). A chat opened in the CLI keeps these tools. Other terminal windows and agent servers cannot use them yet.
+Claude in a chat searches and reads the wiki of its project and the global wiki, and proposes changes and new pages. It is given the table of contents when the chat starts. A person applies what it proposes (only a small change of a fact is applied by itself). A chat opened in the CLI keeps these tools, and so do chats on agent servers. Other terminal windows cannot use them yet.
 
 Do not write secrets (passwords, keys) into the wiki.
 
@@ -74,13 +74,13 @@ The `claude` of a conversation (in the chat, or opened in the CLI) uses the wiki
 
 - When the conversation starts, the table of contents is passed as the MCP `instructions`.
 - The hub records which conversation a proposal comes from and treats it as having read outside material. At most 20 proposals of one conversation wait for a decision.
-- Only conversations on the hub's machine have the tools, in the chat and in the CLI window opened from it. Other terminal windows and agent machines do not yet.
+- Conversations have the tools, in the chat and in the CLI window opened from it; other terminal windows do not yet. On an agent server the hub has to be reachable from that server (`AZITO_PUBLIC_URL`; a localhost address is not used). When it is not, the conversation starts without the tools and says why (for a CLI window, in the hub's log).
 - `claude` connects to the address and port the hub is listening on (so it works with `AZITO_BIND` set to a Tailscale IP). Only an address of the machine itself is used, so the key does not leave it.
 - Where a proxy is used, the hub adds that address to the `NO_PROXY` of `claude`. **A `NO_PROXY` set in Claude Code's own settings (`env` in `settings.json`) takes precedence: add the hub's address there too.** Without it the requests, with the key, go to the proxy.
 
 ### The key of a conversation
 
-At every start of a runner the hub makes a key and puts it in the environment of `claude` as `AZITO_SESSION_TOKEN`. **Commands that `claude` runs can read it**, so what it can do is limited: For a conversation opened in the CLI, a new key is written to that conversation's `--mcp-config` file (readable by its owner only) instead of the environment.
+At every start of a runner the hub makes a key and puts it in the environment of `claude` as `AZITO_SESSION_TOKEN`. **Commands that `claude` runs can read it**, so what it can do is limited: For a conversation opened in the CLI, and for one on an agent server, a new key is written to that conversation's `--mcp-config` file (readable by its owner only) instead of the environment.
 
 - It opens `/api/mcp` only. Every other route and WebSocket refuses it, in compat mode too.
 - It reads the wiki of the conversation's project and the global wiki only.

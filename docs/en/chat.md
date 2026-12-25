@@ -70,7 +70,7 @@ Work that goes on after the answer, such as a development server, is listed unde
 
 You can continue the same conversation in Claude Code in a terminal. Only one of the chat and the CLI can write to it at a time.
 
-A chat on an agent server opens in a window on that server. Its CLI does not have the wiki tools yet.
+A chat on an agent server opens in a window on that server. The wiki tools work there too, in the chat and in the CLI, when the server can reach the hub (the hub's `AZITO_PUBLIC_URL`); otherwise it starts without them.
 
 1. Choose **Open in CLI** above the chat. The conversation resumes in a new window. It cannot be opened while Claude is working, waiting for an answer, or has background work: follow the reason shown, then try again.
 2. While it is in the CLI, the chat is read only. **Show CLI** shows the window.
