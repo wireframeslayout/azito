@@ -55,7 +55,7 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
   const shown = earlier ?? session.harnessSessionId;
   const { logRef, feed } = useSessionTranscript(shown);
   const running = session.activity === 'running';
-  const streaming = useSessionStream(session.id, running);
+  const stream = useSessionStream(session.id, running);
   const composer = useSessionComposer(detail, () => {
     refresh();
     logRef.current?.scrollToBottom('smooth');
@@ -96,8 +96,8 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
         style={style}
         agentLabel="CLAUDE"
         followFooter={[running]}
-        footer={earlier === null ? <SessionActivity detail={detail} entries={feed.entries} streaming={streaming} controls={controls} /> : undefined}
-        emptyState={earlier === null ? <SessionActivity detail={detail} entries={feed.entries} streaming={streaming} controls={controls} /> : undefined}
+        footer={earlier === null ? <SessionActivity detail={detail} entries={feed.entries} stream={stream} controls={controls} /> : undefined}
+        emptyState={earlier === null ? <SessionActivity detail={detail} entries={feed.entries} stream={stream} controls={controls} /> : undefined}
       />
       <ChatComposer
         readOnlyReason={readOnlyReason}

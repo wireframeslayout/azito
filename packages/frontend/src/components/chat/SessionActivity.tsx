@@ -2,7 +2,8 @@ import { useTranslation } from 'react-i18next';
 import MarkdownRenderer from '../MarkdownRenderer';
 import { Badge, Button, Notice, Spinner } from '../ui';
 import { StopButton } from '../transcript/StopButton';
-import { isWritten, type Streaming } from './streamText';
+import { isWritten, NOTHING } from './streamText';
+import { useStreaming, type StreamStore } from './useSessionStream';
 import type { SessionDetail } from './sessionTypes';
 import type { TranscriptEntry } from '../transcript/transcriptTypes';
 import type { useSessionControls } from './useSessionControls';
@@ -11,14 +12,16 @@ import { waitingTurns } from './waitingTurns';
 interface SessionActivityProps {
   detail: SessionDetail;
   entries: TranscriptEntry[];
-  streaming: Streaming;
+  stream: StreamStore;
   controls: ReturnType<typeof useSessionControls>;
 }
 
 /** Below the last entry of a conversation: what is being written, what waits, what went wrong and what can be stopped. */
-export default function SessionActivity({ detail, entries, streaming, controls }: SessionActivityProps) {
+export default function SessionActivity({ detail, entries, stream, controls }: SessionActivityProps) {
   const { t } = useTranslation('chat');
   const { session, turns } = detail;
+  const written = useStreaming(stream);
+  const streaming = session.activity === 'running' ? written : NOTHING;
   const last = turns.at(-1);
   const waiting = waitingTurns(turns);
   const broken = turns.find((turn) => turn.state === 'broken' && turn.resolution === null);
