@@ -174,7 +174,7 @@ describe('the gate on routes', () => {
 
   it('names only routes that exist', () => {
     const src = path.resolve(__dirname, '../../..');
-    const files = ['units/routes.ts', 'tasks/routes.ts', 'windows/routes.ts', 'tmux/routes/sessions.ts', 'transcripts/routes.ts'];
+    const files = ['units/routes.ts', 'tasks/routes.ts', 'windows/routes.ts', 'tmux/routes/sessions.ts', 'transcripts/routes.ts', 'sessions/routes.ts'];
     const source = files.map((file) => fs.readFileSync(path.join(src, 'modules', file), 'utf-8')).join('\n');
     // A route on the contract is registered by its key (registerRoute); the others still name their path.
     const missing = Object.keys(EXECUTION_ROUTES).filter((route) => !(route in contract) && !source.includes(`'${route.split(' ')[1]}'`));

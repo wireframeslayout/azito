@@ -235,6 +235,7 @@ function assertStageContents(platform: Args['platform']): void {
   const required = [
     'azito-hub.cjs',
     'azito-supervisor.cjs',
+    'azito-runner.cjs',
     'release.json',
     'channel.json',
     'version.txt',
@@ -381,6 +382,18 @@ async function main(): Promise<void> {
     outfile: path.join(STAGE, 'azito-supervisor.cjs'),
     external: ['node-pty'],
     alias: sharedAlias,
+    logLevel: 'warning',
+  });
+
+  // The runner of a headless conversation: a process of its own that outlives the hub. Node builtins only.
+  console.log('[build-hub] Bundling the session runner...');
+  await esbuild.build({
+    entryPoints: [path.join(SERVER_ROOT, 'src', 'runner', 'main.ts')],
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    target: 'node24',
+    outfile: path.join(STAGE, 'azito-runner.cjs'),
     logLevel: 'warning',
   });
 

@@ -252,6 +252,8 @@ export class WindowSessionResolver {
     private readonly sourceProvider: TranscriptSourceProvider,
     private readonly sessionCaptureService: SessionCaptureService,
     private readonly transportFactory: TransportFactory,
+    /** Conversations of headless chats: a shared folder never makes one a window's. */
+    private readonly isReservedConversation: (sessionId: string) => boolean,
   ) {}
 
   async resolve(window: Window): Promise<WindowSessionResolution> {
@@ -602,7 +604,7 @@ export class WindowSessionResolver {
     );
     const candidates = (await Promise.all(eligibleSources.map((source) => source.listSessions(undefined, { metadataOnly: true }))))
       .flat()
-      .filter((session) => session.cwd !== null && windowCwds.has(session.cwd));
+      .filter((session) => session.cwd !== null && windowCwds.has(session.cwd) && !this.isReservedConversation(session.sessionId));
     if (candidates.length === 0) return null;
 
     if (processStartMs !== null) {
