@@ -25,10 +25,11 @@ const REFUSAL = {
 async function choiceApp(input: ChoiceServerInput, chosen: (generation: number) => void): Promise<FastifyInstance> {
   const app = Fastify({ logger: { serializers: { req: serializeRequestForLog } }, forceCloseConnections: true });
   const verify = createTokenVerifier(input.uiToken);
+  // Judged by the route that matched, like the hub's own hook (apiAuthScope.ts).
   app.addHook('onRequest', async (request, reply) => {
-    const route = request.url.split('?')[0];
+    const route = request.routeOptions.url ?? request.url;
     if (!route.startsWith('/api') || route === '/api/health') return;
-    if (route !== '/api/system/db' && route !== '/api/system/db/choice') return reply.status(503).send(REFUSAL);
+    if (request.routeOptions.url === undefined) return reply.status(503).send(REFUSAL);
     if (!verify(request.headers.authorization)) return reply.status(401).send({ error: 'Unauthorized' });
   });
   // Healthy on purpose: an updater that saw a failure would put the older version back, which could never get past this.

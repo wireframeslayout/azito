@@ -103,6 +103,54 @@ failure is on the safe side). To fix it, remove the `url`-style `[mcp_servers.az
 `~/.codex/config.toml` (under `CODEX_HOME` if set) and, if needed, register it again in the
 harness's stdio form (what `harness/setup.sh` / `setup.mjs` add with `codex mcp add`).
 
+### Per-device tokens
+
+Besides the UI token, each device can be registered with a token of its own. Devices signed in with the UI token keep working.
+
+```bash
+azito client add <name> --scope <operator|read> --kind <browser|mobile|desktop|cli|other>   # the token is shown only once
+azito client list
+azito client revoke <id>                                                                 # immediate; open connections are cut
+```
+
+Run it on the hub's machine while the hub is running (from a source checkout: `npx tsx packages/server/src/main.ts client ...`).
+
+| Scope | What it can do |
+|---|---|
+| `operator` | Everything the UI token can, except registering, revoking and re-issuing clients |
+| `read` | Lists, status and notifications only (no terminal, files, conversations or execution logs) |
+
+Revoking and re-issuing also cut the client's open WebSockets and HTTP requests in progress (uploads included). Two things remain:
+
+- push notification subscriptions registered from that device (notifications keep arriving)
+- signed media URLs already issued (for 10 minutes)
+
+**A hub upgraded through the in-app update** keeps its old `azito` command, which has no `client` (the old Linux / macOS command prints its usage and exits 0). Call the bundled CLI directly:
+
+```bash
+~/.azito/hub/current/node ~/.azito/hub/current/azito-hub.cjs client list
+```
+
+```powershell
+$hub = "$env:USERPROFILE\.azito\hub"; $v = Get-Content "$hub\current.txt"
+& "$hub\$v\node.exe" "$hub\$v\azito-hub.cjs" client list
+```
+
+### When a token leaks
+
+An `operator` device can read the UI token through the hub's terminal. Whoever holds the UI token can register further clients, whose tokens stay valid after the UI token is changed. Do the following in order (start at 2 if only the UI token leaked):
+
+1. Revoke the leaked device: `azito client revoke <id>`. For a `read` device, you are done.
+2. Change the UI token.
+   - On an install made by `install.sh` / `install.ps1`, replace the `AZITO_UI_TOKEN=` line of `~/.azito/hub/.env` (`%USERPROFILE%\.azito\hub\.env` on Windows) with a new value (e.g. from `openssl rand -hex 32`). `azito token rotate` refuses to run here.
+   - A source checkout with the token in `packages/server/.env`: replace that line.
+   - Only when the token is set nowhere and `data/ui-token` is used: `azito token rotate`.
+3. Restart the hub. **The old token works until then.** Linux: `systemctl --user restart azito`; macOS: `azito stop`, then `azito start`; Windows: `azito restart`.
+4. Run `azito client list` and revoke every client you do not know. Do this after the restart (one could still be registered before it).
+5. Enter the new token in your browsers and re-run `harness/setup.sh --ui-token <new value>` on each server.
+
+The leaked device or token could do anything on the hub and its servers, so change the other secrets (webhook token, agent tokens, Git tokens) as needed.
+
 ### `~/.azito/operator.env`
 
 When you pass `--ui-token` to `setup.sh`, it writes `AZITO_URL` and `AZITO_UI_TOKEN` into
@@ -618,7 +666,7 @@ Before doing that, check whether an old `master.key` survives elsewhere (backups
 
 Before v0.11.1, the UI token included in browser terminal WebSocket connection URLs was recorded in plaintext in request logs. Tokens may be readable in old logs retained by journald or log files.
 
-Remediation: run `azito token rotate` to invalidate the current token and issue a new one. Tokens in old logs become invalid.
+Remediation: change the UI token and revoke unknown clients as in [When a token leaks](#when-a-token-leaks). Tokens in old logs become invalid.
 
 ### Reverting to the previous version
 

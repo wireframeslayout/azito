@@ -12,6 +12,7 @@ if /i "%AZITO_CMD%"=="restart" goto :service
 if /i "%AZITO_CMD%"=="status" goto :service
 if /i "%AZITO_CMD%"=="run" goto :run
 if /i "%AZITO_CMD%"=="token" goto :forward
+if /i "%AZITO_CMD%"=="client" goto :forward
 if /i "%AZITO_CMD%"=="misao" goto :forward
 if /i "%AZITO_CMD%"=="service" goto :forward
 if /i "%AZITO_CMD%"=="db" goto :forward
@@ -47,5 +48,5 @@ call :usage
 exit /b 1
 
 :usage
-echo Usage: azito {start^|stop^|restart^|status^|run^|token show^|token rotate^|misao status^|service status^|db status^|db confirm^|rollback^|version}
+echo Usage: azito {start^|stop^|restart^|status^|run^|token show^|token rotate^|client add^|client list^|client revoke^|misao status^|service status^|db status^|db confirm^|rollback^|version}
 exit /b 0
