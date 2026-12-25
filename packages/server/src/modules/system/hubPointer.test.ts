@@ -123,7 +123,7 @@ describe('writeHubPointer / readHubPointer', () => {
 
   it('reports a missing pointer as ENOENT, and a malformed one with the reason', () => {
     expect(() => readHubPointer(file)).toThrow(/ENOENT/);
-    fs.writeFileSync(file, 'v0.12.0\n');
+    fs.writeFileSync(file, 'v0.12.0 \n');
     expect(() => readHubPointer(file)).toThrow(HubPointerError);
   });
 });
