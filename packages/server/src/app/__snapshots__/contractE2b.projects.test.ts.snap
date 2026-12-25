@@ -1,0 +1,163 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`project routes > answer as recorded 1`] = `
+[
+  "POST /api/projects {"name":"My App","description":"d","sidekick_prompt":"s","extra":1} -> 200 application/json; charset=utf-8
+{"ok":true,"id":1}",
+  "POST /api/projects {"name":"x","slug":"Bad Slug"} -> 400 application/json; charset=utf-8
+{"error":"Slug must contain only lowercase letters, numbers, and hyphens"}",
+  "POST /api/projects {} -> 400 application/json; charset=utf-8
+{"error":"Name required"}",
+  "POST /api/projects  -> 500 application/json; charset=utf-8
+{"statusCode":500,"error":"Internal Server Error","message":"Cannot destructure property 'name' of 'request.body' as it is undefined."}",
+  "POST /api/projects {"name":"other","slug":"my-app"} -> 500 application/json; charset=utf-8
+{"error":"UNIQUE constraint failed: projects.slug"}",
+  "GET /api/projects?x=1  -> 200 application/json; charset=utf-8
+[{"id":1,"name":"My App","slug":"my-app","description":"d","repositoryUrl":null,"defaultBranch":"main","sidekickPrompt":"s","icon":null,"color":null,"defaultUnitId":null,"createdAt":"<time>","updatedAt":"<time>","repositories":[],"windows":[]}]",
+  "GET /api/projects/1  -> 200 application/json; charset=utf-8
+{"id":1,"name":"My App","slug":"my-app","description":"d","repositoryUrl":null,"defaultBranch":"main","sidekickPrompt":"s","icon":null,"color":null,"defaultUnitId":null,"createdAt":"<time>","updatedAt":"<time>","repositories":[],"windows":[]}",
+  "GET /api/projects/99  -> 404 application/json; charset=utf-8
+{"error":"Project not found"}",
+  "PUT /api/projects/1 {"name":"n","repository_url":"https://github.com/o/r.git","default_branch":"main","icon":"i","color":null,"default_unit_id":null} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "PUT /api/projects/1 {"default_branch":5} -> 400 application/json; charset=utf-8
+{"error":"Invalid default_branch: must be a string"}",
+  "PUT /api/projects/1 {"default_branch":"refs/heads/x"} -> 400 application/json; charset=utf-8
+{"error":"Invalid default_branch: fully-qualified ref names (refs/...) are not allowed, specify a plain branch name"}",
+  "PUT /api/projects/1 {"slug":""} -> 400 application/json; charset=utf-8
+{"error":"Slug must contain only lowercase letters, numbers, and hyphens"}",
+  "PUT /api/projects/99 {} -> 404 application/json; charset=utf-8
+{"error":"Project not found"}",
+  "POST /api/projects/1/repositories {"url":"https://github.com/o/r.git","name":"r","provider":"github","owner":"o","repo_name":"r"} -> 200 application/json; charset=utf-8
+{"ok":true,"id":1,"reused":false}",
+  "POST /api/projects/1/repositories {"url":"https://github.com/o/r.git","token":" t "} -> 200 application/json; charset=utf-8
+{"ok":true,"id":1,"reused":true}",
+  "POST /api/projects/1/repositories {} -> 400 application/json; charset=utf-8
+{"error":"URL required"}",
+  "POST /api/projects/99/repositories {"url":"u"} -> 404 application/json; charset=utf-8
+{"error":"Project not found"}",
+  "POST /api/projects/1/repositories/bulk {"repositories":[{"url":"https://github.com/o/s.git"},{"url":""},{"url":"https://github.com/o/r.git"}]} -> 200 application/json; charset=utf-8
+{"added":1,"skipped":2,"ids":[2]}",
+  "POST /api/projects/1/repositories/bulk {"repositories":[{"url":"https://u:p@h/x.git"}]} -> 400 application/json; charset=utf-8
+{"error":"Repository URLs must not contain embedded credentials; use the token field instead"}",
+  "POST /api/projects/1/repositories/bulk {"repositories":"x"} -> 400 application/json; charset=utf-8
+{"error":"repositories array required"}",
+  "POST /api/projects/1/repositories/bulk [] -> 400 application/json; charset=utf-8
+{"error":"JSON object body required"}",
+  "PUT /api/projects/1/servers/local {"working_directory":"/w","branch":"main","tmux_session":" s ","input_policy":"deny","distribute_code":true,"distribution_repository_id":1,"extra":1} -> 200 application/json; charset=utf-8
+{"ok":true,"sessionCreated":false}",
+  "PUT /api/projects/1/servers/local  -> 200 application/json; charset=utf-8
+{"ok":true,"sessionCreated":false}",
+  "PUT /api/projects/1/servers/local {"branch":5} -> 400 application/json; charset=utf-8
+{"error":"Invalid branch: must be a string"}",
+  "PUT /api/projects/1/servers/local {"working_directory":5} -> 400 application/json; charset=utf-8
+{"error":"Invalid working_directory: must be a string"}",
+  "PUT /api/projects/1/servers/local {"input_policy":"allow"} -> 400 application/json; charset=utf-8
+{"error":"input_policy_allow_requires_isolation","message":"input_policy 'allow' requires the server to have isolation intent declared first"}",
+  "PUT /api/projects/1/servers/local {"input_policy":"x"} -> 400 application/json; charset=utf-8
+{"error":"input_policy must be 'deny', 'manual-approval', or 'allow'"}",
+  "PUT /api/projects/1/servers/local {"distribute_code":"false"} -> 400 application/json; charset=utf-8
+{"error":"distribute_code must be a boolean"}",
+  "PUT /api/projects/1/servers/local {"distribution_repository_id":"1"} -> 400 application/json; charset=utf-8
+{"error":"distribution_repository_id must be a number or null"}",
+  "PUT /api/projects/1/servers/local {"distribution_repository_id":99} -> 400 application/json; charset=utf-8
+{"error":"distribution_repository_id must reference a repository belonging to this project"}",
+  "PUT /api/projects/99/servers/local {} -> 404 application/json; charset=utf-8
+{"error":"Project not found"}",
+  "GET /api/projects/1/servers  -> 200 application/json; charset=utf-8
+[{"projectId":1,"serverName":"local","workingDirectory":"/w","branch":"main","tmuxSession":"s","inputPolicy":"deny","distributeCode":false,"distributionRepositoryId":1,"distributionRequired":false,"distributionPrerequisite":{"status":"not_required","stage":null,"credentialSource":null},"lastDistribution":null}]",
+  "GET /api/projects/99/servers  -> 404 application/json; charset=utf-8
+{"error":"Project not found"}",
+  "GET /api/projects/1/servers/local/discover-repositories  -> 200 application/json; charset=utf-8
+{"repositories":[{"relativePath":".","absolutePath":"/w","remotes":[{"name":"origin","url":"https://github.com/o/r.git","provider":"github","owner":"o","alreadyRegistered":true}]}]}",
+  "GET /api/projects/1/servers/none/discover-repositories  -> 400 application/json; charset=utf-8
+{"error":"Working directory not configured for this server environment"}",
+  "POST /api/projects/1/servers/local/clone-local {"repository_id":1,"target_directory":"/tmp/x"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/projects/1/servers/local/clone-local {"repository_id":1,"target_directory":"rel"} -> 400 application/json; charset=utf-8
+{"error":"target_directory must be an absolute path"}",
+  "POST /api/projects/1/servers/local/clone-local  -> 400 application/json; charset=utf-8
+{"error":"repository_id must be a number"}",
+  "POST /api/projects/1/servers/none/clone-local {} -> 404 application/json; charset=utf-8
+{"error":"Server not found"}",
+  "GET /api/projects/1/remote-issues?repo_id=1&state=all&page=2&per_page=5&fresh=1  -> 200 application/json; charset=utf-8
+{"issues":[{"number":5,"title":"Bug","body":"text","state":"open","labels":[{"name":"bug","color":"f00"}],"user":{"login":"u","avatarUrl":"a"},"createdAt":"c","updatedAt":"u","htmlUrl":"h"}],"page":1,"hasMore":false}",
+  "GET /api/projects/1/remote-issues  -> 400 application/json; charset=utf-8
+{"error":"repo_id required"}",
+  "GET /api/projects/1/remote-issues?repo_id=2  -> 400 application/json; charset=utf-8
+{"error":"Repository with owner/repo_name required"}",
+  "GET /api/projects/1/remote-issues/search?repo_id=1&q=bug  -> 200 application/json; charset=utf-8
+{"issues":[{"number":5,"title":"Bug","body":"text","state":"open","labels":[{"name":"bug","color":"f00"}],"user":{"login":"u","avatarUrl":"a"},"createdAt":"c","updatedAt":"u","htmlUrl":"h"}]}",
+  "GET /api/projects/1/remote-issues/search?repo_id=1  -> 400 application/json; charset=utf-8
+{"error":"q (search query) required"}",
+  "GET /api/projects/1/remote-issues/5?repo_id=1  -> 200 application/json; charset=utf-8
+{"number":5,"title":"Bug","body":"text","state":"open","labels":[{"name":"bug","color":"f00"}],"user":{"login":"u","avatarUrl":"a"},"createdAt":"c","updatedAt":"u","htmlUrl":"h"}",
+  "GET /api/projects/1/remote-issues/9?repo_id=1  -> 502 application/json; charset=utf-8
+{"error":"gone"}",
+  "GET /api/projects/1/remote-issues/x?repo_id=1  -> 400 application/json; charset=utf-8
+{"error":"Invalid issue number"}",
+  "GET /api/projects/1/remote-pulls?repo_id=1  -> 200 application/json; charset=utf-8
+{"pullRequests":[{"number":5,"title":"Bug","body":"text","state":"merged","labels":[{"name":"bug","color":"f00"}],"user":{"login":"u","avatarUrl":"a"},"createdAt":"c","updatedAt":"u","htmlUrl":"h","headBranch":"h","baseBranch":"main","draft":false}],"page":2,"hasMore":true}",
+  "GET /api/projects/1/remote-pulls/5?repo_id=1  -> 200 application/json; charset=utf-8
+{"number":5,"title":"Bug","body":"text","state":"merged","labels":[{"name":"bug","color":"f00"}],"user":{"login":"u","avatarUrl":"a"},"createdAt":"c","updatedAt":"u","htmlUrl":"h","headBranch":"h","baseBranch":"main","draft":false}",
+  "GET /api/projects/1/remote-pulls/0?repo_id=1  -> 400 application/json; charset=utf-8
+{"error":"Invalid pull request number"}",
+  "POST /api/projects/1/import-issue {"repo_id":1,"issue_number":5,"unit_id":1} -> 200 application/json; charset=utf-8
+{"ok":true,"taskId":11,"issue":{"number":5,"title":"Bug"}}",
+  "POST /api/projects/1/import-issue {"repo_id":1} -> 400 application/json; charset=utf-8
+{"error":"repo_id, issue_number, unit_id required"}",
+  "POST /api/projects/1/import-issue {"repo_id":1,"issue_number":9,"unit_id":1} -> 502 application/json; charset=utf-8
+{"error":"gone"}",
+  "POST /api/projects/1/secrets {"name":"TOKEN_A","value":"v"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/projects/1/secrets {"name":"bad-name","value":"v"} -> 400 application/json; charset=utf-8
+{"error":"Invalid name: must match /^[A-Z0-9_]{1,64}$/"}",
+  "POST /api/projects/1/secrets {"name":"B","value":5} -> 400 application/json; charset=utf-8
+{"error":"Invalid value: must be 1-4096 characters"}",
+  "GET /api/projects/1/secrets  -> 200 application/json; charset=utf-8
+[{"id":1,"projectId":1,"name":"TOKEN_A","createdAt":"<time>"}]",
+  "DELETE /api/projects/1/secrets/TOKEN_A  -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "DELETE /api/projects/1/secrets/TOKEN_A  -> 404 application/json; charset=utf-8
+{"error":"Secret not found"}",
+  "DELETE /api/projects/1/servers/local  -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "DELETE /api/projects/1/repositories/2  -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "DELETE /api/projects/abc/repositories/x  -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "DELETE /api/projects/99  -> 404 application/json; charset=utf-8
+{"error":"Project not found"}",
+  "DELETE /api/projects/1  -> 200 application/json; charset=utf-8
+{"ok":true}",
+]
+`;
+
+exports[`project routes > treats unusual bodies the same 1`] = `
+[
+  "POST /api/projects "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/projects "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/projects "x=1" -> 400 application/json; charset=utf-8
+{"error":"Name required"}",
+  "POST /api/projects "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "PUT /api/projects/1/servers/local "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "PUT /api/projects/1/servers/local "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "PUT /api/projects/1/servers/local "x=1" -> 404 application/json; charset=utf-8
+{"error":"Project not found"}",
+  "PUT /api/projects/1/servers/local "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "POST /api/projects/1/repositories/bulk "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/projects/1/repositories/bulk "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/projects/1/repositories/bulk "x=1" -> 404 application/json; charset=utf-8
+{"error":"Project not found"}",
+  "POST /api/projects/1/repositories/bulk "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+]
+`;
