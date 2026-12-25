@@ -36,7 +36,7 @@ function handlers(runners: AgentRunners): Handlers {
       await runners.host(scope).remove(sessionId);
       return {};
     },
-    stored: async (scope) => ({ sessionIds: await runners.host(scope).storedSessionIds() }),
+    stored: async (scope) => ({ sessionIds: await runners.stored(scope) }),
     started: async ({ ref, instance, ...scope }) => ({ started: await runners.host(scope).hasStarted(ref, instance) }),
     output: async ({ ref, afterSeq, ...scope }) => ({ records: await runners.host(scope).readOutput(ref, afterSeq) }),
     ledger: async ({ ref, ...scope }) => ({ entries: [...await runners.host(scope).readLedger(ref)] }),

@@ -31,8 +31,14 @@ describe('RunnerSlots', () => {
     expect(endIdle).toHaveBeenCalledWith(12);
   });
 
+  it('does not wait for another machine to be counted', async () => {
+    const s = slots({ existing: (id) => (machineOf(id) === 'b' ? new Promise<number[]>(() => {}) : Promise.resolve([])) });
+    void s.reserve(11);
+    await s.reserve(1);
+  });
+
   it('counts what was running before by machine', async () => {
-    const s = slots({ existing: async () => [1] });
+    const s = slots({ existing: async (id) => (machineOf(id) === 'a' ? [1] : []) });
     await s.reserve(11);
     await expect(s.reserve(2)).rejects.toMatchObject({ code: 'too_many_conversations' });
   });

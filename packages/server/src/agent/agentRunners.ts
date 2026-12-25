@@ -81,6 +81,11 @@ export class AgentRunners {
     return localAgentHomesFromEnv(this.deps.env).claudeConfigDir;
   }
 
+  /** The conversations with files here. A Windows agent holds none: nothing was ever started on it. */
+  async stored(scope: RunnerScope): Promise<number[]> {
+    return this.deps.hostEnv.platform === 'win32' ? [] : this.host(scope).storedSessionIds();
+  }
+
   /** Rejects with the reason when a runner started here now could not be kept. */
   async ready(scope: RunnerScope): Promise<void> {
     this.host(scope);

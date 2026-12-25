@@ -5,6 +5,7 @@ import { randomUUID } from 'crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import { readHubId } from './host/hubId';
+import { agentRecords } from './agentRecords';
 import { agentHostOf } from './runnersEverywhere';
 import { SqliteSessionRepository } from './SqliteSessionRepository';
 import { createFixture, deliveries, destroyFixture, fakeLog, isAlive, newConversation, runnerRecord, startHarness, until, type Fixture, type Harness } from './testing/sessionHarness';
@@ -58,17 +59,20 @@ describe('a start and a removal of its server', () => {
     await until(() => turns()[0].state === 'completed', 'the first turn');
     const { pid } = runnerRecord(fixture, session);
     await until(() => !isAlive(pid), 'the idle runner to end');
+    // (A loaded machine may have needed a second start for the first message.)
+    const before = detail().runnerInstance;
+    const started = starts().length;
     const letGo = await takeServer();
     const sent = send(`hold:${release('a')}`);
     // Written down, and now starting: the conversation is held and the start waits for the server.
     await until(() => turns().length === 2, 'the message');
     await pause(1500);
     // Not even numbered: a start takes its number under the server's lock. (`claude` itself takes longer to show.)
-    expect(detail().runnerInstance).toBe(1);
+    expect(detail().runnerInstance).toBe(before);
     expect(await hub.sessions.servers.release(server())).toEqual([expect.stringContaining(`conversation ${session}`)]);
     letGo();
     await sent;
-    await until(() => starts().length === 2, 'claude');
+    await until(() => starts().length === started + 1, 'claude');
   });
 
   it('starts nothing on a server that was removed while it waited', async () => {
@@ -89,6 +93,7 @@ describe('a start and a removal of its server', () => {
     await until(() => turns()[0].state === 'running', 'the work');
     const agents = {
       sessions: new SqliteSessionRepository(hub.db), serverRepo: hub.serverRepo, transportFactory: hub.transportFactory, hubId: readHubId(fixture.dataDir),
+      records: agentRecords(fixture.dataDir, readHubId(fixture.dataDir)),
     };
     await expect(agentHostOf(agents, server()).remove(session)).rejects.toMatchObject({ code: 'runner_still_running' });
     expect(fs.existsSync(folder())).toBe(true);

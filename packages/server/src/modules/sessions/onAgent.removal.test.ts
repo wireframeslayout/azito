@@ -69,4 +69,17 @@ describe('an agent server with conversations', () => {
     expect(isAlive(pid)).toBe(false);
     expect(fs.existsSync(left)).toBe(false);
   });
+
+  it('lets a server that never had a conversation go, also when it cannot be reached or cannot hold one', async () => {
+    await converse('hi');
+    await until(() => state() === 'completed', 'the turn');
+    const add = hub.db.prepare("INSERT INTO servers (name, type, host, agent_port, host_platform, host_arch) VALUES (?, 'agent', '127.0.0.1', 1, ?, 'x64')");
+    add.run('never', 'linux');
+    add.run('windows', 'win32');
+    for (const name of ['never', 'windows']) {
+      const other = new SqliteServerRepository(hub.db, null).findByName(name)!;
+      expect(await hub.sessions.servers.release(other)).toEqual([]);
+      expect(await hub.sessions.servers.running(other)).toBe(0);
+    }
+  });
 });

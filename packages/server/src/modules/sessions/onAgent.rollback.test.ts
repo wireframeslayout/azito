@@ -6,6 +6,7 @@ import { findActiveWork } from '../system/generation/activeWork';
 import { conversationWork, stopRunners } from './runningConversations';
 import { runnersEverywhere } from './runnersEverywhere';
 import { readHubId } from './host/hubId';
+import { agentRecords } from './agentRecords';
 import { SqliteSessionRepository } from './SqliteSessionRepository';
 import { createFixture, destroyFixture, isAlive, newConversation, openDb, runnerRecord, sessionsDeps, startHarness, until, type Fixture, type Harness } from './testing/sessionHarness';
 
@@ -46,6 +47,7 @@ function everywhere(accepted: string[] = []) {
     serverRepo: deps.serverRepo,
     transportFactory: deps.transportFactory,
     hubId: readHubId(fixture.dataDir),
+    records: agentRecords(fixture.dataDir, readHubId(fixture.dataDir)),
     log: () => undefined,
   });
 }
@@ -67,5 +69,23 @@ describe('a rollback with conversations on an agent server', () => {
     const lines = await findActiveWork([conversationWork(db, everywhere())]);
     expect(lines).toEqual([expect.stringContaining('could not be checked')]);
     expect(await findActiveWork([conversationWork(db, everywhere(['local']))])).toEqual([]);
+  });
+
+  it('does not ask for a machine that cannot hold a conversation, or that never had one', async () => {
+    await withIdleRunner();
+    stoppedHubDb();
+    const add = db.prepare("INSERT INTO servers (name, type, host, agent_port, host_platform, host_arch) VALUES (?, 'agent', '127.0.0.1', 1, ?, 'x64')");
+    add.run('never', 'linux');
+    add.run('windows', 'win32');
+    expect(await findActiveWork([conversationWork(db, everywhere())])).toEqual([]);
+    await stopRunners(db, everywhere());
+  });
+
+  it('still refuses for a machine whose conversations are gone from the database, while it cannot be reached', async () => {
+    const { session } = await withIdleRunner();
+    stoppedHubDb();
+    db.prepare('DELETE FROM sessions WHERE id = ?').run(session);
+    db.prepare("UPDATE servers SET agent_port = 1 WHERE name = 'local'").run();
+    expect(await findActiveWork([conversationWork(db, everywhere())])).toEqual([expect.stringContaining('could not be checked')]);
   });
 });

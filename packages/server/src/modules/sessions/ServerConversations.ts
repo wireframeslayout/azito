@@ -9,13 +9,20 @@ import type { SqliteTurnRepository } from './SqliteTurnRepository';
 
 const STOP_WAIT_MS = 20_000;
 const POLL_MS = 100;
+const BUSY = 'is busy just now';
+const BUSY_ATTEMPTS = 20;
+const BUSY_WAIT_MS = 250;
 
-type ServerRunners = Pick<IRunnerHost, 'storedSessionIds' | 'whatRuns' | 'isRunning' | 'probe' | 'stop' | 'remove'>;
+type ServerRunners = Pick<IRunnerHost, 'whatRuns' | 'isRunning' | 'probe' | 'stop' | 'remove'>;
 
 export interface ServerConversationsDeps {
   sessions: Pick<SqliteSessionRepository, 'list' | 'find'>;
   /** The runner host of an agent server, whatever conversations the hub has on record. */
   hostOf(server: ServerConfig): ServerRunners;
+  /** The conversations the server holds files of (`storedOn`). */
+  storedOn(server: ServerConfig): Promise<number[]>;
+  /** The server holds nothing of this hub's any more. */
+  released(serverName: string): void;
   turns: Pick<SqliteTurnRepository, 'unfinished'>;
   requests: Pick<SessionRequests, 'hasWaiting'>;
   /** Runs `work` if nothing else is at the conversation; false otherwise. */
@@ -47,7 +54,18 @@ export class ServerConversations {
       if (!(err instanceof AgentUnreachableError)) throw err;
       ids = this.recorded(server);
     }
-    return this.holding(ids, () => this.releaseHeld(server, ids));
+    const release = async (): Promise<string[]> => {
+      const working = await this.releaseHeld(server, ids);
+      if (working.length === 0) this.deps.released(server.name);
+      return working;
+    };
+    // A look at a conversation that is under way (the hub picking it up again) is let to finish.
+    let working = await this.holding(ids, release);
+    for (let attempt = 1; attempt < BUSY_ATTEMPTS && working.some((line) => line.endsWith(BUSY)); attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, BUSY_WAIT_MS));
+      working = await this.holding(ids, release);
+    }
+    return working;
   }
 
   private async holding(ids: number[], work: () => Promise<string[]>): Promise<string[]> {
@@ -58,7 +76,7 @@ export class ServerConversations {
       result = await this.holding(rest, work);
       return true;
     });
-    return free ? result : [`conversation ${first} is busy just now`];
+    return free ? result : [`conversation ${first} ${BUSY}`];
   }
 
   private async releaseHeld(server: ServerConfig, ids: number[]): Promise<string[]> {
@@ -88,7 +106,7 @@ export class ServerConversations {
     if (server.type !== 'agent') return;
     const host = this.deps.hostOf(server);
     try {
-      for (const id of await host.storedSessionIds()) {
+      for (const id of await this.deps.storedOn(server)) {
         const session = this.deps.sessions.find(id);
         if (session && !session.archivedAt && session.serverName === server.name) continue;
         await this.end(host, id);
@@ -105,7 +123,7 @@ export class ServerConversations {
    */
   private async ids(server: ServerConfig): Promise<number[]> {
     if (server.type !== 'agent') return [];
-    const stored = await this.ifSupported(() => this.deps.hostOf(server).storedSessionIds(), []);
+    const stored = await this.deps.storedOn(server);
     return [...new Set([...this.recorded(server), ...stored])];
   }
 
