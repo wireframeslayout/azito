@@ -1,44 +1,21 @@
 # <file under src/> <calls not yet typed by the contract>. See untypedCalls.test.ts. Counts are only ever lowered.
-api/wsUrl.ts 1
-components/ProjectSettings.tsx 1
-components/TaskFormView.tsx 5
-components/TaskLogView.tsx 3
-components/TerminalContainer.tsx 1
-components/UnitFormView.tsx 2
+# Why each is still here:
+#   one path out of several routes, chosen at run time (windowId / ref / session): WindowsSection, EmptyWindowActions,
+#     PaneUnavailableNotice, useWindowActions, useAddWindowModal, useSupervisedLoadingOverlay
+#   a helper or hook whose caller passes the path: WindowStatusDropdown, TaskPanel, useApi, useBlobUrl
+#   `fetch` by itself, on purpose: claimPairingCode (there is no token yet), FileSearchPanel (`api()` signs out on a 401 and
+#     reads the body of a refusal differently: not the same behaviour)
+#   the route has no contract: GenerationChoiceGate (POST /api/system/db/choice)
 components/WindowStatusDropdown.tsx 1
 components/files/FileSearchPanel.tsx 1
 components/servers/sections/WindowsSection.tsx 3
-components/settings/ProviderSection.tsx 3
-components/settings/devices/DeviceList.tsx 1
-components/settings/devices/RegisterThisDeviceDialog.tsx 1
-components/settings/devices/RenameDeviceDialog.tsx 1
-components/settings/devices/usePairingCode.ts 2
 components/system/GenerationChoiceGate.tsx 1
-components/task/TaskGitTab.tsx 1
 components/terminal/EmptyWindowActions.tsx 1
-components/terminal/OpenPaneForm.tsx 1
 components/terminal/PaneUnavailableNotice.tsx 1
 components/tokenGate/claimPairingCode.ts 1
-components/transcript/PromptInputBar.tsx 1
-components/transcript/SubagentChat.tsx 1
-components/transcript/WindowChatPanel.tsx 2
-components/transcript/WindowStopButton.tsx 1
-components/transcript/readTranscript.ts 1
-components/transcript/useAnswerSubmission.ts 1
-components/ui/SubagentConfigCard.tsx 1
-components/ui/WindowPaneTree.tsx 1
-components/workspace/ObjectsSidebar.tsx 1
-components/workspace/TaskPanel.tsx 8
-components/workspace/UnitPanel.tsx 1
-hooks/useAddWindowModal.ts 8
+components/workspace/TaskPanel.tsx 1
+hooks/useAddWindowModal.ts 2
 hooks/useApi.ts 1
-hooks/useAuthSelf.tsx 1
 hooks/useBlobUrl.ts 1
-hooks/useCrossProjectNavigation.tsx 1
-hooks/useServerDetail.ts 1
-hooks/useServerManagement.ts 4
-hooks/useSplitPane.ts 1
 hooks/useSupervisedLoadingOverlay.ts 1
-hooks/useWindowActions.tsx 9
-hooks/useWorkspaceCatalog.tsx 1
-pages/Workspace.tsx 2
+hooks/useWindowActions.tsx 2

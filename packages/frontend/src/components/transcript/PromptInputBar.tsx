@@ -1,10 +1,9 @@
 import { useTranslation } from 'react-i18next';
-import { apiWithStatus } from '../../api/client';
+import { callApiWithStatus } from '../../api/contractClient';
 import { uploadWindowAttachment } from '../../lib/windowAttachment';
 import type { WindowViewMode } from '../../lib/windowViewMode';
 import ChatComposer from './ChatComposer';
 import { isErrorResponse } from './transcriptFormat';
-import type { TranscriptErrorResponse } from './transcriptTypes';
 import { useChatCommands } from './useChatCommands';
 
 interface PromptInputBarProps {
@@ -47,10 +46,7 @@ export default function PromptInputBar({ windowId, paneId, agentDetected, slashC
   const commands = useChatCommands(agentType);
 
   const send = async (text: string): Promise<string | null> => {
-    const { status, body } = await apiWithStatus<{ ok: true } | TranscriptErrorResponse>(
-      '/transcripts/window-input',
-      { method: 'POST', body: JSON.stringify({ windowId, paneId, text }) },
-    );
+    const { status, body } = await callApiWithStatus('POST /api/transcripts/window-input', { body: { windowId, paneId, text } });
     if (status === 200 && !isErrorResponse(body)) return null;
     if (!isErrorResponse(body)) return t('promptBar.sendError');
     return body.code ? t(`promptBar.reject.${body.code}`, { defaultValue: body.error }) : body.error;

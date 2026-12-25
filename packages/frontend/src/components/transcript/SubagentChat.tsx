@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiWithStatus } from '../../api/client';
+import { callApiWithStatus } from '../../api/contractClient';
 import { useNotificationChannel } from '../../hooks/useNotificationChannel';
 import { Button } from '../ui';
 import type { WindowViewMode } from '../../lib/windowViewMode';
@@ -35,7 +35,7 @@ export default function SubagentChat({ windowId, sessionId, onParentChanged, ...
   const sequence = useRef(0);
   const refresh = useCallback(() => {
     const current = ++sequence.current;
-    apiWithStatus<{ sessionId: string; subagents: Subagent[] } | { error: string }>(`/transcripts/windows/${windowId}/subagents?sessionId=${encodeURIComponent(sessionId)}`)
+    callApiWithStatus('GET /api/transcripts/windows/:windowId/subagents', { params: { windowId: String(windowId) }, query: { sessionId } })
       .then(({ status, body }) => {
         if (current !== sequence.current) return;
         if (status !== 200 || 'error' in body) { setList({ kind: 'error', reason: 'error' in body ? hostUnavailableReason(body.error) : null }); return; }

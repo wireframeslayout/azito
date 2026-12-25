@@ -799,6 +799,13 @@ describe('agent-activity sessionId handling', () => {
     expect(options.recordAgentActivity).toHaveBeenCalledWith(expect.objectContaining({ serverName: 'agent-server', sessionId: SESSION_ID, claudeConfigDir: undefined, hookTimestamp: undefined }));
   });
 
+  it.each(['C:\\Users\\u\\.claude', 'D:/cfg', '\\\\host\\share\\cfg'])('takes the configuration folder of a Windows host (%s)', async (claudeConfigDir) => {
+    const options = buildOptions();
+    app = await buildApp(options);
+    await post({ ...validActivityBody, event: 'session', sessionId: SESSION_ID, claudeConfigDir, claudeConfigDirExplicit: false, hookTimestamp: '123' });
+    expect(options.recordAgentActivity).toHaveBeenCalledWith(expect.objectContaining({ claudeConfigDir, hookTimestamp: '123' }));
+  });
+
   it('ignores an invalid explicit flag but preserves the session', async () => {
     const options = buildOptions();
     app = await buildApp(options);

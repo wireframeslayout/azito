@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -69,5 +69,18 @@ describe('HostTranscriptSourceProvider', () => {
   it('keeps separate sources per agent server', () => {
     const provider = new HostTranscriptSourceProvider(localSources, { getAgentTransport: () => ({ getJson: vi.fn() }) as unknown as AgentTransport });
     expect(provider.forServer(server({ name: 'a' }))).not.toBe(provider.forServer(server({ name: 'b' })));
+  });
+});
+
+describe('a local server\'s configuration folder on a Windows hub', () => {
+  const platform = process.platform;
+  afterEach(() => Object.defineProperty(process, 'platform', { value: platform }));
+
+  it('is read from, as on any other hub (its hooks report it)', () => {
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    const provider = new HostTranscriptSourceProvider(localSources, { getAgentTransport: vi.fn() });
+    const local = server({ type: 'local' });
+    expect(provider.forServer(local, '/another/config')![0]).not.toBe(localSources[0]);
+    expect(provider.forServer(local)).toBe(localSources);
   });
 });
