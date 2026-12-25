@@ -134,6 +134,15 @@ describeOnPosix('azito-hook.mjs sends what the bash hooks send', () => {
     expect(JSON.parse(req.body)).toEqual({ serverName: 'srv one', misaoPaneId: MISAO_PANE, event: 'start', sessionId: SESSION, occurredAtMs: expect.any(Number) });
   });
 
+  it('sends nothing from a headless conversation of AZITO, whose runner reports itself (the completion notice still goes)', async () => {
+    const env = { ...fullEnv(), AZITO_HEADLESS_SESSION: '1', MISAO_PANE_ID: MISAO_PANE };
+    const stdin = JSON.stringify({ session_id: SESSION, tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'q', options: [] }] } });
+    await expectSame({ hook: 'activity', event: 'start', stdin, env, expectNone: true });
+    await expectSame({ hook: 'activity', event: 'stop', stdin, env, expectNone: true });
+    for (const hook of ['interaction', 'question', 'session', 'subagent'] as const) await expectSame({ hook, stdin, env, expectNone: true });
+    await expectSame({ hook: 'notify', env, envFile: fileWith('tok-file', 'file-server') });
+  }, 30_000);
+
   it('activity stop from a tmux pane', async () => {
     const [req] = await expectSame({ hook: 'activity', event: 'stop', stdin: '{}', env: { ...fullEnv(), TMUX_PANE: '%3' } });
     expect(JSON.parse(req.body)).toEqual({ serverName: 'srv one', sessionName: 'main', windowIndex: 2, windowName: 'work', paneIndex: 1, event: 'stop', muxPaneRef: '%3', occurredAtMs: expect.any(Number) });
