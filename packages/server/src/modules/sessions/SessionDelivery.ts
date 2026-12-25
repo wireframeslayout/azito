@@ -149,13 +149,15 @@ export class SessionDelivery {
 
   /** The runner is gone. What it wrote down or gave a receipt for is broken; interrupts meant for it expire. */
   private async settleOrphans(session: Session): Promise<boolean> {
+    const said = await this.deps.runners.lastExit(session);
     const ledger = await this.deps.host.readLedger({ sessionId: session.id, sessionGeneration: session.generation });
     const answered = this.deps.requests.settle(session.id, (requestId) => ledger.get(`response:${requestId}`) ?? 'none');
     for (const command of this.deps.turns.undelivered(session.id)) if (command.kind === 'interrupt') this.deps.turns.expire(command.id);
     for (const turn of this.deps.turns.unfinished(session.id)) {
       const phase = ledger.get(turn.commandId);
       if (this.deps.turns.command(turn.commandId)!.state !== 'received' && phase === undefined) continue;
-      this.deps.turns.finish(turn.commandId, 'broken', phase === 'accepted' ? 'delivery_unknown' : 'runner_lost');
+      const gone = said ? `claude_exited: ${said}` : null;
+      this.deps.turns.finish(turn.commandId, 'broken', phase === 'accepted' ? `delivery_unknown${gone ? `: ${gone}` : ''}` : gone ?? 'runner_lost');
     }
     return answered;
   }

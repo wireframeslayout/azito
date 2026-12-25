@@ -1,6 +1,6 @@
-import path from 'path';
+import { createHash } from 'crypto';
 import { chatWindowName } from '../../shared/resourceNames';
-import { resumesConversation } from './startMode';
+import { asRecorded, conversationKey, resumesConversation } from './startMode';
 import { SessionError, type Session } from './Session';
 import type { SessionDelivery } from './SessionDelivery';
 import { assertNoProblem, RunnerBusyError, type SessionRunners } from './SessionRunners';
@@ -30,7 +30,7 @@ export interface BackToChat {
   end: boolean;
   /** Which conversation to go on with, when the CLI moved to another one or did not say which it is in. */
   conversation: 'terminal' | 'chat' | null;
-  /** The CLI's conversation the choice was made against (as the refusal named it); null when it named none. */
+  /** The refusal's `seen`, given back: what the choice was made about (ID and folder); null when it gave none. */
   seen: string | null;
 }
 
@@ -38,6 +38,11 @@ export interface BackToChat {
 interface Follow {
   id: string;
   configDir: string;
+}
+
+/** What a choice about the CLI's conversation is made about: it changes when the ID or the folder does. */
+export function seenToken(harnessSessionId: string, configDir: string | null): string {
+  return createHash('sha256').update(conversationKey(harnessSessionId, configDir)).digest('hex').slice(0, 32);
 }
 
 const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -57,6 +62,10 @@ export class SessionHandoff {
       this.deps.runners.assertNotBlocked();
       const session = this.require(sessionId);
       const server = this.serverOf(session);
+      // Said at once, before anything of the chat is touched: the window and its processes are only looked into here.
+      if (server.type !== 'local') {
+        throw new SessionError(409, 'cli_not_on_agent', 'Opening in the CLI is not available yet for a conversation on an agent server');
+      }
       if (session.owner === 'cli') {
         const bound = await this.bind(session, server);
         const open = bound.windowId === null ? null : await this.deps.terminal.find(server, bound.windowId, this.idsOf(bound));
@@ -89,7 +98,7 @@ export class SessionHandoff {
       // Read again, now that the CLI has ended: what it said meanwhile (`/clear`) is asked about, not dropped.
       session = this.require(sessionId);
       const next = this.follow(session, back);
-      if (next) this.takeOver(session, next);
+      if (next) await this.takeOver(server, session, next);
       this.deps.sessions.setOwner(sessionId, 'chat', null);
       this.deps.changed(sessionId);
     });
@@ -125,7 +134,7 @@ export class SessionHandoff {
   private async open(sessionId: number, server: ServerConfig): Promise<{ windowId: number }> {
     const current = this.require(sessionId);
     const resume = resumesConversation(current, await this.deps.conversationExists(server, current));
-    if (resume) this.deps.sessions.markSeen(sessionId);
+    if (resume) this.deps.sessions.markSeen(sessionId, current);
     // The gate may have closed while the runner ended.
     this.deps.runners.assertNotBlocked();
     const name = `${chatWindowName(sessionId)}-${this.require(sessionId).generation}`;
@@ -177,30 +186,30 @@ export class SessionHandoff {
   private follow(session: Session, back: BackToChat): Follow | null {
     if (!session.cliOpened) return null;
     const theirs = session.cliSessionId;
-    const answered = back.conversation !== null && back.seen === theirs;
+    const seen = theirs === null ? null : seenToken(theirs, session.cliConfigDir);
+    const answered = back.conversation !== null && back.seen === seen;
     const theirFolder = session.cliConfigDir;
     // A conversation is its ID and its folder: without both it is not known to be anything, the chat's own included.
     if (theirs === null || theirFolder === null) {
       if (answered && back.conversation === 'chat') return null;
-      throw new SessionError(409, 'conversation_unknown', 'Which conversation the CLI is in, or where it is kept, is not known: go on with the chat\'s own?', theirs === null ? {} : { harnessSessionId: theirs });
+      throw new SessionError(409, 'conversation_unknown', 'Which conversation the CLI is in, or where it is kept, is not known: go on with the chat\'s own?', theirs === null ? { seen } : { harnessSessionId: theirs, seen });
     }
-    if (theirs === session.harnessSessionId && this.folder(theirFolder) === this.folder(session.configDir)) return null;
+    if (theirs === session.harnessSessionId && asRecorded(session, theirFolder, this.deps.defaultConfigDir) === session.configDir) return null;
     if (!answered) {
-      throw new SessionError(409, 'conversation_changed', 'The CLI is in another conversation now (after /clear or a resume): choose which one the chat goes on with', { harnessSessionId: theirs });
+      throw new SessionError(409, 'conversation_changed', 'The CLI is in another conversation now (after /clear or a resume): choose which one the chat goes on with', { harnessSessionId: theirs, seen });
     }
     return back.conversation === 'terminal' ? { id: theirs, configDir: theirFolder } : null;
   }
 
-  private takeOver(session: Session, next: Follow): void {
-    const configDir = this.folder(next.configDir) === this.folder(session.configDir) ? session.configDir : next.configDir;
+  private async takeOver(server: ServerConfig, session: Session, next: Follow): Promise<void> {
+    const configDir = asRecorded(session, next.configDir, this.deps.defaultConfigDir);
+    // What had a file in the CLI keeps that known in the chat.
+    const written = await this.deps.conversationExists(server, { ...session, harnessSessionId: next.id, configDir });
     const taken = next.id === session.harnessSessionId
       ? !this.deps.sessions.moveConfigDir(session.id, configDir)
       : !this.deps.sessions.changeConversation(session.id, session.harnessSessionId, next.id, configDir);
     if (taken) throw new SessionError(409, 'conversation_taken', 'The conversation the CLI is in belongs to another chat: go on with this chat\'s own');
-  }
-
-  private folder(configDir: string | null): string {
-    return path.resolve(configDir ?? this.deps.defaultConfigDir);
+    if (written) this.deps.sessions.markSeen(session.id, { harnessSessionId: next.id, configDir });
   }
 
   private idsOf(session: Session): string[] {

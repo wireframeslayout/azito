@@ -1,7 +1,7 @@
 import type { KeyedMutex } from '../../shared/keyedMutex';
 import { ConversationHeldError, type HeldConversation, type IConversationGate, type ResumeTarget } from '../agents/ConversationGate';
 import { SessionError, type Session } from './Session';
-import { resumesConversation } from './startMode';
+import { asRecorded, resumesConversation } from './startMode';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import { buildCliLaunch } from './terminal/cliLaunch';
 
@@ -10,6 +10,8 @@ export interface ConversationGateDeps {
   /** The same mutex the conversations are sent to and handed over under. */
   mutex: KeyedMutex;
   claudeCommand: string[];
+  /** The harness's configuration folder where a conversation names none. */
+  defaultConfigDir: string;
   conversationExists(session: Session): Promise<boolean>;
 }
 
@@ -21,12 +23,12 @@ interface Named {
 }
 
 /** The conversation the CLI is in: its own when it said so, with the folder it said. A folder it did not say is not assumed. */
-function cliConversation(session: Session): Session {
+function cliConversation(session: Session, defaultConfigDir: string): Session {
   if (session.cliSessionId === null) return session;
   if (session.cliConfigDir === null) {
     throw new SessionError(409, 'conversation_unknown', 'Where the CLI\'s conversation is kept is not known, so its window is not started again: go back to the chat first');
   }
-  return { ...session, harnessSessionId: session.cliSessionId, configDir: session.cliConfigDir };
+  return { ...session, harnessSessionId: session.cliSessionId, configDir: asRecorded(session, session.cliConfigDir, defaultConfigDir) };
 }
 
 export class ConversationGate implements IConversationGate {
@@ -66,8 +68,10 @@ export class ConversationGate implements IConversationGate {
     return {
       ids,
       launch: async () => {
-        const current = cliConversation(session);
-        return buildCliLaunch(current, resumesConversation(current, await this.deps.conversationExists(current)), this.deps.claudeCommand);
+        const current = cliConversation(this.deps.sessions.find(session.id)!, this.deps.defaultConfigDir);
+        const resume = resumesConversation(current, await this.deps.conversationExists(current));
+        if (resume) this.deps.sessions.markSeen(current.id, current);
+        return buildCliLaunch(current, resume, this.deps.claudeCommand);
       },
     };
   }

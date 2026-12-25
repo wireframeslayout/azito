@@ -98,7 +98,8 @@ export class Conversation {
     this.emit('runner', data);
   }
 
-  onExit(exit: ClaudeExit): void {
+  /** `instance`: which start of the runner saw it, written with the end. */
+  onExit(exit: ClaudeExit & { instance?: number }): void {
     const cut = this.background.map((task) => task.description);
     this.openCommands.clear();
     this.openRequests.clear();

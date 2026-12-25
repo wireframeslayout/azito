@@ -81,7 +81,7 @@ export async function runSession(specFile: string, steps: RunnerSteps = {}): Pro
   claude = new ClaudeProcess(spec.command, spec.args, spec.cwd, { ...spec.env, [HEADLESS_SESSION_ENV]: '1' }, {
     onLine: (data) => conversation.onLine(data),
     onExit: (exit) => {
-      conversation.onExit(exit);
+      conversation.onExit({ ...exit, instance: spec.instance });
       // What claude left running is ended before the runner goes (and lets go of the lock).
       void (descendants?.finish() ?? Promise.resolve()).then(finished);
     },

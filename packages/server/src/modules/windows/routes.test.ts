@@ -685,7 +685,7 @@ describe('resource check in the answers of launch-agent and respawn (#531)', () 
 describe('GET /api/windows/activity-status (Issue #338 フォロー: process-based liveness supplement)', () => {
   it('proxies the WindowActivityStatusService snapshot as-is', async () => {
     const entries = [
-      { windowId: 20, serverName: 'local', target: 'test:win--39vh', status: 'working' as const, projectId: 6 },
+      { windowId: 20, serverName: 'local', target: 'test:win--39vh', status: 'working' as const, completedAt: null, interruptedAt: null, projectId: 6 },
     ];
     const app = Fastify();
     await app.register(windowsRoutes, {
