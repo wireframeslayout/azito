@@ -12,7 +12,7 @@ A tab opened from "Chat" in the workspace sidebar (windows).
 - A message waiting behind another is marked "Queued" (there is no per-message cancel; Stop ends the running one)
 - A message whose outcome is not known is kept in the browser with its ID, and checked under the same ID after a reload, so it never runs twice
 - Attachments go to `POST /api/sessions/:id/attachments` (same limit and placement as a window's, under `~/.azito/attachments/g<generation>-s<id>/`). `@` finds file names in the conversation's folder (a worktree too)
-- Question and permission cards are not there yet
+- Questions and permission requests are answered with cards in the chat (questions like the terminal chat's, with one's own words and previews; a permission shows the tool's whole input: once, for this chat, or deny). The list marks a chat that waits, and the notification opens it. Nothing appears until the hub's questions API is in
 
 ## Conditions
 
