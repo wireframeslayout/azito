@@ -35,7 +35,6 @@ export const clientRouteContract = {
       z.object({ kind: z.literal('client'), client: clientSchema, readableRoutes: z.array(z.string()).optional() }),
       z.object({ kind: z.enum(['operator', 'task', 'trigger', 'runtime', 'agent']) }),
     ]),
-    access: { classes: ['client'], operation: 'auth.me' },
     validateInput: true,
   },
   'POST /api/pairing-codes': {
@@ -52,7 +51,6 @@ export const clientRouteContract = {
     validateInput: true,
   },
   'POST /api/pairing/claim': {
-    selfAuthenticated: true,
     summary: 'Register this device with a pairing code and get its token. No authentication: the code is the credential.',
     body: z.strictObject({ code: z.string().min(1).max(32), name: nameSchema, kind: kindSchema }),
     response: issuedSchema,
@@ -63,7 +61,6 @@ export const clientRouteContract = {
     summary: 'A one-time ticket for one `/ws` connection of the given mode (null: the terminal). `read` devices: `events` only.',
     body: z.strictObject({ mode: z.string().max(32).nullable() }),
     response: z.object({ ticket: z.string() }),
-    access: { classes: ['client'], operation: 'ws.ticket' },
     validateInput: true,
   },
   'GET /api/clients': {

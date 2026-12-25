@@ -37,6 +37,5 @@ export const phasePromptRouteContract = {
     query: z.object({ render: z.string().optional(), task_id: z.string().optional() }),
     response: z.union([phasePromptSchema, renderedPromptSchema]),
     errors: { 400: apiErrorSchema, 404: apiErrorSchema, 500: apiErrorSchema },
-    access: { classes: ['task'], operation: 'phase-prompts.render', conditional: true },
   },
 } satisfies Record<string, RouteDefinition>;

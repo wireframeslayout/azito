@@ -28,13 +28,13 @@ function buildApp(uploadAuth: RouteAuthRequirement, db: SqliteDatabase): {
   const taskTokenRepo = new SqliteTaskTokenRepository(db);
   const verifyUiToken = createTokenVerifier(UI_TOKEN);
 
-  const uploadSpy = vi.fn(async (..._args: unknown[]) => ({ name: 'stored.txt', size: 5, url: 'http://minio/stored.txt' }));
+  const uploadSpy = vi.fn(async (..._args: unknown[]) => ({ key: 'projects/10/stored.txt', originalName: 'stored.txt', size: 5, lastModified: '2026-01-01T00:00:00.000Z' }));
   const opts: StorageRouteOptions = {
     projectRepo: { findById: vi.fn((id: number) => ({ id, name: 'P', slug: 'p' })) } as unknown as StorageRouteOptions['projectRepo'],
     storageSettingsRepo: { get: vi.fn(() => ({ endpoint: 'x', accessKey: 'a', secretKey: 'b', bucket: 'bkt', region: 'us-east-1', useSsl: false, maxFileSize: 10_000_000 })) } as unknown as StorageRouteOptions['storageSettingsRepo'],
     storageClient: { ensureBucket: vi.fn(async () => {}), upload: uploadSpy } as unknown as StorageRouteOptions['storageClient'],
     storageStatusService: { getStatus: vi.fn(async () => ({ state: 'ready' })), createBucket: vi.fn(async () => {}) } as unknown as StorageRouteOptions['storageStatusService'],
-    uploadAuth,
+    uploadCondition: uploadAuth.condition,
   };
 
   const app = Fastify();

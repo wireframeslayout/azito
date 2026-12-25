@@ -93,6 +93,7 @@ import { StartLocationPolicy } from '../modules/sessions/StartLocationPolicy';
 import { handleSessionStream } from '../modules/sessions/ws/sessionStreamHandler';
 import browserRoutes from '../modules/browser/routes';
 import devtoolsRoutes, { handleDevtoolsRelay } from '../modules/browser/devtools';
+import { DevtoolsToken } from '../modules/browser/devtoolsToken';
 import { handleBrowserConnection } from '../modules/browser/ws/browserHandler';
 import { proxyBrowserToAgent } from '../modules/servers/transport/AgentBrowserProxy';
 import { handleSupervisorConnection } from '../modules/supervisors/ws/supervisorSocketHandler';
@@ -425,25 +426,23 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
    * comment), so it IS available at the onRequest stage this condition runs
    * at, and a `condition` (not an in-handler check) is the right shape here.
    */
-  const storageUploadAuth: RouteAuthRequirement = {
-    classes: ['task'],
-    operation: 'storage.upload',
-    condition: (principal, request) => {
-      const projectId = Number((request.params as { id: string }).id);
-      if (!Number.isInteger(projectId)) return false;
-      const task = principal.id !== undefined ? taskRepo.findById(principal.id) : undefined;
-      return task !== undefined && task !== null && task.projectId === projectId;
-    },
+  const storageUploadCondition: NonNullable<RouteAuthRequirement['condition']> = (principal, request) => {
+    const projectId = Number((request.params as { id: string }).id);
+    if (!Number.isInteger(projectId)) return false;
+    const task = principal.id !== undefined ? taskRepo.findById(principal.id) : undefined;
+    return task !== undefined && task !== null && task.projectId === projectId;
   };
 
   // Before any route is registered; authentication (onRequest) has already run when a preHandler does.
   app.addHook('preHandler', executionGateHook(confirmationGate));
 
+  const devtoolsToken = new DevtoolsToken(wiring.mediaSigningKey);
   registerAuthHook(app, {
     verifyUiToken,
     taskTokenRepo,
     clients: clientService,
     connections: clientConnections,
+    isDevtoolsPath: (path) => devtoolsToken.accepts(path),
     isMediaToken: (token) => Boolean(mediaService.parse(token)),
     auditLogService,
     scopedAuthEnabled,
@@ -642,7 +641,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   );
 
   await app.register(phasePromptsRoutes, { sidekickLoader: sidekickPackageLoader, renderSkillPromptUseCase, unitTypeLoader });
-  await app.register(storageRoutes, { projectRepo, storageSettingsRepo, storageClient, storageStatusService, uploadAuth: storageUploadAuth });
+  await app.register(storageRoutes, { projectRepo, storageSettingsRepo, storageClient, storageStatusService, uploadCondition: storageUploadCondition });
   await app.register(resourceGuardRoutes, { settingsRepo: resourceGuardSettingsRepo, resourceGuard, serverRepo, transportFactory, muxDriverRegistry });
   await app.register(notificationRoutes, { pushSubRepo, pushService, vapidKeys, agentWatchRepo, windowRepo });
   await app.register(usageRoutes, { usageService });
@@ -750,6 +749,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(devtoolsRoutes, {
     serverRepo,
     browserSessionManager,
+    devtoolsToken,
     // A task token in compat mode reaches the route; only a caller that could open the socket itself gets a ticket for it.
     issueWsTicket: (principal) => (principal && isOperatorEquivalent(principal) ? wsTickets.issue(principal, 'devtools', DEVTOOLS_TICKET_TTL_MS) : null),
   });
@@ -863,7 +863,8 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
         return;
       }
 
-      handleTerminalConnection(socket, resolved.server, resolved.ref, resolvedOrdinal, cols, rows, muxDriverRegistry, undefined, () => confirmationGate.terminalRefusal());
+      handleTerminalConnection(socket, resolved.server, resolved.ref, resolvedOrdinal, cols, rows, muxDriverRegistry, undefined, () => confirmationGate.terminalRefusal(),
+        wsUrl.searchParams.get('frames') === 'split' ? 'split' : 'mixed');
     });
   });
 

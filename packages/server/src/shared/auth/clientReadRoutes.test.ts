@@ -1,16 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { contract, parseRouteKey, type RouteDefinition, type RouteKey } from '@azito/contract';
 import { isClientReadRoute, listClientReadRoutes } from './clientReadRoutes';
 
 describe('client read routes', () => {
-  // The list opens the routes; the contract only says so (`clientRead`). Neither may say what the other does not.
-  // (That every listed route exists is checked on the assembled server: app/contractRatchet.test.ts.)
-  it('agree with the clientRead of the contract, for every route written there', () => {
-    const differing = Object.entries(contract as Record<string, RouteDefinition>).filter(([key, definition]) => {
-      const { method, path } = parseRouteKey(key as RouteKey);
-      return Boolean(definition.clientRead) !== isClientReadRoute(method, path);
-    });
-    expect(differing.map(([key]) => key)).toEqual([]);
+  // Written out, so that opening a route to read clients shows as a change here too.
+  it('are exactly these', () => {
+    expect(listClientReadRoutes().sort()).toEqual([
+      '/api/agent-activity', '/api/operations', '/api/projects', '/api/projects/:id', '/api/projects/:id/servers',
+      '/api/projects/:id/windows', '/api/servers', '/api/servers/:name', '/api/servers/:name/resources', '/api/servers/:name/sessions',
+      '/api/servers/:name/status', '/api/servers/resources', '/api/tasks', '/api/tasks/:id', '/api/tasks/:id/windows', '/api/unit-types',
+      '/api/units', '/api/units/:id', '/api/usage', '/api/windows/activity-status', '/api/windows/pane-loading-state',
+    ]);
   });
 
   it('allows reading methods on listed patterns only', () => {

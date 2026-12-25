@@ -1,190 +1,155 @@
 import { z } from 'zod';
-import { apiErrorSchema, invalidRequestSchema } from '../common';
-import type { RouteDefinition, WebSocketDefinition } from '../route';
+import { apiErrorSchema, okSchema } from '../common';
+import type { RouteDefinition } from '../route';
+import { muxKindSchema, resourceCheckSchema } from './shapes';
 
-// Headless conversations (chat with an agent that has no terminal). All operator only. The text of a conversation is not
-// here: it is read from the harness's own transcript (`GET /api/transcripts/claude/:harnessSessionId`).
+// Mux sessions, windows and panes. The routes addressed by tmux names (`sessions`, `windows/:target`, `panes/:target`) are
+// tmux only; those under `mux/` take a MuxRef and work with every mux.
 
-const numberText = z.string().regex(/^[1-9][0-9]*$/);
-const uuid = z.uuid();
-const serverName = z.string().min(1).max(200);
-const model = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._\[\]:-]{0,99}$/);
-const effort = z.enum(['low', 'medium', 'high', 'xhigh', 'max']);
-/** `bypassPermissions`: no prompts (the default). `default`: ask before changes and commands. */
-const permissionMode = z.enum(['bypassPermissions', 'default']);
-const messageText = z.string().min(1).max(200_000);
+const name = z.object({ name: z.string() });
+const session = z.object({ name: z.string(), session: z.string() });
+const sessionWindow = z.object({ name: z.string(), session: z.string(), window: z.string() });
+const target = z.object({ name: z.string(), target: z.string() });
+const workspace = z.object({ name: z.string(), workspace: z.string() });
 
-const sessionSchema = z.object({
-  id: z.number(),
-  taskId: z.number().nullable(),
-  projectId: z.number(),
-  serverName: z.string(),
-  harness: z.literal('claude'),
-  harnessSessionId: z.string(),
-  cwd: z.string(),
-  configDir: z.string().nullable(),
-  model: z.string().nullable(),
-  effort: effort.nullable(),
-  permissionMode,
-  owner: z.enum(['chat', 'cli', 'none']),
-  generation: z.number(),
-  runnerInstance: z.number(),
-  title: z.string().nullable(),
-  /** `conversation_conflict`: the conversation was stopped and takes no more messages. */
-  problem: z.literal('conversation_conflict').nullable(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
-  archivedAt: z.string().nullable(),
-  /** `background`: no turn is going on, but background tasks of the agent still run. */
-  activity: z.enum(['idle', 'running', 'background', 'needs_resolution']),
-  background: z.array(z.object({ id: z.string(), description: z.string() })),
-  /** What the running agent process was started with; null when none is known to run. */
-  applied: z.object({ model: z.string().nullable(), effort: effort.nullable(), permissionMode }).nullable(),
-  lastTurn: z.enum(['accepted', 'running', 'completed', 'interrupted', 'broken', 'failed']).nullable(),
+const paneSchema = z.object({
+  index: z.number(), handle: z.string().optional(), command: z.string(), title: z.string(), width: z.number(), height: z.number(),
+  active: z.boolean(), pid: z.number(), processState: z.enum(['running', 'exited', 'stopped', 'unknown']).optional(), commandKnown: z.boolean().optional(),
+});
+const listedSessionSchema = z.object({
+  kind: muxKindSchema,
+  name: z.string(),
+  windowCount: z.number(),
+  attached: z.boolean(),
+  created: z.number(),
+  windows: z.array(z.object({
+    index: z.number(), name: z.string(), active: z.boolean(), activity: z.number(), panes: z.array(paneSchema),
+    /** `formatMuxRef` of the window. */
+    ref: z.string(),
+    windowId: z.number().nullable(),
+  })),
 });
 
-const turnSchema = z.object({
-  id: z.number(),
-  sessionId: z.number(),
-  /** The ID the sender gave the message. */
-  commandId: z.string(),
-  state: z.enum(['accepted', 'running', 'completed', 'interrupted', 'broken', 'failed']),
-  reason: z.string().nullable(),
-  resolution: z.enum(['continued', 'ended']).nullable(),
-  usage: z.record(z.string(), z.unknown()).nullable(),
-  notices: z.array(z.union([
-    z.object({ kind: z.literal('request_refused'), requestId: z.string(), tool: z.string() }),
-    /** From this turn on it is a new conversation (`/clear`). */
-    z.object({ kind: z.literal('conversation_reset'), previousSessionId: z.string() }),
-    z.object({ kind: z.literal('background_ended'), tasks: z.array(z.string()) }),
-  ])),
-  createdAt: z.string(),
-  startedAt: z.string().nullable(),
-  endedAt: z.string().nullable(),
+const resourceCheck = { resourceCheck: resourceCheckSchema.optional() };
+/** `insufficient_resources` carries the measurement, `mux_kind_unavailable` the kind, `window_exists` the name. */
+const createError = apiErrorSchema.extend({
+  kind: muxKindSchema.optional(), reason: z.string().optional(), resources: z.unknown().optional(), windowName: z.string().optional(),
 });
-
-const sentSchema = z.object({
-  turn: turnSchema,
-  duplicate: z.boolean(),
-  resourceCheck: z.object({ skipped: z.object({ reason: z.enum(['agent_outdated', 'unreachable', 'timeout', 'failed']) }) }).optional(),
+/** A strict body: `unknown_fields` names them and what is accepted; `invalid_body` carries the issues. */
+const bodyError = apiErrorSchema.extend({
+  unknown: z.array(z.string()).optional(), accepted: z.array(z.string()).optional(),
+  issues: z.array(z.object({ path: z.string(), message: z.string() })).optional(),
 });
+const errors = { 400: bodyError, 404: apiErrorSchema, 409: apiErrorSchema, 500: apiErrorSchema };
+const createErrors = { 400: bodyError, 404: apiErrorSchema, 409: createError, 500: apiErrorSchema };
 
-/** `code` says why; `path` is the folder to trust (`trust_required`). */
-const refusalSchema = apiErrorSchema.extend({ path: z.string().optional() });
-const resourcesSchema = z.object({ error: z.literal('insufficient_resources'), resources: z.record(z.string(), z.unknown()) });
-
-const errors = {
-  400: z.union([invalidRequestSchema, refusalSchema]),
-  404: refusalSchema,
-  409: z.union([resourcesSchema, refusalSchema]),
-  502: refusalSchema,
+const launchSchema = z.object({ command: z.string(), workerType: z.string().nullable().optional(), workingDirectory: z.string().nullable().optional() });
+const createdWindow = {
+  ref: z.string(), target: z.string(), windowName: z.string(), agentSessionId: z.string().nullable().optional(), ...resourceCheck,
 };
-
-const params = z.object({ id: numberText });
+const captureResponse = z.object({ content: z.string() });
+const captureQuery = z.object({ start: z.string().optional(), end: z.string().optional(), history: z.string().optional() });
+const keys = z.object({ keys: z.array(z.string()) });
 
 export const sessionRouteContract = {
-  'GET /api/sessions': {
-    summary: 'The conversations, newest first. `archived=true` lists the archived ones.',
-    query: z.object({ projectId: numberText.optional(), archived: z.enum(['true', 'false']).optional() }),
-    response: z.array(sessionSchema),
-    errors,
-    validateInput: true,
+  'GET /api/servers/:name/sessions': {
+    summary: 'The sessions of a server. With `detail=1`, also the muxes that could not be listed.',
+    params: name,
+    query: z.object({ detail: z.string().optional() }),
+    response: z.union([
+      z.array(listedSessionSchema),
+      z.object({
+        sessions: z.array(listedSessionSchema),
+        unavailable: z.array(z.object({ kind: muxKindSchema, reason: z.string(), detail: z.string().optional() })),
+        listedKinds: z.array(muxKindSchema),
+      }),
+    ]),
+    errors: { 404: apiErrorSchema, 500: apiErrorSchema },
   },
-  'POST /api/sessions': {
-    summary: 'A new conversation in a registered project folder or one of its worktrees. Nothing runs until a message is sent.',
-    body: z.object({
-      projectId: z.number().int().positive(),
-      serverName,
-      cwd: z.string().min(1).optional(),
-      taskId: z.number().int().positive().optional(),
-      model: model.optional(),
-      effort: effort.optional(),
-      permissionMode: permissionMode.optional(),
-    }),
-    status: 201,
-    response: sessionSchema,
-    errors,
-    validateInput: true,
+  'POST /api/servers/:name/sessions': {
+    summary: 'Make a tmux session.', params: name,
+    body: z.object({ name: z.string(), command: z.string().optional(), windowName: z.string().optional(), force: z.boolean().optional() }),
+    response: z.object({ ok: z.literal(true), windowName: z.string(), ...resourceCheck }),
+    errors: createErrors,
   },
-  'POST /api/sessions/trust': {
-    summary: 'The user trusts a project folder: `path` is the one the `trust_required` answer showed.',
-    body: z.object({ projectId: z.number().int().positive(), serverName, path: z.string().min(1) }),
-    response: z.object({ trusted: z.literal(true) }),
-    errors,
-    validateInput: true,
+  'POST /api/servers/:name/sessions/:session/windows': {
+    summary: 'Make a tmux window.', params: session,
+    body: z.object({ name: z.string().optional(), force: z.boolean().optional() }).optional(),
+    response: z.object({ ok: z.literal(true), windowName: z.string(), windowId: z.null(), ref: z.string(), ...resourceCheck }),
+    errors: createErrors,
   },
-  'GET /api/sessions/:id': {
-    summary: 'One conversation with its latest turns.',
-    params,
+  'POST /api/servers/:name/sessions/:session/windows/:window/panes': {
+    summary: 'Split a tmux window (deprecated).', params: sessionWindow, body: z.object({ direction: z.string().optional() }).optional(), response: okSchema, errors,
+  },
+  'DELETE /api/servers/:name/sessions/:session': { summary: 'End a tmux session and forget its windows.', params: session, response: okSchema, errors },
+  'DELETE /api/servers/:name/windows/:target': {
+    summary: 'Close a tmux window (deprecated).', params: target,
     response: z.object({
-      session: sessionSchema,
-      /** `text`: the message itself, while it is not answered yet. */
-      turns: z.array(turnSchema.extend({ text: z.string().nullable() })),
-      /** IDs the conversation had before: their text is read like the current one's. */
-      conversations: z.array(z.object({ harnessSessionId: z.string(), endedAt: z.string() })),
+      ok: z.literal(true),
+      identity: z.object({ sessionName: z.string(), windowName: z.string(), windowIndex: z.number() }).nullable().optional(),
     }),
     errors,
-    validateInput: true,
   },
-  'PATCH /api/sessions/:id': {
-    summary: 'Name and settings. Settings take effect from the next start of the agent process.',
-    params,
-    body: z.object({
-      title: z.string().max(200).nullable().optional(),
-      model: model.nullable().optional(),
-      effort: effort.nullable().optional(),
-      permissionMode: permissionMode.optional(),
-    }),
-    response: sessionSchema,
+  'DELETE /api/servers/:name/panes/:target': { summary: 'Close a tmux pane (deprecated).', params: target, response: okSchema, errors },
+  'PUT /api/servers/:name/sessions/:session/rename': { summary: 'Rename a tmux session.', params: session, body: z.object({ name: z.string() }), response: okSchema, errors },
+  'PUT /api/servers/:name/windows/:target/rename': { summary: 'Rename a tmux window.', params: target, body: z.object({ name: z.string() }), response: okSchema, errors },
+  'PUT /api/servers/:name/panes/:target/rename': { summary: 'Title a tmux pane.', params: target, body: z.object({ title: z.string() }), response: okSchema, errors },
+  'GET /api/servers/:name/panes/:target/capture': { summary: 'The text of a tmux pane.', params: target, query: captureQuery, response: captureResponse, errors },
+  'POST /api/servers/:name/panes/:target/send-keys': { summary: 'Type into a tmux pane.', params: target, body: keys, response: okSchema, errors },
+  'POST /api/servers/:name/panes/:target/zoom': { summary: 'Zoom a tmux pane.', params: target, response: okSchema, errors },
+  'POST /api/servers/:name/panes/:target/unzoom': { summary: 'Undo the zoom.', params: target, response: okSchema, errors },
+  'POST /api/servers/:name/mux/windows/:ref/kill': {
+    summary: 'Close a window.', params: z.object({ name: z.string(), ref: z.string() }),
+    response: z.object({ ok: z.boolean(), identity: z.object({ sessionName: z.string(), windowName: z.string() }).optional() }),
     errors,
-    validateInput: true,
   },
-  'POST /api/sessions/:id/turns': {
-    summary: 'Send a message. `id` is a UUID the sender makes: the same one is accepted once.',
-    params,
-    body: z.object({ id: uuid, text: messageText }),
-    status: 202,
-    response: sentSchema,
-    errors,
-    validateInput: true,
+  'PUT /api/servers/:name/mux/windows/:ref/rename': {
+    summary: 'Rename a window.', params: z.object({ name: z.string(), ref: z.string() }), body: z.object({ name: z.string() }), response: okSchema, errors,
   },
-  'POST /api/sessions/:id/interrupt': {
-    summary: 'Stop the turn the agent is in. Background tasks may be stopped with it.',
-    params,
-    response: z.object({ interrupted: z.boolean() }),
-    errors,
-    validateInput: true,
+  'POST /api/servers/:name/mux/windows/:ref/panes': {
+    summary: 'Split a pane of a window.', params: z.object({ name: z.string(), ref: z.string() }),
+    body: z.object({ ordinal: z.number().optional(), direction: z.string().optional() }).optional(), response: okSchema, errors,
   },
-  'POST /api/sessions/:id/background/stop': {
-    summary: 'Stop one background task of the agent.',
-    params,
-    body: z.object({ taskId: z.string().min(1).max(200) }),
-    response: z.object({ stopped: z.boolean() }),
-    errors,
-    validateInput: true,
+  'POST /api/servers/:name/mux/windows/:ref/panes/open': {
+    summary: 'Open a pane in a window, with a command or a shell.', params: z.object({ name: z.string(), ref: z.string() }),
+    body: z.object({ command: z.string().optional() }).optional(), response: okSchema, errors,
   },
-  'POST /api/sessions/:id/archive': {
-    summary: 'Archive an idle conversation and end its process.',
-    params,
-    response: z.object({ archived: z.literal(true) }),
-    errors,
-    validateInput: true,
+  'GET /api/servers/:name/mux/windows/:ref/panes/:ordinal/capture': {
+    summary: 'The text of a pane.', params: z.object({ name: z.string(), ref: z.string(), ordinal: z.string() }), query: captureQuery, response: captureResponse, errors,
   },
-  'POST /api/sessions/:id/turns/:turnId/resolve': {
-    summary: 'Decide about a broken turn: `continue` (with a new message ID) or `end`.',
-    params: z.object({ id: numberText, turnId: numberText }),
-    body: z.union([z.object({ action: z.literal('continue'), id: uuid }), z.object({ action: z.literal('end') })]),
-    response: z.object({ turn: turnSchema.nullable() }),
-    errors,
-    validateInput: true,
+  'POST /api/servers/:name/mux/windows/:ref/panes/:ordinal/send-keys': {
+    summary: 'Type into a pane.', params: z.object({ name: z.string(), ref: z.string(), ordinal: z.string() }), body: keys, response: okSchema, errors,
+  },
+  'POST /api/servers/:name/mux/windows/:ref/panes/:ordinal/zoom': {
+    summary: 'Zoom a pane.', params: z.object({ name: z.string(), ref: z.string(), ordinal: z.string() }), response: okSchema, errors,
+  },
+  'POST /api/servers/:name/mux/windows/:ref/panes/:ordinal/unzoom': {
+    summary: 'Undo the zoom.', params: z.object({ name: z.string(), ref: z.string(), ordinal: z.string() }), response: okSchema, errors,
+  },
+  'PUT /api/servers/:name/mux/windows/:ref/panes/:ordinal/rename': {
+    summary: 'Title a pane.', params: z.object({ name: z.string(), ref: z.string(), ordinal: z.string() }), body: z.object({ name: z.string() }), response: okSchema, errors,
+  },
+  'DELETE /api/servers/:name/mux/windows/:ref/panes/:ordinal': {
+    summary: 'Close a pane (`handle` names it when the position may have shifted).', params: z.object({ name: z.string(), ref: z.string(), ordinal: z.string() }),
+    query: z.object({ handle: z.string().optional() }), response: okSchema, errors,
+  },
+  'POST /api/servers/:name/mux/focus': { summary: 'Show a window.', params: name, body: z.object({ ref: z.string() }), response: okSchema, errors },
+  'POST /api/servers/:name/mux/workspaces': {
+    summary: 'Make a workspace and its first window.', params: name,
+    body: z.object({ name: z.string(), windowName: z.string().optional(), force: z.boolean().optional(), kind: muxKindSchema.optional(), launch: launchSchema.optional() }),
+    response: z.object({ ok: z.literal(true), workspaceName: z.string(), ...createdWindow }),
+    errors: createErrors,
+  },
+  'POST /api/servers/:name/mux/workspaces/:workspace/windows': {
+    summary: 'Make a window in a workspace.', params: workspace,
+    body: z.object({ name: z.string().optional(), force: z.boolean().optional(), kind: muxKindSchema.optional(), launch: launchSchema.optional() }).optional(),
+    response: z.object({ ok: z.literal(true), ...createdWindow }),
+    errors: createErrors,
+  },
+  'PUT /api/servers/:name/mux/workspaces/:workspace/rename': {
+    summary: 'Rename a workspace.', params: workspace, body: z.object({ name: z.string(), kind: muxKindSchema.optional() }), response: okSchema, errors,
+  },
+  'DELETE /api/servers/:name/mux/workspaces/:workspace': {
+    summary: 'Close a workspace and forget its windows.', params: workspace, query: z.object({ kind: z.string().optional() }), response: okSchema, errors,
   },
 } satisfies Record<string, RouteDefinition>;
-
-export const sessionWebSockets = {
-  session: {
-    summary: "`/ws?mode=session&sessionId=`: the agent's text while it is being written (not stored), one stream event per message.",
-    path: '/ws',
-    query: z.object({ mode: z.literal('session'), sessionId: numberText }),
-    serverMessage: z.object({ type: z.literal('partial'), sessionId: z.number(), event: z.record(z.string(), z.unknown()) }),
-  },
-} satisfies Record<string, WebSocketDefinition>;
