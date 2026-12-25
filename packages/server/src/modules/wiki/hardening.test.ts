@@ -9,7 +9,7 @@ import { withWikiLock } from './wikiLock';
 import type { ProposalInput, ProposalResult, WikiAccess, WikiScope } from './wikiTypes';
 
 const PROJECT: WikiScope = { type: 'project', projectId: 1 };
-const SESSION: WikiAccess = { role: 'session', projectId: 1 };
+const SESSION: WikiAccess = { role: 'session', projectId: 1, sessionId: 1 };
 
 let fx: WikiFixture;
 beforeEach(() => { fx = createFixture(); });
