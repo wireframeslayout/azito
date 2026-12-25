@@ -95,6 +95,15 @@ export class LocalRunnerHost implements IRunnerHost {
     fs.rmSync(sessionDir(this.options.root, this.options.dbGeneration, sessionId), { recursive: true, force: true });
   }
 
+  storedSessionIds(): number[] {
+    if (!fs.existsSync(this.options.root)) return [];
+    const name = new RegExp(`^g${this.options.dbGeneration}-([0-9]+)$`);
+    return fs.readdirSync(this.options.root).flatMap((entry) => {
+      const id = name.exec(entry)?.[1];
+      return id ? [Number(id)] : [];
+    });
+  }
+
   private dir(ref: RunnerDirRef): string {
     return runnerDir(this.options.root, this.options.dbGeneration, ref);
   }

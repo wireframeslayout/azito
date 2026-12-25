@@ -64,7 +64,9 @@ export class OutputLog {
   }
 
   private compact(): void {
-    const kept = readOutputRecords(this.file, this.acked).map((r) => `${JSON.stringify(r)}\n`).join('');
+    // The last record stays even when confirmed: a later runner numbers on from it.
+    const from = Math.min(this.acked, (readOutputRecords(this.file, 0).at(-1)?.seq ?? 0) - 1);
+    const kept = readOutputRecords(this.file, from).map((r) => `${JSON.stringify(r)}\n`).join('');
     const beside = `${this.file}.tmp`;
     fs.writeFileSync(beside, kept, { mode: 0o600 });
     fs.renameSync(beside, this.file);

@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { randomUUID } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { runnerEndpoint } from '../../shared/sessionRunner/sessionFiles';
 import { buildClaudeEnv } from './host/runnerEnv';
 import { RunnerLink, RunnerRefusedError } from './host/RunnerLink';
 import { createFixture, deliveries, destroyFixture, fakeLog, newConversation, startHarness, until, type Fixture, type Harness, type HarnessOptions } from './testing/sessionHarness';
@@ -193,6 +194,15 @@ describe('a conversation', () => {
     expect(starts()).toEqual([]);
   });
 
+  it('removes the files of a conversation that went away with its project, at the next start', async () => {
+    await send(session, 'hi');
+    await finished(session);
+    const dir = path.join(fixture.dataDir, 'sessions', `g2-${session}`);
+    hub.db.prepare('DELETE FROM projects WHERE id = 1').run();
+    await restartWith({});
+    expect(fs.existsSync(dir)).toBe(false);
+  });
+
   it('rejects the same ID for another message, and is archived only when idle', async () => {
     const id = randomUUID();
     const release = path.join(fixture.root, 'release');
@@ -213,8 +223,9 @@ describe('a conversation', () => {
     const release = path.join(fixture.root, 'release');
     await send(session, `hold:${release}`);
     const dir = path.join(fixture.dataDir, 'sessions', `g2-${session}`, '1');
-    const { endpoint } = JSON.parse(fs.readFileSync(path.join(dir, 'spec-1.json'), 'utf8')) as { endpoint: string };
+    expect(fs.existsSync(path.join(dir, 'spec-1.json'))).toBe(false);
     const key = fs.readFileSync(path.join(dir, 'key'), 'utf8');
+    const endpoint = runnerEndpoint(process.platform, dir, key, 1, process.getuid!());
     const handlers = { onRecord: () => {}, onPartial: () => {}, onClose: () => {} };
     const auth = { key, dbGeneration: 2, sessionGeneration: 1, afterSeq: 0 };
     await expect(RunnerLink.connect(endpoint, { ...auth, dbGeneration: 3 }, handlers)).rejects.toMatchObject({ reason: 'other_db_generation' });

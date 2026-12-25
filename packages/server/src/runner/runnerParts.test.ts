@@ -30,12 +30,28 @@ describe('OutputLog', () => {
     for (let i = 0; i < 4; i++) log.append('claude', { type: 'assistant', text: 'x'.repeat(100) });
     log.ack(4);
     for (let i = 0; i < 3; i++) log.append('claude', { type: 'assistant', text: 'y'.repeat(100) });
-    expect(log.after(0).every((r) => r.seq > 4)).toBe(true);
+    expect(log.after(0).every((r) => r.seq >= 4)).toBe(true);
     for (let i = 0; i < 8; i++) log.append('claude', { type: 'assistant', text: 'z'.repeat(100) });
     log.append('claude', { type: 'result' });
     expect(log.after(0).map((r) => r.data.type)).toContain('output_limit');
     expect(log.after(0).at(-1)!.data.type).toBe('result');
     expect(new OutputLog(file, 600).seq).toBe(log.seq);
+  });
+
+  it('never restarts its numbers, even when everything was confirmed and dropped', () => {
+    const file = path.join(dir, 'output.jsonl');
+    const log = new OutputLog(file, 100);
+    for (let i = 0; i < 3; i++) log.append('claude', { type: 'result', text: 'x'.repeat(100) });
+    log.ack(3);
+    log.append('claude', { type: 'result' });
+    log.ack(4);
+    log.append('claude', { type: 'result', text: 'x'.repeat(200) });
+    log.ack(5);
+    const compacted = new OutputLog(file, 100);
+    compacted.ack(compacted.seq);
+    compacted.append('claude', { type: 'result' });
+    expect(compacted.seq).toBeGreaterThan(5);
+    expect(new OutputLog(file, 100).seq).toBe(compacted.seq);
   });
 
   it('keeps the kind and IDs of a line too large to keep', () => {

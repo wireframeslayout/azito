@@ -8,7 +8,8 @@ export function handleSessionStream(ws: WebSocket, events: SessionEvents, sessio
     return;
   }
   const stop = events.watch(sessionId, (data) => {
-    if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'partial', sessionId, event: data.event }));
+    // A sub agent's text is not the conversation's: it is read from its own transcript.
+    if (data.parent_tool_use_id == null && ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'partial', sessionId, event: data.event }));
   });
   ws.on('close', stop);
   ws.on('error', stop);

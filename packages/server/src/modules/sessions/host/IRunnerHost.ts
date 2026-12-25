@@ -32,4 +32,6 @@ export interface IRunnerHost {
   /** What a runner that could not start left behind. */
   errorText(ref: RunnerDirRef): string;
   remove(sessionId: number): void;
+  /** The conversations that have files here (of this database generation). */
+  storedSessionIds(): number[];
 }

@@ -97,6 +97,11 @@ export function createSessions(deps: SessionsDeps): Sessions {
     service,
     events,
     recover: async () => {
+      // Files of conversations that are gone (removed with their project) or archived.
+      for (const id of host.storedSessionIds()) {
+        const session = sessions.find(id);
+        if (!session || session.archivedAt) host.remove(id);
+      }
       for (const session of sessions.list({ archived: false })) await reconcile(session.id);
       timer = setInterval(() => {
         for (const session of sessions.list({ archived: false })) {

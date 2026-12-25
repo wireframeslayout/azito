@@ -139,6 +139,7 @@ export class SessionDelivery {
     if (receipt.outcome === 'rejected') {
       this.deps.turns.finish(commandId, 'failed', receipt.reason ?? 'rejected');
     } else {
+      this.attempts.delete(commandId);
       this.deps.turns.markReceived(commandId);
       if (receipt.outcome === 'unknown') this.deps.turns.finish(commandId, 'broken', 'delivery_unknown');
     }

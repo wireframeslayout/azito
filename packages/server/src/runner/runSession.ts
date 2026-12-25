@@ -43,6 +43,7 @@ function listen(server: net.Server, endpoint: string): Promise<void> {
  */
 export async function runSession(specFile: string, steps: RunnerSteps = {}): Promise<void> {
   const spec = readSpec(specFile);
+  fs.rmSync(specFile); // it holds the environment: not left on disk
   const dir = path.dirname(specFile);
   const key = fs.readFileSync(path.join(dir, RUNNER_FILES.key), 'utf8').trim();
   const isCurrent = (): boolean => fs.readFileSync(path.join(dir, RUNNER_FILES.instance), 'utf8').trim() === String(spec.instance);
