@@ -198,13 +198,9 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
         import('@xterm/xterm'),
         import('@xterm/addon-fit'),
         import('@xterm/addon-web-links'),
+        // Bundled, not from a CDN: the terminal must lay out on a host that cannot reach the internet.
+        import('@xterm/xterm/css/xterm.css'),
       ]);
-      if (!document.querySelector('link[href*="xterm.css"]')) {
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = 'https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css';
-        document.head.appendChild(link);
-      }
       if (disposed || !containerRef.current) return;
 
       const terminal = new Terminal({ cursorBlink: true, fontSize, fontFamily: "'JetBrainsMono Nerd Font', 'JetBrains Mono', monospace", theme: xtermThemeRef.current, allowTransparency: true, allowProposedApi: true, scrollback: 5000 });
