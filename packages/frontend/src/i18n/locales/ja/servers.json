@@ -131,6 +131,8 @@
     "muxSystem": "システム",
     "misaoConnected": "接続中",
     "misaoUnreachableChip": "接続不可",
+    "misaoBlocked": "Windows の Smart App Control（アプリの制御）が misao.exe を止めています",
+    "misaoBlockedSub": "署名の無いプログラムを動かせない設定です。Smart App Control は「Windows セキュリティ」→「アプリとブラウザー コントロール」にあります。オフにすると、Windows の版によってはオンに戻せません。",
     "misaoUnreachable": "misao に接続できません。端末からは misao status で確認できます",
     "misaoUnreachableSub": "デーモンが起動しているか、MISAO_SOCKET が正しいかを確認してください。",
     "misaoIncompatibleChip": "非互換",
@@ -347,6 +349,8 @@
     "replaceSocketConfirm": "書き換えてインストール",
     "actionsBlocked": "サービスが二重に読み込まれている間は使えません。",
     "notice": {
+      "blocked": "Windows の Smart App Control（アプリの制御）が misao.exe を止めています",
+      "blockedSub": "署名の無いプログラムを動かせない設定です。Smart App Control は「Windows セキュリティ」→「アプリとブラウザー コントロール」にあります。オフにすると、Windows の版によってはオンに戻せません。",
       "duplicateLoad": "misao のサービスが launchd の両方のドメインに読み込まれています（2 つ動いています）",
       "duplicateLoadSub": "片方を外すまで、インストール・起動・更新は拒否されます。`launchctl bootout gui/$UID/com.azito.misao` と `launchctl bootout user/$UID/com.azito.misao` を実行して（持っているペインは終了します）、ここの起動ボタンか `azito misao start` で起動し直してください。",
       "incompatible": "misao のプロトコルがこのハブと合いません",

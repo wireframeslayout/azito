@@ -41,6 +41,8 @@ export interface MisaoServiceDeps {
    * this machine (see `misaoLocalWindows.ts`). Present exactly when the host is Windows; `controller` is then the Task Scheduler.
    */
   windows?: LocalMisaoWindows;
+  /** Told what was last found out about Windows letting `misao.exe` run, so that the driver can say why it is down. */
+  onAppControl?: (blocked: boolean) => void;
   /** How long a started daemon gets to open its socket. */
   readyTimeoutMs?: number;
 }
@@ -93,6 +95,25 @@ export class MisaoServiceService {
     if (!bundle) throw new MisaoServiceError('not_managed', 'This hub carries no bundled misao, so it cannot install the service.');
     if (!controller) throw new MisaoServiceError('not_managed', this.deps.controllerError ?? 'This host has neither systemd, launchd nor the Task Scheduler, so the misao service cannot be managed.');
     return { bundle, controller };
+  }
+
+  /** Windows only: whether the installed release (or the one that would be) is refused. */
+  private async isBlockedByAppControl(): Promise<boolean> {
+    const { windows, bundle, paths } = this.deps;
+    const version = this.installedVersion() ?? bundle?.version;
+    if (!windows || !paths || !version) return false;
+    const blocked = await windows.installer.isBlockedByAppControl(windows.target, path.win32.join(paths.root, version, 'misao.exe'));
+    this.deps.onAppControl?.(blocked);
+    return blocked;
+  }
+
+  private async notingAppControl<T>(operation: Promise<T>): Promise<T> {
+    try {
+      return await operation;
+    } catch (err) {
+      if (err instanceof MisaoServiceError && err.code === 'app_control_blocked') this.deps.onAppControl?.(true);
+      throw err;
+    }
   }
 
   installedVersion(): string | undefined {
@@ -148,6 +169,7 @@ export class MisaoServiceService {
     const daemon: MisaoDaemonInfo = hub
       ? await hub.probeDaemon()
       : { reachable: this.deps.paths ? await isSocketListening(this.deps.paths.socket) : false };
+    const blocked = !daemon.reachable && await this.isBlockedByAppControl();
     const { installed: serviceInstalled, inspection, windowsTaskOwner, windowsTaskRunning } = await this.inspectService();
     const unmanagedDetail = this.deps.pathsError ?? (reason === 'unsupported_platform' ? this.deps.controllerError : undefined);
     const installedVersion = this.installedVersion();
@@ -170,7 +192,7 @@ export class MisaoServiceService {
       ...(inspection && inspection.domains.length > 1 ? { serviceDuplicateLoad: true } : {}),
       ...(bundle ? { bundledVersion: bundle.version } : {}),
       ...(installedVersion ? { installedVersion } : {}),
-      daemon,
+      daemon: blocked ? { ...daemon, detail: 'app_control_blocked' } : daemon,
       ...(this.deps.paths ? { socketPath: this.deps.paths.socket } : {}),
       socketSetting,
       needsHubRestart: !!hub && !!this.deps.paths && serviceInstalled && socketSetting === 'managed' && hub.socketPath !== this.deps.paths.socket,
@@ -186,7 +208,7 @@ export class MisaoServiceService {
    * overwrite a MISAO_SOCKET that points elsewhere.
    */
   install(opts: { replaceSocketSetting?: boolean } = {}): Promise<MisaoServiceStatus> {
-    return this.exclusive(() => this.doInstall(opts));
+    return this.notingAppControl(this.exclusive(() => this.doInstall(opts)));
   }
 
   private async doInstall(opts: { replaceSocketSetting?: boolean }): Promise<MisaoServiceStatus> {
@@ -420,7 +442,9 @@ export class MisaoServiceService {
           const systemRoot = status.host.windows?.systemRoot;
           if (!systemRoot || !taskIsManagedMisao(await windows.tasks.exportXml(windows.taskName), this.paths.root, systemRoot, this.paths.socket, windows.taskName)) return 'other_task';
         }
-        return await windows.installer.reviveDaemon(windows.target, force);
+        const outcome = await windows.installer.reviveDaemon(windows.target, force);
+        this.deps.onAppControl?.(outcome === 'app_control_blocked');
+        return outcome;
       });
     } catch (err) {
       if (err instanceof MisaoServiceError && err.code === 'busy') return 'busy';
