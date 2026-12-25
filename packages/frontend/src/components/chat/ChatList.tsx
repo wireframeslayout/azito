@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { formatDateTime } from '../storage/entryText';
-import { Badge, Button, EmptyState, ListRow, ListRowGroup, LoadingState, Notice, PageContainer, PageHeader, SegmentedToggle } from '../ui';
+import { relativeTime } from '../../lib/relativeTime';
+import { Button, EmptyState, ListRow, ListRowGroup, LoadingState, Notice, PageContainer, PageHeader, SegmentedToggle } from '../ui';
 import NewChatForm from './NewChatForm';
 import { sessionErrorText } from './sessionErrors';
+import SessionMark from './SessionMark';
 import type { ChatSession } from './sessionTypes';
+import { folderName, useFolders } from './useStartFolders';
 import { useSessionList } from './useSessions';
 
 interface ChatListProps {
@@ -17,13 +19,16 @@ export default function ChatList({ projectId, onOpen }: ChatListProps) {
   const [archived, setArchived] = useState(false);
   const [starting, setStarting] = useState(false);
   const list = useSessionList(projectId, archived);
+  // Chats run on the hub's own machine for now, so one server's folders name them all.
+  const folders = useFolders(projectId, list.data?.[0]?.serverName ?? '');
 
   const row = (session: ChatSession) => (
     <ListRow
       key={session.id}
+      icon={<SessionMark session={session} />}
+      iconTone="plain"
       title={session.title ?? t('untitled', { id: session.id })}
-      description={`${session.serverName} · ${session.cwd} · ${formatDateTime(session.updatedAt.replace(' ', 'T') + (session.updatedAt.endsWith('Z') ? '' : 'Z'), i18n.language)}`}
-      chips={session.activity === 'idle' ? undefined : <Badge tone={session.activity === 'needs_resolution' ? 'orange' : 'accent'}>{t(`activity.${session.activity}`)}</Badge>}
+      description={<span title={session.cwd}>{`${folderName(session.cwd, folders)} · ${relativeTime(session.updatedAt, i18n.language)}`}</span>}
       onClick={() => onOpen(session.id, session.title)}
     />
   );
@@ -38,7 +43,8 @@ export default function ChatList({ projectId, onOpen }: ChatListProps) {
       );
     }
     if (list.data.length === 0) return <EmptyState title={t(archived ? 'emptyArchived' : 'empty')} />;
-    return <ListRowGroup>{list.data.map(row)}</ListRowGroup>;
+    // Most recently used first.
+    return <ListRowGroup>{[...list.data].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id - a.id).map(row)}</ListRowGroup>;
   };
 
   return (
@@ -53,7 +59,7 @@ export default function ChatList({ projectId, onOpen }: ChatListProps) {
         />
         <Button variant="primary" onClick={() => setStarting(true)} disabled={starting}>{t('new')}</Button>
       </div>
-      {starting && <NewChatForm projectId={projectId} onCancel={() => setStarting(false)} onCreated={(session) => { setStarting(false); onOpen(session.id, session.title); }} />}
+      {starting && <NewChatForm projectId={projectId} onCancel={() => setStarting(false)} onCreated={(session, title) => { setStarting(false); onOpen(session.id, title); }} />}
       {body()}
     </PageContainer>
   );

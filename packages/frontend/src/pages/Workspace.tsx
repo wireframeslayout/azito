@@ -117,7 +117,7 @@ function WorkspaceInner() {
     confirmLabel: t('workspace:tab.replaceDirtyConfirm'),
     danger: true,
   }), [confirm, t]);
-  const { tabs, activeTabId, setActiveTabId, connectPane: connectPaneRaw, connectTarget: connectTargetRaw, migrateSavedTabs, closeTab, retargetTabs: retargetTabsRaw, retargetTabPane: retargetTabPaneRaw, openFile: openFileRaw, openUnit: openUnitRaw, openTask: openTaskRaw, openTaskForm: openTaskFormRaw, openUnitForm, openSidekickForm, openIssue: openIssueRaw, openIssueList: openIssueListRaw, openServer: _openServerTab, openBrowser, updateBrowserActiveTab, openStorageFile: openStorageFileRaw, openDiff: openDiffRaw, openProjectTasks, openChat, openSettings: openSettingsRaw, togglePin, setTabDirty } = useTabPersistence(undefined, { confirmDiscard: confirmDiscardDirtyTabs });
+  const { tabs, activeTabId, setActiveTabId, connectPane: connectPaneRaw, connectTarget: connectTargetRaw, migrateSavedTabs, closeTab, retargetTabs: retargetTabsRaw, retargetTabPane: retargetTabPaneRaw, openFile: openFileRaw, openUnit: openUnitRaw, openTask: openTaskRaw, openTaskForm: openTaskFormRaw, openUnitForm, openSidekickForm, openIssue: openIssueRaw, openIssueList: openIssueListRaw, openServer: _openServerTab, openBrowser, updateBrowserActiveTab, openStorageFile: openStorageFileRaw, openDiff: openDiffRaw, openProjectTasks, openChat, renameTab, openSettings: openSettingsRaw, togglePin, setTabDirty } = useTabPersistence(undefined, { confirmDiscard: confirmDiscardDirtyTabs });
 
   const openServer = useCallback((serverName: string) => {
     navigate(paths.server(serverName, 'overview'));
@@ -1512,7 +1512,8 @@ function WorkspaceInner() {
           onPaneDisconnect={data.refreshSessions}
           openIssue={openIssue}
           openProjectTasks={openProjectTasks}
-      openChat={openChat}
+          openChat={openChat}
+          renameTab={renameTab}
           updateBrowserActiveTab={updateBrowserActiveTab}
           openFile={openFile}
           setTabDirty={setTabDirty}

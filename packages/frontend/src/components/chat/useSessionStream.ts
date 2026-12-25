@@ -22,7 +22,8 @@ export function useSessionStream(sessionId: number, active: boolean): Streaming 
           if (data.type === 'partial') setStreaming((current) => applyStreamEvent(current, data.event));
         } catch { /* not ours */ }
       };
-      opened.onclose = retry;
+      // What was written while disconnected is not sent again: this message is left to the transcript.
+      opened.onclose = () => { setStreaming(NOTHING); retry(); };
     };
     function connect() {
       cancelOpening = openSocket({ mode: 'session', sessionId: String(sessionId) }, {

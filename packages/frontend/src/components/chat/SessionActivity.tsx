@@ -1,30 +1,28 @@
 import { useTranslation } from 'react-i18next';
 import MarkdownRenderer from '../MarkdownRenderer';
-import { Button, Notice, Spinner } from '../ui';
+import { Badge, Button, Notice, Spinner } from '../ui';
 import { StopButton } from '../transcript/StopButton';
 import { isWritten, type Streaming } from './streamText';
 import type { SessionDetail } from './sessionTypes';
 import type { TranscriptEntry } from '../transcript/transcriptTypes';
 import type { useSessionControls } from './useSessionControls';
+import { waitingTurns } from './waitingTurns';
 
 interface SessionActivityProps {
   detail: SessionDetail;
   entries: TranscriptEntry[];
   streaming: Streaming;
-  /** Texts of the messages sent from this screen, by their ID: the hub does not give them back. */
-  sentTexts: ReadonlyMap<string, string>;
   controls: ReturnType<typeof useSessionControls>;
 }
 
 /** Below the last entry of a conversation: what is being written, what waits, what went wrong and what can be stopped. */
-export default function SessionActivity({ detail, entries, streaming, sentTexts, controls }: SessionActivityProps) {
+export default function SessionActivity({ detail, entries, streaming, controls }: SessionActivityProps) {
   const { t } = useTranslation('chat');
   const { session, turns } = detail;
-  const ordered = [...turns].sort((a, b) => a.id - b.id);
-  const last = ordered.at(-1);
-  const queued = ordered.filter((turn) => turn.state === 'accepted');
-  const broken = ordered.find((turn) => turn.state === 'broken' && turn.resolution === null);
-  const text = streaming.text && !isWritten(streaming.text, entries) ? streaming.text : '';
+  const last = turns.at(-1);
+  const waiting = waitingTurns(turns);
+  const broken = turns.find((turn) => turn.state === 'broken' && turn.resolution === null);
+  const text = streaming.text && !isWritten(streaming, entries) ? streaming.text : '';
 
   return (
     <div className="chat-activity">
@@ -36,9 +34,14 @@ export default function SessionActivity({ detail, entries, streaming, sentTexts,
           <StopButton onStop={controls.interrupt} />
         </div>
       )}
-      {queued.length > 0 && (
-        <ul className="chat-queue" aria-label={t('queue', { count: queued.length })}>
-          {queued.map((turn) => <li key={turn.id}><span className="chat-hint">{t('queued')}</span> {sentTexts.get(turn.commandId) ?? ''}</li>)}
+      {waiting.length > 0 && (
+        <ul className="chat-queue" aria-label={t('queue', { count: waiting.length })}>
+          {waiting.map((turn) => (
+            <li key={turn.id} className="chat-waiting">
+              <Badge tone="orange">{t('queued')}</Badge>
+              <p>{turn.text}</p>
+            </li>
+          ))}
         </ul>
       )}
       {session.background.length > 0 && (

@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { Button, FormSelect, MenuButton } from '../ui';
+import { FormSelect, MenuButton } from '../ui';
 import { Icon } from '../ui/Icon';
 import { StyleSwitcher } from '../transcript/StyleSwitcher';
 import { useTranscriptStyle } from '../transcript/transcriptStyle';
@@ -31,7 +31,6 @@ export default function SessionHeader({ detail, shown, onShow, onSettings, onArc
       )}
       {!session.archivedAt && (
         <>
-          <Button size="sm" disabled title={t('openInCliSoon')}>{t('openInCli')}</Button>
           <StyleSwitcher value={style} onChange={setStyle} compact />
           <MenuButton
             label={t('menu')}

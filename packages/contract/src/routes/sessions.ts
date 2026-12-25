@@ -38,6 +38,8 @@ const sessionSchema = z.object({
   /** `background`: no turn is going on, but background tasks of the agent still run. */
   activity: z.enum(['idle', 'running', 'background', 'needs_resolution']),
   background: z.array(z.object({ id: z.string(), description: z.string() })),
+  /** What the running agent process was started with; null when none is known to run. */
+  applied: z.object({ model: z.string().nullable(), effort: effort.nullable(), permissionMode }).nullable(),
   lastTurn: z.enum(['accepted', 'running', 'completed', 'interrupted', 'broken', 'failed']).nullable(),
 });
 

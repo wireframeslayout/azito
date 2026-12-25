@@ -147,7 +147,8 @@
         "unsafe_folder_cannot_create": "保存先のフォルダ（~/.azito/attachments）を作れませんでした。ホームフォルダの書き込み権限とディスクの空きを確認してください"
       }
     },
-    "filePalette": "ファイルの候補"
+    "filePalette": "ファイルの候補",
+    "fileSearchFailed": "ファイルを検索できませんでした。"
   },
   "windowChat": {
     "loading": "セッションを解決中…",

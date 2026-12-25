@@ -10,8 +10,10 @@ vi.mock('react-i18next', async (importOriginal) => {
 const confirm = vi.fn(async () => true);
 vi.mock('../../hooks/useConfirm', () => ({ useConfirm: () => confirm }));
 vi.mock('./useStartFolders', () => ({
-  useStartFolders: () => ({ loading: false, servers: [{ serverName: 'local' }], serverName: 'local', folder: '/p', worktrees: [] }),
+  useStartFolders: () => ({ loading: false, servers: [{ serverName: 'local' }], serverName: 'local', folders: [{ cwd: '/p', branch: 'main', isProjectFolder: true }] }),
+  folderName: () => 'p',
 }));
+vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock('../../hooks/useAgentDefinitions', () => ({ useAgentDefinitions: () => ({ agents: [] }) }));
 
 afterEach(() => { vi.unstubAllGlobals(); confirm.mockClear(); });
@@ -33,4 +35,18 @@ it('asks once whether the folder is trusted, then starts the chat there without 
   expect(sent.map((r) => r.url)).toEqual(['/api/sessions', '/api/sessions/trust', '/api/sessions']);
   expect(sent[2].body).toEqual({ projectId: 1, serverName: 'local', permissionMode: 'bypassPermissions' });
   expect(onCreated).toHaveBeenCalled();
+});
+
+it('sends what was written on the start screen as the first message, and remembers the settings', async () => {
+  const sent: { url: string; body: Record<string, unknown> }[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
+    sent.push({ url, body: JSON.parse(options.body as string) });
+    return url === '/api/sessions' ? new Response('{"id":5,"title":null}', { status: 201 }) : new Response('{"turn":{}}', { status: 202 });
+  }));
+  render(<NewChatForm projectId={1} onCreated={() => {}} onCancel={() => {}} />);
+  fireEvent.change(screen.getByRole('textbox', { name: 'firstMessage' }), { target: { value: 'hello' } });
+  await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'permission.default' })); });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'start' })); });
+  expect(sent[1]).toMatchObject({ url: '/api/sessions/5/turns', body: { text: 'hello' } });
+  expect(JSON.parse(localStorage.getItem('azito:chat-defaults')!)).toMatchObject({ permissionMode: 'default' });
 });

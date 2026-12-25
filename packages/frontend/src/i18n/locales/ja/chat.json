@@ -14,7 +14,8 @@
     "running": "応答中",
     "background": "裏で作業中",
     "needs_resolution": "途切れ",
-    "idle": "待機"
+    "idle": "待機",
+    "error": "エラー"
   },
   "server": "サーバー",
   "folder": "フォルダー",
@@ -38,15 +39,15 @@
     "confirm": "信頼する"
   },
   "status": {
-    "label": "このチャットの設定"
+    "label": "このチャットの設定",
+    "fromNextStart": "次の起動から: {{value}}",
+    "checking": "確認中"
   },
   "menu": "チャットの操作",
   "settings": "設定",
   "settingsApply": "モデル・考える深さ・許可は、次の起動から効きます。",
   "archive": "アーカイブ",
   "archiveMessage": "このチャットをアーカイブします。続きは送れなくなります。",
-  "openInCli": "CLI で開く",
-  "openInCliSoon": "準備中",
   "conversations": {
     "label": "表示する会話",
     "current": "いまの会話",
@@ -102,6 +103,11 @@
     "settings_pending": "設定を変えたため、いまの作業が終わってから送ってください。",
     "start_failed": "Claude Code を起動できませんでした。",
     "trust_required": "フォルダーを信頼してください。",
-    "unsupported_server": "チャットは、いまはハブのマシンだけで使えます。"
-  }
+    "unsupported_server": "チャットは、いまはハブのマシンだけで使えます。",
+    "outcome_unknown": "送れたか分かりません。もう一度送ると、二重にならずに確かめます。",
+    "earlier_unknown": "前の発言の結果を確認できません。つながってから送ってください。",
+    "cannot_keep": "このブラウザーに保存できないため送れません。"
+  },
+  "firstMessage": "最初の発言",
+  "firstMessagePlaceholder": "空のまま始めることもできます"
 }

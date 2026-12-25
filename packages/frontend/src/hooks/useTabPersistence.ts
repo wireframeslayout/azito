@@ -697,6 +697,11 @@ export function useTabPersistence(storageKey?: string, options?: TabPersistenceO
     openTab({ id: tabId, type: 'chat', label, projectId, chatData: { sessionId } });
   }, [openTab, t]);
 
+  /** A tab named after something that got its name later (a chat). */
+  const renameTab = useCallback((tabId: string, label: string) => {
+    setTabs((prev) => (prev.some((t) => t.id === tabId && t.label !== label) ? prev.map((t) => (t.id === tabId ? { ...t, label } : t)) : prev));
+  }, []);
+
   const openBrowser = useCallback((serverName: string, existingGroupId?: string) => {
     if (existingGroupId) {
       const existingTabId = `browser:${serverName}/${existingGroupId}`;
@@ -744,5 +749,5 @@ export function useTabPersistence(storageKey?: string, options?: TabPersistenceO
     });
   }, []);
 
-  return { tabs, activeTabId, setActiveTabId, openTab, connectPane, connectTarget, migrateSavedTabs, openFile, openUnit, openTask, openTaskForm, openUnitForm, openSidekickForm, openIssue, openIssueList, openServer, openSettings, openStorageFile, openDiff, openBrowser, openChat, updateBrowserActiveTab, closeTab, retargetTabs, retargetTabPane, reorderTab, openProjectTasks, togglePin, activateOpener, getTabDisplayName, setTabDirty };
+  return { tabs, activeTabId, setActiveTabId, openTab, connectPane, connectTarget, migrateSavedTabs, openFile, openUnit, openTask, openTaskForm, openUnitForm, openSidekickForm, openIssue, openIssueList, openServer, openSettings, openStorageFile, openDiff, openBrowser, openChat, renameTab, updateBrowserActiveTab, closeTab, retargetTabs, retargetTabPane, reorderTab, openProjectTasks, togglePin, activateOpener, getTabDisplayName, setTabDirty };
 }

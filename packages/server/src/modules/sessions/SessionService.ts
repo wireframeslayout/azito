@@ -3,6 +3,7 @@ import type { ResourceUnavailable } from '../servers/resources/ResourceGuard';
 import type { RunnerWork } from '../../shared/sessionRunner/protocol';
 import { launchSignature } from './claudeArgs';
 import { titleFromMessage } from './conversationTitle';
+import { appliedSettings, type AppliedSettings } from './appliedSettings';
 import { SessionError, type Effort, type PermissionMode, type Session, type SessionTurn, type TurnState } from './Session';
 import type { SessionDelivery } from './SessionDelivery';
 import { assertNoProblem, type SessionRunners } from './SessionRunners';
@@ -18,6 +19,7 @@ export type SessionActivity = 'idle' | 'running' | 'background' | 'needs_resolut
 
 export interface SessionView extends Session {
   activity: SessionActivity;
+  applied: AppliedSettings | null;
   /** The state of the latest message, for a list to show what went wrong. Null before the first one. */
   lastTurn: TurnState | null;
   background: RunnerWork['background'];
@@ -278,6 +280,8 @@ export class SessionService {
     const activity: SessionActivity = this.deps.turns.unresolved(session.id) ? 'needs_resolution'
       : selfTurn !== null || this.deps.turns.unfinished(session.id).length > 0 ? 'running'
         : background.length > 0 ? 'background' : 'idle';
-    return { ...session, activity, background, lastTurn: this.deps.turns.latest(session.id)?.state ?? null };
+    const runner = this.deps.runners.get(session.id);
+    const applied = runner ? appliedSettings(runner.launchSignature) : null;
+    return { ...session, activity, background, applied, lastTurn: this.deps.turns.latest(session.id)?.state ?? null };
   }
 }

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useConfirm } from '../../hooks/useConfirm';
 import { Button, LoadingState, Notice } from '../ui';
@@ -18,10 +18,22 @@ import { useSessionControls } from './useSessionControls';
 import { useSessionDetail } from './useSessions';
 import { useSessionStream } from './useSessionStream';
 import { useSessionTranscript } from './useSessionTranscript';
+import { waitingTurns, withoutWaiting } from './waitingTurns';
 
-export default function ChatSessionView({ sessionId }: { sessionId: number }) {
+interface ChatSessionViewProps {
+  sessionId: number;
+  /** The conversation has a name now, or another one: its tab is named after it. */
+  onTitle: (title: string) => void;
+}
+
+export default function ChatSessionView({ sessionId, onTitle }: ChatSessionViewProps) {
   const { t } = useTranslation('chat');
   const detail = useSessionDetail(sessionId);
+  const title = detail.data?.session.title;
+  useEffect(() => {
+    if (title) onTitle(title);
+    // The callback is made anew at every render; the name is what changes.
+  }, [title]);
   if (detail.data) return <Conversation detail={detail.data} refresh={detail.refresh} />;
   if (detail.loading) return <LoadingState />;
   return (
@@ -44,15 +56,14 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
   const { logRef, feed } = useSessionTranscript(shown);
   const running = session.activity === 'running';
   const streaming = useSessionStream(session.id, running);
-  const sentTexts = useRef(new Map<string, string>()).current;
-  const composer = useSessionComposer(session, (id, text) => {
-    sentTexts.set(id, text);
+  const composer = useSessionComposer(detail, () => {
     refresh();
     logRef.current?.scrollToBottom('smooth');
   });
   const controls = useSessionControls(session.id, refresh);
   const commands = useChatCommands('claude');
   const contextHistory = useMemo(() => deriveContextHistory(feed.entries), [feed.entries]);
+  const entries = withoutWaiting(feed.entries, earlier === null ? waitingTurns(detail.turns) : []);
 
   const archive = async () => {
     if (await confirm({ title: t('archive'), message: t('archiveMessage'), confirmLabel: t('archive') })) await controls.archive();
@@ -75,7 +86,7 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
       />
       <TranscriptLog
         ref={logRef}
-        entries={feed.entries}
+        entries={entries}
         loading={feed.loading}
         notFound={feed.notFound}
         error={feed.error}
@@ -85,8 +96,8 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
         style={style}
         agentLabel="CLAUDE"
         followFooter={[running]}
-        footer={earlier === null ? <SessionActivity detail={detail} entries={feed.entries} streaming={streaming} sentTexts={sentTexts} controls={controls} /> : undefined}
-        emptyState={earlier === null ? <SessionActivity detail={detail} entries={feed.entries} streaming={streaming} sentTexts={sentTexts} controls={controls} /> : undefined}
+        footer={earlier === null ? <SessionActivity detail={detail} entries={feed.entries} streaming={streaming} controls={controls} /> : undefined}
+        emptyState={earlier === null ? <SessionActivity detail={detail} entries={feed.entries} streaming={streaming} controls={controls} /> : undefined}
       />
       <ChatComposer
         readOnlyReason={readOnlyReason}

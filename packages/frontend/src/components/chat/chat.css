@@ -24,3 +24,15 @@
 .chat-status dd { margin: 0; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-status .chat-status-folder { max-width: 100%; }
 .chat-status .chat-status-folder dd { max-width: 260px; direction: rtl; }
+.chat-mark { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--text-dim); }
+.chat-mark.is-idle { width: 6px; height: 6px; opacity: 0.4; }
+.chat-mark.is-running { background: var(--success); animation: chat-pulse 1.4s ease-in-out infinite; }
+.chat-mark.is-background { background: var(--accent); }
+/* A ring and a square differ without colour. */
+.chat-mark.is-needs_resolution { background: transparent; border: 2px solid var(--warning); }
+.chat-mark.is-error { background: var(--danger); border-radius: 2px; }
+@keyframes chat-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .chat-mark.is-running { animation: none; } }
+.chat-waiting { display: flex; gap: var(--space-2); align-items: baseline; background: var(--bg-card); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); border: 1px dashed var(--border); }
+.chat-waiting p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.chat-next { color: var(--warning); }

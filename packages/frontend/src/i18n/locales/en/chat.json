@@ -14,7 +14,8 @@
     "running": "Responding",
     "background": "Background work",
     "needs_resolution": "Cut off",
-    "idle": "Idle"
+    "idle": "Idle",
+    "error": "Error"
   },
   "server": "Server",
   "folder": "Folder",
@@ -38,15 +39,15 @@
     "confirm": "Trust"
   },
   "status": {
-    "label": "Settings of this chat"
+    "label": "Settings of this chat",
+    "fromNextStart": "From the next start: {{value}}",
+    "checking": "Checking"
   },
   "menu": "Chat actions",
   "settings": "Settings",
   "settingsApply": "Model, effort and permissions take effect at the next start.",
   "archive": "Archive",
   "archiveMessage": "Archive this chat. No more messages can be sent to it.",
-  "openInCli": "Open in CLI",
-  "openInCliSoon": "Coming soon",
   "conversations": {
     "label": "Conversation shown",
     "current": "Current",
@@ -102,6 +103,11 @@
     "settings_pending": "The settings changed: send after the current work has finished.",
     "start_failed": "Claude Code could not be started.",
     "trust_required": "Trust the folder first.",
-    "unsupported_server": "Chat runs only on the hub's machine for now."
-  }
+    "unsupported_server": "Chat runs only on the hub's machine for now.",
+    "outcome_unknown": "It is not known whether it arrived. Send again: it will not run twice.",
+    "earlier_unknown": "The outcome of the earlier message cannot be checked. Send when connected.",
+    "cannot_keep": "This browser cannot save it, so it is not sent."
+  },
+  "firstMessage": "First message",
+  "firstMessagePlaceholder": "You can also start without one"
 }

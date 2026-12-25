@@ -434,6 +434,9 @@ export default function ChatComposer({ readOnlyReason, draftKey, send, upload, c
         />
       )}
 
+      {!readOnlyReason && files.failed && (
+        <div role="alert" style={{ marginBottom: 6, fontSize: 'var(--font-xs)', color: 'var(--danger)' }}>{t('promptBar.fileSearchFailed')}</div>
+      )}
       {!readOnlyReason && files.mention && (
         <FileMentionPalette files={files.files} highlight={files.highlight} onSelect={selectFile} onDismiss={files.dismiss} />
       )}
