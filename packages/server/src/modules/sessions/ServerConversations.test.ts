@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ServerConfig } from '../servers/Server';
 import { ServerConversations } from './ServerConversations';
+import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
 
 const server = { name: 'box', type: 'agent' } as ServerConfig;
 
@@ -31,5 +32,23 @@ describe('ServerConversations.release', () => {
     });
     await expect(conversations.release(server)).resolves.toEqual([]);
     expect(seen).toEqual(['look:1,2', 'look:1,2', 'stop:1,2', 'remove:1,2', 'stop:1,2', 'remove:1,2']);
+  });
+
+  it('does not count a server it cannot reach as cleared when it has to be reached', async () => {
+    const out = new AgentUnreachableError('box', 'network_error' as never);
+    const conversations = new ServerConversations({
+      sessions: { list: () => [{ id: 1, serverName: 'box', runnerInstance: 1 }] as never, find: () => null },
+      turns: { unfinished: () => [] },
+      requests: { hasWaiting: () => false },
+      storedOn: async () => { throw out; },
+      released: () => {},
+      ifFree: async (_id, work) => work(),
+      hostOf: () => ({
+        whatRuns: async () => { throw out; }, probe: async () => null, stop: async () => { throw out; },
+        isRunning: async () => { throw out; }, remove: async () => {},
+      }),
+    });
+    await expect(conversations.release(server)).resolves.toEqual([]);
+    await expect(conversations.release(server, { mustReach: true })).rejects.toBe(out);
   });
 });

@@ -7,7 +7,6 @@ import { reachHubFrom } from './remoteTools';
 import type { SqliteDatabase } from '../../shared/db/Database';
 import type { HostEnv } from '../../shared/os/hostEnv';
 import type { SecretFileGuard } from '../../shared/os/secretFileGuard';
-import { SchtasksClient, rawRunnerOf } from '../../shared/os/taskScheduler/schtasks';
 import { runCommandSpec, runHostOf } from '../../shared/exec/runCommandSpec';
 import type { ResourceGuard } from '../servers/resources/ResourceGuard';
 import type { IServerRepository, ServerConfig } from '../servers/Server';
@@ -19,11 +18,10 @@ import { CURRENT_GENERATION } from '../../shared/db/generation/generations';
 import type { BlockedReason } from '../system/generation/ConfirmationGate';
 import type { ActiveWorkSource } from '../system/generation/activeWork';
 import { conversationWork, stopRunners } from './runningConversations';
-import { readWindowsUserId } from '../system/windowsHubService';
 import { processInspector } from './host/processInspect';
+import { windowsTaskEnv } from './host/windowsTaskEnv';
 import { LocalRunnerHost, type LocalRunnerHostOptions, type RunnerTiming } from './host/LocalRunnerHost';
 import type { CgroupProbe } from './host/posixLaunch';
-import type { WindowsTaskEnv } from './host/windowsLaunch';
 import type { ConversationTools } from './ConversationTools';
 import { SessionError } from './Session';
 import { SessionRequests } from './requests/SessionRequests';
@@ -376,15 +374,5 @@ function hostOptions(deps: SessionsDeps, conversationIds: (sessionId: number) =>
     timing: deps.timing,
     ...(deps.cgroup ? { cgroup: deps.cgroup } : {}),
     ...(hostEnv.platform === 'win32' ? { windows: windowsTaskEnv(hostEnv) } : {}),
-  };
-}
-
-function windowsTaskEnv(hostEnv: HostEnv): WindowsTaskEnv {
-  if (!hostEnv.systemRoot) throw new Error('SystemRoot is not set');
-  const run = (spec: Parameters<typeof runCommandSpec>[0]) => runCommandSpec(spec, runHostOf(hostEnv));
-  return {
-    client: new SchtasksClient(rawRunnerOf((spec) => runCommandSpec(spec, { ...runHostOf(hostEnv), rawOutput: true })), hostEnv),
-    systemRoot: hostEnv.systemRoot,
-    userId: () => readWindowsUserId(run, hostEnv.systemRoot!),
   };
 }

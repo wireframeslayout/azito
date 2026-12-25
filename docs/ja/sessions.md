@@ -2,7 +2,7 @@
 
 使い方は [チャット](chat.md) を参照してください。ここは仕組みと API の説明です。
 
-端末を使わずに、Claude Code と会話する仕組み。会話ごとの別プロセス（ランナー）が `claude -p --input-format stream-json --output-format stream-json` を持つ。ハブを再起動しても、更新しても、作業は続く。ハブのマシンと、Linux・macOS の agent サーバーで使える。画面は、ワークスペースのサイドバー（ウィンドウ）の「チャット」から開くタブ。エージェントは MCP で Wiki を使える（[wiki.md](wiki.md)）。agent サーバーの会話は、起動の前に agent がハブ（`AZITO_PUBLIC_URL`。localhost は使わない）に届くことを確かめて MCP を渡す。鍵は環境変数にも引数にも入れず、本人だけが読める `--mcp-config` のファイルに書き、ハブがそのランナーにつながっている間（と起動の間）だけ効く。届かなければ MCP なしで始め、発言の通知（`tools_unavailable`）に理由を出す。
+端末を使わずに、Claude Code と会話する仕組み。会話ごとの別プロセス（ランナー）が `claude -p --input-format stream-json --output-format stream-json` を持つ。ハブを再起動しても、更新しても、作業は続く。ハブのマシンと、agent サーバー（Linux・macOS・Windows）で使える。画面は、ワークスペースのサイドバー（ウィンドウ）の「チャット」から開くタブ。エージェントは MCP で Wiki を使える（[wiki.md](wiki.md)）。agent サーバーの会話は、起動の前に agent がハブ（`AZITO_PUBLIC_URL`。localhost は使わない）に届くことを確かめて MCP を渡す。鍵は環境変数にも引数にも入れず、本人だけが読める `--mcp-config` のファイルに書き、ハブがそのランナーにつながっている間（と起動の間）だけ効く。届かなければ MCP なしで始め、発言の通知（`tools_unavailable`）に理由を出す。
 
 ## 画面
 
@@ -13,7 +13,7 @@
 - 始められる場所は、プロジェクトに登録したフォルダーと、git の各 worktree の中の同じフォルダーだけ（リポジトリの一部を登録した場合、親や隣では始められない）。追加の worktree の先頭を指定すると、その中の同じフォルダーで始まる。相手のマシンで解決した実際のパスで判定する。登録が無ければ断る
 - フォルダーは、最初に 1 回だけ信頼する（`trust_required` の答えに出るパスを `POST /api/sessions/trust` に送る）
 - 隔離した環境のサーバーでは使えない
-- agent サーバー: ランナーは agent の機械で動き、ハブは agent を通して起こし、つなぐ。ファイルはその機械の `~/.azito/agent-sessions/<ハブの ID>/`（ハブの ID はデータの場所の `hub-id`）。agent を再起動しても、版を上げても、会話は終わらない。agent が古いと `agent_outdated`。Linux で agent が利用者の systemd で動くときは linger が要る（`loginctl enable-linger`。無いと理由を付けて起動を断る）。Windows の agent ではまだ使えない。利用者のシェルだけで設定した `ANTHROPIC_*` は渡らない
+- agent サーバー: ランナーは agent の機械で動き、ハブは agent を通して起こし、つなぐ。ファイルはその機械の `~/.azito/agent-sessions/<ハブの ID>/`（ハブの ID はデータの場所の `hub-id`）。agent を再起動しても、版を上げても、会話は終わらない。agent が古いと `agent_outdated`。Linux で agent が利用者の systemd で動くときは linger が要る（`loginctl enable-linger`。無いと理由を付けて起動を断る）。Windows の agent では、ランナーは agent の機械のタスクスケジューラの 1 回きりのタスク（`AzitoRunner-…`）で起こすので、agent のタスクを終わらせても（再起動・更新）残る。利用者がログオンしている間だけ。agent の削除は、このハブの会話に作業がある間は断り、止まっている会話のプロセス・ファイル・タスクを先に片付ける（ほかのハブのものには触れない）。「CLI で開く」は Windows の agent ではまだ使えない。利用者のシェルだけで設定した `ANTHROPIC_*` は渡らない
 - agent サーバーの条件と後始末:
   - ハーネスのフックが会話より古いサーバーでは始めない（`harness_outdated`。サーバーの設定からハーネスを更新する）
   - つながらなくなってもランナーは作業を続け、戻りしだいハブからつなぎ直す。10 分つながらないと、ランナーは今の発言を終えてから終わる

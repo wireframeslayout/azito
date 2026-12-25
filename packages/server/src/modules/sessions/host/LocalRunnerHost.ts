@@ -30,6 +30,8 @@ export interface LocalRunnerHostOptions extends RunnerDirectoryOptions {
   cgroup?: CgroupProbe;
   /** Windows only. */
   windows?: WindowsTaskEnv;
+  /** Windows only: the folder that is kept to the user, with what is below it; `root` when not given. */
+  protectedRoot?: string;
 }
 
 export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
@@ -39,6 +41,8 @@ export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
 
   async launch(request: LaunchRequest): Promise<void> {
     const dir = this.dir(request.ref);
+    // Before anything is written below it, also where it was made before.
+    if (this.options.platform === 'win32') this.options.guard.ensureProtectedDir(this.options.protectedRoot ?? this.options.root);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     const key = this.ensureKey(dir);
     const name = this.options.platform === 'win32' ? runnerTaskName(dir, request.instance) : null;
@@ -78,6 +82,27 @@ export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
       request.toolsUnavailable(err instanceof Error ? err.message : String(err));
       return null;
     }
+  }
+
+  /**
+   * On Windows a runner deletes its own task when it ends; one that was killed did not. The tasks of this conversation's
+   * starts go first: while one cannot be removed, the files that name it are kept and it is tried again.
+   */
+  override async remove(sessionId: number): Promise<void> {
+    this.assertRemovable(sessionId);
+    const { platform, windows } = this.options;
+    if (platform === 'win32' && windows) {
+      for (const { id } of this.records(sessionId)) {
+        const name = runnerTaskName(this.dir({ sessionId, sessionGeneration: id.generation }), id.instance);
+        try {
+          if ((await windows.client.query(name)).exists) await windows.client.delete(name);
+        } catch (err) {
+          console.warn(`[sessions] conversation ${sessionId}: its task ${name} could not be removed, its files are kept: ${err instanceof Error ? err.message : String(err)}`);
+          return;
+        }
+      }
+    }
+    await super.remove(sessionId);
   }
 
   private ensureKey(dir: string): string {

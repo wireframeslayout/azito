@@ -5,6 +5,15 @@ import * as os from 'os';
 import * as path from 'path';
 import { pathToFileURL } from 'url';
 import esbuild from 'esbuild';
+import Fastify from 'fastify';
+import websocket from '@fastify/websocket';
+import WebSocket, { createWebSocketStream } from 'ws';
+import { AgentRunners } from '../src/agent/agentRunners';
+import runnerRoutes from '../src/agent/runnerRoutes';
+import { createRunnerRelay } from '../src/agent/runnerRelay';
+import { AgentRunnerHost } from '../src/modules/sessions/host/AgentRunnerHost';
+import { windowsTaskEnv } from '../src/modules/sessions/host/windowsTaskEnv';
+import { RUNNER_RELAY_MODE, RUNNER_ROUTES_PREFIX } from '../src/shared/sessionRunner/agentWire';
 import { runCommandSpec, runHostOf } from '../src/shared/exec/runCommandSpec';
 import { resolveCurrentHostEnv, type HostEnv } from '../src/shared/os/hostEnv';
 import { createSecretFileGuard } from '../src/shared/os/secretFileGuard';
@@ -22,6 +31,9 @@ import type { OutputRecord } from '../src/shared/sessionRunner/protocol';
  * ended (`/End`, what stop / restart / update do). The script REPORTS which of the three are still there, and FAILS unless
  * the runner is: it must still take a message (through claude.cmd and cmd.exe, over its named pipe) and delete its own
  * task when it ends.
+ *
+ * Then the same through an AGENT (#785): an agent's routes and relay run in a task, the hub side starts a runner and talks to
+ * it through them, the agent's task is ended and started again (its update or restart), and the hub finds the same runner.
  * Usage: tsx smoke-runner-win32.ts
  */
 
@@ -150,6 +162,123 @@ async function main(): Promise<void> {
   } finally {
     await cleanUp(dir, client, others);
   }
+  await throughAnAgent();
+}
+
+const AGENT_TASK = 'AzitoSmokeRunnerAgent';
+/** The folder of the agent's version that started the runner. */
+const RELEASE = 'release-1';
+const SCOPE = { hubId: randomUUID(), dbGeneration: 2 };
+
+/** Runs inside the agent's task: what `agent/main.ts` registers for the runners, without the token. */
+async function agent(dir: string): Promise<void> {
+  const hostEnv = resolveCurrentHostEnv();
+  const runners = new AgentRunners({
+    hostEnv: { ...hostEnv, homeDir: dir },
+    env: process.env,
+    guard: createSecretFileGuard('win32', process.env),
+    // As in an agent's release folder, which a later update removes while the runner goes on.
+    runnerCommand: [process.execPath, path.join(dir, RELEASE, 'azito-runner.cjs')],
+    claudeCommand: [path.join(dir, 'claude.cmd')],
+    uid: 0,
+    cgroup: null,
+    logoutEndsRunners: async () => null,
+    windows: windowsTaskEnv(hostEnv),
+  });
+  const app = Fastify();
+  await app.register(websocket);
+  await app.register(runnerRoutes, { runners });
+  const relay = createRunnerRelay(runners);
+  await app.register(async (scope) => {
+    scope.get('/ws', { websocket: true }, (socket, request) => relay(socket, new URL(request.url, 'http://localhost').searchParams));
+  });
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  fs.writeFileSync(path.join(dir, 'agent.json'), JSON.stringify({ port: (app.server.address() as { port: number }).port }));
+}
+
+/** The hub's side, over HTTP and the relay. */
+function hubOf(dir: string): AgentRunnerHost {
+  const port = (): number => (JSON.parse(fs.readFileSync(path.join(dir, 'agent.json'), 'utf-8')) as { port: number }).port;
+  return new AgentRunnerHost({
+    serverName: 'smoke', ...SCOPE, conversationIds: () => [], timing: { idleMs: 120_000, hublessMs: 120_000, maxOutputBytes: 1024 * 1024 },
+    agent: {
+      runnerCall: async (op, body) => {
+        const answer = await fetch(`http://127.0.0.1:${port()}${RUNNER_ROUTES_PREFIX}/${op}`, {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+        });
+        return { status: answer.status, body: await answer.json() };
+      },
+      connectRunnerRelay: (query) => new Promise((resolve, reject) => {
+        const params = new URLSearchParams({ mode: RUNNER_RELAY_MODE, ...Object.fromEntries(Object.entries(query).map(([k, v]) => [k, String(v)])) });
+        const socket = new WebSocket(`ws://127.0.0.1:${port()}/ws?${params}`);
+        socket.once('open', () => resolve(createWebSocketStream(socket)));
+        socket.once('error', reject);
+      }),
+    },
+  });
+}
+
+async function throughAnAgent(): Promise<void> {
+  const hostEnv = resolveCurrentHostEnv();
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'azito agent smoke ')));
+  const { client, userId, systemRoot } = tools(hostEnv);
+  const host = hubOf(dir);
+  const answering = path.join(dir, 'agent.json');
+  const startAgent = async (): Promise<void> => {
+    fs.rmSync(answering, { force: true });
+    await client.start(AGENT_TASK);
+    await until(() => fs.existsSync(answering), 'the agent to listen');
+  };
+  const send = async (records: OutputRecord[], text: string) => {
+    const { link } = await host.connect(REF, 1, records.at(-1)?.seq ?? 0, { onRecord: (record) => records.push(record), onPartial: () => {}, onWork: () => {}, onClose: () => {} });
+    const before = records.filter((r) => r.data.type === 'result').length;
+    const receipt = await link.command({ id: randomUUID(), kind: 'user', text });
+    assert(receipt.outcome === 'delivered', `The runner did not take the message: ${JSON.stringify(receipt)}`);
+    await until(() => records.filter((r) => r.data.type === 'result').length > before, `the result (${await host.errorText(REF)})`);
+    return link;
+  };
+  try {
+    await prepare(dir);
+    fs.mkdirSync(path.join(dir, RELEASE));
+    fs.renameSync(path.join(dir, 'azito-runner.cjs'), path.join(dir, RELEASE, 'azito-runner.cjs'));
+    const tsx = pathToFileURL(require.resolve('tsx')).href;
+    await client.register(AGENT_TASK, runnerTaskXml([process.execPath, '--import', tsx, __filename, 'agent', dir], dir, await userId(), systemRoot));
+    await startAgent();
+    const cwd = path.join(dir, 'project dir (1)');
+    await host.launch({ ref: REF, instance: 1, cwd, args: ['--session-id', randomUUID()], configDir: null, launchSignature: 'smoke', outputFrom: 0, mcp: null, toolsUnavailable: () => {} });
+    await until(() => host.hasStarted(REF, 1), 'the runner to start through the agent');
+    const records: OutputRecord[] = [];
+    (await send(records, 'hi')).close();
+    step('a runner started through the agent took a message');
+    const guard = createSecretFileGuard('win32', process.env);
+    const kept = path.join(dir, '.azito', 'agent-sessions');
+    for (const folder of [kept, path.join(kept, SCOPE.hubId, 'g2-1', '1')]) {
+      const seen = guard.inspect(folder, 'dir');
+      assert(seen.ok, `Others can reach ${folder}: ${JSON.stringify(seen)}`);
+    }
+    step('the conversation\'s folders are kept to this user');
+    // The runner is one file read at its start: an update that removes the folder it came from leaves it working.
+    fs.rmSync(path.join(dir, RELEASE), { recursive: true, force: true, maxRetries: 20, retryDelay: 500 });
+    assert(!fs.existsSync(path.join(dir, RELEASE)), 'The release folder is still there');
+    await client.stop(AGENT_TASK);
+    await sleep(5000);
+    await startAgent();
+    assert((await host.storedSessionIds()).includes(REF.sessionId), 'The restarted agent does not list the conversation');
+    assert(await host.isRunning(REF.sessionId), 'The runner did not outlive the agent');
+    const link = await send(records, 'again');
+    step('the runner SURVIVED the agent\'s task being ended and its release folder being removed');
+    link.shutdown();
+    await until(async () => !(await host.isRunning(REF.sessionId)), 'the runner to end');
+    await host.remove(REF.sessionId);
+    assert((await host.storedSessionIds()).length === 0, 'The files of the conversation are still there');
+    const name = runnerTaskName(path.join(dir, '.azito', 'agent-sessions', SCOPE.hubId, 'g2-1', '1'), 1);
+    await until(async () => !(await client.query(name)).exists, `the task ${name} to be gone`, 60_000);
+    step('its files and its task are gone');
+  } finally {
+    await client.stop(AGENT_TASK).catch(() => undefined);
+    await client.delete(AGENT_TASK).catch(() => undefined);
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 });
+  }
 }
 
 /**
@@ -171,7 +300,7 @@ async function cleanUp(dir: string, client: SchtasksClient, others: Others | nul
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 });
 }
 
-const run = process.argv[2] === 'parent' ? parent(process.argv[3]) : main();
+const run = process.argv[2] === 'parent' ? parent(process.argv[3]) : process.argv[2] === 'agent' ? agent(process.argv[3]) : main();
 run.catch((err) => {
   console.error(err);
   process.exit(1);

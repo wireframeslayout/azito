@@ -1,4 +1,5 @@
 import Fastify from 'fastify';
+import { windowsTaskEnv } from '../modules/sessions/host/windowsTaskEnv';
 import websocket from '@fastify/websocket';
 import { EventEmitter } from 'node:events';
 import { execFile, execFileSync } from 'child_process';
@@ -226,6 +227,7 @@ async function main(): Promise<void> {
     claudeCommand: ['claude'],
     cgroup: hostEnv.platform === 'linux' ? systemdProbe(uid, process.env) : null,
     logoutEndsRunners: async () => (hostEnv.platform === 'linux' ? logoutEndsRunners(lingerProbe(uid)) : null),
+    ...(hostEnv.platform === 'win32' ? { windows: windowsTaskEnv(hostEnv) } : {}),
   });
   await app.register(runnerRoutes, { runners });
   const relayRunner = createRunnerRelay(runners);

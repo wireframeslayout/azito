@@ -9,6 +9,9 @@ export const apiErrorSchema = z.object({
   message: z.string().optional(),
 });
 
+/** A server operation refused because chat conversations there still have work: one line each. */
+export const conversationsRefusalSchema = apiErrorSchema.extend({ conversations: z.array(z.string()).optional() });
+
 /** How a route with `validateInput` refuses a request (400). `issues` name the fields, never their values. */
 export const invalidRequestSchema = z.object({
   error: z.literal('Invalid request'),

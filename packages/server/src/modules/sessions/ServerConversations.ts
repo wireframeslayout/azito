@@ -46,16 +46,16 @@ export class ServerConversations {
    * removed, with every one of the conversations held from the first look to the last removal. A server that cannot be
    * reached is judged by what the hub has on record: a runner left there ends by itself once no hub comes.
    */
-  async release(server: ServerConfig): Promise<string[]> {
+  async release(server: ServerConfig, { mustReach = false } = {}): Promise<string[]> {
     let ids: number[];
     try {
       ids = await this.ids(server);
     } catch (err) {
-      if (!(err instanceof AgentUnreachableError)) throw err;
+      if (mustReach || !(err instanceof AgentUnreachableError)) throw err;
       ids = this.recorded(server);
     }
     const release = async (): Promise<string[]> => {
-      const working = await this.releaseHeld(server, ids);
+      const working = await this.releaseHeld(server, ids, mustReach);
       if (working.length === 0) this.deps.released(server.name);
       return working;
     };
@@ -79,12 +79,12 @@ export class ServerConversations {
     return free ? result : [`conversation ${first} ${BUSY}`];
   }
 
-  private async releaseHeld(server: ServerConfig, ids: number[]): Promise<string[]> {
+  private async releaseHeld(server: ServerConfig, ids: number[], mustReach: boolean): Promise<string[]> {
     if (ids.length === 0) return [];
     const host = this.deps.hostOf(server);
     const working: string[] = [];
     for (const id of ids) {
-      const line = await this.work(host, id);
+      const line = await this.work(host, id, mustReach);
       if (line) working.push(line);
     }
     if (working.length > 0) return working;
@@ -92,6 +92,7 @@ export class ServerConversations {
       try {
         await this.ifSupported(() => this.end(host, id), undefined);
       } catch (err) {
+        if (mustReach && err instanceof AgentUnreachableError) throw err;
         if (!(err instanceof AgentUnreachableError)) return [`conversation ${id}: ${(err as Error).message}`];
       }
     }
@@ -133,7 +134,7 @@ export class ServerConversations {
       .filter((s) => s.serverName === server.name && (s.runnerInstance > 0 || s.owner === 'cli')).map((s) => s.id);
   }
 
-  private async work(host: ServerRunners, id: number): Promise<string | null> {
+  private async work(host: ServerRunners, id: number, mustReach: boolean): Promise<string | null> {
     if (this.deps.sessions.find(id)?.owner === 'cli') return `conversation ${id} is open in a CLI window: go back to the chat first`;
     if (this.deps.turns.unfinished(id).length > 0) return `conversation ${id} has a message that has not ended`;
     if (this.deps.requests.hasWaiting(id)) return `conversation ${id} is waiting for an answer`;
@@ -146,7 +147,7 @@ export class ServerConversations {
         return state.busy ? `conversation ${id} is working` : null;
       }, null);
     } catch (err) {
-      if (err instanceof AgentUnreachableError) return null;
+      if (!mustReach && err instanceof AgentUnreachableError) return null;
       throw err;
     }
   }

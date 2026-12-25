@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { apiErrorSchema, okSchema } from '../common';
+import { apiErrorSchema, okSchema, conversationsRefusalSchema } from '../common';
 import type { RouteDefinition } from '../route';
 import { hostProfileSchema, muxKindSchema, repositoryProviderSchema } from './shapes';
 
@@ -112,10 +112,11 @@ export const serverRouteContract = {
     errors: {
       400: apiErrorSchema, 404: apiErrorSchema, 500: apiErrorSchema,
       /** An isolation that cannot be declared yet says how many windows or workspaces are in the way. */
-      409: apiErrorSchema.extend({ windowCount: z.number().optional(), sessionCount: z.number().optional() }),
+      409: conversationsRefusalSchema.extend({ windowCount: z.number().optional(), sessionCount: z.number().optional() }),
     },
   },
-  'DELETE /api/servers/:name': { summary: 'Remove a server.', params: name, response: okSchema, errors: locked },
+  /** 409: chat conversations there still have work. */
+  'DELETE /api/servers/:name': { summary: 'Remove a server.', params: name, response: okSchema, errors: { ...locked, 409: conversationsRefusalSchema } },
   'POST /api/servers/:name/agent/install': {
     summary: 'Install the agent again over SSH.',
     params: name,

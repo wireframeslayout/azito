@@ -9,6 +9,7 @@ import type { RunnerRelayQuery } from '../shared/sessionRunner/agentWire';
 import { LocalRunnerHost, type LocalRunnerHostOptions, type RunnerTiming } from '../modules/sessions/host/LocalRunnerHost';
 import type { LaunchRequest } from '../modules/sessions/host/IRunnerHost';
 import type { CgroupProbe } from '../modules/sessions/host/posixLaunch';
+import type { WindowsTaskEnv } from '../modules/sessions/host/windowsLaunch';
 import { processInspector } from '../modules/sessions/host/processInspect';
 import { SessionError } from '../modules/sessions/Session';
 import { isClaudeProcess, opensConversation, splitCommandLine } from '../modules/sessions/host/commandLine';
@@ -32,6 +33,8 @@ export interface AgentRunnersDeps {
   cgroup: CgroupProbe | null;
   /** Why a runner started now would end when this user logs out, or null. */
   logoutEndsRunners(): Promise<string | null>;
+  /** Windows: the Task Scheduler of this machine, which starts a runner as a task of its own. */
+  windows?: WindowsTaskEnv;
 }
 
 /** A runner host of this machine with what only the relay needs: where a start listens. */
@@ -56,9 +59,7 @@ export class AgentRunners {
 
   /** Built for each request: it holds no state. */
   host(scope: RunnerScope, known: Pick<LocalRunnerHostOptions, 'conversationIds'> = { conversationIds: () => [] }, timing?: RunnerTiming): RunnersOfHub {
-    // Windows starts a runner through the Task Scheduler, which this agent does not do yet.
     const { deps } = this;
-    if (deps.hostEnv.platform === 'win32') throw new SessionError(409, 'unsupported_server', 'Chat is not available on a Windows agent yet');
     const run = runHostOf(deps.hostEnv);
     return new RunnersOfHub({
       root: this.root(scope),
@@ -71,6 +72,8 @@ export class AgentRunners {
       claudeCommand: deps.claudeCommand,
       timing: timing ?? { idleMs: 0, hublessMs: 0, maxOutputBytes: 0 },
       ...(deps.cgroup ? { cgroup: deps.cgroup } : {}),
+      // Outside the agent's own (protected) folder, and a mode means nothing to Windows.
+      ...(deps.windows ? { windows: deps.windows, protectedRoot: path.join(deps.hostEnv.homeDir, '.azito', 'agent-sessions') } : {}),
       listProcesses: () => listProcessesWith(deps.hostEnv.platform, (spec) => runCommandSpec(spec, run)),
       inspect: processInspector(deps.hostEnv.platform, deps.uid, (spec) => runCommandSpec(spec, run)),
       ...known,
@@ -89,9 +92,9 @@ export class AgentRunners {
     return localAgentHomesFromEnv(this.deps.env).claudeConfigDir;
   }
 
-  /** The conversations with files here. A Windows agent holds none: nothing was ever started on it. */
+  /** The conversations with files here. */
   async stored(scope: RunnerScope): Promise<number[]> {
-    return this.deps.hostEnv.platform === 'win32' ? [] : this.host(scope).storedSessionIds();
+    return this.host(scope).storedSessionIds();
   }
 
   /** Rejects with the reason when a runner started here now could not be kept. */
