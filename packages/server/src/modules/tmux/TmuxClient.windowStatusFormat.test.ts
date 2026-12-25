@@ -82,7 +82,7 @@ describe('TmuxClient setWindowStatusFormat (post-creation decoration is best-eff
 
     await client.createWindow(srv, 'test-session', 'task-1', { exactName: true });
 
-    expect(calls.some((c) => c[0] === 'set-window-option')).toBe(false);
+    expect(calls.some((c) => c.includes('window-status-format'))).toBe(false);
   });
 });
 

@@ -253,7 +253,9 @@ export class TmuxClient implements IMuxClient {
     const args = ['new-session', '-d', '-s', sessionName, '-n', windowName, ...this.envArgs(server, options?.extraEnv)];
     if (options?.command) args.push(options.command);
     const result = await this.runTmuxCommand(server, args);
+    await this.setPaneNumbering(server, sessionName, windowName);
     await this.setWindowStatusFormat(server, sessionName, windowName);
+    if (result.code === 0) await this.restoreChangeHooks(server);
     return { result, windowName };
   }
 
@@ -268,8 +270,33 @@ export class TmuxClient implements IMuxClient {
     // when respawning a window while the RC hub ran in a window named azito-rc).
     const args = ['new-window', '-t', `${sessionName}:`, '-n', windowName, ...this.envArgs(server, options?.extraEnv)];
     const result = await this.runTmuxCommand(server, args);
+    await this.setPaneNumbering(server, sessionName, windowName);
     await this.setWindowStatusFormat(server, sessionName, windowName);
     return { result, windowName };
+  }
+
+  /**
+   * AZITO addresses the first pane as 1 (`<session>:<window>.1`, the pane of a terminal ref), while tmux numbers from 0
+   * unless the person's configuration says otherwise: set on the window AZITO makes, not on the person's other windows.
+   * After the window exists, so a failure is only said, not thrown (see `setWindowStatusFormat`).
+   */
+  private async setPaneNumbering(server: ServerConfig, sessionName: string, windowName: string): Promise<void> {
+    const target = `${sessionName}:${windowName}`;
+    await this.runTmuxCommand(server, ['set-window-option', '-t', target, 'pane-base-index', '1']).catch(() => {
+      console.warn(`[tmux] Failed to set pane-base-index for ${target}`);
+    });
+  }
+
+  /**
+   * `set-hook -g` lives in the tmux server: a hub that started when there was none (a new machine, after a reboot) has
+   * installed nothing, and `new-session` is what starts one. Local only: the hooks call this hub on its own machine.
+   */
+  private async restoreChangeHooks(server: ServerConfig): Promise<void> {
+    if (server.type !== 'local') return;
+    await this.installChangeHooks(server).catch(() => {
+      // The reason may quote the command, whose hook carries the webhook token.
+      console.warn(`[tmux] Failed to install change hooks on ${server.name}`);
+    });
   }
 
   /**

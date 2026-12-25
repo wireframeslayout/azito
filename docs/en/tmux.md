@@ -55,6 +55,7 @@ You do not need any of the following in `.tmux.conf`; AZITO sets them programmat
 - **tmux hooks** (`set-hook -g` for window/session change detection)
 - **`status off` on linked sessions** (per-browser-tab sessions for independent window selection)
 - **`window-status-format`** (task window display format)
+- **`pane-base-index 1`** (on the windows AZITO makes only; windows you made yourself and import still need the recommended settings)
 - **pipe-pane** (task output streaming)
 
 ## Settings that can interfere
