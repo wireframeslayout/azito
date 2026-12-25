@@ -823,7 +823,8 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
         return;
       }
 
-      handleTerminalConnection(socket, resolved.server, resolved.ref, resolvedOrdinal, cols, rows, muxDriverRegistry, undefined, () => confirmationGate.terminalRefusal());
+      handleTerminalConnection(socket, resolved.server, resolved.ref, resolvedOrdinal, cols, rows, muxDriverRegistry, undefined, () => confirmationGate.terminalRefusal(),
+        wsUrl.searchParams.get('frames') === 'split' ? 'split' : 'mixed');
     });
   });
 
