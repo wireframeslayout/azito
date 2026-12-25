@@ -57,3 +57,32 @@ exports[`system, usage, supervisors and audit routes > answer as recorded 1`] = 
 {"error":"limit must be a positive integer"}",
 ]
 `;
+
+exports[`system, usage, supervisors and audit routes > treats unusual bodies the same, for the operator and for a refused caller 1`] = `
+[
+  "PUT /api/system/update/channel "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "PUT /api/system/update/channel "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "PUT /api/system/update/channel "x=1" -> 400 application/json; charset=utf-8
+{"error":"channel must be 'stable' or 'rc'"}",
+  "PUT /api/system/update/channel "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "POST /api/system/misao/install "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/system/misao/install "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/system/misao/install "x=1" -> 200 application/json; charset=utf-8
+{"managed":true,"serviceManager":"systemd","serviceInstalled":true,"serviceState":"active","bundledVersion":"1","installedVersion":"1","daemon":{"reachable":true,"version":"1","protocolVersion":"1"},"socketPath":"/s","socketSetting":"managed","needsHubRestart":false,"updateAvailable":false}",
+  "POST /api/system/misao/install "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "POST /api/system/misao/install "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/system/misao/install "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/system/misao/install "x=1" -> 403 application/json; charset=utf-8
+{"error":"operator_required","operation":"system.misao"}",
+  "POST /api/system/misao/install "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+]
+`;

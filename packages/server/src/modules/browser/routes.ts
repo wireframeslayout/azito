@@ -1,4 +1,5 @@
 import type { FastifyPluginCallback } from 'fastify';
+import type { RouteResponse } from '@azito/contract';
 import type { BrowserSessionManager } from './BrowserSessionManager';
 import type { SqliteServerRepository } from '../servers/SqliteServerRepository';
 import type { ServerConfig } from '../servers/Server';
@@ -6,7 +7,7 @@ import { openBrowserTab } from './openBrowserTab';
 import type { SqliteBrowserGroupRepository } from './SqliteBrowserGroupRepository';
 import type { AuditLogService } from '../../shared/audit/AuditLogService';
 import { recordAuditBestEffort } from '../../shared/audit/recordAuditBestEffort';
-import type { RouteAuthRequirement } from '../../shared/auth/routeAuth';
+import { registerRoute } from '../../shared/http/registerRoute';
 
 export interface BrowserOpenedPayload {
   serverName: string;
@@ -34,38 +35,6 @@ export interface BrowserRouteOptions {
 
 const GROUP_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
-/**
- * `POST /api/browser/open`: a task principal may always open a NEW group —
- * there is nothing pre-existing to check ownership against, so the class
- * gate alone is the whole requirement (Issue #28 Phase E, design v3 §11).
- * The route handler itself forces the recorded owner to `principal.id`
- * whenever the caller is a task (never trusting a client-supplied `taskId`
- * in the body for that), and strips `cdpEndpoint` from a task principal's
- * response — see the route body below.
- */
-export const browserOpenAuth: RouteAuthRequirement = {
-  classes: ['task'],
-  operation: 'browser.open',
-};
-
-/**
- * `POST /api/browser/close-group`: no `condition` here (unlike
- * `tasks.routes.ts`'s `taskSelfAuth`/`childrenAuth`) because `group` lives
- * in the POST body, and `buildServer.ts`'s auth hook runs on `onRequest` —
- * BEFORE Fastify parses the body (Issue #28 Phase E investigation finding:
- * every existing `condition` function reads only `request.params`/
- * `request.query`, never `request.body`, for exactly this reason). The
- * class gate lets any task principal reach the handler; ownership is then
- * checked in-handler against `browserGroupRepo` once the body IS parsed —
- * the same "class-gate only, narrow inside the handler" shape
- * `sidekickListAuth` already uses for `GET /api/sidekicks` (see that route's
- * own doc comment).
- */
-export const browserCloseGroupAuth: RouteAuthRequirement = {
-  classes: ['task'],
-  operation: 'browser.close_group',
-};
-
 function fetchAgent(srv: ServerConfig, path: string, body: unknown): Promise<Response> {
   const authHeader = srv.agentToken ? `Bearer ${srv.agentToken}` : undefined;
   return fetch(`http://${srv.host}:${srv.agentPort}${path}`, {
@@ -88,9 +57,11 @@ function fetchAgent(srv: ServerConfig, path: string, body: unknown): Promise<Res
  * just the one this call opened, so it must never reach a task. An operator
  * caller (browser panel UI) still needs it — untouched here.
  */
-function redactCdpEndpointForTask(body: Record<string, unknown>, isTaskPrincipal: boolean): Record<string, unknown> {
-  if (!isTaskPrincipal || !('cdpEndpoint' in body)) return body;
-  const { cdpEndpoint: _cdpEndpoint, ...rest } = body;
+function redactCdpEndpointForTask(body: object, isTaskPrincipal: boolean): RouteResponse<'POST /api/browser/open'> {
+  // The body is what `openBrowserTab` (here or on the agent) answered.
+  const opened = body as RouteResponse<'POST /api/browser/open'>;
+  if (!isTaskPrincipal || !('cdpEndpoint' in opened)) return opened;
+  const { cdpEndpoint: _cdpEndpoint, ...rest } = opened;
   return rest;
 }
 
@@ -134,7 +105,7 @@ async function closeGroupOnAgent(srv: ServerConfig, group: string): Promise<{ ok
     if (!res.ok) {
       return { ok: false, message: `agent close-group request failed with status ${res.status}` };
     }
-    return { ok: true };
+    return { ok: true as const };
   } catch (err) {
     return { ok: false, message: err instanceof Error ? err.message : 'agent close-group request failed' };
   }
@@ -143,21 +114,21 @@ async function closeGroupOnAgent(srv: ServerConfig, group: string): Promise<{ ok
 const browserRoutes: FastifyPluginCallback<BrowserRouteOptions> = (fastify, opts, done) => {
   const { browserSessionManager, serverRepo } = opts;
 
-  fastify.get<{ Querystring: { server?: string } }>('/api/browser/status', async (request, reply) => {
+  registerRoute(fastify, 'GET /api/browser/status', async (request, reply) => {
     const serverName = request.query.server;
     if (!serverName) return reply.status(400).send({ error: 'server query parameter required' });
     return browserSessionManager.getStatus(serverName);
   });
 
-  fastify.post<{ Querystring: { server?: string } }>('/api/browser/stop', async (request, reply) => {
+  registerRoute(fastify, 'POST /api/browser/stop', async (request, reply) => {
     const serverName = request.query.server;
     if (!serverName) return reply.status(400).send({ error: 'server query parameter required' });
     await browserSessionManager.stop(serverName);
-    return { ok: true };
+    return { ok: true as const };
   });
 
-  fastify.post<{ Body: { server?: string; groups?: unknown } }>('/api/browser/keepalive', async (request, reply) => {
-    const { server, groups } = request.body ?? {};
+  registerRoute(fastify, 'POST /api/browser/keepalive', async (request, reply) => {
+    const { server, groups } = (request.body ?? {}) as { server?: string; groups?: unknown };
     if (!server) return reply.status(400).send({ error: 'server required' });
     if (!Array.isArray(groups) || groups.some((g) => typeof g !== 'string' || !GROUP_ID_RE.test(g))) {
       return reply.status(400).send({ error: 'invalid groups' });
@@ -166,17 +137,26 @@ const browserRoutes: FastifyPluginCallback<BrowserRouteOptions> = (fastify, opts
     const srv = serverRepo.findByName(server);
     if (srv?.type === 'agent') {
       await proxyToAgent(srv, '/api/browser/keepalive', { groups });
-      return { ok: true };
+      return { ok: true as const };
     }
     browserSessionManager.keepalive(server, groups);
-    return { ok: true };
+    return { ok: true as const };
   });
 
-  fastify.post<{ Body: { server?: string; url?: string; holdSeconds?: number; taskId?: number; label?: string } }>(
-    '/api/browser/open',
-    { config: { auth: browserOpenAuth } },
+  /**
+   * `POST /api/browser/open`: a task principal may always open a NEW group —
+   * there is nothing pre-existing to check ownership against, so the class
+   * gate alone is the whole requirement (Issue #28 Phase E, design v3 §11).
+   * The route handler itself forces the recorded owner to `principal.id`
+   * whenever the caller is a task (never trusting a client-supplied `taskId`
+   * in the body for that), and strips `cdpEndpoint` from a task principal's
+   * response — see the route body below.
+   */
+  registerRoute(
+    fastify,
+    'POST /api/browser/open',
     async (request, reply) => {
-      const { server: serverName, url, holdSeconds, taskId, label } = request.body ?? {} as Record<string, unknown>;
+      const { server: serverName, url, holdSeconds, taskId, label } = (request.body ?? {}) as { server?: string; url?: string; holdSeconds?: number; taskId?: number; label?: string };
       if (!serverName || typeof serverName !== 'string') {
         return reply.status(400).send({ error: 'server is required' });
       }
@@ -235,21 +215,34 @@ const browserRoutes: FastifyPluginCallback<BrowserRouteOptions> = (fastify, opts
       opts.browserGroupRepo.recordOwner(serverName, result.groupId, ownerTaskId);
       const validLabel = typeof label === 'string' ? label : undefined;
       opts.onTabOpened?.({ serverName, groupId: result.groupId, tabId: result.tabId, url: url ?? null, taskId: notifyTaskId, label: validLabel });
-      return redactCdpEndpointForTask(result as unknown as Record<string, unknown>, isTaskPrincipal);
+      return redactCdpEndpointForTask(result, isTaskPrincipal);
     },
   );
 
-  fastify.post<{ Body: { server?: string; group?: string } }>(
-    '/api/browser/close-group',
-    { config: { auth: browserCloseGroupAuth } },
+  /**
+   * `POST /api/browser/close-group`: no `condition` here (unlike
+   * `tasks.routes.ts`'s `taskSelfAuth`/`childrenAuth`) because `group` lives
+   * in the POST body, and `buildServer.ts`'s auth hook runs on `onRequest` —
+   * BEFORE Fastify parses the body (Issue #28 Phase E investigation finding:
+   * every existing `condition` function reads only `request.params`/
+   * `request.query`, never `request.body`, for exactly this reason). The
+   * class gate lets any task principal reach the handler; ownership is then
+   * checked in-handler against `browserGroupRepo` once the body IS parsed —
+   * the same "class-gate only, narrow inside the handler" shape
+   * `sidekickListAuth` already uses for `GET /api/sidekicks` (see that route's
+   * own doc comment).
+   */
+  registerRoute(
+    fastify,
+    'POST /api/browser/close-group',
     async (request, reply) => {
-      const { server, group } = request.body ?? {};
+      const { server, group } = (request.body ?? {}) as { server?: string; group?: string };
       if (!server || !group || !GROUP_ID_RE.test(group)) {
         return reply.status(400).send({ error: 'server and group required' });
       }
 
       // Issue #28 Phase E (design v3 §11): ownership enforced HERE, not via
-      // `condition` on `browserCloseGroupAuth` — see that requirement's own
+      // `condition` on the route's access — see its own
       // doc comment for why (`group` is body-only, unavailable at the
       // onRequest stage the generic auth hook runs at).
       if (request.principal?.class === 'task') {
@@ -284,7 +277,7 @@ const browserRoutes: FastifyPluginCallback<BrowserRouteOptions> = (fastify, opts
         await browserSessionManager.closeGroup(server, group);
       }
       opts.browserGroupRepo.remove(server, group);
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 

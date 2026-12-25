@@ -15,11 +15,71 @@ import type { UpdateProgressResponse, UpdateStatusResponse, VersionEntry } from 
 import type { ExecutionLog } from '../modules/tasks/ExecutionLog';
 import type { Unit } from '../modules/units/Unit';
 import type { AuditLogRow } from '../shared/audit/AuditLogRepository';
+import type { BrowserClientMessage, BrowserServerMessage } from '@azito/contract';
+import type {
+  BrowserCursorMessage, BrowserEditableMessage, BrowserFrame, BrowserInput, BrowserLoadingMessage, BrowserPeerCursorMessage, BrowserPeerLeftMessage,
+  BrowserTabInput, BrowserTabsMessage, BrowserUrlMessage,
+} from '../modules/browser/BrowserInput';
+import type { ServerConfig } from '../modules/servers/Server';
+import type { WindowsUninstallResult } from '../modules/servers/agent-deploy/windowsAgentUninstall';
+import type { TmuxPane, TmuxSession } from '../modules/tmux/types';
+import type { FileEntry } from '../modules/files/FileBrowseService';
+import type { SearchResult } from '../modules/files/FileSearchService';
+import type { StoredFile } from '../modules/files/storage/MinioStorageClient';
+import type { UploadedFile } from '../modules/files/upload/receiveUpload';
+import type { GitCommit, GitDiffResult } from '../modules/git/GitDiffService';
+import type { RemoteIssue, RemotePullRequest } from '../modules/git/providers/types';
+import type { RepositoryCandidatesResult } from '../modules/git/RepositoryCandidateService';
+import type { ProjectDetail } from '../modules/projects/Project';
+import type { ProjectServer } from '../modules/projects/ProjectServer';
+import type { ProjectServerDistributionInfo } from '../modules/projects/routes';
+import type { ProjectSecret } from '../modules/projects/SqliteProjectSecretRepository';
 
 /** Every key of every object, at any depth, as dotted paths: a missing optional field shows too. */
 type Keys<T> = T extends readonly (infer I)[] ? Keys<I>
   : T extends object ? { [K in keyof T & string]-?: K | `${K}.${Keys<NonNullable<T[K]>>}` }[keyof T & string]
     : never;
+
+type KeysByType<T extends { type: string }> = { [K in T['type']]: Keys<Extract<T, { type: K }>> };
+
+describe('contract types against the domain types (WebSockets)', () => {
+  it('have the same browser messages', () => {
+    type FromServer = BrowserFrame | BrowserUrlMessage | BrowserLoadingMessage | BrowserTabsMessage | BrowserCursorMessage
+      | BrowserPeerCursorMessage | BrowserPeerLeftMessage | BrowserEditableMessage;
+    expectTypeOf<FromServer>().toExtend<BrowserServerMessage>();
+    expectTypeOf<BrowserInput | BrowserTabInput>().toExtend<BrowserClientMessage>();
+    expectTypeOf<Extract<BrowserClientMessage, { type: BrowserInput['type'] | BrowserTabInput['type'] }>['type']>().toEqualTypeOf<(BrowserInput | BrowserTabInput)['type']>();
+  });
+});
+
+describe('contract types against the domain types (servers, mux)', () => {
+  it('have the same fields', () => {
+    type Listed = Omit<ServerConfig, 'agentToken'> & { hasAgentToken: boolean; hubVersion: string | null };
+    expectTypeOf<Keys<Omit<RouteResponse<'GET /api/servers/:name'>, 'mux'>>>().toEqualTypeOf<Keys<Listed>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/servers'>>>().toEqualTypeOf<Keys<(Omit<Listed, 'isolationReport' | 'isolationCleanupReport'> & { aliases: string[] })[]>>();
+    type Sessions = Extract<RouteResponse<'GET /api/servers/:name/sessions'>, unknown[]>;
+    expectTypeOf<Keys<Omit<Sessions[number], 'kind' | 'windows'>>>().toEqualTypeOf<Keys<Omit<TmuxSession, 'windows'>>>();
+    expectTypeOf<Keys<Sessions[number]['windows'][number]['panes']>>().toEqualTypeOf<Keys<(TmuxPane & { processState?: string })[]>>();
+    expectTypeOf<Keys<RouteResponse<'POST /api/servers/:name/agent/uninstall'>>>().toEqualTypeOf<Keys<WindowsUninstallResult>>();
+  });
+});
+
+describe('contract types against the domain types (projects, files, git)', () => {
+  it('have the same fields', () => {
+    expectTypeOf<Keys<RouteResponse<'GET /api/projects/:id'>>>().toEqualTypeOf<Keys<ProjectDetail>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/projects/:id/servers'>>>().toEqualTypeOf<Keys<(ProjectServer & ProjectServerDistributionInfo)[]>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/projects/:id/secrets'>>>().toEqualTypeOf<Keys<ProjectSecret[]>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/projects/:id/remote-issues/:number'>>>().toEqualTypeOf<Keys<RemoteIssue>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/projects/:id/remote-pulls/:number'>>>().toEqualTypeOf<Keys<RemotePullRequest>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/servers/:name/git/diff'>>>().toEqualTypeOf<Keys<GitDiffResult>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/servers/:name/git/commits'>>>().toEqualTypeOf<Keys<GitCommit[]>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/repository-candidates'>>>().toEqualTypeOf<Keys<RepositoryCandidatesResult>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/servers/:name/files'>>>().toEqualTypeOf<Keys<FileEntry[]>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/servers/:name/files/search'>>>().toEqualTypeOf<Keys<SearchResult>>();
+    expectTypeOf<Keys<RouteResponse<'POST /api/servers/:name/files/upload'>['file']>>().toEqualTypeOf<Keys<UploadedFile>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/projects/:id/storage'>['files']>>().toEqualTypeOf<Keys<StoredFile[]>>();
+  });
+});
 
 describe('contract types against the domain types', () => {
   it('have the same fields and values', () => {
@@ -40,9 +100,10 @@ describe('contract types against the domain types', () => {
     expectTypeOf<Keys<RouteResponse<'POST /api/notifications/test'>>>().toEqualTypeOf<Keys<PushSendResult & { ok: boolean }>>();
   });
 
-  it('have the same events on the events WebSocket', () => {
+  // Event by event: over the whole union, a field another event already has would hide one this event lacks.
+  it('have the same events on the events WebSocket, each with the same fields', () => {
     expectTypeOf<NotificationEventMessage['type']>().toEqualTypeOf<NotificationEvent['type']>();
-    expectTypeOf<Keys<NotificationEventMessage>>().toEqualTypeOf<Keys<NotificationEvent>>();
+    expectTypeOf<KeysByType<NotificationEventMessage>>().toEqualTypeOf<KeysByType<NotificationEvent>>();
     expectTypeOf<NotificationEvent>().toExtend<NotificationEventMessage>();
   });
 });

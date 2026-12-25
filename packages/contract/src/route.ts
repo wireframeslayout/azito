@@ -28,6 +28,8 @@ interface RouteCommon {
   status?: SuccessStatus | readonly SuccessStatus[];
   /** Bodies of the error answers the route itself sends, by status; `null`: no body. */
   errors?: Record<number, z.ZodType | null>;
+  /** The body of an error answer of any other status, for a route that passes another server's status on. */
+  otherErrors?: z.ZodType;
   /** Not set: the operator only (the hub's default). */
   access?: RouteAccess;
   /**

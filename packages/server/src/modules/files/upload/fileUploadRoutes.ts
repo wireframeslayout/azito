@@ -13,6 +13,7 @@ import type { SqliteUploadStagingRepository } from './SqliteUploadStagingReposit
 import { toUploadError, UploadError } from './uploadErrors';
 import { UploadStaging, type UploadLog } from './uploadStaging';
 import { ensureFolder, resolveDestination, resolveTarget, type UploadDestination } from './uploadTargets';
+import { registerRoute } from '../../../shared/http/registerRoute';
 
 export interface FileUploadRouteOptions {
   serverRepo: Pick<IServerRepository, 'findByName'>;
@@ -69,7 +70,7 @@ export const fileUploadRoutes: FastifyPluginCallback<FileUploadRouteOptions> = (
     return { ops, staging, destination: await resolveDestination(ops, workingDirectory, where.destination) };
   }
 
-  fastify.post<{ Params: { name: string } }>('/api/servers/:name/files/upload/check', { bodyLimit: 8 * 1024 * 1024 }, async (request, reply) => {
+  registerRoute(fastify, 'POST /api/servers/:name/files/upload/check', async (request, reply) => {
     try {
       const body = parse(checkSchema, request.body);
       const { staging, destination } = await locate(request.params.name, body, request.log);
@@ -77,22 +78,22 @@ export const fileUploadRoutes: FastifyPluginCallback<FileUploadRouteOptions> = (
     } catch (err) {
       return refuse(reply, err);
     }
-  });
+  }, { bodyLimit: 8 * 1024 * 1024 });
 
-  fastify.post<{ Params: { name: string } }>('/api/servers/:name/files/upload/directory', async (request, reply) => {
+  registerRoute(fastify, 'POST /api/servers/:name/files/upload/directory', async (request, reply) => {
     try {
       const body = parse(directorySchema, request.body);
       const { ops, destination } = await locate(request.params.name, body, request.log);
       const { parent, name } = await resolveTarget(ops, destination, body.path);
       await ensureFolder(ops, destination, pathApiFor(ops.platform).join(parent, name));
-      return { ok: true };
+      return { ok: true as const };
     } catch (err) {
       return refuse(reply, err);
     }
   });
 
   // Multipart: the fields first, then one file, which is streamed to the host as it arrives.
-  fastify.post<{ Params: { name: string } }>('/api/servers/:name/files/upload', async (request, reply) => {
+  registerRoute(fastify, 'POST /api/servers/:name/files/upload', async (request, reply) => {
     const { maxFileSize } = uploadSettingsRepo.get();
     const fields: Record<string, unknown> = {};
     // Its own limit: the limit other multipart routes get from the plugin is not raised with this one.
@@ -115,7 +116,7 @@ export const fileUploadRoutes: FastifyPluginCallback<FileUploadRouteOptions> = (
           isTruncated: () => part.file.truncated,
           isAborted: () => request.raw.aborted,
         });
-        return { ok: true, file: uploaded };
+        return { ok: true as const, file: uploaded };
       } catch (err) {
         part.file.resume();
         return refuse(reply, err);
@@ -124,17 +125,17 @@ export const fileUploadRoutes: FastifyPluginCallback<FileUploadRouteOptions> = (
     return reply.status(400).send({ error: 'No file uploaded', code: 'failed' });
   });
 
-  fastify.get('/api/files/upload-settings', async () => uploadSettingsRepo.get());
+  registerRoute(fastify, 'GET /api/files/upload-settings', async () => uploadSettingsRepo.get());
 
-  fastify.put('/api/files/upload-settings', { preHandler: requireOperator('files.upload-settings') }, async (request, reply) => {
+  registerRoute(fastify, 'PUT /api/files/upload-settings', async (request, reply) => {
     try {
       const body = parse(settingsSchema, request.body);
       uploadSettingsRepo.update(body);
-      return { ok: true };
+      return { ok: true as const };
     } catch (err) {
       return refuse(reply, err);
     }
-  });
+  }, { preHandler: requireOperator('files.upload-settings') });
 
   done();
 };

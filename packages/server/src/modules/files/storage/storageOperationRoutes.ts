@@ -1,4 +1,6 @@
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { ContractKey, RouteResponse } from '@azito/contract';
+import { registerRoute } from '../../../shared/http/registerRoute';
 import { z } from 'zod';
 import type { IProjectRepository } from '../../projects/Project';
 import type { IStorageSettingsRepository } from '../SqliteStorageSettingsRepository';
@@ -28,18 +30,17 @@ export interface StorageOperationRouteOptions {
 }
 
 export function registerStorageOperationRoutes(fastify: FastifyInstance, opts: StorageOperationRouteOptions): void {
-  const root = '/api/projects/:id/storage';
   const relativeKey = (key: string, id: number): string => {
     const rootKey = `projects/${id}/`;
     if (!key.startsWith(rootKey)) throw new StorageOperationError(400, 'invalid_path', 'Invalid storage key');
     const relative = key.slice(rootKey.length);
     return validateStoragePath(relative, false);
   };
-  function route<S extends z.ZodType>(method: 'GET' | 'POST' | 'PATCH' | 'PUT', suffix: string, schema: S, action: (input: z.output<S>, id: number, reply: FastifyReply) => Promise<unknown>, bodyLimit?: number): void {
-    fastify.route({ method, url: root + suffix, ...(bodyLimit ? { bodyLimit } : {}), handler: async (request, reply) => {
+  function route<K extends ContractKey, S extends z.ZodType>(key: K, schema: S, action: (input: z.output<S>, id: number, reply: FastifyReply) => Promise<RouteResponse<K> | FastifyReply>, bodyLimit?: number): void {
+    const handler = async (request: FastifyRequest, reply: FastifyReply) => {
       const id = Number((request.params as { id: string }).id);
       if (!Number.isSafeInteger(id) || !opts.projectRepo.findById(id)) return reply.status(404).send({ error: 'Project not found' });
-      const parsed = schema.safeParse(method === 'GET' ? request.query : request.body);
+      const parsed = schema.safeParse(request.method === 'GET' || request.method === 'HEAD' ? request.query : request.body);
       if (!parsed.success) return reply.status(400).send({ error: 'Invalid request', code: 'invalid_request' });
       try { return await action(parsed.data, id, reply); }
       catch (error) {
@@ -47,23 +48,25 @@ export function registerStorageOperationRoutes(fastify: FastifyInstance, opts: S
         request.log.error(error);
         return reply.status(502).send(classifyStorageError(error));
       }
-    } });
+    };
+    // The options of a route without a condition: `handler` types itself by the key.
+    (registerRoute as (app: FastifyInstance, key: ContractKey, handle: typeof handler, options: { bodyLimit?: number }) => void)(fastify, key, handler, bodyLimit ? { bodyLimit } : {});
   }
-  function register<S extends z.ZodType>(method: 'GET' | 'POST' | 'PATCH', suffix: string, schema: S, action: (ops: ReturnType<MinioStorageClient['operations']>, input: z.output<S>, id: number) => Promise<unknown>): void {
-    route(method, suffix, schema, (input, id) => action(opts.storageClient.operations(opts.storageSettingsRepo.get(), id), input, id));
+  function register<K extends ContractKey, S extends z.ZodType>(key: K, schema: S, action: (ops: ReturnType<MinioStorageClient['operations']>, input: z.output<S>, id: number) => Promise<RouteResponse<K>>): void {
+    route(key, schema, (input, id) => action(opts.storageClient.operations(opts.storageSettingsRepo.get(), id), input, id));
   }
   const textContent = (id: number) => opts.storageClient.textContent(opts.storageSettingsRepo.get(), id);
   const binaryContent = (id: number) => opts.storageClient.binaryContent(opts.storageSettingsRepo.get(), id);
-  route('GET', '/object', contentQuery, async (q: z.infer<typeof contentQuery>, id) => {
+  route('GET /api/projects/:id/storage/object', contentQuery, async (q: z.infer<typeof contentQuery>, id) => {
     const result = await binaryContent(id).read(relativeKey(q.key, id));
     return { content: result.data.toString('base64'), etag: result.etag };
   });
-  route('PUT', '/object', contentBody, async (body: z.infer<typeof contentBody>, id) => {
+  route('PUT /api/projects/:id/storage/object', contentBody, async (body: z.infer<typeof contentBody>, id) => {
     if (!isBase64(body.content)) throw new StorageOperationError(400, 'invalid_request', 'Invalid binary content');
     return binaryContent(id).write(relativeKey(body.key, id), Buffer.from(body.content, 'base64'), body.force ? undefined : body.baseEtag);
   }, 28 * 1024 * 1024);
-  route('GET', '/content', contentQuery, (q: z.infer<typeof contentQuery>, id) => textContent(id).read(relativeKey(q.key, id)));
-  route('PUT', '/content', contentBody, async (b: z.infer<typeof contentBody>, id, reply) => {
+  route('GET /api/projects/:id/storage/content', contentQuery, (q: z.infer<typeof contentQuery>, id) => textContent(id).read(relativeKey(q.key, id)));
+  route('PUT /api/projects/:id/storage/content', contentBody, async (b: z.infer<typeof contentBody>, id, reply) => {
     const text = textContent(id);
     const relative = relativeKey(b.key, id);
     try { return await text.write(relative, b.content, b.force ? undefined : b.baseEtag); }
@@ -79,19 +82,19 @@ export function registerStorageOperationRoutes(fastify: FastifyInstance, opts: S
       return reply.status(409).send(latest && 'etag' in latest ? { error: 'conflict', etag: latest.etag, content: latest.content } : { error: 'conflict', latest });
     }
   });
-  register('GET', '/entries', querySchema, (ops, q: z.infer<typeof querySchema>) => ops.listPage(q.prefix, q.limit, q.cursor));
+  register('GET /api/projects/:id/storage/entries', querySchema, (ops, q: z.infer<typeof querySchema>) => ops.listPage(q.prefix, q.limit, q.cursor));
   const resolveSelection = (keys: string[], prefixes: string[], id: number): string[] => {
     const result = [...keys.map((key) => relativeKey(key, id)), ...prefixes.map((prefix) => validateStoragePath(prefix, true))];
     if (!result.length || new Set(result).size !== result.length) throw new StorageOperationError(400, 'invalid_request', 'Invalid selection');
     return result;
   };
-  register('POST', '/folders', folderSchema, async (ops, b: z.infer<typeof folderSchema>) => { await ops.createFolder(b.prefix); return { ok: true }; });
-  register('PATCH', '/entries', renameSchema, async (ops, b: z.infer<typeof renameSchema>, id) => {
+  register('POST /api/projects/:id/storage/folders', folderSchema, async (ops, b: z.infer<typeof folderSchema>) => { await ops.createFolder(b.prefix); return { ok: true as const }; });
+  register('PATCH /api/projects/:id/storage/entries', renameSchema, async (ops, b: z.infer<typeof renameSchema>, id) => {
     if ('prefix' in b) await ops.renameFolder(b.prefix, b.newName);
     else await ops.renameFile(relativeKey(b.key, id), b.displayName);
-    return { ok: true };
+    return { ok: true as const };
   });
-  register('POST', '/move', moveSchema, async (ops, b: z.infer<typeof moveSchema>, id) => { await ops.moveObjects(resolveSelection(b.keys, b.prefixes, id), b.destPrefix); return { ok: true }; });
-  register('POST', '/delete', deleteSchema, async (ops, b: z.infer<typeof deleteSchema>, id) => { await ops.deletePaths(resolveSelection(b.keys, b.prefixes, id)); return { ok: true }; });
-  register('GET', '/stat', statSchema, (ops, q: z.infer<typeof statSchema>) => ops.statPrefix(q.prefix));
+  register('POST /api/projects/:id/storage/move', moveSchema, async (ops, b: z.infer<typeof moveSchema>, id) => { await ops.moveObjects(resolveSelection(b.keys, b.prefixes, id), b.destPrefix); return { ok: true as const }; });
+  register('POST /api/projects/:id/storage/delete', deleteSchema, async (ops, b: z.infer<typeof deleteSchema>, id) => { await ops.deletePaths(resolveSelection(b.keys, b.prefixes, id)); return { ok: true as const }; });
+  register('GET /api/projects/:id/storage/stat', statSchema, (ops, q: z.infer<typeof statSchema>) => ops.statPrefix(q.prefix));
 }

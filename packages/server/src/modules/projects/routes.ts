@@ -1,9 +1,7 @@
-import { assertHostFeature } from '../../shared/os/hostFeature';
 import * as path from 'path';
 import type { FastifyPluginCallback } from 'fastify';
 import type { IProjectRepository, RepositoryProvider } from './Project';
 import type { IProjectServerRepository, ProjectServer } from './ProjectServer';
-import { resolveInputPolicy } from './ProjectServer';
 import type { ITaskRepository } from '../tasks/Task';
 import type { TaskOriginationService } from '../tasks/origination/TaskOriginationService';
 import { originFromPrincipal } from '../tasks/origination/TaskOriginationService';
@@ -17,7 +15,8 @@ import type { TmuxClient } from '../tmux/TmuxClient';
 import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
 import type { IServerRepository } from '../servers/Server';
 import type { TransportFactory } from '../servers/transport/TransportFactory';
-import { hostPlatformOfServerName } from '../servers/hostPlatformOfServerName';
+import { planProjectServerUpdate, type ProjectServerUpdateBody } from './planProjectServerUpdate';
+import { bootstrapWorkspaceSession } from './bootstrapWorkspaceSession';
 import { GitNotFoundError } from '../../shared/exec/commandSpec';
 import type { SqliteProjectSecretRepository } from './SqliteProjectSecretRepository';
 // Issue #29 review (independent QC), M-3: imported from the base-layer
@@ -27,9 +26,9 @@ import type { SqliteProjectSecretRepository } from './SqliteProjectSecretReposit
 // importing this same primitive via `tasks/execution/WindowRotation`
 // contradicted that. See `ServerIsolationLock.ts`'s doc comment for the full
 // reasoning behind the move.
-import { ensureSessionWithLock, type ServerIsolationLock } from '../servers/ServerIsolationLock';
+import type { ServerIsolationLock } from '../servers/ServerIsolationLock';
 import type { KeyedMutex } from '../../shared/keyedMutex';
-import { invalidStoredWorkingDirectoryReason, rejectQualifiedBranchInput } from '../git/assertSafeGitArgs';
+import { rejectQualifiedBranchInput } from '../git/assertSafeGitArgs';
 import { toDiscoveryResponse, type RepoDiscoveryService } from '../git/RepoDiscoveryService';
 import { normalizeRemoteUrl } from '../git/parseRemoteUrl';
 import { urlHasEmbeddedCredentials } from '../git/urlHasEmbeddedCredentials';
@@ -47,6 +46,7 @@ import { resolveCliTokens, type CliTokenTarget } from '../git/providers/cliToken
 import type { FetchDistributionService } from '../git/hub-transfer/FetchDistributionService';
 import type { IDistributionStateRepository } from '../git/hub-transfer/types';
 import type { ProjectRepositoryCredential } from './Project';
+import { registerRoute } from '../../shared/http/registerRoute';
 
 // ─── Types ───
 
@@ -119,12 +119,12 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
   const SECRET_NAME_PATTERN = /^[A-Z0-9_]{1,64}$/;
 
   // ── GET /api/projects ──
-  fastify.get('/api/projects', async (request) => {
+  registerRoute(fastify, 'GET /api/projects', async (request) => {
     return projectRepo.findAll().map((p) => visibleTo(request.principal, p));
   });
 
   // ── POST /api/projects ──
-  fastify.post('/api/projects', async (request, reply) => {
+  registerRoute(fastify, 'POST /api/projects', async (request, reply) => {
     const { name, slug, description, sidekick_prompt } = request.body as {
       name?: string;
       slug?: string;
@@ -137,15 +137,14 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
       return reply.status(400).send({ error: 'Slug must contain only lowercase letters, numbers, and hyphens' });
     try {
       const id = projectRepo.create(name, finalSlug, description, sidekick_prompt);
-      return { ok: true, id };
+      return { ok: true as const, id };
     } catch (err: unknown) {
       return reply.status(500).send({ error: (err as Error).message });
     }
   });
 
   // ── GET /api/projects/:id ──
-  fastify.get<{ Params: { id: string } }>(
-    '/api/projects/:id',
+  registerRoute(fastify, 'GET /api/projects/:id',
     async (request, reply) => {
       const p = projectRepo.findById(parseInt(request.params.id, 10));
       if (!p) return reply.status(404).send({ error: 'Project not found' });
@@ -154,8 +153,7 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
   );
 
   // ── PUT /api/projects/:id ──
-  fastify.put<{ Params: { id: string } }>(
-    '/api/projects/:id',
+  registerRoute(fastify, 'PUT /api/projects/:id',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const existing = projectRepo.findById(id);
@@ -216,7 +214,7 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
           defaultUnitId:
             default_unit_id !== undefined ? default_unit_id : existing.defaultUnitId,
         });
-        return { ok: true };
+        return { ok: true as const };
       } catch (err: unknown) {
         return reply.status(500).send({ error: (err as Error).message });
       }
@@ -224,20 +222,18 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
   );
 
   // ── DELETE /api/projects/:id ──
-  fastify.delete<{ Params: { id: string } }>(
-    '/api/projects/:id',
+  registerRoute(fastify, 'DELETE /api/projects/:id',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       if (!projectRepo.findById(id))
         return reply.status(404).send({ error: 'Project not found' });
       projectRepo.delete(id);
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
   // ── POST /api/projects/:id/repositories ──
-  fastify.post<{ Params: { id: string } }>(
-    '/api/projects/:id/repositories',
+  registerRoute(fastify, 'POST /api/projects/:id/repositories',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const project = projectRepo.findById(id);
@@ -290,7 +286,7 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
         if (normalizedToken) {
           projectRepo.updateRepositoryToken(existing.id, normalizedToken);
         }
-        return { ok: true, id: existing.id, reused: true };
+        return { ok: true as const, id: existing.id, reused: true };
       }
 
       const repoId = projectRepo.addRepository(
@@ -298,25 +294,23 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
         (provider as RepositoryProvider) || 'github',
         owner, repo_name, normalizedToken || undefined,
       );
-      return { ok: true, id: repoId, reused: false };
+      return { ok: true as const, id: repoId, reused: false };
     },
   );
 
   // ── DELETE /api/projects/:id/repositories/:rid ──
-  fastify.delete<{ Params: { id: string; rid: string } }>(
-    '/api/projects/:id/repositories/:rid',
+  registerRoute(fastify, 'DELETE /api/projects/:id/repositories/:rid',
     async (request) => {
       projectRepo.removeRepository(
         parseInt(request.params.rid, 10),
         parseInt(request.params.id, 10),
       );
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
   // ── GET /api/projects/:id/servers ──
-  fastify.get<{ Params: { id: string } }>(
-    '/api/projects/:id/servers',
+  registerRoute(fastify, 'GET /api/projects/:id/servers',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const project = projectRepo.findById(id);
@@ -446,240 +440,33 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
   );
 
   // ── PUT /api/projects/:id/servers/:serverName ──
-  fastify.put<{ Params: { id: string; serverName: string } }>(
-    '/api/projects/:id/servers/:serverName',
+  registerRoute(fastify, 'PUT /api/projects/:id/servers/:serverName',
     async (request, reply) => {
       const projectId = parseInt(request.params.id, 10);
       const serverName = request.params.serverName;
       const project = projectRepo.findById(projectId);
       if (!project)
         return reply.status(404).send({ error: 'Project not found' });
-      const body = (request.body ?? {}) as {
-        working_directory?: string | null;
-        branch?: string | null;
-        tmux_session?: string | null;
-        input_policy?: string;
-        distribute_code?: boolean;
-        distribution_repository_id?: number | null;
-      };
-      // tmux_session semantics: key present with null/empty resets to the default
-      // ('azito'); key present with a value sets it (trimmed); key absent preserves
-      // the existing value (default for a brand-new row).
-      const existingRow = projectServerRepo.find(projectId, serverName);
-      const tmuxSession = 'tmux_session' in body
-        ? (body.tmux_session?.trim() || 'azito')
-        : (existingRow?.tmuxSession ?? 'azito');
-      // working_directory/branch use the same "key absent preserves, key
-      // present (incl. explicit null) sets" semantics as tmux_session/
-      // input_policy below — a client that PUTs only { input_policy } must
-      // not silently wipe the other fields. working_directory in particular
-      // is the containment boundary (PathContainment.ts): losing it isn't
-      // just a lost setting, it's a lost security boundary (Issue #328
-      // review). Previously this fell through to `body.xxx ?? null`, which
-      // treated "key omitted" the same as "key explicitly null".
-      const workingDirectory = 'working_directory' in body
-        ? (body.working_directory ?? null)
-        : (existingRow?.workingDirectory ?? null);
-      const branch = 'branch' in body
-        ? (body.branch ?? null)
-        : (existingRow?.branch ?? null);
-      // Same input-boundary guard as the project's own `default_branch`
-      // above and task base_branch/branch/target_branch (validateGitFields
-      // in tasks/routes.ts) — this row's `branch` feeds the same
-      // `resolveBaseBranch`/`canonicalizeBaseBranch` chain (Issue #87
-      // third-party review, 11th round, Important finding 1). Only checked
-      // when the key is present AND non-empty (matches the "key absent
-      // preserves, explicit null/'' clears" semantics this handler already
-      // uses for this field).
-      // Issue #87 14th-round review, Minor finding 3: `body.branch` above is
-      // typed `string | null` only at compile time — a JSON body can still
-      // send e.g. `true`, which is truthy and would otherwise reach
-      // `rejectQualifiedBranchInput`'s `value.startsWith(...)` call
-      // uncaught, turning a validation failure into a 500.
-      if ('branch' in body && body.branch !== undefined && body.branch !== null && typeof body.branch !== 'string') {
-        return reply.status(400).send({ error: 'Invalid branch: must be a string' });
-      }
-      if ('branch' in body && body.branch) {
-        const reason = rejectQualifiedBranchInput(body.branch);
-        if (reason) return reply.status(400).send({ error: `Invalid branch: ${reason}` });
-      }
-      // New input only: a value already stored is never re-checked. null / '' (unset) are left as they were.
-      if ('working_directory' in body && body.working_directory != null && body.working_directory !== '') {
-        if (typeof body.working_directory !== 'string') {
-          return reply.status(400).send({ error: 'Invalid working_directory: must be a string' });
-        }
-        const platform = hostPlatformOfServerName(serverRepo, transportFactory, serverName);
-        const reason = invalidStoredWorkingDirectoryReason(platform, body.working_directory);
-        if (reason) return reply.status(400).send({ error: `Invalid working_directory: ${reason}` });
-      }
-      // Issue #29 Step 3a: 'allow' is now selectable, but ONLY declaratively
-      // for a server that has declared isolation intent — the real safety
-      // property (verified, time-bounded, scoped-auth-gated) is enforced at
-      // RUN TIME by resolveEffectiveInputPolicy() (projects/ProjectServer.ts),
-      // not here. This check only prevents an obviously-wrong configuration
-      // (declaring 'allow' against a server that was never even INTENDED to
-      // be isolated) from being saved at all; it deliberately does not
-      // require `isolationVerifiedAt` to be current — an operator may
-      // legitimately configure 'allow' before ever running the doctor, and
-      // the run-time gate will simply keep it degraded to 'manual-approval'
-      // until verification catches up.
-      if (body.input_policy === 'allow') {
-        const targetServer = serverRepo.findByName(serverName);
-        if (!targetServer?.isolationIntent) {
-          return reply.status(400).send({ error: 'input_policy_allow_requires_isolation', message: "input_policy 'allow' requires the server to have isolation intent declared first" });
-        }
-      }
-      if (body.input_policy !== undefined && body.input_policy !== 'deny' && body.input_policy !== 'manual-approval' && body.input_policy !== 'allow') {
-        return reply.status(400).send({ error: "input_policy must be 'deny', 'manual-approval', or 'allow'" });
-      }
-      // resolveInputPolicy (projects/ProjectServer.ts) is the single place
-      // that applies the "unset -> manual-approval" default (Issue #29 Step
-      // 0 — this used to be a second, independently-hardcoded copy of the
-      // same literal).
-      const inputPolicy = (body.input_policy as 'deny' | 'manual-approval' | 'allow' | undefined) ?? resolveInputPolicy(existingRow);
-      // distribute_code: same "key absent preserves, key present sets"
-      // semantics as working_directory/branch/tmux_session above — a client
-      // that PUTs only { input_policy } must not silently reset this too.
-      // Meaningless for a `local` server (hub itself; ExecuteTaskUseCase
-      // excludes `local` from the distribution gate outright), but that
-      // exclusion lives there, not here — this endpoint just stores the flag.
-      // Validated (not `!!body.distribute_code`) the same way input_policy
-      // is validated above: a declared boolean contract must reject
-      // non-boolean JSON (e.g. `"false"`, `{}`, `1`) rather than silently
-      // coercing it (review finding, Issue #87).
-      if (body.distribute_code !== undefined && typeof body.distribute_code !== 'boolean') {
-        return reply.status(400).send({ error: 'distribute_code must be a boolean' });
-      }
-      const requestedDistributeCode = 'distribute_code' in body
-        ? (body.distribute_code as boolean)
-        : (existingRow?.distributeCode ?? false);
-      // Normalize (not reject) `distribute_code: true` against a `local`
-      // target server (Issue #87 review finding, Minor 3): the frontend
-      // form is expected to keep this client-side-consistent already, but
-      // a stale/anomalous DB row (e.g. saved before this normalization
-      // existed) or a direct API caller could still send `true` for
-      // `local`. `local` IS the hub itself — "distributing" to it is
-      // structurally meaningless — so rejecting with 400 would just make
-      // an otherwise-valid PUT (working_directory/branch/etc.) fail for a
-      // field the caller may not even know is wrong; silently coercing to
-      // `false` here keeps the save that already-existing "unsaid fields
-      // preserve" contract elsewhere in this handler and prevents the
-      // "配信対象" badge from ever showing for a server that
-      // ExecuteTaskUseCase already unconditionally excludes from
-      // distribution.
-      const targetServerType = serverRepo.findByName(serverName)?.type;
-      const distributeCode = targetServerType === 'local' ? false : requestedDistributeCode;
-      // A Windows agent cannot be the target of the code distribution (#464): turning it on is refused (501 unsupported_os) before anything is
-      // saved. A request that leaves the value as it is (a branch saved on a row that already has it) goes through, and a run on such a row refuses.
-      if (distributeCode && !existingRow?.distributeCode) {
-        const distributionTarget = serverRepo.findByName(serverName);
-        if (distributionTarget) assertHostFeature(transportFactory.hostProfileFor(distributionTarget), 'codeDistribution', 'Distributing code to a server (distribute_code)');
-      }
-      // distribution_repository_id: same "key absent preserves, key present
-      // (incl. explicit null) sets" semantics as working_directory/branch/
-      // distribute_code above — a client that PUTs only { distribute_code }
-      // must not silently wipe an already-configured distribution target.
-      // Validated the same way distribute_code is validated above: a
-      // declared `number | null` contract must reject other JSON types
-      // (e.g. `"5"`, `{}`, `true`) rather than silently coercing them.
-      if (
-        body.distribution_repository_id !== undefined &&
-        body.distribution_repository_id !== null &&
-        typeof body.distribution_repository_id !== 'number'
-      ) {
-        return reply.status(400).send({ error: 'distribution_repository_id must be a number or null' });
-      }
-      const requestedDistributionRepositoryId = 'distribution_repository_id' in body
-        ? (body.distribution_repository_id ?? null)
-        : (existingRow?.distributionRepositoryId ?? null);
-      // A distribution target must belong to THIS project — otherwise a
-      // caller could point distribution at another project's repository
-      // (and, since hub-代行 distribution uses the repository's own stored
-      // token, effectively exfiltrate that other project's git credentials
-      // onto a server it has no relationship to).
-      if (requestedDistributionRepositoryId !== null && !project.repositories.some((r) => r.id === requestedDistributionRepositoryId)) {
-        return reply.status(400).send({ error: 'distribution_repository_id must reference a repository belonging to this project' });
-      }
-      projectServerRepo.upsert({
-        projectId,
-        serverName,
-        workingDirectory,
-        branch,
-        tmuxSession,
-        inputPolicy,
-        distributeCode,
-        distributionRepositoryId: requestedDistributionRepositoryId,
-      });
+      const body = (request.body ?? {}) as ProjectServerUpdateBody;
+      const update = planProjectServerUpdate({ projectServerRepo, serverRepo, transportFactory }, project, serverName, body);
+      if (update.refusal) return reply.status(400).send(update.refusal);
+      projectServerRepo.upsert(update.save);
 
-      let sessionCreated = false;
-      const srv = serverRepo.findByName(serverName);
-      if (srv) {
-        try {
-          // No token in extraEnv (Issue #28 third-party review finding,
-          // Critical): `tmux new-session -e` sets the SESSION's own
-          // environment, not just this call's window — every window
-          // created later in this session (including a task's, via
-          // ExecuteTaskUseCase/TaskRestoreService's `createWindow` into
-          // this exact `project.slug` session) would inherit
-          // AZITO_UI_TOKEN from here and bypass scoped task-token auth
-          // entirely, with no reference anywhere to this createSession
-          // call to explain why (verified empirically against tmux 3.4:
-          // a session-level var set via `-e` on `new-session` propagates
-          // to windows added afterwards with `new-window`, even with no
-          // `-e` of their own). This first window is an unmanaged
-          // generated-name placeholder nobody uses directly (same as
-          // ExecuteTaskUseCase's own throwaway-session bootstrap window),
-          // so it has no legitimate need for the token either. Routed
-          // through `ensureSessionWithLock`'s `isolationMaskForServer`,
-          // not a bare `{}` and not `uiTokenEnvForServer` (Issue #29
-          // review, 11th pass, Critical finding 1 — this is a task-owned
-          // session, so it must never inject the operator UI token the
-          // way `uiTokenEnvForServer` does): an isolated server's pane
-          // inherits whatever process env the tmux SERVER itself runs
-          // under regardless of what this call's own `extraEnv` passes,
-          // so the explicit mask is still required here.
-          //
-          // Routed through ensureSessionWithLock (Issue #29 review, 10th
-          // pass, Critical finding 1): the existence check AND the
-          // createSession call both now run inside serverIsolationLock,
-          // against a server row re-read only once the lock is held —
-          // never against `srv`, resolved just above with no lock at all,
-          // which a concurrent isolation PUT may have already superseded.
-          //
-          // `enforceSnapshot: false` (Issue #29 review, 12th pass, Critical
-          // finding 1): every OTHER `ensureSessionWithLock`/`createRotatedWindow`
-          // call site sits downstream of a task execution-approval gate
-          // (`enforceExecutionGate`) and resource/containment checks run
-          // against the caller's own `server` snapshot — for those, a
-          // refetch that disagrees with that snapshot on a security field
-          // must abort (the whole point of this finding). This bootstrap
-          // call has no such approval boundary to protect: it is a
-          // best-effort (see the surrounding `catch` below), unauthenticated
-          // "does this project's session exist yet" convenience check that
-          // runs on its own, unrelated to any task's execute/resume path —
-          // there is nothing here that a stale `srv` could have already
-          // approved that the fresh row could contradict. Keeping the old
-          // "adopt whichever row is current" behavior is correct.
-          const sessionResult = await ensureSessionWithLock(opts.muxDriverRegistry.resolve(srv), serverIsolationLock, srv, project.slug, false);
-          sessionCreated = sessionResult.created;
-        } catch (err: unknown) {
-          request.log.warn(`Workspace bootstrap failed for ${project.slug} on ${srv.name}: ${err instanceof Error ? err.message : String(err)}`);
-        }
-      }
-
-      return { ok: true, sessionCreated };
+      const sessionCreated = await bootstrapWorkspaceSession(
+        { serverRepo, muxDriverRegistry: opts.muxDriverRegistry, serverIsolationLock, log: request.log }, project, serverName,
+      );
+      return { ok: true as const, sessionCreated };
     },
   );
 
   // ── DELETE /api/projects/:id/servers/:serverName ──
-  fastify.delete<{ Params: { id: string; serverName: string } }>(
-    '/api/projects/:id/servers/:serverName',
+  registerRoute(fastify, 'DELETE /api/projects/:id/servers/:serverName',
     async (request) => {
       projectServerRepo.remove(
         parseInt(request.params.id, 10),
         request.params.serverName,
       );
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
@@ -698,15 +485,14 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
   }
 
   // ── GET /api/projects/:id/remote-issues ──
-  fastify.get<{ Params: { id: string }; Querystring: { repo_id?: string; state?: string; page?: string; per_page?: string; fresh?: string } }>(
-    '/api/projects/:id/remote-issues',
+  registerRoute(fastify, 'GET /api/projects/:id/remote-issues',
     async (request, reply) => {
       const project = projectRepo.findById(parseInt(request.params.id, 10));
       if (!project) return reply.status(404).send({ error: 'Project not found' });
       const repoId = parseInt(request.query.repo_id || '', 10);
       if (!repoId) return reply.status(400).send({ error: 'repo_id required' });
       const repo = resolveRepo(repoId, reply);
-      if (!repo) return;
+      if (!repo) return reply;
       try {
         const result = await gitProvider.listIssues(repo, {
           state: (request.query.state as 'open' | 'closed' | 'all') || 'open',
@@ -722,15 +508,14 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
   );
 
   // ── GET /api/projects/:id/remote-issues/search ──
-  fastify.get<{ Params: { id: string }; Querystring: { repo_id?: string; q?: string } }>(
-    '/api/projects/:id/remote-issues/search',
+  registerRoute(fastify, 'GET /api/projects/:id/remote-issues/search',
     async (request, reply) => {
       const project = projectRepo.findById(parseInt(request.params.id, 10));
       if (!project) return reply.status(404).send({ error: 'Project not found' });
       const repoId = parseInt(request.query.repo_id || '', 10);
       if (!repoId) return reply.status(400).send({ error: 'repo_id required' });
       const repo = resolveRepo(repoId, reply);
-      if (!repo) return;
+      if (!repo) return reply;
       const q = request.query.q || '';
       if (!q) return reply.status(400).send({ error: 'q (search query) required' });
       try {
@@ -743,15 +528,14 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
   );
 
   // ── GET /api/projects/:id/remote-issues/:number ──
-  fastify.get<{ Params: { id: string; number: string }; Querystring: { repo_id?: string } }>(
-    '/api/projects/:id/remote-issues/:number',
+  registerRoute(fastify, 'GET /api/projects/:id/remote-issues/:number',
     async (request, reply) => {
       const project = projectRepo.findById(parseInt(request.params.id, 10));
       if (!project) return reply.status(404).send({ error: 'Project not found' });
       const repoId = parseInt(request.query.repo_id || '', 10);
       if (!repoId) return reply.status(400).send({ error: 'repo_id required' });
       const repo = resolveRepo(repoId, reply);
-      if (!repo) return;
+      if (!repo) return reply;
       const issueNumber = parseInt(request.params.number, 10);
       if (!issueNumber) return reply.status(400).send({ error: 'Invalid issue number' });
       try {
@@ -764,15 +548,14 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
   );
 
   // ── GET /api/projects/:id/remote-pulls ──
-  fastify.get<{ Params: { id: string }; Querystring: { repo_id?: string; state?: string; page?: string; per_page?: string; fresh?: string } }>(
-    '/api/projects/:id/remote-pulls',
+  registerRoute(fastify, 'GET /api/projects/:id/remote-pulls',
     async (request, reply) => {
       const project = projectRepo.findById(parseInt(request.params.id, 10));
       if (!project) return reply.status(404).send({ error: 'Project not found' });
       const repoId = parseInt(request.query.repo_id || '', 10);
       if (!repoId) return reply.status(400).send({ error: 'repo_id required' });
       const repo = resolveRepo(repoId, reply);
-      if (!repo) return;
+      if (!repo) return reply;
       try {
         const result = await gitProvider.listPullRequests(repo, {
           state: (request.query.state as 'open' | 'closed' | 'all') || 'open',
@@ -788,15 +571,14 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
   );
 
   // ── GET /api/projects/:id/remote-pulls/:number ──
-  fastify.get<{ Params: { id: string; number: string }; Querystring: { repo_id?: string } }>(
-    '/api/projects/:id/remote-pulls/:number',
+  registerRoute(fastify, 'GET /api/projects/:id/remote-pulls/:number',
     async (request, reply) => {
       const project = projectRepo.findById(parseInt(request.params.id, 10));
       if (!project) return reply.status(404).send({ error: 'Project not found' });
       const repoId = parseInt(request.query.repo_id || '', 10);
       if (!repoId) return reply.status(400).send({ error: 'repo_id required' });
       const repo = resolveRepo(repoId, reply);
-      if (!repo) return;
+      if (!repo) return reply;
       const prNumber = parseInt(request.params.number, 10);
       if (!prNumber) return reply.status(400).send({ error: 'Invalid pull request number' });
       try {
@@ -809,8 +591,7 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
   );
 
   // ── POST /api/projects/:id/import-issue ──
-  fastify.post<{ Params: { id: string } }>(
-    '/api/projects/:id/import-issue',
+  registerRoute(fastify, 'POST /api/projects/:id/import-issue',
     async (request, reply) => {
       const projectId = parseInt(request.params.id, 10);
       const project = projectRepo.findById(projectId);
@@ -822,7 +603,7 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
       if (!repo_id || !issue_number || !unit_id)
         return reply.status(400).send({ error: 'repo_id, issue_number, unit_id required' });
       const repo = resolveRepo(repo_id, reply);
-      if (!repo) return;
+      if (!repo) return reply;
       try {
         const issue = await gitProvider.getIssue(repo, issue_number);
         const source = repo.provider === 'gitlab' ? 'gitlab' : 'github';
@@ -873,7 +654,7 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
           pendingFollowUpBody: null,
           pendingFollowUpPhases: null,
         }, originFromPrincipal(request.principal), request.principal ?? OPERATOR_PRINCIPAL);
-        return { ok: true, taskId, issue: { number: issue.number, title: issue.title } };
+        return { ok: true as const, taskId, issue: { number: issue.number, title: issue.title } };
       } catch (err: unknown) {
         return reply.status(502).send({ error: (err as Error).message });
       }
@@ -881,14 +662,14 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
   );
 
   // ── GET /api/projects/:id/secrets ──
-  fastify.get<{ Params: { id: string } }>('/api/projects/:id/secrets', async (request, reply) => {
+  registerRoute(fastify, 'GET /api/projects/:id/secrets', async (request, reply) => {
     const project = projectRepo.findById(Number(request.params.id));
     if (!project) return reply.status(404).send({ error: 'Project not found' });
     return projectSecretRepo.findByProject(project.id);
   });
 
   // ── POST /api/projects/:id/secrets ──
-  fastify.post<{ Params: { id: string }; Body: { name: string; value: string } }>('/api/projects/:id/secrets', async (request, reply) => {
+  registerRoute(fastify, 'POST /api/projects/:id/secrets', async (request, reply) => {
     const project = projectRepo.findById(Number(request.params.id));
     if (!project) return reply.status(404).send({ error: 'Project not found' });
     const body = request.body as Record<string, unknown>;
@@ -901,21 +682,20 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
       return reply.status(400).send({ error: 'Invalid value: must be 1-4096 characters' });
     }
     projectSecretRepo.upsert(project.id, name, value);
-    return { ok: true };
+    return { ok: true as const };
   });
 
   // ── DELETE /api/projects/:id/secrets/:name ──
-  fastify.delete<{ Params: { id: string; name: string } }>('/api/projects/:id/secrets/:name', async (request, reply) => {
+  registerRoute(fastify, 'DELETE /api/projects/:id/secrets/:name', async (request, reply) => {
     const project = projectRepo.findById(Number(request.params.id));
     if (!project) return reply.status(404).send({ error: 'Project not found' });
     const deleted = projectSecretRepo.remove(project.id, request.params.name);
     if (!deleted) return reply.status(404).send({ error: 'Secret not found' });
-    return { ok: true };
+    return { ok: true as const };
   });
 
   // ── GET /api/projects/:id/servers/:serverName/discover-repositories ──
-  fastify.get<{ Params: { id: string; serverName: string } }>(
-    '/api/projects/:id/servers/:serverName/discover-repositories',
+  registerRoute(fastify, 'GET /api/projects/:id/servers/:serverName/discover-repositories',
     async (request, reply) => {
       const projectId = parseInt(request.params.id, 10);
       const project = projectRepo.findById(projectId);
@@ -983,8 +763,7 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
   // no other way to actually get code onto disk. Every other server type
   // instead relies on `distribute_code`/`distribution_repository_id` set on
   // the PUT .../servers/:serverName call — see that handler's own comments.
-  fastify.post<{ Params: { id: string; serverName: string } }>(
-    '/api/projects/:id/servers/:serverName/clone-local',
+  registerRoute(fastify, 'POST /api/projects/:id/servers/:serverName/clone-local',
     async (request, reply) => {
       const projectId = parseInt(request.params.id, 10);
       const project = projectRepo.findById(projectId);
@@ -1037,13 +816,12 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
         return reply.status(502).send({ error: err instanceof Error ? err.message : 'Local clone failed' });
       }
 
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
   // ── POST /api/projects/:id/repositories/bulk ──
-  fastify.post<{ Params: { id: string } }>(
-    '/api/projects/:id/repositories/bulk',
+  registerRoute(fastify, 'POST /api/projects/:id/repositories/bulk',
     async (request, reply) => {
       const projectId = parseInt(request.params.id, 10);
       const project = projectRepo.findById(projectId);
