@@ -32,4 +32,12 @@ export const WINDOWS_EXCLUDED_UNIT_TESTS: readonly WindowsExcludeEntry[] = [
     file: 'src/modules/transcripts/agentTranscript.integration.test.ts',
     reason: '/bin/sleep を claude の代わりに symlink して実エージェントを起動する POSIX 前提（ファイル全体が 1 つの統合シナリオ）',
   },
+  {
+    file: 'src/modules/sessions/sessions.test.ts',
+    reason: 'ランナーを detached で起こす POSIX の経路の試験（Windows の起動はタスク スケジューラ。scripts/smoke-runner-win32.ts で実機を確かめる）',
+  },
+  {
+    file: 'src/modules/sessions/sessionFaults.test.ts',
+    reason: '同上。ハブ役とランナーを SIGKILL で終わらせる POSIX の試験',
+  },
 ];

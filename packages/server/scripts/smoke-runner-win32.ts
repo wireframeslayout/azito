@@ -1,0 +1,157 @@
+import { spawn, spawnSync } from 'child_process';
+import { randomUUID } from 'crypto';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { pathToFileURL } from 'url';
+import esbuild from 'esbuild';
+import { runCommandSpec, runHostOf } from '../src/shared/exec/runCommandSpec';
+import { resolveCurrentHostEnv, type HostEnv } from '../src/shared/os/hostEnv';
+import { createSecretFileGuard } from '../src/shared/os/secretFileGuard';
+import { SchtasksClient, rawRunnerOf } from '../src/shared/os/taskScheduler/schtasks';
+import { powershellEncodedArgs } from '../src/shared/os/shellDialect';
+import { LocalRunnerHost } from '../src/modules/sessions/host/LocalRunnerHost';
+import { runnerTaskName, runnerTaskXml } from '../src/modules/sessions/host/windowsLaunch';
+import { readWindowsUserId } from '../src/modules/system/windowsHubService';
+import type { OutputRecord } from '../src/shared/sessionRunner/protocol';
+
+/**
+ * How a session runner must be started on Windows so that it outlives the hub (#782), measured on a real Task Scheduler.
+ * A "hub" runs as a task of its own; from inside it three processes are started: the runner through a one-shot task (the
+ * way the product does it), a process through WMI's Win32_Process.Create, and a detached child. The hub's task is then
+ * ended (`/End`, what stop / restart / update do). The script REPORTS which of the three are still there, and FAILS unless
+ * the runner is: it must still take a message (through claude.cmd and cmd.exe, over its named pipe) and delete its own
+ * task when it ends.
+ * Usage: tsx smoke-runner-win32.ts
+ */
+
+const PARENT_TASK = 'AzitoSmokeRunnerParent';
+const REF = { sessionId: 1, sessionGeneration: 1 };
+const SERVER_ROOT = path.resolve(__dirname, '..');
+
+const step = (message: string): void => console.log(`[smoke-runner] ${message}`);
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+function assert(condition: boolean, message: string): void {
+  if (!condition) throw new Error(message);
+}
+
+async function until(condition: () => boolean, what: string, timeoutMs = 90_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!condition()) {
+    assert(Date.now() < deadline, `Timed out waiting for ${what}`);
+    await sleep(200);
+  }
+}
+
+function tools(hostEnv: HostEnv): { client: SchtasksClient; userId(): Promise<string>; systemRoot: string } {
+  const systemRoot = hostEnv.systemRoot!;
+  return {
+    client: new SchtasksClient(rawRunnerOf((spec) => runCommandSpec(spec, { ...runHostOf(hostEnv), rawOutput: true })), hostEnv),
+    userId: () => readWindowsUserId((spec) => runCommandSpec(spec, runHostOf(hostEnv)), systemRoot),
+    systemRoot,
+  };
+}
+
+function runnerHost(dir: string): LocalRunnerHost {
+  const hostEnv = resolveCurrentHostEnv();
+  return new LocalRunnerHost({
+    root: path.join(dir, 'sessions'),
+    dbGeneration: 2,
+    platform: 'win32',
+    uid: 0,
+    env: process.env,
+    guard: createSecretFileGuard('win32', process.env),
+    runnerCommand: [process.execPath, path.join(dir, 'azito-runner.cjs')],
+    claudeCommand: [path.join(dir, 'claude.cmd')],
+    listProcesses: async () => [],
+    timing: { idleMs: 120_000, hublessMs: 120_000, maxOutputBytes: 1024 * 1024 },
+    windows: tools(hostEnv),
+  });
+}
+
+/** Build the runner bundle and a claude.cmd (as an npm install has) that runs the fake claude. */
+async function prepare(dir: string): Promise<void> {
+  await esbuild.build({ entryPoints: [path.join(SERVER_ROOT, 'src', 'runner', 'main.ts')], bundle: true, platform: 'node', format: 'cjs', outfile: path.join(dir, 'azito-runner.cjs'), logLevel: 'warning' });
+  fs.mkdirSync(path.join(dir, 'store'));
+  fs.mkdirSync(path.join(dir, 'project dir (1)'));
+  fs.copyFileSync(path.join(SERVER_ROOT, 'src', 'runner', 'testing', 'fakeClaude.js'), path.join(dir, 'fake.js'));
+  fs.writeFileSync(path.join(dir, 'claude.js'), [
+    `process.env.FAKE_CLAUDE_LOG = ${JSON.stringify(path.join(dir, 'fake.log'))};`,
+    `process.env.FAKE_CLAUDE_STORE = ${JSON.stringify(path.join(dir, 'store'))};`,
+    `require(${JSON.stringify(path.join(dir, 'fake.js'))});`,
+  ].join('\n'));
+  fs.writeFileSync(path.join(dir, 'claude.cmd'), `@echo off\r\n"${process.execPath}" "${path.join(dir, 'claude.js')}" %*\r\n`);
+}
+
+/** Runs inside the parent task: what the hub does, plus the two other ways to start a process. Then waits to be ended. */
+async function parent(dir: string): Promise<void> {
+  const cwd = path.join(dir, 'project dir (1)');
+  const forever = "setInterval(() => {}, 1000)";
+  const child = spawn(process.execPath, ['-e', forever], { detached: true, stdio: 'ignore', windowsHide: true });
+  child.unref();
+  const commandLine = `"${process.execPath}" -e "${forever}"`;
+  const wmi = `(Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${commandLine}' }).ProcessId`;
+  const created = spawnSync(path.join(process.env.SystemRoot!, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), powershellEncodedArgs(wmi), { encoding: 'utf-8' });
+  fs.writeFileSync(path.join(dir, 'others.json'), JSON.stringify({ detached: child.pid, wmi: Number(created.stdout.trim()), wmiError: created.stderr }));
+  await runnerHost(dir).launch({ ref: REF, instance: 1, cwd, args: ['--session-id', randomUUID()], configDir: null, launchSignature: 'smoke' });
+  setInterval(() => {}, 1000);
+}
+
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+async function main(): Promise<void> {
+  const hostEnv = resolveCurrentHostEnv();
+  assert(hostEnv.platform === 'win32', 'This check runs on Windows only');
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'azito runner smoke ')));
+  const { client, userId, systemRoot } = tools(hostEnv);
+  const host = runnerHost(dir);
+  const records: OutputRecord[] = [];
+  let others: { detached: number; wmi: number; wmiError: string } | null = null;
+  try {
+    await prepare(dir);
+    const tsx = pathToFileURL(require.resolve('tsx')).href;
+    await client.register(PARENT_TASK, runnerTaskXml([process.execPath, '--import', tsx, __filename, 'parent', dir], dir, await userId(), systemRoot));
+    await client.start(PARENT_TASK);
+    step('the parent task started');
+    await until(() => host.hasStarted(REF, 1), 'the runner to start');
+    others = JSON.parse(fs.readFileSync(path.join(dir, 'others.json'), 'utf-8'));
+    await sleep(2000);
+    await client.stop(PARENT_TASK);
+    step('the parent task was ended');
+    await sleep(5000);
+    step(`after /End: WMI process ${others!.wmi > 0 && alive(others!.wmi) ? 'SURVIVED' : 'ended'}${others!.wmiError ? ` (${others!.wmiError.trim()})` : ''}`);
+    step(`after /End: detached child ${alive(others!.detached) ? 'SURVIVED' : 'ended'}`);
+
+    const { link } = await host.connect(REF, 1, 0, { onRecord: (record) => records.push(record), onPartial: () => {}, onClose: () => {} });
+    const receipt = await link.command({ id: randomUUID(), kind: 'user', text: 'hi' });
+    assert(receipt.outcome === 'delivered', `The runner did not take the message: ${JSON.stringify(receipt)}`);
+    await until(() => records.some((r) => r.data.type === 'result'), `the result (${host.errorText(REF)})`);
+    step('after /End: the one-shot task runner SURVIVED and took a message');
+    link.shutdown();
+    const name = runnerTaskName(path.join(dir, 'sessions', 'g2-1', '1'), 1);
+    const deadline = Date.now() + 60_000;
+    while ((await client.query(name)).exists) {
+      assert(Date.now() < deadline, `The runner did not delete its task ${name}`);
+      await sleep(500);
+    }
+    step('the runner ended and deleted its task');
+  } finally {
+    for (const pid of [others?.wmi, others?.detached]) if (pid && pid > 0 && alive(pid)) process.kill(pid);
+    if ((await client.query(PARENT_TASK)).exists) await client.delete(PARENT_TASK);
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+  }
+}
+
+const run = process.argv[2] === 'parent' ? parent(process.argv[3]) : main();
+run.catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
