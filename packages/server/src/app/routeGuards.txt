@@ -1,6 +1,7 @@
 # What each guarded route asks for (see contractRatchet.test.ts). Change a line only when the change of guard is meant.
 GET /api/auth/me classes=client operation=auth.me
 GET /api/clients preHandler=1
+GET /api/mcp classes=session operation=mcp
 GET /api/pairing-codes/:id preHandler=1
 GET /api/phase-prompts/:phase classes=task operation=phase-prompts.render condition
 GET /api/sessions preHandler=1
@@ -25,6 +26,7 @@ POST /api/browser/open classes=task operation=browser.open
 POST /api/clients preHandler=1
 POST /api/clients/:id/revoke preHandler=1
 POST /api/clients/:id/token preHandler=1
+POST /api/mcp classes=session operation=mcp bodyLimit=2097152
 POST /api/pairing-codes preHandler=1
 POST /api/pairing/claim bodyLimit=1024
 POST /api/projects/:id/storage/upload classes=task operation=storage.upload condition

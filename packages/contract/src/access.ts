@@ -25,6 +25,8 @@ export type RouteAccess =
    * `client`: a `read` client too, for a route that is not a plain read (the server declares it).
    */
   | { who: 'operator'; read?: true; task?: TaskAccess; always?: true | 'in-handler'; client?: { operation: string } }
+  /** The key of a running conversation (MCP). The hub's operator passes the hook too: the route refuses it itself. */
+  | { who: 'session-key' }
   /** The UI token itself: no registered client, whatever its scope. */
   | { who: 'ui-token' }
   /** No API token: the route checks something of its own, or protects nothing. */
@@ -38,6 +40,7 @@ const readable = { who: 'operator', read: true } as const;
 /** Refused to a task key with AZITO_SCOPED_AUTH off too. */
 const operatorAlways = { who: 'operator', always: true } as const;
 const uiToken = { who: 'ui-token' } as const;
+const sessionKey = { who: 'session-key' } as const;
 const open = { who: 'own-check', check: 'none' } as const;
 const webhookToken = { who: 'own-check', check: 'webhook-token' } as const;
 const turnNonce = { who: 'own-check', check: 'turn-nonce' } as const;
@@ -71,6 +74,9 @@ export const routeAccess = {
   'POST /api/sessions/:id/background/stop': operatorAlways,
   'POST /api/sessions/:id/archive': operatorAlways,
   'POST /api/sessions/:id/turns/:turnId/resolve': operatorAlways,
+  // mcp (the tools of a conversation's agent)
+  'GET /api/mcp': sessionKey,
+  'POST /api/mcp': sessionKey,
   // agent-signals
   'POST /api/agent-signals': turnNonce,
   // agent-watches

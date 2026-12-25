@@ -73,6 +73,12 @@ describe('planSpawn', () => {
     expect(plan).toEqual({ file: env.ComSpec, args: ['/d', '/s', '/c', '""C:\\npm\\claude.CMD" -p"'], windowsVerbatimArguments: true });
   });
 
+  it('quotes a path with spaces for cmd.exe', () => {
+    const plan = planSpawn('win32', ['C:\\npm\\claude.cmd'], ['--mcp-config', 'C:\\Users\\A B\\mcp.json'], env);
+    expect(plan.args.at(-1)).toBe('""C:\\npm\\claude.cmd" --mcp-config "C:\\Users\\A B\\mcp.json""');
+    expect(() => planSpawn('win32', ['C:\\npm\\claude.cmd'], ['C:\\A B\\'], env)).toThrow(/cmd\.exe/);
+  });
+
   it('refuses a word cmd.exe would read as its own', () => {
     expect(() => planSpawn('win32', ['claude'], ['a&b'], env, () => true)).not.toThrow();
     expect(() => planSpawn('win32', ['C:\\x\\claude.cmd'], ['a&b'], env)).toThrow(/cmd\.exe/);
