@@ -2,6 +2,8 @@
 
 exports[`unit, prompt and sidekick routes > answer as recorded 1`] = `
 [
+  "GET /api/units?x=1  -> 200 application/json; charset=utf-8
+[{"id":1,"name":"first","unitType":"devops","systemPrompt":null,"selfReviewMaxAttempts":2,"reviewSubagent":null,"implementSubagent":null,"phaseConfig":null,"workerType":null,"workerModel":null,"workerExtraArgs":null,"workerExecutionMode":"tmux-pipe","workerRuntime":"tui","sleepAfterPush":false,"createdAt":"<time>","updatedAt":"<time>"}]",
   "POST /api/units {"name":"u","system_prompt":"s","self_review_max_attempts":3,"review_subagent":{"enabled":true,"provider":"claude","model":"opus"},"phase_config":{"planning":{"sidekick":"planning-default","enabled":true}},"worker_type":"claude","worker_model":"opus","worker_extra_args":"-x","worker_execution_mode":"http-signal","worker_runtime":"tui","sleep_after_push":1,"extra":1} -> 200 application/json; charset=utf-8
 {"ok":true,"id":2}",
   "POST /api/units {"name":"bare"} -> 200 application/json; charset=utf-8
@@ -18,8 +20,6 @@ exports[`unit, prompt and sidekick routes > answer as recorded 1`] = `
 {"error":"worker_runtime must be \\"tui\\", \\"headless\\", or \\"api\\""}",
   "POST /api/units {"name":5,"self_review_max_attempts":"3"} -> 200 application/json; charset=utf-8
 {"ok":true,"id":4}",
-  "GET /api/units?x=1  -> 200 application/json; charset=utf-8
-[{"id":1,"name":"first","unitType":"devops","systemPrompt":null,"selfReviewMaxAttempts":2,"reviewSubagent":null,"implementSubagent":null,"phaseConfig":null,"workerType":null,"workerModel":null,"workerExtraArgs":null,"workerExecutionMode":"tmux-pipe","workerRuntime":"tui","sleepAfterPush":false,"createdAt":"<time>","updatedAt":"<time>"},{"id":2,"name":"u","unitType":"devops","systemPrompt":"s","selfReviewMaxAttempts":3,"reviewSubagent":{"enabled":true,"provider":"claude","model":"opus"},"implementSubagent":null,"phaseConfig":{"planning":{"sidekick":"planning-default","enabled":true}},"workerType":"claude","workerModel":"opus","workerExtraArgs":"-x","workerExecutionMode":"http-signal","workerRuntime":"tui","sleepAfterPush":true,"createdAt":"<time>","updatedAt":"<time>"},{"id":3,"name":"bare","unitType":"devops","systemPrompt":null,"selfReviewMaxAttempts":2,"reviewSubagent":null,"implementSubagent":null,"phaseConfig":null,"workerType":null,"workerModel":null,"workerExtraArgs":null,"workerExecutionMode":"tmux-pipe","workerRuntime":"tui","sleepAfterPush":false,"createdAt":"<time>","updatedAt":"<time>"},{"id":4,"name":"5.0","unitType":"devops","systemPrompt":null,"selfReviewMaxAttempts":3,"reviewSubagent":null,"implementSubagent":null,"phaseConfig":null,"workerType":null,"workerModel":null,"workerExtraArgs":null,"workerExecutionMode":"tmux-pipe","workerRuntime":"tui","sleepAfterPush":false,"createdAt":"<time>","updatedAt":"<time>"}]",
   "GET /api/units/1  -> 200 application/json; charset=utf-8
 {"id":1,"name":"first","unitType":"devops","systemPrompt":null,"selfReviewMaxAttempts":2,"reviewSubagent":null,"implementSubagent":null,"phaseConfig":null,"workerType":null,"workerModel":null,"workerExtraArgs":null,"workerExecutionMode":"tmux-pipe","workerRuntime":"tui","sleepAfterPush":false,"createdAt":"<time>","updatedAt":"<time>"}",
   "GET /api/units/99  -> 404 application/json; charset=utf-8
@@ -49,9 +49,9 @@ exports[`unit, prompt and sidekick routes > answer as recorded 1`] = `
   "POST /api/units/1/follow-up {"comment":"c"} -> 400 application/json; charset=utf-8
 {"error":"taskId required"}",
   "POST /api/units/1/stop  -> 200 application/json; charset=utf-8
-{"ok":true,"stopped":1}",
+{"ok":true,"stopped":true}",
   "POST /api/units/abc/stop {"taskId":1} -> 200 application/json; charset=utf-8
-{"ok":true,"stopped":1}",
+{"ok":true,"stopped":true}",
   "POST /api/units/1/approve-plan {"taskId":1,"approved":true} -> 400 application/json; charset=utf-8
 {"error":"Task is not in phase_review state"}",
   "POST /api/units/1/approve-plan {"taskId":1} -> 400 application/json; charset=utf-8

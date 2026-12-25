@@ -13,9 +13,7 @@ DELETE /api/servers/:name/panes/:target
 DELETE /api/servers/:name/sessions/:session
 DELETE /api/servers/:name/ssh-fingerprint
 DELETE /api/servers/:name/windows/:target
-DELETE /api/sidekicks/:name
 DELETE /api/tasks/:id
-DELETE /api/units/:id
 DELETE /api/windows/:id
 DELETE /api/windows/:id/kill
 DELETE /api/windows/:id/panes/:ordinal
@@ -26,7 +24,6 @@ GET /api/browser/status
 GET /api/debug/activity
 GET /api/files/upload-settings
 GET /api/operations
-GET /api/phase-prompts
 GET /api/projects
 GET /api/projects/:id
 GET /api/projects/:id/remote-issues
@@ -74,8 +71,6 @@ GET /api/servers/:name/sessions
 GET /api/servers/:name/status
 GET /api/servers/resources
 GET /api/settings/resource-guard
-GET /api/sidekicks
-GET /api/sidekicks/:name
 GET /api/storage/settings
 GET /api/tasks
 GET /api/tasks/:id
@@ -91,10 +86,6 @@ GET /api/transcripts/:sessionId/panes
 GET /api/transcripts/resolve-window
 GET /api/transcripts/windows/:windowId/subagents
 GET /api/transcripts/windows/:windowId/subagents/:agentId/entries
-GET /api/unit-types
-GET /api/units
-GET /api/units/:id
-GET /api/units/:id/logs
 GET /api/windows/:id/panes/:ordinal/capture
 GET /api/windows/activity-status
 GET /api/windows/pane-loading-state
@@ -153,7 +144,6 @@ POST /api/servers/:name/sessions
 POST /api/servers/:name/sessions/:session/windows
 POST /api/servers/:name/sessions/:session/windows/:window/panes
 POST /api/servers/:name/update-misao
-POST /api/sidekicks
 POST /api/tasks
 POST /api/tasks/:id/answer
 POST /api/tasks/:id/approve-execution
@@ -168,11 +158,6 @@ POST /api/transcripts/:agent/:id/signal
 POST /api/transcripts/:sessionId/input
 POST /api/transcripts/window-input
 POST /api/transcripts/window-signal
-POST /api/units
-POST /api/units/:id/approve-plan
-POST /api/units/:id/execute
-POST /api/units/:id/follow-up
-POST /api/units/:id/stop
 POST /api/windows/:id/capture-panes
 POST /api/windows/:id/capture-session
 POST /api/windows/:id/focus
@@ -184,7 +169,6 @@ POST /api/windows/:id/panes/:ordinal/zoom
 POST /api/windows/:id/respawn
 POST /api/windows/:id/sleep
 PUT /api/files/upload-settings
-PUT /api/phase-prompts/:phase
 PUT /api/projects/:id
 PUT /api/projects/:id/servers/:serverName
 PUT /api/projects/:id/storage/content
@@ -200,10 +184,8 @@ PUT /api/servers/:name/panes/:target/rename
 PUT /api/servers/:name/sessions/:session/rename
 PUT /api/servers/:name/windows/:target/rename
 PUT /api/settings/resource-guard
-PUT /api/sidekicks/:name
 PUT /api/storage/settings
 PUT /api/tasks/:id
-PUT /api/units/:id
 PUT /api/windows/:id
 PUT /api/windows/:id/panes/:ordinal/rename
 PUT /api/windows/:id/rename

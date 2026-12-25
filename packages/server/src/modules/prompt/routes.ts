@@ -86,7 +86,7 @@ const phasePromptsRoutes: FastifyPluginCallback<PhasePromptsRouteOptions> = (fas
   const { sidekickLoader, renderSkillPromptUseCase, unitTypeLoader } = opts;
 
   // ── GET /api/phase-prompts ── read-only, synthesized from each phase's default Sidekick package
-  fastify.get('/api/phase-prompts', async (_request, reply) => {
+  registerRoute(fastify, 'GET /api/phase-prompts', async (_request, reply) => {
     try {
       const unitType = unitTypeLoader.getOrThrow('devops');
       return unitType.phases.map((phase, i) => synthesizePhasePrompt(sidekickLoader, phase, i + 1));
@@ -142,8 +142,9 @@ const phasePromptsRoutes: FastifyPluginCallback<PhasePromptsRouteOptions> = (fas
   );
 
   // ── PUT /api/phase-prompts/:phase ── 410 Gone: editing moved to Sidekick packages (Issue #263 Phase 5)
-  fastify.put<{ Params: { phase: string } }>(
-    '/api/phase-prompts/:phase',
+  registerRoute(
+    fastify,
+    'PUT /api/phase-prompts/:phase',
     async (_request, reply) => {
       return reply.status(410).send({
         error: 'Editing phase prompts directly is no longer supported. Edit the phase\'s Sidekick package via /api/sidekicks instead.',

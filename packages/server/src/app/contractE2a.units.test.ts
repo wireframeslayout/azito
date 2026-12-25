@@ -54,7 +54,7 @@ beforeAll(async () => {
   await app.register(unitsRoutes, {
     unitRepo, logRepo, unitTypeLoader, sidekickLoader: loader,
     taskRepo: { findById: (id: number) => (id === 1 ? { id, status: 'open', projectId: 1 } : null) },
-    executeTaskUseCase: { execute: vi.fn(async () => {}), followUp: vi.fn(async () => {}), stop: () => 1, events: {} },
+    executeTaskUseCase: { execute: vi.fn(async () => {}), followUp: vi.fn(async () => {}), stop: () => true, events: {} },
     projectServerRepo: { findByProject: () => [] }, projectRepo: {}, serverRepo: { findByName: () => null }, muxDriverRegistry: {},
   } as unknown as UnitsRouteOptions);
   unitRepo.create({ name: 'first', unitType: 'devops', systemPrompt: null, selfReviewMaxAttempts: 2, reviewSubagent: null, implementSubagent: null, phaseConfig: null, workerType: null, workerModel: null, workerExtraArgs: null, workerExecutionMode: 'tmux-pipe', workerRuntime: 'tui', sleepAfterPush: false });
@@ -62,7 +62,7 @@ beforeAll(async () => {
   await app.register(phasePromptsRoutes, { sidekickLoader: loader, unitTypeLoader, renderSkillPromptUseCase: { render: async () => ({ phase: 'planning', prompt: 'p', nextPhase: null }) } } as unknown as PhasePromptsRouteOptions);
   await app.register(sidekicksRoutes, {
     sidekickService: new SidekickPackageService(loader, user), unitTypeLoader, scopedAuthEnabled: false,
-    detailAuth: { classes: [] }, listAuth: { classes: [] }, resolveAssignedSidekickNames: () => new Set<string>(),
+    detailCondition: () => false, resolveAssignedSidekickNames: () => new Set<string>(),
     taskPromptVarsResolver: { resolve: () => ({}), resolveDir: async () => '/dir', resolveNode: async () => 'node' },
   } as unknown as SidekicksRouteOptions);
 });
@@ -79,6 +79,8 @@ const unit = {
 };
 
 const CALLS: Call[] = [
+  // Listed before the creations: units made within one second have no defined order.
+  ['GET', '/api/units?x=1'],
   ['POST', '/api/units', unit],
   ['POST', '/api/units', { name: 'bare' }],
   ['POST', '/api/units', {}],
@@ -87,7 +89,6 @@ const CALLS: Call[] = [
   ['POST', '/api/units', { name: 'x', worker_model: 'a b' }],
   ['POST', '/api/units', { name: 'x', worker_runtime: 'z' }],
   ['POST', '/api/units', { name: 5, self_review_max_attempts: '3' }],
-  ['GET', '/api/units?x=1'],
   ['GET', '/api/units/1'],
   ['GET', '/api/units/99'],
   ['GET', '/api/units/abc'],
