@@ -69,7 +69,7 @@ export default function QuestionRequestCard({ sessionId, request, input, onSettl
                 {question.previews[option]}
               </pre>
             ))}
-            <FormTextarea
+            {(!locked || replies[index].text) && <FormTextarea
               rows={1}
               aria-label={t('request.ownAnswerFor', { question: question.question })}
               placeholder={t('request.ownAnswer')}
@@ -81,7 +81,7 @@ export default function QuestionRequestCard({ sessionId, request, input, onSettl
                 e.preventDefault();
                 submit();
               }}
-            />
+            />}
           </>
         );
       }}

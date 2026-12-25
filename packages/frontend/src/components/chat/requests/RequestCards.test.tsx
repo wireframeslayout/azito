@@ -23,7 +23,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 const request = (over: Partial<SessionRequest>): SessionRequest => ({ id: 3, turnId: 1, kind: 'permission', tool: 'Bash', input: { command: 'rm -r build', dangerouslyDisableSandbox: true }, state: 'open', reason: null, canAllowForSession: true, createdAt: '', answeredAt: null, ...over });
 const press = (name: string) => act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
-const cards = (r: SessionRequest) => <RequestCards sessionId={7} requests={[r]} onSettled={() => {}} />;
+const cards = (r: SessionRequest, turnId = 1) => <RequestCards sessionId={7} requests={[r]} latestTurnId={turnId} onSettled={() => {}} />;
 
 it('shows all of what a permission request would do, and sends the chosen scope', async () => {
   render(cards(request({})));
@@ -63,4 +63,12 @@ it('says when another screen answered first, and what became of a request that c
 it('does not bring up requests that were closed before the screen was opened', () => {
   const { container } = render(cards(request({ state: 'delivered', input: null })));
   expect(container).toBeEmptyDOMElement();
+});
+
+it('takes a closed request off the screen once a later message is the one being dealt with', () => {
+  const view = render(cards(request({})));
+  view.rerender(cards(request({ state: 'delivered', input: null })));
+  expect(screen.getByText('request.delivered')).toBeInTheDocument();
+  view.rerender(cards(request({ state: 'delivered', input: null }), 2));
+  expect(view.container).toBeEmptyDOMElement();
 });
