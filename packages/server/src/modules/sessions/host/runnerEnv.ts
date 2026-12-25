@@ -33,3 +33,15 @@ export function buildClaudeEnv(
   if (configDir !== null) env.CLAUDE_CONFIG_DIR = configDir;
   return env;
 }
+
+/**
+ * `env` with `host` left out of any proxy. Set even when `env` names no proxy: Claude Code's own settings may name one.
+ */
+export function withDirectHost(platform: NodeJS.Platform, env: Record<string, string>, host: string): Record<string, string> {
+  const isNoProxy = (name: string): boolean => name.toUpperCase() === 'NO_PROXY';
+  const hosts = Object.entries(env).filter(([name]) => isNoProxy(name)).flatMap(([, value]) => value.split(',')).filter(Boolean);
+  const value = [...new Set([...hosts, host])].join(',');
+  const rest = Object.fromEntries(Object.entries(env).filter(([name]) => !isNoProxy(name)));
+  // Windows has one variable whatever the case.
+  return { ...rest, NO_PROXY: value, ...(platform !== 'win32' && { no_proxy: value }) };
+}

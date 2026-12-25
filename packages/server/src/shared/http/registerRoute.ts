@@ -62,6 +62,7 @@ function definitionOf(key: ContractKey): RouteDefinition {
 function authOf(key: ContractKey, condition: AnyOptions['condition']): RouteAuthRequirement | undefined {
   const access = (routeAccess as Record<string, RouteAccess>)[key];
   if (!access) throw new Error(`${key} has no line in the route access list (packages/contract/src/access.ts)`);
+  if (access.who === 'session-key') return { classes: ['session'], operation: 'mcp' };
   const task = access.who === 'operator' ? access.task : undefined;
   const client = access.who === 'operator' ? access.client : undefined;
   if (Boolean(task?.conditional) !== Boolean(condition)) {

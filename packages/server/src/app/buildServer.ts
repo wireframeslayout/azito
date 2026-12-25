@@ -90,6 +90,7 @@ import sessionRoutes from '../modules/sessions/routes';
 import sessionBrowseRoutes from '../modules/sessions/browseRoutes';
 import { StartFolders } from '../modules/sessions/StartFolders';
 import { StartLocationPolicy } from '../modules/sessions/StartLocationPolicy';
+import mcpRoutes from '../modules/mcp/routes';
 import { handleSessionStream } from '../modules/sessions/ws/sessionStreamHandler';
 import browserRoutes from '../modules/browser/routes';
 import devtoolsRoutes, { handleDevtoolsRelay } from '../modules/browser/devtools';
@@ -453,6 +454,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     verifyUiToken,
     taskTokenRepo,
     clients: clientService,
+    sessionKeys: wiring.mcp.keys,
     connections: clientConnections,
     isDevtoolsPath: (path) => devtoolsToken.accepts(path),
     isMediaToken: (token) => Boolean(mediaService.parse(token)),
@@ -720,6 +722,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
       locations: new StartLocationPolicy({ serverRepo, projectServerRepo, transportFactory, worktreeServiceFactory }),
     }),
   });
+  await app.register(mcpRoutes, { protocol: wiring.mcp.protocol, keys: wiring.mcp.keys });
   app.addHook('onClose', async () => wiring.sessions.stop());
   await app.register(chatCommandsRoutes, { chatCommandLoader });
   await app.register(supervisorsRoutes, { supervisorRegistry });

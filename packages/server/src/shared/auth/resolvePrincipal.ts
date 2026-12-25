@@ -14,13 +14,20 @@ export interface ClientTokenVerifier {
 
 export const clientTokenFormat = createCapabilityTokenFormat('client');
 
+/** Satisfied by modules/mcp's SessionKeyService; a key that is revoked, expired or of an ended conversation resolves to null. */
+export interface SessionKeyVerifier {
+  authenticate(keyId: number, secret: string): Principal | null;
+}
+
+export const sessionKeyFormat = createCapabilityTokenFormat('session');
+
 /**
  * Resolves the single `request.principal` every route sees (Issue #28
  * design v3 §1). A task-token-shaped Authorization header is checked
  * against task_tokens and, if valid, wins outright — it never falls through
  * to the UI token check (a malformed/revoked task token must fail closed,
- * not silently degrade into "maybe this was a UI token"). Client tokens follow
- * the same rule.
+ * not silently degrade into "maybe this was a UI token"). Client tokens and
+ * conversation keys follow the same rule.
  */
 export function resolvePrincipal(
   authHeader: string | undefined,
@@ -28,6 +35,7 @@ export function resolvePrincipal(
     verifyUiToken: (authHeader: string | undefined) => boolean;
     taskTokenRepo: TaskTokenVerifier;
     clients: ClientTokenVerifier;
+    sessionKeys: SessionKeyVerifier;
   },
 ): Principal | null {
   const taskToken = parseTaskTokenHeader(authHeader);
@@ -36,5 +44,7 @@ export function resolvePrincipal(
   }
   const clientToken = clientTokenFormat.parseHeader(authHeader);
   if (clientToken) return deps.clients.authenticate(clientToken.subjectId, clientToken.secret);
+  const sessionKey = sessionKeyFormat.parseHeader(authHeader);
+  if (sessionKey) return deps.sessionKeys.authenticate(sessionKey.subjectId, sessionKey.secret);
   return deps.verifyUiToken(authHeader) ? { class: 'operator' } : null;
 }

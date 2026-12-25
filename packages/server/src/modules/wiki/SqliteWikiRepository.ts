@@ -70,6 +70,11 @@ export class SqliteWikiRepository {
     return rows.map(toProposal);
   }
 
+  countPendingOfSession(sessionId: string): number {
+    return this.db.prepare("SELECT COUNT(*) FROM wiki_proposals WHERE session_id = ? AND status = 'pending'")
+      .pluck().get(sessionId) as number;
+  }
+
   setProposalStatus(id: number, status: ProposalStatus): void {
     this.db.prepare("UPDATE wiki_proposals SET status = ?, decided_at = datetime('now') WHERE id = ?").run(status, id);
   }
