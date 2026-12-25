@@ -1,7 +1,11 @@
 #!/usr/bin/env node
 // A stand-in for `claude -p --input-format stream-json --output-format stream-json`, with the line shapes Claude Code
 // 2.1.358 writes (each behaviour below was seen on the real one). No model. What it does is chosen by words:
-//   hold:<file>  work until <file> exists      ask   request a permission and wait      fail   end with an error
+//   hold:<file>  work until <file> exists      fail  end with an error
+//   ask          AskUserQuestion (one single-select, one multi-select with previews) and wait, in any permission mode
+//   permit:<cmd> run a command: ask first unless this process was allowed its rule for the session
+//   edit:<name>  write a file: the only suggestion is acceptEdits
+//   danger       a permission request with no suggestion
 //   bg:<file>    start a background task and end the turn; when <file> exists the task ends and a turn of its own
 //                starts (no message ID), which works until <file>.done exists
 //   /clear       start a new conversation under another ID
@@ -37,6 +41,11 @@ log({ start: argv, env: Object.keys(process.env).sort(), cwd: process.cwd(), key
 
 let current = null; // the turn: { uuids: [], timer, requestId }
 const background = new Map(); // task id -> timer
+const allowed = new Set(); // rules and modes allowed for this process
+const QUESTIONS = [
+  { question: 'Which color?', header: 'Color', multiSelect: false, options: [{ label: 'Red', description: 'r' }, { label: 'Blue', description: 'b' }] },
+  { question: 'Which extras?', header: 'Extras', multiSelect: true, options: [{ label: 'A', preview: 'a()' }, { label: 'B', preview: 'b()' }] },
+];
 let inputEnded = false;
 
 const lifecycle = (id, state) => out({ type: 'command_lifecycle', command_uuid: id, state });
@@ -118,13 +127,44 @@ function begin(uuid, text) {
   }
   if (hold) { current.timer = holdUntil(hold[1], 'held'); return; }
   if (bg) startBackground(bg[1]);
-  if (/\bask\b/.test(text)) {
-    current.requestId = `req-${uuid}`;
-    out({ type: 'control_request', request_id: current.requestId, request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input: {} } });
-    return;
+  if (/\bask\b/.test(text)) return request('AskUserQuestion', { questions: QUESTIONS });
+  const permit = /permit:(\S+)/.exec(text);
+  if (permit) {
+    const command = permit[1];
+    if (allowed.has(`Bash:${command} *`)) return succeed(`ran ${command}`);
+    return request('Bash', { command }, [
+      { type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: `${command} *` }], behavior: 'allow', destination: 'localSettings' },
+      { type: 'addDirectories', directories: [process.cwd()], destination: 'session' },
+      { type: 'setMode', mode: 'acceptEdits', destination: 'session' },
+    ]);
   }
+  const edit = /edit:(\S+)/.exec(text);
+  if (edit) {
+    if (allowed.has('acceptEdits')) return succeed(`wrote ${edit[1]}`);
+    return request('Write', { file_path: edit[1], content: 'x' }, [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }]);
+  }
+  if (/\bdanger\b/.test(text)) return request('Bash', { command: 'danger' }, []);
   if (/\bfail\b/.test(text)) return finish({ subtype: 'error_during_execution', is_error: true, errors: ['it failed'] }, 'completed');
   succeed('done');
+}
+
+function request(tool, input, suggestions) {
+  current.requestId = `req-${randomUUID()}`;
+  out({
+    type: 'control_request',
+    request_id: current.requestId,
+    request: { subtype: 'can_use_tool', tool_name: tool, input, ...(suggestions ? { permission_suggestions: suggestions } : {}) },
+  });
+}
+
+function answered(response) {
+  for (const update of response.updatedPermissions ?? []) {
+    if (update.destination !== 'session') log({ wroteSettings: update });
+    for (const rule of update.rules ?? []) allowed.add(`${rule.toolName}:${rule.ruleContent}`);
+    if (update.mode) allowed.add(update.mode);
+  }
+  current.requestId = undefined;
+  succeed(`answered: ${response.behavior}`);
 }
 
 function receive(line) {
@@ -142,13 +182,14 @@ function receive(line) {
     log({ interrupt: m.request_id });
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id } });
     for (const id of [...background.keys()]) stopTask(id);
+    if (current?.requestId) out({ type: 'control_cancel_request', request_id: current.requestId });
     if (current) finish({ subtype: 'error_during_execution', is_error: true, terminal_reason: 'aborted_tools' }, 'cancelled');
   } else if (m.type === 'control_request' && m.request.subtype === 'stop_task') {
     stopTask(m.request.task_id);
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
   } else if (m.type === 'control_response' && current && m.response.request_id === current.requestId) {
     log({ response: m.response });
-    succeed(`answered: ${m.response.response.behavior}`);
+    answered(m.response.response);
   }
 }
 
@@ -163,5 +204,7 @@ process.stdin.on('data', (chunk) => {
 });
 process.stdin.on('end', () => {
   inputEnded = true;
+  // Nobody can answer any more.
+  if (current?.requestId) process.exit(1);
   leaveWhenDone();
 });

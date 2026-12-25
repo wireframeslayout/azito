@@ -56,12 +56,16 @@ export function denyResponse(message: string): Record<string, unknown> {
   return { behavior: 'deny', message };
 }
 
-/** The line that answers a control request. Only tool permission requests can be allowed or denied; others get an error. */
-export function controlResponseLine(request: Record<string, unknown>, response: Record<string, unknown>): Record<string, unknown> {
-  const inner = request.request as { subtype?: unknown } | undefined;
-  const requestId = request.request_id;
-  if (inner?.subtype === 'can_use_tool') {
-    return { type: 'control_response', response: { subtype: 'success', request_id: requestId, response } };
-  }
+/** The line that answers a permission request (`can_use_tool`). */
+export function controlResponseLine(requestId: string, response: Record<string, unknown>): Record<string, unknown> {
+  return { type: 'control_response', response: { subtype: 'success', request_id: requestId, response } };
+}
+
+/** The answer to a request of any other kind, which this version never asks for. */
+export function controlErrorLine(requestId: string): Record<string, unknown> {
   return { type: 'control_response', response: { subtype: 'error', request_id: requestId, error: 'azito does not handle this request' } };
+}
+
+export function isToolRequest(data: Record<string, unknown>): boolean {
+  return (data.request as { subtype?: unknown } | undefined)?.subtype === 'can_use_tool';
 }

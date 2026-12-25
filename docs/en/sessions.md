@@ -7,7 +7,7 @@ Chatting with Claude Code without a terminal. A process of its own per conversat
 - A conversation starts only in a folder registered for the project, or the same folder in one of its git worktrees (registering part of a repository does not open what is around it; naming the top of an added worktree starts in the same folder inside it), judged on the real path resolved on that machine. A project with no folder is refused.
 - A folder is trusted once (send the path shown by the `trust_required` answer to `POST /api/sessions/trust`).
 - Not available on an isolated server.
-- No permission prompts by default (`bypassPermissions`). With `default`, Claude Code asks, but this version cannot show the question: questions and permission requests are refused with the reason and kept on the turn (`notices`).
+- No permission prompts by default (`bypassPermissions`). With `default` (ask first), a permission request comes before changes and commands. Questions (AskUserQuestion) come in either mode.
 - At most 8 run at once (those starting, and those with a process but no connection, count; after a start of the hub nothing is started before they are counted). When no place is free, the process of the idle conversation (no background work either) used longest ago is ended, and resumed by its next message; only when none can be ended is the request refused.
 - Until an upgrade is confirmed (`azito db confirm`), and during a rollback, nothing is started or sent. The resource check is made before a start.
 
@@ -28,7 +28,7 @@ Operator only (a task token is refused in compat mode too). Shapes: `packages/co
 | `POST /api/sessions/:id/turns/:turnId/resolve` | `continue` or `end` a broken turn |
 | `/ws?mode=session&sessionId=` | Text as it is being written (not stored) |
 
-`activity` is `running` (in a turn, also one the agent started by itself), `background` (only background tasks run), `needs_resolution` or `idle`.
+`activity` is `waiting` (a question or permission request is for the user), `running` (in a turn, also one the agent started by itself), `background` (only background tasks run), `needs_resolution` or `idle`.
 
 When the harness gives the conversation a new ID (`/clear`), `harnessSessionId` follows it. Earlier IDs are in `conversations` of the detail, and the turn where it changed carries a `conversation_reset` notice.
 
@@ -41,6 +41,27 @@ Refused while a conversation is in a turn or has background work. Idle runners a
 ## Terminal windows
 
 A feature that guesses a terminal window's conversation from its folder (window session resolution, the scan after a launch) never takes a headless conversation's ID, so a `claude` window in the same folder is not mixed up with a chat.
+
+## Questions and permission requests
+
+A request is written to `pending_requests` before it is shown, and a push notification is sent. They are listed in `requests` of `GET /api/sessions/:id` and in the `requests` messages of `/ws?mode=session`.
+
+| State | |
+|---|---|
+| `open` | Waiting for the user. The process is not ended for being idle meanwhile |
+| `answered` | The answer is written down, and sent until `claude` has it |
+| `delivered` | `claude` has it |
+| `expired` | It can no longer be delivered. `reason`: `cancelled` (the turn was stopped), `claude_exited`, `runner_lost`, `delivery_unknown`, `no_hub` (no hub for 10 minutes) |
+
+Answer with `POST /api/sessions/:id/requests/:requestId/answer`. The first answer is taken; a later one gets 409 `already_answered`.
+
+- Question: `{"action":"answer","answers":[{"selected":["..."],"text":"..."}]}` (one entry per question, in order; a single choice takes one selection or one text)
+- Permission: `{"action":"allow","scope":"once"}` or `"session"` (for this conversation, when `canAllowForSession`)
+- Either: `{"action":"deny","message":"..."}`
+
+"For this conversation" adds only the allow rules and folders Claude Code proposes. When it proposes only a mode (a file edit), it turns on accept-edits (`acceptEdits`, which also lets basic file commands such as `touch` and `mkdir` run without asking). Nothing is written to a settings file: it is remembered in the database, and the same request from a later process is answered by itself.
+
+What was asked and answered is text of the conversation, so it is removed from the database once the request is closed.
 
 ## Background work
 

@@ -437,6 +437,7 @@ packages/
 
 ### Headless conversations (#782, v0.14.0 S1)
 - `modules/sessions/` (ledger, delivery, routes) + `runner/` (a separate process per conversation that owns `claude -p` stream-json; bundled as `azito-runner.cjs`) + `shared/sessionRunner/` (wire and file formats). Everything on the conversation's machine goes through `IRunnerHost` (`LocalRunnerHost`; an agent server is S4). Runners are started in one place, `SessionRunners.start` (conditions: `assertMayStart`).
+- Questions and permission requests (S2): `requests/` (`SessionRequests`, migration 092). Written down before shown, answered once, sent until the runner confirms (`request_answered`); `pickerReader` is for terminal windows only.
 - A message is recorded before it is sent and handed to `claude` at most once; when that cannot be told the turn is `broken` and is never re-sent by itself. The conversation text is not stored (the harness transcript is the record). Docs: `docs/{ja,en}/sessions.md`.
 
 ### Chat mode conversation logs (Issue #361)

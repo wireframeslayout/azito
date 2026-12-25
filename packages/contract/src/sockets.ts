@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { WebSocketDefinition } from './route';
+import { sessionRequestSchema } from './routes/agentSessions';
 
 // The WebSockets of the hub (`/ws?mode=...`) besides the events stream (events.ts), and the one of an agent. The token is a
 // query parameter. Where a direction has no schema it carries raw text or bytes, not JSON messages of the hub's own.
@@ -113,10 +114,14 @@ export const hubWebSockets = {
     query: z.object({ mode: z.literal('devtools'), target: z.string(), server: z.string().optional(), token: z.string() }),
   },
   session: {
-    summary: "`/ws?mode=session&sessionId=`: the text of a headless conversation's agent while it is being written (not stored), one stream event per message.",
+    summary: "`/ws?mode=session&sessionId=`: the text of a headless conversation's agent while it is being written (not stored), one stream event per message, and the requests each time they change.",
     path: '/ws',
     query: z.object({ mode: z.literal('session'), sessionId: z.string(), token: z.string() }),
-    serverMessage: z.union([z.object({ type: z.literal('partial'), sessionId: z.number(), event: z.record(z.string(), z.unknown()) }), refusalSchema]),
+    serverMessage: z.union([
+      z.object({ type: z.literal('partial'), sessionId: z.number(), event: z.record(z.string(), z.unknown()) }),
+      z.object({ type: z.literal('requests'), sessionId: z.number(), requests: z.array(sessionRequestSchema) }),
+      refusalSchema,
+    ]),
   },
   'agent-file-tail': {
     summary: 'On an agent (not the hub): the text of a registered pane-stream file as it grows. `{"error":...}` before closing.',

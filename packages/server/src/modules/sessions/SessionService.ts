@@ -1,5 +1,7 @@
 import { randomUUID } from 'crypto';
 import type { ResourceUnavailable } from '../servers/resources/ResourceGuard';
+import type { Answer, RequestView } from './requests/PendingRequest';
+import type { SessionRequests } from './requests/SessionRequests';
 import type { RunnerWork } from '../../shared/sessionRunner/protocol';
 import { launchSignature } from './claudeArgs';
 import type { ConversationTools } from './ConversationTools';
@@ -14,12 +16,19 @@ import type { LaunchId } from './host/RunnerDirectory';
 
 const TURNS_SHOWN = 100;
 
-/** `background`: no turn is going on, but background tasks of the agent still run. */
-export type SessionActivity = 'idle' | 'running' | 'background' | 'needs_resolution';
+/** `waiting`: a question or permission request is for the user. `background`: only background tasks of the agent run. */
+export type SessionActivity = 'idle' | 'running' | 'waiting' | 'background' | 'needs_resolution';
 
 export interface SessionView extends Session {
   activity: SessionActivity;
   background: RunnerWork['background'];
+}
+
+export interface SessionDetail {
+  session: SessionView;
+  turns: SessionTurn[];
+  requests: RequestView[];
+  conversations: { harnessSessionId: string; endedAt: string }[];
 }
 
 export interface CreateSessionInput {
@@ -42,6 +51,7 @@ export interface SendResult {
 export interface SessionServiceDeps {
   sessions: SqliteSessionRepository;
   turns: SqliteTurnRepository;
+  requests: SessionRequests;
   runners: SessionRunners;
   delivery: SessionDelivery;
   host: IRunnerHost;
@@ -65,9 +75,28 @@ export class SessionService {
     return this.deps.sessions.list(filter).map((session) => this.view(session));
   }
 
-  detail(id: number): { session: SessionView; turns: SessionTurn[]; conversations: { harnessSessionId: string; endedAt: string }[] } {
+  detail(id: number): SessionDetail {
     const session = this.require(id);
-    return { session: this.view(session), turns: this.deps.turns.recent(id, TURNS_SHOWN), conversations: this.deps.sessions.conversations(id) };
+    return {
+      session: this.view(session),
+      turns: this.deps.turns.recent(id, TURNS_SHOWN),
+      requests: this.deps.requests.list(id),
+      conversations: this.deps.sessions.conversations(id),
+    };
+  }
+
+  /** The user's answer to a question or permission request. Taken once; sent until claude has it. */
+  answer(sessionId: number, requestId: number, answer: Answer): Promise<{ request: RequestView }> {
+    return this.deps.delivery.exclusive(sessionId, async () => {
+      this.requireOpen(sessionId);
+      this.deps.runners.assertNotBlocked();
+      // A runner that is gone expires its requests first: an answer is not taken for one nobody can be given.
+      await this.deps.delivery.catchUp(this.require(sessionId));
+      this.deps.requests.answer(sessionId, requestId, answer);
+      await this.deps.delivery.catchUp(this.require(sessionId));
+      this.deps.changed(sessionId);
+      return { request: this.deps.requests.one(sessionId, requestId) };
+    });
   }
 
   async create(input: CreateSessionInput): Promise<SessionView> {
@@ -127,7 +156,9 @@ export class SessionService {
       const runner = await this.deps.runners.attach(session);
       if (!runner) return { interrupted: await this.endOrphan(session) };
       const unfinished = this.deps.turns.unfinished(sessionId);
-      const target = (unfinished.find((turn) => turn.state === 'running') ?? unfinished[0])?.commandId ?? runner.work.selfTurn;
+      // What claude is at: a message held back (never given to it) is not it.
+      const given = unfinished.find((turn) => this.deps.turns.command(turn.commandId)!.state === 'received');
+      const target = (unfinished.find((turn) => turn.state === 'running') ?? given)?.commandId ?? runner.work.selfTurn ?? unfinished[0]?.commandId ?? null;
       if (target === null) return { interrupted: false };
       const id = randomUUID();
       this.deps.turns.record({ id, sessionId, generation: session.generation, kind: 'interrupt', body: null, targetCommandId: target, runnerInstance: runner.instance });
@@ -192,7 +223,7 @@ export class SessionService {
       if (work.background.length > 0) throw new SessionError(409, 'background_running', 'Stop the background work before archiving');
       await this.deps.runners.retire(sessionId);
       await this.deps.runners.assertNoOtherProcess(sessionId);
-      this.deps.host.remove(sessionId);
+      await this.deps.host.remove(sessionId);
       this.deps.sessions.archive(sessionId);
       this.deps.tools.archived(sessionId);
       this.deps.changed(sessionId);
@@ -241,11 +272,11 @@ export class SessionService {
   /** Refuses before anything is written down, so that the sender still has the message. */
   private async assertSendable(session: Session): Promise<ResourceUnavailable | null> {
     const runner = await this.deps.runners.attach(session);
-    if (runner && runner.launchSignature === launchSignature(session)) return null;
+    if (runner && this.deps.runners.isCurrent(runner, session)) return null;
     if (runner && this.isBusy(session.id)) {
       throw new SessionError(409, 'settings_pending', 'The settings changed: send after the agent has finished (stop background work that does not end)');
     }
-    if (runner) await this.deps.runners.retire(session.id);
+    if (runner) await this.deps.runners.endForRestart(session.id);
     else await this.deps.runners.assertNoOtherProcess(session.id);
     return (await this.deps.runners.assertMayStart(session)).skipped;
   }
@@ -284,6 +315,7 @@ export class SessionService {
   private view(session: Session): SessionView {
     const { selfTurn, background } = this.deps.runners.work(session.id);
     const activity: SessionActivity = this.deps.turns.unresolved(session.id) ? 'needs_resolution'
+      : this.deps.requests.isWaitingForUser(session.id) ? 'waiting'
       : selfTurn !== null || this.deps.turns.unfinished(session.id).length > 0 ? 'running'
         : background.length > 0 ? 'background' : 'idle';
     return { ...session, activity, background };
