@@ -14364,6 +14364,30 @@
             "properties": {
               "type": {
                 "type": "string",
+                "const": "agent-session:updated"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "sessionId": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "sessionId"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "payload"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
                 "const": "workspace:refresh"
               },
               "payload": {
