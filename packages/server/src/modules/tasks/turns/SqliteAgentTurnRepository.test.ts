@@ -1,85 +1,15 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import Database from 'better-sqlite3';
 
-// Full migration chain must be replayed against a fresh in-memory DB — same
-// approach as 043_agent_turns.test.ts (agent_turns depends on tables created
-// through migration 042).
-import * as m001 from '../../../shared/db/migrations/001_initial_schema';
-import * as m002 from '../../../shared/db/migrations/002_legacy_migrations';
-import * as m003 from '../../../shared/db/migrations/003_seed_defaults';
-import * as m004 from '../../../shared/db/migrations/004_project_sidekick_prompt';
-import * as m005 from '../../../shared/db/migrations/005_model_restructure';
-import * as m006 from '../../../shared/db/migrations/006_task_orchestrator';
-import * as m007 from '../../../shared/db/migrations/007_repository_provider';
-import * as m008 from '../../../shared/db/migrations/008_fix_gitlab_repos';
-import * as m009 from '../../../shared/db/migrations/009_storage_settings';
-import * as m010 from '../../../shared/db/migrations/010_plan_approval';
-import * as m011 from '../../../shared/db/migrations/011_push_subscriptions';
-import * as m012 from '../../../shared/db/migrations/012_task_git_info';
-import * as m013 from '../../../shared/db/migrations/013_project_icon_color';
-import * as m014 from '../../../shared/db/migrations/014_task_worktree';
-import * as m015 from '../../../shared/db/migrations/015_sidekick_max_concurrency';
-import * as m016 from '../../../shared/db/migrations/016_structured_prompts';
-import * as m017 from '../../../shared/db/migrations/017_pending_questions';
-import * as m018 from '../../../shared/db/migrations/018_questions_json_prompt';
-import * as m019 from '../../../shared/db/migrations/019_plan_in_implementing_prompt';
-import * as m020 from '../../../shared/db/migrations/020_project_slug';
-import * as m021 from '../../../shared/db/migrations/021_agent_servers';
-import * as m022 from '../../../shared/db/migrations/022_agent_bootstrap';
-import * as m023 from '../../../shared/db/migrations/023_worker_extra_args';
-import * as m024 from '../../../shared/db/migrations/024_subagent_config';
-import * as m025 from '../../../shared/db/migrations/025_inject_prompt_modules';
-import * as m026 from '../../../shared/db/migrations/026_task_target_branch';
-import * as m027 from '../../../shared/db/migrations/027_pushing_target_branch';
-import * as m028 from '../../../shared/db/migrations/028_deduplicate_project_windows';
-import * as m029 from '../../../shared/db/migrations/029_task_summary';
-import * as m030 from '../../../shared/db/migrations/030_agent_session_id';
-import * as m031 from '../../../shared/db/migrations/031_task_skip_pr';
-import * as m032 from '../../../shared/db/migrations/032_task_working_directory';
-import * as m033 from '../../../shared/db/migrations/033_pushing_prompt_skip_pr';
-import * as m034 from '../../../shared/db/migrations/034_task_multi_window';
-import * as m035 from '../../../shared/db/migrations/035_unified_windows';
-import * as m036 from '../../../shared/db/migrations/036_remove_sidekick_legacy';
-import * as m037 from '../../../shared/db/migrations/037_worker_profile_split';
-import * as m038 from '../../../shared/db/migrations/038_rename_sidekicks_to_operations';
-import * as m039 from '../../../shared/db/migrations/039_export_edited_phase_prompts';
-import * as m040 from '../../../shared/db/migrations/040_operation_phase_config';
-import * as m041 from '../../../shared/db/migrations/041_sidekick_tags';
-import * as m042 from '../../../shared/db/migrations/042_units';
-import * as m043 from '../../../shared/db/migrations/043_agent_turns';
+import { applyMigrations, type SqliteDatabase } from '../../../shared/db/Database';
+import { runOf } from '../testing/runKeyedTaskRepo';
 
 import { SqliteAgentTurnRepository } from './SqliteAgentTurnRepository';
-import type { SqliteDatabase } from '../../../shared/db/Database';
-
-interface Migration {
-  version: number;
-  up: (db: Database.Database) => void;
-}
-
-const ALL_MIGRATIONS: Migration[] = [
-  m001, m002, m003, m004, m005, m006, m007, m008, m009, m010,
-  m011, m012, m013, m014, m015, m016, m017, m018, m019, m020,
-  m021, m022, m023, m024, m025, m026, m027, m028, m029, m030,
-  m031, m032, m033, m034, m035, m036, m037, m038, m039, m040, m041, m042, m043,
-];
-
-const MIGRATIONS_REQUIRING_TABLE_REBUILD = new Set([36, 37, 42]);
 
 function buildSeededDb(): Database.Database {
   const db = new Database(':memory:');
   db.pragma('foreign_keys = ON');
-  for (const migration of ALL_MIGRATIONS) {
-    const needsRebuild = MIGRATIONS_REQUIRING_TABLE_REBUILD.has(migration.version);
-    if (needsRebuild) {
-      db.pragma('foreign_keys = OFF');
-      db.pragma('legacy_alter_table = ON');
-    }
-    db.transaction(() => migration.up(db))();
-    if (needsRebuild) {
-      db.pragma('legacy_alter_table = OFF');
-      db.pragma('foreign_keys = ON');
-    }
-  }
+  applyMigrations(db, {});
   return db;
 }
 
@@ -88,7 +18,10 @@ function insertProject(db: Database.Database, name: string): number {
 }
 
 function insertTask(db: Database.Database, projectId: number, title: string): number {
-  return Number(db.prepare('INSERT INTO tasks (project_id, title) VALUES (?, ?)').run(projectId, title).lastInsertRowid);
+  const taskId = Number(db.prepare('INSERT INTO tasks (project_id, title) VALUES (?, ?)').run(projectId, title).lastInsertRowid);
+  // Its one run, numbered as `runOf` names it.
+  db.prepare('INSERT INTO runs (id, task_id, number) VALUES (?, ?, 1)').run(taskId, taskId);
+  return taskId;
 }
 
 function insertUnit(db: Database.Database, name: string): number {
@@ -110,7 +43,7 @@ describe('SqliteAgentTurnRepository', () => {
 
   describe('create / findById', () => {
     it('creates a turn with defaults and reads it back', () => {
-      const turn = repo.create({ taskId, kind: 'phase', phase: 'implementing', nonce: 'abc123' });
+      const turn = repo.create({ run: runOf(taskId), kind: 'phase', phase: 'implementing', nonce: 'abc123' });
 
       expect(turn.id).toBeGreaterThan(0);
       expect(turn.taskId).toBe(taskId);
@@ -130,7 +63,7 @@ describe('SqliteAgentTurnRepository', () => {
     it('persists optional fields when provided', () => {
       const unitId = insertUnit(db, 'unit-a');
       const turn = repo.create({
-        taskId,
+        run: runOf(taskId),
         unitId,
         kind: 'follow_up',
         phase: null,
@@ -153,23 +86,23 @@ describe('SqliteAgentTurnRepository', () => {
     });
   });
 
-  describe('findLatestByTaskPhase / findLatestByTask', () => {
+  describe('findLatestByRunPhase / findLatestByTask', () => {
     it('returns the most recently created turn for a task+phase', () => {
-      repo.create({ taskId, kind: 'phase', phase: 'implementing', nonce: 'n1' });
-      const second = repo.create({ taskId, kind: 'phase', phase: 'implementing', nonce: 'n2' });
-      repo.create({ taskId, kind: 'phase', phase: 'reviewing', nonce: 'n3' });
+      repo.create({ run: runOf(taskId), kind: 'phase', phase: 'implementing', nonce: 'n1' });
+      const second = repo.create({ run: runOf(taskId), kind: 'phase', phase: 'implementing', nonce: 'n2' });
+      repo.create({ run: runOf(taskId), kind: 'phase', phase: 'reviewing', nonce: 'n3' });
 
-      const latest = repo.findLatestByTaskPhase(taskId, 'implementing');
+      const latest = repo.findLatestByRunPhase(runOf(taskId), 'implementing');
       expect(latest?.id).toBe(second.id);
     });
 
     it('returns null when no turn matches the task+phase', () => {
-      expect(repo.findLatestByTaskPhase(taskId, 'pushing')).toBeNull();
+      expect(repo.findLatestByRunPhase(runOf(taskId), 'pushing')).toBeNull();
     });
 
     it('returns the most recently created turn for a task regardless of phase', () => {
-      repo.create({ taskId, kind: 'phase', phase: 'implementing', nonce: 'n1' });
-      const last = repo.create({ taskId, kind: 'phase', phase: 'reviewing', nonce: 'n2' });
+      repo.create({ run: runOf(taskId), kind: 'phase', phase: 'implementing', nonce: 'n1' });
+      const last = repo.create({ run: runOf(taskId), kind: 'phase', phase: 'reviewing', nonce: 'n2' });
 
       expect(repo.findLatestByTask(taskId)?.id).toBe(last.id);
     });
@@ -182,8 +115,8 @@ describe('SqliteAgentTurnRepository', () => {
 
   describe('findRunningByTask', () => {
     it('returns the most recently created running turn for the task', () => {
-      repo.create({ taskId, kind: 'phase', phase: 'implementing', nonce: 'n1' });
-      const second = repo.create({ taskId, kind: 'phase', phase: 'implementing', nonce: 'n2' });
+      repo.create({ run: runOf(taskId), kind: 'phase', phase: 'implementing', nonce: 'n1' });
+      const second = repo.create({ run: runOf(taskId), kind: 'phase', phase: 'implementing', nonce: 'n2' });
 
       expect(repo.findRunningByTask(taskId)?.id).toBe(second.id);
     });
@@ -194,16 +127,16 @@ describe('SqliteAgentTurnRepository', () => {
     });
 
     it('returns null once the only turn has ended', () => {
-      const turn = repo.create({ taskId, kind: 'phase', phase: 'implementing', nonce: 'n1' });
+      const turn = repo.create({ run: runOf(taskId), kind: 'phase', phase: 'implementing', nonce: 'n1' });
       repo.markEnded(turn.id, { status: 'completed', completionSource: 'azitoctl', confidence: 'explicit' });
 
       expect(repo.findRunningByTask(taskId)).toBeNull();
     });
 
     it('ignores superseded turns and returns the still-running one', () => {
-      const superseded = repo.create({ taskId, kind: 'phase', phase: 'implementing', nonce: 'n1' });
-      const running = repo.create({ taskId, kind: 'phase', phase: 'implementing', nonce: 'n2' });
-      repo.supersedeRunning(taskId, running.id);
+      const superseded = repo.create({ run: runOf(taskId), kind: 'phase', phase: 'implementing', nonce: 'n1' });
+      const running = repo.create({ run: runOf(taskId), kind: 'phase', phase: 'implementing', nonce: 'n2' });
+      repo.markEnded(superseded.id, { status: 'superseded', completionSource: 'abort', confidence: 'inferred' });
 
       expect(repo.findById(superseded.id)?.status).toBe('superseded');
       expect(repo.findRunningByTask(taskId)?.id).toBe(running.id);
@@ -212,7 +145,7 @@ describe('SqliteAgentTurnRepository', () => {
 
   describe('markEnded', () => {
     it('updates status, completionSource, confidence, and endedAt', () => {
-      const turn = repo.create({ taskId, kind: 'phase', phase: 'implementing', nonce: 'n1' });
+      const turn = repo.create({ run: runOf(taskId), kind: 'phase', phase: 'implementing', nonce: 'n1' });
 
       repo.markEnded(turn.id, { status: 'completed', completionSource: 'azitoctl', confidence: 'explicit' });
 
@@ -224,7 +157,7 @@ describe('SqliteAgentTurnRepository', () => {
     });
 
     it('accepts an explicit endedAt timestamp', () => {
-      const turn = repo.create({ taskId, kind: 'phase', phase: 'implementing', nonce: 'n1' });
+      const turn = repo.create({ run: runOf(taskId), kind: 'phase', phase: 'implementing', nonce: 'n1' });
 
       repo.markEnded(turn.id, {
         status: 'failed',
@@ -241,8 +174,8 @@ describe('SqliteAgentTurnRepository', () => {
 
   describe('supersedeRunning', () => {
     it('marks all running turns for a task as superseded', () => {
-      const a = repo.create({ taskId, kind: 'phase', phase: 'implementing', nonce: 'n1' });
-      const b = repo.create({ taskId, kind: 'phase', phase: 'implementing', nonce: 'n2' });
+      const a = repo.create({ run: runOf(taskId), kind: 'phase', phase: 'implementing', nonce: 'n1' });
+      const b = repo.create({ run: runOf(taskId), kind: 'phase', phase: 'implementing', nonce: 'n2' });
 
       repo.supersedeRunning(taskId);
 
@@ -250,18 +183,21 @@ describe('SqliteAgentTurnRepository', () => {
       expect(repo.findById(b.id)?.status).toBe('superseded');
     });
 
-    it('excludes the given turn id when provided', () => {
-      const a = repo.create({ taskId, kind: 'phase', phase: 'implementing', nonce: 'n1' });
-      const b = repo.create({ taskId, kind: 'phase', phase: 'implementing', nonce: 'n2' });
+    it('supersedes only the turns of the named run when asked to', () => {
+      const ofPrevious = repo.create({ run: runOf(taskId), kind: 'phase', phase: 'implementing', nonce: 'n1' });
+      db.prepare('INSERT INTO runs (id, task_id, number) VALUES (?, ?, 2)').run(500, taskId);
+      const ofCurrent = repo.create({ run: { taskId, runId: 500 }, kind: 'phase', phase: 'implementing', nonce: 'n2' });
 
-      repo.supersedeRunning(taskId, b.id);
+      repo.supersedeRunningOfRun(runOf(taskId));
 
-      expect(repo.findById(a.id)?.status).toBe('superseded');
-      expect(repo.findById(b.id)?.status).toBe('running');
+      expect(repo.findById(ofPrevious.id)?.status).toBe('superseded');
+      expect(repo.findById(ofCurrent.id)?.status).toBe('running');
+      expect(repo.findRunningByRun(500)?.id).toBe(ofCurrent.id);
+      expect(repo.findLatestByRunPhase(runOf(taskId), 'implementing')?.id).toBe(ofPrevious.id);
     });
 
     it('does not affect turns already in a terminal state', () => {
-      const a = repo.create({ taskId, kind: 'phase', phase: 'implementing', nonce: 'n1' });
+      const a = repo.create({ run: runOf(taskId), kind: 'phase', phase: 'implementing', nonce: 'n1' });
       repo.markEnded(a.id, { status: 'completed', completionSource: 'azitoctl', confidence: 'explicit' });
 
       repo.supersedeRunning(taskId);
@@ -271,7 +207,7 @@ describe('SqliteAgentTurnRepository', () => {
 
     it('does not affect running turns belonging to a different task', () => {
       const otherTaskId = insertTask(db, projectId, 'other');
-      const other = repo.create({ taskId: otherTaskId, kind: 'phase', phase: 'implementing', nonce: 'n1' });
+      const other = repo.create({ run: runOf(otherTaskId), kind: 'phase', phase: 'implementing', nonce: 'n1' });
 
       repo.supersedeRunning(taskId);
 
@@ -281,7 +217,7 @@ describe('SqliteAgentTurnRepository', () => {
 
   describe('appendEvent', () => {
     it('inserts an event row associated with the turn', () => {
-      const turn = repo.create({ taskId, kind: 'phase', phase: 'implementing', nonce: 'n1' });
+      const turn = repo.create({ run: runOf(taskId), kind: 'phase', phase: 'implementing', nonce: 'n1' });
 
       repo.appendEvent(turn.id, { type: 'progress', payload: '{"a":1}', source: 'http' });
 
@@ -297,7 +233,7 @@ describe('SqliteAgentTurnRepository', () => {
     });
 
     it('truncates payloads larger than 256KB', () => {
-      const turn = repo.create({ taskId, kind: 'phase', phase: 'implementing', nonce: 'n1' });
+      const turn = repo.create({ run: runOf(taskId), kind: 'phase', phase: 'implementing', nonce: 'n1' });
       const oversized = 'x'.repeat(300 * 1024);
 
       repo.appendEvent(turn.id, { type: 'progress', payload: oversized, source: 'http' });
@@ -307,7 +243,7 @@ describe('SqliteAgentTurnRepository', () => {
     });
 
     it('stores a null payload as null', () => {
-      const turn = repo.create({ taskId, kind: 'phase', phase: 'implementing', nonce: 'n1' });
+      const turn = repo.create({ run: runOf(taskId), kind: 'phase', phase: 'implementing', nonce: 'n1' });
 
       repo.appendEvent(turn.id, { type: 'duplicate', payload: null, source: 'http' });
 
@@ -318,7 +254,7 @@ describe('SqliteAgentTurnRepository', () => {
 
   describe('findLatestEventByType', () => {
     it('returns the most recent event of the given type for a turn', () => {
-      const turn = repo.create({ taskId, kind: 'phase', phase: 'implementing', nonce: 'n1' });
+      const turn = repo.create({ run: runOf(taskId), kind: 'phase', phase: 'implementing', nonce: 'n1' });
       repo.appendEvent(turn.id, { type: 'complete', payload: '{"output":"first"}', source: 'http' });
       repo.appendEvent(turn.id, { type: 'complete', payload: '{"output":"second"}', source: 'http' });
 
@@ -330,14 +266,14 @@ describe('SqliteAgentTurnRepository', () => {
     });
 
     it('ignores events of other types', () => {
-      const turn = repo.create({ taskId, kind: 'phase', phase: 'implementing', nonce: 'n1' });
+      const turn = repo.create({ run: runOf(taskId), kind: 'phase', phase: 'implementing', nonce: 'n1' });
       repo.appendEvent(turn.id, { type: 'progress', payload: null, source: 'http' });
 
       expect(repo.findLatestEventByType(turn.id, 'complete')).toBeNull();
     });
 
     it('returns null when the turn has no events', () => {
-      const turn = repo.create({ taskId, kind: 'phase', phase: 'implementing', nonce: 'n1' });
+      const turn = repo.create({ run: runOf(taskId), kind: 'phase', phase: 'implementing', nonce: 'n1' });
 
       expect(repo.findLatestEventByType(turn.id, 'complete')).toBeNull();
     });

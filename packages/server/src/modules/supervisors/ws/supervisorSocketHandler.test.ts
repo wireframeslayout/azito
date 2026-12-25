@@ -40,7 +40,9 @@ describe('supervisor register with a merged server\'s old name', () => {
     db.exec(`
       CREATE TABLE servers (name TEXT PRIMARY KEY);
       CREATE TABLE server_aliases (old_name TEXT PRIMARY KEY, new_name TEXT NOT NULL REFERENCES servers(name), created_at TEXT NOT NULL DEFAULT (datetime('now')));
+      CREATE TABLE runs (id INTEGER PRIMARY KEY, task_id INTEGER, number INTEGER);
       CREATE TABLE supervisor_launches (
+        run_id INTEGER,
         id INTEGER PRIMARY KEY AUTOINCREMENT, launch_id TEXT NOT NULL, server_name TEXT NOT NULL, target TEXT NOT NULL,
         task_id INTEGER, unit_id INTEGER, window_id INTEGER, bootstrap_hash TEXT NOT NULL, session_hash TEXT, mux_pane_ref TEXT,
         status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL DEFAULT (datetime('now')), last_registered_at TEXT
@@ -62,7 +64,7 @@ describe('supervisor register with a merged server\'s old name', () => {
   }
 
   it('accepts a correct reconnect (launch id + bootstrap token) under the old name and registers it for the merge target', () => {
-    const issued = registry.issueLaunch({ serverName: 'local', target: TARGET, taskId: 42, unitId: 7 })!;
+    const issued = registry.issueLaunch({ serverName: 'local', target: TARGET, taskId: 42, unitId: 7, runId: null })!;
     const socket = connect();
     socket.receive(register({ launchId: issued.launchId, bootstrapToken: issued.bootstrapToken }));
     expect(socket.closed).toBeNull();
@@ -72,7 +74,7 @@ describe('supervisor register with a merged server\'s old name', () => {
   });
 
   it('still rejects a wrong token', () => {
-    const issued = registry.issueLaunch({ serverName: 'local', target: TARGET, taskId: 42, unitId: 7 })!;
+    const issued = registry.issueLaunch({ serverName: 'local', target: TARGET, taskId: 42, unitId: 7, runId: null })!;
     const socket = connect();
     socket.receive(register({ launchId: issued.launchId, bootstrapToken: 'not-the-token' }));
     expect(socket.closed?.code).toBe(4001);
@@ -80,7 +82,7 @@ describe('supervisor register with a merged server\'s old name', () => {
   });
 
   it('still rejects a launch issued for another target', () => {
-    const other = registry.issueLaunch({ serverName: 'local', target: 'ws:w_01M3XFD8H97JCPKS5Y5BH3JZQJ', taskId: 42, unitId: 7 })!;
+    const other = registry.issueLaunch({ serverName: 'local', target: 'ws:w_01M3XFD8H97JCPKS5Y5BH3JZQJ', taskId: 42, unitId: 7, runId: null })!;
     const socket = connect();
     socket.receive(register({ launchId: other.launchId, bootstrapToken: other.bootstrapToken }));
     expect(socket.closed?.code).toBe(4001);
@@ -89,7 +91,7 @@ describe('supervisor register with a merged server\'s old name', () => {
 
   it('does not apply the alias once a server was created again under the old name', () => {
     db.prepare("INSERT INTO servers (name) VALUES ('local-misao')").run();
-    const issued = registry.issueLaunch({ serverName: 'local', target: TARGET, taskId: 42, unitId: 7 })!;
+    const issued = registry.issueLaunch({ serverName: 'local', target: TARGET, taskId: 42, unitId: 7, runId: null })!;
     const socket = connect();
     socket.receive(register({ launchId: issued.launchId, bootstrapToken: issued.bootstrapToken }));
     // It is the new server's supervisor now: the launch issued for `local` does not match.

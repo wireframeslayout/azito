@@ -1,3 +1,4 @@
+import { currentRunSql } from '../../../shared/db/currentRun';
 import crypto from 'crypto';
 import type { SqliteDatabase } from '../../../shared/db/Database';
 import { formatTaskToken } from '../../../shared/auth/taskTokenFormat';
@@ -17,7 +18,7 @@ export class SqliteTaskTokenRepository implements ITaskTokenRepository {
 
   constructor(private db: SqliteDatabase) {
     this.insertStmt = db.prepare(
-      'INSERT INTO task_tokens (task_id, token_hash, window_generation) VALUES (?, ?, ?)',
+      `INSERT INTO task_tokens (task_id, token_hash, window_generation, run_id) VALUES (?, ?, ?, ${currentRunSql('?')})`,
     );
     this.findActiveHashesByTaskStmt = db.prepare(
       'SELECT token_hash FROM task_tokens WHERE task_id = ? AND revoked_at IS NULL',
@@ -46,7 +47,7 @@ export class SqliteTaskTokenRepository implements ITaskTokenRepository {
   issue(taskId: number, windowGeneration: number): IssuedTaskToken {
     const secret = crypto.randomBytes(32).toString('hex');
     const hash = hashSecret(secret).toString('hex');
-    const result = this.insertStmt.run(taskId, hash, windowGeneration);
+    const result = this.insertStmt.run(taskId, hash, windowGeneration, taskId);
     return { id: Number(result.lastInsertRowid), token: formatTaskToken(taskId, secret) };
   }
 
@@ -76,7 +77,7 @@ export class SqliteTaskTokenRepository implements ITaskTokenRepository {
       const { gen } = this.nextGenerationStmt.get(tId) as { gen: number };
       const secret = crypto.randomBytes(32).toString('hex');
       const hash = hashSecret(secret).toString('hex');
-      const result = this.insertStmt.run(tId, hash, gen);
+      const result = this.insertStmt.run(tId, hash, gen, tId);
       return { id: Number(result.lastInsertRowid), token: formatTaskToken(tId, secret) };
     });
     return run(taskId, revokeReason);

@@ -69,6 +69,8 @@ interface SupervisorConnection {
   serverName: string;
   target: string;
   taskId: number | null;
+  /** The run its launch was issued for; null unless the connection is bound to one. */
+  runId: number | null;
   unitId: number | null;
   pid: number;
   childCommand: string;
@@ -129,6 +131,8 @@ export interface SupervisorActivityEvent {
   serverName: string;
   target: string;
   taskId: number | null;
+  /** The run its launch was issued for; null unless the connection is bound to one. */
+  runId: number | null;
   unitId: number | null;
   state: ActivityState;
   /** Title-derived agent status ('blocked' = stalled on a permission prompt).
@@ -213,7 +217,7 @@ function keyFor(serverName: string, target: string): string {
  * already-typed messages.
  */
 type LaunchAuthResult =
-  | { ok: true; bound: boolean; launchId: string | null; sessionToken?: string }
+  | { ok: true; bound: boolean; launchId: string | null; runId?: number | null; sessionToken?: string }
   | { ok: false; event: string; reason: string };
 
 export class SupervisorRegistry extends EventEmitter {
@@ -454,7 +458,7 @@ export class SupervisorRegistry extends EventEmitter {
         return { ok: false, event: 'supervisor_launch.session_rejected', reason: 'invalid session token' };
       }
       this.launchRepo.touchRegistered(info.launchId, info.muxPaneRef ?? undefined);
-      return { ok: true, bound: true, launchId: info.launchId };
+      return { ok: true, bound: true, launchId: info.launchId, runId: row.runId };
     }
 
     if (info.bootstrapToken !== undefined) {
@@ -468,7 +472,7 @@ export class SupervisorRegistry extends EventEmitter {
       }
       const sessionToken = this.launchRepo.activateWithSession(info.launchId);
       this.audit('supervisor_launch.bound', { launchId: info.launchId, serverName: info.serverName, target: info.target });
-      return { ok: true, bound: true, launchId: info.launchId, sessionToken };
+      return { ok: true, bound: true, launchId: info.launchId, sessionToken, runId: row.runId };
     }
 
     return { ok: false, event: 'supervisor_launch.missing_credential', reason: 'launchId present without a bootstrap/session token' };
@@ -573,6 +577,7 @@ export class SupervisorRegistry extends EventEmitter {
       ready: info.reportsReady === true ? false : true,
       bound: authResult.bound,
       launchId: authResult.launchId,
+      runId: authResult.bound ? authResult.runId ?? null : null,
       lastActivityFrameAt: null,
       lastReportedState: null,
       lastReportedStatus: null,
@@ -625,6 +630,7 @@ export class SupervisorRegistry extends EventEmitter {
           serverName: conn.serverName,
           target: conn.target,
           taskId: conn.taskId,
+          runId: conn.runId,
           unitId: conn.unitId,
           state: msg.state,
           status: msg.status,
