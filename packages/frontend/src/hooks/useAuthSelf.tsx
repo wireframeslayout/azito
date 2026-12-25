@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useApi } from './useApi';
-import { api } from '../api/client';
+import { callApi } from '../api/contractClient';
 import { setReadableRoutes } from '../api/readScope';
 import { isClientToken, getUiToken } from '../api/token';
 import { LoadingState } from '../components/ui/LoadingState';
@@ -34,7 +34,7 @@ export function AuthSelfProvider({ children }: { children: ReactNode }) {
       setReadableRoutes(self?.kind === 'client' ? self.readableRoutes ?? null : null);
       setState({ self, loading: false });
     };
-    api<AuthSelf>('/auth/me').then((body) => settle(asSelf(body)), () => settle(null));
+    (callApi('GET /api/auth/me') as Promise<unknown> as Promise<AuthSelf>).then((body) => settle(asSelf(body)), () => settle(null));
   }, []);
 
   useEffect(() => {

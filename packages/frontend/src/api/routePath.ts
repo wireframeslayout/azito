@@ -31,10 +31,10 @@ export const REQUIRED_QUERY: Partial<Record<ContractKey, readonly string[]>> = {
   'GET /api/servers/:name/git/commits': ['path'],
   'GET /api/servers/:name/git/diff': ['path'],
   'GET /api/servers/:name/git/worktrees': ['project_id'],
-  'GET /api/wiki/search': ['q'],
-  'GET /api/sessions/start-folders': ['projectId', 'serverName'],
   'GET /api/transcripts/resolve-window': ['windowId'],
   'GET /api/transcripts/windows/:windowId/subagents/:agentId/entries': ['sessionId'],
+  'GET /api/wiki/search': ['q'],
+  'GET /api/sessions/start-folders': ['projectId', 'serverName'],
   'GET /api/sessions/:id/files': ['q'],
 };
 

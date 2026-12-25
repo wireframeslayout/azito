@@ -1,7 +1,7 @@
+import type { RouteBody } from '@azito/contract';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../api/client';
-import { callApiAt } from '../api/contractClient';
+import { callApi, callApiAt } from '../api/contractClient';
 import { errorMessageOf } from '../lib/apiResult';
 import { failureOf, readableReason } from '../lib/failureReason';
 import { emptyTaskForm, buildTaskPayload, compareExecutionApprovalContext } from '../lib/taskForm';
@@ -88,7 +88,7 @@ export default function TaskFormView({ mode, taskId, initial, projects, units, r
     if (mode !== 'edit' || !taskId || initial?.title) return;
     let cancelled = false;
     setLoadingTask(true);
-    api<{ id: number; title: string; description?: string; status: string; unitId: number | null; serverName?: string | null; priority: number; tmuxWindow?: string; baseBranch?: string; targetBranch?: string; skipPr?: boolean; workingDirectory?: string; branch?: string; source?: string; sourceRef?: string; reviewSubagent?: { enabled: boolean; provider: string; model: string } | null; implementSubagent?: { enabled: boolean; provider: string; model: string } | null; sleepAfterPush?: boolean | null }>(`/tasks/${taskId}`)
+    callApiAt('GET /api/tasks/:id', `/tasks/${taskId}`)
       .then((t) => {
         if (cancelled) return;
         const hasOverride = !!(t.reviewSubagent || t.implementSubagent);
@@ -257,7 +257,7 @@ export default function TaskFormView({ mode, taskId, initial, projects, units, r
         // happen while the two requests below are in flight.
         const displayedContext = canPreApprove ? buildDisplayedContext() : null;
         const payload = buildTaskPayload(form, 'create');
-        const res = await api<{ id: number }>('/tasks', { method: 'POST', body: JSON.stringify(payload) });
+        const res = await callApi('POST /api/tasks', { body: payload as RouteBody<'POST /api/tasks'> });
         const refused = errorMessageOf(res);
         if (refused) {
           setError(t('common:errors.saveFailed', { error: readableReason(refused) }));
@@ -275,7 +275,7 @@ export default function TaskFormView({ mode, taskId, initial, projects, units, r
         // get the create-form shortcut.
         if (displayedContext) {
           try {
-            const approval = await api<ExecutionApprovalData>(`/tasks/${res.id}/execution-approval`);
+            const approval = await callApiAt('GET /api/tasks/:id/execution-approval', `/tasks/${res.id}/execution-approval`);
             const unread = errorMessageOf(approval);
             if (unread) throw new Error(readableReason(unread));
             // The TOCTOU close this whole flow exists for (third-party
@@ -292,7 +292,7 @@ export default function TaskFormView({ mode, taskId, initial, projects, units, r
               unitName: approval.execution.unitName,
               serverName: approval.execution.serverName,
               workingDirectory: approval.execution.workingDirectory,
-              branches: approval.execution.branches,
+              branches: approval.execution.branches as DisplayedExecutionContext['branches'],
               phases: approval.execution.phases.map((p) => p.phase),
               repository: approval.execution.repository
                 ? { owner: approval.execution.repository.owner ?? '', repoName: approval.execution.repository.repoName ?? '' }
@@ -303,10 +303,7 @@ export default function TaskFormView({ mode, taskId, initial, projects, units, r
             if (!comparison.matches) {
               showToast(t('untrustedImport.contentMismatchToast', { fields: comparison.mismatches.join(', ') }));
             } else {
-              const refused = await failureOf(api(`/tasks/${res.id}/approve-execution`, {
-                method: 'POST',
-                body: JSON.stringify({ approved: true, fingerprint: approval.fingerprint, origin: 'creation_form' }),
-              }));
+              const refused = await failureOf(callApiAt('POST /api/tasks/:id/approve-execution', `/tasks/${res.id}/approve-execution`, { body: { approved: true, fingerprint: approval.fingerprint, origin: 'creation_form' } }));
               if (refused) throw new Error(refused);
               showToast(t('untrustedImport.preApprovedToast'));
             }
@@ -317,7 +314,7 @@ export default function TaskFormView({ mode, taskId, initial, projects, units, r
         onSaved(res.id, form.title.trim());
       } else {
         const payload = buildTaskPayload(form, 'edit', originalForm ?? undefined);
-        const failure = await failureOf(api(`/tasks/${taskId}`, { method: 'PUT', body: JSON.stringify(payload) }));
+        const failure = await failureOf(callApiAt('PUT /api/tasks/:id', `/tasks/${taskId}`, { body: payload }));
         if (failure) {
           setError(t('common:errors.saveFailed', { error: failure }));
           return;

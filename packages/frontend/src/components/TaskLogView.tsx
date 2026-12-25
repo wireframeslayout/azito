@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
-import { api } from '../api/client';
 import { callApi, callApiAt } from '../api/contractClient';
 import { useNotificationChannel } from '../hooks/useNotificationChannel';
 import { timeAgo } from '../utils/time';
@@ -462,7 +461,7 @@ export default function TaskLogView({ taskId, unitId, taskStatus, maxHeight, fil
   useNotificationChannel({
     onTaskStatus: useCallback(({ taskId: id }: { taskId: number }) => {
       if (id !== taskId || taskStatus !== 'in_progress') return;
-      api<HealthData>(`/tasks/${taskId}/health`).then(setHealth).catch(() => {});
+      callApiAt('GET /api/tasks/:id/health', `/tasks/${taskId}/health`).then(setHealth).catch(() => {});
     }, [taskId, taskStatus]),
   });
 
@@ -475,7 +474,7 @@ export default function TaskLogView({ taskId, unitId, taskStatus, maxHeight, fil
     let cancelled = false;
     const poll = async () => {
       try {
-        const data = await api<HealthData>(`/tasks/${taskId}/health`);
+        const data = await callApiAt('GET /api/tasks/:id/health', `/tasks/${taskId}/health`);
         if (!cancelled) setHealth(data);
       } catch { /* ignore */ }
     };
@@ -488,9 +487,7 @@ export default function TaskLogView({ taskId, unitId, taskStatus, maxHeight, fil
     if (retrying) return;
     setRetrying(true);
     try {
-      const res = await api<{ ok?: boolean; error?: string }>(`/tasks/${taskId}/retry`, {
-        method: 'POST',
-      });
+      const res = await callApiAt('POST /api/tasks/:id/retry', `/tasks/${taskId}/retry`);
       if (res.error) {
         showToast(res.error);
       } else {

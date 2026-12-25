@@ -2,7 +2,6 @@ import type { RouteBody } from '@azito/contract';
 import type { FirewallDiagnosis } from '../types/notification';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../api/client';
 import { callApi, callApiAt } from '../api/contractClient';
 import { useNotificationChannel } from './useNotificationChannel';
 import { useServerStatuses } from './useServerStatuses';
@@ -434,7 +433,7 @@ export function useServerManagement({ tabs, closeTab }: UseServerManagementParam
     const newName = prompt(t('prompts.renameWindow'), currentName);
     if (!newName || newName === currentName) return;
     if (windowId != null) {
-      await api(`/windows/${windowId}/rename`, { method: 'PUT', body: JSON.stringify({ name: newName }) });
+      await callApiAt('PUT /api/windows/:id/rename', `/windows/${windowId}/rename`, { body: { name: newName } });
     } else if (refUsesMuxRoutes(ref)) {
       await callApiAt('PUT /api/servers/:name/mux/windows/:ref/rename', `/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(ref)}/rename`, { body: { name: newName } });
     } else {
@@ -447,7 +446,7 @@ export function useServerManagement({ tabs, closeTab }: UseServerManagementParam
     const newTitle = prompt(t('prompts.renamePane'), currentTitle);
     if (!newTitle || newTitle === currentTitle) return;
     if (windowId != null && paneOrdinal != null) {
-      await api(`/windows/${windowId}/panes/${paneOrdinal}/rename`, { method: 'PUT', body: JSON.stringify({ name: newTitle }) });
+      await callApiAt('PUT /api/windows/:id/panes/:ordinal/rename', `/windows/${windowId}/panes/${paneOrdinal}/rename`, { body: { name: newTitle } });
     } else if (refUsesMuxRoutes(ref) && paneOrdinal != null) {
       await callApiAt('PUT /api/servers/:name/mux/windows/:ref/panes/:ordinal/rename', `/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(ref)}/panes/${paneOrdinal}/rename`, { body: { name: newTitle } });
     } else {
@@ -460,7 +459,7 @@ export function useServerManagement({ tabs, closeTab }: UseServerManagementParam
     const ok = await confirm({ title: t('confirm.killWindow'), message: t('confirm.killWindowMessage', { name: target }), danger: true });
     if (!ok) return;
     if (windowId != null) {
-      await api(`/windows/${windowId}/kill`, { method: 'DELETE' });
+      await callApiAt('DELETE /api/windows/:id/kill', `/windows/${windowId}/kill`);
     } else if (refUsesMuxRoutes(ref)) {
       await callApiAt('POST /api/servers/:name/mux/windows/:ref/kill', `/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(ref)}/kill`);
     } else {
@@ -474,7 +473,7 @@ export function useServerManagement({ tabs, closeTab }: UseServerManagementParam
     const ok = await confirm({ title: t('confirm.killPane'), message: t('confirm.killPaneMessage', { name: target }), danger: true });
     if (!ok) return;
     if (windowId != null && paneOrdinal != null) {
-      await api(`/windows/${windowId}/panes/${paneOrdinal}`, { method: 'DELETE' });
+      await callApiAt('DELETE /api/windows/:id/panes/:ordinal', `/windows/${windowId}/panes/${paneOrdinal}`);
     } else if (refUsesMuxRoutes(ref) && paneOrdinal != null) {
       await callApiAt('DELETE /api/servers/:name/mux/windows/:ref/panes/:ordinal', `/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(ref)}/panes/${paneOrdinal}`);
     } else {
