@@ -38,9 +38,9 @@ function assert(condition: boolean, message: string): void {
   if (!condition) throw new Error(message);
 }
 
-async function until(condition: () => boolean, what: string, timeoutMs = 90_000): Promise<void> {
+async function until(condition: () => boolean | Promise<boolean>, what: string, timeoutMs = 90_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
-  while (!condition()) {
+  while (!(await condition())) {
     assert(Date.now() < deadline, `Timed out waiting for ${what}`);
     await sleep(200);
   }
@@ -137,7 +137,7 @@ async function main(): Promise<void> {
     const { link } = await host.connect(REF, 1, 0, { onRecord: (record) => records.push(record), onPartial: () => {}, onWork: () => {}, onClose: () => {} });
     const receipt = await link.command({ id: randomUUID(), kind: 'user', text: 'hi' });
     assert(receipt.outcome === 'delivered', `The runner did not take the message: ${JSON.stringify(receipt)}`);
-    await until(() => records.some((r) => r.data.type === 'result'), `the result (${host.errorText(REF)})`);
+    await until(() => records.some((r) => r.data.type === 'result'), `the result (${await host.errorText(REF)})`);
     step('after /End: the one-shot task runner SURVIVED and took a message');
     link.shutdown();
     const name = runnerTaskName(path.join(dir, 'sessions', 'g2-1', '1'), 1);
