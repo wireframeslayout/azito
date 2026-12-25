@@ -85,7 +85,9 @@ export default function DeviceList({ current }: { current: ReactNode }) {
       </div>
       {body()}
       {revokedCount > 0 && (
-        <ToggleField label={t('devices.showRevoked', { count: revokedCount })} checked={showRevoked} onChange={setShowRevoked} />
+        <div className="device-revoked-toggle">
+          <ToggleField label={t('devices.showRevoked', { count: revokedCount })} checked={showRevoked} onChange={setShowRevoked} />
+        </div>
       )}
       {active.length > 0 && <RotateUiTokenGuide />}
 

@@ -359,7 +359,7 @@
       "replace": "ハブの .env（install で入れた環境は ~/.azito/hub/.env）の AZITO_UI_TOKEN を新しい値にします。どこにも書いていない場合は azito token rotate を使います。",
       "restart": "ハブを再起動します（再起動するまで古いトークンが使えます）。",
       "review": "この画面か azito client list で、覚えのない端末を取り消します。",
-      "signIn": "ブラウザーに新しいトークンを入力し、各サーバーで harness/setup.sh --ui-token をやり直します。",
+      "signIn": "ブラウザーに新しいトークンを入力し、各サーバーの「サーバーの詳細 → セットアップ」で AZITO Harness を再インストールします。",
       "docs": "詳しい手順（トークンが漏れたとき）"
     }
   }

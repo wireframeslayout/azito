@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isLoopbackHost, pairingLink } from '../../../lib/pairingLink';
 import type { ClientScope } from '../../../types/client';
@@ -33,6 +33,7 @@ export default function AddDeviceDialog({ onClose, onRegistered }: { onClose: ()
   const { t } = useTranslation(['settings', 'common']);
   const [scope, setScope] = useState<ClientScope>('operator');
   const { shown, secondsLeft, issuing, failed, issue } = usePairingCode(onRegistered);
+  const scopeHintId = useId();
   const live = shown?.status === 'pending' && secondsLeft > 0;
 
   return (
@@ -54,7 +55,7 @@ export default function AddDeviceDialog({ onClose, onRegistered }: { onClose: ()
       )}
     >
       {!live && shown?.status !== 'used' && (
-        <div className="pairing-scope">
+        <div className="pairing-scope" role="group" aria-label={t('devices.scope')} aria-describedby={scopeHintId}>
           <SegmentedToggle
             ariaLabel={t('devices.scope')}
             value={scope}
@@ -64,7 +65,7 @@ export default function AddDeviceDialog({ onClose, onRegistered }: { onClose: ()
               { value: 'read', label: t('devices.scopes.read.label') },
             ]}
           />
-          <p className="device-meta">{t(`devices.scopes.${scope}.description`)}</p>
+          <p id={scopeHintId} className="device-meta">{t(`devices.scopes.${scope}.description`)}</p>
         </div>
       )}
       {failed && <Notice tone="danger" role="alert">{t('devices.pairing.failed')}</Notice>}

@@ -12,20 +12,23 @@ export default function PairingForm({ initialCode }: { initialCode: string }) {
   const [device] = useState(() => guessDevice(navigator.userAgent));
   const [code, setCode] = useState(initialCode);
   const [name, setName] = useState(() => device.name || t('tokenGate.pairing.defaultName'));
-  const [error, setError] = useState('');
+  // Which input the message is about: it is linked to that one only. A refusal by the hub is about the code.
+  const [error, setError] = useState<{ field: 'code' | 'name'; message: string } | null>(null);
   const [sending, setSending] = useState(false);
 
   const submit = async () => {
     if (!code.trim() || !name.trim()) {
-      setError(t(code.trim() ? 'tokenGate.pairing.nameRequired' : 'tokenGate.pairing.codeRequired'));
+      setError(code.trim()
+        ? { field: 'name', message: t('tokenGate.pairing.nameRequired') }
+        : { field: 'code', message: t('tokenGate.pairing.codeRequired') });
       return;
     }
     setSending(true);
-    setError('');
+    setError(null);
     const outcome = await claimPairingCode({ code: code.trim(), name: name.trim(), kind: device.kind });
     setSending(false);
     if (outcome.ok) setUiToken(outcome.token);
-    else setError(t(`tokenGate.pairing.${outcome.reason}`, outcome.reason === 'tooManyAttempts' ? { minutes: outcome.minutes } : undefined));
+    else setError({ field: 'code', message: t(`tokenGate.pairing.${outcome.reason}`, outcome.reason === 'tooManyAttempts' ? { minutes: outcome.minutes } : undefined) });
   };
 
   return (
@@ -36,19 +39,26 @@ export default function PairingForm({ initialCode }: { initialCode: string }) {
         id="pairing-code"
         className="token-gate-code"
         value={code}
-        onChange={(e) => { setCode(e.target.value.toUpperCase()); setError(''); }}
+        onChange={(e) => { setCode(e.target.value.toUpperCase()); setError(null); }}
         placeholder="XXXX-XXXX"
         autoComplete="one-time-code"
         autoCapitalize="characters"
         spellCheck={false}
         maxLength={16}
         autoFocus={!initialCode}
-        aria-invalid={error !== ''}
-        aria-describedby={error ? 'pairing-error' : undefined}
+        aria-invalid={error?.field === 'code'}
+        aria-describedby={error?.field === 'code' ? 'pairing-error' : undefined}
       />
       <label className="token-gate-label" htmlFor="pairing-name">{t('tokenGate.pairing.name')}</label>
-      <FormInput id="pairing-name" value={name} onChange={(e) => { setName(e.target.value); setError(''); }} maxLength={64} />
-      {error && <p id="pairing-error" role="alert" className="token-gate-error">{error}</p>}
+      <FormInput
+        id="pairing-name"
+        value={name}
+        onChange={(e) => { setName(e.target.value); setError(null); }}
+        maxLength={64}
+        aria-invalid={error?.field === 'name'}
+        aria-describedby={error?.field === 'name' ? 'pairing-error' : undefined}
+      />
+      {error && <p id="pairing-error" role="alert" className="token-gate-error">{error.message}</p>}
       <div className="token-gate-actions">
         <Button variant="primary" type="submit" loading={sending} loadingLabel={t('tokenGate.pairing.registering')}>
           {t('tokenGate.pairing.register')}

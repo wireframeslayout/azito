@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../../api/client';
 import { failureOf } from '../../../lib/failureReason';
@@ -18,6 +18,7 @@ export default function RenameDeviceDialog({ client, onClose, onRenamed }: Renam
   const [name, setName] = useState(client.name);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const nameId = useId();
 
   const save = async () => {
     if (!name.trim()) {
@@ -44,8 +45,15 @@ export default function RenameDeviceDialog({ client, onClose, onRenamed }: Renam
       )}
     >
       <form onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <FormField label={t('devices.name')} error={error || undefined}>
-          <FormInput value={name} onChange={(e) => { setName(e.target.value); setError(''); }} maxLength={64} />
+        <FormField label={t('devices.name')} htmlFor={nameId} error={error || undefined}>
+          <FormInput
+            id={nameId}
+            value={name}
+            onChange={(e) => { setName(e.target.value); setError(''); }}
+            maxLength={64}
+            aria-invalid={error !== ''}
+            aria-describedby={error ? `${nameId}-error` : undefined}
+          />
         </FormField>
       </form>
     </Modal>

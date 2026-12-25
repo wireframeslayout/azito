@@ -296,6 +296,8 @@
     "apiRefused": "This operation is not available yet on this server's OS: {{reason}}"
   },
   "readOnly": {
-    "banner": "Read only — this device cannot make changes."
+    "banner": "Read only — this device cannot make changes.",
+    "hidden": "Not available on this device",
+    "hiddenReason": "A read-only device can only see lists and status and receive notifications."
   }
 }

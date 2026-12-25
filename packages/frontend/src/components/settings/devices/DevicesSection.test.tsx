@@ -46,3 +46,14 @@ it('shows the empty and the failed list', async () => {
   render(<HotkeyProvider><DevicesSection /></HotkeyProvider>);
   expect(await screen.findByRole('alert')).toHaveTextContent('devices.loadFailed');
 });
+
+it('names the rename input and ties the error to it', async () => {
+  hub({ '/api/auth/me': { kind: 'operator' }, '/api/clients': [phone] });
+  render(<HotkeyProvider><DevicesSection /></HotkeyProvider>);
+  fireEvent.click(await screen.findByRole('button', { name: 'devices.renameLabel' }));
+  const input = screen.getByRole('textbox', { name: 'devices.name' });
+  fireEvent.change(input, { target: { value: ' ' } });
+  fireEvent.click(screen.getByRole('button', { name: 'common:actions.save' }));
+  expect(input).toHaveAttribute('aria-invalid', 'true');
+  expect(input).toHaveAccessibleDescription('devices.nameRequired');
+});

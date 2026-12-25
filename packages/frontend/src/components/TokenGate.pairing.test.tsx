@@ -46,3 +46,13 @@ it.each([
   expect(screen.getByRole('alert')).toHaveTextContent(message);
   expect(getUiToken()).toBe('');
 });
+
+it('ties a missing name to the name input, not to the code', async () => {
+  render(<TokenGate><div>app</div></TokenGate>);
+  fireEvent.click(screen.getByRole('tab', { name: 'tokenGate.methodPairing' }));
+  fireEvent.change(screen.getByLabelText('tokenGate.pairing.code'), { target: { value: 'ABCD-EFGH' } });
+  fireEvent.change(screen.getByLabelText('tokenGate.pairing.name'), { target: { value: '' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'tokenGate.pairing.register' })); });
+  expect(screen.getByLabelText('tokenGate.pairing.name')).toHaveAccessibleDescription('tokenGate.pairing.nameRequired');
+  expect(screen.getByLabelText('tokenGate.pairing.code')).toHaveAttribute('aria-invalid', 'false');
+});

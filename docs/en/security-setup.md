@@ -129,16 +129,19 @@ Instead of copying a token to a new device, register it with a short code.
 
 A code is 8 characters (30 symbols without the easily confused ones, about 39 bits), lasts 5 minutes and works once. Issuing a new code voids the previous one. After 5 wrong entries a peer waits 5 minutes, and after 20 in total the code is voided. Only its hash is stored.
 
+When the connection comes from loopback (behind `tailscale serve`, for instance), peers are told apart by `X-Forwarded-For`. **Limit:** a program on the hub's own machine can write that header, and so dodge the per-peer wait, make another peer wait 5 minutes, or use up a code so that a new one has to be issued. Guessing is still bounded by the 20 tries per code and its roughly 39 bits. Counting all of loopback as one peer would instead make it easy for anyone behind the proxy to void the code for everyone.
+
 The same Devices screen (signed in with the UI token) lists, renames and revokes devices and re-issues their tokens.
 
 ### WebSocket tickets
 
 The screen's WebSocket URLs carry a one-time ticket (`?ticket=`) that expires in 30 seconds (60 for DevTools), not a token. The older `?token=` is still accepted during v0.14.
 
-Revoking and re-issuing also cut the client's open WebSockets and HTTP requests in progress (uploads included). Two things remain:
+Revoking and re-issuing also cut the client's open WebSockets and HTTP requests in progress (uploads included). One thing remains:
 
-- push notification subscriptions registered from that device (notifications keep arriving)
 - signed media URLs already issued (for 10 minutes)
+
+Push notification subscriptions registered from that device are deleted on revoke and re-issue (those registered on a screen signed in with the UI token stay).
 
 **A hub upgraded through the in-app update** keeps its old `azito` command, which has no `client` (the old Linux / macOS command prints its usage and exits 0). Call the bundled CLI directly:
 
@@ -162,7 +165,7 @@ An `operator` device can read the UI token through the hub's terminal. Whoever h
    - Only when the token is set nowhere and `data/ui-token` is used: `azito token rotate`.
 3. Restart the hub. **The old token works until then.** Linux: `systemctl --user restart azito`; macOS: `azito stop`, then `azito start`; Windows: `azito restart`.
 4. Run `azito client list` and revoke every client you do not know. Do this after the restart (one could still be registered before it).
-5. Enter the new token in your browsers and re-run `harness/setup.sh --ui-token <new value>` on each server.
+5. Enter the new token in your browsers, then reinstall AZITO Harness under each server's details → Setup (without the screen: `harness/setup.sh --ui-token <new value>`).
 
 The leaked device or token could do anything on the hub and its servers, so change the other secrets (webhook token, agent tokens, Git tokens) as needed.
 

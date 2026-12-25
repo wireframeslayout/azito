@@ -359,7 +359,7 @@
       "replace": "Set a new AZITO_UI_TOKEN in the hub's .env (~/.azito/hub/.env for an installed hub). If it is not written anywhere, run azito token rotate.",
       "restart": "Restart the hub (the old token works until you do).",
       "review": "Revoke any device you do not know, here or with azito client list.",
-      "signIn": "Enter the new token in your browser and re-run harness/setup.sh --ui-token on each server.",
+      "signIn": "Enter the new token in your browser, then reinstall AZITO Harness under each server's details → Setup.",
       "docs": "Full procedure (if a token leaks)"
     }
   }

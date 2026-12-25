@@ -23,6 +23,7 @@ import { HealthProvider } from '../hooks/useHealth';
 import { UpdateOverlay } from './system/UpdateOverlay';
 import { LoadingState } from './ui';
 import ReadOnlyBanner from './ReadOnlyBanner';
+import { AuthSelfProvider } from '../hooks/useAuthSelf';
 import { MOBILE_SHELL_SLOT_ID, MOBILE_STATUS_SLOT_ID } from '../hooks/useMobileShellPortalNode';
 
 const Workspace = lazy(() => import('../pages/Workspace'));
@@ -36,6 +37,7 @@ export default function Layout() {
 
   return (
     <TerminalThemeProvider>
+    <AuthSelfProvider>
     <ToastProvider>
     {/* Above the panels: an upload goes on when the file panel is closed. */}
     <FileUploadProvider>
@@ -126,6 +128,7 @@ export default function Layout() {
     </HotkeyProvider>
     </FileUploadProvider>
     </ToastProvider>
+    </AuthSelfProvider>
     </TerminalThemeProvider>
   );
 }
