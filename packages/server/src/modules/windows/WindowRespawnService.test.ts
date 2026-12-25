@@ -560,6 +560,26 @@ describe('WindowRespawnService.respawn — supervisor wrap', () => {
   // splitPane(), or those panes silently inherit the tmux session's own
   // environment instead (see TmuxClient.splitPane's doc comment and the
   // real-tmux test in TmuxClient.splitPane.tmuxIntegration.test.ts).
+  it.each([
+    ['split is answered as failed', (tmux: ReturnType<typeof buildService>['tmux']) => tmux.splitPaneByHandle.mockResolvedValueOnce({ handle: '', result: { stdout: '', stderr: 'tmux split-window failed: exit 1', code: 1 } })],
+    ['split rejects', (tmux: ReturnType<typeof buildService>['tmux']) => tmux.splitPaneByHandle.mockRejectedValueOnce(new Error('tmux split-window failed: exit 1'))],
+    ['layout cannot be applied', (tmux: ReturnType<typeof buildService>['tmux']) => tmux.applyLayout.mockResolvedValueOnce({ stdout: '', stderr: 'tmux select-layout failed: exit 1', code: 1 })],
+  ])('keeps the window and says what was not restored when a %s', async (_what, fail) => {
+    const win = makeWindow({
+      taskId: null, windowType: 'terminal', workerType: null,
+      paneLayout: { layout: 'even-horizontal', panes: [{ index: 0, command: null, workingDirectory: null, title: null }, { index: 1, command: null, workingDirectory: null, title: null }] },
+    });
+    const { service, tmux } = buildService({ window: win });
+    fail(tmux);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await service.respawn(1, makeServer());
+
+    expect(tmux.closeWindow).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('layout_restore_failed'));
+    warn.mockRestore();
+  });
+
   it('passes the task-rotated window env to every splitPane call when restoring a multi-pane task window', async () => {
     const win = makeWindow({
       id: 1,

@@ -174,7 +174,11 @@ export class RecoverStuckTasksUseCase {
     try {
       await this.recoverTaskNow(task);
     } catch (err) {
-      if (!isWaitingForDaemon(err)) throw err;
+      if (!isWaitingForDaemon(err)) {
+        // One task's failure does not keep the others from being recovered.
+        this.logger.warn(`Recovery failed for task ${task.id}: ${err instanceof Error ? err.message : String(err)}`);
+        return;
+      }
       this.pendingForDaemon.add(task.id);
       this.logger.warn(`Recovery deferred: mux daemon unreachable for task ${task.id}`);
     }

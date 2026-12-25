@@ -8,9 +8,25 @@ function classifyTmuxOutput(output: string): string | null {
   if (/no server running/i.test(output)) return 'no server running on tmux socket';
   if (/can't find/i.test(output)) return "can't find target";
   if (/no such session/i.test(output)) return 'no such session';
+  // How an older tmux (1.8) says it. Told apart from any other "not found", which says nothing about what was asked about.
+  if (/(window|session|pane) not found:/i.test(output)) return 'target not found (gone)';
   if (/duplicate session/i.test(output)) return 'duplicate session';
   if (/not found|no such|does not exist/i.test(output)) return 'target not found';
   return null;
+}
+
+/**
+ * What a failed command says for certain is not there; null when it does not say, so that nothing may be taken as gone.
+ *  - `target`: tmux does not know the window, session or pane. Read from what `tmuxFailureReason` made of the output: the
+ *    older "window not found:" is not matched as it is, since misao words its own refusals that way.
+ *  - `server`: no tmux server is running, so nothing is there.
+ *  - `socket`: there is no socket either (never started, or gone with a restart of the machine). Nothing is listed or found
+ *    there, but it does not confirm a kill: the socket may be looked for in the wrong place.
+ */
+export function tmuxAbsence(output: string): 'target' | 'server' | 'socket' | null {
+  if (/error connecting to .*\(no such file or directory\)/i.test(output) || /no such socket file/i.test(output)) return 'socket';
+  if (/no server running/i.test(output)) return 'server';
+  return /can't find|no such session|target not found \(gone\)/i.test(output) ? 'target' : null;
 }
 
 /** Preserve known tmux classifications without exposing process output or arguments. */
