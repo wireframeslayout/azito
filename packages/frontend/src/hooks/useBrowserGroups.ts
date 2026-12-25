@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
+import { ClientRefusedError } from '../api/operatorRequired';
 import { useNotificationChannel } from './useNotificationChannel';
 
 export interface BrowserGroupInfo {
@@ -83,6 +84,8 @@ export function useBrowserGroups(serverNames: string[]): BrowserGroupsState {
               result[name] = grouped;
             }
           } catch (e) {
+            // Not a failure to show: this device has no browser list.
+            if (e instanceof ClientRefusedError) return;
             console.debug(`[useBrowserGroups] failed to fetch status for ${name}:`, e);
             failed[name] = e instanceof Error ? e.message : String(e);
           }
