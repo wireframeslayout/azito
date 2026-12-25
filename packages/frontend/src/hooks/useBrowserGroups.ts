@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from '../api/client';
+import { callApiAt } from '../api/contractClient';
 import { useNotificationChannel } from './useNotificationChannel';
 
 export interface BrowserGroupInfo {
@@ -77,7 +77,7 @@ export function useBrowserGroups(serverNames: string[]): BrowserGroupsState {
       await Promise.all(
         names.map(async (name) => {
           try {
-            const status = await api<BrowserStatusResponse>(`/browser/status?server=${encodeURIComponent(name)}`);
+            const status = await callApiAt('GET /api/browser/status', `/browser/status?server=${encodeURIComponent(name)}`);
             const grouped = aggregateGroups(status.pages);
             if (grouped.length > 0) {
               result[name] = grouped;

@@ -1,4 +1,3 @@
-import { api } from '../api/client';
 import { callApi } from '../api/contractClient';
 
 // ── opt-in persistence ──
@@ -76,7 +75,7 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
 
 export async function subscribeToPush(registration: ServiceWorkerRegistration, lang = 'en'): Promise<PushSubscription | null> {
   try {
-    const { publicKey } = await api<{ publicKey?: string }>('/notifications/vapid-public-key');
+    const { publicKey } = await callApi('GET /api/notifications/vapid-public-key');
     if (!publicKey) return null;
 
     const subscription = await registration.pushManager.subscribe({
@@ -98,10 +97,7 @@ export async function unsubscribeFromPush(registration: ServiceWorkerRegistratio
   try {
     const subscription = await registration.pushManager.getSubscription();
     if (subscription) {
-      await api('/notifications/unsubscribe', {
-        method: 'DELETE',
-        body: JSON.stringify({ endpoint: subscription.endpoint }),
-      }).catch(() => {});
+      await callApi('DELETE /api/notifications/unsubscribe', { body: { endpoint: subscription.endpoint } }).catch(() => {});
       await subscription.unsubscribe();
     }
   } catch {
@@ -116,7 +112,7 @@ export async function ensurePushSubscription(lang: string): Promise<void> {
   if (!optIn?.enabled) return;
 
   const reg = await navigator.serviceWorker.ready;
-  const { publicKey } = await api<{ publicKey?: string }>('/notifications/vapid-public-key');
+  const { publicKey } = await callApi('GET /api/notifications/vapid-public-key');
   if (!publicKey) return;
 
   let sub = await reg.pushManager.getSubscription();

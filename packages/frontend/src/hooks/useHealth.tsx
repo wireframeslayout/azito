@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { api } from '../api/client';
+import { callApi } from '../api/contractClient';
 
 interface HealthResponse {
   status: string;
@@ -39,7 +39,7 @@ export function HealthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    api<HealthResponse>('/health')
+    callApi('GET /api/health')
       .then((res) => {
         if (cancelled) return;
         setScopedAuthEnabled(res.scopedAuthEnabled);
