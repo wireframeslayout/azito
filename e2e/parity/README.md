@@ -1,0 +1,27 @@
+# Parity: is every operation of an earlier version still there?
+
+`ledger.jsonl` lists what a user can do on the screens of AZITO (one line per operation, with a fixed id). This compares an
+earlier checkout with the current one: the same sample data (`seed.ts`), the same screens (`screens.ts`), the same checks
+(`checks/`).
+
+```bash
+git worktree add --detach ../base v0.13.1          # the earlier version
+(cd ../base && npm ci && npm run build:web && npm run build -w packages/tui-supervisor)
+npm ci && npm run build:web && npm run build -w packages/tui-supervisor
+node e2e/parity/run.mjs ../base                    # writes e2e/parity/results/report.md
+```
+
+Each build runs in a hub of its own (temporary data, home and tmux server), one at a time. Needs tmux and Playwright's Chromium.
+
+## Reading the report
+- **behavior**: the operation was carried out and what the ledger says happened. **presence**: only the way in was seen; it
+  does not count as passing.
+- **lost**: passes on the base and not on the head. Look at these.
+- **check fails on base**: the check, or the ledger, is wrong. Fix it before reading anything into the head.
+- **no check**: with the reason in `unreached.ts`. **unaccounted**: a row of a tried area with neither.
+- **On a screen of the base, not on the head**: buttons, menu items and headings that went, also ones no row names.
+
+## Adding checks
+`PARITY_ROOT=../base PARITY_ONLY=P0835 PARITY_DUMP=/tmp/dump PARITY_RESULT=/tmp/r.json npx playwright test --config e2e/parity.config.ts run.parity`
+runs the named rows only and leaves a picture and the screen as text of each that fails. Names on the screen are the
+Japanese ones. After a redesign, change `screens.ts` and the checks; the ledger's ids stay.
