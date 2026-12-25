@@ -108,7 +108,8 @@ export class SessionService {
       serverName: location.server.name,
       cwd: location.cwd,
       harnessSessionId: randomUUID(),
-      configDir: this.deps.configDir,
+      // The hub's setting names a folder of the hub's machine only.
+      configDir: location.server.type === 'local' ? this.deps.configDir : null,
     });
     this.deps.changed(session.id);
     return this.view(session);

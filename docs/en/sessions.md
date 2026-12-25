@@ -1,12 +1,13 @@
 # Headless conversations
 
-Chatting with Claude Code without a terminal. A process of its own per conversation (the runner) holds `claude -p --input-format stream-json --output-format stream-json`, so work goes on across a restart or an update of the hub. The hub's own machine only for now, and there is no screen yet (API only).
+Chatting with Claude Code without a terminal. A process of its own per conversation (the runner) holds `claude -p --input-format stream-json --output-format stream-json`, so work goes on across a restart or an update of the hub. It runs on the hub's machine and on Linux and macOS agent servers; there is no screen yet (API only).
 
 ## Conditions
 
 - A conversation starts only in a folder registered for the project, or the same folder in one of its git worktrees (registering part of a repository does not open what is around it; naming the top of an added worktree starts in the same folder inside it), judged on the real path resolved on that machine. A project with no folder is refused.
 - A folder is trusted once (send the path shown by the `trust_required` answer to `POST /api/sessions/trust`).
 - Not available on an isolated server.
+- Agent servers: the runner runs on the agent's machine, and the hub starts and reaches it through the agent. Its files are in `~/.azito/agent-sessions/<hub ID>/` there (the hub ID is `hub-id` in the data dir). A conversation survives a restart of the agent and an upgrade of it. An agent that is too old answers `agent_outdated`. On Linux, an agent running in the user's systemd needs lingering (`loginctl enable-linger`; without it a start is refused with that reason). Not on a Windows agent yet. `ANTHROPIC_*` set only in the user's shell do not reach it.
 - No permission prompts by default (`bypassPermissions`). With `default` (ask first), a permission request comes before changes and commands. Questions (AskUserQuestion) come in either mode.
 - At most 8 run at once (those starting, and those with a process but no connection, count; after a start of the hub nothing is started before they are counted). When no place is free, the process of the idle conversation (no background work either) used longest ago is ended, and resumed by its next message; only when none can be ended is the request refused.
 - Until an upgrade is confirmed (`azito db confirm`), and during a rollback, nothing is started or sent. The resource check is made before a start.

@@ -99,7 +99,6 @@ export class StartLocationPolicy {
     const server = this.deps.serverRepo.findByName(name);
     if (!server) throw new SessionError(404, 'server_not_found', `Server not found: ${name}`);
     if (server.isolationIntent) throw new SessionError(409, 'isolated_server', 'Chat is not available on an isolated server');
-    if (server.type !== 'local') throw new SessionError(409, 'unsupported_server', "Chat runs on the hub's own machine for now");
     return server;
   }
 }

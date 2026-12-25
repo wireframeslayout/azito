@@ -128,7 +128,8 @@ export class SessionRunners {
   /** The conversations with a process from before this hub started: they count toward the limit whether or not they answer. */
   private async existing(): Promise<number[]> {
     const found: number[] = [];
-    for (const id of await this.deps.host.storedSessionIds()) if (await this.deps.host.isRunning(id)) found.push(id);
+    // A machine that cannot be asked keeps its places: they are not known to be free, and the others' starts go on.
+    for (const id of await this.deps.host.storedSessionIds()) if (await this.deps.host.isRunning(id).catch(() => true)) found.push(id);
     return found;
   }
 
