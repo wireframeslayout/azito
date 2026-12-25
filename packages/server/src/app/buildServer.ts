@@ -53,6 +53,7 @@ import { planNewWindowProgram } from '../modules/agents/workerProgram';
 import { workerStartsAsProgram } from '../shared/os/hostFeature';
 import resourceGuardRoutes from '../modules/servers/resources/routes';
 import gitRoutes from '../modules/git/routes';
+import wikiRoutes from '../modules/wiki/routes';
 import sidekicksRoutes from '../modules/sidekicks/routes';
 import chatCommandsRoutes from '../modules/chat-commands/routes';
 import supervisorsRoutes from '../modules/supervisors/routes';
@@ -619,6 +620,9 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(windowAttachmentRoutes, {
     attachmentService: new WindowAttachmentService(windowRepo, serverRepo, transportFactory),
   });
+  await app.register(wikiRoutes, { wiki: wiring.wiki });
+  // Settles what the last run left unfinished; not awaited, so that the wiki never delays the start. It does not throw.
+  void wiring.wiki.init();
   await app.register(providersRoutes, { providerRepo: wiring.providerRepo });
   const renderSkillPromptUseCase = new RenderSkillPromptUseCase(
     taskRepo,
@@ -936,6 +940,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     wiring.misao.connection.close();
     for (const stream of agentEventStreams) stream.stop();
     notificationBus.destroy();
+    await wiring.wiki.close();
   });
 
   return { tmuxHookManager, agentEventStreams, misaoPaneStates };
