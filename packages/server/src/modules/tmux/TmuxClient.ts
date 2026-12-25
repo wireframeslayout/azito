@@ -164,6 +164,13 @@ export class TmuxClient implements IMuxClient {
     return { code: result.code, stdout: '', stderr: `tmux ${args[0]} failed: ${reason}` };
   }
 
+  /** For commands whose result no caller looks at: a failure rejects on an agent server as it does on a local one. */
+  private async runTmuxOrThrow(server: ServerConfig, args: string[]): Promise<ExecResult> {
+    const result = await this.runTmuxCommand(server, args);
+    if (result.code !== 0) throw new Error(result.stderr);
+    return result;
+  }
+
   async listSessions(server: ServerConfig): Promise<TmuxSession[]> {
     try {
       const stdout = await this.execListPanesAll(server);
@@ -238,8 +245,10 @@ export class TmuxClient implements IMuxClient {
   }
 
   private async execListPanesAll(server: ServerConfig): Promise<string> {
-    const { stdout } = await this.runTmuxCommand(server, ['list-panes', '-a', '-F', TMUX_LIST_PANES_FORMAT]);
-    return stdout;
+    const result = await this.runTmuxCommand(server, ['list-panes', '-a', '-F', TMUX_LIST_PANES_FORMAT]);
+    // A host where no tmux server has started yet has no sessions; any other failure is not an empty list.
+    if (result.code !== 0 && !isTmuxNoServerRunning(result.stderr)) throw new Error(result.stderr);
+    return result.stdout;
   }
 
   /**
@@ -435,7 +444,7 @@ export class TmuxClient implements IMuxClient {
     ].join('|||');
 
     try {
-      const { stdout } = await this.runTmuxCommand(server, ['list-panes', '-a', '-F', format]);
+      const { stdout } = await this.runTmuxOrThrow(server, ['list-panes', '-a', '-F', format]);
       return stdout.trim().split('\n').filter(Boolean)
         .map((line) => {
           const [paneId, sessionName, windowIndex, windowName, paneIndex, currentPath, currentCommand] = line.split('|||');
@@ -460,12 +469,19 @@ export class TmuxClient implements IMuxClient {
     }
   }
 
+  /**
+   * Whether tmux has the target. `false` only when that is certain (tmux does not know it, or no server is running);
+   * rejects when tmux cannot be asked (unreachable agent, timeout, ...), so that no caller drops or re-creates a window
+   * that may still be there. The exit code is looked at because an agent answers a failed tmux command instead of rejecting.
+   */
   async checkPaneExists(server: ServerConfig, target: string): Promise<boolean> {
     try {
-      await this.runTmuxCommand(server, ['list-panes', '-t', target]);
+      await this.runTmuxOrThrow(server, ['list-panes', '-t', target]);
       return true;
-    } catch {
-      return false;
+    } catch (err) {
+      const output = err instanceof Error ? err.message : '';
+      if (/can't find|no such session/.test(output) || isTmuxNoServerRunning(output)) return false;
+      throw err;
     }
   }
 
@@ -549,7 +565,7 @@ export class TmuxClient implements IMuxClient {
     if (Buffer.byteLength(text, 'utf8') > 500) {
       await this.sendLongText(server, target, text);
     } else {
-      await this.runTmuxCommand(server, ['send-keys', '-t', target, '-l', tmuxLiteralArg(text)]);
+      await this.runTmuxOrThrow(server, ['send-keys', '-t', target, '-l', tmuxLiteralArg(text)]);
     }
   }
 
@@ -578,7 +594,7 @@ export class TmuxClient implements IMuxClient {
    * （in-mode でないペインに送っても tmux 側は無害だが、意図を明確にするため呼び出し側で条件分岐する）。
    */
   async cancelPaneMode(server: ServerConfig, target: string): Promise<void> {
-    await this.runTmuxCommand(server, ['send-keys', '-X', '-t', target, 'cancel']);
+    await this.runTmuxOrThrow(server, ['send-keys', '-X', '-t', target, 'cancel']);
   }
 
   private async sendLongText(server: ServerConfig, target: string, text: string): Promise<void> {
@@ -591,8 +607,8 @@ export class TmuxClient implements IMuxClient {
       const tmpFile = path.join(tmpDir, 'buf');
       fs.writeFileSync(tmpFile, text, { mode: 0o600 });
       try {
-        await this.runTmuxCommand(server, ['load-buffer', tmpFile]);
-        await this.runTmuxCommand(server, ['paste-buffer', '-t', target, '-d']);
+        await this.runTmuxOrThrow(server, ['load-buffer', tmpFile]);
+        await this.runTmuxOrThrow(server, ['paste-buffer', '-t', target, '-d']);
         await new Promise(resolve => setTimeout(resolve, 3000));
       } finally {
         try { fs.unlinkSync(tmpFile); } catch {}
@@ -602,18 +618,18 @@ export class TmuxClient implements IMuxClient {
       const characters = Array.from(text);
       for (let i = 0; i < characters.length; i += 100) {
         const chunk = characters.slice(i, i + 100).join('');
-        await this.runTmuxCommand(server, ['send-keys', '-t', target, '-l', tmuxLiteralArg(chunk)]);
+        await this.runTmuxOrThrow(server, ['send-keys', '-t', target, '-l', tmuxLiteralArg(chunk)]);
       }
     }
   }
 
   async startPipePane(server: ServerConfig, target: string, outputPath: string): Promise<void> {
     const stripCmd = `stdbuf -o0 sed -u -e 's/\\x1b\\[[0-9;?]*[a-zA-Z]//g' -e 's/\\x1b][^\\x07]*\\x07//g' -e 's/\\x1b[()][0-9A-Z]//g' -e 's/\\x1b[<>=]//g' -e 's/\\x0f//g' -e 's/\\x0e//g' >> ${outputPath}`;
-    await this.runTmuxCommand(server, ['pipe-pane', '-O', '-t', target, stripCmd]);
+    await this.runTmuxOrThrow(server, ['pipe-pane', '-O', '-t', target, stripCmd]);
   }
 
   async stopPipePane(server: ServerConfig, target: string): Promise<void> {
-    await this.runTmuxCommand(server, ['pipe-pane', '-t', target]);
+    await this.runTmuxOrThrow(server, ['pipe-pane', '-t', target]);
   }
 
   async renameWindow(server: ServerConfig, target: string, newName: string): Promise<ExecResult> {
@@ -796,14 +812,14 @@ export class TmuxClient implements IMuxClient {
     for (let i = 0; i < keys.length; i++) {
       const key = keys[i];
       if (SPECIAL_KEYS.has(key)) {
-        await this.runTmuxCommand(server, ['send-keys', '-t', target, key]);
+        await this.runTmuxOrThrow(server, ['send-keys', '-t', target, key]);
       } else if (Buffer.byteLength(key, 'utf8') > 500) {
         await this.sendLongText(server, target, key);
         if (keys[i + 1] === 'Enter') {
           await new Promise(resolve => setTimeout(resolve, 2000));
         }
       } else {
-        await this.runTmuxCommand(server, ['send-keys', '-t', target, '-l', tmuxLiteralArg(key)]);
+        await this.runTmuxOrThrow(server, ['send-keys', '-t', target, '-l', tmuxLiteralArg(key)]);
       }
     }
   }
@@ -862,8 +878,8 @@ export class TmuxClient implements IMuxClient {
 
   async captureLayout(server: ServerConfig, ref: MuxRef) {
     const target = tmuxTargetFromMuxRef(ref);
-    const layoutResult = await this.runTmuxCommand(server, ['display-message', '-t', target, '-p', '#{window_layout}']);
-    const paneResult = await this.runTmuxCommand(server, ['list-panes', '-t', target, '-F', '#{pane_index}\t#{pane_current_command}\t#{pane_current_path}\t#{pane_title}']);
+    const layoutResult = await this.runTmuxOrThrow(server, ['display-message', '-t', target, '-p', '#{window_layout}']);
+    const paneResult = await this.runTmuxOrThrow(server, ['list-panes', '-t', target, '-F', '#{pane_index}\t#{pane_current_command}\t#{pane_current_path}\t#{pane_title}']);
     const entries = paneResult.stdout.trim().split('\n').filter(Boolean).map(line => {
       const [indexStr, command, path, title] = line.split('\t');
       return { index: parseInt(indexStr, 10), command: command || null, path: path || null, title: title || null };
