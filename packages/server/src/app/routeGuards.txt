@@ -6,6 +6,8 @@ GET /api/pairing-codes/:id preHandler=1
 GET /api/phase-prompts/:phase classes=task operation=phase-prompts.render condition
 GET /api/sessions preHandler=1
 GET /api/sessions/:id preHandler=1
+GET /api/sessions/:id/files preHandler=1
+GET /api/sessions/start-folders preHandler=1
 GET /api/sidekicks classes=task operation=sidekicks.list
 GET /api/sidekicks/:name classes=task operation=sidekicks.render condition
 GET /api/tasks/:id classes=task operation=tasks.detail condition
@@ -35,6 +37,7 @@ POST /api/servers/:name/install-misao preHandler=1
 POST /api/servers/:name/update-misao preHandler=1
 POST /api/sessions preHandler=1
 POST /api/sessions/:id/archive preHandler=1
+POST /api/sessions/:id/attachments preHandler=1
 POST /api/sessions/:id/background/stop preHandler=1
 POST /api/sessions/:id/confirm-stopped preHandler=1
 POST /api/sessions/:id/interrupt preHandler=1

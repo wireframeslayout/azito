@@ -1,11 +1,14 @@
 import { randomUUID } from 'crypto';
 import type { ResourceUnavailable } from '../servers/resources/ResourceGuard';
+import type { ServerConfig } from '../servers/Server';
 import type { Answer, RequestView } from './requests/PendingRequest';
 import type { SessionRequests } from './requests/SessionRequests';
 import type { RunnerWork } from '../../shared/sessionRunner/protocol';
 import { launchSignature } from './claudeArgs';
 import type { ConversationTools } from './ConversationTools';
-import { SessionError, type Effort, type PermissionMode, type Session, type SessionTurn } from './Session';
+import { titleFromMessage } from './conversationTitle';
+import { appliedSettings, type AppliedSettings } from './appliedSettings';
+import { SessionError, type Effort, type PermissionMode, type Session, type SessionTurn, type TurnState } from './Session';
 import type { SessionDelivery } from './SessionDelivery';
 import { assertNoProblem, type SessionRunners } from './SessionRunners';
 import type { IRunnerHost } from './host/IRunnerHost';
@@ -21,12 +24,15 @@ export type SessionActivity = 'idle' | 'running' | 'waiting' | 'background' | 'n
 
 export interface SessionView extends Session {
   activity: SessionActivity;
+  applied: AppliedSettings | null;
+  /** The state of the latest message, for a list to show what went wrong. Null before the first one. */
+  lastTurn: TurnState | null;
   background: RunnerWork['background'];
 }
 
 export interface SessionDetail {
   session: SessionView;
-  turns: SessionTurn[];
+  turns: (SessionTurn & { text: string | null })[];
   requests: RequestView[];
   conversations: { harnessSessionId: string; endedAt: string }[];
 }
@@ -79,7 +85,10 @@ export class SessionService {
     const session = this.require(id);
     return {
       session: this.view(session),
-      turns: this.deps.turns.recent(id, TURNS_SHOWN),
+      // The text of a message that is not answered yet, so that every screen can show what is waiting (it is dropped afterwards).
+      turns: this.deps.turns.recent(id, TURNS_SHOWN).map((turn) => ({
+        ...turn, text: turn.state === 'accepted' || turn.state === 'running' ? this.deps.turns.command(turn.commandId)?.body ?? null : null,
+      })),
       requests: this.deps.requests.list(id),
       conversations: this.deps.sessions.conversations(id),
     };
@@ -254,7 +263,14 @@ export class SessionService {
     });
   }
 
+  /** The machine and folder of a conversation, checked as a start would check them. */
+  async location(id: number): Promise<{ server: ServerConfig; cwd: string }> {
+    return this.deps.runners.locate(this.requireOpen(id));
+  }
+
   private record(session: Session, id: string, text: string): void {
+    const title = this.deps.turns.latest(session.id) === null ? titleFromMessage(text) : null;
+    if (title !== null) this.deps.sessions.nameIfUnnamed(session.id, title);
     this.deps.turns.record({ id, sessionId: session.id, generation: session.generation, kind: 'user', body: text });
     this.deps.sessions.touch(session.id);
     this.deps.changed(session.id);
@@ -318,6 +334,8 @@ export class SessionService {
       : this.deps.requests.isWaitingForUser(session.id) ? 'waiting'
       : selfTurn !== null || this.deps.turns.unfinished(session.id).length > 0 ? 'running'
         : background.length > 0 ? 'background' : 'idle';
-    return { ...session, activity, background };
+    const runner = this.deps.runners.get(session.id);
+    const applied = runner ? appliedSettings(runner.launchSignature) : null;
+    return { ...session, activity, background, applied, lastTurn: this.deps.turns.latest(session.id)?.state ?? null };
   }
 }

@@ -199,4 +199,13 @@ describe.each(IME_ENTERS)('an IME conversion Enter (%s) does not submit', (_name
     fireEvent.keyDown(box, { key: 'ArrowUp' });
     expect(box.value).toBe('earlier');
   });
+
+  it('the chat input does not send on Ctrl/Cmd+Enter while the conversion is going on', () => {
+    window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as unknown as typeof window.matchMedia;
+    render(<PromptInputBar windowId={1} paneId="p" draftKey="ime-send" agentDetected contextHistory={[]} onSent={vi.fn()} />);
+    const box = screen.getByRole('textbox') as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: 'にほんご' } });
+    expect(fireEvent.keyDown(box, { ...ime, ctrlKey: true })).toBe(true);
+    expect(box.value).toBe('にほんご');
+  });
 });

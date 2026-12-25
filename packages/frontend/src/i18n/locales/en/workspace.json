@@ -32,7 +32,9 @@
     "offline": "offline",
     "sleeping": "sleeping"
   },
-  "navigation": { "taskOpenFailed": "Could not open the task." },
+  "navigation": {
+    "taskOpenFailed": "Could not open the task."
+  },
   "tab": {
     "labels": {
       "projectSettings": "{{name}} Settings",
@@ -44,7 +46,9 @@
       "editSidekick": "Edit: {{name}}",
       "newSidekick": "New Sidekick",
       "diff": "Diff: {{base}}",
-      "browser": "Browser ({{server}})"
+      "browser": "Browser ({{server}})",
+      "chat": "Chat",
+      "chatSession": "Chat #{{id}}"
     },
     "closeDirtyTitle": "Close tab with unsaved changes?",
     "closeDirtyMessage": "\"{{name}}\" has unsaved changes. Closing this tab will discard them.",

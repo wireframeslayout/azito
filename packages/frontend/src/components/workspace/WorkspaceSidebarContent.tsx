@@ -2,6 +2,7 @@ import type { ActivityTitleData } from '../../lib/windowDisplay';
 import { storageRelativeKey } from '../files/storageKey';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Icon } from '../ui/Icon';
 import type { SidebarMode, Project, Session, Window, Task } from '../../pages/workspace/types';
 import type { WindowPaneTreeProps } from '../ui/WindowPaneTree';
 import type { ConnectPaneFn, TerminalRef } from '../../lib/terminalRef';
@@ -31,6 +32,7 @@ interface WorkspaceSidebarContentProps {
   tasks: Task[];
   openTask: (taskId: number, title: string) => void;
   openProjectTasks: (projectId: number, projectName: string) => void;
+  openChat: (projectId: number) => void;
   onCreateTask?: () => void;
   onOpenTaskWindow?: (taskId: number, taskTitle: string, terminal: { serverName: string; target: string }) => void;
   onOpenTaskBrowser?: (taskId: number, taskTitle: string, browser: { serverName: string; groupId: string }) => void;
@@ -90,6 +92,7 @@ export default function WorkspaceSidebarContent({
   tasks,
   openTask,
   openProjectTasks,
+  openChat,
   onCreateTask,
   onOpenTaskWindow,
   onOpenTaskBrowser,
@@ -132,6 +135,7 @@ export default function WorkspaceSidebarContent({
 }: WorkspaceSidebarContentProps) {
   const { t } = useTranslation('workspace');
   const { t: tf } = useTranslation('files');
+  const { t: tc } = useTranslation('chat');
   const [selectedWorktreePath, setSelectedWorktreePath] = useState<string | null>(null);
   const [filesView, setFilesView] = useState<'tree' | 'search'>('tree');
   const [currentWorktree, setCurrentWorktree] = useState<WorktreeItem | null>(null);
@@ -153,6 +157,16 @@ export default function WorkspaceSidebarContent({
 
   return (
     <>
+      {sidebarMode === 'windows' && project && (
+        <button
+          type="button"
+          className="list-row sidebar-chat-entry"
+          onClick={() => { openChat(project.id); if (mobile) onCloseMobileSidebar(); }}
+        >
+          <Icon name="transcript" size={16} />
+          <span>{tc('title')}</span>
+        </button>
+      )}
       {sidebarMode === 'windows' && project && (
         <ObjectsSidebar
           project={project}
