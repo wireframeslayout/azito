@@ -939,7 +939,12 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   });
   cliToolsFor = cliToolsFiles({
     tools: mcp.tools, root: path.join(dataPaths.dir, 'sessions'), dbGeneration: CURRENT_GENERATION, guard: secretFileGuard,
-    platform: hostEnv.platform, warn: (message) => console.warn(message),
+    warn: (message) => console.warn(message),
+    host: (session) => {
+      const server = repos.serverRepo.findByName(session.serverName);
+      if (!server) throw new Error(`Server not found: ${session.serverName}`);
+      return { platform: infra.transportFactory.hostProfileFor(server)?.platform ?? 'linux', env: server.type === 'local' ? process.env : {} };
+    },
   });
   const sessions = createSessions({
     db,

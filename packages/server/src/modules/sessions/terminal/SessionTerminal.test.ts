@@ -27,7 +27,7 @@ function build(platform: 'linux' | 'win32', serverInUse: unknown = server) {
   const terminal = new SessionTerminal({
     windowRepo, muxDriverRegistry: { resolve: () => driver }, serverRepo: { findByName: (name: string) => (name === 'local' ? serverInUse : null) },
     serverIsolationMutex: new KeyedMutex(), transportFactory: { hostProfileFor: () => ({ platform, arch: 'x64' }) },
-    uiTokenEnv: () => ({}), claudeCommand: ['claude'], cliTools: () => ({ configFile: '/data/it/cli-mcp.json', allowedTools: ['a', 'b'], directHost: '127.0.0.1' }), windowsChanged: () => {}, warn: () => {},
+    uiTokenEnv: () => ({}), claudeCommand: ['claude'], cliTools: () => ({ configFile: '/data/it/cli-mcp.json', allowedTools: ['a', 'b'], env: { NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' } }), windowsChanged: () => {}, warn: () => {},
   } as unknown as SessionTerminalDeps);
   return { terminal, driver, windowRepo };
 }

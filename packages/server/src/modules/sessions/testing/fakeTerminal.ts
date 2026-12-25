@@ -34,7 +34,7 @@ export class FakeTerminal {
   private readonly script: string;
   private readonly configFile: string;
   /** Replaced by a test that looks at the keys. */
-  cliTools: CliToolsFor = () => ({ configFile: this.configFile, allowedTools: ['mcp__azito__wiki_search'], directHost: '127.0.0.1' });
+  cliTools: CliToolsFor = () => ({ configFile: this.configFile, allowedTools: ['mcp__azito__wiki_search'], env: {} });
   /** Set to make closing a window fail, leaving it there. */
   failClosing = false;
   /** Run just before a window is closed. */

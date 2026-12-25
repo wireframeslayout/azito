@@ -406,7 +406,7 @@ describe('the hub\'s tools in the CLI window', () => {
     });
     cliTools = cliToolsFiles({
       tools: tools!, root: path.join(fixture.dataDir, 'sessions'), dbGeneration: 2, guard: createSecretFileGuard(process.platform, process.env),
-      platform: 'linux', warn: () => {},
+      warn: () => {}, host: () => ({ platform: 'linux', env: {} }),
     });
     terminal.cliTools = cliTools;
   });
@@ -492,7 +492,7 @@ describe('the hub\'s tools in the CLI window', () => {
   it('is left out, and the CLI opened all the same, when it cannot be prepared', async () => {
     terminal.cliTools = cliToolsFiles({
       tools: { cliGrant: () => { throw new Error('no address'); }, handedBack: () => {} }, root: path.join(fixture.dataDir, 'sessions'),
-      dbGeneration: 2, guard: createSecretFileGuard(process.platform, process.env), platform: 'linux', warn: () => {},
+      dbGeneration: 2, guard: createSecretFileGuard(process.platform, process.env), warn: () => {}, host: () => ({ platform: 'linux', env: {} }),
     });
     await open();
     expect(terminal.starts()).toHaveLength(1);

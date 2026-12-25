@@ -13,11 +13,12 @@ afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 const session = { id: 7 } as Session;
 const grant = { mcpConfig: '{}', allowedTools: ['a'], directHost: '127.0.0.1' };
 
-function build(over: { platform?: NodeJS.Platform; root?: string; write?: () => void; cliGrant?: () => typeof grant }) {
+function build(over: { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform; root?: string; write?: () => void; cliGrant?: () => typeof grant }) {
   const tools = { cliGrant: vi.fn(over.cliGrant ?? (() => grant)), handedBack: vi.fn() };
   const warn = vi.fn();
   const prepare = cliToolsFiles({
-    tools, root: over.root ?? root, dbGeneration: 2, platform: over.platform ?? 'linux', warn,
+    tools, root: over.root ?? root, dbGeneration: 2, warn,
+    host: () => ({ platform: over.platform ?? 'linux', env: over.env ?? {} }),
     guard: { writeSecretFile: over.write ?? (() => {}) } as never,
   });
   return { tools, warn, prepared: prepare(session) };
@@ -26,6 +27,15 @@ function build(over: { platform?: NodeJS.Platform; root?: string; write?: () => 
 describe('the hub\'s tools for a CLI', () => {
   it('are a config file and what may be used without asking', () => {
     expect(build({}).prepared).toMatchObject({ configFile: path.join(root, 'g2-7', 'cli-mcp.json'), allowedTools: ['a'] });
+  });
+
+  // Whatever the hub runs on: the line is read by the shell of the conversation's machine.
+  it.each([
+    ['linux', {}, { NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' }],
+    ['darwin', { no_proxy: 'intra' }, { NO_PROXY: 'intra,127.0.0.1', no_proxy: 'intra,127.0.0.1' }],
+    ['win32', { No_Proxy: 'intra' }, { NO_PROXY: 'intra,127.0.0.1' }],
+  ] as const)('keep the hub out of a proxy by the rules of a %s machine', (platform, env, expected) => {
+    expect(build({ platform, env }).prepared!.env).toEqual(expected);
   });
 
   it.each([

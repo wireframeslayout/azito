@@ -1,6 +1,5 @@
 import { CLAUDE_LAUNCH_ENV } from '../../agents/claude/suggestionEnv';
 import { flag, value, type ProgramLaunch } from '../../agents/WorkerLaunch';
-import { withDirectHost } from '../host/runnerEnv';
 import type { Session } from '../Session';
 import type { CliToolsFiles } from './cliTools';
 
@@ -13,7 +12,7 @@ export function buildCliLaunch(session: Session, resume: boolean, command: strin
   return {
     kind: 'program',
     file,
-    env: { ...CLAUDE_LAUNCH_ENV, ...(session.configDir ? { CLAUDE_CONFIG_DIR: session.configDir } : {}), ...(tools ? directHostEnv(tools.directHost) : {}) },
+    env: { ...CLAUDE_LAUNCH_ENV, ...(session.configDir ? { CLAUDE_CONFIG_DIR: session.configDir } : {}), ...tools?.env },
     args: [
       ...leading.map(value),
       flag(resume ? '--resume' : '--session-id'),
@@ -27,10 +26,4 @@ export function buildCliLaunch(session: Session, resume: boolean, command: strin
       ...(tools ? [flag('--mcp-config'), value(tools.configFile), flag('--allowedTools'), value(tools.allowedTools.join(','))] : []),
     ],
   };
-}
-
-/** The hub is not to be asked through a proxy of the user: the request carries the key. */
-function directHostEnv(host: string): Record<string, string> {
-  const mine = Object.fromEntries(Object.entries(process.env).flatMap(([name, set]) => (name.toUpperCase() === 'NO_PROXY' && set !== undefined ? [[name, set] as const] : [])));
-  return Object.fromEntries(Object.entries(withDirectHost(process.platform, mine, host)).filter((e): e is [string, string] => e[1] !== undefined));
 }
