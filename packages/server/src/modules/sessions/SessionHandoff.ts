@@ -7,7 +7,7 @@ import { assertNoProblem, RunnerBusyError, type SessionRunners } from './Session
 import type { SessionRequests } from './requests/SessionRequests';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import type { SqliteTurnRepository } from './SqliteTurnRepository';
-import { WindowLeftError, type ISessionTerminal } from './terminal/ISessionTerminal';
+import { WindowLeftError, type ISessionTerminal, type TerminalWindow } from './terminal/ISessionTerminal';
 import type { ServerConfig } from '../servers/Server';
 
 export interface SessionHandoffDeps {
@@ -28,6 +28,8 @@ export interface SessionHandoffDeps {
 export interface BackToChat {
   /** End the `claude` that has the conversation in the CLI window. */
   end: boolean;
+  /** With `end`: the `running` of the refusal the person agreed to. What runs now must still be that. */
+  endSeen: string | null;
   /** Which conversation to go on with, when the CLI moved to another one or did not say which it is in. */
   conversation: 'terminal' | 'chat' | null;
   /** The refusal's `seen`, given back: what the choice was made about (ID and folder); null when it gave none. */
@@ -43,6 +45,14 @@ interface Follow {
 /** What a choice about the CLI's conversation is made about: it changes when the ID or the folder does. */
 export function seenToken(harnessSessionId: string, configDir: string | null): string {
   return createHash('sha256').update(conversationKey(harnessSessionId, configDir)).digest('hex').slice(0, 32);
+}
+
+/** What an agreement to end is about: it changes with the turn of ownership, the conversation, and what runs in the window. */
+function runningToken(session: Session, window: TerminalWindow): string {
+  // By pid: a process's start time is read to the second and can differ between two looks at the same one.
+  const claudes = window.claudes.map(({ pid }) => pid).sort((a, b) => a - b);
+  const about = [session.generation, window.windowId, session.cliSessionId, session.cliConfigDir, claudes, [...window.others].sort()];
+  return createHash('sha256').update(JSON.stringify(about)).digest('hex').slice(0, 32);
 }
 
 const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -92,7 +102,7 @@ export class SessionHandoff {
       session = await this.bind(session, server);
       // Asked before anything is ended.
       this.follow(session, back);
-      if (session.windowId !== null) await this.leaveWindow(server, session, back.end);
+      if (session.windowId !== null) await this.leaveWindow(server, session, back);
       // Another terminal may have it open, or a window that is gone may have left `claude` behind.
       await this.deps.runners.assertNoOtherProcess(sessionId);
       // Read again, now that the CLI has ended: what it said meanwhile (`/clear`) is asked about, not dropped.
@@ -167,15 +177,16 @@ export class SessionHandoff {
    * Ends what has the conversation in the window, and closes the window only when nothing else runs in it. What is not the
    * conversation's is never ended.
    */
-  private async leaveWindow(server: ServerConfig, session: Session, end: boolean): Promise<void> {
+  private async leaveWindow(server: ServerConfig, session: Session, back: BackToChat): Promise<void> {
     const window = await this.deps.terminal.find(server, session.windowId!, this.idsOf(session));
     if (!window) return;
-    const details = { windowId: window.windowId, processes: window.others };
+    const details = { windowId: window.windowId, processes: window.others, running: runningToken(session, window) };
     if (window.otherClaude) {
       throw new SessionError(409, 'terminal_occupied', 'Another claude runs in the CLI window: end it there first', details);
     }
-    if (!end && (window.claudes.length > 0 || window.others.length > 0)) {
-      throw new SessionError(409, 'terminal_running', 'Something is still running in the CLI window: end it, or go back with `end`', details);
+    const agreed = back.end && back.endSeen === details.running;
+    if (!agreed && (window.claudes.length > 0 || window.others.length > 0)) {
+      throw new SessionError(409, 'terminal_running', 'Something is still running in the CLI window: end it, or go back with `end` and this `running`', details);
     }
     if (window.claudes.length > 0) await this.deps.terminal.end(server, window.claudes);
     const after = window.claudes.length > 0 ? await this.deps.terminal.find(server, window.windowId, this.idsOf(session)) : window;

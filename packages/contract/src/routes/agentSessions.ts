@@ -195,13 +195,15 @@ export const agentSessionRouteContract = {
     validateInput: true,
   },
   'POST /api/sessions/:id/chat': {
-    summary: 'Take the conversation back into the chat; its CLI window is closed. `terminal_running`: send `end` to end what runs there. '
+    summary: 'Take the conversation back into the chat; its CLI window is closed. `terminal_running`: send `end` and its `running` as `endSeen` to end what runs there. '
       + '`conversation_changed` / `conversation_unknown`: say which conversation to go on with (`conversation`, `seen`). '
       + '`terminal_occupied`: another claude runs in the window.',
     params,
     body: z.object({
       /** End the `claude` that has the conversation in the CLI window. */
       end: z.boolean().optional(),
+      /** With `end`: the `running` of the `terminal_running` refusal that was agreed to; another one is asked about again. */
+      endSeen: z.string().max(100).optional(),
       conversation: z.enum(['terminal', 'chat']).optional(),
       /** With `conversation`: the refusal's `seen`, given back as it was (null when it gave none). */
       seen: z.string().max(100).nullable().optional(),

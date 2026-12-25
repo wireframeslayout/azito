@@ -181,6 +181,8 @@
     "takeCli": "The CLI’s",
     "keepChat": "This chat’s",
     "unknownTitle": "Go back with this chat’s conversation?",
+    "oldHarness": "Update the harness on this machine to go on with the CLI’s conversation.",
+    "openSetup": "Open server setup",
     "unknownMessage": "Which conversation the CLI is in is not known. If you changed it there, that one is not carried into the chat."
   },
   "openChat": "Open the chat"

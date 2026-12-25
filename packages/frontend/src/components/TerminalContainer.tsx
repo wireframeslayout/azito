@@ -288,6 +288,8 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
     if (terminalRef && terminalRef.pane !== 1) onRetargetPane?.(1);
   }, [onWindowChanged, onTargetRemoved, onCloseTab, onRetargetPane, terminalRef]);
 
+  /** Between the header and the body: where the header's chat button says why it was refused. */
+  const [noticeSlot, setNoticeSlot] = useState<HTMLDivElement | null>(null);
   const sessionsUpdateCount = useRef(0);
   const everSeen = useRef(false);
   useEffect(() => {
@@ -372,7 +374,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
             // 🕘 隣へ移設済み（Issue #69 S8）— ここでは isMobile を除外する。
             <StyleSwitcher value={style} onChange={setStyle} compact />
           )}
-          {windowId !== null && <ChatReturnButton windowId={windowId} />}
+          {windowId !== null && <ChatReturnButton windowId={windowId} noticeSlot={noticeSlot} />}
           {!isMobile && windowId !== null && viewModeProp === undefined && (
             <SegmentedToggle
               options={viewModeOptions}
@@ -399,6 +401,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
           {isMobile && trailing}
         </div>
       </div>
+      <div ref={setNoticeSlot} className="chat-return-notice" />
       <div style={{ flex: 1, position: 'relative', overflow: 'hidden' }}>
         {viewMode === 'chat' && windowId !== null ? (
           <WindowChatPanel

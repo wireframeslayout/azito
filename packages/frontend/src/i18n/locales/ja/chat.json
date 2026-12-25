@@ -181,6 +181,8 @@
     "takeCli": "CLI の会話",
     "keepChat": "このチャットの会話",
     "unknownTitle": "このチャットの会話で戻りますか",
+    "oldHarness": "このマシンのハーネスを更新すると、CLI の会話を続けられます。",
+    "openSetup": "サーバーのセットアップを開く",
     "unknownMessage": "CLI がどの会話にいるか分かりません。CLI で別の会話にした場合、その内容はチャットに引き継がれません。"
   },
   "openChat": "チャットを開く"

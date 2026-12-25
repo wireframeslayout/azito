@@ -57,5 +57,6 @@
 .chat-request-allowance { margin: 0; padding: 0; list-style: none; font-size: var(--font-xs); color: var(--text-dim); overflow-wrap: anywhere; }
 .chat-refusal { padding: var(--space-2) var(--space-4) 0; }
 .chat-return { display: inline-flex; align-items: center; gap: var(--space-2); }
-.chat-return .chat-refusal { position: absolute; right: var(--space-2); top: 100%; z-index: 100; max-width: min(420px, 90vw); }
+.chat-return-notice { flex-shrink: 0; max-height: 50%; overflow-y: auto; }
+.chat-return-notice .chat-refusal { padding-bottom: var(--space-2); overflow-wrap: anywhere; }
 .chat-owned-actions { display: flex; gap: var(--space-2); }

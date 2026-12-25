@@ -58,21 +58,21 @@ it.each([
 });
 
 it('goes back after the person agrees to end what runs in the CLI', async () => {
-  answers = [json(409, { error: 'x', code: 'terminal_running', windowId: 12 }), json(200, {})];
+  answers = [json(409, { error: 'x', code: 'terminal_running', windowId: 12, running: 'r' }), json(200, {})];
   confirm.mockResolvedValue(true);
   const view = open();
   await act(async () => { await view.result.current.backToChat(); });
-  expect(calls.map((c) => c.body)).toEqual([{}, { end: true }]);
+  expect(calls.map((c) => c.body)).toEqual([{}, { end: true, endSeen: 'r' }]);
 });
 
 it('asks which conversation to go on with, and keeps the other answer already given', async () => {
-  answers = [json(409, { error: 'x', code: 'terminal_running', processes: ['claude'] }), json(409, { error: 'x', code: 'conversation_changed', harnessSessionId: 'b', seen: 'b@/conf' }), json(200, {})];
+  answers = [json(409, { error: 'x', code: 'terminal_running', processes: ['claude'], running: 'r' }), json(409, { error: 'x', code: 'conversation_changed', harnessSessionId: 'b', seen: 'b@/conf' }), json(200, {})];
   confirm.mockResolvedValue(true);
   const view = open();
   await act(async () => { await view.result.current.backToChat(); });
-  expect(view.result.current.choosing).toEqual({ seen: 'b@/conf', canTakeCli: true });
+  expect(view.result.current.choosing).toEqual({ seen: 'b@/conf', canTakeCli: true, oldHarness: false });
   await act(async () => { await view.result.current.choose('terminal'); });
-  expect(calls.at(-1)!.body).toEqual({ end: true, conversation: 'terminal', seen: 'b@/conf' });
+  expect(calls.at(-1)!.body).toEqual({ conversation: 'terminal', seen: 'b@/conf' });
   expect(view.result.current.choosing).toBeNull();
 });
 
@@ -80,7 +80,7 @@ it('offers only the chat’s own where the CLI never said which conversation it 
   answers = [json(409, { error: 'x', code: 'conversation_unknown' }), json(200, {})];
   const view = open();
   await act(async () => { await view.result.current.backToChat(); });
-  expect(view.result.current.choosing).toEqual({ seen: null, canTakeCli: false });
+  expect(view.result.current.choosing).toEqual({ seen: null, canTakeCli: false, oldHarness: false });
   await act(async () => { await view.result.current.choose('chat'); });
   expect(calls.at(-1)!.body).toEqual({ conversation: 'chat', seen: null });
 });
@@ -91,4 +91,42 @@ it('never offers to end another claude: it says what runs and offers the CLI', a
   await act(async () => { await view.result.current.backToChat(); });
   expect(confirm).not.toHaveBeenCalled();
   expect(view.result.current.refusal).toEqual({ text: 'errors.terminal_occupied', processes: ['claude --resume other'], showCli: true });
+});
+
+it('asks again before ending anything once what it asked about is no longer so', async () => {
+  answers = [
+    json(409, { error: 'x', code: 'terminal_running', processes: ['claude'], running: 'first' }),
+    json(409, { error: 'x', code: 'conversation_changed', harnessSessionId: 'b', seen: 'b@/conf' }),
+    json(409, { error: 'x', code: 'terminal_running', processes: ['sleep'], running: 'second' }),
+    json(200, {}),
+  ];
+  confirm.mockResolvedValue(true);
+  const view = open();
+  await act(async () => { await view.result.current.backToChat(); });
+  await act(async () => { await view.result.current.choose('terminal'); });
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(confirm.mock.calls[1][0].message).toContain('sleep');
+  expect(calls.map((c) => c.body)).toEqual([
+    {},
+    { end: true, endSeen: 'first' },
+    { conversation: 'terminal', seen: 'b@/conf' },
+    { end: true, endSeen: 'second', conversation: 'terminal', seen: 'b@/conf' },
+  ]);
+});
+
+it('keeps a refusal until it is closed or tried again', async () => {
+  vi.useFakeTimers();
+  answers = [json(409, { error: 'x', code: 'busy' })];
+  const view = open();
+  await act(async () => { await view.result.current.openCli(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+  expect(view.result.current.refusal).not.toBeNull();
+  vi.useRealTimers();
+});
+
+it('tells an older harness apart from a CLI that has said nothing yet', async () => {
+  answers = [json(409, { error: 'x', code: 'conversation_unknown', harnessSessionId: 'b', seen: 'b@' })];
+  const view = open();
+  await act(async () => { await view.result.current.backToChat(); });
+  expect(view.result.current.choosing).toMatchObject({ canTakeCli: false, oldHarness: true });
 });
