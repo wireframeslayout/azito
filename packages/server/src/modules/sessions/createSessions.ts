@@ -201,6 +201,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     stop: () => {
       stopped = true;
       if (timer) clearInterval(timer);
+      reconnections.stop();
       runners.close();
     },
     servers,

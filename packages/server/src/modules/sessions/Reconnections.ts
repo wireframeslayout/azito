@@ -9,6 +9,7 @@ export class Reconnections {
   private readonly waiting = new Set<number>();
   private readonly unreachable = new Set<number>();
   private running = false;
+  private stopped = false;
 
   constructor(private readonly deps: {
     reconcile(sessionId: number): Promise<void>;
@@ -17,6 +18,11 @@ export class Reconnections {
     isOpen(sessionId: number): boolean;
     changed(sessionId: number): void;
   }) {}
+
+  /** The hub is going down: a pass still under way touches nothing more. */
+  stop(): void {
+    this.stopped = true;
+  }
 
   /** The last try found the machine of the conversation out of reach. */
   isUnreachable(sessionId: number): boolean {
@@ -32,7 +38,7 @@ export class Reconnections {
     if (this.running) return;
     this.running = true;
     try {
-      for (const id of [...this.waiting]) await this.tryOne(id);
+      for (const id of [...this.waiting]) if (!this.stopped) await this.tryOne(id);
     } finally {
       this.running = false;
     }
@@ -56,7 +62,7 @@ export class Reconnections {
   }
 
   private mark(id: number, unreachable: boolean): void {
-    if (this.unreachable.has(id) === unreachable) return;
+    if (this.stopped || this.unreachable.has(id) === unreachable) return;
     if (unreachable) this.unreachable.add(id);
     else this.unreachable.delete(id);
     this.deps.changed(id);
