@@ -1,0 +1,156 @@
+import fs from 'fs';
+import path from 'path';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
+import { KeyedMutex } from '../../shared/keyedMutex';
+import type { SqliteDatabase } from '../../shared/db/Database';
+import type { HostEnv } from '../../shared/os/hostEnv';
+import type { SecretFileGuard } from '../../shared/os/secretFileGuard';
+import { SchtasksClient, rawRunnerOf } from '../../shared/os/taskScheduler/schtasks';
+import { runCommandSpec, runHostOf } from '../../shared/exec/runCommandSpec';
+import type { ResourceGuard } from '../servers/resources/ResourceGuard';
+import type { IServerRepository } from '../servers/Server';
+import type { TransportFactory } from '../servers/transport/TransportFactory';
+import type { WorktreeServiceFactory } from '../git/WorktreeServiceFactory';
+import type { IProjectServerRepository } from '../projects/ProjectServer';
+import type { TranscriptSourceProvider } from '../transcripts/sources/TranscriptSourceProvider';
+import { readWindowsUserId } from '../system/windowsHubService';
+import { LocalRunnerHost, type LocalRunnerHostOptions, type RunnerTiming } from './host/LocalRunnerHost';
+import type { CgroupProbe } from './host/posixLaunch';
+import type { WindowsTaskEnv } from './host/windowsLaunch';
+import { refuseRequest } from './refuseRequest';
+import { SessionDelivery } from './SessionDelivery';
+import { SessionEvents } from './SessionEvents';
+import { MAX_RUNNERS, SessionRunners } from './SessionRunners';
+import { SessionService } from './SessionService';
+import { SqliteSessionRepository } from './SqliteSessionRepository';
+import { SqliteTurnRepository } from './SqliteTurnRepository';
+import { StartLocationPolicy } from './StartLocationPolicy';
+
+/**
+ * The database generation of this build (migration 090 and later). A runner listens only to a hub of the same one.
+ * To be replaced by CURRENT_GENERATION of shared/db/generation when that is merged.
+ */
+const DB_GENERATION = 2;
+/** How often a conversation whose runner is gone or silent, with a message unfinished, is looked at again. */
+export const RECONCILE_INTERVAL_MS = 30_000;
+
+export interface SessionsDeps {
+  db: SqliteDatabase;
+  dataDir: string;
+  hostEnv: HostEnv;
+  env: Record<string, string | undefined>;
+  secretFileGuard: SecretFileGuard;
+  /** The command that starts a runner, and the program that is Claude Code. */
+  runnerCommand: string[];
+  claudeCommand: string[];
+  timing: RunnerTiming;
+  reconcileIntervalMs: number;
+  configDir: string | null;
+  serverRepo: IServerRepository;
+  projectServerRepo: IProjectServerRepository;
+  transportFactory: TransportFactory;
+  worktreeServiceFactory: WorktreeServiceFactory;
+  resourceGuard: ResourceGuard;
+  transcriptSourceProvider: TranscriptSourceProvider;
+  taskBelongsTo(taskId: number, projectId: number): boolean;
+  notify(sessionId: number): void;
+  warn(message: string): void;
+}
+
+export interface Sessions {
+  service: SessionService;
+  events: SessionEvents;
+  /** Picks up the conversations after a start of the hub, and keeps looking at the unfinished ones. */
+  recover(): Promise<void>;
+  stop(): void;
+}
+
+export function createSessions(deps: SessionsDeps): Sessions {
+  const sessions = new SqliteSessionRepository(deps.db);
+  const turns = new SqliteTurnRepository(deps.db);
+  const host = new LocalRunnerHost(hostOptions(deps));
+  const locations = new StartLocationPolicy(deps);
+  const events = new SessionEvents(deps.notify);
+  const runners = new SessionRunners({
+    host, sessions, turns, locations, resourceGuard: deps.resourceGuard, answerRequest: refuseRequest, maxRunners: MAX_RUNNERS,
+    conversationExists: async (server, session) => {
+      const source = deps.transcriptSourceProvider.forServer(server, session.configDir)?.find((s) => s.agentType === 'claude');
+      if (!source?.sessionExists) throw new Error(`The conversation files of ${server.name} cannot be read`);
+      return source.sessionExists(session.harnessSessionId);
+    },
+  });
+  const delivery = new SessionDelivery({ host, runners, sessions, turns, mutex: new KeyedMutex(), changed: (id) => events.changed(id), warn: deps.warn });
+  const service = new SessionService({
+    sessions, turns, runners, delivery, host, locations, configDir: deps.configDir, taskBelongsTo: deps.taskBelongsTo, changed: (id) => events.changed(id),
+  });
+  const reconcile = (id: number): Promise<void> => delivery.reconcile(id).catch((err: unknown) => {
+    deps.warn(`[sessions] conversation ${id} could not be picked up: ${err instanceof Error ? err.message : String(err)}`);
+  });
+  runners.listen({
+    changed: (id) => events.changed(id),
+    partial: (id, data) => events.partial(id, data),
+    lost: (id) => void reconcile(id),
+  });
+  let timer: ReturnType<typeof setInterval> | null = null;
+  return {
+    service,
+    events,
+    recover: async () => {
+      for (const session of sessions.list({ archived: false })) await reconcile(session.id);
+      timer = setInterval(() => {
+        for (const session of sessions.list({ archived: false })) {
+          if (!runners.get(session.id) && turns.unfinished(session.id).length > 0) void reconcile(session.id);
+        }
+      }, deps.reconcileIntervalMs);
+      timer.unref();
+    },
+    stop: () => {
+      if (timer) clearInterval(timer);
+      runners.close();
+    },
+  };
+}
+
+function hostOptions(deps: SessionsDeps): LocalRunnerHostOptions {
+  const { hostEnv } = deps;
+  const local = deps.serverRepo.findAll().find((s) => s.type === 'local');
+  return {
+    root: path.join(deps.dataDir, 'sessions'),
+    dbGeneration: DB_GENERATION,
+    platform: hostEnv.platform,
+    uid: process.getuid?.() ?? 0,
+    env: deps.env,
+    guard: deps.secretFileGuard,
+    runnerCommand: deps.runnerCommand,
+    claudeCommand: deps.claudeCommand,
+    listProcesses: async () => {
+      if (!local) throw new Error('No local server is registered');
+      return deps.transportFactory.getTransport(local).listProcesses();
+    },
+    timing: deps.timing,
+    ...(hostEnv.platform === 'linux' ? { cgroup: cgroupProbe() } : {}),
+    ...(hostEnv.platform === 'win32' ? { windows: windowsTaskEnv(hostEnv) } : {}),
+  };
+}
+
+function cgroupProbe(): CgroupProbe {
+  return {
+    cgroup: fs.readFileSync('/proc/self/cgroup', 'utf8'),
+    killMode: async (unit, userManager) => {
+      const args = [...(userManager ? ['--user'] : []), 'show', '-p', 'KillMode', '--value', unit];
+      const { stdout } = await promisify(execFile)('systemctl', args, { timeout: 10_000 });
+      return stdout.trim();
+    },
+  };
+}
+
+function windowsTaskEnv(hostEnv: HostEnv): WindowsTaskEnv {
+  if (!hostEnv.systemRoot) throw new Error('SystemRoot is not set');
+  const run = (spec: Parameters<typeof runCommandSpec>[0]) => runCommandSpec(spec, runHostOf(hostEnv));
+  return {
+    client: new SchtasksClient(rawRunnerOf((spec) => runCommandSpec(spec, { ...runHostOf(hostEnv), rawOutput: true })), hostEnv),
+    systemRoot: hostEnv.systemRoot,
+    userId: () => readWindowsUserId(run, hostEnv.systemRoot!),
+  };
+}
