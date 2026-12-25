@@ -6,6 +6,7 @@ import type { AgentProgressSignal, InteractionSignal } from './InteractionMonito
 import { parseInteractionContent, toolUseIdSchema } from './interactionContent';
 import { isPaneHandleLike } from '@azito/shared';
 import type { ResolvedWindow } from '../operations/PaneHandleResolver';
+import { registerRoute } from '../../shared/http/registerRoute';
 
 /**
  * Hook signals from a misao pane, which has no tmux coordinates and identifies itself by its pane id
@@ -72,7 +73,7 @@ function readOccurredAtMs(body: { occurredAtMs?: unknown }, log: { warn: (msg: s
 const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts, done) => {
   const { taskRepo, verifyToken, resolveServerName, recordAgentActivity, recordInteractionSignal, releaseInteraction, misao } = opts;
 
-  fastify.post('/api/webhooks/agent-subagent', async (request, reply) => {
+  registerRoute(fastify, 'POST /api/webhooks/agent-subagent', async (request, reply) => {
     if (!verifyToken(request.headers.authorization)) return reply.status(401).send({ error: 'Unauthorized' });
     const body = request.body as (HookSignalBody & { sessionId?: unknown; muxPaneRef?: unknown; event?: unknown }) | null;
     if (!body || typeof body !== 'object' || typeof body.serverName !== 'string' || !body.serverName ||
@@ -85,10 +86,10 @@ const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts
       return reply.status(400).send({ error: 'Invalid pane id' });
     }
     await opts.recordSubagentSignal(resolveServerName(body.serverName), paneId, body.sessionId);
-    return { ok: true };
+    return { ok: true as const };
   });
 
-  fastify.post('/api/webhooks/agent-done', async (request, reply) => {
+  registerRoute(fastify, 'POST /api/webhooks/agent-done', async (request, reply) => {
     if (!verifyToken(request.headers.authorization)) {
       return reply.status(401).send({ error: 'Unauthorized' });
     }
@@ -112,20 +113,20 @@ const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts
       }
 
       if (task.status === 'done' || task.status === 'failed') {
-        return { ok: true };
+        return { ok: true as const };
       }
 
-      return { ok: true };
+      return { ok: true as const };
     }
 
     if (body.server !== undefined) {
-      return { ok: true };
+      return { ok: true as const };
     }
 
     return reply.status(400).send({ error: 'taskId or server required' });
   });
 
-  fastify.post('/api/webhooks/agent-activity', async (request, reply) => {
+  registerRoute(fastify, 'POST /api/webhooks/agent-activity', async (request, reply) => {
     if (!verifyToken(request.headers.authorization)) {
       return reply.status(401).send({ error: 'Unauthorized' });
     }
@@ -182,7 +183,7 @@ const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts
       if (!sessionHookHeld && resolved && (resolved.ordinal === 1 || body.event === 'session')) misao.recordAgentActivity(serverName, resolved.tmuxTarget, body.event, sessionId, claudeConfigDir, resolved.ordinal, claudeConfigDirExplicit);
       // The pane that made progress closes its own open question, whichever pane it is.
       if (resolved) releaseInteraction({ serverName, target: { windowId: resolved.windowId, paneIndex: resolved.ordinal }, occurredAtMs });
-      return { ok: true };
+      return { ok: true as const };
     }
 
     if (typeof body.serverName !== 'string' || body.serverName === '') {
@@ -227,7 +228,7 @@ const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts
       occurredAtMs,
     });
 
-    return { ok: true };
+    return { ok: true as const };
   });
 
   // ── POST /api/webhooks/agent-interaction ── "the agent is waiting for an answer" signal, from the
@@ -239,7 +240,7 @@ const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts
   // pending-answer signal, so it is accepted without the content (the chat shows the banner with the reason)
   // and the reason is logged. A signal that names no known window is dropped the same way and logged, and the
   // answer says so (`recorded: false`) — the hooks ignore the body, so they behave as before.
-  fastify.post('/api/webhooks/agent-interaction', async (request, reply) => {
+  registerRoute(fastify, 'POST /api/webhooks/agent-interaction', async (request, reply) => {
     if (!verifyToken(request.headers.authorization)) {
       return reply.status(401).send({ error: 'Unauthorized' });
     }
@@ -279,7 +280,7 @@ const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts
       const resolved = await misao.resolvePane(serverName, misaoPaneId);
       if (!resolved) {
         request.log.warn({ serverName, misaoPaneId }, 'agent-interaction dropped: no registered window owns this misao pane');
-        return { ok: true, recorded: false, reason: 'window_not_found' };
+        return { ok: true as const, recorded: false, reason: 'window_not_found' as const };
       }
       const contentFields = readQuestionFields(body, request.log, { serverName, misaoPaneId });
       recordInteractionSignal({
@@ -290,7 +291,7 @@ const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts
         occurredAtMs,
         ...contentFields,
       });
-      return { ok: true, recorded: true };
+      return { ok: true as const, recorded: true };
     }
 
     if (typeof body.serverName !== 'string' || body.serverName === '') {
@@ -334,9 +335,9 @@ const webhookRoutes: FastifyPluginCallback<WebhookRouteOptions> = (fastify, opts
     });
     if (matched === 0) {
       request.log.warn(hints, 'agent-interaction dropped: no agent window matches this tmux pane');
-      return { ok: true, recorded: false, reason: 'window_not_found' };
+      return { ok: true as const, recorded: false, reason: 'window_not_found' as const };
     }
-    return { ok: true, recorded: true };
+    return { ok: true as const, recorded: true };
   });
 
   done();

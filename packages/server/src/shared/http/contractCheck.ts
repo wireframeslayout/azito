@@ -35,7 +35,7 @@ function firstSuccess(schemas: Schema[], value: unknown) {
 }
 
 /** A JSON answer must be JSON on the wire too: a string, a Buffer or a stream sent in its place is not. */
-function jsonIssues(schema: Schema, { contentType, payload }: Sent): string[] {
+function jsonIssues(schema: Schema, { contentType, payload }: Sent, lost: string | undefined): string[] {
   if (!(typeof payload === 'string' || Buffer.isBuffer(payload)) || !contentType.includes('application/json')) return ['not_json'];
   let value: unknown;
   try {
@@ -43,7 +43,7 @@ function jsonIssues(schema: Schema, { contentType, payload }: Sent): string[] {
   } catch {
     return ['not_json'];
   }
-  return issuesOfValue(schema, value, 'undocumented');
+  return issuesOfValue(schema, value, lost);
 }
 
 function responseIssues(route: RouteDefinition, sent: Sent): string[] {
@@ -54,7 +54,9 @@ function responseIssues(route: RouteDefinition, sent: Sent): string[] {
   if (schema === null || (!failed && route.responseType === 'empty')) return isEmpty(sent.payload) ? [] : ['unexpected_body'];
   // A file, a string or an event stream has no body schema to hold it against.
   if (!schema || (!failed && route.responseType && route.responseType !== 'json')) return [];
-  return jsonIssues(schema, sent);
+  // An error of a layer above the route (mapAppError) carries its own extra fields: only its common shape is checked.
+  const fromAbove = failed && route.errors?.[sent.status] === undefined && COMMON_STATUSES.includes(sent.status);
+  return jsonIssues(schema, sent, fromAbove ? undefined : 'undocumented');
 }
 
 /** Input is held against the contract only when the route accepted it: a request it refused may be anything. */
