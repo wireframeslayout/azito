@@ -22,6 +22,9 @@ const PATTERNS: Array<[RegExp, string]> = [
   [/%2Ftmp%2F[^\s"'&]+/gi, '<tmp>'],
   [/azito-e2e-[A-Za-z0-9-]+/g, '<tmp>'],
   [/127\.0\.0\.1:\d{4,5}/g, '<hub>'],
+  // A file's time of change, and the id a browser panel gives itself.
+  [/"baseMtime":(<n>|\d+)(\.\d+)?/g, '"baseMtime":<n>'],
+  [/"groups":\["[a-z0-9]{8}-[a-z0-9]{6,7}"\]/g, '"groups":["<group>"]'],
 ];
 
 export const normalize = (value: string): string => PATTERNS.reduce((text, [pattern, name]) => text.replace(pattern, name), value);
