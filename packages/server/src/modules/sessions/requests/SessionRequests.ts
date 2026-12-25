@@ -2,6 +2,7 @@ import { SessionError } from '../Session';
 import type { Answer, PendingRequest, RequestView } from './PendingRequest';
 import { replyTo } from './answers';
 import { isGranted, sessionUpdates } from './permissionGrants';
+import { sessionAllowance } from './sessionAllowance';
 import type { SqliteRequestRepository } from './SqliteRequestRepository';
 
 const SHOWN = 50;
@@ -22,7 +23,8 @@ export interface Response {
 function view(request: PendingRequest): RequestView {
   const { id, turnId, kind, tool, input, state, reason, createdAt, answeredAt, suggestions } = request;
   const canAllowForSession = kind === 'permission' && sessionUpdates(suggestions).length > 0;
-  return { id, turnId, kind, tool, input, state, reason, canAllowForSession, createdAt, answeredAt };
+  const allowance = canAllowForSession ? sessionAllowance(suggestions) : null;
+  return { id, turnId, kind, tool, input, state, reason, canAllowForSession, sessionAllowance: allowance, createdAt, answeredAt };
 }
 
 /**

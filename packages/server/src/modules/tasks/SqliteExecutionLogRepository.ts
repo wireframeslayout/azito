@@ -1,3 +1,5 @@
+import type { RunRef } from '../runs/Run';
+import { runReplacedSql } from '../../shared/db/currentRun';
 import type { SqliteDatabase } from '../../shared/db/Database';
 import type { ExecutionLog, LogType, IExecutionLogRepository } from './ExecutionLog';
 
@@ -13,17 +15,27 @@ interface LogRow {
 export class SqliteExecutionLogRepository implements IExecutionLogRepository {
   private appendStmt;
   private byTaskStmt;
+  private byRunStmt;
+  private isReplacedStmt;
   private byUnitStmt;
 
   constructor(private db: SqliteDatabase) {
-    this.appendStmt = db.prepare('INSERT INTO execution_log (task_id, unit_id, type, content) VALUES (?, ?, ?, ?)');
+    // The subquery leaves a run that went away with its task as no run.
+    this.appendStmt = db.prepare('INSERT INTO execution_log (task_id, unit_id, type, content, run_id) VALUES (?, ?, ?, ?, (SELECT id FROM runs WHERE id = ?))');
+    this.byRunStmt = db.prepare('SELECT * FROM execution_log WHERE run_id = ? ORDER BY created_at, id');
+    this.isReplacedStmt = db.prepare(`SELECT ${runReplacedSql('?')} AS replaced`);
     this.byTaskStmt = db.prepare('SELECT * FROM execution_log WHERE task_id = ? ORDER BY created_at');
     this.byUnitStmt = db.prepare('SELECT * FROM execution_log WHERE unit_id = ? ORDER BY created_at DESC LIMIT ?');
   }
 
-  append(taskId: number | null, unitId: number, type: LogType, content: unknown): void {
+  append(run: RunRef, unitId: number, type: LogType, content: unknown): boolean {
     const serialized = typeof content === 'string' ? content : JSON.stringify(content);
-    this.appendStmt.run(taskId, unitId, type, serialized);
+    this.appendStmt.run(run.taskId, unitId, type, serialized, run.runId);
+    return (this.isReplacedStmt.get(run.runId, run.runId) as { replaced: number }).replaced === 0;
+  }
+
+  findByRun(run: RunRef): ExecutionLog[] {
+    return (this.byRunStmt.all(run.runId) as LogRow[]).map((r) => this.toEntity(r));
   }
 
   findByTask(taskId: number): ExecutionLog[] {

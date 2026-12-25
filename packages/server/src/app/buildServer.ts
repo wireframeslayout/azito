@@ -10,7 +10,7 @@ import { windowKindOf } from '../modules/tmux/windowIdentity';
 import { pushKeyForLogEntry } from '../modules/notifications/push/taskStatusPush';
 import type { FastifyInstance } from 'fastify';
 import { getPushMessage } from '../modules/notifications/push/pushCatalog';
-import { taskPushUrl, agentActivityPushUrl } from '../modules/notifications/push/pushLinks';
+import { taskPushUrl, agentActivityPushUrl, chatPushUrl } from '../modules/notifications/push/pushLinks';
 import websocket from '@fastify/websocket';
 import multipart from '@fastify/multipart';
 import compress from '@fastify/compress';
@@ -28,6 +28,7 @@ import serversRoutes from '../modules/servers/routes';
 import projectsRoutes from '../modules/projects/routes';
 import unitsRoutes from '../modules/units/routes';
 import operationsRoutes from '../modules/operations/routes';
+import runsRoutes from '../modules/runs/routes';
 import auditLogRoutes from '../modules/audit/routes';
 import tasksRoutes from '../modules/tasks/routes';
 import providersRoutes from '../modules/agents/routes';
@@ -87,6 +88,9 @@ import { handleTerminalConnection } from '../modules/tmux/ws/terminalHandler';
 import { handleTaskLogStream } from '../modules/tasks/ws/taskLogHandler';
 import { handleNotificationStream } from '../modules/notifications/ws/notificationHandler';
 import sessionRoutes from '../modules/sessions/routes';
+import sessionBrowseRoutes from '../modules/sessions/browseRoutes';
+import { StartFolders } from '../modules/sessions/StartFolders';
+import { StartLocationPolicy } from '../modules/sessions/StartLocationPolicy';
 import mcpRoutes from '../modules/mcp/routes';
 import { handleSessionStream } from '../modules/sessions/ws/sessionStreamHandler';
 import browserRoutes from '../modules/browser/routes';
@@ -181,12 +185,11 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   // ─── A headless conversation waits for the user (question / permission request) ───
   notificationBus.on((event) => {
     if (event.type !== 'agent-session:waiting') return;
-    const { sessionId, serverName, title, kind } = event.payload;
+    const { sessionId, projectId, serverName, title, kind } = event.payload;
     const label = title ?? `#${sessionId}`;
     pushService.sendToAll(pushSubRepo.findAll(), (sub) => ({
       ...getPushMessage(sub.lang, kind === 'question' ? 'chat.question' : 'chat.permission', { label, serverName }),
-      // The chat screen does not exist yet: the notification opens the app.
-      data: { url: '/', serverName, sessionId },
+      data: { url: chatPushUrl(projectId, sessionId), serverName, sessionId },
     })).catch((err: unknown) => app.log.warn({ err }, 'Chat push failed'));
   });
 
@@ -605,6 +608,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(clientRoutes, { clientService });
   await app.register(pairingRoutes, { pairingService });
   await app.register(wsTicketRoute, { tickets: wsTickets });
+  await app.register(runsRoutes, { runRepo: wiring.runRepo, taskExists: (id) => taskRepo.findById(id) !== null });
   await app.register(tasksRoutes, {
     muxDriverRegistry,
     taskRepo, auditLogService, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService: windowRespawnService, taskRestoreService, unitTypeLoader, sidekickLoader: sidekickPackageLoader, projectSecretRepo, originationService, taskTokenRepo, scopedAuthEnabled, taskTempFiles: wiring.taskTempFiles,
@@ -633,7 +637,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     },
   });
   await app.register(windowAttachmentRoutes, {
-    attachmentService: new WindowAttachmentService(windowRepo, serverRepo, transportFactory),
+    attachmentService: new WindowAttachmentService(windowRepo, serverRepo, transportFactory, wiring.headlessConversations),
   });
   await app.register(wikiRoutes, { wiki: wiring.wiki });
   // Settles what the last run left unfinished; not awaited, so that the wiki never delays the start. It does not throw.
@@ -711,6 +715,14 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     scopedAuthEnabled,
   });
   await app.register(sessionRoutes, { sessionService: wiring.sessions.service });
+  await app.register(sessionBrowseRoutes, {
+    sessionService: wiring.sessions.service,
+    searchService: fileSearchService,
+    startFolders: new StartFolders({
+      transportFactory, worktreeServiceFactory,
+      locations: new StartLocationPolicy({ serverRepo, projectServerRepo, transportFactory, worktreeServiceFactory }),
+    }),
+  });
   await app.register(mcpRoutes, { protocol: wiring.mcp.protocol, keys: wiring.mcp.keys });
   app.addHook('onClose', async () => wiring.sessions.stop());
   await app.register(chatCommandsRoutes, { chatCommandLoader });

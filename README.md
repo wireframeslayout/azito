@@ -18,6 +18,15 @@ AZITO solves these problems and delivers a development experience that fits enti
 
 ## Features
 
+### Chat
+Talk with Claude Code in the browser without opening a terminal. Answer questions and permission requests on cards, and open a chat from its notification. Work goes on while the hub restarts. See [Chat](./docs/en/chat.md).
+
+### Wiki
+Knowledge that agents read and propose changes to, and that people check and apply. See [Wiki](./docs/en/wiki.md).
+
+### Registering devices
+Give each device its own token with a pairing code, and revoke them one by one. A device can be read only. See [Registering devices](./docs/en/devices.md).
+
 ### Browser-based terminal management
 A full terminal mode powered by xterm.js, with touch-swipe scrolling and quick-action keys (Enter / Esc / Ctrl+C / arrows) optimized for mobile. Operate tmux sessions, windows, and panes directly from the browser.
 
@@ -159,6 +168,10 @@ See [docs/en/](./docs/en/) for detailed guides ([日本語版](./docs/ja/)).
 | [User guide](./docs/en/README.md) | Overview and quick start |
 | [Installation and updates](./docs/en/install-and-update.md) | Release install, config locations, Tailscale access, updating |
 | [Security & environment setup](./docs/en/security-setup.md) | Environment variables, tokens, hardening, troubleshooting |
+| [Chat](./docs/en/chat.md) | Talk with Claude Code in the browser (starting, questions and permissions, background work, to and from the CLI) |
+| [Wiki](./docs/en/wiki.md) | Knowledge agents read and propose to, and people apply |
+| [Registering devices](./docs/en/devices.md) | Pairing, read-only devices, revoking |
+| [Updating to v0.14.0](./docs/en/upgrade-0.14.md) | What to know before updating, and how to go back |
 | [Workspace](./docs/en/workspace.md) | Layout, sidebar, tab management |
 | [Sidekick / Unit / Operation](./docs/en/sidekicks.md) | Sidekicks (tagged skill packages), Units (execution teams), Operations (execution runs) |
 | [azt-harness](./docs/en/harness.md) | Claude Code native execution (/azt-* skills, azt-mcp, hooks) |

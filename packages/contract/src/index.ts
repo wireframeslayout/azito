@@ -2,6 +2,7 @@ import type { RouteDefinition, WebSocketDefinition } from './route';
 import { chatCommandRouteContract } from './routes/chatCommands';
 import { auditRouteContract } from './routes/audit';
 import { operationRouteContract } from './routes/operations';
+import { runRouteContract } from './routes/runs';
 import { sidekickRouteContract } from './routes/sidekicks';
 import { supervisorRouteContract } from './routes/supervisors';
 import { systemRouteContract } from './routes/system';
@@ -23,6 +24,7 @@ import { mediaRouteContract } from './routes/media';
 import { notificationRouteContract } from './routes/notifications';
 import { phasePromptRouteContract } from './routes/phasePrompts';
 import { agentSessionRouteContract } from './routes/agentSessions';
+import { sessionBrowseRouteContract } from './routes/sessionBrowse';
 import { browserRouteContract } from './routes/browser';
 import { serverOpsRouteContract } from './routes/serverOps';
 import { serverRouteContract } from './routes/servers';
@@ -63,6 +65,7 @@ export const contract = {
   ...storageRouteContract,
   ...auditRouteContract,
   ...operationRouteContract,
+  ...runRouteContract,
   ...sidekickRouteContract,
   ...supervisorRouteContract,
   ...systemRouteContract,
@@ -74,6 +77,8 @@ export const contract = {
   ...mediaRouteContract,
   ...notificationRouteContract,
   ...phasePromptRouteContract,
+  ...agentSessionRouteContract,
+  ...sessionBrowseRouteContract,
   ...browserRouteContract,
   ...serverOpsRouteContract,
   ...serverRouteContract,

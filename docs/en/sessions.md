@@ -1,6 +1,12 @@
 # Headless conversations
 
-Chatting with Claude Code without a terminal. A process of its own per conversation (the runner) holds `claude -p --input-format stream-json --output-format stream-json`, so work goes on across a restart or an update of the hub. It runs on the hub's machine and on Linux and macOS agent servers; there is no screen yet (API only). Agents use the wiki over MCP ([wiki.md](wiki.md)); conversations on an agent server are started without it for now.
+For how to use it, see [Chat](chat.md). This page is about how it works, and the API.
+
+Chatting with Claude Code without a terminal. A process of its own per conversation (the runner) holds `claude -p --input-format stream-json --output-format stream-json`, so work goes on across a restart or an update of the hub. It runs on the hub's machine and on Linux and macOS agent servers. Agents use the wiki over MCP ([wiki.md](wiki.md)); conversations on an agent server are started without it for now.
+
+## The screen
+
+See [Chat](chat.md) for how to use it. It opens from **Chat** in the workspace sidebar.
 
 ## Conditions
 
@@ -27,6 +33,9 @@ Operator only (a task token is refused in compat mode too). Shapes: `packages/co
 | Route | |
 |---|---|
 | `GET /api/sessions` / `GET /api/sessions/:id` | List (`projectId`, `archived`), and one with its turns |
+| `GET /api/sessions/start-folders?projectId=&serverName=` | Folders a conversation may start in (the registered one, and the same place in each worktree) |
+| `GET /api/sessions/:id/files?q=` | File names in a conversation's folder (checked as a start would, every time) |
+| `POST /api/sessions/:id/attachments` | Attach a file (same limit as a window's; placed under `~/.azito/attachments/g<generation>-s<id>/`) |
 | `POST /api/sessions` | Create. The process starts with the first message |
 | `POST /api/sessions/:id/turns` | Send. `id` is a UUID made by the sender; the same one is accepted once |
 | `POST /api/sessions/:id/interrupt` | Stop the current turn (also one the agent started). Background tasks may stop with it |

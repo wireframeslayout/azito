@@ -119,7 +119,8 @@ function upgradedFrom(dbPath: string): string | undefined {
 
 interface ServiceControl {
   stop(): Promise<void>;
-  start(): Promise<void>;
+  /** False where no service is installed to start. */
+  start(): Promise<boolean>;
 }
 
 function serviceControl(host: HostEnv, context: ServiceCommandContext): ServiceControl {
@@ -129,12 +130,15 @@ function serviceControl(host: HostEnv, context: ServiceCommandContext): ServiceC
   if (!manager.isInstalled()) {
     return {
       stop: async () => console.log('No hub service is installed: the hub has to be stopped by hand.'),
-      start: async () => console.log('No hub service is installed: start the hub with `azito start`.'),
+      start: async () => {
+        console.log('No hub service is installed: start the hub with `azito start`.');
+        return false;
+      },
     };
   }
-  if (manager.kind !== 'taskscheduler') return { stop: () => manager.stop(), start: () => manager.start() };
+  if (manager.kind !== 'taskscheduler') return { stop: () => manager.stop(), start: () => manager.start().then(() => true) };
   const hub = resolveWindowsHub(host, context);
-  return { stop: () => runOnWindows('stop', manager, hub, context), start: () => runOnWindows('start', manager, hub, context) };
+  return { stop: () => runOnWindows('stop', manager, hub, context), start: () => runOnWindows('start', manager, hub, context).then(() => true) };
 }
 
 function versionPointer(host: HostEnv, hubDir: string): Pick<RollbackHost, 'currentVersion' | 'switchTo'> {

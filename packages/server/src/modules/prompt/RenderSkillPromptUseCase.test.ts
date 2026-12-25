@@ -1,3 +1,4 @@
+import { runKeyed, type TaskKeyedRepo } from '../tasks/testing/runKeyedTaskRepo';
 import { describe, it, expect, vi } from 'vitest';
 import { RenderSkillPromptUseCase } from './RenderSkillPromptUseCase';
 import type { ITaskRepository } from '../tasks/Task';
@@ -139,7 +140,7 @@ const DEVOPS_UNIT_TYPE: UnitType = { name: 'devops', label: 'DevOps', descriptio
 const unitTypeLoader = { getOrThrow: vi.fn().mockReturnValue(DEVOPS_UNIT_TYPE), listNames: vi.fn().mockReturnValue(['devops']) };
 
 function makeRepos(overrides: {
-  task?: Partial<ITaskRepository>;
+  task?: Partial<TaskKeyedRepo>;
   project?: Partial<IProjectRepository>;
   unit?: Partial<IUnitRepository>;
   projectServer?: Partial<IProjectServerRepository>;
@@ -148,7 +149,7 @@ function makeRepos(overrides: {
   transportFactory?: Partial<TransportFactory>;
   sidekickSyncService?: Partial<SidekickSyncService>;
 } = {}) {
-  const taskRepo: ITaskRepository = {
+  const taskRepo: TaskKeyedRepo = {
     findAll: vi.fn(() => []),
     findByProject: vi.fn(() => []),
     findByUnit: vi.fn(() => []),
@@ -244,7 +245,7 @@ function makeRepos(overrides: {
 
 function makeUseCase(repos: ReturnType<typeof makeRepos>): RenderSkillPromptUseCase {
   return new RenderSkillPromptUseCase(
-    repos.taskRepo,
+    runKeyed(repos.taskRepo),
     repos.projectRepo,
     repos.unitRepo,
     repos.projectServerRepo,

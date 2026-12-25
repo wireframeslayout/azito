@@ -1,3 +1,4 @@
+import type { RunRef } from '../../runs/Run';
 import { randomBytes } from 'node:crypto';
 import type { ServerConfig } from '../../servers/Server';
 import type { TransportFactory } from '../../servers/transport/TransportFactory';
@@ -39,7 +40,7 @@ export function promptFileBytes(prompt: string, platform: string): Buffer {
   return platform === 'win32' ? Buffer.concat([UTF8_BOM, body]) : body;
 }
 
-type AppendLog = (taskId: number, unitId: number, type: LogType, content: unknown) => void;
+type AppendLog = (run: RunRef, unitId: number, type: LogType, content: unknown) => void;
 
 /**
  * Puts a prompt on the worker's host as a task temp file and returns the one line to type into the pane. The file is written through the
@@ -53,7 +54,8 @@ export class PromptFileDelivery {
     private appendLog: AppendLog,
   ) {}
 
-  async stage(server: ServerConfig, taskId: number, unitId: number, prompt: string): Promise<string> {
+  async stage(server: ServerConfig, run: RunRef, unitId: number, prompt: string): Promise<string> {
+    const { taskId } = run;
     const tempServer = await this.transportFactory.taskTempServer(server);
     const files = this.transportFactory.getFileOps(server);
     const filePath = this.taskTempFiles.promptFile(tempServer, taskId, randomBytes(8).toString('hex'));
@@ -62,7 +64,7 @@ export class PromptFileDelivery {
     const instruction = buildPromptFileInstruction(told);
     // Owner-only from the moment it exists: the prompt holds the task's text (an agent that cannot do this refuses the write).
     await files.write(filePath, promptFileBytes(prompt, files.platform), { ownerOnly: true });
-    this.appendLog(taskId, unitId, 'command', { type: 'prompt_file', promptFilePath: filePath });
+    this.appendLog(run, unitId, 'command', { type: 'prompt_file', promptFilePath: filePath });
     return instruction;
   }
 }

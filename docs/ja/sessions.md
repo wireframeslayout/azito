@@ -1,6 +1,12 @@
 # ヘッドレスの会話
 
-端末を使わずに、Claude Code と会話する仕組み。会話ごとの別プロセス（ランナー）が `claude -p --input-format stream-json --output-format stream-json` を持つ。ハブを再起動しても、更新しても、作業は続く。ハブのマシンと、Linux・macOS の agent サーバーで使える。画面はまだ無い（API だけ）。エージェントは MCP で Wiki を使える（[wiki.md](wiki.md)）。agent サーバーの会話は、いまは MCP を渡さずに始める。
+使い方は [チャット](chat.md) を参照してください。ここは仕組みと API の説明です。
+
+端末を使わずに、Claude Code と会話する仕組み。会話ごとの別プロセス（ランナー）が `claude -p --input-format stream-json --output-format stream-json` を持つ。ハブを再起動しても、更新しても、作業は続く。ハブのマシンと、Linux・macOS の agent サーバーで使える。画面は、ワークスペースのサイドバー（ウィンドウ）の「チャット」から開くタブ。エージェントは MCP で Wiki を使える（[wiki.md](wiki.md)）。agent サーバーの会話は、いまは MCP を渡さずに始める。
+
+## 画面
+
+画面の使い方は [チャット](chat.md) を参照してください。ワークスペースのサイドバーの「チャット」から開きます。
 
 ## 使える条件
 
@@ -27,6 +33,9 @@
 | ルート | 中身 |
 |---|---|
 | `GET /api/sessions` / `GET /api/sessions/:id` | 一覧（`projectId`・`archived`）と、発言の付いた詳細 |
+| `GET /api/sessions/start-folders?projectId=&serverName=` | 会話を始められるフォルダー（登録と、各 worktree の同じ場所） |
+| `GET /api/sessions/:id/files?q=` | 会話のフォルダーのファイル名の検索（毎回、起動と同じ確認を通す） |
+| `POST /api/sessions/:id/attachments` | 添付（ウィンドウの添付と同じ上限。`~/.azito/attachments/g<世代>-s<id>/` に置く） |
 | `POST /api/sessions` | 作成。プロセスは最初の発言で起動する |
 | `POST /api/sessions/:id/turns` | 発言。`id` は送る側が作る UUID で、同じ ID は 1 回だけ受け付ける |
 | `POST /api/sessions/:id/interrupt` | いまの回を止める（自分で始めた回も）。裏の作業も一緒に止まることがある |

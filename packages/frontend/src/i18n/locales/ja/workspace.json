@@ -32,7 +32,9 @@
     "offline": "オフライン",
     "sleeping": "スリープ中"
   },
-  "navigation": { "taskOpenFailed": "タスクを開けませんでした。" },
+  "navigation": {
+    "taskOpenFailed": "タスクを開けませんでした。"
+  },
   "tab": {
     "labels": {
       "projectSettings": "{{name}} の設定",
@@ -44,7 +46,9 @@
       "editSidekick": "編集: {{name}}",
       "newSidekick": "新しい Sidekick",
       "diff": "差分: {{base}}",
-      "browser": "ブラウザ ({{server}})"
+      "browser": "ブラウザ ({{server}})",
+      "chat": "チャット",
+      "chatSession": "チャット #{{id}}"
     },
     "closeDirtyTitle": "未保存の変更があるタブを閉じますか？",
     "closeDirtyMessage": "「{{name}}」には未保存の変更があります。このタブを閉じると変更は破棄されます。",

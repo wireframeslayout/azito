@@ -95,6 +95,19 @@ describe('a conversation', () => {
     session = await newConversation(hub.sessions, fixture);
   });
 
+  it('names an unnamed conversation after its first message, and leaves a name a person gave', async () => {
+    await service().trust(1, 'local', fixture.project);
+    const first = await create();
+    await send(first.id, 'fix the login\nplease');
+    await finished(first.id);
+    expect(service().detail(first.id).session).toMatchObject({ title: 'fix the login', lastTurn: 'completed' });
+    const named = await create();
+    await service().update(named.id, { title: 'mine' });
+    await send(named.id, 'another');
+    expect(service().detail(named.id).session.title).toBe('mine');
+    await finished(named.id);
+  });
+
   it('keeps one process for the next message, and resumes in a new one after it ended', async () => {
     await restartWith({ timing: { idleMs: 500 } });
     await send(session, 'one');

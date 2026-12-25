@@ -207,7 +207,7 @@ export class AgentSignalService {
     // resolvable — execution_log.unit_id is NOT NULL and this row is a
     // secondary visibility trail, not something the caller depends on.
     if (turn.unitId !== null) {
-      this.logRepo.append(turn.taskId, turn.unitId, 'command', {
+      this.logRepo.append({ taskId: turn.taskId, runId: turn.runId ?? 0 }, turn.unitId, 'command', {
         type: 'agent_signal_received',
         signalType: value.type,
         turnId: turn.id,
