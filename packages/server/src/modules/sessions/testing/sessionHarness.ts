@@ -16,6 +16,7 @@ import type { ResourceGuard } from '../../servers/resources/ResourceGuard';
 import type { TranscriptSourceProvider } from '../../transcripts/sources/TranscriptSourceProvider';
 import { createSessions, type Sessions, type SessionsDeps } from '../createSessions';
 import type { RunnerTiming } from '../host/LocalRunnerHost';
+import type { SessionWaiting } from '../SessionEvents';
 import type { BlockedReason } from '../../system/generation/ConfirmationGate';
 
 const SRC = path.resolve(__dirname, '../../..');
@@ -66,6 +67,8 @@ export interface HarnessOptions {
   maxRunners?: number;
   /** False: the hub has started and has not picked anything up yet. */
   recover?: boolean;
+  /** Told of each request that starts waiting for the user. */
+  waiting?: (event: SessionWaiting) => void;
   /** What holds runs back (an upgrade not confirmed yet). */
   blocked?: () => BlockedReason | null;
 }
@@ -100,6 +103,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     } as unknown as TranscriptSourceProvider,
     taskBelongsTo: () => false,
     notify: () => {},
+    waiting: options.waiting ?? (() => {}),
     warn: () => {},
   };
 }

@@ -1,5 +1,7 @@
-// The hub's part, in a process of its own: sends one message and is killed (SIGKILL) at the named step.
+// The hub's part, in a process of its own: sends one message, or answers one request, and is killed (SIGKILL) at the
+// named step.
 // usage: hubRole.ts <fixture json> <session id> <message id> <text> <step>
+//        hubRole.ts <fixture json> <session id> <request id> <answer json> beforeRespond|afterRespond
 import { createSessions } from '../createSessions';
 import { RunnerLink } from '../host/RunnerLink';
 import { SqliteTurnRepository } from '../SqliteTurnRepository';
@@ -34,11 +36,24 @@ RunnerLink.prototype.command = function (this: RunnerLink, sent) {
   return receipt;
 };
 
+// The answer is written down; the hub dies before, or just after, it is written to the runner's socket.
+const respond = RunnerLink.prototype.respond;
+RunnerLink.prototype.respond = function (this: RunnerLink, requestId, response) {
+  if (step === 'beforeRespond') die();
+  respond.call(this, requestId, response);
+  if (step === 'afterRespond') setImmediate(die);
+};
+
 async function main(): Promise<void> {
   const fixture = JSON.parse(fixtureJson) as Fixture;
   const db = openDb(fixture);
   const sessions = createSessions(sessionsDeps(fixture, db));
-  await sessions.service.send(Number(sessionId), { id, text });
+  if (step.endsWith('Respond')) {
+    await sessions.service.answer(Number(sessionId), Number(id), JSON.parse(text));
+    await new Promise((resolve) => setTimeout(resolve, 5000));
+  } else {
+    await sessions.service.send(Number(sessionId), { id, text });
+  }
   if (step === 'working') die();
   process.exit(0);
 }
