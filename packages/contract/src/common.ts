@@ -1,9 +1,10 @@
 import { z } from 'zod';
 
-/** The error body most routes answer with. Some add a `code`; Fastify's own errors also carry `statusCode` and `message`. */
+/** The error body most routes answer with. Some add a `code`; a refused permission names its `operation`; Fastify's own errors also carry `statusCode` and `message`. */
 export const apiErrorSchema = z.object({
   error: z.string(),
   code: z.string().optional(),
+  operation: z.string().optional(),
   statusCode: z.number().optional(),
   message: z.string().optional(),
 });

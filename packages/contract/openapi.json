@@ -104,6 +104,9 @@
                     "code": {
                       "type": "string"
                     },
+                    "operation": {
+                      "type": "string"
+                    },
                     "statusCode": {
                       "type": "number"
                     },
@@ -129,6 +132,9 @@
                       "type": "string"
                     },
                     "code": {
+                      "type": "string"
+                    },
+                    "operation": {
                       "type": "string"
                     },
                     "statusCode": {
@@ -230,6 +236,9 @@
                     "code": {
                       "type": "string"
                     },
+                    "operation": {
+                      "type": "string"
+                    },
                     "statusCode": {
                       "type": "number"
                     },
@@ -296,6 +305,9 @@
                     "code": {
                       "type": "string"
                     },
+                    "operation": {
+                      "type": "string"
+                    },
                     "statusCode": {
                       "type": "number"
                     },
@@ -321,6 +333,9 @@
                       "type": "string"
                     },
                     "code": {
+                      "type": "string"
+                    },
+                    "operation": {
                       "type": "string"
                     },
                     "statusCode": {
@@ -351,6 +366,9 @@
                       "type": "string"
                     },
                     "code": {
+                      "type": "string"
+                    },
+                    "operation": {
                       "type": "string"
                     },
                     "statusCode": {
@@ -477,6 +495,9 @@
                     "code": {
                       "type": "string"
                     },
+                    "operation": {
+                      "type": "string"
+                    },
                     "statusCode": {
                       "type": "number"
                     },
@@ -502,6 +523,9 @@
                       "type": "string"
                     },
                     "code": {
+                      "type": "string"
+                    },
+                    "operation": {
                       "type": "string"
                     },
                     "statusCode": {
@@ -531,6 +555,9 @@
                     "code": {
                       "type": "string"
                     },
+                    "operation": {
+                      "type": "string"
+                    },
                     "statusCode": {
                       "type": "number"
                     },
@@ -556,6 +583,9 @@
                       "type": "string"
                     },
                     "code": {
+                      "type": "string"
+                    },
+                    "operation": {
                       "type": "string"
                     },
                     "statusCode": {
@@ -751,6 +781,9 @@
                     "code": {
                       "type": "string"
                     },
+                    "operation": {
+                      "type": "string"
+                    },
                     "statusCode": {
                       "type": "number"
                     },
@@ -776,6 +809,9 @@
                       "type": "string"
                     },
                     "code": {
+                      "type": "string"
+                    },
+                    "operation": {
                       "type": "string"
                     },
                     "statusCode": {
@@ -869,6 +905,9 @@
                     "code": {
                       "type": "string"
                     },
+                    "operation": {
+                      "type": "string"
+                    },
                     "statusCode": {
                       "type": "number"
                     },
@@ -896,6 +935,9 @@
                     "code": {
                       "type": "string"
                     },
+                    "operation": {
+                      "type": "string"
+                    },
                     "statusCode": {
                       "type": "number"
                     },
@@ -921,6 +963,9 @@
                       "type": "string"
                     },
                     "code": {
+                      "type": "string"
+                    },
+                    "operation": {
                       "type": "string"
                     },
                     "statusCode": {
@@ -1012,6 +1057,9 @@
                     "code": {
                       "type": "string"
                     },
+                    "operation": {
+                      "type": "string"
+                    },
                     "statusCode": {
                       "type": "number"
                     },
@@ -1037,6 +1085,9 @@
                       "type": "string"
                     },
                     "code": {
+                      "type": "string"
+                    },
+                    "operation": {
                       "type": "string"
                     },
                     "statusCode": {
@@ -1112,6 +1163,9 @@
                     "code": {
                       "type": "string"
                     },
+                    "operation": {
+                      "type": "string"
+                    },
                     "statusCode": {
                       "type": "number"
                     },
@@ -1137,6 +1191,9 @@
                       "type": "string"
                     },
                     "code": {
+                      "type": "string"
+                    },
+                    "operation": {
                       "type": "string"
                     },
                     "statusCode": {

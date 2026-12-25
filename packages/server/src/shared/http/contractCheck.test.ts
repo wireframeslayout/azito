@@ -36,6 +36,21 @@ describe('installContractCheck', () => {
     expect(violations.map((v) => v.issues)).toEqual([['commands.*.hidden: undocumented', 'extra: undocumented']]);
   });
 
+  it('is silent for a refused permission', async () => {
+    const violations = build({ error: 'operator_required', operation: 'windows.attachment' }, 403);
+    await get();
+    expect(violations).toEqual([]);
+  });
+
+  it('reports a body where the contract says there is none', async () => {
+    app = Fastify();
+    const violations: ContractViolation[] = [];
+    installContractCheck(app, (violation) => violations.push(violation));
+    registerRoute(app, 'GET /api/media/*', async (_request, reply) => reply.status(416).send({ unexpected: 'body' } as never));
+    await get('/api/media/x');
+    expect(violations.map((v) => v.issues)).toEqual([['unexpected_body']]);
+  });
+
   it.each([
     ['a string', 'oops'],
     ['a string of JSON sent as text', '{"commands":[]}'],

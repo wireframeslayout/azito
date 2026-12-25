@@ -51,7 +51,7 @@ function responseIssues(route: RouteDefinition, sent: Sent): string[] {
   if (!failed && !successStatuses(route).includes(sent.status)) return ['undeclared_status'];
   const schema = failed ? errorSchema(route, sent.status) : route.response;
   if (schema === undefined && failed) return ['undeclared_status'];
-  if (!failed && route.responseType === 'empty') return isEmpty(sent.payload) ? [] : ['unexpected_body'];
+  if (schema === null || (!failed && route.responseType === 'empty')) return isEmpty(sent.payload) ? [] : ['unexpected_body'];
   // A file, a string or an event stream has no body schema to hold it against.
   if (!schema || (!failed && route.responseType && route.responseType !== 'json')) return [];
   return jsonIssues(schema, sent);
