@@ -1,0 +1,74 @@
+// The wire and file formats between the hub and a session runner (one process per conversation that owns `claude`). The
+// runner and the hub are separate processes that may be of different builds for a while (a hub update leaves runners
+// running), so a change here keeps old runners readable or bumps RUNNER_PROTOCOL.
+
+export const RUNNER_PROTOCOL = 1;
+
+/** Set in the environment of every `claude` a runner starts: the harness hooks send nothing when it is there. */
+export const HEADLESS_SESSION_ENV = 'AZITO_HEADLESS_SESSION';
+
+/** Everything a runner needs, written by the hub to an owner-only file (a Windows task cannot carry an environment). */
+export interface RunnerSpec {
+  protocol: number;
+  sessionId: number;
+  /** The hub's database generation: only a hub of the same one is listened to. */
+  dbGeneration: number;
+  /** Raised each time the owner of the conversation changes. */
+  sessionGeneration: number;
+  /** Raised at every start of a runner for this conversation. */
+  instance: number;
+  endpoint: string;
+  cwd: string;
+  /** The program (and leading arguments) that is Claude Code, then the arguments of this start. */
+  command: string[];
+  args: string[];
+  env: Record<string, string>;
+  /** What the settings of this start were; the hub compares it with the conversation's current ones. */
+  launchSignature: string;
+  idleMs: number;
+  hublessMs: number;
+  maxOutputBytes: number;
+  /** The one-shot Windows task that started the runner: it deletes it when it ends. Null elsewhere. */
+  windowsTask: { name: string; schtasks: string } | null;
+}
+
+/** Who the runner and its `claude` are, for the hub to see whether they are still there. */
+export interface RunnerProcessRecord {
+  pid: number;
+  startMs: number;
+  claudePid: number | null;
+  claudeStartMs: number | null;
+}
+
+export type RunnerCommand =
+  | { id: string; kind: 'user'; text: string }
+  | { id: string; kind: 'interrupt' };
+
+/**
+ * `delivered`: written to `claude` (now or earlier). `unknown`: the runner wrote the ID down and cannot say whether `claude`
+ * got it: never sent again. `rejected`: not written down, so it can be sent to another runner.
+ */
+export type ReceiptOutcome = 'delivered' | 'unknown' | 'rejected';
+
+/** One numbered line of the output file. `claude`: a line of its stdout. `runner`: what the runner itself saw. */
+export interface OutputRecord {
+  seq: number;
+  source: 'claude' | 'runner';
+  data: Record<string, unknown>;
+}
+
+export type HubMessage =
+  | { type: 'hello'; nonce: string }
+  | { type: 'auth'; mac: string; dbGeneration: number; sessionGeneration: number; afterSeq: number }
+  | { type: 'command'; command: RunnerCommand }
+  | { type: 'respond'; requestId: string; response: Record<string, unknown> }
+  | { type: 'ack'; seq: number }
+  | { type: 'shutdown' };
+
+export type RunnerMessage =
+  | { type: 'challenge'; nonce: string; mac: string }
+  | { type: 'refused'; reason: string }
+  | { type: 'welcome'; busy: boolean; lastSeq: number; launchSignature: string; openRequests: Record<string, unknown>[] }
+  | { type: 'record'; record: OutputRecord }
+  | { type: 'partial'; data: Record<string, unknown> }
+  | { type: 'receipt'; id: string; outcome: ReceiptOutcome; reason?: string };
