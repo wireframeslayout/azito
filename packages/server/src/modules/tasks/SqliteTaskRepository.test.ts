@@ -69,11 +69,11 @@ describe('SqliteTaskRepository.consumePendingApproval (Issue #328 ninth-round re
     // create() doesn't accept `status` (it's always inserted as the
     // schema's 'open' default) — set it directly to reach the
     // 'pending_approval' state these tests need.
-    repo.updateStatus(taskId, 'pending_approval');
+    repo.updateStatus(repo.currentRun(taskId), 'pending_approval');
   });
 
   it('the first call consumes the pending approval and clears the bookkeeping fields', () => {
-    const consumed = repo.consumePendingApproval(taskId, { executionApprovedFingerprintHash: 'abc123' });
+    const consumed = repo.consumePendingApproval(repo.currentRun(taskId), { executionApprovedFingerprintHash: 'abc123' });
 
     expect(consumed).toBe(true);
     const task = repo.findById(taskId);
@@ -88,8 +88,8 @@ describe('SqliteTaskRepository.consumePendingApproval (Issue #328 ninth-round re
   });
 
   it('a SECOND call for the same task (double-submitted approval) is rejected — the compare-and-clear affects zero rows', () => {
-    const first = repo.consumePendingApproval(taskId, { executionApprovedFingerprintHash: 'abc123' });
-    const second = repo.consumePendingApproval(taskId, { executionApprovedFingerprintHash: 'should-not-apply' });
+    const first = repo.consumePendingApproval(repo.currentRun(taskId), { executionApprovedFingerprintHash: 'abc123' });
+    const second = repo.consumePendingApproval(repo.currentRun(taskId), { executionApprovedFingerprintHash: 'should-not-apply' });
 
     expect(first).toBe(true);
     expect(second).toBe(false);
@@ -99,8 +99,8 @@ describe('SqliteTaskRepository.consumePendingApproval (Issue #328 ninth-round re
   });
 
   it('a double-submitted DENIAL is likewise rejected on the second call', () => {
-    const first = repo.consumePendingApproval(taskId, { status: 'failed' });
-    const second = repo.consumePendingApproval(taskId, { status: 'archived' });
+    const first = repo.consumePendingApproval(repo.currentRun(taskId), { status: 'failed' });
+    const second = repo.consumePendingApproval(repo.currentRun(taskId), { status: 'archived' });
 
     expect(first).toBe(true);
     expect(second).toBe(false);
@@ -109,18 +109,18 @@ describe('SqliteTaskRepository.consumePendingApproval (Issue #328 ninth-round re
   });
 
   it('does nothing when the task is not pending_approval (already resolved, or never blocked)', () => {
-    repo.updateStatus(taskId, 'open');
+    repo.updateStatus(repo.currentRun(taskId), 'open');
 
-    const consumed = repo.consumePendingApproval(taskId, { executionApprovedFingerprintHash: 'abc123' });
+    const consumed = repo.consumePendingApproval(repo.currentRun(taskId), { executionApprovedFingerprintHash: 'abc123' });
 
     expect(consumed).toBe(false);
     expect(repo.findById(taskId)?.executionApprovedFingerprintHash).toBeNull();
   });
 
   it('does nothing when pendingOperation is already NULL (nothing left to consume)', () => {
-    repo.update(taskId, { pendingOperation: null, pendingOperationWindowId: null, pendingOperationPriorStatus: null });
+    repo.updateRun(repo.currentRun(taskId), { pendingOperation: null, pendingOperationWindowId: null, pendingOperationPriorStatus: null });
 
-    const consumed = repo.consumePendingApproval(taskId, { executionApprovedFingerprintHash: 'abc123' });
+    const consumed = repo.consumePendingApproval(repo.currentRun(taskId), { executionApprovedFingerprintHash: 'abc123' });
 
     expect(consumed).toBe(false);
   });
@@ -187,11 +187,11 @@ describe('SqliteTaskRepository.recordExecutionGateBlock (Issue #328 review round
     // create() always inserts status = the schema default ('open') — set it
     // directly to reach the 'review' state these tests need as the "real
     // prior status" a block should record.
-    repo.updateStatus(taskId, 'review');
+    repo.updateStatus(repo.currentRun(taskId), 'review');
   });
 
   it('records the block: status -> pending_approval, pendingOperation/priorStatus persisted', () => {
-    const recorded = repo.recordExecutionGateBlock(taskId, {
+    const recorded = repo.recordExecutionGateBlock(repo.currentRun(taskId), {
       pendingOperation: 'execute',
       priorStatus: 'review',
       manifestHash: 'hash-a',
@@ -206,7 +206,7 @@ describe('SqliteTaskRepository.recordExecutionGateBlock (Issue #328 review round
   });
 
   it('folds pendingOperationWindowId into the SAME atomic write for a respawn block (Issue #328 review round fix 1)', () => {
-    const recorded = repo.recordExecutionGateBlock(taskId, {
+    const recorded = repo.recordExecutionGateBlock(repo.currentRun(taskId), {
       pendingOperation: 'respawn',
       priorStatus: 'review',
       manifestHash: 'hash-a',
@@ -218,8 +218,8 @@ describe('SqliteTaskRepository.recordExecutionGateBlock (Issue #328 review round
   });
 
   it('a SECOND block attempt (a concurrently-blocked entry point) is rejected while the first is still outstanding — the compare-and-swap affects zero rows', () => {
-    const first = repo.recordExecutionGateBlock(taskId, { pendingOperation: 'execute', priorStatus: 'review', manifestHash: 'hash-a' });
-    const second = repo.recordExecutionGateBlock(taskId, { pendingOperation: 'resume', priorStatus: 'pending_approval', manifestHash: 'hash-b' });
+    const first = repo.recordExecutionGateBlock(repo.currentRun(taskId), { pendingOperation: 'execute', priorStatus: 'review', manifestHash: 'hash-a' });
+    const second = repo.recordExecutionGateBlock(repo.currentRun(taskId), { pendingOperation: 'resume', priorStatus: 'pending_approval', manifestHash: 'hash-b' });
 
     expect(first).toBe(true);
     expect(second).toBe(false);
@@ -239,9 +239,9 @@ describe('SqliteTaskRepository.recordExecutionGateBlock (Issue #328 review round
     // manifest (hash-a), so execution_approved_fingerprint_hash is now
     // exactly the hash A's block would be stale against. A's late write must
     // not rewind the just-approved task back to pending_approval.
-    repo.update(taskId, { executionApprovedFingerprintHash: 'hash-a' });
+    repo.updateRun(repo.currentRun(taskId), { executionApprovedFingerprintHash: 'hash-a' });
 
-    const recorded = repo.recordExecutionGateBlock(taskId, {
+    const recorded = repo.recordExecutionGateBlock(repo.currentRun(taskId), {
       pendingOperation: 'execute',
       priorStatus: 'review',
       manifestHash: 'hash-a',
@@ -254,9 +254,9 @@ describe('SqliteTaskRepository.recordExecutionGateBlock (Issue #328 review round
   });
 
   it('still succeeds when the approved fingerprint differs from the manifest hash being blocked (a real, still-unapproved drift)', () => {
-    repo.update(taskId, { executionApprovedFingerprintHash: 'some-older-hash' });
+    repo.updateRun(repo.currentRun(taskId), { executionApprovedFingerprintHash: 'some-older-hash' });
 
-    const recorded = repo.recordExecutionGateBlock(taskId, {
+    const recorded = repo.recordExecutionGateBlock(repo.currentRun(taskId), {
       pendingOperation: 'execute',
       priorStatus: 'review',
       manifestHash: 'hash-a',
@@ -267,7 +267,7 @@ describe('SqliteTaskRepository.recordExecutionGateBlock (Issue #328 review round
   });
 
   it("refuses to write (and returns false) when the caller's priorStatus snapshot is already 'pending_approval' — a self-referential value that would make an eventual approval restore the task right back to pending_approval (Issue #328 review round fix 2, defensive guard)", () => {
-    const recorded = repo.recordExecutionGateBlock(taskId, {
+    const recorded = repo.recordExecutionGateBlock(repo.currentRun(taskId), {
       pendingOperation: 'execute',
       priorStatus: 'pending_approval',
       manifestHash: 'hash-a',
@@ -284,9 +284,9 @@ describe('SqliteTaskRepository.recordExecutionGateBlock (Issue #328 review round
     // request A read the task while it was 'review' and is about to block it.
     // Before A's write lands, a concurrent request archives the task —
     // status is no longer what A observed.
-    repo.updateStatus(taskId, 'archived');
+    repo.updateStatus(repo.currentRun(taskId), 'archived');
 
-    const recorded = repo.recordExecutionGateBlock(taskId, {
+    const recorded = repo.recordExecutionGateBlock(repo.currentRun(taskId), {
       pendingOperation: 'execute',
       priorStatus: 'review', // A's stale snapshot — no longer the real status
       manifestHash: 'hash-a',
@@ -370,7 +370,7 @@ describe('SqliteTaskRepository.preApproveExecution (task/328 follow-up)', () => 
   it('writes the fingerprint and leaves status/pendingOperation untouched for a fresh open untrusted task', () => {
     const taskId = createTask();
 
-    const written = repo.preApproveExecution(taskId, 'hash-abc');
+    const written = repo.preApproveExecution(repo.currentRun(taskId), 'hash-abc');
 
     expect(written).toBe(true);
     const task = repo.findById(taskId);
@@ -382,7 +382,7 @@ describe('SqliteTaskRepository.preApproveExecution (task/328 follow-up)', () => 
   it('refuses to write for a trusted task — nothing to pre-approve', () => {
     const taskId = createTask({ inputTrust: 'trusted' });
 
-    const written = repo.preApproveExecution(taskId, 'hash-abc');
+    const written = repo.preApproveExecution(repo.currentRun(taskId), 'hash-abc');
 
     expect(written).toBe(false);
     expect(repo.findById(taskId)?.executionApprovedFingerprintHash).toBeNull();
@@ -390,9 +390,9 @@ describe('SqliteTaskRepository.preApproveExecution (task/328 follow-up)', () => 
 
   it('refuses to write once the task has already been gate-blocked (pendingOperation set) — the normal pending_approval panel owns it now', () => {
     const taskId = createTask({ pendingOperation: 'execute' });
-    repo.updateStatus(taskId, 'pending_approval');
+    repo.updateStatus(repo.currentRun(taskId), 'pending_approval');
 
-    const written = repo.preApproveExecution(taskId, 'hash-abc');
+    const written = repo.preApproveExecution(repo.currentRun(taskId), 'hash-abc');
 
     expect(written).toBe(false);
     expect(repo.findById(taskId)?.executionApprovedFingerprintHash).toBeNull();
@@ -400,10 +400,10 @@ describe('SqliteTaskRepository.preApproveExecution (task/328 follow-up)', () => 
 
   it('refuses a second call once the fingerprint has already been recorded once and the task has moved past open', () => {
     const taskId = createTask();
-    expect(repo.preApproveExecution(taskId, 'hash-abc')).toBe(true);
-    repo.updateStatus(taskId, 'running');
+    expect(repo.preApproveExecution(repo.currentRun(taskId), 'hash-abc')).toBe(true);
+    repo.updateStatus(repo.currentRun(taskId), 'running');
 
-    const secondWrite = repo.preApproveExecution(taskId, 'hash-def');
+    const secondWrite = repo.preApproveExecution(repo.currentRun(taskId), 'hash-def');
 
     expect(secondWrite).toBe(false);
     // First write's value survives untouched.
@@ -478,7 +478,7 @@ describe('SqliteTaskRepository token-revoking-status revocation (Issue #28 revie
       createdById: null,
       createdViaGeneration: null,
     });
-    repo.updateStatus(taskId, 'running');
+    repo.updateStatus(repo.currentRun(taskId), 'running');
   });
 
   it('updateStatus() to a token-revoking status revokes every active token (baseline)', () => {
@@ -486,7 +486,7 @@ describe('SqliteTaskRepository token-revoking-status revocation (Issue #28 revie
     const secret = token.split('.')[3];
     expect(tokenRepo.verify(taskId, secret)).toBe(true);
 
-    repo.updateStatus(taskId, 'done');
+    repo.updateStatus(repo.currentRun(taskId), 'done');
 
     expect(tokenRepo.verify(taskId, secret)).toBe(false);
   });
@@ -496,7 +496,7 @@ describe('SqliteTaskRepository token-revoking-status revocation (Issue #28 revie
     const secret = token.split('.')[3];
     expect(tokenRepo.verify(taskId, secret)).toBe(true);
 
-    repo.update(taskId, { status: 'archived' });
+    repo.updateRun(repo.currentRun(taskId), { status: 'archived' });
 
     expect(tokenRepo.verify(taskId, secret)).toBe(false);
     expect(repo.findById(taskId)?.status).toBe('archived');
@@ -506,7 +506,7 @@ describe('SqliteTaskRepository token-revoking-status revocation (Issue #28 revie
     const { token } = tokenRepo.issue(taskId, 1);
     const secret = token.split('.')[3];
 
-    repo.update(taskId, { status: 'done' });
+    repo.updateRun(repo.currentRun(taskId), { status: 'done' });
 
     expect(tokenRepo.verify(taskId, secret)).toBe(false);
   });
@@ -515,7 +515,7 @@ describe('SqliteTaskRepository token-revoking-status revocation (Issue #28 revie
     const { token } = tokenRepo.issue(taskId, 1);
     const secret = token.split('.')[3];
 
-    repo.update(taskId, { agentSessionId: 'session-abc' });
+    repo.updateRun(repo.currentRun(taskId), { agentSessionId: 'session-abc' });
 
     expect(tokenRepo.verify(taskId, secret)).toBe(true);
   });
@@ -524,7 +524,7 @@ describe('SqliteTaskRepository token-revoking-status revocation (Issue #28 revie
     const { token } = tokenRepo.issue(taskId, 1);
     const secret = token.split('.')[3];
 
-    repo.updateStatus(taskId, 'review');
+    repo.updateStatus(repo.currentRun(taskId), 'review');
 
     expect(tokenRepo.verify(taskId, secret)).toBe(true);
   });
@@ -533,19 +533,19 @@ describe('SqliteTaskRepository token-revoking-status revocation (Issue #28 revie
     const { token } = tokenRepo.issue(taskId, 1);
     const secret = token.split('.')[3];
 
-    repo.update(taskId, { status: 'failed' });
+    repo.updateRun(repo.currentRun(taskId), { status: 'failed' });
 
     expect(tokenRepo.verify(taskId, secret)).toBe(true);
     expect(repo.findById(taskId)?.status).toBe('failed');
   });
 
   it("consumePendingApproval() landing on 'failed' via a deny decision leaves active tokens alone (same reasoning as the update() case above)", () => {
-    repo.updateStatus(taskId, 'pending_approval');
+    repo.updateStatus(repo.currentRun(taskId), 'pending_approval');
     const { token } = tokenRepo.issue(taskId, 1);
     const secret = token.split('.')[3];
     expect(tokenRepo.verify(taskId, secret)).toBe(true);
 
-    const consumed = repo.consumePendingApproval(taskId, { status: 'failed' });
+    const consumed = repo.consumePendingApproval(repo.currentRun(taskId), { status: 'failed' });
 
     expect(consumed).toBe(true);
     expect(tokenRepo.verify(taskId, secret)).toBe(true);
@@ -553,12 +553,12 @@ describe('SqliteTaskRepository token-revoking-status revocation (Issue #28 revie
   });
 
   it("consumePendingApproval() landing on 'archived' via a deny decision (e.g. a restore denial) revokes every active token", () => {
-    repo.updateStatus(taskId, 'pending_approval');
+    repo.updateStatus(repo.currentRun(taskId), 'pending_approval');
     const { token } = tokenRepo.issue(taskId, 1);
     const secret = token.split('.')[3];
     expect(tokenRepo.verify(taskId, secret)).toBe(true);
 
-    const consumed = repo.consumePendingApproval(taskId, { status: 'archived' });
+    const consumed = repo.consumePendingApproval(repo.currentRun(taskId), { status: 'archived' });
 
     expect(consumed).toBe(true);
     expect(tokenRepo.verify(taskId, secret)).toBe(false);
@@ -566,11 +566,11 @@ describe('SqliteTaskRepository token-revoking-status revocation (Issue #28 revie
   });
 
   it('consumePendingApproval() approving into a non-revoking status leaves active tokens alone', () => {
-    repo.updateStatus(taskId, 'pending_approval');
+    repo.updateStatus(repo.currentRun(taskId), 'pending_approval');
     const { token } = tokenRepo.issue(taskId, 1);
     const secret = token.split('.')[3];
 
-    const consumed = repo.consumePendingApproval(taskId, { status: 'running' });
+    const consumed = repo.consumePendingApproval(repo.currentRun(taskId), { status: 'running' });
 
     expect(consumed).toBe(true);
     expect(tokenRepo.verify(taskId, secret)).toBe(true);
@@ -730,7 +730,7 @@ describe('SqliteTaskRepository.clearTmuxWindowIfMatches (Issue #28 third-party r
   });
 
   it('clears tmux_window and returns true when it still matches the expected window name', () => {
-    expect(repo.clearTmuxWindowIfMatches(taskId, 'w1')).toBe(true);
+    expect(repo.clearTmuxWindowIfMatches(repo.currentRun(taskId), 'w1')).toBe(true);
     expect(repo.findById(taskId)!.tmuxWindow).toBeNull();
   });
 
@@ -738,14 +738,14 @@ describe('SqliteTaskRepository.clearTmuxWindowIfMatches (Issue #28 third-party r
     // Simulates a concurrent execute()/followUp() for the same task having
     // already rotated to a new window between this caller's window creation
     // and its (failed) downstream setup.
-    repo.update(taskId, { tmuxWindow: 'w2' });
+    repo.updateRun(repo.currentRun(taskId), { tmuxWindow: 'w2' });
 
-    expect(repo.clearTmuxWindowIfMatches(taskId, 'w1')).toBe(false);
+    expect(repo.clearTmuxWindowIfMatches(repo.currentRun(taskId), 'w1')).toBe(false);
     expect(repo.findById(taskId)!.tmuxWindow).toBe('w2');
   });
 
   it('returns false and does nothing for an unknown task id', () => {
-    expect(repo.clearTmuxWindowIfMatches(999999, 'w1')).toBe(false);
+    expect(repo.clearTmuxWindowIfMatches(repo.currentRun(999999), 'w1')).toBe(false);
   });
 });
 
@@ -815,7 +815,7 @@ describe('SqliteTaskRepository.updateStatusIfWindowMatches (Issue #87 third-part
   it('writes status and returns true when tmux_window still matches the expected window name', () => {
     const token = tokenRepo.issue(taskId, 1);
 
-    expect(repo.updateStatusIfWindowMatches(taskId, 'w1', 'failed', token.id)).toBe(true);
+    expect(repo.updateStatusIfWindowMatches(repo.currentRun(taskId), 'w1', 'failed', token.id)).toBe(true);
     expect(repo.findById(taskId)!.status).toBe('failed');
   });
 
@@ -825,16 +825,16 @@ describe('SqliteTaskRepository.updateStatusIfWindowMatches (Issue #87 third-part
     // between this caller's window creation and its (failed) downstream
     // setup — exactly the race the fix closes.
     const token = tokenRepo.issue(taskId, 1);
-    repo.update(taskId, { tmuxWindow: 'w2', status: 'in_progress' });
+    repo.updateRun(repo.currentRun(taskId), { tmuxWindow: 'w2', status: 'in_progress' });
 
-    expect(repo.updateStatusIfWindowMatches(taskId, 'w1', 'failed', token.id)).toBe(false);
+    expect(repo.updateStatusIfWindowMatches(repo.currentRun(taskId), 'w1', 'failed', token.id)).toBe(false);
     expect(repo.findById(taskId)!.status).toBe('in_progress');
     expect(repo.findById(taskId)!.tmuxWindow).toBe('w2');
   });
 
   it('returns false and does nothing for an unknown task id', () => {
     const token = tokenRepo.issue(taskId, 1);
-    expect(repo.updateStatusIfWindowMatches(999999, 'w1', 'failed', token.id)).toBe(false);
+    expect(repo.updateStatusIfWindowMatches(repo.currentRun(999999), 'w1', 'failed', token.id)).toBe(false);
   });
 
   it('writes status and returns true when tmux_window has been cleared to NULL by the same generation and no newer generation has been issued (regression: ordinary window destruction, not a newer generation, must not block recording failure)', () => {
@@ -852,10 +852,10 @@ describe('SqliteTaskRepository.updateStatusIfWindowMatches (Issue #87 third-part
     // behavior, unrelated to this fix). `clearTmuxWindowIfMatches` performs
     // a real SQL `SET tmux_window = NULL` and is what the ordinary
     // window-destruction path this test simulates actually calls.
-    expect(repo.clearTmuxWindowIfMatches(taskId, 'w1')).toBe(true);
+    expect(repo.clearTmuxWindowIfMatches(repo.currentRun(taskId), 'w1')).toBe(true);
     expect(repo.findById(taskId)!.tmuxWindow).toBeNull();
 
-    expect(repo.updateStatusIfWindowMatches(taskId, 'w1', 'failed', token.id)).toBe(true);
+    expect(repo.updateStatusIfWindowMatches(repo.currentRun(taskId), 'w1', 'failed', token.id)).toBe(true);
     expect(repo.findById(taskId)!.status).toBe('failed');
   });
 
@@ -871,11 +871,11 @@ describe('SqliteTaskRepository.updateStatusIfWindowMatches (Issue #87 third-part
     // level), so status is set explicitly here via `update()`.
     // `clearTmuxWindowIfMatches` (not `repo.update`) is used for
     // tmux_window — see the previous test's comment for why.
-    repo.update(taskId, { status: 'in_progress' });
-    expect(repo.clearTmuxWindowIfMatches(taskId, 'w1')).toBe(true);
+    repo.updateRun(repo.currentRun(taskId), { status: 'in_progress' });
+    expect(repo.clearTmuxWindowIfMatches(repo.currentRun(taskId), 'w1')).toBe(true);
     expect(repo.findById(taskId)!.tmuxWindow).toBeNull();
 
-    expect(repo.updateStatusIfWindowMatches(taskId, 'w1', 'failed', oldToken.id)).toBe(false);
+    expect(repo.updateStatusIfWindowMatches(repo.currentRun(taskId), 'w1', 'failed', oldToken.id)).toBe(false);
     expect(repo.findById(taskId)!.status).toBe('in_progress');
   });
 
@@ -888,7 +888,7 @@ describe('SqliteTaskRepository.updateStatusIfWindowMatches (Issue #87 third-part
   it('writes both status and extraFields (worktreePath/worktreeBranch) together when the generation guard matches', () => {
     const token = tokenRepo.issue(taskId, 1);
     expect(
-      repo.updateStatusIfWindowMatches(taskId, 'w1', 'failed', token.id, {
+      repo.updateStatusIfWindowMatches(repo.currentRun(taskId), 'w1', 'failed', token.id, {
         worktreePath: null,
         worktreeBranch: null,
       }),
@@ -903,7 +903,7 @@ describe('SqliteTaskRepository.updateStatusIfWindowMatches (Issue #87 third-part
     const staleToken = tokenRepo.issue(taskId, 1);
     // Simulate a concurrent execute() for the same task that rotated to a
     // new window generation and already persisted ITS OWN worktree fields.
-    repo.update(taskId, {
+    repo.updateRun(repo.currentRun(taskId), {
       tmuxWindow: 'w2',
       status: 'in_progress',
       worktreePath: '/srv/worktrees/new-gen',
@@ -911,7 +911,7 @@ describe('SqliteTaskRepository.updateStatusIfWindowMatches (Issue #87 third-part
     });
 
     expect(
-      repo.updateStatusIfWindowMatches(taskId, 'w1', 'failed', staleToken.id, {
+      repo.updateStatusIfWindowMatches(repo.currentRun(taskId), 'w1', 'failed', staleToken.id, {
         worktreePath: null,
         worktreeBranch: null,
       }),
@@ -935,9 +935,9 @@ describe('SqliteTaskRepository.updateStatusIfWindowMatches (Issue #87 third-part
     // Newer generation's token is issued, but its own window has not been
     // created yet — the row still shows the OLD generation's tmux_window.
     tokenRepo.issue(taskId, 2);
-    repo.update(taskId, { status: 'in_progress' });
+    repo.updateRun(repo.currentRun(taskId), { status: 'in_progress' });
 
-    expect(repo.updateStatusIfWindowMatches(taskId, 'w1', 'failed', oldToken.id)).toBe(false);
+    expect(repo.updateStatusIfWindowMatches(repo.currentRun(taskId), 'w1', 'failed', oldToken.id)).toBe(false);
     expect(repo.findById(taskId)!.status).toBe('in_progress');
     expect(repo.findById(taskId)!.tmuxWindow).toBe('w1');
   });
@@ -945,7 +945,7 @@ describe('SqliteTaskRepository.updateStatusIfWindowMatches (Issue #87 third-part
   it('writes status and returns true via the tmux_window = ? arm when no newer generation has been issued (regression guard: the ordinary same-generation case must keep working)', () => {
     const token = tokenRepo.issue(taskId, 1);
 
-    expect(repo.updateStatusIfWindowMatches(taskId, 'w1', 'failed', token.id)).toBe(true);
+    expect(repo.updateStatusIfWindowMatches(repo.currentRun(taskId), 'w1', 'failed', token.id)).toBe(true);
     expect(repo.findById(taskId)!.status).toBe('failed');
   });
 });

@@ -1,3 +1,4 @@
+import type { RunRef } from '../../runs/Run';
 import type { SqliteDatabase } from '../../../shared/db/Database';
 import type {
   AgentTurn,
@@ -13,6 +14,7 @@ const MAX_EVENT_PAYLOAD_BYTES = 256 * 1024;
 interface AgentTurnRow {
   id: number;
   task_id: number;
+  run_id: number | null;
   unit_id: number | null;
   kind: string;
   phase: string | null;
@@ -37,7 +39,7 @@ interface AgentTurnEventRow {
 }
 
 export interface CreateAgentTurnData {
-  taskId: number;
+  run: RunRef;
   unitId?: number | null;
   kind: AgentTurnKind;
   phase?: string | null;
@@ -73,27 +75,31 @@ function truncatePayload(payload: string | null | undefined): string | null {
 export class SqliteAgentTurnRepository {
   private createStmt;
   private getStmt;
-  private latestByTaskPhaseStmt;
+  private latestByRunPhaseStmt;
   private latestByTaskStmt;
   private findRunningByTaskStmt;
+  private findRunningByRunStmt;
   private markEndedStmt;
   private supersedeRunningStmt;
-  private supersedeRunningExceptStmt;
+  private supersedeRunningOfRunStmt;
   private appendEventStmt;
   private latestEventByTypeStmt;
 
   constructor(private db: SqliteDatabase) {
     this.createStmt = db.prepare(
-      `INSERT INTO agent_turns (task_id, unit_id, kind, phase, nonce, server_name, tmux_target, output_file_path)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO agent_turns (task_id, unit_id, kind, phase, nonce, server_name, tmux_target, output_file_path, run_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT id FROM runs WHERE id = ?))`,
     );
     this.getStmt = db.prepare('SELECT * FROM agent_turns WHERE id = ?');
-    this.latestByTaskPhaseStmt = db.prepare(
-      'SELECT * FROM agent_turns WHERE task_id = ? AND phase = ? ORDER BY id DESC LIMIT 1',
+    this.latestByRunPhaseStmt = db.prepare(
+      'SELECT * FROM agent_turns WHERE run_id = ? AND phase = ? ORDER BY id DESC LIMIT 1',
     );
     this.latestByTaskStmt = db.prepare('SELECT * FROM agent_turns WHERE task_id = ? ORDER BY id DESC LIMIT 1');
     this.findRunningByTaskStmt = db.prepare(
       "SELECT * FROM agent_turns WHERE task_id = ? AND status = 'running' ORDER BY id DESC LIMIT 1",
+    );
+    this.findRunningByRunStmt = db.prepare(
+      "SELECT * FROM agent_turns WHERE run_id = ? AND status = 'running' ORDER BY id DESC LIMIT 1",
     );
     this.markEndedStmt = db.prepare(
       "UPDATE agent_turns SET status = ?, completion_source = ?, confidence = ?, ended_at = ? WHERE id = ?",
@@ -101,8 +107,8 @@ export class SqliteAgentTurnRepository {
     this.supersedeRunningStmt = db.prepare(
       "UPDATE agent_turns SET status = 'superseded', ended_at = datetime('now') WHERE task_id = ? AND status = 'running'",
     );
-    this.supersedeRunningExceptStmt = db.prepare(
-      "UPDATE agent_turns SET status = 'superseded', ended_at = datetime('now') WHERE task_id = ? AND status = 'running' AND id != ?",
+    this.supersedeRunningOfRunStmt = db.prepare(
+      "UPDATE agent_turns SET status = 'superseded', ended_at = datetime('now') WHERE run_id = ? AND status = 'running'",
     );
     this.appendEventStmt = db.prepare(
       'INSERT INTO agent_turn_events (turn_id, type, payload, source) VALUES (?, ?, ?, ?)',
@@ -114,7 +120,7 @@ export class SqliteAgentTurnRepository {
 
   create(data: CreateAgentTurnData): AgentTurn {
     const result = this.createStmt.run(
-      data.taskId,
+      data.run.taskId,
       data.unitId ?? null,
       data.kind,
       data.phase ?? null,
@@ -122,6 +128,7 @@ export class SqliteAgentTurnRepository {
       data.serverName ?? null,
       data.tmuxTarget ?? null,
       data.outputFilePath ?? null,
+      data.run.runId,
     );
     const turn = this.findById(Number(result.lastInsertRowid));
     if (!turn) throw new Error('Failed to create agent turn: row not found after insert');
@@ -133,8 +140,9 @@ export class SqliteAgentTurnRepository {
     return row ? this.toEntity(row) : null;
   }
 
-  findLatestByTaskPhase(taskId: number, phase: string): AgentTurn | null {
-    const row = this.latestByTaskPhaseStmt.get(taskId, phase) as AgentTurnRow | undefined;
+  /** The run's own last turn of a phase: another run's completion or questions are not this one's. */
+  findLatestByRunPhase(run: RunRef, phase: string): AgentTurn | null {
+    const row = this.latestByRunPhaseStmt.get(run.runId, phase) as AgentTurnRow | undefined;
     return row ? this.toEntity(row) : null;
   }
 
@@ -143,9 +151,15 @@ export class SqliteAgentTurnRepository {
     return row ? this.toEntity(row) : null;
   }
 
-  /** Most recent `running` turn for the task, or null when none is currently running. */
+  /** Most recent `running` turn of the task, for a signal that names no run (a supervisor started by hand). */
   findRunningByTask(taskId: number): AgentTurn | null {
     const row = this.findRunningByTaskStmt.get(taskId) as AgentTurnRow | undefined;
+    return row ? this.toEntity(row) : null;
+  }
+
+  /** Most recent `running` turn of the run, or null when none is currently running. */
+  findRunningByRun(runId: number): AgentTurn | null {
+    const row = this.findRunningByRunStmt.get(runId) as AgentTurnRow | undefined;
     return row ? this.toEntity(row) : null;
   }
 
@@ -159,13 +173,14 @@ export class SqliteAgentTurnRepository {
     );
   }
 
-  /** Marks any still-`running` turns for the task as `superseded`, optionally excluding one turn id. */
-  supersedeRunning(taskId: number, exceptTurnId?: number): void {
-    if (exceptTurnId === undefined) {
-      this.supersedeRunningStmt.run(taskId);
-    } else {
-      this.supersedeRunningExceptStmt.run(taskId, exceptTurnId);
-    }
+  /** Marks every still-`running` turn of the task as `superseded`: what a new run does to the ones before it. */
+  supersedeRunning(taskId: number): void {
+    this.supersedeRunningStmt.run(taskId);
+  }
+
+  /** The same within one run, for an operation that goes on with it: it must not end another run's turn. */
+  supersedeRunningOfRun(run: RunRef): void {
+    this.supersedeRunningOfRunStmt.run(run.runId);
   }
 
   appendEvent(turnId: number, data: AppendAgentTurnEventData): void {
@@ -193,6 +208,7 @@ export class SqliteAgentTurnRepository {
     return {
       id: row.id,
       taskId: row.task_id,
+      runId: row.run_id,
       unitId: row.unit_id,
       kind: row.kind as AgentTurnKind,
       phase: row.phase,

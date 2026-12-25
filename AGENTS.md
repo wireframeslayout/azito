@@ -24,7 +24,7 @@ npm run dev
 | Variable | Required | Notes |
 |---|---|---|
 | `AZITO_UI_TOKEN` | no | API/WS auth token. Resolution: env -> `$AZITO_DATA_DIR/ui-token` -> auto-generate. Use `azito token show/rotate` to manage |
-| `AZITO_DATA_DIR` | no | Persistent data directory. Consolidates `data.db`, `master.key`, `vapid-keys.json`, `ui-token`, `webhook-token`, `browser-profile/`, `sidekicks/` under one path (mode 700). Default: repo root (`data.db` + `data/`) |
+| `AZITO_DATA_DIR` | no | Persistent data directory. Consolidates `data.g2.db` (`data.db` up to v0.13), `master.key`, `vapid-keys.json`, `ui-token`, `webhook-token`, `browser-profile/`, `sidekicks/` under one path (mode 700). Default: repo root (`data.db` + `data/`) |
 | `AZITO_BIND` | no | Listen address, default `127.0.0.1`. `0.0.0.0`/`::` are rejected — use a Tailscale IP for remote access |
 | `AZITO_PUBLIC_URL` | no | URL that supervisors / remote agents use to reach the hub. Required when using `tailscale serve` (set to `https://<MagicDNS>`). Auto-detected from Tailscale IP if unset, but unreachable when bind is `127.0.0.1` |
 | `AZITO_ALLOWED_ORIGINS` | no | CORS + WS Origin allowlist, default `http://localhost:5173,http://localhost:3001` |
@@ -186,6 +186,18 @@ npx -w packages/server tsx scripts/build-hub.ts --version v0.3.0 --platform linu
   default). A Windows agent's panes are `%ComSpec%` opened bare (`PaneShell.commandArgs === null`; a worker is started as the window's program, #371). Tests: `MisaoAgentInstaller.windows.test.ts` (fake agent host, Linux-safe) and
   `MisaoWindowsInstaller.misaoIntegration.test.ts` (real `misao.exe` + real agent on Windows CI, job "misao integration tests (Windows)").
 
+## Where to read (v0.14.0)
+
+User guides are `docs/{ja,en}/`; read the page of the area before changing it.
+
+| Area | Guide | Code |
+|---|---|---|
+| Headless conversations (chat) | `chat.md` (use), `sessions.md` (how it works) | `modules/sessions/`, `server/src/runner/` |
+| Wiki and its MCP tools | `wiki.md` | `modules/wiki/`, `modules/mcp/` |
+| Device tokens, pairing, WebSocket tickets | `devices.md`, `security-setup.md` | `modules/clients/` |
+| Database generations, confirmation, rollback | `upgrade-0.14.md`, `install-and-update.md` | `shared/db/generation/`, `modules/system/generation/` |
+| API contract and who may call each route | `api-contract.md`, `security-setup.md` | `packages/contract` (`src/access.ts`) |
+
 ## Architecture
 
 ```
@@ -215,7 +227,8 @@ packages/
         prompt/                   # [mid] PhasePrompt, PhasePromptRenderer, PromptModuleLoader, RenderSkillPromptUseCase
         sidekicks/                # [mid] SidekickPackage (Claude Skill型パッケージ: SKILL.md+scripts/+references/),
                                   #       SidekickPackageLoader (builtin/user 2層マージ), SidekickPackageService, renderSidekickBody
-        tasks/                    # [upper] Task, TaskStatus, ExecutionLog, SqliteTaskRepository
+        runs/                     # [upper] a task's executions (`runs`, `run_snapshots`): SqliteRunRepository, GET /api/tasks/:id/runs. A task's execution state is read from its newest run and written through a `RunRef` (which run an operation began with)
+      tasks/                    # [upper] Task, TaskStatus, ExecutionLog, SqliteTaskRepository
           execution/               # ExecuteTaskUseCase, WorkerWaiter, PromptExpander, GitInfoCollector, PushVerifier
           recovery/                # RecoverStuckTasksUseCase (startup stuck-task recovery)
           ws/                      # taskLogHandler
@@ -245,7 +258,7 @@ packages/
         health/                   # [upper] GET /api/health (hub-wide flags: scopedAuthEnabled)
       shared/
         fs/                       # IFileOps, LocalFileOps (Node fs on the host), fileOpsWire (agent /api/fileops request/response)
-        db/                       # Database.ts (SQLite/WAL) + migrations/ (001-083, 089; 084-088 are not used)
+        db/                       # Database.ts (SQLite/WAL) + migrations/ (001-083 and 089 onwards; 084-088 are not used)
   frontend/                        # React 19 + Vite + TypeScript
     src/
       components/                  # Layout, Terminal, Modal, FileExplorer, TaskLogView, etc.
@@ -534,7 +547,7 @@ packages/
 - DB path: one file per **generation** (`shared/db/generation/generations.ts` is the one place: `CURRENT_GENERATION`, the first migration of each, `REWRITTEN_BY_CURRENT_GENERATION`). Generation 1 = `<project-root>/data.db` (v0.13 and before), 2 = `data.g2.db` = a copy of 1 with migrations 090 and later. An older generation's content is never written
 - Opening: `openHubData` is the one entry (run lock `hub-run.lock` -> old-location import -> build: copy by SQLite backup -> migrate -> checks (`checks.ts`; add a release's own there) -> rename). The older files are held `locking_mode=EXCLUSIVE` while the hub runs. Change detection: a content hash (`contentHash.ts`), skipped while size and mtime of the file and its WAL are unchanged. A migration (090+) that changes existing data must name it in `REWRITTEN_BY_CURRENT_GENERATION`, or the content check stops the build
 - After an upgrade, startup recovery, agent / harness updates, watchdogs (`app/startLiveWork.ts`) and the routes in `modules/system/generation/executionGate.ts` wait for a confirmation (`ConfirmationGate`). **A new route that starts an agent or a run belongs in that list**. Names made from a task's number outside the database come from `shared/resourceNames.ts` (`g2-<id>`: worktree, branch, window, temp files; `task-<id>` is the older generation's and is only read, or reused when the task recorded it). The locks on older generations and `hub-run.lock` are held by a child process (`lockHolder.ts`: opening the file in the hub would drop a POSIX lock). Both changed + confirmed = the hub serves only the question (`app/choiceServer.ts`). Starting and typing are also refused at the mux clients (`guardMuxClient.ts`: a new `IMuxClient` method must be classified). The installed `azito` script delegates to the bundle's `cli.sh` / `cli.cmd`. CLI: `azito db status|prepare|confirm|choose`, `azito rollback` (docs: `docs/{ja,en}/install-and-update.md`)
-- Current migrations: 001-083, 089, 090, 096, 099 (099 push subscription client, 096 `pairing_codes`, 090 `clients` / `client_tokens`, 089 file upload settings and staging records, 082 storage_settings.configured, 083 window Claude configuration directories, 081 window label source, 080 server host profile `host_platform`/`host_arch`, 023 worker extra args, 024 subagent config, 025 inject prompt modules, 026 task target branch, 027 pushing target branch, 028 deduplicate project windows, 029 task summary, 030 agent session id, 031 task skip pr, 032 task working directory, 033 pushing prompt skip pr template vars, 036-038 Sidekick redesign split/rename, 039-041 Sidekick package export/phase-config/tags, 042 merge Operation+WorkerProfile into Unit, 043 agent turns, 044 agent watches, 045 server mux runtime, 046 remove orchestrator mode, 047 task current phase, 048 unit type column, 049 worker runtime, 050 window supervised, 051 resource guard settings, 052 project secrets, 053 browser tab snapshots, 054 ssh host fingerprint, 069 window mux ref, 070 supervisor launch pane ref and watch normalize, 071 agent watches window_id, 072-073 mux_ref kind fixes, 074 herdr navigation lock, 075 remove herdr remnants, 076 pending follow-up, 077 server default mux (servers.default_mux split from mux_runtime), 078 normalize misao window rows (mux_ref kind misao, tmux_target `<workspace>:<window id>`, duplicate rows merged), 079 merge duplicate `type=local` servers into one (rows re-pointed, `server_aliases` keeps the old names for webhooks / saved tabs for one release, #313))
+- Current migrations: 001-083, 089-096, 099 (094 wiki, 095 session tokens, 093 runs / run snapshots / `run_id` on a run's records, 092 pending requests, 091 headless sessions, 099 push subscription client, 096 `pairing_codes`, 090 `clients` / `client_tokens`, 089 file upload settings and staging records, 082 storage_settings.configured, 083 window Claude configuration directories, 081 window label source, 080 server host profile `host_platform`/`host_arch`, 023 worker extra args, 024 subagent config, 025 inject prompt modules, 026 task target branch, 027 pushing target branch, 028 deduplicate project windows, 029 task summary, 030 agent session id, 031 task skip pr, 032 task working directory, 033 pushing prompt skip pr template vars, 036-038 Sidekick redesign split/rename, 039-041 Sidekick package export/phase-config/tags, 042 merge Operation+WorkerProfile into Unit, 043 agent turns, 044 agent watches, 045 server mux runtime, 046 remove orchestrator mode, 047 task current phase, 048 unit type column, 049 worker runtime, 050 window supervised, 051 resource guard settings, 052 project secrets, 053 browser tab snapshots, 054 ssh host fingerprint, 069 window mux ref, 070 supervisor launch pane ref and watch normalize, 071 agent watches window_id, 072-073 mux_ref kind fixes, 074 herdr navigation lock, 075 remove herdr remnants, 076 pending follow-up, 077 server default mux (servers.default_mux split from mux_runtime), 078 normalize misao window rows (mux_ref kind misao, tmux_target `<workspace>:<window id>`, duplicate rows merged), 079 merge duplicate `type=local` servers into one (rows re-pointed, `server_aliases` keeps the old names for webhooks / saved tabs for one release, #313))
 
 ### Client tokens (#778)
 - `azt.client.<clientId>.<secret>` (only sha256 is stored; returned once). `Principal` class `client` with `scope` `operator` | `read`. Managed by `/api/clients` and `azito client add|list|revoke` (the CLI calls the running hub, so that revoking also cuts open WebSockets)
@@ -729,7 +742,7 @@ existing tmux specs and `fixtures/test.ts` are unaffected. Docs: `docs/{ja,en}/m
 1. Create `packages/server/src/shared/db/migrations/NNN_description.ts`
 2. Import in `Database.ts` and add to `migrations` array
 3. Export: `version`, `description`, `up(db)` function
-4. 084〜088 は v0.13.0 の RC（開発ブランチ）を入れた DB に別の意味で適用済みのため使わない（089 は使用済み）。番号は `migrations/` にある一番大きい番号の次にする。この節を書いた時点では 090
+4. 084〜088 は v0.13.0 の RC（開発ブランチ）を入れた DB に別の意味で適用済みのため使わない（089 は使用済み）。番号は `migrations/` にある一番大きい番号の次にする。ファイルを見て確かめる
 
 ### E2E Test Task (State Machine Flow)
 ```bash

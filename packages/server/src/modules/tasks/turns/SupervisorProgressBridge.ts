@@ -3,7 +3,7 @@ import type { TurnSignalHub } from './TurnSignalHub';
 import type { SupervisorActivityEvent } from '../../supervisors/SupervisorRegistry';
 
 export interface SupervisorProgressBridgeDeps {
-  agentTurnRepo: Pick<SqliteAgentTurnRepository, 'findRunningByTask'>;
+  agentTurnRepo: Pick<SqliteAgentTurnRepository, 'findRunningByRun' | 'findRunningByTask'>;
   turnSignalHub: Pick<TurnSignalHub, 'emitSignal'>;
 }
 
@@ -22,11 +22,13 @@ export interface SupervisorProgressBridgeDeps {
  * has nothing to look up a turn against.
  */
 export function bridgeSupervisorActivityToProgress(
-  event: Pick<SupervisorActivityEvent, 'taskId' | 'state'>,
+  event: Pick<SupervisorActivityEvent, 'taskId' | 'runId' | 'state'>,
   deps: SupervisorProgressBridgeDeps,
 ): void {
   if (event.state !== 'active' || event.taskId == null) return;
-  const turn = deps.agentTurnRepo.findRunningByTask(event.taskId);
+  // A supervisor azito launched names its run, so a previous run's cannot keep this run's turn alive. One started by hand
+  // (no launch) names a task only.
+  const turn = event.runId === null ? deps.agentTurnRepo.findRunningByTask(event.taskId) : deps.agentTurnRepo.findRunningByRun(event.runId);
   if (!turn) return;
   deps.turnSignalHub.emitSignal(turn.id, { type: 'progress' });
 }

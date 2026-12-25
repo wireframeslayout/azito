@@ -126,8 +126,11 @@ function buildDeps(opts: {
   codexGetSessionMtimeMs?: TranscriptReader['getSessionMtimeMs'];
   codexGetSessionCreatedMs?: TranscriptReader['getSessionCreatedMs'];
 } = {}) {
+  // One run per task: the window's run is the task's own. Every window here belongs to the task `findById` answers for.
+  const findById = opts.findById ?? (() => null);
   const taskRepo = {
-    findById: opts.findById ?? (() => null),
+    findById,
+    findForWindow: () => findById(1),
   } as unknown as ITaskRepository;
 
   const driver = {

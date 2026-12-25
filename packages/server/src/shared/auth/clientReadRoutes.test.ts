@@ -7,7 +7,7 @@ describe('client read routes', () => {
     expect(listClientReadRoutes().sort()).toEqual([
       '/api/agent-activity', '/api/operations', '/api/projects', '/api/projects/:id', '/api/projects/:id/servers',
       '/api/projects/:id/windows', '/api/servers', '/api/servers/:name', '/api/servers/:name/resources', '/api/servers/:name/sessions',
-      '/api/servers/:name/status', '/api/servers/resources', '/api/tasks', '/api/tasks/:id', '/api/tasks/:id/windows', '/api/unit-types',
+      '/api/servers/:name/status', '/api/servers/resources', '/api/tasks', '/api/tasks/:id', '/api/tasks/:id/runs', '/api/tasks/:id/windows', '/api/unit-types',
       '/api/units', '/api/units/:id', '/api/usage', '/api/windows/activity-status', '/api/windows/pane-loading-state',
     ]);
   });

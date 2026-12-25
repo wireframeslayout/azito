@@ -1,6 +1,8 @@
 import type { EventEmitter } from 'events';
 import type { IExecutionLogRepository, LogType } from '../ExecutionLog';
 import type { ITaskRepository } from '../Task';
+import type { RunRef } from '../../runs/Run';
+import { runFailureOf } from '../../runs/failedInRun';
 
 /**
  * Writes an execution-log entry AND emits it on the shared task-events
@@ -32,12 +34,15 @@ import type { ITaskRepository } from '../Task';
 export function appendLogAndEmit(
   logRepo: IExecutionLogRepository,
   events: EventEmitter,
-  taskId: number,
+  run: RunRef,
   unitId: number,
   type: LogType,
   content: unknown,
 ): void {
-  logRepo.append(taskId, unitId, type, content);
+  const isCurrent = logRepo.append(run, unitId, type, content);
+  // A status from a run that a later one replaced is kept on that run, and announced to nobody.
+  if (!isCurrent && type === 'status_change') return;
+  const { taskId } = run;
   events.emit('log', { taskId, unitId, type, content, createdAt: new Date().toISOString() });
 }
 
@@ -70,19 +75,24 @@ export interface FailureLogger {
  * the fact" case, not a general-purpose failure path.
  */
 export function failAsyncTaskOperation(
-  deps: { taskRepo: Pick<ITaskRepository, 'update'>; logRepo: IExecutionLogRepository; events: EventEmitter; log: FailureLogger },
-  taskId: number,
+  deps: { taskRepo: Pick<ITaskRepository, 'updateStatus'>; logRepo: IExecutionLogRepository; events: EventEmitter; log: FailureLogger },
+  run: RunRef,
   unitId: number | null,
   operation: string,
   err: unknown,
   logMessage: string,
 ): void {
   const { taskRepo, logRepo, events, log } = deps;
+  const { taskId } = run;
   const message = err instanceof Error ? err.message : String(err);
   log.error({ err, taskId, operation }, logMessage);
-  taskRepo.update(taskId, { status: 'failed' });
+  const failure = runFailureOf(err);
+  // An execution makes a run of its own: its error names it, and whether it has recorded the failure already.
+  const failedRun = failure?.run ?? run;
+  if (unitId !== null) appendLogAndEmit(logRepo, events, failedRun, unitId, 'command', { type: 'approved_operation_failed', operation, message });
+  if (failure?.recorded) return;
+  taskRepo.updateStatus(failedRun, 'failed');
   if (unitId !== null) {
-    appendLogAndEmit(logRepo, events, taskId, unitId, 'command', { type: 'approved_operation_failed', operation, message });
-    appendLogAndEmit(logRepo, events, taskId, unitId, 'status_change', { status: 'failed', operation, message });
+    appendLogAndEmit(logRepo, events, failedRun, unitId, 'status_change', { status: 'failed', operation, message });
   }
 }

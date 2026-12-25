@@ -133,7 +133,7 @@ export class TuiWorkerRuntime implements IWorkerRuntime {
           dialect: ctx.dialect,
           childEnv: ctx.childEnv,
           target: ctx.supervisorTarget,
-          taskId: ctx.taskId,
+          taskId: ctx.run.taskId,
           unitId: ctx.unitId,
           harnessPrefix: this.harnessPrefix,
           // Issue #28 Phase C — issueLaunch() returns undefined only when no
@@ -143,9 +143,10 @@ export class TuiWorkerRuntime implements IWorkerRuntime {
           ...this.supervisorRegistry.issueLaunch({
             serverName: ctx.server.name,
             target: ctx.supervisorTarget,
-            taskId: ctx.taskId ?? null,
+            taskId: ctx.run.taskId,
             unitId: ctx.unitId ?? null,
             windowId: ctx.windowId ?? null,
+            runId: ctx.run.runId,
           }),
         })
       : ctx.childEnv ? ctx.dialect.withEnv(ctx.childEnv, ctx.effectiveLaunchCommand) : ctx.effectiveLaunchCommand;
@@ -192,9 +193,9 @@ export class TuiWorkerRuntime implements IWorkerRuntime {
    */
   async sendPrompt(ctx: WorkerContext, prompt: string): Promise<void> {
     const kind = ctx.agentKind;
-    const logCtx = { taskId: ctx.taskId, unitId: ctx.unitId };
+    const logCtx = { run: ctx.run, unitId: ctx.unitId };
     if (kind === null) {
-      const instruction = await this.promptFiles.stage(ctx.server, ctx.taskId, ctx.unitId, prompt);
+      const instruction = await this.promptFiles.stage(ctx.server, ctx.run, ctx.unitId, prompt);
       await this.workerInput.sendPrompt(ctx.server, ctx.handle, instruction, logCtx, ctx.supervisorTarget);
       return;
     }
@@ -203,7 +204,7 @@ export class TuiWorkerRuntime implements IWorkerRuntime {
     let instruction: string | null = null;
     for (;;) {
       await this.awaitEmptyInput(ctx, kind, turnWait);
-      instruction ??= await this.promptFiles.stage(ctx.server, ctx.taskId, ctx.unitId, prompt);
+      instruction ??= await this.promptFiles.stage(ctx.server, ctx.run, ctx.unitId, prompt);
       // A turn that starts while the file is written is waited for as well, not a reason to stop at once.
       if (await this.inputStillFreeNow(ctx, kind)) break;
     }
@@ -315,7 +316,7 @@ export class TuiWorkerRuntime implements IWorkerRuntime {
         await sleep(SUBMIT_CONFIRM_POLL_MS);
       }
       if (box.state === 'unknown') throw await this.stoppedWithInputCleared(ctx, kind, instruction, 'input_state_unknown');
-      if (resendEnter) await this.workerInput.submitPrompt(ctx.server, ctx.handle, { taskId: ctx.taskId, unitId: ctx.unitId }, ctx.supervisorTarget);
+      if (resendEnter) await this.workerInput.submitPrompt(ctx.server, ctx.handle, { run: ctx.run, unitId: ctx.unitId }, ctx.supervisorTarget);
     }
     throw await this.stoppedWithInputCleared(ctx, kind, instruction, 'prompt_not_submitted');
   }
@@ -388,7 +389,7 @@ export class TuiWorkerRuntime implements IWorkerRuntime {
 
     if (httpSignalMode) {
       const started = this.httpSignalCoordinator.start({
-        taskId: ctx.taskId,
+        run: ctx.run,
         unitId: ctx.unitId,
         kind: 'phase',
         phase: ctx.phase,
@@ -410,7 +411,7 @@ export class TuiWorkerRuntime implements IWorkerRuntime {
     const signalStream = this.workerWaiter.startSignalStream(
       ctx.server,
       ctx.tempServer,
-      ctx.taskId,
+      ctx.run,
       ctx.unitId,
       ctx.doneMarker,
       ctx.questionsMarker,
@@ -434,7 +435,7 @@ export class TuiWorkerRuntime implements IWorkerRuntime {
 
     if (httpSignalMode) {
       const started = this.httpSignalCoordinator.start({
-        taskId: ctx.taskId,
+        run: ctx.run,
         unitId: ctx.unitId,
         kind: 'follow_up',
         phase: null,
@@ -456,7 +457,7 @@ export class TuiWorkerRuntime implements IWorkerRuntime {
     const signalStream = this.workerWaiter.startSignalStream(
       ctx.server,
       ctx.tempServer,
-      ctx.taskId,
+      ctx.run,
       ctx.unitId,
       ctx.doneMarker,
       ctx.questionsMarker,

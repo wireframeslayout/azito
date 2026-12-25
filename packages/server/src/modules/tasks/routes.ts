@@ -1,6 +1,6 @@
 import type { FastifyPluginCallback } from 'fastify';
 import { HostProfileError } from '../../shared/os/hostProfile';
-import type { ITaskRepository, Task } from './Task';
+import type { ITaskRepository, Task, TaskRunUpdate } from './Task';
 import { deriveInputTrust, validateTaskSourceFields } from './Task';
 import type { TaskStatus } from './TaskStatus';
 import type { IProjectRepository } from '../projects/Project';
@@ -29,6 +29,7 @@ import { replyToExecutionGateError } from './execution/ExecutionGate';
 import { DuplicateAgentSessionError } from '../windows/DuplicateAgentSessionError';
 import { hashExecutionManifest } from './execution/ExecutionManifest';
 import { failAsyncTaskOperation } from './execution/AppendLog';
+import { buildExecutionSnapshot } from './execution/ExecutionSnapshot';
 import { decideExecutionApproval, decideExecutionPreApproval, denyPendingApproval, resolvePendingApprovalManifest, type ApprovalOrigin } from './execution/ExecutionApprovalDecision';
 import type { UnitTypeLoader } from '../sidekicks/UnitTypeLoader';
 import type { SidekickPackageLoader } from '../sidekicks/SidekickPackageLoader';
@@ -494,6 +495,10 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       // place (nothing to explain).
       const effectivePolicy = resolveEffectiveInputPolicy(projectServer, resolvedServer, scopedAuthEnabled);
 
+      // What is shown is kept: when the source changed since the last look, this is a new snapshot and the approval is asked
+      // of it (an approval names the fingerprint it was shown).
+      taskRepo.recordSnapshot(taskRepo.currentRun(task.id), buildExecutionSnapshot(manifest, task.sourceRef, sidekickLoader));
+
       return {
         taskId: task.id,
         title: task.title,
@@ -712,18 +717,16 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         // between local/github/gitlab via this PUT.
         const nextInputTrust: Task['inputTrust'] =
           existing.inputTrust === 'untrusted' ? 'untrusted' : deriveInputTrust(existing.createdByKind, effectiveSource);
+        const changed = <T,>(value: unknown, convert: () => T): T | undefined => (value !== undefined ? convert() : undefined);
         taskRepo.update(id, {
           title: (title as string) || existing.title,
           description:
             description !== undefined ? (description as string) : existing.description,
-          status: (status as TaskStatus) || existing.status,
           unitId:
             unit_id !== undefined ? ((unit_id as number | null) ?? null) : existing.unitId,
           serverName:
             server_name !== undefined ? ((server_name as string | null) ?? null) : existing.serverName,
           priority: priority !== undefined ? (priority as number) : existing.priority,
-          tmuxWindow:
-            tmux_window !== undefined ? (tmux_window as string) : existing.tmuxWindow,
           selfReviewMaxAttempts:
             self_review_max_attempts !== undefined ? (self_review_max_attempts as number) : undefined,
           requirePlanApproval:
@@ -733,17 +736,22 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
           skipPr: skip_pr !== undefined ? !!(skip_pr as boolean) : undefined,
           workingDirectory: working_directory !== undefined ? ((working_directory as string) || null) : undefined,
           branch: branch !== undefined ? (branch as string) : undefined,
-          changedFiles: changed_files !== undefined ? (changed_files as string) : undefined,
-          prUrl: pr_url !== undefined ? (pr_url as string) : undefined,
           source: sourceFields.source,
           sourceRef: sourceFields.sourceRef,
           inputTrust: nextInputTrust !== existing.inputTrust ? nextInputTrust : undefined,
           reviewSubagent,
           implementSubagent,
           sleepAfterPush: sleep_after_push !== undefined ? (sleep_after_push != null ? !!sleep_after_push : null) : undefined,
-          worktreePath: worktree_path !== undefined ? (worktree_path as string) : undefined,
-          worktreeBranch: worktree_branch !== undefined ? (worktree_branch as string) : undefined,
-        } as Partial<import('./Task').Task>);
+        });
+        const runChanges: TaskRunUpdate = {
+          status: (status as TaskStatus) || undefined,
+          tmuxWindow: changed(tmux_window, () => tmux_window as string),
+          changedFiles: changed(changed_files, () => changed_files as string),
+          prUrl: changed(pr_url, () => pr_url as string),
+          worktreePath: changed(worktree_path, () => worktree_path as string),
+          worktreeBranch: changed(worktree_branch, () => worktree_branch as string),
+        };
+        if (Object.values(runChanges).some((value) => value !== undefined)) taskRepo.updateRun(taskRepo.currentRun(id), runChanges);
         return { ok: true };
       } catch (err: unknown) {
         return reply.status(500).send({ error: (err as Error).message });
@@ -1002,7 +1010,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       // `tmuxWindow` (Issue #28 review Important finding's invariant): a
       // reader must never observe `tmuxWindow: null` with the prior
       // generation's token still active.
-      taskRepo.update(id, { status: 'open' as TaskStatus, tmuxWindow: null });
+      taskRepo.updateRun(taskRepo.currentRun(id), { status: 'open' as TaskStatus });
 
       return { ok: true };
     },
@@ -1059,8 +1067,9 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       // to pendingOperationPriorStatus ('waiting_input') and leaves it for
       // the human to resubmit this same /answer call. See the transition
       // table on Task.pendingOperation.
+      const run = taskRepo.continueRun(id);
       try {
-        executeTaskUseCase.enforceExecutionGate(task, answerUnitId, 'resume_await_answer');
+        executeTaskUseCase.enforceExecutionGate(task, answerUnitId, { operation: 'resume_await_answer', run });
       } catch (err) {
         if (replyToExecutionGateError(err, reply)) return;
         throw err;
@@ -1086,8 +1095,8 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       }
 
       // Clear pending questions and resume task
-      taskRepo.update(id, { pendingQuestions: null } as Partial<import('./Task').Task>);
-      logRepo.append(id, answerUnitId, 'status_change', { status: 'answers_submitted', answers });
+      taskRepo.updateRun(run, { pendingQuestions: null });
+      logRepo.append(run, answerUnitId, 'status_change', { status: 'answers_submitted', answers });
 
       // Resume execution via followUp with actual answer content
       // Keep current status (waiting_input) so followUp can resolve the correct phase.
@@ -1105,7 +1114,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       // event / push notification instead of leaving them stuck showing
       // `waiting_input` forever.
       executeTaskUseCase.followUp(answerUnitId, id, followUpComment).catch((err: unknown) => {
-        failAsyncTaskOperation({ taskRepo, logRepo, events: executeTaskUseCase.events, log: request.log }, id, answerUnitId, 'answer_followup', err, 'answer follow-up failed');
+        failAsyncTaskOperation({ taskRepo, logRepo, events: executeTaskUseCase.events, log: request.log }, run, answerUnitId, 'answer_followup', err, 'answer follow-up failed');
       });
 
       return { ok: true };
@@ -1227,7 +1236,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       for (const win of windowRepo.findByTask(id)) {
         windowRepo.remove(win.id);
       }
-      taskRepo.update(id, { status: 'archived' as TaskStatus, tmuxWindow: null });
+      taskRepo.updateRun(taskRepo.currentRun(id), { status: 'archived' as TaskStatus });
       return { ok: true };
     },
   );

@@ -38,6 +38,7 @@ describe('active work', () => {
     db.prepare("INSERT INTO projects (name) VALUES ('p')").run();
     const add = db.prepare("INSERT INTO tasks (project_id, title, status, pending_questions) VALUES (1, 't', ?, '[{\"q\":1}]')");
     for (const status of ['archived', 'done', 'review', 'open', 'failed', 'waiting_input']) add.run(status);
+    db.prepare('INSERT INTO runs (task_id, number, status, pending_questions) SELECT id, 1, status, pending_questions FROM tasks').run();
     const turn = db.prepare("INSERT INTO agent_turns (task_id, kind, nonce) VALUES (?, 'phase', ?)");
     turn.run(1, 'a');
     turn.run(6, 'b');

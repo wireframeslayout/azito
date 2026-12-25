@@ -4,6 +4,9 @@ AZITO is a browser-based tmux session manager designed for autonomous agent deve
 
 ## Key Features
 
+- **Chat** -- Talk with Claude Code in the browser. See [Chat](chat.md).
+- **Wiki** -- Knowledge agents read and propose to, and people apply. See [Wiki](wiki.md).
+- **Registering Devices** -- A token per device, and read-only devices. See [Registering devices](devices.md).
 - **Terminal Management** -- View and interact with tmux sessions across multiple servers from your browser, using a full xterm.js terminal with touch scrolling and quick action buttons.
 - **Terminal Themes** -- 7 preset themes plus savable custom themes. Live-edit colors (including all 16 ANSI colors), backgrounds (gradient / image / solid), and scope (terminal only / entire screen).
 - **tmux Runtime Selection** -- Choose per server between system (existing tmux) and managed (AZITO-managed tmux, auto-provisioned with the recommended config).
@@ -107,6 +110,10 @@ Click a project name to open its Workspace. The workspace is the main working ar
 - [Security & Environment Setup Guide](security-setup.md) -- Required env vars, migrating an existing install, new environment setup, Tailscale, troubleshooting
 - [Isolated Execution Profile](isolated-execution.md) -- Running externally-sourced tasks on credential-free servers (the 3-layer model, the isolation doctor, the allow policy, network isolation)
 - [Code Distribution](code-distribution.md) -- How hub-proxied code distribution works (bare mirror, bundle transfer, incremental delivery), and where it applies beyond isolated servers
+- [Chat](chat.md) -- Talk with Claude Code in the browser
+- [Wiki](wiki.md) -- Knowledge agents read and propose to, and people apply
+- [Registering devices](devices.md) -- Pairing, read-only devices, revoking
+- [Updating to v0.14.0](upgrade-0.14.md) -- What to know before updating, and how to go back
 - [Workspace Guide](workspace.md) -- Layout, sidebar modes, tab management, keyboard shortcuts
 - [Push Notifications Setup](push-notifications.md) -- Enable PWA notifications via Tailscale HTTPS
 - [File Storage Guide](storage.md) -- MinIO setup, uploading, and managing files
