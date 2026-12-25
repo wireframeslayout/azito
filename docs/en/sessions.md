@@ -6,11 +6,13 @@ Chatting with Claude Code without a terminal. A process of its own per conversat
 
 A tab opened from "Chat" in the workspace sidebar (windows).
 
-- Open a chat from the list (open / archived). "New chat" picks the folder (the project's or a worktree), model, effort and permissions
-- Under the input, the server, folder, branch, model and permissions are always shown
-- A message is sent again with the same ID, so pressing send again after a lost answer is not a second message
-- Attachments go to `POST /api/sessions/:id/attachments` (same limit and placement as a window's, under `~/.azito/attachments/g<generation>-s<id>/`). `@` finds file names in the folder
-- Question and permission cards and "Open in CLI" are not there yet
+- Open a chat from the list (open / archived, most recently used first) or from the global search. The list shows a state mark, the folder's name (a worktree's branch) and a relative time. A chat with no name is titled by the first line of its first message
+- "New chat" picks the folder, a first message (optional), model, effort and permissions; the last settings are offered again
+- Under the input, the server, folder, branch, model and permissions are always shown. Model and permissions are those of the running process; a saved value that differs is added as "from the next start"
+- A message waiting behind another is marked "Queued" (there is no per-message cancel; Stop ends the running one)
+- A message whose outcome is not known is kept in the browser with its ID, and checked under the same ID after a reload, so it never runs twice
+- Attachments go to `POST /api/sessions/:id/attachments` (same limit and placement as a window's, under `~/.azito/attachments/g<generation>-s<id>/`). `@` finds file names in the conversation's folder (a worktree too)
+- Question and permission cards are not there yet
 
 ## Conditions
 
@@ -28,6 +30,8 @@ Operator only (a task token is refused in compat mode too). Shapes: `packages/co
 | Route | |
 |---|---|
 | `GET /api/sessions` / `GET /api/sessions/:id` | List (`projectId`, `archived`), and one with its turns |
+| `GET /api/sessions/start-folders?projectId=&serverName=` | Folders a conversation may start in (the registered one, and the same place in each worktree) |
+| `GET /api/sessions/:id/files?q=` | File names in a conversation's folder |
 | `POST /api/sessions` | Create. The process starts with the first message |
 | `POST /api/sessions/:id/turns` | Send. `id` is a UUID made by the sender; the same one is accepted once |
 | `POST /api/sessions/:id/interrupt` | Stop the current turn (also one the agent started). Background tasks may stop with it |
