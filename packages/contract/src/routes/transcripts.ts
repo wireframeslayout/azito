@@ -27,6 +27,8 @@ const entrySchema = z.object({
     answers: z.array(z.object({ fieldId: z.string(), value: z.string() })).optional(),
   }).optional(),
   systemKind: z.literal('task_notification').optional(),
+  /** The API message an assistant line belongs to (`type: 'assistant'`). */
+  messageId: z.string().optional(),
 });
 
 /** A question that is open now, as the chat card shows it. */
