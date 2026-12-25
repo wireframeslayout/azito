@@ -15,8 +15,8 @@ import { recordResponses, type Call } from '../test/recordResponses';
 const status: UpdateStatusResponse = {
   status: 'update-available', currentVersion: 'v1.0.0', currentCommit: 'abc', latestVersion: 'v1.1.0', latestCommit: 'def',
   latestDate: '2026-01-01', commits: [{ sha: 'def', message: 'm' }], commitsBehind: 1, repo: 'o/r', deployMode: 'systemd',
-  runningTasks: 0, disabledReason: null, channel: 'stable', missingAsset: null,
-} as UpdateStatusResponse;
+  runningTasks: 0, disabledReason: null, channel: 'stable', missingAsset: null, diagnosticsEnabled: false,
+};
 const progress: UpdateProgressResponse = {
   state: {
     status: 'failed', step: 'verify', fromVersion: 'a', toVersion: 'b', startedAt: 's', completedAt: 'c', error: 'e', note: 'n',

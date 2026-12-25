@@ -52,7 +52,7 @@ async function build() {
   await app.register(notificationRoutes, {
     pushSubRepo: new SqlitePushSubscriptionRepository(db),
     agentWatchRepo: new SqliteAgentWatchRepository(db),
-    pushService: { sendToAll: async () => ({ sent: 1, failed: 0, pruned: 0 }) } as never,
+    pushService: { sendToAll: async () => ({ attempted: 1, sent: 1, failed: 0, pruned: 0 }) } as never,
     vapidKeys: { publicKey: 'pk' } as never,
     windowRepo: { findById: (id: number) => (id === 2 ? win : null) } as never,
   });
