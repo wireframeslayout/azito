@@ -2,7 +2,7 @@
 
 使い方は [チャット](chat.md) を参照してください。ここは仕組みと API の説明です。
 
-端末を使わずに、Claude Code と会話する仕組み。会話ごとの別プロセス（ランナー）が `claude -p --input-format stream-json --output-format stream-json` を持つ。ハブを再起動しても、更新しても、作業は続く。ハブのマシンと、Linux・macOS の agent サーバーで使える。画面は、ワークスペースのサイドバー（ウィンドウ）の「チャット」から開くタブ。エージェントは MCP で Wiki を使える（[wiki.md](wiki.md)）。agent サーバーの会話は、いまは MCP を渡さずに始める。
+端末を使わずに、Claude Code と会話する仕組み。会話ごとの別プロセス（ランナー）が `claude -p --input-format stream-json --output-format stream-json` を持つ。ハブを再起動しても、更新しても、作業は続く。ハブのマシンと、Linux・macOS の agent サーバーで使える。画面は、ワークスペースのサイドバー（ウィンドウ）の「チャット」から開くタブ。エージェントは MCP で Wiki を使える（[wiki.md](wiki.md)）。agent サーバーの会話は、起動の前に agent がハブ（`AZITO_PUBLIC_URL`。localhost は使わない）に届くことを確かめて MCP を渡す。鍵は環境変数にも引数にも入れず、本人だけが読める `--mcp-config` のファイルに書き、ハブがそのランナーにつながっている間（と起動の間）だけ効く。届かなければ MCP なしで始め、発言の通知（`tools_unavailable`）に理由を出す。
 
 ## 画面
 

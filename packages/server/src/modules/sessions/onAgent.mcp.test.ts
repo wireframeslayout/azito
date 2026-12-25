@@ -8,6 +8,11 @@ import { randomUUID } from 'crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sessionKeyFormat } from '../../shared/auth/resolvePrincipal';
 import { createConversationTools } from '../mcp/conversationTools';
+import { CURRENT_GENERATION } from '../../shared/db/generation/generations';
+import { createSecretFileGuard } from '../../shared/os/secretFileGuard';
+import { readHubId } from './host/hubId';
+import { remoteCliTarget } from './remoteTools';
+import { cliToolsFiles } from './terminal/cliTools';
 import { SessionKeyService } from '../mcp/SessionKeyService';
 import { SqliteSessionKeyRepository } from '../mcp/SqliteSessionKeyRepository';
 import { SqliteSessionRepository } from './SqliteSessionRepository';
@@ -85,6 +90,30 @@ describe('the hub\'s tools on an agent server', () => {
       const other = path.join(path.dirname(file), entry);
       if (other !== file && fs.statSync(other).isFile()) expect(fs.readFileSync(other, 'utf8')).not.toContain(key.secret);
     }
+  });
+
+  it('are given to a CLI window there by a file the agent writes, for its owner only', async () => {
+    const endpoint = await answeringHub();
+    const session = await begin(endpoint);
+    const tools = createConversationTools(keys, () => { throw new Error('the local address is not for an agent'); });
+    const serverRepo = hub.serverRepo;
+    const prepare = cliToolsFiles({
+      tools, root: path.join(fixture.root, 'not-used'), dbGeneration: CURRENT_GENERATION, warn: (message) => warnings.push(message),
+      guard: createSecretFileGuard(process.platform, process.env),
+      host: () => ({ platform: 'linux', env: {} }),
+      remote: () => remoteCliTarget({
+        transportFactory: hub.transportFactory, server: serverRepo.findByName('local')!, at: endpoint,
+        hubId: readHubId(fixture.dataDir), dbGeneration: CURRENT_GENERATION, sessionId: session,
+      }),
+    });
+    const made = (await prepare(hub.sessions.service.detail(session).session as never))!;
+    expect(made.configFile).toContain(`g2-${session}`);
+    expect(fs.statSync(made.configFile).mode & 0o077).toBe(0);
+    const config = JSON.parse(fs.readFileSync(made.configFile, 'utf8')) as { mcpServers: { azito: { url: string; headers: { Authorization: string } } } };
+    expect(config.mcpServers.azito.url).toBe(`${endpoint.url}/api/mcp`);
+    const key = sessionKeyFormat.parseHeader(config.mcpServers.azito.headers.Authorization)!;
+    expect(JSON.stringify({ env: made.env, warnings })).not.toContain(key.secret);
+    expect(fs.existsSync(path.join(fixture.root, 'not-used'))).toBe(false);
   });
 
   it('open only while the hub is connected to the runner', async () => {

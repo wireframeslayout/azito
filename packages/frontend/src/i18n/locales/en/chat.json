@@ -80,6 +80,12 @@
   },
   "failed": "The agent could not respond.",
   "notices": {
+    "toolsUnavailable": {
+      "hub_address_local": "Started without the wiki: the hub has no address the agent server can reach (AZITO_PUBLIC_URL).",
+      "hub_unreachable": "Started without the wiki: this server cannot reach the hub (check AZITO_PUBLIC_URL).",
+      "agent_outdated": "Started without the wiki: update the AZITO agent on the server.",
+      "failed": "Started without the wiki: see the hub log for the reason."
+    },
     "backgroundEnded": "Background work ended: {{tasks}}",
     "processesMaybeLeft": "Processes may have been left running (pid: {{pids}})"
   },

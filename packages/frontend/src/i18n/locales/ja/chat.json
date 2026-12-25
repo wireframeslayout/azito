@@ -80,6 +80,12 @@
   },
   "failed": "応答できませんでした。",
   "notices": {
+    "toolsUnavailable": {
+      "hub_address_local": "Wiki を使わずに開始しました。エージェントのサーバーから届くハブのアドレスが設定されていません（AZITO_PUBLIC_URL）。",
+      "hub_unreachable": "Wiki を使わずに開始しました。このサーバーからハブに届きません（AZITO_PUBLIC_URL を確かめてください）。",
+      "agent_outdated": "Wiki を使わずに開始しました。サーバーの AZITO agent を更新してください。",
+      "failed": "Wiki を使わずに開始しました。理由はハブのログを確認してください。"
+    },
     "backgroundEnded": "裏の作業が終了しました: {{tasks}}",
     "processesMaybeLeft": "プロセスが残っている可能性があります（pid: {{pids}}）"
   },
