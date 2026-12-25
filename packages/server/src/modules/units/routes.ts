@@ -19,6 +19,7 @@ import { resolveTaskServerName } from '../tasks/execution/TaskExecutionEnv';
 import { failAsyncTaskOperation } from '../tasks/execution/AppendLog';
 import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
 import { MuxDriverUnavailableError } from '../tmux/MuxCapabilityError';
+import { registerRoute } from '../../shared/http/registerRoute';
 
 // ─── Types ───
 
@@ -100,12 +101,12 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
   const { unitRepo, taskRepo, logRepo, executeTaskUseCase, projectRepo, projectServerRepo, serverRepo, sidekickLoader, unitTypeLoader, muxDriverRegistry } = opts;
 
   // ── GET /api/units ──
-  fastify.get('/api/units', async () => {
+  registerRoute(fastify, 'GET /api/units', async () => {
     return unitRepo.findAll();
   });
 
   // ── POST /api/units ──
-  fastify.post('/api/units', async (request, reply) => {
+  registerRoute(fastify, 'POST /api/units', async (request, reply) => {
     const {
       name,
       unit_type,
@@ -154,15 +155,16 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
         workerRuntime: workerRuntimeVal ?? 'tui',
         sleepAfterPush: !!sleep_after_push,
       });
-      return { ok: true, id };
+      return { ok: true as const, id };
     } catch (err: unknown) {
       return reply.status(500).send({ error: (err as Error).message });
     }
   });
 
   // ── GET /api/units/:id ──
-  fastify.get<{ Params: { id: string } }>(
-    '/api/units/:id',
+  registerRoute(
+    fastify,
+    'GET /api/units/:id',
     async (request, reply) => {
       const s = unitRepo.findById(parseInt(request.params.id, 10));
       if (!s) return reply.status(404).send({ error: 'Unit not found' });
@@ -171,8 +173,9 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
   );
 
   // ── PUT /api/units/:id ──
-  fastify.put<{ Params: { id: string } }>(
-    '/api/units/:id',
+  registerRoute(
+    fastify,
+    'PUT /api/units/:id',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const existing = unitRepo.findById(id);
@@ -230,7 +233,7 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
           workerRuntime: workerRuntimeVal ?? existing.workerRuntime,
           sleepAfterPush: sleep_after_push !== undefined ? !!sleep_after_push : existing.sleepAfterPush,
         });
-        return { ok: true };
+        return { ok: true as const };
       } catch (err: unknown) {
         return reply.status(500).send({ error: (err as Error).message });
       }
@@ -238,20 +241,22 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
   );
 
   // ── DELETE /api/units/:id ──
-  fastify.delete<{ Params: { id: string } }>(
-    '/api/units/:id',
+  registerRoute(
+    fastify,
+    'DELETE /api/units/:id',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       if (!unitRepo.findById(id))
         return reply.status(404).send({ error: 'Unit not found' });
       unitRepo.delete(id);
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
   // ── POST /api/units/:id/execute ──
-  fastify.post<{ Params: { id: string } }>(
-    '/api/units/:id/execute',
+  registerRoute(
+    fastify,
+    'POST /api/units/:id/execute',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       if (!unitRepo.findById(id))
@@ -270,13 +275,13 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
           }
         }
         await executeTaskUseCase.execute(id, taskId, { force: force === true });
-        return { ok: true };
+        return { ok: true as const };
       } catch (err: unknown) {
         if (err instanceof MuxDriverUnavailableError)
           return reply.status(503).send({ error: 'mux_driver_unavailable', kind: err.kind });
         if (err instanceof ResourceExhaustedError)
           return reply.status(409).send({ error: 'insufficient_resources', resources: err.status });
-        if (replyToExecutionGateError(err, reply)) return;
+        if (replyToExecutionGateError(err, reply)) return reply;
         // Same answer as mapAppError gives: the reason in `error`, the kind in `code` (the UI words it as a host OS limit).
         if (err instanceof HostProfileError)
           return reply.status(501).send({ error: err.message, code: err.code });
@@ -286,8 +291,9 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
   );
 
   // ── POST /api/units/:id/follow-up ──
-  fastify.post<{ Params: { id: string } }>(
-    '/api/units/:id/follow-up',
+  registerRoute(
+    fastify,
+    'POST /api/units/:id/follow-up',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const unit = unitRepo.findById(id);
@@ -325,9 +331,9 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
 
       try {
         await executeTaskUseCase.followUp(id, taskId, finalComment, { phaseNames: phases });
-        return { ok: true };
+        return { ok: true as const };
       } catch (err: unknown) {
-        if (replyToExecutionGateError(err, reply)) return;
+        if (replyToExecutionGateError(err, reply)) return reply;
         // Same answer as mapAppError gives (the reason in `error`, `unsupported_os` in `code`), as the execute route does.
         if (err instanceof HostProfileError)
           return reply.status(501).send({ error: err.message, code: err.code });
@@ -337,19 +343,21 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
   );
 
   // ── POST /api/units/:id/stop ──
-  fastify.post<{ Params: { id: string } }>(
-    '/api/units/:id/stop',
+  registerRoute(
+    fastify,
+    'POST /api/units/:id/stop',
     async (request) => {
       const id = parseInt(request.params.id, 10);
       const { taskId } = (request.body as { taskId?: number }) || {};
       const stopped = executeTaskUseCase.stop(id, taskId);
-      return { ok: true, stopped };
+      return { ok: true as const, stopped };
     },
   );
 
   // ── POST /api/units/:id/approve-plan ──
-  fastify.post<{ Params: { id: string } }>(
-    '/api/units/:id/approve-plan',
+  registerRoute(
+    fastify,
+    'POST /api/units/:id/approve-plan',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const unit = unitRepo.findById(id);
@@ -411,7 +419,7 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
           try {
             executeTaskUseCase.enforceExecutionGate(task, id, 'resume_await_plan_review');
           } catch (err) {
-            if (replyToExecutionGateError(err, reply)) return;
+            if (replyToExecutionGateError(err, reply)) return reply;
             throw err;
           }
           logRepo.append(taskId, id, 'status_change', { status: 'plan_changes_requested', feedback });
@@ -423,7 +431,7 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
           logRepo.append(taskId, id, 'status_change', { status: 'plan_rejected' });
           taskRepo.updateStatus(taskId, 'failed' as TaskStatus);
         }
-        return { ok: true };
+        return { ok: true as const };
       }
 
       // Approved - resume execution from implementing phase. Same
@@ -435,7 +443,7 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
       try {
         executeTaskUseCase.enforceExecutionGate(task, id, 'resume_await_plan_review');
       } catch (err) {
-        if (replyToExecutionGateError(err, reply)) return;
+        if (replyToExecutionGateError(err, reply)) return reply;
         throw err;
       }
       logRepo.append(taskId, id, 'status_change', { status: 'plan_approved', feedback: feedback || undefined });
@@ -446,7 +454,7 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
       taskRepo.updateStatus(taskId, 'running');
       taskRepo.updateCurrentPhase(taskId, 'implementing');
       executeTaskUseCase.resumeStateMachine(id, taskId).catch((err: unknown) => failResumedOperation('resume', err));
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
@@ -460,8 +468,9 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
   // a specific TASK, not a Unit) and now has exactly one entry point.
 
   // ── GET /api/units/:id/logs ──
-  fastify.get<{ Params: { id: string } }>(
-    '/api/units/:id/logs',
+  registerRoute(
+    fastify,
+    'GET /api/units/:id/logs',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       if (!unitRepo.findById(id))

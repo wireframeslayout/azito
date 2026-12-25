@@ -20,6 +20,17 @@ const phasePromptSchema = z.object({
 });
 
 export const phasePromptRouteContract = {
+  'GET /api/phase-prompts': {
+    summary: "Each phase's default Sidekick, read-only.",
+    response: z.array(phasePromptSchema),
+    errors: { 500: apiErrorSchema },
+  },
+  'PUT /api/phase-prompts/:phase': {
+    summary: 'Gone: phase prompts are edited as Sidekick packages.',
+    params: z.object({ phase: z.string() }),
+    responseType: 'empty',
+    errors: { 410: apiErrorSchema },
+  },
   'GET /api/phase-prompts/:phase': {
     summary: 'The prompt of one phase. A task may only render its own (render=skill&task_id=).',
     params: z.object({ phase: z.string() }),

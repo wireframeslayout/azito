@@ -52,6 +52,7 @@ export const clientRouteContract = {
     validateInput: true,
   },
   'POST /api/pairing/claim': {
+    selfAuthenticated: true,
     summary: 'Register this device with a pairing code and get its token. No authentication: the code is the credential.',
     body: z.strictObject({ code: z.string().min(1).max(32), name: nameSchema, kind: kindSchema }),
     response: issuedSchema,
