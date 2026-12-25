@@ -190,6 +190,7 @@ npx -w packages/server tsx scripts/build-hub.ts --version v0.3.0 --platform linu
 
 ```
 packages/
+  contract/                        # HTTP API contract (#772): one Zod definition per route -> route registration (server `shared/http/registerRoute`), typed calls (frontend `api/contractClient`, `import type` only), `openapi.json`; new routes must be written here (`app/contractRatchet.test.ts`). Guide: docs/{ja,en}/api-contract.md
   server/                          # Fastify + TypeScript (feature-first)
     src/
       main.ts                      # Composition root: wires repositories/services, registers routes, starts Fastify
