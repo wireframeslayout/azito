@@ -43,8 +43,10 @@ export function useStreaming(store: StreamStore): Streaming {
  * screen learns of a turn a little late, and a message whose start is missed cannot be shown. What is missed otherwise (not stored)
  * shows up in the transcript. Read it with `useStreaming`, while a turn runs.
  */
-export function useSessionStream(sessionId: number, running: boolean): StreamStore {
+export function useSessionStream(sessionId: number, running: boolean, onRequests?: () => void): StreamStore {
   const [store] = useState(createStreamStore);
+  const onRequestsRef = useRef(onRequests);
+  onRequestsRef.current = onRequests;
 
   // A turn that is over leaves nothing behind for the next one.
   const wasRunning = useRef(running);
@@ -64,6 +66,8 @@ export function useSessionStream(sessionId: number, running: boolean): StreamSto
         try {
           const data = JSON.parse(message.data as string) as { type?: string; event?: unknown };
           if (data.type === 'partial') store.update((current) => applyStreamEvent(current, data.event));
+          // The requests changed: they are read with the rest of the conversation.
+          else if (data.type === 'requests') onRequestsRef.current?.();
         } catch { /* not ours */ }
       };
       // What was written while disconnected is not sent again: this message is left to the transcript.

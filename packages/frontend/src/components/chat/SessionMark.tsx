@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import type { ChatSession } from './sessionTypes';
 
-type Mark = 'running' | 'background' | 'needs_resolution' | 'error' | 'idle';
+type Mark = 'running' | 'waiting' | 'background' | 'needs_resolution' | 'error' | 'idle';
 
 /** What a conversation needs from the person, or is doing. */
 export function markOf(session: Pick<ChatSession, 'activity' | 'lastTurn' | 'problem'>): Mark {

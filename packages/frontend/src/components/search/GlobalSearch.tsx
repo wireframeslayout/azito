@@ -67,7 +67,7 @@ function GlobalSearchPalette({ onClose, fallbackFocusTo }: { onClose: () => void
   const { t } = useTranslation('navigation');
   const { allProjects, allTasks, loading, error, refresh } = useWorkspaceCatalog();
   useFreshWorkspaceCatalog();
-  const { openTask, openTerminal } = useCrossProjectNavigation();
+  const { openTask, openTerminal, openChat } = useCrossProjectNavigation();
   const { openedAt } = useRecentTasks();
   const rail = useProjectRail();
   const { rows } = useActiveWindowRows({ windowById: buildWindowIndex(allProjects, allTasks, null), taskById: new Map(allTasks.map(task => [task.id, task])) });
@@ -120,7 +120,7 @@ function GlobalSearchPalette({ onClose, fallbackFocusTo }: { onClose: () => void
   useEffect(() => { if (currentId) document.getElementById(currentId)?.scrollIntoView?.({ block: 'nearest' }); }, [currentId]);
   const choose = (item: SearchItem) => {
     if (item.kind === 'task') openTask(item.id);
-    else if (item.kind === 'chat') { rail.touch(item.projectId); navigate(paths.workspace(item.projectId), { state: { openChat: { sessionId: item.id, title: item.title } } }); }
+    else if (item.kind === 'chat') { rail.touch(item.projectId); openChat(item.projectId, item.id, item.title); }
     else if (item.window) openTerminal({ serverName: item.window.serverName, target: item.window.tmuxTarget, windowId: item.id }, item.projectId);
     else { rail.touch(item.id); navigate(paths.workspace(item.id)); }
     onClose();

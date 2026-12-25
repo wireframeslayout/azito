@@ -54,8 +54,9 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const shown = earlier ?? session.harnessSessionId;
   const { logRef, feed } = useSessionTranscript(shown);
-  const running = session.activity === 'running';
-  const stream = useSessionStream(session.id, running);
+  // A turn that waits for an answer is still going on.
+  const running = session.activity === 'running' || session.activity === 'waiting';
+  const stream = useSessionStream(session.id, running, refresh);
   const composer = useSessionComposer(detail, () => {
     refresh();
     logRef.current?.scrollToBottom('smooth');
@@ -95,9 +96,9 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
         older={feed.older}
         style={style}
         agentLabel="CLAUDE"
-        followFooter={[running]}
-        footer={earlier === null ? <SessionActivity detail={detail} entries={feed.entries} stream={stream} controls={controls} /> : undefined}
-        emptyState={earlier === null ? <SessionActivity detail={detail} entries={feed.entries} stream={stream} controls={controls} /> : undefined}
+        followFooter={[running, session.activity === 'waiting']}
+        footer={earlier === null ? <SessionActivity detail={detail} entries={feed.entries} stream={stream} controls={controls} onSettled={refresh} /> : undefined}
+        emptyState={earlier === null ? <SessionActivity detail={detail} entries={feed.entries} stream={stream} controls={controls} onSettled={refresh} /> : undefined}
       />
       <ChatComposer
         readOnlyReason={readOnlyReason}

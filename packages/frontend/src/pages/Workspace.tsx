@@ -701,9 +701,9 @@ function WorkspaceInner() {
   }, [id]);
 
   useEffect(() => {
-    const state = location.state as { openTaskId?: number; openTaskTitle?: string; from?: 'global' | 'workspace'; openTaskForm?: boolean; openChat?: { sessionId: number; title: string } } | null;
-    if (state?.openChat && currentProjectId) {
-      openChat(currentProjectId, state.openChat.sessionId, state.openChat.title);
+    const state = location.state as { openTaskId?: number; openTaskTitle?: string; from?: 'global' | 'workspace'; openTaskForm?: boolean; openChat?: { projectId: number; sessionId: number; title: string | null } } | null;
+    if (state?.openChat) {
+      openChat(state.openChat.projectId, state.openChat.sessionId, state.openChat.title);
       navigate(location.pathname, { replace: true, state: {} });
     } else if (state?.openTaskId) {
       openTask(state.openTaskId, state.openTaskTitle || t('tasks:detail.taskRef', { id: state.openTaskId }), state.from);

@@ -15,7 +15,8 @@
     "background": "裏で作業中",
     "needs_resolution": "途切れ",
     "idle": "待機",
-    "error": "エラー"
+    "error": "エラー",
+    "waiting": "回答待ち"
   },
   "server": "サーバー",
   "folder": "フォルダー",
@@ -30,7 +31,7 @@
     "default": "確認する",
     "hint": {
       "bypassPermissions": "変更やコマンドの前に確認しません。",
-      "default": "許可の問い合わせは、この版の画面にはまだ出せません。問い合わせは断り、記録に残します。"
+      "default": "変更やコマンドの前に、このチャットで確認します。"
     }
   },
   "trust": {
@@ -109,5 +110,32 @@
     "cannot_keep": "このブラウザーに保存できないため送れません。"
   },
   "firstMessage": "最初の発言",
-  "firstMessagePlaceholder": "空のまま始めることもできます"
+  "firstMessagePlaceholder": "空のまま始めることもできます",
+  "request": {
+    "question": "質問",
+    "permission": "{{tool}} の許可",
+    "announcePermission": "{{tool}} の許可を待っています",
+    "send": "回答する",
+    "chooseAll": "すべての質問に答えると送れます",
+    "ownAnswer": "自分で書く",
+    "ownAnswerFor": "自分の回答: {{question}}",
+    "preview": "{{name}} のプレビュー",
+    "allowOnce": "1 回だけ",
+    "allowSession": "この会話の間",
+    "deny": "断る",
+    "reason": "断る理由（任意）",
+    "sending": "送信中…",
+    "sent": "送信しました",
+    "delivered": "届きました",
+    "elsewhere": "ほかの画面で回答済みです",
+    "expired": {
+      "cancelled": "取り消されました",
+      "claude_exited": "Claude が終了したため期限切れです",
+      "runner_lost": "実行中のプロセスを失ったため期限切れです",
+      "delivery_unknown": "回答が届いたか分かりません",
+      "no_hub": "ハブにつながらなかったため期限切れです",
+      "not_waiting": "もう回答を待っていません",
+      "other": "期限切れです"
+    }
+  }
 }

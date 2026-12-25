@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { AgentActivityPayload, AppNotification, AppNotificationKind, FirewallDiagnosis } from '../types/notification';
+import type { AgentActivityPayload, AppNotification, AppNotificationKind, FirewallDiagnosis, SessionWaitingPayload } from '../types/notification';
 import { useAgentActivity } from './useAgentActivity';
 import { useNotificationChannel } from './useNotificationChannel';
 import { useCrossProjectNavigation } from './useCrossProjectNavigation';
@@ -67,6 +67,7 @@ function isAppNotification(v: unknown): v is AppNotification {
     && (n.serverName === undefined || typeof n.serverName === 'string')
     && (n.target === undefined || typeof n.target === 'string')
     && (n.windowId === undefined || typeof n.windowId === 'number')
+    && (n.sessionId === undefined || typeof n.sessionId === 'number')
     && (n.body === undefined || typeof n.body === 'string');
 }
 
@@ -153,6 +154,9 @@ function isDuplicate(notifications: AppNotification[], candidate: AppNotificatio
       && n.target === candidate.target
       && n.createdAt >= cutoff);
   }
+  if (candidate.sessionId !== undefined) {
+    return notifications.some((n) => !n.read && n.kind === candidate.kind && n.sessionId === candidate.sessionId);
+  }
   if (candidate.taskId === undefined) return false;
   const latest = notifications[0];
   return !!latest && !latest.read && latest.kind === candidate.kind && latest.taskId === candidate.taskId;
@@ -162,7 +166,7 @@ export function NotificationCenterProvider({ children }: { children: React.React
   const { t } = useTranslation('notifications');
   const [notifications, setNotifications] = useState<AppNotification[]>(loadNotifications);
   const [toasts, setToasts] = useState<EphemeralToast[]>([]);
-  const { openTask, openTaskInProject, openTerminal } = useCrossProjectNavigation();
+  const { openTask, openTaskInProject, openTerminal, openChat } = useCrossProjectNavigation();
   const { isWatched } = useAgentActivity();
 
   // WSイベントが再レンダー前に連続到達してもデデュープ・上限制御が効くよう、stateと同値のミラーを持つ
@@ -225,6 +229,18 @@ export function NotificationCenterProvider({ children }: { children: React.React
       const { diagnosis } = payload;
       pushNotification({ id: makeId(), kind: 'server_firewall', title: t('firewall.title', { serverName: payload.serverName }), body: t(`firewall.${diagnosis.state}`, { rules: diagnosis.blockedBy.join(', ') }) + (diagnosis.commands.length ? `\n${diagnosis.commands.join('\n')}` : ''), serverName: payload.serverName, read: false, createdAt: Date.now() });
     }, [pushNotification, t]),
+    onAgentSessionWaiting: useCallback((payload: SessionWaitingPayload) => {
+      pushNotification({
+        id: makeId(),
+        kind: 'qa',
+        messageKey: payload.kind === 'permission' ? 'notifications:kinds.chatPermission' : 'notifications:kinds.chatQuestion',
+        messageParams: { title: payload.title ?? `#${payload.sessionId}` },
+        sessionId: payload.sessionId,
+        projectId: payload.projectId,
+        read: false,
+        createdAt: Date.now(),
+      });
+    }, [pushNotification]),
     onTaskStatus: useCallback((payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string }) => {
       const taskTitle = taskTitleOf(payload.title, payload.taskId, t('fallbackTaskTitle', { taskId: payload.taskId }));
       switch (payload.status) {
@@ -289,6 +305,11 @@ export function NotificationCenterProvider({ children }: { children: React.React
     markRead(notification.id);
     dismissToast(notification.id);
 
+    if (notification.sessionId !== undefined && notification.projectId !== undefined) {
+      openChat(notification.projectId, notification.sessionId, notification.messageParams?.title ?? null);
+      return;
+    }
+
     if (notification.taskId !== undefined && (notification.kind === 'qa' || notification.kind === 'plan_approval' || notification.kind === 'execution_approval' || notification.kind === 'task_done' || notification.kind === 'task_failed')) {
       if (notification.projectId !== undefined) {
         openTaskInProject(notification.taskId, notification.projectId);
@@ -306,7 +327,7 @@ export function NotificationCenterProvider({ children }: { children: React.React
         openTerminal({ serverName: notification.serverName, target: notification.target, windowId: notification.windowId }, notification.projectId);
       }
     }
-  }, [markRead, dismissToast, openTaskInProject, openTask, openTerminal]);
+  }, [markRead, dismissToast, openTaskInProject, openTask, openTerminal, openChat]);
 
   const unreadCount = notifications.reduce((acc, n) => acc + (n.read ? 0 : 1), 0);
 

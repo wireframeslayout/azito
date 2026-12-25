@@ -1,0 +1,66 @@
+// @vitest-environment jsdom
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import RequestCards from './RequestCards';
+import type { SessionRequest } from '../sessionTypes';
+
+vi.mock('react-i18next', async (importOriginal) => {
+  const t = (key: string) => key;
+  return { ...await importOriginal<typeof import('react-i18next')>(), useTranslation: () => ({ t }) };
+});
+
+let sent: { url: string; body: unknown }[];
+let status: number;
+beforeEach(() => {
+  sent = [];
+  status = 200;
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
+    sent.push({ url, body: JSON.parse(options.body as string) });
+    return new Response(status === 200 ? '{"request":{}}' : '{"error":"taken","code":"already_answered"}', { status });
+  }));
+});
+afterEach(() => vi.unstubAllGlobals());
+
+const request = (over: Partial<SessionRequest>): SessionRequest => ({ id: 3, turnId: 1, kind: 'permission', tool: 'Bash', input: { command: 'rm -r build', dangerouslyDisableSandbox: true }, state: 'open', reason: null, canAllowForSession: true, createdAt: '', answeredAt: null, ...over });
+const press = (name: string) => act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
+const cards = (r: SessionRequest) => <RequestCards sessionId={7} requests={[r]} onSettled={() => {}} />;
+
+it('shows all of what a permission request would do, and sends the chosen scope', async () => {
+  render(cards(request({})));
+  expect(screen.getByText('rm -r build')).toBeInTheDocument();
+  expect(screen.getByText(/dangerouslyDisableSandbox/)).toBeInTheDocument();
+  await press('request.allowSession');
+  expect(sent).toEqual([{ url: '/api/sessions/7/requests/3/answer', body: { action: 'allow', scope: 'session' } }]);
+  expect(screen.getByText('request.sent')).toBeInTheDocument();
+});
+
+it('answers several questions in order, with one’s own words', async () => {
+  render(cards(request({ kind: 'question', tool: 'AskUserQuestion', input: { questions: [
+    { question: 'Which?', header: 'A', multiSelect: false, options: [{ label: 'x' }, { label: 'y', preview: 'PREVIEW' }] },
+    { question: 'Also?', header: 'B', multiSelect: true, options: [{ label: 'p' }, { label: 'q' }] },
+  ] } })));
+  fireEvent.click(screen.getByRole('radio', { name: 'y' }));
+  expect(screen.getByText('PREVIEW')).toBeInTheDocument();
+  await press('request.send');
+  expect(sent).toEqual([]);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'q' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'p' }));
+  fireEvent.change(screen.getAllByRole('textbox')[1], { target: { value: ' and r ' } });
+  await press('request.send');
+  expect(sent[0].body).toEqual({ action: 'answer', answers: [{ selected: ['y'] }, { selected: ['p', 'q'], text: 'and r' }] });
+});
+
+it('says when another screen answered first, and what became of a request that closed here', async () => {
+  status = 409;
+  const view = render(cards(request({})));
+  await press('request.allowOnce');
+  expect(screen.getByText('request.elsewhere')).toBeInTheDocument();
+  view.rerender(cards(request({ state: 'expired', reason: 'runner_lost', input: null })));
+  expect(screen.getByText('request.expired.runner_lost')).toBeInTheDocument();
+  expect(screen.queryByRole('button')).not.toBeInTheDocument();
+});
+
+it('does not bring up requests that were closed before the screen was opened', () => {
+  const { container } = render(cards(request({ state: 'delivered', input: null })));
+  expect(container).toBeEmptyDOMElement();
+});

@@ -8,20 +8,23 @@ import type { SessionDetail } from './sessionTypes';
 import type { TranscriptEntry } from '../transcript/transcriptTypes';
 import type { useSessionControls } from './useSessionControls';
 import { waitingTurns } from './waitingTurns';
+import RequestCards from './requests/RequestCards';
 
 interface SessionActivityProps {
   detail: SessionDetail;
   entries: TranscriptEntry[];
   stream: StreamStore;
   controls: ReturnType<typeof useSessionControls>;
+  onSettled: () => void;
 }
 
 /** Below the last entry of a conversation: what is being written, what waits, what went wrong and what can be stopped. */
-export default function SessionActivity({ detail, entries, stream, controls }: SessionActivityProps) {
+export default function SessionActivity({ detail, entries, stream, controls, onSettled }: SessionActivityProps) {
   const { t } = useTranslation('chat');
   const { session, turns } = detail;
   const written = useStreaming(stream);
-  const streaming = session.activity === 'running' ? written : NOTHING;
+  const going = session.activity === 'running' || session.activity === 'waiting';
+  const streaming = going ? written : NOTHING;
   const last = turns.at(-1);
   const waiting = waitingTurns(turns);
   const broken = turns.find((turn) => turn.state === 'broken' && turn.resolution === null);
@@ -30,10 +33,12 @@ export default function SessionActivity({ detail, entries, stream, controls }: S
   return (
     <div className="chat-activity">
       {text && <div className="chat-streaming"><MarkdownRenderer content={text} /></div>}
-      {session.activity === 'running' && (
+      {/* Absent until the hub's questions API is in. */}
+      <RequestCards sessionId={session.id} requests={detail.requests ?? []} onSettled={onSettled} />
+      {going && (
         <div className="chat-running">
           <Spinner size={14} />
-          <span role="status">{streaming.tool ? t('running.tool', { name: streaming.tool }) : t('running.thinking')}</span>
+          <span role="status">{session.activity === 'waiting' ? t('activity.waiting') : streaming.tool ? t('running.tool', { name: streaming.tool }) : t('running.thinking')}</span>
           <StopButton onStop={controls.interrupt} />
         </div>
       )}
