@@ -17,15 +17,18 @@ interface PendingQuestionCardProps {
   questions: PendingQuestionItem[];
   /** 選択肢を押せるようにする。省略時はすべて表示専用。 */
   choice?: PendingQuestionChoice;
+  /** 問ごとの選択肢の下に置くもの（自由記入、プレビューなど）。 */
+  below?: (questionIndex: number) => ReactNode;
   /** カード下部の状態表示・導線（送信中、エラー、端末へ移るボタンなど）。 */
   footer?: ReactNode;
 }
 
-function QuestionBlock({ question, index, total, choice }: {
+function QuestionBlock({ question, index, total, choice, below }: {
   question: PendingQuestionItem;
   index: number;
   total: number;
   choice?: PendingQuestionChoice;
+  below?: ReactNode;
 }) {
   const { t } = useTranslation('transcript');
   const questionId = useId();
@@ -86,6 +89,7 @@ function QuestionBlock({ question, index, total, choice }: {
         disabled={choice?.disabled ?? false}
         focusable={choice !== undefined && !choice.disabled}
       />
+      {below}
     </section>
   );
 }
@@ -97,7 +101,7 @@ function QuestionBlock({ question, index, total, choice }: {
  * （この部品は API も状態も持たない）。左の縦線は使わず、面（--bg-card）と見出しチップで区切る。
  * 新しい質問が出たことは、画面外の読み上げ用の status 行で伝える。
  */
-export function PendingQuestionCard({ questions, choice, footer }: PendingQuestionCardProps) {
+export function PendingQuestionCard({ questions, choice, below, footer }: PendingQuestionCardProps) {
   const { t } = useTranslation('transcript');
   return (
     <div style={{ display: 'flex', justifyContent: 'center', margin: 'var(--space-3) 0' }}>
@@ -125,6 +129,7 @@ export function PendingQuestionCard({ questions, choice, footer }: PendingQuesti
             index={index}
             total={questions.length}
             choice={choice}
+            below={below?.(index)}
           />
         ))}
         {footer}

@@ -1216,7 +1216,7 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
   .row-hover:hover, .row-selected, .row-hover.is-drop-target, .row-hover.is-drop-inside, .row-hover.is-uploaded,
   .list-row:hover:not(:disabled), .data-table tr:hover, .log-entry, .storage-row.is-open,
   .storage-list.is-drop-target, .file-tree-area.is-drop-target, .tool-run > summary:hover, .tool-run[open] > summary,
-  .azt-settings-row:hover, .hf-card:hover, .option-row-choice.is-operable:hover,
+  .azt-settings-row:hover, .hf-card:hover, .chat-request-code, .option-row-choice.is-operable:hover,
   input:hover, input:focus, select:hover, select:focus, textarea:hover, textarea:focus,
   .btn, .icon-btn:hover, .file-pick-btn:hover, .file-pick-btn:active, .kbd-key, .toolbar-btn[aria-expanded="true"],
   .toolbar-text-btn[aria-expanded="true"], .notification-bell-btn:hover, .notification-row:hover,
@@ -1666,6 +1666,23 @@ ul.storage-options:has(> li > .list-row) { box-shadow: none; }
 .token-gate-code { font-family: var(--mono); letter-spacing: 0.12em; }
 .token-gate-error { color: var(--danger); font-size: var(--font-sm); margin-top: var(--space-1); }
 .token-gate-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4); }
+
+/* ---- @ file candidates above a chat input ---- */
+.file-mention-palette {
+  position: absolute; bottom: 100%; left: 0; right: 0; margin-bottom: var(--space-2); z-index: 100;
+  border: 1px solid var(--border); border-radius: var(--radius-md); max-height: 260px; overflow-y: auto; padding: var(--space-2); overflow-wrap: anywhere;
+}
+
+/* ---- Sidebar entry to the project's chats ---- */
+.sidebar-chat-entry {
+  display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 36px; padding: var(--space-2) var(--space-3);
+  border: none; background: transparent; color: var(--text); font: inherit; font-size: var(--font-sm); text-align: left; cursor: pointer;
+}
+.sidebar-chat-entry:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (max-width: 768px) { .sidebar-chat-entry { min-height: 44px; } }
+
+/* A character of a text to be approved that the eye cannot tell, shown as its code (ui/VisibleText). */
+.visible-text-code { background: color-mix(in srgb, var(--warning) 25%, transparent); color: var(--text); border-radius: var(--radius-sm); padding: 0 2px; }
 
 /* ---- Settings → Wiki ---- */
 .wiki-stack { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }

@@ -24,6 +24,7 @@ import { mediaRouteContract } from './routes/media';
 import { notificationRouteContract } from './routes/notifications';
 import { phasePromptRouteContract } from './routes/phasePrompts';
 import { agentSessionRouteContract } from './routes/agentSessions';
+import { sessionBrowseRouteContract } from './routes/sessionBrowse';
 import { browserRouteContract } from './routes/browser';
 import { serverOpsRouteContract } from './routes/serverOps';
 import { serverRouteContract } from './routes/servers';
@@ -76,6 +77,8 @@ export const contract = {
   ...mediaRouteContract,
   ...notificationRouteContract,
   ...phasePromptRouteContract,
+  ...agentSessionRouteContract,
+  ...sessionBrowseRouteContract,
   ...browserRouteContract,
   ...serverOpsRouteContract,
   ...serverRouteContract,
