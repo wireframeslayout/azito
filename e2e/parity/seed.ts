@@ -74,8 +74,16 @@ export async function seed(harness: Harness): Promise<Seed> {
   const taskWindow = await harness.registerAgentWindow(projectId, agent.target, { label: 'parity-task-window' });
   const chat = await seedChat(harness, projectId);
   inDatabase(harness, (db) => {
-    const set = (kind: TaskKind, column: string, value: string | number) =>
-      db.prepare(`UPDATE tasks SET ${column} = ? WHERE id = ?`).run(value, tasks[kind].id);
+    // Since v0.14.0 the state of an execution is a row of `runs`; before, it was columns of the task.
+    const hasRuns = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'runs'").get() !== undefined;
+    const runOf = (taskId: number): number => {
+      const found = db.prepare('SELECT id FROM runs WHERE task_id = ? ORDER BY number DESC').get(taskId) as { id: number } | undefined;
+      return found?.id ?? Number(db.prepare('INSERT INTO runs (task_id, number) VALUES (?, 1)').run(taskId).lastInsertRowid);
+    };
+    const set = (kind: TaskKind, column: string, value: string | number) => {
+      if (hasRuns) db.prepare(`UPDATE runs SET ${column} = ? WHERE id = ?`).run(value, runOf(tasks[kind].id));
+      else db.prepare(`UPDATE tasks SET ${column} = ? WHERE id = ?`).run(value, tasks[kind].id);
+    };
     set('running', 'status', 'in_progress');
     set('running', 'tmux_window', agent.target);
     set('plan', 'status', 'phase_review');
@@ -89,6 +97,7 @@ export async function seed(harness: Harness): Promise<Seed> {
     set('review', 'worktree_branch', 'main');
     set('archived', 'status', 'archived');
     db.prepare("UPDATE windows SET task_id = ?, owner_type = 'task' WHERE id = ?").run(tasks.running.id, taskWindow);
+    if (hasRuns) db.prepare('UPDATE windows SET run_id = ? WHERE id = ?').run(runOf(tasks.running.id), taskWindow);
   });
   return { projectId, unitId, repo, tasks, chat };
 }
@@ -125,7 +134,7 @@ async function seedChat(harness: Harness, projectId: number): Promise<Seed['chat
 }
 
 interface Database {
-  prepare(sql: string): { run(...values: unknown[]): unknown };
+  prepare(sql: string): { run(...values: unknown[]): { lastInsertRowid: number | bigint }; get(...values: unknown[]): unknown };
   close(): void;
 }
 
