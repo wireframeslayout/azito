@@ -62,6 +62,8 @@ export interface ProposalInput {
   /** Whether the change disagrees with other pages or rules, as far as the proposer knows. */
   conflict: Conflict;
   provenance: Provenance;
+  /** `false`: never applied by itself (a person's own edit, which they apply themselves). */
+  autoApply?: boolean | undefined;
 }
 
 export interface ProposalResult {

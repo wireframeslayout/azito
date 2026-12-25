@@ -906,6 +906,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     transcriptSourceProvider: appServices.transcriptSourceProvider,
     taskBelongsTo: (taskId, projectId) => repos.taskRepo.findById(taskId)?.projectId === projectId,
     notify: (sessionId) => infra.notificationBus.emit({ type: 'agent-session:updated', payload: { sessionId } }),
+    waiting: (event) => infra.notificationBus.emit({ type: 'agent-session:waiting', payload: event }),
     warn: (message) => console.warn(message),
   });
   const paneHandleResolver = new PaneHandleResolver(infra.muxDriverRegistry, repos.windowRepo, repos.serverRepo);

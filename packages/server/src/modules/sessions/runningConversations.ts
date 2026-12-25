@@ -27,7 +27,7 @@ export function conversationWork(db: SqliteDatabase, runners: RunnerDirectory): 
       const lines = new Map<number, string>();
       const unfinished = db.prepare("SELECT DISTINCT session_id AS id FROM session_turns WHERE state IN ('accepted', 'running')").all() as { id: number }[];
       for (const { id } of unfinished) lines.set(id, `conversation ${id} has a message that has not ended`);
-      for (const id of runners.storedSessionIds()) {
+      for (const id of await runners.storedSessionIds()) {
         const line = await describeRunner(runners, id);
         if (line) lines.set(id, line);
       }
@@ -41,7 +41,7 @@ export function conversationWork(db: SqliteDatabase, runners: RunnerDirectory): 
  * that does not end makes this throw: the version is not switched then.
  */
 export async function stopRunners(runners: RunnerDirectory): Promise<void> {
-  for (const id of runners.storedSessionIds()) {
+  for (const id of await runners.storedSessionIds()) {
     if (!(await runners.isRunning(id))) continue;
     await runners.stop(id, true);
     const deadline = Date.now() + STOP_WAIT_MS;

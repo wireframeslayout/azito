@@ -178,6 +178,18 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     void notifyFirewallPush(event.payload.serverName, event.payload.diagnosis, pushSubRepo, pushService).catch((err: unknown) => app.log.warn({ err }, 'Firewall push failed'));
   });
 
+  // ─── A headless conversation waits for the user (question / permission request) ───
+  notificationBus.on((event) => {
+    if (event.type !== 'agent-session:waiting') return;
+    const { sessionId, serverName, title, kind } = event.payload;
+    const label = title ?? `#${sessionId}`;
+    pushService.sendToAll(pushSubRepo.findAll(), (sub) => ({
+      ...getPushMessage(sub.lang, kind === 'question' ? 'chat.question' : 'chat.permission', { label, serverName }),
+      // The chat screen does not exist yet: the notification opens the app.
+      data: { url: '/', serverName, sessionId },
+    })).catch((err: unknown) => app.log.warn({ err }, 'Chat push failed'));
+  });
+
   // ─── Idle-watch push notifications (agent:activity → push, one-shot) ───
   // A user can register a one-shot "notify me when this pane goes idle" watch
   // via POST /api/agent-watches. When AgentActivityMonitor later emits
@@ -768,7 +780,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
       }
 
       if (mode === 'session') {
-        handleSessionStream(socket, wiring.sessions.events, Number(wsUrl.searchParams.get('sessionId')));
+        handleSessionStream(socket, wiring.sessions.events, wiring.sessions.requests, Number(wsUrl.searchParams.get('sessionId')));
         return;
       }
 
