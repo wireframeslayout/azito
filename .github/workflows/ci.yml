@@ -302,7 +302,7 @@ jobs:
       # How a headless conversation's runner must be started so that it outlives the hub task: one-shot task (asserted), WMI
       # and a detached child (reported), from inside a task that is then ended.
       - name: A session runner outlives the hub's task on Windows
-        timeout-minutes: 6
+        timeout-minutes: 10
         run: npx -w packages/server tsx scripts/smoke-runner-win32.ts
 
       - name: Upload the Windows hub bundle

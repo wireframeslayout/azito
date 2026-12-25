@@ -122,6 +122,7 @@
     "terminal_failed": "CLI のウィンドウを開けませんでした。チャットでそのまま続けられます。",
     "terminal_failed_window": "CLI を開けませんでしたが、ウィンドウが残っています。「チャットに戻る」で片付けてください。",
     "config_dir_differs": "CLI が別の設定フォルダー（CLAUDE_CONFIG_DIR）を読むことになるため開けません。サーバーの CLAUDE_CONFIG_DIR を外してください。",
+    "cli_not_on_windows_agent": "Windows の agent サーバーの会話は、まだ CLI で開けません。",
     "conversation_missing": "この会話の記録が見つからないため、再開できません（空の会話は始めません）。続けるには、新しいチャットを始めてください。",
     "owned_by_terminal": "CLI で使用中です。「チャットに戻る」を押してから操作してください。",
     "open_elsewhere": "この会話は別の claude が開いています。それを終了してから送ってください。",

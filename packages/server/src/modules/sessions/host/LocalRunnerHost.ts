@@ -80,6 +80,18 @@ export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
     }
   }
 
+  /**
+   * On Windows a runner deletes its own task when it ends; one that was killed did not. The tasks of this conversation's
+   * starts go with its files.
+   */
+  override async remove(sessionId: number): Promise<void> {
+    const tasks = this.options.platform === 'win32' && this.options.windows
+      ? this.records(sessionId).map(({ id }) => runnerTaskName(this.dir({ sessionId, sessionGeneration: id.generation }), id.instance))
+      : [];
+    await super.remove(sessionId);
+    for (const name of tasks) await this.options.windows!.client.delete(name).catch(() => undefined);
+  }
+
   private ensureKey(dir: string): string {
     const existing = this.readKey(dir);
     if (existing !== null) return existing;

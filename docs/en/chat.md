@@ -11,13 +11,13 @@ For how it works and the API, see [Headless conversations](sessions.md).
 - Chat is not available on an isolated server.
 - Up to 8 chats run at the same time on each machine. At the limit, the process of an idle chat is ended to make room (its next message resumes it).
 
-Chat also works on agent servers (Linux and macOS), from the same screen. Choose the server when you start. That server needs:
+Chat also works on agent servers (Linux, macOS and Windows), from the same screen. Choose the server when you start. That server needs:
 
 - Claude Code installed and signed in
 - An up-to-date AZITO agent and harness (the screen says so when they are too old)
 - On Linux, when the agent runs in the user's systemd, lingering enabled (`loginctl enable-linger`)
 
-While the server cannot be reached, its chats show **Unreachable**. Work goes on there and appears once the connection is back (after 10 minutes without it, a chat stops once its current message is done). Windows agent servers are not supported yet. Chats on agent servers cannot use the wiki tools (MCP).
+While the server cannot be reached, its chats show **Unreachable**. Work goes on there and appears once the connection is back (after 10 minutes without it, a chat stops once its current message is done). Windows agent servers work too (only while the user is signed in there; **Open in CLI** is not available on them yet). Chats on agent servers cannot use the wiki tools (MCP).
 
 ## Start
 

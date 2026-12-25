@@ -239,7 +239,7 @@ export class RunnerDirectory {
     });
   }
 
-  private records(sessionId: number): Launch[] {
+  protected records(sessionId: number): Launch[] {
     return this.files(sessionId, /^runner-[0-9]+\.json$/).map((file) => {
       const id = { generation: Number(path.basename(path.dirname(file))), instance: Number(/([0-9]+)\.json$/.exec(file)![1]) };
       return { id, key: launchKey(id), record: JSON.parse(fs.readFileSync(file, 'utf8')) as RunnerProcessRecord };

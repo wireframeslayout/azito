@@ -9,7 +9,9 @@ import { SessionError } from './Session';
  */
 export async function assertHarnessKnowsConversations(files: IFileOps, prefix: string, serverName: string): Promise<void> {
   const { harnessDir } = harnessLocation(files.platform, await homeDirOf(files), prefix);
-  const hook = await readTextIfPresent(files, pathApiFor(files.platform).join(harnessDir, 'hooks', 'azito-activity.sh'));
+  // A Windows host runs the Node hook; any other the shell ones, which are updated together.
+  const name = files.platform === 'win32' ? 'azito-hook.mjs' : 'azito-activity.sh';
+  const hook = await readTextIfPresent(files, pathApiFor(files.platform).join(harnessDir, 'hooks', name));
   if (hook === null || hook.includes('AZITO_HEADLESS_SESSION')) return;
   throw new SessionError(409, 'harness_outdated', `The harness on ${serverName} is older than chat conversations: update it in the server's settings`);
 }

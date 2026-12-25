@@ -5,6 +5,7 @@ import { registerRoute } from '../../../shared/http/registerRoute';
 import { requireOperator } from '../../../shared/auth/requireOperator';
 import { HostProfileError } from '../../../shared/os/hostProfile';
 import type { IServerRepository } from '../Server';
+import { runningConversationsRefusal, type ServerConversationsPort } from '../ServerConversationsPort';
 import type { AgentInstaller } from './AgentInstaller';
 
 export interface AgentUninstallRoutesOptions {
@@ -12,6 +13,8 @@ export interface AgentUninstallRoutesOptions {
   agentInstaller: Pick<AgentInstaller, 'uninstallFromWindowsHost'>;
   /** The per-server-name lock the other server routes, the updater and the watchdog take. */
   serverIsolationMutex: Pick<KeyedMutex, 'withLock'>;
+  /** The chat conversations: their runners are processes from the agent's folder. */
+  conversations: Pick<ServerConversationsPort, 'release'>;
 }
 
 const bodySchema = z.object({ removeMisao: z.boolean().default(false) }).strict();
@@ -27,7 +30,7 @@ const bodySchema = z.object({ removeMisao: z.boolean().default(false) }).strict(
  * restarting the agent it is removing.
  */
 const agentUninstallRoutes: FastifyPluginCallback<AgentUninstallRoutesOptions> = (fastify, opts, done) => {
-  const { serverRepo, agentInstaller, serverIsolationMutex } = opts;
+  const { serverRepo, agentInstaller, serverIsolationMutex, conversations } = opts;
 
   registerRoute(
     fastify,
@@ -44,6 +47,9 @@ const agentUninstallRoutes: FastifyPluginCallback<AgentUninstallRoutesOptions> =
         }
         const sshHost = srv.sshHost || srv.host;
         if (!sshHost) return reply.status(400).send({ error: 'No SSH host configured for this server' });
+        // Only this hub's: the runners of another hub are not touched (the folder stays while one of them runs from it).
+        const working = await conversations.release(srv);
+        if (working.length > 0) return reply.status(409).send(runningConversationsRefusal(working));
         return agentInstaller.uninstallFromWindowsHost(sshHost, { removeMisao: body.data.removeMisao });
       });
     },

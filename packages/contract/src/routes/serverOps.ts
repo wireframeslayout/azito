@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { apiErrorSchema } from '../common';
+import { apiErrorSchema, conversationsRefusalSchema } from '../common';
 import type { RouteDefinition } from '../route';
 
 const name = z.object({ name: z.string() });
@@ -70,7 +70,7 @@ export const serverOpsRouteContract = {
       ok: z.boolean(),
       steps: z.array(z.object({ id: z.string(), outcome: z.enum(['done', 'absent', 'failed', 'skipped']), detail: z.string().optional() })),
     }),
-    errors: { 400: apiErrorSchema, 404: apiErrorSchema, 501: apiErrorSchema },
+    errors: { 400: apiErrorSchema, 404: apiErrorSchema, 409: conversationsRefusalSchema, 501: apiErrorSchema },
   },
   'GET /api/servers/:name/install-misao': {
     summary: 'How the last misao install or update of the server goes.',
