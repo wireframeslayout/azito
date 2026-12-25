@@ -3,7 +3,7 @@
 exports[`git routes > answer as recorded 1`] = `
 [
   "GET /api/servers/local/git/commits?path=<root>/repo  -> 200 application/json; charset=utf-8
-[{"hash":"09659a77200aa371a7723dc7a267663f6e4a9bfe","shortHash":"09659a7","author":"t","date":"<time>+00:00","subject":"first"}]",
+[{"hash":"09659a77200aa371a7723dc7a267663f6e4a9bfe","shortHash":"09659a7","author":"t","date":"<time>","subject":"first"}]",
   "GET /api/servers/local/git/commits?path=<root>/repo&base=main  -> 200 application/json; charset=utf-8
 []",
   "GET /api/servers/local/git/commits?path=<root>/repo&base=--x  -> 500 application/json; charset=utf-8
