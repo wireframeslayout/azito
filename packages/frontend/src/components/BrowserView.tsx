@@ -351,7 +351,7 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
         } else if (msg.type === 'clipboard') {
           if (typeof msg.text === 'string') {
             navigator.clipboard.writeText(msg.text).catch(() => {
-              showToast(t('clipboardDenied'));
+              showToast(t('clipboardDenied'), { error: true });
             });
           }
         } else if (msg.type === 'loading') {
@@ -796,7 +796,7 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
 
       const oversized = selectedFiles.filter(f => f.size > MAX_FILE_SIZE);
       if (oversized.length > 0) {
-        showToast(t('fileSizeExceeded', { names: oversized.map(f => f.name).join(', ') }));
+        showToast(t('fileSizeExceeded', { names: oversized.map(f => f.name).join(', ') }), { error: true });
         sendFiles([]);
         return;
       }
@@ -813,7 +813,7 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
           reader.readAsDataURL(file);
         }))
       ).then(sendFiles).catch(() => {
-        showToast(t('fileReadFailed'));
+        showToast(t('fileReadFailed'), { error: true });
         sendFiles([]);
       });
     };
@@ -1195,7 +1195,7 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
       }
     } catch {
       win?.close();
-      showToast(t('devtoolsOpenFailed'));
+      showToast(t('devtoolsOpenFailed'), { error: true });
     }
   }, [serverName, groupId, activeTabId, showToast, t]);
 
@@ -1207,10 +1207,10 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
     : connectionState === 'connecting' ? 'var(--warning)'
     : 'var(--danger)';
 
-  const statusLabel = connectionState === 'connected' ? 'Connected'
-    : connectionState === 'connecting' ? 'Connecting...'
-    : connectionState === 'error' ? 'Error'
-    : 'Disconnected';
+  const statusLabel = connectionState === 'connected' ? t('connection.connected')
+    : connectionState === 'connecting' ? t('connection.connecting')
+    : connectionState === 'error' ? t('connection.error')
+    : t('connection.disconnected');
 
   return (
     <div ref={containerRef} style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--bg)' }}>
@@ -1278,8 +1278,8 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
           background: statusColor, flexShrink: 0,
         }} title={statusLabel} />
         <IconButton
-          title="Back"
-          aria-label="Back"
+          title={t('toolbar.back')}
+          aria-label={t('toolbar.back')}
           onClick={handleBack}
           disabled={connectionState !== 'connected'}
         >
@@ -1288,8 +1288,8 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
           </svg>
         </IconButton>
         <IconButton
-          title="Forward"
-          aria-label="Forward"
+          title={t('toolbar.forward')}
+          aria-label={t('toolbar.forward')}
           onClick={handleForward}
           disabled={connectionState !== 'connected'}
         >
@@ -1298,8 +1298,8 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
           </svg>
         </IconButton>
         <IconButton
-          title={isLoading ? 'Stop loading' : 'Reload'}
-          aria-label={isLoading ? 'Stop loading' : 'Reload'}
+          title={t(isLoading ? 'toolbar.stop' : 'toolbar.reload')}
+          aria-label={t(isLoading ? 'toolbar.stop' : 'toolbar.reload')}
           onClick={handleReloadOrStop}
           disabled={connectionState !== 'connected'}
           style={{ position: 'relative', width: 28, height: 28 }}
@@ -1320,7 +1320,7 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
           onFocus={handleUrlFocus}
           onBlur={handleUrlBlur}
           onKeyDown={handleUrlKeyDown}
-          placeholder="Enter URL..."
+          placeholder={t('toolbar.urlPlaceholder')}
           style={{
             flex: 1, background: 'var(--bg)', border: '1px solid var(--border)',
             borderRadius: 'var(--radius-sm)', padding: '4px 8px',
@@ -1339,11 +1339,11 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
             flexShrink: 0,
           }}
         >
-          Go
+          {t('toolbar.go')}
         </button>
         <IconButton
-          title="History"
-          aria-label="History"
+          title={t('toolbar.history')}
+          aria-label={t('toolbar.history')}
           aria-expanded={historyOpen}
           aria-haspopup="true"
           onClick={() => setHistoryOpen((v) => !v)}
@@ -1361,7 +1361,7 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
             background: 'none', border: 'none', padding: 0, cursor: 'pointer',
             color: 'var(--text-dim)', fontSize: 'var(--font-xs)', flexShrink: 0,
           }}
-          title="Open DevTools"
+          title={t('toolbar.openDevtools')}
         >
           DevTools
         </button>

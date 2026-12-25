@@ -1,4 +1,22 @@
 {
+  "toast": {
+    "agentInstallFellBack": "Agent install failed: {{error}}. Server registered as SSH instead.",
+    "agentStartedViaNohup": "Agent started via nohup (systemd unavailable). Manual restart required after server reboot.",
+    "reinstallFailed": "Reinstall failed: {{error}}"
+  },
+  "validation": {
+    "nameRequired": "Name is required",
+    "hostRequired": "Host is required",
+    "portRequired": "Port is required",
+    "tokenRequired": "Token is required"
+  },
+  "prompts": {
+    "newSessionName": "New session name:",
+    "initialCommand": "Initial command (optional):",
+    "renameSession": "Rename session:",
+    "renameWindow": "Rename window:",
+    "renamePane": "Rename pane:"
+  },
   "sessionState": { "loading": "Loading sessions…", "error": "Could not load sessions", "partial": "Some session lists are unavailable" },
   "status": {
     "online": "Online",
@@ -144,6 +162,17 @@
     "firewall_unknown": "The agent or its firewall policy could not be verified; recovery continues."
   },
   "setup": {
+    "update": "Update",
+    "updating": "Updating...",
+    "reinstallTitle": "Reinstall",
+    "reinstallAgentTitle": "Reinstall Agent",
+    "reinstallConfirm": "Are you sure you want to reinstall?",
+    "configApplied": "Recommended config applied",
+    "chromiumFailed": "Browser runtime install failed: {{error}}",
+    "installFailed": "Install failed",
+    "agentNotInstalled": "Agent not installed",
+    "agentServer": "Agent Server",
+    "browserRuntime": "Browser runtime (Chromium)",
     "title": "Setup",
     "progressComplete": "{{completed}} / {{total}} complete",
     "progressAriaLabel": "Setup progress",
@@ -201,6 +230,7 @@
     "misaoInstallFailedOnAdd": "The agent was installed, but misao could not be installed: {{error}}. Install it from the server's Setup."
   },
   "windows": {
+    "selectWindow": "Select window",
     "noSessions": "No sessions found on this server.",
     "createSession": "Create Session",
     "noWindowSelected": "No window selected",

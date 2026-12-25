@@ -1,5 +1,6 @@
 {
   "issues": {
+    "loadFailed": "Failed to load issue: {{error}}",
     "title": "Issues",
     "pullRequests": "Pull Requests",
     "open": "Open",
@@ -35,6 +36,9 @@
     }
   },
   "diff": {
+    "openInEditor": "Open in editor",
+    "openFileInEditor": "Open {{file}} in editor",
+    "deletedCannotOpen": "Deleted file cannot be opened",
     "noChanges": "No changes",
     "noChangesDescription": "No differences found between the branches.",
     "fileCount_one": "{{count}} file",

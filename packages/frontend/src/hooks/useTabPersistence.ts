@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import { stripPaneSuffix, type HostPathApi } from '@azito/shared';
 import { api } from '../api/client';
 import { applyRetargetTabs } from '../lib/retargetTab';
@@ -320,6 +321,7 @@ export interface TabPersistenceOptions {
 }
 
 export function useTabPersistence(storageKey?: string, options?: TabPersistenceOptions) {
+  const { t } = useTranslation('workspace');
   const initialized = useRef(false);
 
   // When storageKey is provided, use it directly (legacy mode, e.g. Terminals page).
@@ -608,8 +610,8 @@ export function useTabPersistence(storageKey?: string, options?: TabPersistenceO
 
   const openSettings = useCallback((projectId: number, projectName: string, section?: string) => {
     const tabId = `settings:${projectId}`;
-    openTab({ id: tabId, type: 'settings', label: `${projectName} Settings`, projectId, settingsSection: section });
-  }, [openTab]);
+    openTab({ id: tabId, type: 'settings', label: t('tab.labels.projectSettings', { name: projectName }), projectId, settingsSection: section });
+  }, [openTab, t]);
 
   const reorderTab = useCallback((fromIndex: number, toIndex: number) => {
     setTabs((prev) => {
@@ -622,8 +624,8 @@ export function useTabPersistence(storageKey?: string, options?: TabPersistenceO
 
   const openProjectTasks = useCallback((projectId: number, projectName: string) => {
     const tabId = `project-tasks:${projectId}`;
-    openTab({ id: tabId, type: 'project-tasks', label: `${projectName} Tasks`, projectId });
-  }, [openTab]);
+    openTab({ id: tabId, type: 'project-tasks', label: t('tab.labels.projectTasks', { name: projectName }), projectId });
+  }, [openTab, t]);
 
   const openTaskForm = useCallback((opts: {
     mode: 'create' | 'edit';
@@ -639,12 +641,12 @@ export function useTabPersistence(storageKey?: string, options?: TabPersistenceO
     openTab({
       id: tabId,
       type: 'task-form',
-      label: opts.mode === 'edit' ? 'Edit Task' : 'New Task',
+      label: t(opts.mode === 'edit' ? 'tab.labels.editTask' : 'tab.labels.newTask'),
       projectId: opts.projectId,
       taskFormData: opts,
       openerTabId,
     }, { replaceExisting: true });
-  }, [openTab]);
+  }, [openTab, t]);
 
   const openUnitForm = useCallback((opts: { mode: 'create' | 'edit'; unitId?: number }, openerTabId?: string) => {
     const tabId = opts.mode === 'edit' && opts.unitId
@@ -653,11 +655,11 @@ export function useTabPersistence(storageKey?: string, options?: TabPersistenceO
     openTab({
       id: tabId,
       type: 'unit-form',
-      label: opts.mode === 'edit' ? 'Edit Unit' : 'New Unit',
+      label: t(opts.mode === 'edit' ? 'tab.labels.editUnit' : 'tab.labels.newUnit'),
       unitFormData: opts,
       openerTabId,
     }, { replaceExisting: true });
-  }, [openTab]);
+  }, [openTab, t]);
 
   const openSidekickForm = useCallback((opts: { mode: 'create' | 'edit'; sidekickName?: string }, openerTabId?: string) => {
     const tabId = opts.mode === 'edit' && opts.sidekickName
@@ -666,11 +668,11 @@ export function useTabPersistence(storageKey?: string, options?: TabPersistenceO
     openTab({
       id: tabId,
       type: 'sidekick-form',
-      label: opts.mode === 'edit' ? `Edit: ${opts.sidekickName}` : 'New Sidekick',
+      label: opts.mode === 'edit' ? t('tab.labels.editSidekick', { name: opts.sidekickName }) : t('tab.labels.newSidekick'),
       sidekickFormData: opts,
       openerTabId,
     }, { replaceExisting: true });
-  }, [openTab]);
+  }, [openTab, t]);
 
   const openStorageFile = useCallback((projectId: number, filename: string, originalName: string, size: number) => {
     const tabId = `storage-file:${projectId}:${filename}`;
@@ -679,8 +681,8 @@ export function useTabPersistence(storageKey?: string, options?: TabPersistenceO
 
   const openDiff = useCallback((serverName: string, path: string, baseBranch?: string, projectId?: number) => {
     const tabId = `diff:${serverName}:${path}:${baseBranch || 'HEAD'}`;
-    openTab({ id: tabId, type: 'diff', label: `Diff: ${baseBranch || 'HEAD'}`, serverName, diffData: { serverName, path, baseBranch }, projectId });
-  }, [openTab]);
+    openTab({ id: tabId, type: 'diff', label: t('tab.labels.diff', { base: baseBranch || 'HEAD' }), serverName, diffData: { serverName, path, baseBranch }, projectId });
+  }, [openTab, t]);
 
   const openIssueList = useCallback((repoId: number, owner: string, repo: string, projectId?: number, provider?: string) => {
     const tabId = `issue-list:${owner}/${repo}`;
@@ -694,13 +696,13 @@ export function useTabPersistence(storageKey?: string, options?: TabPersistenceO
         setActiveTabId(existingTabId);
         return;
       }
-      openTab({ id: existingTabId, type: 'browser', label: `Browser (${serverName})`, browserData: { serverName, pageId: existingGroupId } });
+      openTab({ id: existingTabId, type: 'browser', label: t('tab.labels.browser', { server: serverName }), browserData: { serverName, pageId: existingGroupId } });
       return;
     }
     const pageId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     const tabId = `browser:${serverName}/${pageId}`;
-    openTab({ id: tabId, type: 'browser', label: `Browser (${serverName})`, browserData: { serverName, pageId } });
-  }, [openTab, setActiveTabId]);
+    openTab({ id: tabId, type: 'browser', label: t('tab.labels.browser', { server: serverName }), browserData: { serverName, pageId } });
+  }, [openTab, setActiveTabId, t]);
 
   /**
    * Records which Chromium tab (within a browser workspace tab's group) was

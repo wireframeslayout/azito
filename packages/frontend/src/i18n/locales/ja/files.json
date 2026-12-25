@@ -92,6 +92,16 @@
     "pathCopied": "パスをコピーしました"
   },
   "editor": {
+    "statusBar": {
+      "label": "エディタの状態",
+      "modified": "● 未保存",
+      "saving": "保存中…",
+      "saved": "✓ 保存しました",
+      "conflict": "競合",
+      "cursor": "{{line}} 行 {{col}} 列",
+      "enableVim": "Vim モードを有効にする",
+      "disableVim": "Vim モードを無効にする"
+    },
     "languages": {
       "markdown": "Markdown",
       "typescript": "TypeScript",

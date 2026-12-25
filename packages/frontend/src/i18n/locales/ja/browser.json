@@ -1,4 +1,20 @@
 {
+  "toolbar": {
+    "back": "戻る",
+    "forward": "進む",
+    "stop": "読み込みを中止",
+    "reload": "再読み込み",
+    "urlPlaceholder": "URL を入力…",
+    "go": "移動",
+    "history": "履歴",
+    "openDevtools": "DevTools を開く"
+  },
+  "connection": {
+    "connected": "接続済み",
+    "connecting": "接続中…",
+    "error": "エラー",
+    "disconnected": "切断"
+  },
   "newTab": "新しいタブ",
   "closeTab": "タブを閉じる",
   "closeTabLabel": "タブを閉じる: {{name}}",
