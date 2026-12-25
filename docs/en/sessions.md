@@ -8,7 +8,8 @@ Chatting with Claude Code without a terminal. A process of its own per conversat
 - A folder is trusted once (send the path shown by the `trust_required` answer to `POST /api/sessions/trust`).
 - Not available on an isolated server.
 - No permission prompts by default (`bypassPermissions`). With `default`, Claude Code asks, but this version cannot show the question: questions and permission requests are refused with the reason and kept on the turn (`notices`).
-- At most 8 run at once (those starting, and those with a process but no connection, count). The resource check is made before a start.
+- At most 8 run at once (those starting, and those with a process but no connection, count; after a start of the hub nothing is started before they are counted). When no place is free, the process of the idle conversation (no background work either) used longest ago is ended, and resumed by its next message; only when none can be ended is the request refused.
+- Until an upgrade is confirmed (`azito db confirm`), and during a rollback, nothing is started or sent. The resource check is made before a start.
 
 ## API
 
@@ -32,6 +33,14 @@ When the harness gives the conversation a new ID (`/clear`), `harnessSessionId` 
 
 The text of a conversation is not copied into the database: read `GET /api/transcripts/claude/<harnessSessionId>`.
 
+## Going back to an earlier version (`azito rollback`)
+
+Refused while a conversation is in a turn or has background work. Idle runners are ended after the hub is stopped and before the version is switched; if one does not end, nothing is changed and the hub is started again.
+
+## Terminal windows
+
+A feature that guesses a terminal window's conversation from its folder (window session resolution, the scan after a launch) never takes a headless conversation's ID, so a `claude` window in the same folder is not mixed up with a chat.
+
 ## Background work
 
 A `run_in_background` command and the like keeps running after its turn is completed, and when it ends `claude` starts a turn of its own. While any runs, the process is not ended for being idle. One that never ends (a dev server) is not ended behind the user's back: it is listed in `background` with an operation to stop it. A conversation with background work cannot be archived, and after a settings change a message is refused until the work is stopped. The exception: with no hub for 10 minutes the runner ends once the current turn is over, background tasks included, and the next hub puts a `background_ended` notice on the turn.
@@ -46,7 +55,8 @@ A `run_in_background` command and the like keeps running after its turn is compl
 
 ## The runner
 
-- One per conversation: the runner holds `conversation.lock` exclusively from start to end (the OS releases it if it dies). Until that lock is free and no recorded `claude` process is left, the hub starts no other one and deletes no file. A `claude` left by a runner that died can be ended with interrupt.
+- One per conversation: the runner holds `conversation.lock` exclusively from start to end (the OS releases it if it dies). Until that lock is free, no recorded `claude` (on Windows also its descendants) is left and no process carries this conversation's ID on its command line, the hub starts no other one and deletes no file. A runner that dies before writing its record is found by that ID; a user's own terminal on the same conversation also blocks a start (and is never ended).
+- If the harness gives a conversation an ID another one has, it is stopped and reports `problem: conversation_conflict`. A `claude` left by a runner that died can be ended with interrupt.
 - Files: `<data dir>/sessions/g2-<conversation>/<owner generation>/` (`output.jsonl`, the taken IDs `commands.log`, the key, `runner.log`). Removed on archive, and at start for conversations that are gone.
 - Endpoint: `/tmp/azito-run-<uid>/` on Unix, a named pipe on Windows. Both sides prove the key; a hub of another database generation is refused.
 - It ends after 5 idle minutes (not in a turn, not while waiting for an answer, not while background work runs), or, with no hub for 10 minutes, when the current message is done.
