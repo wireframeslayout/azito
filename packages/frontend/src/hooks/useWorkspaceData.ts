@@ -93,10 +93,12 @@ export function useWorkspaceData(
 
   // A change to a project made on this page (a window opened for a chat, say).
   useEffect(() => {
-    const changed = () => { void refreshWorkspace(); void refreshSessions(); };
+    // Only the project: the sessions are read again when the hub says they changed, and reading them before it has
+    // makes a tab of the new window think the window is gone.
+    const changed = () => { void refreshWorkspace(); };
     window.addEventListener(PROJECTS_CHANGED_EVENT, changed);
     return () => window.removeEventListener(PROJECTS_CHANGED_EVENT, changed);
-  }, [refreshWorkspace, refreshSessions]);
+  }, [refreshWorkspace]);
 
   // Event-driven refresh via WebSocket
   useNotificationChannel({
