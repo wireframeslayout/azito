@@ -26,6 +26,32 @@ const confirmed = (label: string, name: string) => async (ctx: Ctx) => {
   await confirm(ctx).catch(() => undefined);
 };
 
+/** The list of sessions and windows of a server's page. */
+const windowTree = async (ctx: Ctx) => {
+  await button(ctx, /parity:shell/).click();
+  await ctx.page.getByText(/SESSIONS/i).waitFor();
+};
+
+/**
+ * Without a misao daemon the local listing is "partial", and the page then turns off what changes windows. The listing
+ * without that mark is what a machine with both has.
+ */
+const WHOLE_LISTING = { 'GET /api/servers/:name/sessions': (body: unknown) => ({ ...(body as object), unavailable: [] }) };
+
+/** The split window's panes, opened in the objects list: its chevron stands left of the row. */
+const expandSplit = async (ctx: Ctx) => {
+  await ctx.page.getByPlaceholder('タイトル・ID・ブランチで検索…').fill('parity-split');
+  const label = ctx.page.getByText('W-3', { exact: true }).filter({ visible: true }).first();
+  await label.waitFor();
+  const box = (await label.boundingBox())!;
+  // The chevron stands at the left edge of the list, level with the row.
+  await ctx.page.mouse.click(125, box.y + box.height / 2);
+  await ctx.page.waitForTimeout(800);
+};
+
+/** The second pane's row (panes are named by tmux's ids). */
+const secondPane = ({ page }: Ctx) => page.getByText(/^%\d+$/).filter({ visible: true }).nth(1);
+
 export const windowWrites: Write[] = [
   write('PUT /api/windows/:id', 'sidebar-オブジェクト', rename('parity-chat', 'ラベルを変更')),
   write('PUT /api/windows/:id/rename', 'sidebar-オブジェクト', rename('parity-chat', 'ウィンドウ名を変更')),
@@ -69,5 +95,35 @@ export const windowWrites: Write[] = [
   write('PUT /api/servers/:name/panes/:target/rename', 'sidebar-オブジェクト', rename('parity-chat', 'ペイン名を変更')),
   write('POST /api/browser/keepalive', 'workspace', async (ctx) => {
     await ctx.page.getByRole('button', { name: '新しく開く' }).first().click();
+  }),
+  // The same flow as adding a window: what is typed into the new pane goes by this route.
+  write('POST /api/windows/:id/panes/:ordinal/send-keys', 'add-window', async (ctx) => {
+    const dialog = ctx.page.getByRole('dialog');
+    await dialog.getByRole('textbox', { name: '例: dev' }).fill('parity-command');
+    await dialog.getByRole('combobox').last().selectOption({ label: 'Claude Code' });
+    await button(ctx, '作成して追加').click();
+  }),
+  write('POST /api/servers/:name/sessions/:session/windows/:window/panes', 'server-windows', async (ctx) => {
+    await windowTree(ctx);
+    // The first window of the list is one nobody registered.
+    await ctx.page.getByText('分割', { exact: true }).filter({ visible: true }).first().click();
+  }, WHOLE_LISTING),
+  write('POST /api/servers/:name/mux/workspaces', 'server-windows', async (ctx) => {
+    await windowTree(ctx);
+    await ctx.page.getByText('セッション', { exact: true }).filter({ visible: true }).last().click();
+    const dialog = ctx.page.getByRole('dialog').last();
+    await dialog.getByRole('textbox').first().fill('parity-session');
+    await dialog.getByRole('button', { name: /作成/ }).click();
+  }, WHOLE_LISTING),
+  write('POST /api/browser/close-group', 'sidebar-オブジェクト', async (ctx) => {
+    await ctx.page.locator('.row-hover').filter({ hasText: 'parity.invalid' }).filter({ visible: true }).first().click({ button: 'right' });
+    await item(ctx, 'グループを閉じる').click();
+    await confirm(ctx).catch(() => undefined);
+  }, { 'GET /api/browser/status': { running: true, clientCount: 0, pages: [{ id: 'p1', group: 'parity-group', clientCount: 0, url: 'https://parity.invalid/' }] } }),
+  write('PUT /api/windows/:id/panes/:ordinal/rename', 'sidebar-オブジェクト', async (ctx) => {
+    await expandSplit(ctx);
+    ctx.page.once('dialog', (dialog) => void dialog.accept('parity-renamed'));
+    await secondPane(ctx).click({ button: 'right' });
+    await item(ctx, 'ペイン名を変更').click();
   }),
 ];
