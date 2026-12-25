@@ -65,7 +65,10 @@ export const projectRouteContract = {
   'GET /api/projects': { summary: 'The projects.', response: z.array(projectSchema), clientRead: true },
   'POST /api/projects': {
     summary: 'Create a project.',
-    body: z.object({ name: z.string(), ...projectFields }),
+    body: z.object({
+      name: z.string(), ...projectFields,
+      default_branch: z.string().nullable().optional(), icon: z.string().nullable().optional(), color: z.string().nullable().optional(),
+    }),
     response: z.object({ ok: z.literal(true), id: z.number() }),
     errors: { 400: apiErrorSchema, 500: apiErrorSchema },
   },
