@@ -379,6 +379,11 @@ if [ ! -d "$CURRENT" ]; then
   exit 1
 fi
 
+# v0.14 and later carry their own commands, so this file does not change with them.
+if [ -f "${CURRENT}/cli.sh" ]; then
+  exec bash "${CURRENT}/cli.sh" "$@"
+fi
+
 case "${1:-}" in
   start)
     if [ "$(uname -s)" = "Darwin" ]; then
@@ -414,9 +419,6 @@ case "${1:-}" in
     shift
     exec "${CURRENT}/node" "${CURRENT}/azito-hub.cjs" service "$@"
     ;;
-  db|rollback)
-    exec "${CURRENT}/node" "${CURRENT}/azito-hub.cjs" "$@"
-    ;;
   version)
     if [ -f "${CURRENT}/version.txt" ]; then
       head -1 "${CURRENT}/version.txt"
@@ -425,7 +427,7 @@ case "${1:-}" in
     fi
     ;;
   *)
-    echo "Usage: azito {start|stop|status|token show|token rotate|misao status|misao install|misao update|misao start|service status|service reload|db status|db prepare|db confirm|rollback|version}"
+    echo "Usage: azito {start|stop|status|token show|token rotate|misao status|misao install|misao update|misao start|service status|service reload|version}"
     ;;
 esac
 WRAPPER
