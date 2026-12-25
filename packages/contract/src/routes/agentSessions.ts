@@ -68,8 +68,11 @@ const sentSchema = z.object({
   resourceCheck: z.object({ skipped: z.object({ reason: z.enum(['agent_outdated', 'unreachable', 'timeout', 'failed']) }) }).optional(),
 });
 
-/** `code` says why; `path` is the folder to trust (`trust_required`). */
-const refusalSchema = apiErrorSchema.extend({ path: z.string().optional() });
+/** One start of the agent process. */
+const launchSchema = z.object({ generation: z.number().int().nonnegative(), instance: z.number().int().nonnegative() });
+
+/** `code` says why; `path` is the folder to trust (`trust_required`); `launches` what to confirm (`unconfirmed_processes`). */
+const refusalSchema = apiErrorSchema.extend({ path: z.string().optional(), launches: z.array(launchSchema).optional() });
 const resourcesSchema = z.object({ error: z.literal('insufficient_resources'), resources: z.record(z.string(), z.unknown()) });
 
 const errors = {
@@ -154,8 +157,9 @@ export const agentSessionRouteContract = {
     validateInput: true,
   },
   'POST /api/sessions/:id/confirm-stopped': {
-    summary: 'After a start was refused with `unconfirmed_processes`: the user has checked, and continues. Ends nothing.',
+    summary: 'After a start was refused with `unconfirmed_processes`: the user has checked the `launches` it named. Ends nothing.',
     params,
+    body: z.object({ launches: z.array(launchSchema).min(1).max(100) }),
     response: z.object({ confirmed: z.literal(true) }),
     errors,
     validateInput: true,

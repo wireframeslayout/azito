@@ -9,6 +9,7 @@ import type { IRunnerHost } from './host/IRunnerHost';
 import type { SessionSettings, SqliteSessionRepository } from './SqliteSessionRepository';
 import { hashBody, type SqliteTurnRepository } from './SqliteTurnRepository';
 import type { StartLocationPolicy } from './StartLocationPolicy';
+import type { LaunchId } from './host/RunnerDirectory';
 
 const TURNS_SHOWN = 100;
 
@@ -133,11 +134,13 @@ export class SessionService {
     });
   }
 
-  /** The user has checked the processes a start was refused for: the unaccounted launches are closed. */
-  confirmStopped(sessionId: number): Promise<{ confirmed: true }> {
+  /** The user has checked the processes a start was refused for: the launches the refusal named are closed. */
+  confirmStopped(sessionId: number, launches: LaunchId[]): Promise<{ confirmed: true }> {
     return this.deps.delivery.exclusive(sessionId, async () => {
       this.requireOpen(sessionId);
-      await this.deps.host.confirmStopped(sessionId);
+      if (!await this.deps.host.confirmStopped(sessionId, launches)) {
+        throw new SessionError(409, 'nothing_to_confirm', 'These launches are not what stops a start now: nothing was confirmed');
+      }
       await this.deps.delivery.catchUp(this.require(sessionId));
       this.deps.changed(sessionId);
       return { confirmed: true as const };

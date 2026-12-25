@@ -178,7 +178,8 @@ export class SessionRunners {
     if (await this.waitUntilGone(sessionId)) return;
     const running = await this.deps.host.whatRuns(sessionId);
     const code = running?.confirmable ? 'unconfirmed_processes' : 'runner_unreachable';
-    throw new SessionError(409, code, `This conversation was not started a second time: ${running?.reason ?? 'its process did not answer'}`);
+    const details = running?.confirmable ? { launches: running.launches } : {};
+    throw new SessionError(409, code, `This conversation was not started a second time: ${running?.reason ?? 'its process did not answer'}`, details);
   }
 
   /** What is checked before a runner is started. Asked before a message is accepted, so that a refusal is an answer. */
