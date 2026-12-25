@@ -117,7 +117,8 @@ export interface OpenDatabaseOptions {
   secretFileGuard?: SecretFileGuard;
 }
 
-function runMigrations(db: import('better-sqlite3').Database, options: OpenDatabaseOptions): void {
+/** Applies the migrations that are not applied yet; with `below`, only those of a lower version. */
+export function applyMigrations(db: import('better-sqlite3').Database, options: OpenDatabaseOptions, below = Number.POSITIVE_INFINITY): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS _migrations (
       version INTEGER PRIMARY KEY,
@@ -135,7 +136,7 @@ function runMigrations(db: import('better-sqlite3').Database, options: OpenDatab
   const insertMigration = db.prepare('INSERT INTO _migrations (version, description) VALUES (?, ?)');
 
   for (const migration of migrations) {
-    if (applied.has(migration.version)) continue;
+    if (applied.has(migration.version) || migration.version >= below) continue;
     const needsTableRebuild = MIGRATIONS_REQUIRING_TABLE_REBUILD.has(migration.version);
     try {
       if (needsTableRebuild) {
@@ -188,6 +189,6 @@ export function openDatabase(dbPath: string, options: OpenDatabaseOptions = {}):
     }
   }
 
-  runMigrations(db, options);
+  applyMigrations(db, options);
   return db;
 }

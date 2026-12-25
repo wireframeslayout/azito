@@ -1,4 +1,5 @@
 import { readdirSync, unlinkSync } from 'fs';
+import { taskResourceName } from '../../shared/resourceNames';
 import * as path from 'path';
 import type { Task } from './Task';
 import type { IExecutionLogRepository } from './ExecutionLog';
@@ -26,16 +27,16 @@ import type { IServerTransport } from '../servers/transport/ServerTransport';
 import type { HostPlatform } from '../../shared/os/hostEnv';
 
 /**
- * Whether `worktreePath` may be removed as the task's own worktree: it resolves, on the host, to `<repo>/.worktrees/task-<id>` of
- * the repository's resolved directory. A path that is already gone (`NOT_FOUND`) cannot be compared and is let through: removing
+ * Whether `worktreePath` may be removed as the task's own worktree: it resolves, on the host, to the folder of its recorded
+ * name (the caller has checked that the name is this task's) under `.worktrees` of the repository's resolved directory. A path that is already gone (`NOT_FOUND`) cannot be compared and is let through: removing
  * it only prunes git's registry, and nothing is deleted on the strength of how the path is spelled.
  */
-async function mayRemoveWorktree(transport: IServerTransport, platform: HostPlatform, repoDir: string, worktreePath: string, taskId: number): Promise<boolean> {
+async function mayRemoveWorktree(transport: IServerTransport, platform: HostPlatform, repoDir: string, worktreePath: string): Promise<boolean> {
   const api = hostPathFor(platform);
   const files = transport.files();
   try {
     const actual = await files.realpath(worktreePath);
-    const expected = api.join(await files.realpath(repoDir), '.worktrees', `task-${taskId}`);
+    const expected = api.join(await files.realpath(repoDir), '.worktrees', api.basename(api.normalize(worktreePath)));
     return api.samePath(actual, expected);
   } catch (err) {
     if (err instanceof FileOpsError && err.code === 'NOT_FOUND') return true;
@@ -56,7 +57,10 @@ function removeTempFiles(taskId: number, taskTempFiles: TaskTempFiles, recorded:
     }
   };
   recorded.forEach(remove);
-  const prefixes = TaskTempFiles.prefixesForTask(taskId);
+  // The older form carries the number only, which an older version also issues: it is swept only for a task that recorded one.
+  const legacy = TaskTempFiles.legacyPrefixesForTask(taskId);
+  const hasLegacy = recorded.some((file) => legacy.some((prefix) => path.basename(file).startsWith(prefix)));
+  const prefixes = [...TaskTempFiles.prefixesForTask(taskId), ...(hasLegacy ? legacy : [])];
   for (const dir of taskTempFiles.hubScanDirs()) {
     try {
       for (const f of readdirSync(dir)) {
@@ -166,7 +170,7 @@ export class TaskCleanupService {
     if (tempDir === null) return;
     const pathApi = pathApiFor(files.platform);
     const sameDirectory = (a: string, b: string): boolean => (files.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
-    const namePattern = new RegExp(`^azito-(?:prompt|pipe|output|rules)-${task.id}-[A-Za-z0-9._-]+$`);
+    const namePattern = new RegExp(`^azito-(?:prompt|pipe|output|rules)-(?:g\\d+-)?${task.id}-[A-Za-z0-9._-]+$`);
     for (const filePath of recorded) {
       try {
         const parent = await realpathIfExists(files, pathApi.dirname(filePath));
@@ -193,7 +197,7 @@ export class TaskCleanupService {
     if (task.worktreePath) {
       const platform = platformOfProfile(transportFactory.hostProfileFor(server));
       if (taskIdOfWorktreePath(platform, task.worktreePath) !== task.id) {
-        log.warn(`[task-cleanup] Skipping worktree removal: not the worktree path of task ${task.id} (<repo>/.worktrees/task-${task.id}): ${task.worktreePath}`);
+        log.warn(`[task-cleanup] Skipping worktree removal: not the worktree path of task ${task.id} (<repo>/.worktrees/${taskResourceName(task.id)}): ${task.worktreePath}`);
       } else {
         const project = projectRepo.findById(task.projectId);
         const projectServer = project
@@ -203,7 +207,7 @@ export class TaskCleanupService {
         if (repoDir) {
           try {
             const transport = transportFactory.getTransport(server);
-            if (!(await mayRemoveWorktree(transport, platform, repoDir, task.worktreePath, task.id))) {
+            if (!(await mayRemoveWorktree(transport, platform, repoDir, task.worktreePath))) {
               log.warn(`[task-cleanup] Skipping worktree removal: ${task.worktreePath} is not under ${repoDir}/.worktrees`);
             } else {
               await worktreeServiceFactory.create(transport).remove(repoDir, task.worktreePath);

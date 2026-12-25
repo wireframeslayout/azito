@@ -154,7 +154,8 @@ ERR=$(echo "$RES" | jq -r .error)
 
 キック後、worktree の起点が統合ブランチの最新コミットであることを確認する:
 ```bash
-git -C .worktrees/task-${TASK_ID} log --oneline -1   # 統合ブランチ先端と一致するか
+# <worktreePath> は GET /api/tasks/${TASK_ID} の worktreePath（フォルダー名は組み立てない）
+git -C <worktreePath> log --oneline -1   # 統合ブランチ先端と一致するか
 ```
 古いコミットから分岐していたら異常パターン⑤（トラブルシューティング参照）で是正して再実行する。
 
@@ -338,8 +339,8 @@ done; echo "last:$S"
   `glab mr rebase` (または再push後の再計算待ち) を使う
 - **⑤ worktree の古い起点分岐**: AZITO の worktree 作成は**ローカルブランチ参照**を解決するため、
   ローカルの統合ブランチが古いと古いコミットから分岐する。また一度作られたローカルの
-  `task/<id>-*` ブランチは再実行時に再利用される。是正手順: `POST /api/units/:id/stop` →
-  `git worktree remove -f .worktrees/task-<id>` → `git branch -D task/<id>-*` →
+  そのタスクのブランチ（`worktreeBranch`）は再実行時に再利用される。是正手順: `POST /api/units/:id/stop` →
+  `git worktree remove -f <そのタスクの worktreePath>` → `git branch -D <そのタスクの worktreeBranch>` →
   ローカル統合ブランチを `git branch -f` で最新化 → `PUT /api/tasks/:id {"status":"open"}` → 再 execute
 - **⑥ 承認待ち検出**: `import-issue` でタスク化した本文は `untrusted` として記録され、実行キック
   （`POST /api/units/:id/execute`）が 409 を返すことがある。`insufficient_resources` と混同しない

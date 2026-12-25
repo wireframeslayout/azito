@@ -4,6 +4,7 @@ import { HostProfileError } from '../shared/os/hostProfile';
 import { AgentLocalNetworkPermissionError, AgentUnreachableError } from '../modules/servers/transport/AgentUnreachableError';
 import { ConversationCheckError } from '../modules/agents/ConversationCheckError';
 import { GitNotFoundError } from '../shared/exec/commandSpec';
+import { ExecutionBlockedError } from '../modules/system/generation/ExecutionBlockedError';
 
 export interface AppErrorResponse {
   status: number;
@@ -12,6 +13,7 @@ export interface AppErrorResponse {
 
 /** Maps domain errors that have a dedicated HTTP answer; null means "use the default error handler". */
 export function mapAppError(err: unknown): AppErrorResponse | null {
+  if (err instanceof ExecutionBlockedError) return { status: 409, body: { error: err.message, code: err.reason } };
   if (err instanceof LocalNetworkPermissionError) return { status: 503, body: { error: err.message, code: err.code, detail: err.detail } };
   if (err instanceof MuxDriverUnavailableError) {
     return { status: 503, body: { error: 'mux_driver_unavailable', kind: err.kind, reason: err.reason } };
