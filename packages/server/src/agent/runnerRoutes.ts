@@ -20,6 +20,10 @@ function handlers(runners: AgentRunners): Handlers {
       return { ready: true };
     },
     'claude-home': async () => ({ configDir: runners.claudeConfigDir }),
+    'end-claudes': async ({ conversationIds, processes }) => {
+      await runners.endClaudes(conversationIds, processes);
+      return { ended: true };
+    },
     key: async ({ ref, ...scope }) => ({ key: runners.host(scope).keyOf(ref) }),
     'what-runs': async ({ sessionId, conversationIds, ...scope }) => ({ running: await runners.host(scope, known(conversationIds)).whatRuns(sessionId) }),
     'open-elsewhere': async ({ sessionId, conversationIds, ...scope }) => ({ running: await runners.host(scope, known(conversationIds)).openElsewhere(sessionId) }),

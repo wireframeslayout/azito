@@ -48,6 +48,7 @@ import { runnerCommand } from '../modules/sessions/host/runnerEntry';
 import { SessionTerminal } from '../modules/sessions/terminal/SessionTerminal';
 import { ConversationGate } from '../modules/sessions/ConversationGate';
 import { conversationFiles } from '../modules/sessions/conversationExists';
+import { claudeFolders } from '../modules/sessions/claudeFolder';
 import { DEFAULT_RUNNER_TIMING } from '../modules/sessions/host/LocalRunnerHost';
 import { systemdProbe } from '../modules/sessions/host/posixLaunch';
 import { MAX_RUNNERS } from '../modules/sessions/SessionRunners';
@@ -568,19 +569,19 @@ function buildFetchDistributionService(infra: SharedInfra, hubGitSupport: HubGit
 
 function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiToken: string, scopedAuthEnabled: boolean, fetchDistributionService: FetchDistributionService, distributionStateRepo: SqliteDistributionStateRepository, hubGitIdentity: GitIdentity | null, harnessPrefix: string): ApplicationServices {
   const isHeadless = (sessionId: string): boolean => repos.headlessConversations.isHeadlessConversation(sessionId);
+  // The provider of the conversation files is made below; this runs only when something is launched.
+  const claudeFolder = claudeFolders(infra.transportFactory, localAgentHomesFromEnv(process.env).claudeConfigDir);
+  const serverOf = (name: string): ServerConfig => {
+    const server = repos.serverRepo.findByName(name);
+    if (!server) throw new Error(`Server not found: ${name}`);
+    return server;
+  };
   const conversationGate = new ConversationGate({
     sessions: repos.headlessConversations, mutex: infra.sessionMutex, claudeCommand: ['claude'],
-    defaultConfigDir: localAgentHomesFromEnv(process.env).claudeConfigDir ?? path.join(os.homedir(), '.claude'),
-    conversationExists: (session) => {
-      const server = repos.serverRepo.findByName(session.serverName);
-      if (!server) throw new Error(`Server not found: ${session.serverName}`);
-      // The provider is made below; this runs only when something is launched.
-      return conversationFiles({
-        transportFactory: infra.transportFactory, transcriptSourceProvider,
-        // A conversation on an agent server is never the CLI's (`cli_not_on_agent`), so nothing is started for one here.
-        agentConfigDir: () => Promise.reject(new Error(`A conversation on ${server.name} is not opened in a CLI window`)),
-      })(server, session);
-    },
+    claudeFolder: (serverName) => claudeFolder(serverOf(serverName)),
+    conversationExists: (session) => (
+      conversationFiles({ transportFactory: infra.transportFactory, transcriptSourceProvider, claudeFolder })(serverOf(session.serverName), session)
+    ),
   });
   const sessionStrategyFactory = new SessionStrategyFactory(infra.agentRegistry, infra.transportFactory, localAgentHomesFromEnv(process.env), isHeadless, conversationGate);
   const sessionCaptureService = new SessionCaptureService(repos.windowRepo, repos.taskRepo, repos.serverRepo, sessionStrategyFactory);
@@ -946,6 +947,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
       transportFactory: infra.transportFactory,
       uiTokenEnv: (server) => uiTokenEnvForServer(uiToken, server),
       claudeCommand: ['claude'],
+      claudeFolder: claudeFolders(infra.transportFactory, localAgentHomesFromEnv(process.env).claudeConfigDir),
       warn: (message) => console.warn(message),
       windowsChanged: (serverName) => {
         invalidateSessionCache(serverName);

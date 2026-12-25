@@ -12,6 +12,7 @@ import { TransportFactory } from '../../servers/transport/TransportFactory';
 import { TaskTempFiles } from '../../../shared/os/taskTempFiles';
 import type { MuxDriverRegistry } from '../../tmux/MuxDriverRegistry';
 import { SqliteWindowRepository } from '../../windows/SqliteWindowRepository';
+import { claudeFolders } from '../claudeFolder';
 import { SessionTerminal } from '../terminal/SessionTerminal';
 import { isAlive, type Fixture } from './sessionHarness';
 
@@ -82,14 +83,16 @@ export class FakeTerminal {
   build(db: SqliteDatabase): SessionTerminal {
     const hostEnv = resolveCurrentHostEnv();
     const serverRepo = new SqliteServerRepository(db, null);
+    const transportFactory = new TransportFactory('http://localhost:0', hostEnv, TaskTempFiles.fromHostEnv(hostEnv), null as never);
     return new SessionTerminal({
       windowRepo: new SqliteWindowRepository(db),
       muxDriverRegistry: { resolve: () => this.mux() } as unknown as MuxDriverRegistry,
       serverRepo,
       serverIsolationMutex: new KeyedMutex(),
-      transportFactory: new TransportFactory('http://localhost:0', hostEnv, TaskTempFiles.fromHostEnv(hostEnv), null as never),
+      transportFactory,
       uiTokenEnv: () => ({}),
       claudeCommand: [process.execPath, this.script],
+      claudeFolder: claudeFolders(transportFactory, null),
       warn: () => {},
       windowsChanged: () => {},
     });

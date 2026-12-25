@@ -2,7 +2,7 @@ import { muxRefFromTmuxTarget, type MuxRef } from '@azito/shared';
 import { chatWorkspaceName } from '../../../shared/resourceNames';
 import { changeDirectoryLine } from '../../../shared/os/changeDirectoryLine';
 import { shellDialectFor } from '../../../shared/os/shellDialect';
-import { livingTree, type ProcessId } from '../../../shared/sessionRunner/processTree';
+import type { ProcessId } from '../../../shared/sessionRunner/processTree';
 import type { KeyedMutex } from '../../../shared/keyedMutex';
 import { programFor } from '../../agents/workerProgram';
 import { renderLaunchLine } from '../../agents/WorkerLaunch';
@@ -15,6 +15,8 @@ import type { IMuxClient } from '../../tmux/IMuxClient';
 import { muxWindowTarget } from '../../tmux/muxWindowTarget';
 import type { IWindowRepository, Window } from '../../windows/Window';
 import type { Session } from '../Session';
+import type { ClaudeFolderOf } from '../claudeFolder';
+import { endProcesses } from '../host/endProcesses';
 import { buildCliLaunch } from './cliLaunch';
 import { windowProcesses } from './windowProcesses';
 import { WindowLeftError, type ISessionTerminal, type TerminalWindow } from './ISessionTerminal';
@@ -27,6 +29,7 @@ export interface SessionTerminalDeps {
   transportFactory: TransportFactory;
   uiTokenEnv(server: ServerConfig): Record<string, string>;
   claudeCommand: string[];
+  claudeFolder: ClaudeFolderOf;
   warn(message: string): void;
   /** A window was made or closed: the screens list them again. */
   windowsChanged(serverName: string): void;
@@ -36,7 +39,7 @@ export class SessionTerminal implements ISessionTerminal {
   constructor(private readonly deps: SessionTerminalDeps) {}
 
   async open(session: Session, server: ServerConfig, resume: boolean, name: string, opened: (windowId: number) => void): Promise<void> {
-    const launch = buildCliLaunch(session, resume, this.deps.claudeCommand);
+    const launch = buildCliLaunch(session, resume, this.deps.claudeCommand, (await this.deps.claudeFolder(server)).named);
     const profile = this.deps.transportFactory.hostProfileFor(server);
     const files = () => this.deps.transportFactory.getTransport(server).files();
     // A Windows host starts it as the window's first pane; any other types it into the window's shell (#371).
@@ -99,19 +102,16 @@ export class SessionTerminal implements ISessionTerminal {
     return { windowId, ...windowProcesses(platform, await transport.listProcesses(), panes, new Set(conversationIds)) };
   }
 
-  async end(server: ServerConfig, processes: readonly ProcessId[]): Promise<void> {
-    // A conversation is on the hub's own machine; an agent server's is ended through its agent when it can have one.
+  async end(server: ServerConfig, processes: readonly ProcessId[], conversationIds: readonly string[]): Promise<void> {
+    if (server.type === 'agent') {
+      const { status, body } = await this.deps.transportFactory.getAgentTransport(server)
+        .runnerCall('end-claudes', { conversationIds: [...conversationIds], processes: [...processes] });
+      if (status !== 200) throw new Error((body as { error?: string }).error ?? `The claude in the window could not be ended (${status})`);
+      return;
+    }
     if (server.type !== 'local') throw new Error(`Processes on ${server.name} cannot be ended from here`);
     const transport = this.deps.transportFactory.getTransport(server);
-    const left = async () => livingTree(await transport.listProcesses(), [...processes], START_TOLERANCE_MS);
-    for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
-      // Looked at again each time: an ID is signalled only while it is still the process that was seen.
-      for (const p of await left()) signalProcess(p.pid, signal);
-      const deadline = Date.now() + END_WAIT_MS;
-      while ((await left()).length > 0 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, END_POLL_MS));
-      if ((await left()).length === 0) return;
-    }
-    throw new Error('The claude in the window did not end');
+    await endProcesses(() => transport.listProcesses(), processes);
   }
 
   async close(server: ServerConfig, windowId: number): Promise<void> {
@@ -151,19 +151,6 @@ export class SessionTerminal implements ISessionTerminal {
 
   private driver(server: ServerConfig): IMuxClient {
     return this.deps.muxDriverRegistry.resolve(server);
-  }
-}
-
-/** The same tolerance as for a runner's processes: a start time within this is the same process. */
-const START_TOLERANCE_MS = 5000;
-const END_WAIT_MS = 5000;
-const END_POLL_MS = 100;
-
-function signalProcess(pid: number, signal: NodeJS.Signals): void {
-  try {
-    process.kill(pid, signal);
-  } catch {
-    // It ended in between.
   }
 }
 

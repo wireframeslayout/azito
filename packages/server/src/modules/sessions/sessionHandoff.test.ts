@@ -175,15 +175,6 @@ describe('handing a conversation to a terminal', () => {
     expect(windows().findAll()).toEqual([]);
   });
 
-  it('is refused at once for a conversation on another machine than the hub\'s', async () => {
-    await run('one');
-    hub.db.prepare("INSERT INTO servers (name, type, host, agent_port) VALUES ('far', 'agent', 'h', 1)").run();
-    hub.db.prepare('UPDATE sessions SET server_name = ? WHERE id = ?').run('far', session);
-    await expect(handoff().toTerminal(session)).rejects.toMatchObject({ status: 409, code: 'cli_not_on_agent' });
-    expect(view().owner).toBe('chat');
-    expect(terminal.starts()).toEqual([]);
-  });
-
   it('can go either way when the hub ended between handing over and the window', async () => {
     repo().setOwner(session, 'cli', 'g2-chat-none');
     await open();

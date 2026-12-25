@@ -1,5 +1,6 @@
 import type { KeyedMutex } from '../../shared/keyedMutex';
 import { ConversationHeldError, type HeldConversation, type IConversationGate, type ResumeTarget } from '../agents/ConversationGate';
+import type { ClaudeFolder } from './claudeFolder';
 import { SessionError, type Session } from './Session';
 import { asRecorded, resumesConversation } from './startMode';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
@@ -10,8 +11,8 @@ export interface ConversationGateDeps {
   /** The same mutex the conversations are sent to and handed over under. */
   mutex: KeyedMutex;
   claudeCommand: string[];
-  /** The harness's configuration folder where a conversation names none. */
-  defaultConfigDir: string;
+  /** The server's folder, by name (rejects for a server that is gone). */
+  claudeFolder(serverName: string): Promise<ClaudeFolder>;
   conversationExists(session: Session): Promise<boolean>;
 }
 
@@ -68,10 +69,12 @@ export class ConversationGate implements IConversationGate {
     return {
       ids,
       launch: async () => {
-        const current = cliConversation(this.deps.sessions.find(session.id)!, this.deps.defaultConfigDir);
+        const found = this.deps.sessions.find(session.id)!;
+        const { folder, named } = await this.deps.claudeFolder(found.serverName);
+        const current = cliConversation(found, folder);
         const resume = resumesConversation(current, await this.deps.conversationExists(current));
         if (resume) this.deps.sessions.markSeen(current.id, current);
-        return buildCliLaunch(current, resume, this.deps.claudeCommand);
+        return buildCliLaunch(current, resume, this.deps.claudeCommand, named);
       },
     };
   }
