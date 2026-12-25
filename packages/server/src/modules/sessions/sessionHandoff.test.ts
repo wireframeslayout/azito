@@ -53,8 +53,13 @@ const toChat = (end = false, conversation: 'terminal' | 'chat' | null = null, se
   handoff().toChat(session, { end, conversation, seen })
 );
 const repo = () => new SqliteSessionRepository(hub.db);
+const gate = (mutex = new KeyedMutex()) => new ConversationGate({
+    sessions: repo(), mutex, claudeCommand: ['claude'], conversationExists: async () => true,
+  });
 /** What the hooks record for a window: the conversation its CLI is in. */
-const hook = (windowId: number, conversation: string) => windows().update(windowId, { agentSessionId: conversation });
+const hook = (windowId: number, conversation: string, configDir = path.join(fixture.root, '.claude')) => (
+  windows().updateClaudeSessionByPane('local', windows().findById(windowId)!.tmuxTarget, null, conversation, configDir, false)
+);
 
 async function open({ reports = true } = {}): Promise<number> {
   const { windowId } = await handoff().toTerminal(session);
@@ -273,6 +278,26 @@ describe('going back to the chat', () => {
     expect(view().owner).toBe('chat');
   });
 
+  it('takes the configuration folder along when only the folder changed', async () => {
+    const windowId = await open();
+    const same = view().harnessSessionId;
+    hook(windowId, same, '/another/config');
+    await expect(toChat(true)).rejects.toMatchObject({ code: 'conversation_changed', details: { harnessSessionId: same } });
+    await toChat(true, 'terminal');
+    expect(view()).toMatchObject({ harnessSessionId: same, configDir: '/another/config' });
+  });
+
+  it('does not assume the folder of a conversation whose CLI did not say it', async () => {
+    const windowId = await open({ reports: false });
+    windows().update(windowId, { agentSessionId: view().harnessSessionId });
+    const same = view().harnessSessionId;
+    await expect(toChat(true)).rejects.toMatchObject({ code: 'conversation_unknown', details: { harnessSessionId: same } });
+    await expect(toChat(true, 'terminal')).rejects.toMatchObject({ code: 'conversation_unknown' });
+    await expect(gate().launching({ ids: [same], windowId }, (held) => held!.launch())).rejects.toMatchObject({ code: 'conversation_unknown' });
+    await toChat(true, 'chat');
+    expect(view()).toMatchObject({ owner: 'chat', configDir: null });
+  });
+
   it('takes the configuration folder along with a conversation from another one', async () => {
     const windowId = await open();
     const after = randomUUID();
@@ -284,11 +309,22 @@ describe('going back to the chat', () => {
   });
 });
 
-describe('who may open a conversation', () => {
-  const gate = (mutex = new KeyedMutex()) => new ConversationGate({
-    sessions: repo(), mutex, claudeCommand: ['claude'], conversationExists: async () => true,
-  });
+describe('a conversation whose file is gone', () => {
+  const forget = () => fs.rmSync(path.join(fixture.fakeStore, `${view().harnessSessionId}.jsonl`));
 
+  it('is not made anew by the chat or in a CLI window: the reason is said', async () => {
+    await run('one');
+    await service().update(session, { model: 'sonnet' });
+    forget();
+    await expect(handoff().toTerminal(session)).rejects.toMatchObject({ code: 'conversation_missing' });
+    expect(view().owner).toBe('chat');
+    await expect(send('two')).rejects.toMatchObject({ code: 'conversation_missing' });
+    expect(terminal.starts()).toEqual([]);
+  });
+});
+
+describe('who may open a conversation', () => {
+  
   it.each([
     (id: string) => `claude --resume '${id}'`,
     (id: string) => `claude --resume="${id}" --x`,

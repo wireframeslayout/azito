@@ -26,6 +26,8 @@ export interface Session {
   cliConfigDir: string | null;
   /** The name of the window the conversation is being or was opened in; null while the chat has it. */
   cliWindow: string | null;
+  /** The conversation ID that is known to have a file; null when none has been seen. */
+  seenConversation: string | null;
   /** A CLI was in that window: what it did is not known unless it said so. */
   cliOpened: boolean;
   title: string | null;

@@ -119,4 +119,6 @@ Only one of the chat and a CLI window may write to a conversation (`owner`); eac
 - **While in the CLI**: the chat is read only (`owned_by_terminal`)
 - **Back to the chat**: only the `claude` in that window that has this conversation is ended (`end`). The window is closed only when nothing else runs in it, and kept otherwise. When another claude took its place nothing is ended (`terminal_occupied`)
 - **Which conversation goes on**: asked when the CLI did `/clear` or resumed another one (`conversation_changed`), and when it never said which it is in, as on a machine without the azito hooks (`conversation_unknown`). Answer with `conversation` and `seen` (the ID asked about); it is compared again after the CLI has been seen to end
+- **When the configuration folder is not known** (including hosts whose hooks do not send it): the same ID is not assumed to be the same conversation. You are asked to go on with the chat's own, and the window is not respawned
+- **When the conversation's file is gone**: one that was seen before is not made anew under the same ID; the reason is answered (`conversation_missing`)
 - **Going back to an earlier version**: it has no conversations, so a CLI window is an ordinary claude window (the rollback is refused while claude runs in it)

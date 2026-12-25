@@ -1,5 +1,6 @@
 import path from 'path';
 import { chatWindowName } from '../../shared/resourceNames';
+import { resumesConversation } from './startMode';
 import { SessionError, type Session } from './Session';
 import type { SessionDelivery } from './SessionDelivery';
 import { assertNoProblem, RunnerBusyError, type SessionRunners } from './SessionRunners';
@@ -36,7 +37,7 @@ export interface BackToChat {
 /** The conversation to take over from the CLI. */
 interface Follow {
   id: string;
-  configDir: string | null;
+  configDir: string;
 }
 
 const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -88,7 +89,7 @@ export class SessionHandoff {
       // Read again, now that the CLI has ended: what it said meanwhile (`/clear`) is asked about, not dropped.
       session = this.require(sessionId);
       const next = this.follow(session, back);
-      if (next) await this.takeOver(server, session, next);
+      if (next) this.takeOver(session, next);
       this.deps.sessions.setOwner(sessionId, 'chat', null);
       this.deps.changed(sessionId);
     });
@@ -122,7 +123,9 @@ export class SessionHandoff {
   }
 
   private async open(sessionId: number, server: ServerConfig): Promise<{ windowId: number }> {
-    const resume = await this.deps.conversationExists(server, this.require(sessionId));
+    const current = this.require(sessionId);
+    const resume = resumesConversation(current, await this.deps.conversationExists(server, current));
+    if (resume) this.deps.sessions.markSeen(sessionId);
     // The gate may have closed while the runner ended.
     this.deps.runners.assertNotBlocked();
     const name = `${chatWindowName(sessionId)}-${this.require(sessionId).generation}`;
@@ -169,29 +172,25 @@ export class SessionHandoff {
     if (!session.cliOpened) return null;
     const theirs = session.cliSessionId;
     const answered = back.conversation !== null && back.seen === theirs;
-    if (theirs === null) {
+    const theirFolder = session.cliConfigDir;
+    // A conversation is its ID and its folder: without both it is not known to be anything, the chat's own included.
+    if (theirs === null || theirFolder === null) {
       if (answered && back.conversation === 'chat') return null;
-      throw new SessionError(409, 'conversation_unknown', 'The CLI has not said which conversation it is in: go on with the chat\'s own?');
+      throw new SessionError(409, 'conversation_unknown', 'Which conversation the CLI is in, or where it is kept, is not known: go on with the chat\'s own?', theirs === null ? {} : { harnessSessionId: theirs });
     }
-    const sameFolder = session.cliConfigDir === null || this.folder(session.cliConfigDir) === this.folder(session.configDir);
-    if (theirs === session.harnessSessionId && sameFolder) return null;
+    if (theirs === session.harnessSessionId && this.folder(theirFolder) === this.folder(session.configDir)) return null;
     if (!answered) {
       throw new SessionError(409, 'conversation_changed', 'The CLI is in another conversation now (after /clear or a resume): choose which one the chat goes on with', { harnessSessionId: theirs });
     }
-    return back.conversation === 'terminal' ? { id: theirs, configDir: session.cliConfigDir } : null;
+    return back.conversation === 'terminal' ? { id: theirs, configDir: theirFolder } : null;
   }
 
-  private async takeOver(server: ServerConfig, session: Session, next: Follow): Promise<void> {
-    const same = next.configDir === null || this.folder(next.configDir) === this.folder(session.configDir);
-    const configDir = same ? session.configDir : next.configDir;
-    // A folder that was not told is not assumed: the conversation has to be there.
-    if (next.configDir === null && !(await this.deps.conversationExists(server, { ...session, harnessSessionId: next.id }))) {
-      throw new SessionError(409, 'conversation_unknown', 'Where the CLI\'s conversation is kept is not known: go on with the chat\'s own', { harnessSessionId: next.id });
-    }
-    if (next.id === session.harnessSessionId) return;
-    if (!this.deps.sessions.changeConversation(session.id, session.harnessSessionId, next.id, configDir)) {
-      throw new SessionError(409, 'conversation_taken', 'The conversation the CLI is in belongs to another chat: go on with this chat\'s own');
-    }
+  private takeOver(session: Session, next: Follow): void {
+    const configDir = this.folder(next.configDir) === this.folder(session.configDir) ? session.configDir : next.configDir;
+    const taken = next.id === session.harnessSessionId
+      ? !this.deps.sessions.moveConfigDir(session.id, configDir)
+      : !this.deps.sessions.changeConversation(session.id, session.harnessSessionId, next.id, configDir);
+    if (taken) throw new SessionError(409, 'conversation_taken', 'The conversation the CLI is in belongs to another chat: go on with this chat\'s own');
   }
 
   private folder(configDir: string | null): string {

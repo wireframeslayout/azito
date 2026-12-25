@@ -40,6 +40,7 @@ interface SessionRow {
   cli_config_dir: string | null;
   cli_window: string | null;
   cli_opened: number;
+  seen_conversation: string | null;
   title: string | null;
   problem: Session['problem'];
   created_at: string;
@@ -52,7 +53,7 @@ function toSession(row: SessionRow): Session {
     id: row.id, taskId: row.task_id, projectId: row.project_id, serverName: row.server_name, harness: row.harness,
     harnessSessionId: row.harness_session_id, cwd: row.cwd, configDir: row.config_dir, model: row.model, effort: row.effort,
     permissionMode: row.permission_mode, owner: row.owner, generation: row.generation, runnerInstance: row.runner_instance,
-    windowId: row.window_id, cliSessionId: row.cli_session_id, cliConfigDir: row.cli_config_dir, cliWindow: row.cli_window, cliOpened: row.cli_opened === 1,
+    windowId: row.window_id, cliSessionId: row.cli_session_id, cliConfigDir: row.cli_config_dir, cliWindow: row.cli_window, cliOpened: row.cli_opened === 1, seenConversation: row.seen_conversation,
     title: row.title, problem: row.problem, createdAt: row.created_at, updatedAt: row.updated_at, archivedAt: row.archived_at,
   };
 }
@@ -144,6 +145,22 @@ export class SqliteSessionRepository {
       if ((err as { code?: string }).code !== 'SQLITE_CONSTRAINT_UNIQUE') throw err;
       return false;
     }
+  }
+
+  /** The same conversation is kept in another configuration folder now. False: another row has that pair. */
+  moveConfigDir(id: number, configDir: string | null): boolean {
+    try {
+      this.db.prepare("UPDATE sessions SET config_dir = ?, updated_at = datetime('now') WHERE id = ?").run(configDir, id);
+      return true;
+    } catch (err) {
+      if ((err as { code?: string }).code !== 'SQLITE_CONSTRAINT_UNIQUE') throw err;
+      return false;
+    }
+  }
+
+  /** The current conversation is known to have a file. */
+  markSeen(id: number): void {
+    this.db.prepare('UPDATE sessions SET seen_conversation = harness_session_id WHERE id = ?').run(id);
   }
 
   setProblem(id: number, problem: NonNullable<Session['problem']>): void {

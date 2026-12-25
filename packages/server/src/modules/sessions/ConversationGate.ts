@@ -1,6 +1,7 @@
 import type { KeyedMutex } from '../../shared/keyedMutex';
 import { ConversationHeldError, type HeldConversation, type IConversationGate, type ResumeTarget } from '../agents/ConversationGate';
-import type { Session } from './Session';
+import { SessionError, type Session } from './Session';
+import { resumesConversation } from './startMode';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import { buildCliLaunch } from './terminal/cliLaunch';
 
@@ -17,6 +18,15 @@ interface Named {
   ids: string[];
   /** The ID that was found in the target. */
   found: string;
+}
+
+/** The conversation the CLI is in: its own when it said so, with the folder it said. A folder it did not say is not assumed. */
+function cliConversation(session: Session): Session {
+  if (session.cliSessionId === null) return session;
+  if (session.cliConfigDir === null) {
+    throw new SessionError(409, 'conversation_unknown', 'Where the CLI\'s conversation is kept is not known, so its window is not started again: go back to the chat first');
+  }
+  return { ...session, harnessSessionId: session.cliSessionId, configDir: session.cliConfigDir };
 }
 
 export class ConversationGate implements IConversationGate {
@@ -53,15 +63,12 @@ export class ConversationGate implements IConversationGate {
   }
 
   private held({ session, ids }: Named): HeldConversation {
-    // The CLI's own conversation when it has moved on, with the folder it said.
-    const current: Session = {
-      ...session,
-      harnessSessionId: session.cliSessionId ?? session.harnessSessionId,
-      configDir: session.cliSessionId ? session.cliConfigDir ?? session.configDir : session.configDir,
-    };
     return {
       ids,
-      launch: async () => buildCliLaunch(current, await this.deps.conversationExists(current), this.deps.claudeCommand),
+      launch: async () => {
+        const current = cliConversation(session);
+        return buildCliLaunch(current, resumesConversation(current, await this.deps.conversationExists(current)), this.deps.claudeCommand);
+      },
     };
   }
 }
