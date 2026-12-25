@@ -77,7 +77,8 @@ setlocal EnableExtensions DisableDelayedExpansion
 for %%I in ("%~dp0..") do set "AZITO_ROOT=%%~fI"
 if not exist "%AZITO_ROOT%\hub\current.txt" goto :notinstalled
 rem current.txt must be exactly a version such as v0.12.0: a line that is anything else (a BOM, UTF-16, spaces) is refused here.
-findstr /r /x /v /c:"v*[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*[-+.0-9A-Za-z]*" "%AZITO_ROOT%\hub\current.txt" >nul
+rem `find` gives every line a CRLF first (`findstr /x` needs one): a file written with LF or with no line end reads the same.
+type "%AZITO_ROOT%\hub\current.txt" | "%SystemRoot%\System32\find.exe" /v "" | "%SystemRoot%\System32\findstr.exe" /r /x /v /c:"v*[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*[-+.0-9A-Za-z]*" >nul
 if not errorlevel 1 goto :badpointer
 set "AZITO_VER="
 set /p AZITO_VER=<"%AZITO_ROOT%\hub\current.txt"

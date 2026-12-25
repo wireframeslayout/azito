@@ -8,6 +8,7 @@ import { screens } from './screens';
 import { survey } from './survey';
 import { intercept, normalize, record, routePattern, type Sent } from './requests';
 import { WRITES } from './writes';
+import { misaoWrites, startMisaoHub } from './writes/misao';
 import { taskDetailChecks } from './checks/taskDetail';
 import { chatChecks } from './checks/chat';
 import { serverChecks } from './checks/server';
@@ -148,6 +149,9 @@ async function runWrite(browser: Browser, harness: Harness, data: Seed, item: Wr
   return result;
 }
 
+/** `PARITY_ONLY` with `writes` runs them all; with a part of a route, the ones that have it. */
+const selected = (writes: Write[]): Write[] => writes.filter((w) => !ONLY || ONLY.includes('writes') || ONLY.some((o) => w.route.includes(o)));
+
 test('one build', async ({ browser }) => {
   const harness = await Harness.start({ repoRoot: process.env.PARITY_ROOT, ownHome: true });
   const result: BuildResult = { rows: {}, screens: {}, writes: {} };
@@ -162,8 +166,17 @@ test('one build', async ({ browser }) => {
       for (const id of check.ids) result.rows[id] = outcome;
     }
     // `PARITY_ONLY` with `writes` runs them all; with a part of a route, the ones that have it.
-    for (const item of WRITES.filter((w) => !ONLY || ONLY.includes('writes') || ONLY.some((o) => w.route.includes(o)))) {
-      result.writes[item.route] = await runWrite(browser, harness, data, item);
+    for (const item of selected(WRITES)) result.writes[item.route] = await runWrite(browser, harness, data, item);
+    await harness.stop();
+    // What only misao offers is operated on a hub of its own, after the other one is gone.
+    const onMisao = selected(misaoWrites);
+    if (onMisao.length > 0) {
+      const misao = await startMisaoHub(process.env.PARITY_ROOT);
+      try {
+        for (const item of onMisao) result.writes[item.route] = await runWrite(browser, misao.harness, { ...data, projectId: misao.projectId }, item);
+      } finally {
+        await misao.stop();
+      }
     }
   } finally {
     fs.writeFileSync(process.env.PARITY_RESULT!, JSON.stringify(result, null, 1));

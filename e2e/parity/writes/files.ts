@@ -17,6 +17,23 @@ const upload = async (ctx: Ctx) => {
 /** Nothing of that name is there yet, so the file is sent. */
 const UPLOAD_ALLOWED = { 'POST /api/servers/:name/files/upload/check': { maxFileSize: 104857600, conflicts: [], rejected: [] } };
 
+/**
+ * An empty folder dropped on the tree: the only way one is sent by itself. A browser cannot be handed a folder, so the drop
+ * carries what a browser would tell of it.
+ */
+const dropEmptyFolder = async (ctx: Ctx) => {
+  await file(ctx).waitFor();
+  await ctx.page.locator('.file-tree-area').evaluate((area) => {
+    const entry = { name: 'parity-folder', isFile: false, isDirectory: true, createReader: () => ({ readEntries: (done: (all: unknown[]) => void) => done([]) }) };
+    const dataTransfer = { types: ['Files'], files: [], items: [{ kind: 'file', webkitGetAsEntry: () => entry, getAsFile: () => null }] };
+    for (const type of ['dragover', 'drop']) {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
+      area.dispatchEvent(event);
+    }
+  });
+};
+
 export const fileWrites: Write[] = [
   write('PUT /api/servers/:name/files/content', 'sidebar-ファイル', async (ctx) => {
     await file(ctx).click();
@@ -42,4 +59,5 @@ export const fileWrites: Write[] = [
   // A file is asked about first (`check`), then sent: one operation, two routes.
   write('POST /api/servers/:name/files/upload/check', 'sidebar-ファイル', upload, UPLOAD_ALLOWED),
   write('POST /api/servers/:name/files/upload', 'sidebar-ファイル', upload, UPLOAD_ALLOWED),
+  write('POST /api/servers/:name/files/upload/directory', 'sidebar-ファイル', dropEmptyFolder, UPLOAD_ALLOWED),
 ];

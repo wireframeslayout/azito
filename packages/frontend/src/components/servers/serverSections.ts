@@ -64,6 +64,7 @@ export interface InstallStatusResponse {
 
 const MISAO_DETAIL_KEYS: Record<string, string> = {
   daemon_unreachable: 'overview.misaoUnreachable',
+  app_control_blocked: 'overview.misaoBlocked',
   protocol_incompatible: 'overview.misaoIncompatible',
   driver_not_registered: 'overview.misaoDriverNotRegistered',
   not_installed: 'overview.misaoNotInstalled',

@@ -20,6 +20,7 @@ import { createSessions, type Sessions, type SessionsDeps } from '../createSessi
 import type { ConversationTools } from '../ConversationTools';
 import type { SecretFileGuard } from '../../../shared/os/secretFileGuard';
 import { startTestAgent, type TestAgent } from './agentServer';
+import type { StopGate } from '../stopGate';
 import type { ISessionTerminal } from '../terminal/ISessionTerminal';
 import type { CgroupProbe } from '../host/posixLaunch';
 import type { RunnerTiming } from '../host/LocalRunnerHost';
@@ -85,7 +86,7 @@ export interface HarnessOptions {
   mutex?: KeyedMutex;
   tools?: (db: ReturnType<typeof openDatabase>) => ConversationTools;
   secretFileGuard?: SecretFileGuard;
-  terminal?: (db: ReturnType<typeof openDatabase>) => ISessionTerminal;
+  terminal?: (db: ReturnType<typeof openDatabase>, gate: StopGate) => ISessionTerminal;
   /** What holds runs back (an upgrade not confirmed yet). */
   blocked?: () => BlockedReason | null;
 }
@@ -123,7 +124,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     runnerCommand: runnerCommandOf(options.crashableRunner ?? false),
     claudeCommand: [process.execPath, fixture.fakeClaude],
     mutex: options.mutex ?? new KeyedMutex(),
-    terminal: options.terminal?.(db) ?? NO_TERMINAL,
+    terminal: (gate) => options.terminal?.(db, gate) ?? NO_TERMINAL,
     timing: { idleMs: 60_000, hublessMs: 60_000, maxOutputBytes: 1024 * 1024, ...options.timing },
     reconcileIntervalMs: 200,
     maxRunners: options.maxRunners ?? 8,

@@ -11,7 +11,7 @@ npm ci && npm run build:web && npm run build -w packages/tui-supervisor
 node e2e/parity/run.mjs ../base                    # writes e2e/parity/results/report.md
 ```
 
-Each build runs in a hub of its own (temporary data, home and tmux server); the two run at once (`--serial`: one after the other). A full comparison takes 20 to 40 minutes. Needs tmux and Playwright's Chromium.
+Each build runs in a hub of its own (temporary data, home and tmux server); the two run at once (`--serial`: one after the other). A full comparison takes 20 to 40 minutes. `PARITY_PANE_BASE=1` runs it with tmux numbering panes from 1. Needs tmux and Playwright's Chromium.
 
 ## Reading the report
 - **behavior**: the operation was carried out and what the ledger says happened. **presence**: only the way in was seen; it
@@ -23,7 +23,8 @@ Each build runs in a hub of its own (temporary data, home and tmux server); the 
   A difference that was meant goes in `allowed.mjs` with its reason.
 - **Screens**: every screen of the base (`survey.ts`), wide and narrow: what was on it and is not, and what it asks.
 - **Changing requests, by route** (`writes/`): one operation per route of the contract that a screen sends. Every changing
-  request is answered in the browser and never reaches the hub; what was sent is compared. Routes with no operation are
+  request is answered in the browser and never reaches the hub; what was sent is compared. The ones only misao offers run
+  against a daemon of their own (`writes/misao.ts`; needs the misao binary, `MISAO_CLI`). Routes with no operation are
   listed with why (`writes/uncovered.ts`). This says nothing of what happens after the request.
 - **no check**: with the reason in `unreached.ts`. **unaccounted**: a row of a tried area with neither.
 

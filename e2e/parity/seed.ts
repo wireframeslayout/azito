@@ -46,6 +46,11 @@ const QUESTIONS = JSON.stringify([
 ]);
 
 export async function seed(harness: Harness): Promise<Seed> {
+  // `PARITY_PANE_BASE=1`: tmux numbers panes from 1, as many users set it. Read when the tmux server starts, below.
+  if (process.env.PARITY_PANE_BASE) {
+    const home = path.join(harness.dataDir, '..', 'home');
+    fs.writeFileSync(path.join(home, '.tmux.conf'), `set -g pane-base-index ${Number(process.env.PARITY_PANE_BASE)}\n`);
+  }
   const repo = createGitRepo();
   const projectId = await harness.createProject('parity');
   await harness.api(`/projects/${projectId}/servers/local`, { method: 'PUT', body: JSON.stringify({ working_directory: repo }) });
@@ -62,6 +67,10 @@ export async function seed(harness: Harness): Promise<Seed> {
   fs.writeFileSync(path.join(repo, 'notes.txt'), '見本\n');
   // A window that keeps a pane whose program has ended: the only place the screens offer to delete a pane.
   await harness.tmux(['new-session', '-d', '-s', 'parity-dead', '-n', 'ended', 'sleep 600']);
+  if (process.env.PARITY_PANE_BASE) {
+    const { stdout } = await harness.tmux(['display-message', '-p', '-t', 'parity-dead:ended', '#{pane_index}']);
+    if (stdout.trim() !== process.env.PARITY_PANE_BASE) throw new Error(`pane-base-index is not in effect: ${stdout.trim()}`);
+  }
   await harness.tmux(['set-option', '-t', 'parity-dead:ended', 'remain-on-exit', 'on']);
   await harness.tmux(['split-window', '-d', '-t', 'parity-dead:ended', 'true']);
   const tasks = {} as Seed['tasks'];

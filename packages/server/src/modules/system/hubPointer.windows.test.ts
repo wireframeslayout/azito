@@ -21,7 +21,7 @@ let file: string;
 /** azito.cmd's check: findstr selects the lines that are NOT a version, so the pointer is accepted when it finds none (errorlevel 1). */
 function azitoCmdAccepts(pointer: string): boolean {
   const install = fs.readFileSync(INSTALL_PS1, 'utf8');
-  const line = /^findstr \/r \/x \/v \/c:.*"%AZITO_ROOT%\\hub\\current\.txt" >nul$/m.exec(install)?.[0];
+  const line = /^type "%AZITO_ROOT%\\hub\\current\.txt" \| .*findstr\.exe" \/r \/x \/v \/c:.* >nul$/m.exec(install)?.[0];
   if (!line) throw new Error('azito.cmd\'s findstr line was not found in install.ps1');
   const batch = path.join(dir, 'check.cmd');
   fs.writeFileSync(batch, ['@echo off', `set "AZITO_ROOT=${dir}"`, `set "CHECK=${pointer}"`, line.replace('%AZITO_ROOT%\\hub\\current.txt', '%CHECK%'), 'if errorlevel 1 (exit /b 0) else (exit /b 1)'].join('\r\n'));
@@ -51,6 +51,15 @@ describe.skipIf(process.platform !== 'win32')('current.txt on Windows', () => {
       expect(azitoCmdAccepts(file), `azito.cmd: ${version}`).toBe(true);
       expect(launcherAccepts(file), `launcher: ${version}`).toBe(true);
       expect(parseHubPointer(fs.readFileSync(file))).toBe(version);
+    }
+  });
+
+  it('is accepted by all three when a person wrote it with LF or with no line end', () => {
+    for (const text of ['v0.12.0\n', 'v0.12.0', 'v0.12.1-rc.1']) {
+      fs.writeFileSync(file, text);
+      expect(azitoCmdAccepts(file), JSON.stringify(text)).toBe(true);
+      expect(launcherAccepts(file), JSON.stringify(text)).toBe(true);
+      expect(parseHubPointer(fs.readFileSync(file))).toBe(text.trim());
     }
   });
 
