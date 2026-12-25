@@ -72,7 +72,7 @@ export class SessionHandoff {
       // Another terminal may have it open, or a window that is gone may have left `claude` behind.
       await this.deps.runners.assertNoOtherProcess(sessionId);
       if (next !== null && !this.deps.sessions.changeConversation(sessionId, session.harnessSessionId, next)) {
-        throw new SessionError(409, 'conversation_taken', 'The conversation the terminal is in belongs to another chat: go back to this chat\'s own');
+        throw new SessionError(409, 'conversation_taken', 'The conversation the CLI is in belongs to another chat: go back to this chat\'s own');
       }
       this.deps.sessions.setOwner(sessionId, 'chat');
       this.deps.changed(sessionId);
@@ -94,8 +94,8 @@ export class SessionHandoff {
       // No window is left: the chat has it again.
       this.deps.sessions.setOwner(sessionId, 'chat');
       this.deps.changed(sessionId);
-      this.deps.warn(`[sessions] conversation ${sessionId}: it could not be opened in a terminal: ${reasonOf(err)}`);
-      throw new SessionError(502, 'terminal_failed', 'The terminal could not be opened (see the hub log)');
+      this.deps.warn(`[sessions] conversation ${sessionId}: it could not be opened in a CLI window: ${reasonOf(err)}`);
+      throw new SessionError(502, 'terminal_failed', 'The CLI window could not be opened (see the hub log)');
     }
     this.deps.changed(sessionId);
     return { windowId: windowId! };
@@ -103,7 +103,7 @@ export class SessionHandoff {
 
   private async close(server: ServerConfig, window: TerminalWindow, end: boolean): Promise<void> {
     if (window.occupied && !end) {
-      throw new SessionError(409, 'terminal_running', 'Something is still running in the terminal window: end it, or go back with `end`', { windowId: window.windowId });
+      throw new SessionError(409, 'terminal_running', 'Something is still running in the CLI window: end it, or go back with `end`', { windowId: window.windowId });
     }
     await this.deps.terminal.close(server, window.windowId);
   }
@@ -113,7 +113,7 @@ export class SessionHandoff {
     const theirs = session.cliSessionId;
     if (theirs === null || theirs === session.harnessSessionId) return null;
     if (choice === null) {
-      throw new SessionError(409, 'conversation_changed', 'The terminal is in another conversation now (after /clear or a resume): choose which one the chat goes on with', { harnessSessionId: theirs });
+      throw new SessionError(409, 'conversation_changed', 'The CLI is in another conversation now (after /clear or a resume): choose which one the chat goes on with', { harnessSessionId: theirs });
     }
     return choice === 'terminal' ? theirs : null;
   }

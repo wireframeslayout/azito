@@ -77,7 +77,7 @@ export function assertNoProblem(session: Session): void {
 
 /** While a terminal has the conversation, nothing of the chat writes to it. */
 export function assertChatHasIt(session: Session): void {
-  if (session.owner !== 'chat') throw new SessionError(409, 'owned_by_terminal', 'This conversation is open in a terminal: go back to the chat first');
+  if (session.owner !== 'chat') throw new SessionError(409, 'owned_by_terminal', 'This conversation is open in a CLI window: go back to the chat first');
 }
 
 const NO_EVENTS: RunnerEvents = { changed: () => {}, partial: () => {}, lost: () => {}, resume: () => {}, ifFree: async () => false };

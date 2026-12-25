@@ -1,4 +1,5 @@
 import { muxRefFromTmuxTarget } from '@azito/shared';
+import { chatWindowName, chatWorkspaceName } from '../../../shared/resourceNames';
 import { changeDirectoryLine } from '../../../shared/os/changeDirectoryLine';
 import { shellDialectFor } from '../../../shared/os/shellDialect';
 import { isBareShellCommand } from '../../../shared/os/shellCommands';
@@ -16,9 +17,6 @@ import type { IWindowRepository, Window } from '../../windows/Window';
 import type { Session } from '../Session';
 import { buildCliLaunch } from './cliLaunch';
 import type { ISessionTerminal, TerminalWindow } from './ISessionTerminal';
-
-/** The mux workspace the conversations opened in a terminal are kept in. */
-export const CHAT_WORKSPACE = 'azito-chat';
 
 export interface SessionTerminalDeps {
   windowRepo: IWindowRepository;
@@ -44,12 +42,12 @@ export class SessionTerminal implements ISessionTerminal {
     const lock = { serverIsolationMutex: this.deps.serverIsolationMutex, serverRepo: this.deps.serverRepo };
     const created = await createPlainWindow(this.deps.uiTokenEnv, lock, server, async (fresh, env) => {
       const driver = this.driver(fresh);
-      const name = `chat-${session.id}`;
+      const name = chatWindowName(session.id);
       const options = { extraEnv: env, ...(program ? { program } : {}) };
-      const exists = (await driver.listWorkspacesStrict(fresh)).some((workspace) => workspace.name === CHAT_WORKSPACE);
+      const exists = (await driver.listWorkspacesStrict(fresh)).some((workspace) => workspace.name === chatWorkspaceName);
       return exists
-        ? driver.openWindow(fresh, CHAT_WORKSPACE, name, options).then(toCreated)
-        : driver.openWorkspace(fresh, CHAT_WORKSPACE, { ...options, windowName: name }).then(toCreated);
+        ? driver.openWindow(fresh, chatWorkspaceName, name, options).then(toCreated)
+        : driver.openWorkspace(fresh, chatWorkspaceName, { ...options, windowName: name }).then(toCreated);
     });
     const driver = this.driver(created.server);
     const ref = created.ref!;

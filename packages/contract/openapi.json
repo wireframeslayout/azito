@@ -41433,7 +41433,7 @@
     },
     "/api/sessions/{id}/chat": {
       "post": {
-        "summary": "Take the conversation back into the chat; its terminal window is closed. `terminal_running`: send `end` to end what runs there. `conversation_changed`: the terminal is in another conversation: say which one to go on with.",
+        "summary": "Take the conversation back into the chat; its CLI window is closed. `terminal_running`: send `end` to end what runs there. `conversation_changed`: the CLI is in another conversation: say which one to go on with.",
         "parameters": [
           {
             "name": "id",
@@ -43674,7 +43674,7 @@
     },
     "/api/sessions/{id}/terminal": {
       "post": {
-        "summary": "Open the conversation in a terminal window (`claude --resume`). The chat cannot write to it until it is taken back. Refused while something of the chat is running or waiting (`busy`, `waiting_input`, `background_running`, `earlier_pending`).",
+        "summary": "Open the conversation in a CLI window (`claude --resume`). The chat cannot write to it until it is taken back. Refused while something of the chat is running or waiting (`busy`, `waiting_input`, `background_running`, `earlier_pending`).",
         "parameters": [
           {
             "name": "id",

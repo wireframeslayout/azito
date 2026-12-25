@@ -193,7 +193,7 @@ function makeDeps(overrides: Partial<TaskRestoreDeps> = {}): TaskRestoreDeps {
     transportFactory: {
       getFileOps: vi.fn(() => hostFiles), hostProfileFor: vi.fn(() => null), getTransport: vi.fn(() => ({})),
     } as unknown as TaskRestoreDeps['transportFactory'],
-    sessionStrategyFactory: { create: vi.fn(() => ({ supportsSession: false, needsPostLaunchScan: false, buildNewSessionArgs: () => [], buildResumeArgs: () => [] })) } as unknown as TaskRestoreDeps['sessionStrategyFactory'],
+    sessionStrategyFactory: { assertTerminalMayResume: () => {}, create: vi.fn(() => ({ supportsSession: false, needsPostLaunchScan: false, buildNewSessionArgs: () => [], buildResumeArgs: () => [] })) } as unknown as TaskRestoreDeps['sessionStrategyFactory'],
     contentExtractor: {
       extractPlan: vi.fn(async () => ({ planMarkdown: null })),
       extractQuestions: vi.fn(async () => ({ questions: [] })),

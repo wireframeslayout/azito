@@ -21,6 +21,8 @@ Operator only (a task token is refused in compat mode too). Shapes: `packages/co
 | `POST /api/sessions` | Create. The process starts with the first message |
 | `POST /api/sessions/:id/turns` | Send. `id` is a UUID made by the sender; the same one is accepted once |
 | `POST /api/sessions/:id/interrupt` | Stop the current turn (also one the agent started). Background tasks may stop with it |
+| `POST /api/sessions/:id/terminal` | Open in the CLI (`claude --resume` in a new window); the same `windowId` when it is open already |
+| `POST /api/sessions/:id/chat` | Back to the chat, closing the CLI window. `end` (end what runs there), `conversation` (`terminal` / `chat`) |
 | `POST /api/sessions/:id/confirm-stopped` | After a refusal with `unconfirmed_processes`, continue for the checked `launches` the refusal named (ends nothing) |
 | `POST /api/sessions/:id/background/stop` | Stop one background task (`taskId`) |
 | `PATCH /api/sessions/:id` | Name, model, effort, permission mode (from the next start) |
@@ -93,3 +95,14 @@ A limit on Windows: descendants of claude are recorded every 5 seconds. A proces
 - It ends after 5 idle minutes (not in a turn, not while waiting for an answer, not while background work runs), or, with no hub for 10 minutes, when the current message is done.
 - Start: a detached child on Linux and macOS; `systemd-run --scope` in a systemd service whose `KillMode` is not `process` / `none`; surviving a restart comes first: when `KillMode=process` cannot be confirmed and no scope can be made (a system service without root), nothing is started and the answer says what to change (the user bus is looked for under `/run/user/<uid>` when `XDG_RUNTIME_DIR` is not set); a one-shot task on Windows (`AzitoRunner-…`, which deletes itself).
 - `claude` gets only the user's basic variables and `ANTHROPIC_*`: never `AZITO_*`, `CLAUDECODE` or `CLAUDE_CODE_*`. `AZITO_HEADLESS_SESSION` is set, so the harness hooks send no activity or question signals (only the completion notice).
+
+## Between the chat and the CLI
+
+Only one of the chat and a CLI window may write to a conversation (`owner`); each switch starts a new generation.
+
+- **Open in the CLI**: refused while a message waits to be delivered, a question or permission request waits, a turn runs or background tasks run (nothing is dropped). The chat's process is ended and seen to be gone, then `claude --resume` is started with the same model, effort and permission mode in window `g2-chat-<conversation>-...` of workspace `g2-chat`. If that fails the chat keeps the conversation
+- **While in the CLI**: the chat is read only (`owned_by_terminal`). Resuming a chat-held conversation by waking or respawning a window, or by a launch command, is refused (`conversation_owned_by_chat`)
+- **Back to the chat**: the window is closed and no `claude` with the conversation may be left. `end` is needed while something runs in the window; a CLI left by hand needs nothing
+- **After `/clear` or a resume of another conversation in the CLI**: you are asked which one to go on with (`conversation_changed`). Noticing it needs the azito hooks; on a machine without them the chat goes back to its own conversation
+- **If the hub ends half way**: either operation can be done again
+- **Going back to an earlier version**: it has no conversations, so a CLI window is an ordinary claude window (the rollback is refused while claude runs in it, as for any agent window)

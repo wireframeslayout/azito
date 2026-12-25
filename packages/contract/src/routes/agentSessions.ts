@@ -28,7 +28,7 @@ const sessionSchema = z.object({
   permissionMode,
   owner: z.enum(['chat', 'cli', 'none']),
   generation: z.number(),
-  /** The terminal window the conversation is open in, while `owner` is `cli`. */
+  /** The CLI window the conversation is open in, while `owner` is `cli`. */
   windowId: z.number().nullable(),
   /** The conversation that window last said it is in; another than `harnessSessionId` after `/clear` or a resume there. */
   cliSessionId: z.string().nullable(),
@@ -173,7 +173,7 @@ export const agentSessionRouteContract = {
     validateInput: true,
   },
   'POST /api/sessions/:id/terminal': {
-    summary: 'Open the conversation in a terminal window (`claude --resume`). The chat cannot write to it until it is taken back. '
+    summary: 'Open the conversation in a CLI window (`claude --resume`). The chat cannot write to it until it is taken back. '
       + 'Refused while something of the chat is running or waiting (`busy`, `waiting_input`, `background_running`, `earlier_pending`).',
     params,
     response: z.object({ windowId: z.number() }),
@@ -181,8 +181,8 @@ export const agentSessionRouteContract = {
     validateInput: true,
   },
   'POST /api/sessions/:id/chat': {
-    summary: 'Take the conversation back into the chat; its terminal window is closed. `terminal_running`: send `end` to end what runs there. '
-      + '`conversation_changed`: the terminal is in another conversation: say which one to go on with.',
+    summary: 'Take the conversation back into the chat; its CLI window is closed. `terminal_running`: send `end` to end what runs there. '
+      + '`conversation_changed`: the CLI is in another conversation: say which one to go on with.',
     params,
     body: z.object({ end: z.boolean().optional(), conversation: z.enum(['terminal', 'chat']).optional() }),
     response: sessionSchema,

@@ -3,6 +3,7 @@
 import { spawn, type ChildProcess } from 'child_process';
 import fs from 'fs';
 import path from 'path';
+import { chatWorkspaceName } from '../../../shared/resourceNames';
 import { KeyedMutex } from '../../../shared/keyedMutex';
 import type { SqliteDatabase } from '../../../shared/db/Database';
 import { resolveCurrentHostEnv } from '../../../shared/os/hostEnv';
@@ -93,7 +94,7 @@ export class FakeTerminal {
       return { ref: { kind: 'tmux' as const, workspace, window }, result: ok, windowName: window };
     };
     return {
-      listWorkspacesStrict: async () => (this.shells.size > 0 ? [{ name: 'azito-chat' }] : []),
+      listWorkspacesStrict: async () => (this.shells.size > 0 ? [{ name: chatWorkspaceName }] : []),
       openWorkspace: async (_s: unknown, name: string, opts: { windowName: string }) => open(name, opts.windowName),
       openWindow: async (_s: unknown, workspace: string, base: string) => open(workspace, base),
       resolvePane: async (_s: unknown, ref: { window: string }) => ref.window,

@@ -21,6 +21,8 @@
 | `POST /api/sessions` | 作成。プロセスは最初の発言で起動する |
 | `POST /api/sessions/:id/turns` | 発言。`id` は送る側が作る UUID で、同じ ID は 1 回だけ受け付ける |
 | `POST /api/sessions/:id/interrupt` | いまの回を止める（自分で始めた回も）。裏の作業も一緒に止まることがある |
+| `POST /api/sessions/:id/terminal` | CLI で開く（新しいウィンドウで `claude --resume`）。もう開いていれば同じ `windowId` |
+| `POST /api/sessions/:id/chat` | チャットに戻る。CLI のウィンドウを閉じる。`end`（実行中のものを終わらせる）、`conversation`（`terminal`・`chat`） |
 | `POST /api/sessions/:id/confirm-stopped` | `unconfirmed_processes` で断られたあと、人が確かめた起動（`launches`。断りの返りのもの）を指定して続ける（何も終わらせない） |
 | `POST /api/sessions/:id/background/stop` | 裏の作業を 1 つ止める（`taskId`） |
 | `PATCH /api/sessions/:id` | 名前、モデル、考える深さ、許可の方式（次の起動から効く） |
@@ -93,3 +95,14 @@ Windows の限界: claude の子孫は 5 秒ごとに記録する。2 回の走�
 - 終わり方: 5 分の無活動（回の途中、答え待ち、裏の作業がある間は除く）。ハブが 10 分つながらなければ、いまの発言を終えて終わる
 - 起動: Linux と macOS は切り離した子プロセス。systemd の `KillMode` が `process` / `none` でないサービスでは `systemd-run --scope`。ハブの再起動で会話が終わらないことを優先し、`KillMode=process` を確かめられず scope も作れないとき（root でないシステムサービスなど）は、起動せず、直し方を理由として返す。ユーザーの bus は、`XDG_RUNTIME_DIR` が無ければ `/run/user/<uid>` で探す。Windows は 1 回きりのタスク（`AzitoRunner-…`、終わると自分で消す）
 - `claude` に渡す環境は、利用者の基本の変数と `ANTHROPIC_*` だけ。`AZITO_*`・`CLAUDECODE`・`CLAUDE_CODE_*` は渡さない。`AZITO_HEADLESS_SESSION` を付けるので、ハーネスのフックは稼働と質問の知らせを送らない（完了の通知だけ送る）
+
+## CLI との行き来
+
+同じ会話に書けるのは、チャットか CLI のどちらか一方だけです（`owner`）。切り替えるたびに世代の番号が上がります。
+
+- **CLI で開く**: 発言の配送待ち・質問や許可の待ち・実行中の発言・裏の作業があるときは断ります（何も捨てません）。チャット側のプロセスを終え、終わりを確かめてから、ワークスペース `g2-chat` のウィンドウ `g2-chat-<会話の番号>-…` で、モデル・深さ・許可の方式を引き継いで `claude --resume` します。開けなかったときはチャットのままです
+- **CLI の間**: チャットは閲覧だけです（`owned_by_terminal`）。ウィンドウの復帰・作り直しや起動コマンドで、チャットが持つ会話を `--resume` することも断ります（`conversation_owned_by_chat`）
+- **チャットに戻る**: ウィンドウを閉じ、同じ会話を開いている claude が残っていないことを確かめます。ウィンドウで何か動いていれば `end` が要ります。手で終了していれば、そのまま戻れます
+- **CLI で `/clear` や別の会話の再開をしたとき**: どちらを続けるかを聞きます（`conversation_changed`）。気づくには azito のフックが要ります。入っていないマシンでは、チャットの元の会話に戻ります
+- **途中でハブが落ちたとき**: どちらの操作もやり直せます
+- **以前の版に戻すとき**: 前の版には会話の台帳が無いので、CLI のウィンドウは普通の claude のウィンドウとして扱います（claude が動いている間は、ほかのエージェントのウィンドウと同じく、戻しを断ります）
