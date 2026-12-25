@@ -1,26 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { readdirSync, readFileSync } from 'node:fs';
-import path from 'node:path';
+import { contract, parseRouteKey, type RouteDefinition, type RouteKey } from '@azito/contract';
 import { isClientReadRoute, listClientReadRoutes } from './clientReadRoutes';
 
-const MODULES_DIR = path.join(__dirname, '../../modules');
-
-function moduleSources(dir: string): string {
-  return readdirSync(dir, { withFileTypes: true }).map((entry) => {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) return moduleSources(full);
-    return entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts') ? readFileSync(full, 'utf-8') : '';
-  }).join('\n');
-}
-
 describe('client read routes', () => {
-  it('names only GET routes that exist', () => {
-    const sources = moduleSources(MODULES_DIR);
-    const missing = listClientReadRoutes().filter((route) => {
-      const escaped = route.replace(/[/]/g, '\\/');
-      return !new RegExp(`\\.get(<[\\s\\S]{0,200}?>)?\\(\\s*'${escaped}'`).test(sources);
+  // The list opens the routes; the contract only says so (`clientRead`). Neither may say what the other does not.
+  // (That every listed route exists is checked on the assembled server: app/contractRatchet.test.ts.)
+  it('agree with the clientRead of the contract, for every route written there', () => {
+    const differing = Object.entries(contract as Record<string, RouteDefinition>).filter(([key, definition]) => {
+      const { method, path } = parseRouteKey(key as RouteKey);
+      return Boolean(definition.clientRead) !== isClientReadRoute(method, path);
     });
-    expect(missing).toEqual([]);
+    expect(differing.map(([key]) => key)).toEqual([]);
   });
 
   it('allows reading methods on listed patterns only', () => {

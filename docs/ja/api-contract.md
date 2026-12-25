@@ -13,7 +13,7 @@
 - 契約の Zod は、Fastify にもリクエストにも当てない。入力は、断らず、型を直さず、項目も落とさない。断る条件は、これまでどおりハンドラーに書く。
 - ハンドラーの型では、パスのパラメーターだけが確かな値。クエリの項目は無いことがあり、本文は `unknown`。
 - オブジェクトは `z.object` で書く。OpenAPI は `additionalProperties: false` を出さないので、余計な項目があってもよい。
-- `strictObject`・`transform`・`default`・`coerce` は使わない（値を置き換えないので意味が無い）。
+- `strictObject`・`transform`・`default`・`coerce` は使わない（`validateInput` が無いルートでは意味が無い）。
 - 名前（snake_case / camelCase の混在）とエラーの形は、いまのまま書く。
 
 ## 新しいルートの入力の検査
@@ -24,7 +24,9 @@
 { "error": "Invalid request", "code": "invalid_request", "issues": [{ "path": "query.name", "code": "invalid_type" }] }
 ```
 
-呼び出し元を断る判断（認可、`preHandler`）が先に走る。multipart と生の本文は、本文だけ検査しない。既存のルートを移すときは書かない。
+呼び出し元を断る判断（認可、`preHandler`）が先に走る。multipart と生の本文は、本文だけ検査しない。既存のルートを移すときは書かない。余計な項目も断るルートは、本文だけ `z.strictObject` で書ける。`trim` は検査にだけ効き、値は変わらないので、ハンドラーで切る（手本は `/api/clients`）。
+
+`read` の範囲の端末が呼べるルートは `clientRead: true` を書く。開けるのは `shared/auth/clientReadRoutes.ts` の一覧で、両方が食い違うと試験が落ちる。
 
 ## ルートの形
 
@@ -70,9 +72,10 @@ WebSocket は `WebSocketDefinition`（`path`・`query`・`clientMessage`・`serv
 `contractRatchet.test.ts` は、組み立てたサーバーのルートを読み、次のときに落ちる。
 
 - 契約に無いルートが増えた（一覧に足さず、契約に書く）。
-- 一覧の行が古い（消す）。
+- 一覧の行が古い（消す）。行数は試験の定数 `UNCONTRACTED_COUNT` と同じでなければならない（消すときに下げる。上げない）。
+- `read` の端末の一覧にあるルートが存在しない。
 - 契約にあるのに登録されていない。
 - ルートの認可・条件・`preHandler` の数・`bodyLimit` が `routeGuards.txt` と違う。
 - `openapi.json` が定義と違う。
 
-画面の静的ファイル、エージェントのプロセスの API、`/ws` の接続そのものは、対象外。
+WebSocket の接続は `WS <パス>` として一覧に載る。画面の静的ファイルと、エージェントのプロセスの API は対象外。

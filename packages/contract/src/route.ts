@@ -30,6 +30,11 @@ interface RouteCommon {
   /** Not set: the operator only (the hub's default). */
   access?: RouteAccess;
   /**
+   * A registered client with the `read` scope may call it. It opens nothing by itself: the server's list
+   * (shared/auth/clientReadRoutes.ts) does, and a test fails when the two differ.
+   */
+  clientRead?: true;
+  /**
    * The server refuses a request that does not match `params` / `query` / `body` (see `invalidRequestSchema`). For new
    * routes. A route moved onto the contract leaves this out, so it accepts what it accepted before.
    */

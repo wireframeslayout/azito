@@ -1,24 +1,29 @@
 # What each guarded route asks for (see contractRatchet.test.ts). Change a line only when the change of guard is meant.
+GET /api/clients preHandler=1
 GET /api/phase-prompts/:phase classes=task operation=phase-prompts.render condition
-GET /api/sessions preHandler=2
-GET /api/sessions/:id preHandler=2
+GET /api/sessions preHandler=1
+GET /api/sessions/:id preHandler=1
 GET /api/sidekicks classes=task operation=sidekicks.list
 GET /api/sidekicks/:name classes=task operation=sidekicks.render condition
 GET /api/tasks/:id classes=task operation=tasks.detail condition
-PATCH /api/sessions/:id preHandler=2
+PATCH /api/clients/:id preHandler=1
+PATCH /api/sessions/:id preHandler=1
 POST /api/browser/close-group classes=task operation=browser.close_group
 POST /api/browser/open classes=task operation=browser.open
+POST /api/clients preHandler=1
+POST /api/clients/:id/revoke preHandler=1
+POST /api/clients/:id/token preHandler=1
 POST /api/projects/:id/storage/upload classes=task operation=storage.upload condition
 POST /api/servers/:name/agent/uninstall preHandler=1
 POST /api/servers/:name/files/upload/check bodyLimit=8388608
 POST /api/servers/:name/install-misao preHandler=1
 POST /api/servers/:name/update-misao preHandler=1
-POST /api/sessions preHandler=2
-POST /api/sessions/:id/archive preHandler=2
-POST /api/sessions/:id/interrupt preHandler=2
-POST /api/sessions/:id/turns preHandler=2
-POST /api/sessions/:id/turns/:turnId/resolve preHandler=2
-POST /api/sessions/trust preHandler=2
+POST /api/sessions preHandler=1
+POST /api/sessions/:id/archive preHandler=1
+POST /api/sessions/:id/interrupt preHandler=1
+POST /api/sessions/:id/turns preHandler=1
+POST /api/sessions/:id/turns/:turnId/resolve preHandler=1
+POST /api/sessions/trust preHandler=1
 POST /api/system/misao/install preHandler=1
 POST /api/system/misao/start preHandler=1
 POST /api/system/misao/update preHandler=1
