@@ -22,7 +22,8 @@ const saveFields = {
 const saved = z.object({ ok: z.literal(true), mtime: z.number(), hash: z.string() });
 const errors = { 400: apiErrorSchema, 403: apiErrorSchema, 404: apiErrorSchema, 409: apiErrorSchema, 500: apiErrorSchema };
 /** A save over a changed file: `conflict`, with the file's time when it is known. */
-const saveErrors = { ...errors, 409: apiErrorSchema.extend({ currentMtime: z.number().optional() }) };
+/** `currentMtime` is null when the file is gone. */
+const saveErrors = { ...errors, 409: apiErrorSchema.extend({ currentMtime: z.number().nullable().optional() }) };
 
 export const fileRouteContract = {
   'GET /api/servers/:name/directories': {

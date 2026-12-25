@@ -1,5 +1,5 @@
 // What the file and storage routes answered before they moved onto the contract (#774). The snapshot is from that code.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import multipart from '@fastify/multipart';
 import * as fs from 'fs';
@@ -183,5 +183,37 @@ describe('file and storage routes', () => {
       ...bodyVariants('PUT', '/api/files/upload-settings', { 'x-who': 'task' }),
     ];
     expect(await recordResponses(app, calls, { [root]: '<root>' })).toMatchSnapshot();
+  });
+
+  // The file is gone: the conflict carries `currentMtime: null`, for a text and a binary save alike.
+  it.each(['content', 'binary'])('answers a conflict with a null time when the file to save is gone (%s)', async (kind) => {
+    const body = { projectId: 1, path: path.join(work, 'gone.txt'), content: 'aGk=', baseMtime: 1, baseHash: '0'.repeat(64) };
+    const res = await app.inject({ method: 'PUT', url: `/api/servers/local/files/${kind}`, payload: body });
+    expect([res.statusCode, res.json()]).toEqual([409, { error: 'conflict', currentMtime: null }]);
+  });
+
+  it('downloads with the name and the length in the headers', async () => {
+    fs.writeFileSync(path.join(work, 'a b.txt'), 'hi');
+    const res = await app.inject({ method: 'GET', url: `/api/servers/local/files/download?path=${encodeURIComponent(path.join(work, 'a b.txt'))}` });
+    expect([res.statusCode, res.headers['content-disposition'], res.headers['content-length'], res.body])
+      .toEqual([200, 'attachment; filename="a b.txt"', '2', 'hi']);
+  });
+
+  // The name goes into the header as it is, which Node refuses for a character outside latin1 (see the oddities list).
+  it('cannot download a file with a Japanese name', async () => {
+    fs.writeFileSync(path.join(work, '日本 語.txt'), 'hi');
+    const res = await app.inject({ method: 'GET', url: `/api/servers/local/files/download?path=${encodeURIComponent(path.join(work, '日本 語.txt'))}` });
+    expect(res.statusCode).toBe(500);
+  });
+
+  it.each([
+    ['', undefined],
+    ['?download=true', `attachment; filename="${encodeURIComponent('日本 語.txt')}"; filename*=UTF-8''${encodeURIComponent('日本 語.txt')}`],
+  ])('sends the bytes of a stored file%s', async (query, disposition) => {
+    vi.stubGlobal('fetch', async () => new Response('stored bytes', { headers: { 'content-type': 'image/png' } }));
+    const res = await app.inject({ method: 'GET', url: `/api/projects/1/storage/${encodeURIComponent('1700000000000_日本 語.txt')}/raw${query}` });
+    vi.unstubAllGlobals();
+    expect([res.statusCode, res.headers['content-type'], res.headers['cache-control'], res.headers['content-disposition'], res.body])
+      .toEqual([200, 'image/png', 'public, max-age=3600', disposition, 'stored bytes']);
   });
 });

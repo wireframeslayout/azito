@@ -143,21 +143,21 @@ exports[`project routes > treats unusual bodies the same 1`] = `
 {"error":"Name required"}",
   "POST /api/projects "<a/>" -> 415 application/json; charset=utf-8
 {"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
-  "PUT /api/projects/1/servers/local "" -> 400 application/json; charset=utf-8
+  "PUT /api/projects/2/servers/local "" -> 400 application/json; charset=utf-8
 {"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
-  "PUT /api/projects/1/servers/local "{oops" -> 400 application/json; charset=utf-8
+  "PUT /api/projects/2/servers/local "{oops" -> 400 application/json; charset=utf-8
 {"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
-  "PUT /api/projects/1/servers/local "x=1" -> 404 application/json; charset=utf-8
-{"error":"Project not found"}",
-  "PUT /api/projects/1/servers/local "<a/>" -> 415 application/json; charset=utf-8
+  "PUT /api/projects/2/servers/local "x=1" -> 500 application/json; charset=utf-8
+{"statusCode":500,"error":"Internal Server Error","message":"Cannot use 'in' operator to search for 'tmux_session' in x=1"}",
+  "PUT /api/projects/2/servers/local "<a/>" -> 415 application/json; charset=utf-8
 {"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
-  "POST /api/projects/1/repositories/bulk "" -> 400 application/json; charset=utf-8
+  "POST /api/projects/2/repositories/bulk "" -> 400 application/json; charset=utf-8
 {"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
-  "POST /api/projects/1/repositories/bulk "{oops" -> 400 application/json; charset=utf-8
+  "POST /api/projects/2/repositories/bulk "{oops" -> 400 application/json; charset=utf-8
 {"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
-  "POST /api/projects/1/repositories/bulk "x=1" -> 404 application/json; charset=utf-8
-{"error":"Project not found"}",
-  "POST /api/projects/1/repositories/bulk "<a/>" -> 415 application/json; charset=utf-8
+  "POST /api/projects/2/repositories/bulk "x=1" -> 400 application/json; charset=utf-8
+{"error":"JSON object body required"}",
+  "POST /api/projects/2/repositories/bulk "<a/>" -> 415 application/json; charset=utf-8
 {"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
 ]
 `;

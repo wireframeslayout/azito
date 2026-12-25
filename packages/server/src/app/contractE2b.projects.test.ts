@@ -29,6 +29,7 @@ const gitProvider = {
 const server = { name: 'local', type: 'local', isolationIntent: false };
 
 let app: FastifyInstance;
+let projectRepo: SqliteProjectRepository;
 let db: SqliteDatabase;
 let root: string;
 
@@ -36,10 +37,11 @@ beforeAll(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'contract-projects-'));
   initSecretBox(path.join(root, 'master.key'), createSecretFileGuard(process.platform, process.env));
   db = openDatabase(path.join(root, 'data.db'), { secretFileGuard: createSecretFileGuard(process.platform, process.env) });
+  projectRepo = new SqliteProjectRepository(db, { findByProject: () => [], findAll: () => [] } as never);
   app = Fastify();
   app.addHook('onRequest', async (request) => { request.principal = { class: 'operator' }; });
   await app.register(projectsRoutes, {
-    projectRepo: new SqliteProjectRepository(db, { findByProject: () => [], findAll: () => [] } as never),
+    projectRepo,
     projectServerRepo: new SqliteProjectServerRepository(db),
     projectSecretRepo: new SqliteProjectSecretRepository(db),
     taskRepo: {}, gitProvider, tmux: {},
@@ -131,11 +133,13 @@ describe('project routes', () => {
     expect(await recordResponses(app, CALLS)).toMatchSnapshot();
   });
 
+  // A project of its own: the calls above end by deleting theirs, and a missing one is refused before its body is read.
   it('treats unusual bodies the same', async () => {
+    const id = projectRepo.create('bodies', 'bodies');
     const calls = [
       ...bodyVariants('POST', '/api/projects'),
-      ...bodyVariants('PUT', '/api/projects/1/servers/local'),
-      ...bodyVariants('POST', '/api/projects/1/repositories/bulk'),
+      ...bodyVariants('PUT', `/api/projects/${id}/servers/local`),
+      ...bodyVariants('POST', `/api/projects/${id}/repositories/bulk`),
     ];
     expect(await recordResponses(app, calls)).toMatchSnapshot();
   });

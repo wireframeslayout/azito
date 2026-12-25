@@ -12973,7 +12973,10 @@
                       "type": "string"
                     },
                     "currentMtime": {
-                      "type": "number"
+                      "type": [
+                        "number",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -13511,7 +13514,10 @@
                       "type": "string"
                     },
                     "currentMtime": {
-                      "type": "number"
+                      "type": [
+                        "number",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
