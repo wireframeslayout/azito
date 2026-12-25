@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FormInput } from '../ui/FormInput';
 import { Button } from '../ui/Button';
-import { setUiToken } from '../../api/token';
+import { canStoreToken, setUiToken } from '../../api/token';
 import { discardPairingCode } from '../../lib/pairingLink';
 import { guessDevice } from '../../lib/deviceIdentity';
 import { claimPairingCode } from './claimPairingCode';
@@ -13,11 +13,13 @@ interface PairingFormProps {
   onRegistered?: () => void;
   /** Where the form is a dialog: its way out, beside the submit button. */
   onCancel?: () => void;
+  /** While the registration is on its way, the surroundings must not be closed: the answer changes the token. */
+  onSendingChange?: (sending: boolean) => void;
   /** Where the form's surroundings already say what it is for. */
   hideInstruction?: boolean;
 }
 
-export default function PairingForm({ initialCode, onRegistered, onCancel, hideInstruction = false }: PairingFormProps) {
+export default function PairingForm({ initialCode, onRegistered, onCancel, onSendingChange, hideInstruction = false }: PairingFormProps) {
   const { t } = useTranslation('common');
   const [device] = useState(() => guessDevice(navigator.userAgent));
   const [code, setCode] = useState(initialCode);
@@ -33,14 +35,21 @@ export default function PairingForm({ initialCode, onRegistered, onCancel, hideI
         : { field: 'code', message: t('tokenGate.pairing.codeRequired') });
       return;
     }
+    // Asked first: a device registered without its token being kept is of no use to anyone.
+    if (!canStoreToken()) {
+      setError({ field: 'code', message: t('tokenGate.pairing.cannotStore') });
+      return;
+    }
     setSending(true);
+    onSendingChange?.(true);
     setError(null);
     const outcome = await claimPairingCode({ code: code.trim(), name: name.trim(), kind: device.kind });
     setSending(false);
+    onSendingChange?.(false);
     if (outcome.ok) {
       discardPairingCode();
-      setUiToken(outcome.token);
-      onRegistered?.();
+      if (!setUiToken(outcome.token)) setError({ field: 'code', message: t('tokenGate.pairing.cannotStore') });
+      else onRegistered?.();
     } else setError({ field: 'code', message: t(`tokenGate.pairing.${outcome.reason}`, outcome.reason === 'tooManyAttempts' ? { minutes: outcome.minutes } : undefined) });
   };
 
@@ -73,7 +82,7 @@ export default function PairingForm({ initialCode, onRegistered, onCancel, hideI
       />
       {error && <p id="pairing-error" role="alert" className="token-gate-error">{error.message}</p>}
       <div className="token-gate-actions">
-        {onCancel && <Button type="button" onClick={onCancel}>{t('actions.cancel')}</Button>}
+        {onCancel && <Button type="button" onClick={onCancel} disabled={sending}>{t('actions.cancel')}</Button>}
         <Button variant="primary" type="submit" loading={sending} loadingLabel={t('tokenGate.pairing.registering')}>
           {t('tokenGate.pairing.register')}
         </Button>

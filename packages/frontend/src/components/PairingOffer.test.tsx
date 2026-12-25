@@ -16,7 +16,7 @@ beforeEach(() => {
   setUiToken('a'.repeat(64));
   vi.stubGlobal('location', { ...window.location, hash: '', reload });
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); reload.mockClear(); });
 
 it('asks a signed-in browser before it becomes the new device, then reloads with the device token', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ token: 'azt.client.1.x' }), { status: 200 })));
@@ -30,4 +30,33 @@ it('asks a signed-in browser before it becomes the new device, then reloads with
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'tokenGate.pairing.register' })); });
   expect(getUiToken()).toBe('azt.client.1.x');
   expect(reload).toHaveBeenCalled();
+});
+
+it('cannot be closed while the registration is on its way', async () => {
+  let answer: (response: Response) => void = () => {};
+  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { answer = resolve; })));
+  window.location.hash = '';
+  render(<HotkeyProvider><PairingOffer /></HotkeyProvider>);
+  window.location.hash = '#pair=ABCD-EFGH';
+  act(() => { window.dispatchEvent(new Event('hashchange')); });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'tokenGate.pairing.register' })); });
+  expect(screen.getByRole('button', { name: 'actions.cancel' })).toBeDisabled();
+  await act(async () => { fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' }); });
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+  await act(async () => { answer(new Response(JSON.stringify({ token: 'azt.client.1.x' }), { status: 200 })); });
+  expect(getUiToken()).toBe('azt.client.1.x');
+});
+
+it('does not register when this browser cannot keep the token', async () => {
+  const fetch = vi.fn(async () => new Response(JSON.stringify({ token: 'azt.client.1.x' }), { status: 200 }));
+  vi.stubGlobal('fetch', fetch);
+  render(<HotkeyProvider><PairingOffer /></HotkeyProvider>);
+  window.location.hash = '#pair=ABCD-EFGH';
+  act(() => { window.dispatchEvent(new Event('hashchange')); });
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'tokenGate.pairing.register' })); });
+  expect(fetch).not.toHaveBeenCalled();
+  expect(reload).not.toHaveBeenCalled();
+  expect(screen.getByRole('alert')).toHaveTextContent('tokenGate.pairing.cannotStore');
+  vi.restoreAllMocks();
 });

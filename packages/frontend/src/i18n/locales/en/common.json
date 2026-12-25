@@ -117,7 +117,8 @@
       "nameRequired": "Enter a device name.",
       "invalidCode": "The code is wrong or has expired. Check what you typed, or get a new one.",
       "tooManyAttempts": "Too many attempts. Wait about {{minutes}} min.",
-      "failed": "Could not register. Check that the hub is reachable."
+      "failed": "Could not register. Check that the hub is reachable.",
+      "cannotStore": "This browser cannot save the token. Check its storage settings and free space."
     }
   },
   "windowPaneTree": {

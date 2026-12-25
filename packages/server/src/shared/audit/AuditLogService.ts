@@ -23,10 +23,22 @@ import type { AuditLogEntry, AuditLogRow, IAuditLogRepository } from './AuditLog
 const FLOOD_WINDOW_MS = 30_000;
 
 /**
- * A registered device's refused request is remembered longer: a screen (or a script) that polls every 30 seconds or so would pass the
- * short window each time and push everything else out of the log.
+ * A registered device's refused READ is summed up over a longer time: a screen (or a script) that polls every 30 seconds or so would
+ * pass the short window each time and push everything else out of the log. Nothing is dropped: the row of the first one counts them
+ * and keeps the time of the last. Refused changes are recorded like everything else.
  */
-const CLIENT_DENIAL_WINDOW_MS = 60 * 60_000;
+const CLIENT_READ_DENIAL_WINDOW_MS = 60 * 60_000;
+
+interface ReadDenials {
+  until: number;
+  rowId: number;
+  count: number;
+}
+
+function isClientReadDenial(entry: AuditLogEntry): boolean {
+  const method = entry.detail?.method;
+  return entry.actorClass === 'client' && entry.event === 'route_auth.denied' && (method === 'GET' || method === 'HEAD');
+}
 
 /**
  * Upper bound on how many distinct dedup keys are tracked at once. Without
@@ -42,6 +54,7 @@ const MAX_TRACKED_KEYS = 10_000;
 export class AuditLogService {
   /** Until when an identical event is not written again. */
   private suppressedUntil = new Map<string, number>();
+  private readDenials = new Map<string, ReadDenials>();
 
   constructor(
     private repo: IAuditLogRepository,
@@ -61,11 +74,23 @@ export class AuditLogService {
     const key = `${entry.actorClass}:${entry.actorId ?? ''}:${entry.event}:${JSON.stringify(entry.detail ?? {})}`;
     const nowMs = this.now();
     this.sweepExpired(nowMs);
+    if (isClientReadDenial(entry)) return this.sumUp(key, entry, nowMs);
     if (nowMs < (this.suppressedUntil.get(key) ?? 0)) return;
     this.repo.record(entry);
-    const isClientDenial = entry.actorClass === 'client' && entry.event === 'route_auth.denied';
-    this.suppressedUntil.set(key, nowMs + (isClientDenial ? CLIENT_DENIAL_WINDOW_MS : FLOOD_WINDOW_MS));
-    this.evictOldestIfOverCap();
+    this.suppressedUntil.set(key, nowMs + FLOOD_WINDOW_MS);
+    evictOldestIfOverCap(this.suppressedUntil);
+  }
+
+  private sumUp(key: string, entry: AuditLogEntry, nowMs: number): void {
+    const seen = this.readDenials.get(key);
+    if (!seen) {
+      const rowId = this.repo.record(entry);
+      this.readDenials.set(key, { until: nowMs + CLIENT_READ_DENIAL_WINDOW_MS, rowId, count: 1 });
+      evictOldestIfOverCap(this.readDenials);
+      return;
+    }
+    seen.count += 1;
+    this.repo.updateDetail(seen.rowId, { ...entry.detail, count: seen.count, lastAt: new Date(nowMs).toISOString() });
   }
 
   /** Read path (Issue #28 Phase D-4) — a plain passthrough to the repository, no dedup involved (dedup only applies to writes). */
@@ -77,13 +102,16 @@ export class AuditLogService {
     for (const [key, until] of this.suppressedUntil) {
       if (nowMs >= until) this.suppressedUntil.delete(key);
     }
-  }
-
-  private evictOldestIfOverCap(): void {
-    while (this.suppressedUntil.size > MAX_TRACKED_KEYS) {
-      const oldestKey = this.suppressedUntil.keys().next().value;
-      if (oldestKey === undefined) break;
-      this.suppressedUntil.delete(oldestKey);
+    for (const [key, { until }] of this.readDenials) {
+      if (nowMs >= until) this.readDenials.delete(key);
     }
+  }
+}
+
+function evictOldestIfOverCap(map: Map<string, unknown>): void {
+  while (map.size > MAX_TRACKED_KEYS) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey === undefined) break;
+    map.delete(oldestKey);
   }
 }

@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../../api/client';
-import { setUiToken } from '../../../api/token';
+import { canStoreToken, setUiToken } from '../../../api/token';
 import { guessDevice } from '../../../lib/deviceIdentity';
 import { errorMessageOf } from '../../../lib/apiResult';
 import type { IssuedPairingCode } from '../../../types/client';
@@ -24,14 +24,17 @@ export default function RegisterThisDeviceDialog({ onClose }: { onClose: () => v
       setError({ field: 'name', message: t('devices.nameRequired') });
       return;
     }
+    if (!canStoreToken()) {
+      setError({ field: 'request', message: t('common:tokenGate.pairing.cannotStore') });
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       const issued = await api<IssuedPairingCode>('/pairing-codes', { method: 'POST', body: JSON.stringify({ scope: 'operator' }) });
       if (errorMessageOf(issued) === null) {
         const outcome = await claimPairingCode({ code: issued.code, name: name.trim(), kind: device.kind });
-        if (outcome.ok) {
-          setUiToken(outcome.token);
+        if (outcome.ok && setUiToken(outcome.token)) {
           window.location.reload();
           return;
         }
@@ -48,6 +51,7 @@ export default function RegisterThisDeviceDialog({ onClose }: { onClose: () => v
       title={t('devices.registerThis.title')}
       open
       onClose={onClose}
+      busy={busy}
       maxWidth={440}
       actions={(
         <Button variant="primary" onClick={() => void register()} loading={busy}>

@@ -16,7 +16,7 @@ export default function TokenForm() {
       setError(t(result.reason === 'empty' ? 'tokenGate.tokenRequired' : 'tokenGate.invalidChars'));
       return;
     }
-    setUiToken(result.token);
+    if (!setUiToken(result.token)) setError(t('tokenGate.pairing.cannotStore'));
   };
 
   return (
