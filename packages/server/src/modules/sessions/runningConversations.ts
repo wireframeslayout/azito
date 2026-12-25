@@ -35,11 +35,14 @@ export function conversationWork(db: SqliteDatabase, runners: RunnerDirectory): 
   };
 }
 
-/** Ends the runners that are left (all idle: the caller has checked). Throws when one stays. */
+/**
+ * Ends the runners that are left. Each is asked to end only if it is idle (the look before may be out of date), and one
+ * that does not end makes this throw: the version is not switched then.
+ */
 export async function stopRunners(runners: RunnerDirectory): Promise<void> {
   for (const id of runners.storedSessionIds()) {
     if (!(await runners.isRunning(id))) continue;
-    await runners.stop(id);
+    await runners.stop(id, true);
     const deadline = Date.now() + STOP_WAIT_MS;
     while (await runners.isRunning(id)) {
       if (Date.now() > deadline) throw new Error(`The process of conversation ${id} did not end`);

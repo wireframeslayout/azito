@@ -1,37 +1,9 @@
 import { spawn } from 'child_process';
 import { runCommandSpec } from '../shared/exec/runCommandSpec';
 import { listProcessesWith, type ProcessEntry } from '../shared/os/processList';
+import { followDescendants, type KnownDescendants } from '../shared/sessionRunner/descendants';
 
-// Windows has no process group to end. A child of claude that outlives it keeps the dead parent's ID as its parent, but a
-// grandchild whose own parent died too can only be found if it was seen while the chain was whole, so the tree is looked at
-// while claude runs and remembered.
-
-/** pid → start time (epoch ms) of a process that was seen to descend from claude. */
-export type KnownDescendants = Map<number, number>;
-
-/** A start time read a moment apart may differ by this much. */
-const START_SLACK_MS = 1000;
 const LOOK_INTERVAL_MS = 5000;
-
-/** Adds what now descends from `rootPid` (or from one already known) and returns those that are still processes. */
-export function followDescendants(processes: ProcessEntry[], rootPid: number, rootStartMs: number, known: KnownDescendants): ProcessEntry[] {
-  const alive = new Map(processes.map((p) => [p.pid, p]));
-  for (const [pid, startMs] of known) {
-    const now = alive.get(pid)?.startMs;
-    if (now === undefined || now === null || Math.abs(now - startMs) > START_SLACK_MS) known.delete(pid);
-  }
-  for (let found = true; found;) {
-    found = false;
-    for (const p of processes) {
-      // A process that started before claude is not its child, whatever the reused parent ID says.
-      if (known.has(p.pid) || p.startMs === null || p.startMs < rootStartMs - START_SLACK_MS) continue;
-      if (p.ppid !== rootPid && !known.has(p.ppid)) continue;
-      known.set(p.pid, p.startMs);
-      found = true;
-    }
-  }
-  return [...known.keys()].map((pid) => alive.get(pid)!);
-}
 
 export interface DescendantTrackerDeps {
   list(): Promise<ProcessEntry[]>;

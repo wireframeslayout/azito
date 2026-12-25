@@ -19,6 +19,7 @@ import type { BlockedReason } from '../system/generation/ConfirmationGate';
 import type { ActiveWorkSource } from '../system/generation/activeWork';
 import { conversationWork, stopRunners } from './runningConversations';
 import { readWindowsUserId } from '../system/windowsHubService';
+import { processInspector } from './host/processInspect';
 import { LocalRunnerHost, type LocalRunnerHostOptions, type RunnerTiming } from './host/LocalRunnerHost';
 import type { CgroupProbe } from './host/posixLaunch';
 import type { WindowsTaskEnv } from './host/windowsLaunch';
@@ -138,6 +139,7 @@ function hostOptions(deps: SessionsDeps, conversationIds: (sessionId: number) =>
     root: path.join(deps.dataDir, 'sessions'),
     dbGeneration: CURRENT_GENERATION,
     conversationIds,
+    inspect: processInspector(hostEnv.platform, process.getuid?.() ?? 0, (spec) => runCommandSpec(spec, runHostOf(hostEnv))),
     platform: hostEnv.platform,
     uid: process.getuid?.() ?? 0,
     env: deps.env,

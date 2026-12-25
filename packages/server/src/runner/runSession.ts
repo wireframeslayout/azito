@@ -49,10 +49,11 @@ function listen(server: net.Server, endpoint: string): Promise<void> {
  */
 export async function runSession(specFile: string, steps: RunnerSteps = {}): Promise<void> {
   const spec = readSpec(specFile);
-  fs.rmSync(specFile); // it holds the environment: not left on disk
   const dir = path.dirname(specFile);
   const key = fs.readFileSync(path.join(dir, RUNNER_FILES.key), 'utf8').trim();
-  const lock = await holdConversationLock(path.join(dir, '..', RUNNER_FILES.lock), LOCK_WAIT_MS);
+  // The spec holds the environment, so it does not stay on disk. It goes only once the lock is held (or given up):
+  // until then it is what tells the hub that a runner is starting.
+  const lock = await holdConversationLock(path.join(dir, '..', RUNNER_FILES.lock), LOCK_WAIT_MS).finally(() => fs.rmSync(specFile, { force: true }));
   const isCurrent = (): boolean => fs.readFileSync(path.join(dir, RUNNER_FILES.instance), 'utf8').trim() === String(spec.instance);
   if (!isCurrent()) return; // a later start replaced this one before it began
   const output = new OutputLog(path.join(dir, RUNNER_FILES.output), spec.maxOutputBytes);

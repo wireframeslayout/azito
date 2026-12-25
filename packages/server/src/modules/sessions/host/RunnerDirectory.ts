@@ -6,9 +6,14 @@ import { readOutputRecords } from '../../../shared/sessionRunner/outputFile';
 import type { OutputRecord, RunnerProcessRecord, RunnerWork } from '../../../shared/sessionRunner/protocol';
 import { RUNNER_FILES, runnerDir, runnerEndpoint, sessionDir, type RunnerDirRef } from '../../../shared/sessionRunner/sessionFiles';
 import type { ProcessEntry } from '../../../shared/os/processList';
+import { followDescendants } from '../../../shared/sessionRunner/descendants';
+import { isClaudeCommand, opensConversation, splitCommandLine } from './commandLine';
 import { isLocked } from './isLocked';
+import type { InspectProcesses, ProcessInfo } from './processInspect';
 import { RunnerLink, RunnerUnreachableError, type RunnerLinkHandlers, type Welcome } from './RunnerLink';
 
+/** A runner that has not taken its lock this long after it was launched is not coming. */
+const STARTING_MS = 60_000;
 /** A process started within this of the recorded time is the recorded one, not a later one with the same id. */
 const START_TOLERANCE_MS = 5000;
 
@@ -19,6 +24,7 @@ export interface RunnerDirectoryOptions {
   platform: NodeJS.Platform;
   uid: number;
   listProcesses(): Promise<ProcessEntry[]>;
+  inspect: InspectProcesses;
   /** Every harness conversation ID the conversation has had; `claude` carries one of them on its command line. */
   conversationIds(sessionId: number): string[];
 }
@@ -31,8 +37,11 @@ export interface RunnerState {
 
 const IGNORE: RunnerLinkHandlers = { onRecord: () => {}, onPartial: () => {}, onWork: () => {}, onClose: () => {} };
 
-/** `claude` started by a runner, told apart from one a user opened on the same conversation in a terminal. */
-const isHeadless = (commandLine: string): boolean => /--permission-prompt-tool"? +"?stdio/.test(commandLine);
+/** A process without a readable command line that may be claude (which is `node` when installed with npm). */
+function mayBeClaude({ name, owner }: ProcessInfo): boolean {
+  if (owner === 'other') return false;
+  return /^claude(\.exe)?$/i.test(name) || (owner === 'mine' && /^node(\.exe)?$/i.test(name));
+}
 
 /**
  * The runners of this machine as their files and processes show them: for the hub, and for commands run while the hub is
@@ -50,22 +59,30 @@ export class RunnerDirectory {
   }
 
   /**
-   * True until it is certain nothing of this conversation runs: no runner holds its lock, no process a runner recorded is
-   * left, and no process carries one of its conversation IDs (a `claude` whose runner died before it could record it, or
-   * one a user opened elsewhere).
+   * Why this conversation cannot be said to have nothing running, or null when it has not: a runner holds its lock or is
+   * starting, a process a runner recorded is left, a claude of this user has one of its IDs open, or a process that may be
+   * one cannot be looked into.
    */
-  async isRunning(sessionId: number): Promise<boolean> {
-    if (this.isHeld(sessionId)) return true;
+  async whatRuns(sessionId: number): Promise<string | null> {
+    if (this.isHeld(sessionId)) return 'its runner is running';
+    if (this.isStarting(sessionId)) return 'a runner is starting';
     const processes = await this.directory.listProcesses();
-    return this.recorded(sessionId, processes).length > 0 || this.named(sessionId, processes).length > 0;
+    const [ours] = this.recorded(sessionId, processes);
+    if (ours !== undefined) return `a process AZITO started for it is still running (pid ${ours})`;
+    return this.othersHaveItOpen(sessionId, processes);
   }
 
-  /** Ends the headless `claude`s whose runner is gone. False: a runner is there, or there was none to end. */
+  async isRunning(sessionId: number): Promise<boolean> {
+    return (await this.whatRuns(sessionId)) !== null;
+  }
+
+  /**
+   * Ends what a runner of this conversation recorded, once that runner is gone. Nothing else is ever ended: a claude that
+   * only has the same conversation open (a user's terminal, say) blocks a start and is left alone.
+   */
   async endOrphans(sessionId: number): Promise<boolean> {
     if (this.isHeld(sessionId)) return false;
-    const processes = await this.directory.listProcesses();
-    const ours = this.named(sessionId, processes).filter((p) => isHeadless(p.commandLine)).map((p) => p.pid);
-    const pids = [...new Set([...this.recorded(sessionId, processes), ...ours])];
+    const pids = this.recorded(sessionId, await this.directory.listProcesses());
     for (const pid of pids) this.endTree(pid);
     return pids.length > 0;
   }
@@ -85,11 +102,11 @@ export class RunnerDirectory {
   }
 
   /** Asks whatever runner holds a conversation to end (the generation and instance are read from its files). */
-  async stop(sessionId: number): Promise<void> {
+  async stop(sessionId: number, ifIdle = false): Promise<void> {
     for (const { ref, instance } of this.current(sessionId)) {
       try {
         const { link } = await this.connect(ref, instance, Number.MAX_SAFE_INTEGER, IGNORE);
-        link.shutdown();
+        link.shutdown(ifIdle);
       } catch (err) {
         if (!(err instanceof RunnerUnreachableError)) throw err; // none is listening
       }
@@ -159,26 +176,51 @@ export class RunnerDirectory {
 
   /** The processes any runner of this conversation recorded (claude and what descends from it) that are still the same. */
   private recorded(sessionId: number, processes: ProcessEntry[]): number[] {
-    const root = this.sessionDir(sessionId);
-    if (!fs.existsSync(root)) return [];
-    const records = fs.readdirSync(root, { recursive: true, encoding: 'utf8' })
-      .filter((entry) => /runner-[0-9]+\.json$/.test(entry))
-      .map((entry) => JSON.parse(fs.readFileSync(path.join(root, entry), 'utf8')) as RunnerProcessRecord);
-    const wanted = records.flatMap((r) => [
-      ...(r.claudePid !== null && r.claudeStartMs !== null ? [{ pid: r.claudePid, startMs: r.claudeStartMs }] : []),
-      ...(r.descendants ?? []),
-    ]);
-    return wanted.filter(({ pid, startMs }) => processes.some((p) => (
+    const same = (pid: number, startMs: number): boolean => processes.some((p) => (
       p.pid === pid && p.startMs !== null && Math.abs(p.startMs - startMs) <= START_TOLERANCE_MS
-    ))).map(({ pid }) => pid);
+    ));
+    const records = this.files(sessionId, /^runner-[0-9]+\.json$/).map((file) => JSON.parse(fs.readFileSync(file, 'utf8')) as RunnerProcessRecord);
+    return records.flatMap(({ claudePid, claudeStartMs, descendants = [] }) => {
+      if (claudePid === null || claudeStartMs === null) return [];
+      const claude = same(claudePid, claudeStartMs) ? [claudePid] : [];
+      // Windows keeps a dead parent's ID on its children: they are looked for from all that was seen, dead or not.
+      if (this.directory.platform !== 'win32') return claude;
+      const known = new Map(descendants.map((d) => [d.pid, d.startMs]));
+      return [...claude, ...followDescendants(processes, claudePid, claudeStartMs, known).map((p) => p.pid)];
+    });
   }
 
-  /** The processes started to continue (or create) one of this conversation's IDs. */
-  private named(sessionId: number, processes: ProcessEntry[]): ProcessEntry[] {
-    const ids = this.directory.conversationIds(sessionId);
-    if (ids.length === 0) return [];
-    const flag = new RegExp(`--(session-id|resume)"? +"?(${ids.join('|')})(?![0-9a-f-])`);
-    return processes.filter((p) => flag.test(p.commandLine));
+  /** A claude of this user with one of the conversation's IDs, or a process that may be one and cannot be looked into. */
+  private async othersHaveItOpen(sessionId: number, processes: ProcessEntry[]): Promise<string | null> {
+    const ids = new Set(this.directory.conversationIds(sessionId));
+    if (ids.size === 0) return null;
+    const candidates = processes.map((p) => ({ pid: p.pid, argv: splitCommandLine(this.directory.platform, p.commandLine) }))
+      .filter(({ argv }) => argv.length === 0 || (isClaudeCommand(argv) && opensConversation(argv, ids)));
+    if (candidates.length === 0) return null;
+    const infos = await this.directory.inspect(candidates.map((c) => c.pid));
+    for (const { pid, argv } of candidates) {
+      const info = infos.get(pid);
+      if (!info || info.owner === 'other') continue;
+      if (argv.length > 0) return `another claude has this conversation open (pid ${pid}): close it first`;
+      if (mayBeClaude(info)) return `cannot read the command line of process ${pid} (${info.name}): it may have this conversation open`;
+    }
+    return null;
+  }
+
+  private files(sessionId: number, name: RegExp): string[] {
+    const root = this.sessionDir(sessionId);
+    if (!fs.existsSync(root)) return [];
+    return fs.readdirSync(root, { recursive: true, encoding: 'utf8' })
+      .filter((entry) => name.test(path.basename(entry)))
+      .map((entry) => path.join(root, entry));
+  }
+
+  /** A runner was launched and has not yet taken the lock (it removes its spec once it has). */
+  private isStarting(sessionId: number): boolean {
+    return this.files(sessionId, /^spec-[0-9]+\.json$/).some((file) => {
+      const stat = fs.statSync(file, { throwIfNoEntry: false });
+      return stat !== undefined && Date.now() - stat.mtimeMs < STARTING_MS;
+    });
   }
 
   private endTree(pid: number): void {

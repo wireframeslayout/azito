@@ -66,6 +66,7 @@ function runnerHost(dir: string): LocalRunnerHost {
     claudeCommand: [path.join(dir, 'claude.cmd')],
     listProcesses: async () => [],
     conversationIds: () => [],
+    inspect: async () => new Map(),
     timing: { idleMs: 120_000, hublessMs: 120_000, maxOutputBytes: 1024 * 1024 },
     windows: tools(hostEnv),
   });

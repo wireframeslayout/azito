@@ -176,7 +176,8 @@ export class SessionRunners {
 
   async assertNoOtherProcess(sessionId: number): Promise<void> {
     if (await this.waitUntilGone(sessionId)) return;
-    throw new SessionError(409, 'runner_unreachable', 'The process of this conversation is running but does not answer. It was not started a second time.');
+    const why = await this.deps.host.whatRuns(sessionId);
+    throw new SessionError(409, 'runner_unreachable', `This conversation was not started a second time: ${why ?? 'its process did not answer'}`);
   }
 
   /** What is checked before a runner is started. Asked before a message is accepted, so that a refusal is an answer. */
@@ -235,6 +236,8 @@ export class SessionRunners {
     const current = this.deps.sessions.find(session.id)!;
     const resume = await this.deps.conversationExists(server, current);
     const instance = this.deps.sessions.nextRunnerInstance(session.id);
+    // Asked again after everything that took time: the gate may have closed meanwhile.
+    this.assertNotBlocked();
     try {
       await this.deps.host.launch({
         ref: ref(current),

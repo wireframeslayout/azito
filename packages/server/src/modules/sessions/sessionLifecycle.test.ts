@@ -212,6 +212,17 @@ describe('while an upgrade is not confirmed', () => {
   });
 });
 
+describe('a gate that closes while a start is being checked', () => {
+  it('stops the start', async () => {
+    let closed = false;
+    let checks = 0;
+    // The second check is the one made right before the launch (the first is made before the message is written down).
+    await restartWith({ blocked: () => (closed ? 'rollback_in_progress' : null), duringStartCheck: () => { closed = ++checks === 2; } });
+    await expect(send('hi')).rejects.toMatchObject({ reason: 'rollback_in_progress' });
+    expect(starts()).toEqual([]);
+  });
+});
+
 describe('going back to an earlier version', () => {
   const work = () => hub.sessions.runningWork.find();
 
@@ -219,6 +230,9 @@ describe('going back to an earlier version', () => {
     await send(`hold:${file('release')}`);
     await until(() => turns()[0].state === 'running', 'the work');
     expect(await work()).toEqual([expect.stringContaining(`conversation ${session}`)]);
+    // Work that began after the look is not cut off by the stop.
+    await expect(hub.sessions.stopRunners()).rejects.toThrow(/did not end/);
+    expect(liveClaudes(fixture)).toHaveLength(1);
     touch('release');
     await finished();
     await send(`bg:${file('never')}`);

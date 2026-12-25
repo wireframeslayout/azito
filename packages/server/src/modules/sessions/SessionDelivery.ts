@@ -169,6 +169,8 @@ export class SessionDelivery {
   }
 
   private async offer(runner: LiveRunner, session: Session, id: string, text: string): Promise<Receipt> {
+    // The last moment before it is sent: nothing is, once the gate has closed.
+    this.deps.runners.assertNotBlocked();
     try {
       return await runner.link.command({ id, kind: 'user', text });
     } catch (err) {
