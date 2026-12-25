@@ -1,5 +1,6 @@
 import type { FastifyPluginCallback } from 'fastify';
 import type { AuditLogService } from '../../shared/audit/AuditLogService';
+import { registerRoute } from '../../shared/http/registerRoute';
 
 // ─── Types ───
 
@@ -22,7 +23,7 @@ const auditLogRoutes: FastifyPluginCallback<AuditLogRouteOptions> = (fastify, op
   const { auditLogService } = opts;
 
   // ── GET /api/audit-log?limit= ── most recent audit_log rows, newest first. No filtering — kept deliberately minimal (design doc: advanced UI is out of scope).
-  fastify.get('/api/audit-log', async (request, reply) => {
+  registerRoute(fastify, 'GET /api/audit-log', async (request, reply) => {
     const query = request.query as { limit?: string };
     let limit = DEFAULT_LIMIT;
     if (query.limit !== undefined) {
