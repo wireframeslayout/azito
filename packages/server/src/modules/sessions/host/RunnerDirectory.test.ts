@@ -170,6 +170,14 @@ describe('what a runner recorded', () => {
     },
   );
 
+  it('does not come before a claude that certainly has the conversation open: that takes no confirmation', async () => {
+    record({ claudeStartMs: null });
+    add(20, '', { name: 'claude.exe' });
+    add(60, `claude --resume ${ID}`);
+    await expect(directory().whatRuns(1)).resolves.toMatchObject({ reason: expect.stringContaining('60'), confirmable: false });
+    await expect(directory().confirmStopped(1, [{ generation: 1, instance: 1 }])).resolves.toBe(false);
+  });
+
   it('counts a runner that is still starting, and not one that never did', async () => {
     file('1/spec-1.json', '{}');
     await expect(directory().whatRuns(1)).resolves.toMatchObject({ reason: expect.stringMatching(/starting/) });

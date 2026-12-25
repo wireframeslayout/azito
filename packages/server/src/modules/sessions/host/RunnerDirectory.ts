@@ -103,10 +103,11 @@ export class RunnerDirectory {
     const [ours] = this.recorded(sessionId, processes);
     if (ours !== undefined) return running(`a process AZITO started for it is still running (pid ${ours})`);
     const open = this.unconfirmed(sessionId);
+    // What no confirmation covers is answered first.
     const unknown = await this.cannotBeTold(open, processes);
-    if (unknown !== null) return unknown;
-    this.verify(sessionId, processes);
-    return this.othersHaveItOpen(sessionId, processes, open);
+    if (unknown === null) this.verify(sessionId, processes);
+    const other = await this.othersHaveItOpen(sessionId, processes, open);
+    return other !== null && (!other.confirmable || unknown === null) ? other : unknown;
   }
 
   async isRunning(sessionId: number): Promise<boolean> {
