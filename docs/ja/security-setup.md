@@ -103,6 +103,25 @@ harness 配布分離（Phase B）を説明します。
 を削除し、必要ならハーネスの stdio の形（`harness/setup.sh` / `setup.mjs` が `codex mcp add` で
 登録するもの）で登録し直してください。
 
+### 端末ごとのトークン
+
+UI トークンとは別に、端末を1台ずつ登録してトークンを持たせられます。UI トークンで開いている端末は、そのまま使えます。
+
+```bash
+azito client add <名前> --scope <operator|read> --kind <browser|mobile|desktop|cli|other>   # トークンはこのときだけ表示
+azito client list
+azito client revoke <id>                                                                 # 直ちに無効。開いている接続も切断
+```
+
+ハブが動いているマシンで、ハブの起動中に実行します。ソースから動かす場合は `npx tsx packages/server/src/main.ts client ...` です。
+
+| 範囲 | できること |
+|---|---|
+| `operator` | UI トークンと同じ操作。端末の登録・取り消し・トークンの再発行だけは不可 |
+| `read` | 一覧・状態の参照と通知の受信のみ（端末・ファイル・会話・実行ログは不可） |
+
+`operator` の端末は、ハブの端末操作を通じて UI トークンを読めます。そのような端末が漏れた場合は、取り消しに加えて `azito token rotate` も実行してください。
+
 ### `~/.azito/operator.env`
 
 `setup.sh` に `--ui-token` を渡すと、`AZITO_URL` と `AZITO_UI_TOKEN` を `~/.azito/operator.env`

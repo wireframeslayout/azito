@@ -66,8 +66,9 @@ import { TranscriptPaneService } from '../modules/transcripts/TranscriptPaneServ
 import { WindowInputService } from '../modules/transcripts/WindowInputService';
 
 import { createTokenVerifier } from '../modules/servers/auth/tokenAuth';
-import { resolvePrincipal } from '../shared/auth/resolvePrincipal';
-import { evaluateRouteAuth, UNMATCHED_ROUTE } from '../shared/auth/routeAuth';
+import { registerAuthHook } from './authHook';
+import { admitWebSocket } from './wsAuth';
+import clientRoutes from '../modules/clients/routes';
 import { ISOLATION_MASKED_ENV } from '../shared/auth/isolationMaskedEnv';
 import { resolveUnitId } from '../modules/tasks/execution/TaskExecutionEnv';
 import { destroyPrimaryTaskWindow, destroyPrimaryTaskWindowsForSessionKill } from '../modules/tasks/execution/TaskWindowDestruction';
@@ -118,6 +119,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     sidekickSyncService, unitTypeLoader, chatCommandLoader, agentSignalService, supervisorRegistry, agentTurnRepo, turnSignalHub,
     browserSessionManager, browserGroupRepo, deployModeDetector, systemUpdateService, channelResolver, auditLogService,
     originationService, scopedAuthEnabled, taskPaneEnvironmentService,
+    clientService, clientConnections,
   } = wiring;
 
   // ─── Webhook token ───
@@ -430,59 +432,13 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     },
   };
 
-  app.addHook('onRequest', async (request, reply) => {
-    if (!request.url.startsWith('/api')) return;
-    if (request.url.startsWith('/api/health')) return;
-    if (request.url.startsWith('/api/webhooks/')) return;
-    if (request.url.startsWith('/api/hooks/')) return;
-    if (request.url.startsWith('/api/agent-signal')) return;
-    if (request.method === 'GET' && request.routeOptions.url === '/api/media/*') {
-      const token = (request.params as { '*': string })['*'];
-      if (mediaService.parse(token)) return;
-      return reply.status(401).send({ error: 'Unauthorized' });
-    }
-
-    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo });
-    if (!principal) {
-      return reply.status(401).send({ error: 'Unauthorized' });
-    }
-    request.principal = principal;
-
-    const { allowed, operation } = evaluateRouteAuth(principal, request);
-    if (!allowed) {
-      // Audit persistence is best-effort: a write failure (disk full, locked
-      // DB, etc.) must never overturn the authorization decision already
-      // computed above. Without this catch, a throwing record() would
-      // propagate out of this hook and Fastify would answer with a generic
-      // 500 instead of the 403 (enforcement) / pass-through (compat) the
-      // evaluation actually produced — silently upgrading a would-be-denied
-      // request's visible failure mode (Issue #28 third-party review finding).
-      try {
-        auditLogService.record({
-          actorClass: principal.class,
-          actorId: principal.id ?? null,
-          event: scopedAuthEnabled ? 'route_auth.denied' : 'route_auth.would_deny',
-          // The normalized ROUTE path (e.g. '/api/tasks/:id'), never
-          // request.url — that includes the raw query string, which can carry
-          // arbitrary caller-supplied values (search terms, tokens pasted into
-          // a query param by mistake, etc.) into audit_log (Issue #28
-          // third-party review finding 3). An UNMATCHED route (no route at all
-          // — routeOptions.url is undefined) falls back to the fixed
-          // UNMATCHED_ROUTE placeholder, never request.url: the raw URL here
-          // is fully caller-controlled (an unmatched path always 403s before
-          // this point) and varying its query string on every probe would
-          // otherwise defeat AuditLogService's flood dedup, which keys on the
-          // full JSON-serialized `detail` (Issue #28 third-party review
-          // finding 2 — a later round on the same file).
-          detail: { operation, method: request.method, url: request.routeOptions.url ?? UNMATCHED_ROUTE },
-        });
-      } catch (err) {
-        request.log.error({ err, operation }, 'route_auth audit log write failed; continuing with computed decision');
-      }
-      if (scopedAuthEnabled) {
-        return reply.status(403).send({ error: 'operator_required', operation });
-      }
-    }
+  registerAuthHook(app, {
+    verifyUiToken,
+    taskTokenRepo,
+    clients: clientService,
+    isMediaToken: (token) => Boolean(mediaService.parse(token)),
+    auditLogService,
+    scopedAuthEnabled,
   });
 
   // ─── HTTP routes ───
@@ -628,6 +584,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(unitsRoutes, { unitRepo, taskRepo, logRepo, executeTaskUseCase, projectRepo, projectServerRepo, serverRepo, sidekickLoader: sidekickPackageLoader, unitTypeLoader, muxDriverRegistry });
   await app.register(operationsRoutes, { executeTaskUseCase, agentActivityMonitor, supervisorRegistry, windowRepo, paneHandleResolver });
   await app.register(auditLogRoutes, { auditLogService });
+  await app.register(clientRoutes, { clientService });
   await app.register(tasksRoutes, {
     muxDriverRegistry,
     taskRepo, auditLogService, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService: windowRespawnService, taskRestoreService, unitTypeLoader, sidekickLoader: sidekickPackageLoader, projectSecretRepo, originationService, taskTokenRepo, scopedAuthEnabled, taskTempFiles: wiring.taskTempFiles,
@@ -778,11 +735,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
         return;
       }
       const wsUrl = new URL(request.url, 'http://localhost');
-      const wsToken = wsUrl.searchParams.get('token');
-      if (!verifyUiToken(wsToken ? `Bearer ${wsToken}` : undefined)) {
-        socket.close(1008, 'Unauthorized');
-        return;
-      }
+      if (!admitWebSocket(socket, wsUrl, { verifyUiToken, clients: clientService, connections: clientConnections })) return;
 
       const serverName = wsUrl.searchParams.get('server');
       const target = wsUrl.searchParams.get('target');
@@ -868,6 +821,8 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
         socket.close();
         return;
       }
+      // Closed (revoked, or gone) while the target was being resolved: attaching now would leave a terminal nobody closes.
+      if (socket.readyState !== socket.OPEN) return;
       if (!resolved) {
         socket.send(JSON.stringify({ error: 'Invalid server or target' }));
         socket.close();

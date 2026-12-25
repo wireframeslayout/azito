@@ -103,6 +103,25 @@ failure is on the safe side). To fix it, remove the `url`-style `[mcp_servers.az
 `~/.codex/config.toml` (under `CODEX_HOME` if set) and, if needed, register it again in the
 harness's stdio form (what `harness/setup.sh` / `setup.mjs` add with `codex mcp add`).
 
+### Per-device tokens
+
+Besides the UI token, each device can be registered with a token of its own. Devices signed in with the UI token keep working.
+
+```bash
+azito client add <name> --scope <operator|read> --kind <browser|mobile|desktop|cli|other>   # the token is shown only once
+azito client list
+azito client revoke <id>                                                                 # immediate; open connections are cut
+```
+
+Run it on the hub's machine while the hub is running (from a source checkout: `npx tsx packages/server/src/main.ts client ...`).
+
+| Scope | What it can do |
+|---|---|
+| `operator` | Everything the UI token can, except registering, revoking and re-issuing clients |
+| `read` | Lists, status and notifications only (no terminal, files, conversations or execution logs) |
+
+An `operator` device can read the UI token through the hub's terminal. If such a device leaks, run `azito token rotate` in addition to revoking it.
+
 ### `~/.azito/operator.env`
 
 When you pass `--ui-token` to `setup.sh`, it writes `AZITO_URL` and `AZITO_UI_TOKEN` into

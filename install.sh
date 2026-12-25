@@ -406,6 +406,10 @@ case "${1:-}" in
     shift
     exec "${CURRENT}/node" "${CURRENT}/azito-hub.cjs" token "$@"
     ;;
+  client)
+    shift
+    exec "${CURRENT}/node" "${CURRENT}/azito-hub.cjs" client "$@"
+    ;;
   misao)
     shift
     exec "${CURRENT}/node" "${CURRENT}/azito-hub.cjs" misao "$@"
@@ -422,7 +426,7 @@ case "${1:-}" in
     fi
     ;;
   *)
-    echo "Usage: azito {start|stop|status|token show|token rotate|misao status|misao install|misao update|misao start|service status|service reload|version}"
+    echo "Usage: azito {start|stop|status|token show|token rotate|client add|client list|client revoke|misao status|misao install|misao update|misao start|service status|service reload|version}"
     ;;
 esac
 WRAPPER
