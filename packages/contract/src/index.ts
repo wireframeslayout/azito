@@ -1,5 +1,8 @@
 import type { RouteDefinition, WebSocketDefinition } from './route';
 import { chatCommandRouteContract } from './routes/chatCommands';
+import { auditRouteContract } from './routes/audit';
+import { supervisorRouteContract } from './routes/supervisors';
+import { usageRouteContract } from './routes/usage';
 import { clientRouteContract } from './routes/clients';
 import { healthRouteContract } from './routes/health';
 import { mediaRouteContract } from './routes/media';
@@ -25,6 +28,9 @@ export const API_FEATURES: readonly string[] = [];
 export const contract = {
   ...healthRouteContract,
   ...chatCommandRouteContract,
+  ...auditRouteContract,
+  ...supervisorRouteContract,
+  ...usageRouteContract,
   ...clientRouteContract,
   ...mediaRouteContract,
   ...notificationRouteContract,

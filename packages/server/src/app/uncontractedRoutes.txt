@@ -24,7 +24,6 @@ DELETE /api/windows/:id/panes/:ordinal
 GET /api/agent-activity
 GET /api/agent-watches
 GET /api/agents
-GET /api/audit-log
 GET /api/browser/devtools
 GET /api/browser/status
 GET /api/debug/activity
@@ -82,7 +81,6 @@ GET /api/settings/resource-guard
 GET /api/sidekicks
 GET /api/sidekicks/:name
 GET /api/storage/settings
-GET /api/supervisors
 GET /api/system/misao
 GET /api/system/update/channel
 GET /api/system/update/progress
@@ -106,7 +104,6 @@ GET /api/unit-types
 GET /api/units
 GET /api/units/:id
 GET /api/units/:id/logs
-GET /api/usage
 GET /api/windows/:id/panes/:ordinal/capture
 GET /api/windows/activity-status
 GET /api/windows/pane-loading-state

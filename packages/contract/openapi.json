@@ -5,6 +5,146 @@
     "version": "1"
   },
   "paths": {
+    "/api/audit-log": {
+      "get": {
+        "summary": "The newest audit log rows first. `limit`: a positive integer, 100 by default, at most 500.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "number"
+                      },
+                      "ts": {
+                        "type": "string"
+                      },
+                      "actorClass": {
+                        "type": "string",
+                        "enum": [
+                          "operator",
+                          "task",
+                          "trigger",
+                          "runtime",
+                          "agent",
+                          "client"
+                        ]
+                      },
+                      "actorId": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "event": {
+                        "type": "string"
+                      },
+                      "detail": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {}
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "ts",
+                      "actorClass",
+                      "actorId",
+                      "event",
+                      "detail"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error from a layer above the route (401, 403, 500, ...)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/chat-commands": {
       "get": {
         "summary": "Chat command palette of one worker type.",
@@ -1127,6 +1267,222 @@
                   "required": [
                     "error"
                   ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error from a layer above the route (401, 403, 500, ...)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/supervisors": {
+      "get": {
+        "summary": "The tui-supervisor processes connected now.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "serverName": {
+                        "type": "string"
+                      },
+                      "target": {
+                        "type": "string"
+                      },
+                      "taskId": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "unitId": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "pid": {
+                        "type": "number"
+                      },
+                      "childCommand": {
+                        "type": "string"
+                      },
+                      "connectedAt": {
+                        "type": "number"
+                      },
+                      "lastHeartbeatAt": {
+                        "type": "number"
+                      },
+                      "ready": {
+                        "type": "boolean"
+                      },
+                      "bound": {
+                        "type": "boolean"
+                      },
+                      "lastActivityFrameAt": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "lastReportedState": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "active",
+                              "idle"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "lastReportedStatus": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "working",
+                              "blocked"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "lastReportedDecidedBy": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "screen",
+                              "title",
+                              "bytes"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "muxPaneRef": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "windowId": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "serverName",
+                      "target",
+                      "taskId",
+                      "unitId",
+                      "pid",
+                      "childCommand",
+                      "connectedAt",
+                      "lastHeartbeatAt",
+                      "ready",
+                      "bound",
+                      "lastActivityFrameAt",
+                      "lastReportedState",
+                      "lastReportedStatus",
+                      "lastReportedDecidedBy",
+                      "muxPaneRef"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error from a layer above the route (401, 403, 500, ...)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/usage": {
+      "get": {
+        "summary": "Token usage by agent type. Each agent reports its own shape; agents without data are left out.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
                 }
               }
             }
