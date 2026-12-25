@@ -6,6 +6,7 @@ import path from 'path';
 import { pathToFileURL } from 'url';
 import { openDatabase } from '../../../shared/db/Database';
 import { createSecretFileGuard } from '../../../shared/os/secretFileGuard';
+import { initSecretBox } from '../../../shared/crypto/SecretBox';
 import { resolveCurrentHostEnv } from '../../../shared/os/hostEnv';
 import { TaskTempFiles } from '../../../shared/os/taskTempFiles';
 import { TransportFactory } from '../../servers/transport/TransportFactory';
@@ -15,6 +16,7 @@ import { WorktreeServiceFactory } from '../../git/WorktreeServiceFactory';
 import type { ResourceGuard } from '../../servers/resources/ResourceGuard';
 import type { TranscriptSourceProvider } from '../../transcripts/sources/TranscriptSourceProvider';
 import { createSessions, type Sessions, type SessionsDeps } from '../createSessions';
+import { startTestAgent, type TestAgent } from './agentServer';
 import type { CgroupProbe } from '../host/posixLaunch';
 import type { RunnerTiming } from '../host/LocalRunnerHost';
 import type { SessionWaiting } from '../SessionEvents';
@@ -86,6 +88,8 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
   // A home of its own, where Claude Code has been run before: nothing here depends on this machine's ~/.claude.
   const hostEnv = { ...resolveCurrentHostEnv(), homeDir: fixture.root };
   const serverRepo = new SqliteServerRepository(db, null);
+  // The agent's token is stored sealed (a hub in a process of its own opens it too).
+  if (ON_AGENT) initSecretBox(path.join(fixture.dataDir, 'master.key'), createSecretFileGuard(hostEnv.platform, process.env));
   return {
     db,
     dataDir: fixture.dataDir,
@@ -121,7 +125,17 @@ export interface Harness {
   close(): void;
 }
 
+/** `AZITO_SESSIONS_HOST=agent`: the same tests with the fixture's server reached as an agent server (sessionsOnAgent tests). */
+export const ON_AGENT = process.env.AZITO_SESSIONS_HOST === 'agent';
+const agents = new Map<string, TestAgent>();
+
 export async function startHarness(fixture: Fixture, options: HarnessOptions = {}): Promise<Harness> {
+  if (ON_AGENT) {
+    const command = runnerCommandOf(options.crashableRunner ?? false);
+    const agent = agents.get(fixture.root);
+    if (agent) agent.runnerCommand = command;
+    else agents.set(fixture.root, await startTestAgent(fixture, command));
+  }
   const db = openDb(fixture);
   const sessions = createSessions(sessionsDeps(fixture, db, options));
   if (options.recover !== false) await sessions.recover();
@@ -182,6 +196,8 @@ export function runnerRecord(fixture: Fixture, session: number, instance = 1): {
 
 /** Ends the runners and claudes this fixture started (each wrote its own pid), then removes the folders. */
 export async function destroyFixture(fixture: Fixture): Promise<void> {
+  await agents.get(fixture.root)?.app.close();
+  agents.delete(fixture.root);
   const pids = fakeLog(fixture).flatMap((entry) => (entry.start ? [Number(entry.pid)] : entry.orphanChild ? [Number(entry.orphanChild)] : []));
   const sessionsRoot = path.join(fixture.dataDir, 'sessions');
   for (const entry of fs.existsSync(sessionsRoot) ? fs.readdirSync(sessionsRoot, { recursive: true, encoding: 'utf8' }) : []) {

@@ -11,7 +11,7 @@ import { TRANSCRIPT_SOURCES } from '../transcripts/sources/registry';
 import { HostTranscriptSourceProvider } from '../transcripts/sources/TranscriptSourceProvider';
 import { createSessions } from './createSessions';
 import {
-  createFixture, destroyFixture, fakeLog, isAlive, liveClaudes, newConversation, openDb, runnerRecord, sessionsDeps, startHarness, until,
+  ON_AGENT, createFixture, destroyFixture, fakeLog, isAlive, liveClaudes, newConversation, openDb, runnerRecord, sessionsDeps, startHarness, until,
   type Fixture, type Harness, type HarnessOptions,
 } from './testing/sessionHarness';
 
@@ -55,6 +55,8 @@ async function orphanClaude(): Promise<number> {
   const { pid, claudePid } = runnerRecord(fixture, session);
   process.kill(pid, 'SIGKILL');
   await until(() => !isAlive(pid), 'the runner to die');
+  // Through a relay the hub hears of it a moment later.
+  if (ON_AGENT) await new Promise((resolve) => setTimeout(resolve, 500));
   return claudePid;
 }
 
@@ -226,7 +228,8 @@ describe('a gate that closes while a start is being checked', () => {
   });
 });
 
-describe('going back to an earlier version', () => {
+// A rollback does not look at an agent server's runners yet (step 3 of the agent work).
+describe.skipIf(ON_AGENT)('going back to an earlier version', () => {
   const work = () => hub.sessions.runningWork.find();
 
   it('is refused while a conversation works, and ends the idle runners it leaves behind', async () => {
@@ -250,7 +253,8 @@ describe('going back to an earlier version', () => {
   });
 });
 
-describe('a hub in a systemd service whose restart would end the runner', () => {
+// The agent looks at its own service (agent/linger.ts).
+describe.skipIf(ON_AGENT)('a hub in a systemd service whose restart would end the runner', () => {
   it('refuses to start, with a reason a user can act on', async () => {
     await restartWith({ cgroup: { cgroup: '0::/system.slice/hosted.service\n', killMode: async () => 'control-group', canScope: async () => false } });
     await expect(send('hi')).rejects.toMatchObject({ code: 'start_failed', message: expect.stringMatching(/KillMode=process/) });
@@ -258,7 +262,8 @@ describe('a hub in a systemd service whose restart would end the runner', () => 
   });
 });
 
-describe('a machine where Claude Code has not been run yet', () => {
+// The configuration folder the hub is given is one of the hub's machine only.
+describe.skipIf(ON_AGENT)('a machine where Claude Code has not been run yet', () => {
   it('starts the first conversation, with no configuration folder there', async () => {
     hub.close();
     const db = openDb(fixture);
