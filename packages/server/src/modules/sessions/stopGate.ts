@@ -34,3 +34,5 @@ export function stopGate(isStopped: () => boolean) {
     },
   };
 }
+
+export type StopGate = ReturnType<typeof stopGate>;

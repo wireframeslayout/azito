@@ -53,7 +53,7 @@ You must use this HTTPS URL for push notifications to work. Notifications will n
 1. Open the Workspace for any project.
 2. Go to **Settings** (gear icon in the activity bar).
 3. Find the **Notifications** section.
-4. Click **Enable Notifications**.
+4. Click **Subscribe**.
 5. When the browser displays a permission prompt, click **Allow**.
 
 Once subscribed, AZITO registers your browser with the server using the VAPID protocol. The server generates VAPID keys automatically on first run.
@@ -77,7 +77,7 @@ If you get `No push subscriptions registered`, go back to Step 4 and make sure y
 1. Open the Tailscale HTTPS URL in **Safari**.
 2. Tap the **Share** button, then select **Add to Home Screen**.
 3. Open AZITO from the home screen icon.
-4. Navigate to Settings > Notifications > **Enable Notifications**.
+4. Navigate to Settings > Notifications > **Subscribe**.
 5. Allow the permission prompt.
 
 Requirements:
@@ -89,7 +89,7 @@ Requirements:
 1. Open the Tailscale HTTPS URL in **Chrome**.
 2. Chrome will prompt you to install the PWA -- tap **Install** or **Add to Home Screen**.
 3. Open AZITO from the home screen.
-4. Navigate to Settings > Notifications > **Enable Notifications**.
+4. Navigate to Settings > Notifications > **Subscribe**.
 5. Allow the permission prompt.
 
 ## Notification Events
@@ -105,6 +105,7 @@ AZITO sends push notifications for the following events:
 | Phase review (`phase_review`) | A task's phase result is ready for review |
 | Agent Finished (activity-based) | An agent transitioned from running to idle |
 | Approval Required (activity-based) | An agent transitioned to a blocked (waiting-for-approval) state |
+| Chat question / permission request | A [chat](chat.md) is waiting for your answer or approval; tapping opens the chat. Nothing is sent when a chat merely finishes answering |
 
 Each task-status notification includes the task title and a link back to the relevant workspace. The task-status events (done, the error variants, stopped_by_user, waiting_for_human, phase_review) are sent by subscribing to task status changes; "Agent Finished" and "Approval Required" are sent independently of any task, based on `AgentActivityMonitor`'s activity detection (a running -> idle or working -> blocked transition).
 
@@ -131,4 +132,4 @@ Push notifications require HTTPS. Make sure you are accessing AZITO through the 
 
 ### Unsubscribing
 
-To stop receiving notifications, go to Settings > Notifications and click **Disable Notifications**. This removes your subscription from both the browser and the server.
+To stop receiving notifications, go to Settings > Notifications and click **Unsubscribe**. This removes your subscription from both the browser and the server.

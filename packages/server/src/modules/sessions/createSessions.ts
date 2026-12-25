@@ -45,7 +45,7 @@ import { ServerConversations } from './ServerConversations';
 import { assertServerReady } from './serverReady';
 import { agentHostOf, agentServerOf, remoteSessionIds, storedOn, type AgentHostsDeps } from './runnersEverywhere';
 import { agentRecords } from './agentRecords';
-import { HubStoppingError, stopGate } from './stopGate';
+import { HubStoppingError, stopGate, type StopGate } from './stopGate';
 
 /** How often a conversation whose runner is gone or silent, with a message unfinished, is looked at again. */
 export const RECONCILE_INTERVAL_MS = 30_000;
@@ -62,7 +62,8 @@ export interface SessionsDeps {
   /** What touches one conversation runs alone: shared with the gate other launches go through. */
   mutex: KeyedMutex;
   /** The terminal side of a conversation. */
-  terminal: ISessionTerminal;
+  /** Built with the gate this hub's stop is looked at with: it writes to the database between its own questions. */
+  terminal(gate: StopGate): ISessionTerminal;
   /** How to tell whether a restart of the hub would take a runner with it (systemd); null where it cannot. */
   cgroup: CgroupProbe | null;
   timing: RunnerTiming;
@@ -212,7 +213,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
   const handoff = new SessionHandoff({
     sessions, turns, requests, runners, delivery, conversationExists, changed, warn: deps.warn, tools: deps.tools,
     claudeFolder: gate.call(claudeFolder),
-    terminal: gate.object(deps.terminal), server: (name) => deps.serverRepo.findByName(name) ?? null,
+    terminal: gate.object(deps.terminal(gate)), server: (name) => deps.serverRepo.findByName(name) ?? null,
   });
   const reconcile = (id: number): Promise<void> => pickUp(id).catch((err: unknown) => {
     deps.warn(`[sessions] conversation ${id} could not be picked up: ${err instanceof Error ? err.message : String(err)}`);

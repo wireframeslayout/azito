@@ -96,8 +96,9 @@ Who may call each API route is declared in one list, `packages/contract/src/acce
 | Everything else (operator) | yes | yes | no | no | yes (recorded) |
 
 - Routes opened to tasks: a task's detail, creating a child task, a phase prompt, uploading to the project's storage, the Sidekick list and bodies, and the shared browser's open / close-group. The list and open / close-group limit a task to its own inside the route.
-- Operator only in compat mode too: updating the hub (`POST /api/system/update`), installing / starting / updating misao, removing an agent, confirming the DB generation, changing the upload limit, chat attachments, the Wiki (`/api/wiki/*`), WebSocket tickets (`POST /api/ws-ticket`, refused by the route itself).
+- Operator only in compat mode too: updating the hub (`POST /api/system/update`), installing / starting / updating misao, removing an agent, confirming the DB generation, changing the upload limit, headless conversations (`/api/sessions*`), chat attachments, the Wiki (`/api/wiki/*`), WebSocket tickets (`POST /api/ws-ticket`, refused by the route itself).
 - Besides reading, a `read` device can ask who it is (`GET /api/auth/me`) and get a ticket for the notification WebSocket. Issuing and checking pairing codes (`/api/pairing-codes`) takes the UI token, like registering devices.
+- The key of a conversation (see [Wiki](wiki.md)) opens `/api/mcp` only, and nothing else can use that route.
 - "Recorded" means the call would be refused with the setting on. It is kept in the audit log as `route_auth.would_deny`, so you can check before turning it on.
 - Routes that take no API token check something of their own: webhooks (the webhook token), agent-signals (the turn's nonce), media and the DevTools frontend files (short-lived signed URLs; 24 hours for DevTools), `/ws` (`ticket` or `token`; a `read` device gets notifications only), `/api/pairing/claim` (the pairing code), `/api/health` (nothing).
 
@@ -138,7 +139,7 @@ Run it on the hub's machine while the hub is running (from a source checkout: `n
 | Scope | What it can do |
 |---|---|
 | `operator` | Everything the UI token can, except registering, revoking and re-issuing clients |
-| `read` | Lists, status and notifications only (no terminal, files, conversations or execution logs) |
+| `read` | Lists, status and notifications while the screen is open (no push notifications, terminal, files, conversations or execution logs) |
 
 ### Registering with a pairing code
 
@@ -165,7 +166,7 @@ Revoking and re-issuing also cut the client's open WebSockets and HTTP requests 
 
 Push notification subscriptions registered from that device are deleted on revoke and re-issue (those registered on a screen signed in with the UI token stay).
 
-**A hub upgraded through the in-app update** keeps its old `azito` command, which has no `client` (the old Linux / macOS command prints its usage and exits 0). Call the bundled CLI directly:
+**An in-app update** replaces the `azito` command once the new version is confirmed. A script you changed yourself is left as it is and may not know `client`; then call the bundled CLI directly:
 
 ```bash
 ~/.azito/hub/current/node ~/.azito/hub/current/azito-hub.cjs client list
@@ -432,7 +433,7 @@ npm run dev
 
 Open `http://localhost:5173` (or `http://<tailscale-host>:3001`) and you will get a token prompt. Enter the `AZITO_UI_TOKEN` from Step 2.
 
-> The token is stored in `sessionStorage`, so it lives **for the browser session only** (until you close the tab). A new session requires re-entry.
+> The token is kept in this browser (`localStorage`) for 60 days, extended on each use; closing the tab does not remove it.
 
 ### Step 7. Re-run harness setup (every server)
 
@@ -671,7 +672,7 @@ systemctl --user start azito
 | Don't know the UI token | Need to find the auto-generated token | Release: `azito token show`. Source: `grep AZITO_UI_TOKEN packages/server/.env` or `cat data/ui-token` |
 | Exits with `AZITO_BIND must not be 0.0.0.0 or ::` | Binding to all interfaces is explicitly refused | Use `127.0.0.1` or a Tailscale IP |
 | Cannot reach the server (connection refused) | Listening on `127.0.0.1` only | Set `AZITO_BIND` to the Tailscale IP and restart |
-| UI loops on API 401 | Entered token does not match the server value | Check `packages/server/.env`, close the browser session and re-enter |
+| UI loops on API 401 | Entered token does not match the server value | Check `packages/server/.env`, clear this site's stored data and re-enter the token |
 | Terminal tab disconnects immediately (`1008 Unauthorized`) | The WebSocket carries no token | Reload the browser; close stale tabs |
 | Terminal disconnects with `1008 Forbidden origin` | The requesting origin is not allowlisted | Add it to `AZITO_ALLOWED_ORIGINS` and restart |
 | Vite replies `Blocked request. This host is not allowed` | Host missing from `allowedHosts` | Add the hostname to `vite.config.ts`, or use `:3001` |

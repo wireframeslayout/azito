@@ -30,7 +30,7 @@ AZITO is a browser-based tmux session manager designed for autonomous agent deve
 | Requirement | Version | Notes |
 |---|---|---|
 | Node.js | v24+ | Runtime for both server and frontend (bundled in the release build — needed there only for the browser runtime and supervised windows) |
-| tmux | 3.4+ | Session management backend |
+| tmux | 3.4+ | Session management backend (optional with the release build; used from a source checkout) |
 | Docker | Any recent | Required only for MinIO file storage |
 | Tailscale | Latest | Required only for HTTPS and push notifications |
 
@@ -76,7 +76,7 @@ Accessing over Tailscale or using MinIO needs extra settings. See the [Security 
 npm run dev
 ```
 
-This starts the Fastify backend (`:3001`, SQLite `data.db` in the project root) and the Vite dev server (`:5173`) together.
+This starts the Fastify backend (`:3001`, SQLite `data.g2.db` in the project root) and the Vite dev server (`:5173`) together.
 
 ### 3. Open the app
 

@@ -156,6 +156,8 @@ The CLI reads `current.txt` and runs the bundled hub:
 | `azito version` | The version in `current.txt` and the bundle's own |
 | `azito service status\|start\|stop\|restart\|reload\|install` | The same operations the Unix service has. `install` registers the task (install.ps1 calls it); registering the same definition again does nothing, and a different one is refused while the hub runs |
 | `azito misao status\|install\|update\|start` | The hub's own misao as the Task Scheduler task `AzitoMisao` (below and `misao.md`). `install.ps1` runs `install` for you; `update` ends every pane first |
+| `azito db status\|prepare\|confirm\|choose`, `azito rollback` | The database move and its confirmation, and going back a version |
+| `azito client add\|list\|revoke`, `azito pair` | Device tokens and pairing codes ([Devices](devices.md)) |
 
 **Not supported yet:** a hub uninstaller. The in-app update is [In-app update of a Windows hub](#in-app-update-of-a-windows-hub).
 
@@ -318,7 +320,7 @@ rm -f azito-hub-${VERSION}-${PLATFORM}-${ARCH}.tar.gz SHA256SUMS
 | | Release install | Source checkout (dev) |
 |---|---|---|
 | Config file | `~/.azito/hub/.env` | `packages/server/.env` |
-| Data | `~/.azito/data/` | `<repo>/data.db`, `<repo>/data/` |
+| Data | `~/.azito/data/` | `<repo>/data.g2.db` (`data.db` up to v0.13), `<repo>/data/` |
 | Applying changes | `systemctl --user restart azito` (macOS: `azito service restart`) | `touch packages/server/src/main.ts` (`tsx watch` reloads) |
 
 `~/.azito/hub/.env` sits **outside** the versioned directory (not `~/.azito/hub/<version>/`), so switching `current` during an update never loses your settings. The data directory `~/.azito/data/` holds the DB, keys and token — it is not where configuration goes.
@@ -576,13 +578,26 @@ A release with a large change does not rewrite the previous version's database: 
 - While it runs it holds the older database exclusively, so an older hub cannot run at the same time, and the new one does not start while an older one is running. Only one new hub runs per data directory.
 - `azito db prepare` (hub stopped) does the migration ahead of time; `azito db status` shows the state.
 
+### Rehearsing the migration (on a copy)
+
+Before migrating real data, you can run the whole move on a copy and see whether it passes. Run it from a source checkout (absolute paths):
+
+```bash
+npx -w packages/server tsx scripts/rehearse-migration.ts --source <data.db> --work-dir <work folder> [--master-key <master.key>]
+```
+
+- The original database is opened read only. The copy is made only in a folder of its own under `--work-dir`, readable by its owner only, and removed when it ends (also when interrupted).
+- It prints only the result of each check, the row counts of each table (before → after) and the time taken. Stored contents are not printed. A failure is named by table, column and row number.
+- A database with encrypted values needs the key (`--master-key` or `AZITO_MASTER_KEY`). No key is made.
+- The checks include `lineage`, which compares row by row and column by column that each moved value is still under the same owner. Where each one moves is written in `shared/db/generation/lineageRules.ts`.
+
 ### Confirming an upgrade
 
 After a generation upgrade, **startup recovery and new runs wait until it is confirmed**. An in-app update confirms itself once the success record, the end of the updater and the version pointer all agree. After an installer or a source checkout, press "Use this version" or run `azito db confirm` (from source: `npx tsx packages/server/src/main.ts db confirm`; once).
 
 ### When both databases changed
 
-If you go back to the older version, use it, and upgrade again, the new version does not start; it prints the last write time and row counts of both.
+If you go back to the older version, use it, and upgrade again, the new version does not run normally; it shows the last write time and row counts of both.
 
 ```bash
 azito db choose 2   # continue with this version's database
@@ -653,7 +668,7 @@ azito rollback --yes                # after an in-app update: back to the versio
 azito rollback --to v0.13.0 --yes   # name the version
 ```
 
-It refuses when the version has no database to go back to (an installation that started with v0.14 cannot go back). It refuses while tasks are running, unfinished tasks have open turns or questions, or a process runs in an agent window (including one that cannot be told). What cannot be checked is not taken as stopped. A server that cannot be reached is named; to go on without checking it add `--accept-unreachable <server>`. Between stopping the hub and switching the version, typing into attached terminals is refused too (before the confirmation, terminal input is accepted). Windows that were never registered (made from the older sessions screen) cannot be checked: close them yourself. It stops the hub, checks that it stopped, switches the version and starts it. If it was cut off, run it again to finish (after the switch, `azito start`). **What was written after the upgrade is not shown by the older version** (it stays in `data.g2.db`). From a source checkout, stop the hub and check out the older version.
+It refuses when the version has no database to go back to (an installation that started with v0.14 cannot go back). It refuses while tasks are running or a chat is working, unfinished tasks have open turns or questions, or a process runs in an agent window (including one that cannot be told). What cannot be checked is not taken as stopped. A server that cannot be reached is named; to go on without checking it add `--accept-unreachable <server>`. Between stopping the hub and switching the version, typing into attached terminals is refused too (before the confirmation, terminal input is accepted). Windows that were never registered (made from the older sessions screen) cannot be checked: close them yourself. It stops the hub, checks that it stopped, switches the version and starts it. If it was cut off, run it again to finish (after the switch, `azito start`). **What was written after the upgrade is not shown by the older version** (it stays in `data.g2.db`). From a source checkout, stop the hub and check out the older version.
 
 Switching by hand, below, does not check for running work.
 

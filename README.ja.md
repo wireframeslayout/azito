@@ -34,7 +34,7 @@ xterm.js によるフルターミナルモードを提供し、タッチスワ�
 ウィンドウ、タスク、ファイル、Unit（実行チーム定義）をプロジェクトごとに統合管理。プロジェクト間の切り替えはドロップダウンからワンクリックで行え、タブはプロジェクトを横断して維持されます。タブグループによる整理にも対応しています。
 
 ### 自律エージェント実行
-オーケストレーターがタスクを分析し、ワーカーエージェントに指示を送る自律実行ループ。Planning → Implementing → Reviewing → Testing → Pushing のフェーズ管理に対応し、フェーズ完了はファイルベースで検知されます。各フェーズの作業内容は Sidekick（タグ付きスキルパッケージ）が定義し、フェーズワークフロー（どのフェーズをどの Sidekick が担うか）と実行ランタイム（ワーカー種別・モデル・オーケストレーターモード）は Unit が定義します。Unit の1回の実行ランを Operation と呼びます。停滞検知（5分間無出力）とリトライにも対応しています。
+ワーカーエージェントを Planning → Implementing → Reviewing → Testing → Pushing のフェーズで進める自律実行ループです。各フェーズの作業内容は Sidekick（タグ付きスキルパッケージ）が定義し、フェーズワークフロー（どのフェーズをどの Sidekick が担うか）と実行ランタイム（ワーカー種別・モデル）は Unit が定義します。Unit の 1 回の実行ランを Operation と呼びます。停滞検知（5 分間無出力）とリトライにも対応しています。
 
 ### azt-harness（Claude Code ネイティブ実行）
 タスクの各フェーズを Claude Code の **`/azt-*` スキル**として実行できるハーネスです。`AZITO_DONE` などのマーカーに依存せず、Claude Code がユーザーと自然に対話しながら plan → implement → review → test → push を進めます。AZITO API を MCP ツールとして公開する **azt-mcp**、サブエージェントへ渡す実装ルール（prompt-modules）、完了通知・アクティビティ通知 hook を同梱し、`setup.sh` 一発で Claude Code 環境に組み込めます。
@@ -81,7 +81,7 @@ Browser (React 19 + Vite)
         │     ├── tmux/, servers/          # 基盤層: tmux クライアント、サーバートランスポート（Local / Agent）
         │     ├── agents/, git/, llm/,     # 中間層: ワーカー、worktree、LLM クライアント、
         │     │   prompt/, sidekicks/      #   フェーズプロンプト、Sidekick パッケージ
-        │     └── tasks/, windows/, units/, operations/,   # 上位層: タスク実行（オーケストレーター）、
+        │     └── tasks/, windows/, units/, operations/,   # 上位層: タスク実行（フェーズループ）、
         │         projects/, files/, usage/, notifications/ #   プロジェクト、ファイル、使用量、プッシュ通知
         └── shared/db/       # SQLite（WAL モード）+ マイグレーション
 ```
