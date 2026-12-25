@@ -22,4 +22,13 @@ export function up(db: Database.Database): void {
     )
   `);
   db.exec('CREATE INDEX idx_session_tokens_session ON session_tokens(session_id)');
+  // A key names its server: a server registered again under that name must not bring it back. A trigger, so that it happens
+  // with the removal, whatever removes the row.
+  db.exec(`
+    CREATE TRIGGER session_tokens_server_removed AFTER DELETE ON servers
+    BEGIN
+      UPDATE session_tokens SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), revoked_reason = 'server_removed'
+      WHERE server_name = OLD.name AND revoked_at IS NULL;
+    END
+  `);
 }

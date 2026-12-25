@@ -6,7 +6,7 @@ import { RUNNER_FILES, ensurePrivateSocketDir, unixSocketDir } from '../../../sh
 import type { SecretFileGuard } from '../../../shared/os/secretFileGuard';
 import type { IRunnerHost, LaunchRequest } from './IRunnerHost';
 import { RunnerDirectory, type RunnerDirectoryOptions } from './RunnerDirectory';
-import { buildClaudeEnv } from './runnerEnv';
+import { buildClaudeEnv, withDirectHost } from './runnerEnv';
 import { needsSystemdScope, scopeCommand, spawnDetached, userRuntimeEnv, type CgroupProbe } from './posixLaunch';
 import { SessionError } from '../Session';
 import { runnerTaskName, startByTask, type WindowsTaskEnv } from './windowsLaunch';
@@ -81,7 +81,7 @@ export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
       cwd: request.cwd,
       command: options.claudeCommand,
       args: [...request.args, '--mcp-config', mcpFile],
-      env: { ...buildClaudeEnv(options.platform, options.env, request.configDir), ...request.mcp.env },
+      env: { ...withDirectHost(options.platform, buildClaudeEnv(options.platform, options.env, request.configDir), request.mcp.directHost), ...request.mcp.env },
       launchSignature: request.launchSignature,
       ...options.timing,
       windowsTask: taskName && options.windows

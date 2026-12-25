@@ -3,6 +3,7 @@ import type { IServerRepository } from '../servers/Server';
 import type { ConversationTools } from '../sessions/ConversationTools';
 import { SqliteSessionRepository } from '../sessions/SqliteSessionRepository';
 import { createConversationTools } from './conversationTools';
+import type { HubAddress } from './hubAddress';
 import { wikiInstructions } from './instructions';
 import { McpProtocol } from './mcpProtocol';
 import { SessionKeyService } from './SessionKeyService';
@@ -13,7 +14,7 @@ export interface McpModuleDeps {
   db: SqliteDatabase;
   wiki: WikiToolServices;
   serverRepo: IServerRepository;
-  hubUrl: string;
+  hubAddress(): HubAddress;
   holdsRunner(sessionId: number): boolean;
   warn(message: string): void;
 }
@@ -35,7 +36,7 @@ export function createMcpModule(deps: McpModuleDeps): McpModule {
   });
   return {
     keys,
-    tools: createConversationTools(keys, deps.hubUrl),
+    tools: createConversationTools(keys, deps.hubAddress),
     protocol: new McpProtocol({ wiki: deps.wiki, instructions: (access) => wikiInstructions(deps.wiki.queries, access), warn: deps.warn }),
   };
 }

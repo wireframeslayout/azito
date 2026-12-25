@@ -46,7 +46,7 @@ export class SessionKeyService implements SessionKeyVerifier {
     if (!key || !matches(key.secretHash, secret)) return null;
     const now = this.deps.now();
     if (key.revokedAt !== null || key.expiresAt <= now.toISOString() || !this.isStillItsConversation(key)) return null;
-    this.deps.keys.extend(key.sessionId, now.toISOString(), this.expiry(now));
+    this.extend(key.sessionId, key.generation, key.runnerInstance);
     return { class: 'session', id: key.sessionId, projectId: key.projectId };
   }
 
@@ -54,10 +54,12 @@ export class SessionKeyService implements SessionKeyVerifier {
     this.deps.keys.revoke(sessionId, reason, this.deps.now().toISOString(), runnerInstance);
   }
 
-  /** The hub sees the runner: a conversation that works for long without calling a tool keeps its key. */
-  extend(sessionId: number): void {
-    const now = this.deps.now();
-    this.deps.keys.extend(sessionId, now.toISOString(), this.expiry(now));
+  /**
+   * The expiry is for a runner that went without the hub noticing. So one the hub is connected to keeps its key however long
+   * it works without calling a tool, and gets it back after the hub was away for longer than a key lasts.
+   */
+  extend(sessionId: number, generation: number, runnerInstance: number): void {
+    this.deps.keys.extend(sessionId, generation, runnerInstance, this.expiry(this.deps.now()));
   }
 
   private expiry(now: Date): string {

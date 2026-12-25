@@ -59,6 +59,8 @@ export class WikiChangeService {
     const pageId = input.pageId ?? `page-${randomBytes(5).toString('hex')}`;
     if (!isValidPageId(pageId)) throw new WikiError(400, 'invalid_page_id', 'A page id is lower-case letters, digits and hyphens');
     return this.state.write(async () => {
+      // The write may have waited for another one; from here to the proposal being written down nothing waits.
+      if (access.role === 'session' && !access.isCurrent()) throw new WikiError(403, 'key_revoked', 'The key of this conversation is no longer good');
       this.assertRoomForMore(access);
       const current = this.readCurrent(folder, pageId, input.baseVersion);
       const proposed = this.validate(input.scope, current, input);

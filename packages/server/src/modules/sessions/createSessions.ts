@@ -147,8 +147,9 @@ export function createSessions(deps: SessionsDeps): Sessions {
         if (runners.isBlocked) return;
         for (const session of sessions.list({ archived: false })) {
           // A connected runner needs only the answers held back while the gate was closed.
-          if (runners.get(session.id)) {
-            deps.tools.runnerAlive(session.id);
+          const runner = runners.get(session.id);
+          if (runner) {
+            deps.tools.runnerAlive(session.id, session.generation, runner.instance);
             runners.flushAnswers(session.id);
             if (turns.undelivered(session.id).length > 0) void reconcile(session.id);
             continue;

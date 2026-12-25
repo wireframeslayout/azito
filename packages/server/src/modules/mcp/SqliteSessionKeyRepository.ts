@@ -14,6 +14,7 @@ export interface SessionKeyRecord {
 
 export type NewSessionKey = Omit<SessionKeyRecord, 'id' | 'revokedAt'> & { issuedAt: string };
 
+/** `server_removed` is written by the trigger of migration 095. */
 export type RevokeReason = 'replaced' | 'runner_ended' | 'archived';
 
 interface Row {
@@ -63,9 +64,11 @@ export class SqliteSessionKeyRepository {
     ).run({ sessionId, reason, at, runnerInstance });
   }
 
-  /** Never brings back a revoked or an expired key. */
-  extend(sessionId: number, now: string, expiresAt: string): void {
-    this.db.prepare('UPDATE session_tokens SET expires_at = ? WHERE session_id = ? AND revoked_at IS NULL AND expires_at > ?')
-      .run(expiresAt, sessionId, now);
+  /** The keys of that runner; an expired one is good again, a revoked one never is. */
+  extend(sessionId: number, generation: number, runnerInstance: number, expiresAt: string): void {
+    this.db.prepare(
+      `UPDATE session_tokens SET expires_at = ?
+       WHERE session_id = ? AND generation = ? AND runner_instance = ? AND revoked_at IS NULL`,
+    ).run(expiresAt, sessionId, generation, runnerInstance);
   }
 }

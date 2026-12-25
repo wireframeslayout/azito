@@ -1,3 +1,5 @@
+import type { AddressInfo } from 'node:net';
+import os from 'node:os';
 import { isLaunchdHub } from '../modules/servers/launchdHub';
 // ─── Dependency wiring ───
 //
@@ -10,6 +12,7 @@ import { hkdfSync } from 'node:crypto';
 import { getDistributionInfo } from '../shared/distributionInfo';
 import { createWikiModule, type WikiModule } from '../modules/wiki/createWikiModule';
 import { createMcpModule, type McpModule } from '../modules/mcp/createMcpModule';
+import { ownHubUrl } from '../modules/mcp/hubAddress';
 import { WikiFiles } from '../modules/wiki/WikiFiles';
 import { wikiGitRunner } from '../modules/wiki/WikiGit';
 import { resolveStorageOnboarding } from '../modules/files/storageOnboarding';
@@ -797,7 +800,7 @@ function buildAgentActivityMonitor(
 
 // ─── Composition root ───
 
-export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUrl: string, dataPaths: DataPaths, uiToken: string, webhookToken: string, hostEnv: HostEnv, secretFileGuard: SecretFileGuard, launchedByTaskScheduler: boolean): Promise<Wiring> {
+export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUrl: string, dataPaths: DataPaths, uiToken: string, webhookToken: string, hostEnv: HostEnv, secretFileGuard: SecretFileGuard, launchedByTaskScheduler: boolean, listeningAddress: () => AddressInfo | string | null): Promise<Wiring> {
   // Build agent bundle (no-op if already up to date)
   const agentBundler = new AgentBundler();
   try {
@@ -896,7 +899,8 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     db,
     wiki,
     serverRepo: repos.serverRepo,
-    hubUrl: localUrl,
+    // Not `localUrl` (the hooks' 127.0.0.1): a hub bound to a Tailscale address is not listening there.
+    hubAddress: () => ownHubUrl(listeningAddress(), Object.values(os.networkInterfaces()).flatMap((list) => list ?? []).map((i) => i.address)),
     holdsRunner: (sessionId) => sessions.holdsRunner(sessionId),
     warn: (message) => console.warn(message),
   });

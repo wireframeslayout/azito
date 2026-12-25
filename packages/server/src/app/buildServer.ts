@@ -711,7 +711,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     scopedAuthEnabled,
   });
   await app.register(sessionRoutes, { sessionService: wiring.sessions.service });
-  await app.register(mcpRoutes, { protocol: wiring.mcp.protocol });
+  await app.register(mcpRoutes, { protocol: wiring.mcp.protocol, keys: wiring.mcp.keys });
   app.addHook('onClose', async () => wiring.sessions.stop());
   await app.register(chatCommandsRoutes, { chatCommandLoader });
   await app.register(supervisorsRoutes, { supervisorRegistry });

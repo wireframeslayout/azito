@@ -7,6 +7,8 @@ export interface ToolsGrant {
   env: Record<string, string>;
   /** Tools `claude` may use without asking: it has no one to ask. */
   allowedTools: string[];
+  /** The hub's host, which a proxy of the user must be told to leave out: the requests carry the key. */
+  directHost: string;
 }
 
 /** The hub's tools as the conversations see them (implemented by modules/mcp). */
@@ -16,6 +18,6 @@ export interface ConversationTools {
   /** That runner's `claude` is gone (or never came). */
   runnerEnded(sessionId: number, runnerInstance: number): void;
   archived(sessionId: number): void;
-  /** The hub is connected to the conversation's runner. */
-  runnerAlive(sessionId: number): void;
+  /** The hub is connected to that runner of the conversation. */
+  runnerAlive(sessionId: number, generation: number, runnerInstance: number): void;
 }

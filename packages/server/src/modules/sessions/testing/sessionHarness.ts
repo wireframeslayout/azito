@@ -111,7 +111,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     taskBelongsTo: () => false,
     notify: () => {},
     tools: {
-      grant: () => ({ mcpConfig: '{"mcpServers":{}}', env: {}, allowedTools: [] }),
+      grant: () => ({ mcpConfig: '{"mcpServers":{}}', env: {}, allowedTools: [], directHost: '127.0.0.1' }),
       runnerEnded: () => {},
       archived: () => {},
       runnerAlive: () => {},

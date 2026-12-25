@@ -1,6 +1,8 @@
 // The conversation key and the three wiki tools, with the real parts: a database, a wiki repository, a runner process with a
 // fake claude, the auth hook and the route. The key is taken from what that claude was started with.
 import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -34,6 +36,8 @@ let sessions: Sessions;
 let mcp: McpModule;
 let app: FastifyInstance;
 let logged: string[];
+/** Holds the next git command of the wiki until released, so that a write is in progress. */
+let holdGit: Promise<void> | null;
 
 beforeEach(async () => {
   fixture = createFixture();
@@ -41,11 +45,15 @@ beforeEach(async () => {
   db.prepare("INSERT INTO projects (id, name) VALUES (2, 'q')").run();
   const hostEnv = resolveCurrentHostEnv();
   logged = [];
+  holdGit = null;
   const warn = (message: string) => { logged.push(message); };
   wiki = createWikiModule({
     db,
     files: new WikiFiles(path.join(fixture.dataDir, 'wiki')),
-    run: wikiGitRunner(hostEnv),
+    run: async (spec) => {
+      if (holdGit && spec.args.includes('hash-object')) await holdGit;
+      return wikiGitRunner(hostEnv)(spec);
+    },
     platform: hostEnv.platform,
     env: process.env,
     projects: { findAll: () => PROJECTS, findById: (id) => PROJECTS.find((p) => p.id === id) ?? null },
@@ -53,7 +61,7 @@ beforeEach(async () => {
   });
   await wiki.init();
   mcp = createMcpModule({
-    db, wiki, serverRepo: new SqliteServerRepository(db, null), hubUrl: 'http://127.0.0.1:1',
+    db, wiki, serverRepo: new SqliteServerRepository(db, null), hubAddress: () => ({ url: 'http://127.0.0.1:1', host: '127.0.0.1' }),
     holdsRunner: (id) => sessions.holdsRunner(id), warn,
   });
   sessions = createSessions({ ...sessionsDeps(fixture, db), tools: mcp.tools, warn });
@@ -71,7 +79,7 @@ beforeEach(async () => {
     scopedAuthEnabled: false,
   });
   app.get('/api/projects', async () => []);
-  await app.register(mcpRoutes, { protocol: mcp.protocol });
+  await app.register(mcpRoutes, { protocol: mcp.protocol, keys: mcp.keys });
 });
 
 afterEach(async () => {
@@ -126,6 +134,7 @@ describe('what a conversation\'s claude is given', () => {
     expect(JSON.parse(config)).toEqual({ mcpServers: { azito: { type: 'http', url: 'http://127.0.0.1:1/api/mcp', headers: { Authorization: 'Bearer ${AZITO_SESSION_TOKEN}' } } } });
     expect(start[start.indexOf('--allowedTools') + 1]).toBe('mcp__azito__wiki_search,mcp__azito__wiki_read,mcp__azito__wiki_propose');
     expect(start.join(' ')).not.toContain(key.split('.')[3]);
+    expect((starts()[0] as unknown as { env: string[] }).env).toContain('NO_PROXY');
     expect(await statusOf(key)).toBe(200);
   });
 });
@@ -247,12 +256,98 @@ describe('when a key stops working', () => {
     expect(await statusOf(key)).toBe(401);
   });
 
+  it('a new claude for a /clear after an "allow for this conversation" has its own key, and the same three tools', async () => {
+    const { id } = await running();
+    await sessions.service.update(id, { permissionMode: 'default' });
+    const send = async (text: string) => { await sessions.service.send(id, { id: crypto.randomUUID(), text }); };
+    const finished = (count: number) => until(turnsDone(id, count), `turn ${count}`);
+    await send('permit:touch');
+    await until(() => sessions.service.detail(id).requests.at(-1)?.state === 'open', 'the request');
+    const before = starts().at(-1)!.key;
+    await sessions.service.answer(id, sessions.service.detail(id).requests.at(-1)!.id, { action: 'allow', scope: 'session' });
+    await finished(2);
+    await send('/clear');
+    await finished(3);
+    const count = starts().length;
+    await send('hello again');
+    await finished(4);
+    expect(starts().length).toBe(count + 1);
+    const { key, start } = starts().at(-1)!;
+    expect(key).not.toBe(before);
+    expect([await statusOf(before), await statusOf(key)]).toEqual([401, 200]);
+    expect(start[start.indexOf('--allowedTools') + 1]).toBe('mcp__azito__wiki_search,mcp__azito__wiki_read,mcp__azito__wiki_propose');
+    const grants = db.prepare('SELECT permission_grants FROM sessions WHERE id = ?').pluck().get(id) as string;
+    expect(grants).not.toContain('mcp__azito');
+  });
+
+  it('revoked while the body of a request is arriving: the request is not carried out', async () => {
+    const { key } = await running();
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    const body = JSON.stringify(rpc('tools/call', { name: 'wiki_propose', arguments: newPage('Late', 'Too late.') }));
+    const request = http.request({
+      host: '127.0.0.1', port: (app.server.address() as AddressInfo).port, method: 'POST', path: '/api/mcp',
+      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
+    });
+    const status = new Promise<number>((resolve, reject) => {
+      request.on('response', (res) => { res.resume(); resolve(res.statusCode!); });
+      request.on('error', reject);
+    });
+    request.write(body.slice(0, 10));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    mcp.keys.revoke(1, 'archived');
+    request.end(body.slice(10));
+    expect(await status).toBe(401);
+    expect(await wiki.queries.listProposals(OPERATOR, {})).toEqual([]);
+  });
+
+  it('revoked while a proposal waits for the wiki: it is not written down', async () => {
+    const { key } = await running();
+    let release = () => {};
+    holdGit = new Promise((resolve) => { release = resolve; });
+    const first = seed(1, 'busy', 'Busy', 'The wiki is being written.');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const waiting = tool(key, 'wiki_propose', newPage('Late', 'Too late.'));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    mcp.keys.revoke(1, 'archived');
+    release();
+    await first;
+    expect(await waiting).toMatchObject({ isError: true, text: expect.stringContaining('key_revoked') });
+    expect((await wiki.queries.listProposals(OPERATOR, {})).map((p) => p.title)).toEqual(['Busy']);
+  });
+
+  it('of a server that was removed: not good again when one of the same name is registered', async () => {
+    const { key } = await running();
+    const row = db.prepare("SELECT * FROM servers WHERE name = 'local'").get() as Record<string, unknown>;
+    new SqliteServerRepository(db, null).delete('local');
+    const columns = Object.keys(row);
+    db.prepare(`INSERT INTO servers (${columns.join(', ')}) VALUES (${columns.map((c) => `@${c}`).join(', ')})`).run(row);
+    expect(await statusOf(key)).toBe(401);
+  });
+
+  it('expired: refused until the hub is connected to the runner again; a revoked one stays refused', async () => {
+    const { key } = await running();
+    const expire = () => db.prepare("UPDATE session_tokens SET expires_at = '2000-01-01T00:00:00.000Z' WHERE session_id = 1").run();
+    sessions.stop();
+    expire();
+    expect(await statusOf(key)).toBe(401);
+    // A hub that was down for longer than a key lasts.
+    sessions = createSessions({ ...sessionsDeps(fixture, db), tools: mcp.tools });
+    await sessions.recover();
+    await sessions.service.send(1, { id: crypto.randomUUID(), text: 'still there' });
+    await until(turnsDone(1, 2), 'the next turn');
+    expect(starts()).toHaveLength(1);
+    expect(await statusOf(key)).toBe(200);
+    mcp.keys.revoke(1, 'archived');
+    expire();
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(await statusOf(key)).toBe(401);
+  });
+
   it.each([
     ['another owner', 'UPDATE sessions SET generation = generation + 1 WHERE id = ?'],
     ['another runner', 'UPDATE sessions SET runner_instance = runner_instance + 1 WHERE id = ?'],
     ['a stopped conversation', "UPDATE sessions SET problem = 'conversation_conflict' WHERE id = ?"],
     ['a server that is gone', "UPDATE sessions SET server_name = 'gone' WHERE id = ?"],
-    ['an expired key', "UPDATE session_tokens SET expires_at = '2000-01-01T00:00:00.000Z' WHERE session_id = ?"],
     ['a revoked key', "UPDATE session_tokens SET revoked_at = '2000-01-01T00:00:00.000Z' WHERE session_id = ?"],
     ['a removed project', 'DELETE FROM projects WHERE id = ?'],
   ])('%s', async (_name, sql) => {

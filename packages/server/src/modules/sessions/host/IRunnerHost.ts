@@ -13,8 +13,11 @@ export interface LaunchRequest {
   args: string[];
   configDir: string | null;
   launchSignature: string;
-  /** The hub's tools: the content of `--mcp-config` (the host writes the file), and what it adds to the environment. */
-  mcp: { config: string; env: Record<string, string> };
+  /**
+   * The hub's tools: the content of `--mcp-config` (the host writes the file), what it adds to the environment, and the
+   * hub's host, reached without a proxy.
+   */
+  mcp: { config: string; env: Record<string, string>; directHost: string };
 }
 
 /**

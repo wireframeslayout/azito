@@ -305,7 +305,7 @@ export class SessionRunners {
         args: buildClaudeArgs(current, resume, grant.allowedTools),
         configDir: current.configDir,
         launchSignature: launchSignature(current),
-        mcp: { config: grant.mcpConfig, env: grant.env },
+        mcp: { config: grant.mcpConfig, env: grant.env, directHost: grant.directHost },
       });
     } catch (err) {
       this.deps.tools.runnerEnded(session.id, instance);
@@ -371,6 +371,7 @@ export class SessionRunners {
     runner = { link, closed, instance, lastUsedAt, work: earlyWork ?? welcome.work, launchSignature: welcome.launchSignature, claudeExit: null };
     this.live.set(session.id, runner);
     this.slots.occupy(session.id);
+    this.deps.tools.runnerAlive(session.id, session.generation, instance);
     for (const record of early) this.receive(session, runner, record);
     this.takeOpenRequests(session, link, instance, welcome);
     return runner;

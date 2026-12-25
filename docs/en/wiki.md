@@ -57,7 +57,8 @@ The `claude` of a headless conversation uses the wiki through three tools of the
 - When the conversation starts, the table of contents is passed as the MCP `instructions`.
 - The hub records which conversation a proposal comes from and treats it as having read outside material. At most 20 proposals of one conversation wait for a decision.
 - Only conversations on the hub's machine have the tools. Terminal windows and agent machines do not yet.
-- `claude` reaches the hub at `http://127.0.0.1:<port>/api/mcp`. With `AZITO_BIND` set to a non-loopback address it cannot connect (the conversation still works).
+- `claude` connects to the address and port the hub is listening on (so it works with `AZITO_BIND` set to a Tailscale IP). Only an address of the machine itself is used, so the key does not leave it.
+- Where a proxy is used, the hub adds that address to the `NO_PROXY` of `claude`. **A `NO_PROXY` set in Claude Code's own settings (`env` in `settings.json`) takes precedence: add the hub's address there too.** Without it the requests, with the key, go to the proxy.
 
 ### The key of a conversation
 
@@ -65,5 +66,5 @@ At every start of a runner the hub makes a key and puts it in the environment of
 
 - It opens `/api/mcp` only. Every other route and WebSocket refuses it, in compat mode too.
 - It reads the wiki of the conversation's project and the global wiki only.
-- It works only while the runner holds the conversation: not after `claude` ends, after the next start, after archiving, or after the project is removed. It expires after 24 hours; each use, and each time the hub sees the runner, extends it.
+- It works only while the runner holds the conversation: not after `claude` ends, after the next start, after archiving, or after the project or the server is removed. It expires after 24 hours; each use extends it, and so does the hub while it is connected to the runner (after a long stop of the hub it works again once reconnected).
 - The hub keeps only its hash and writes it to no log and no audit entry. If `claude` prints it, it stays in Claude Code's transcript and in the runner's output (and stops working when the conversation's process ends). A proposal that contains it is refused.
