@@ -31,6 +31,7 @@ import type { PaneClassifier } from '../../llm/PaneClassifier';
 import type { IContentExtractor } from '../../llm/ContentExtractor';
 import type { IWindowRepository } from '../../windows/Window';
 import type { IPaneStreamFactory } from '../../tmux/PaneStream';
+import { taskResourceName } from '../../../shared/resourceNames';
 import type { TaskTempFiles } from '../../../shared/os/taskTempFiles';
 import type { ISessionStrategyFactory } from '../../agents/SessionStrategy';
 import { buildWorkerLaunchCommand } from '../../agents/LaunchCommand';
@@ -1079,7 +1080,7 @@ export class ExecuteTaskUseCase {
               }
               // The worker is the window's first process: the host's Claude Code settings are prepared before the window exists.
               if (startedAsProgram) await this.prepareClaudeLaunchFor(fs, unit, taskId, unitId);
-              const { ref: createdRef, result, windowName: displayName } = await execDriver.openWindow(fs, muxWorkspace, `task-${task.id}`, { extraEnv: env, ...(program ? { program } : {}) });
+              const { ref: createdRef, result, windowName: displayName } = await execDriver.openWindow(fs, muxWorkspace, taskResourceName(task.id), { extraEnv: env, ...(program ? { program } : {}) });
               return { result, windowName: createdRef.window, ref: createdRef, label: displayName ?? createdRef.window };
             },
               (fs) => {
@@ -1782,7 +1783,7 @@ export class ExecuteTaskUseCase {
         const fuDriver = this.resolveDriver(server);
         const candidateKind = await resolveStoredWindowKind(this.muxDriverRegistry, server, freshPrimary, muxWorkspace, currentTask.tmuxWindow);
         const candidateRef = taskWindowRef(currentTask, freshPrimary, muxWorkspace, candidateKind, { tmuxPrefersPrimary: true })
-          ?? { kind: candidateKind, workspace: muxWorkspace, window: `task-${task.id}` };
+          ?? { kind: candidateKind, workspace: muxWorkspace, window: taskResourceName(task.id) };
         const candidateWindowName = candidateRef.window;
         let exists = false;
         if (candidateRef.kind === 'misao') {
@@ -1831,7 +1832,7 @@ export class ExecuteTaskUseCase {
         const created = await createRotatedWindow(this.paneEnvService, this.serverIsolationLock, server, currentTask, 'followup_create_failed', async (freshServer, env) => {
           const fuCreateDriver = this.resolveDriver(freshServer);
           if (startedAsProgram) await this.prepareClaudeLaunchFor(freshServer, unit, taskId, unitId);
-          const { ref: fuRef, result, windowName: displayName } = await fuCreateDriver.openWindow(freshServer, muxWorkspace, `task-${task.id}`, { extraEnv: env, ...(program ? { program } : {}) });
+          const { ref: fuRef, result, windowName: displayName } = await fuCreateDriver.openWindow(freshServer, muxWorkspace, taskResourceName(task.id), { extraEnv: env, ...(program ? { program } : {}) });
           return { result, windowName: fuRef.window, ref: fuRef, label: displayName ?? fuRef.window };
         },
           true,
@@ -2295,7 +2296,7 @@ export class ExecuteTaskUseCase {
       if (!resolved) throw new Error(`Cannot resolve window name for primary window ${primaryWindow.id} (task ${taskId})`);
       windowName = resolved;
     } else {
-      windowName = task.tmuxWindow || `task-${task.id}`;
+      windowName = task.tmuxWindow || taskResourceName(task.id);
     }
     const resumeDriver = this.resolveDriver(server);
     const ref: MuxRef = { kind: await resolveStoredWindowKind(this.muxDriverRegistry, server, primaryWindow, muxWorkspace, windowName), workspace: muxWorkspace, window: windowName };

@@ -15,6 +15,7 @@ POST /api/servers/:name/agent/uninstall preHandler=1
 POST /api/servers/:name/files/upload/check bodyLimit=8388608
 POST /api/servers/:name/install-misao preHandler=1
 POST /api/servers/:name/update-misao preHandler=1
+POST /api/system/db/confirm preHandler=1
 POST /api/system/misao/install preHandler=1
 POST /api/system/misao/start preHandler=1
 POST /api/system/misao/update preHandler=1

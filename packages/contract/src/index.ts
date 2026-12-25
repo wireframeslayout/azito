@@ -10,6 +10,7 @@ import { usageRouteContract } from './routes/usage';
 import { webhookRouteContract } from './routes/webhooks';
 import { eventsWebSocket } from './events';
 import { clientRouteContract } from './routes/clients';
+import { databaseGenerationRouteContract } from './routes/databaseGeneration';
 import { healthRouteContract } from './routes/health';
 import { mediaRouteContract } from './routes/media';
 import { notificationRouteContract } from './routes/notifications';
@@ -44,6 +45,7 @@ export const contract = {
   ...usageRouteContract,
   ...webhookRouteContract,
   ...clientRouteContract,
+  ...databaseGenerationRouteContract,
   ...mediaRouteContract,
   ...notificationRouteContract,
   ...phasePromptRouteContract,
