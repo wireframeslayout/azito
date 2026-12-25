@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { Icon } from '../../ui/Icon';
 import { Spinner, Notice } from '../../ui';
 import { api } from '../../../api/client';
+import { failureOf } from '../../../lib/apiResult';
+import { useToast } from '../../../hooks/useToast';
 import { useLongPress, longPressStyle } from '../../../hooks/useLongPress';
 import type { BrowserObject } from '../../../lib/workspaceObjects';
 import type { PersistedTab } from '../../../hooks/useTabPersistence';
@@ -33,6 +35,7 @@ export default function BrowserSection({
   const { t } = useTranslation('workspace');
   const [closingIds, setClosingIds] = useState<Set<string>>(new Set());
   const bindLongPress = useLongPress();
+  const { showToast } = useToast();
   const hasLongPress = !!(onContextMenu || onLongPress);
 
   const handleClose = useCallback(
@@ -48,21 +51,19 @@ export default function BrowserSection({
         return;
       }
       setClosingIds((prev) => new Set(prev).add(b.groupId));
-      try {
-        await api('/browser/close-group', {
-          method: 'POST',
-          body: JSON.stringify({ server: b.serverName, group: b.groupId }),
-        });
-        onRefresh();
-      } finally {
-        setClosingIds((prev) => {
-          const n = new Set(prev);
-          n.delete(b.groupId);
-          return n;
-        });
-      }
+      const failure = await failureOf(api('/browser/close-group', {
+        method: 'POST',
+        body: JSON.stringify({ server: b.serverName, group: b.groupId }),
+      }));
+      setClosingIds((prev) => {
+        const n = new Set(prev);
+        n.delete(b.groupId);
+        return n;
+      });
+      if (failure) return showToast(t('objects.browserCloseFailed', { error: failure }));
+      onRefresh();
     },
-    [tabs, closeTab, onRefresh],
+    [tabs, closeTab, onRefresh, showToast, t],
   );
 
   const errorServers = Object.entries(errors).filter(

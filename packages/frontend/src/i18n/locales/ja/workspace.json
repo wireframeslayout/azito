@@ -286,6 +286,7 @@
     "browserPages": "{{count}} ページ",
     "browserBlankUrl": "空のタブ",
     "browserError": "ブラウザの状態を取得できません",
+    "browserCloseFailed": "ブラウザを閉じられませんでした: {{error}}",
     "retry": "再試行",
     "selectServer": "サーバーを選択",
     "openTerminal": "ターミナルを開く",

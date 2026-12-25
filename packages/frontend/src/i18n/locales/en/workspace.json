@@ -286,6 +286,7 @@
     "browserPages": "{{count}} pages",
     "browserBlankUrl": "Blank tab",
     "browserError": "Failed to fetch browser status",
+    "browserCloseFailed": "Could not close the browser: {{error}}",
     "retry": "Retry",
     "selectServer": "Select server",
     "openTerminal": "Open terminal",
