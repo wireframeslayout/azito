@@ -11,7 +11,7 @@ export interface ContractViolation {
 }
 
 /** Errors any route may answer with from a layer above it. */
-const COMMON_STATUSES = [401, 403, 413, 415, 500, 501, 503];
+const COMMON_STATUSES = [401, 403, 406, 413, 415, 500, 501, 503];
 
 interface Sent {
   status: number;

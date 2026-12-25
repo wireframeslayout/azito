@@ -15,6 +15,17 @@ import type { UpdateProgressResponse, UpdateStatusResponse, VersionEntry } from 
 import type { ExecutionLog } from '../modules/tasks/ExecutionLog';
 import type { Unit } from '../modules/units/Unit';
 import type { AuditLogRow } from '../shared/audit/AuditLogRepository';
+import type { FileEntry } from '../modules/files/FileBrowseService';
+import type { SearchResult } from '../modules/files/FileSearchService';
+import type { StoredFile } from '../modules/files/storage/MinioStorageClient';
+import type { UploadedFile } from '../modules/files/upload/receiveUpload';
+import type { GitCommit, GitDiffResult } from '../modules/git/GitDiffService';
+import type { RemoteIssue, RemotePullRequest } from '../modules/git/providers/types';
+import type { RepositoryCandidatesResult } from '../modules/git/RepositoryCandidateService';
+import type { ProjectDetail } from '../modules/projects/Project';
+import type { ProjectServer } from '../modules/projects/ProjectServer';
+import type { ProjectServerDistributionInfo } from '../modules/projects/routes';
+import type { ProjectSecret } from '../modules/projects/SqliteProjectSecretRepository';
 
 /** Every key of every object, at any depth, as dotted paths: a missing optional field shows too. */
 type Keys<T> = T extends readonly (infer I)[] ? Keys<I>
@@ -22,6 +33,23 @@ type Keys<T> = T extends readonly (infer I)[] ? Keys<I>
     : never;
 
 type KeysByType<T extends { type: string }> = { [K in T['type']]: Keys<Extract<T, { type: K }>> };
+
+describe('contract types against the domain types (projects, files, git)', () => {
+  it('have the same fields', () => {
+    expectTypeOf<Keys<RouteResponse<'GET /api/projects/:id'>>>().toEqualTypeOf<Keys<ProjectDetail>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/projects/:id/servers'>>>().toEqualTypeOf<Keys<(ProjectServer & ProjectServerDistributionInfo)[]>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/projects/:id/secrets'>>>().toEqualTypeOf<Keys<ProjectSecret[]>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/projects/:id/remote-issues/:number'>>>().toEqualTypeOf<Keys<RemoteIssue>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/projects/:id/remote-pulls/:number'>>>().toEqualTypeOf<Keys<RemotePullRequest>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/servers/:name/git/diff'>>>().toEqualTypeOf<Keys<GitDiffResult>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/servers/:name/git/commits'>>>().toEqualTypeOf<Keys<GitCommit[]>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/repository-candidates'>>>().toEqualTypeOf<Keys<RepositoryCandidatesResult>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/servers/:name/files'>>>().toEqualTypeOf<Keys<FileEntry[]>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/servers/:name/files/search'>>>().toEqualTypeOf<Keys<SearchResult>>();
+    expectTypeOf<Keys<RouteResponse<'POST /api/servers/:name/files/upload'>['file']>>().toEqualTypeOf<Keys<UploadedFile>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/projects/:id/storage'>['files']>>().toEqualTypeOf<Keys<StoredFile[]>>();
+  });
+});
 
 describe('contract types against the domain types', () => {
   it('have the same fields and values', () => {

@@ -25,7 +25,7 @@ const server = { name: 'local', type: 'local' };
 const settings = { endpoint: 'e', accessKey: 'a', secretKey: 's', bucket: 'b', region: 'r', maxFileSize: 10 * 1024 * 1024, useSsl: false };
 const stored = { key: 'projects/1/a.txt', originalName: 'a.txt', size: 1, lastModified: 't' };
 const operations = {
-  listPage: async () => ({ folders: [], files: [stored], nextCursor: 'n' }),
+  listPage: async (prefix: string) => ({ prefix, folders: [{ name: 'f', prefix: 'f/' }], files: [{ key: 'projects/1/a.txt', displayName: 'a.txt', size: 1, lastModified: 't', etag: null }], nextCursor: 'n' }),
   createFolder: async (prefix: string) => { if (prefix === 'dup') throw new StorageOperationError(409, 'exists', 'Folder already exists'); },
   renameFolder: async () => {}, renameFile: async () => {}, moveObjects: async () => {}, deletePaths: async () => {},
   statPrefix: async () => ({ count: 1, totalSize: 2, truncated: false }),
@@ -57,7 +57,7 @@ beforeAll(async () => {
     projectRepo, storageClient,
     storageSettingsRepo: { get: () => settings, update: () => {} },
     storageStatusService: { getStatus: async () => ({ state: 'ready' }), createBucket: async () => {} },
-    uploadAuth: { classes: [] },
+    uploadCondition: () => false,
   } as unknown as StorageRouteOptions);
   await app.register(fileBrowseRoutes, {
     serverRepo, projectServerRepo, transportFactory,

@@ -2,7 +2,7 @@ import { classifyStorageError } from './storage/storageErrors';
 import { registerStorageOperationRoutes } from './storage/storageOperationRoutes';
 import { validateStoragePath } from './storage/storageOperations';
 import type { StorageStatusService } from './storage/StorageStatusService';
-import type { FastifyPluginCallback } from 'fastify';
+import type { FastifyPluginCallback, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { STORAGE_UPLOAD_LIMIT_MAX_MB, UPLOAD_LIMIT_MIN_MB } from '@azito/shared';
 import { removeAbandonedStorageUploads, withStorageUpload } from './storage/receiveStorageUpload';
@@ -21,6 +21,7 @@ import { MAX_SEARCH_GLOBS, MAX_SEARCH_GLOB_LENGTH } from '../../shared/fs/fileOp
 import { isGitDirectoryName } from '../git/gitPath';
 import { isBase64 } from './validateBase64';
 import { sanitizeFileName } from '../../shared/fs/sanitizeFileName';
+import { registerRoute } from '../../shared/http/registerRoute';
 
 export interface StorageRouteOptions {
   projectRepo: IProjectRepository;
@@ -28,14 +29,12 @@ export interface StorageRouteOptions {
   storageClient: MinioStorageClient;
   storageStatusService: StorageStatusService;
   /**
-   * Issue #28 Phase E requirement 5: scopes `POST /api/projects/:id/storage/
-   * upload` (the route `browser-ops` uses to save screenshots/assets) to a
-   * task principal's OWN project. Built in app/buildServer.ts, not here —
-   * see that requirement's own doc comment for why (cross-module lookup).
-   * Only the upload route is scoped; list/delete stay operator-only by
-   * omission, same as before this fix (browser-ops never calls them).
+   * Issue #28 Phase E requirement 5: the relationship a task principal must satisfy on `POST /api/projects/:id/storage/
+   * upload` (the route `browser-ops` uses to save screenshots/assets): its OWN task's project. Built in app/buildServer.ts
+   * (cross-module lookup). Who else may call is said by the route's contract entry. Not given: no task may upload.
+   * Only the upload route is scoped; list/delete stay operator-only by omission (browser-ops never calls them).
    */
-  uploadAuth?: RouteAuthRequirement;
+  uploadCondition?: NonNullable<RouteAuthRequirement['condition']>;
 }
 
 const storageMaxFileSize = z.number().int().min(UPLOAD_LIMIT_MIN_MB * 1024 * 1024).max(STORAGE_UPLOAD_LIMIT_MAX_MB * 1024 * 1024).optional();
@@ -44,24 +43,23 @@ const storageRoutes: FastifyPluginCallback<StorageRouteOptions> = (fastify, opts
   const { projectRepo, storageSettingsRepo, storageClient } = opts;
 
   registerStorageOperationRoutes(fastify, opts);
-  fastify.get<{ Params: { id: string } }>('/api/projects/:id/storage/status', async (request, reply) => {
+  registerRoute(fastify, 'GET /api/projects/:id/storage/status', async (request, reply) => {
     const id = Number(request.params.id);
     if (!Number.isSafeInteger(id) || !projectRepo.findById(id)) return reply.status(404).send({ error: 'Project not found' });
     return opts.storageStatusService.getStatus();
   });
 
-  fastify.post<{ Params: { id: string } }>('/api/projects/:id/storage/bucket', async (request, reply) => {
+  registerRoute(fastify, 'POST /api/projects/:id/storage/bucket', async (request, reply) => {
     const id = Number(request.params.id);
     if (!Number.isSafeInteger(id) || !projectRepo.findById(id)) return reply.status(404).send({ error: 'Project not found' });
-    try { await opts.storageStatusService.createBucket(); return { ok: true }; }
+    try { await opts.storageStatusService.createBucket(); return { ok: true as const }; }
     catch (error) { return reply.status(502).send(classifyStorageError(error)); }
   });
 
   removeAbandonedStorageUploads().catch((err: unknown) => fastify.log.warn({ err }, 'could not remove abandoned storage uploads'));
 
   // ── GET /api/projects/:id/storage ──
-  fastify.get<{ Params: { id: string } }>(
-    '/api/projects/:id/storage',
+  registerRoute(fastify, 'GET /api/projects/:id/storage',
     async (request, reply) => {
       const projectId = parseInt(request.params.id, 10);
       if (!projectRepo.findById(projectId))
@@ -77,9 +75,9 @@ const storageRoutes: FastifyPluginCallback<StorageRouteOptions> = (fastify, opts
   );
 
   // ── POST /api/projects/:id/storage/upload ──
-  fastify.post<{ Params: { id: string } }>(
-    '/api/projects/:id/storage/upload',
-    { config: { auth: opts.uploadAuth } },
+  registerRoute(
+    fastify,
+    'POST /api/projects/:id/storage/upload',
     async (request, reply) => {
       const projectId = parseInt(request.params.id, 10);
       if (!projectRepo.findById(projectId))
@@ -98,17 +96,17 @@ const storageRoutes: FastifyPluginCallback<StorageRouteOptions> = (fastify, opts
         try {
           await storageClient.ensureBucket(settings);
           const storedFile = await storageClient.upload(settings, projectId, storedName, file, file.mimetype, prefix);
-          return { ok: true, file: storedFile };
+          return { ok: true as const, file: storedFile };
         } catch (err: unknown) {
           return reply.status(502).send({ error: (err as Error).message, code: classifyStorageError(err).code });
         }
       });
     },
+    { condition: opts.uploadCondition ?? (() => false) },
   );
 
   // ── DELETE /api/projects/:id/storage/:filename ──
-  fastify.delete<{ Params: { id: string; filename: string } }>(
-    '/api/projects/:id/storage/:filename',
+  registerRoute(fastify, 'DELETE /api/projects/:id/storage/:filename',
     async (request, reply) => {
       const projectId = parseInt(request.params.id, 10);
       if (!projectRepo.findById(projectId))
@@ -119,7 +117,7 @@ const storageRoutes: FastifyPluginCallback<StorageRouteOptions> = (fastify, opts
       try { validateStoragePath(filename, false); } catch { return reply.status(400).send({ error: 'Invalid path', code: 'invalid_path' }); }
       try {
         await storageClient.delete(settings, projectId, filename);
-        return { ok: true };
+        return { ok: true as const };
       } catch (err: unknown) {
         return reply.status(502).send({ error: (err as Error).message, code: classifyStorageError(err).code });
       }
@@ -127,8 +125,7 @@ const storageRoutes: FastifyPluginCallback<StorageRouteOptions> = (fastify, opts
   );
 
   // ── GET /api/projects/:id/storage/:filename/url ──
-  fastify.get<{ Params: { id: string; filename: string } }>(
-    '/api/projects/:id/storage/:filename/url',
+  registerRoute(fastify, 'GET /api/projects/:id/storage/:filename/url',
     async (request, reply) => {
       const projectId = parseInt(request.params.id, 10);
       if (!projectRepo.findById(projectId))
@@ -147,8 +144,7 @@ const storageRoutes: FastifyPluginCallback<StorageRouteOptions> = (fastify, opts
   );
 
   // ── GET /api/projects/:id/storage/:filename/raw ──
-  fastify.get<{ Params: { id: string; filename: string }; Querystring: { download?: string } }>(
-    '/api/projects/:id/storage/:filename/raw',
+  registerRoute(fastify, 'GET /api/projects/:id/storage/:filename/raw',
     async (request, reply) => {
       const projectId = parseInt(request.params.id, 10);
       if (!projectRepo.findById(projectId))
@@ -182,7 +178,7 @@ const storageRoutes: FastifyPluginCallback<StorageRouteOptions> = (fastify, opts
   );
 
   // ── GET /api/storage/settings ──
-  fastify.get('/api/storage/settings', async () => {
+  registerRoute(fastify, 'GET /api/storage/settings', async () => {
     const settings = storageSettingsRepo.get();
     return {
       endpoint: settings.endpoint,
@@ -194,7 +190,7 @@ const storageRoutes: FastifyPluginCallback<StorageRouteOptions> = (fastify, opts
   });
 
   // ── PUT /api/storage/settings ──
-  fastify.put('/api/storage/settings', async (request, reply) => {
+  registerRoute(fastify, 'PUT /api/storage/settings', async (request, reply) => {
     const body = request.body as Record<string, unknown>;
     // The limit decides how much one upload may put on this machine's disk, so it is checked, not only the screen's field.
     // A limit saved before this range existed may stay: the screen sends it along with every other change.
@@ -211,7 +207,7 @@ const storageRoutes: FastifyPluginCallback<StorageRouteOptions> = (fastify, opts
       maxFileSize: body.max_file_size as number | undefined,
       useSsl: body.use_ssl as boolean | undefined,
     });
-    return { ok: true };
+    return { ok: true as const };
   });
 
   done();
@@ -231,8 +227,7 @@ export const fileBrowseRoutes: FastifyPluginCallback<FileBrowseRouteOptions> = (
   const fileBrowseService = new FileBrowseService(transportFactory);
 
   // ── GET /api/servers/:name/directories ──
-  fastify.get<{ Params: { name: string }; Querystring: { path?: string } }>(
-    '/api/servers/:name/directories',
+  registerRoute(fastify, 'GET /api/servers/:name/directories',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -243,8 +238,7 @@ export const fileBrowseRoutes: FastifyPluginCallback<FileBrowseRouteOptions> = (
   );
 
   // ── GET /api/servers/:name/files ──
-  fastify.get<{ Params: { name: string }; Querystring: { path?: string; showHidden?: string } }>(
-    '/api/servers/:name/files',
+  registerRoute(fastify, 'GET /api/servers/:name/files',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -263,8 +257,7 @@ export const fileBrowseRoutes: FastifyPluginCallback<FileBrowseRouteOptions> = (
   );
 
   // ── GET /api/servers/:name/files/content ──
-  fastify.get<{ Params: { name: string }; Querystring: { path?: string } }>(
-    '/api/servers/:name/files/content',
+  registerRoute(fastify, 'GET /api/servers/:name/files/content',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -282,8 +275,7 @@ export const fileBrowseRoutes: FastifyPluginCallback<FileBrowseRouteOptions> = (
   );
 
   // ── GET /api/servers/:name/files/binary ──
-  fastify.get<{ Params: { name: string }; Querystring: { path?: string; projectId?: string } }>(
-    '/api/servers/:name/files/binary', async (request, reply) => {
+  registerRoute(fastify, 'GET /api/servers/:name/files/binary', async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
       const path = request.query.path;
@@ -306,8 +298,7 @@ export const fileBrowseRoutes: FastifyPluginCallback<FileBrowseRouteOptions> = (
   );
 
   // ── GET /api/servers/:name/files/download ──
-  fastify.get<{ Params: { name: string }; Querystring: { path?: string } }>(
-    '/api/servers/:name/files/download',
+  registerRoute(fastify, 'GET /api/servers/:name/files/download',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -329,10 +320,8 @@ export const fileBrowseRoutes: FastifyPluginCallback<FileBrowseRouteOptions> = (
   );
 
   // ── PUT /api/servers/:name/files/content or binary ──
-  for (const kind of ['content', 'binary'] as const) fastify.put<{ Params: { name: string } }>(
-    `/api/servers/:name/files/${kind}`,
-    { bodyLimit: kind === 'binary' ? 28 * 1024 * 1024 : 1024 * 1024 },
-    async (request, reply) => {
+  const saveFile = (kind: 'content' | 'binary') =>
+    async (request: FastifyRequest<{ Params: { name: string } }>, reply: FastifyReply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
       const body = request.body as Record<string, unknown>;
@@ -415,7 +404,7 @@ export const fileBrowseRoutes: FastifyPluginCallback<FileBrowseRouteOptions> = (
         const result = kind === 'binary'
           ? await fileBrowseService.writeBinary(srv, writeTargetPath, Buffer.from(content, 'base64'), baseMtime, baseHash)
           : await fileBrowseService.writeFileContent(srv, writeTargetPath, content, baseMtime, baseHash);
-        return { ok: true, mtime: result.mtime, hash: result.hash };
+        return { ok: true as const, mtime: result.mtime, hash: result.hash };
       } catch (err: unknown) {
         if (err instanceof FileBrowseError) {
           if (err.status === 409) {
@@ -430,8 +419,9 @@ export const fileBrowseRoutes: FastifyPluginCallback<FileBrowseRouteOptions> = (
         }
         return reply.status(500).send({ error: (err as Error).message });
       }
-    },
-  );
+    };
+  registerRoute(fastify, 'PUT /api/servers/:name/files/content', saveFile('content'), { bodyLimit: 1024 * 1024 });
+  registerRoute(fastify, 'PUT /api/servers/:name/files/binary', saveFile('binary'), { bodyLimit: 28 * 1024 * 1024 });
 
   // ── POST /api/servers/:name/directories (create a directory, idempotent) ──
   // Project-independent (no `projectId`/containment check) — same reasoning
@@ -440,19 +430,19 @@ export const fileBrowseRoutes: FastifyPluginCallback<FileBrowseRouteOptions> = (
   // wizard uses it to actually create the working-directory root it is
   // about to save (Issue #87 review, Important finding 1). `path` must be
   // absolute; recursion + idempotency live in `FileBrowseService.ensureDirectory`.
-  fastify.post<{ Params: { name: string }; Body: { path?: string } }>(
-    '/api/servers/:name/directories',
+  registerRoute(fastify, 'POST /api/servers/:name/directories',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
-      const targetPath = typeof request.body?.path === 'string' ? request.body.path.trim() : '';
+      const requested = (request.body as { path?: unknown } | undefined)?.path;
+      const targetPath = typeof requested === 'string' ? requested.trim() : '';
       if (!targetPath) return reply.status(400).send({ error: 'path is required' });
       if (/[\x00-\x1f]/.test(targetPath)) return reply.status(400).send({ error: 'Invalid path' });
       if (!pathApiFor(transportFactory.getFileOps(srv).platform).isAbsolute(targetPath)) return reply.status(400).send({ error: 'path must be absolute' });
 
       try {
         const result = await fileBrowseService.ensureDirectory(srv, targetPath);
-        return { ok: true, created: result.created };
+        return { ok: true as const, created: result.created };
       } catch (err: unknown) {
         if (err instanceof FileBrowseError) return reply.status(err.status).send({ error: err.message });
         return reply.status(500).send({ error: (err as Error).message });
@@ -461,8 +451,7 @@ export const fileBrowseRoutes: FastifyPluginCallback<FileBrowseRouteOptions> = (
   );
 
   // ── POST /api/servers/:name/files (create file/directory) ──
-  fastify.post<{ Params: { name: string }; Body: { projectId: number; path: string; type: 'file' | 'directory' } }>(
-    '/api/servers/:name/files',
+  registerRoute(fastify, 'POST /api/servers/:name/files',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -480,7 +469,7 @@ export const fileBrowseRoutes: FastifyPluginCallback<FileBrowseRouteOptions> = (
         await assertDirectoryContained(fileOps, { target: parentDir, allowedRoot: ps.workingDirectory }, 'target path');
         await assertNewPathContained(fileOps, { target: rawPath, allowedRoot: ps.workingDirectory }, 'target path');
         await fileBrowseService.createEntry(srv, rawPath, type);
-        return { ok: true };
+        return { ok: true as const };
       } catch (err: unknown) {
         if (err instanceof FileBrowseError) return reply.status(err.status).send({ error: err.message });
         const message = (err as Error).message;
@@ -493,8 +482,7 @@ export const fileBrowseRoutes: FastifyPluginCallback<FileBrowseRouteOptions> = (
   );
 
   // ── DELETE /api/servers/:name/files (delete file/directory) ──
-  fastify.delete<{ Params: { name: string }; Body: { projectId: number; path: string } }>(
-    '/api/servers/:name/files',
+  registerRoute(fastify, 'DELETE /api/servers/:name/files',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -528,7 +516,7 @@ export const fileBrowseRoutes: FastifyPluginCallback<FileBrowseRouteOptions> = (
         if (isGitDirectoryName(fileOps.platform, api.basename(resolvedTarget)) || isGitDirectoryName(fileOps.platform, hostName)) return reply.status(400).send({ error: 'Cannot delete .git directory' });
 
         await fileBrowseService.deleteEntry(srv, resolvedTarget);
-        return { ok: true };
+        return { ok: true as const };
       } catch (err: unknown) {
         if (err instanceof FileBrowseError) return reply.status(err.status).send({ error: err.message });
         const message = (err as Error).message;
@@ -541,8 +529,7 @@ export const fileBrowseRoutes: FastifyPluginCallback<FileBrowseRouteOptions> = (
   );
 
   // ── PATCH /api/servers/:name/files (rename file/directory) ──
-  fastify.patch<{ Params: { name: string }; Body: { projectId: number; path: string; newName: string } }>(
-    '/api/servers/:name/files',
+  registerRoute(fastify, 'PATCH /api/servers/:name/files',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -561,7 +548,7 @@ export const fileBrowseRoutes: FastifyPluginCallback<FileBrowseRouteOptions> = (
         await assertNewPathContained(fileOps, { target: api.join(api.dirname(rawPath), newName), allowedRoot: ps.workingDirectory }, 'destination path');
 
         await fileBrowseService.renameEntry(srv, rawPath, newName);
-        return { ok: true };
+        return { ok: true as const };
       } catch (err: unknown) {
         if (err instanceof FileBrowseError) return reply.status(err.status).send({ error: err.message });
         const message = (err as Error).message;
@@ -574,8 +561,7 @@ export const fileBrowseRoutes: FastifyPluginCallback<FileBrowseRouteOptions> = (
   );
 
   // ── GET /api/servers/:name/files/search ──
-  fastify.get<{ Params: { name: string }; Querystring: { q?: string; project_id?: string; root?: string; case?: string; whole_word?: string; regex?: string; include?: string; exclude?: string } }>(
-    '/api/servers/:name/files/search',
+  registerRoute(fastify, 'GET /api/servers/:name/files/search',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });

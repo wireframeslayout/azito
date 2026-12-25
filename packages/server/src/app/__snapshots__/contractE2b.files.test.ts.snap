@@ -128,7 +128,7 @@ hello needle
   "PUT /api/projects/1/storage/content {"key":"projects/1/a","content":"x","baseEtag":"v"} -> 200 application/json; charset=utf-8
 {"etag":"v2"}",
   "GET /api/projects/1/storage/entries?prefix=&limit=5  -> 200 application/json; charset=utf-8
-{"folders":[],"files":[{"key":"projects/1/a.txt","originalName":"a.txt","size":1,"lastModified":"t"}],"nextCursor":"n"}",
+{"prefix":"","folders":[{"name":"f","prefix":"f/"}],"files":[{"key":"projects/1/a.txt","displayName":"a.txt","size":1,"lastModified":"t","etag":null}],"nextCursor":"n"}",
   "GET /api/projects/1/storage/entries?limit=0  -> 400 application/json; charset=utf-8
 {"error":"Invalid request","code":"invalid_request"}",
   "POST /api/projects/1/storage/folders {"prefix":"new"} -> 200 application/json; charset=utf-8

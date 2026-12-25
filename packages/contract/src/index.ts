@@ -8,9 +8,12 @@ import { systemRouteContract } from './routes/system';
 import { unitRouteContract } from './routes/units';
 import { usageRouteContract } from './routes/usage';
 import { webhookRouteContract } from './routes/webhooks';
+import { fileRouteContract } from './routes/files';
+import { fileUploadRouteContract } from './routes/fileUpload';
 import { gitRouteContract } from './routes/git';
 import { projectRemoteRouteContract } from './routes/projectRemote';
 import { projectRouteContract } from './routes/projects';
+import { storageRouteContract } from './routes/storage';
 import { eventsWebSocket } from './events';
 import { clientRouteContract } from './routes/clients';
 import { healthRouteContract } from './routes/health';
@@ -38,9 +41,12 @@ export const API_FEATURES: readonly string[] = [];
 export const contract = {
   ...healthRouteContract,
   ...chatCommandRouteContract,
+  ...fileRouteContract,
+  ...fileUploadRouteContract,
   ...gitRouteContract,
   ...projectRemoteRouteContract,
   ...projectRouteContract,
+  ...storageRouteContract,
   ...auditRouteContract,
   ...operationRouteContract,
   ...sidekickRouteContract,
