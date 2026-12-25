@@ -57,7 +57,7 @@
   "readOnly": {
     "archived": "アーカイブ済みのチャットです。",
     "earlier": "/clear より前の会話は読むだけです。",
-    "cli": "CLI で操作中のため、読むだけです。",
+    "cli": "CLI で使用中です。チャットは閲覧のみです。",
     "needsResolution": "途切れた発言をどうするか選んでください。"
   },
   "running": {
@@ -108,7 +108,15 @@
     "outcome_unknown": "送れたか分かりません。もう一度送ると、二重にならずに確かめます。",
     "earlier_unknown": "前の発言の結果を確認できません。つながってから送ってください。",
     "cannot_keep": "このブラウザーに保存できないため送れません。",
-    "unconfirmed_processes": "前の起動のプロセスが残っていないか確認できません。"
+    "unconfirmed_processes": "前の起動のプロセスが残っていないか確認できません。",
+    "busy_cli": "応答が終わるのを待つか、停止してから開いてください。",
+    "background_running_cli": "裏の作業が終わるのを待つか、停止してから開いてください。",
+    "waiting_input_cli": "質問か許可に答えてから開いてください。",
+    "waiting_input": "質問か許可に答えてください。",
+    "terminal_failed": "CLI のウィンドウを開けませんでした。チャットでそのまま続けられます。",
+    "owned_by_terminal": "CLI で使用中です。「チャットに戻る」を押してから操作してください。",
+    "open_elsewhere": "この会話は別の claude が開いています。それを終了してから送ってください。",
+    "conversation_taken": "CLI の会話は別のチャットで使われています。「このチャットの会話」を選んでください。"
   },
   "firstMessage": "最初の発言",
   "firstMessagePlaceholder": "空のまま始めることもできます",
@@ -151,5 +159,18 @@
     "title": "残っていないことを確認しましたか",
     "message": "このマシンで、この会話の claude が動いていないことを確かめてください。確認しても何も止めません。",
     "confirm": "確認した"
+  },
+  "cli": {
+    "open": "CLI で開く",
+    "show": "CLI を開く",
+    "back": "チャットに戻る",
+    "inUse": "CLI で使用中",
+    "endTitle": "CLI で実行中のものを終了しますか",
+    "endMessage": "チャットに戻ると、CLI のウィンドウで実行中のものは終了します。",
+    "endConfirm": "終了して戻る",
+    "changedTitle": "どちらの会話を続けますか",
+    "changedMessage": "CLI では別の会話に切り替わっています（/clear や再開など）。",
+    "takeCli": "CLI の会話",
+    "keepChat": "このチャットの会話"
   }
 }

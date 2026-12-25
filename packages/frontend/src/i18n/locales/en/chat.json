@@ -57,7 +57,7 @@
   "readOnly": {
     "archived": "This chat is archived.",
     "earlier": "A conversation from before /clear is read only.",
-    "cli": "Read only while it is being used in the CLI.",
+    "cli": "In use in the CLI. The chat is read-only.",
     "needsResolution": "Choose what to do with the cut-off message."
   },
   "running": {
@@ -108,7 +108,15 @@
     "outcome_unknown": "It is not known whether it arrived. Send again: it will not run twice.",
     "earlier_unknown": "The outcome of the earlier message cannot be checked. Send when connected.",
     "cannot_keep": "This browser cannot save it, so it is not sent.",
-    "unconfirmed_processes": "It could not be checked that no process of an earlier start is left."
+    "unconfirmed_processes": "It could not be checked that no process of an earlier start is left.",
+    "busy_cli": "Wait for the answer to finish, or stop it, then open.",
+    "background_running_cli": "Wait for the background work, or stop it, then open.",
+    "waiting_input_cli": "Answer the question or permission request, then open.",
+    "waiting_input": "Answer the question or permission request.",
+    "terminal_failed": "The CLI window could not be opened. You can go on in the chat.",
+    "owned_by_terminal": "In use in the CLI. Choose “Back to chat” first.",
+    "open_elsewhere": "Another claude has this conversation open. End it, then send.",
+    "conversation_taken": "The CLI’s conversation belongs to another chat. Choose “This chat’s”."
   },
   "firstMessage": "First message",
   "firstMessagePlaceholder": "You can also start without one",
@@ -151,5 +159,18 @@
     "title": "Have you checked nothing is left?",
     "message": "Check on the machine that no claude of this chat is running. Confirming ends nothing.",
     "confirm": "I have checked"
+  },
+  "cli": {
+    "open": "Open in CLI",
+    "show": "Show CLI",
+    "back": "Back to chat",
+    "inUse": "In CLI",
+    "endTitle": "End what is running in the CLI?",
+    "endMessage": "Going back ends what is running in the CLI window.",
+    "endConfirm": "End and go back",
+    "changedTitle": "Which conversation do you want to continue?",
+    "changedMessage": "The CLI has moved to another conversation (/clear, a resume and so on).",
+    "takeCli": "The CLI’s",
+    "keepChat": "This chat’s"
   }
 }

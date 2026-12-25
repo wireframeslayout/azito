@@ -7,12 +7,14 @@ import { deriveContextHistory } from '../transcript/inputHistory';
 import TranscriptLog from '../transcript/TranscriptLog';
 import { useChatCommands } from '../transcript/useChatCommands';
 import { useTranscriptStyle } from '../transcript/transcriptStyle';
+import CliBanner, { ConversationChoice } from './CliBanner';
 import SessionActivity from './SessionActivity';
 import SessionHeader from './SessionHeader';
 import SessionSettingsDialog from './SessionSettingsDialog';
 import SessionStatusLine from './SessionStatusLine';
 import { sessionErrorText } from './sessionErrors';
 import type { SessionDetail } from './sessionTypes';
+import { useHandoff } from './useHandoff';
 import { useSessionComposer } from './useSessionComposer';
 import { useSessionControls } from './useSessionControls';
 import { useSessionDetail } from './useSessions';
@@ -63,6 +65,8 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
     logRef.current?.scrollToBottom('smooth');
   });
   const controls = useSessionControls(session.id, refresh);
+  const handoff = useHandoff(session, refresh);
+  const inCli = session.owner === 'cli';
   const commands = useChatCommands('claude');
   const contextHistory = useMemo(() => deriveContextHistory(feed.entries), [feed.entries]);
   const entries = withoutWaiting(feed.entries, earlier === null ? waitingTurns(detail.turns) : []);
@@ -89,6 +93,7 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
         onShow={(id) => setEarlier(id === session.harnessSessionId ? null : id)}
         onSettings={() => setSettingsOpen(true)}
         onArchive={() => void archive()}
+        onOpenCli={inCli || session.problem ? undefined : () => void handoff.openCli()}
       />
       <TranscriptLog
         ref={logRef}
@@ -105,6 +110,8 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
         footer={earlier === null ? <SessionActivity detail={detail} entries={feed.entries} stream={stream} controls={controls} onSettled={refresh} /> : undefined}
         emptyState={earlier === null ? <SessionActivity detail={detail} entries={feed.entries} stream={stream} controls={controls} onSettled={refresh} /> : undefined}
       />
+      {inCli && !session.archivedAt && <CliBanner handoff={handoff} />}
+      <ConversationChoice handoff={handoff} />
       <ChatComposer
         readOnlyReason={readOnlyReason}
         draftKey={`session-${session.id}`}
