@@ -21,7 +21,7 @@
 | `POST /api/sessions` | 作成。プロセスは最初の発言で起動する |
 | `POST /api/sessions/:id/turns` | 発言。`id` は送る側が作る UUID で、同じ ID は 1 回だけ受け付ける |
 | `POST /api/sessions/:id/interrupt` | いまの回を止める（自分で始めた回も）。裏の作業も一緒に止まることがある |
-| `POST /api/sessions/:id/confirm-stopped` | `unconfirmed_processes` で断られたあと、人が確かめて続ける（何も終わらせない） |
+| `POST /api/sessions/:id/confirm-stopped` | `unconfirmed_processes` で断られたあと、人が確かめた起動（`launches`。断りの返りのもの）を指定して続ける（何も終わらせない） |
 | `POST /api/sessions/:id/background/stop` | 裏の作業を 1 つ止める（`taskId`） |
 | `PATCH /api/sessions/:id` | 名前、モデル、考える深さ、許可の方式（次の起動から効く） |
 | `POST /api/sessions/:id/archive` | 止まっている会話をアーカイブする |
@@ -83,7 +83,7 @@
 
 1. **終わらせてよいもの**は、pid と開始時刻がランナーの記録と一致するプロセスと、その生きている子孫（開始が親より後）だけ。死んだ親の番号からは広げない。死んだ親にぶら下がって見つかるものは、知らせるだけ（`processes_maybe_left` の印かハブのログ）で、終わらせず、起動も版の戻しも止めない
 2. **起動を断る**のは、この利用者のプロセスで、引数に claude の実行体か `@anthropic-ai/claude-code` の台本があり、`--resume`・`--session-id` に会話の ID があるとき（利用者の端末で同じ会話を開いている場合も。終わらせない）
-3. **コマンド行が読めないプロセス**（claude・node）で断るのは、この会話に、結果が記録されていない起動があるときだけ。pid を出して `unconfirmed_processes` を返す。人が確かめたら `POST /api/sessions/:id/confirm-stopped` で続ける
+3. **コマンド行が読めないプロセス**（claude・node）で断るのは、この会話に、結果が記録されていない起動があるときだけ。pid を出して `unconfirmed_processes` を返す。人が確かめたら `POST /api/sessions/:id/confirm-stopped` に、返りの `launches`（世代と起動の番号）を渡して続ける。解除するのはその起動だけで、起動中・実行中・生きているプロセスがあるときは 409。記録した PID が一覧に居るのに開始時刻が分からないときも、同じ扱い（終わらせず、空けず、この口で解除できる）
 4. ランナーが終わりの確認に失敗したら「確認できていない」と記録する。ハブが次にプロセスの一覧を取れて、記録したものが残っていないと確かめるまで、会話も枠も空けない
 
 Windows の限界: claude の子孫は 5 秒ごとに記録する。2 回の走査の間に生まれて親が終わったプロセスは追えない（Job Object は使っていない）。

@@ -87,7 +87,12 @@ export class StartLocationPolicy {
     if (result.exitCode !== 0) return []; // where the folder sits in the repository is unknown: only the folder itself
     const prefix = result.stdout.replace(/\r?\n$/, ''); // the line end only: a folder name may begin or end with a space
     const api = hostPathFor(transport.files().platform);
-    return worktrees.map(({ path: top, isMain }) => ({ top, isMain, folder: prefix === '' ? top : api.join(top, prefix) }));
+    const places = worktrees.map(({ path: top, isMain }) => ({ top, isMain, folder: prefix === '' ? top : api.join(top, prefix) }));
+    // A folder that is a link out of its worktree opens nothing (the registered folder itself is what a person chose).
+    const inside = await Promise.all(places.map(({ top, folder }) => (
+      assertPathContained(transport.files(), { target: folder, allowedRoot: top }, 'The folder').then(() => true, () => false)
+    )));
+    return places.filter((_, i) => inside[i]);
   }
 
   private server(name: string): ServerConfig {

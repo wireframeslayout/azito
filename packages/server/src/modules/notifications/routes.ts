@@ -61,7 +61,8 @@ const notificationRoutes: FastifyPluginCallback<NotificationRouteOptions> = (fas
     const lang = body.lang === 'ja' ? 'ja' : 'en';
 
     try {
-      pushSubRepo.create(endpoint, p256dh, auth, lang);
+      const clientId = request.principal?.class === 'client' ? request.principal.id! : null;
+      pushSubRepo.create(endpoint, p256dh, auth, lang, clientId);
       return { ok: true as const };
     } catch (err: unknown) {
       return reply.status(500).send({ error: (err as Error).message });

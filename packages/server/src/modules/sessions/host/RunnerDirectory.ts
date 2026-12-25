@@ -16,6 +16,9 @@ import { RunnerLink, RunnerUnreachableError, type RunnerLinkHandlers, type Welco
 const STARTING_MS = 60_000;
 /** A process started within this of the recorded time is the recorded one, not a later one with the same id. */
 const START_TOLERANCE_MS = 5000;
+const CHECKED_FILE = 'checked.json';
+
+const launchKey = ({ generation, instance }: LaunchId): string => `${generation}/${instance}`;
 
 export interface RunnerDirectoryOptions {
   /** `<data dir>/sessions`. */
@@ -29,11 +32,36 @@ export interface RunnerDirectoryOptions {
   conversationIds(sessionId: number): string[];
 }
 
+/** One start of a runner. */
+export interface LaunchId {
+  generation: number;
+  instance: number;
+}
+
 /** Why a conversation cannot be said to have nothing running. */
 export interface Running {
   reason: string;
   /** The user may say they have checked it (`confirmStopped`): it is something that cannot be looked into. */
   confirmable: boolean;
+  /** The launches that cannot be accounted for, which a confirmation names. */
+  launches?: LaunchId[];
+}
+
+/**
+ * What the hub has decided about launches, in a file of its own: the records are written by the runners, and writing into
+ * them from here could put old content over new.
+ */
+interface Checked {
+  /** The user has checked these: what cannot be told about them is taken as gone. */
+  confirmed: string[];
+  /** The processes were listed for these, where the runner could not do it at its end. */
+  verified: string[];
+}
+
+interface Launch {
+  id: LaunchId;
+  key: string;
+  record: RunnerProcessRecord;
 }
 
 /** What a runner says it is doing. */
@@ -64,8 +92,8 @@ export class RunnerDirectory {
 
   /**
    * Why this conversation cannot be said to have nothing running, or null when it has not: a runner holds its lock or is
-   * starting, a process a runner recorded (or one living below it) is left, a claude of this user has one of its IDs open,
-   * or, while a launch is unaccounted for, a process that may be claude cannot be looked into.
+   * starting, a process a runner recorded (or one living below it) is left or cannot be told from one, a claude of this
+   * user has one of its IDs open, or, while a launch is unaccounted for, a process that may be claude cannot be looked into.
    */
   async whatRuns(sessionId: number): Promise<Running | null> {
     const running = (reason: string): Running => ({ reason, confirmable: false });
@@ -74,8 +102,11 @@ export class RunnerDirectory {
     const processes = await this.directory.listProcesses();
     const [ours] = this.recorded(sessionId, processes);
     if (ours !== undefined) return running(`a process AZITO started for it is still running (pid ${ours})`);
+    const open = this.unconfirmed(sessionId);
+    const unknown = await this.cannotBeTold(open, processes);
+    if (unknown !== null) return unknown;
     this.verify(sessionId, processes);
-    return this.othersHaveItOpen(sessionId, processes);
+    return this.othersHaveItOpen(sessionId, processes, open);
   }
 
   async isRunning(sessionId: number): Promise<boolean> {
@@ -93,11 +124,19 @@ export class RunnerDirectory {
     return pids.length > 0;
   }
 
-  /** The user's word that nothing is left of the launches that cannot be accounted for. Ends nothing. */
-  async confirmStopped(sessionId: number): Promise<void> {
-    for (const { file, record } of this.records(sessionId)) {
-      if (record.pending || record.unverified) this.write(file, { ...record, pending: false, unverified: false });
-    }
+  /**
+   * The user's word that nothing is left of the launches named. Taken only while they are what stops a start: not while a
+   * runner is starting or running, nor while a process is known to be there. Ends nothing.
+   */
+  async confirmStopped(sessionId: number, launches: LaunchId[]): Promise<boolean> {
+    const running = await this.whatRuns(sessionId);
+    if (!running?.confirmable) return false;
+    const open = new Set(running.launches?.map(launchKey));
+    const named = launches.map(launchKey);
+    if (!named.every((key) => open.has(key))) return false;
+    const checked = this.checked(sessionId);
+    this.writeChecked(sessionId, { ...checked, confirmed: [...checked.confirmed, ...named] });
+    return true;
   }
 
   /** What the listening runner says it is doing; null when none answers. */
@@ -188,13 +227,26 @@ export class RunnerDirectory {
     });
   }
 
-  private records(sessionId: number): { file: string; record: RunnerProcessRecord }[] {
-    return this.files(sessionId, /^runner-[0-9]+\.json$/)
-      .map((file) => ({ file, record: JSON.parse(fs.readFileSync(file, 'utf8')) as RunnerProcessRecord }));
+  private records(sessionId: number): Launch[] {
+    return this.files(sessionId, /^runner-[0-9]+\.json$/).map((file) => {
+      const id = { generation: Number(path.basename(path.dirname(file))), instance: Number(/([0-9]+)\.json$/.exec(file)![1]) };
+      return { id, key: launchKey(id), record: JSON.parse(fs.readFileSync(file, 'utf8')) as RunnerProcessRecord };
+    });
   }
 
-  private write(file: string, record: RunnerProcessRecord): void {
-    fs.writeFileSync(`${file}.tmp`, JSON.stringify(record), { mode: 0o600 });
+  private unconfirmed(sessionId: number): Launch[] {
+    const { confirmed } = this.checked(sessionId);
+    return this.records(sessionId).filter((launch) => !confirmed.includes(launch.key));
+  }
+
+  private checked(sessionId: number): Checked {
+    const file = path.join(this.sessionDir(sessionId), CHECKED_FILE);
+    return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) as Checked : { confirmed: [], verified: [] };
+  }
+
+  private writeChecked(sessionId: number, checked: Checked): void {
+    const file = path.join(this.sessionDir(sessionId), CHECKED_FILE);
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify(checked), { mode: 0o600 });
     fs.renameSync(`${file}.tmp`, file);
   }
 
@@ -210,37 +262,66 @@ export class RunnerDirectory {
   }
 
   /**
+   * A recorded ID that is in the list while one of the two start times is unknown: it can be said to be neither that
+   * process nor gone. Never ended; it blocks until it is gone or the user has checked.
+   */
+  private async cannotBeTold(launches: Launch[], processes: ProcessEntry[]): Promise<Running | null> {
+    const listed = new Map(processes.map((p) => [p.pid, p]));
+    const unknown = launches.flatMap(({ id, record }) => {
+      const recorded = [{ pid: record.claudePid, startMs: record.claudeStartMs }, ...(record.descendants ?? [])];
+      return recorded.flatMap(({ pid, startMs }) => {
+        const found = pid === null ? undefined : listed.get(pid);
+        return found && (startMs === null || found.startMs === null) ? [{ id, pid: found.pid }] : [];
+      });
+    });
+    if (unknown.length === 0) return null;
+    const infos = await this.directory.inspect(unknown.map((u) => u.pid));
+    // Another user's process is not one AZITO started.
+    const left = unknown.filter((u) => infos.get(u.pid)?.owner !== 'other' && infos.has(u.pid));
+    if (left.length === 0) return null;
+    return {
+      reason: `cannot tell whether process ${left[0].pid} is the one AZITO started (its start time is not known): check it, then confirm`,
+      confirmable: true,
+      launches: [...new Map(left.map((u) => [launchKey(u.id), u.id])).values()],
+    };
+  }
+
+  /**
    * The check a runner could not make is made here: the processes were listed and none of what it recorded is left. What
    * hangs from a dead one is only reported.
    */
   private verify(sessionId: number, processes: ProcessEntry[]): void {
-    for (const { file, record } of this.records(sessionId)) {
-      if (!record.unverified) continue;
+    const checked = this.checked(sessionId);
+    const due = this.records(sessionId).filter(({ key, record }) => record.unverified && !checked.verified.includes(key) && !checked.confirmed.includes(key));
+    if (due.length === 0) return;
+    for (const { record } of due) {
       const left = hangingFromDead(processes, this.identities(record), START_TOLERANCE_MS).map((p) => p.pid);
       if (left.length > 0) console.warn(`[sessions] conversation ${sessionId}: processes that may have been left behind: ${left.join(', ')}`);
-      this.write(file, { ...record, unverified: false });
     }
+    this.writeChecked(sessionId, { ...checked, verified: [...checked.verified, ...due.map((launch) => launch.key)] });
   }
 
   /** A claude of this user with one of the conversation's IDs, or a process that may be one and cannot be looked into. */
-  private async othersHaveItOpen(sessionId: number, processes: ProcessEntry[]): Promise<Running | null> {
+  private async othersHaveItOpen(sessionId: number, processes: ProcessEntry[], launches: Launch[]): Promise<Running | null> {
     const ids = new Set(this.directory.conversationIds(sessionId));
     // A process with no readable command line matters only while some launch of this conversation is unaccounted for:
     // otherwise any elevated program would stop every chat.
-    const unaccounted = this.records(sessionId).some(({ record }) => record.pending);
+    const unaccounted = launches.filter(({ record }) => record.pending).map((launch) => launch.id);
     const candidates = processes.map((p) => ({ pid: p.pid, argv: splitCommandLine(this.directory.platform, p.commandLine) }))
-      .filter(({ argv }) => (argv.length === 0 ? unaccounted : isClaudeCommand(argv) && opensConversation(argv, ids)));
+      .filter(({ argv }) => (argv.length === 0 ? unaccounted.length > 0 : isClaudeCommand(argv) && opensConversation(argv, ids)));
     if (candidates.length === 0) return null;
     const infos = await this.directory.inspect(candidates.map((c) => c.pid));
-    for (const { pid, argv } of candidates) {
-      const info = infos.get(pid);
-      if (!info || info.owner === 'other') continue;
-      if (argv.length > 0) return { reason: `another claude has this conversation open (pid ${pid}): close it first`, confirmable: false };
-      if (mayBeClaude(info)) {
-        return { reason: `cannot read the command line of process ${pid} (${info.name}), and an earlier start is unaccounted for: check it, then confirm`, confirmable: true };
-      }
-    }
-    return null;
+    // What is certainly another claude comes first: no confirmation covers it.
+    const mine = candidates.filter((c) => { const info = infos.get(c.pid); return info !== undefined && info.owner !== 'other'; });
+    const open = mine.find((c) => c.argv.length > 0);
+    if (open) return { reason: `another claude has this conversation open (pid ${open.pid}): close it first`, confirmable: false };
+    const unreadable = mine.find((c) => mayBeClaude(infos.get(c.pid)!));
+    if (!unreadable) return null;
+    return {
+      reason: `cannot read the command line of process ${unreadable.pid} (${infos.get(unreadable.pid)!.name}), and an earlier start is unaccounted for: check it, then confirm`,
+      confirmable: true,
+      launches: unaccounted,
+    };
   }
 
   private files(sessionId: number, name: RegExp): string[] {

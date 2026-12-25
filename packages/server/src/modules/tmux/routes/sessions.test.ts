@@ -902,7 +902,7 @@ describe('GET /api/servers/:name/sessions on a misao server', () => {
     registry.register('misao', { listWorkspaces } as unknown as IMuxClient, () => (available ? { available: true } : { available: false, reason: 'daemon_unreachable' }));
     app = Fastify();
     app.setErrorHandler((err, _request, reply) => {
-      if (err instanceof MuxDriverUnavailableError) return reply.status(503).send({ reason: err.reason });
+      if (err instanceof MuxDriverUnavailableError) return reply.status(503).send({ error: 'mux_driver_unavailable', reason: err.reason });
       return reply.status(500).send({ error: 'unexpected' });
     });
     await app.register(sessionsRoutes, {
@@ -920,7 +920,7 @@ describe('GET /api/servers/:name/sessions on a misao server', () => {
     const res = await app.inject({ method: 'GET', url: '/api/servers/misao1/sessions' });
 
     expect(res.statusCode).toBe(503);
-    expect(res.json()).toEqual({ reason: 'daemon_unreachable' });
+    expect(res.json()).toEqual({ error: 'mux_driver_unavailable', reason: 'daemon_unreachable' });
     expect(listWorkspaces).toHaveBeenCalledTimes(1);
   });
 
@@ -930,7 +930,7 @@ describe('GET /api/servers/:name/sessions on a misao server', () => {
     registry.register('misao', { listWorkspaces } as unknown as IMuxClient, () => ({ available: false, reason: 'daemon_unreachable' }));
     app = Fastify();
     app.setErrorHandler((err, _request, reply) => {
-      if (err instanceof MuxDriverUnavailableError) return reply.status(503).send({ reason: err.reason });
+      if (err instanceof MuxDriverUnavailableError) return reply.status(503).send({ error: 'mux_driver_unavailable', reason: err.reason });
       return reply.status(500).send({ error: 'unexpected' });
     });
     await app.register(sessionsRoutes, {
@@ -945,7 +945,7 @@ describe('GET /api/servers/:name/sessions on a misao server', () => {
     const res = await app.inject({ method: 'GET', url: '/api/servers/misao1/sessions' });
 
     expect(res.statusCode).toBe(503);
-    expect(res.json()).toEqual({ reason: 'daemon_unreachable' });
+    expect(res.json()).toEqual({ error: 'mux_driver_unavailable', reason: 'daemon_unreachable' });
     expect(listWorkspaces).not.toHaveBeenCalled();
   });
 });

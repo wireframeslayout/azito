@@ -1,6 +1,7 @@
 import type { FastifyPluginCallback } from 'fastify';
 import { z } from 'zod';
 import type { KeyedMutex } from '../../../shared/keyedMutex';
+import { registerRoute } from '../../../shared/http/registerRoute';
 import { requireOperator } from '../../../shared/auth/requireOperator';
 import { HostProfileError } from '../../../shared/os/hostProfile';
 import type { IServerRepository } from '../Server';
@@ -28,9 +29,9 @@ const bodySchema = z.object({ removeMisao: z.boolean().default(false) }).strict(
 const agentUninstallRoutes: FastifyPluginCallback<AgentUninstallRoutesOptions> = (fastify, opts, done) => {
   const { serverRepo, agentInstaller, serverIsolationMutex } = opts;
 
-  fastify.post<{ Params: { name: string }; Body: unknown }>(
-    '/api/servers/:name/agent/uninstall',
-    { preHandler: requireOperator('servers.agent_uninstall') },
+  registerRoute(
+    fastify,
+    'POST /api/servers/:name/agent/uninstall',
     async (request, reply) => {
       const body = bodySchema.safeParse(request.body ?? {});
       if (!body.success) return reply.status(400).send({ error: 'invalid_body', message: body.error.message });
@@ -46,6 +47,7 @@ const agentUninstallRoutes: FastifyPluginCallback<AgentUninstallRoutesOptions> =
         return agentInstaller.uninstallFromWindowsHost(sshHost, { removeMisao: body.data.removeMisao });
       });
     },
+    { preHandler: requireOperator('servers.agent_uninstall') },
   );
 
   done();

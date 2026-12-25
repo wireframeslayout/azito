@@ -1,0 +1,220 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`file and storage routes > answer as recorded 1`] = `
+[
+  "GET /api/servers/local/directories?path=<root>/work  -> 200 application/json; charset=utf-8
+["<root>/work"]",
+  "GET /api/servers/none/directories  -> 404 application/json; charset=utf-8
+{"error":"Server not found"}",
+  "POST /api/servers/local/directories {"path":"<root>/work/made"} -> 200 application/json; charset=utf-8
+{"ok":true,"created":true}",
+  "POST /api/servers/local/directories {"path":"rel"} -> 400 application/json; charset=utf-8
+{"error":"path must be absolute"}",
+  "POST /api/servers/local/directories  -> 400 application/json; charset=utf-8
+{"error":"path is required"}",
+  "GET /api/servers/local/files?path=<root>/work&showHidden=true  -> 200 application/json; charset=utf-8
+[{"name":"dir","type":"directory","path":"<root>/work/dir"},{"name":"made","type":"directory","path":"<root>/work/made"},{"name":"a.txt","type":"file","path":"<root>/work/a.txt","size":13},{"name":"p.png","type":"file","path":"<root>/work/p.png","size":4}]",
+  "GET /api/servers/local/files  -> 400 application/json; charset=utf-8
+{"error":"path query parameter required"}",
+  "GET /api/servers/local/files?path=<root>/work/a.txt  -> 400 application/json; charset=utf-8
+{"error":"Not a directory"}",
+  "GET /api/servers/local/files/content?path=<root>/work/a.txt  -> 200 application/json; charset=utf-8
+{"content":"hello needle\\n","path":"<root>/work/a.txt","size":13,"language":"text","mtime":0,"hash":"504f129f779c019e02ac1dbb0cb69af60d6e47bdfbf0e947bde10bf0858bcd91"}",
+  "GET /api/servers/local/files/content?path=<root>/work/p.png  -> 200 application/json; charset=utf-8
+{"type":"image","mimeType":"image/png","base64":"iVBORw==","path":"<root>/work/p.png","size":4}",
+  "GET /api/servers/local/files/content?path=<root>/work/none  -> 404 application/json; charset=utf-8
+{"error":"Not found"}",
+  "GET /api/servers/local/files/binary?path=<root>/work/p.png&projectId=1  -> 200 application/json; charset=utf-8
+{"content":"iVBORw==","mtime":0,"hash":"0f4636c78f65d3639ece5a064b5ae753e3408614a14fb18ab4d7540d2c248543"}",
+  "GET /api/servers/local/files/binary?path=<root>/work/p.png  -> 400 application/json; charset=utf-8
+{"error":"Invalid path or project"}",
+  "GET /api/servers/local/files/binary?path=<root>&projectId=1  -> 400 application/json; charset=utf-8
+{"error":"target path escapes the allowed directory"}",
+  "GET /api/servers/local/files/download?path=<root>/work/a.txt  -> 200 text/plain
+hello needle
+",
+  "GET /api/servers/local/files/download  -> 400 application/json; charset=utf-8
+{"error":"path query parameter required"}",
+  "PUT /api/servers/local/files/content {"projectId":1,"path":"<root>/work/a.txt","content":"needle","force":true} -> 200 application/json; charset=utf-8
+{"ok":true,"mtime":0,"hash":"09881f6ed93360a2f6ad81f435a8ca51ca4575d0f954f197ff8f7d16c6565562"}",
+  "PUT /api/servers/local/files/content {"projectId":1,"path":"<root>/work/a.txt","content":"x","baseMtime":1,"baseHash":"0000000000000000000000000000000000000000000000000000000000000000"} -> 409 application/json; charset=utf-8
+{"error":"conflict","currentMtime":0}",
+  "PUT /api/servers/local/files/content {"projectId":1,"path":"<root>/work/a.txt","content":"x"} -> 400 application/json; charset=utf-8
+{"error":"baseMtime is required unless force is true"}",
+  "PUT /api/servers/local/files/content {"projectId":1,"path":"<root>/out","content":"x","force":true} -> 400 application/json; charset=utf-8
+{"error":"target path escapes the allowed directory"}",
+  "PUT /api/servers/local/files/content {} -> 400 application/json; charset=utf-8
+{"error":"path is required"}",
+  "PUT /api/servers/local/files/content  -> 500 application/json; charset=utf-8
+{"statusCode":500,"error":"Internal Server Error","message":"Cannot read properties of undefined (reading 'path')"}",
+  "PUT /api/servers/local/files/binary {"projectId":1,"path":"<root>/work/b.bin","content":"aGk=","force":true} -> 200 application/json; charset=utf-8
+{"ok":true,"mtime":0,"hash":"8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4"}",
+  "PUT /api/servers/local/files/binary {"projectId":1,"path":"<root>/work/b.bin","content":"***","force":true} -> 400 application/json; charset=utf-8
+{"error":"Invalid binary content"}",
+  "POST /api/servers/local/files {"projectId":1,"path":"<root>/work/n.txt","type":"file"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/servers/local/files {"projectId":1,"path":"<root>/work/n.txt","type":"file"} -> 409 application/json; charset=utf-8
+{"error":"Already exists"}",
+  "POST /api/servers/local/files {"projectId":1,"path":"<root>/work/n","type":"link"} -> 400 application/json; charset=utf-8
+{"error":"type must be file or directory"}",
+  "PATCH /api/servers/local/files {"projectId":1,"path":"<root>/work/n.txt","newName":"m.txt"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "PATCH /api/servers/local/files {"projectId":1,"path":"<root>/work/m.txt","newName":"../x"} -> 400 application/json; charset=utf-8
+{"error":"newName must not contain path separators"}",
+  "DELETE /api/servers/local/files {"projectId":1,"path":"<root>/work/m.txt"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "DELETE /api/servers/local/files {"projectId":1,"path":"<root>/work"} -> 400 application/json; charset=utf-8
+{"error":"target path escapes the allowed directory"}",
+  "DELETE /api/servers/local/files {} -> 400 application/json; charset=utf-8
+{"error":"path is required"}",
+  "GET /api/servers/local/files/search?q=needle&project_id=1&case=true  -> 200 application/json; charset=utf-8
+{"nameMatches":["a.txt"],"contentHits":[{"path":"a.txt","line":1,"column":7,"text":"hello needle","matchStart":6,"matchEnd":12}],"engine":"rg","truncated":false,"elapsedMs":0}",
+  "GET /api/servers/local/files/search?q=needle  -> 400 application/json; charset=utf-8
+{"error":"project_id is required"}",
+  "POST /api/servers/local/files/upload/check {"projectId":"1","destination":"<root>/work","paths":["a.txt","z","../x"]} -> 200 application/json; charset=utf-8
+{"conflicts":[{"path":"a.txt","kind":"file","size":6,"mtimeMs":0,"sha256":"09881f6ed93360a2f6ad81f435a8ca51ca4575d0f954f197ff8f7d16c6565562"}],"rejected":[{"path":"../x","code":"invalid_name"}],"maxFileSize":104857600}",
+  "POST /api/servers/local/files/upload/check {} -> 400 application/json; charset=utf-8
+{"error":"projectId: Invalid input: expected number, received NaN, destination: Invalid input: expected string, received undefined, paths: Invalid input: expected array, received undefined","code":"failed"}",
+  "POST /api/servers/local/files/upload/directory {"projectId":1,"destination":"<root>/work","path":"up"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/servers/local/files/upload "--b\\r\\nContent-Disposition: form-data; name=\\"projectId\\"\\r\\n\\r\\n1\\r\\n--b\\r\\nContent-Disposition: form-data; name=\\"destination\\"\\r\\n\\r\\n<root>/work\\r\\n--b\\r\\nContent-Disposition: form-data; name=\\"path\\"\\r\\n\\r\\nu.txt\\r\\n--b\\r\\nContent-Disposition: form-data; name=\\"size\\"\\r\\n\\r\\n2\\r\\n--b\\r\\nContent-Disposition: form-data; name=\\"conflict\\"\\r\\n\\r\\nfail\\r\\n--b\\r\\nContent-Disposition: form-data; name=\\"file\\"; filename=\\"u.txt\\"\\r\\nContent-Type: text/plain\\r\\n\\r\\nhi\\r\\n--b--\\r\\n" -> 200 application/json; charset=utf-8
+{"ok":true,"file":{"name":"u.txt","path":"<root>/work/u.txt","size":2}}",
+  "POST /api/servers/local/files/upload "--b\\r\\nContent-Disposition: form-data; name=\\"projectId\\"\\r\\n\\r\\n1\\r\\n--b\\r\\nContent-Disposition: form-data; name=\\"destination\\"\\r\\n\\r\\n<root>/work\\r\\n--b\\r\\nContent-Disposition: form-data; name=\\"path\\"\\r\\n\\r\\nu.txt\\r\\n--b\\r\\nContent-Disposition: form-data; name=\\"size\\"\\r\\n\\r\\n2\\r\\n--b\\r\\nContent-Disposition: form-data; name=\\"conflict\\"\\r\\n\\r\\nfail\\r\\n--b\\r\\nContent-Disposition: form-data; name=\\"file\\"; filename=\\"u.txt\\"\\r\\nContent-Type: text/plain\\r\\n\\r\\nhi\\r\\n--b--\\r\\n" -> 409 application/json; charset=utf-8
+{"error":"EEXIST: file already exists, link '<root>/work/.azito-upload-<random>.part' -> '<root>/work/u.txt'","code":"exists"}",
+  "POST /api/servers/local/files/upload "--b\\r\\nContent-Disposition: form-data; name=\\"path\\"\\r\\n\\r\\nu.txt\\r\\n--b\\r\\nContent-Disposition: form-data; name=\\"file\\"; filename=\\"u.txt\\"\\r\\nContent-Type: text/plain\\r\\n\\r\\nhi\\r\\n--b--\\r\\n" -> 400 application/json; charset=utf-8
+{"error":"projectId: Invalid input: expected number, received NaN, destination: Invalid input: expected string, received undefined, size: Invalid input: expected number, received NaN, conflict: Invalid option: expected one of \\"fail\\"|\\"keepBoth\\"|\\"overwrite\\"","code":"failed"}",
+  "POST /api/servers/local/files/upload "--b\\r\\nContent-Disposition: form-data; name=\\"path\\"\\r\\n\\r\\nu.txt\\r\\n--b--\\r\\n" -> 400 application/json; charset=utf-8
+{"error":"No file uploaded","code":"failed"}",
+  "GET /api/files/upload-settings  -> 200 application/json; charset=utf-8
+{"maxFileSize":104857600}",
+  "PUT /api/files/upload-settings {"maxFileSize":2097152} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "PUT /api/files/upload-settings {"maxFileSize":1} -> 400 application/json; charset=utf-8
+{"error":"maxFileSize: Too small: expected number to be >=1048576","code":"failed"}",
+  "GET /api/projects/1/storage/status  -> 200 application/json; charset=utf-8
+{"state":"ready"}",
+  "GET /api/projects/9/storage/status  -> 404 application/json; charset=utf-8
+{"error":"Project not found"}",
+  "POST /api/projects/1/storage/bucket  -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "GET /api/projects/1/storage  -> 200 application/json; charset=utf-8
+{"files":[{"key":"projects/1/a.txt","originalName":"a.txt","size":1,"lastModified":"t"}]}",
+  "POST /api/projects/1/storage/upload "--b\\r\\nContent-Disposition: form-data; name=\\"prefix\\"\\r\\n\\r\\nf\\r\\n--b\\r\\nContent-Disposition: form-data; name=\\"file\\"; filename=\\"u.txt\\"\\r\\nContent-Type: text/plain\\r\\n\\r\\nhi\\r\\n--b--\\r\\n" -> 400 application/json; charset=utf-8
+{"error":"Invalid prefix","code":"invalid_path"}",
+  "POST /api/projects/1/storage/upload "--b\\r\\nContent-Disposition: form-data; name=\\"prefix\\"\\r\\n\\r\\nf\\r\\n--b--\\r\\n" -> 400 application/json; charset=utf-8
+{"error":"No file uploaded"}",
+  "DELETE /api/projects/1/storage/1_a.txt  -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "GET /api/projects/1/storage/1_a.txt/url  -> 200 application/json; charset=utf-8
+{"url":"http://127.0.0.1:1/x"}",
+  "GET /api/projects/1/storage/1_a.txt/raw?download=true  -> 502 application/json; charset=utf-8
+{"error":"fetch failed","code":"unknown"}",
+  "GET /api/storage/settings  -> 200 application/json; charset=utf-8
+{"endpoint":"e","bucket":"b","region":"r","maxFileSize":10485760,"useSsl":false}",
+  "PUT /api/storage/settings {"endpoint":"e2","max_file_size":20971520,"use_ssl":true} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "PUT /api/storage/settings {"max_file_size":1} -> 400 application/json; charset=utf-8
+{"error":"max_file_size must be a whole number of bytes from 1 to 500 MB"}",
+  "GET /api/projects/1/storage/object?key=projects/1/a  -> 200 application/json; charset=utf-8
+{"content":"Ynl0ZXM=","etag":"v"}",
+  "PUT /api/projects/1/storage/object {"key":"projects/1/a","content":"aGk=","force":true} -> 200 application/json; charset=utf-8
+{"etag":"v2"}",
+  "PUT /api/projects/1/storage/object {"key":"projects/1/a","content":"aGk="} -> 400 application/json; charset=utf-8
+{"error":"Invalid request","code":"invalid_request"}",
+  "GET /api/projects/1/storage/content?key=projects/1/a  -> 200 application/json; charset=utf-8
+{"content":"c","etag":"v","language":"text","size":1}",
+  "GET /api/projects/1/storage/content?key=projects/2/a  -> 400 application/json; charset=utf-8
+{"error":"Invalid storage key","code":"invalid_path"}",
+  "PUT /api/projects/1/storage/content {"key":"projects/1/a","content":"x","baseEtag":"v"} -> 200 application/json; charset=utf-8
+{"etag":"v2"}",
+  "GET /api/projects/1/storage/entries?prefix=&limit=5  -> 200 application/json; charset=utf-8
+{"prefix":"","folders":[{"name":"f","prefix":"f/"}],"files":[{"key":"projects/1/a.txt","displayName":"a.txt","size":1,"lastModified":"t","etag":null}],"nextCursor":"n"}",
+  "GET /api/projects/1/storage/entries?limit=0  -> 400 application/json; charset=utf-8
+{"error":"Invalid request","code":"invalid_request"}",
+  "POST /api/projects/1/storage/folders {"prefix":"new"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/projects/1/storage/folders {"prefix":"dup"} -> 409 application/json; charset=utf-8
+{"error":"Folder already exists","code":"exists"}",
+  "PATCH /api/projects/1/storage/entries {"prefix":"new","newName":"n2"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "PATCH /api/projects/1/storage/entries {"key":"projects/1/a","displayName":"b","extra":1} -> 400 application/json; charset=utf-8
+{"error":"Invalid request","code":"invalid_request"}",
+  "POST /api/projects/1/storage/move {"keys":["projects/1/a"],"prefixes":[],"destPrefix":"d"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/projects/1/storage/delete {"keys":[],"prefixes":[]} -> 400 application/json; charset=utf-8
+{"error":"Invalid selection","code":"invalid_request"}",
+  "POST /api/projects/1/storage/delete {"keys":["projects/1/a"],"prefixes":[]} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "GET /api/projects/1/storage/stat?prefix=f  -> 200 application/json; charset=utf-8
+{"count":1,"totalSize":2,"truncated":false}",
+  "GET /api/projects/1/storage/stat  -> 400 application/json; charset=utf-8
+{"error":"Invalid request","code":"invalid_request"}",
+  "GET /api/projects/1/storage/media-url?key=projects/1/a  -> 200 application/json; charset=utf-8
+{"url":"/api/media/tok"}",
+  "GET /api/projects/1/storage/media-url  -> 400 application/json; charset=utf-8
+{"error":"Invalid media target"}",
+  "GET /api/servers/local/files/media-url?path=x&projectId=1  -> 200 application/json; charset=utf-8
+{"url":"/api/media/tok"}",
+]
+`;
+
+exports[`file and storage routes > treats unusual bodies the same, for the operator and for a refused caller 1`] = `
+[
+  "PUT /api/servers/local/files/content "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "PUT /api/servers/local/files/content "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "PUT /api/servers/local/files/content "x=1" -> 400 application/json; charset=utf-8
+{"error":"path is required"}",
+  "PUT /api/servers/local/files/content "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "DELETE /api/servers/local/files "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "DELETE /api/servers/local/files "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "DELETE /api/servers/local/files "x=1" -> 400 application/json; charset=utf-8
+{"error":"path is required"}",
+  "DELETE /api/servers/local/files "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "POST /api/servers/local/files/upload "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/servers/local/files/upload "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/servers/local/files/upload "x=1" -> 406 application/json; charset=utf-8
+{"statusCode":406,"code":"FST_INVALID_MULTIPART_CONTENT_TYPE","error":"Not Acceptable","message":"the request is not multipart"}",
+  "POST /api/servers/local/files/upload "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "PUT /api/storage/settings "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "PUT /api/storage/settings "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "PUT /api/storage/settings "x=1" -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "PUT /api/storage/settings "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "POST /api/projects/1/storage/move "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/projects/1/storage/move "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/projects/1/storage/move "x=1" -> 400 application/json; charset=utf-8
+{"error":"Invalid request","code":"invalid_request"}",
+  "POST /api/projects/1/storage/move "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "PUT /api/files/upload-settings "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "PUT /api/files/upload-settings "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "PUT /api/files/upload-settings "x=1" -> 400 application/json; charset=utf-8
+{"error":": Invalid input: expected object, received string","code":"failed"}",
+  "PUT /api/files/upload-settings "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "PUT /api/files/upload-settings "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "PUT /api/files/upload-settings "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "PUT /api/files/upload-settings "x=1" -> 403 application/json; charset=utf-8
+{"error":"operator_required","operation":"files.upload-settings"}",
+  "PUT /api/files/upload-settings "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+]
+`;

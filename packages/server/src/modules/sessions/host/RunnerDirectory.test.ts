@@ -94,8 +94,30 @@ describe('a process whose command line cannot be read', () => {
   it('does while a launch has none, names it, and can be confirmed away by the user', async () => {
     launch({ pid: null, startMs: null, claudePid: null, claudeStartMs: null, pending: true });
     await expect(directory('win32').whatRuns(1)).resolves.toMatchObject({ reason: expect.stringMatching(/cannot read.*50/), confirmable: true });
-    await directory('win32').confirmStopped(1);
+    await expect(directory('win32').confirmStopped(1, [{ generation: 1, instance: 1 }])).resolves.toBe(true);
     await expect(directory('win32').whatRuns(1)).resolves.toBeNull();
+  });
+
+  it('confirms only the launches that are named, and leaves what the runner wrote as it is', async () => {
+    const pending = { pid: null, startMs: null, claudePid: null, claudeStartMs: null, pending: true };
+    launch(pending);
+    file('1/runner-2.json', JSON.stringify(pending));
+    await expect(directory('win32').whatRuns(1)).resolves.toMatchObject({ launches: [{ generation: 1, instance: 1 }, { generation: 1, instance: 2 }] });
+    await expect(directory('win32').confirmStopped(1, [{ generation: 1, instance: 1 }])).resolves.toBe(true);
+    await expect(directory('win32').whatRuns(1)).resolves.toMatchObject({ confirmable: true, launches: [{ generation: 1, instance: 2 }] });
+    await expect(directory('win32').confirmStopped(1, [{ generation: 1, instance: 1 }])).resolves.toBe(false);
+    expect(JSON.parse(fs.readFileSync(path.join(root, 'g2-1', '1', 'runner-1.json'), 'utf8'))).toEqual(pending);
+  });
+
+  it.each([
+    ['a runner is starting', () => file('1/spec-1.json', '{}')],
+    ['a recorded process is alive', () => { file('1/runner-2.json', JSON.stringify({ pid: 10, startMs: START, claudePid: 20, claudeStartMs: START })); add(20, 'claude', {}); }],
+    ['another claude has it open', () => add(60, `claude --resume ${ID}`)],
+  ])('takes no confirmation while %s', async (_name, arrange) => {
+    launch({ pid: null, startMs: null, claudePid: null, claudeStartMs: null, pending: true });
+    if (_name === 'another claude has it open') processes = [];
+    arrange();
+    await expect(directory('win32').confirmStopped(1, [{ generation: 1, instance: 1 }])).resolves.toBe(false);
   });
 });
 
@@ -134,6 +156,20 @@ describe('what a runner recorded', () => {
     await expect(directory().whatRuns(1)).resolves.toBeNull();
   });
 
+  it.each([['the start time of the process cannot be read', { claudeStartMs: START }, null], ['its start time was never recorded', { claudeStartMs: null }, START]])(
+    'is neither gone nor ours when %s: not ended, not checked off, until the user confirms', async (_name, more, listed) => {
+      record({ ...more, unverified: true });
+      add(20, '', { name: 'claude.exe' });
+      processes[0].startMs = listed;
+      const { kill } = ended();
+      await expect(directory().whatRuns(1)).resolves.toMatchObject({ reason: expect.stringMatching(/20/), confirmable: true, launches: [{ generation: 1, instance: 1 }] });
+      await expect(directory().endOrphans(1)).resolves.toBe(false);
+      expect(kill).not.toHaveBeenCalled();
+      await expect(directory().confirmStopped(1, [{ generation: 1, instance: 1 }])).resolves.toBe(true);
+      await expect(directory().whatRuns(1)).resolves.toBeNull();
+    },
+  );
+
   it('counts a runner that is still starting, and not one that never did', async () => {
     file('1/spec-1.json', '{}');
     await expect(directory().whatRuns(1)).resolves.toMatchObject({ reason: expect.stringMatching(/starting/) });
@@ -142,9 +178,13 @@ describe('what a runner recorded', () => {
     await expect(directory().whatRuns(1)).resolves.toBeNull();
   });
 
-  it('marks a check that could not be made as made once the processes can be listed', async () => {
+  it('makes the check a runner could not make once, and writes it down beside its record', async () => {
     record({ unverified: true });
+    add(41, 'left by claude', {}, 20, START + 500);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     await expect(directory().whatRuns(1)).resolves.toBeNull();
-    expect(JSON.parse(fs.readFileSync(path.join(root, 'g2-1', '1', 'runner-1.json'), 'utf8')).unverified).toBe(false);
+    await expect(directory().whatRuns(1)).resolves.toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(fs.readFileSync(path.join(root, 'g2-1', '1', 'runner-1.json'), 'utf8')).unverified).toBe(true);
   });
 });

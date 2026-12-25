@@ -418,6 +418,13 @@ describe('a project folder inside a repository', () => {
     await expect(create(path.join(file('wt'), 'app'))).resolves.toMatchObject({ cwd: path.join(file('wt'), 'app') });
     // The worktree itself names the same folder in it: that is where the conversation starts, not at the top.
     await expect(create(file('wt'))).resolves.toMatchObject({ cwd: path.join(file('wt'), 'app') });
+    // A worktree whose folder is a link out of it opens nothing.
+    fs.mkdirSync(file('outside'));
+    fs.rmSync(path.join(file('wt'), 'app'), { recursive: true });
+    fs.symlinkSync(file('outside'), path.join(file('wt'), 'app'));
+    for (const cwd of [file('wt'), path.join(file('wt'), 'app'), file('outside')]) {
+      await expect(create(cwd), cwd).rejects.toMatchObject({ code: 'outside_project' });
+    }
   });
 });
 

@@ -21,7 +21,7 @@ Operator only (a task token is refused in compat mode too). Shapes: `packages/co
 | `POST /api/sessions` | Create. The process starts with the first message |
 | `POST /api/sessions/:id/turns` | Send. `id` is a UUID made by the sender; the same one is accepted once |
 | `POST /api/sessions/:id/interrupt` | Stop the current turn (also one the agent started). Background tasks may stop with it |
-| `POST /api/sessions/:id/confirm-stopped` | After a refusal with `unconfirmed_processes`, continue once checked (ends nothing) |
+| `POST /api/sessions/:id/confirm-stopped` | After a refusal with `unconfirmed_processes`, continue for the checked `launches` the refusal named (ends nothing) |
 | `POST /api/sessions/:id/background/stop` | Stop one background task (`taskId`) |
 | `PATCH /api/sessions/:id` | Name, model, effort, permission mode (from the next start) |
 | `POST /api/sessions/:id/archive` | Archive an idle conversation |
@@ -83,7 +83,7 @@ The rules for processes:
 
 1. **What may be ended**: only a process whose PID and start time match what a runner recorded, and what lives below it (started after its parent). Nothing grows from a dead parent's ID. What hangs from a dead one is only reported (a `processes_maybe_left` notice or the hub log): never ended, and it blocks neither a start nor a rollback.
 2. **A start is refused** for a process of this user whose arguments name the claude program or the `@anthropic-ai/claude-code` script and have one of the conversation's IDs after `--resume` / `--session-id` (a user's own terminal on that conversation too; it is never ended).
-3. **An unreadable command line** (claude, node) refuses a start only while a launch of this conversation has no recorded result, answering `unconfirmed_processes` with the PID. After checking, continue with `POST /api/sessions/:id/confirm-stopped`.
+3. **An unreadable command line** (claude, node) refuses a start only while a launch of this conversation has no recorded result, answering `unconfirmed_processes` with the PID. After checking, send the answer's `launches` (generation and instance) to `POST /api/sessions/:id/confirm-stopped`; only those are closed, and it answers 409 while something is starting, running or known to be alive. A recorded PID that is listed but whose start time is unknown is treated the same way (not ended, not freed, closable here).
 4. A runner whose last check failed records it as unverified. The conversation and its place are given up only once the hub could list processes and found nothing recorded left.
 
 A limit on Windows: descendants of claude are recorded every 5 seconds. A process born, and orphaned, between two looks cannot be followed (no Job Object is used).

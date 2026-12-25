@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { OPERATOR_REQUIRED_EVENT, type OperatorRequiredEventDetail } from '../api/operatorRequired';
+import { CLIENT_REFUSED_EVENT, OPERATOR_REQUIRED_EVENT, type OperatorRequiredEventDetail } from '../api/operatorRequired';
 
 export interface ToastOptions {
   /** A failure: announced assertively (role="alert") instead of politely (role="status"). */
@@ -56,8 +56,13 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       const detail = (event as CustomEvent<OperatorRequiredEventDetail>).detail;
       showToast(t('errors.operatorRequired', { operation: detail.operation }), { error: true });
     };
+    const refused = () => showToast(t('errors.clientRefused'), { error: true });
     window.addEventListener(OPERATOR_REQUIRED_EVENT, handler);
-    return () => window.removeEventListener(OPERATOR_REQUIRED_EVENT, handler);
+    window.addEventListener(CLIENT_REFUSED_EVENT, refused);
+    return () => {
+      window.removeEventListener(OPERATOR_REQUIRED_EVENT, handler);
+      window.removeEventListener(CLIENT_REFUSED_EVENT, refused);
+    };
   }, [showToast, t]);
 
   return (

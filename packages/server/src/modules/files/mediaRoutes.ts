@@ -5,13 +5,13 @@ import { parseMediaRange } from './mediaRange';
 import { registerRoute } from '../../shared/http/registerRoute';
 
 export function registerMediaRoutes(app: FastifyInstance, service: MediaService): void {
-  app.get<{ Params: { id: string }; Querystring: { key?: string } }>('/api/projects/:id/storage/media-url', async (request, reply) => {
+  registerRoute(app, 'GET /api/projects/:id/storage/media-url', async (request, reply) => {
     const projectId = Number(request.params.id);
     if (!Number.isSafeInteger(projectId) || projectId <= 0 || !request.query.key) return reply.status(400).send({ error: 'Invalid media target' });
     try { return { url: await service.issue({ kind: 'storage', projectId, key: request.query.key }) }; }
     catch { return reply.status(400).send({ error: 'Unable to open media' }); }
   });
-  app.get<{ Params: { name: string }; Querystring: { path?: string; projectId?: string } }>('/api/servers/:name/files/media-url', async (request, reply) => {
+  registerRoute(app, 'GET /api/servers/:name/files/media-url', async (request, reply) => {
     const projectId = Number(request.query.projectId);
     if (!Number.isSafeInteger(projectId) || projectId <= 0 || !request.query.path) return reply.status(400).send({ error: 'Invalid media target' });
     try { return { url: await service.issue({ kind: 'server', projectId, server: request.params.name, path: request.query.path }) }; }

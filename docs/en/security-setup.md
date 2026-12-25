@@ -83,6 +83,24 @@ the operator's full-power token out of files that task-side processes read.
 skill works whether it's invoked from inside a task pane or from a human's manually-started
 terminal.
 
+### What each principal can use
+
+Who may call each API route is declared in one list, `packages/contract/src/access.ts` (CI fails on a route that is not in it).
+
+| Kind of route | UI token | `operator` device | `read` device | Task key (`AZITO_SCOPED_AUTH` on) | Task key (compat mode) |
+|---|---|---|---|---|---|
+| Lists and state (`read: true`) | yes | yes | yes | no | yes (recorded) |
+| Routes opened to tasks (below) | yes | yes | task detail only | its own task's | yes (another task's is recorded) |
+| Registering and revoking devices (`/api/clients`) | yes | no | no | no | no |
+| Operator only in compat mode too (`always: true`) | yes | yes | no | no | no |
+| Everything else (operator) | yes | yes | no | no | yes (recorded) |
+
+- Routes opened to tasks: a task's detail, creating a child task, a phase prompt, uploading to the project's storage, the Sidekick list and bodies, and the shared browser's open / close-group. The list and open / close-group limit a task to its own inside the route.
+- Operator only in compat mode too: updating the hub (`POST /api/system/update`), installing / starting / updating misao, removing an agent, confirming the DB generation, changing the upload limit, chat attachments, the Wiki (`/api/wiki/*`), WebSocket tickets (`POST /api/ws-ticket`, refused by the route itself).
+- Besides reading, a `read` device can ask who it is (`GET /api/auth/me`) and get a ticket for the notification WebSocket. Issuing and checking pairing codes (`/api/pairing-codes`) takes the UI token, like registering devices.
+- "Recorded" means the call would be refused with the setting on. It is kept in the audit log as `route_auth.would_deny`, so you can check before turning it on.
+- Routes that take no API token check something of their own: webhooks (the webhook token), agent-signals (the turn's nonce), media and the DevTools frontend files (short-lived signed URLs; 24 hours for DevTools), `/ws` (`ticket` or `token`; a `read` device gets notifications only), `/api/pairing/claim` (the pairing code), `/api/health` (nothing).
+
 ### MCP blocking scope
 
 Agent processes launched in a task's worker window (`is_primary = 1`) receive flags that block
@@ -120,10 +138,30 @@ Run it on the hub's machine while the hub is running (from a source checkout: `n
 | `operator` | Everything the UI token can, except registering, revoking and re-issuing clients |
 | `read` | Lists, status and notifications only (no terminal, files, conversations or execution logs) |
 
-Revoking and re-issuing also cut the client's open WebSockets and HTTP requests in progress (uploads included). Two things remain:
+### Registering with a pairing code
 
-- push notification subscriptions registered from that device (notifications keep arriving)
+Instead of copying a token to a new device, register it with a short code.
+
+1. Get a code from Settings → Devices → Add device on a screen signed in with the UI token, or run `azito pair [--scope <operator|read>]` on the hub's machine. A screen signed in with a device token cannot issue one.
+2. Open the hub on the new device and enter the code under "Pairing code". Opening the shown address (`https://<hub>/#pair=XXXX-XXXX`) fills it in. The code travels in the URL fragment, so it does not reach server logs.
+
+A code is 8 characters (30 symbols without the easily confused ones, about 39 bits), lasts 5 minutes and works once. Issuing a new code voids the previous one. After 5 wrong entries a peer waits 5 minutes, and after 20 in total the code is voided. Only its hash is stored.
+
+When the connection comes from loopback (behind `tailscale serve`, for instance), peers are told apart by `X-Forwarded-For`. **Limit:** a program on the hub's own machine can write that header, and so dodge the per-peer wait, make another peer wait 5 minutes, or use up a code so that a new one has to be issued. Guessing is still bounded by the 20 tries per code and its roughly 39 bits. Counting all of loopback as one peer would instead make it easy for anyone behind the proxy to void the code for everyone.
+
+A browser signed in with the UI token can switch to a device token with "Register this device" on its card there, or by opening a pairing address and confirming. Add your other devices first, then register this one, then renew the UI token.
+
+The same Devices screen (signed in with the UI token) lists, renames and revokes devices and re-issues their tokens.
+
+### WebSocket tickets
+
+The screen's WebSocket URLs carry a one-time ticket (`?ticket=`) that expires in 30 seconds (60 for DevTools), not a token. The older `?token=` is still accepted during v0.14.
+
+Revoking and re-issuing also cut the client's open WebSockets and HTTP requests in progress (uploads included). One thing remains:
+
 - signed media URLs already issued (for 10 minutes)
+
+Push notification subscriptions registered from that device are deleted on revoke and re-issue (those registered on a screen signed in with the UI token stay).
 
 **A hub upgraded through the in-app update** keeps its old `azito` command, which has no `client` (the old Linux / macOS command prints its usage and exits 0). Call the bundled CLI directly:
 
@@ -147,7 +185,7 @@ An `operator` device can read the UI token through the hub's terminal. Whoever h
    - Only when the token is set nowhere and `data/ui-token` is used: `azito token rotate`.
 3. Restart the hub. **The old token works until then.** Linux: `systemctl --user restart azito`; macOS: `azito stop`, then `azito start`; Windows: `azito restart`.
 4. Run `azito client list` and revoke every client you do not know. Do this after the restart (one could still be registered before it).
-5. Enter the new token in your browsers and re-run `harness/setup.sh --ui-token <new value>` on each server.
+5. Enter the new token in your browsers, then reinstall AZITO Harness under each server's details → Setup (without the screen: `harness/setup.sh --ui-token <new value>`).
 
 The leaked device or token could do anything on the hub and its servers, so change the other secrets (webhook token, agent tokens, Git tokens) as needed.
 

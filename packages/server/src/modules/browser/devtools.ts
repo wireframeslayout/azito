@@ -4,11 +4,17 @@ import WsClient from 'ws';
 import type { SqliteServerRepository } from '../servers/SqliteServerRepository';
 import type { ServerConfig } from '../servers/Server';
 import type { BrowserSessionManager } from './BrowserSessionManager';
+import type { Principal } from '../../shared/auth/Principal';
 import { createBufferedMessageRelay, messageByteSize } from '../../shared/utils/BufferedMessageRelay';
+import { registerRoute } from '../../shared/http/registerRoute';
+import { DevtoolsToken } from './devtoolsToken';
 
 export interface DevtoolsRouteOptions {
   serverRepo: SqliteServerRepository;
   browserSessionManager: BrowserSessionManager;
+  devtoolsToken: DevtoolsToken;
+  /** A one-time credential for the DevTools socket this URL names, or null when the caller may not open one. */
+  issueWsTicket: (principal: Principal | undefined) => string | null;
 }
 
 async function fetchAgentPageTarget(srv: ServerConfig, groupId: string, tabId: string): Promise<string | null> {
@@ -56,9 +62,9 @@ async function getDevtoolsRev(srv: ServerConfig | null): Promise<string> {
 }
 
 const devtoolsRoutes: FastifyPluginCallback<DevtoolsRouteOptions> = (fastify, opts, done) => {
-  const { serverRepo, browserSessionManager } = opts;
+  const { serverRepo, browserSessionManager, devtoolsToken, issueWsTicket } = opts;
 
-  fastify.get<{ Querystring: { server?: string; page?: string; group?: string } }>('/api/browser/devtools', async (request, reply) => {
+  registerRoute(fastify, 'GET /api/browser/devtools', async (request, reply) => {
     const serverName = request.query.server;
     if (!serverName) return reply.status(400).send({ error: 'server query parameter required' });
     // A caller that explicitly passes `page` wants that specific tab; falling
@@ -123,19 +129,22 @@ const devtoolsRoutes: FastifyPluginCallback<DevtoolsRouteOptions> = (fastify, op
       const host = fwdHost || request.headers.host || 'localhost:3001';
       const fwdProto = (request.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim();
       const proto = fwdProto === 'https' ? 'wss' : 'ws';
-      const wsPath = `${host}/ws?mode=devtools&server=${encodeURIComponent(serverName)}&target=${targetId}`;
-
       const rev = await getDevtoolsRev(srv ?? null);
+      // Issued last, so that a failure above does not leave an unused ticket behind.
+      const ticket = issueWsTicket(request.principal);
+      if (!ticket) return reply.status(403).send({ error: 'operator_required', operation: 'ws.ticket' });
+      const wsPath = `${host}/ws?mode=devtools&server=${encodeURIComponent(serverName)}&target=${targetId}&ticket=${ticket}`;
 
-      const inspectorUrl = `/devtools-fe/@${rev}/devtools_app.html?${proto}=${encodeURIComponent(wsPath)}`;
+      const inspectorUrl = `/devtools-fe/${devtoolsToken.issueSegment()}/@${rev}/devtools_app.html?${proto}=${encodeURIComponent(wsPath)}`;
       return reply.send({ inspectorUrl });
     } catch (err: unknown) {
       return reply.status(500).send({ error: (err as Error).message });
     }
   });
 
-  fastify.get('/devtools-fe/*', async (request, reply) => {
-    const rawPath = (request.params as Record<string, string>)['*'];
+  registerRoute(fastify, 'GET /devtools-fe/*', async (request, reply) => {
+    // The signature segment was checked by the auth hook.
+    const rawPath = DevtoolsToken.strip((request.params as Record<string, string>)['*']);
     if (!rawPath) return reply.status(400).send({ error: 'path required' });
 
     const revMatch = rawPath.match(/^@([0-9a-f]+)\//i);
