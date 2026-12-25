@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AgentActivityPayload, AppNotification, AppNotificationKind, FirewallDiagnosis, SessionWaitingPayload } from '../types/notification';
+import { isChatWatched } from '../lib/watchedChats';
 import { useAgentActivity } from './useAgentActivity';
 import { useNotificationChannel } from './useNotificationChannel';
 import { useCrossProjectNavigation } from './useCrossProjectNavigation';
@@ -230,6 +231,8 @@ export function NotificationCenterProvider({ children }: { children: React.React
       pushNotification({ id: makeId(), kind: 'server_firewall', title: t('firewall.title', { serverName: payload.serverName }), body: t(`firewall.${diagnosis.state}`, { rules: diagnosis.blockedBy.join(', ') }) + (diagnosis.commands.length ? `\n${diagnosis.commands.join('\n')}` : ''), serverName: payload.serverName, read: false, createdAt: Date.now() });
     }, [pushNotification, t]),
     onAgentSessionWaiting: useCallback((payload: SessionWaitingPayload) => {
+      // Its card is on the screen in front of the person.
+      if (isChatWatched(payload.sessionId)) return;
       pushNotification({
         id: makeId(),
         kind: 'qa',

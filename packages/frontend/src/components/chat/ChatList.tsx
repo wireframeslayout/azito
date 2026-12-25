@@ -1,13 +1,18 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { relativeTime } from '../../lib/relativeTime';
-import { Button, EmptyState, ListRow, ListRowGroup, LoadingState, Notice, PageContainer, PageHeader, SegmentedToggle } from '../ui';
+import { Badge, type BadgeTone, Button, EmptyState, ListRow, ListRowGroup, LoadingState, Notice, PageContainer, PageHeader, SegmentedToggle } from '../ui';
 import NewChatForm from './NewChatForm';
 import { sessionErrorText } from './sessionErrors';
-import SessionMark from './SessionMark';
+import SessionMark, { markOf } from './SessionMark';
 import type { ChatSession } from './sessionTypes';
 import { folderName, useFolders } from './useStartFolders';
 import { useSessionList } from './useSessions';
+
+/** Said in words beside the dot; an idle one says nothing. */
+const MARK_TONES: Record<Exclude<ReturnType<typeof markOf>, 'idle'>, BadgeTone> = {
+  waiting: 'orange', running: 'green', background: 'accent', needs_resolution: 'orange', error: 'red',
+};
 
 interface ChatListProps {
   projectId: number;
@@ -22,16 +27,20 @@ export default function ChatList({ projectId, onOpen }: ChatListProps) {
   // Chats run on the hub's own machine for now, so one server's folders name them all.
   const folders = useFolders(projectId, list.data?.[0]?.serverName ?? '');
 
-  const row = (session: ChatSession) => (
+  const row = (session: ChatSession) => {
+    const mark = markOf(session);
+    return (
     <ListRow
       key={session.id}
       icon={<SessionMark session={session} />}
       iconTone="plain"
       title={session.title ?? t('untitled', { id: session.id })}
       description={<span title={session.cwd}>{`${folderName(session.cwd, folders)} · ${relativeTime(session.updatedAt, i18n.language)}`}</span>}
+      chips={mark === 'idle' ? undefined : <Badge tone={MARK_TONES[mark]}>{t(`activity.${mark}`)}</Badge>}
       onClick={() => onOpen(session.id, session.title)}
     />
-  );
+    );
+  };
 
   const body = () => {
     if (list.loading && !list.data) return <LoadingState />;

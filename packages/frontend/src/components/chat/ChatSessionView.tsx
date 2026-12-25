@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useConfirm } from '../../hooks/useConfirm';
 import { Button, LoadingState, Notice } from '../ui';
@@ -18,6 +18,7 @@ import { useSessionControls } from './useSessionControls';
 import { useSessionDetail } from './useSessions';
 import { useSessionStream } from './useSessionStream';
 import { useSessionTranscript } from './useSessionTranscript';
+import { watchChat } from '../../lib/watchedChats';
 import { waitingTurns, withoutWaiting } from './waitingTurns';
 
 interface ChatSessionViewProps {
@@ -76,8 +77,12 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
         : session.problem ? t(`problem.${session.problem}`)
           : session.activity === 'needs_resolution' ? t('readOnly.needsResolution') : undefined;
 
+  // So that a question of the conversation in front of the person is not notified as well.
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => watchChat(session.id, rootRef.current!), [session.id]);
+
   return (
-    <div className="chat-session">
+    <div className="chat-session" ref={rootRef}>
       <SessionHeader
         detail={detail}
         shown={shown}

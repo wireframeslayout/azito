@@ -4,11 +4,13 @@ import { callApiWithStatus } from '../../api/contractClient';
 import { useToast } from '../../hooks/useToast';
 import { randomUuid } from '../../lib/uuid';
 import { refusalOf, sessionErrorText } from './sessionErrors';
+import { useConfirmStopped } from './useConfirmStopped';
 
 /** Stopping, deciding about a cut-off message, and archiving. A refusal is told as it is. */
 export function useSessionControls(sessionId: number, refresh: () => void) {
   const { t } = useTranslation('chat');
   const { showToast } = useToast();
+  const confirmStopped = useConfirmStopped(sessionId);
   const [busy, setBusy] = useState(false);
   const params = { id: String(sessionId) };
 
@@ -38,10 +40,13 @@ export function useSessionControls(sessionId: number, refresh: () => void) {
     busy,
     interrupt,
     stopBackground: (taskId: string) => told(() => callApiWithStatus('POST /api/sessions/:id/background/stop', { params, body: { taskId } })),
-    resolve: (turnId: number, action: 'continue' | 'end') => told(() => callApiWithStatus('POST /api/sessions/:id/turns/:turnId/resolve', {
-      params: { id: String(sessionId), turnId: String(turnId) },
-      body: action === 'end' ? { action } : { action, id: randomUuid() },
-    })),
+    resolve: (turnId: number, action: 'continue' | 'end') => {
+      // Made once: asked again, it is the same message.
+      const body = action === 'end' ? { action } : { action, id: randomUuid() };
+      return told(() => confirmStopped(() => callApiWithStatus('POST /api/sessions/:id/turns/:turnId/resolve', {
+        params: { id: String(sessionId), turnId: String(turnId) }, body,
+      })));
+    },
     archive: () => told(() => callApiWithStatus('POST /api/sessions/:id/archive', { params })),
   };
 }
