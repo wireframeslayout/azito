@@ -6,6 +6,7 @@ import { extractClaudeMcpUiToken, type McpUiTokenExtraction } from '../shared/mc
 import { resolveCurrentUiToken } from '../shared/currentUiToken';
 import { resolveScopedAuthEnabled } from '../shared/auth/scopedAuthFlag';
 import { resolveDataDir } from '../shared/dataDir';
+import { currentDatabasePath } from '../shared/db/generation/currentPath';
 import type { SecretFileGuard } from '../shared/os/secretFileGuard';
 import type { TaskTempFiles } from '../shared/os/taskTempFiles';
 import type { HostEnv } from '../shared/os/hostEnv';
@@ -384,7 +385,11 @@ async function checkTaskOwnedWindowsBeforeScopedAuth(hostEnv: HostEnv, guard: Se
   }
 
   const paths = resolveDataDir(guard);
-  if (!fs.existsSync(paths.db)) {
+  const dbPath = currentDatabasePath(paths.db);
+  if (dbPath === null) {
+    return { ok: false, label, detail: '前の版の DB しかありません。先に `azito db prepare`（またはハブの起動）で、この版の DB を作ってください。' };
+  }
+  if (!fs.existsSync(dbPath)) {
     // Third-party review finding: this check can only ever run meaningfully
     // on the machine holding the hub's DB — there is nothing to do "per
     // server" here, unlike the old guidance implied. A human running this on
@@ -395,7 +400,7 @@ async function checkTaskOwnedWindowsBeforeScopedAuth(hostEnv: HostEnv, guard: Se
       notice: true,
       label,
       detail:
-        `${paths.db} が見つかりません。このホストはハブではありません（ハブの DB を持つホストでのみ検査できます）。\n` +
+        `${dbPath} が見つかりません。このホストはハブではありません（ハブの DB を持つホストでのみ検査できます）。\n` +
         '  案内: ハブが動いているサーバー上で `azito auth doctor` を実行してください。',
     };
   }
@@ -403,7 +408,7 @@ async function checkTaskOwnedWindowsBeforeScopedAuth(hostEnv: HostEnv, guard: Se
   let db: ReturnType<typeof openDatabase> | undefined;
   let mux: DoctorMux | undefined;
   try {
-    db = openDatabase(paths.db, { secretFileGuard: guard });
+    db = openDatabase(dbPath, { secretFileGuard: guard });
 
     const taskWindows = db
       .prepare("SELECT task_id AS taskId, server_name AS serverName, tmux_target AS tmuxTarget, mux_ref AS muxRef FROM windows WHERE owner_type = 'task'")

@@ -1,0 +1,100 @@
+import type { RollbackState } from './rollbackState';
+
+/** What a rollback does to this machine; the CLI wires the real ones. */
+export interface RollbackHost {
+  currentVersion(): string;
+  /** Whether the version's folder is there to go back to. */
+  isInstalled(version: string): boolean;
+  /** Why the database `version` uses cannot be gone back to, or null. `read`: the hub is stopped, so it can be opened. */
+  databaseProblem(version: string, read: boolean): string | null;
+  /**
+   * Runs and unanswered questions that would be cut off, one line each, from what actually runs. What cannot be checked is
+   * a line too: it is never taken as stopped.
+   */
+  activeWork(): Promise<string[]>;
+  readState(): RollbackState | null;
+  writeState(state: RollbackState): void;
+  clearState(): void;
+  stopHub(): Promise<void>;
+  startHub(): Promise<void>;
+  /** Takes the hub's run lock, which proves no hub is running; returns the release. */
+  confirmStopped(): Promise<() => Promise<void>>;
+  switchTo(version: string): Promise<void>;
+  log(message: string): void;
+}
+
+function refusal(active: string[]): Error {
+  return new Error(`Nothing was changed: finish or stop these first.\n${active.map((line) => `  ${line}`).join('\n')}`);
+}
+
+/** The hub is stopped here: anything wrong starts it again as it was. */
+async function stopAndCheck(host: RollbackHost, toVersion: string): Promise<() => Promise<void>> {
+  await host.stopHub();
+  const release = await host.confirmStopped();
+  // Work may have begun between the first look and the stop.
+  const active = await host.activeWork();
+  const problem = host.databaseProblem(toVersion, true);
+  if (active.length === 0 && problem === null) return release;
+  await release();
+  host.clearState();
+  await host.startHub();
+  throw problem === null ? refusal(active) : new Error(`Nothing was changed: ${problem}`);
+}
+
+function begin(host: RollbackHost, toVersion: string | undefined): RollbackState {
+  const earlier = host.readState();
+  // Switched once and switched back since (a new upgrade): that rollback is over.
+  if (earlier && !(earlier.step === 'starting' && host.currentVersion() === earlier.fromVersion)) {
+    if (toVersion !== undefined && toVersion !== earlier.toVersion) {
+      throw new Error(`A rollback to ${earlier.toVersion} did not finish. Run \`azito rollback --yes\` without a version to finish it first`);
+    }
+    return earlier;
+  }
+  if (toVersion === undefined) throw new Error('Which version to go back to is not known: name it, for example `azito rollback --to v0.13.0 --yes`');
+  const fromVersion = host.currentVersion();
+  if (toVersion === fromVersion) throw new Error(`${toVersion} is the version in use`);
+  if (!host.isInstalled(toVersion)) throw new Error(`${toVersion} is not installed here, so it cannot be gone back to`);
+  return { fromVersion, toVersion, step: 'checking' };
+}
+
+/** Everything that happens before the version is switched; each step is recorded first. */
+async function leaveCurrentVersion(host: RollbackHost, state: RollbackState, at: (step: RollbackState['step']) => void): Promise<void> {
+  const problem = host.databaseProblem(state.toVersion, false);
+  if (problem !== null) {
+    host.clearState();
+    throw new Error(`Nothing was changed: ${problem}`);
+  }
+  at('checking');
+  const active = await host.activeWork();
+  if (active.length > 0) {
+    host.clearState();
+    // A run that was cut off after stopping the hub: it is started again as it was.
+    if (state.step !== 'checking') await host.startHub();
+    throw refusal(active);
+  }
+  at('stopping');
+  const release = await stopAndCheck(host, state.toVersion);
+  try {
+    at('switching');
+    await host.switchTo(state.toVersion);
+  } finally {
+    await release();
+  }
+}
+
+/**
+ * Goes back to an earlier version: close new runs, refuse while work is active, stop the hub and see that it stopped, switch
+ * the version, start it. A run that was cut off goes on from the record.
+ */
+export async function runRollback(host: RollbackHost, toVersion: string | undefined): Promise<void> {
+  const state = begin(host, toVersion);
+  const at = (step: RollbackState['step']): void => {
+    host.writeState({ ...state, step });
+    host.log(`rollback ${state.fromVersion} -> ${state.toVersion}: ${step}`);
+  };
+  if (host.currentVersion() !== state.toVersion) await leaveCurrentVersion(host, state, at);
+  at('starting');
+  await host.startHub();
+  host.clearState();
+  host.log(`Switched to ${state.toVersion} and asked it to start (check with \`azito status\`). What was written after the upgrade stays in this version's database and is not shown by ${state.toVersion}.`);
+}

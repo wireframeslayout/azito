@@ -77,3 +77,8 @@ export function open(sealed: string | null | undefined): string | null {
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8');
 }
+
+/** True when there is a key to read, without making one. */
+export function hasMasterKey(): boolean {
+  return Boolean(process.env.AZITO_MASTER_KEY) || (keyPath !== null && fs.existsSync(keyPath));
+}

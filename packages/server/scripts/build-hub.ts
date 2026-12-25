@@ -1,4 +1,6 @@
 import { execFileSync, execSync } from 'child_process';
+import { CURRENT_GENERATION } from '../src/shared/db/generation/generations';
+import { GENERATION_MARKER } from '../src/shared/db/generation/targetDatabase';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -220,7 +222,7 @@ function copyRuntimeDeps(moduleName: string, nodeModulesDest: string, seen = new
 }
 
 /** Files only a Unix bundle carries (the launcher script and the Node binary). A Windows bundle has `run.ps1` and `node.exe` instead. */
-const UNIX_ONLY_FILES = ['run.sh', 'node'];
+const UNIX_ONLY_FILES = ['run.sh', 'node', 'cli.sh', 'cli-wrapper.sh'];
 
 /**
  * node-pty's Windows files (conpty is the backend; winpty is the fallback for a Windows before 1809 and is not required).
@@ -237,7 +239,8 @@ function assertStageContents(platform: Args['platform']): void {
     'release.json',
     'channel.json',
     'version.txt',
-    ...(isWin32 ? ['node.exe', 'run.ps1', 'node_modules/better-sqlite3/build/Release/better_sqlite3.node'] : UNIX_ONLY_FILES),
+    GENERATION_MARKER,
+    ...(isWin32 ? ['node.exe', 'run.ps1', 'cli.cmd', 'cli-wrapper.cmd', 'node_modules/better-sqlite3/build/Release/better_sqlite3.node'] : UNIX_ONLY_FILES),
     'public/index.html',
     'THIRD-PARTY-LICENSES.txt',
     'NOTICE',
@@ -470,9 +473,17 @@ async function main(): Promise<void> {
   // are release assets of their own (the installer is what fetches the bundle), and `azito.cmd` is written by install.ps1.
   if (args.platform === 'win32') {
     fs.copyFileSync(path.join(SCRIPT_DIR, 'run-hub.ps1'), path.join(STAGE, 'run.ps1'));
+    // cmd.exe wants CRLF (the repository keeps every text file LF).
+    for (const name of ['cli.cmd', 'cli-wrapper.cmd']) {
+      fs.writeFileSync(path.join(STAGE, name), fs.readFileSync(path.join(SCRIPT_DIR, name), 'utf-8').replace(/\r?\n/g, '\r\n'));
+    }
   } else {
     const runSh = fs.readFileSync(path.join(SCRIPT_DIR, 'run-hub.sh'), 'utf-8');
     fs.writeFileSync(path.join(STAGE, 'run.sh'), runSh, { mode: 0o755 });
+    fs.copyFileSync(path.join(SCRIPT_DIR, 'cli.sh'), path.join(STAGE, 'cli.sh'));
+    fs.chmodSync(path.join(STAGE, 'cli.sh'), 0o755);
+    // What the hub writes over an older installed `azito` script at confirmation.
+    fs.copyFileSync(path.join(SCRIPT_DIR, 'cli-wrapper.sh'), path.join(STAGE, 'cli-wrapper.sh'));
   }
 
   // 9. Download and stage Node binary
@@ -504,6 +515,9 @@ async function main(): Promise<void> {
     path.join(STAGE, 'channel.json'),
     JSON.stringify({ repo: args.repo }, null, 2) + '\n',
   );
+
+  // The database generation this version uses: `azito rollback` asks before going back to a version.
+  fs.writeFileSync(path.join(STAGE, GENERATION_MARKER), `${CURRENT_GENERATION}\n`);
 
   // 13. Write version.txt
   fs.writeFileSync(path.join(STAGE, 'version.txt'), `${args.version}\n${bundleHash}\n${commit}\n`);

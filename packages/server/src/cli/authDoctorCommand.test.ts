@@ -331,7 +331,7 @@ describe('authDoctorCommand', () => {
   describe('task-owned window drain check', () => {
     async function seedTaskWindow(tmuxTarget: string): Promise<void> {
       const { openDatabase } = await import('../shared/db/Database.js');
-      const db = openDatabase(path.join(tmpDir, 'data.db'), { secretFileGuard });
+      const db = openDatabase(path.join(tmpDir, 'data.g2.db'), { secretFileGuard });
       try {
         db.prepare("INSERT INTO projects (name) VALUES ('p')").run();
         db.prepare("INSERT INTO tasks (project_id, title) VALUES (1, 't')").run();
@@ -357,7 +357,7 @@ describe('authDoctorCommand', () => {
 
     it('passes this check with no warning when no task-owned windows exist on the local server (overall exit is 3: codex CLI still unverifiable in this test env)', async () => {
       const { openDatabase } = await import('../shared/db/Database.js');
-      openDatabase(path.join(tmpDir, 'data.db'), { secretFileGuard }).close(); // just runs migrations, seeds 'local' server
+      openDatabase(path.join(tmpDir, 'data.g2.db'), { secretFileGuard }).close(); // just runs migrations, seeds 'local' server
 
       const { authDoctorCommand } = await import('./authDoctorCommand.js');
       await authDoctorCommand(doctorHostEnv(fakeHome), secretFileGuard, doctorTaskTempFiles);
@@ -402,7 +402,7 @@ describe('authDoctorCommand', () => {
     // silently treated as "no live pane found" (clean).
     it('reports a misao window as unverifiable when its daemon is unreachable, and never probes it with tmux (a tmux "can\'t find" says nothing about it)', async () => {
       const { openDatabase } = await import('../shared/db/Database.js');
-      const db = openDatabase(path.join(tmpDir, 'data.db'), { secretFileGuard });
+      const db = openDatabase(path.join(tmpDir, 'data.g2.db'), { secretFileGuard });
       db.prepare("INSERT INTO projects (name) VALUES ('p')").run();
       db.prepare("INSERT INTO tasks (project_id, title) VALUES (1, 't')").run();
       db.prepare(
@@ -422,7 +422,7 @@ describe('authDoctorCommand', () => {
 
     it('reports a server it cannot reach as unverifiable, never as a clean pass', async () => {
       const { openDatabase } = await import('../shared/db/Database.js');
-      const db = openDatabase(path.join(tmpDir, 'data.db'), { secretFileGuard });
+      const db = openDatabase(path.join(tmpDir, 'data.g2.db'), { secretFileGuard });
       db.prepare(
         "INSERT INTO servers (name, type, host, agent_port, agent_token) VALUES ('remote1', 'agent', '127.0.0.1', 1, 'tok')",
       ).run();
@@ -448,7 +448,7 @@ describe('authDoctorCommand', () => {
       execFileMock.mockImplementation((_cmd, _args, _opts, callback) => callback(null, '', ''));
 
       const { openDatabase } = await import('../shared/db/Database.js');
-      const db = openDatabase(path.join(tmpDir, 'data.db'), { secretFileGuard });
+      const db = openDatabase(path.join(tmpDir, 'data.g2.db'), { secretFileGuard });
       db.prepare(
         "INSERT INTO servers (name, type, host, agent_port, agent_token) VALUES ('remote1', 'agent', '127.0.0.1', 1, 'tok')",
       ).run();
@@ -483,7 +483,7 @@ describe('authDoctorCommand', () => {
     // unverifiable and keep running every other check instead of throwing.
     it('does not crash when a server row has an encrypted agent_token and SecretBox has not been initialized', async () => {
       const { openDatabase } = await import('../shared/db/Database.js');
-      const db = openDatabase(path.join(tmpDir, 'data.db'), { secretFileGuard });
+      const db = openDatabase(path.join(tmpDir, 'data.g2.db'), { secretFileGuard });
       db.prepare(
         "INSERT INTO servers (name, type, host, agent_port, agent_token) VALUES " +
           "('remote1', 'agent', '127.0.0.1', 1, 'v1.aWl2aWl2aWl2aWl2aWl2aWl2.dGFndGFndGFndGFndGFndGFn.Y2lwaGVydGV4dA==')",

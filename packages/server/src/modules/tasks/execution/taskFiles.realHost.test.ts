@@ -60,7 +60,7 @@ describe('task temp files on this host', () => {
   it('names them in the host temp folder, in the host notation', () => {
     const output = taskTempFiles.outputFile(local, 91, 'abc');
     expect(output.startsWith(hostEnv.tmpDir)).toBe(true);
-    expect(output).toContain('azito-output-91-abc.md');
+    expect(output).toContain('azito-output-g2-91-abc.md');
   });
 
   it('writes a rules file (multi-line, non-ASCII) and reads the output back, removing it', async () => {

@@ -1,5 +1,4 @@
-import fs from 'fs';
-import Fastify from 'fastify';
+import Fastify, { type FastifyInstance } from 'fastify';
 
 import { resolveDataDir, getLegacyPaths } from './shared/dataDir';
 import { getBundleRoot, getReleaseInfo } from './shared/releaseInfo';
@@ -12,8 +11,10 @@ import { buildWiring } from './app/wiring';
 import { buildServer } from './app/buildServer';
 import { resolvePublicUrl } from './app/resolvePublicUrl';
 import { TaskTempFiles } from './shared/os/taskTempFiles';
-import { RecoverStuckTasksUseCase } from './modules/tasks/recovery/RecoverStuckTasksUseCase';
-import { scheduleStartupRecovery } from './modules/tasks/recovery/scheduleStartupRecovery';
+import { updateCliWrapper } from './modules/system/generation/cliWrapper';
+import { startLiveWork } from './app/startLiveWork';
+import { openHubDatabase } from './app/openHubDatabase';
+import { resolveListenConfig } from './app/listenConfig';
 import { recoverInterruptedIsolationCleanup } from './modules/servers/recoverInterruptedIsolationCleanup';
 import { writeHubCanary } from './modules/servers/hubCanary';
 import { AgentEventStream } from './modules/servers/transport/AgentEventStream';
@@ -24,14 +25,27 @@ import { tokenCommand } from './cli/tokenCommand';
 import { authDoctorCommand } from './cli/authDoctorCommand';
 import { misaoCommand } from './cli/misaoCommand';
 import { serviceCommand } from './cli/serviceCommand';
+import { dbCommand } from './cli/dbCommand';
+import { loadHubDataEnv } from './cli/loadHubEnv';
+import { rollbackCommand } from './cli/rollbackCommand';
 import { initEnvCommand } from './cli/initEnvCommand';
 import { clientCommand } from './cli/clientCommand';
 import { hostRunsTmux } from './modules/servers/muxKinds';
-import { hasMisaoToRelyOn } from './modules/system/misao/misaoPaths';
-import { misaoWindowsTaskExists } from './modules/system/misao/misaoLocalWindows';
 import { runUpdate } from './modules/system/updateScript';
 import { serializeRequestForLog } from './shared/redactUrlSecrets';
 import { startHubExitWithParent, takeExitWithPid } from './app/hubExitWithParent';
+
+function refreshCliWrapper(app: FastifyInstance, homeDir: string, platform: NodeJS.Platform): void {
+  const bundleRoot = getBundleRoot();
+  if (bundleRoot === null) return;
+  try {
+    const state = updateCliWrapper({ platform, homeDir, bundleRoot });
+    if (state === 'outdated') app.log.info('The `azito` command was brought up to date');
+    if (state === 'unrecognized') app.log.warn('The `azito` command is not one AZITO wrote, so it was left as it is: see "Database generations" in docs/*/install-and-update.md');
+  } catch (err) {
+    app.log.warn(`Could not bring the \`azito\` command up to date: ${(err as Error).message}`);
+  }
+}
 
 // ─── Graceful shutdown ───
 
@@ -69,6 +83,18 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (process.argv[2] === 'db') {
+    loadHubDataEnv();
+    await dbCommand(process.argv.slice(3), hostEnv, secretFileGuard, getBundleRoot());
+    return;
+  }
+
+  if (process.argv[2] === 'rollback') {
+    loadHubDataEnv();
+    await rollbackCommand(process.argv.slice(3), hostEnv, secretFileGuard, { bundleRoot: getBundleRoot(), pid: process.pid, secretFileGuard });
+    return;
+  }
+
   if (process.argv[2] === 'auth' && process.argv[3] === 'doctor') {
     // Fix 1 (Issue #28 third-party review, Important): `authDoctorCommand`'s
     // task-owned-window check (checkTaskOwnedWindowsBeforeScopedAuth) reads
@@ -82,7 +108,7 @@ async function main(): Promise<void> {
     // normal server startup does (but nothing heavier — no DB open, no
     // Fastify) so decryption has a key to work with.
     const doctorPaths = resolveDataDir(secretFileGuard);
-    migrateDataIfNeeded(doctorPaths, getLegacyPaths(), secretFileGuard);
+    await migrateDataIfNeeded(doctorPaths, getLegacyPaths(), secretFileGuard);
     initSecretBox(doctorPaths.masterKey, secretFileGuard);
     await authDoctorCommand(hostEnv, secretFileGuard, TaskTempFiles.fromHostEnv(hostEnv));
     return;
@@ -109,10 +135,6 @@ async function main(): Promise<void> {
     console.log(`[azito] Data directory: ${paths.dir}`);
   }
 
-  migrateDataIfNeeded(paths, legacy, secretFileGuard);
-
-  initSecretBox(paths.masterKey, secretFileGuard);
-  initVapidKeyManager(paths.vapidKeys, secretFileGuard);
 
   // Isolation doctor FS-boundary canary (Issue #29 review, Critical finding
   // 1): best-effort, write failure only warns — never blocks startup. See
@@ -121,22 +143,13 @@ async function main(): Promise<void> {
     console.warn('[azito] Failed to write isolation-doctor FS-boundary canary — the FS-boundary check will report "unknown" for every agent server until the hub restarts with a writable data directory');
   }
 
-  // A release install runs its panes on the bundled misao, so a new installation's local server starts on misao, but only
-  // when there is a misao to rely on (the managed service is defined, or MISAO_SOCKET is set; install.sh / install.ps1 set both up).
-  // Otherwise, and for a source checkout (`npm run dev`), it starts on tmux.
-  // The Task Scheduler is asked only when nothing cheaper answers (MISAO_SOCKET unset: install.ps1 sets it, so a normal install never asks),
-  // and a failed question is logged and counts as "no misao to rely on" (the tmux default of a fresh database): the Task Scheduler is not
-  // a dependency of starting the hub, and this answer only picks the default of a database that does not exist yet.
-  let windowsTaskDefined = false;
-  if (releaseInfo !== null && hostEnv.platform === 'win32' && !process.env.MISAO_SOCKET) {
-    try {
-      windowsTaskDefined = await misaoWindowsTaskExists(hostEnv);
-    } catch (err) {
-      console.warn(`[azito] Could not ask the Task Scheduler whether the misao task exists, so a new database starts on tmux: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
-  const hasMisao = releaseInfo !== null && hasMisaoToRelyOn(process.env, hostEnv.homeDir, fs.existsSync, windowsTaskDefined);
-  const db = openDatabase(paths.db, { freshLocalDefaultMux: hasMisao ? 'misao' : 'tmux', secretFileGuard });
+  const { port: PORT, host: HOST } = resolveListenConfig(process.env);
+  // Read once here (and removed from the environment, so that no child inherits it): the process a task-launched hub follows.
+  const exitWithPid = takeExitWithPid(process.env);
+  // Run lock, data from the old location, the generation. What it holds is held until the process ends.
+  const data = await openHubDatabase({ paths, legacy, hostEnv, secretFileGuard, listen: { host: HOST, port: PORT }, exitWithPid });
+  initVapidKeyManager(paths.vapidKeys, secretFileGuard);
+  const db = openDatabase(data.dbPath, { secretFileGuard });
   const uiToken = resolveUiToken(paths.uiToken, secretFileGuard);
   const webhookToken = resolveWebhookToken(paths.webhookToken, secretFileGuard);
 
@@ -145,12 +158,6 @@ async function main(): Promise<void> {
       serializers: { req: serializeRequestForLog },
     },
   });
-  const PORT = parseInt(process.env.PORT || '3001', 10);
-  const HOST = process.env.AZITO_BIND ?? '127.0.0.1';
-  if (HOST === '0.0.0.0' || HOST === '::') {
-    app.log.error('AZITO_BIND must not be 0.0.0.0 or :: — bind to 127.0.0.1');
-    process.exit(1);
-  }
   if (HOST !== '127.0.0.1' && HOST !== '::1' && HOST !== 'localhost') {
     app.log.warn(
       `AZITO_BIND is set to a non-loopback address (${HOST}). Local tmux panes use` +
@@ -161,8 +168,6 @@ async function main(): Promise<void> {
   const publicUrl = await resolvePublicUrl(PORT, HOST);
 
   const localUrl = `http://127.0.0.1:${PORT}`;
-  // Read once here (and removed from the environment, so that no child inherits it): the process a task-launched hub follows.
-  const exitWithPid = takeExitWithPid(process.env);
   const wiring = await buildWiring(db, publicUrl, localUrl, paths, uiToken, webhookToken, hostEnv, secretFileGuard, exitWithPid !== undefined);
   const { tmuxHookManager, agentEventStreams, misaoPaneStates } = await buildServer(app, wiring, PORT);
 
@@ -269,75 +274,23 @@ async function main(): Promise<void> {
     }
   }
 
-  // ─── Startup GC: clean leaked linked sessions ───
+  // ─── Startup: what acts on running work waits for a confirmed upgrade and for the database locks ───
 
-  for (const srv of tmuxServers.filter(hostRunsTmux)) {
-    wiring.tmuxClient.cleanupLinkedSessions(srv).then((n) => {
-      if (n > 0) app.log.info(`Startup GC: cleaned ${n} linked session(s) on ${srv.name}`);
-    }).catch(() => {});
-  }
-
-  // ─── Startup: pick up the headless conversations whose runners outlived the hub ───
-
-  void wiring.sessions.recover().catch((err) => { app.log.warn(`Recovery of conversations failed: ${err}`); });
-
-  // ─── Startup: recover stuck tasks ───
-
-  const recoverStuckTasks = new RecoverStuckTasksUseCase(
-    wiring.taskRepo,
-    wiring.unitRepo,
-    wiring.serverRepo,
-    wiring.projectRepo,
-    wiring.projectServerRepo,
-    wiring.logRepo,
-    wiring.muxDriverRegistry,
-    wiring.executeTaskUseCase,
-    wiring.agentTurnRepo,
-    app.log,
-    wiring.unitTypeLoader,
-    wiring.windowRepo,
-    wiring.taskTempFiles,
-  );
-  // tmux tasks are recovered at once; misao tasks need the daemon, so recovery runs once more on its first connect (only the tasks the first run skipped).
-  void scheduleStartupRecovery(
-    {
-      recover: () => recoverStuckTasks.run().catch((err) => { app.log.warn(`Startup recovery failed: ${err}`); }),
-      recoverSkipped: () => recoverStuckTasks.runSkippedForDaemon().catch((err) => { app.log.warn(`Startup recovery of misao tasks failed: ${err}`); }),
-      hasPending: () => recoverStuckTasks.hasPendingForDaemon(),
-    },
-    misao.connection,
-  );
-
-  setInterval(() => {
-    recoverStuckTasks.runPeriodic(wiring.executeTaskUseCase.getRunning()).catch((err) => {
-      app.log.warn(`Periodic stuck task recovery failed: ${err}`);
-    });
-  }, 5 * 60_000);
-
-  // ─── Startup: check agent versions ───
-
-  wiring.agentUpdater.checkAllServers().then((results) => {
-    for (const r of results) {
-      if (r.status === 'updated') app.log.info(`Agent updated on ${r.name} → ${r.currentVersion}`);
-      else if (r.status === 'deferred') app.log.info(`Agent update deferred on ${r.name}: ${r.message}`);
-      else if (r.status === 'error') app.log.warn(`Agent update error on ${r.name}: ${r.message}`);
-      if (r.hostError) app.log.warn(`Could not record the host of agent server ${r.name}: ${r.hostError}`);
-    }
-  }).catch(() => {}).finally(() => {
-    // After the start-up version check, which brings back an agent that is down by itself: the two never try at once.
-    wiring.agentRecoveryWatchdog.start();
-    wiring.localMisaoWatchdog?.start();
+  // Without the locks another hub could start on the same data. Told at once when they went during the start.
+  data.onLocksChange((held) => {
+    app.log.warn(held ? 'The database locks are held again' : 'The database lock holder ended: nothing new runs until the locks are back');
+    wiring.confirmationGate.locksHeld(held);
   });
+  // The last look of the start: a holder that just died must not let recovery begin.
+  await data.verifyLocks().catch(() => wiring.confirmationGate.locksHeld(false));
 
-  // ─── Startup: check harness versions ───
-
-  wiring.harnessUpdater.checkAllServers().then((results) => {
-    for (const r of results) {
-      if (r.status === 'updated') app.log.info(`Harness updated on ${r.name}`);
-      else if (r.status === 'skipped') app.log.info(`Harness update skipped on ${r.name}: ${r.message}`);
-      else if (r.status === 'error') app.log.warn(`Harness update error on ${r.name}: ${r.message}`);
-    }
-  }).catch(() => {});
+  wiring.confirmationGate.onConfirmed(() => startLiveWork(app, wiring));
+  // The installed `azito` script is brought up to date once the upgrade is the one in use.
+  wiring.confirmationGate.onConfirmed(() => refreshCliWrapper(app, hostEnv.homeDir, hostEnv.platform));
+  wiring.confirmationGate.start();
+  if (wiring.confirmationGate.blockedReason() === 'upgrade_unconfirmed') {
+    app.log.warn('This version has not been confirmed yet: startup recovery and new runs wait. Press "Use this version" in the browser, or run `azito db confirm` (from source: `npx tsx packages/server/src/main.ts db confirm`)');
+  }
 }
 
 main().catch((err) => {
