@@ -1,4 +1,5 @@
 import type { FastifyPluginCallback } from 'fastify';
+import { runningConversationsRefusal, type ServerConversationsPort } from './ServerConversationsPort';
 import { execFileSync } from 'child_process';
 import os from 'os';
 import fs from 'fs';
@@ -229,12 +230,14 @@ export interface ServersRouteOptions {
    * per-server state bound to its endpoint / token (the misao connection) is made, replaced or dropped here.
    */
   onServerChanged?: (change: { previous: ServerConfig | null; next: ServerConfig | null }) => void;
+  /** Ended or waited for before a server goes away, and counted before it is declared isolated. */
+  conversations?: ServerConversationsPort;
 }
 
 // ─── Plugin ───
 
 const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts, done) => {
-  const { serverRepo, serverAliasRepo, tmux, transportFactory, agentHostRecorder, agentInstaller, agentBundler, harnessInstaller, tmuxInstaller, projectRepo, projectServerRepo, windowRepo, webhookToken, uiToken, harnessPrefix, harnessHash, harnessUpdater, auditLogService, serverIsolationMutex, scopedAuthEnabled, muxDriverRegistry, repoDiscovery, onMuxChanged, onServerChanged, misaoDaemonStatus } = opts;
+  const { serverRepo, serverAliasRepo, tmux, transportFactory, agentHostRecorder, agentInstaller, agentBundler, harnessInstaller, tmuxInstaller, projectRepo, projectServerRepo, windowRepo, webhookToken, uiToken, harnessPrefix, harnessHash, harnessUpdater, auditLogService, serverIsolationMutex, scopedAuthEnabled, muxDriverRegistry, repoDiscovery, onMuxChanged, onServerChanged, misaoDaemonStatus, conversations } = opts;
 
   function notifyServerCreated(name: string): void {
     if (!onServerChanged) return;
@@ -360,7 +363,7 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
     async (request, reply) => serverIsolationMutex.withLock(request.params.name, async () => {
       const answer = await updateServer({
         serverRepo, transportFactory, agentHostRecorder, harnessInstaller, windowRepo, muxDriverRegistry, webhookToken, uiToken,
-        harnessPrefix, auditLogService, scopedAuthEnabled, onMuxChanged, notifyServerChanged,
+        harnessPrefix, auditLogService, scopedAuthEnabled, onMuxChanged, notifyServerChanged, conversations,
       }, request.params.name, request.body, request.principal);
       return answer.saved ?? reply.status(answer.refusal.status).send(answer.refusal.body);
     }),
@@ -649,6 +652,8 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
       try {
+        const working = await conversations?.release(srv) ?? [];
+        if (working.length > 0) return reply.status(409).send(runningConversationsRefusal(working));
         serverRepo.delete(request.params.name);
         agentHostRecorder.forget(request.params.name);
         transportFactory.invalidate(request.params.name);

@@ -83,7 +83,8 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
     : earlier !== null ? t('readOnly.earlier')
       : session.owner === 'cli' ? t('readOnly.cli')
         : session.problem ? t(`problem.${session.problem}`)
-          : session.activity === 'needs_resolution' ? t('readOnly.needsResolution') : undefined;
+          : session.activity === 'needs_resolution' ? t('readOnly.needsResolution')
+            : session.activity === 'unreachable' ? t('readOnly.unreachable') : undefined;
 
   // So that a question of the conversation in front of the person is not notified as well.
   const rootRef = useRef<HTMLDivElement>(null);

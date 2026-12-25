@@ -43,8 +43,8 @@ export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
     const name = this.options.platform === 'win32' ? runnerTaskName(dir, request.instance) : null;
     const specFile = path.join(dir, RUNNER_FILES.spec(request.instance));
     // No secret in it (it names a variable of the environment); a file, because a `.cmd` shim cannot be given JSON.
-    const mcpFile = path.join(dir, RUNNER_FILES.mcpConfig);
-    this.options.guard.writeSecretFile(mcpFile, request.mcp.config);
+    const mcpFile = request.mcp && path.join(dir, RUNNER_FILES.mcpConfig);
+    if (mcpFile) this.options.guard.writeSecretFile(mcpFile, request.mcp!.config);
     this.options.guard.writeSecretFile(specFile, JSON.stringify(this.spec(request, mcpFile, dir, key, name)));
     this.options.guard.writeSecretFile(path.join(dir, RUNNER_FILES.instance), String(request.instance));
     // Until the runner replaces it, what this start did is not known.
@@ -68,9 +68,10 @@ export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
     return key;
   }
 
-  private spec(request: LaunchRequest, mcpFile: string, dir: string, key: string, taskName: string | null): RunnerSpec {
+  private spec(request: LaunchRequest, mcpFile: string | null, dir: string, key: string, taskName: string | null): RunnerSpec {
     const { options } = this;
     if (options.platform !== 'win32') ensurePrivateSocketDir(unixSocketDir(options.uid), options.uid);
+    const env = buildClaudeEnv(options.platform, options.env, request.configDir);
     return {
       protocol: RUNNER_PROTOCOL,
       sessionId: request.ref.sessionId,
@@ -80,9 +81,10 @@ export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
       endpoint: this.endpoint(dir, key, request.instance),
       cwd: request.cwd,
       command: options.claudeCommand,
-      args: [...request.args, '--mcp-config', mcpFile],
-      env: { ...withDirectHost(options.platform, buildClaudeEnv(options.platform, options.env, request.configDir), request.mcp.directHost), ...request.mcp.env },
+      args: mcpFile ? [...request.args, '--mcp-config', mcpFile] : request.args,
+      env: request.mcp ? { ...withDirectHost(options.platform, env, request.mcp.directHost), ...request.mcp.env } : env,
       launchSignature: request.launchSignature,
+      outputFrom: request.outputFrom,
       ...options.timing,
       windowsTask: taskName && options.windows
         ? { name: taskName, schtasks: path.win32.join(options.windows.systemRoot, 'System32', 'schtasks.exe') }

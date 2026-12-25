@@ -6,14 +6,18 @@ For how it works and the API, see [Headless conversations](sessions.md).
 
 ## Before you start
 
-- Install Claude Code (`claude`) on the hub's machine and sign in.
+- Install Claude Code (`claude`) on the machine the chat runs on and sign in.
 - Register the working folder of your server in the project.
-- Chat works on the hub's machine only, and not on an isolated server.
-- Up to 8 chats run at the same time. At the limit, the process of an idle chat is ended to make room (its next message resumes it).
+- Chat is not available on an isolated server.
+- Up to 8 chats run at the same time on each machine. At the limit, the process of an idle chat is ended to make room (its next message resumes it).
 
-<!-- #785 待ち -->
-Chat also works on agent servers, from the same screen. Choose the server when you start.
-<!-- /#785 待ち -->
+Chat also works on agent servers (Linux and macOS), from the same screen. Choose the server when you start. That server needs:
+
+- Claude Code installed and signed in
+- An up-to-date AZITO agent and harness (the screen says so when they are too old)
+- On Linux, when the agent runs in the user's systemd, lingering enabled (`loginctl enable-linger`)
+
+While the server cannot be reached, its chats show **Unreachable**. Work goes on there and appears once the connection is back (after 10 minutes without it, a chat stops once its current message is done). Windows agent servers are not supported yet. Chats on agent servers cannot use the wiki tools (MCP).
 
 ## Start
 
@@ -85,8 +89,8 @@ Follow the reason on screen. Common ones:
 
 | Reason | What to do |
 |---|---|
-| No folder of the hub's machine is registered for the project | Register one in the project's settings |
-| Claude Code could not be started | Check that `claude` runs and is signed in on the hub's machine |
+| This project has no folder registered on a server chat can use | Register one in the project's settings |
+| Claude Code could not be started | Check that `claude` runs and is signed in on that server |
 | Not enough free resources on the server | End windows or chats you are not using |
 | The limit of chats running at once is reached | Wait for another chat to finish, or stop it |
 | It could not be checked that no process of an earlier start is left | Check on that machine that no `claude` of this chat is running, then confirm. Nothing is stopped |

@@ -30,6 +30,7 @@
 .chat-mark.is-background { background: var(--accent); }
 /* A ring and a square differ without colour. */
 .chat-mark.is-needs_resolution { background: transparent; border: 2px solid var(--warning); }
+.chat-mark.is-unreachable { background: transparent; border: 2px dashed var(--warning); }
 .chat-mark.is-error { background: var(--danger); border-radius: 2px; }
 @keyframes chat-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .chat-mark.is-running { animation: none; } }

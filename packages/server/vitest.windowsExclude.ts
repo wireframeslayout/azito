@@ -53,6 +53,58 @@ export const WINDOWS_EXCLUDED_UNIT_TESTS: readonly WindowsExcludeEntry[] = [
     reason: 'sessions.test.ts と同じ。ランナーを POSIX の経路で起こし、SIGKILL で終わらせる試験',
   },
   {
+    file: 'src/modules/sessions/onAgent.sessions.test.ts',
+    reason: 'sessions.test.ts を agent の経路で回す（同じ POSIX の前提）',
+  },
+  {
+    file: 'src/modules/sessions/onAgent.sessionFaults.test.ts',
+    reason: 'sessionFaults.test.ts を agent の経路で回す（同じ POSIX の前提）',
+  },
+  {
+    file: 'src/modules/sessions/onAgent.sessionLifecycle.test.ts',
+    reason: 'sessionLifecycle.test.ts を agent の経路で回す（同じ POSIX の前提）',
+  },
+  {
+    file: 'src/modules/sessions/onAgent.requests.test.ts',
+    reason: 'requests.test.ts を agent の経路で回す（同じ POSIX の前提）',
+  },
+  {
+    file: 'src/modules/sessions/onAgent.configDir.test.ts',
+    reason: '/proc から claude の環境を読み、agent の経路でランナーを起こす（POSIX の前提）',
+  },
+  {
+    file: 'src/modules/sessions/onAgent.movedHub.test.ts',
+    reason: 'agent の経路でランナーを POSIX の経路で起こす（POSIX の前提）',
+  },
+  {
+    file: 'src/modules/sessions/onAgent.network.test.ts',
+    reason: 'agent の経路でランナーを POSIX の経路で起こす（POSIX の前提）',
+  },
+  {
+    file: 'src/modules/sessions/onAgent.ready.test.ts',
+    reason: 'agent の経路でランナーを POSIX の経路で起こす（POSIX の前提）',
+  },
+  {
+    file: 'src/modules/sessions/onAgent.serverChange.test.ts',
+    reason: 'agent の経路でランナーを POSIX の経路で起こす（POSIX の前提）',
+  },
+  {
+    file: 'src/modules/sessions/stopInFlight.test.ts',
+    reason: 'sessions.test.ts と同じ。ランナーを POSIX の経路で起こし、SIGKILL で終わらせる試験',
+  },
+  {
+    file: 'src/modules/sessions/onAgent.removal.test.ts',
+    reason: 'agent の経路でランナーを POSIX の経路で起こす（POSIX の前提）',
+  },
+  {
+    file: 'src/modules/sessions/onAgent.rollback.test.ts',
+    reason: 'agent の経路でランナーを POSIX の経路で起こす（POSIX の前提）',
+  },
+  {
+    file: 'src/agent/runnerRelay.test.ts',
+    reason: 'Unix のソケットを中継の先にする。agent の会話は Windows ではまだ開いていない',
+  },
+  {
     file: 'src/cli/hubBundleOutput.test.ts',
     reason: '秘密のファイルを POSIX の権限で作る。Windows の束ねた版は「Hub bundle (Windows)」で確かめる',
   },
