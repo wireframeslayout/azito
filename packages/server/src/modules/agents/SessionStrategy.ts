@@ -1,3 +1,4 @@
+import type { IConversationGate } from './ConversationGate';
 import type { ServerConfig } from '../servers/Server';
 import type { WorkerLaunch } from './WorkerLaunch';
 
@@ -32,5 +33,7 @@ export interface ISessionStrategy {
 }
 
 export interface ISessionStrategyFactory {
+  /** The gate every launch that resumes a conversation goes through. */
+  readonly conversations: IConversationGate;
   create(workerType: string | null): ISessionStrategy;
 }
