@@ -22,6 +22,9 @@ Each build runs in a hub of its own (temporary data, home and tmux server), one 
   body or the headers that carry meaning; times, random ids, tokens and temporary folders are evened out, `requests.ts`).
   A difference that was meant goes in `allowed.mjs` with its reason.
 - **Screens**: every screen of the base (`survey.ts`), wide and narrow: what was on it and is not, and what it asks.
+- **Changing requests, by route** (`writes/`): one operation per route of the contract that a screen sends. Every changing
+  request is answered in the browser and never reaches the hub; what was sent is compared. Routes with no operation are
+  listed with why (`writes/uncovered.ts`). This says nothing of what happens after the request.
 - **no check**: with the reason in `unreached.ts`. **unaccounted**: a row of a tried area with neither.
 
 ## Adding checks

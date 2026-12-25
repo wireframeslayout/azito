@@ -6,11 +6,12 @@ import { Harness } from '../fixtures/harness';
 import { seed, type Seed } from './seed';
 import { screens } from './screens';
 import { survey } from './survey';
-import { normalize, record, type Sent } from './requests';
+import { intercept, normalize, record, routePattern, type Sent } from './requests';
+import { WRITES } from './writes';
 import { taskDetailChecks } from './checks/taskDetail';
 import { chatChecks } from './checks/chat';
 import { serverChecks } from './checks/server';
-import type { Check, Ctx, Screen } from './types';
+import type { Check, Ctx, Screen, Write } from './types';
 
 const ONLY = process.env.PARITY_ONLY ? process.env.PARITY_ONLY.split(',') : undefined;
 /** `PARITY_ONLY=P0828,P0829`: just those, while writing checks. */
@@ -22,10 +23,12 @@ export interface BuildResult {
   rows: Record<string, RowResult>;
   /** Each screen of the survey: what is on it and what it asked for while opening. */
   screens: Record<string, { items: string[]; sent: Sent }>;
+  /** By route: whether an operation made the request, and everything that operation sent. */
+  writes: Record<string, { pass: boolean; error?: string; sent: Sent }>;
 }
 
 async function contextOf(browser: Browser, harness: Harness, screen: Screen) {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, hasTouch: screen.viewport === 'mobile', locale: 'ja-JP' });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, hasTouch: screen.viewport === 'mobile', locale: 'ja-JP', serviceWorkers: 'block' });
   context.setDefaultTimeout(ACTION_TIMEOUT_MS);
   await context.addInitScript((token) => {
     sessionStorage.setItem('azito_ui_token', token);
@@ -115,9 +118,39 @@ async function runCheck(browser: Browser, harness: Harness, data: Seed, check: C
   return result;
 }
 
+async function runWrite(browser: Browser, harness: Harness, data: Seed, item: Write): Promise<BuildResult['writes'][string]> {
+  const result: BuildResult['writes'][string] = { pass: false, sent: { writes: [], reads: [] } };
+  const screen = screens[item.screen] ?? survey[item.screen];
+  try {
+    if (!screen) throw new Error(`no screen ${item.screen}`);
+    await inContext(browser, harness, data, screen, async (ctx) => {
+      await intercept(ctx.page, item.stubs ?? {});
+      await screen.open(ctx);
+      await settle(ctx);
+      const recording = record(ctx.page);
+      try {
+        await item.run(ctx);
+        const pattern = routePattern(item.route);
+        await expect.poll(() => recording.sent.writes.some((line) => pattern.test(line)), { message: `${item.route} was not sent` }).toBe(true);
+        await ctx.page.waitForTimeout(500);
+        result.pass = true;
+      } catch (err) {
+        await dump(ctx, `write-${item.route.replace(/\W+/g, '-')}`);
+        throw err;
+      } finally {
+        recording.stop();
+        result.sent = recording.sent;
+      }
+    });
+  } catch (err) {
+    result.error = short(err);
+  }
+  return result;
+}
+
 test('one build', async ({ browser }) => {
   const harness = await Harness.start({ repoRoot: process.env.PARITY_ROOT, ownHome: true });
-  const result: BuildResult = { rows: {}, screens: {} };
+  const result: BuildResult = { rows: {}, screens: {}, writes: {} };
   try {
     const data = await seed(harness);
     // `PARITY_ONLY` with `screens` (or a screen's name) surveys too.
@@ -127,6 +160,10 @@ test('one build', async ({ browser }) => {
     for (const check of CHECKS) {
       const outcome = await runCheck(browser, harness, data, check);
       for (const id of check.ids) result.rows[id] = outcome;
+    }
+    // `PARITY_ONLY` with `writes` runs them all; with a part of a route, the ones that have it.
+    for (const item of WRITES.filter((w) => !ONLY || ONLY.includes('writes') || ONLY.some((o) => w.route.includes(o)))) {
+      result.writes[item.route] = await runWrite(browser, harness, data, item);
     }
   } finally {
     fs.writeFileSync(process.env.PARITY_RESULT!, JSON.stringify(result, null, 1));

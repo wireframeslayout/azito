@@ -29,15 +29,20 @@ function build(label, root) {
   const env = { ...process.env, PARITY_ROOT: path.resolve(root), PARITY_RESULT: result };
   // Nothing of a hub or a tmux this may be run from.
   for (const name of ['MISAO_SOCKET', 'AZITO_UI_TOKEN', 'TMUX']) delete env[name];
-  spawnSync(process.execPath, [path.join(repo, 'node_modules', '@playwright', 'test', 'cli.js'), 'test', '--config', path.join(repo, 'e2e', 'parity.config.ts'), 'run.parity'], { cwd: repo, env, stdio: 'inherit' });
+  const ran = spawnSync(process.execPath, [path.join(repo, 'node_modules', '@playwright', 'test', 'cli.js'), 'test', '--config', path.join(repo, 'e2e', 'parity.config.ts'), 'run.parity'], { cwd: repo, env, stdio: 'inherit' });
   if (!fs.existsSync(result)) {
     console.error(`${label}: no result (the run did not finish)`);
     process.exit(1);
   }
   const run = JSON.parse(fs.readFileSync(result, 'utf8'));
   // A run that stopped while setting up has checked nothing: not the same as every row being lost.
-  if (Object.keys(run.rows).length === 0) {
+  if (Object.keys(run.rows).length === 0 && Object.keys(run.writes).length === 0) {
     console.error(`${label}: no row was checked (the run failed while starting or seeding; see above)`);
+    process.exit(1);
+  }
+  // The result is written however the run ended; a run cut short has checked only a part, and the rest is not "lost".
+  if (ran.status !== 0) {
+    console.error(`${label}: the run did not finish (see above); the result is partial and is not compared`);
     process.exit(1);
   }
   return run;
