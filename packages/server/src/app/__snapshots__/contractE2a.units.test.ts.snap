@@ -114,3 +114,46 @@ exports[`unit, prompt and sidekick routes > answer as recorded 1`] = `
 [{"name":"devops","label":"DevOps","description":"d","phases":[{"name":"planning","label":"Planning","tags":["planning"],"questions":true,"testFailed":false,"planApproval":true,"selfReviewRetry":false,"pushVerify":false,"subagentRole":"review","skillCommand":"/azt-plan","defaultSidekick":"planning-default","stillWorkingLimit":2}]}]",
 ]
 `;
+
+exports[`unit, prompt and sidekick routes > passes the same arguments on 1`] = `
+{
+  "execute": [
+    [
+      1,
+      1,
+      {
+        "force": false,
+      },
+    ],
+  ],
+  "followUp": [
+    [
+      1,
+      1,
+      "## Phase: planning
+plan {{sidekick.name}} {{task.title}}
+
+## User Instructions
+c",
+      {
+        "phaseNames": [
+          "planning",
+        ],
+      },
+    ],
+  ],
+}
+`;
+
+exports[`unit, prompt and sidekick routes > treats unusual bodies the same 1`] = `
+[
+  "POST /api/units "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/units "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/units "x=1" -> 400 application/json; charset=utf-8
+{"error":"name required"}",
+  "POST /api/units "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+]
+`;

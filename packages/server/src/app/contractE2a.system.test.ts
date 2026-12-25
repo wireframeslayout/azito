@@ -10,7 +10,7 @@ import type { UpdateProgressResponse, UpdateStatusResponse, VersionEntry } from 
 import type { SupervisorEntry } from '../modules/supervisors/SupervisorRegistry';
 import type { AuditLogRow } from '../shared/audit/AuditLogRepository';
 import type { MisaoServiceStatus } from '@azito/shared';
-import { recordResponses, type Call } from '../test/recordResponses';
+import { bodyVariants, recordResponses, type Call } from '../test/recordResponses';
 
 const status: UpdateStatusResponse = {
   status: 'update-available', currentVersion: 'v1.0.0', currentCommit: 'abc', latestVersion: 'v1.1.0', latestCommit: 'def',
@@ -40,7 +40,7 @@ afterEach(() => app.close());
 
 async function build(started: { started: boolean; error?: string } = { started: true }) {
   app = Fastify();
-  app.addHook('onRequest', async (request) => { request.principal = { class: 'operator' }; });
+  app.addHook('onRequest', async (request) => { request.principal = { class: request.headers['x-who'] === 'task' ? 'task' : 'operator' }; });
   const misaoService = {
     status: async () => misaoStatus,
     install: async () => misaoStatus,
@@ -93,5 +93,16 @@ describe('system, usage, supervisors and audit routes', () => {
   it('answer 409 when an update cannot start', async () => {
     await build({ started: false, error: 'running' });
     expect(await recordResponses(app, [['POST', '/api/system/update']])).toMatchSnapshot();
+  });
+
+  // With the guard as a preHandler the body is read first: a refused caller with a broken body hears about the body.
+  it('treats unusual bodies the same, for the operator and for a refused caller', async () => {
+    await build();
+    const calls = [
+      ...bodyVariants('PUT', '/api/system/update/channel'),
+      ...bodyVariants('POST', '/api/system/misao/install'),
+      ...bodyVariants('POST', '/api/system/misao/install', { 'x-who': 'task' }),
+    ];
+    expect(await recordResponses(app, calls)).toMatchSnapshot();
   });
 });

@@ -31,7 +31,8 @@ function forbiddenImports(file: string, text: string): string[] {
 }
 
 describe('zod and @azito/contract in the frontend', () => {
-  it('are only ever imported as types', () => {
+  // Parses every source file: more than the default 5 s on a busy machine.
+  it('are only ever imported as types', { timeout: 60_000 }, () => {
     expect(Object.keys(sources).length).toBeGreaterThan(100);
     expect(Object.entries(sources).flatMap(([file, text]) => forbiddenImports(file, text).map((m) => `${file}: ${m}`))).toEqual([]);
   });

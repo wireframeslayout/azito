@@ -82,3 +82,32 @@ exports[`notification, hook and operations routes > answer as recorded 1`] = `
 [{"serverName":"local","target":"a:1","taskId":1,"state":"working","decidedBy":"tier0_supervisor","evidenceAt":5,"refinedBy":"tier2_title","heldForStopHook":true,"hook":{"lastSignalAt":1,"lastEvent":"start","matchedBy":"windowSpec"},"mux":{"status":"working","decidedBy":"title","at":1},"sessionUpdate":{"from":null,"to":"s","at":1,"event":"session"},"probe":{"status":"idle","tailState":"x","lastEntryTimestampMs":null,"completedAt":1,"interruptedAt":null,"snapshotAgeMs":3},"lastTransition":{"running":false,"reason":"completed","at":1},"windowId":2,"projectId":1,"supervisorMatchedBy":null},{"serverName":"local","target":"b:1","state":"none","decidedBy":"none","supervisor":{"pid":1,"ready":true,"connectedAt":1,"lastActivityFrameAt":3,"lastReportedState":"active","lastReportedStatus":"working","lastReportedDecidedBy":"screen","bound":true,"muxPaneRef":null},"supervisorMatchedBy":null}]",
 ]
 `;
+
+exports[`notification, hook and operations routes > treats unusual bodies the same, for an accepted and a refused hook 1`] = `
+[
+  "POST /api/notifications/subscribe "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/notifications/subscribe "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/notifications/subscribe "x=1" -> 400 application/json; charset=utf-8
+{"error":"Invalid subscription: endpoint, keys.p256dh, keys.auth required"}",
+  "POST /api/notifications/subscribe "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "POST /api/webhooks/agent-activity "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/webhooks/agent-activity "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/webhooks/agent-activity "x=1" -> 400 application/json; charset=utf-8
+{"error":"JSON body required"}",
+  "POST /api/webhooks/agent-activity "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "POST /api/webhooks/agent-activity "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/webhooks/agent-activity "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/webhooks/agent-activity "x=1" -> 401 application/json; charset=utf-8
+{"error":"Unauthorized"}",
+  "POST /api/webhooks/agent-activity "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+]
+`;

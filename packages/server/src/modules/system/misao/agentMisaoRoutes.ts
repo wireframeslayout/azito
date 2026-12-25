@@ -7,6 +7,7 @@ import type { MisaoServers } from '../../tmux/misao/MisaoServers';
 import type { KeyedMutex } from '../../../shared/keyedMutex';
 import type { MisaoAgentInstaller } from './MisaoAgentInstaller';
 import { MisaoServiceError } from './MisaoServiceError';
+import { registerRoute } from '../../../shared/http/registerRoute';
 import { requireOperator } from '../../../shared/auth/requireOperator';
 import { MISAO_ERROR_STATUS } from './misaoRouteSupport';
 
@@ -59,15 +60,15 @@ const agentMisaoRoutes: FastifyPluginCallback<AgentMisaoRoutesOptions> = (fastif
   const progress = new Map<string, MisaoInstallProgress>();
 
   // Nothing secret is in it: the steps are fixed phrases and the error is the refusal the POST answers with.
-  fastify.get<{ Params: { name: string } }>('/api/servers/:name/install-misao', async (request, reply) => {
+  registerRoute(fastify, 'GET /api/servers/:name/install-misao', async (request, reply) => {
     if (!serverRepo.findByName(request.params.name)) return reply.status(404).send({ error: 'Server not found' });
     return progress.get(request.params.name) ?? ({ state: 'idle', steps: [] } satisfies MisaoInstallProgress);
   });
 
   const register = (action: 'install' | 'update'): void => {
-    fastify.post<{ Params: { name: string } }>(
-      `/api/servers/:name/${action}-misao`,
-      { preHandler: requireOperator(`servers.${action}_misao`) },
+    registerRoute(
+      fastify,
+      `POST /api/servers/:name/${action}-misao`,
       async (request, reply) => serverIsolationMutex.withLock(request.params.name, async () => {
         const srv = serverRepo.findByName(request.params.name);
         if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -87,7 +88,7 @@ const agentMisaoRoutes: FastifyPluginCallback<AgentMisaoRoutesOptions> = (fastif
           onInstalled(srv);
           const daemon = await describeMisaoDaemon(node.connection);
           progress.set(srv.name, { state: 'done', action, steps });
-          return { ok: true, ...result, steps, daemon };
+          return { ok: true as const, ...result, steps, daemon };
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
           progress.set(srv.name, { state: 'failed', action, steps, error: message, ...(err instanceof MisaoServiceError ? { code: err.code } : {}) });
@@ -96,6 +97,7 @@ const agentMisaoRoutes: FastifyPluginCallback<AgentMisaoRoutesOptions> = (fastif
           return reply.status(MISAO_ERROR_STATUS[err.code]).send({ error: message, code: err.code, steps });
         }
       }),
+      { preHandler: requireOperator(`servers.${action}_misao`) },
     );
   };
   register('install');

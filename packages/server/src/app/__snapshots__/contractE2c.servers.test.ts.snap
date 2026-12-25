@@ -1,0 +1,181 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`server routes > answer as recorded 1`] = `
+[
+  "POST /api/servers {"name":"local","type":"local"} -> 409 application/json; charset=utf-8
+{"error":"Server already exists"}",
+  "POST /api/servers {"name":"two","type":"local"} -> 409 application/json; charset=utf-8
+{"error":"local_server_exists","message":"Only one local server is allowed"}",
+  "POST /api/servers {"name":"box","type":"agent","host":"h","agentPort":4000,"agentToken":"secret","extra":1} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/servers {"name":"box","type":"agent","host":"h","agentPort":4000,"agentToken":"secret"} -> 409 application/json; charset=utf-8
+{"error":"Server already exists"}",
+  "POST /api/servers {"name":"auto","autoInstall":true,"host":"u@h"} -> 200 application/json; charset=utf-8
+{"ok":true,"type":"agent","steps":[{"step":"ssh","status":"ok","message":"m"}],"startMethod":"systemd"}",
+  "POST /api/servers {"name":"auto2","autoInstall":true} -> 400 application/json; charset=utf-8
+{"error":"Host (user@host) required"}",
+  "POST /api/servers {"name":"bad/name","type":"local"} -> 400 application/json; charset=utf-8
+{"error":"Invalid server name"}",
+  "POST /api/servers {"type":"local"} -> 400 application/json; charset=utf-8
+{"error":"Server name required"}",
+  "POST /api/servers {"name":"x","type":"ssh"} -> 400 application/json; charset=utf-8
+{"error":"Type must be \\"local\\" or \\"agent\\""}",
+  "POST /api/servers {"name":"x","type":"agent"} -> 400 application/json; charset=utf-8
+{"error":"Host required for agent servers"}",
+  "POST /api/servers {"name":"x","defaultMux":"zz"} -> 400 application/json; charset=utf-8
+{"error":"defaultMux must be \\"tmux\\" or \\"misao\\""}",
+  "GET /api/servers  -> 200 application/json; charset=utf-8
+[{"name":"local","type":"local","host":null,"hostProfile":{"platform":"linux","arch":"x64"},"agentPort":null,"agentVersion":null,"sshHost":null,"muxRuntime":"system","defaultMux":"tmux","sshHostFingerprint":null,"isolationIntent":false,"isolationVerifiedAt":null,"createdAt":"<time>","hasAgentToken":false,"hubVersion":"v1","aliases":[]},{"name":"box","type":"agent","host":"h","hostProfile":{"platform":"linux","arch":"x64"},"agentPort":4000,"agentVersion":null,"sshHost":null,"muxRuntime":"system","defaultMux":"tmux","sshHostFingerprint":null,"isolationIntent":false,"isolationVerifiedAt":null,"createdAt":"<time>","hasAgentToken":true,"hubVersion":"v1","aliases":["old"]},{"name":"auto","type":"agent","host":"h","hostProfile":{"platform":"linux","arch":"x64"},"agentPort":4000,"agentVersion":"v1","sshHost":"u@h","muxRuntime":"system","defaultMux":"tmux","sshHostFingerprint":null,"isolationIntent":false,"isolationVerifiedAt":null,"createdAt":"<time>","hasAgentToken":true,"hubVersion":"v1","aliases":[]}]",
+  "GET /api/servers/box  -> 200 application/json; charset=utf-8
+{"name":"box","type":"agent","host":"h","hostProfile":{"platform":"linux","arch":"x64"},"agentPort":4000,"agentVersion":null,"sshHost":null,"muxRuntime":"system","defaultMux":"tmux","sshHostFingerprint":null,"isolationIntent":false,"isolationVerifiedAt":null,"isolationReport":null,"isolationCleanupReport":null,"createdAt":"<time>","hasAgentToken":true,"hubVersion":"v1","mux":{"runtime":"system","kind":"tmux","driverAvailable":true,"caps":{"changeEvents":true,"agentState":false,"independentClients":true,"copyMode":true},"kinds":[{"kind":"tmux","driverAvailable":true,"caps":{"changeEvents":true,"agentState":false,"independentClients":true,"copyMode":true}},{"kind":"misao","driverAvailable":true,"caps":{"changeEvents":true,"agentState":false,"independentClients":true,"copyMode":true}}]}}",
+  "GET /api/servers/none  -> 404 application/json; charset=utf-8
+{"error":"Server not found"}",
+  "PUT /api/servers/box {"sshHost":"u@h","muxRuntime":"managed"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "PUT /api/servers/box {"isolationIntent":"yes"} -> 400 application/json; charset=utf-8
+{"error":"isolationIntent must be a boolean"}",
+  "PUT /api/servers/box {"isolationIntent":true} -> 409 application/json; charset=utf-8
+{"error":"isolation_intent_requires_scoped_auth","message":"隔離実行を宣言するには scoped auth（AZITO_SCOPED_AUTH）の有効化が必要です。互換モードのままでは、この隔離宣言が実態より安全であるかのように見えてしまいます。手順: 1) \`azito auth doctor\` を実行しすべての検査が green になることを確認する → 2) \`AZITO_SCOPED_AUTH=1\` を設定してハブを再起動する → 3) \`azito token rotate\` を実行する。この手順を終えてから、改めて隔離を宣言してください。"}",
+  "PUT /api/servers/local {"isolationIntent":true} -> 400 application/json; charset=utf-8
+{"error":"isolationIntent is only settable for agent servers"}",
+  "PUT /api/servers/box {"defaultMux":"zz"} -> 400 application/json; charset=utf-8
+{"error":"defaultMux must be \\"tmux\\" or \\"misao\\""}",
+  "PUT /api/servers/none {} -> 404 application/json; charset=utf-8
+{"error":"Server not found"}",
+  "POST /api/servers/box/agent/install  -> 200 application/json; charset=utf-8
+{"ok":true,"steps":[{"step":"ssh","status":"ok","message":"m"}],"startMethod":"systemd"}",
+  "POST /api/servers/local/agent/install  -> 400 application/json; charset=utf-8
+{"error":"No SSH host configured for this server"}",
+  "POST /api/servers/box/harness/install {"azito_url":"http://hub:3001"} -> 200 application/json; charset=utf-8
+{"ok":true,"steps":[{"step":"ssh","status":"ok","message":"m"}]}",
+  "POST /api/servers/box/harness/install {} -> 400 application/json; charset=utf-8
+{"error":"azito_url is required","code":"azito_url_required"}",
+  "POST /api/servers/box/harness/install {"azito_url":"x"} -> 400 application/json; charset=utf-8
+{"error":"Invalid azito_url format","code":"azito_url_invalid"}",
+  "POST /api/servers/local/harness/install {"azito_url":"http://hub"} -> 500 application/json; charset=utf-8
+{"ok":false,"steps":[{"step":"ssh","status":"ok","message":"m"}],"error":"e"}",
+  "POST /api/servers/box/isolation/doctor  -> 400 application/json; charset=utf-8
+{"error":"isolation_doctor_requires_isolated_agent_server","message":"isolation doctor は隔離実行（isolationIntent: true）を宣言済みの agent 型サーバーに対してのみ実行できます。"}",
+  "GET /api/servers/box/status  -> 200 application/json; charset=utf-8
+{"status":"online","mux":{"tmux":{"available":true,"version":"tmux 3.4"},"misao":{"available":false,"detail":"not_installed"}},"agentVersion":"v1","hubVersion":"v1","versionMatch":true}",
+  "GET /api/servers/local/status  -> 200 application/json; charset=utf-8
+{"status":"online","mux":{"tmux":{"available":true,"version":"tmux 3.4"},"misao":{"available":false,"detail":"not_installed"}}}",
+  "GET /api/servers/none/status  -> 404 application/json; charset=utf-8
+{"error":"Server not found"}",
+  "GET /api/servers/box/install-status  -> 200 application/json; charset=utf-8
+{"tmux":{"installed":true,"version":"tmux 3.4","mode":"managed"},"misao":{"installed":false,"detail":"not_installed","optional":true},"node":{"installed":false,"detail":"node not found"},"aztHarness":{"installed":false,"detail":"files.realpath is not a function"},"tailscale":{"installed":true,"version":"main\\norigin/main\\norigin/HEAD\\nfeat"},"agent":{"installed":true,"version":"v1","versionMatch":true},"chromium":{"installed":false,"detail":"Chromium not installed (run Browser runtime install)"}}",
+  "GET /api/servers/local/install-status  -> 200 application/json; charset=utf-8
+{"tmux":{"installed":true,"version":"tmux 3.4","mode":"system"},"misao":{"installed":false,"detail":"not_installed","optional":true},"node":{"installed":false,"detail":"node not found"},"aztHarness":{"installed":false,"detail":"files.realpath is not a function"},"chromium":{"installed":false,"detail":"Chromium not installed (run Browser runtime install)"}}",
+  "POST /api/servers/box/install-tmux  -> 200 application/json; charset=utf-8
+{"ok":true,"version":"3.4"}",
+  "POST /api/servers/local/install-tmux  -> 400 application/json; charset=utf-8
+{"error":"Only managed mode supports tmux installation"}",
+  "POST /api/servers/box/apply-tmux-config  -> 200 application/json; charset=utf-8
+{"ok":true,"applied":true}",
+  "GET /api/servers/box/branches?project_id=1  -> 200 application/json; charset=utf-8
+{"branches":["main","feat"]}",
+  "GET /api/servers/box/branches?q=fe&working_directory=%2Fw  -> 200 application/json; charset=utf-8
+{"branches":["feat"]}",
+  "GET /api/servers/box/branches?working_directory=rel  -> 400 application/json; charset=utf-8
+{"error":"Invalid working_directory"}",
+  "GET /api/servers/box/discover-repositories?path=%2Fw  -> 200 application/json; charset=utf-8
+{"exists":true,"isGitRepository":true,"repositories":[{"relativePath":".","absolutePath":"/w","remotes":[{"name":"origin","url":"https://github.com/o/r.git","provider":"github","owner":"o","repoName":"r","alreadyRegistered":false}]}]}",
+  "GET /api/servers/box/discover-repositories?path=%2Fnone  -> 200 application/json; charset=utf-8
+{"exists":false,"isGitRepository":false,"repositories":[]}",
+  "GET /api/servers/box/discover-repositories  -> 400 application/json; charset=utf-8
+{"error":"An absolute path query parameter is required"}",
+  "GET /api/servers/box/editor-uri?path=%2Fw%2Fa.txt&editor=vscode  -> 200 application/json; charset=utf-8
+{"uri":"vscode://vscode-remote/ssh-remote+h/w"}",
+  "GET /api/servers/box/editor-uri?path=%2Fw%2Fa.txt&editor=zed  -> 200 application/json; charset=utf-8
+{"uri":"zed://ssh/h/w"}",
+  "GET /api/servers/box/editor-uri?path=%2Fw  -> 400 application/json; charset=utf-8
+{"error":"editor must be \\"vscode\\" or \\"zed\\""}",
+  "GET /api/servers/box/editor-uri  -> 400 application/json; charset=utf-8
+{"error":"path query parameter required"}",
+  "DELETE /api/servers/box/ssh-fingerprint  -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "DELETE /api/servers/none/ssh-fingerprint  -> 404 application/json; charset=utf-8
+{"error":"Server not found"}",
+  "GET /api/settings/resource-guard  -> 200 application/json; charset=utf-8
+{"enabled":true,"memAvailablePercentMin":10,"loadPerCoreMax":2}",
+  "PUT /api/settings/resource-guard {"enabled":false,"memAvailablePercentMin":5,"loadPerCoreMax":3,"extra":1} -> 200 application/json; charset=utf-8
+{"ok":true,"enabled":false,"memAvailablePercentMin":5,"loadPerCoreMax":3}",
+  "PUT /api/settings/resource-guard {"enabled":"x"} -> 400 application/json; charset=utf-8
+{"error":"enabled must be a boolean"}",
+  "PUT /api/settings/resource-guard  -> 200 application/json; charset=utf-8
+{"ok":true,"enabled":false,"memAvailablePercentMin":5,"loadPerCoreMax":3}",
+  "GET /api/servers/resources  -> 200 application/json; charset=utf-8
+{"enabled":false,"memAvailablePercentMin":5,"loadPerCoreMax":3,"servers":[{"serverName":"local","type":"local","measurement":{"memAvailablePercent":50,"loadPerCore":null,"memTotalBytes":2,"memAvailableBytes":1,"diskUsedPercent":null,"diskUsedBytes":null,"diskTotalBytes":null},"unavailable":null},{"serverName":"box","type":"agent","measurement":{"memAvailablePercent":50,"loadPerCore":null,"memTotalBytes":2,"memAvailableBytes":1,"diskUsedPercent":null,"diskUsedBytes":null,"diskTotalBytes":null},"unavailable":null},{"serverName":"auto","type":"agent","measurement":{"memAvailablePercent":50,"loadPerCore":null,"memTotalBytes":2,"memAvailableBytes":1,"diskUsedPercent":null,"diskUsedBytes":null,"diskTotalBytes":null},"unavailable":null}]}",
+  "POST /api/servers/box/agent/uninstall {} -> 501 application/json; charset=utf-8
+{"error":"Removing the agent from its host is only supported for Windows agents in this release; for a Linux or macOS host, remove it by hand — tracked in #499.","code":"unsupported_os"}",
+  "POST /api/servers/box/agent/uninstall {"removeMisao":"x"} -> 400 application/json; charset=utf-8
+{"error":"invalid_body","message":"[\\n  {\\n    \\"expected\\": \\"boolean\\",\\n    \\"code\\": \\"invalid_type\\",\\n    \\"path\\": [\\n      \\"removeMisao\\"\\n    ],\\n    \\"message\\": \\"Invalid input: expected boolean, received string\\"\\n  }\\n]"}",
+  "GET /api/servers/box/install-misao  -> 200 application/json; charset=utf-8
+{"state":"idle","steps":[]}",
+  "GET /api/servers/none/install-misao  -> 404 application/json; charset=utf-8
+{"error":"Server not found"}",
+  "POST /api/servers/local/install-misao  -> 400 application/json; charset=utf-8
+{"error":"A local server's misao is managed from Settings > System (/api/system/misao).","code":"usage"}",
+  "POST /api/servers/local/update-misao  -> 400 application/json; charset=utf-8
+{"error":"A local server's misao is managed from Settings > System (/api/system/misao).","code":"usage"}",
+  "POST /api/servers/none/install-misao  -> 404 application/json; charset=utf-8
+{"error":"Server not found"}",
+  "DELETE /api/servers/auto  -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "DELETE /api/servers/none  -> 404 application/json; charset=utf-8
+{"error":"Server not found"}",
+]
+`;
+
+exports[`server routes > treat unusual bodies the same, for the operator and for a refused caller 1`] = `
+[
+  "POST /api/servers "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/servers "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/servers "x=1" -> 400 application/json; charset=utf-8
+{"error":"Server name required"}",
+  "POST /api/servers "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "PUT /api/servers/box "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "PUT /api/servers/box "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "PUT /api/servers/box "x=1" -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "PUT /api/servers/box "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "POST /api/servers/box/harness/install "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/servers/box/harness/install "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/servers/box/harness/install "x=1" -> 400 application/json; charset=utf-8
+{"error":"azito_url is required","code":"azito_url_required"}",
+  "POST /api/servers/box/harness/install "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "POST /api/servers/box/agent/uninstall "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/servers/box/agent/uninstall "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/servers/box/agent/uninstall "x=1" -> 400 application/json; charset=utf-8
+{"error":"invalid_body","message":"[\\n  {\\n    \\"expected\\": \\"object\\",\\n    \\"code\\": \\"invalid_type\\",\\n    \\"path\\": [],\\n    \\"message\\": \\"Invalid input: expected object, received string\\"\\n  }\\n]"}",
+  "POST /api/servers/box/agent/uninstall "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "POST /api/servers/box/agent/uninstall "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/servers/box/agent/uninstall "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/servers/box/agent/uninstall "x=1" -> 403 application/json; charset=utf-8
+{"error":"operator_required","operation":"servers.agent_uninstall"}",
+  "POST /api/servers/box/agent/uninstall "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "PUT /api/settings/resource-guard "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "PUT /api/settings/resource-guard "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "PUT /api/settings/resource-guard "x=1" -> 200 application/json; charset=utf-8
+{"ok":true,"enabled":false,"memAvailablePercentMin":5,"loadPerCoreMax":3}",
+  "PUT /api/settings/resource-guard "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+]
+`;

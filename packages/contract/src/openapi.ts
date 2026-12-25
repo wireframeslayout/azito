@@ -46,6 +46,7 @@ function successContent(route: RouteDefinition): object {
 function errorResponses(route: RouteDefinition): [string, object][] {
   const errors: Record<string, z.ZodType | null> = { ...route.errors };
   if (route.validateInput) errors[400] = errors[400] ? z.union([errors[400], invalidRequestSchema]) : invalidRequestSchema;
+  if (route.otherErrors) errors.default = route.otherErrors;
   return Object.entries(errors).map(([status, schema]) => [status, { description: 'Error', ...(schema && content(schema)) }]);
 }
 
