@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
+import { callApiAt } from '../api/contractClient';
 import { errorMessageOf } from '../lib/apiResult';
 import { failureOf, readableReason } from '../lib/failureReason';
 import { emptyTaskForm, buildTaskPayload, compareExecutionApprovalContext } from '../lib/taskForm';
@@ -162,7 +163,7 @@ export default function TaskFormView({ mode, taskId, initial, projects, units, r
     if (!isUntrustedImport || !effectiveProjectId) { setSecretNames([]); setSecretsState('idle'); return; }
     let cancelled = false;
     setSecretsState('loading');
-    api<{ name: string }[]>(`/projects/${effectiveProjectId}/secrets`)
+    callApiAt('GET /api/projects/:id/secrets', `/projects/${effectiveProjectId}/secrets`)
       .then((rows) => {
         if (cancelled) return;
         setSecretNames(rows.map((r) => r.name).sort());

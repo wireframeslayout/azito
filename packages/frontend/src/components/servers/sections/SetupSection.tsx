@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../../../api/client';
+import { callApi, callApiAt } from '../../../api/contractClient';
 import { FormSelect, FormInput, Chip, Button } from '../../ui';
 import type { InstallStep, ChipTone } from '../../ui';
 import { Icon } from '../../ui/Icon';
@@ -94,10 +94,7 @@ export default function SetupSection({ server, installStatus, installStatusError
     setShowUrlDialog(false);
     try {
       const encoded = encodeURIComponent(server.name);
-      const res = await api<{ ok: boolean; steps?: InstallStep[]; error?: string }>(
-        `/servers/${encoded}/harness/install`,
-        { method: 'POST', body: JSON.stringify({ azito_url: azitoUrl }) },
-      );
+      const res = await callApiAt('POST /api/servers/:name/harness/install', `/servers/${encoded}/harness/install`, { body: { azito_url: azitoUrl } });
       if (isUnsupportedOsAnswer(res)) {
         setHarnessSteps([{ step: 'error', status: 'error', message: describeUnsupportedOs(res, t) }]);
         return;
@@ -117,7 +114,7 @@ export default function SetupSection({ server, installStatus, installStatusError
     setShowUrlDialog(true);
     setLoadingCandidates(true);
     try {
-      const res = await api<{ candidates: { label: string; url: string }[] }>('/server-info/base-urls');
+      const res = await callApi('GET /api/server-info/base-urls');
       setBaseUrlCandidates(res.candidates);
       if (res.candidates.length > 0) {
         setSelectedUrl(res.candidates[0].url);
@@ -139,10 +136,7 @@ export default function SetupSection({ server, installStatus, installStatusError
     setAgentSteps([]);
     try {
       const encoded = encodeURIComponent(server.name);
-      const res = await api<{ ok: boolean; steps: InstallStep[]; error?: string; code?: string; detail?: string }>(
-        `/servers/${encoded}/agent/install`,
-        { method: 'POST' },
-      );
+      const res = await callApiAt('POST /api/servers/:name/agent/install', `/servers/${encoded}/agent/install`);
       setAgentSteps(res.steps);
       if (res.ok) await refresh();
     } catch (err: unknown) {
@@ -156,7 +150,7 @@ export default function SetupSection({ server, installStatus, installStatusError
     setInstallingChromium(true);
     try {
       const encoded = encodeURIComponent(server.name);
-      const res = await api<{ ok?: boolean; error?: string }>(`/servers/${encoded}/install-browser-runtime`, { method: 'POST' });
+      const res = await callApiAt('POST /api/servers/:name/install-browser-runtime', `/servers/${encoded}/install-browser-runtime`);
       if (isUnsupportedOsAnswer(res)) throw new Error(describeUnsupportedOs(res, t));
       if (!res.ok) throw new Error(res.error || t('setup.installFailed'));
       await refresh();
@@ -168,7 +162,7 @@ export default function SetupSection({ server, installStatus, installStatusError
   }, [server.name, refresh, showToast, t]);
 
   const handleApplyTmuxConfig = useCallback(async () => {
-    const res = await api<{ ok?: boolean; error?: string; code?: string }>(`/servers/${encodeURIComponent(server.name)}/apply-tmux-config`, { method: 'POST' });
+    const res = await callApiAt('POST /api/servers/:name/apply-tmux-config', `/servers/${encodeURIComponent(server.name)}/apply-tmux-config`);
     if (isUnsupportedOsAnswer(res)) showToast(describeUnsupportedOs(res, t), { error: true });
     else if (res.error) showToast(res.error, { error: true });
     else showToast(t('setup.configApplied'));
@@ -432,10 +426,7 @@ function TmuxSetupCards({ server, refresh }: { server: Server; refresh: () => vo
   const isManaged = server.muxRuntime === 'managed';
 
   const putMuxRuntime = useCallback(async (muxRuntime: 'system' | 'managed') => {
-    const res = await api<{ ok?: boolean; error?: string }>(
-      `/servers/${encodeURIComponent(server.name)}`,
-      { method: 'PUT', body: JSON.stringify({ muxRuntime }) },
-    );
+    const res = await callApiAt('PUT /api/servers/:name', `/servers/${encodeURIComponent(server.name)}`, { body: { muxRuntime } });
     if (res.error) throw new Error(res.error);
   }, [server.name]);
 
@@ -461,10 +452,7 @@ function TmuxSetupCards({ server, refresh }: { server: Server; refresh: () => vo
       pushStep({ step: 'install', status: 'running', message: t('setup.deployingBinary') });
       let res: { ok?: boolean; version?: string; error?: string };
       try {
-        res = await api<{ ok?: boolean; version?: string; error?: string }>(
-          `/servers/${encodeURIComponent(server.name)}/install-tmux`,
-          { method: 'POST' },
-        );
+        res = await callApiAt('POST /api/servers/:name/install-tmux', `/servers/${encodeURIComponent(server.name)}/install-tmux`);
       } catch (err: unknown) {
         // fetch 例外・接続断も res.error と同様に扱い、managed に切り替えていた場合は
         // best-effort でロールバックする（放置すると muxRuntime が managed のまま残る）。

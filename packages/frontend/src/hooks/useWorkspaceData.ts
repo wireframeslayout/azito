@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { api } from '../api/client';
+import { callApi, callApiAt } from '../api/contractClient';
 import { useWorkspaceCatalog } from './useWorkspaceCatalog';
 import { useNotificationChannel } from './useNotificationChannel';
 import type { PersistedTab } from './useTabPersistence';
@@ -46,9 +46,9 @@ export function useWorkspaceData(
     const pid = parseInt(projectId || '', 10);
     if (!pid) return;
     const [proj, allUn, srvs] = await Promise.all([
-      api<Project & { error?: string }>(`/projects/${pid}`),
-      api<Unit[]>('/units'),
-      api<Server[]>('/servers'),
+      callApiAt('GET /api/projects/:id', `/projects/${pid}`) as Promise<unknown> as Promise<Project & { error?: string }>,
+      callApi('GET /api/units') as Promise<unknown> as Promise<Unit[]>,
+      callApi('GET /api/servers') as Promise<unknown> as Promise<Server[]>,
     ]);
     if (projectIdRef.current !== requestedProjectId || request !== workspaceSequence.current) return; // stale response
     if ((proj as any).error) return;
@@ -61,7 +61,7 @@ export function useWorkspaceData(
     const requestedProjectId = projectId;
     const pid = parseInt(projectId || '', 10);
     if (!pid) return;
-    const proj = await api<Project & { error?: string }>(`/projects/${pid}`).catch(() => null);
+    const proj = await (callApiAt('GET /api/projects/:id', `/projects/${pid}`) as Promise<unknown> as Promise<Project & { error?: string }>).catch(() => null);
     if (projectIdRef.current !== requestedProjectId) return; // stale response, a newer project is now active
     if (!proj || (proj as any).error) return;
     const projectServerNames = (proj.windows || []).map((w: Window) => w.serverName);
@@ -138,7 +138,7 @@ export function useWorkspaceData(
   // Fetch project servers for file browser
   useEffect(() => {
     if (!projectId) return;
-    api<{serverName: string; workingDirectory?: string}[]>(`/projects/${projectId}/servers`)
+    (callApiAt('GET /api/projects/:id/servers', `/projects/${projectId}/servers`) as Promise<unknown> as Promise<{ serverName: string; workingDirectory: string; tmuxSession?: string }[]>)
       .then(res => {
         const list = Array.isArray(res) ? res : [];
         setProjectServers(list);

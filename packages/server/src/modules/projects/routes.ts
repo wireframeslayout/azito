@@ -113,6 +113,21 @@ export interface ProjectServerDistributionInfo {
 
 // ─── Plugin ───
 
+/**
+ * Why the fields a new or changed project takes are refused, or null. A project's `default_branch` feeds the same
+ * `resolveBaseBranch`/`canonicalizeBaseBranch` chain (TaskExecutionEnv.ts) as a task's `base_branch` whenever a task does not
+ * override it, so it gets the same rejection of `refs/...` / `origin/...` input (Issue #87); an empty string clears it
+ * (auto-detection) and is exempt. A JSON body may send any type: a non-string is refused before it is used as one.
+ */
+function projectFieldsRefusal({ default_branch, icon, color }: { default_branch?: unknown; icon?: unknown; color?: unknown }): string | null {
+  for (const [name, value] of Object.entries({ default_branch, icon, color })) {
+    if (value !== undefined && value !== null && typeof value !== 'string') return `Invalid ${name}: must be a string`;
+  }
+  if (typeof default_branch !== 'string' || !default_branch) return null;
+  const reason = rejectQualifiedBranchInput(default_branch);
+  return reason ? `Invalid default_branch: ${reason}` : null;
+}
+
 const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, opts, done) => {
   const { projectRepo, projectServerRepo, taskRepo, gitProvider, tmux, serverRepo, transportFactory, projectSecretRepo, originationService, serverIsolationMutex, repoDiscovery, localRepoCloneService, distributionStateRepo, fetchDistributionService } = opts;
   const serverIsolationLock: ServerIsolationLock = { serverIsolationMutex, serverRepo };
@@ -125,18 +140,23 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
 
   // ── POST /api/projects ──
   registerRoute(fastify, 'POST /api/projects', async (request, reply) => {
-    const { name, slug, description, sidekick_prompt } = request.body as {
+    const { name, slug, description, sidekick_prompt, default_branch, icon, color } = request.body as {
       name?: string;
       slug?: string;
       description?: string;
       sidekick_prompt?: string;
+      default_branch?: string | null;
+      icon?: string | null;
+      color?: string | null;
     };
     if (!name) return reply.status(400).send({ error: 'Name required' });
     const finalSlug = slug?.trim() || name.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '') || 'project';
     if (!/^[a-z0-9][a-z0-9-]*$/.test(finalSlug))
       return reply.status(400).send({ error: 'Slug must contain only lowercase letters, numbers, and hyphens' });
+    const invalid = projectFieldsRefusal({ default_branch, icon, color });
+    if (invalid) return reply.status(400).send({ error: invalid });
     try {
-      const id = projectRepo.create(name, finalSlug, description, sidekick_prompt);
+      const id = projectRepo.create(name, finalSlug, description, sidekick_prompt, { defaultBranch: default_branch, icon, color });
       return { ok: true as const, id };
     } catch (err: unknown) {
       return reply.status(500).send({ error: (err as Error).message });
@@ -174,30 +194,8 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
         if (!trimmed || !/^[a-z0-9][a-z0-9-]*$/.test(trimmed))
           return reply.status(400).send({ error: 'Slug must contain only lowercase letters, numbers, and hyphens' });
       }
-      // Same input-boundary guard task base_branch/branch/target_branch get
-      // (`validateGitFields` in tasks/routes.ts): a project's `default_branch`
-      // feeds the exact same `resolveBaseBranch`/`canonicalizeBaseBranch`
-      // chain (TaskExecutionEnv.ts) whenever a task doesn't override it, so
-      // it needs the same rejection of new `refs/...`/`origin/...` input
-      // (Issue #87 third-party review, 11th round, Important finding 1).
-      // Empty string clears the field (triggers auto-detection downstream) and
-      // is intentionally exempt, same as the task-side check.
-      // Issue #87 14th-round review, Minor finding 3: the destructured
-      // `default_branch?: string` annotation above is a compile-time
-      // assertion only — a JSON body can still send a non-string (e.g.
-      // `123` or `true`), which is truthy and reaches
-      // `rejectQualifiedBranchInput`'s `value.startsWith(...)` call
-      // uncaught, turning a validation failure into a 500. Reject
-      // non-string, non-nullish values with 400 before that call, matching
-      // `validateGitFields`'s `typeof v !== 'string'` guard in
-      // tasks/routes.ts.
-      if (default_branch !== undefined && default_branch !== null && typeof default_branch !== 'string') {
-        return reply.status(400).send({ error: 'Invalid default_branch: must be a string' });
-      }
-      if (default_branch) {
-        const reason = rejectQualifiedBranchInput(default_branch);
-        if (reason) return reply.status(400).send({ error: `Invalid default_branch: ${reason}` });
-      }
+      const invalid = projectFieldsRefusal({ default_branch, icon, color });
+      if (invalid) return reply.status(400).send({ error: invalid });
       try {
         projectRepo.update(id, {
           name: name || existing.name,

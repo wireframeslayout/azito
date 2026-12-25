@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api, apiWithStatus } from '../../api/client';
+import { apiWithStatus } from '../../api/client';
+import { callApi } from '../../api/contractClient';
 import { Button, LoadingState, Notice } from '../ui';
 
 interface Side {
@@ -29,14 +30,14 @@ export function GenerationChoiceGate({ children }: { children: React.ReactNode }
 
   useEffect(() => {
     // A hub that cannot be asked is the app's own business to report.
-    api<{ choice?: Choice }>('/system/db').then((body) => setChoice(body?.choice ?? null), () => setChoice(null));
+    (callApi('GET /api/system/db') as Promise<{ choice?: Choice }>).then((body) => setChoice(body?.choice ?? null), () => setChoice(null));
   }, []);
 
   // After the answer the hub carries on starting; the page is loaded again once it serves the app.
   useEffect(() => {
     if (picked === null) return;
     const timer = setInterval(() => {
-      api<{ choice?: Choice; confirmed?: boolean }>('/system/db').then(
+      callApi('GET /api/system/db').then(
         (body) => { if (typeof body?.confirmed === 'boolean') window.location.reload(); },
         () => undefined,
       );

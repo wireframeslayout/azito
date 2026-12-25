@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../api/client';
+import { callApiAt } from '../api/contractClient';
 import { failureOf } from '../lib/failureReason';
 import { useToast } from '../hooks/useToast';
 import { EmptyState } from './ui';
@@ -31,7 +31,7 @@ export default function RepoSidebar({
     e.stopPropagation();
     const ok = await confirm({ title: t('repo.removeConfirmTitle'), message: t('repo.removeConfirmMessage'), danger: true });
     if (!ok) return;
-    const failure = await failureOf(api(`/projects/${projectId}/repositories/${rid}`, { method: 'DELETE' }));
+    const failure = await failureOf(callApiAt('DELETE /api/projects/:id/repositories/:rid', `/projects/${projectId}/repositories/${rid}`));
     if (failure) return showToast(t('common:errors.deleteFailed', { error: failure }));
     onRefresh();
   }, [projectId, onRefresh, confirm, showToast, t]);

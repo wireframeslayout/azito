@@ -1,7 +1,8 @@
+import type { RouteBody } from '@azito/contract';
 import { useCallback, useEffect, useState } from 'react';
 import type { MisaoServiceStatus } from '@azito/shared';
-import { api } from '../api/client';
 import { errorMessageOf } from '../lib/apiResult';
+import { callApi, callApiAt } from '../api/contractClient';
 
 export type MisaoServiceAction = 'install' | 'start' | 'update';
 
@@ -36,7 +37,7 @@ export function useMisaoService(onChanged?: () => void): UseMisaoService {
 
   const refresh = useCallback(async () => {
     try {
-      const res = await api<MisaoServiceStatus>(BASE);
+      const res = await (callApi('GET /api/system/misao') as Promise<MisaoServiceStatus>);
       if (errorMessageOf(res) !== null) throw new Error('status request failed');
       setState((s) => ({ ...s, status: res, loading: false, loadFailed: false }));
     } catch {
@@ -49,7 +50,7 @@ export function useMisaoService(onChanged?: () => void): UseMisaoService {
   const run = useCallback(async (action: MisaoServiceAction, body?: Record<string, unknown>) => {
     setState((s) => ({ ...s, busy: action, actionError: null }));
     try {
-      const res = await api<MisaoServiceStatus>(`${BASE}/${action}`, { method: 'POST', ...(body ? { body: JSON.stringify(body) } : {}) });
+      const res = await (callApiAt(`POST /api/system/misao/${action}` as const, `${BASE}/${action}`, { body: body as RouteBody<'POST /api/system/misao/install'> }) as Promise<MisaoServiceStatus>);
       const failure = errorMessageOf(res);
       if (failure !== null) {
         setState((s) => ({ ...s, busy: null, actionError: failure }));

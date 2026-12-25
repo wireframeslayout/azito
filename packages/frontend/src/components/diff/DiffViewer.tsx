@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../../api/client';
+import { callApiAt } from '../../api/contractClient';
 import { LoadingState, EmptyState } from '../ui';
 import { InlineToggle } from '../ui/InlineToggle';
 import DiffFileList from './DiffFileList';
@@ -61,7 +61,7 @@ export default function DiffViewer({ serverName, path, baseBranch, commit: commi
       params.set('scope', 'commit');
     }
 
-    api<DiffResponse & { error?: string }>(`/servers/${serverName}/git/diff?${params.toString()}`)
+    callApiAt('GET /api/servers/:name/git/diff', `/servers/${serverName}/git/diff?${params.toString()}`)
       .then((res) => {
         if (res.error) throw new Error(res.error);
         if (!Array.isArray(res.files)) throw new Error(t('diff.errors.invalidResponse'));

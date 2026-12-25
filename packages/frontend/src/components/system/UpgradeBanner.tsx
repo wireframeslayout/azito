@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiWithStatus } from '../../api/client';
+import { callApiWithStatus } from '../../api/contractClient';
 import { useApi } from '../../hooks/useApi';
 import { Button, Notice } from '../ui';
 
@@ -50,7 +50,7 @@ export function UpgradeBanner() {
     setBusy(true);
     setError(null);
     try {
-      const { status, body } = await apiWithStatus<{ error?: string }>('/system/db/confirm', { method: 'POST' });
+      const { status, body } = await callApiWithStatus('POST /api/system/db/confirm');
       if (status === 200) setState(null);
       else setError(body.error ?? t('upgrade.failed'));
     } catch (err) {
