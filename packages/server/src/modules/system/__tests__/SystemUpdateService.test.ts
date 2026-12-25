@@ -57,6 +57,7 @@ describe('SystemUpdateService', () => {
       webhookToken: path.join(tmpDir, 'webhook-token'),
       browserProfile: path.join(tmpDir, 'browser-profile'),
       sidekicks: path.join(tmpDir, 'sidekicks'),
+      wiki: path.join(tmpDir, 'wiki'),
       updateState: path.join(tmpDir, 'update-state.json'),
       updateLog: path.join(tmpDir, 'update.log'),
       updateChannel: path.join(tmpDir, 'update-channel.json'),

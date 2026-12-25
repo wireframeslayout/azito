@@ -4,6 +4,14 @@ GET /api/phase-prompts/:phase classes=task operation=phase-prompts.render condit
 GET /api/sidekicks classes=task operation=sidekicks.list
 GET /api/sidekicks/:name classes=task operation=sidekicks.render condition
 GET /api/tasks/:id classes=task operation=tasks.detail condition
+GET /api/wiki/history preHandler=1
+GET /api/wiki/pages preHandler=1
+GET /api/wiki/pages/:pageId preHandler=1
+GET /api/wiki/proposals preHandler=1
+GET /api/wiki/proposals/:id preHandler=1
+GET /api/wiki/search preHandler=1
+GET /api/wiki/settings preHandler=1
+GET /api/wiki/status preHandler=1
 PATCH /api/clients/:id preHandler=1
 POST /api/browser/close-group classes=task operation=browser.close_group
 POST /api/browser/open classes=task operation=browser.open
@@ -20,8 +28,15 @@ POST /api/system/misao/install preHandler=1
 POST /api/system/misao/start preHandler=1
 POST /api/system/misao/update preHandler=1
 POST /api/tasks/:id/children classes=task operation=tasks.children.create condition
+POST /api/wiki/operations/:id/revert preHandler=1
+POST /api/wiki/pages/:pageId/revert-to-seen preHandler=1
+POST /api/wiki/pages/:pageId/review preHandler=1
+POST /api/wiki/proposals preHandler=1
+POST /api/wiki/proposals/:id/apply preHandler=1
+POST /api/wiki/proposals/:id/reject preHandler=1
 POST /api/windows/:id/attachments preHandler=1
 PUT /api/files/upload-settings preHandler=1
 PUT /api/projects/:id/storage/object bodyLimit=29360128
 PUT /api/servers/:name/files/binary bodyLimit=29360128
 PUT /api/servers/:name/files/content bodyLimit=1048576
+PUT /api/wiki/settings preHandler=1
