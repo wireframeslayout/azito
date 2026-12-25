@@ -36,6 +36,7 @@ export const runnerRequests = {
   'claude-home': z.object(scope),
   ready: z.object(scope),
   'what-runs': z.object({ ...session, ...known }),
+  'open-elsewhere': z.object({ ...session, ...known }),
   'confirm-stopped': z.object({ ...session, ...known, launches: z.array(launchId) }),
   'end-orphans': z.object({ ...session, ...known }),
   probe: z.object(session),

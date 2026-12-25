@@ -22,6 +22,7 @@ function handlers(runners: AgentRunners): Handlers {
     'claude-home': async () => ({ configDir: runners.claudeConfigDir }),
     key: async ({ ref, ...scope }) => ({ key: runners.host(scope).keyOf(ref) }),
     'what-runs': async ({ sessionId, conversationIds, ...scope }) => ({ running: await runners.host(scope, known(conversationIds)).whatRuns(sessionId) }),
+    'open-elsewhere': async ({ sessionId, conversationIds, ...scope }) => ({ running: await runners.host(scope, known(conversationIds)).openElsewhere(sessionId) }),
     'confirm-stopped': async ({ sessionId, conversationIds, launches, ...scope }) => (
       { confirmed: await runners.host(scope, known(conversationIds)).confirmStopped(sessionId, launches) }
     ),

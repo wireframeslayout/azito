@@ -18,6 +18,18 @@ export interface Session {
   owner: SessionOwner;
   generation: number;
   runnerInstance: number;
+  /** The terminal window it was opened in, while `owner` is `cli`. */
+  windowId: number | null;
+  /** The conversation that window last said it is in (another one after `/clear`); null when it has said nothing. */
+  cliSessionId: string | null;
+  /** The configuration folder it said that with; null when it did not say. */
+  cliConfigDir: string | null;
+  /** The name of the window the conversation is being or was opened in; null while the chat has it. */
+  cliWindow: string | null;
+  /** The conversations (`conversationKey`) known to have had a file. */
+  seenConversations: string[];
+  /** A CLI was in that window: what it did is not known unless it said so. */
+  cliOpened: boolean;
   title: string | null;
   /** Why the conversation was stopped for good; null normally. */
   problem: 'conversation_conflict' | null;

@@ -57,9 +57,15 @@ describe.each([
     await until(() => turns()[0].state === 'completed', 'the first turn');
     lose();
     const id = randomUUID();
-    await hub.sessions.service.send(session, { id, text: 'while away' }).catch(() => undefined);
+    // Refused before it is written down when the hub cannot look, or kept and sent later: the sender may send it again.
+    const sendIt = () => hub.sessions.service.send(session, { id, text: 'while away' });
+    const accepted = await sendIt().then(() => true, () => false);
     await pause(1000);
     networkOf(fixture).restore();
+    if (!accepted) {
+      // Refused for as long as the circuit to the agent stays open after a failure.
+      for (let attempt = 0; attempt < 90 && !(await sendIt().then(() => true, () => false)); attempt += 1) await pause(500);
+    }
     await until(() => turns().length === 2 && turns()[1].state === 'completed', 'the message', 45_000);
     expect(deliveries(fixture, id)).toBe(1);
   });

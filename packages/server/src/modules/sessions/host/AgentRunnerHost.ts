@@ -63,6 +63,10 @@ export class AgentRunnerHost implements IRunnerHost {
     return (await this.call('what-runs', this.about(sessionId))).running as Running | null;
   }
 
+  async openElsewhere(sessionId: number): Promise<Running | null> {
+    return (await this.call('open-elsewhere', this.about(sessionId))).running as Running | null;
+  }
+
   async confirmStopped(sessionId: number, launches: LaunchId[]): Promise<boolean> {
     return (await this.call('confirm-stopped', { ...this.about(sessionId), launches })).confirmed === true;
   }

@@ -76,7 +76,7 @@ async function stopIdleRunners(paths: DataPaths, host: HostEnv, guard: SecretFil
   if (!fs.existsSync(file)) return;
   const db = new Database(file, { readonly: true });
   try {
-    await stopRunners(runnersOf(paths, host, db, accepted));
+    await stopRunners(db, runnersOf(paths, host, db, accepted));
   } finally {
     db.close();
   }

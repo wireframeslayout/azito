@@ -1,3 +1,4 @@
+import { NO_CONVERSATIONS } from '../agents/testing/noConversations';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -187,7 +188,7 @@ describe('POST /api/windows/:id/launch-agent — MCP blocking', () => {
       serverRepo: serverRepo as IServerRepository,
       respawnService: respawnService as unknown as WindowRespawnService,
       sleepService: { canSleep: vi.fn(() => false), sleep: vi.fn() } as unknown as WindowSleepService,
-      sessionStrategyFactory: { create: () => strategy } as unknown as ISessionStrategyFactory,
+      sessionStrategyFactory: { conversations: NO_CONVERSATIONS, create: () => strategy } as unknown as ISessionStrategyFactory,
       sessionCaptureService: { scheduleInitialScan: vi.fn() } as unknown as SessionCaptureService,
       supervisorRegistry: makeSupervisorRegistry(),
       windowActivityStatusService: { list: async () => [] } as unknown as WindowActivityStatusService,

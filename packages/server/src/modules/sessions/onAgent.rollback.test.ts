@@ -56,7 +56,7 @@ describe('a rollback with conversations on an agent server', () => {
     stoppedHubDb();
     const runners = everywhere();
     expect(await findActiveWork([conversationWork(db, runners)])).toEqual([]);
-    await stopRunners(runners);
+    await stopRunners(db, runners);
     await until(() => !isAlive(record.pid) && !isAlive(record.claudePid), 'the runner to end');
   });
 

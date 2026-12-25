@@ -1,7 +1,9 @@
+import { NO_CONVERSATIONS } from './testing/noConversations';
 import { describe, it, expect, vi } from 'vitest';
 import type { IFileOps } from '../../shared/fs/fileOps';
 import { programFor, planNewWindowProgram } from './workerProgram';
 import { commandLineLaunch } from './WorkerLaunch';
+import { ConversationHeldError } from './ConversationGate';
 import type { ISessionStrategy, ISessionStrategyFactory } from './SessionStrategy';
 
 function hostFiles() {
@@ -11,7 +13,7 @@ function hostFiles() {
 
 function strategies(over: Partial<ISessionStrategy>): ISessionStrategyFactory {
   const strategy = { supportsSession: false, needsPostLaunchScan: false, buildNewSessionArgs: () => [], buildResumeArgs: () => [], buildRespawnLaunch: () => null, conversationLogAgentType: null, scanSessionId: async () => null, ...over } as ISessionStrategy;
-  return { create: () => strategy };
+  return { conversations: NO_CONVERSATIONS, create: () => strategy };
 }
 
 describe('programFor', () => {
@@ -40,6 +42,15 @@ describe('planNewWindowProgram', () => {
     const planned = await planNewWindowProgram(claude, hostFiles().files, { command: "claude --model 'opus'", workerType: 'claude', workingDirectory: 'C:\\work' });
     expect(planned.agentSessionId).toMatch(/^[0-9a-f-]{36}$/);
     expect(planned.program).toMatchObject({ argv: ['claude', '--model', 'opus', '--session-id', planned.agentSessionId], cwd: 'C:\\work', env: { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'false' } });
+  });
+
+  it('asks the gate about the whole command before anything is planned', async () => {
+    const assert = vi.fn(() => { throw new ConversationHeldError('x', 'chat'); });
+    const held = { ...claude, conversations: { ...claude.conversations, assert } };
+    const command = "claude --resume='11111111-1111-4111-8111-111111111111'";
+    await expect(planNewWindowProgram(held, hostFiles().files, { command, workerType: 'claude', workingDirectory: null }))
+      .rejects.toThrow(ConversationHeldError);
+    expect(assert).toHaveBeenCalledWith({ command, windowId: null });
   });
 
   it('keeps a session id the command already carries (a resumed one) and adds none', async () => {

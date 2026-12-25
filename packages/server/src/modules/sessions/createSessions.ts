@@ -1,6 +1,6 @@
 import path from 'path';
-import { hostPathFor } from '@azito/shared';
 import { KeyedMutex } from '../../shared/keyedMutex';
+import { conversationFiles } from './conversationExists';
 import type { SqliteDatabase } from '../../shared/db/Database';
 import type { HostEnv } from '../../shared/os/hostEnv';
 import type { SecretFileGuard } from '../../shared/os/secretFileGuard';
@@ -26,6 +26,9 @@ import { SessionError } from './Session';
 import { SessionRequests } from './requests/SessionRequests';
 import { SqliteRequestRepository } from './requests/SqliteRequestRepository';
 import { SessionDelivery } from './SessionDelivery';
+import { SessionHandoff } from './SessionHandoff';
+import type { ISessionTerminal } from './terminal/ISessionTerminal';
+import type { Session } from './Session';
 import { SessionEvents, type SessionWaiting } from './SessionEvents';
 import { SessionRunners } from './SessionRunners';
 import { SessionService } from './SessionService';
@@ -51,6 +54,10 @@ export interface SessionsDeps {
   /** The command that starts a runner, and the program that is Claude Code. */
   runnerCommand: string[];
   claudeCommand: string[];
+  /** What touches one conversation runs alone: shared with the gate other launches go through. */
+  mutex: KeyedMutex;
+  /** The terminal side of a conversation. */
+  terminal: ISessionTerminal;
   /** How to tell whether a restart of the hub would take a runner with it (systemd); null where it cannot. */
   cgroup: CgroupProbe | null;
   timing: RunnerTiming;
@@ -80,6 +87,8 @@ export interface SessionsDeps {
 
 export interface Sessions {
   service: SessionService;
+  /** Between the chat and a terminal. */
+  handoff: SessionHandoff;
   events: SessionEvents;
   requests: SessionRequests;
   /** Picks up the conversations after a start of the hub, and keeps looking at the unfinished ones. */
@@ -124,6 +133,10 @@ export function createSessions(deps: SessionsDeps): Sessions {
     }
     events.changed(id);
   };
+  const conversationExists = conversationFiles({
+    transportFactory: deps.transportFactory, transcriptSourceProvider: deps.transcriptSourceProvider,
+    agentConfigDir: (server) => agentHostOf(agentHosts, server).claudeConfigDir(),
+  });
   const runners = new SessionRunners({
     host, sessions, turns, locations, resourceGuard: deps.resourceGuard, requests, tools: deps.tools, maxRunners: deps.maxRunners, warn: deps.warn, blocked: deps.blocked,
     machineOf,
@@ -135,21 +148,11 @@ export function createSessions(deps: SessionsDeps): Sessions {
     }),
     // This machine's hooks come with the hub; an agent server's are updated on their own.
     assertServerReady: (server) => assertServerReady(readiness, server),
-    conversationExists: async (server, session) => {
-      // Claude Code has not been run there yet: it has no conversations, and makes its folder when it starts.
-      const files = deps.transportFactory.getTransport(server).files();
-      // An agent server's own environment may name the folder: the runner there is started with the same one.
-      const named = session.configDir ?? (server.type === 'agent' ? await agentHostOf(agentHosts, server).claudeConfigDir() : null);
-      const home = named ?? hostPathFor(files.platform).join(await deps.transportFactory.hostHomeDir(server), '.claude');
-      if ((await files.stat(home)) === null) return false;
-      const source = deps.transcriptSourceProvider.forServer(server, session.configDir)?.find((s) => s.agentType === 'claude');
-      if (!source?.sessionExists) throw new Error(`The conversation files of ${server.name} cannot be read`);
-      return source.sessionExists(session.harnessSessionId);
-    },
+    conversationExists,
   });
   // Before anything is picked up: a message a copy of the data may have delivered already is not sent again by itself.
   onHubMoved(deps.dataDir, () => turns.breakUnfinished('hub_moved'));
-  const delivery = new SessionDelivery({ host, runners, sessions, turns, requests, mutex: new KeyedMutex(), changed, warn: deps.warn });
+  const delivery = new SessionDelivery({ host, runners, sessions, turns, requests, mutex: deps.mutex, changed, warn: deps.warn });
   // Only an agent server's connection can be lost while its runner stays out of reach.
   const reconnections = new Reconnections({
     reconcile: (id) => pickUp(id),
@@ -176,6 +179,11 @@ export function createSessions(deps: SessionsDeps): Sessions {
     void settled.then(() => underWay.delete(settled));
     return run;
   };
+  const handoff = new SessionHandoff({
+    sessions, turns, requests, runners, delivery, conversationExists, changed, warn: deps.warn,
+    defaultConfigDir: deps.configDir ?? path.join(deps.hostEnv.homeDir, '.claude'),
+    terminal: deps.terminal, server: (name) => deps.serverRepo.findByName(name) ?? null,
+  });
   const reconcile = (id: number): Promise<void> => pickUp(id).catch((err: unknown) => {
     deps.warn(`[sessions] conversation ${id} could not be picked up: ${err instanceof Error ? err.message : String(err)}`);
   });
@@ -193,6 +201,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
   let timer: ReturnType<typeof setInterval> | null = null;
   return {
     service,
+    handoff,
     events,
     requests,
     recover: async () => {
@@ -211,7 +220,15 @@ export function createSessions(deps: SessionsDeps): Sessions {
       for (const server of deps.serverRepo.findAll()) await servers.sweep(server, deps.warn);
       const open = sessions.list({ archived: false });
       for (const session of open) if (session.runnerInstance > 0) reconnectLater(session.id);
-      for (const session of open) await reconcile(session.id);
+      for (const session of open) {
+        await reconcile(session.id);
+        // The hub may be going down already (recovering waits on the hosts).
+        if (stopped) return;
+        if (session.owner !== 'cli') continue;
+        await handoff.recover(session.id).catch((err: unknown) => {
+          deps.warn(`[sessions] conversation ${session.id}: its CLI window could not be looked for: ${err instanceof Error ? err.message : String(err)}`);
+        });
+      }
       // The hub may be going down already (recovering waits on the hosts).
       if (stopped || timer) return;
       timer = setInterval(() => {
@@ -251,7 +268,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     // Only this machine's conversations are given a key, so only its locks answer for one.
     holdsRunner: (id) => local.holdsRunner(id),
     runningWork: conversationWork(deps.db, host),
-    stopRunners: () => stopRunners(host),
+    stopRunners: () => stopRunners(deps.db, host),
   };
 }
 

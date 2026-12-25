@@ -10,7 +10,7 @@ import { titleFromMessage } from './conversationTitle';
 import { appliedSettings, type AppliedSettings } from './appliedSettings';
 import { SessionError, type Effort, type PermissionMode, type Session, type SessionTurn, type TurnState } from './Session';
 import type { SessionDelivery } from './SessionDelivery';
-import { assertNoProblem, type SessionRunners } from './SessionRunners';
+import { assertChatHasIt, assertNoProblem, type SessionRunners } from './SessionRunners';
 import type { IRunnerHost } from './host/IRunnerHost';
 import type { SessionSettings, SqliteSessionRepository } from './SqliteSessionRepository';
 import { hashBody, type SqliteTurnRepository } from './SqliteTurnRepository';
@@ -23,7 +23,7 @@ const TURNS_SHOWN = 100;
 /** `unreachable`: a runner may be working on a server the hub cannot reach just now. */
 export type SessionActivity = 'idle' | 'running' | 'waiting' | 'background' | 'needs_resolution' | 'unreachable';
 
-export interface SessionView extends Session {
+export interface SessionView extends Omit<Session, 'cliConfigDir' | 'cliWindow' | 'cliOpened' | 'seenConversations'> {
   activity: SessionActivity;
   applied: AppliedSettings | null;
   /** The state of the latest message, for a list to show what went wrong. Null before the first one. */
@@ -99,7 +99,7 @@ export class SessionService {
   /** The user's answer to a question or permission request. Taken once; sent until claude has it. */
   answer(sessionId: number, requestId: number, answer: Answer): Promise<{ request: RequestView }> {
     return this.deps.delivery.exclusive(sessionId, async () => {
-      this.requireOpen(sessionId);
+      this.requireChat(sessionId);
       this.deps.runners.assertNotBlocked();
       // A runner that is gone expires its requests first: an answer is not taken for one nobody can be given.
       await this.deps.delivery.catchUp(this.require(sessionId));
@@ -140,7 +140,7 @@ export class SessionService {
   /** Accepts a message once per ID: what was accepted before goes first, then it is written down and sent. */
   send(sessionId: number, message: { id: string; text: string }): Promise<SendResult> {
     return this.deps.delivery.exclusive(sessionId, async () => {
-      this.requireOpen(sessionId);
+      this.requireChat(sessionId);
       const known = this.duplicateOf(sessionId, message);
       if (known) return { turn: known, duplicate: true, resourceCheckSkipped: null };
       this.deps.runners.assertNotBlocked();
@@ -163,7 +163,7 @@ export class SessionService {
   /** Stops the turn the agent is in (a message's or its own); the conversation and its process stay. */
   interrupt(sessionId: number): Promise<{ interrupted: boolean }> {
     return this.deps.delivery.exclusive(sessionId, async () => {
-      await this.deps.delivery.catchUp(this.requireOpen(sessionId));
+      await this.deps.delivery.catchUp(this.requireChat(sessionId));
       const session = this.require(sessionId);
       const runner = await this.deps.runners.attach(session);
       if (!runner) return { interrupted: await this.endOrphan(session) };
@@ -195,7 +195,7 @@ export class SessionService {
   /** Stops one background task of the agent. */
   stopBackground(sessionId: number, taskId: string): Promise<{ stopped: boolean }> {
     return this.deps.delivery.exclusive(sessionId, async () => {
-      const runner = await this.deps.runners.attach(this.requireOpen(sessionId));
+      const runner = await this.deps.runners.attach(this.requireChat(sessionId));
       if (!runner) {
         await this.deps.runners.assertNoOtherProcess(sessionId);
         return { stopped: false };
@@ -228,7 +228,7 @@ export class SessionService {
 
   archive(sessionId: number): Promise<void> {
     return this.deps.delivery.exclusive(sessionId, async () => {
-      const session = this.requireOpen(sessionId);
+      const session = this.requireChat(sessionId);
       await this.deps.delivery.catchUp(session);
       const work = this.deps.runners.work(sessionId);
       if (this.deps.turns.unfinished(sessionId).length > 0 || work.selfTurn !== null) throw new SessionError(409, 'busy', 'Stop the conversation before archiving it');
@@ -245,7 +245,7 @@ export class SessionService {
   /** The user's choice for a broken turn: go on with it (a new message that says so), or leave it. */
   resolve(sessionId: number, turnId: number, choice: { action: 'continue'; id: string } | { action: 'end' }): Promise<{ turn: SessionTurn | null }> {
     return this.deps.delivery.exclusive(sessionId, async () => {
-      const session = this.requireOpen(sessionId);
+      const session = this.requireChat(sessionId);
       const turn = this.deps.turns.turn(sessionId, turnId);
       if (!turn) throw new SessionError(404, 'turn_not_found', 'No such turn');
       if (turn.state !== 'broken' || turn.resolution !== null) throw new SessionError(409, 'not_broken', 'There is nothing to decide about this turn');
@@ -291,6 +291,11 @@ export class SessionService {
   /** Refuses before anything is written down, so that the sender still has the message. */
   private async assertSendable(session: Session): Promise<ResourceUnavailable | null> {
     const runner = await this.deps.runners.attach(session);
+    if (runner) {
+      // A runner that is there says nothing about a `claude` a user started on the same conversation in a terminal.
+      const other = await this.deps.host.openElsewhere(session.id);
+      if (other) throw new SessionError(409, 'open_elsewhere', `This conversation is open somewhere else: ${other.reason}`);
+    }
     if (runner && this.deps.runners.isCurrent(runner, session)) return null;
     if (runner && this.isBusy(session.id)) {
       throw new SessionError(409, 'settings_pending', 'The settings changed: send after the agent has finished (stop background work that does not end)');
@@ -331,6 +336,12 @@ export class SessionService {
     return session;
   }
 
+  private requireChat(id: number): Session {
+    const session = this.requireOpen(id);
+    assertChatHasIt(session);
+    return session;
+  }
+
   private view(session: Session): SessionView {
     const { selfTurn, background } = this.deps.runners.work(session.id);
     const activity: SessionActivity = this.deps.turns.unresolved(session.id) ? 'needs_resolution'
@@ -338,8 +349,9 @@ export class SessionService {
       : this.deps.requests.isWaitingForUser(session.id) ? 'waiting'
       : selfTurn !== null || this.deps.turns.unfinished(session.id).length > 0 ? 'running'
         : background.length > 0 ? 'background' : 'idle';
-    const runner = this.deps.runners.get(session.id);
+    const { cliConfigDir: _dir, cliWindow: _window, cliOpened: _opened, seenConversations: _seen, ...shown } = session;
+        const runner = this.deps.runners.get(session.id);
     const applied = runner ? appliedSettings(runner.launchSignature) : null;
-    return { ...session, activity, background, applied, lastTurn: this.deps.turns.latest(session.id)?.state ?? null };
+    return { ...shown, activity, background, applied, lastTurn: this.deps.turns.latest(session.id)?.state ?? null };
   }
 }

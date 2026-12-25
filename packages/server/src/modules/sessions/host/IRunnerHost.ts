@@ -45,6 +45,11 @@ export interface IRunnerHost {
   isRunning(sessionId: number): Promise<boolean>;
   /** Why `isRunning` is true; null when it is not. */
   whatRuns(sessionId: number): Promise<Running | null>;
+  /**
+   * A `claude` that has this conversation open and is not the runner's: one started in a terminal. Asked while a runner is
+   * connected, when `whatRuns` can only say that the runner is there. Rejects when it cannot be checked.
+   */
+  openElsewhere(sessionId: number): Promise<Running | null>;
   /** The user has checked what could not be looked into: the launches that cannot be accounted for are closed. */
   confirmStopped(sessionId: number, launches: LaunchId[]): Promise<boolean>;
   /** Ends what a runner that is gone recorded having started. False: a runner is there, or there was none to end. */

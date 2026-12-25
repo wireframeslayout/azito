@@ -21,7 +21,11 @@ const refused = apiErrorSchema.extend({
   kind: z.string().optional(), reason: z.string().optional(),
 });
 /** What is in the way of starting: `insufficient_resources` carries the measurement, `session_already_running` the window. */
-const busy = apiErrorSchema.extend({ resources: z.unknown().optional(), windowId: z.number().optional(), sessionId: z.string().optional(), taskId: z.number().optional() });
+const busy = apiErrorSchema.extend({
+  resources: z.unknown().optional(), windowId: z.number().optional(), sessionId: z.string().optional(), taskId: z.number().optional(),
+  /** With `conversation_held`: who has the conversation (`chat` or `cli`). */
+  holder: z.string().optional(),
+});
 const paneErrors = { 400: refused, ...notFound, 409: apiErrorSchema, 500: apiErrorSchema };
 const resourceCheck = { resourceCheck: resourceCheckSchema.optional() };
 const paneLayout = windowSchema.shape.paneLayout.unwrap();

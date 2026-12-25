@@ -61,6 +61,10 @@ export class RunnerHosts implements IRunnerHost {
     return this.deps.of(sessionId).probe(sessionId);
   }
 
+  async openElsewhere(sessionId: number): Promise<Running | null> {
+    return this.deps.of(sessionId).openElsewhere(sessionId);
+  }
+
   async stop(sessionId: number, ifIdle?: boolean): Promise<void> {
     return this.deps.of(sessionId).stop(sessionId, ifIdle);
   }

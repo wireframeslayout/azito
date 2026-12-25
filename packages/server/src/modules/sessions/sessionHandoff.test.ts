@@ -1,0 +1,428 @@
+// A conversation goes between the chat and a terminal, and only one of them writes to it at any time: wherever a step
+// fails, one of the two can still open it.
+import fs from 'fs';
+import path from 'path';
+import { randomUUID } from 'crypto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SqliteWindowRepository } from '../windows/SqliteWindowRepository';
+import { KeyedMutex } from '../../shared/keyedMutex';
+import { sessionKeyFormat } from '../../shared/auth/resolvePrincipal';
+import { ConversationHeldError } from '../agents/ConversationGate';
+import { SessionKeyService } from '../mcp/SessionKeyService';
+import { SqliteSessionKeyRepository } from '../mcp/SqliteSessionKeyRepository';
+import { ConversationGate } from './ConversationGate';
+import type { SessionError } from './Session';
+import { seenToken } from './SessionHandoff';
+import { RunnerLink } from './host/RunnerLink';
+import { SqliteSessionRepository } from './SqliteSessionRepository';
+import { FakeTerminal } from './testing/fakeTerminal';
+import {
+  createFixture, destroyFixture, deliveries, isAlive, newConversation, runnerRecord, startHarness, until, type Fixture, type Harness,
+} from './testing/sessionHarness';
+
+vi.setConfig({ testTimeout: 90_000, hookTimeout: 60_000 });
+
+let fixture: Fixture;
+let terminal: FakeTerminal;
+let hub: Harness;
+let session: number;
+
+beforeEach(async () => {
+  fixture = createFixture();
+  terminal = new FakeTerminal(fixture);
+  hub = await startHarness(fixture, { terminal: (db) => terminal.build(db) });
+  session = await newConversation(hub.sessions, fixture);
+});
+
+afterEach(async () => {
+  hub.close();
+  terminal.destroy();
+  await destroyFixture(fixture);
+});
+
+const service = () => hub.sessions.service;
+const handoff = () => hub.sessions.handoff;
+const view = () => service().detail(session).session;
+const turns = () => service().detail(session).turns;
+const send = (text: string, id: string = randomUUID()) => service().send(session, { id, text });
+const finished = () => until(() => !['accepted', 'running'].includes(turns().at(-1)!.state), 'the turn');
+const run = async (text: string) => {
+  await send(text);
+  await finished();
+};
+const windows = () => new SqliteWindowRepository(hub.db);
+/** What a refusal to go back would name as the thing being chosen about. */
+const shown = (): string | null => {
+  const { cliSessionId, cliConfigDir } = repo().find(session)!;
+  return cliSessionId === null ? null : seenToken(cliSessionId, cliConfigDir);
+};
+const toChat = (end = false, conversation: 'terminal' | 'chat' | null = null, seen: string | null = shown()) => (
+  handoff().toChat(session, { end, conversation, seen })
+);
+const repo = () => new SqliteSessionRepository(hub.db);
+const gate = (mutex = new KeyedMutex()) => new ConversationGate({
+    sessions: repo(), mutex, claudeCommand: ['claude'], defaultConfigDir: path.join(fixture.root, '.claude'), conversationExists: async (s) => fs.existsSync(path.join(fixture.fakeStore, `${s.harnessSessionId}.jsonl`)),
+  });
+/** What the hooks record for a window: the conversation its CLI is in. */
+const hook = (windowId: number, conversation: string, configDir = path.join(fixture.root, '.claude')) => (
+  windows().updateClaudeSessionByPane('local', windows().findById(windowId)!.tmuxTarget, null, conversation, configDir, false)
+);
+
+async function open({ reports = true } = {}): Promise<number> {
+  const { windowId } = await handoff().toTerminal(session);
+  await until(() => terminal.live().length > 0, 'the CLI');
+  if (reports) hook(windowId, view().harnessSessionId);
+  return windowId;
+}
+
+describe('handing a conversation to a terminal', () => {
+  it('ends the chat process first, resumes it there with its settings, and takes it back with what the terminal did', async () => {
+    await run('one');
+    await service().update(session, { model: 'sonnet' });
+    const runner = runnerRecord(fixture, session);
+    const { harnessSessionId, generation } = view();
+
+    for (let round = 1; round <= 3; round += 1) {
+      const windowId = await open();
+      expect(isAlive(runner.pid) || isAlive(runner.claudePid)).toBe(false);
+      expect(view()).toMatchObject({ owner: 'cli', windowId, generation: generation + 2 * round - 1 });
+      expect(terminal.starts().at(-1)!.argv).toEqual(['--resume', harnessSessionId, '--dangerously-skip-permissions', '--model', 'sonnet']);
+      expect(terminal.starts().at(-1)!.cwd).toBe(fixture.project);
+      await expect(send('not from the chat')).rejects.toMatchObject({ code: 'owned_by_terminal' });
+      await expect(service().archive(session)).rejects.toMatchObject({ code: 'owned_by_terminal' });
+      // Asked again: the window it has, and no second CLI.
+      await expect(handoff().toTerminal(session)).resolves.toEqual({ windowId });
+      expect(terminal.live()).toHaveLength(1);
+
+      await expect(toChat()).rejects.toMatchObject({ code: 'terminal_running' });
+      expect(view().owner).toBe('cli');
+      await toChat(true);
+      expect(view()).toMatchObject({ owner: 'chat', windowId: null, generation: generation + 2 * round });
+      expect(terminal.live()).toEqual([]);
+      expect(windows().findById(windowId)).toBeUndefined();
+      const id = randomUUID();
+      await send(`round ${round}`, id);
+      await finished();
+      expect(deliveries(fixture, id)).toBe(1);
+    }
+    expect(turns().every((turn) => turn.state === 'completed')).toBe(true);
+  });
+
+  it('makes the key the chat\'s claude had for the hub\'s tools worthless, for good', async () => {
+    await run('one');
+    // A runner is said to be held whatever happens: what refuses the key is the hand-over itself.
+    const keys = new SessionKeyService({
+      keys: new SqliteSessionKeyRepository(hub.db), findSession: (id) => repo().find(id), serverExists: () => true, holdsRunner: () => true, now: () => new Date(),
+    });
+    const key = sessionKeyFormat.parseHeader(`Bearer ${keys.issue(repo().find(session)!, view().runnerInstance)}`)!;
+    expect(keys.authenticate(key.subjectId, key.secret)).not.toBeNull();
+    await open();
+    expect(keys.authenticate(key.subjectId, key.secret)).toBeNull();
+    await toChat(true);
+    expect(keys.authenticate(key.subjectId, key.secret)).toBeNull();
+  });
+
+  it('two devices asking at once get one window and one CLI', async () => {
+    const [a, b] = await Promise.all([handoff().toTerminal(session), handoff().toTerminal(session)]);
+    expect(a).toEqual(b);
+    await until(() => terminal.live().length === 1, 'the CLI');
+    expect(terminal.starts()).toHaveLength(1);
+  });
+
+  it.each([
+    ['the agent works', async () => { await send(`hold:${path.join(fixture.root, 'r')}`); }, 'busy'],
+    ['background work runs', async () => { await run(`bg:${path.join(fixture.root, 'r')}`); }, 'background_running'],
+    ['a question waits', async () => {
+      await send('ask');
+      await until(() => view().activity === 'waiting', 'the question');
+    }, 'waiting_input'],
+  ])('is refused while %s, and nothing of it is dropped', async (_name, arrange, code) => {
+    await arrange();
+    await expect(handoff().toTerminal(session)).rejects.toMatchObject({ code });
+    expect(view().owner).toBe('chat');
+    expect(terminal.starts()).toEqual([]);
+    expect(isAlive(runnerRecord(fixture, session).claudePid)).toBe(true);
+  });
+
+  it('stays with the chat when the terminal cannot be opened', async () => {
+    await run('one');
+    terminal.failTyping = true;
+    await expect(handoff().toTerminal(session)).rejects.toMatchObject({ code: 'terminal_failed' });
+    expect(view()).toMatchObject({ owner: 'chat', windowId: null });
+    expect(windows().findAll()).toEqual([]);
+    await run('two');
+    expect(turns().at(-1)!.state).toBe('completed');
+  });
+
+  it('leaves the terminal to itself when the hub goes back to an earlier version', async () => {
+    await run('one');
+    await open();
+    expect(await hub.sessions.runningWork.find()).toEqual([]);
+    await hub.sessions.stopRunners();
+    expect(terminal.live()).toHaveLength(1);
+  });
+
+  it('keeps a window it could neither start nor close, until the user goes back', async () => {
+    await run('one');
+    terminal.failTyping = true;
+    terminal.failClosing = true;
+    await expect(handoff().toTerminal(session)).rejects.toMatchObject({ code: 'terminal_failed', details: { windowId: expect.any(Number) } });
+    expect(view()).toMatchObject({ owner: 'cli', windowId: expect.any(Number) });
+    terminal.failClosing = false;
+    await toChat(false, 'chat');
+    expect(view().owner).toBe('chat');
+    expect(terminal.windowNames()).toEqual([]);
+    expect(windows().findAll()).toEqual([]);
+  });
+
+  it('is refused at once for a conversation on another machine than the hub\'s', async () => {
+    await run('one');
+    hub.db.prepare("INSERT INTO servers (name, type, host, agent_port) VALUES ('far', 'agent', 'h', 1)").run();
+    hub.db.prepare('UPDATE sessions SET server_name = ? WHERE id = ?').run('far', session);
+    await expect(handoff().toTerminal(session)).rejects.toMatchObject({ status: 409, code: 'cli_not_on_agent' });
+    expect(view().owner).toBe('chat');
+    expect(terminal.starts()).toEqual([]);
+  });
+
+  it('can go either way when the hub ended between handing over and the window', async () => {
+    repo().setOwner(session, 'cli', 'g2-chat-none');
+    await open();
+    await toChat(true);
+    repo().setOwner(session, 'cli', 'g2-chat-none');
+    await toChat();
+    expect(view().owner).toBe('chat');
+    await run('still here');
+  });
+
+  it('finds the window a hub made and did not get to write down', async () => {
+    await run('one');
+    // As the hand-over does: the chat's process is gone before the window is written down.
+    process.kill(runnerRecord(fixture, session).pid, 'SIGTERM');
+    await until(() => !isAlive(runnerRecord(fixture, session).claudePid), 'the chat process to end');
+    repo().setOwner(session, 'cli', 'g2-chat-1-2');
+    terminal.openUnrecorded('g2-chat-1-2', `--resume ${view().harnessSessionId}`);
+    await until(() => terminal.live().length === 1, 'the CLI');
+    hub.close();
+    hub = await startHarness(fixture, { terminal: (db) => terminal.build(db) });
+    expect(view().windowId).not.toBeNull();
+    hook(view().windowId!, view().harnessSessionId);
+    await toChat(true);
+    expect(view().owner).toBe('chat');
+    expect(terminal.live()).toEqual([]);
+  });
+
+  it('ends the chat process only as long as it is doing nothing', async () => {
+    await run('one');
+    const shutdown = vi.spyOn(RunnerLink.prototype, 'shutdown').mockImplementationOnce(() => {});
+    await expect(handoff().toTerminal(session)).rejects.toMatchObject({ code: 'busy' });
+    expect(shutdown.mock.calls).toEqual([[true]]);
+    expect(view().owner).toBe('chat');
+    shutdown.mockRestore();
+  });
+});
+
+describe('going back to the chat', () => {
+  it('needs no `end` when the CLI was left by hand', async () => {
+    await open();
+    for (const pid of terminal.live()) process.kill(pid, 'SIGKILL');
+    await until(() => terminal.live().length === 0, 'the CLI to end');
+    await toChat();
+    expect(view().owner).toBe('chat');
+    expect(terminal.windowNames()).toEqual([]);
+  });
+
+  /** Leaves the CLI and runs `line` in the window's shell instead. */
+  async function replaceCli(line: string): Promise<string> {
+    await open();
+    for (const pid of terminal.live()) process.kill(pid, 'SIGKILL');
+    await until(() => terminal.live().length === 0, 'the CLI to end');
+    const [name] = terminal.windowNames();
+    terminal.type(name, line);
+    return name;
+  }
+
+  it('says what else runs in the window, and ends none of it', async () => {
+    const mark = path.join(fixture.root, 'still');
+    const name = await replaceCli(`sh -c 'sleep 3; touch ${mark}'`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await expect(toChat()).rejects.toMatchObject({ code: 'terminal_running', details: { processes: expect.arrayContaining(['sleep']) } });
+    await toChat(true);
+    expect(view().owner).toBe('chat');
+    expect(terminal.windowNames()).toEqual([name]);
+    await until(() => fs.existsSync(mark), 'the other work to finish');
+  });
+
+  it('does not end another claude that took its place, even when asked to end', async () => {
+    await replaceCli(terminal.command(''));
+    await until(() => terminal.live().length === 1, 'the other claude');
+    await expect(toChat(true)).rejects.toMatchObject({ code: 'terminal_occupied' });
+    expect(terminal.live()).toHaveLength(1);
+    expect(view().owner).toBe('cli');
+  });
+
+  it('waits for a claude whose window was taken out of the list', async () => {
+    const windowId = await open();
+    windows().remove(windowId);
+    await expect(toChat(true)).rejects.toMatchObject({ code: 'runner_unreachable' });
+    expect(view().owner).toBe('cli');
+    for (const pid of terminal.live()) process.kill(pid, 'SIGKILL');
+    await until(() => terminal.live().length === 0, 'the CLI to end');
+    await toChat();
+    expect(view().owner).toBe('chat');
+  });
+
+  it.each(['terminal', 'chat'] as const)('asks which conversation after /clear there, and goes on with the %s one', async (choice) => {
+    await run('one');
+    const before = view().harnessSessionId;
+    const windowId = await open();
+    const after = randomUUID();
+    fs.writeFileSync(path.join(fixture.fakeStore, `${after}.jsonl`), '');
+    hook(windowId, after);
+    await expect(toChat(true)).rejects.toMatchObject({ code: 'conversation_changed', details: { harnessSessionId: after } });
+    expect(view().owner).toBe('cli');
+    expect(terminal.live()).toHaveLength(1);
+    await toChat(true, choice);
+    expect(view().harnessSessionId).toBe(choice === 'terminal' ? after : before);
+    expect(service().detail(session).conversations.map((c) => c.harnessSessionId)).toEqual(choice === 'terminal' ? [before] : []);
+  });
+
+  it('asks again when the CLI moved on while it was being ended, or after the choice was shown', async () => {
+    const windowId = await open();
+    const [first, second] = [randomUUID(), randomUUID()];
+    terminal.beforeClose = () => hook(windowId, first);
+    await expect(toChat(true)).rejects.toMatchObject({ code: 'conversation_changed', details: { harnessSessionId: first } });
+    terminal.beforeClose = null;
+    expect(view().owner).toBe('cli');
+    repo().held();
+    await expect(toChat(false, 'chat', seenToken(second, path.join(fixture.root, '.claude')))).rejects.toMatchObject({ code: 'conversation_changed', details: { harnessSessionId: first } });
+    await toChat(false, 'chat');
+    expect(view().owner).toBe('chat');
+  });
+
+  it('does not take the CLI for the chat\'s conversation when it never said which it is in', async () => {
+    await open({ reports: false });
+    await expect(toChat(true)).rejects.toMatchObject({ code: 'conversation_unknown' });
+    expect(terminal.live()).toHaveLength(1);
+    await toChat(true, 'chat');
+    expect(view().owner).toBe('chat');
+  });
+
+  it('takes the configuration folder along when only the folder changed', async () => {
+    const windowId = await open();
+    const same = view().harnessSessionId;
+    hook(windowId, same, '/another/config');
+    await expect(toChat(true)).rejects.toMatchObject({ code: 'conversation_changed', details: { harnessSessionId: same } });
+    await toChat(true, 'terminal');
+    expect(view()).toMatchObject({ harnessSessionId: same, configDir: '/another/config' });
+  });
+
+  it('does not assume the folder of a conversation whose CLI did not say it', async () => {
+    const windowId = await open({ reports: false });
+    windows().update(windowId, { agentSessionId: view().harnessSessionId });
+    const same = view().harnessSessionId;
+    await expect(toChat(true)).rejects.toMatchObject({ code: 'conversation_unknown', details: { harnessSessionId: same } });
+    await expect(toChat(true, 'terminal')).rejects.toMatchObject({ code: 'conversation_unknown' });
+    await expect(gate().launching({ ids: [same], windowId }, (held) => held!.launch())).rejects.toMatchObject({ code: 'conversation_unknown' });
+    await toChat(true, 'chat');
+    expect(view()).toMatchObject({ owner: 'chat', configDir: null });
+  });
+
+  it('asks again when only the folder changed after the choice was shown', async () => {
+    const windowId = await open();
+    const after = view().harnessSessionId;
+    hook(windowId, after, '/config-b');
+    const asked = await handoff().toChat(session, { end: true, conversation: null, seen: null }).catch((err: SessionError) => err.details);
+    terminal.beforeClose = () => hook(windowId, after, '/config-c');
+    await expect(handoff().toChat(session, { end: true, conversation: 'terminal', seen: (asked as { seen: string }).seen }))
+      .rejects.toMatchObject({ code: 'conversation_changed' });
+    expect(view()).toMatchObject({ owner: 'cli', configDir: null });
+  });
+
+  it('remembers that the conversation the CLI moved to had a file, and does not make it anew when it is gone', async () => {
+    const windowId = await open();
+    const after = randomUUID();
+    const written = path.join(fixture.fakeStore, `${after}.jsonl`);
+    fs.writeFileSync(written, '');
+    hook(windowId, after);
+    const launch = () => gate().launching({ ids: [after], windowId }, async (held) => (await held!.launch()).args.map((arg) => arg.text));
+    await expect(launch()).resolves.toContain('--resume');
+    fs.rmSync(written);
+    await expect(launch()).rejects.toMatchObject({ code: 'conversation_missing' });
+    fs.writeFileSync(written, '');
+    await toChat(true, 'terminal');
+    fs.rmSync(written);
+    await expect(send('next')).rejects.toMatchObject({ code: 'conversation_missing' });
+  });
+
+  it('takes the configuration folder along with a conversation from another one', async () => {
+    const windowId = await open();
+    const after = randomUUID();
+    const window = windows().findById(windowId)!;
+    windows().updateClaudeSessionByPane('local', window.tmuxTarget, null, after, '/another/config', true);
+    await expect(toChat(true)).rejects.toMatchObject({ code: 'conversation_changed' });
+    await toChat(true, 'terminal');
+    expect(view()).toMatchObject({ harnessSessionId: after, configDir: '/another/config' });
+  });
+});
+
+describe('a conversation whose file is gone', () => {
+  const forget = () => fs.rmSync(path.join(fixture.fakeStore, `${view().harnessSessionId}.jsonl`));
+
+  it('is not made anew by the chat or in a CLI window: the reason is said', async () => {
+    await run('one');
+    await service().update(session, { model: 'sonnet' });
+    forget();
+    await expect(handoff().toTerminal(session)).rejects.toMatchObject({ code: 'conversation_missing' });
+    expect(view().owner).toBe('chat');
+    await expect(send('two')).rejects.toMatchObject({ code: 'conversation_missing' });
+    expect(terminal.starts()).toEqual([]);
+  });
+});
+
+describe('who may open a conversation', () => {
+  
+  it.each([
+    (id: string) => `claude --resume '${id}'`,
+    (id: string) => `claude --resume="${id}" --x`,
+    (id: string) => `env X=1 claude -r ${id.toUpperCase()}`,
+  ])('is the chat while it holds it, however a command writes the ID', async (command) => {
+    expect(() => gate().assert({ command: command(view().harnessSessionId), windowId: null })).toThrow(ConversationHeldError);
+    expect(() => gate().assert({ command: command(randomUUID()), windowId: null })).not.toThrow();
+  });
+
+  it('is only its own window while a CLI has it, with the conversation\'s permission mode', async () => {
+    await service().update(session, { permissionMode: 'default', effort: 'high' });
+    const windowId = await open();
+    const ids = [view().harnessSessionId];
+    expect(() => gate().assert({ ids, windowId: windowId + 1 })).toThrow(/another CLI window/);
+    expect(() => gate().assert({ ids, windowId: null })).toThrow(ConversationHeldError);
+    const args = await gate().launching({ ids, windowId }, async (held) => (await held!.launch()).args.map((arg) => arg.text));
+    expect(args).toEqual(expect.arrayContaining(['--permission-mode', 'default', '--effort', 'high']));
+    expect(args).not.toContain('--dangerously-skip-permissions');
+  });
+
+  it('cannot change while what it allowed is being launched', async () => {
+    const mutex = new KeyedMutex();
+    hub.close();
+    hub = await startHarness(fixture, { terminal: (db) => terminal.build(db), mutex });
+    const windowId = await open();
+    let release = () => {};
+    const launching = gate(mutex).launching({ ids: [view().harnessSessionId], windowId }, () => new Promise<void>((resolve) => { release = resolve; }));
+    let back = false;
+    const returning = toChat(true).then(() => { back = true; });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(back).toBe(false);
+    release();
+    await Promise.all([launching, returning]);
+  });
+
+  it('a claude a user started on it stops the next message while the chat process is idle', async () => {
+    await run('one');
+    const other = terminal.startElsewhere(['--resume', view().harnessSessionId]);
+    await until(() => terminal.live().length === 1, 'the other CLI');
+    await expect(send('two')).rejects.toMatchObject({ code: 'open_elsewhere' });
+    other.kill('SIGKILL');
+    await until(() => terminal.live().length === 0, 'it to end');
+    await run('two');
+  });
+});

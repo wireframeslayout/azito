@@ -11,6 +11,7 @@ import { buildClaudeArgs, launchSignature } from './claudeArgs';
 import type { ConversationTools } from './ConversationTools';
 import { RunnerSlots } from './RunnerSlots';
 import type { SessionRequests } from './requests/SessionRequests';
+import { resumesConversation } from './startMode';
 import { SessionError, type Session } from './Session';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import type { SqliteTurnRepository } from './SqliteTurnRepository';
@@ -84,6 +85,11 @@ const launchOf = (session: Session, instance: number): string => `${session.gene
 export function assertNoProblem(session: Session): void {
   if (session.problem === null) return;
   throw new SessionError(409, session.problem, 'This conversation was given an ID that another one already has: it was stopped. Start a new conversation');
+}
+
+/** While a terminal has the conversation, nothing of the chat writes to it. */
+export function assertChatHasIt(session: Session): void {
+  if (session.owner !== 'chat') throw new SessionError(409, 'owned_by_terminal', 'This conversation is open in a CLI window: go back to the chat first');
 }
 
 const NO_EVENTS: RunnerEvents = { changed: () => {}, partial: () => {}, lost: () => {}, resume: () => {}, ifFree: async () => false };
@@ -255,12 +261,19 @@ export class SessionRunners {
 
   /** What is checked before a runner is started. Asked before a message is accepted, so that a refusal is an answer. */
   async assertMayStart(session: Session): Promise<{ server: ServerConfig; skipped: ResourceUnavailable | null }> {
+    assertChatHasIt(this.deps.sessions.find(session.id)!);
+    const allowed = await this.assertMayRun(session);
+    await this.slots.reserve(session.id);
+    return allowed;
+  }
+
+  /** What any start of an agent for this conversation needs, by the chat or in a CLI window. */
+  async assertMayRun(session: Session): Promise<{ server: ServerConfig; skipped: ResourceUnavailable | null }> {
     this.assertNotBlocked();
     const location = await this.locate(session);
     await this.deps.assertServerReady(location.server);
     const status = await this.deps.resourceGuard.check(location.server);
     if (!status.ok) throw new ResourceExhaustedError(location.server.name, status);
-    await this.slots.reserve(session.id);
     return { server: location.server, skipped: status.skipped };
   }
 
@@ -328,12 +341,23 @@ export class SessionRunners {
     return changed;
   }
 
+  /**
+   * What `claude` of the latest runner said when it ended, from what that runner wrote; '' when it wrote no end. Read after
+   * the runner is gone: its end may have been read before the receipt of the message it was given.
+   */
+  async lastExit(session: Session): Promise<string> {
+    const records = await this.deps.host.readOutput(ref(session), 0);
+    const exit = records.filter((r) => r.source === 'runner' && r.data.type === 'claude_exit' && r.data.instance === session.runnerInstance).at(-1);
+    return typeof exit?.data.stderrTail === 'string' ? exit.data.stderrTail.trim().slice(-500) : '';
+  }
+
   private async start(session: Session): Promise<LiveRunner> {
     const { server } = await this.assertMayStart(session);
     await this.drainFile(session);
     // What was just read may have moved the conversation to another ID.
     const current = this.deps.sessions.find(session.id)!;
-    const resume = await this.deps.conversationExists(server, current);
+    const resume = resumesConversation(current, await this.deps.conversationExists(server, current));
+    if (resume) this.deps.sessions.markSeen(current.id, current);
     const instance = await this.deps.underServerLock(server, () => this.launch(server, current, resume));
     return this.connectStarted(current, instance);
   }

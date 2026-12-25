@@ -23,6 +23,12 @@ describe('AgentRunnerHost', () => {
     await expect(refused.launch({} as never)).rejects.toMatchObject({ status: 502, code: 'start_failed', message: 'Run `loginctl enable-linger`' });
   });
 
+  it('never answers that nothing else has the conversation open when it could not look', async () => {
+    await expect(host(async () => ({ status: 404, body: {} })).openElsewhere(1)).rejects.toMatchObject({ code: 'agent_outdated' });
+    await expect(host(async () => ({ status: 500, body: { error: 'no process list' } })).openElsewhere(1)).rejects.toThrow('no process list');
+    await expect(host(async () => { throw new Error('unreachable'); }).openElsewhere(1)).rejects.toThrow('unreachable');
+  });
+
   it('says why nothing can be started there, before anything is', async () => {
     const refused = host(async (op) => {
       expect(op).toBe('ready');

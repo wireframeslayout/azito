@@ -115,6 +115,12 @@ export class RunnerDirectory {
     return (await this.whatRuns(sessionId)) !== null;
   }
 
+  async openElsewhere(sessionId: number): Promise<Running | null> {
+    const processes = await this.directory.listProcesses();
+    const ours = new Set(this.recorded(sessionId, processes));
+    return this.othersHaveItOpen(sessionId, processes.filter((p) => !ours.has(p.pid)), []);
+  }
+
   /**
    * Ends what a runner of this conversation recorded and what lives below it, once that runner is gone. Nothing else is
    * ever ended: a claude that only has the same conversation open (a user's terminal, say) blocks a start and is left alone.
