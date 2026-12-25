@@ -217,7 +217,10 @@
     "uploadToProject": "Upload to {{name}} storage",
     "uploadHint": "Drop to upload and copy URL",
     "noProject": "No upload target",
-    "noProjectHint": "This tab does not belong to a project — cannot drop here"
+    "noProjectHint": "This tab does not belong to a project — cannot drop here",
+    "uploadedAndCopied": "Uploaded {{name}} and copied its URL",
+    "uploadedNotCopied": "Uploaded {{name}}, but the URL could not be copied",
+    "uploadFailed": "Could not upload {{name}}"
   },
   "sidebar": {
     "noServerConfigured": "No server environments configured.",

@@ -217,7 +217,10 @@
     "uploadToProject": "{{name}} のストレージにアップロード",
     "uploadHint": "ドロップでアップロードし、URL をコピーします",
     "noProject": "アップロード先のプロジェクトがありません",
-    "noProjectHint": "このタブはプロジェクトに属していないため、ここにはドロップできません"
+    "noProjectHint": "このタブはプロジェクトに属していないため、ここにはドロップできません",
+    "uploadedAndCopied": "{{name}} をアップロードし、URL をコピーしました",
+    "uploadedNotCopied": "{{name}} をアップロードしましたが、URL をコピーできませんでした",
+    "uploadFailed": "{{name}} をアップロードできませんでした"
   },
   "sidebar": {
     "noServerConfigured": "サーバー環境が設定されていません。",
