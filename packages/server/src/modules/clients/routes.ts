@@ -1,22 +1,12 @@
 import type { FastifyPluginCallback, FastifyReply } from 'fastify';
-import { z } from 'zod';
-import { OPERATOR_PRINCIPAL, CLIENT_SCOPES } from '../../shared/auth/Principal';
+import { OPERATOR_PRINCIPAL } from '../../shared/auth/Principal';
 import { requireUiTokenOperator } from '../../shared/auth/requireOperator';
-import { CLIENT_KINDS, type Client } from './Client';
+import { registerRoute } from '../../shared/http/registerRoute';
+import type { Client } from './Client';
 import type { ClientService } from './ClientService';
 
 export interface ClientRouteOptions {
   clientService: ClientService;
-}
-
-const nameSchema = z.string().trim().min(1).max(64);
-const registerSchema = z.strictObject({ name: nameSchema, kind: z.enum(CLIENT_KINDS), scope: z.enum(CLIENT_SCOPES) });
-const renameSchema = z.strictObject({ name: nameSchema });
-
-type ClientParams = { Params: { id: string } };
-
-function invalidBody(reply: FastifyReply, error: z.ZodError): FastifyReply {
-  return reply.status(400).send({ error: z.prettifyError(error) });
 }
 
 const clientRoutes: FastifyPluginCallback<ClientRouteOptions> = (fastify, opts, done) => {
@@ -36,34 +26,32 @@ const clientRoutes: FastifyPluginCallback<ClientRouteOptions> = (fastify, opts, 
     return { kind: 'client', client: clientService.find(principal.id!) };
   });
 
-  fastify.get('/api/clients', { preHandler }, async () => clientService.list());
+  registerRoute(fastify, 'GET /api/clients', async () => clientService.list(), { preHandler });
 
-  fastify.post('/api/clients', { preHandler }, async (request, reply) => {
-    const body = registerSchema.safeParse(request.body);
-    if (!body.success) return invalidBody(reply, body.error);
-    return clientService.register(body.data, request.principal ?? OPERATOR_PRINCIPAL);
-  });
+  // The contract's check does not replace values (validateInput): the name is trimmed here.
+  registerRoute(fastify, 'POST /api/clients', async (request) => {
+    const fields = { ...request.body, name: request.body.name.trim() };
+    return clientService.register(fields, request.principal ?? OPERATOR_PRINCIPAL);
+  }, { preHandler });
 
-  fastify.patch<ClientParams>('/api/clients/:id', { preHandler }, async (request, reply) => {
-    const body = renameSchema.safeParse(request.body);
-    if (!body.success) return invalidBody(reply, body.error);
+  registerRoute(fastify, 'PATCH /api/clients/:id', async (request, reply) => {
     const client = findOr404(request.params.id, reply);
     if (!client) return reply;
-    return clientService.rename(client.id, body.data.name, request.principal ?? OPERATOR_PRINCIPAL);
-  });
+    return clientService.rename(client.id, request.body.name.trim(), request.principal ?? OPERATOR_PRINCIPAL);
+  }, { preHandler });
 
-  fastify.post<ClientParams>('/api/clients/:id/revoke', { preHandler }, async (request, reply) => {
+  registerRoute(fastify, 'POST /api/clients/:id/revoke', async (request, reply) => {
     const client = findOr404(request.params.id, reply);
     if (!client) return reply;
     return clientService.revoke(client.id, request.principal ?? OPERATOR_PRINCIPAL);
-  });
+  }, { preHandler });
 
-  fastify.post<ClientParams>('/api/clients/:id/token', { preHandler }, async (request, reply) => {
+  registerRoute(fastify, 'POST /api/clients/:id/token', async (request, reply) => {
     const client = findOr404(request.params.id, reply);
     if (!client) return reply;
     if (client.revokedAt) return reply.status(409).send({ error: 'client_revoked' });
     return clientService.reissueToken(client.id, request.principal ?? OPERATOR_PRINCIPAL);
-  });
+  }, { preHandler });
 
   done();
 };

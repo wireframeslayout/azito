@@ -174,7 +174,7 @@ export class Harness {
     const logFd = fs.openSync(logPath, 'a');
     let serverProcess: ChildProcess;
     try {
-      serverProcess = spawn(process.execPath, [TSX_CLI, SERVER_ENTRY], {
+      serverProcess = spawn(process.execPath, [TSX_CLI, '--conditions=azito-source', SERVER_ENTRY], {
         cwd: REPO_ROOT,
         env: childEnv,
         stdio: ['ignore', logFd, logFd],
