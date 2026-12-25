@@ -1,5 +1,5 @@
 import { useMemo, useRef } from 'react';
-import { apiWithStatus } from '../../api/client';
+import { readTranscript } from '../transcript/readTranscript';
 import { useTranscriptFeed, type TranscriptSource } from '../transcript/useTranscriptFeed';
 import type { TranscriptLogHandle } from '../transcript/TranscriptLog';
 
@@ -11,7 +11,7 @@ export function useSessionTranscript(harnessSessionId: string) {
   // Memoized because its identity is the identity of the conversation: a new one reloads it.
   const source = useMemo((): TranscriptSource => ({
     read: async <T,>(query: string) => {
-      const result = await apiWithStatus<T>(`/transcripts/claude/${encodeURIComponent(harnessSessionId)}?${query}`);
+      const result = await readTranscript<T>(`/transcripts/claude/${encodeURIComponent(harnessSessionId)}?${query}`);
       // Before the first message the agent has written no file yet: an empty conversation, not a missing one.
       return result.status === 404 ? { status: 200, body: NOTHING_YET as T } : result;
     },

@@ -1,6 +1,6 @@
 import { useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiWithStatus } from '../../api/client';
+import { readTranscript } from './readTranscript';
 import { hostUnavailableReason } from './hostUnavailable';
 import { deriveContextHistory } from './inputHistory';
 import { InteractionAnswerCard } from './InteractionAnswerCard';
@@ -48,7 +48,7 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
       : `/transcripts/${encodeURIComponent(agentType)}/${encodeURIComponent(sessionId)}`;
     const queryPrefix = subagentId ? `?sessionId=${encodeURIComponent(sessionId)}&` : `?windowId=${windowId}&`;
     return {
-      read: <T,>(query: string) => apiWithStatus<T>(`${entriesPath}${queryPrefix}${query}`),
+      read: <T,>(query: string) => readTranscript<T>(`${entriesPath}${queryPrefix}${query}`),
       // 409 は、このサブエージェントがもう親の会話のものではないとき。
       onConflict: subagentId ? onParentChanged : undefined,
     };

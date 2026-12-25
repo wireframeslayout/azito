@@ -32,6 +32,8 @@ export const REQUIRED_QUERY: Partial<Record<ContractKey, readonly string[]>> = {
   'GET /api/servers/:name/git/diff': ['path'],
   'GET /api/servers/:name/git/worktrees': ['project_id'],
   'GET /api/wiki/search': ['q'],
+  'GET /api/sessions/start-folders': ['projectId', 'serverName'],
+  'GET /api/sessions/:id/files': ['q'],
 };
 
 /** `*` takes the rest of the path; `:name` one segment. */
