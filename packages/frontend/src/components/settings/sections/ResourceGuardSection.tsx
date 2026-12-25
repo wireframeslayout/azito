@@ -129,10 +129,10 @@ export default function ResourceGuardSection() {
         body: JSON.stringify({ enabled, memAvailablePercentMin: memValue, loadPerCoreMax: loadValue }),
       });
       if (res.ok) {
-        setStatus({ type: 'success', message: 'Settings saved' });
+        setStatus({ type: 'success', message: t('resourceGuard.saved') });
         setThresholds({ memAvailablePercentMin: memValue, loadPerCoreMax: loadValue });
       } else {
-        setStatus({ type: 'error', message: res.error || 'Save failed' });
+        setStatus({ type: 'error', message: res.error || t('resourceGuard.saveFailed') });
       }
     } catch (err: unknown) {
       setStatus({ type: 'error', message: (err as Error).message });
@@ -225,8 +225,8 @@ export default function ResourceGuardSection() {
         </p>
       )}
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 16 }}>
-        <Button variant="primary" onClick={handleSave} loading={saving} loadingLabel="Saving...">
-          Save
+        <Button variant="primary" onClick={handleSave} loading={saving} loadingLabel={t('common:actions.saving')}>
+          {t('common:actions.save')}
         </Button>
         {status && (
           <span style={{ fontSize: 'var(--font-md)', color: status.type === 'success' ? 'var(--success)' : 'var(--danger)' }}>

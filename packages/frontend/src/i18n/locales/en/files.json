@@ -92,6 +92,16 @@
     "pathCopied": "Path copied"
   },
   "editor": {
+    "statusBar": {
+      "label": "Editor status",
+      "modified": "● Modified",
+      "saving": "Saving…",
+      "saved": "✓ Saved",
+      "conflict": "Conflict",
+      "cursor": "Ln {{line}}, Col {{col}}",
+      "enableVim": "Enable Vim mode",
+      "disableVim": "Disable Vim mode"
+    },
     "languages": {
       "markdown": "Markdown",
       "typescript": "TypeScript",

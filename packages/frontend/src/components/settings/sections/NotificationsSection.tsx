@@ -155,6 +155,7 @@ export default function NotificationsSection() {
           </ul>
         </div>
       </div>
+      </>}
       <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: 20, marginTop: 16 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div>
@@ -166,6 +167,7 @@ export default function NotificationsSection() {
           <label className="toggle">
             <input
               type="checkbox"
+              aria-label={t('notifications.browserAutoOpen')}
               checked={browserAutoOpen}
               onChange={(e) => {
                 const v = e.target.checked;
@@ -177,7 +179,6 @@ export default function NotificationsSection() {
           </label>
         </div>
       </div>
-      </>}
     </div>
   );
 }

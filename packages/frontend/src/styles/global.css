@@ -461,9 +461,14 @@ a:hover {
   opacity: 1;
 }
 
+.diff-open-btn { opacity: 0; transition: opacity 0.15s; }
 button:hover .diff-open-btn,
 button:focus-within .diff-open-btn {
-  opacity: 1 !important;
+  opacity: 1;
+}
+/* Without a pointer that hovers, the button is always shown, with a target a finger can hit. */
+@media (hover: none) {
+  .diff-open-btn { opacity: 1; min-width: 24px; line-height: 24px; text-align: center; }
 }
 
 .window-row-hit {

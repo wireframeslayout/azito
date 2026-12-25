@@ -1,10 +1,15 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
 import type { Window, Task, Project } from '../pages/workspace/types';
 import { resolveWindowRegistrationRef, muxRefJson, type TerminalRef } from '../lib/terminalRef';
 import type { MuxDriverKind } from '@azito/shared';
 import type { Session } from '../pages/workspace/types';
+import type { ServerStatus } from '../hooks/useServerManagement';
 import { useToast } from '../hooks/useToast';
+import { useServerStatuses } from '../hooks/useServerStatuses';
+import { findSessionWindow } from '../lib/windowMatch';
+import { fetchSessionListing, type SessionListing } from '../lib/fetchServerSessions';
 import { useAgentDefinitions } from '../hooks/useAgentDefinitions';
 import { AgentIcon } from './ui/AgentIcons';
 import { Icon } from './ui/Icon';
@@ -67,6 +72,59 @@ export function findWindow(serverName: string, target: string, project: Project 
   return null;
 }
 
+type LiveWindowStatus = 'online' | 'offline' | 'sleeping';
+
+const STATUS_DOT_COLOR: Record<LiveWindowStatus, string> = { online: 'var(--success)', offline: 'var(--danger)', sleeping: 'var(--text-dim)' };
+
+/**
+ * Null = not known (server still being checked, no session list, or the window's mux could not be listed): nothing is
+ * claimed then. `confirmation` is a listing asked for when `sessions` do not have the window.
+ */
+function resolveWindowStatus({ win, serverStatus, sessions, confirmation }: {
+  win: Window;
+  serverStatus: ServerStatus['status'] | undefined;
+  sessions: Session[] | undefined;
+  confirmation: SessionListing<Session> | null;
+}): LiveWindowStatus | null {
+  if (win.sleeping) return 'sleeping';
+  if (serverStatus === 'offline') return 'offline';
+  if (serverStatus !== 'online' || !sessions) return null;
+  const match = findSessionWindow(win, sessions);
+  if (match) return match.session.stale ? null : 'online';
+  if (!confirmation) return null;
+  if (findSessionWindow(win, confirmation.sessions)) return 'online';
+  const isMuxUnlisted = confirmation.unavailable.some((u) => !win.muxRef || u.kind === win.muxRef.kind);
+  return isMuxUnlisted ? null : 'offline';
+}
+
+/**
+ * A list without the window does not say why: its mux may not have been listed at all (the sessions passed around keep
+ * no record of that when there was no earlier list). So the server is asked again, with what it could not list.
+ */
+function useListingConfirmation(serverName: string, isNeeded: boolean, sessions: Session[] | undefined): SessionListing<Session> | null {
+  const [confirmation, setConfirmation] = useState<SessionListing<Session> | null>(null);
+  useEffect(() => {
+    setConfirmation(null);
+    if (!isNeeded) return;
+    let isCancelled = false;
+    fetchSessionListing<Session>(serverName)
+      .then((listing) => { if (!isCancelled) setConfirmation(listing); })
+      // The status stays unknown (no row) when the server cannot be asked.
+      .catch((err) => console.warn('[WindowStatusDropdown] session listing failed:', serverName, err));
+    return () => { isCancelled = true; };
+  }, [serverName, isNeeded, sessions]);
+  return confirmation;
+}
+
+interface ApiFailureBody { error?: string; message?: string }
+
+/** `api()` resolves with the body of an HTTP error instead of throwing: a refused action must not read as done. */
+async function requestAction<T extends object>(path: string, options: RequestInit): Promise<T> {
+  const body = await api<T & ApiFailureBody>(path, options);
+  if (body.error) throw new Error(body.message ?? body.error);
+  return body;
+}
+
 /** Real-data ownership check (Issue #28 Phase D-2) — a window is task-owned iff the `windows` row itself says so, never inferred from which screen happened to render it. */
 export function isTaskOwnedWindow(win: Pick<Window, 'ownerType' | 'taskId'> | null | undefined): boolean {
   return !!win && win.ownerType === 'task' && win.taskId != null;
@@ -89,6 +147,7 @@ function InfoRow({ label, children }: { label: string; children: React.ReactNode
 }
 
 function ActionButton({ label, icon, onClick, loading, disabled, title }: { label: string; icon: React.ReactNode; onClick: () => void; loading?: boolean; disabled?: boolean; title?: string }) {
+  const { t } = useTranslation('common');
   const inactive = loading || disabled;
   return (
     <button
@@ -106,13 +165,14 @@ function ActionButton({ label, icon, onClick, loading, disabled, title }: { labe
       }}
     >
       <span style={{ display: 'inline-flex', alignItems: 'center' }}>{icon}</span>
-      {loading ? 'Processing...' : label}
+      {loading ? t('actions.processing') : label}
     </button>
   );
 }
 
 export function WindowStatusDropdown({ serverName, target, sessions, muxKind, terminalRef, project, allTasks, taskId, projectId, onOpenTask, onChanged }: WindowStatusDropdownProps) {
   const { showToast } = useToast();
+  const { t } = useTranslation(['workspace', 'common']);
   const [open, setOpen] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [editingType, setEditingType] = useState(false);
@@ -123,7 +183,7 @@ export function WindowStatusDropdown({ serverName, target, sessions, muxKind, te
 
   const { agents: agentDefs } = useAgentDefinitions('worker');
   const typeOptions = [
-    { value: 'terminal', label: 'terminal' },
+    { value: 'terminal', label: t('common:labels.terminal') },
     ...agentDefs.filter((d) => d.launchable).map((d) => ({ value: d.type, label: d.label })),
   ];
 
@@ -131,6 +191,11 @@ export function WindowStatusDropdown({ serverName, target, sessions, muxKind, te
   // tmux keeps its target-derived ref; other mux kinds use the ref the server reported (never a synthesised tmux ref).
   const registerRef = resolveWindowRegistrationRef({ muxKind, target, terminalRef, sessions });
   const task = win ? findTaskForWindow(win, allTasks) : null;
+  const { statuses } = useServerStatuses();
+  const serverStatus = statuses[serverName]?.status;
+  const isUnlisted = !!win && serverStatus === 'online' && !!sessions && !findSessionWindow(win, sessions);
+  const confirmation = useListingConfirmation(serverName, open && isUnlisted, sessions);
+  const liveStatus = win ? resolveWindowStatus({ win, serverStatus, sessions, confirmation }) : null;
 
   useEffect(() => {
     if (!open) return;
@@ -161,62 +226,62 @@ export function WindowStatusDropdown({ serverName, target, sessions, muxKind, te
     if (!win) return;
     setActionLoading(true);
     try {
-      const res = await api<{ agentSessionId?: string }>(`/windows/${win.id}/capture-session`, { method: 'POST' });
-      showToast(res.agentSessionId ? `Session ID: ${res.agentSessionId.slice(0, 8)}...` : 'Session captured');
+      const res = await requestAction<{ agentSessionId?: string }>(`/windows/${win.id}/capture-session`, { method: 'POST' });
+      showToast(res.agentSessionId ? t('windowStatus.sessionIdToast', { id: res.agentSessionId.slice(0, 8) }) : t('windowStatus.sessionCaptured'));
       onChanged?.();
     } catch (e) {
-      showToast(`Failed: ${(e as Error).message}`);
+      showToast(t('windowStatus.failed', { error: (e as Error).message }), { error: true });
     } finally {
       setActionLoading(false);
     }
-  }, [win, showToast, onChanged]);
+  }, [win, showToast, onChanged, t]);
 
   const handleCapturePanes = useCallback(async () => {
     if (!win) return;
     setActionLoading(true);
     try {
-      await api(`/windows/${win.id}/capture-panes`, { method: 'POST' });
-      showToast('Pane layout captured');
+      await requestAction(`/windows/${win.id}/capture-panes`, { method: 'POST' });
+      showToast(t('windowStatus.panesCaptured'));
       onChanged?.();
     } catch (e) {
-      showToast(`Failed: ${(e as Error).message}`);
+      showToast(t('windowStatus.failed', { error: (e as Error).message }), { error: true });
     } finally {
       setActionLoading(false);
     }
-  }, [win, showToast, onChanged]);
+  }, [win, showToast, onChanged, t]);
 
   const handleCopySessionId = useCallback(() => {
     if (!win?.agentSessionId) return;
     navigator.clipboard.writeText(win.agentSessionId).then(() => {
-      showToast('Copied to clipboard');
+      showToast(t('windowStatus.copied'));
     });
-  }, [win, showToast]);
+  }, [win, showToast, t]);
 
   const handleChangeType = useCallback(async (newType: string) => {
     if (!win) return;
     setActionLoading(true);
     try {
-      await api(`/windows/${win.id}`, {
+      await requestAction(`/windows/${win.id}`, {
         method: 'PUT',
         body: JSON.stringify({
           window_type: newType === 'terminal' ? 'terminal' : 'agent',
           worker_type: newType === 'terminal' ? null : newType,
         }),
       });
-      showToast('Window type updated');
+      showToast(t('windowStatus.typeUpdated'));
       setEditingType(false);
       onChanged?.();
     } catch (e) {
-      showToast(`Failed: ${(e as Error).message}`);
+      showToast(t('windowStatus.failed', { error: (e as Error).message }), { error: true });
     } finally {
       setActionLoading(false);
     }
-  }, [win, showToast, onChanged]);
+  }, [win, showToast, onChanged, t]);
 
   const handleRegister = useCallback(async () => {
     setActionLoading(true);
     try {
-      if (!registerRef) throw new Error('window ref is not resolved yet');
+      if (!registerRef) throw new Error(t('windowStatus.refUnresolved'));
       const body: Record<string, unknown> = {
         server_name: serverName,
         ref: registerRef,
@@ -224,20 +289,20 @@ export function WindowStatusDropdown({ serverName, target, sessions, muxKind, te
         worker_type: selectedType === 'terminal' ? null : selectedType,
       };
       const path = taskId ? `/tasks/${taskId}/windows` : `/projects/${projectId}/windows`;
-      await api(path, { method: 'POST', body: JSON.stringify(body) });
-      showToast('Window registered');
+      await requestAction(path, { method: 'POST', body: JSON.stringify(body) });
+      showToast(t('windowStatus.registered'));
       onChanged?.();
     } catch (e) {
-      showToast(`Failed: ${(e as Error).message}`);
+      showToast(t('windowStatus.failed', { error: (e as Error).message }), { error: true });
     } finally {
       setActionLoading(false);
     }
-  }, [serverName, registerRef, selectedType, taskId, projectId, showToast, onChanged]);
+  }, [serverName, registerRef, selectedType, taskId, projectId, showToast, onChanged, t]);
 
   const icon = win?.workerType ? <AgentIcon workerType={win.workerType} windowType="agent" size={13} /> : null;
   const label = win
-    ? (win.windowType === 'agent' ? (win.workerType ?? 'agent') : 'terminal')
-    : 'untracked';
+    ? (win.windowType === 'agent' ? (win.workerType ?? 'agent') : t('common:labels.terminal'))
+    : t('windowStatus.untracked');
   const triggerIcon = icon || (win ? '\u{2400}' : '?');
 
   return (
@@ -248,7 +313,7 @@ export function WindowStatusDropdown({ serverName, target, sessions, muxKind, te
         onClick={handleToggle}
         aria-expanded={open}
         aria-haspopup="true"
-        aria-label="Window status"
+        aria-label={t('windowStatus.title')}
         style={{
           display: 'flex', alignItems: 'center', gap: 4,
           padding: '2px 8px', borderRadius: 'var(--radius-sm)', height: 24,
@@ -279,7 +344,7 @@ export function WindowStatusDropdown({ serverName, target, sessions, muxKind, te
             fontSize: 'var(--font-xs)', fontWeight: 600, color: 'var(--text-dim)',
             textTransform: 'uppercase', letterSpacing: '0.05em',
           }}>
-            Window Status
+            {t('windowStatus.title')}
           </div>
 
           {!win ? (
@@ -287,13 +352,13 @@ export function WindowStatusDropdown({ serverName, target, sessions, muxKind, te
               <InfoRow label="tmux">
                 <span style={{ fontFamily: 'monospace', fontSize: 'var(--font-xs)' }}>{target}</span>
               </InfoRow>
-              <InfoRow label="Status">
-                <span style={{ color: 'var(--text-dim)' }}>not registered</span>
+              <InfoRow label={t('windowStatus.rowStatus')}>
+                <span style={{ color: 'var(--text-dim)' }}>{t('windowStatus.notRegistered')}</span>
               </InfoRow>
               {(taskId || projectId) ? (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, paddingTop: 8, marginTop: 8, borderTop: '1px solid var(--border)' }}>
                   <select
-                    aria-label="Window type"
+                    aria-label={t('windowStatus.type')}
                     value={selectedType}
                     onChange={(e) => setSelectedType(e.target.value)}
                     disabled={actionLoading}
@@ -304,11 +369,11 @@ export function WindowStatusDropdown({ serverName, target, sessions, muxKind, te
                   >
                     {typeOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                   </select>
-                  <ActionButton icon={<Icon name="plus" size={16} />} label={`Register to ${taskId ? 'task' : 'project'}`} onClick={handleRegister} loading={actionLoading} disabled={!registerRef} title={registerRef ? undefined : 'Waiting for the server to report this window'} />
+                  <ActionButton icon={<Icon name="plus" size={16} />} label={t(taskId ? 'windowStatus.registerToTask' : 'windowStatus.registerToProject')} onClick={handleRegister} loading={actionLoading} disabled={!registerRef} title={registerRef ? undefined : t('windowStatus.waitingForWindow')} />
                 </div>
               ) : (
                 <div style={{ paddingTop: 8, fontSize: 'var(--font-xs)', color: 'var(--text-dim)' }}>
-                  Open from a task or project to register this window.
+                  {t('windowStatus.openToRegister')}
                 </div>
               )}
             </div>
@@ -322,7 +387,7 @@ export function WindowStatusDropdown({ serverName, target, sessions, muxKind, te
                     tmuxTarget: win.tmuxTarget,
                   });
                   return (
-                    <InfoRow label="Window">{formatWindowTitleLine(display)}</InfoRow>
+                    <InfoRow label={t('windowStatus.rowWindow')}>{formatWindowTitleLine(display)}</InfoRow>
                   );
                 })()}
                 <InfoRow label="tmux">
@@ -330,10 +395,10 @@ export function WindowStatusDropdown({ serverName, target, sessions, muxKind, te
                     {win.tmuxTarget}
                   </span>
                 </InfoRow>
-                <InfoRow label="Type">
+                <InfoRow label={t('windowStatus.rowType')}>
                   {editingType ? (
                     <select
-                      aria-label="Window type"
+                      aria-label={t('windowStatus.type')}
                       value={win.windowType === 'agent' ? (win.workerType ?? 'terminal') : 'terminal'}
                       onChange={(e) => handleChangeType(e.target.value)}
                       disabled={actionLoading}
@@ -349,12 +414,12 @@ export function WindowStatusDropdown({ serverName, target, sessions, muxKind, te
                   ) : (
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                       {icon && <span>{icon}</span>}
-                      {win.windowType === 'agent' ? `${win.workerType}` : 'terminal'}
+                      {win.windowType === 'agent' ? `${win.workerType}` : t('common:labels.terminal')}
                       {win.workerModel && <span style={{ color: 'var(--text-dim)', fontSize: 'var(--font-xs)' }}>({win.workerModel.split('/').pop()?.split('[')[0]})</span>}
                       <button
                         onClick={(e) => { e.stopPropagation(); setEditingType(true); }}
-                        title="Change window type"
-                        aria-label="Change window type"
+                        title={t('windowStatus.changeType')}
+                        aria-label={t('windowStatus.changeType')}
                         className="icon-btn"
                         style={{ border: 'none', cursor: 'pointer', color: 'var(--text-dim)', padding: 0, fontSize: 'var(--font-xs)' }}
                       >
@@ -365,12 +430,13 @@ export function WindowStatusDropdown({ serverName, target, sessions, muxKind, te
                 </InfoRow>
 
                 {win.agentSessionId && (
-                  <InfoRow label="Session ID">
+                  <InfoRow label={t('windowStatus.rowSessionId')}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                       <span style={{ fontFamily: 'monospace', fontSize: 'var(--font-xs)' }}>{win.agentSessionId.slice(0, 13)}...</span>
                       <button
                         onClick={(e) => { e.stopPropagation(); handleCopySessionId(); }}
-                        title="Copy session ID"
+                        title={t('windowStatus.copySessionId')}
+                        aria-label={t('windowStatus.copySessionId')}
                         className="icon-btn"
                         style={{ border: 'none', cursor: 'pointer', color: 'var(--text-dim)', padding: 0, fontSize: 'var(--font-sm)' }}
                       >
@@ -380,37 +446,39 @@ export function WindowStatusDropdown({ serverName, target, sessions, muxKind, te
                   </InfoRow>
                 )}
                 {!win.agentSessionId && win.windowType === 'agent' && (
-                  <InfoRow label="Session ID">
-                    <span style={{ color: 'var(--text-dim)', fontStyle: 'italic' }}>not captured</span>
+                  <InfoRow label={t('windowStatus.rowSessionId')}>
+                    <span style={{ color: 'var(--text-dim)', fontStyle: 'italic' }}>{t('windowStatus.notCaptured')}</span>
                   </InfoRow>
                 )}
 
                 {win.workingDirectory && (
-                  <InfoRow label="Working Dir">
+                  <InfoRow label={t('windowStatus.rowWorkingDir')}>
                     <span title={win.workingDirectory} style={{ fontFamily: 'monospace', fontSize: 'var(--font-xs)' }}>
                       {win.workingDirectory.length > 30 ? '...' + win.workingDirectory.slice(-28) : win.workingDirectory}
                     </span>
                   </InfoRow>
                 )}
 
-                <InfoRow label="Status">
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                    <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--success)' }} />
-                    online
-                  </span>
-                </InfoRow>
+                {liveStatus && (
+                  <InfoRow label={t('windowStatus.rowStatus')}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: '50%', background: STATUS_DOT_COLOR[liveStatus] }} />
+                      {t(`windowStatus.${liveStatus}`)}
+                    </span>
+                  </InfoRow>
+                )}
               </div>
 
               {(project || task) && (
                 <div style={{ padding: '4px 12px 8px', borderTop: '1px solid var(--border)' }}>
                   {project && (
-                    <InfoRow label="Project">
+                    <InfoRow label={t('windowStatus.rowProject')}>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                         <Icon name="files" size={16} /> {project.name}
                       </span>
                     </InfoRow>
                   )}
-                  <InfoRow label="Task">
+                  <InfoRow label={t('windowStatus.rowTask')}>
                     {task ? (
                       <button
                         onClick={() => { onOpenTask?.(task.id, task.title); setOpen(false); }}
@@ -432,8 +500,8 @@ export function WindowStatusDropdown({ serverName, target, sessions, muxKind, te
 
               {win.windowType === 'agent' && (
                 <div style={{ padding: '8px 12px', borderTop: '1px solid var(--border)', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  <ActionButton icon={<Icon name="refresh" size={16} />} label="Capture Session" onClick={handleCaptureSession} loading={actionLoading} />
-                  <ActionButton icon={<Icon name="camera" size={16} />} label="Capture Panes" onClick={handleCapturePanes} loading={actionLoading} />
+                  <ActionButton icon={<Icon name="refresh" size={16} />} label={t('windowStatus.captureSession')} onClick={handleCaptureSession} loading={actionLoading} />
+                  <ActionButton icon={<Icon name="camera" size={16} />} label={t('windowStatus.capturePanes')} onClick={handleCapturePanes} loading={actionLoading} />
                 </div>
               )}
             </>

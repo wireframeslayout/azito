@@ -1,5 +1,6 @@
 {
   "issues": {
+    "loadFailed": "Issue を読み込めませんでした: {{error}}",
     "title": "Issues",
     "pullRequests": "プルリクエスト",
     "open": "オープン",
@@ -35,6 +36,9 @@
     }
   },
   "diff": {
+    "openInEditor": "エディタで開く",
+    "openFileInEditor": "{{file}} をエディタで開く",
+    "deletedCannotOpen": "削除されたファイルは開けません",
     "noChanges": "変更なし",
     "noChangesDescription": "ブランチ間に差分はありません。",
     "fileCount_one": "{{count}} ファイル",

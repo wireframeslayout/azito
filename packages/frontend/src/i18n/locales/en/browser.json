@@ -1,4 +1,20 @@
 {
+  "toolbar": {
+    "back": "Back",
+    "forward": "Forward",
+    "stop": "Stop loading",
+    "reload": "Reload",
+    "urlPlaceholder": "Enter URL...",
+    "go": "Go",
+    "history": "History",
+    "openDevtools": "Open DevTools"
+  },
+  "connection": {
+    "connected": "Connected",
+    "connecting": "Connecting...",
+    "error": "Error",
+    "disconnected": "Disconnected"
+  },
   "newTab": "New Tab",
   "closeTab": "Close tab",
   "closeTabLabel": "Close tab: {{name}}",

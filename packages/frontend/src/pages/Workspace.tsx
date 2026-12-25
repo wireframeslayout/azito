@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { resolveTabLabel } from '../lib/tabLabel';
 import { useNavigate, useLocation, matchPath } from 'react-router-dom';
 import { paths, matchWorkspacePath, isGlobalPagePath } from '../paths';
 import { useMobileShellPortalNode, useMobileStatusPortalNode } from '../hooks/useMobileShellPortalNode';
@@ -78,6 +79,7 @@ export default function Workspace() {
 
 function WorkspaceInner() {
   const { t } = useTranslation(['workspace', 'tasks']);
+  const { t: tWorkspace } = useTranslation('workspace');
   const navigate = useNavigate();
   const location = useLocation();
   const brailleFrame = useBrailleSpinner();
@@ -1052,7 +1054,7 @@ function WorkspaceInner() {
     const terminalInfo = tab.type === 'terminal' && tab.serverName && tab.target
       ? getTerminalTabLabel(tab.serverName, tab.target, tab.terminalRef, tab.id)
       : undefined;
-    const displayLabel = terminalInfo?.label ?? tab.label;
+    const displayLabel = terminalInfo?.label ?? resolveTabLabel(tab, allProjects, tWorkspace);
     const running = tab.type === 'terminal' && tab.serverName && tab.target
       ? shouldShowActivity(tab.serverName, tab.target)
       : tab.type === 'task' && tab.entityId !== undefined
@@ -1071,7 +1073,7 @@ function WorkspaceInner() {
       extra: running ? <span className="tab-braille-spinner" style={{ fontSize: 'var(--font-xs)', lineHeight: 1 }}>{brailleFrame}</span> : undefined,
       dirty: tab.dirty,
     };
-  }, [getTerminalTabLabel, shouldShowActivity, shouldShowTaskActivity, allProjects, brailleFrame]);
+  }, [getTerminalTabLabel, shouldShowActivity, shouldShowTaskActivity, allProjects, brailleFrame, tWorkspace]);
 
   // These pane operations (from the tab context menu / trailing buttons)
   // make `tabId`/the pane's own active tab active in a (possibly different)

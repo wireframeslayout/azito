@@ -144,6 +144,8 @@
     "browserAutoOpenDescription": "Automatically open a browser tab when an agent opens one (task-less only)"
   },
   "resourceGuard": {
+    "saved": "Settings saved",
+    "saveFailed": "Save failed",
     "description": "Check server resources before launching agents or executing tasks, and warn if resources are constrained. You can skip the warning with \"Execute anyway\".",
     "enableCheck": "Enable resource check",
     "memMinLabel": "Free memory threshold (%)",

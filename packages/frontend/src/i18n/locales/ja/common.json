@@ -153,6 +153,11 @@
     "notMeasured": "未計測"
   },
   "terminal": {
+    "copyError": "コピー失敗: {{error}}",
+    "reconnecting": "切断されました。再接続中 ({{attempt}}/{{max}})...",
+    "connectionClosed": "接続を閉じました",
+    "respawnFailed": "再起動に失敗しました",
+    "waking": "復帰中",
     "splitHorizontal": "水平分割",
     "splitVertical": "垂直分割",
     "reconnect": "再接続",

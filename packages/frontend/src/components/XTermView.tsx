@@ -2,6 +2,7 @@ import { shouldHandleTerminalKey } from '../lib/hotkeys/terminalDispatch';
 import { useHotkeyDispatch } from '../hooks/useHotkeys';
 import { useCallback, useEffect, useImperativeHandle, useRef, forwardRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { useTmuxTouchScroll } from '../hooks/useTmuxTouchScroll';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { useVirtualKeyboard, KEYBOARD_HEIGHT_THRESHOLD } from '../hooks/useVirtualKeyboard';
@@ -46,16 +47,16 @@ const CONNECT_DATA_TIMEOUT_MS = 10000;
 async function writeClipboard(
   text: string,
   onError: (msg: string) => void,
-  clipboardFailedMsg?: string,
+  t: TFunction<'common'>,
 ): Promise<void> {
   if (!navigator.clipboard) {
-    onError(clipboardFailedMsg || 'Clipboard access denied');
+    onError(t('terminal.clipboardFailed'));
     return;
   }
   try {
     await navigator.clipboard.writeText(text);
   } catch (err) {
-    onError(`コピー失敗: ${err instanceof Error ? err.message : String(err)}`);
+    onError(t('terminal.copyError', { error: err instanceof Error ? err.message : String(err) }));
   }
 }
 
@@ -104,6 +105,7 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
   const { showToast } = useToast();
   const showToastRef = useRef(showToast);
   showToastRef.current = showToast;
+  const showClipboardError = useCallback((msg: string) => showToastRef.current(msg, { error: true }), []);
   const tRef = useRef(t);
   tRef.current = t;
   const xtermThemeRef = useRef(xtermTheme);
@@ -196,13 +198,9 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
         import('@xterm/xterm'),
         import('@xterm/addon-fit'),
         import('@xterm/addon-web-links'),
+        // Bundled, not from a CDN: the terminal must lay out on a host that cannot reach the internet.
+        import('@xterm/xterm/css/xterm.css'),
       ]);
-      if (!document.querySelector('link[href*="xterm.css"]')) {
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = 'https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css';
-        document.head.appendChild(link);
-      }
       if (disposed || !containerRef.current) return;
 
       const terminal = new Terminal({ cursorBlink: true, fontSize, fontFamily: "'JetBrainsMono Nerd Font', 'JetBrains Mono', monospace", theme: xtermThemeRef.current, allowTransparency: true, allowProposedApi: true, scrollback: 5000 });
@@ -248,7 +246,7 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
         if (key === 'c' && terminal.hasSelection()) {
           const selection = terminal.getSelection();
           if (selection) {
-            writeClipboard(selection, showToastRef.current, tRef.current('terminal.clipboardFailed'));
+            writeClipboard(selection, showClipboardError, tRef.current);
             terminal.clearSelection();
           }
           return false;
@@ -329,7 +327,7 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
         function connect() {
           if (disposed) return;
           const extractOsc52 = createOsc52Extractor((text) => {
-            writeClipboard(text, showToastRef.current, tRef.current('terminal.clipboardFailed'));
+            writeClipboard(text, showClipboardError, tRef.current);
           });
 
           onDataDisposable?.dispose();
@@ -388,10 +386,10 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
             }
             const decision = counter.onClose(Date.now());
             if (decision.action === 'reconnect') {
-              terminal.write(`\r\n\x1b[33m[Disconnected — reconnecting (${decision.attempt}/${RECONNECT_MAX_ATTEMPTS})...]\x1b[0m\r\n`);
+              terminal.write(`\r\n\x1b[33m[${tRef.current('terminal.reconnecting', { attempt: decision.attempt, max: RECONNECT_MAX_ATTEMPTS })}]\x1b[0m\r\n`);
               reconnectTimerRef.current = setTimeout(connect, decision.delayMs);
             } else {
-              terminal.write('\r\n\x1b[33m[Connection closed]\x1b[0m\r\n');
+              terminal.write(`\r\n\x1b[33m[${tRef.current('terminal.connectionClosed')}]\x1b[0m\r\n`);
               onMaxRetriesReached?.();
             }
           };

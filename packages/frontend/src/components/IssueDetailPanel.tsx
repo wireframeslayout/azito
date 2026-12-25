@@ -38,7 +38,7 @@ export default function IssueDetailPanel({
   }, [projectId, repoId, issueNumber]);
 
   if (loading) return <LoadingState message={t('issues.loading', { number: issueNumber })} />;
-  if (error || !issue) return <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-dim)', background: 'var(--ws-surface)', height: '100%' }}>Failed to load issue: {error}</div>;
+  if (error || !issue) return <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-dim)', background: 'var(--ws-surface)', height: '100%' }}>{t('issues.loadFailed', { error })}</div>;
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--bg)' }}>
@@ -57,7 +57,7 @@ export default function IssueDetailPanel({
             padding: '3px 10px', borderRadius: 'var(--radius-lg)', fontSize: 'var(--font-sm)', fontWeight: 500,
             background: issue.state === 'open' ? 'var(--success-a15)' : 'rgba(163,113,247,0.15)',
             color: issue.state === 'open' ? 'var(--success)' : 'var(--purple, #a371f7)',
-          }}>{issue.state}</span>
+          }}>{issue.state === 'open' || issue.state === 'closed' ? t(`issues.${issue.state}`) : issue.state}</span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, fontSize: 'var(--font-md)', color: 'var(--text-dim)', flexWrap: 'wrap' }}>
           <span>{owner}/{repo}</span>
