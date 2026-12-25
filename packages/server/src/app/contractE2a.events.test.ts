@@ -15,7 +15,7 @@ import type { AgentActivityEntry, ActivityDiagnosticEntry } from '../modules/ope
 import type { SupervisorEntry } from '../modules/supervisors/SupervisorRegistry';
 import { openDatabase, type SqliteDatabase } from '../shared/db/Database';
 import { createSecretFileGuard } from '../shared/os/secretFileGuard';
-import { recordResponses, type Call } from '../test/recordResponses';
+import { bodyVariants, recordResponses, type Call } from '../test/recordResponses';
 
 const activity: AgentActivityEntry = {
   serverName: 'local', target: 'a:1', running: true, source: 'manual', operation: false, taskId: 1, label: 'l', labelSource: 'auto', taskTitle: 't',
@@ -124,5 +124,15 @@ describe('notification, hook and operations routes', () => {
   it('answer as recorded', async () => {
     await build();
     expect(await recordResponses(app, CALLS)).toMatchSnapshot();
+  });
+
+  it('treats unusual bodies the same, for an accepted and a refused hook', async () => {
+    await build();
+    const calls = [
+      ...bodyVariants('POST', '/api/notifications/subscribe'),
+      ...bodyVariants('POST', '/api/webhooks/agent-activity', hook),
+      ...bodyVariants('POST', '/api/webhooks/agent-activity'),
+    ];
+    expect(await recordResponses(app, calls)).toMatchSnapshot();
   });
 });

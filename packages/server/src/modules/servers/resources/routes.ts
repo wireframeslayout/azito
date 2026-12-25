@@ -19,13 +19,13 @@ const resourceGuardRoutes: FastifyPluginCallback<ResourceGuardRouteOptions> = (f
   const { settingsRepo, resourceGuard, serverRepo, transportFactory, muxDriverRegistry } = opts;
 
   // ── GET /api/settings/resource-guard ──
-  fastify.get('/api/settings/resource-guard', async () => {
+  registerRoute(fastify, 'GET /api/settings/resource-guard', async () => {
     return settingsRepo.get();
   });
 
   // ── GET /api/servers/resources ──
   // 全サーバーの現在実測値を並列取得する
-  fastify.get('/api/servers/resources', async () => {
+  registerRoute(fastify, 'GET /api/servers/resources', async () => {
     const servers = serverRepo.findAll();
     const results = await Promise.all(servers.map((s) => resourceGuard.measure(s)));
     const settings = settingsRepo.get();
@@ -73,7 +73,7 @@ const resourceGuardRoutes: FastifyPluginCallback<ResourceGuardRouteOptions> = (f
   });
 
   // ── PUT /api/settings/resource-guard ──
-  fastify.put('/api/settings/resource-guard', async (request, reply) => {
+  registerRoute(fastify, 'PUT /api/settings/resource-guard', async (request, reply) => {
     // request.body は Content-Type 未指定などで undefined になり得るため正規化する
     const body = (request.body ?? {}) as {
       enabled?: unknown;
@@ -102,7 +102,7 @@ const resourceGuardRoutes: FastifyPluginCallback<ResourceGuardRouteOptions> = (f
     }
 
     settingsRepo.update(update);
-    return { ok: true, ...settingsRepo.get() };
+    return { ok: true as const, ...settingsRepo.get() };
   });
 
   done();

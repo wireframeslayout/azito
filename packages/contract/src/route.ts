@@ -7,14 +7,6 @@ export type RouteKey = `${HttpMethod} /${string}`;
 
 export type SuccessStatus = 200 | 201 | 202 | 204 | 206;
 
-/** Who may call a route besides the operator (the server's `RouteAuthRequirement` without its request condition). */
-export interface RouteAccess {
-  classes: ('operator' | 'task' | 'trigger' | 'runtime' | 'agent')[];
-  operation: string;
-  /** The server must give a request condition when it registers the route (e.g. "a task only its own"). */
-  conditional?: true;
-}
-
 interface RouteCommon {
   summary: string;
   /** Path parameters; the keys are the `:name` segments of the path, and `*` for a wildcard. */
@@ -27,18 +19,8 @@ interface RouteCommon {
   status?: SuccessStatus | readonly SuccessStatus[];
   /** Bodies of the error answers the route itself sends, by status; `null`: no body. */
   errors?: Record<number, z.ZodType | null>;
-  /** Not set: the operator only (the hub's default). */
-  access?: RouteAccess;
-  /**
-   * The route needs no API token: it does its own check (webhook token) or protects nothing (health). It says what the
-   * server's hook does (app/apiAuthScope.ts); a test fails when the two differ.
-   */
-  selfAuthenticated?: true;
-  /**
-   * A registered client with the `read` scope may call it. It opens nothing by itself: the server's list
-   * (shared/auth/clientReadRoutes.ts) does, and a test fails when the two differ.
-   */
-  clientRead?: true;
+  /** The body of an error answer of any other status, for a route that passes another server's status on. */
+  otherErrors?: z.ZodType;
   /**
    * The server refuses a request that does not match `params` / `query` / `body` (see `invalidRequestSchema`). For new
    * routes. A route moved onto the contract leaves this out, so it accepts what it accepted before.

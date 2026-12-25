@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { paths } from '../../paths';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import ProviderSection from './ProviderSection';
+import ReadScopeGate from '../ReadScopeGate';
 import SettingsSectionNav from './SettingsSectionNav';
 import SettingsSectionList from './SettingsSectionList';
 import KeyboardSection from './sections/KeyboardSection';
@@ -17,6 +18,10 @@ import { PageContainer, PageHeader, PageBody, LoadingState, EyebrowBack } from '
 
 const AppearanceSection = lazy(() => import('./appearance/AppearanceSection'));
 const SystemSection = lazy(() => import('./SystemSection'));
+const DevicesSection = lazy(() => import('./devices/DevicesSection'));
+
+/** What these show is this browser's own, or says itself what a device may not do. The rest a `read` device cannot fetch. */
+const SECTIONS_OPEN_TO_READ: ReadonlySet<SettingsSectionId> = new Set(['appearance', 'keyboard', 'devices']);
 
 interface GlobalSettingsPageProps {
   initialSection?: string;
@@ -64,7 +69,7 @@ export default function GlobalSettingsPage({ initialSection }: GlobalSettingsPag
   const activeLabelKey = SETTINGS_SECTIONS.find((s) => s.id === activeSection)?.labelKey;
   const activeLabel = activeLabelKey ? t(activeLabelKey) : t('common:navigation.settings');
 
-  const detailContent = (
+  const section = (
     <Suspense fallback={<LoadingState />}>
       {activeSection === 'appearance' && <AppearanceSection />}
       {activeSection === 'keyboard' && <KeyboardSection />}
@@ -72,10 +77,13 @@ export default function GlobalSettingsPage({ initialSection }: GlobalSettingsPag
       {activeSection === 'storage' && <StorageSection />}
       {activeSection === 'resources' && <ResourceGuardSection />}
       {activeSection === 'notifications' && <NotificationsSection />}
+      {activeSection === 'devices' && <DevicesSection />}
       {activeSection === 'security' && <AuditLogSection />}
       {activeSection === 'system' && <SystemSection />}
     </Suspense>
   );
+
+  const detailContent = SECTIONS_OPEN_TO_READ.has(activeSection) ? section : <ReadScopeGate>{section}</ReadScopeGate>;
 
   const detailPane = (
     <PageContainer maxWidth={760} style={{ height: undefined, overflowY: undefined, padding: 0 }}>

@@ -1660,3 +1660,10 @@ ul.storage-options:has(> li > .list-row) { box-shadow: none; }
 .csv-grid tr[aria-rowindex="1"] td { background: var(--bg-card); }
 .csv-grid tr[aria-rowindex="1"] input { font-weight: 600; }
 .csv-text:not([disabled]) { flex: 1; min-height: 0; width: 100%; resize: none; padding: var(--space-3) var(--space-4); border-radius: 0 !important; color: var(--text); font-family: var(--font-mono); font-size: var(--font-md); }
+
+/* ---- Token prompt (TokenForm / PairingForm) ---- */
+.token-gate-instruction { font-size: var(--font-base); color: var(--text-dim); margin-bottom: var(--space-2); }
+.token-gate-label { display: block; font-size: var(--font-sm); color: var(--text-dim); margin: var(--space-2) 0 var(--space-1); }
+.token-gate-code { font-family: var(--mono); letter-spacing: 0.12em; }
+.token-gate-error { color: var(--danger); font-size: var(--font-sm); margin-top: var(--space-1); }
+.token-gate-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4); }

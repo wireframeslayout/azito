@@ -18,7 +18,8 @@ export interface ExecResult {
 
 /** 対話ターミナル1本を表す。'data'(string) / 'close' を emit する */
 export interface ITerminalStream extends EventEmitter {
-  write(data: string): void;
+  /** A Buffer is the terminal's bytes as they arrived, which may be cut inside a UTF-8 character. */
+  write(data: string | Buffer): void;
   resize(cols: number, rows: number): void;
   close(): void;
 }

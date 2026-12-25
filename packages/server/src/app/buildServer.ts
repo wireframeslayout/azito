@@ -53,6 +53,7 @@ import { planNewWindowProgram } from '../modules/agents/workerProgram';
 import { workerStartsAsProgram } from '../shared/os/hostFeature';
 import resourceGuardRoutes from '../modules/servers/resources/routes';
 import gitRoutes from '../modules/git/routes';
+import wikiRoutes from '../modules/wiki/routes';
 import sidekicksRoutes from '../modules/sidekicks/routes';
 import chatCommandsRoutes from '../modules/chat-commands/routes';
 import supervisorsRoutes from '../modules/supervisors/routes';
@@ -71,6 +72,10 @@ import { createTokenVerifier } from '../modules/servers/auth/tokenAuth';
 import { registerAuthHook } from './authHook';
 import { admitWebSocket } from './wsAuth';
 import clientRoutes from '../modules/clients/routes';
+import pairingRoutes from '../modules/clients/pairingRoutes';
+import wsTicketRoute from './wsTicketRoute';
+import { isOperatorEquivalent } from '../shared/auth/Principal';
+import { DEVTOOLS_TICKET_TTL_MS } from '../shared/auth/WsTicketStore';
 import { ISOLATION_MASKED_ENV } from '../shared/auth/isolationMaskedEnv';
 import { resolveUnitId } from '../modules/tasks/execution/TaskExecutionEnv';
 import { destroyPrimaryTaskWindow, destroyPrimaryTaskWindowsForSessionKill } from '../modules/tasks/execution/TaskWindowDestruction';
@@ -83,6 +88,7 @@ import { handleTaskLogStream } from '../modules/tasks/ws/taskLogHandler';
 import { handleNotificationStream } from '../modules/notifications/ws/notificationHandler';
 import browserRoutes from '../modules/browser/routes';
 import devtoolsRoutes, { handleDevtoolsRelay } from '../modules/browser/devtools';
+import { DevtoolsToken } from '../modules/browser/devtoolsToken';
 import { handleBrowserConnection } from '../modules/browser/ws/browserHandler';
 import { proxyBrowserToAgent } from '../modules/servers/transport/AgentBrowserProxy';
 import { handleSupervisorConnection } from '../modules/supervisors/ws/supervisorSocketHandler';
@@ -122,7 +128,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     sidekickSyncService, unitTypeLoader, chatCommandLoader, agentSignalService, supervisorRegistry, agentTurnRepo, turnSignalHub,
     browserSessionManager, browserGroupRepo, deployModeDetector, systemUpdateService, channelResolver, confirmationGate, auditLogService,
     originationService, scopedAuthEnabled, taskPaneEnvironmentService,
-    clientService, clientConnections,
+    clientService, clientConnections, pairingService, wsTickets,
   } = wiring;
 
   // ─── Webhook token ───
@@ -415,25 +421,23 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
    * comment), so it IS available at the onRequest stage this condition runs
    * at, and a `condition` (not an in-handler check) is the right shape here.
    */
-  const storageUploadAuth: RouteAuthRequirement = {
-    classes: ['task'],
-    operation: 'storage.upload',
-    condition: (principal, request) => {
-      const projectId = Number((request.params as { id: string }).id);
-      if (!Number.isInteger(projectId)) return false;
-      const task = principal.id !== undefined ? taskRepo.findById(principal.id) : undefined;
-      return task !== undefined && task !== null && task.projectId === projectId;
-    },
+  const storageUploadCondition: NonNullable<RouteAuthRequirement['condition']> = (principal, request) => {
+    const projectId = Number((request.params as { id: string }).id);
+    if (!Number.isInteger(projectId)) return false;
+    const task = principal.id !== undefined ? taskRepo.findById(principal.id) : undefined;
+    return task !== undefined && task !== null && task.projectId === projectId;
   };
 
   // Before any route is registered; authentication (onRequest) has already run when a preHandler does.
   app.addHook('preHandler', executionGateHook(confirmationGate));
 
+  const devtoolsToken = new DevtoolsToken(wiring.mediaSigningKey);
   registerAuthHook(app, {
     verifyUiToken,
     taskTokenRepo,
     clients: clientService,
     connections: clientConnections,
+    isDevtoolsPath: (path) => devtoolsToken.accepts(path),
     isMediaToken: (token) => Boolean(mediaService.parse(token)),
     auditLogService,
     scopedAuthEnabled,
@@ -583,6 +587,8 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(operationsRoutes, { executeTaskUseCase, agentActivityMonitor, supervisorRegistry, windowRepo, paneHandleResolver });
   await app.register(auditLogRoutes, { auditLogService });
   await app.register(clientRoutes, { clientService });
+  await app.register(pairingRoutes, { pairingService });
+  await app.register(wsTicketRoute, { tickets: wsTickets });
   await app.register(tasksRoutes, {
     muxDriverRegistry,
     taskRepo, auditLogService, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService: windowRespawnService, taskRestoreService, unitTypeLoader, sidekickLoader: sidekickPackageLoader, projectSecretRepo, originationService, taskTokenRepo, scopedAuthEnabled, taskTempFiles: wiring.taskTempFiles,
@@ -613,6 +619,9 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(windowAttachmentRoutes, {
     attachmentService: new WindowAttachmentService(windowRepo, serverRepo, transportFactory),
   });
+  await app.register(wikiRoutes, { wiki: wiring.wiki });
+  // Settles what the last run left unfinished; not awaited, so that the wiki never delays the start. It does not throw.
+  void wiring.wiki.init();
   await app.register(providersRoutes, { providerRepo: wiring.providerRepo });
   const renderSkillPromptUseCase = new RenderSkillPromptUseCase(
     taskRepo,
@@ -627,7 +636,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   );
 
   await app.register(phasePromptsRoutes, { sidekickLoader: sidekickPackageLoader, renderSkillPromptUseCase, unitTypeLoader });
-  await app.register(storageRoutes, { projectRepo, storageSettingsRepo, storageClient, storageStatusService, uploadAuth: storageUploadAuth });
+  await app.register(storageRoutes, { projectRepo, storageSettingsRepo, storageClient, storageStatusService, uploadCondition: storageUploadCondition });
   await app.register(resourceGuardRoutes, { settingsRepo: resourceGuardSettingsRepo, resourceGuard, serverRepo, transportFactory, muxDriverRegistry });
   await app.register(notificationRoutes, { pushSubRepo, pushService, vapidKeys, agentWatchRepo, windowRepo });
   await app.register(usageRoutes, { usageService });
@@ -721,7 +730,13 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
       notificationBus.emit({ type: 'browser:opened', payload });
     },
   });
-  await app.register(devtoolsRoutes, { serverRepo, browserSessionManager });
+  await app.register(devtoolsRoutes, {
+    serverRepo,
+    browserSessionManager,
+    devtoolsToken,
+    // A task token in compat mode reaches the route; only a caller that could open the socket itself gets a ticket for it.
+    issueWsTicket: (principal) => (principal && isOperatorEquivalent(principal) ? wsTickets.issue(principal, 'devtools', DEVTOOLS_TICKET_TTL_MS) : null),
+  });
 
   // ─── WebSocket ───
 
@@ -733,7 +748,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
         return;
       }
       const wsUrl = new URL(request.url, 'http://localhost');
-      if (!admitWebSocket(socket, wsUrl, { verifyUiToken, clients: clientService, connections: clientConnections })) return;
+      if (!admitWebSocket(socket, wsUrl, { verifyUiToken, clients: clientService, connections: clientConnections, tickets: wsTickets })) return;
 
       const serverName = wsUrl.searchParams.get('server');
       const target = wsUrl.searchParams.get('target');
@@ -827,7 +842,8 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
         return;
       }
 
-      handleTerminalConnection(socket, resolved.server, resolved.ref, resolvedOrdinal, cols, rows, muxDriverRegistry, undefined, () => confirmationGate.terminalRefusal());
+      handleTerminalConnection(socket, resolved.server, resolved.ref, resolvedOrdinal, cols, rows, muxDriverRegistry, undefined, () => confirmationGate.terminalRefusal(),
+        wsUrl.searchParams.get('frames') === 'split' ? 'split' : 'mixed');
     });
   });
 
@@ -925,6 +941,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     wiring.misao.connection.close();
     for (const stream of agentEventStreams) stream.stop();
     notificationBus.destroy();
+    await wiring.wiki.close();
   });
 
   return { tmuxHookManager, agentEventStreams, misaoPaneStates };

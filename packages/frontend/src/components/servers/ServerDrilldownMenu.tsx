@@ -5,6 +5,7 @@ import { SERVER_SECTIONS, serverSectionPath, getOverviewSummary, getSetupSummary
 import type { InstallStatusResponse, ServerStatus, SectionSummary } from './serverSections';
 import type { Session } from '../../hooks/useServerManagement';
 import { paths } from '../../paths';
+import { useIsReadOnly } from '../../hooks/useAuthSelf';
 
 interface ServerDrilldownMenuProps {
   servers: Server[];
@@ -27,13 +28,15 @@ export default function ServerDrilldownMenu({
 }: ServerDrilldownMenuProps) {
   const navigate = useNavigate();
   const { t } = useTranslation('servers');
+  // A read device cannot fetch the setup state: nothing is said about it rather than that the check failed.
+  const readOnly = useIsReadOnly();
 
   const currentServer = servers.find((s) => s.name === currentServerName);
   const windowCount = sessions.reduce((sum, s) => sum + s.windows.length, 0);
 
   const summaries: Record<string, SectionSummary> = {
     overview: getOverviewSummary(status),
-    setup: getSetupSummary(installStatus, installStatusError, currentServer?.hostProfile),
+    setup: readOnly ? { text: '', tone: 'dim' } : getSetupSummary(installStatus, installStatusError, currentServer?.hostProfile),
     windows: sessionsState === 'ready' ? getWindowsSummary(sessions.length, windowCount) : { text: t(`sessionState.${sessionsState}`), tone: 'dim' },
     danger: { text: '', tone: 'dim' },
   };

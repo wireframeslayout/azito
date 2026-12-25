@@ -8,23 +8,40 @@ import { systemRouteContract } from './routes/system';
 import { unitRouteContract } from './routes/units';
 import { usageRouteContract } from './routes/usage';
 import { webhookRouteContract } from './routes/webhooks';
+import { fileRouteContract } from './routes/files';
+import { fileUploadRouteContract } from './routes/fileUpload';
+import { gitRouteContract } from './routes/git';
+import { projectRemoteRouteContract } from './routes/projectRemote';
+import { projectRouteContract } from './routes/projects';
+import { storageRouteContract } from './routes/storage';
 import { eventsWebSocket } from './events';
+import { hubWebSockets } from './sockets';
 import { clientRouteContract } from './routes/clients';
 import { databaseGenerationRouteContract } from './routes/databaseGeneration';
 import { healthRouteContract } from './routes/health';
 import { mediaRouteContract } from './routes/media';
 import { notificationRouteContract } from './routes/notifications';
 import { phasePromptRouteContract } from './routes/phasePrompts';
-import { serverResourceRouteContract } from './routes/serverResources';
+import { browserRouteContract } from './routes/browser';
+import { serverOpsRouteContract } from './routes/serverOps';
+import { serverRouteContract } from './routes/servers';
+import { sessionRouteContract } from './routes/sessions';
+import { wikiRouteContract } from './routes/wiki';
+export { WIKI_CONFLICTS, WIKI_PAGE_KINDS, WIKI_PROPOSAL_STATUSES } from './routes/wiki';
 import { windowAttachmentRouteContract } from './routes/windowAttachments';
 
 export { apiErrorSchema, fileField, invalidRequestSchema, type ApiError, type InvalidRequest } from './common';
 export { buildOpenApi, renderOpenApi } from './openapi';
 export { notificationEventSchema, type NotificationEventMessage } from './events';
 export {
+  browserClientMessageSchema, browserServerMessageSchema, taskLogMessageSchema, terminalControlSchema, terminalErrorSchema,
+  type BrowserClientMessage, type BrowserServerMessage, type TaskLogMessage, type TerminalControlMessage, type TerminalErrorMessage,
+} from './sockets';
+export {
   parseRouteKey, successStatuses,
-  type HttpMethod, type RouteAccess, type RouteDefinition, type RouteKey, type SuccessStatus, type WebSocketDefinition,
+  type HttpMethod, type RouteDefinition, type RouteKey, type SuccessStatus, type WebSocketDefinition,
 } from './route';
+export { routeAccess, type AccessKey, type RouteAccess, type TaskAccess } from './access';
 export type * from './types';
 
 /** Raised when a change breaks an existing client (adding routes or fields does not). */
@@ -36,6 +53,12 @@ export const API_FEATURES: readonly string[] = [];
 export const contract = {
   ...healthRouteContract,
   ...chatCommandRouteContract,
+  ...fileRouteContract,
+  ...fileUploadRouteContract,
+  ...gitRouteContract,
+  ...projectRemoteRouteContract,
+  ...projectRouteContract,
+  ...storageRouteContract,
   ...auditRouteContract,
   ...operationRouteContract,
   ...sidekickRouteContract,
@@ -49,9 +72,13 @@ export const contract = {
   ...mediaRouteContract,
   ...notificationRouteContract,
   ...phasePromptRouteContract,
-  ...serverResourceRouteContract,
+  ...browserRouteContract,
+  ...serverOpsRouteContract,
+  ...serverRouteContract,
+  ...sessionRouteContract,
+  ...wikiRouteContract,
   ...windowAttachmentRouteContract,
 } satisfies Record<string, RouteDefinition>;
 
-/** The WebSockets written in the contract so far (the others are added with the areas that move onto it). */
-export const webSockets = { events: eventsWebSocket } satisfies Record<string, WebSocketDefinition>;
+/** Every `/ws` mode a client uses (`/ws/supervisor` and the agent's misao relay are not written). */
+export const webSockets = { events: eventsWebSocket, ...hubWebSockets } satisfies Record<string, WebSocketDefinition>;

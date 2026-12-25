@@ -32,7 +32,7 @@ type DeclaredError<K extends ContractKey> = {
 }[keyof Errors<K>];
 
 /** Statuses a layer above a route may answer with. Listed one by one so that a status narrows the body. */
-type CommonStatus = 400 | 401 | 403 | 404 | 409 | 413 | 415 | 500 | 501 | 502 | 503 | 504;
+type CommonStatus = 400 | 401 | 403 | 404 | 406 | 409 | 413 | 415 | 500 | 501 | 502 | 503 | 504;
 
 type ValidationError<K extends ContractKey> =
   Definition<K> extends { validateInput: true } ? { status: 400; body: InvalidRequest } : never;

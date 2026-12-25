@@ -38,7 +38,9 @@ A route a `read` client may call says `clientRead: true`. What opens it is the l
 | `responseType` | `json` by default (`response` is the body). `binary`, `text` (may set `contentType`), `event-stream` (`response` is one event's data), `empty` |
 | `errors` | bodies of the errors the route itself sends; `null` for a status without a body |
 
-A WebSocket is a `WebSocketDefinition` (`path`, `query`, `clientMessage`, `serverMessage`) in `webSockets`; OpenAPI lists it under `x-websockets`. `webSocketMessageIssues` holds one frame against it. Written so far: `events` (`/ws?mode=events`, message type `notificationEventSchema`); the other modes are added as their areas move.
+A WebSocket is a `WebSocketDefinition` (`path`, `query`, `clientMessage`, `serverMessage`) in `webSockets`; OpenAPI lists it under `x-websockets`. `webSocketMessageIssues` holds one frame against it. Every `/ws` mode is written (`events`, `task-logs`, the terminal, `browser`, `devtools`) and the agent's `file-tail` (`/ws/supervisor` and the misao relay are not). A test fails when the hub serves a mode the contract does not have.
+
+With `frames=split` a terminal socket carries the terminal's bytes (input and output) in binary frames and JSON control in text frames (`resize` from the client, `error` from the server). Without it, as before (text frames, one that reads as `{"type":"resize"}` resizes).
 
 A route that needs no API token (health, and the webhooks and tmux hook that check the webhook token themselves) says `selfAuthenticated: true`; a test fails when this differs from `app/apiAuthScope.ts`.
 
@@ -47,7 +49,7 @@ A route that needs no API token (health, and the webhooks and tmux hook that che
 Responses are also checked at compile time through the handler's return type (what is passed to `reply.send` is not). The run-time comparison is for tests and development only and only reports. Start the hub with `AZITO_CONTRACT_CHECK=1` to get differences as warnings in the log (values are never logged).
 
 - 2xx: the success status is declared, a JSON answer really is JSON (a string, Buffer or stream is `not_json`), the body, and the accepted params, query and body.
-- Otherwise: the declared `errors`. 401, 403, 413, 415, 500, 501 and 503 have the common shape of the layers above. An undeclared status is reported.
+- Otherwise: the declared `errors`. 401, 403, 406, 413, 415, 500, 501 and 503 have the common shape of the layers above. An undeclared status is reported.
 - In the server's vitest every answer through `registerRoute` is held against the contract and a difference fails the test (`src/test/contractCheckSetup.ts`); a test that breaks the contract on purpose uses `vi.unmock`.
 - `app/contractDomainTypes.test.ts` keeps the response types and the server's own types field for field (`tsc` fails).
 - A response field the contract forgot is `<path>: undocumented`. A `z.union` is compared with the first member that matches.

@@ -48,7 +48,7 @@ class LocalTerminalStream extends EventEmitter implements ITerminalStream {
     });
   }
 
-  write(data: string): void {
+  write(data: string | Buffer): void {
     this.ptyProcess.write(data);
   }
 

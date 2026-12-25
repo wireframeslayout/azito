@@ -48,7 +48,9 @@ export function handleAgentTerminal(
         if (ws.readyState === ws.OPEN) ws.close();
       });
 
-      ws.on('message', (msg: Buffer | string) => {
+      ws.on('message', (msg: Buffer | string, isBinary?: boolean) => {
+        // The hub sends terminal bytes (never a control message) as a binary frame.
+        if (isBinary) return stream.write(msg);
         const str = msg.toString();
         try {
           const parsed = JSON.parse(str);
