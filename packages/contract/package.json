@@ -1,0 +1,21 @@
+{
+  "name": "@azito/contract",
+  "version": "1.0.0",
+  "description": "HTTP API contract of the AZITO hub (route definitions, schemas, OpenAPI)",
+  "private": true,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": ["dist", "openapi.json"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepare": "npm run build",
+    "openapi": "npm run build && node dist/writeOpenApi.js"
+  },
+  "dependencies": {
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.21",
+    "typescript": "^5.8.3"
+  }
+}
