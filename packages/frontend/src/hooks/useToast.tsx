@@ -35,10 +35,13 @@ function ToastBody({ message }: { message: string }) {
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const { t } = useTranslation('common');
-  const [toast, setToast] = useState<{ message: string; isError: boolean } | null>(null);
+  const [toast, setToast] = useState<{ id: number; message: string; isError: boolean } | null>(null);
+  const toastIdRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const showToast = useCallback((msg: string, options?: ToastOptions) => {
-    setToast({ message: msg, isError: options?.error === true });
+    // A new id replaces the element, so the same text shown again is announced again.
+    toastIdRef.current += 1;
+    setToast({ id: toastIdRef.current, message: msg, isError: options?.error === true });
     clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => setToast(null), 3000);
   }, []);
@@ -61,8 +64,8 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     <ToastContext.Provider value={{ showToast }}>
       {children}
       {/* Both regions stay mounted: a live region added together with its text is not announced. */}
-      <div role="status" style={REGION_STYLE}>{toast && !toast.isError && <ToastBody message={toast.message} />}</div>
-      <div role="alert" style={REGION_STYLE}>{toast?.isError && <ToastBody message={toast.message} />}</div>
+      <div role="status" style={REGION_STYLE}>{toast && !toast.isError && <ToastBody key={toast.id} message={toast.message} />}</div>
+      <div role="alert" style={REGION_STYLE}>{toast?.isError && <ToastBody key={toast.id} message={toast.message} />}</div>
     </ToastContext.Provider>
   );
 }

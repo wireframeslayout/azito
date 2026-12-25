@@ -27,6 +27,15 @@ describe('トーストの読み上げ', () => {
     expect(screen.getByRole('status')).toBeEmptyDOMElement();
   });
 
+  it.each([['status', undefined], ['alert', { error: true }]])('同じ文をもう一度出すと、%s の中身を入れ替える（読み上げ直される）', (role, options) => {
+    render(<ToastProvider><Trigger message="again" options={options as ToastOptions | undefined} /></ToastProvider>);
+    fireEvent.click(screen.getByRole('button'));
+    const first = screen.getByRole(role as string).firstChild;
+    fireEvent.click(screen.getByRole('button'));
+    expect(screen.getByRole(role as string)).toHaveTextContent('again');
+    expect(screen.getByRole(role as string).firstChild).not.toBe(first);
+  });
+
   it('オペレーター権限が必要の知らせは失敗として出す', () => {
     render(<ToastProvider><div /></ToastProvider>);
     act(() => { window.dispatchEvent(new CustomEvent(OPERATOR_REQUIRED_EVENT, { detail: { operation: 'x.y' } })); });
