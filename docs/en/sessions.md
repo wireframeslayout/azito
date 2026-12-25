@@ -1,6 +1,16 @@
 # Headless conversations
 
-Chatting with Claude Code without a terminal. A process of its own per conversation (the runner) holds `claude -p --input-format stream-json --output-format stream-json`, so work goes on across a restart or an update of the hub. The hub's own machine only for now, and there is no screen yet (API only).
+Chatting with Claude Code without a terminal. A process of its own per conversation (the runner) holds `claude -p --input-format stream-json --output-format stream-json`, so work goes on across a restart or an update of the hub. The hub's own machine only for now.
+
+## The screen
+
+A tab opened from "Chat" in the workspace sidebar (windows).
+
+- Open a chat from the list (open / archived). "New chat" picks the folder (the project's or a worktree), model, effort and permissions
+- Under the input, the server, folder, branch, model and permissions are always shown
+- A message is sent again with the same ID, so pressing send again after a lost answer is not a second message
+- Attachments go to `POST /api/sessions/:id/attachments` (same limit and placement as a window's, under `~/.azito/attachments/g<generation>-s<id>/`). `@` finds file names in the folder
+- Question and permission cards and "Open in CLI" are not there yet
 
 ## Conditions
 

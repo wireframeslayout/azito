@@ -42,10 +42,12 @@ export interface TranscriptLogProps {
   footer?: ReactNode;
   /** True while something in the footer that was not there before should be kept in view. */
   followFooter?: readonly boolean[];
+  /** Shown under "nothing yet": what is already going on before the first entry is written. */
+  emptyState?: ReactNode;
 }
 
 /** The entries of a conversation, scrolled like a chat: it follows the end while the person is there, and holds still while they read. */
-export default function TranscriptLog({ ref, entries, loading, notFound, error, errorDescription, onRetry, older, style, agentLabel, footer, followFooter }: TranscriptLogProps) {
+export default function TranscriptLog({ ref, entries, loading, notFound, error, errorDescription, onRetry, older, style, agentLabel, footer, followFooter, emptyState }: TranscriptLogProps) {
   const { t, i18n } = useTranslation('transcript');
   const EntryComponent = STYLE_ENTRY_COMPONENTS[style];
   const [newCount, setNewCount] = useState(0);
@@ -211,7 +213,10 @@ export default function TranscriptLog({ ref, entries, loading, notFound, error, 
             action={<Button size="sm" onClick={onRetry}>{t('windowChat.retry')}</Button>}
           />
         ) : entries.length === 0 ? (
-          <EmptyState title={t('conversation.empty')} />
+          <>
+            <EmptyState title={t('conversation.empty')} />
+            {emptyState}
+          </>
         ) : (
           <div ref={contentRef}>
             <div ref={sentinelRef} style={{ minHeight: 1 }}>

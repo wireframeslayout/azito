@@ -146,7 +146,8 @@
         "unsafe_folder_permission_denied": "保存先のフォルダ（~/.azito/attachments）を作る権限がありません。ホームフォルダの書き込み権限を確認してください",
         "unsafe_folder_cannot_create": "保存先のフォルダ（~/.azito/attachments）を作れませんでした。ホームフォルダの書き込み権限とディスクの空きを確認してください"
       }
-    }
+    },
+    "filePalette": "ファイルの候補"
   },
   "windowChat": {
     "loading": "セッションを解決中…",

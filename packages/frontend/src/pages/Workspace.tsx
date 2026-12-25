@@ -117,7 +117,7 @@ function WorkspaceInner() {
     confirmLabel: t('workspace:tab.replaceDirtyConfirm'),
     danger: true,
   }), [confirm, t]);
-  const { tabs, activeTabId, setActiveTabId, connectPane: connectPaneRaw, connectTarget: connectTargetRaw, migrateSavedTabs, closeTab, retargetTabs: retargetTabsRaw, retargetTabPane: retargetTabPaneRaw, openFile: openFileRaw, openUnit: openUnitRaw, openTask: openTaskRaw, openTaskForm: openTaskFormRaw, openUnitForm, openSidekickForm, openIssue: openIssueRaw, openIssueList: openIssueListRaw, openServer: _openServerTab, openBrowser, updateBrowserActiveTab, openStorageFile: openStorageFileRaw, openDiff: openDiffRaw, openProjectTasks, openSettings: openSettingsRaw, togglePin, setTabDirty } = useTabPersistence(undefined, { confirmDiscard: confirmDiscardDirtyTabs });
+  const { tabs, activeTabId, setActiveTabId, connectPane: connectPaneRaw, connectTarget: connectTargetRaw, migrateSavedTabs, closeTab, retargetTabs: retargetTabsRaw, retargetTabPane: retargetTabPaneRaw, openFile: openFileRaw, openUnit: openUnitRaw, openTask: openTaskRaw, openTaskForm: openTaskFormRaw, openUnitForm, openSidekickForm, openIssue: openIssueRaw, openIssueList: openIssueListRaw, openServer: _openServerTab, openBrowser, updateBrowserActiveTab, openStorageFile: openStorageFileRaw, openDiff: openDiffRaw, openProjectTasks, openChat, openSettings: openSettingsRaw, togglePin, setTabDirty } = useTabPersistence(undefined, { confirmDiscard: confirmDiscardDirtyTabs });
 
   const openServer = useCallback((serverName: string) => {
     navigate(paths.server(serverName, 'overview'));
@@ -1046,6 +1046,7 @@ function WorkspaceInner() {
       : tab.type === 'settings' ? 'settings'
       : tab.type === 'storage-file' ? fileIconFor(tab.label).icon
       : tab.type === 'diff' ? 'kanban'
+      : tab.type === 'chat' ? 'transcript'
       : tab.type === 'browser' ? 'browser'
       : null;
     const icon = iconName
@@ -1164,6 +1165,7 @@ function WorkspaceInner() {
       tasks={tasks}
       openTask={openTask}
       openProjectTasks={openProjectTasks}
+      openChat={openChat}
       onCreateTask={() => openTaskForm({ mode: 'create', projectId: currentProjectId })}
       onOpenTaskWindow={(taskId, title, terminal) => {
         selectTaskTerminal(taskId, terminal);
@@ -1510,6 +1512,7 @@ function WorkspaceInner() {
           onPaneDisconnect={data.refreshSessions}
           openIssue={openIssue}
           openProjectTasks={openProjectTasks}
+      openChat={openChat}
           updateBrowserActiveTab={updateBrowserActiveTab}
           openFile={openFile}
           setTabDirty={setTabDirty}

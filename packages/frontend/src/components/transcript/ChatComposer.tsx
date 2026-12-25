@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../ui/Icon';
@@ -12,6 +12,9 @@ import { HistoryPopover } from './HistoryPopover';
 import { StyleSwitcher } from './StyleSwitcher';
 import { useTranscriptStyle } from './transcriptStyle';
 import { CommandPalette, type CommandPaletteStage } from './CommandPalette';
+import FileMentionPalette from './FileMentionPalette';
+import { useFileMention } from './useFileMention';
+import { completeMention } from '../../lib/fileMention';
 import { AttachmentStatus } from './AttachmentStatus';
 import { useFileDropTarget } from '../../hooks/useFileDropTarget';
 import { useIsMobile } from '../../hooks/useIsMobile';
@@ -36,6 +39,10 @@ export interface ChatComposerProps {
   upload: (file: File) => Promise<{ path: string }>;
   /** The `/` commands offered. Empty: no palette. */
   commands: ChatCommand[];
+  /** Finds files of the conversation's folder for `@…`. Not set: `@` is ordinary text. */
+  searchFiles?: (query: string) => Promise<string[]>;
+  /** Under the input: where this conversation runs and how. */
+  footer?: ReactNode;
   /** A caution above the input that does not stop sending. */
   warning?: string;
   /** True where the agent does not write its local commands into the conversation: typing `/` says so. */
@@ -60,7 +67,7 @@ export interface ChatComposerProps {
  * 送信内容自体は既存の JSONL ポーリングで会話に反映される（オプティミスティック表示はしない）。
  * textarea＋履歴🕘＋送信↑ の1行構成（SP実機の高さ節約のため）。
  */
-export default function ChatComposer({ readOnlyReason, draftKey, send, upload, commands: availableCommands, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
+export default function ChatComposer({ readOnlyReason, draftKey, send, upload, commands: availableCommands, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
   const { t } = useTranslation('transcript');
   const [style, setStyle] = useTranscriptStyle();
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -137,6 +144,15 @@ export default function ChatComposer({ readOnlyReason, draftKey, send, upload, c
   const [activeCommand, setActiveCommand] = useState<ChatCommand | null>(null); // select型: 第2段（options）へ進んだコマンド
   const [paletteDismissed, setPaletteDismissed] = useState(false); // Esc/外側タップで閉じた状態（同じクエリの間は再表示しない）
   const [highlightIndex, setHighlightIndex] = useState(0);
+  const [caret, setCaret] = useState(0);
+  const files = useFileMention(text, caret, searchFiles);
+  const selectFile = (path: string) => {
+    if (!files.mention) return;
+    const completed = completeMention(text, files.mention, path);
+    flushSync(() => { setText(completed.text); setCaret(completed.caret); });
+    textareaRef.current?.focus();
+    textareaRef.current?.setSelectionRange(completed.caret, completed.caret);
+  };
 
   const commandQuery = extractCommandQuery(text);
   const paletteCommands = commandQuery !== null ? filterChatCommands(availableCommands, commandQuery) : [];
@@ -294,6 +310,12 @@ export default function ChatComposer({ readOnlyReason, draftKey, send, upload, c
     // IME変換中の矢印キーは候補選択に使われるため履歴ナビゲーション/パレット操作の対象外とする。
     if (isImeKey(e.nativeEvent)) return;
 
+    if (files.mention) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); files.move(e.key === 'ArrowDown' ? 1 : -1); return; }
+      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); selectFile(files.files[files.highlight]); return; }
+      if (e.key === 'Escape') { e.preventDefault(); files.dismiss(); return; }
+    }
+
     // コマンドパレット表示中は ↑↓/Enter/Esc をパレット操作に割り当てる（既存の送信 Enter・履歴
     // ナビゲーションと衝突しないよう、パレットが閉じているときのみ以降の既存ロジックに委譲する）。
     if (paletteStage !== 'closed') {
@@ -412,6 +434,10 @@ export default function ChatComposer({ readOnlyReason, draftKey, send, upload, c
         />
       )}
 
+      {!readOnlyReason && files.mention && (
+        <FileMentionPalette files={files.files} highlight={files.highlight} onSelect={selectFile} onDismiss={files.dismiss} />
+      )}
+
       {/* 復元注記はレイアウト幅に影響させないよう、バー上に絶対配置の1.5秒オーバーレイとして表示する（F2/SP狭幅対策）。 */}
       {!readOnlyReason && showRestoredHint && (
         <div className="raised-surface"
@@ -503,6 +529,7 @@ export default function ChatComposer({ readOnlyReason, draftKey, send, upload, c
           value={text}
           onChange={(e) => {
             setText(e.target.value);
+            setCaret(e.target.selectionStart);
             setHistoryIndex(-1);
             // 再入力したらパレットの明示的な閉じ状態・ハイライト位置をリセットする（フィルタ結果が
             // 変わるたびに毎回追従させる。commands 段でのみ意味を持つ操作だが options 段では
@@ -510,6 +537,7 @@ export default function ChatComposer({ readOnlyReason, draftKey, send, upload, c
             setPaletteDismissed(false);
             setHighlightIndex(0);
           }}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           rows={1}
@@ -603,6 +631,7 @@ export default function ChatComposer({ readOnlyReason, draftKey, send, upload, c
       {sendError && (
         <div role="alert" style={{ marginTop: 6, fontSize: 'var(--font-xs)', color: 'var(--danger)' }}>{sendError}</div>
       )}
+      {footer}
     </div>
   );
 }

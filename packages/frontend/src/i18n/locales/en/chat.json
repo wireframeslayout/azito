@@ -1,0 +1,107 @@
+{
+  "title": "Chat",
+  "untitled": "Chat #{{id}}",
+  "new": "New chat",
+  "start": "Start",
+  "open": "Open",
+  "archived": "Archived",
+  "filter": "Show",
+  "retry": "Reload",
+  "loadFailed": "Could not load.",
+  "empty": "No chats",
+  "emptyArchived": "Nothing archived",
+  "activity": {
+    "running": "Responding",
+    "background": "Background work",
+    "needs_resolution": "Cut off",
+    "idle": "Idle"
+  },
+  "server": "Server",
+  "folder": "Folder",
+  "branch": "Branch",
+  "model": "Model",
+  "effort": "Effort",
+  "default": "Default",
+  "name": "Name",
+  "permission": {
+    "label": "Permissions",
+    "bypassPermissions": "No prompts",
+    "default": "Ask first",
+    "hint": {
+      "bypassPermissions": "The agent changes files and runs commands without asking.",
+      "default": "This version cannot show permission requests yet: they are refused and recorded."
+    }
+  },
+  "trust": {
+    "title": "Trust this folder?",
+    "message": "Settings inside {{path}} (hooks, MCP and so on) run too. Start only in a folder you trust.",
+    "confirm": "Trust"
+  },
+  "status": {
+    "label": "Settings of this chat"
+  },
+  "menu": "Chat actions",
+  "settings": "Settings",
+  "settingsApply": "Model, effort and permissions take effect at the next start.",
+  "archive": "Archive",
+  "archiveMessage": "Archive this chat. No more messages can be sent to it.",
+  "openInCli": "Open in CLI",
+  "openInCliSoon": "Coming soon",
+  "conversations": {
+    "label": "Conversation shown",
+    "current": "Current",
+    "earlier": "Earlier {{number}}"
+  },
+  "readOnly": {
+    "archived": "This chat is archived.",
+    "earlier": "A conversation from before /clear is read only.",
+    "cli": "Read only while it is being used in the CLI.",
+    "needsResolution": "Choose what to do with the cut-off message."
+  },
+  "running": {
+    "thinking": "Responding…",
+    "tool": "Running {{name}}…"
+  },
+  "queued": "Queued",
+  "queue": "{{count}} queued messages",
+  "background": {
+    "title": "Background work",
+    "stop": "Stop",
+    "stopLabel": "Stop {{name}}"
+  },
+  "broken": {
+    "title": "The previous message was cut off.",
+    "continue": "Continue",
+    "end": "End"
+  },
+  "failed": "The agent could not respond.",
+  "notices": {
+    "requestRefused": "A permission request for {{tool}} was refused: it cannot be shown.",
+    "backgroundEnded": "Background work ended: {{tasks}}"
+  },
+  "problem": {
+    "conversation_conflict": "Stopped: this conversation collided with another one. Start a new chat."
+  },
+  "errors": {
+    "insufficient_resources": "Not enough free resources on the server to start.",
+    "too_many_conversations": "The limit of chats running at once is reached. Wait for another to finish.",
+    "archived": "This chat is archived.",
+    "background_running": "Stop the background work first.",
+    "busy": "Stop it first.",
+    "earlier_pending": "An earlier message has not arrived yet.",
+    "folder_moved": "The project folder changed. Start again.",
+    "folder_unavailable": "The folder cannot be opened.",
+    "id_reused": "This message cannot be sent. Edit it and send again.",
+    "isolated_server": "Chat is not available on an isolated server.",
+    "needs_resolution": "Choose what to do with the cut-off message.",
+    "no_project_folder": "This project has no folder registered on the hub's machine.",
+    "outside_project": "A chat starts only in the registered folder or one of its worktrees.",
+    "runner_still_running": "The previous process has not ended yet. Wait a moment.",
+    "runner_unreachable": "The running process cannot be reached.",
+    "session_not_found": "Chat not found.",
+    "settings_pending": "The settings changed: send after the current work has finished.",
+    "start_failed": "Claude Code could not be started.",
+    "trust_required": "Trust the folder first.",
+    "unsupported_server": "Chat runs only on the hub's machine for now."
+  }
+}

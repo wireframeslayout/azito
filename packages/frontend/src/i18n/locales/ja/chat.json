@@ -1,0 +1,107 @@
+{
+  "title": "チャット",
+  "untitled": "チャット #{{id}}",
+  "new": "新しいチャット",
+  "start": "開始",
+  "open": "進行中",
+  "archived": "アーカイブ",
+  "filter": "表示",
+  "retry": "再読み込み",
+  "loadFailed": "読み込めませんでした。",
+  "empty": "チャットはありません",
+  "emptyArchived": "アーカイブはありません",
+  "activity": {
+    "running": "応答中",
+    "background": "裏で作業中",
+    "needs_resolution": "途切れ",
+    "idle": "待機"
+  },
+  "server": "サーバー",
+  "folder": "フォルダー",
+  "branch": "ブランチ",
+  "model": "モデル",
+  "effort": "考える深さ",
+  "default": "既定",
+  "name": "名前",
+  "permission": {
+    "label": "許可",
+    "bypassPermissions": "確認なし",
+    "default": "確認する",
+    "hint": {
+      "bypassPermissions": "変更やコマンドの前に確認しません。",
+      "default": "許可の問い合わせは、この版の画面にはまだ出せません。問い合わせは断り、記録に残します。"
+    }
+  },
+  "trust": {
+    "title": "このフォルダーを信頼しますか",
+    "message": "{{path}} の中の設定（フック・MCP など）も実行されます。信頼できるフォルダーだけで始めてください。",
+    "confirm": "信頼する"
+  },
+  "status": {
+    "label": "このチャットの設定"
+  },
+  "menu": "チャットの操作",
+  "settings": "設定",
+  "settingsApply": "モデル・考える深さ・許可は、次の起動から効きます。",
+  "archive": "アーカイブ",
+  "archiveMessage": "このチャットをアーカイブします。続きは送れなくなります。",
+  "openInCli": "CLI で開く",
+  "openInCliSoon": "準備中",
+  "conversations": {
+    "label": "表示する会話",
+    "current": "いまの会話",
+    "earlier": "前の会話 {{number}}"
+  },
+  "readOnly": {
+    "archived": "アーカイブ済みのチャットです。",
+    "earlier": "/clear より前の会話は読むだけです。",
+    "cli": "CLI で操作中のため、読むだけです。",
+    "needsResolution": "途切れた発言をどうするか選んでください。"
+  },
+  "running": {
+    "thinking": "応答中…",
+    "tool": "{{name}} を実行中…"
+  },
+  "queued": "待機中",
+  "queue": "待機中のメッセージ {{count}} 件",
+  "background": {
+    "title": "裏の作業",
+    "stop": "停止",
+    "stopLabel": "{{name}} を停止"
+  },
+  "broken": {
+    "title": "前の発言は途中で途切れました。",
+    "continue": "続ける",
+    "end": "終える"
+  },
+  "failed": "応答できませんでした。",
+  "notices": {
+    "requestRefused": "{{tool}} の許可の確認は表示できないため断りました。",
+    "backgroundEnded": "裏の作業が終了しました: {{tasks}}"
+  },
+  "problem": {
+    "conversation_conflict": "会話が別の会話と重なったため停止しました。新しいチャットを始めてください。"
+  },
+  "errors": {
+    "insufficient_resources": "サーバーの空きが足りないため始められません。",
+    "too_many_conversations": "同時に動かせる上限に達しました。ほかのチャットの終了を待ってください。",
+    "archived": "アーカイブ済みです。",
+    "background_running": "裏の作業を止めてから実行してください。",
+    "busy": "停止してから実行してください。",
+    "earlier_pending": "前のメッセージがまだ届いていません。",
+    "folder_moved": "プロジェクトのフォルダーが変わりました。もう一度始めてください。",
+    "folder_unavailable": "フォルダーを開けません。",
+    "id_reused": "このメッセージは送れません。書き直して送ってください。",
+    "isolated_server": "隔離したサーバーではチャットを使えません。",
+    "needs_resolution": "途切れた発言をどうするか選んでください。",
+    "no_project_folder": "このプロジェクトには、ハブのマシンに登録したフォルダーがありません。",
+    "outside_project": "登録したフォルダーと、その worktree でだけ始められます。",
+    "runner_still_running": "前のプロセスが終わっていません。少し待ってください。",
+    "runner_unreachable": "実行中のプロセスにつながりません。",
+    "session_not_found": "チャットが見つかりません。",
+    "settings_pending": "設定を変えたため、いまの作業が終わってから送ってください。",
+    "start_failed": "Claude Code を起動できませんでした。",
+    "trust_required": "フォルダーを信頼してください。",
+    "unsupported_server": "チャットは、いまはハブのマシンだけで使えます。"
+  }
+}

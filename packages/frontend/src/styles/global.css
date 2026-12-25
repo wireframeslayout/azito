@@ -1660,3 +1660,17 @@ ul.storage-options:has(> li > .list-row) { box-shadow: none; }
 .csv-grid tr[aria-rowindex="1"] td { background: var(--bg-card); }
 .csv-grid tr[aria-rowindex="1"] input { font-weight: 600; }
 .csv-text:not([disabled]) { flex: 1; min-height: 0; width: 100%; resize: none; padding: var(--space-3) var(--space-4); border-radius: 0 !important; color: var(--text); font-family: var(--font-mono); font-size: var(--font-md); }
+
+/* ---- @ file candidates above a chat input ---- */
+.file-mention-palette {
+  position: absolute; bottom: 100%; left: 0; right: 0; margin-bottom: var(--space-2); z-index: 100;
+  border: 1px solid var(--border); border-radius: var(--radius-md); max-height: 260px; overflow-y: auto; padding: var(--space-2); overflow-wrap: anywhere;
+}
+
+/* ---- Sidebar entry to the project's chats ---- */
+.sidebar-chat-entry {
+  display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 36px; padding: var(--space-2) var(--space-3);
+  border: none; background: transparent; color: var(--text); font: inherit; font-size: var(--font-sm); text-align: left; cursor: pointer;
+}
+.sidebar-chat-entry:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (max-width: 768px) { .sidebar-chat-entry { min-height: 44px; } }
