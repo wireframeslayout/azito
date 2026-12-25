@@ -40,6 +40,7 @@ export const browserRouteContract = {
     summary: 'The DevTools frontend, fetched from the Chrome DevTools CDN (`@<revision>/<file>`).',
     params: z.object({ '*': z.string() }),
     responseType: 'binary',
-    errors: { 400: apiErrorSchema },
+    // Besides 400, the CDN's own status is passed on.
+    errors: { 400: apiErrorSchema, 403: apiErrorSchema, 404: apiErrorSchema, 429: apiErrorSchema, 502: apiErrorSchema, 504: apiErrorSchema },
   },
 } satisfies Record<string, RouteDefinition>;

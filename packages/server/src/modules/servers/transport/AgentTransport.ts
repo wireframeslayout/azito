@@ -85,7 +85,8 @@ class AgentTerminalStream extends EventEmitter implements ITerminalStream {
     this.startHeartbeat();
   }
 
-  write(data: string): void {
+  /** A Buffer goes as a binary frame, which the agent writes as it is (an older agent reads it as text). */
+  write(data: string | Buffer): void {
     if (this.ws.readyState === WebSocket.OPEN) this.ws.send(data);
   }
 

@@ -2,7 +2,7 @@ import type { FastifyInstance, InjectOptions } from 'fastify';
 
 export type Call = [method: NonNullable<InjectOptions['method']>, url: string, payload?: unknown, headers?: Record<string, string>];
 
-const TIMESTAMP = /\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d+)?Z?/g;
+const TIMESTAMP = /\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?/g;
 /** Times a file system gives, and the stamp the storage upload puts in front of a name. */
 const CLOCK = /"(mtime|mtimeMs|currentMtime|elapsedMs)":[\d.]+/g;
 /** The random name of an upload's staging file, and the stamp in front of a stored upload's name. */

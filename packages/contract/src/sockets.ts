@@ -21,7 +21,7 @@ export const taskLogMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('log'), log: liveLog }),
 ]);
 
-export const terminalControlSchema = z.object({ type: z.literal('resize'), cols: z.number(), rows: z.number() });
+export const terminalControlSchema = z.object({ type: z.literal('resize'), cols: z.number().int().min(1).max(65535), rows: z.number().int().min(1).max(65535) });
 
 export const terminalErrorSchema = z.object({ type: z.literal('error'), message: z.string() });
 
@@ -75,7 +75,8 @@ export const browserServerMessageSchema = z.union([
 ]);
 
 const windowTarget = {
-  server: z.string(), windowId: z.string().optional(), ref: z.string().optional(), pane: z.string().optional(), target: z.string().optional(),
+  // With `windowId` alone the server is the window's.
+  server: z.string().optional(), windowId: z.string().optional(), ref: z.string().optional(), pane: z.string().optional(), target: z.string().optional(),
   cols: z.string().optional(), rows: z.string().optional(), token: z.string(),
 };
 
