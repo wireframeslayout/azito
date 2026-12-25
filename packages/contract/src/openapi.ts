@@ -55,7 +55,7 @@ function operation(key: RouteKey, path: string, route: RouteDefinition): object 
   return {
     summary: route.summary,
     parameters: [...parameters(route.params, 'path'), ...parameters(route.query, 'query')],
-    ...(route.body && { requestBody: { required: true, ...content(route.body, route.bodyType && BODY_MEDIA_TYPES[route.bodyType]) } }),
+    ...(route.body && { requestBody: { required: !route.body.safeParse(undefined).success, ...content(route.body, route.bodyType && BODY_MEDIA_TYPES[route.bodyType]) } }),
     responses: {
       ...Object.fromEntries([...success, ...errorResponses(route)]),
       default: { description: 'Error from a layer above the route (401, 403, 500, ...)', ...content(apiErrorSchema) },
