@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { KeyedMutex } from '../../../shared/keyedMutex';
 import type { Session } from '../Session';
 import { WindowLeftError } from './ISessionTerminal';
+import { HubStoppingError, stopGate } from '../stopGate';
 import { SessionTerminal, type SessionTerminalDeps } from './SessionTerminal';
 
 const ID = '11111111-2222-4333-8444-555555555555';
@@ -12,7 +13,7 @@ const session = {
 } as Session;
 const server = { name: 'local', type: 'local', defaultMux: 'tmux' } as never;
 
-function build(platform: 'linux' | 'win32', serverInUse: unknown = server) {
+function build(platform: 'linux' | 'win32', serverInUse: unknown = server, stopped: () => boolean = () => false) {
   const driver = {
     listWorkspacesStrict: vi.fn(async () => []),
     openWorkspace: vi.fn(async (_s: unknown, name: string, opts: { program?: unknown }) => (
@@ -29,7 +30,7 @@ function build(platform: 'linux' | 'win32', serverInUse: unknown = server) {
     windowRepo, muxDriverRegistry: { resolve: () => driver }, serverRepo: { findByName: (name: string) => (name === 'local' ? serverInUse : null) },
     serverIsolationMutex: new KeyedMutex(), transportFactory: { hostProfileFor: () => ({ platform, arch: 'x64' }) },
     uiTokenEnv: () => ({}), claudeCommand: ['claude'], claudeFolder: async () => ({ folder: '/home/u/.claude', named: null, inherited: null, asProgram: platform === 'win32' }), cliTools: () => ({ configFile: '/data/it/cli-mcp.json', allowedTools: ['a', 'b'], env: { NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' } }), windowsChanged: () => {}, warn: () => {},
-  } as unknown as SessionTerminalDeps);
+  } as unknown as SessionTerminalDeps, stopGate(stopped));
   return { terminal, driver, windowRepo };
 }
 
@@ -115,5 +116,56 @@ describe('opening a conversation in a terminal', () => {
     await expect(terminal.open(session, server, true, 'g2-chat-7-2', () => {})).rejects.toThrow('gone');
     expect(driver.closeWindow).toHaveBeenCalled();
     expect(windowRepo.remove).toHaveBeenCalledWith(3);
+  });
+});
+
+// What the mux answers after the hub began to stop is not written down: the database may be closed, or be the next hub's.
+describe('a hub that stops while the mux has not answered', () => {
+  function stopping() {
+    let stopped = false;
+    const built = build('linux', server, () => stopped);
+    /** The answer of `call` comes only after the stop. */
+    const answeredAfterTheStop = <T>(call: { mockImplementationOnce(f: () => Promise<T>): unknown }, answer: () => T): void => {
+      call.mockImplementationOnce(async () => {
+        stopped = true;
+        return answer();
+      });
+    };
+    return { ...built, answeredAfterTheStop };
+  }
+  const misaoWindow = { ref: { kind: 'misao', workspace: 'g2-chat', window: 'w1' }, result: { code: 0, stdout: '', stderr: '' }, program: undefined };
+
+  it('writes no window that was looked for', async () => {
+    const { terminal, driver, windowRepo, answeredAfterTheStop } = stopping();
+    answeredAfterTheStop(driver.listWorkspacesStrict, () => [{ name: 'g2-chat', windows: [{ name: 'g2-chat-7-2' }] }] as never);
+    await expect(terminal.locate(session, server, 'g2-chat-7-2')).rejects.toBeInstanceOf(HubStoppingError);
+    expect(windowRepo.add).not.toHaveBeenCalled();
+  });
+
+  it('writes no window that was made', async () => {
+    const { terminal, driver, windowRepo, answeredAfterTheStop } = stopping();
+    answeredAfterTheStop(driver.openWorkspace, () => misaoWindow);
+    await expect(terminal.open(session, server, true, 'g2-chat-7-2', () => {})).rejects.toBeInstanceOf(HubStoppingError);
+    expect(windowRepo.add).not.toHaveBeenCalled();
+  });
+
+  it.each(['the command is typed', 'the typing fails and the window is cleared away'])('leaves the row and the window as they are when the stop comes while %s', async (when) => {
+    const { terminal, driver, windowRepo, answeredAfterTheStop } = stopping();
+    if (when === 'the command is typed') {
+      answeredAfterTheStop(driver.sendKeysToHandle, () => undefined);
+    } else {
+      driver.sendKeysToHandle.mockRejectedValueOnce(new Error('gone'));
+      answeredAfterTheStop(driver.closeWindow, () => ({ code: 0, stdout: '', stderr: '' }));
+    }
+    await expect(terminal.open(session, server, true, 'g2-chat-7-2', () => {})).rejects.toBeInstanceOf(HubStoppingError);
+    expect(windowRepo.remove).not.toHaveBeenCalled();
+  });
+
+  it('removes no row of a window it closed', async () => {
+    const { terminal, driver, windowRepo, answeredAfterTheStop } = stopping();
+    Object.assign(windowRepo, { findById: () => ({ id: 3, serverName: 'local', tmuxTarget: 'g2-chat:w', muxRef: { kind: 'tmux', workspace: 'g2-chat', window: 'w' } }) });
+    answeredAfterTheStop(driver.closeWindow, () => ({ code: 0, stdout: '', stderr: '' }));
+    await expect(terminal.close(server, 3)).rejects.toBeInstanceOf(HubStoppingError);
+    expect(windowRepo.remove).not.toHaveBeenCalled();
   });
 });

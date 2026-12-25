@@ -961,7 +961,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     runnerCommand: runnerCommand(getReleaseInfo() ? getBundleRoot() : null),
     claudeCommand: ['claude'],
     mutex: infra.sessionMutex,
-    terminal: new SessionTerminal({
+    terminal: (gate) => new SessionTerminal({
       windowRepo: repos.windowRepo,
       muxDriverRegistry: infra.muxDriverRegistry,
       serverRepo: repos.serverRepo,
@@ -978,7 +978,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
         // A project's window list is read again on this one.
         infra.notificationBus.emit({ type: 'workspace:refresh', payload: {} });
       },
-    }),
+    }, gate),
     cgroup: hostEnv.platform === 'linux' ? systemdProbe(process.getuid!(), process.env) : null,
     timing: DEFAULT_RUNNER_TIMING,
     reconcileIntervalMs: RECONCILE_INTERVAL_MS,
