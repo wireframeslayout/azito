@@ -60,7 +60,7 @@ import type { SupervisorRegistry } from '../../supervisors/SupervisorRegistry';
 import { shouldSupervise } from '../../supervisors/SupervisorLaunch';
 import { ResourceExhaustedError, type ResourceGuard } from '../../servers/resources/ResourceGuard';
 import { checkExecutionGate, ExecutionGateDeniedError, ExecutionGatePendingApprovalError, reverifyExecutionGateInLock, type GateRequest } from './ExecutionGate';
-import { launchProjectServers, type LaunchValues } from './LaunchValues';
+import { assertLaunchValuesHold, LaunchValuesGoneError, launchProjectServers, type LaunchValues } from './LaunchValues';
 import { resolveExecutionManifest, hashExecutionManifest } from './ExecutionManifest';
 import { buildExecutionSnapshot, freezeSidekicks } from './ExecutionSnapshot';
 import { RunReplacedError } from '../../../shared/runReplaced';
@@ -1059,7 +1059,7 @@ export class ExecuteTaskUseCase {
     // the distribution call below anyway).
     let lockedProject = project;
     let lockedProjectServer = projectServer;
-    const launch: LaunchValues = { task, unit, sidekicks: freezeSidekicks(this.sidekickLoader), serverName, allowedRoot, workingDir };
+    const launch: LaunchValues = { task, unit, sidekicks: freezeSidekicks(this.sidekickLoader), serverName, linked: projectServer !== null, allowedRoot, workingDir };
     try {
       ({ windowName, windowLabel, tokenId, server: createdServer } = await runExclusiveForTask(taskId, async () => {
         // Task/tmux state is re-read HERE, inside the lock (Issue #28
@@ -1154,6 +1154,7 @@ export class ExecuteTaskUseCase {
               return { result, windowName: createdRef.window, ref: createdRef, label: displayName ?? createdRef.window };
             },
               (fs) => {
+                assertLaunchValuesHold(this.projectServerRepo, launch);
                 this.reverifyGateInLock(currentTask, unitId, { operation: 'execute' }, fs, detectedBaseBranch);
                 // Only now, past every check, does the execution start: a refused one leaves no run of its own behind.
                 // What is about to be launched passes the same gate with the values read before the lock (`launch`), so that an
@@ -1207,6 +1208,10 @@ export class ExecuteTaskUseCase {
       // (routes.ts) to translate correctly, not be swallowed into the
       // generic "Failed to create tmux window" wrap below.
       if (err instanceof ExecutionGateDeniedError || err instanceof ExecutionGatePendingApprovalError) throw err;
+      if (err instanceof LaunchValuesGoneError) {
+        this.appendLog(beforeStart(), unitId, 'command', { type: 'launch_aborted', message: err.message });
+        throw err;
+      }
       throw new Error(`Failed to create task window: ${err instanceof Error ? err.message : err}`);
     }
     server = createdServer;

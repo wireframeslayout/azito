@@ -1,5 +1,5 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
-import { NOT_WITHDRAWN } from '../../shared/db/currentRun';
+import { currentRunSql } from '../../shared/db/currentRun';
 import type { Task, ITaskRepository, TaskRequestUpdate, TaskRunUpdate } from './Task';
 import type { RunPlacement, RunRef, RunSnapshot } from '../runs/Run';
 import { SqliteRunRepository } from '../runs/SqliteRunRepository';
@@ -106,7 +106,7 @@ interface TaskRow {
 }
 
 /** The newest run of `t`. */
-const CURRENT_RUN = `(SELECT id FROM runs WHERE runs.task_id = t.id AND ${NOT_WITHDRAWN} ORDER BY number DESC LIMIT 1)`;
+const CURRENT_RUN = currentRunSql('t.id');
 
 /** A task as one row: what is asked of it (`tasks`) and the state of one run (`runs`). A task with no run is open. */
 const TASK_COLUMNS = `

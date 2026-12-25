@@ -14,10 +14,25 @@ export interface LaunchValues {
   /** Each package read once. */
   readonly sidekicks: SidekickPackageLoader;
   readonly serverName: string;
+  /** Whether the project was linked to that server when the launch read it: the link holds the directory. */
+  readonly linked: boolean;
   /** The project's configured directory on that server: the boundary, and where to work when the task names none. */
   readonly allowedRoot: string | null;
   /** Where the work is done, resolved and checked to be inside the boundary. */
   readonly workingDir: string | null;
+}
+
+/** A value of the launch cannot be told any more: nothing is started, and why is said. */
+export class LaunchValuesGoneError extends Error {}
+
+/**
+ * Called in the lock, before the gate. A link that is gone takes the working directory out of what is checked and approved,
+ * while the launch would still go to the directory read before: missing is not the same as unchanged.
+ */
+export function assertLaunchValuesHold(repo: IProjectServerRepository, launch: LaunchValues): void {
+  if (launch.linked && !repo.find(launch.task.projectId, launch.serverName)) {
+    throw new LaunchValuesGoneError(`プロジェクトとサーバー「${launch.serverName}」の結び付きが起動を待つ間に削除されたため、起動を中断しました`);
+  }
 }
 
 /** The project servers as this launch read them: the row is read again, its working directory is the launch's. */

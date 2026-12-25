@@ -1,5 +1,5 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
-import { NOT_WITHDRAWN, runReplacedSql } from '../../shared/db/currentRun';
+import { currentRunSql, lastStartedRunSql, nextRunNumberSql, runReplacedSql } from '../../shared/db/currentRun';
 import type { RunEndReason, RunPlacement, RunRef, RunSnapshot, RunSummary } from './Run';
 
 interface LatestRun {
@@ -84,9 +84,8 @@ export class SqliteRunRepository {
     return this.db.transaction((): RunRef => {
       const latest = this.latest(taskId);
       if (!latest || latest.started_at !== null) return this.current(taskId);
-      const worked = this.db.prepare('SELECT id FROM runs WHERE task_id = ? AND id != ? AND started_at IS NOT NULL ORDER BY number DESC LIMIT 1')
-        .get(taskId, latest.id) as { id: number } | undefined;
-      if (!worked) return { taskId, runId: latest.id };
+      const worked = this.db.prepare(`SELECT ${lastStartedRunSql('?')} AS id`).get(taskId) as { id: number | null };
+      if (worked.id === null) return { taskId, runId: latest.id };
       // Waiting for an approval (it is what is asked about): kept.
       if (latest.working !== 1) this.withdraw(latest.id, worked.id);
       return { taskId, runId: worked.id };
@@ -153,17 +152,14 @@ export class SqliteRunRepository {
 
   private latest(taskId: number): LatestRun | null {
     const row = this.db.prepare(
-      `SELECT id, started_at, status IN ${WORKING} AS working FROM runs WHERE task_id = ? AND ${NOT_WITHDRAWN} ORDER BY number DESC LIMIT 1`,
+      `SELECT id, started_at, status IN ${WORKING} AS working FROM runs WHERE id = ${currentRunSql('?')}`,
     ).get(taskId) as LatestRun | undefined;
     return row ?? null;
   }
 
   /** 0 (no run) for a task that is gone: what is still written about it goes nowhere, as a write to its row did. */
   private insert(taskId: number): number {
-    // Numbered after every run there ever was, the withdrawn ones too.
-    const made = this.db.prepare(
-      'INSERT INTO runs (task_id, number) SELECT id, (SELECT COALESCE(MAX(number), 0) + 1 FROM runs WHERE task_id = tasks.id) FROM tasks WHERE id = ?',
-    ).run(taskId);
+    const made = this.db.prepare(`INSERT INTO runs (task_id, number) SELECT id, ${nextRunNumberSql('tasks.id')} FROM tasks WHERE id = ?`).run(taskId);
     return made.changes > 0 ? Number(made.lastInsertRowid) : 0;
   }
 

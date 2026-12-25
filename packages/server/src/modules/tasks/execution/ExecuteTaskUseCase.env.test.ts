@@ -5801,3 +5801,21 @@ describe('ExecuteTaskUseCase.execute — the working directory is launch data (#
     expect(harness.tmux.openWindow).not.toHaveBeenCalled();
   });
 });
+
+describe('ExecuteTaskUseCase.execute — a launch value that can no longer be told (#787 fourth review)', () => {
+  it('stops with the reason when the project is unlinked from the server while the launch waits', async () => {
+    const unit = makeUnit({ id: 10 });
+    const task = makeTask({ unitId: 10, workingDirectory: null });
+    const harness = buildUseCase({ task, project: makeProject({ defaultUnitId: null }), units: [unit], projectServer: { workingDirectory: '/srv/before', branch: 'main', tmuxSession: 'azito' } });
+    const before = harness.projectServerRepo.find(1, 'local')!;
+    vi.spyOn(harness.useCase, 'enforceExecutionGate').mockImplementation(() => {
+      // Unlinked right after what the launch reads before the lock.
+      vi.mocked(harness.projectServerRepo.find).mockReturnValue(null);
+      return { project: makeProject({ defaultUnitId: null }), projectServer: before } as never;
+    });
+
+    await expect(harness.useCase.execute(10, task.id)).rejects.toThrow(/結び付きが起動を待つ間に削除された/);
+
+    expect(harness.tmux.openWindow).not.toHaveBeenCalled();
+  });
+});

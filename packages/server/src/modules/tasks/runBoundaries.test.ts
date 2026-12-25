@@ -4,6 +4,7 @@ import { applyMigrations } from '../../shared/db/Database';
 import type { RunRef } from '../runs/Run';
 import { SqliteSupervisorLaunchRepository } from '../supervisors/SupervisorLaunchRepository';
 import { SqliteBrowserGroupRepository } from '../browser/SqliteBrowserGroupRepository';
+import { SqliteWindowRepository } from '../windows/SqliteWindowRepository';
 import { SqliteTaskRepository } from './SqliteTaskRepository';
 import { SqliteTaskTokenRepository } from './tokens/SqliteTaskTokenRepository';
 
@@ -145,5 +146,27 @@ describe('the run a browser group belongs to', () => {
     groups.recordOwner('local', 'g1', taskId, caller);
 
     expect(db.prepare('SELECT run_id FROM browser_groups').get()).toEqual({ run_id: first.runId });
+  });
+});
+
+describe('renaming the primary window of a task after a successor was withdrawn', () => {
+  it("renames it on the run that goes on, not on the withdrawn one", () => {
+    const windows = new SqliteWindowRepository(db);
+    const first = start();
+    repo.updateRun(first, { tmuxWindow: 'old' });
+    repo.updateStatus(first, 'review');
+    const waiting = repo.prepareRun(taskId);
+    repo.recordSnapshot(waiting, { fingerprint: 'f', content: '{}' });
+    repo.continueRun(taskId);
+    const id = windows.add({
+      ownerType: 'task', projectId: null, taskId, serverName: 'local', tmuxTarget: 'azito:old', label: 'old', isPrimary: true,
+      windowType: 'agent', workerType: 'claude', workerModel: null, agentSessionId: null, launchCommand: null,
+      workingDirectory: null, paneLayout: null, sleeping: false,
+    });
+
+    windows.update(id, { tmuxTarget: 'azito:renamed', labelSource: 'user' });
+
+    expect(repo.findById(taskId)?.tmuxWindow).toBe('renamed');
+    expect(db.prepare('SELECT tmux_window FROM runs WHERE id = ?').get(waiting.runId)).toEqual({ tmux_window: 'old' });
   });
 });
