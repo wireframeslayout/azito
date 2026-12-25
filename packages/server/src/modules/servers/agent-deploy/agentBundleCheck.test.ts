@@ -17,6 +17,7 @@ function completeBundle(): TarEntry[] {
   return [
     file('azito-agent.cjs', 'agent'),
     file('azito-supervisor.cjs', 'supervisor'),
+    file('azito-runner.cjs', 'runner'),
     file('version.txt', 'abc'),
     file('run.sh', '#!/bin/bash\n', 0o755),
     file(AGENT_PTY_NODE_PATH, elf(62)),

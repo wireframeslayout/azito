@@ -10,7 +10,7 @@ import { unpackTarGz, type TarEntry } from '../../../shared/fs/tarGz';
 export const AGENT_PTY_NODE_PATH = 'node_modules/node-pty/build/Release/pty.node';
 export const AGENT_LAUNCHER_PATH = 'run.sh';
 /** Files of the agent bundle besides what is under node_modules. */
-const REQUIRED_FILES = ['azito-agent.cjs', 'azito-supervisor.cjs', 'version.txt', AGENT_LAUNCHER_PATH];
+const REQUIRED_FILES = ['azito-agent.cjs', 'azito-supervisor.cjs', 'azito-runner.cjs', 'version.txt', AGENT_LAUNCHER_PATH];
 
 /**
  * The prebuilds of the npm node-pty that a macOS and a Windows agent load (the same bundle serves every agent OS: node-pty uses
