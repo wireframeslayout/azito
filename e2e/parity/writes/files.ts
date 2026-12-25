@@ -9,6 +9,14 @@ const nameIn = async (ctx: Ctx, value: string) => {
   await field.press('Enter');
 };
 
+const upload = async (ctx: Ctx) => {
+  await button(ctx, '追加').click();
+  const [chooser] = await Promise.all([ctx.page.waitForEvent('filechooser'), item(ctx, 'ファイルをアップロード…').click()]);
+  await chooser.setFiles({ name: 'parity-upload.txt', mimeType: 'text/plain', buffer: Buffer.from('parity') });
+};
+/** Nothing of that name is there yet, so the file is sent. */
+const UPLOAD_ALLOWED = { 'POST /api/servers/:name/files/upload/check': { maxFileSize: 104857600, conflicts: [], rejected: [] } };
+
 export const fileWrites: Write[] = [
   write('PUT /api/servers/:name/files/content', 'sidebar-ファイル', async (ctx) => {
     await file(ctx).click();
@@ -31,4 +39,7 @@ export const fileWrites: Write[] = [
     await item(ctx, /削除/).click();
     await confirm(ctx);
   }),
+  // A file is asked about first (`check`), then sent: one operation, two routes.
+  write('POST /api/servers/:name/files/upload/check', 'sidebar-ファイル', upload, UPLOAD_ALLOWED),
+  write('POST /api/servers/:name/files/upload', 'sidebar-ファイル', upload, UPLOAD_ALLOWED),
 ];

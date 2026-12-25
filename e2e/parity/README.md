@@ -11,7 +11,7 @@ npm ci && npm run build:web && npm run build -w packages/tui-supervisor
 node e2e/parity/run.mjs ../base                    # writes e2e/parity/results/report.md
 ```
 
-Each build runs in a hub of its own (temporary data, home and tmux server), one at a time. Needs tmux and Playwright's Chromium.
+Each build runs in a hub of its own (temporary data, home and tmux server); the two run at once (`--serial`: one after the other). A full comparison takes 20 to 40 minutes. Needs tmux and Playwright's Chromium.
 
 ## Reading the report
 - **behavior**: the operation was carried out and what the ledger says happened. **presence**: only the way in was seen; it

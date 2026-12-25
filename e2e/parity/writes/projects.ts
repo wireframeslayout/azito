@@ -9,6 +9,14 @@ const section = async ({ page }: Ctx, name: string) => {
   await page.getByRole('heading', { name, level: 2 }).waitFor();
 };
 
+/** The new-project wizard, filled up to where the code's place is chosen. */
+const toCodeStep = async (ctx: Ctx) => {
+  await box(ctx, 'プロジェクト名').fill('parity-two');
+  await box(ctx, 'project-slug').fill('parity-two');
+  await button(ctx, '次へ').click();
+  await button(ctx, '次へ').click();
+};
+
 export const projectWrites: Write[] = [
   write('POST /api/units', 'unit-new', async (ctx) => {
     await box(ctx, '例: backend-dev').fill('parity-unit');
@@ -134,4 +142,39 @@ export const projectWrites: Write[] = [
     await button(ctx, 'プロジェクトを削除').click();
     await confirm(ctx);
   }),
+  write('POST /api/tasks/:id/retry', 'task-open', async (ctx) => {
+    await openTask(ctx, 'failed');
+    await button(ctx, 'Unit').click();
+    await button(ctx, 'タスクをリトライ').click();
+  }),
+  write('POST /api/projects/:id/repositories/bulk', 'sidebar-プロジェクト設定', async (ctx) => {
+    await section(ctx, 'リポジトリ');
+    await button(ctx, '検出').click();
+    const dialog = ctx.page.getByRole('dialog').last();
+    await dialog.getByRole('checkbox').last().check({ force: true });
+    await dialog.getByRole('button', { name: /登録|追加/ }).last().click();
+  }, {
+    'GET /api/projects/:id/servers/:serverName/discover-repositories': {
+      repositories: [{ relativePath: '.', absolutePath: '/invalid/parity', remotes: [{ name: 'origin', url: 'https://git.invalid/example/found.git', provider: 'other', owner: null, repoName: null, alreadyRegistered: false }] }],
+    },
+  }),
+  write('POST /api/projects/:id/servers/:serverName/clone-local', 'project-new', async (ctx) => {
+    await toCodeStep(ctx);
+    await ctx.page.getByText('リポジトリをクローンする').click();
+    const url = ctx.page.getByRole('combobox', { name: 'リポジトリURL' }).or(ctx.page.getByPlaceholder(/github\.com/)).first();
+    await url.pressSequentially('https://git.invalid/example/clone.git');
+    await url.press('Tab');
+    const target = ctx.page.getByPlaceholder('/path/to/target');
+    await target.fill(`${ctx.seed.repo}-clone`);
+    await target.press('Tab');
+    await button(ctx, '次へ').click();
+    await button(ctx, '作成').click();
+  }, { 'POST /api/projects': { ok: true, id: 9999 }, 'POST /api/projects/:id/repositories': { ok: true, id: 9999 } }),
+  write('POST /api/servers/:name/directories', 'project-new', async (ctx) => {
+    await toCodeStep(ctx);
+    await ctx.page.getByText('既存のディレクトリを使う').click();
+    await ctx.page.getByRole('textbox').filter({ visible: true }).last().fill(`${ctx.seed.repo}/parity-new-dir`);
+    await button(ctx, '次へ').click();
+    await button(ctx, '作成').click();
+  }, { 'POST /api/projects': { ok: true, id: 9999 } }),
 ];
