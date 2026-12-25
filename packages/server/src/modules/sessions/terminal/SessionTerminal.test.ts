@@ -34,10 +34,11 @@ function build(platform: 'linux' | 'win32', serverInUse: unknown = server) {
 
 describe('opening a conversation in a terminal', () => {
   it('types the resume, with the chat\'s settings, into the shell of a POSIX host once the window is written down', async () => {
-    const { terminal, driver } = build('linux');
+    const { terminal, driver, windowRepo } = build('linux');
     const opened = vi.fn(() => expect(driver.sendKeysToHandle).not.toHaveBeenCalled());
     await terminal.open(session, server, true, 'g2-chat-7-2', opened);
     expect(opened).toHaveBeenCalledWith(3);
+    expect(windowRepo.update).toHaveBeenCalledWith(3, { labelSource: 'user' });
     expect(driver.sendKeysToHandle.mock.calls[0][2]).toEqual([
       `cd -- '/work/it' && CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION='false' CLAUDE_CONFIG_DIR='/cfg' NO_PROXY='127.0.0.1' no_proxy='127.0.0.1' claude --resume ${ID} --permission-mode default --model 'opus[1m]' --effort high --mcp-config '/data/it/cli-mcp.json' --allowedTools 'a,b'`,
       'Enter',
