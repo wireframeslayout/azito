@@ -1092,7 +1092,10 @@
                     "type": "string"
                   },
                   "repository_url": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "default_branch": {
                     "type": "string"

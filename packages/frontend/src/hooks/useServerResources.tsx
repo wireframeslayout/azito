@@ -1,7 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../api/client';
-import { callApi } from '../api/contractClient';
+import { callApi, callApiAt } from '../api/contractClient';
 import { useToast } from './useToast';
 
 /** `unknown`: the server could not be measured (see `ResourceUnavailable`). It is not a fault of the server, so it is not `critical`. */
@@ -76,7 +75,7 @@ export function useServerResources(intervalMs: number) {
 
   const fetchData = useCallback(async () => {
     try {
-      const result = await api<AllServersResourceData>('/servers/resources');
+      const result = await callApi('GET /api/servers/resources');
       setData(result);
     } catch {
       // fail-open: leave existing data
@@ -135,7 +134,7 @@ export function useServerResourceDetail(serverName: string) {
   const handleDeleteWindow = useCallback(async (window: ServerResourceWindow) => {
     setDeleteLoading(window.target);
     try {
-      await api(`/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(window.ref)}/kill`, { method: 'POST' });
+      await callApiAt('POST /api/servers/:name/mux/windows/:ref/kill', `/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(window.ref)}/kill`);
       fetchDetail();
     } catch (e) {
       showToast(t('statusbar.deleteFailed', { error: (e as Error).message }));

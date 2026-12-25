@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../api/client';
+import { callApiAt } from '../api/contractClient';
 import type { Server } from './useServerManagement';
 import { useToast } from './useToast';
 import type { MuxDriverKind, MuxRuntime } from '@azito/shared';
@@ -54,9 +54,7 @@ export function useServerEditForm() {
       }
       body.isolationIntent = editIsolationIntent;
     }
-    const res = await api<{ error?: string; windowCount?: number; sessionCount?: number; isolationCleanup?: 'done' | 'failed' | 'skipped' }>(`/servers/${encodeURIComponent(editServer.name)}`, {
-      method: 'PUT', body: JSON.stringify(body),
-    });
+    const res = await (callApiAt('PUT /api/servers/:name', `/servers/${encodeURIComponent(editServer.name)}`, { body: body }) as Promise<{ error?: string; windowCount?: number; sessionCount?: number; isolationCleanup?: 'done' | 'failed' | 'skipped' }>);
     if (res.error) {
       // Issue #29 review, Critical finding 1: the false->true isolation gate
       // (routes.ts) rejects with this error code + windowCount when windows

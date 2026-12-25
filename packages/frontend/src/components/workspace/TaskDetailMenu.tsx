@@ -1,6 +1,6 @@
 import { type CSSProperties, type ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../../api/client';
+import { callApiAt } from '../../api/contractClient';
 import { Icon } from '../ui/Icon';
 import { AgentIcon } from '../ui/AgentIcons';
 import { BrailleSpinner } from '../ui/WindowActivityIndicator';
@@ -347,7 +347,7 @@ export default function TaskDetailMenu({
     let cancelled = false;
     const commitParams = new URLSearchParams({ path: diffPath });
     if (task.baseBranch) commitParams.set('base', task.baseBranch);
-    api<Array<unknown> & { error?: string }>(`/servers/${diffServerName}/git/commits?${commitParams.toString()}`)
+    callApiAt('GET /api/servers/:name/git/commits', `/servers/${diffServerName}/git/commits?${commitParams.toString()}`)
       .then((res) => { if (!cancelled && Array.isArray(res)) setCommitCount(res.length); })
       .catch(() => {});
 
@@ -359,7 +359,7 @@ export default function TaskDetailMenu({
     } else {
       diffParams.set('scope', 'uncommitted');
     }
-    api<{ files?: { additions: number; deletions: number }[]; error?: string }>(`/servers/${diffServerName}/git/diff?${diffParams.toString()}`)
+    callApiAt('GET /api/servers/:name/git/diff', `/servers/${diffServerName}/git/diff?${diffParams.toString()}`)
       .then((res) => {
         if (cancelled || !Array.isArray(res.files)) return;
         setDiffStat({

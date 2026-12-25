@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../api/client';
+import { callApiAt } from '../api/contractClient';
 import { Badge, Spinner, baseInputStyle } from './ui';
 import { createRequestGuard } from './repoDiscoveryDialogLogic';
 import { isImeKey } from '../lib/ime';
@@ -54,7 +54,7 @@ export default function RepositoryCandidateInput({ value, onChange, onSelectCand
         query,
         requestId,
         guardRef.current,
-        (q) => api<RepositoryCandidatesResult>(`/repository-candidates?q=${encodeURIComponent(q)}`),
+        (q) => callApiAt('GET /api/repository-candidates', `/repository-candidates?q=${encodeURIComponent(q)}`),
       );
       if (data === null) return; // superseded by a later request
       setResult(data);

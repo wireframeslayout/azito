@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../../api/client';
+import { callApiAt } from '../../api/contractClient';
 import { useToast } from '../../hooks/useToast';
 import { useServerPath } from '../../hooks/useServerPath';
 import type { FilesBackend } from '../files/backend/FilesBackend';
@@ -49,12 +49,12 @@ export function useServerViewerFile(backend: FilesBackend, serverName: string, p
   const download = useFileDownload(backend, path, name);
   // Asked directly: the backend's listing leaves dot files out.
   const stat = useCallback(async (): Promise<FileStat> => {
-    const entries = await api<Array<{ name: string; size?: number }>>(`/servers/${encodeURIComponent(serverName)}/files?path=${encodeURIComponent(location)}&showHidden=true`);
+    const entries = await callApiAt('GET /api/servers/:name/files', `/servers/${encodeURIComponent(serverName)}/files?path=${encodeURIComponent(location)}&showHidden=true`);
     return { size: entries.find((entry) => entry.name === name)?.size };
   }, [serverName, location, name]);
   const openInEditor = async (editor: 'vscode' | 'zed') => {
     try {
-      const result = await api<{ uri?: string }>(`/servers/${encodeURIComponent(serverName)}/editor-uri?path=${encodeURIComponent(path)}&editor=${editor}`);
+      const result = await callApiAt('GET /api/servers/:name/editor-uri', `/servers/${encodeURIComponent(serverName)}/editor-uri?path=${encodeURIComponent(path)}&editor=${editor}`);
       if (result.uri) window.location.href = result.uri;
     } catch { showToast(t('viewer.openFailed')); }
   };

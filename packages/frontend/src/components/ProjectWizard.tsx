@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiWithStatus } from '../api/client';
+import { callApiWithStatus, callApiWithStatusAt } from '../api/contractClient';
 import { isGitNotFoundAnswer } from '../lib/hostFeature';
 import { useApi } from '../hooks/useApi';
 import { useIsMobile } from '../hooks/useIsMobile';
@@ -214,9 +214,7 @@ export default function ProjectWizard({ mode, projectId, existingServerNames, on
     const requestId = discoveryGuardRef.current.start();
     setDiscovery('checking');
     try {
-      const { status, body } = await apiWithStatus<DiscoverResponse | { error: string }>(
-        `/servers/${encodeURIComponent(server)}/discover-repositories?path=${encodeURIComponent(path)}`,
-      );
+      const { status, body } = await callApiWithStatusAt('GET /api/servers/:name/discover-repositories', `/servers/${encodeURIComponent(server)}/discover-repositories?path=${encodeURIComponent(path)}`);
       if (!discoveryGuardRef.current.isCurrent(requestId)) return;
       if (status !== 200 || !('repositories' in body)) {
         setDiscoveryFailureReason(isGitNotFoundAnswer(body) ? body.error : null);
@@ -360,7 +358,7 @@ export default function ProjectWizard({ mode, projectId, existingServerNames, on
       // 末に必要な ID が恒久的に失われる).
       const stillOrphaned = await cleanupStaleRepositoryIds(
         idsToDelete,
-        (id) => apiWithStatus(`/projects/${pid}/repositories/${id}`, { method: 'DELETE' }),
+        (id) => callApiWithStatusAt('DELETE /api/projects/:id/repositories/:rid', `/projects/${pid}/repositories/${id}`),
       );
       createdRepositoryIdsRef.current = stillOrphaned;
     })();
@@ -428,14 +426,13 @@ export default function ProjectWizard({ mode, projectId, existingServerNames, on
       if (mode === 'create' && pid === null) {
         setStep('project', 'running', t('wizard.steps.project'));
         try {
-          const { status, body } = await apiWithStatus<{ id: number } | { error: string }>('/projects', {
-            method: 'POST',
-            body: JSON.stringify({
+          // Sent as before; the hub ignores what is not in the contract here (not a literal, so that it type-checks).
+          const project = {
               name: name.trim(), slug: slug.trim(), description: description.trim(),
               default_branch: deriveDefaultBranch(effectiveMode, cloneBranch),
               sidekick_prompt: sidekickPrompt.trim(), icon: icon.trim() || null, color: color.trim() || null,
-            }),
-          });
+            };
+          const { status, body } = await callApiWithStatus('POST /api/projects', { body: project });
           if (status < 200 || status >= 300 || !('id' in body) || typeof body.id !== 'number') {
             throw new Error(('error' in body && body.error) || t('wizard.errors.projectFailed'));
           }
@@ -469,10 +466,7 @@ export default function ProjectWizard({ mode, projectId, existingServerNames, on
       if (pid !== null && pathNeedsCreation && !directoryCreated) {
         setStep('directory', 'running', t('wizard.confirm.stepDirectory'));
         try {
-          const { status, body } = await apiWithStatus<{ ok: true } | { error: string }>(
-            `/servers/${encodeURIComponent(selectedServer)}/directories`,
-            { method: 'POST', body: JSON.stringify({ path: existingPath.trim() }) },
-          );
+          const { status, body } = await callApiWithStatusAt('POST /api/servers/:name/directories', `/servers/${encodeURIComponent(selectedServer)}/directories`, { body: { path: existingPath.trim() } });
           if (status < 200 || status >= 300) {
             throw new Error(('error' in body && body.error) || t('wizard.errors.directoryFailed'));
           }
@@ -500,10 +494,7 @@ export default function ProjectWizard({ mode, projectId, existingServerNames, on
         if (effectiveMode === 'existing' && repositoriesToRegister.length > 0) {
           setStep('repository', 'running', t('wizard.confirm.stepRepository'));
           try {
-            const { status, body } = await apiWithStatus<{ added: number; ids?: number[] } | { error: string }>(
-              `/projects/${pid}/repositories/bulk`,
-              { method: 'POST', body: JSON.stringify({ repositories: repositoriesToRegister }) },
-            );
+            const { status, body } = await callApiWithStatusAt('POST /api/projects/:id/repositories/bulk', `/projects/${pid}/repositories/bulk`, { body: { repositories: repositoriesToRegister } });
             if (status < 200 || status >= 300) {
               throw new Error(('error' in body && body.error) || t('wizard.errors.repositoryFailed'));
             }
@@ -529,17 +520,11 @@ export default function ProjectWizard({ mode, projectId, existingServerNames, on
           setStep('repository', 'running', t('wizard.confirm.stepRepository'));
           try {
             const parsed = resolveRepositoryRegistration(cloneUrl.trim());
-            const { status, body } = await apiWithStatus<{ id: number; reused: boolean } | { error: string }>(
-              `/projects/${pid}/repositories`,
-              {
-                method: 'POST',
-                body: JSON.stringify({
+            const { status, body } = await callApiWithStatusAt('POST /api/projects/:id/repositories', `/projects/${pid}/repositories`, { body: {
                   url: cloneUrl.trim(), provider: parsed.provider,
                   owner: parsed.owner ?? undefined, repo_name: parsed.repoName ?? undefined,
                   token: cloneToken.trim() || undefined,
-                }),
-              },
-            );
+                } });
             if (status < 200 || status >= 300 || !('id' in body) || typeof body.id !== 'number') {
               throw new Error(('error' in body && body.error) || t('wizard.errors.repositoryFailed'));
             }
@@ -592,11 +577,7 @@ export default function ProjectWizard({ mode, projectId, existingServerNames, on
         if (!envDone) {
           setStep('environment', 'running', t('wizard.confirm.stepEnvironment'));
           try {
-            const { status, body } = await apiWithStatus<{ ok: true } | { error: string }>(
-              `/projects/${pid}/servers/${selectedServer}`,
-              {
-                method: 'PUT',
-                body: JSON.stringify({
+            const { status, body } = await callApiWithStatusAt('PUT /api/projects/:id/servers/:serverName', `/projects/${pid}/servers/${selectedServer}`, { body: {
                   working_directory: environmentWorkingDirectory || null,
                   branch: effectiveMode === 'clone' ? (cloneBranch.trim() || null) : null,
                   tmux_session: advanced.tmux_session,
@@ -605,9 +586,7 @@ export default function ProjectWizard({ mode, projectId, existingServerNames, on
                   // explicit clone-local call below instead (Issue #87
                   // review, Important finding 4).
                   ...(distributingClone ? { distribute_code: true, distribution_repository_id: repoId } : {}),
-                }),
-              },
-            );
+                } });
             if (status < 200 || status >= 300) {
               throw new Error(('error' in body && body.error) || t('wizard.errors.environmentFailed'));
             }
@@ -629,15 +608,9 @@ export default function ProjectWizard({ mode, projectId, existingServerNames, on
       if (pid !== null && cloningLocally && repoId !== null && !localCloneDone) {
         setStep('clone', 'running', t('wizard.confirm.stepClone'));
         try {
-          const { status, body } = await apiWithStatus<{ ok: true } | { error: string }>(
-            `/projects/${pid}/servers/${selectedServer}/clone-local`,
-            {
-              method: 'POST',
-              body: JSON.stringify({
+          const { status, body } = await callApiWithStatusAt('POST /api/projects/:id/servers/:serverName/clone-local', `/projects/${pid}/servers/${selectedServer}/clone-local`, { body: {
                 repository_id: repoId, target_directory: cloneDirectory.trim(), branch: cloneBranch.trim() || 'main',
-              }),
-            },
-          );
+              } });
           if (status < 200 || status >= 300) {
             throw new Error(('error' in body && body.error) || t('wizard.errors.cloneFailed'));
           }

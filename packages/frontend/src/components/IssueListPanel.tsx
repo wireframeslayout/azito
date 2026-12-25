@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../api/client';
+import { callApiAt } from '../api/contractClient';
 import { timeAgo } from '../utils/time';
 import { Chip, LoadingState, EmptyState } from './ui';
 import type { ChipTone } from './ui';
@@ -40,7 +40,7 @@ export default function IssueListPanel({
     setLoading(true);
     try {
       const freshParam = fresh ? '&fresh=1' : '';
-      const res = await api<{ issues: RemoteIssue[]; hasMore: boolean }>(`/projects/${projectId}/remote-issues?repo_id=${repository.id}&state=${s}&page=${p}&per_page=20${freshParam}`);
+      const res = await callApiAt('GET /api/projects/:id/remote-issues', `/projects/${projectId}/remote-issues?repo_id=${repository.id}&state=${s}&page=${p}&per_page=20${freshParam}`);
       const items = res.issues || [];
       setIssues((prev) => p === 1 ? items : [...prev, ...items]);
       setHasMore(res.hasMore ?? false);
@@ -57,7 +57,7 @@ export default function IssueListPanel({
     setLoading(true);
     try {
       const freshParam = fresh ? '&fresh=1' : '';
-      const res = await api<{ pullRequests: RemotePullRequest[]; hasMore: boolean }>(`/projects/${projectId}/remote-pulls?repo_id=${repository.id}&state=${s}&page=${p}&per_page=20${freshParam}`);
+      const res = await callApiAt('GET /api/projects/:id/remote-pulls', `/projects/${projectId}/remote-pulls?repo_id=${repository.id}&state=${s}&page=${p}&per_page=20${freshParam}`);
       const items = res.pullRequests || [];
       setPullRequests((prev) => p === 1 ? items : [...prev, ...items]);
       setHasMore(res.hasMore ?? false);
@@ -74,7 +74,7 @@ export default function IssueListPanel({
     if (!query.trim()) { loadIssues(1, state); return; }
     setLoading(true);
     try {
-      const res = await api<{ issues: RemoteIssue[] }>(`/projects/${projectId}/remote-issues/search?repo_id=${repository.id}&q=${encodeURIComponent(query.trim())}`);
+      const res = await callApiAt('GET /api/projects/:id/remote-issues/search', `/projects/${projectId}/remote-issues/search?repo_id=${repository.id}&q=${encodeURIComponent(query.trim())}`);
       setIssues(res.issues || []);
       setHasMore(false);
       setIsSearchMode(true);

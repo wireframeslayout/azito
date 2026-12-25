@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../api/client';
+import { callApi, callApiAt } from '../api/contractClient';
 import { useApi } from '../hooks/useApi';
 import FormField from './FormField';
 import { FormInput, FormTextarea, LoadingState, Badge, TagChipInput, Button, FormPage } from './ui';
@@ -130,27 +130,21 @@ export default function SidekickFormView({ mode, sidekickName, onSaved, onCancel
     setSaving(true);
     try {
       if (isEdit) {
-        const res = await api(`/sidekicks/${sidekickName}`, {
-          method: 'PUT',
-          body: JSON.stringify({ description: description.trim(), tags, isDefault, body }),
-        });
+        const res = await callApiAt('PUT /api/sidekicks/:name', `/sidekicks/${sidekickName}`, { body: { description: description.trim(), tags, isDefault, body } });
         assertSidekickApiOk(res);
         refresh();
         onSaved(sidekickName);
       } else {
         const invalidScript = scripts.find((s) => !s.filename.trim());
         if (invalidScript) { setSaveError(t('validation.scriptFilenameRequired')); setSaving(false); return; }
-        const res = await api('/sidekicks', {
-          method: 'POST',
-          body: JSON.stringify({
+        const res = await callApi('POST /api/sidekicks', { body: {
             name: newName.trim(),
             description: description.trim(),
             tags,
             isDefault,
             body: body.trim() || undefined,
             scripts: scripts.length ? scripts.map((s) => ({ filename: s.filename.trim(), content: s.content })) : undefined,
-          }),
-        });
+          } });
         assertSidekickApiOk(res);
         onSaved(newName.trim());
       }
@@ -170,7 +164,7 @@ export default function SidekickFormView({ mode, sidekickName, onSaved, onCancel
     if (!ok) return;
     setSaveError(null);
     try {
-      const res = await api(`/sidekicks/${sidekick.name}`, { method: 'DELETE' });
+      const res = await callApiAt('DELETE /api/sidekicks/:name', `/sidekicks/${sidekick.name}`);
       assertSidekickApiOk(res);
       onCancel();
     } catch (err: unknown) {

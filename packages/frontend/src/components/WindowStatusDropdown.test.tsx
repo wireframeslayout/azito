@@ -78,7 +78,7 @@ describe('WindowStatusDropdown の一覧に無いウィンドウ', () => {
     answer([]);
     open({ sessions: [] });
     expect(await screen.findByText('オフライン')).toBeInTheDocument();
-    expect(api).toHaveBeenCalledWith('/servers/local/sessions?detail=1', undefined);
+    expect(api).toHaveBeenCalledWith('/servers/local/sessions?detail=1');
   });
 
   it('ウィンドウの mux が一覧を取れないときは状態欄を出さない（過去の一覧が無い初回）', async () => {
