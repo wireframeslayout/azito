@@ -33,6 +33,7 @@ export default function BrowserDialog({ dialog, onResponse, onAuthResponse }: Br
   const [password, setPassword] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
   const usernameRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (dialog) {
@@ -80,6 +81,8 @@ export default function BrowserDialog({ dialog, onResponse, onAuthResponse }: Br
           handleDismiss();
         }
       } else if (e.key === 'Enter' && dialog.type !== 'prompt' && dialog.type !== 'auth') {
+        // A focused button of this dialog answers Enter itself: on Cancel it must not become OK.
+        if (e.target instanceof HTMLButtonElement && dialogRef.current?.contains(e.target)) return;
         e.preventDefault();
         handleAccept();
       }
@@ -97,6 +100,7 @@ export default function BrowserDialog({ dialog, onResponse, onAuthResponse }: Br
 
   return (
     <div
+      ref={dialogRef}
       style={{
         position: 'absolute',
         inset: 0,
