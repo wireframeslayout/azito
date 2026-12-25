@@ -1,5 +1,14 @@
 import type { RouteDefinition, WebSocketDefinition } from './route';
 import { chatCommandRouteContract } from './routes/chatCommands';
+import { auditRouteContract } from './routes/audit';
+import { operationRouteContract } from './routes/operations';
+import { sidekickRouteContract } from './routes/sidekicks';
+import { supervisorRouteContract } from './routes/supervisors';
+import { systemRouteContract } from './routes/system';
+import { unitRouteContract } from './routes/units';
+import { usageRouteContract } from './routes/usage';
+import { webhookRouteContract } from './routes/webhooks';
+import { eventsWebSocket } from './events';
 import { clientRouteContract } from './routes/clients';
 import { databaseGenerationRouteContract } from './routes/databaseGeneration';
 import { healthRouteContract } from './routes/health';
@@ -11,6 +20,7 @@ import { windowAttachmentRouteContract } from './routes/windowAttachments';
 
 export { apiErrorSchema, fileField, invalidRequestSchema, type ApiError, type InvalidRequest } from './common';
 export { buildOpenApi, renderOpenApi } from './openapi';
+export { notificationEventSchema, type NotificationEventMessage } from './events';
 export {
   parseRouteKey, successStatuses,
   type HttpMethod, type RouteAccess, type RouteDefinition, type RouteKey, type SuccessStatus, type WebSocketDefinition,
@@ -26,6 +36,14 @@ export const API_FEATURES: readonly string[] = [];
 export const contract = {
   ...healthRouteContract,
   ...chatCommandRouteContract,
+  ...auditRouteContract,
+  ...operationRouteContract,
+  ...sidekickRouteContract,
+  ...supervisorRouteContract,
+  ...systemRouteContract,
+  ...unitRouteContract,
+  ...usageRouteContract,
+  ...webhookRouteContract,
   ...clientRouteContract,
   ...databaseGenerationRouteContract,
   ...mediaRouteContract,
@@ -35,5 +53,5 @@ export const contract = {
   ...windowAttachmentRouteContract,
 } satisfies Record<string, RouteDefinition>;
 
-/** The WebSockets written in the contract so far: none yet (they are added with the areas that move onto it). */
-export const webSockets = {} satisfies Record<string, WebSocketDefinition>;
+/** The WebSockets written in the contract so far (the others are added with the areas that move onto it). */
+export const webSockets = { events: eventsWebSocket } satisfies Record<string, WebSocketDefinition>;

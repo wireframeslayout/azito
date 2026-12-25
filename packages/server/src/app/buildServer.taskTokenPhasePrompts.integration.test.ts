@@ -62,7 +62,7 @@ function buildApp(opts: { scopedAuthEnabled: boolean }): {
   // condition and the route handler both resolve 'devops'/'planning' against in production.
   const unitTypeLoader = new UnitTypeLoader();
   const sidekickLoader = {} as SidekickPackageLoader; // unused on the render=skill path
-  const renderSkillPromptUseCase = { render: vi.fn(async () => 'rendered planning prompt') };
+  const renderSkillPromptUseCase = { render: vi.fn(async () => ({ phase: 'planning', prompt: 'rendered planning prompt', nextPhase: 'implementing' })) };
 
   app.register(phasePromptsRoutes, {
     sidekickLoader,
@@ -239,7 +239,7 @@ describe("task token survives a 'review' transition (Issue #28 review finding 1 
 
     const unitTypeLoader = new UnitTypeLoader();
     const sidekickLoader = {} as SidekickPackageLoader;
-    const renderSkillPromptUseCase = { render: vi.fn(async () => 'rendered planning prompt') };
+    const renderSkillPromptUseCase = { render: vi.fn(async () => ({ phase: 'planning', prompt: 'rendered planning prompt', nextPhase: 'implementing' })) };
     app.register(phasePromptsRoutes, {
       sidekickLoader,
       renderSkillPromptUseCase: renderSkillPromptUseCase as unknown as RenderSkillPromptUseCase,

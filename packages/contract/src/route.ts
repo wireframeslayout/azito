@@ -30,6 +30,11 @@ interface RouteCommon {
   /** Not set: the operator only (the hub's default). */
   access?: RouteAccess;
   /**
+   * The route needs no API token: it does its own check (webhook token) or protects nothing (health). It says what the
+   * server's hook does (app/apiAuthScope.ts); a test fails when the two differ.
+   */
+  selfAuthenticated?: true;
+  /**
    * A registered client with the `read` scope may call it. It opens nothing by itself: the server's list
    * (shared/auth/clientReadRoutes.ts) does, and a test fails when the two differ.
    */

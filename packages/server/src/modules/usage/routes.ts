@@ -1,5 +1,6 @@
 import type { FastifyPluginCallback } from 'fastify';
 import type { UsageService } from './UsageService';
+import { registerRoute } from '../../shared/http/registerRoute';
 
 export interface UsageRouteOptions {
   usageService: UsageService;
@@ -8,7 +9,7 @@ export interface UsageRouteOptions {
 const usageRoutes: FastifyPluginCallback<UsageRouteOptions> = (fastify, opts, done) => {
   const { usageService } = opts;
 
-  fastify.get('/api/usage', async () => {
+  registerRoute(fastify, 'GET /api/usage', async () => {
     return usageService.collect();
   });
 

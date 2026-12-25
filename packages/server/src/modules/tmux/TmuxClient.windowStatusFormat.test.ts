@@ -98,6 +98,6 @@ it('does not log environment values from a failed tmux command', async () => {
     const logged = JSON.stringify(warn.mock.calls);
     expect(logged).not.toContain('ui-secret');
     expect(logged).not.toContain('webhook-secret');
-    expect(logged).not.toContain('-e');
+    expect(logged).not.toContain(' -e '); // the generated window name may contain `-e`
   } finally { warn.mockRestore(); }
 });
