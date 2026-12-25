@@ -34,7 +34,8 @@ describe('push subscriptions of a registered device', () => {
     app = Fastify();
     registerAuthHook(app, {
       verifyUiToken: createTokenVerifier(UI_TOKEN), taskTokenRepo: { verify: () => true }, clients: clientService, connections,
-      isMediaToken: () => false, auditLogService, scopedAuthEnabled: false,
+      isMediaToken: () => false,
+      isDevtoolsPath: () => false, auditLogService, scopedAuthEnabled: false,
     });
     await app.register(clientRoutes, { clientService });
     await app.register(notificationRoutes, {

@@ -1,12 +1,14 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import Fastify, { type FastifyInstance, type RouteOptions } from 'fastify';
-import { contract, type RouteDefinition } from '@azito/contract';
+import { contract, routeAccess, type RouteAccess, type RouteDefinition } from '@azito/contract';
 import { registerRoute } from './registerRoute';
 
 const definition = contract['GET /api/chat-commands'] as RouteDefinition;
+const lines = routeAccess as Record<string, RouteAccess>;
+const line = lines['GET /api/chat-commands'];
 let app: FastifyInstance;
 afterEach(async () => {
-  delete definition.access;
+  lines['GET /api/chat-commands'] = line;
   delete definition.validateInput;
   await app.close();
 });
@@ -27,8 +29,8 @@ describe('registerRoute', () => {
     expect(route.config?.auth).toBeUndefined();
   });
 
-  it('passes a declared access on to the auth hook', async () => {
-    definition.access = { classes: ['task'], operation: 'chat.list' };
+  it("passes the task access of the route's line on to the auth hook", async () => {
+    lines['GET /api/chat-commands'] = { who: 'operator', task: { operation: 'chat.list' } };
     const route = await register();
     expect(route.config?.auth).toEqual({ classes: ['task'], operation: 'chat.list' });
   });
@@ -46,7 +48,7 @@ describe('registerRoute', () => {
   it('refuses a conditional route without its condition, at compile time and at start', () => {
     app = Fastify();
     const handler = async () => ({ phase: 'p', prompt: '', nextPhase: null });
-    // @ts-expect-error access.conditional: the condition must be given
+    // @ts-expect-error a conditional task access: the condition must be given
     expect(() => registerRoute(app, 'GET /api/phase-prompts/:phase', handler)).toThrow('condition go together');
     // @ts-expect-error a route that is not conditional takes no condition
     expect(() => registerRoute(app, 'GET /api/chat-commands', async () => ({ commands: [] }), { condition: () => true })).toThrow('condition go together');

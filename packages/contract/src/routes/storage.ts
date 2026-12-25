@@ -45,7 +45,6 @@ export const storageRouteContract = {
     summary: 'Upload a file. A task may upload into its own project.', params: id, bodyType: 'multipart',
     body: z.object({ prefix: z.string().optional(), file: fileField }),
     response: z.object({ ok: z.literal(true), file: storedSchema }), errors,
-    access: { classes: ['task'], operation: 'storage.upload', conditional: true },
   },
   'DELETE /api/projects/:id/storage/:filename': { summary: 'Delete a file.', params: filename, response: okSchema, errors },
   'GET /api/projects/:id/storage/:filename/url': { summary: 'A presigned URL of a file.', params: filename, response: z.object({ url: z.string() }), errors },

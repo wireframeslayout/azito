@@ -32,6 +32,7 @@ POST /api/system/db/confirm preHandler=1
 POST /api/system/misao/install preHandler=1
 POST /api/system/misao/start preHandler=1
 POST /api/system/misao/update preHandler=1
+POST /api/system/update preHandler=1
 POST /api/tasks/:id/children classes=task operation=tasks.children.create condition
 POST /api/wiki/operations/:id/revert preHandler=1
 POST /api/wiki/pages/:pageId/revert-to-seen preHandler=1

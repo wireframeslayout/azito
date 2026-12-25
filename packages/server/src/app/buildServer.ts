@@ -88,6 +88,7 @@ import { handleTaskLogStream } from '../modules/tasks/ws/taskLogHandler';
 import { handleNotificationStream } from '../modules/notifications/ws/notificationHandler';
 import browserRoutes from '../modules/browser/routes';
 import devtoolsRoutes, { handleDevtoolsRelay } from '../modules/browser/devtools';
+import { DevtoolsToken } from '../modules/browser/devtoolsToken';
 import { handleBrowserConnection } from '../modules/browser/ws/browserHandler';
 import { proxyBrowserToAgent } from '../modules/servers/transport/AgentBrowserProxy';
 import { handleSupervisorConnection } from '../modules/supervisors/ws/supervisorSocketHandler';
@@ -430,11 +431,13 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   // Before any route is registered; authentication (onRequest) has already run when a preHandler does.
   app.addHook('preHandler', executionGateHook(confirmationGate));
 
+  const devtoolsToken = new DevtoolsToken(wiring.mediaSigningKey);
   registerAuthHook(app, {
     verifyUiToken,
     taskTokenRepo,
     clients: clientService,
     connections: clientConnections,
+    isDevtoolsPath: (path) => devtoolsToken.accepts(path),
     isMediaToken: (token) => Boolean(mediaService.parse(token)),
     auditLogService,
     scopedAuthEnabled,
@@ -730,6 +733,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(devtoolsRoutes, {
     serverRepo,
     browserSessionManager,
+    devtoolsToken,
     // A task token in compat mode reaches the route; only a caller that could open the socket itself gets a ticket for it.
     issueWsTicket: (principal) => (principal && isOperatorEquivalent(principal) ? wsTickets.issue(principal, 'devtools', DEVTOOLS_TICKET_TTL_MS) : null),
   });

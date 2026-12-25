@@ -23,14 +23,12 @@ export const browserRouteContract = {
     body: z.object({ server: z.string(), url: z.string().optional(), holdSeconds: z.number().optional(), taskId: z.number().optional(), label: z.string().optional() }),
     response: z.object({ groupId: z.string(), tabId: z.string(), targetId: z.string().nullable(), cdpEndpoint: z.string().optional() }),
     errors: { 400: apiErrorSchema, 404: apiErrorSchema, 500: apiErrorSchema, 502: apiErrorSchema, 504: apiErrorSchema },
-    access: { classes: ['task'], operation: 'browser.open' },
   },
   'POST /api/browser/close-group': {
     summary: 'Close a tab group. A task only its own.',
     body: z.object({ server: z.string(), group: z.string() }),
     response: okSchema,
     errors: { 400: apiErrorSchema, 502: z.object({ error: z.literal('agent_close_group_failed'), message: z.string() }) },
-    access: { classes: ['task'], operation: 'browser.close_group' },
   },
   'GET /api/browser/devtools': {
     summary: 'The address of the DevTools of one tab.',
@@ -41,7 +39,6 @@ export const browserRouteContract = {
   'GET /devtools-fe/*': {
     summary: 'The DevTools frontend, fetched from the Chrome DevTools CDN (`@<revision>/<file>`).',
     params: z.object({ '*': z.string() }),
-    selfAuthenticated: true,
     responseType: 'binary',
     errors: { 400: apiErrorSchema },
     // The CDN's own status is passed on, whatever it is.
