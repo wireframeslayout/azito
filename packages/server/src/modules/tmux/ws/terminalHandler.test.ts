@@ -134,7 +134,7 @@ describe('handleTerminalConnection with split framing', () => {
   it('types a binary frame as it is, a resize message included', async () => {
     const { ws, stream } = await attach();
     ws.emit('message', Buffer.from(resize), true);
-    expect(stream.write.mock.calls).toEqual([[resize]]);
+    expect(stream.write.mock.calls).toEqual([[Buffer.from(resize)]]);
     expect(stream.resize).not.toHaveBeenCalled();
   });
 

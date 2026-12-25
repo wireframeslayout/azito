@@ -19,10 +19,15 @@ export function sendFailure(ws: WebSocket, framing: TerminalFraming, message: st
   else ws.send(`\r\n${message}\r\n`);
 }
 
+/** What a terminal can be resized to: node-pty throws on anything else. */
+function isDimension(value: unknown): boolean {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 65535;
+}
+
 function parseControl(text: string): TerminalControlMessage | null {
   try {
     const parsed = JSON.parse(text) as Partial<TerminalControlMessage> | null;
-    if (parsed?.type === 'resize' && typeof parsed.cols === 'number' && typeof parsed.rows === 'number') return parsed as TerminalControlMessage;
+    if (parsed?.type === 'resize' && isDimension(parsed.cols) && isDimension(parsed.rows)) return parsed as TerminalControlMessage;
   } catch {
     // Not JSON: not a control message. The caller refuses it.
   }
@@ -38,9 +43,9 @@ export interface TerminalInput {
   refusal: () => string | null;
 }
 
-function typeInto({ ws, framing, stream, refusal }: TerminalInput, text: string): void {
+function typeInto({ ws, framing, stream, refusal }: TerminalInput, data: string | Buffer): void {
   const reason = refusal();
-  if (reason === null) stream.write(text);
+  if (reason === null) stream.write(data);
   else sendFailure(ws, framing, reason);
 }
 
@@ -57,12 +62,20 @@ function receiveMixed(input: TerminalInput, text: string): void {
   typeInto(input, text);
 }
 
+function receiveControl({ ws, framing, stream }: TerminalInput, text: string): void {
+  const control = parseControl(text);
+  if (!control) return sendFailure(ws, framing, 'unknown control message');
+  try {
+    stream.resize(control.cols, control.rows);
+  } catch (err) {
+    // A pty that is closing refuses too: thrown out of the message listener, it would end the hub.
+    sendFailure(ws, framing, err instanceof Error ? err.message : String(err));
+  }
+}
+
 /** Passes what the client sends to the terminal. */
 export function receiveFrom(input: TerminalInput, frame: Buffer | string, isBinary: boolean): void {
-  const text = frame.toString();
-  if (input.framing === 'mixed') return receiveMixed(input, text);
-  if (isBinary) return typeInto(input, text);
-  const control = parseControl(text);
-  if (control) input.stream.resize(control.cols, control.rows);
-  else sendFailure(input.ws, input.framing, 'unknown control message');
+  if (input.framing === 'mixed') return receiveMixed(input, frame.toString());
+  if (isBinary) return typeInto(input, typeof frame === 'string' ? Buffer.from(frame) : frame);
+  receiveControl(input, frame.toString());
 }
