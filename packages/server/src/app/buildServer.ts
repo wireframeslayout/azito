@@ -944,6 +944,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     wiring.misao.connection.close();
     for (const stream of agentEventStreams) stream.stop();
     notificationBus.destroy();
+    await wiring.wiki.close();
   });
 
   return { tmuxHookManager, agentEventStreams, misaoPaneStates };

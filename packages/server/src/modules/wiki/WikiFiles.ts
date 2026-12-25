@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { isValidPageId } from './pageFormat';
+import { replaceFile } from './replaceFile';
 import { ownPath } from './wikiPaths';
 
 const EXTENSION = '.md';
@@ -33,7 +34,7 @@ export class WikiFiles {
     fs.mkdirSync(folder, { recursive: true });
     const temp = path.join(folder, `${TEMP_PREFIX}${randomBytes(6).toString('hex')}`);
     fs.writeFileSync(temp, content, { flag: 'wx' });
-    fs.renameSync(temp, file);
+    replaceFile(temp, file);
   }
 
   listPageIds(folder: string): string[] {

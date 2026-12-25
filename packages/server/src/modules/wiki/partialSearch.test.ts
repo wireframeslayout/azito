@@ -24,7 +24,7 @@ describe('search with a sentence', () => {
     await createPage(fx.wiki, { pageId: 'words', title: '言葉づかい', body: '返答は日本語にする\n' });
     await createPage(fx.wiki, { scope: { type: 'global' }, pageId: 'locked', title: '決まり', kind: 'rule', locked: true, body: '秘密は書かない\n' });
   });
-  afterEach(() => { fx.dispose(); });
+  afterEach(() => fx.dispose());
 
   it.each(['デプロイの方法', '本番にデプロイするときは何を実行すればよいですか。'])('finds the page for %j and says the match is partial', async (q) => {
     const hits = await fx.wiki.queries.search(OPERATOR, { q });
