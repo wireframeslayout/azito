@@ -300,6 +300,7 @@ export const routeAccess = {
   'POST /api/tasks/:id/recover-session': operator,
   'POST /api/tasks/:id/restore': operator,
   'POST /api/tasks/:id/retry': operator,
+  'GET /api/tasks/:id/runs': { who: 'operator', read: true, task: { operation: 'tasks.detail', conditional: true } },
   'GET /api/tasks/:id/windows': readable,
   'POST /api/tasks/:id/windows': operator,
   // transcripts

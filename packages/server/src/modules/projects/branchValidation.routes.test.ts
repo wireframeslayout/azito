@@ -1,3 +1,4 @@
+import { runKeyed, type TaskKeyedRepo } from '../tasks/testing/runKeyedTaskRepo';
 import { describe, it, expect, vi } from 'vitest';
 import Fastify from 'fastify';
 import projectsRoutes from './routes';
@@ -16,7 +17,7 @@ import { KeyedMutex } from '../../shared/keyedMutex';
 // refs/heads/origin/main" failure a task-level guard already closed.
 
 function makeOpts(overrides: Partial<ProjectsRouteOptions> = {}): ProjectsRouteOptions {
-  const taskRepo: ProjectsRouteOptions['taskRepo'] = {
+  const taskRepo: TaskKeyedRepo = {
     findAll: vi.fn(() => []),
     findByProject: vi.fn(() => []),
     findByUnit: vi.fn(() => []),
@@ -37,7 +38,7 @@ function makeOpts(overrides: Partial<ProjectsRouteOptions> = {}): ProjectsRouteO
     clearTmuxWindowIfMatches: vi.fn(() => true),
     updateStatusIfWindowMatches: vi.fn(() => true),
   };
-  const originationService = new TaskOriginationService(taskRepo, { record: vi.fn() } as unknown as AuditLogService);
+  const originationService = new TaskOriginationService(runKeyed(taskRepo), { record: vi.fn() } as unknown as AuditLogService);
 
   return {
     projectRepo: {
@@ -60,7 +61,7 @@ function makeOpts(overrides: Partial<ProjectsRouteOptions> = {}): ProjectsRouteO
       upsert: vi.fn(),
       remove: vi.fn(),
     },
-    taskRepo,
+    taskRepo: runKeyed(taskRepo),
     originationService,
     gitProvider: {
       getIssue: vi.fn(async () => ({ number: 5, title: 'Fix the thing', body: 'External issue body', state: 'open', htmlUrl: 'https://github.com/acme/widgets/issues/5' })),

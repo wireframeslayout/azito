@@ -5,6 +5,7 @@ v0.14.0 moves your data into a **new database file** (`data.g2.db`). The earlier
 ## Before you update
 
 - **Free space**: twice the size of the database.
+- **Time**: a database of about 90 MB (45,000 records) took about 20 seconds. It depends on the machine and the amount of data.
 - **Running work**: it is safer to finish it first.
 - **Backup**: keeping a copy of the data folder (usually `~/.azito/data`) is wise. Both versions use the same `master.key`.
 

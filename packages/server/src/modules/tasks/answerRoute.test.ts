@@ -1,3 +1,4 @@
+import { withRunKeys, type WithTaskKeyedRepo } from './testing/runKeyedTaskRepo';
 import { describe, it, expect, vi } from 'vitest';
 import Fastify from 'fastify';
 import tasksRoutes from './routes';
@@ -62,7 +63,7 @@ function makeTask(overrides: Partial<Task> = {}): Task {
   };
 }
 
-function makeOpts(existingTask: Task, opts: { gateAllows: boolean }): { opts: TasksRouteOptions; task: Task } {
+function makeOpts(existingTask: Task, opts: { gateAllows: boolean }): { opts: WithTaskKeyedRepo<TasksRouteOptions>; task: Task } {
   // Stateful findById (same pattern as approveExecution.routes.test.ts):
   // taskRepo.update()/updateStatus() mutate this object in place, so a test
   // can assert the row's state AFTER the route handler runs.
@@ -75,7 +76,7 @@ function makeOpts(existingTask: Task, opts: { gateAllows: boolean }): { opts: Ta
     return { project: null, projectServer: null };
   });
 
-  const routeOpts: TasksRouteOptions = {
+  const routeOpts: WithTaskKeyedRepo<TasksRouteOptions> = {
     taskRepo: {
       findAll: vi.fn(() => []),
       findByProject: vi.fn(() => []),
@@ -85,7 +86,7 @@ function makeOpts(existingTask: Task, opts: { gateAllows: boolean }): { opts: Ta
       findById: vi.fn((id: number) => (id === task.id ? task : null)),
       create: vi.fn(() => 2),
       update: vi.fn((_id: number, data: Partial<Task>) => Object.assign(task, data)),
-      updateStatus: vi.fn(),
+      updateStatus: vi.fn((_id: number, status: Task['status']) => { task.status = status; }),
       updateCurrentPhase: vi.fn(),
       touch: vi.fn(),
       delete: vi.fn(),
@@ -118,7 +119,7 @@ function makeOpts(existingTask: Task, opts: { gateAllows: boolean }): { opts: Ta
       remove: vi.fn(),
     },
     logRepo: {
-      findByTask: vi.fn(() => []),
+      findByTask: vi.fn(() => []), findByRun: vi.fn(() => []),
       findByUnit: vi.fn(() => []),
       append: vi.fn(),
     },
@@ -205,7 +206,7 @@ describe('POST /api/tasks/:id/answer — untrusted-input execution gate (Issue #
     const originalTask = makeTask();
     const { opts, task } = makeOpts(originalTask, { gateAllows: false });
     const app = Fastify();
-    await app.register(tasksRoutes, opts);
+    await app.register(tasksRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({
@@ -226,14 +227,14 @@ describe('POST /api/tasks/:id/answer — untrusted-input execution gate (Issue #
     // 'resume_await_answer', not plain 'resume' (Issue #328 seventh-round
     // review symptom A): approving this block must not auto-resume via
     // resumeStateMachine() — see Task.pendingOperation's transition table.
-    expect(opts.executeTaskUseCase.enforceExecutionGate).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'resume_await_answer');
+    expect(opts.executeTaskUseCase.enforceExecutionGate).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ operation: 'resume_await_answer' }));
   });
 
   it('allowed by the gate: clears pendingQuestions, logs the answers, and calls followUp with the answer text', async () => {
     const originalTask = makeTask({ executionApprovedFingerprintHash: 'matching-hash' });
     const { opts, task } = makeOpts(originalTask, { gateAllows: true });
     const app = Fastify();
-    await app.register(tasksRoutes, opts);
+    await app.register(tasksRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({
@@ -256,7 +257,7 @@ describe('POST /api/tasks/:id/answer — untrusted-input execution gate (Issue #
     const { opts, task } = makeOpts(originalTask, { gateAllows: true });
     (opts.executeTaskUseCase.followUp as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('tmux window creation failed'));
     const app = Fastify();
-    await app.register(tasksRoutes, opts);
+    await app.register(tasksRoutes, withRunKeys(opts));
     await app.ready();
 
     const res = await app.inject({

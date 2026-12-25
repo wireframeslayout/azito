@@ -1,3 +1,4 @@
+import { runOf } from '../../testing/runKeyedTaskRepo';
 import { describe, it, expect, vi } from 'vitest';
 import { fixture } from './fixtures/readFixture';
 import { createFakeWorkerPane, workerScreenWith } from './fakeWorkerScreen';
@@ -34,7 +35,7 @@ function makeLaunchCtx(tmux: any) {
     handle: asPaneHandle('sess:1.1'),
     driver: tmux,
     supervisorTarget: 'sess:1',
-    taskId: 1,
+    run: runOf(1),
     unitId: 1,
     windowKind: 'tmux' as const,
     windowType: 'agent',
@@ -222,7 +223,7 @@ function sendHarness(kind: 'claude' | 'codex', options: HarnessOptions = {}) {
   };
   const promptFiles = { stage: vi.fn(async () => { note('stage'); return LINE; }) };
   const runtime = new TuiWorkerRuntime(workerInput as any, { startSignalStream: vi.fn() } as any, { start: vi.fn() } as any, { issueLaunch: vi.fn(() => undefined) } as any, '', promptFiles as any);
-  const ctx = { server, handle: asPaneHandle('sess:1.1'), driver: tmux as any, supervisorTarget: 'sess:1', taskId: 99, unitId: 1, agentKind: kind };
+  const ctx = { server, handle: asPaneHandle('sess:1.1'), driver: tmux as any, supervisorTarget: 'sess:1', run: runOf(99), unitId: 1, agentKind: kind };
   let settledAt = 0;
   let startedAt = 0;
   async function send(): Promise<unknown> {
@@ -257,7 +258,7 @@ describe('TuiWorkerRuntime.sendPrompt — nothing of the prompt is typed into a 
 
   it('does not read the screen of a generic worker, and sends the line and Enter together', async () => {
     const { runtime, tmux, workerInput } = makeRuntime([''], 'some-tool');
-    await runtime.sendPrompt({ server, handle: asPaneHandle('sess:1.1'), driver: tmux as any, supervisorTarget: 'sess:1', taskId: 1, unitId: 1, agentKind: null }, PROMPT);
+    await runtime.sendPrompt({ server, handle: asPaneHandle('sess:1.1'), driver: tmux as any, supervisorTarget: 'sess:1', run: runOf(1), unitId: 1, agentKind: null }, PROMPT);
     expect(tmux.captureScreen).not.toHaveBeenCalled();
     expect(workerInput.sendPrompt).toHaveBeenCalledTimes(1);
   });

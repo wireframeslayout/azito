@@ -1,5 +1,8 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
-import type { Task, ITaskRepository } from './Task';
+import { currentRunSql } from '../../shared/db/currentRun';
+import type { Task, ITaskRepository, TaskRequestUpdate, TaskRunUpdate } from './Task';
+import type { RunPlacement, RunRef, RunSnapshot } from '../runs/Run';
+import { SqliteRunRepository } from '../runs/SqliteRunRepository';
 import type { TaskStatus } from './TaskStatus';
 import type { SubagentConfig } from '../units/Unit';
 import type { ITaskTokenRepository } from './tokens/TaskToken';
@@ -102,6 +105,39 @@ interface TaskRow {
   updated_at: string;
 }
 
+/** The newest run of `t`. */
+const CURRENT_RUN = currentRunSql('t.id');
+
+/** A task as one row: what is asked of it (`tasks`) and the state of one run (`runs`). A task with no run is open. */
+const TASK_COLUMNS = `
+  t.id, t.project_id, t.unit_id, t.server_name, t.title, t.description, t.priority, t.self_review_max_attempts,
+  t.require_plan_approval, t.source, t.source_ref, t.input_trust, t.base_branch, t.target_branch, t.skip_pr,
+  t.working_directory, t.branch, t.review_subagent, t.implement_subagent, t.sleep_after_push, t.created_by_kind,
+  t.created_by_id, t.created_via_generation, t.created_at, t.updated_at,
+  COALESCE(r.status, 'open') AS status, r.current_phase, COALESCE(r.self_review_count, 0) AS self_review_count, r.tmux_window,
+  r.execution_approved_fingerprint_hash, r.pending_operation, r.pending_operation_window_id, r.pending_operation_prior_status,
+  r.pending_follow_up_body, r.pending_follow_up_phases, r.worktree_path, r.worktree_branch, r.plan_markdown,
+  r.pending_questions, r.changed_files, r.summary_json, r.pr_url, r.agent_session_id, r.distribution_repository_id`;
+
+const SELECT_TASKS = `SELECT ${TASK_COLUMNS} FROM tasks t LEFT JOIN runs r ON r.id = ${CURRENT_RUN}`;
+const BY_PRIORITY = 'ORDER BY t.priority DESC, t.created_at DESC';
+
+/** `updateRun` writes these; a null leaves `status` and `tmux_window` as they are (`clearTmuxWindowIfMatches` clears the window). */
+const RUN_UPDATE_COLUMNS: ReadonlyArray<readonly [field: keyof TaskRunUpdate, column: string]> = [
+  ['status', 'status'], ['tmuxWindow', 'tmux_window'], ['worktreePath', 'worktree_path'], ['worktreeBranch', 'worktree_branch'],
+  ['planMarkdown', 'plan_markdown'], ['pendingQuestions', 'pending_questions'], ['changedFiles', 'changed_files'],
+  ['summaryJson', 'summary_json'], ['prUrl', 'pr_url'], ['agentSessionId', 'agent_session_id'],
+  ['executionApprovedFingerprintHash', 'execution_approved_fingerprint_hash'], ['pendingOperation', 'pending_operation'],
+  ['pendingOperationWindowId', 'pending_operation_window_id'], ['pendingOperationPriorStatus', 'pending_operation_prior_status'],
+  ['distributionRepositoryId', 'distribution_repository_id'],
+];
+
+/** No newer window generation than the caller's token (`?` = token id) exists for the task of the run. */
+const NO_NEWER_GENERATION = `NOT EXISTS (
+  SELECT 1 FROM task_tokens nt
+  WHERE nt.task_id = runs.task_id AND nt.window_generation > (SELECT window_generation FROM task_tokens WHERE id = ?)
+)`;
+
 function parseSubagentConfig(raw: unknown): SubagentConfig | null {
   if (raw === null || raw === undefined) return null;
   if (typeof raw !== 'string') throw new Error(`Invalid subagent config: expected string, got ${typeof raw}`);
@@ -117,11 +153,13 @@ function parseSubagentConfig(raw: unknown): SubagentConfig | null {
 }
 
 export class SqliteTaskRepository implements ITaskRepository {
+  private readonly runs: SqliteRunRepository;
   private listStmt;
   private listByProjectStmt;
   private listByUnitStmt;
   private listByStatusStmt;
   private getStmt;
+  private getByRunStmt;
   private createStmt;
   private updateStmt;
   private consumePendingApprovalStmt;
@@ -138,16 +176,18 @@ export class SqliteTaskRepository implements ITaskRepository {
   private updateStatusIfWindowMatchesStmt;
   private updateStatusIfWindowMatchesWithWorktreeStmt;
   constructor(private db: SqliteDatabase, private taskTokenRepo: ITaskTokenRepository) {
-    this.listStmt = db.prepare('SELECT * FROM tasks ORDER BY priority DESC, created_at DESC');
-    this.listByProjectStmt = db.prepare('SELECT * FROM tasks WHERE project_id = ? ORDER BY priority DESC, created_at DESC');
-    this.listByUnitStmt = db.prepare('SELECT * FROM tasks WHERE unit_id = ? ORDER BY priority DESC, created_at DESC');
-    this.listByStatusStmt = db.prepare('SELECT * FROM tasks WHERE status = ? ORDER BY priority DESC, created_at DESC');
-    this.getStmt = db.prepare('SELECT * FROM tasks WHERE id = ?');
+    this.runs = new SqliteRunRepository(db);
+    this.listStmt = db.prepare(`${SELECT_TASKS} ${BY_PRIORITY}`);
+    this.listByProjectStmt = db.prepare(`${SELECT_TASKS} WHERE t.project_id = ? ${BY_PRIORITY}`);
+    this.listByUnitStmt = db.prepare(`${SELECT_TASKS} WHERE t.unit_id = ? ${BY_PRIORITY}`);
+    this.listByStatusStmt = db.prepare(`${SELECT_TASKS} WHERE COALESCE(r.status, 'open') = ? ${BY_PRIORITY}`);
+    this.getStmt = db.prepare(`${SELECT_TASKS} WHERE t.id = ?`);
+    this.getByRunStmt = db.prepare(`SELECT ${TASK_COLUMNS} FROM tasks t JOIN runs r ON r.task_id = t.id WHERE r.id = ? AND t.id = ?`);
     this.createStmt = db.prepare(
-      'INSERT INTO tasks (project_id, unit_id, server_name, title, description, priority, tmux_window, self_review_max_attempts, require_plan_approval, source, source_ref, worktree_path, worktree_branch, base_branch, target_branch, skip_pr, working_directory, branch, plan_markdown, pending_questions, changed_files, summary_json, pr_url, agent_session_id, review_subagent, implement_subagent, sleep_after_push, input_trust, execution_approved_fingerprint_hash, pending_operation, pending_operation_window_id, pending_operation_prior_status, created_by_kind, created_by_id, created_via_generation, distribution_repository_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO tasks (project_id, unit_id, server_name, title, description, priority, self_review_max_attempts, require_plan_approval, source, source_ref, base_branch, target_branch, skip_pr, working_directory, branch, review_subagent, implement_subagent, sleep_after_push, input_trust, created_by_kind, created_by_id, created_via_generation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     );
     this.updateStmt = db.prepare(
-      "UPDATE tasks SET title = ?, description = ?, status = ?, unit_id = ?, server_name = ?, priority = ?, tmux_window = ?, self_review_max_attempts = ?, require_plan_approval = ?, source = ?, source_ref = ?, worktree_path = ?, worktree_branch = ?, base_branch = ?, target_branch = ?, skip_pr = ?, working_directory = ?, branch = ?, plan_markdown = ?, pending_questions = ?, changed_files = ?, summary_json = ?, pr_url = ?, agent_session_id = ?, review_subagent = ?, implement_subagent = ?, sleep_after_push = ?, input_trust = ?, execution_approved_fingerprint_hash = ?, pending_operation = ?, pending_operation_window_id = ?, pending_operation_prior_status = ?, distribution_repository_id = ?, updated_at = datetime('now') WHERE id = ?",
+      "UPDATE tasks SET title = ?, description = ?, unit_id = ?, server_name = ?, priority = ?, self_review_max_attempts = ?, require_plan_approval = ?, source = ?, source_ref = ?, base_branch = ?, target_branch = ?, skip_pr = ?, working_directory = ?, branch = ?, review_subagent = ?, implement_subagent = ?, sleep_after_push = ?, input_trust = ?, updated_at = datetime('now') WHERE id = ?",
     );
     // Guarded compare-and-clear for consumePendingApproval() (Issue #328
     // ninth-round review finding 4) — see that method's doc comment on
@@ -157,7 +197,7 @@ export class SqliteTaskRepository implements ITaskRepository {
     // deny branch (passes status, leaves the fingerprint alone) of
     // tasks/execution/ExecutionApprovalDecision.ts's approve-execution handler.
     this.consumePendingApprovalStmt = db.prepare(
-      "UPDATE tasks SET status = COALESCE(?, status), execution_approved_fingerprint_hash = COALESCE(?, execution_approved_fingerprint_hash), pending_operation = NULL, pending_operation_window_id = NULL, pending_operation_prior_status = NULL, pending_follow_up_body = NULL, pending_follow_up_phases = NULL, updated_at = datetime('now') WHERE id = ? AND status = 'pending_approval' AND pending_operation IS NOT NULL",
+      "UPDATE runs SET status = COALESCE(?, status), execution_approved_fingerprint_hash = COALESCE(?, execution_approved_fingerprint_hash), pending_operation = NULL, pending_operation_window_id = NULL, pending_operation_prior_status = NULL, pending_follow_up_body = NULL, pending_follow_up_phases = NULL WHERE id = ? AND status = 'pending_approval' AND pending_operation IS NOT NULL",
     );
     // Guarded compare-and-swap for recordExecutionGateBlock() (Issue #328
     // review round) — mirrors consumePendingApprovalStmt's guard style. Only
@@ -173,7 +213,9 @@ export class SqliteTaskRepository implements ITaskRepository {
     // task be revived via later approval. See recordExecutionGateBlock's own
     // doc comment on ITaskRepository for the race this closes.
     this.recordExecutionGateBlockStmt = db.prepare(
-      "UPDATE tasks SET status = 'pending_approval', pending_operation = ?, pending_operation_window_id = ?, pending_operation_prior_status = ?, pending_follow_up_body = ?, pending_follow_up_phases = ?, updated_at = datetime('now') WHERE id = ? AND status = ? AND pending_operation IS NULL AND (execution_approved_fingerprint_hash IS NULL OR execution_approved_fingerprint_hash != ?)",
+      "UPDATE runs SET status = 'pending_approval', pending_operation = ?, pending_operation_window_id = ?, pending_operation_prior_status = ?, pending_follow_up_body = ?, pending_follow_up_phases = ? WHERE id = ? AND status = ? AND pending_operation IS NULL AND (execution_approved_fingerprint_hash IS NULL OR execution_approved_fingerprint_hash != ?) "
+      // Nor while another run of the task is working or waiting: that one is what is outstanding.
+      + "AND NOT EXISTS (SELECT 1 FROM runs other WHERE other.task_id = runs.task_id AND other.id != runs.id AND other.status IN ('running', 'in_progress', 'waiting_input', 'phase_review', 'pending_approval'))",
     );
     // Guarded compare-and-swap for preApproveExecution() (creation-time
     // pre-approval) — see that method's doc comment on ITaskRepository.
@@ -182,14 +224,15 @@ export class SqliteTaskRepository implements ITaskRepository {
     // pending_operation*, and only while the task is still in the untouched
     // 'open, never gate-blocked, untrusted' state this shortcut is for.
     this.preApproveExecutionStmt = db.prepare(
-      "UPDATE tasks SET execution_approved_fingerprint_hash = ?, updated_at = datetime('now') WHERE id = ? AND status = 'open' AND pending_operation IS NULL AND input_trust = 'untrusted'",
+      "UPDATE runs SET execution_approved_fingerprint_hash = ? WHERE id = ? AND status = 'open' AND pending_operation IS NULL AND (SELECT input_trust FROM tasks WHERE tasks.id = runs.task_id) = 'untrusted'",
     );
-    this.updateStatusStmt = db.prepare("UPDATE tasks SET status = ?, updated_at = datetime('now') WHERE id = ?");
-    this.updateCurrentPhaseStmt = db.prepare("UPDATE tasks SET current_phase = ?, updated_at = datetime('now') WHERE id = ?");
+    this.updateStatusStmt = db.prepare('UPDATE runs SET status = ? WHERE id = ?');
+    this.updateCurrentPhaseStmt = db.prepare('UPDATE runs SET current_phase = ? WHERE id = ?');
     this.touchStmt = db.prepare("UPDATE tasks SET updated_at = datetime('now') WHERE id = ?");
     this.deleteStmt = db.prepare('DELETE FROM tasks WHERE id = ?');
+    // Past runs too: a conversation a run had stays that task's.
     this.findAgentSessionIdsByServerStmt = db.prepare(
-      'SELECT DISTINCT agent_session_id FROM tasks WHERE server_name = ? AND agent_session_id IS NOT NULL',
+      'SELECT DISTINCT r.agent_session_id FROM runs r JOIN tasks t ON t.id = r.task_id WHERE t.server_name = ? AND r.agent_session_id IS NOT NULL',
     );
     this.countChildrenStmt = db.prepare(
       "SELECT COUNT(*) AS n FROM tasks WHERE created_by_kind = 'task' AND created_by_id = ?",
@@ -199,12 +242,10 @@ export class SqliteTaskRepository implements ITaskRepository {
     );
     // Guarded compare-and-clear for clearTmuxWindowIfMatches() — see that
     // method's doc comment on ITaskRepository (Issue #28 third-party review,
-    // Fix 3). Only clears when the row's current tmux_window still equals
+    // Fix 3). Only clears when the run's current tmux_window still equals
     // the caller's own generation's window name; a concurrent rotation that
     // already replaced it with a newer window leaves this a no-op.
-    this.clearTmuxWindowIfMatchesStmt = db.prepare(
-      "UPDATE tasks SET tmux_window = NULL, updated_at = datetime('now') WHERE id = ? AND tmux_window = ?",
-    );
+    this.clearTmuxWindowIfMatchesStmt = db.prepare('UPDATE runs SET tmux_window = NULL WHERE id = ? AND tmux_window = ?');
     // Guarded compare-and-swap for updateStatusIfWindowMatches() — see that
     // method's doc comment on ITaskRepository (Issue #87 third-party review,
     // Important 1; fourth pass). `tmux_window = ? OR tmux_window IS NULL`
@@ -224,32 +265,18 @@ export class SqliteTaskRepository implements ITaskRepository {
     // with a correlated NOT EXISTS subquery (no read-then-write) so the
     // check and the write stay atomic under WAL/SQLite's single-writer
     // model.
-    this.updateStatusIfWindowMatchesStmt = db.prepare(`
-      UPDATE tasks SET status = ?, updated_at = datetime('now')
-      WHERE id = ?
-        AND (tmux_window = ? OR tmux_window IS NULL)
-        AND NOT EXISTS (
-          SELECT 1 FROM task_tokens nt
-          WHERE nt.task_id = tasks.id
-            AND nt.window_generation > (SELECT window_generation FROM task_tokens WHERE id = ?)
-        )
-    `);
+    this.updateStatusIfWindowMatchesStmt = db.prepare(
+      `UPDATE runs SET status = ? WHERE id = ? AND (tmux_window = ? OR tmux_window IS NULL) AND ${NO_NEWER_GENERATION}`,
+    );
     // Same guard as updateStatusIfWindowMatchesStmt above, extended to also
     // clear worktree_path/worktree_branch in the SAME statement (Issue #87
     // third-party review, seventh pass, Important finding 2) — a stale
     // rollback that fails the guard must not clear these fields either, and
-    // a second unconditional `update()` call after the guarded status write
+    // a second unconditional `updateRun()` call after the guarded status write
     // could not express that.
-    this.updateStatusIfWindowMatchesWithWorktreeStmt = db.prepare(`
-      UPDATE tasks SET status = ?, worktree_path = ?, worktree_branch = ?, updated_at = datetime('now')
-      WHERE id = ?
-        AND (tmux_window = ? OR tmux_window IS NULL)
-        AND NOT EXISTS (
-          SELECT 1 FROM task_tokens nt
-          WHERE nt.task_id = tasks.id
-            AND nt.window_generation > (SELECT window_generation FROM task_tokens WHERE id = ?)
-        )
-    `);
+    this.updateStatusIfWindowMatchesWithWorktreeStmt = db.prepare(
+      `UPDATE runs SET status = ?, worktree_path = ?, worktree_branch = ? WHERE id = ? AND (tmux_window = ? OR tmux_window IS NULL) AND ${NO_NEWER_GENERATION}`,
+    );
   }
 
   findAll(): Task[] {
@@ -278,7 +305,59 @@ export class SqliteTaskRepository implements ITaskRepository {
     return row ? this.toEntity(row) : null;
   }
 
+  findByRun(run: RunRef): Task | null {
+    const row = this.getByRunStmt.get(run.runId, run.taskId) as TaskRow | undefined;
+    return row ? this.toEntity(row) : null;
+  }
+
+  findForWindow(windowId: number): Task | null {
+    const window = this.db.prepare('SELECT task_id AS taskId, run_id AS runId FROM windows WHERE id = ?').get(windowId) as { taskId: number | null; runId: number | null } | undefined;
+    if (!window || window.taskId === null || window.runId === null) return null;
+    return this.findByRun({ taskId: window.taskId, runId: window.runId });
+  }
+
+  currentRun(taskId: number): RunRef {
+    return this.runs.current(taskId);
+  }
+
+  continueRun(taskId: number): RunRef {
+    return this.runs.continuation(taskId);
+  }
+
+  isReplaced(run: RunRef): boolean {
+    return this.runs.isReplaced(run);
+  }
+
+  prepareRun(taskId: number): RunRef {
+    return this.runs.prepare(taskId);
+  }
+
+  startRun(taskId: number, placement: RunPlacement): RunRef {
+    return this.runs.start(taskId, placement);
+  }
+
+  recordSnapshot(run: RunRef, snapshot: RunSnapshot): number | null {
+    return this.runs.recordSnapshot(run, snapshot);
+  }
+
+  approveSnapshot(run: RunRef, snapshotId: number): void {
+    this.runs.approveSnapshot(run, snapshotId);
+  }
+
   create(data: Omit<Task, 'id' | 'createdAt' | 'updatedAt'>): number {
+    return this.db.transaction((): number => {
+      const taskId = this.insertRequest(data);
+      // A status is not taken at creation: a new task is open.
+      const state: TaskRunUpdate = {};
+      for (const [field] of RUN_UPDATE_COLUMNS) {
+        if (field !== 'status' && data[field] != null) Object.assign(state, { [field]: data[field] });
+      }
+      if (Object.keys(state).length > 0) this.updateRun(this.runs.current(taskId), state);
+      return taskId;
+    })();
+  }
+
+  private insertRequest(data: Omit<Task, 'id' | 'createdAt' | 'updatedAt'>): number {
     const result = this.createStmt.run(
       data.projectId,
       data.unitId,
@@ -286,111 +365,108 @@ export class SqliteTaskRepository implements ITaskRepository {
       data.title,
       data.description ?? null,
       data.priority ?? 0,
-      data.tmuxWindow ?? null,
       data.selfReviewMaxAttempts ?? null,
       data.requirePlanApproval !== false ? 1 : 0,
       data.source ?? 'local',
       data.sourceRef ?? null,
-      data.worktreePath ?? null,
-      data.worktreeBranch ?? null,
       data.baseBranch ?? null,
       data.targetBranch ?? null,
       data.skipPr ? 1 : 0,
       data.workingDirectory ?? null,
       data.branch ?? null,
-      data.planMarkdown ?? null,
-      data.pendingQuestions ?? null,
-      data.changedFiles ?? null,
-      data.summaryJson ?? null,
-      data.prUrl ?? null,
-      data.agentSessionId ?? null,
-      data.reviewSubagent !== undefined ? (data.reviewSubagent !== null ? JSON.stringify(data.reviewSubagent) : null) : null,
-      data.implementSubagent !== undefined ? (data.implementSubagent !== null ? JSON.stringify(data.implementSubagent) : null) : null,
+      data.reviewSubagent ? JSON.stringify(data.reviewSubagent) : null,
+      data.implementSubagent ? JSON.stringify(data.implementSubagent) : null,
       data.sleepAfterPush != null ? (data.sleepAfterPush ? 1 : 0) : null,
       data.inputTrust ?? 'trusted',
-      data.executionApprovedFingerprintHash ?? null,
-      data.pendingOperation ?? null,
-      data.pendingOperationWindowId ?? null,
-      data.pendingOperationPriorStatus ?? null,
       data.createdByKind,
       data.createdById ?? null,
       data.createdViaGeneration ?? null,
-      data.distributionRepositoryId ?? null,
     );
     return Number(result.lastInsertRowid);
   }
 
-  update(id: number, data: Partial<Task>): void {
+  update(id: number, data: TaskRequestUpdate): void {
     const current = this.getStmt.get(id) as TaskRow | undefined;
     if (!current) return;
-    const run = this.db.transaction(() => {
-      this.runUpdateStmt(id, data, current);
-      // Only an explicit status write can move the task into a terminal
-      // status here — a write that leaves status untouched can't newly
-      // terminate it, and revoking on every unrelated field write (e.g. a
-      // plain agentSessionId update) would just be dead work.
-      if (data.status !== undefined) this.revokeIfTokenRevokingStatus(id, data.status);
-    });
-    run();
-  }
-
-  private runUpdateStmt(id: number, data: Partial<Task>, current: TaskRow): void {
+    const json = (value: unknown, kept: unknown): unknown => (value === undefined ? kept : value === null ? null : JSON.stringify(value));
     this.updateStmt.run(
       data.title ?? current.title,
       data.description ?? current.description,
-      data.status ?? current.status,
       data.unitId !== undefined ? data.unitId : current.unit_id,
       data.serverName !== undefined ? data.serverName : current.server_name,
       data.priority ?? current.priority,
-      data.tmuxWindow ?? current.tmux_window,
       data.selfReviewMaxAttempts !== undefined ? data.selfReviewMaxAttempts : current.self_review_max_attempts,
       data.requirePlanApproval !== undefined ? (data.requirePlanApproval ? 1 : 0) : current.require_plan_approval,
       data.source !== undefined ? data.source : current.source,
       data.sourceRef !== undefined ? data.sourceRef : current.source_ref,
-      data.worktreePath !== undefined ? data.worktreePath : current.worktree_path,
-      data.worktreeBranch !== undefined ? data.worktreeBranch : current.worktree_branch,
       data.baseBranch !== undefined ? data.baseBranch : current.base_branch,
       data.targetBranch !== undefined ? data.targetBranch : current.target_branch,
       data.skipPr !== undefined ? (data.skipPr ? 1 : 0) : current.skip_pr,
       data.workingDirectory !== undefined ? data.workingDirectory : current.working_directory,
       data.branch !== undefined ? data.branch : current.branch,
-      data.planMarkdown !== undefined ? data.planMarkdown : current.plan_markdown,
-      data.pendingQuestions !== undefined ? data.pendingQuestions : current.pending_questions,
-      data.changedFiles !== undefined ? data.changedFiles : current.changed_files,
-      data.summaryJson !== undefined ? data.summaryJson : current.summary_json,
-      data.prUrl !== undefined ? data.prUrl : current.pr_url,
-      data.agentSessionId !== undefined ? data.agentSessionId : current.agent_session_id,
-      data.reviewSubagent !== undefined ? (data.reviewSubagent !== null ? JSON.stringify(data.reviewSubagent) : null) : current.review_subagent,
-      data.implementSubagent !== undefined ? (data.implementSubagent !== null ? JSON.stringify(data.implementSubagent) : null) : current.implement_subagent,
+      json(data.reviewSubagent, current.review_subagent),
+      json(data.implementSubagent, current.implement_subagent),
       data.sleepAfterPush !== undefined ? (data.sleepAfterPush != null ? (data.sleepAfterPush ? 1 : 0) : null) : current.sleep_after_push,
       data.inputTrust !== undefined ? data.inputTrust : current.input_trust,
-      data.executionApprovedFingerprintHash !== undefined ? data.executionApprovedFingerprintHash : current.execution_approved_fingerprint_hash,
-      data.pendingOperation !== undefined ? data.pendingOperation : current.pending_operation,
-      data.pendingOperationWindowId !== undefined ? data.pendingOperationWindowId : current.pending_operation_window_id,
-      data.pendingOperationPriorStatus !== undefined ? data.pendingOperationPriorStatus : current.pending_operation_prior_status,
-      data.distributionRepositoryId !== undefined ? data.distributionRepositoryId : current.distribution_repository_id,
       id,
     );
   }
 
-  consumePendingApproval(id: number, fields: { status?: TaskStatus; executionApprovedFingerprintHash?: string }): boolean {
-    const run = this.db.transaction(() => {
-      const result = this.consumePendingApprovalStmt.run(fields.status ?? null, fields.executionApprovedFingerprintHash ?? null, id);
-      // A deny decision can land the task on 'failed'/'archived' (see
-      // ExecutionApprovalDecision.ts's denyStatus) in this same guarded
-      // UPDATE, never through updateStatus(). Route it through the same
-      // revocation helper regardless — only 'archived' actually revokes
-      // (see the doc comment on TOKEN_REVOKING_STATUSES above), but every
-      // status-writing path must go through this chokepoint so none of them
-      // has to know which statuses revoke.
-      if (result.changes > 0 && fields.status !== undefined) this.revokeIfTokenRevokingStatus(id, fields.status);
-      return result.changes > 0;
-    });
-    return run();
+  updateRun(run: RunRef, data: TaskRunUpdate): void {
+    this.db.transaction(() => {
+      const isCurrent = !this.runs.isReplaced(run);
+      const columns: string[] = [];
+      const values: unknown[] = [];
+      for (const [field, column] of RUN_UPDATE_COLUMNS) {
+        const value = data[field];
+        if (value === undefined || (value === null && (field === 'status' || field === 'tmuxWindow'))) continue;
+        // The status of a closed run is history, and its task's tokens now belong to the run after it.
+        if (field === 'status' && !isCurrent) {
+          this.runs.recordDiscarded(run, `status ${value}`);
+          continue;
+        }
+        columns.push(`${column} = ?`);
+        values.push(value);
+      }
+      if (columns.length > 0) this.db.prepare(`UPDATE runs SET ${columns.join(', ')} WHERE id = ?`).run(...values, run.runId);
+      if (!isCurrent) return;
+      this.touchStmt.run(run.taskId);
+      if (data.status) this.revokeIfTokenRevokingStatus(run.taskId, data.status);
+    })();
+  }
+
+  /**
+   * A write that changes what the task shows as its state. A run a later one has taken the place of may not make it: the write
+   * is recorded and dropped. Returns whether a row changed.
+   */
+  private writeState(run: RunRef, write: string, apply: () => number, status?: TaskStatus): boolean {
+    return this.db.transaction((): boolean => {
+      if (this.runs.isReplaced(run)) {
+        this.runs.recordDiscarded(run, write);
+        return false;
+      }
+      if (apply() === 0) return false;
+      this.touchStmt.run(run.taskId);
+      if (status) this.revokeIfTokenRevokingStatus(run.taskId, status);
+      return true;
+    })();
+  }
+
+  consumePendingApproval(run: RunRef, fields: { status?: TaskStatus; executionApprovedFingerprintHash?: string }): boolean {
+    // A deny decision can land the task on 'failed'/'archived' (see
+    // ExecutionApprovalDecision.ts's denyStatus) in this same guarded
+    // UPDATE, never through updateStatus(). Route it through the same
+    // revocation helper regardless — only 'archived' actually revokes
+    // (see the doc comment on TOKEN_REVOKING_STATUSES above), but every
+    // status-writing path must go through this chokepoint so none of them
+    // has to know which statuses revoke.
+    return this.writeState(run, 'consumePendingApproval', () => this.consumePendingApprovalStmt.run(
+      fields.status ?? null, fields.executionApprovedFingerprintHash ?? null, run.runId,
+    ).changes, fields.status);
   }
 
   recordExecutionGateBlock(
-    id: number,
+    run: RunRef,
     fields: {
       pendingOperation: NonNullable<Task['pendingOperation']>;
       priorStatus: TaskStatus;
@@ -408,30 +484,24 @@ export class SqliteTaskRepository implements ITaskRepository {
     // concurrent approval, which the fingerprint condition alone would not
     // catch.
     if (fields.priorStatus === ('pending_approval' as TaskStatus)) return false;
-    const result = this.recordExecutionGateBlockStmt.run(
+    return this.writeState(run, 'recordExecutionGateBlock', () => this.recordExecutionGateBlockStmt.run(
       fields.pendingOperation,
       fields.pendingOperationWindowId ?? null,
       fields.priorStatus,
       fields.pendingFollowUpBody ?? null,
       fields.pendingFollowUpPhases ?? null,
-      id,
+      run.runId,
       fields.priorStatus,
       fields.manifestHash,
-    );
-    return result.changes > 0;
+    ).changes);
   }
 
-  preApproveExecution(id: number, fingerprintHash: string): boolean {
-    const result = this.preApproveExecutionStmt.run(fingerprintHash, id);
-    return result.changes > 0;
+  preApproveExecution(run: RunRef, fingerprintHash: string): boolean {
+    return this.writeState(run, 'preApproveExecution', () => this.preApproveExecutionStmt.run(fingerprintHash, run.runId).changes);
   }
 
-  updateStatus(id: number, status: TaskStatus): void {
-    const run = this.db.transaction(() => {
-      this.updateStatusStmt.run(status, id);
-      this.revokeIfTokenRevokingStatus(id, status);
-    });
-    run();
+  updateStatus(run: RunRef, status: TaskStatus): void {
+    this.writeState(run, `status ${status}`, () => this.updateStatusStmt.run(status, run.runId).changes, status);
   }
 
   /**
@@ -447,12 +517,13 @@ export class SqliteTaskRepository implements ITaskRepository {
     }
   }
 
-  updateCurrentPhase(id: number, phase: string | null): void {
-    this.updateCurrentPhaseStmt.run(phase, id);
+  updateCurrentPhase(run: RunRef, phase: string | null): void {
+    this.writeState(run, 'currentPhase', () => this.updateCurrentPhaseStmt.run(phase, run.runId).changes);
   }
 
-  touch(id: number): void {
-    this.touchStmt.run(id);
+  touch(run: RunRef): void {
+    // A closed run's watcher must not keep the task looking alive: that would hide a current run that is stuck.
+    if (!this.runs.isReplaced(run)) this.touchStmt.run(run.taskId);
   }
 
   delete(id: number): void {
@@ -475,33 +546,26 @@ export class SqliteTaskRepository implements ITaskRepository {
     return row.n;
   }
 
-  clearTmuxWindowIfMatches(id: number, expectedWindowName: string): boolean {
-    const result = this.clearTmuxWindowIfMatchesStmt.run(id, expectedWindowName);
-    return result.changes > 0;
+  clearTmuxWindowIfMatches(run: RunRef, expectedWindowName: string): boolean {
+    // Not a change of state: a closed run may forget its own window.
+    return this.db.transaction((): boolean => {
+      const cleared = this.clearTmuxWindowIfMatchesStmt.run(run.runId, expectedWindowName).changes > 0;
+      if (cleared && !this.runs.isReplaced(run)) this.touchStmt.run(run.taskId);
+      return cleared;
+    })();
   }
 
   updateStatusIfWindowMatches(
-    id: number,
+    run: RunRef,
     expectedWindowName: string,
     status: TaskStatus,
     tokenId: number,
     extraFields?: { worktreePath: string | null; worktreeBranch: string | null },
   ): boolean {
-    const run = this.db.transaction(() => {
-      const result = extraFields
-        ? this.updateStatusIfWindowMatchesWithWorktreeStmt.run(
-            status,
-            extraFields.worktreePath,
-            extraFields.worktreeBranch,
-            id,
-            expectedWindowName,
-            tokenId,
-          )
-        : this.updateStatusIfWindowMatchesStmt.run(status, id, expectedWindowName, tokenId);
-      if (result.changes > 0) this.revokeIfTokenRevokingStatus(id, status);
-      return result.changes > 0;
-    });
-    return run();
+    return this.writeState(run, `status ${status}`, () => (extraFields
+      ? this.updateStatusIfWindowMatchesWithWorktreeStmt.run(status, extraFields.worktreePath, extraFields.worktreeBranch, run.runId, expectedWindowName, tokenId)
+      : this.updateStatusIfWindowMatchesStmt.run(status, run.runId, expectedWindowName, tokenId)
+    ).changes, status);
   }
 
   private toEntity(row: TaskRow): Task {

@@ -1,3 +1,4 @@
+import { runKeyed, type TaskKeyedRepo } from './testing/runKeyedTaskRepo';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import tasksRoutes from './routes';
@@ -83,7 +84,7 @@ function buildApp(scopedAuthEnabled: boolean, db: SqliteDatabase, createCalls: R
     [1, makeTask(1)],
     [2, makeTask(2)],
   ]);
-  const taskRepo: TasksRouteOptions['taskRepo'] = {
+  const fake: TaskKeyedRepo = {
     findAll: vi.fn(() => [...tasks.values()]),
     findByProject: vi.fn(() => []),
     findByUnit: vi.fn(() => []),
@@ -104,13 +105,14 @@ function buildApp(scopedAuthEnabled: boolean, db: SqliteDatabase, createCalls: R
     clearTmuxWindowIfMatches: vi.fn(() => true),
     updateStatusIfWindowMatches: vi.fn(() => true),
   };
-  const originationService = new TaskOriginationService(taskRepo as unknown as ITaskRepository, auditLogService);
+  const taskRepo = runKeyed(fake);
+  const originationService = new TaskOriginationService(taskRepo, auditLogService);
 
   const opts: TasksRouteOptions = {
     taskRepo,
     projectRepo: { findAll: vi.fn(() => []), findById: vi.fn(() => ({ id: 10, name: 'P', slug: 'p' })), create: vi.fn(), update: vi.fn(), delete: vi.fn(), addRepository: vi.fn(), findRepositoryById: vi.fn(() => null), removeRepository: vi.fn(), findRepositoryCredentialsByIds: vi.fn(() => []) } as unknown as TasksRouteOptions['projectRepo'],
     projectServerRepo: { findByProject: vi.fn(() => []), findByProjects: vi.fn(() => new Map()), findByServer: vi.fn(() => []), find: vi.fn(() => null), upsert: vi.fn(), remove: vi.fn() },
-    logRepo: { findByTask: vi.fn(() => []), findByUnit: vi.fn(() => []), append: vi.fn() },
+    logRepo: { findByTask: vi.fn(() => []), findByRun: vi.fn(() => []), findByUnit: vi.fn(() => []), append: vi.fn() },
     executeTaskUseCase: { stopByTaskId: vi.fn(() => false), execute: vi.fn(), followUp: vi.fn(), events: { on: vi.fn(), off: vi.fn(), emit: vi.fn() } } as unknown as TasksRouteOptions['executeTaskUseCase'],
     unitRepo: { findAll: vi.fn(() => []), findById: vi.fn(() => null), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
     muxDriverRegistry: { resolve: vi.fn(() => ({})) } as unknown as TasksRouteOptions['muxDriverRegistry'],

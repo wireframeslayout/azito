@@ -31,6 +31,7 @@ const mockServerRepo = {
 // operator-shaped, unowned group).
 const mockBrowserGroupRepo = {
   recordOwner: vi.fn(),
+  callerRun: vi.fn(() => null),
   findOwnerTaskId: vi.fn(() => null),
   remove: vi.fn(),
 } as never;

@@ -1,3 +1,4 @@
+import { withRunKeys, type WithTaskKeyedRepo } from './testing/runKeyedTaskRepo';
 import { muxRefFromTmuxTarget } from '@azito/shared';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'events';
@@ -82,7 +83,7 @@ function makeTask(overrides: Partial<Task> = {}): Task {
   };
 }
 
-function makeDeps(overrides: Partial<TaskRestoreDeps> = {}): TaskRestoreDeps {
+function makeDeps(overrides: Partial<WithTaskKeyedRepo<TaskRestoreDeps>> = {}): WithTaskKeyedRepo<TaskRestoreDeps> {
   return {
     taskRepo: {
       findAll: vi.fn(() => []),
@@ -266,14 +267,14 @@ function makeDeps(overrides: Partial<TaskRestoreDeps> = {}): TaskRestoreDeps {
   };
 }
 
-function overrideDriver(base: TaskRestoreDeps, driverOverrides: Record<string, any>): TaskRestoreDeps['muxDriverRegistry'] {
+function overrideDriver(base: WithTaskKeyedRepo<TaskRestoreDeps>, driverOverrides: Record<string, any>): TaskRestoreDeps['muxDriverRegistry'] {
   const baseDriver = (base.muxDriverRegistry as any)._driver;
   const newDriver = { ...baseDriver, ...driverOverrides };
   return { resolve: vi.fn(() => newDriver), _driver: newDriver } as any;
 }
 
 describe('TaskRestoreService', () => {
-  let deps: TaskRestoreDeps;
+  let deps: WithTaskKeyedRepo<TaskRestoreDeps>;
   let service: TaskRestoreService;
   const log = { warn: vi.fn() };
   function mockDriver() { return (deps.muxDriverRegistry as any)._driver; }
@@ -283,7 +284,7 @@ describe('TaskRestoreService', () => {
     worktreeDir = path.join(rootDir, '.worktrees', 'g2-1');
     mkdirSync(worktreeDir, { recursive: true });
     deps = makeDeps();
-    service = new TaskRestoreService(deps);
+    service = new TaskRestoreService(withRunKeys(deps));
     vi.clearAllMocks();
   });
 
@@ -328,7 +329,7 @@ describe('TaskRestoreService', () => {
   describe('with a driver that keeps pane labels', () => {
     function useLabelingDriver(labelWindowPanes: ReturnType<typeof vi.fn>): void {
       deps = makeDeps({ ...deps, muxDriverRegistry: overrideDriver(deps, { supportsPaneLabels: true, labelWindowPanes }) });
-      service = new TaskRestoreService(deps);
+      service = new TaskRestoreService(withRunKeys(deps));
     }
 
     it('labels the panes with the row id and task id', async () => {
@@ -492,7 +493,7 @@ describe('TaskRestoreService', () => {
       } as unknown as TaskRestoreDeps['worktreeServiceFactory'],
     });
     mkdirSync(path.join(dotDotCacheDir, '.worktrees', 'g2-1'), { recursive: true });
-    service = new TaskRestoreService(deps);
+    service = new TaskRestoreService(withRunKeys(deps));
 
     const result = await service.restore(task, log);
 
@@ -522,7 +523,7 @@ describe('TaskRestoreService', () => {
         find: vi.fn(() => ({ projectId: 10, serverName: 'test-server', workingDirectory: null, branch: null, tmuxSession: 'azito', inputPolicy: 'manual-approval' as const, distributeCode: false, distributionRepositoryId: null })),
       },
     });
-    service = new TaskRestoreService(deps);
+    service = new TaskRestoreService(withRunKeys(deps));
 
     const result = await service.restore(task, log);
 
@@ -541,7 +542,7 @@ describe('TaskRestoreService', () => {
         })),
       } as unknown as TaskRestoreDeps['worktreeServiceFactory'],
     });
-    service = new TaskRestoreService(deps);
+    service = new TaskRestoreService(withRunKeys(deps));
 
     await expect(service.restore(task, log)).rejects.toThrow('worktree failed');
     expect(mockDriver().closeWindow).toHaveBeenCalledWith(
@@ -565,7 +566,7 @@ describe('TaskRestoreService', () => {
         openWindow: vi.fn(async () => ({ ref: misaoRef, result: { stdout: '', stderr: '', code: 0 }, windowName: 'g2-1--ab12' })),
       }),
     });
-    service = new TaskRestoreService(deps);
+    service = new TaskRestoreService(withRunKeys(deps));
 
     const result = await service.restore(task, log);
 
@@ -583,7 +584,7 @@ describe('TaskRestoreService', () => {
         openWindow: vi.fn(async () => { throw new Error('tmux failed'); }),
       }),
     });
-    service = new TaskRestoreService(deps);
+    service = new TaskRestoreService(withRunKeys(deps));
 
     await expect(service.restore(task, log)).rejects.toThrow('tmux failed');
     expect(deps.taskRepo.update).not.toHaveBeenCalled();
@@ -616,7 +617,7 @@ describe('TaskRestoreService', () => {
         openWindow: vi.fn(async () => ({ ref: { kind: 'tmux' as const, workspace: 'azito', window: 'g2-1' }, result: { stdout: '', stderr: 'no server running', code: 1 }, windowName: 'g2-1' })),
       }),
     });
-    service = new TaskRestoreService(deps);
+    service = new TaskRestoreService(withRunKeys(deps));
 
     await expect(service.restore(task, log)).rejects.toThrow(/Failed to create tmux window/);
     expect(deps.taskRepo.update).not.toHaveBeenCalled();
@@ -646,7 +647,7 @@ describe('TaskRestoreService', () => {
         closeWindow: vi.fn(async () => ({ stdout: '', stderr: 'device busy', code: 1 })),
       }),
     });
-    service = new TaskRestoreService(deps);
+    service = new TaskRestoreService(withRunKeys(deps));
 
     await expect(service.restore(task, log)).rejects.toThrow('worktree failed');
     expect(mockDriver().closeWindow).toHaveBeenCalled();
@@ -677,7 +678,7 @@ describe('TaskRestoreService', () => {
         closeWindow: vi.fn(async () => ({ stdout: '', stderr: 'device busy', code: 1 })),
       }),
     });
-    service = new TaskRestoreService(deps);
+    service = new TaskRestoreService(withRunKeys(deps));
 
     await expect(service.restore(task, log)).rejects.toThrow('db write failed');
     expect(deps.windowRepo.add).toHaveBeenCalled();
@@ -704,7 +705,7 @@ describe('TaskRestoreService', () => {
         }),
       },
     });
-    service = new TaskRestoreService(deps);
+    service = new TaskRestoreService(withRunKeys(deps));
 
     await expect(service.restore(task, log)).rejects.toThrow('db write failed');
     expect(deps.windowRepo.add).toHaveBeenCalled();
@@ -721,7 +722,7 @@ describe('TaskRestoreService', () => {
         findByProject: vi.fn(() => []),
       },
     });
-    service = new TaskRestoreService(deps);
+    service = new TaskRestoreService(withRunKeys(deps));
 
     await expect(service.restore(task, log)).rejects.toThrow('Cannot resolve server');
   });
@@ -735,7 +736,7 @@ describe('TaskRestoreService', () => {
         prepareWorkspace: vi.fn(async () => undefined),
       }),
     });
-    service = new TaskRestoreService(deps);
+    service = new TaskRestoreService(withRunKeys(deps));
 
     await service.restore(task, log);
 
@@ -777,7 +778,7 @@ describe('TaskRestoreService', () => {
         prepareWorkspace: vi.fn(async () => undefined),
       }),
     });
-    service = new TaskRestoreService(deps);
+    service = new TaskRestoreService(withRunKeys(deps));
 
     await service.restore(task, log);
 
@@ -874,7 +875,7 @@ describe('TaskRestoreService', () => {
           findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '2026-01-01' })),
         },
       });
-      service = new TaskRestoreService(deps);
+      service = new TaskRestoreService(withRunKeys(deps));
       const task = makeTask({ serverName: 'test-server' });
 
       await expect(service.restore(task, log)).rejects.toThrow(/Fetch distribution failed/);
@@ -901,7 +902,7 @@ describe('TaskRestoreService', () => {
           findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '2026-01-01' })),
         },
       });
-      service = new TaskRestoreService(deps);
+      service = new TaskRestoreService(withRunKeys(deps));
       const task = makeTask({ serverName: 'test-server' });
 
       const result = await service.restore(task, log);
@@ -930,7 +931,7 @@ describe('TaskRestoreService', () => {
           findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '2026-01-01' })),
         },
       });
-      service = new TaskRestoreService(deps);
+      service = new TaskRestoreService(withRunKeys(deps));
       const task = makeTask({ serverName: 'test-server' });
 
       await service.restore(task, log);
@@ -960,7 +961,7 @@ describe('TaskRestoreService', () => {
           findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '2026-01-01' })),
         },
       });
-      service = new TaskRestoreService(deps);
+      service = new TaskRestoreService(withRunKeys(deps));
       const task = makeTask({ serverName: 'test-server' });
 
       await service.restore(task, log);
@@ -997,7 +998,7 @@ describe('TaskRestoreService', () => {
           findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '2026-01-01' })),
         },
       });
-      service = new TaskRestoreService(deps);
+      service = new TaskRestoreService(withRunKeys(deps));
       const task = makeTask({ serverName: 'test-server' });
 
       await expect(service.restore(task, log)).rejects.toThrow(/Fetch distribution failed/);
@@ -1027,7 +1028,7 @@ describe('TaskRestoreService', () => {
           find: vi.fn(() => ({ projectId: 10, serverName: 'test-server', workingDirectory: null, branch: null, tmuxSession: 'azito', inputPolicy: 'manual-approval' as const, distributeCode: false, distributionRepositoryId: 1 })),
         },
       });
-      service = new TaskRestoreService(deps);
+      service = new TaskRestoreService(withRunKeys(deps));
       // Task previously distributed from repo 1 (a PRIOR run's recorded
       // value) — this restore has no working directory configured anywhere,
       // so `performDistribution` must fail on its `no_working_dir` stage
@@ -1058,7 +1059,7 @@ describe('TaskRestoreService', () => {
           findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '2026-01-01' })),
         },
       });
-      service = new TaskRestoreService(deps);
+      service = new TaskRestoreService(withRunKeys(deps));
       const task = makeTask({ serverName: 'test-server', distributionRepositoryId: 1 });
 
       await expect(service.restore(task, log)).rejects.toThrow(/Fetch distribution failed/);
@@ -1090,7 +1091,7 @@ describe('TaskRestoreService', () => {
           find: vi.fn(() => ({ projectId: 10, serverName: 'test-server', workingDirectory: null, branch: null, tmuxSession: 'azito', inputPolicy: 'manual-approval' as const, distributeCode: false, distributionRepositoryId: null })),
         },
       });
-      service = new TaskRestoreService(deps);
+      service = new TaskRestoreService(withRunKeys(deps));
       const task = makeTask({ serverName: 'test-server', workingDirectory: null });
 
       await expect(service.restore(task, log)).rejects.toThrow(/Fetch distribution failed/);
@@ -1120,7 +1121,7 @@ describe('TaskRestoreService', () => {
           findByName: vi.fn(() => ({ name: 'test-server', type: 'agent' as const, host: 'host-a', agentPort: 4021, agentToken: null, agentVersion: null, sshHost: null, hostProfile: null, sshHostFingerprint: null, defaultMux: 'tmux' as const, muxRuntime: 'system' as const, isolationIntent: true, isolationVerifiedAt: null, isolationReport: null, isolationCleanupReport: null, createdAt: '2026-01-01' })),
         },
       });
-      service = new TaskRestoreService(deps);
+      service = new TaskRestoreService(withRunKeys(deps));
       const task = makeTask({ serverName: 'test-server' });
 
       const result = await service.restore(task, log);
@@ -1133,7 +1134,7 @@ describe('TaskRestoreService', () => {
     it.skipIf(process.platform === 'win32')('does NOT run fetch distribution for a plain local, non-distribute_code server', async () => {
       const fetchDistributionService = mockFetchDistributionService();
       deps = makeDeps({ ...deps, fetchDistributionService });
-      service = new TaskRestoreService(deps);
+      service = new TaskRestoreService(withRunKeys(deps));
       const task = makeTask({ serverName: 'test-server' });
 
       const result = await service.restore(task, log);
@@ -1163,7 +1164,7 @@ describe('TaskRestoreService', () => {
           findManyByRepositoryIds: vi.fn(() => []),
         };
         deps = makeDeps({ ...deps, fetchDistributionService, distributionStateRepo });
-        service = new TaskRestoreService(deps);
+        service = new TaskRestoreService(withRunKeys(deps));
         const task = makeTask({ serverName: 'test-server', distributionRepositoryId: 5 });
 
         await service.restore(task, log);
@@ -1182,7 +1183,7 @@ describe('TaskRestoreService', () => {
           findManyByRepositoryIds: vi.fn(() => []),
         };
         deps = makeDeps({ ...deps, fetchDistributionService, distributionStateRepo });
-        service = new TaskRestoreService(deps);
+        service = new TaskRestoreService(withRunKeys(deps));
         const task = makeTask({ serverName: 'test-server', distributionRepositoryId: 5 });
 
         await service.restore(task, log);
@@ -1194,7 +1195,7 @@ describe('TaskRestoreService', () => {
       it('keeps (never clears) a previously recorded distributionRepositoryId when distributionStateRepo is not wired — insufficient information fails toward keeping the record', async () => {
         const fetchDistributionService = mockFetchDistributionService();
         deps = makeDeps({ ...deps, fetchDistributionService, distributionStateRepo: null });
-        service = new TaskRestoreService(deps);
+        service = new TaskRestoreService(withRunKeys(deps));
         const task = makeTask({ serverName: 'test-server', distributionRepositoryId: 5 });
 
         await service.restore(task, log);
@@ -1242,7 +1243,7 @@ describe('TaskRestoreService', () => {
           },
           projectServerRepo: projectServerRepoWithToggle(true),
         });
-        service = new TaskRestoreService(deps);
+        service = new TaskRestoreService(withRunKeys(deps));
         const task = makeTask({ serverName: 'test-server' });
 
         const result = await service.restore(task, log);
@@ -1264,7 +1265,7 @@ describe('TaskRestoreService', () => {
           },
           projectServerRepo: projectServerRepoWithToggle(false),
         });
-        service = new TaskRestoreService(deps);
+        service = new TaskRestoreService(withRunKeys(deps));
         const task = makeTask({ serverName: 'test-server' });
 
         const result = await service.restore(task, log);
@@ -1311,7 +1312,7 @@ describe('TaskRestoreService', () => {
           find: vi.fn(() => ({ projectId: 10, serverName: 'test-server', workingDirectory: rootDir, branch: 'main', tmuxSession: 'azito', inputPolicy: 'manual-approval' as const, distributeCode: false, distributionRepositoryId: 1 })),
         },
       });
-      service = new TaskRestoreService(deps);
+      service = new TaskRestoreService(withRunKeys(deps));
       // task.branch unset (null) — task.worktreeBranch is the ONLY thing
       // naming 'main', the same branch baseBranch resolves to (both from
       // task.baseBranch here) — so performDistribution's guard compares
@@ -1510,7 +1511,7 @@ describe('TaskRestoreService', () => {
         // Approval time: project server still points at repository A.
         projectServerRepo: { ...deps.projectServerRepo, find: vi.fn(() => projectServerAtA), findByProject: vi.fn(() => [projectServerAtA]) },
       });
-      service = new TaskRestoreService(deps);
+      service = new TaskRestoreService(withRunKeys(deps));
 
       // A task that already distributed from repository A on a past run
       // (recorded), and was approved for restore while the project server
@@ -1550,7 +1551,7 @@ describe('TaskRestoreService', () => {
           find: vi.fn(() => ({ projectId: 10, serverName: 'test-server', workingDirectory: rootDir, branch: 'main', tmuxSession: 'azito', inputPolicy: 'deny' as const, distributeCode: false, distributionRepositoryId: null })),
         },
       });
-      service = new TaskRestoreService(deps);
+      service = new TaskRestoreService(withRunKeys(deps));
 
       await expect(service.restore(task, log)).rejects.toThrow(/denied/);
 
@@ -1567,7 +1568,7 @@ describe('TaskRestoreService', () => {
           find: vi.fn(() => null),
         },
       });
-      service = new TaskRestoreService(deps);
+      service = new TaskRestoreService(withRunKeys(deps));
 
       const result = await service.restore(task, log);
 
@@ -1600,7 +1601,7 @@ describe('TaskRestoreService base-branch detection and persistence (Issue #63 re
         })),
       } as unknown as TaskRestoreDeps['transportFactory'],
     };
-    const service = new TaskRestoreService(deps);
+    const service = new TaskRestoreService(withRunKeys(deps));
 
     // Gate will block (untrusted task, manual-approval), but detection+persistence
     // should happen BEFORE the gate check.

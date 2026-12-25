@@ -1,3 +1,4 @@
+import { runOf } from '../testing/runKeyedTaskRepo';
 import { describe, it, expect, vi } from 'vitest';
 import { HttpSignalTurnCoordinator } from './HttpSignalTurnCoordinator';
 import type { AgentTurn } from '../turns/AgentTurn';
@@ -6,6 +7,7 @@ function makeTurn(overrides: Partial<AgentTurn> = {}): AgentTurn {
   return {
     id: 1,
     taskId: 1,
+    runId: 1,
     unitId: 1,
     kind: 'phase',
     phase: 'implementing',
@@ -25,7 +27,7 @@ function makeTurn(overrides: Partial<AgentTurn> = {}): AgentTurn {
 function makeCoordinator(overrides: { turnRepo?: Record<string, unknown> } = {}) {
   const turn = makeTurn();
   const turnRepo = {
-    supersedeRunning: vi.fn(),
+    supersedeRunningOfRun: vi.fn(),
     create: vi.fn(() => turn),
     findById: vi.fn(() => turn),
     markEnded: vi.fn(),
@@ -45,13 +47,13 @@ describe('HttpSignalTurnCoordinator.start', () => {
     const { coordinator, turnRepo } = makeCoordinator();
 
     const result = coordinator.start({
-      taskId: 1, unitId: 1, kind: 'phase', phase: 'implementing', capability: { questions: true, testFailed: false }, nonce: 'abc123',
+      run: runOf(1), unitId: 1, kind: 'phase', phase: 'implementing', capability: { questions: true, testFailed: false }, nonce: 'abc123',
       server, host: { os: 'posix', azitoctl: '/h/harness/bin/azitoctl' }, target: 'sess:1.1', prompt: 'Implement the feature.', outputFilePath: '/tmp/out.md',
     });
 
-    expect(turnRepo.supersedeRunning).toHaveBeenCalledWith(1);
+    expect(turnRepo.supersedeRunningOfRun).toHaveBeenCalledWith(runOf(1));
     expect(turnRepo.create).toHaveBeenCalledWith(expect.objectContaining({
-      taskId: 1, unitId: 1, kind: 'phase', phase: 'implementing', nonce: 'abc123',
+      run: runOf(1), unitId: 1, kind: 'phase', phase: 'implementing', nonce: 'abc123',
       serverName: 'local', tmuxTarget: 'sess:1.1', outputFilePath: '/tmp/out.md',
     }));
     expect(result.turn.id).toBe(1);
