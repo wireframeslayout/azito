@@ -161,7 +161,7 @@ export default function SetupSection({ server, installStatus, installStatusError
       if (!res.ok) throw new Error(res.error || t('setup.installFailed'));
       await refresh();
     } catch (err: unknown) {
-      showToast(t('setup.chromiumFailed', { error: (err as Error).message }));
+      showToast(t('setup.chromiumFailed', { error: (err as Error).message }), { error: true });
     } finally {
       setInstallingChromium(false);
     }
@@ -169,8 +169,8 @@ export default function SetupSection({ server, installStatus, installStatusError
 
   const handleApplyTmuxConfig = useCallback(async () => {
     const res = await api<{ ok?: boolean; error?: string; code?: string }>(`/servers/${encodeURIComponent(server.name)}/apply-tmux-config`, { method: 'POST' });
-    if (isUnsupportedOsAnswer(res)) showToast(describeUnsupportedOs(res, t));
-    else if (res.error) showToast(res.error);
+    if (isUnsupportedOsAnswer(res)) showToast(describeUnsupportedOs(res, t), { error: true });
+    else if (res.error) showToast(res.error, { error: true });
     else showToast(t('setup.configApplied'));
   }, [server.name, showToast, t]);
 

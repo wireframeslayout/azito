@@ -192,7 +192,7 @@ export function WindowStatusDropdown({ serverName, target, sessions, muxKind, te
       showToast(res.agentSessionId ? t('windowStatus.sessionIdToast', { id: res.agentSessionId.slice(0, 8) }) : t('windowStatus.sessionCaptured'));
       onChanged?.();
     } catch (e) {
-      showToast(t('windowStatus.failed', { error: (e as Error).message }));
+      showToast(t('windowStatus.failed', { error: (e as Error).message }), { error: true });
     } finally {
       setActionLoading(false);
     }
@@ -206,7 +206,7 @@ export function WindowStatusDropdown({ serverName, target, sessions, muxKind, te
       showToast(t('windowStatus.panesCaptured'));
       onChanged?.();
     } catch (e) {
-      showToast(t('windowStatus.failed', { error: (e as Error).message }));
+      showToast(t('windowStatus.failed', { error: (e as Error).message }), { error: true });
     } finally {
       setActionLoading(false);
     }
@@ -234,7 +234,7 @@ export function WindowStatusDropdown({ serverName, target, sessions, muxKind, te
       setEditingType(false);
       onChanged?.();
     } catch (e) {
-      showToast(t('windowStatus.failed', { error: (e as Error).message }));
+      showToast(t('windowStatus.failed', { error: (e as Error).message }), { error: true });
     } finally {
       setActionLoading(false);
     }
@@ -255,7 +255,7 @@ export function WindowStatusDropdown({ serverName, target, sessions, muxKind, te
       showToast(t('windowStatus.registered'));
       onChanged?.();
     } catch (e) {
-      showToast(t('windowStatus.failed', { error: (e as Error).message }));
+      showToast(t('windowStatus.failed', { error: (e as Error).message }), { error: true });
     } finally {
       setActionLoading(false);
     }

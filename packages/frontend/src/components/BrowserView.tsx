@@ -351,7 +351,7 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
         } else if (msg.type === 'clipboard') {
           if (typeof msg.text === 'string') {
             navigator.clipboard.writeText(msg.text).catch(() => {
-              showToast(t('clipboardDenied'));
+              showToast(t('clipboardDenied'), { error: true });
             });
           }
         } else if (msg.type === 'loading') {
@@ -796,7 +796,7 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
 
       const oversized = selectedFiles.filter(f => f.size > MAX_FILE_SIZE);
       if (oversized.length > 0) {
-        showToast(t('fileSizeExceeded', { names: oversized.map(f => f.name).join(', ') }));
+        showToast(t('fileSizeExceeded', { names: oversized.map(f => f.name).join(', ') }), { error: true });
         sendFiles([]);
         return;
       }
@@ -813,7 +813,7 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
           reader.readAsDataURL(file);
         }))
       ).then(sendFiles).catch(() => {
-        showToast(t('fileReadFailed'));
+        showToast(t('fileReadFailed'), { error: true });
         sendFiles([]);
       });
     };
@@ -1195,7 +1195,7 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
       }
     } catch {
       win?.close();
-      showToast(t('devtoolsOpenFailed'));
+      showToast(t('devtoolsOpenFailed'), { error: true });
     }
   }, [serverName, groupId, activeTabId, showToast, t]);
 

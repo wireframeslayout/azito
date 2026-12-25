@@ -111,12 +111,12 @@ export default function WindowsSection({ server, sessions, sessionsState = 'read
       const res = await withMisaoInstall(server.name, () => api<unknown>(`/servers/${encodeURIComponent(server.name)}/mux/workspaces/${encodeURIComponent(sessionName)}/windows`, { method: 'POST', body: JSON.stringify({ kind }) }));
       const failure = failureText(res);
       if (failure !== null) {
-        showToast(failure);
+        showToast(failure, { error: true });
         return;
       }
       refresh();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err));
+      showToast(err instanceof Error ? err.message : String(err), { error: true });
     } finally {
       setAddingWindow(false);
     }
@@ -137,12 +137,12 @@ export default function WindowsSection({ server, sessions, sessionsState = 'read
       }
       const failure = errorMessageOf(await api<unknown>(path, init));
       if (failure) {
-        showToast(failure);
+        showToast(failure, { error: true });
         return;
       }
       refresh();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err));
+      showToast(err instanceof Error ? err.message : String(err), { error: true });
     } finally {
       setSplittingPane(false);
     }
@@ -155,11 +155,11 @@ export default function WindowsSection({ server, sessions, sessionsState = 'read
     try {
       const failure = errorMessageOf(await api<unknown>(paneDeletePath(ref, handle), { method: 'DELETE' }));
       if (failure) {
-        showToast(failure);
+        showToast(failure, { error: true });
         return;
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err));
+      showToast(err instanceof Error ? err.message : String(err), { error: true });
       return;
     }
     setSelectedRef(null);
@@ -173,11 +173,11 @@ export default function WindowsSection({ server, sessions, sessionsState = 'read
     try {
       const failure = errorMessageOf(await api<unknown>(path, { method }));
       if (failure) {
-        showToast(failure);
+        showToast(failure, { error: true });
         return;
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err));
+      showToast(err instanceof Error ? err.message : String(err), { error: true });
       return;
     }
     setSelectedRef(null);

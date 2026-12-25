@@ -105,6 +105,7 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
   const { showToast } = useToast();
   const showToastRef = useRef(showToast);
   showToastRef.current = showToast;
+  const showClipboardError = useCallback((msg: string) => showToastRef.current(msg, { error: true }), []);
   const tRef = useRef(t);
   tRef.current = t;
   const xtermThemeRef = useRef(xtermTheme);
@@ -249,7 +250,7 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
         if (key === 'c' && terminal.hasSelection()) {
           const selection = terminal.getSelection();
           if (selection) {
-            writeClipboard(selection, showToastRef.current, tRef.current);
+            writeClipboard(selection, showClipboardError, tRef.current);
             terminal.clearSelection();
           }
           return false;
@@ -330,7 +331,7 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
         function connect() {
           if (disposed) return;
           const extractOsc52 = createOsc52Extractor((text) => {
-            writeClipboard(text, showToastRef.current, tRef.current);
+            writeClipboard(text, showClipboardError, tRef.current);
           });
 
           onDataDisposable?.dispose();
