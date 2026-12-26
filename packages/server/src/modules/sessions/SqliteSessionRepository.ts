@@ -106,6 +106,11 @@ export class SqliteSessionRepository {
     this.db.prepare('UPDATE sessions SET switching = ? WHERE id = ?').run(switching, id);
   }
 
+  /** Whether a conversation is open in the CLI of this window. */
+  isCliWindow(windowId: number): boolean {
+    return this.db.prepare("SELECT 1 FROM sessions WHERE window_id = ? AND owner = 'cli'").get(windowId) !== undefined;
+  }
+
   setWindow(id: number, windowId: number): void {
     this.db.transaction(() => {
       // A window that was given another conversation before is this one's now.

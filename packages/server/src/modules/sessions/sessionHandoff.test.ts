@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { randomUUID } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { postSessionHook } from './testing/cliHooks';
 import { SqliteWindowRepository } from '../windows/SqliteWindowRepository';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import { sessionKeyFormat } from '../../shared/auth/resolvePrincipal';
@@ -371,6 +372,19 @@ describe('going back to the chat', () => {
     expect(terminal.live()).toHaveLength(1);
     await toChat(true, 'chat');
     expect(view().owner).toBe('chat');
+  });
+
+  // As the hooks do it, over the webhook: a /clear in the CLI is followed on every host.
+  it('follows a /clear that the CLI\'s hook reports', async () => {
+    const windowId = await open({ reports: false });
+    const [sessionName, windowName] = windows().findById(windowId)!.tmuxTarget.split(':');
+    const configDir = path.join(fixture.root, '.claude');
+    await postSessionHook(hub.db, { serverName: 'local', sessionName, windowName }, { sessionId: view().harnessSessionId, configDir });
+    const cleared = randomUUID();
+    await postSessionHook(hub.db, { serverName: 'local', sessionName, windowName }, { sessionId: cleared, configDir });
+    await expect(toChat(true)).rejects.toMatchObject({ code: 'conversation_changed', details: { harnessSessionId: cleared } });
+    await toChat(true, 'terminal');
+    expect(view()).toMatchObject({ owner: 'chat', harnessSessionId: cleared, configDir: null });
   });
 
   it('takes the configuration folder along when only the folder changed', async () => {

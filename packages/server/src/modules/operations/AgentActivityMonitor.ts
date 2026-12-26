@@ -745,6 +745,11 @@ export class AgentActivityMonitor {
     private taskRepo?: Pick<ITaskRepository, 'findById'>,
     /** An agent window whose pane fell back to a bare shell: the agent is gone, so a question it had open is not waiting on anyone. */
     private onAgentExitedToShell?: (windowId: number, observedAt: number) => void,
+    /**
+     * Whether a chat conversation is open in the CLI of this window: its folder is recorded on every host, since going back
+     * to the chat has to know where the conversation the CLI is in (after `/clear`) is kept.
+     */
+    private holdsConversation: (windowId: number) => boolean = () => false,
   ) {}
 
   start(): void {
@@ -851,7 +856,10 @@ export class AgentActivityMonitor {
       const paneIndex = extractPaneIndex(windowSpec, signal.windowIndex, signal.windowName);
       if (paneIndex !== null && !hasPaneNumber({ index: signal.paneIndex }, paneIndex)) continue;
 
-      this.updateAgentSessionId(w, signal.sessionId, signal.event);
+      // A hook whose pane is not looked up yet is matched here: a conversation's window needs its folder all the same.
+      if (signal.event === 'session' && signal.sessionId && signal.claudeConfigDir && signal.claudeConfigDirExplicit !== undefined && !w.sleeping && this.holdsConversation(w.id)) {
+        this.recordClaudeSession(w, null, signal.sessionId, signal.claudeConfigDir, signal.claudeConfigDirExplicit);
+      } else this.updateAgentSessionId(w, signal.sessionId, signal.event);
       if (signal.event === 'session') continue;
 
       const key = windowKey(w.serverName, w.tmuxTarget);
@@ -924,12 +932,10 @@ export class AgentActivityMonitor {
         (w): w is AgentWindow => w.serverName === serverName && isSameWindowTarget(w.tmuxTarget, tmuxTarget) && isAgentWindow(w),
       );
       if (target && !target.sleeping) {
-        if (event === 'session' && claudeConfigDir && claudeConfigDirExplicit !== undefined && this.serverRepo.findByName(serverName)?.type === 'local' && process.platform !== 'win32') {
-          this.windowRepo.updateClaudeSessionByPane(serverName, target.tmuxTarget, paneOrdinal ?? null, sessionId, claudeConfigDir, claudeConfigDirExplicit);
-          if ((paneOrdinal === undefined || paneOrdinal === 1) && target.agentSessionId !== sessionId) {
-            this.sessionUpdates.set(windowKey(serverName, target.tmuxTarget), { from: target.agentSessionId, to: sessionId, at: Date.now(), event });
-            this.onSessionIdUpdated?.(serverName, target.tmuxTarget, target.id, target.agentSessionId, sessionId, event);
-          }
+        // A window that is started again is given the folder recorded here, which only this machine's own POSIX windows can be.
+        if (event === 'session' && claudeConfigDir && claudeConfigDirExplicit !== undefined
+          && ((this.serverRepo.findByName(serverName)?.type === 'local' && process.platform !== 'win32') || this.holdsConversation(target.id))) {
+          this.recordClaudeSession(target, paneOrdinal ?? null, sessionId, claudeConfigDir, claudeConfigDirExplicit);
         } else if (paneOrdinal === undefined || paneOrdinal === 1) this.updateAgentSessionId(target, sessionId, event);
       }
     }
@@ -938,6 +944,14 @@ export class AgentActivityMonitor {
     this.hookStates.set(key, { status: event === 'start' ? 'running' : 'idle', at: Date.now() });
     this.hookMatchedBy.set(key, 'muxPaneRef');
     this.requestTick();
+  }
+
+  private recordClaudeSession(w: AgentWindow, paneOrdinal: number | null, sessionId: string, configDir: string, explicit: boolean): void {
+    this.windowRepo.updateClaudeSessionByPane(w.serverName, w.tmuxTarget, paneOrdinal, sessionId, configDir, explicit);
+    if ((paneOrdinal === null || paneOrdinal === 1) && w.agentSessionId !== sessionId) {
+      this.sessionUpdates.set(windowKey(w.serverName, w.tmuxTarget), { from: w.agentSessionId, to: sessionId, at: Date.now(), event: 'session' });
+      this.onSessionIdUpdated?.(w.serverName, w.tmuxTarget, w.id, w.agentSessionId, sessionId, 'session');
+    }
   }
 
   /** Persist a changed Claude Code session id on an agent window so a respawn `--resume`s the live session. */
