@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { refusedKey } from '../api/readScope';
 import { useTranslation } from 'react-i18next';
 import { CLIENT_REFUSED_EVENT, OPERATOR_REQUIRED_EVENT, type OperatorRequiredEventDetail } from '../api/operatorRequired';
 
@@ -62,7 +63,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       const detail = (event as CustomEvent<OperatorRequiredEventDetail>).detail;
       showToast(t('errors.operatorRequired', { operation: detail.operation }), { error: true });
     };
-    const refused = () => showToast(t('errors.clientRefused'), { error: true });
+    const refused = () => showToast(t(refusedKey()), { error: true });
     window.addEventListener(OPERATOR_REQUIRED_EVENT, handler);
     window.addEventListener(CLIENT_REFUSED_EVENT, refused);
     return () => {

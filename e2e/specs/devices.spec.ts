@@ -82,9 +82,111 @@ test('tells a read-only device why a terminal and the files are not shown', asyn
 
   await reader.goto(`${harness.baseUrl}/workspace/${project}?windowId=${windowId}&server=local`);
   // Said where the terminal would be (the spacing of wide characters is the terminal's own).
-  await expect(reader.locator('.xterm-rows')).toHaveText(/この\s*端\s*末\s*の\s*範\s*囲\s*で\s*は/);
+  await expect(reader.locator('.xterm-rows')).toHaveText(/閲\s*覧\s*の\s*み\s*の\s*端\s*末/);
   await reader.getByTitle('ファイル', { exact: true }).click();
   await expect(reader.getByText('閲覧のみの端末は、一覧・状態の確認と通知の受信だけができます。').first()).toBeVisible();
   await expect(reader.getByText('secret.txt')).toHaveCount(0);
+  await reader.context().close();
+});
+
+const READ_ONLY = '閲覧のみの端末のため、この操作はできません。';
+
+test('refuses the changes a read-only device can reach for, says why, and keeps what was typed', async ({ app, browser, harness }) => {
+  const dir = path.join(harness.rootDir, 'refused-project');
+  fs.mkdirSync(dir);
+  const project = await harness.createProject('refused');
+  await harness.api(`/projects/${project}/servers/local`, { method: 'PUT', body: JSON.stringify({ working_directory: dir }) });
+  const task = (await harness.api<{ id: number }>('/tasks', { method: 'POST', body: JSON.stringify({ title: 'a task', project_id: project }) })).id;
+  const agent = await harness.startFakeAgent('e2e-refused', 'agent', { supervised: false });
+  const windowId = await harness.registerAgentWindow(project, agent.target);
+
+  const reader = await device(browser, harness.baseUrl);
+  await claim(reader, await showCode(app, harness, '閲覧のみ'), '読むだけ 2');
+  await expect(reader.getByText('閲覧のみ — この端末からは変更できません。')).toBeVisible();
+  await reader.setViewportSize({ width: 1280, height: 800 });
+
+  // The hub refuses each of them, whatever the screen does.
+  const token = await reader.evaluate(() => (JSON.parse(localStorage.getItem('azito_ui_token') ?? sessionStorage.getItem('azito_ui_token')!) as { token: string }).token);
+  for (const [method, route] of [
+    ['POST', '/servers/local/mux/workspaces'], ['POST', '/servers'], ['POST', '/tasks'], ['PUT', `/tasks/${task}`], ['PUT', `/projects/${project}`],
+    ['POST', `/windows/${windowId}/panes`], ['DELETE', `/windows/${windowId}/kill`], ['POST', `/units/1/execute`],
+  ]) {
+    const answer = await reader.request.fetch(`${harness.baseUrl}/api${route}`, { method, headers: { authorization: `Bearer ${token}` }, data: {} });
+    expect({ route, status: answer.status(), error: (await answer.json()).error }).toEqual({ route, status: 403, error: 'operator_required' });
+  }
+
+  // Some screens say it inside their own "could not be saved".
+  // The toast only: a terminal writes the same words in its own place.
+  const toast = reader.locator('[role="status"] .raised-surface, [role="alert"] .raised-surface').filter({ hasText: READ_ONLY });
+  /** The reason is shown for this press, and gone again before the next one. */
+  const refused = async (press: () => Promise<void>) => {
+    await expect(toast).toHaveCount(0);
+    await press();
+    await expect(toast.first()).toBeVisible();
+  };
+  const workspace = async (query = '') => {
+    await reader.goto(`${harness.baseUrl}/workspace/${project}${query}`);
+    await reader.getByTitle('オブジェクト', { exact: true }).click();
+    await expect(toast).toHaveCount(0);
+  };
+
+  // A terminal: the reason is where it would be, not under a cover that waits for the agent.
+  await reader.goto(`${harness.baseUrl}/workspace/${project}?windowId=${windowId}&server=local`);
+  await expect(reader.locator('.xterm-rows')).toHaveText(/閲\s*覧\s*の\s*み/);
+  await expect(reader.getByText(/を起動中/)).toHaveCount(0, { timeout: 5_000 });
+
+  // Add a window: the dialog stays with what was typed, and does not say the window may have been made.
+  await workspace();
+  await reader.getByRole('button', { name: 'ウィンドウを追加' }).click();
+  await reader.getByPlaceholder('例: dev').fill('my-window');
+  await refused(() => reader.getByRole('button', { name: '作成して追加' }).click());
+  await expect(reader.getByPlaceholder('例: dev')).toHaveValue('my-window');
+  await expect(reader.getByRole('button', { name: '作成して追加' })).toBeEnabled();
+  await expect(reader.getByText('ウィンドウの追加が完了していません')).toHaveCount(0);
+
+  // Add a server, with the agent installed by the hub.
+  await reader.goto(`${harness.baseUrl}/servers`);
+  await reader.getByRole('button', { name: 'サーバーを追加' }).click();
+  await reader.getByPlaceholder('例: dev-server').fill('my-server');
+  await reader.getByPlaceholder(/user@hostname/).fill('me@host');
+  await refused(() => reader.getByRole('button', { name: '追加', exact: true }).click());
+  await expect(reader.getByPlaceholder('例: dev-server')).toHaveValue('my-server');
+  await expect(reader.getByRole('button', { name: '追加', exact: true })).toBeEnabled();
+
+  // Make a task.
+  await workspace();
+  await reader.getByTitle('タスク', { exact: true }).click();
+  await reader.getByTitle('新規タスク').click();
+  await reader.getByPlaceholder('実行する作業内容').fill('my task');
+  await refused(() => reader.getByRole('button', { name: 'タスクを作成' }).click());
+  await expect(reader.getByPlaceholder('実行する作業内容')).toHaveValue('my task');
+  await expect(reader.getByRole('button', { name: 'タスクを作成' })).toBeEnabled();
+
+  // Change a task's state.
+  await reader.goto(`${harness.baseUrl}/workspace/${project}?task=${task}`);
+  await reader.getByRole('button', { name: /オープン/ }).click();
+  await refused(() => reader.getByText('完了', { exact: true }).click());
+  await expect(reader.getByRole('button', { name: /オープン/ })).toBeEnabled();
+
+  // Save the project's settings.
+  await workspace();
+  await reader.getByTitle('プロジェクト設定').click();
+  const name = reader.getByRole('textbox').first();
+  await name.fill('renamed');
+  await refused(() => reader.getByRole('button', { name: '保存' }).click());
+  await expect(name).toHaveValue('renamed');
+  await expect(reader.getByRole('button', { name: '保存' })).toBeEnabled();
+
+  // Split a pane of the window.
+  await workspace(`?windowId=${windowId}&server=local`);
+  await refused(() => reader.getByTitle('水平分割').click());
+
+  // Open a shared browser.
+  await workspace();
+  await refused(() => reader.getByRole('button', { name: '新しく開く' }).first().click());
+
+  // Nothing was changed by any of it.
+  expect((await harness.api<{ name: string }>(`/projects/${project}`)).name).toBe('refused');
+  expect((await harness.api<{ status: string }>(`/tasks/${task}`)).status).toBe('open');
   await reader.context().close();
 });

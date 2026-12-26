@@ -7,6 +7,7 @@ import { useTmuxTouchScroll } from '../hooks/useTmuxTouchScroll';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { useVirtualKeyboard, KEYBOARD_HEIGHT_THRESHOLD } from '../hooks/useVirtualKeyboard';
 import { useSupervisedLoadingOverlay } from '../hooks/useSupervisedLoadingOverlay';
+import { refusedKey } from '../api/readScope';
 import { useToast } from '../hooks/useToast';
 import { Spinner } from './ui/Spinner';
 import { useTerminalTheme } from '../hooks/useTerminalTheme';
@@ -351,8 +352,9 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
             onFailure: (refused) => {
               if (disposed) return;
               if (!refused) { retryOrGiveUp(); return; }
-              loadingOverlay.markConnected();
-              terminal.write(`\r\n\x1b[33m[${tRef.current('errors.clientRefused')}]\x1b[0m\r\n`);
+              // Nothing is going to come: the cover over the terminal does not wait for the agent in it.
+              loadingOverlay.dismiss();
+              terminal.write(`\r\n\x1b[33m[${tRef.current(refusedKey())}]\x1b[0m\r\n`);
             },
           });
         }

@@ -112,10 +112,10 @@ export function useServerManagement() {
     if (addAutoInstall) {
       setAddLoading(true);
       setAddInstallSteps([]);
+      // Also when the request is refused or does not get there: the button does not stay at "installing".
       const res = await (callApi('POST /api/servers', { body: { name: addName.trim(), host: addHost.trim(), autoInstall: true } }) as Promise<{
         ok?: boolean; error?: string; code?: string; steps?: InstallStep[]; type?: string; fallback?: boolean; startMethod?: string; misaoError?: string;
-      }>);
-      setAddLoading(false);
+      }>).finally(() => setAddLoading(false));
       if (res.steps) setAddInstallSteps(res.steps);
       if (res.error && !res.fallback) return showToast(res.code === 'macos_local_network_permission' ? t('localNetwork.guidance') : res.error, { error: true });
       if (res.fallback) {

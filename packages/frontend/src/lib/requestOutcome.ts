@@ -1,3 +1,4 @@
+import { ClientRefusedError } from '../api/operatorRequired';
 import { failureOf } from './failureReason';
 
 /**
@@ -30,7 +31,10 @@ export async function outcomeOf<T>(request: Promise<{ status: number; body: T }>
   try {
     answer = await request;
   } catch (err) {
-    return { kind: 'unknown', reason: err instanceof Error ? err.message : String(err) };
+    const reason = err instanceof Error ? err.message : String(err);
+    // Refused for lack of rights, here or by the hub: nothing was done, which is not the same as not knowing.
+    if (err instanceof ClientRefusedError) return { kind: 'refused', body: { error: reason } as T, reason };
+    return { kind: 'unknown', reason };
   }
   const { status, body } = answer;
   const worded = await failureOf(Promise.resolve(body));

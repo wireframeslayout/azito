@@ -9,6 +9,11 @@ export function setReadableRoutes(routes: readonly string[] | null): void {
   readable = routes && routes.map((route) => new RegExp(`^${route.replace(/:[^/]+/g, '[^/]+')}$`));
 }
 
+/** Why this device's change was refused (a key of `common`): a `read` device is told that it is one. */
+export function refusedKey(): 'errors.readOnlyRefused' | 'errors.clientRefused' {
+  return readable ? 'errors.readOnlyRefused' : 'errors.clientRefused';
+}
+
 /** `path` is what api() takes: without `/api`, with or without a query. */
 export function isOutOfReach(method: string, path: string): boolean {
   if (!readable) return false;

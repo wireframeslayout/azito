@@ -279,6 +279,7 @@
     "muxKindUnavailable": "{{kind}} is not available",
     "unknownCode": "The hub refused the request ({{code}})",
     "clientRefused": "This device's access does not allow that.",
+    "readOnlyRefused": "This device is read-only, so it cannot do that.",
     "deviceRevoked": "This device's registration was revoked, or its token was replaced."
   },
   "docs": {
