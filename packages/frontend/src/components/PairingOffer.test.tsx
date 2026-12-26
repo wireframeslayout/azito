@@ -10,9 +10,13 @@ vi.mock('react-i18next', async (importOriginal) => {
   return { ...await importOriginal<typeof import('react-i18next')>(), useTranslation: () => ({ t }) };
 });
 
+const auth = vi.hoisted(() => ({ self: { kind: 'operator' } as { kind: string } | null }));
+vi.mock('../hooks/useAuthSelf', () => ({ useAuthSelf: () => auth }));
+
 const reload = vi.fn();
 beforeEach(() => {
   localStorage.clear();
+  auth.self = { kind: 'operator' };
   setUiToken('a'.repeat(64));
   vi.stubGlobal('location', { ...window.location, hash: '', reload });
 });
@@ -62,8 +66,8 @@ it('does not register when this browser cannot keep the token', async () => {
   vi.restoreAllMocks();
 });
 
-it('does not speak of losing the UI token to a browser that is a sub-client already', () => {
-  setUiToken('azt.client.1.x');
+it.each([{ kind: 'client' }, null])('does not speak of losing the UI token to a browser that does not hold it (%o)', (self) => {
+  auth.self = self;
   window.location.hash = '';
   render(<HotkeyProvider><PairingOffer /></HotkeyProvider>);
   window.location.hash = '#pair=ABCD-EFGH';

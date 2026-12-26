@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { setUiToken, validateTokenInput } from '../../../api/token';
+import { UI_TOKEN_SECTION } from '../../../lib/docsUrl';
 import FormField from '../../FormField';
 import Modal from '../../Modal';
 import { Button, DocsLink, FormInput } from '../../ui';
@@ -66,7 +67,7 @@ export default function BecomeManagementDialog({ onClose }: { onClose: () => voi
         </FormField>
       </form>
       <p className="device-dialog-text">
-        {t('devices.toManagement.where')} <DocsLink page="devices" label={t('devices.toManagement.docs')} />
+        {t('devices.toManagement.where')} <DocsLink page="devices" section={UI_TOKEN_SECTION} label={t('devices.toManagement.docs')} />
       </p>
       <p className="device-dialog-text">{t('devices.toManagement.left')}</p>
     </Modal>

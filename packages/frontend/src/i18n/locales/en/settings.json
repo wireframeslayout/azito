@@ -380,7 +380,7 @@
       "hint": "Only if you do not manage devices from this browser.",
       "lead": "The UI token is removed from this browser, which is registered as a device with full access.",
       "lost": "This browser can no longer list, add or revoke devices.",
-      "last": "If there is no other management client, devices can only be added and revoked with the azito command on the hub machine.",
+      "last": "If there is no other management client, adding and revoking devices takes changing a browser to a management client, or the azito command on the hub machine.",
       "back": "To change back, enter the UI token with \"Change to a management client\" on this screen. Make sure you know where the UI token is first.",
       "docs": "How to find the UI token",
       "failed": "Could not change."

@@ -6,6 +6,7 @@ import { guessDevice } from '../../../lib/deviceIdentity';
 import { errorMessageOf } from '../../../lib/apiResult';
 import type { IssuedPairingCode } from '../../../types/client';
 import { claimPairingCode } from '../../tokenGate/claimPairingCode';
+import { UI_TOKEN_SECTION } from '../../../lib/docsUrl';
 import FormField from '../../FormField';
 import Modal from '../../Modal';
 import { Button, DocsLink, FormInput, Notice } from '../../ui';
@@ -67,7 +68,7 @@ export default function BecomeSubClientDialog({ onClose }: { onClose: () => void
         <ul className="device-consequences">
           {(['lost', 'last', 'back'] as const).map((line) => <li key={line}>{t(`devices.toSub.${line}`)}</li>)}
         </ul>
-        <DocsLink page="devices" label={t('devices.toSub.docs')} />
+        <DocsLink page="devices" section={UI_TOKEN_SECTION} label={t('devices.toSub.docs')} />
       </Notice>
       <form onSubmit={(e) => { e.preventDefault(); void register(); }}>
         <FormField label={t('devices.name')} htmlFor={nameId} error={error?.field === 'name' ? error.message : undefined}>

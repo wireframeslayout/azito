@@ -38,7 +38,7 @@ A device stays signed in for 60 days, extended on each use.
 
 ### Change to a sub-client
 
-Press **Change to a sub-client** at the bottom of the **Devices** screen of the management client. The UI token is removed from this browser, which becomes a device with **Full access**. It can no longer list, add or revoke devices. If there is no other management client, devices can only be added and revoked with `azito pair` and `azito client` on the hub's machine.
+Press **Change to a sub-client** at the bottom of the **Devices** screen of the management client. The UI token is removed from this browser, which becomes a device with **Full access**. It can no longer list, add or revoke devices. If there is no other management client, change a browser to a management client, or use `azito pair` and `azito client` on the hub's machine, to add and revoke devices.
 
 Opening a pairing address in the browser of a management client and registering has the same effect.
 
