@@ -425,6 +425,19 @@ describe('going back to the chat', () => {
   });
 });
 
+describe('the look at the window of a conversation the CLI has', () => {
+  it('goes on while the CLI runs, after the hub was restarted', async () => {
+    await run('one');
+    await open();
+    hub.close();
+    hub = await startHarness(fixture, { terminal: (db, gate) => terminal.build(db, gate) });
+    expect(repo().find(session)!.windowState).toBeNull();
+    terminal.hidden = true;
+    await until(() => repo().find(session)!.windowState === 'cli_window_gone', 'the window to be missed', 10_000);
+    expect(terminal.live()).toHaveLength(1);
+  });
+});
+
 describe('a CLI started with its window, when the answer of the making is lost', () => {
   beforeEach(async () => {
     hub.close();

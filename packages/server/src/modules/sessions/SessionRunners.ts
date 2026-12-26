@@ -468,6 +468,7 @@ export class SessionRunners {
   private async connect(session: Session, instance: number): Promise<LiveRunner> {
     let onClosed = (): void => {};
     const closed = new Promise<void>((resolve) => { onClosed = resolve; });
+    let ended = false;
     let runner: LiveRunner | null = null;
     const early: OutputRecord[] = [];
     let earlyWork: RunnerWork | null = null;
@@ -489,8 +490,9 @@ export class SessionRunners {
         this.resumeDeferred(session.id);
       },
       onClose: () => {
+        ended = true;
         onClosed();
-        if (this.live.get(session.id) !== runner) return;
+        if (runner === null || this.live.get(session.id) !== runner) return;
         this.live.delete(session.id);
         this.events.lost(session.id);
       },
@@ -502,6 +504,8 @@ export class SessionRunners {
       link.close();
       throw new RunnerUnreachableError(this.closing ? 'The hub is stopping' : 'The server was changed while connecting');
     }
+    // It may end together with the runner's answer, before it is anyone's: there is no one to be told then.
+    if (ended) throw new RunnerUnreachableError('The connection to the session runner ended as it was made');
     const lastUsedAt = Date.parse(`${session.updatedAt.replace(' ', 'T')}Z`);
     runner = { link, closed, instance, lastUsedAt, work: earlyWork ?? welcome.work, launchSignature: welcome.launchSignature, claudeExit: null };
     this.live.set(session.id, runner);
