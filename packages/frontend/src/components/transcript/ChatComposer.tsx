@@ -616,7 +616,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
           onPaste={handlePaste}
           rows={1}
           disabled={sending || !!readOnlyReason}
-          placeholder={t(thread ? 'promptBar.threadPlaceholder' : 'promptBar.placeholder')}
+          placeholder={t(thread ? (isMobile ? 'promptBar.threadPlaceholderShort' : 'promptBar.threadPlaceholder') : 'promptBar.placeholder')}
           aria-label={t('promptBar.placeholder')}
           className={thread ? 'thread-textarea' : undefined}
           style={thread ? undefined : {

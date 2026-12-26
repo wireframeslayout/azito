@@ -7,36 +7,55 @@
 .chat-header .chat-conversations { width: auto; max-width: 100%; }
 .chat-unavailable { padding: var(--space-4); }
 .chat-list-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-3); }
-.chat-new { display: flex; flex-direction: column; gap: var(--space-6); width: 100%; max-width: 760px; margin: 0 auto var(--space-6); container-type: inline-size; }
+.chat-new {
+  display: flex; flex-direction: column; gap: var(--space-6); width: 100%; max-width: 760px; margin: 0 auto var(--space-6);
+  padding-top: clamp(0px, calc(18vh - 40px), 200px); font-family: var(--font-prose);
+}
+.chat-new-title, .chat-new .chat-hint { font-family: var(--font-prose); }
 .chat-new-title { margin: 0; font-size: var(--font-xl); font-weight: 500; color: var(--text); }
 .chat-new-box {
   display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--space-5);
   background: var(--input-bg); border: 1px solid var(--accent-a35); border-radius: var(--radius-md);
 }
 .chat-new-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.chat-new-text { width: 100%; min-height: 64px; resize: vertical; padding: 0; color: var(--text); font: inherit; font-size: var(--font-base); line-height: 1.6; }
+.chat-new-text { width: 100%; min-height: 64px; max-height: 240px; box-sizing: border-box; overflow-y: auto; resize: none; padding: 0; color: var(--text); font: inherit; font-size: var(--font-base); line-height: 1.6; }
 /* The box is what is drawn (and shows the focus): these undo the app-wide look of a text area, which is declared important. */
 .chat-new-box textarea.chat-new-text, .thread-input textarea.thread-textarea {
   background: transparent !important; border: none !important; border-radius: 0 !important; box-shadow: none !important; outline: none !important;
 }
 .chat-new-box-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; }
-.chat-new-settings { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: calc(var(--space-3) * -1); }
+.chat-new-settings { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: calc(var(--space-3) * -1); }
+/* Small to the eye. What can be pressed is made taller than it looks where a finger presses it (below). */
 .chat-new-chip {
-  display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; max-width: 100%; min-height: 32px; box-sizing: border-box;
-  padding: var(--space-1) var(--space-3); background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-sm);
-  color: var(--text); font: inherit; font-size: var(--font-sm);
+  position: relative; display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; max-width: 100%; height: 24px; box-sizing: border-box;
+  padding: 0 var(--space-2); background: var(--bg-card); border: 1px solid transparent; border-radius: var(--radius-sm);
+  color: var(--text); font-family: var(--font-prose); font-size: var(--font-sm); white-space: nowrap;
 }
-button.chat-new-chip, label.chat-new-chip { cursor: pointer; }
-button.chat-new-chip:hover, button.chat-new-chip[aria-expanded="true"], label.chat-new-chip:hover { background: var(--bg-hover); }
-.chat-new-chip:focus-visible, label.chat-new-chip:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
-.chat-new-chip select {
-  background: transparent !important; border: none !important; box-shadow: none !important; outline: none !important; padding-top: 0; padding-bottom: 0;
+button.chat-new-chip { cursor: pointer; }
+button.chat-new-chip:hover, button.chat-new-chip[aria-expanded="true"], .chat-new-choice:hover { background: var(--bg-hover); }
+button.chat-new-chip:focus-visible, .chat-new-choice:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.chat-new-choice { padding: 0; }
+/* The select covers the chip, so that pressing anywhere in it opens the list; the icons are drawn over it. */
+.chat-new-choice > svg { position: absolute; left: var(--space-2); pointer-events: none; }
+.chat-new-chevron { position: absolute; right: var(--space-2); display: flex; pointer-events: none; }
+.chat-new-choice select {
+  appearance: none; min-width: 0; max-width: 100%; height: 24px; margin: 0; padding: 0 26px 0 28px; color: inherit; font: inherit;
+  text-overflow: ellipsis; cursor: pointer;
+  background: transparent !important; border: none !important; box-shadow: none !important; outline: none !important;
 }
-.chat-new-chip select { min-width: 0; max-width: 100%; color: inherit; font: inherit; text-overflow: ellipsis; cursor: pointer; }
-.chat-new-chip select:disabled { cursor: not-allowed; opacity: 0.6; }
-.chat-new-chip select option { background: var(--bg-solid); color: var(--text); }
+.chat-new-choice select:disabled { cursor: not-allowed; opacity: 0.6; }
+.chat-new-choice select option { background: var(--bg-solid); color: var(--text); }
+.chat-new-choice.is-warning { color: var(--warning); background: var(--warning-a08); border-color: var(--warning-a35); }
 .chat-new-chip-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-new-fixed { color: var(--text-dim); background: transparent; }
+.chat-new-cancel { margin-left: auto; background: transparent; color: var(--text-dim); }
+@media (max-width: 768px) {
+  .chat-new { padding-top: 0; }
+  .chat-new-settings { row-gap: var(--space-5); }
+  .chat-new-choice select { height: 44px; margin: -10px 0; }
+  button.chat-new-chip::after { content: ''; position: absolute; inset: -10px 0; }
+}
+@media (max-height: 700px) { .chat-new { padding-top: 0; } }
 .chat-new-send { margin-left: auto; }
 .chat-new-panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-3); margin-top: calc(var(--space-3) * -1); }
 .chat-new .chat-hint { margin: calc(var(--space-4) * -1) 0 0; overflow-wrap: anywhere; }
@@ -50,6 +69,7 @@ button.chat-new-chip:hover, button.chat-new-chip[aria-expanded="true"], label.ch
 .chat-queue li { background: var(--bg-card); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-background li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); overflow-wrap: anywhere; }
 .chat-status {
+  font-family: var(--font-prose);
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); min-height: 24px; margin: var(--space-1) 0 0;
   font-size: var(--font-sm); color: var(--text-dim); container-type: inline-size;
 }
@@ -126,8 +146,9 @@ button.chat-new-chip:hover, button.chat-new-chip[aria-expanded="true"], label.ch
 /* The input of a conversation: one box, with the line about where it runs under it. */
 .thread-composer { position: relative; flex-shrink: 0; padding: var(--space-2) var(--space-6) var(--space-3); }
 .thread-input {
-  display: flex; align-items: flex-end; gap: var(--space-3); min-height: 48px; box-sizing: border-box;
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); border-radius: var(--radius-md);
+  display: flex; align-items: flex-end; gap: var(--space-1); min-height: 48px; box-sizing: border-box; font-family: var(--font-prose);
+  /* The icon of the attach button sits 16px in and 12px before the text. */
+  padding: var(--space-2); border-radius: var(--radius-md);
   background: var(--input-bg); border: 1px solid var(--border);
 }
 .thread-input:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
