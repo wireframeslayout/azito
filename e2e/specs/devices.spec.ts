@@ -66,6 +66,37 @@ test('registers a device with a code, lets it operate, cuts it off, and refuses 
   await second.context().close();
 });
 
+test('changes a browser from the management client to a sub-client and back', async ({ browser, harness }) => {
+  const page = await device(browser, harness.baseUrl);
+  const uiToken = harness.uiToken;
+  await page.getByPlaceholder('AZITO_UI_TOKEN').fill(uiToken);
+  await page.getByRole('button', { name: '接続' }).click();
+  await expect(page.getByPlaceholder('AZITO_UI_TOKEN')).toHaveCount(0);
+  await page.goto(`${harness.baseUrl}/settings/devices`);
+  await expect(page.getByText('管理クライアント', { exact: true })).toBeVisible();
+  await noSideScroll(page);
+
+  await page.getByRole('button', { name: 'サブクライアントに変更' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('戻すには', { exact: false })).toBeVisible();
+  await dialog.getByLabel('名前').fill('切り替えた端末');
+  await dialog.getByRole('button', { name: 'サブクライアントに変更' }).click();
+  await expect(page.getByText('サブクライアント', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '端末を追加' })).toHaveCount(0);
+  await noSideScroll(page);
+
+  // A wrong token leaves the browser as the device it is.
+  await page.getByRole('button', { name: '管理クライアントに変更' }).click();
+  await dialog.getByLabel('UI トークン', { exact: true }).fill('wrong');
+  await dialog.getByRole('button', { name: '管理クライアントに変更' }).click();
+  await expect(dialog.getByText('UI トークンではありません。', { exact: false })).toBeVisible();
+  await dialog.getByLabel('UI トークン', { exact: true }).fill(uiToken);
+  await dialog.getByRole('button', { name: '管理クライアントに変更' }).click();
+  await expect(page.getByRole('button', { name: '端末を追加' })).toBeVisible();
+  await expect(page.getByText('切り替えた端末')).toBeVisible();
+  await page.context().close();
+});
+
 test('tells a read-only device why a terminal and the files are not shown', async ({ app, browser, harness }) => {
   const dir = path.join(harness.rootDir, 'read-only-project');
   fs.mkdirSync(dir);

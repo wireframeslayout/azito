@@ -1,10 +1,12 @@
 import { useTranslation } from 'react-i18next';
-import { buildDocsUrl, type DocsPage } from '../../lib/docsUrl';
+import { buildDocsUrl, type DocsPage, type DocsSection } from '../../lib/docsUrl';
 import { Icon } from './Icon';
 
 interface DocsLinkProps {
   /** Which docs page to link to (`docs/{ja|en}/<page>.md` on GitHub). */
   page: DocsPage;
+  /** A heading of the page to open it at. */
+  section?: DocsSection;
   /** Overrides the default i18n label (`common:docs.learnMore`). */
   label?: string;
 }
@@ -17,9 +19,9 @@ interface DocsLinkProps {
  * into a Notice `sub` line or an inline explanatory sentence without
  * fighting the surrounding text size.
  */
-export function DocsLink({ page, label }: DocsLinkProps) {
+export function DocsLink({ page, section, label }: DocsLinkProps) {
   const { t, i18n } = useTranslation('common');
-  const href = buildDocsUrl(i18n.language, page);
+  const href = buildDocsUrl(i18n.language, page, section);
   const text = label ?? t('docs.learnMore');
   return (
     <a

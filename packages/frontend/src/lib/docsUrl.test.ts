@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { buildDocsUrl } from './docsUrl';
+import { readFileSync } from 'node:fs';
+import { buildDocsUrl, UI_TOKEN_SECTION } from './docsUrl';
 
 describe('buildDocsUrl', () => {
   it('resolves ja to the Japanese doc', () => {
@@ -43,4 +44,11 @@ describe('buildDocsUrl', () => {
       'https://github.com/wireframeslayout/azito/blob/master/docs/en/isolated-execution.md',
     );
   });
+});
+
+it.each(['ja', 'en'] as const)('opens a heading that exists in the %s page', (lang) => {
+  const url = new URL(buildDocsUrl(lang, 'devices', UI_TOKEN_SECTION));
+  const page = readFileSync(new URL(`../../../../docs/${lang}/devices.md`, import.meta.url), 'utf8');
+  const anchors = [...page.matchAll(/^#+ (.+)$/gm)].map(([, heading]) => heading.toLowerCase().replace(/ /g, '-'));
+  expect(anchors).toContain(decodeURIComponent(url.hash.slice(1)));
 });

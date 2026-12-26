@@ -1,6 +1,12 @@
 const DOCS_BASE_URL = 'https://github.com/wireframeslayout/azito/blob/master/docs';
 
-export type DocsPage = 'isolated-execution' | 'security-setup' | 'install-and-update' | 'windows-agent';
+export type DocsPage = 'isolated-execution' | 'security-setup' | 'devices' | 'install-and-update' | 'windows-agent';
+
+/** A heading's anchor in each language's page. */
+export interface DocsSection { ja: string; en: string }
+
+/** devices.md: where the UI token is found. */
+export const UI_TOKEN_SECTION: DocsSection = { ja: 'ui-トークンの確かめ方', en: 'finding-the-ui-token' };
 
 /**
  * Builds a GitHub blob URL for a docs page, choosing `ja`/`en` from the
@@ -12,7 +18,8 @@ export type DocsPage = 'isolated-execution' | 'security-setup' | 'install-and-up
  * `ja-JP`, `JA` all resolve to the Japanese doc); anything else — including
  * an unset/unknown/empty language — falls back to `en`.
  */
-export function buildDocsUrl(language: string, page: DocsPage): string {
+export function buildDocsUrl(language: string, page: DocsPage, section?: DocsSection): string {
   const lang = language.toLowerCase().startsWith('ja') ? 'ja' : 'en';
-  return `${DOCS_BASE_URL}/${lang}/${page}.md`;
+  const hash = section ? `#${encodeURIComponent(section[lang])}` : '';
+  return `${DOCS_BASE_URL}/${lang}/${page}.md${hash}`;
 }

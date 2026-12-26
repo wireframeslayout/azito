@@ -86,6 +86,9 @@ export default function DeviceList({ current }: { current: ReactNode }) {
         <SectionHeader>{t('devices.registered')}</SectionHeader>
         <Button variant="primary" onClick={() => setAdding(true)}>{t('devices.add')}</Button>
       </div>
+      <ol className="device-steps">
+        {(['issue', 'enter', 'register'] as const).map((step) => <li key={step}>{t(`devices.addSteps.${step}`)}</li>)}
+      </ol>
       {body()}
       {revokedCount > 0 && (
         <div className="device-revoked-toggle">

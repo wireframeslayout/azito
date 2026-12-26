@@ -107,7 +107,7 @@
     "methodToken": "UI token",
     "methodPairing": "Pairing code",
     "pairing": {
-      "instruction": "Enter a code from Settings → Devices on a signed-in screen, or from azito pair on the hub.",
+      "instruction": "Enter a code from Settings → Devices on a management client, or from azito pair on the hub.",
       "code": "Code",
       "name": "Device name",
       "defaultName": "This device",
@@ -326,7 +326,8 @@
     }
   },
   "pairingOffer": {
-    "title": "Register this device?",
-    "body": "Registering switches this browser to the new device's token."
+    "title": "Register this browser as a sub-client?",
+    "body": "Registering switches this browser to the new device's token.",
+    "fromManagement": "This browser is a management client now. Registering removes the UI token, so it can no longer add or revoke devices. To change back, enter the UI token under Settings → Devices."
   }
 }

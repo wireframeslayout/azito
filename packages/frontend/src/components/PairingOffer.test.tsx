@@ -10,9 +10,13 @@ vi.mock('react-i18next', async (importOriginal) => {
   return { ...await importOriginal<typeof import('react-i18next')>(), useTranslation: () => ({ t }) };
 });
 
+const auth = vi.hoisted(() => ({ self: { kind: 'operator' } as { kind: string } | null }));
+vi.mock('../hooks/useAuthSelf', () => ({ useAuthSelf: () => auth }));
+
 const reload = vi.fn();
 beforeEach(() => {
   localStorage.clear();
+  auth.self = { kind: 'operator' };
   setUiToken('a'.repeat(64));
   vi.stubGlobal('location', { ...window.location, hash: '', reload });
 });
@@ -27,6 +31,7 @@ it('asks a signed-in browser before it becomes the new device, then reloads with
   act(() => { window.dispatchEvent(new Event('hashchange')); });
   expect(screen.getByRole('dialog')).toBeInTheDocument();
   expect(getUiToken()).toBe('a'.repeat(64));
+  expect(screen.getByText('pairingOffer.fromManagement')).toBeInTheDocument();
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'tokenGate.pairing.register' })); });
   expect(getUiToken()).toBe('azt.client.1.x');
   expect(reload).toHaveBeenCalled();
@@ -59,4 +64,14 @@ it('does not register when this browser cannot keep the token', async () => {
   expect(reload).not.toHaveBeenCalled();
   expect(screen.getByRole('alert')).toHaveTextContent('tokenGate.pairing.cannotStore');
   vi.restoreAllMocks();
+});
+
+it.each([{ kind: 'client' }, null])('does not speak of losing the UI token to a browser that does not hold it (%o)', (self) => {
+  auth.self = self;
+  window.location.hash = '';
+  render(<HotkeyProvider><PairingOffer /></HotkeyProvider>);
+  window.location.hash = '#pair=ABCD-EFGH';
+  act(() => { window.dispatchEvent(new Event('hashchange')); });
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+  expect(screen.queryByText('pairingOffer.fromManagement')).toBeNull();
 });

@@ -6,12 +6,16 @@ import { guessDevice } from '../../../lib/deviceIdentity';
 import { errorMessageOf } from '../../../lib/apiResult';
 import type { IssuedPairingCode } from '../../../types/client';
 import { claimPairingCode } from '../../tokenGate/claimPairingCode';
+import { UI_TOKEN_SECTION } from '../../../lib/docsUrl';
 import FormField from '../../FormField';
 import Modal from '../../Modal';
-import { Button, FormInput, Notice } from '../../ui';
+import { Button, DocsLink, FormInput, Notice } from '../../ui';
 
-/** Turns the browser signed in with the UI token into a registered device: a code is issued and used here, without being shown. */
-export default function RegisterThisDeviceDialog({ onClose }: { onClose: () => void }) {
+/**
+ * Turns the management client (the browser signed in with the UI token) into a sub-client: a code is issued and used here, without
+ * being shown. What it loses and the way back are said first: the UI token leaves this browser.
+ */
+export default function BecomeSubClientDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation(['settings', 'common']);
   const [device] = useState(() => guessDevice(navigator.userAgent));
   const [name, setName] = useState(() => device.name || t('common:tokenGate.pairing.defaultName'));
@@ -42,25 +46,29 @@ export default function RegisterThisDeviceDialog({ onClose }: { onClose: () => v
     } catch {
       // Said below, like a refusal.
     }
-    setError({ field: 'request', message: t('devices.registerThis.failed') });
+    setError({ field: 'request', message: t('devices.toSub.failed') });
     setBusy(false);
   };
 
   return (
     <Modal
-      title={t('devices.registerThis.title')}
+      title={t('devices.toSub.title')}
       open
       onClose={onClose}
       busy={busy}
       maxWidth={440}
       actions={(
         <Button variant="primary" onClick={() => void register()} loading={busy}>
-          {t('devices.registerThis.confirm')}
+          {t('devices.toSub.confirm')}
         </Button>
       )}
     >
-      <Notice tone="info" style={{ marginBottom: 'var(--space-3)' }} sub={t('devices.registerThis.order')}>
-        {t('devices.registerThis.body')}
+      <Notice tone="warning" style={{ marginBottom: 'var(--space-3)' }}>
+        {t('devices.toSub.lead')}
+        <ul className="device-consequences">
+          {(['lost', 'last', 'back'] as const).map((line) => <li key={line}>{t(`devices.toSub.${line}`)}</li>)}
+        </ul>
+        <DocsLink page="devices" section={UI_TOKEN_SECTION} label={t('devices.toSub.docs')} />
       </Notice>
       <form onSubmit={(e) => { e.preventDefault(); void register(); }}>
         <FormField label={t('devices.name')} htmlFor={nameId} error={error?.field === 'name' ? error.message : undefined}>

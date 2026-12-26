@@ -4,14 +4,16 @@ Register each device (computer, phone, tablet) that uses the hub. A registered d
 
 For how it works, see [Security setup](security-setup.md).
 
-## Compared with the UI token
+## Management client and sub-clients
 
-| | UI token | A registered device's token |
+| | Management client | Sub-client |
 |---|---|---|
-| How many | One per hub | One per device |
-| Revoking | Every device starts over | That device only |
+| What it is | A screen signed in with the UI token | A registered device (its own token) |
+| Adding and revoking devices | Yes | No |
 | What it can do | Everything | **Full access** or **Read only** |
-| Registering and revoking devices | Yes | No |
+| Token | One per hub; renewing it means entering it again | One per device; revoked on its own |
+
+The top of **Settings → Devices** shows which one the current screen is. Keep one computer as the management client, and add your other devices as sub-clients.
 
 You can go on using the UI token as before.
 
@@ -22,19 +24,38 @@ You can go on using the UI token as before.
 
 ## Register (pairing)
 
-1. On a screen opened with the UI token, go to **Settings → Devices → Add device**, choose the scope, then **Show code**. `azito pair` on the hub's machine does the same (`--scope read` for read only).
+1. On a management client, go to **Settings → Devices → Add device**, choose the scope, then **Show code**. `azito pair` on the hub's machine does the same (`--scope read` for read only).
 2. Open the hub on the new device, choose **Pairing code** as the sign-in method, and enter the code. Opening the URL shown fills it in.
-3. Check the device's name and register.
+3. Check the device's name and register. The device becomes a sub-client.
 
 A code works once, for 5 minutes. Showing a new code cancels the one before.
 
-A browser now using the UI token can switch to a device token with **Register this device** under **This browser**. After that it can no longer open the device list, so add your other devices first. The device gets **Full access**. A device stays signed in for 60 days, extended on each use.
+A device stays signed in for 60 days, extended on each use.
 
-**When you are done, change the UI token.** Anyone who knows it can still connect after a device is revoked. The steps are on the **Devices** screen and in [Security setup](security-setup.md).
+**If you ever entered the UI token on another device**, renew it once your devices are registered: that device can still connect with it after its registration is revoked. The steps are on the **Devices** screen of the management client and in [Security setup](security-setup.md). Registered devices keep working.
+
+## Changing the role
+
+### Change to a sub-client
+
+Press **Change to a sub-client** at the bottom of the **Devices** screen of the management client. The UI token is removed from this browser, which becomes a device with **Full access**. It can no longer list, add or revoke devices. If there is no other management client, change a browser to a management client, or use `azito pair` and `azito client` on the hub's machine, to add and revoke devices.
+
+Opening a pairing address in the browser of a management client and registering has the same effect.
+
+### Change to a management client
+
+Press **Change to a management client** on the **Devices** screen of a sub-client and enter the UI token. The earlier registration stays in the list; revoke it if you do not need it. Revoking also stops the push notifications registered with it.
+
+### Finding the UI token
+
+- An installed hub: run `azito token show` on the hub's machine.
+- Running from source: look at `AZITO_UI_TOKEN` in `packages/server/.env`, or the `ui-token` file in the data folder.
+
+Anyone who knows the UI token can do everything. Do not show it to others or paste it into a chat.
 
 ## Revoke
 
-Choose **Revoke** under **Settings → Devices** (opened with the UI token), or run `azito client revoke <id>` on the hub's machine (`azito client list` shows the ids). The device is disconnected at once and its push notifications stop. This cannot be undone; register the device again to use it.
+On a management client, choose **Revoke** under **Settings → Devices**, or run `azito client revoke <id>` on the hub's machine (`azito client list` shows the ids). The device is disconnected at once and its push notifications stop. This cannot be undone; register the device again to use it.
 
 Renaming a device and issuing it a new token are on the same screen.
 

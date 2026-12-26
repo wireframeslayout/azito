@@ -33,6 +33,11 @@ function signOut(): void {
   clearUiToken(isClientToken(getUiToken()) ? { deviceRevoked: true } : undefined);
 }
 
+/** A GET with a token other than the one kept here, to ask the hub about it: a refusal leaves the kept one alone. */
+export function fetchWithToken(path: string, token: string): Promise<Response> {
+  return fetch(`/api${path}`, { headers: { Authorization: `Bearer ${token}` } });
+}
+
 export async function api<T = unknown>(
   path: string,
   options?: RequestInit,
