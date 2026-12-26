@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useActiveWindowRows, type ActiveWindowRow } from '../../hooks/useActiveWindowRows';
 import { useAgentActivity } from '../../hooks/useAgentActivity';
 import { BlockedDot, BrailleSpinner } from '../ui/WindowActivityIndicator';
+import { Icon } from '../ui/Icon';
 import { ActiveWindowDot } from '../ui/ActiveWindowDot';
 import { buildWindowTaskMap, lookupWindowTask } from '../../lib/windowTask';
 import { selectTaskTerminal } from './TaskPanel';
@@ -165,6 +166,7 @@ export default function ActiveWindowIcons({ titleData, connectPane, openTask, ta
                 key={row.key}
                 type="button"
                 role="menuitem"
+                aria-label={row.sessionId != null ? `${displayName} (${chatStateOf(row, t)})` : undefined}
                 onClick={() => {
                   handleRowOpen(row);
                   setOverflowOpen(false);
@@ -185,10 +187,13 @@ export default function ActiveWindowIcons({ titleData, connectPane, openTask, ta
                   width: '100%',
                 }}
               >
-                {isWorking ? <BrailleSpinner /> : row.sessionId != null && row.status === 'running' ? <BlockedDot /> : <GreenDotInline />}
+                {isWorking ? <BrailleSpinner /> : isFailedRow(row) ? <FailedMark /> : row.sessionId != null && row.status === 'running' ? <BlockedDot /> : <GreenDotInline />}
                 <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {displayName}
                 </span>
+                {row.sessionId != null && (
+                  <span style={{ fontSize: 'var(--font-2xs)', color: isFailedRow(row) ? 'var(--danger)' : 'var(--text-dim)', flexShrink: 0, whiteSpace: 'nowrap' }}>{chatStateOf(row, t)}</span>
+                )}
                 {taskId != null && (
                   <span style={{ fontSize: 'var(--font-2xs)', color: 'var(--text-dim)', flexShrink: 0 }}>#{taskId}</span>
                 )}
@@ -199,6 +204,16 @@ export default function ActiveWindowIcons({ titleData, connectPane, openTask, ta
       )}
     </div>
   );
+}
+
+const isFailedRow = (row: ActiveWindowRow): boolean => row.status === 'finished' && row.chatMark === 'error';
+
+/** What a conversation's row is doing, or how its answer ended, in words. */
+const chatStateOf = (row: ActiveWindowRow, t: (key: string) => string): string =>
+  (row.chatMark ? t(`chat:activity.${row.chatMark}`) : t('activeWindows.done'));
+
+function FailedMark() {
+  return <Icon name="close" size={14} style={{ color: 'var(--danger)', flexShrink: 0 }} />;
 }
 
 function GreenDotInline() {
@@ -225,12 +240,12 @@ interface ActiveWindowIconItemProps {
 
 function ActiveWindowIconItem({ row, onOpen, taskWindows }: ActiveWindowIconItemProps) {
   const taskId = row.taskId ?? lookupWindowTask(taskWindows, row.serverName, row.target);
-  const { t } = useTranslation('chat');
+  const { t } = useTranslation(['workspace', 'chat']);
   const displayName = row.title;
   const isWorking = row.status === 'running' && row.activityStatus !== 'blocked';
   const waitingChat = row.sessionId != null && row.status === 'running' && !isWorking;
   // A conversation's state is said, not only drawn.
-  const label = row.chatMark ? `${displayName} (${t(`activity.${row.chatMark}`)})` : displayName;
+  const label = row.sessionId != null ? `${displayName} (${chatStateOf(row, t)})` : displayName;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: 2 }}>
@@ -260,7 +275,7 @@ function ActiveWindowIconItem({ row, onOpen, taskWindows }: ActiveWindowIconItem
           <span style={{ fontSize: 'var(--font-base)' }}>
             <BrailleSpinner />
           </span>
-        ) : waitingChat ? <BlockedDot /> : (
+        ) : isFailedRow(row) ? <FailedMark /> : waitingChat ? <BlockedDot /> : (
           <>
             <span
               style={{

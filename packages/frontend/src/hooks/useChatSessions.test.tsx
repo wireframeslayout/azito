@@ -1,7 +1,9 @@
 import { act, render, screen } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { AgentActivityProvider, useAgentActivity } from './useAgentActivity';
-import { ChatSessionsProvider } from './useChatSessions';
+import { ChatSessionsProvider, RETRY_DELAYS_MS } from './useChatSessions';
+import { ClientRefusedError } from '../api/operatorRequired';
+import { notifyProjectsChanged } from '../lib/projectsChanged';
 import { useActiveWindowRows } from './useActiveWindowRows';
 
 const mocks = vi.hoisted(() => ({
@@ -17,7 +19,10 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, valu
 vi.mock('./useNotificationChannel', () => ({ useNotificationChannel: (handlers: (typeof mocks.handlers)[number]) => { mocks.handlers.push(handlers); } }));
 vi.mock('./useWorkspaceTargets', () => ({ useWorkspaceTargets: () => mocks.targets }));
 
-const chat = (over: object = {}) => ({ id: 1, projectId: 3, serverName: 'local', title: '調べもの', owner: 'chat', windowId: null, activity: 'idle', lastTurn: 'completed', problem: null, ...over });
+const chat = (over: object = {}) => ({ id: 1, projectId: 3, serverName: 'local', title: '調べもの', owner: 'chat', windowId: null, activity: 'idle', lastTurn: 'completed', lastTurnId: 1, lastTurnEndedAt: ended(), problem: null, ...over });
+/** Now, as the hub writes a time. */
+function ended() { return new Date().toISOString().slice(0, 19).replace('T', ' '); }
+const running = (over: object = {}) => chat({ activity: 'running', lastTurn: 'running', lastTurnEndedAt: null, ...over });
 const data = { windowById: new Map(), taskById: new Map() };
 let listed: unknown[] = [];
 
@@ -43,7 +48,7 @@ beforeEach(() => {
   localStorage.clear();
   mocks.handlers.length = 0;
   mocks.targets.activeTabId = null;
-  listed = [chat({ activity: 'running', lastTurn: 'running' })];
+  listed = [running()];
   mocks.list.mockReset().mockImplementation(async () => ({ status: 200, body: listed }));
 });
 
@@ -51,7 +56,7 @@ it('lists a conversation while it works and while it waits, and keeps it as fini
   await mount();
   expect(state().rows).toEqual([['調べもの', 'running', 'working', 'running', 1]]);
 
-  await changed([chat({ activity: 'waiting', lastTurn: 'running' })]);
+  await changed([running({ activity: 'waiting' })]);
   expect(state()).toMatchObject({ blockedCount: 1, rows: [['調べもの', 'running', 'blocked', 'waiting', 1]] });
 
   await changed([chat()]);
@@ -61,7 +66,7 @@ it('lists a conversation while it works and while it waits, and keeps it as fini
   expect(state()).toMatchObject({ totalCount: 0, rows: [['調べもの', 'finished', 'seen', null, 1]] });
 
   // At work again: one row, not two. Archived: none.
-  await changed([chat({ activity: 'running', lastTurn: 'running' })]);
+  await changed([running({ lastTurnId: 2 })]);
   expect(state().rows).toHaveLength(1);
   await changed([]);
   expect(state().rows).toEqual([]);
@@ -95,7 +100,69 @@ it('reads once at a time, and once more for what arrived meanwhile', async () =>
 });
 
 it('stays empty where the list may not be read', async () => {
-  mocks.list.mockRejectedValue(new Error('refused'));
+  mocks.list.mockRejectedValue(new ClientRefusedError('refused'));
   await mount();
   expect(state().rows).toEqual([]);
+});
+
+it('counts an answer that came and went between two reads, and not one that only became reachable again', async () => {
+  listed = [chat()];
+  await mount();
+  await changed([chat({ lastTurnId: 2 })]);
+  expect(state().rows).toEqual([['調べもの', 'finished', 'unread', null, 1]]);
+  await act(async () => { screen.getByRole('button', { name: 'seen' }).click(); });
+  await changed([chat({ lastTurnId: 2, activity: 'unreachable' })]);
+  await changed([chat({ lastTurnId: 2 })]);
+  expect(state()).toMatchObject({ totalCount: 0, rows: [['調べもの', 'finished', 'seen', null, 1]] });
+});
+
+const kept = (sessionId: number) => ({ sessionId, turnId: 1, serverName: 'local', target: '', projectId: 3, label: '前の会話', finishedAt: Date.now() });
+
+it('drops a row kept from before a reload when its conversation is no longer listed', async () => {
+  localStorage.setItem('active-windows-finished', JSON.stringify([kept(1), kept(2)]));
+  listed = [chat()];
+  await mount();
+  expect(state().rows.map((r: unknown[]) => r[4])).toEqual([1]);
+});
+
+it('counts what finished while the page was closed, from what the device had seen', async () => {
+  localStorage.setItem('active-windows-chat-endings', JSON.stringify({ 1: '1' }));
+  listed = [chat({ lastTurnId: 2 })];
+  await mount();
+  expect(state().rows).toEqual([['調べもの', 'finished', 'unread', null, 1]]);
+});
+
+it('reads again when a project is removed on this screen', async () => {
+  listed = [chat()];
+  await mount();
+  listed = [];
+  await act(async () => { notifyProjectsChanged(); });
+  expect(mocks.list).toHaveBeenCalledTimes(2);
+});
+
+it('does the read it was asked for while reading, also when that reading fails', async () => {
+  let fail!: () => void;
+  mocks.list.mockImplementationOnce(() => new Promise((_, reject) => { fail = () => reject(new Error('down')); }));
+  await mount();
+  await changed([chat()]);
+  await act(async () => { fail(); });
+  expect(mocks.list).toHaveBeenCalledTimes(2);
+});
+
+it('reads again later after a failure, and not after a refusal', async () => {
+  vi.useFakeTimers();
+  try {
+    mocks.list.mockResolvedValueOnce({ status: 500, body: {} });
+    await mount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0]!); });
+    expect(mocks.list).toHaveBeenCalledTimes(2);
+    expect(state().rows).toHaveLength(1);
+
+    mocks.list.mockReset().mockRejectedValue(new ClientRefusedError('refused'));
+    await changed([]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10 * 60_000); });
+    expect(mocks.list).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });

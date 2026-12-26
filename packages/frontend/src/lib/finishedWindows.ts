@@ -21,6 +21,7 @@ export interface FinishedEntry {
   paneName?: string;
   /** A headless conversation's row: `target` is empty, and `label` is its title. */
   sessionId?: number;
+  turnId?: number | null;
   failed?: boolean;
 }
 

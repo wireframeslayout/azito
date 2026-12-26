@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatSession } from '../components/chat/sessionTypes';
-import { activeChats, chatTransitions } from './chatActivity';
+import { activeChats, chatEndings, chatRowHolds, type SeenEndings } from './chatActivity';
 
+const AT = '2026-01-02 03:04:05';
 const chat = (id: number, over: Partial<ChatSession> = {}): ChatSession =>
-  ({ id, owner: 'chat', windowId: null, activity: 'idle', lastTurn: 'completed', problem: null, ...over }) as ChatSession;
-const running = (id: number) => chat(id, { activity: 'running', lastTurn: 'running' });
+  ({ id, owner: 'chat', windowId: null, activity: 'idle', lastTurn: 'completed', lastTurnId: 1, lastTurnEndedAt: AT, problem: null, ...over }) as ChatSession;
+const running = (id: number, turn = 1) => chat(id, { activity: 'running', lastTurn: 'running', lastTurnId: turn, lastTurnEndedAt: null });
 
 describe('activeChats', () => {
   it('lists what goes on or waits, and leaves out what its CLI window already shows', () => {
@@ -16,24 +17,60 @@ describe('activeChats', () => {
   });
 });
 
-describe('chatTransitions', () => {
-  it('makes a finished row when a turn ends, saying when it failed, and none when it was stopped', () => {
-    const before = [running(1), running(2), running(3), chat(4, { activity: 'waiting' })];
-    const after = [chat(1), chat(2, { lastTurn: 'failed' }), chat(3, { lastTurn: 'interrupted' }), chat(4)];
-    expect(chatTransitions(before, after).finished.map((f) => [f.session.id, f.failed])).toEqual([[1, false], [2, true], [4, false]]);
+describe('chatEndings', () => {
+  /** What the device makes of one listing after another. */
+  const after = (...listings: ChatSession[][]) => {
+    let seen: SeenEndings | null = null;
+    let finished: [number, boolean][] = [];
+    for (const list of listings) {
+      const result: ReturnType<typeof chatEndings> = chatEndings(seen, list, 1000);
+      seen = result.seen;
+      finished = result.finished.map((f) => [f.session.id, f.failed]);
+    }
+    return finished;
+  };
+
+  it('makes a row when a message ends, saying when it failed, and none when it was stopped', () => {
+    expect(after(
+      [running(1), running(2), running(3)],
+      [chat(1), chat(2, { lastTurn: 'failed' }), chat(3, { lastTurn: 'interrupted' })],
+    )).toEqual([[1, false], [2, true]]);
   });
 
-  it('makes none for what was already over when first seen', () => {
-    expect(chatTransitions([], [chat(1), chat(2, { lastTurn: 'failed' })]).finished).toEqual([]);
+  it('counts an answer that came and went between two listings', () => {
+    expect(after([chat(1)], [chat(1, { lastTurnId: 2 })])).toEqual([[1, false]]);
+    expect(after([], [chat(1)])).toEqual([[1, false]]);
   });
 
-  it('takes back the rows of conversations that work again, moved to the CLI, or are no longer listed', () => {
-    const { finished, outdated } = chatTransitions([chat(1), running(2), chat(3)], [running(1), chat(2, { owner: 'cli', windowId: 5 })]);
-    expect(finished).toEqual([]);
-    expect(outdated).toEqual([1, 2, 3]);
+  it('does not count again what comes back after being unreachable or at work behind the same message', () => {
+    expect(after([running(1)], [chat(1)], [chat(1, { activity: 'unreachable' })], [chat(1)])).toEqual([]);
+    expect(after([running(1)], [chat(1)], [chat(1, { activity: 'background' })], [chat(1)])).toEqual([]);
   });
 
-  it('counts a conversation stopped for good as failed', () => {
-    expect(chatTransitions([chat(1)], [chat(1, { problem: 'conversation_conflict' })]).finished).toEqual([expect.objectContaining({ failed: true })]);
+  it('takes the first listing of a device as old news', () => {
+    expect(after([chat(1), chat(2, { lastTurn: 'failed' })])).toEqual([]);
+  });
+
+  it('dates the row when the message ended', () => {
+    expect(chatEndings({}, [chat(1)], 1000).finished[0]!.finishedAt).toBe(Date.UTC(2026, 0, 2, 3, 4, 5));
+  });
+
+  it('makes none for what its CLI window shows, also after it comes back to the chat', () => {
+    const inCli = chat(1, { owner: 'cli', windowId: 5 });
+    expect(after([running(1)], [inCli])).toEqual([]);
+    expect(after([running(1)], [inCli], [chat(1)])).toEqual([]);
+  });
+
+  it('counts a conversation stopped for good once, as failed', () => {
+    const stopped = chat(1, { problem: 'conversation_conflict' });
+    expect(after([chat(1)], [stopped])).toEqual([[1, true]]);
+    expect(after([chat(1)], [stopped], [stopped])).toEqual([]);
+  });
+});
+
+describe('chatRowHolds', () => {
+  it('keeps a row while its conversation is listed, in the chat and without a newer message', () => {
+    const holds = chatRowHolds([chat(1), chat(2, { lastTurnId: 3 }), chat(3, { owner: 'cli', windowId: 5 }), chat(4, { activity: 'unreachable' })]);
+    expect([holds(1, 1), holds(2, 1), holds(3, 1), holds(4, 1), holds(9, 1)]).toEqual([true, false, false, true, false]);
   });
 });

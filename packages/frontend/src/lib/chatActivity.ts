@@ -20,33 +20,57 @@ export const isWorking = (mark: ChatMark): boolean => mark === 'running' || mark
 export const activeChats = (sessions: ChatSession[]): ChatSession[] =>
   sessions.filter((session) => !isShownByItsWindow(session) && session.activity !== 'idle');
 
+/** A device remembers, for each conversation, the last ending it has taken into account (`''`: none yet). */
+export type SeenEndings = Record<number, string>;
+
+/**
+ * The ending a listing shows for a conversation: the message that is over, or the conversation having been stopped for
+ * good. Null while something goes on or cannot be told, which is not an ending and does not change what has been seen.
+ */
+function endingOf(session: ChatSession): string | null {
+  if (session.problem !== null) return `${session.lastTurnId}:problem`;
+  if (session.activity !== 'idle' || session.lastTurnEndedAt === null) return null;
+  return `${session.lastTurnId}`;
+}
+
 export interface FinishedChat {
   session: ChatSession;
   failed: boolean;
+  finishedAt: number;
+}
+
+/** The hub's times are UTC, written `YYYY-MM-DD HH:MM:SS`. */
+const timeOf = (value: string): number => Date.parse(`${value.replace(' ', 'T')}Z`);
+
+/**
+ * The endings a listing has that this device has not taken into account, and what it has seen from now on. Told apart by
+ * the message's ID, so that an answer that came and went between two listings is counted, and a connection that was lost
+ * and came back is not. `seen` null: the device's first listing, where everything already over is old news.
+ * A stopped answer, and a conversation its CLI window shows, make no row.
+ */
+export function chatEndings(seen: SeenEndings | null, sessions: ChatSession[], now: number): { finished: FinishedChat[]; seen: SeenEndings } {
+  const next: SeenEndings = {};
+  const finished: FinishedChat[] = [];
+  for (const session of sessions) {
+    const ending = endingOf(session);
+    const before = seen?.[session.id];
+    next[session.id] = ending ?? before ?? '';
+    if (seen === null || ending === null || ending === before || isShownByItsWindow(session)) continue;
+    const stopped = session.problem !== null;
+    if (!stopped && session.lastTurn !== 'completed' && session.lastTurn !== 'failed') continue;
+    finished.push({ session, failed: markOf(session) === 'error', finishedAt: stopped ? now : timeOf(session.lastTurnEndedAt!) });
+  }
+  return { finished, seen: next };
 }
 
 /**
- * What changed between two listings, as the active list takes it: the conversations whose turn has just ended (with a
- * failure or not), and the ones whose finished row no longer holds (at work again, open in the CLI, or gone).
- * An interrupted turn ends without a row, as with a window.
+ * Whether a kept finished row of a conversation still holds against a listing: the conversation is listed, is not shown by
+ * a window, and no newer message has been taken since.
  */
-export function chatTransitions(previous: ChatSession[], next: ChatSession[]): { finished: FinishedChat[]; outdated: number[] } {
-  const before = new Map(previous.map((session) => [session.id, session]));
-  const finished: FinishedChat[] = [];
-  const outdated: number[] = [];
-  for (const session of next) {
-    const was = before.get(session.id);
-    before.delete(session.id);
-    if (isShownByItsWindow(session) || session.activity !== 'idle') {
-      outdated.push(session.id);
-      continue;
-    }
-    if (!was) continue;
-    const stopped = session.problem !== null && was.problem === null;
-    const ended = was.activity !== 'idle' && (session.lastTurn === 'completed' || session.lastTurn === 'failed');
-    if (stopped || ended) finished.push({ session, failed: markOf(session) === 'error' });
-  }
-  // Archived (or removed): no longer listed.
-  outdated.push(...before.keys());
-  return { finished, outdated };
+export function chatRowHolds(sessions: ChatSession[]): (sessionId: number, turnId: number | null) => boolean {
+  const listed = new Map(sessions.map((session) => [session.id, session]));
+  return (sessionId, turnId) => {
+    const session = listed.get(sessionId);
+    return session !== undefined && !isShownByItsWindow(session) && session.lastTurnId === turnId;
+  };
 }
