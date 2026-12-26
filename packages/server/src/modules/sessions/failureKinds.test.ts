@@ -53,6 +53,7 @@ function launching(thrown: Error) {
     requests: { forgetLaunches: () => {} },
     turns: { cursor: () => 0 },
     tools: { grant: () => null, runnerEnded },
+    claudeEnv: () => ({}),
     blocked: () => null, warn: () => {},
   } as unknown as SessionRunnersDeps;
   const runners = new SessionRunners(deps) as unknown as { launch(server: unknown, current: unknown, resume: boolean): Promise<number> };

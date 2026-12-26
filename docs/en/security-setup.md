@@ -102,6 +102,10 @@ Who may call each API route is declared in one list, `packages/contract/src/acce
 - "Recorded" means the call would be refused with the setting on. It is kept in the audit log as `route_auth.would_deny`, so you can check before turning it on.
 - Routes that take no API token check something of their own: webhooks (the webhook token), agent-signals (the turn's nonce), media and the DevTools frontend files (short-lived signed URLs; 24 hours for DevTools), `/ws` (`ticket` or `token`; a `read` device gets notifications only), `/api/pairing/claim` (the pairing code), `/api/health` (nothing).
 
+### Chats and the UI token
+
+The `claude` of a chat the user opened is given the UI token (`AZITO_UI_TOKEN`) as a window is, on the hub's machine and on agent servers. For an agent server it is also written, briefly, to that server's start file (readable by its owner only, removed once read). A chat with **No prompts** can do approvals (a task's execution, a Wiki proposal, registering a device) without asking; choose **Ask first** if you do not want that. Task workers and isolated servers are not given it, as before. What the conversation key (`AZITO_SESSION_TOKEN`) can do is unchanged.
+
 ### MCP blocking scope
 
 Agent processes launched in a task's worker window (`is_primary = 1`) receive flags that block

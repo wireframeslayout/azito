@@ -357,7 +357,11 @@ export class RunnerDirectory {
   private isStarting(sessionId: number): boolean {
     return this.files(sessionId, /^spec-[0-9]+\.json$/).some((file) => {
       const stat = fs.statSync(file, { throwIfNoEntry: false });
-      return stat !== undefined && Date.now() - stat.mtimeMs < STARTING_MS;
+      if (stat === undefined) return false;
+      if (Date.now() - stat.mtimeMs < STARTING_MS) return true;
+      // Nothing is starting from it any more, and it holds the environment of claude (tokens).
+      fs.rmSync(file, { force: true });
+      return false;
     });
   }
 

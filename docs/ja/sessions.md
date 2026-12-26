@@ -112,7 +112,7 @@ Windows の限界: claude の子孫は 5 秒ごとに記録する。2 回の走�
 - 口: Unix は `/tmp/azito-run-<uid>/`、Windows は名前付きパイプ。鍵を互いに確かめ、DB の世代が違うハブは受けない
 - 終わり方: 5 分の無活動（回の途中、答え待ち、裏の作業がある間は除く）。ハブが 10 分つながらなければ、いまの発言を終えて終わる
 - 起動: Linux と macOS は切り離した子プロセス。systemd の `KillMode` が `process` / `none` でないサービスでは `systemd-run --scope`。ハブの再起動で会話が終わらないことを優先し、`KillMode=process` を確かめられず scope も作れないとき（root でないシステムサービスなど）は、起動せず、直し方を理由として返す。ユーザーの bus は、`XDG_RUNTIME_DIR` が無ければ `/run/user/<uid>` で探す。Windows は 1 回きりのタスク（`AzitoRunner-…`、終わると自分で消す）
-- `claude` に渡す環境は、利用者の基本の変数と `ANTHROPIC_*` だけ。`AZITO_*`・`CLAUDECODE`・`CLAUDE_CODE_*` は渡さない。`AZITO_HEADLESS_SESSION` を付けるので、ハーネスのフックは稼働と質問の知らせを送らない（完了の通知だけ送る）
+- `claude` に渡す環境は、利用者の基本の変数と `ANTHROPIC_*` と、ユーザーが開くウィンドウと同じ `AZITO_URL`・`AZITO_PREFIX`・`AZITO_UI_TOKEN`（隔離したサーバーではチャット自体が使えない）。ハブ自身の環境の `AZITO_*`（webhook トークン、master key、agent や端末のトークン）と `CLAUDECODE`・`CLAUDE_CODE_*` は渡さない。値は、ランナーが読んだら消す spec にだけ書く（読めずに終わった起動の spec は、次にその会話を見たときに消す）。`AZITO_HEADLESS_SESSION` を付けるので、ハーネスのフックは稼働と質問の知らせを送らない（完了の通知だけ送る）
 
 ## CLI との行き来
 

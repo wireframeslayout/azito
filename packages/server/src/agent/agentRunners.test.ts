@@ -30,7 +30,7 @@ function windowsAgent() {
 
 const request = {
   // A Windows path: the task names it.
-  ref: { sessionId: 4, sessionGeneration: 1 }, instance: 1, cwd: 'C:\\work', args: [], configDir: null, launchSignature: '', outputFrom: 0, mcp: null,
+  ref: { sessionId: 4, sessionGeneration: 1 }, instance: 1, cwd: 'C:\\work', args: [], configDir: null, launchSignature: '', env: {}, outputFrom: 0, mcp: null,
 };
 
 /** The fake task never ran: what it would have recorded is written as "ended", so that nothing is taken to hold it. */
