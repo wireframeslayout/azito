@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { forgetListed, outgoingOf, subscribeOutbox } from '../../lib/chatOutbox';
 import type { TranscriptEntry } from '../transcript/transcriptTypes';
-import { headTurn, heldOf, isRecorded, pendingMessages, type Held, type Pending } from './pendingMessages';
+import { headTurn, heldOf, isRecorded, nextQuiet, pendingMessages, type Held, type Pending } from './pendingMessages';
 import type { SessionDetail } from './sessionTypes';
 
 /**
@@ -40,6 +40,15 @@ export function usePendingMessages(sessionId: number, turns: SessionDetail['turn
     settle();
     return () => { stopped = true; clearTimeout(retry); };
   }, [ended, readNow]);
+
+  // Nothing else may draw the view again when a message stops being said to be on its way.
+  const [clock, setClock] = useState(0);
+  useEffect(() => {
+    const wait = nextQuiet(outgoing, Date.now());
+    if (wait === null) return;
+    const timer = setTimeout(() => setClock((count) => count + 1), wait);
+    return () => clearTimeout(timer);
+  }, [outgoing, clock]);
 
   return pendingMessages(recorded, [...held.current.values()], turns, outgoing, Date.now());
 }

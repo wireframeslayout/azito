@@ -26,6 +26,13 @@ export interface Queued {
 /** Nothing here is sending it and it was last sent this long ago: it is not said to be on its way any more. */
 const QUIET_MS = 60_000;
 
+/** When the first of them will be that old, so that the view is drawn again then. Null: none will. */
+export function nextQuiet(outgoing: readonly Outgoing[], now: number): number | null {
+  const ahead = outgoing.filter((item) => !item.accepted && !item.sending)
+    .map((item) => (item.postedAt ?? Date.parse(item.at)) + QUIET_MS + 1 - now).filter((wait) => wait > 0);
+  return ahead.length > 0 ? Math.min(...ahead) : null;
+}
+
 /**
  * By the ID only: Claude Code records a message under the ID it was sent with (also a slash command, and one sent while it was
  * working). The same words are no sign of the same message - "yes" is said twice.

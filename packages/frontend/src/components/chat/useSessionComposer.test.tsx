@@ -136,7 +136,7 @@ describe('a message whose outcome is not known', () => {
   });
 
   it('is not sent again by itself when it is old', async () => {
-    localStorage.setItem('azito:chat-outbox:7', JSON.stringify([{ id: 'a', text: 'long ago', at: '2020-01-01T00:00:00Z', attempts: 1, postedAt: 1, accepted: false, error: null }]));
+    localStorage.setItem('azito:chat-outbox:7:2020-01-01T00:00:00Z:a', JSON.stringify({ id: 'a', text: 'long ago', at: '2020-01-01T00:00:00Z', attempts: 1, postedAt: 1, accepted: false, error: null }));
     const view = open();
     await act(async () => {});
     expect(posted).toEqual([]);
@@ -228,16 +228,14 @@ describe('a refusal', () => {
   });
 });
 
-it('takes over what the version before kept, under the same ID, without sending it by itself', async () => {
+it('drops what an unreleased build kept, and leaves the input as it is', async () => {
   localStorage.setItem('azito:chat-pending:7', JSON.stringify({ id: 'a', text: 'A' }));
   localStorage.setItem(DRAFT, 'A');
   open();
   await act(async () => {});
   expect(localStorage.getItem('azito:chat-pending:7')).toBeNull();
-  expect(localStorage.getItem(DRAFT)).toBeNull();
+  expect(localStorage.getItem(DRAFT)).toBe('A');
   expect(posted).toEqual([]);
-  await act(async () => resend(7, 'a'));
-  expect(ids()).toEqual(['a']);
 });
 
 it('asks whether the earlier processes are gone, confirms the named starts and sends the same message', async () => {

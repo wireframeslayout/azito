@@ -1,11 +1,12 @@
 /**
  * The messages of a conversation that the hub is not yet known to have: each with the ID it is sent under, kept in this
- * browser in the order they were written, and shared by its tabs. The hub accepts an ID once, so a message whose outcome is
+ * browser under a key of its own (so that tabs do not overwrite one another), and sent in the order they were written.
+ * One tab at a time sends those of a conversation (`navigator.locks`); when it is closed, another one takes over. Where
+ * the browser has no locks (a page over plain http), tabs may send the same one at once, which the ID makes harmless. The hub accepts an ID once, so a message whose outcome is
  * not known stays here and goes out again under the same ID: it is never turned back into text of the input, which would
  * lose the ID and make a second message of it. Only a message the hub refused at its first sending, and those behind it that
  * were never sent, go back to the input.
  */
-import { clearDraft, loadDraft } from '../components/transcript/transcriptDrafts';
 import { randomUuid } from './uuid';
 
 export interface Outgoing {
@@ -44,10 +45,11 @@ export const TEXT_SEPARATOR = '\n\n';
 export const RESEND_LIMIT_MS = 10 * 60_000;
 
 interface Box {
-  raw: string | null;
   items: Outgoing[];
   handlers: OutboxHandlers | null;
   pumping: boolean;
+  /** Asked for another look while one was under way. */
+  again: boolean;
   inflight: string | null;
   /** May be sent although its outcome is not known or it is old. */
   retry: Set<string>;
@@ -56,62 +58,74 @@ interface Box {
 }
 
 const boxes = new Map<number, Box>();
-const PREFIX = 'azito:chat-outbox:';
-const key = (sessionId: number) => `${PREFIX}${sessionId}`;
+const prefix = (sessionId: number) => `azito:chat-outbox:${sessionId}:`;
+const keyOf = (sessionId: number, item: Pick<Outgoing, 'at' | 'id'>) => `${prefix(sessionId)}${item.at}:${item.id}`;
+let lastWritten = 0;
 
-function parse(raw: string | null): Outgoing[] {
+function parse(raw: string | null): Outgoing | null {
   try {
-    const value = JSON.parse(raw ?? '[]') as unknown;
-    return Array.isArray(value) ? (value as Outgoing[]).filter((item) => typeof item?.id === 'string' && typeof item.text === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
-function stored(sessionId: number): string | null {
-  try {
-    return localStorage.getItem(key(sessionId));
+    const value = JSON.parse(raw ?? 'null') as Outgoing | null;
+    return typeof value?.id === 'string' && typeof value.text === 'string' && typeof value.at === 'string' ? value : null;
   } catch {
     return null;
   }
 }
 
+/** What is kept now, in the order written: another tab may have changed it. */
+function read(sessionId: number): Outgoing[] {
+  const start = prefix(sessionId);
+  const items: Outgoing[] = [];
+  try {
+    for (let index = 0; index < localStorage.length; index++) {
+      const name = localStorage.key(index);
+      if (!name?.startsWith(start)) continue;
+      const item = parse(localStorage.getItem(name));
+      if (item) items.push(item);
+    }
+  } catch {
+    return [];
+  }
+  return items.sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
+}
+
 function boxOf(sessionId: number): Box {
   let box = boxes.get(sessionId);
   if (!box) {
-    const raw = stored(sessionId);
-    box = { raw, items: parse(raw), handlers: null, pumping: false, inflight: null, retry: new Set(), waiters: new Map(), listeners: new Set() };
+    box = { items: read(sessionId), handlers: null, pumping: false, again: false, inflight: null, retry: new Set(), waiters: new Map(), listeners: new Set() };
     boxes.set(sessionId, box);
   }
   return box;
 }
 
-/** What is kept now: another tab may have changed it. */
-const read = (sessionId: number): Outgoing[] => parse(stored(sessionId));
-
-function publish(sessionId: number, items: Outgoing[]): void {
+/** Tells the view what is kept now. */
+function publish(sessionId: number): void {
   const box = boxOf(sessionId);
-  box.items = items.map((item) => ({ ...item, sending: item.id === box.inflight }));
+  box.items = read(sessionId).map((item) => ({ ...item, sending: item.id === box.inflight }));
   for (const listener of box.listeners) listener();
 }
 
 /** False when it could not be kept. */
-function write(sessionId: number, items: Outgoing[]): boolean {
-  const box = boxOf(sessionId);
-  let kept = true;
+function store(sessionId: number, item: Outgoing): boolean {
+  const { sending: _sending, ...kept } = item;
   try {
-    if (items.length === 0) localStorage.removeItem(key(sessionId));
-    else localStorage.setItem(key(sessionId), JSON.stringify(items.map(({ sending: _sending, ...item }) => item)));
+    localStorage.setItem(keyOf(sessionId, item), JSON.stringify(kept));
+    return true;
   } catch {
-    kept = false;
+    return false;
   }
-  box.raw = stored(sessionId);
-  publish(sessionId, items);
-  return kept;
 }
 
-const change = (sessionId: number, id: string, patch: Partial<Outgoing>) =>
-  write(sessionId, read(sessionId).map((item) => (item.id === id ? { ...item, ...patch } : item)));
+/** Only while it is there: a late answer must not bring back a message another tab has finished with. */
+function change(sessionId: number, id: string, patch: Partial<Outgoing>): void {
+  const item = read(sessionId).find((other) => other.id === id);
+  if (item) store(sessionId, { ...item, ...patch });
+  publish(sessionId);
+}
+
+function remove(sessionId: number, items: readonly Outgoing[]): void {
+  for (const item of items) localStorage.removeItem(keyOf(sessionId, item));
+  publish(sessionId);
+}
 
 export const outgoingOf = (sessionId: number): readonly Outgoing[] => boxOf(sessionId).items;
 
@@ -119,42 +133,27 @@ export function subscribeOutbox(sessionId: number, listener: () => void): () => 
   const box = boxOf(sessionId);
   box.listeners.add(listener);
   const fromOtherTab = (event: StorageEvent) => {
-    if (event.key !== key(sessionId) || stored(sessionId) === box.raw) return;
-    box.raw = stored(sessionId);
-    publish(sessionId, read(sessionId));
+    if (!event.key?.startsWith(prefix(sessionId))) return;
+    publish(sessionId);
+    // Waits for its turn to send, to take over if the tab that sends is closed. Without locks it would send alongside.
+    if (navigator.locks) void pump(sessionId);
   };
   window.addEventListener('storage', fromOtherTab);
   return () => { box.listeners.delete(listener); window.removeEventListener('storage', fromOtherTab); };
 }
 
-function add(sessionId: number, message: { id: string; text: string }, at: string): boolean {
-  const before = read(sessionId);
-  const item: Outgoing = { ...message, at, attempts: 0, postedAt: null, accepted: false, error: null, sending: false };
-  if (write(sessionId, [...before, item])) return true;
-  publish(sessionId, before);
-  return false;
+function add(sessionId: number, message: { id: string; text: string }): boolean {
+  // Never the same moment twice in a tab: the order of two messages is the order of their times.
+  lastWritten = Math.max(Date.now(), lastWritten + 1);
+  const item: Outgoing = { ...message, at: new Date(lastWritten).toISOString(), attempts: 0, postedAt: null, accepted: false, error: null, sending: false };
+  const kept = store(sessionId, item);
+  publish(sessionId);
+  return kept;
 }
 
 /** For a message written where there is no input yet (a new conversation's first). False: it could not be kept. */
 export function enqueue(sessionId: number, text: string): boolean {
-  return add(sessionId, { id: randomUuid(), text }, new Date().toISOString());
-}
-
-/** What the version before this one kept: one message with its ID, also left in the input as its draft. */
-function takeOver(sessionId: number): void {
-  const old = `azito:chat-pending:${sessionId}`;
-  try {
-    const value = JSON.parse(localStorage.getItem(old) ?? 'null') as { id?: unknown; text?: unknown } | null;
-    if (!value || typeof value.id !== 'string' || typeof value.text !== 'string') return;
-    // Its age is not known, so it is not sent again by itself.
-    if (!read(sessionId).some((item) => item.id === value.id) && !add(sessionId, { id: value.id, text: value.text }, new Date(0).toISOString())) return;
-    change(sessionId, value.id, { attempts: 1 });
-    const draft = `session-${sessionId}`;
-    if (loadDraft(draft).trim() === value.text.trim()) clearDraft(draft);
-    localStorage.removeItem(old);
-  } catch {
-    // Unreadable: left where it is.
-  }
+  return add(sessionId, { id: randomUuid(), text });
 }
 
 const settle = (box: Box, id: string, outcome: Submitted) => {
@@ -174,7 +173,7 @@ function refuse(sessionId: number, id: string, error: string): boolean {
     return false;
   }
   const back = items.filter((item, index) => index === at || (index > at && !item.accepted && item.attempts === 0));
-  write(sessionId, items.filter((item) => !back.includes(item)));
+  remove(sessionId, back);
   const restore = back.map((item) => item.text).join(TEXT_SEPARATOR);
   const waiter = box.waiters.get(id);
   if (waiter) settle(box, id, { error, restore });
@@ -184,21 +183,18 @@ function refuse(sessionId: number, id: string, error: string): boolean {
 }
 
 /** Sends what is not accepted yet, one after another and in order; stops at one whose outcome is not known. */
-async function pump(sessionId: number): Promise<void> {
-  const box = boxOf(sessionId);
-  if (box.pumping || !box.handlers) return;
-  box.pumping = true;
+async function send(sessionId: number, box: Box, handlers: OutboxHandlers): Promise<void> {
   for (;;) {
     const item = read(sessionId).find((other) => !other.accepted);
-    if (!item) break;
+    if (!item) return;
     const old = Date.now() - Date.parse(item.at) > RESEND_LIMIT_MS;
-    if ((item.error !== null || old) && !box.retry.has(item.id)) break;
+    if ((item.error !== null || old) && !box.retry.has(item.id)) return;
     box.retry.delete(item.id);
     box.inflight = item.id;
     change(sessionId, item.id, { attempts: item.attempts + 1, postedAt: Date.now(), error: null });
     let posted: Posted;
     try {
-      posted = await box.handlers.post({ id: item.id, text: item.text });
+      posted = await handlers.post({ id: item.id, text: item.text });
     } catch (err) {
       posted = { unknown: err instanceof Error ? err.message : String(err) };
     }
@@ -207,23 +203,46 @@ async function pump(sessionId: number): Promise<void> {
       change(sessionId, item.id, { accepted: true, error: null });
       settle(box, item.id, null);
     } else if ('refused' in posted) {
-      if (!refuse(sessionId, item.id, posted.refused)) break;
+      if (!refuse(sessionId, item.id, posted.refused)) return;
     } else {
       change(sessionId, item.id, { error: posted.unknown });
-      break;
+      return;
     }
   }
-  box.pumping = false;
-  publish(sessionId, read(sessionId));
-  // Whoever still waits has its message kept in the list.
-  for (const id of [...box.waiters.keys()]) settle(box, id, 'returned');
+}
+
+/** Sends in this tab's turn. */
+async function pump(sessionId: number): Promise<void> {
+  const box = boxOf(sessionId);
+  const { handlers } = box;
+  if (!handlers) return;
+  if (box.pumping) { box.again = true; return; }
+  box.pumping = true;
+  const turn = async () => {
+    try {
+      // What is asked for while the last look is ending must not be left behind.
+      do {
+        box.again = false;
+        await send(sessionId, box, handlers);
+      } while (box.again);
+    } finally {
+      // Before the turn is given up, so that what is written from now on asks for another one.
+      box.pumping = false;
+      publish(sessionId);
+      // Whoever still waits: accepted (another tab may have sent it), or kept in the list or given back there.
+      const items = read(sessionId);
+      for (const id of [...box.waiters.keys()]) settle(box, id, items.find((item) => item.id === id)?.accepted ? null : 'returned');
+    }
+  };
+  await (navigator.locks ? navigator.locks.request(`azito:chat-outbox:${sessionId}`, turn) : turn());
 }
 
 /** The view of the conversation says how to send; what is left from before and not old goes out again under its ID. */
 export function connectOutbox(sessionId: number, handlers: OutboxHandlers): void {
   const box = boxOf(sessionId);
   box.handlers = handlers;
-  takeOver(sessionId);
+  // Kept by builds before the first release with chats, in another form: not read.
+  localStorage.removeItem(`azito:chat-pending:${sessionId}`);
   for (const item of read(sessionId)) if (!item.accepted && Date.now() - Date.parse(item.at) <= RESEND_LIMIT_MS) box.retry.add(item.id);
   void pump(sessionId);
 }
@@ -231,7 +250,7 @@ export function connectOutbox(sessionId: number, handlers: OutboxHandlers): void
 /** `cannotKeep`: said when this browser cannot keep it, and then it is not sent (a reload would lose its ID). */
 export function submit(sessionId: number, text: string, cannotKeep: string): Promise<Submitted> {
   const id = randomUuid();
-  if (!add(sessionId, { id, text }, new Date().toISOString())) return Promise.resolve({ error: cannotKeep, restore: text });
+  if (!add(sessionId, { id, text })) return Promise.resolve({ error: cannotKeep, restore: text });
   const outcome = new Promise<Submitted>((resolve) => boxOf(sessionId).waiters.set(id, resolve));
   void pump(sessionId);
   return outcome;
@@ -245,17 +264,17 @@ export function resend(sessionId: number, id: string): void {
 }
 
 export function discard(sessionId: number, id: string): void {
-  write(sessionId, read(sessionId).filter((item) => item.id !== id));
+  remove(sessionId, read(sessionId).filter((item) => item.id === id));
   void pump(sessionId);
 }
 
 /** The hub or the record of the conversation has these: they are shown from there. */
 export function forgetListed(sessionId: number, ids: ReadonlySet<string>): void {
-  const items = read(sessionId);
-  if (!items.some((item) => ids.has(item.id))) return;
+  const listed = read(sessionId).filter((item) => ids.has(item.id));
+  if (listed.length === 0) return;
   const box = boxOf(sessionId);
-  write(sessionId, items.filter((item) => !ids.has(item.id)));
-  for (const id of ids) settle(box, id, null);
+  remove(sessionId, listed);
+  for (const item of listed) settle(box, item.id, null);
   void pump(sessionId);
 }
 
