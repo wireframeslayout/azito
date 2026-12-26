@@ -508,6 +508,7 @@ describe('messages taken together', () => {
 });
 
 describe('the start of a runner', () => {
+  // What claude is given goes in the spec, not in the environment or the command line of the runner.
   it.runIf(process.platform === 'linux')('gives the runner none of the hub\'s secrets', async () => {
     const before = { ...process.env };
     Object.assign(process.env, { AZITO_UI_TOKEN: 'x', AZITO_WEBHOOK_TOKEN: 'x', CLAUDECODE: '1' });

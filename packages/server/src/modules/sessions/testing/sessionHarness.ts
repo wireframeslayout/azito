@@ -86,6 +86,7 @@ export interface HarnessOptions {
   serverLock?: KeyedMutex;
   mutex?: KeyedMutex;
   tools?: (db: ReturnType<typeof openDatabase>) => ConversationTools;
+  claudeEnv?: SessionsDeps['claudeEnv'];
   cliStarts?: (db: ReturnType<typeof openDatabase>) => { settle(serverName: string): Promise<boolean> };
   secretFileGuard?: SecretFileGuard;
   terminal?: (db: ReturnType<typeof openDatabase>, gate: StopGate) => ISessionTerminal;
@@ -165,6 +166,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     taskBelongsTo: () => false,
     notify: () => {},
     tools: options.tools?.(db) ?? NO_TOOLS,
+    claudeEnv: options.claudeEnv ?? (() => ({})),
     waiting: options.waiting ?? (() => {}),
     warn: options.warn ?? (() => {}),
   };

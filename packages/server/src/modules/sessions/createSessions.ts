@@ -91,6 +91,7 @@ export interface SessionsDeps {
   taskBelongsTo(taskId: number, projectId: number): boolean;
   notify(sessionId: number): void;
   tools: ConversationTools;
+  claudeEnv(server: ServerConfig): Record<string, string>;
   /** A question or permission request started waiting for the user (a push notification goes out). */
   waiting(event: SessionWaiting): void;
   warn(message: string): void;
@@ -170,7 +171,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     claudeFolder,
   }));
   const runners = new SessionRunners({
-    host, sessions, turns, locations, resourceGuard: gate.object(deps.resourceGuard), storedOnMachine, requests, tools: deps.tools, maxRunners: deps.maxRunners, warn: deps.warn, blocked: deps.blocked,
+    host, sessions, turns, locations, resourceGuard: gate.object(deps.resourceGuard), storedOnMachine, requests, tools: deps.tools, claudeEnv: deps.claudeEnv, maxRunners: deps.maxRunners, warn: deps.warn, blocked: deps.blocked,
     machineOf,
     underServerLock: gate.call((server, work) => deps.serverLock.withLock(server.name, async () => {
       if (stopped) throw new HubStoppingError();

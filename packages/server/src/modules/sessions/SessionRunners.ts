@@ -63,6 +63,8 @@ export interface SessionRunnersDeps {
   conversationExists(server: ServerConfig, session: Session): Promise<boolean>;
   requests: SessionRequests;
   tools: ConversationTools;
+  /** What the hub adds to the environment of a conversation's `claude` on this server, read as of now. */
+  claudeEnv(server: ServerConfig): Record<string, string>;
   blocked(): BlockedReason | null;
   maxRunners: number;
   warn(message: string): void;
@@ -416,6 +418,7 @@ export class SessionRunners {
         cwd: current.cwd,
         args: buildClaudeArgs(current, resume, grant?.allowedTools ?? []),
         configDir: current.configDir,
+        env: this.deps.claudeEnv(server),
         launchSignature: launchSignature(current),
         outputFrom: this.deps.turns.cursor(current.id, current.generation),
         mcp: grant && { config: grant.mcpConfig, env: grant.env, directHost: grant.directHost },
