@@ -23,7 +23,11 @@ export function readBootClock(platform: NodeJS.Platform): BootClock | null {
   }
 }
 
-/** What has to be added to a start time read by `then` to compare it with one read by `now`. */
-export function clockShift(then: BootClock | null | undefined, now: BootClock | null): number {
-  return then && now && then.bootId === now.bootId ? now.bootMs - then.bootMs : 0;
+/**
+ * What has to be added to a start time read by `then` to compare it with one read by `now`; null when the machine was started
+ * anew in between (nothing of then runs now). 0 where one of the two is not known.
+ */
+export function clockShift(then: BootClock | null | undefined, now: BootClock | null): number | null {
+  if (!then || !now) return 0;
+  return then.bootId === now.bootId ? now.bootMs - then.bootMs : null;
 }

@@ -111,7 +111,7 @@ export async function runSession(specFile: string, steps: RunnerSteps = {}): Pro
 }
 
 function tick(spec: RunnerSpec, conversation: Conversation, hubs: HubConnections, stop: () => void): void {
-  const now = Date.now();
+  const now = performance.now();
   const hubless = hubs.absentSince !== null && now - hubs.absentSince >= spec.hublessMs;
   if (hubless) conversation.drain(true);
   // With no hub, a background task that may never end does not keep the runner: the current turn does.

@@ -87,7 +87,8 @@ describe.runIf(process.platform === 'linux')('a clock that was corrected since t
 
   it('is not taken for the same machine running on after a restart of it', async () => {
     await work();
-    recordedAs((record) => { record.claudeStartMs += 60_000; record.clock.bootMs += 60_000; record.clock.bootId = 'an earlier one'; });
+    // Even with the same number and time.
+    recordedAs((record) => { record.clock.bootId = 'an earlier one'; });
     await expect(send('next')).rejects.toMatchObject({ code: 'open_elsewhere' });
   });
 });

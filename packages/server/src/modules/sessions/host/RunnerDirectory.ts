@@ -267,10 +267,11 @@ export class RunnerDirectory {
     fs.renameSync(`${file}.tmp`, file);
   }
 
-  /** Who a runner recorded, with their start times as this machine's clock tells them now. */
+  /** Who a runner recorded, with their start times as this machine's clock tells them now; no one of before it was restarted. */
   private identities(record: RunnerProcessRecord): ProcessId[] {
     const { claudePid, claudeStartMs, descendants = [], clock } = record;
     const shift = clockShift(clock, readBootClock(this.directory.platform));
+    if (shift === null) return [];
     const claude = claudePid !== null && claudeStartMs !== null ? [{ pid: claudePid, startMs: claudeStartMs }] : [];
     return [...claude, ...descendants].map(({ pid, startMs }) => ({ pid, startMs: startMs + shift }));
   }

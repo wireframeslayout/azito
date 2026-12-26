@@ -5,7 +5,7 @@ describe('the clock a start time was read by', () => {
   it('shifts by what the clock was corrected since, on the same start of the machine only', () => {
     const then = { bootId: 'a', bootMs: 1_000_000 };
     expect(clockShift(then, { bootId: 'a', bootMs: 1_003_000 })).toBe(3000);
-    expect(clockShift(then, { bootId: 'b', bootMs: 1_003_000 })).toBe(0);
+    expect(clockShift(then, { bootId: 'b', bootMs: 1_003_000 })).toBeNull();
     expect(clockShift(null, then)).toBe(0);
     expect(clockShift(undefined, then)).toBe(0);
     expect(clockShift(then, null)).toBe(0);
