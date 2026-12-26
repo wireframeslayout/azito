@@ -1,5 +1,5 @@
 import type { ITaskRepository } from '../tasks/Task';
-import { CliConversationHooks, type CliConversations } from './CliConversationHooks';
+import type { CliConversationHooks } from './CliConversationHooks';
 import type { ExecuteTaskUseCase } from '../tasks/execution/ExecuteTaskUseCase';
 import { ACTIVITY_THRESHOLD_SEC } from '../tasks/execution/WorkerWaiter';
 import type { AgentWindow, IWindowRepository, Window } from '../windows/Window';
@@ -724,7 +724,6 @@ export class AgentActivityMonitor {
   private hookMatchedBy = new Map<string, 'muxPaneRef' | 'windowSpec'>();
 
   private sessionUpdates = new Map<string, SessionUpdate>();
-  private cliHooks?: CliConversationHooks;
   private pendingClaudeHooks = new Map<string, { timestamp: string; sessionId: string; expiresAt: number }>();
 
   // Last MuxDriverUnavailableError reason logged per server, so a server whose driver is
@@ -749,12 +748,10 @@ export class AgentActivityMonitor {
     private onAgentExitedToShell?: (windowId: number, observedAt: number) => void,
     /**
      * The chat conversations open in a CLI window. What their windows record of the CLI's conversation is written only from a
-     * session start whose pane is known (see CliConversationHooks), on every host.
+     * session start whose pane is known, on every host.
      */
-    private cliConversations?: CliConversations,
-  ) {
-    if (cliConversations) this.cliHooks = this.cliConversationHooks(cliConversations);
-  }
+    private cliHooks?: CliConversationHooks,
+  ) {}
 
   start(): void {
     if (this.timer) return;
@@ -863,7 +860,7 @@ export class AgentActivityMonitor {
       if (paneIndex !== null && !hasPaneNumber({ index: signal.paneIndex }, paneIndex)) continue;
 
       // Matched by names, which do not say which pane spoke: a conversation's window takes nothing from that.
-      if (!this.cliConversations?.holds(w.id)) this.updateAgentSessionId(w, signal.sessionId, signal.event);
+      if (!this.cliHooks?.holds(w.id)) this.updateAgentSessionId(w, signal.sessionId, signal.event);
       if (signal.event === 'session') continue;
 
       const key = windowKey(w.serverName, w.tmuxTarget);
@@ -937,7 +934,7 @@ export class AgentActivityMonitor {
       const target = this.windowRepo.findAll().find(
         (w): w is AgentWindow => w.serverName === serverName && isSameWindowTarget(w.tmuxTarget, tmuxTarget) && isAgentWindow(w),
       );
-      if (target && !target.sleeping && !this.cliConversations?.holds(target.id)) {
+      if (target && !target.sleeping && !this.cliHooks?.holds(target.id)) {
         if (event === 'session' && claudeConfigDir && claudeConfigDirExplicit !== undefined && this.serverRepo.findByName(serverName)?.type === 'local' && process.platform !== 'win32') {
           this.recordClaudeSession(target, paneOrdinal ?? null, sessionId, claudeConfigDir, claudeConfigDirExplicit);
         } else if (paneOrdinal === undefined || paneOrdinal === 1) this.updateAgentSessionId(target, sessionId, event);
@@ -948,21 +945,6 @@ export class AgentActivityMonitor {
     this.hookStates.set(key, { status: event === 'start' ? 'running' : 'idle', at: Date.now() });
     this.hookMatchedBy.set(key, 'muxPaneRef');
     this.requestTick();
-  }
-
-  private cliConversationHooks(conversations: CliConversations): CliConversationHooks {
-    return new CliConversationHooks({
-      conversations,
-      resolvePane: async (serverName, paneHandle) => {
-        this.paneHandleResolver?.invalidatePane(serverName, paneHandle);
-        return await this.paneHandleResolver?.resolveWindowByPaneHandle(serverName, asPaneHandle(paneHandle)) ?? null;
-      },
-      record: (windowId, started) => {
-        const window = this.windowRepo.findById(windowId);
-        if (window && isAgentWindow(window) && !window.sleeping) this.recordClaudeSession(window, 1, started.sessionId, started.configDir, started.explicit);
-      },
-      warn: (message) => console.warn(message),
-    });
   }
 
   private recordClaudeSession(w: AgentWindow, paneOrdinal: number | null, sessionId: string, configDir: string, explicit: boolean): void {

@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import { HubStoppingError } from './stopGate';
 import { MuxDriverUnavailableError } from '../tmux/MuxCapabilityError';
 import { chatWindowName } from '../../shared/resourceNames';
+import type { CliCertainty } from './unreportedConversation';
 import { asRecorded, conversationKey, resumesConversation } from './startMode';
 import type { ClaudeFolderOf } from './claudeFolder';
 import { SessionError, type Session } from './Session';
@@ -25,6 +26,8 @@ export interface SessionHandoffDeps {
   conversationExists(server: ServerConfig, session: Session): Promise<boolean>;
   tools: Pick<ConversationTools, 'handedBack' | 'cliAlive'>;
   claudeFolder: ClaudeFolderOf;
+  /** Whether what is recorded of the CLI's conversation may be gone on with. */
+  cliCertain: CliCertainty;
   changed(sessionId: number): void;
   warn(message: string): void;
 }
@@ -122,13 +125,16 @@ export class SessionHandoff {
       session = await this.bind(session, server);
       const { folder } = await this.deps.claudeFolder(server);
       // Asked before anything is ended.
-      this.follow(session, back, folder);
+      let certain = await this.deps.cliCertain(server, session);
+      session = this.require(sessionId);
+      this.follow(session, back, folder, certain);
       if (session.windowId !== null) await this.leaveWindow(server, session, back);
       // Another terminal may have it open, or a window that is gone may have left `claude` behind.
       await this.deps.runners.assertNoOtherProcess(sessionId);
       // Read again, now that the CLI has ended: what it said meanwhile (`/clear`) is asked about, not dropped.
+      certain = await this.deps.cliCertain(server, this.require(sessionId));
       session = this.require(sessionId);
-      const next = this.follow(session, back, folder);
+      const next = this.follow(session, back, folder, certain);
       if (next) await this.takeOver(server, session, next, folder);
       this.deps.sessions.setOwner(sessionId, 'chat', null);
       this.deps.tools.handedBack(sessionId);
@@ -266,14 +272,14 @@ export class SessionHandoff {
   }
 
   /** What to take over from the CLI, or null to go on with the chat's own. Rejects when the user has to say. */
-  private follow(session: Session, back: BackToChat, defaultConfigDir: string): Follow | null {
+  private follow(session: Session, back: BackToChat, defaultConfigDir: string, certain: boolean): Follow | null {
     if (!session.cliOpened) return null;
     const theirs = session.cliSessionId;
     const seen = theirs === null ? null : seenToken(theirs, session.cliConfigDir);
     const answered = back.conversation !== null && back.seen === seen;
     const theirFolder = session.cliConfigDir;
     // A conversation is its ID and its folder: without both it is not known to be anything, the chat's own included.
-    if (theirs === null || theirFolder === null) {
+    if (theirs === null || theirFolder === null || !certain) {
       if (answered && back.conversation === 'chat') return null;
       throw new SessionError(409, 'conversation_unknown', 'Which conversation the CLI is in, or where it is kept, is not known: go on with the chat\'s own?', theirs === null ? { seen } : { harnessSessionId: theirs, seen });
     }

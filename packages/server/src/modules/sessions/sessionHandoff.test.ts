@@ -74,7 +74,7 @@ const toChat = async (end = false, conversation: 'terminal' | 'chat' | null = nu
 };
 const repo = () => new SqliteSessionRepository(hub.db);
 const gate = (mutex = new KeyedMutex()) => new ConversationGate({
-    sessions: repo(), mutex, claudeCommand: ['claude'], cliTools: terminal.cliTools, isRunning: async () => terminal.live().length > 0, claudeFolder: async () => ({ folder: path.join(fixture.root, '.claude'), named: null, inherited: null, asProgram: false }), conversationExists: async (s) => fs.existsSync(path.join(fixture.fakeStore, `${s.harnessSessionId}.jsonl`)),
+    sessions: repo(), mutex, claudeCommand: ['claude'], cliTools: terminal.cliTools, certain: async () => true, isRunning: async () => terminal.live().length > 0, claudeFolder: async () => ({ folder: path.join(fixture.root, '.claude'), named: null, inherited: null, asProgram: false }), conversationExists: async (s) => fs.existsSync(path.join(fixture.fakeStore, `${s.harnessSessionId}.jsonl`)),
   });
 /** What the hooks record for a window: the conversation its CLI is in. */
 const hook = (windowId: number, conversation: string, configDir = path.join(fixture.root, '.claude')) => (
@@ -505,6 +505,69 @@ describe('a CLI started with its window, when the answer of the making is lost',
     await until(() => terminal.live().length === 0, 'the CLI to end');
     await toChat(false, 'chat');
     expect(terminal.windowNames()).toEqual([]);
+  });
+});
+
+// The CLI's starts as the hooks send them, over the webhook, to the hub whose conversations are handed back.
+describe('what the CLI is in, when the hub could not take it all in', () => {
+  let hooks: HookHub;
+  let pane: HookedPane;
+  const PANE = '%1';
+  const configDir = () => path.join(fixture.root, '.claude');
+  const written = (id: string) => fs.writeFileSync(path.join(fixture.fakeStore, `${id}.jsonl`), '');
+
+  beforeEach(async () => {
+    hub.close();
+    hub = await startHarness(fixture, {
+      terminal: (db, gate) => terminal.build(db, gate),
+      cliStarts: (db) => (hooks = new HookHub(db)).starts,
+    });
+    await run('one');
+  });
+  afterEach(() => hooks.stop());
+
+  /** Opened in the CLI, which reported the chat's own conversation. */
+  async function opened(): Promise<void> {
+    const windowId = await open({ reports: false });
+    const window = windows().findById(windowId)!;
+    const [sessionName, windowName] = window.tmuxTarget.split(':');
+    hooks.panes.set(PANE, { windowId, ordinal: 1, tmuxTarget: window.tmuxTarget } as never);
+    pane = { mux: 'tmux', serverName: 'local', sessionName, windowName, paneHandle: PANE };
+    await hooks.sessionStart(pane, { sessionId: view().harnessSessionId, configDir: configDir() });
+    expect(repo().find(session)!.cliSessionId).toBe(view().harnessSessionId);
+  }
+
+  it('goes back without asking when nothing moved on', async () => {
+    await opened();
+    // Another chat of the same folder, written meanwhile, is not this CLI's doing.
+    const other = await newConversation(hub.sessions, fixture);
+    written(repo().find(other)!.harnessSessionId);
+    await toChat(true);
+    expect(view().owner).toBe('chat');
+  });
+
+  it('places a /clear it was still looking for before it goes back', async () => {
+    await opened();
+    const cleared = randomUUID();
+    hooks.unasked.add(PANE);
+    await hooks.sessionStart(pane, { sessionId: cleared, configDir: configDir() });
+    await expect(toChat(true)).rejects.toMatchObject({ code: 'conversation_unknown' });
+    expect(terminal.live()).toHaveLength(1);
+    hooks.unasked.delete(PANE);
+    await expect(toChat(true)).rejects.toMatchObject({ code: 'conversation_changed', details: { harnessSessionId: cleared } });
+    await toChat(true, 'terminal');
+    expect(view()).toMatchObject({ owner: 'chat', harnessSessionId: cleared });
+  });
+
+  // A hook is sent once: what the CLI did while the hub was away is only in the files.
+  it('asks when the folder has a conversation nothing reported, begun after the recorded one', async () => {
+    await opened();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    written(randomUUID());
+    await expect(toChat(true)).rejects.toMatchObject({ code: 'conversation_unknown' });
+    expect(terminal.live()).toHaveLength(1);
+    await toChat(true, 'chat');
+    expect(view().owner).toBe('chat');
   });
 });
 

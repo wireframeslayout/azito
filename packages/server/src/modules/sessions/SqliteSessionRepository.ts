@@ -132,6 +132,20 @@ export class SqliteSessionRepository {
     }));
   }
 
+  /** Every ID any conversation of this server has or had, archived ones too. */
+  knownConversationIds(serverName: string): string[] {
+    return (this.db.prepare(`
+      SELECT harness_session_id AS id FROM sessions WHERE server_name = @server
+      UNION SELECT cli_session_id FROM sessions WHERE server_name = @server AND cli_session_id IS NOT NULL
+      UNION SELECT c.harness_session_id FROM session_conversations c JOIN sessions s ON s.id = c.session_id WHERE s.server_name = @server
+    `).all({ server: serverName }) as { id: string }[]).map((row) => row.id);
+  }
+
+  /** The folder of what a CLI is in is what makes it known: without it, going back and starting again ask. */
+  doubtCli(serverName: string): void {
+    this.db.prepare("UPDATE sessions SET cli_config_dir = NULL WHERE server_name = ? AND owner = 'cli'").run(serverName);
+  }
+
   /** Names a conversation that has no name; one a person gave stays. */
   nameIfUnnamed(id: number, title: string): void {
     this.db.prepare('UPDATE sessions SET title = ? WHERE id = ? AND title IS NULL').run(title, id);

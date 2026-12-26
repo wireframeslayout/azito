@@ -1,4 +1,5 @@
 import type { AddressInfo } from 'node:net';
+import { CliConversationHooks, panePlaces } from '../modules/operations/CliConversationHooks';
 import os from 'node:os';
 import { isLaunchdHub } from '../modules/servers/launchdHub';
 // ─── Dependency wiring ───
@@ -572,7 +573,7 @@ function buildFetchDistributionService(infra: SharedInfra, hubGitSupport: HubGit
   return new FetchDistributionService(hubRepoCache, remoteBundleOps, sftpService, distributionStateRepo, infra.sshClient, hubGitIdentity);
 }
 
-function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiToken: string, scopedAuthEnabled: boolean, fetchDistributionService: FetchDistributionService, distributionStateRepo: SqliteDistributionStateRepository, hubGitIdentity: GitIdentity | null, harnessPrefix: string, cliTools: CliToolsFor, conversations: Pick<Sessions, 'isRunning'>): ApplicationServices {
+function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiToken: string, scopedAuthEnabled: boolean, fetchDistributionService: FetchDistributionService, distributionStateRepo: SqliteDistributionStateRepository, hubGitIdentity: GitIdentity | null, harnessPrefix: string, cliTools: CliToolsFor, conversations: Pick<Sessions, 'isRunning' | 'cliCertain'>): ApplicationServices {
   const isHeadless = (sessionId: string): boolean => repos.headlessConversations.isHeadlessConversation(sessionId);
   // The provider of the conversation files is made below; this runs only when something is launched.
   const claudeFolder = claudeFolders(infra.transportFactory, localAgentHomesFromEnv(process.env).claudeConfigDir);
@@ -587,6 +588,7 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
     cliTools,
     // Made below; asked only when something is launched.
     isRunning: (id) => conversations.isRunning(id),
+    certain: (session) => conversations.cliCertain(serverOf(session.serverName), session),
     conversationExists: (session) => (
       conversationFiles({ transportFactory: infra.transportFactory, transcriptSourceProvider, claudeFolder })(serverOf(session.serverName), session)
     ),
@@ -803,6 +805,7 @@ function buildAgentActivityMonitor(
   paneHandleResolver: PaneHandleResolver,
   muxDriverRegistry: MuxDriverRegistry,
   interactionMonitor: InteractionMonitor,
+  cliStarts: CliConversationHooks,
 ): AgentActivityMonitor {
   return new AgentActivityMonitor(
     executeTaskUseCase,
@@ -830,10 +833,7 @@ function buildAgentActivityMonitor(
     // An agent that dies without a Stop hook leaves its question open; the pane falling back to a shell is what closes it
     // (a question that opened after that look was taken is a newer one and stays).
     (windowId, observedAt) => { interactionMonitor.clearUnlessSignaledSince(windowId, observedAt); },
-    {
-      holds: (windowId) => repos.headlessConversations.isCliWindow(windowId),
-      isOpenOn: (serverName) => repos.headlessConversations.hasCliConversation(serverName),
-    },
+    cliStarts,
   );
 }
 
@@ -927,7 +927,23 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     if (!cliToolsFor) throw new Error('The hub is still starting');
     return cliToolsFor(session);
   };
-  const appServices = buildApplicationServices(infra, repos, uiToken, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, hubGitIdentity, harnessPrefix, cliTools, { isRunning: (id) => sessions.isRunning(id) });
+  const cliStarts = new CliConversationHooks({
+    conversations: {
+      holds: (windowId) => repos.headlessConversations.isCliWindow(windowId),
+      isOpenOn: (serverName) => repos.headlessConversations.hasCliConversation(serverName),
+      doubt: (serverName) => repos.headlessConversations.doubtCli(serverName),
+    },
+    locate: panePlaces(infra.muxDriverRegistry, repos.serverRepo, repos.windowRepo),
+    record: (windowId, started) => {
+      const window = repos.windowRepo.findById(windowId);
+      if (window && !window.sleeping) repos.windowRepo.updateClaudeSessionByPane(window.serverName, window.tmuxTarget, 1, started.sessionId, started.configDir, started.explicit);
+    },
+    warn: (message) => console.warn(message),
+  });
+  const appServices = buildApplicationServices(infra, repos, uiToken, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, hubGitIdentity, harnessPrefix, cliTools, {
+    isRunning: (id) => sessions.isRunning(id),
+    cliCertain: (server, session) => sessions.cliCertain(server, session),
+  });
   const resourceGuard = new ResourceGuard(infra.transportFactory, repos.resourceGuardSettingsRepo);
   const executeTaskUseCase = buildExecuteTaskUseCase(infra, repos, appServices, resourceGuard, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, dataPaths, hubGitSupport, hubGitIdentity, harnessPrefix);
   const wiki = createWikiModule({
@@ -969,6 +985,8 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   });
   const sessions = createSessions({
     db,
+    windows: repos.windowRepo,
+    cliStarts,
     dataDir: dataPaths.dir,
     hostEnv,
     env: process.env,
@@ -1018,7 +1036,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   });
   const paneHandleResolver = new PaneHandleResolver(infra.muxDriverRegistry, repos.windowRepo, repos.serverRepo);
   const interactionMonitor = new InteractionMonitor(repos.windowRepo, paneHandleResolver);
-  const agentActivityMonitor = buildAgentActivityMonitor(infra, repos, executeTaskUseCase, appServices.sessionCaptureService, appServices.windowActivityStatusService, paneHandleResolver, infra.muxDriverRegistry, interactionMonitor);
+  const agentActivityMonitor = buildAgentActivityMonitor(infra, repos, executeTaskUseCase, appServices.sessionCaptureService, appServices.windowActivityStatusService, paneHandleResolver, infra.muxDriverRegistry, interactionMonitor, cliStarts);
   executeTaskUseCase.setActivitySource(agentActivityMonitor);
   const systemUpdateModule = buildSystemUpdateModule(dataPaths, repos, infra.misao, hostEnv, secretFileGuard, launchedByTaskScheduler);
 

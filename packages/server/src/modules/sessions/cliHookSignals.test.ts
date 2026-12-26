@@ -119,6 +119,43 @@ describe.each(HOSTS.flatMap((on) => (['tmux', 'misao'] as const).map((mux) => ({
     expect(recorded(id)).toEqual({ cliSessionId: own, cliConfigDir: on.configDir });
   });
 
+  // What may be this conversation's and was never placed must not leave it as it was.
+  it('takes the conversation as not known when a start stays unplaced', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
+    const windowId = openWindow();
+    const id = heldByCli(windowId);
+    knows(FIRST, windowId);
+    const own = randomUUID();
+    await start(FIRST, own);
+    hub.panes.delete(FIRST);
+    await start(FIRST, randomUUID());
+    expect(await hub.starts.settle(on.serverName)).toBe(false);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(recorded(id)).toEqual({ cliSessionId: own, cliConfigDir: null });
+  });
+
+  it('writes nothing for a pane that went while it was being looked for', async () => {
+    const windowId = openWindow();
+    const id = heldByCli(windowId);
+    knows(FIRST, windowId);
+    hub.located = () => { hub.panes.delete(FIRST); };
+    await start(FIRST, randomUUID());
+    expect(recorded(id)).toEqual(nothing);
+  });
+
+  // An ordinary claude of the same server: asked for once, and never held against a conversation.
+  it('stops at once for a pane that is not of the chats', async () => {
+    const id = heldByCli(openWindow());
+    let asked = 0;
+    hub.located = () => { asked += 1; };
+    knows(FIRST, openWindow('other'));
+    hub.workspaces.set(FIRST, 'azito');
+    await start(FIRST, randomUUID());
+    expect(await hub.starts.settle(on.serverName)).toBe(true);
+    expect(asked).toBe(1);
+    expect(recorded(id)).toEqual(nothing);
+  });
+
   // A window made again has other panes: the late word of the earlier one is of no pane any more.
   it('takes nothing late from a pane of the window as it was before', async () => {
     const windowId = openWindow();

@@ -1,10 +1,12 @@
 // The SessionStart hook of a CLI window as a hub takes it: the webhook's route and the activity monitor behind it, over the
 // test's database. Nothing is written for the hook by hand.
 import Fastify, { type FastifyInstance } from 'fastify';
+import { chatWorkspaceName } from '../../../shared/resourceNames';
 import type { SqliteDatabase } from '../../../shared/db/Database';
 import webhookRoutes, { type WebhookRouteOptions } from '../../notifications/webhooks';
 import { NotificationBus } from '../../notifications/NotificationBus';
 import { AgentActivityMonitor } from '../../operations/AgentActivityMonitor';
+import { CliConversationHooks } from '../../operations/CliConversationHooks';
 import type { PaneHandleResolver, ResolvedWindow } from '../../operations/PaneHandleResolver';
 import { SqliteServerRepository } from '../../servers/SqliteServerRepository';
 import { SqliteWindowRepository } from '../../windows/SqliteWindowRepository';
@@ -31,19 +33,45 @@ export class HookHub {
   private readonly app: FastifyInstance = Fastify();
   private readonly ready: Promise<unknown>;
   private readonly monitor: AgentActivityMonitor;
+  /** What the conversations of the same hub are given to settle with. */
+  readonly starts: CliConversationHooks;
   private clock = Date.now();
+  /** The chat workspace unless a test says otherwise; a pane's mux cannot be asked while `unasked` has it. */
+  readonly workspaces = new Map<string, string>();
+  readonly unasked = new Set<string>();
+  /** Run after the mux was asked where a pane is. */
+  located: (handle: string) => void = () => {};
 
   constructor(db: SqliteDatabase) {
     const sessions = new SqliteSessionRepository(db);
+    const windows = new SqliteWindowRepository(db);
     const resolve = async (_server: string, handle: string): Promise<ResolvedWindow | null> => this.panes.get(handle) ?? null;
     const resolver = {
       getCached: (_server: string, handle: string) => this.panes.get(handle),
       warm: () => {}, invalidatePane: () => {}, resolveWindowByPaneHandle: resolve,
     } as unknown as PaneHandleResolver;
+    this.starts = new CliConversationHooks({
+      conversations: {
+        holds: (windowId) => sessions.isCliWindow(windowId),
+        isOpenOn: (serverName) => sessions.hasCliConversation(serverName),
+        doubt: (serverName) => sessions.doubtCli(serverName),
+      },
+      locate: async (server, handle) => {
+        if (this.unasked.has(handle)) throw new Error('the mux does not answer');
+        const pane = await resolve(server, handle);
+        const place = pane && { workspaces: [this.workspaces.get(handle) ?? chatWorkspaceName], ordinal: pane.ordinal, windowId: pane.windowId };
+        this.located(handle);
+        return place;
+      },
+      record: (windowId, started) => {
+        const window = windows.findById(windowId)!;
+        windows.updateClaudeSessionByPane(window.serverName, window.tmuxTarget, 1, started.sessionId, started.configDir, started.explicit);
+      },
+      warn: () => {},
+    });
     const monitor = this.monitor = new AgentActivityMonitor(
-      {} as never, new SqliteWindowRepository(db), {} as never, new SqliteServerRepository(db, null), new NotificationBus(),
-      undefined, undefined, resolver, undefined, undefined, undefined,
-      { holds: (windowId) => sessions.isCliWindow(windowId), isOpenOn: (serverName) => sessions.hasCliConversation(serverName) },
+      {} as never, windows, {} as never, new SqliteServerRepository(db, null), new NotificationBus(),
+      undefined, undefined, resolver, undefined, undefined, undefined, this.starts,
     );
     // The hub looks at its machines after a signal: there are none here.
     Object.assign(monitor, { requestTick: () => {} });
