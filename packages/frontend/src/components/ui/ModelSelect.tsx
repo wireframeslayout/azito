@@ -19,6 +19,13 @@ export function ModelSelect({ models, value, onChange, onValidityChange, placeho
   const { t } = useTranslation('common');
   const [customMode, setCustomMode] = useState(false);
   const [localCustom, setLocalCustom] = useState('');
+  // The value as this component last saw or sent it: any other one was set from outside, and ends the custom input.
+  const [knownValue, setKnownValue] = useState(value);
+  if (value !== knownValue) {
+    setKnownValue(value);
+    setCustomMode(false);
+    setLocalCustom('');
+  }
 
   const isInList = models.some((m) => m.id === value);
   const showCustomInput = customMode || (value !== '' && models.length > 0 && !isInList);
@@ -32,11 +39,6 @@ export function ModelSelect({ models, value, onChange, onValidityChange, placeho
     onValidityChange?.(isValid);
   }, [isValid, onValidityChange]);
 
-  if (customMode && isInList) {
-    setCustomMode(false);
-    setLocalCustom('');
-  }
-
   const handleSelectChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const v = e.target.value;
     if (v === CUSTOM_SENTINEL) {
@@ -45,14 +47,18 @@ export function ModelSelect({ models, value, onChange, onValidityChange, placeho
     } else {
       setCustomMode(false);
       setLocalCustom('');
+      setKnownValue(v);
       onChange(v);
     }
   };
 
   const handleCustomChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const v = e.target.value;
+    // Also for a saved value that is not listed: from the first keystroke the input holds what is typed.
+    setCustomMode(true);
     setLocalCustom(v);
     if (v && isValidModelId(v)) {
+      setKnownValue(v);
       onChange(v);
     }
   };
