@@ -67,14 +67,15 @@ describe('a claude that is not there', () => {
     new ClaudeProcess(['azito-no-such-claude'], [], cwd, env, { onLine: () => {}, onExit: (exit) => resolve(exit.stderrTail) });
   });
 
-  it('is said with the PATH it was looked for in, only its beginning when long', async () => {
+  // On Windows the program is looked for before anything is started (the last case here).
+  it.skipIf(process.platform === 'win32')('is said with the PATH it was looked for in, only its beginning when long', async () => {
     await expect(failureOf({ PATH: '/opt/a:/opt/b' }, dir)).resolves.toContain('not found on PATH (searched: /opt/a:/opt/b)');
     const long = await failureOf({ PATH: `/first:${'/very/long'.repeat(300)}` }, dir);
     expect(long).toContain('searched: /first:');
     expect(long.length).toBeLessThan(1100);
   });
 
-  it('is not said of a folder that is gone', async () => {
+  it.skipIf(process.platform === 'win32')('is not said of a folder that is gone', async () => {
     await expect(failureOf({ PATH: '/opt/a' }, path.join(dir, 'gone'))).resolves.not.toContain('not found on PATH');
   });
 
