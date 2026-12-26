@@ -625,6 +625,17 @@ describe('ExecuteTaskUseCase execution-env resolution', () => {
       expect(writtenPromptFiles.size).toBe(0);
     }, 15_000);
 
+    // What a person asks for next is reviewed anew; only a loop that goes on by itself keeps the count.
+    it('followUp() starts the count of self-reviews again', async () => {
+      const unit = makeUnit({ id: 62, workerType: 'claude', workerModel: 'opus' });
+      const task = makeTask({ id: 6, serverName: 'local-server', unitId: 62, tmuxWindow: null, selfReviewCount: 2 });
+      const { useCase, taskRepo } = buildUseCase({ task, project: makeProject({ defaultUnitId: null }), units: [unit] });
+
+      await useCase.followUp(62, 6, 'please continue');
+
+      expect(taskRepo.update).toHaveBeenCalledWith(6, { selfReviewCount: 0 });
+    });
+
     it('followUp() prepares it before the worker is resumed', async () => {
       const unit = makeUnit({ id: 62, workerType: 'claude', workerModel: 'opus' });
       const task = makeTask({ id: 6, serverName: 'local-server', unitId: 62, tmuxWindow: null });

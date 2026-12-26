@@ -65,6 +65,28 @@ describe('the runs of one task', () => {
     expect(runRows()).toHaveLength(1);
   });
 
+  // #803: the count was never stored, so a restart forgot how many reviews had been used up.
+  it('keeps how many self-reviews a run has used, over a restart of the hub and not into the next run', () => {
+    const first = start();
+    repo.updateRun(first, { selfReviewCount: 2 });
+    expect(newRepo().repo.findById(taskId)).toMatchObject({ selfReviewCount: 2 });
+    repo.updateStatus(first, 'failed');
+    const second = start();
+    expect(repo.findById(taskId)).toMatchObject({ selfReviewCount: 0 });
+    expect(runRows().map((row) => row.self_review_count)).toEqual([2, 0]);
+    // Nor into a run that was prepared, showing what was before, and then started.
+    repo.updateRun(second, { selfReviewCount: 1 });
+    repo.updateStatus(second, 'review');
+    const third = repo.prepareRun(taskId);
+    expect(repo.startRun(taskId, placement)).toEqual(third);
+    expect(repo.findById(taskId)).toMatchObject({ selfReviewCount: 0 });
+  });
+
+  it('makes no run for a new task that is given a count', () => {
+    const made = repo.create({ projectId: 1, title: 'u', createdByKind: 'operator', selfReviewCount: 0 } as Parameters<SqliteTaskRepository['create']>[0]);
+    expect(db.prepare('SELECT count(*) AS n FROM runs WHERE task_id = ?').get(made)).toEqual({ n: 0 });
+  });
+
   it('starts a new run from what the previous one showed, and says that it was inherited', () => {
     const first = start();
     repo.updateRun(first, { planMarkdown: 'plan', prUrl: 'pr-1', pendingQuestions: '[1]' });
