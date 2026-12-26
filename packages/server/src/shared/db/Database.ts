@@ -85,6 +85,15 @@ import * as m081 from './migrations/081_window_label_source';
 import * as m082 from './migrations/082_storage_settings_configured';
 import * as m083 from './migrations/083_window_claude_config_dir';
 import * as m089 from './migrations/089_file_upload_settings';
+import * as m090 from './migrations/090_clients';
+import * as m091 from './migrations/091_headless_sessions';
+import * as m092 from './migrations/092_pending_requests';
+import * as m093 from './migrations/093_runs';
+import * as m094 from './migrations/094_wiki';
+import * as m095 from './migrations/095_session_tokens';
+import * as m096 from './migrations/096_pairing_codes';
+import * as m098 from './migrations/098_session_cli';
+import * as m099 from './migrations/099_push_subscription_client';
 
 // ─── Migration runner ───
 
@@ -95,7 +104,7 @@ interface Migration {
 }
 
 // 084-088 are numbers the v0.13.0 RC (development branch) already applied with other meanings: a DB that ran an RC skips them as applied. The next migration here uses 089.
-const migrations: Migration[] = [m001, m002, m003, m004, m005, m006, m007, m008, m009, m010, m011, m012, m013, m014, m015, m016, m017, m018, m019, m020, m021, m022, m023, m024, m025, m026, m027, m028, m029, m030, m031, m032, m033, m034, m035, m036, m037, m038, m039, m040, m041, m042, m043, m044, m045, m046, m047, m048, m049, m050, m051, m052, m053, m054, m055, m056, m057, m058, m059, m060, m061, m062, m063, m064, m065, m066, m067, m068, m069, m070, m071, m072, m073, m074, m075, m076, m077, m078, m079, m080, m081, m082, m083, m089];
+const migrations: Migration[] = [m001, m002, m003, m004, m005, m006, m007, m008, m009, m010, m011, m012, m013, m014, m015, m016, m017, m018, m019, m020, m021, m022, m023, m024, m025, m026, m027, m028, m029, m030, m031, m032, m033, m034, m035, m036, m037, m038, m039, m040, m041, m042, m043, m044, m045, m046, m047, m048, m049, m050, m051, m052, m053, m054, m055, m056, m057, m058, m059, m060, m061, m062, m063, m064, m065, m066, m067, m068, m069, m070, m071, m072, m073, m074, m075, m076, m077, m078, m079, m080, m081, m082, m083, m089, m090, m091, m092, m093, m094, m095, m096, m098, m099];
 
 // Migrations that rebuild a table referenced by other tables' FOREIGN KEY constraints (via
 // RENAME + CREATE + copy + DROP) need `foreign_keys` off and `legacy_alter_table` on for the
@@ -116,7 +125,8 @@ export interface OpenDatabaseOptions {
   secretFileGuard?: SecretFileGuard;
 }
 
-function runMigrations(db: import('better-sqlite3').Database, options: OpenDatabaseOptions): void {
+/** Applies the migrations that are not applied yet; with `below`, only those of a lower version. */
+export function applyMigrations(db: import('better-sqlite3').Database, options: OpenDatabaseOptions, below = Number.POSITIVE_INFINITY): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS _migrations (
       version INTEGER PRIMARY KEY,
@@ -134,7 +144,7 @@ function runMigrations(db: import('better-sqlite3').Database, options: OpenDatab
   const insertMigration = db.prepare('INSERT INTO _migrations (version, description) VALUES (?, ?)');
 
   for (const migration of migrations) {
-    if (applied.has(migration.version)) continue;
+    if (applied.has(migration.version) || migration.version >= below) continue;
     const needsTableRebuild = MIGRATIONS_REQUIRING_TABLE_REBUILD.has(migration.version);
     try {
       if (needsTableRebuild) {
@@ -187,6 +197,6 @@ export function openDatabase(dbPath: string, options: OpenDatabaseOptions = {}):
     }
   }
 
-  runMigrations(db, options);
+  applyMigrations(db, options);
   return db;
 }

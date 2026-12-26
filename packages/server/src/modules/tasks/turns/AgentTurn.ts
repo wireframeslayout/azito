@@ -29,6 +29,8 @@ export type AgentTurnConfidence = 'explicit' | 'inferred' | 'low';
 export interface AgentTurn {
   id: number;
   taskId: number;
+  /** The run the turn is part of; null when it was gone already. */
+  runId: number | null;
   unitId: number | null;
   kind: AgentTurnKind;
   phase: string | null;

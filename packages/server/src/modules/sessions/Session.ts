@@ -1,0 +1,105 @@
+export type PermissionMode = 'bypassPermissions' | 'default';
+export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export type SessionOwner = 'chat' | 'cli' | 'none';
+
+export type WindowState = 'cli_opening' | 'cli_window_gone' | null;
+
+export interface Session {
+  id: number;
+  taskId: number | null;
+  projectId: number;
+  serverName: string;
+  harness: 'claude';
+  harnessSessionId: string;
+  cwd: string;
+  /** `CLAUDE_CONFIG_DIR` of the conversation; null: the harness's default. */
+  configDir: string | null;
+  model: string | null;
+  effort: Effort | null;
+  permissionMode: PermissionMode;
+  owner: SessionOwner;
+  generation: number;
+  runnerInstance: number;
+  /** The terminal window it was opened in, while `owner` is `cli`. */
+  windowId: number | null;
+  /** The conversation that window last said it is in (another one after `/clear`); null when it has said nothing. */
+  cliSessionId: string | null;
+  /** The configuration folder it said that with; null when it did not say. */
+  cliConfigDir: string | null;
+  /** The name of the window the conversation is being or was opened in; null while the chat has it. */
+  cliWindow: string | null;
+  /** The conversations (`conversationKey`) known to have had a file. */
+  seenConversations: string[];
+  /**
+   * What was last seen of the CLI window while the CLI has the conversation; null is "it is there". `cli_opening`: it is
+   * being made, or a hub ended while making it and it has not been looked for successfully since.
+   */
+  windowState: WindowState;
+  /** A CLI was in that window: what it did is not known unless it said so. */
+  cliOpened: boolean;
+  title: string | null;
+  /** Why the conversation was stopped for good; null normally. */
+  problem: 'conversation_conflict' | null;
+  createdAt: string;
+  updatedAt: string;
+  archivedAt: string | null;
+}
+
+export type TurnState = 'accepted' | 'running' | 'completed' | 'interrupted' | 'broken' | 'failed';
+
+/** A turn in one of these states is over and never changes state again. */
+export const FINISHED_TURN_STATES: readonly TurnState[] = ['completed', 'interrupted', 'broken', 'failed'];
+
+/** Something that happened during or after a turn that the screen has to say. */
+export type TurnNotice =
+  /** From here on it is a new conversation: what was said before is not part of it. */
+  | { kind: 'conversation_reset'; previousSessionId: string }
+  /** Background tasks that were still running when `claude` ended. */
+  | { kind: 'background_ended'; tasks: string[] }
+  /** Processes that may have been left running and were not ended, because nothing says they are claude's. */
+  | { kind: 'processes_maybe_left'; pids: number[] }
+  /** The agent was started for this message without the hub's tools (the wiki). */
+  | { kind: 'tools_unavailable'; reason: 'hub_address_local' | 'hub_unreachable' | 'agent_outdated' | 'failed' };
+
+export interface SessionTurn {
+  id: number;
+  sessionId: number;
+  commandId: string;
+  state: TurnState;
+  reason: string | null;
+  /** What the user chose for a broken turn. */
+  resolution: 'continued' | 'ended' | null;
+  usage: Record<string, unknown> | null;
+  notices: TurnNotice[];
+  createdAt: string;
+  startedAt: string | null;
+  endedAt: string | null;
+}
+
+/** `expired`: an interrupt that will not be delivered. */
+export type CommandState = 'recorded' | 'sent' | 'received' | 'expired';
+
+export interface SessionCommand {
+  id: string;
+  sessionId: number;
+  generation: number;
+  kind: 'user' | 'interrupt';
+  /** The text, kept only while it may still have to be sent (the transcript is the record of the conversation). */
+  body: string | null;
+  bodyHash: string | null;
+  state: CommandState;
+  targetCommandId: string | null;
+  runnerInstance: number | null;
+}
+
+/** A refusal the API answers with: `code` is what the screen branches on, `details` goes into the body. */
+export class SessionError extends Error {
+  constructor(
+    readonly status: 400 | 404 | 409 | 502,
+    readonly code: string,
+    message: string,
+    readonly details: Record<string, unknown> = {},
+  ) {
+    super(message);
+  }
+}

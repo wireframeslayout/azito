@@ -2,6 +2,7 @@ import type { ActivityTitleData } from '../../lib/windowDisplay';
 import { storageRelativeKey } from '../files/storageKey';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Icon } from '../ui/Icon';
 import type { SidebarMode, Project, Session, Window, Task } from '../../pages/workspace/types';
 import type { WindowPaneTreeProps } from '../ui/WindowPaneTree';
 import type { ConnectPaneFn, TerminalRef } from '../../lib/terminalRef';
@@ -17,6 +18,7 @@ import { PathBreadcrumb } from '../files/PathBreadcrumb';
 import { Notice } from '../ui/Notice';
 import RepoSidebar from '../RepoSidebar';
 import StoragePanel from '../StoragePanel';
+import ReadScopeGate from '../ReadScopeGate';
 import { SettingsSidebar, type SettingsSection } from '../ProjectSettings';
 import ObjectsSidebar from './ObjectsSidebar';
 import TasksSidebar from './TasksSidebar';
@@ -30,6 +32,7 @@ interface WorkspaceSidebarContentProps {
   tasks: Task[];
   openTask: (taskId: number, title: string) => void;
   openProjectTasks: (projectId: number, projectName: string) => void;
+  openChat: (projectId: number) => void;
   onCreateTask?: () => void;
   onOpenTaskWindow?: (taskId: number, taskTitle: string, terminal: { serverName: string; target: string }) => void;
   onOpenTaskBrowser?: (taskId: number, taskTitle: string, browser: { serverName: string; groupId: string }) => void;
@@ -89,6 +92,7 @@ export default function WorkspaceSidebarContent({
   tasks,
   openTask,
   openProjectTasks,
+  openChat,
   onCreateTask,
   onOpenTaskWindow,
   onOpenTaskBrowser,
@@ -131,6 +135,7 @@ export default function WorkspaceSidebarContent({
 }: WorkspaceSidebarContentProps) {
   const { t } = useTranslation('workspace');
   const { t: tf } = useTranslation('files');
+  const { t: tc } = useTranslation('chat');
   const [selectedWorktreePath, setSelectedWorktreePath] = useState<string | null>(null);
   const [filesView, setFilesView] = useState<'tree' | 'search'>('tree');
   const [currentWorktree, setCurrentWorktree] = useState<WorktreeItem | null>(null);
@@ -152,6 +157,16 @@ export default function WorkspaceSidebarContent({
 
   return (
     <>
+      {sidebarMode === 'windows' && project && (
+        <button
+          type="button"
+          className="list-row sidebar-chat-entry"
+          onClick={() => { openChat(project.id); if (mobile) onCloseMobileSidebar(); }}
+        >
+          <Icon name="transcript" size={16} />
+          <span>{tc('title')}</span>
+        </button>
+      )}
       {sidebarMode === 'windows' && project && (
         <ObjectsSidebar
           project={project}
@@ -215,85 +230,91 @@ export default function WorkspaceSidebarContent({
         />
       )}
       {sidebarMode === 'files' && (
-        <div className="files-panel" style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-          {(() => {
-            const ps = projectServers.find((s) => s.serverName === selectedFileServer);
-            const rootPath = ps?.workingDirectory;
-            if (!rootPath) {
-              return (
-                <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-dim)', fontSize: 'var(--font-md)' }}>
-                  <p>{projectServers.length === 0 ? t('sidebar.noServerConfigured') : t('sidebar.noWorkingDir')}</p>
-                  <button onClick={() => onSwitchSidebarMode('settings')} style={{ fontSize: 'var(--font-md)', marginTop: 8, color: 'var(--accent)', background: 'none', border: 'none', cursor: 'pointer', textDecoration: 'underline' }}>
-                    {t('sidebar.projectSettings')}
-                  </button>
-                </div>
-              );
-            }
-            const effectiveRoot = selectedWorktreePath ?? rootPath;
-            return (
-              <>
-                <FileSidebarHeader
-                  onAdd={project && filesView !== 'search' ? (action) => fileActionsRef.current?.[action]() : undefined}
-                  onSearch={() => setFilesView(filesView === 'search' ? 'tree' : 'search')}
-                  onDiff={() => { onOpenDiff(selectedFileServer, effectiveRoot); if (mobile) onCloseMobileSidebar(); }}
-                  onRefresh={handleRefresh}
-                  searchActive={filesView === 'search'}
-                  serverName={projectServers.length > 1 ? selectedFileServer : undefined}
-                  serverCount={projectServers.length}
-                  allServerNames={projectServers.map((s) => s.serverName)}
-                  onSelectServer={onSelectFileServer}
-                />
-                {project && (
-                  <RootSwitcher
-                    serverName={selectedFileServer}
-                    projectId={project.id}
-                    selectedPath={selectedWorktreePath}
-                    onSelect={setSelectedWorktreePath}
-                    onWorktreeChange={setCurrentWorktree}
-                  />
-                )}
-                <ServerPathBreadcrumb path={effectiveRoot} serverName={selectedFileServer} />
-                {currentWorktree?.orphaned && (
-                  <div style={{ padding: '0 12px 4px', flexShrink: 0 }}>
-                    <Notice tone="warning">{tf('rootSwitcher.orphanedNotice')}</Notice>
+        <ReadScopeGate compact>
+          <div className="files-panel" style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+            {(() => {
+              const ps = projectServers.find((s) => s.serverName === selectedFileServer);
+              const rootPath = ps?.workingDirectory;
+              if (!rootPath) {
+                return (
+                  <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-dim)', fontSize: 'var(--font-md)' }}>
+                    <p>{projectServers.length === 0 ? t('sidebar.noServerConfigured') : t('sidebar.noWorkingDir')}</p>
+                    <button onClick={() => onSwitchSidebarMode('settings')} style={{ fontSize: 'var(--font-md)', marginTop: 8, color: 'var(--accent)', background: 'none', border: 'none', cursor: 'pointer', textDecoration: 'underline' }}>
+                      {t('sidebar.projectSettings')}
+                    </button>
                   </div>
-                )}
-                {filesView === 'search' && project ? (
-                  <FileSearchPanel
-                    serverName={selectedFileServer}
-                    projectId={project.id}
-                    root={effectiveRoot}
-                    onOpenHit={(path, line) => {
-                      onFileSelect(selectedFileServer, path, line);
-                      if (mobile) onCloseMobileSidebar();
-                    }}
-                    onClose={() => setFilesView('tree')}
+                );
+              }
+              const effectiveRoot = selectedWorktreePath ?? rootPath;
+              return (
+                <>
+                  <FileSidebarHeader
+                    onAdd={project && filesView !== 'search' ? (action) => fileActionsRef.current?.[action]() : undefined}
+                    onSearch={() => setFilesView(filesView === 'search' ? 'tree' : 'search')}
+                    onDiff={() => { onOpenDiff(selectedFileServer, effectiveRoot); if (mobile) onCloseMobileSidebar(); }}
+                    onRefresh={handleRefresh}
+                    searchActive={filesView === 'search'}
+                    serverName={projectServers.length > 1 ? selectedFileServer : undefined}
+                    serverCount={projectServers.length}
+                    allServerNames={projectServers.map((s) => s.serverName)}
+                    onSelectServer={onSelectFileServer}
                   />
-                ) : (
-                  <FileExplorer
-                    serverName={selectedFileServer}
-                    rootPath={effectiveRoot}
-                    projectId={project?.id}
-                    onFileSelect={onFileSelect}
-                    onRefreshRef={handleRefreshRef}
-                    actionsRef={fileActionsRef}
-                  />
-                )}
-              </>
-            );
-          })()}
-        </div>
+                  {project && (
+                    <RootSwitcher
+                      serverName={selectedFileServer}
+                      projectId={project.id}
+                      selectedPath={selectedWorktreePath}
+                      onSelect={setSelectedWorktreePath}
+                      onWorktreeChange={setCurrentWorktree}
+                    />
+                  )}
+                  <ServerPathBreadcrumb path={effectiveRoot} serverName={selectedFileServer} />
+                  {currentWorktree?.orphaned && (
+                    <div style={{ padding: '0 12px 4px', flexShrink: 0 }}>
+                      <Notice tone="warning">{tf('rootSwitcher.orphanedNotice')}</Notice>
+                    </div>
+                  )}
+                  {filesView === 'search' && project ? (
+                    <FileSearchPanel
+                      serverName={selectedFileServer}
+                      projectId={project.id}
+                      root={effectiveRoot}
+                      onOpenHit={(path, line) => {
+                        onFileSelect(selectedFileServer, path, line);
+                        if (mobile) onCloseMobileSidebar();
+                      }}
+                      onClose={() => setFilesView('tree')}
+                    />
+                  ) : (
+                    <FileExplorer
+                      serverName={selectedFileServer}
+                      rootPath={effectiveRoot}
+                      projectId={project?.id}
+                      onFileSelect={onFileSelect}
+                      onRefreshRef={handleRefreshRef}
+                      actionsRef={fileActionsRef}
+                    />
+                  )}
+                </>
+              );
+            })()}
+          </div>
+        </ReadScopeGate>
       )}
       {sidebarMode === 'repos' && project && (
-        <RepoSidebar projectId={project.id} repositories={project.repositories || []} selectedRepoId={selectedRepoId}
-          onSelectRepo={(repoId) => { onSelectRepo(repoId); if (mobile) onCloseMobileSidebar(); }} onRefresh={onRefresh} />
+        <ReadScopeGate compact>
+          <RepoSidebar projectId={project.id} repositories={project.repositories || []} selectedRepoId={selectedRepoId}
+            onSelectRepo={(repoId) => { onSelectRepo(repoId); if (mobile) onCloseMobileSidebar(); }} onRefresh={onRefresh} />
+        </ReadScopeGate>
       )}
       {sidebarMode === 'storage' && project && (
-        <StoragePanel projectId={project.id} activeTabId={activeTabId} onFilePreview={(f) => {
-          const fn = storageRelativeKey(project.id, f.key);
-          openStorageFileRaw(project.id, fn, f.originalName, f.size);
-          if (mobile) onCloseMobileSidebar();
-        }} />
+        <ReadScopeGate compact>
+          <StoragePanel projectId={project.id} activeTabId={activeTabId} onFilePreview={(f) => {
+            const fn = storageRelativeKey(project.id, f.key);
+            openStorageFileRaw(project.id, fn, f.originalName, f.size);
+            if (mobile) onCloseMobileSidebar();
+          }} />
+        </ReadScopeGate>
       )}
       {sidebarMode === 'settings' && (
         <SettingsSidebar section={projectSettings.section} setSection={projectSettings.setSection} />

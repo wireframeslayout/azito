@@ -1,4 +1,5 @@
 import type { ITaskRepository, Task } from '../Task';
+import type { RunRef } from '../../runs/Run';
 import type { LogType } from '../ExecutionLog';
 import type { ServerConfig } from '../../servers/Server';
 import type { TransportFactory } from '../../servers/transport/TransportFactory';
@@ -15,19 +16,21 @@ import { resolveWorktreeCreateBaseBranch } from './TaskExecutionEnv';
 
 /** What a task's worktree step needs from the use case that runs it (the collaborators, not the use case itself). */
 export interface TaskWorktreeDeps {
-  taskRepo: Pick<ITaskRepository, 'update'>;
+  taskRepo: Pick<ITaskRepository, 'update' | 'updateRun'>;
   contentExtractor: IContentExtractor;
   transportFactory: TransportFactory;
   worktreeServiceFactory: WorktreeServiceFactory;
   hubGitIdentity: GitIdentity | null;
   /** Where the hub's own machine keeps codex's config (`CODEX_HOME`); resolved once at the composition root. */
   localHomes: LocalAgentHomes;
-  appendLog(taskId: number, unitId: number, type: LogType, content: unknown): void;
+  appendLog(run: RunRef, unitId: number, type: LogType, content: unknown): void;
 }
 
 export interface TaskWorktreeRequest {
+  /** The run this worktree is made for. */
+  run: RunRef;
   server: ServerConfig;
-  task: Pick<Task, 'id' | 'title' | 'branch'>;
+  task: Pick<Task, 'id' | 'title' | 'branch' | 'worktreePath' | 'worktreeBranch'>;
   unitId: number;
   workerType: string | null;
   /** The directory the worktree is made from (the task's working directory). */
@@ -78,10 +81,10 @@ export async function createTaskWorktree(
     // `task.branch` is a persisted value, not fresh API input: a fully-qualified ref saved before the API refused them is normalized
     // here, like the base branch.
     const branchName = task.branch ? normalizeBranchRef(task.branch) : undefined;
-    wt = await worktrees.create(workingDir, task.id, slug, worktreeCreateBaseBranch, branchName);
+    wt = await worktrees.create(workingDir, task.id, slug, worktreeCreateBaseBranch, branchName, { path: task.worktreePath, branch: task.worktreeBranch });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    deps.appendLog(task.id, unitId, 'command', { type: 'worktree_failed', message });
+    deps.appendLog(request.run, unitId, 'command', { type: 'worktree_failed', message });
     await onFailure({ reason: 'worktree_creation_failed_rollback', message });
     throw new TaskWorktreeError(`Worktree creation failed: ${message}`);
   }
@@ -93,12 +96,12 @@ export async function createTaskWorktree(
       wt = { ...wt, path: resolvedWtPath };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      deps.appendLog(task.id, unitId, 'command', { type: 'worktree_path_rejected', message });
+      deps.appendLog(request.run, unitId, 'command', { type: 'worktree_path_rejected', message });
       // The worktree is on disk already: it is removed, and a failure to remove it is logged (it needs a person's attention).
       try {
         await worktrees.remove(workingDir, wt.path);
       } catch (cleanupErr) {
-        deps.appendLog(task.id, unitId, 'command', { type: 'worktree_cleanup_failed', message: cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr) });
+        deps.appendLog(request.run, unitId, 'command', { type: 'worktree_cleanup_failed', message: cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr) });
       }
       await onFailure({ reason: 'worktree_path_rejected_rollback', message });
       throw new TaskWorktreeError(`Worktree path rejected: ${message}`);
@@ -107,66 +110,73 @@ export async function createTaskWorktree(
 
   // `task.branch` is not written: it is hashed into the execution-gate fingerprint (`branches.work`), and writing the resolved branch
   // back would change the fingerprint the approval was granted under. `worktreeBranch` is the field for the branch the system resolved.
-  taskRepo.update(task.id, { worktreePath: wt.path, worktreeBranch: wt.branch, baseBranch } as Partial<Task>);
-  deps.appendLog(task.id, unitId, 'command', { type: 'worktree_created', worktreePath: wt.path, worktreeBranch: wt.branch, baseBranch });
+  if (wt.keptAside !== undefined) deps.appendLog(request.run, unitId, 'command', { type: 'worktree_kept_aside', path: wt.keptAside });
+  taskRepo.updateRun(request.run, { worktreePath: wt.path, worktreeBranch: wt.branch });
+  writeBaseBranch(taskRepo, task.id, baseBranch);
+  deps.appendLog(request.run, unitId, 'command', { type: 'worktree_created', worktreePath: wt.path, worktreeBranch: wt.branch, baseBranch });
 
-  await applyGitIdentity(deps, server, task.id, unitId, wt.path);
+  await applyGitIdentity(deps, server, request.run, unitId, wt.path);
   // On Windows both the project's directory and the worktree itself (see registerClaudeTrust): the worktree is a repository root of its own.
-  if (request.workerType === 'claude') await registerClaudeTrust(deps, server, task.id, unitId, workingDir, wt.path);
+  if (request.workerType === 'claude') await registerClaudeTrust(deps, server, request.run, unitId, workingDir, wt.path);
   // codex looks the directory it runs in up first, so the worktree is what to register (the project's directory is not needed for it).
-  if (request.workerType === 'codex') await registerCodexTrust(deps, server, task.id, unitId, wt.path);
+  if (request.workerType === 'codex') await registerCodexTrust(deps, server, request.run, unitId, wt.path);
   return wt;
 }
 
-async function applyGitIdentity(deps: TaskWorktreeDeps, server: ServerConfig, taskId: number, unitId: number, worktreePath: string): Promise<void> {
+async function applyGitIdentity(deps: TaskWorktreeDeps, server: ServerConfig, run: RunRef, unitId: number, worktreePath: string): Promise<void> {
   try {
     const identityResult = await ensureGitIdentity(deps.transportFactory.getTransport(server), worktreePath, deps.hubGitIdentity);
     if (identityResult.action === 'applied') {
-      deps.appendLog(taskId, unitId, 'command', { type: 'git_identity_applied', fields: identityResult.fields });
+      deps.appendLog(run, unitId, 'command', { type: 'git_identity_applied', fields: identityResult.fields });
     } else if (identityResult.action === 'hub_missing') {
-      deps.appendLog(taskId, unitId, 'command', { type: 'git_identity_missing' });
+      deps.appendLog(run, unitId, 'command', { type: 'git_identity_missing' });
     }
   } catch (err) {
-    deps.appendLog(taskId, unitId, 'command', { type: 'git_identity_failed', message: err instanceof Error ? err.message : String(err) });
+    deps.appendLog(run, unitId, 'command', { type: 'git_identity_failed', message: err instanceof Error ? err.message : String(err) });
   }
 }
 
-async function registerClaudeTrust(deps: TaskWorktreeDeps, server: ServerConfig, taskId: number, unitId: number, workingDir: string, worktreePath: string): Promise<void> {
+async function registerClaudeTrust(deps: TaskWorktreeDeps, server: ServerConfig, run: RunRef, unitId: number, workingDir: string, worktreePath: string): Promise<void> {
   // (A POSIX host keeps registering the project's directory only.)
   const directories = deps.transportFactory.getFileOps(server).platform === 'win32' ? [workingDir, worktreePath] : [workingDir];
-  for (const directory of directories) await registerClaudeTrustFor(deps, server, taskId, unitId, directory);
+  for (const directory of directories) await registerClaudeTrustFor(deps, server, run, unitId, directory);
 }
 
-async function registerClaudeTrustFor(deps: TaskWorktreeDeps, server: ServerConfig, taskId: number, unitId: number, directory: string): Promise<void> {
+async function registerClaudeTrustFor(deps: TaskWorktreeDeps, server: ServerConfig, run: RunRef, unitId: number, directory: string): Promise<void> {
   try {
     const transport = deps.transportFactory.getTransport(server);
     const resolvedWorkingDir = await transport.files().realpath(directory);
     const trustResult = await ensureClaudeTrust(transport, resolvedWorkingDir);
     if (trustResult.action === 'registered') {
-      deps.appendLog(taskId, unitId, 'command', { type: 'claude_trust_registered', path: resolvedWorkingDir });
+      deps.appendLog(run, unitId, 'command', { type: 'claude_trust_registered', path: resolvedWorkingDir });
     } else if (trustResult.action === 'skipped') {
-      deps.appendLog(taskId, unitId, 'command', { type: 'claude_trust_skipped', reason: trustResult.reason });
+      deps.appendLog(run, unitId, 'command', { type: 'claude_trust_skipped', reason: trustResult.reason });
     } else if (trustResult.action === 'failed') {
-      deps.appendLog(taskId, unitId, 'command', { type: 'claude_trust_failed', reason: trustResult.reason });
+      deps.appendLog(run, unitId, 'command', { type: 'claude_trust_failed', reason: trustResult.reason });
     }
   } catch (err) {
-    deps.appendLog(taskId, unitId, 'command', { type: 'claude_trust_failed', reason: err instanceof Error ? err.message : String(err) });
+    deps.appendLog(run, unitId, 'command', { type: 'claude_trust_failed', reason: err instanceof Error ? err.message : String(err) });
   }
 }
 
-async function registerCodexTrust(deps: TaskWorktreeDeps, server: ServerConfig, taskId: number, unitId: number, worktreePath: string): Promise<void> {
+async function registerCodexTrust(deps: TaskWorktreeDeps, server: ServerConfig, run: RunRef, unitId: number, worktreePath: string): Promise<void> {
   try {
     const transport = deps.transportFactory.getTransport(server);
     const resolved = await transport.files().realpath(worktreePath);
     const result = await ensureCodexTrust(transport, resolved, deps.localHomes, server.type === 'local');
     if (result.action === 'registered') {
-      deps.appendLog(taskId, unitId, 'command', { type: 'codex_trust_registered', path: result.key });
+      deps.appendLog(run, unitId, 'command', { type: 'codex_trust_registered', path: result.key });
     } else if (result.action === 'skipped') {
-      deps.appendLog(taskId, unitId, 'command', { type: 'codex_trust_skipped', reason: result.reason });
+      deps.appendLog(run, unitId, 'command', { type: 'codex_trust_skipped', reason: result.reason });
     } else if (result.action === 'failed') {
-      deps.appendLog(taskId, unitId, 'command', { type: 'codex_trust_failed', reason: result.reason });
+      deps.appendLog(run, unitId, 'command', { type: 'codex_trust_failed', reason: result.reason });
     }
   } catch (err) {
-    deps.appendLog(taskId, unitId, 'command', { type: 'codex_trust_failed', reason: err instanceof Error ? err.message : String(err) });
+    deps.appendLog(run, unitId, 'command', { type: 'codex_trust_failed', reason: err instanceof Error ? err.message : String(err) });
   }
+}
+
+/** The base branch is part of what is asked of the task, not of the run. */
+function writeBaseBranch(taskRepo: TaskWorktreeDeps['taskRepo'], taskId: number, baseBranch: string): void {
+  taskRepo.update(taskId, { baseBranch });
 }

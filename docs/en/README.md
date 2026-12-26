@@ -4,6 +4,9 @@ AZITO is a browser-based tmux session manager designed for autonomous agent deve
 
 ## Key Features
 
+- **Chat** -- Talk with Claude Code in the browser. See [Chat](chat.md).
+- **Wiki** -- Knowledge agents read and propose to, and people apply. See [Wiki](wiki.md).
+- **Registering Devices** -- A token per device, and read-only devices. See [Registering devices](devices.md).
 - **Terminal Management** -- View and interact with tmux sessions across multiple servers from your browser, using a full xterm.js terminal with touch scrolling and quick action buttons.
 - **Terminal Themes** -- 7 preset themes plus savable custom themes. Live-edit colors (including all 16 ANSI colors), backgrounds (gradient / image / solid), and scope (terminal only / entire screen).
 - **tmux Runtime Selection** -- Choose per server between system (existing tmux) and managed (AZITO-managed tmux, auto-provisioned with the recommended config).
@@ -27,7 +30,7 @@ AZITO is a browser-based tmux session manager designed for autonomous agent deve
 | Requirement | Version | Notes |
 |---|---|---|
 | Node.js | v24+ | Runtime for both server and frontend (bundled in the release build — needed there only for the browser runtime and supervised windows) |
-| tmux | 3.4+ | Session management backend |
+| tmux | 3.4+ | Session management backend (optional with the release build; used from a source checkout) |
 | Docker | Any recent | Required only for MinIO file storage |
 | Tailscale | Latest | Required only for HTTPS and push notifications |
 
@@ -73,7 +76,7 @@ Accessing over Tailscale or using MinIO needs extra settings. See the [Security 
 npm run dev
 ```
 
-This starts the Fastify backend (`:3001`, SQLite `data.db` in the project root) and the Vite dev server (`:5173`) together.
+This starts the Fastify backend (`:3001`, SQLite `data.g2.db` in the project root) and the Vite dev server (`:5173`) together.
 
 ### 3. Open the app
 
@@ -107,6 +110,10 @@ Click a project name to open its Workspace. The workspace is the main working ar
 - [Security & Environment Setup Guide](security-setup.md) -- Required env vars, migrating an existing install, new environment setup, Tailscale, troubleshooting
 - [Isolated Execution Profile](isolated-execution.md) -- Running externally-sourced tasks on credential-free servers (the 3-layer model, the isolation doctor, the allow policy, network isolation)
 - [Code Distribution](code-distribution.md) -- How hub-proxied code distribution works (bare mirror, bundle transfer, incremental delivery), and where it applies beyond isolated servers
+- [Chat](chat.md) -- Talk with Claude Code in the browser
+- [Wiki](wiki.md) -- Knowledge agents read and propose to, and people apply
+- [Registering devices](devices.md) -- Pairing, read-only devices, revoking
+- [Updating to v0.14.0](upgrade-0.14.md) -- What to know before updating, and how to go back
 - [Workspace Guide](workspace.md) -- Layout, sidebar modes, tab management, keyboard shortcuts
 - [Push Notifications Setup](push-notifications.md) -- Enable PWA notifications via Tailscale HTTPS
 - [File Storage Guide](storage.md) -- MinIO setup, uploading, and managing files
@@ -114,6 +121,7 @@ Click a project name to open its Workspace. The workspace is the main working ar
 - [Sidekick / Unit / Operation Guide](sidekicks.md) -- How Sidekicks (tagged skill packages), Units (the team that runs an operation), and Operations (execution runs of a Unit) fit together
 - [azt-harness Guide](harness.md) -- Native Claude Code execution (/azt-* skills, azt-mcp, prompt-modules, hook, setup.sh)
 - [Task Management Guide](tasks.md) -- Task creation/execution flow, worktrees, stall detection, logs
+- [API contract](api-contract.md) -- The definitions of the hub's HTTP API (`packages/contract`), the rules of the loose contract, moving a route onto it, and the ratchet
 - [File Operations Guide](files.md) -- File explorer, preview, download, external editor integration
 - [tmux Configuration Guide](tmux.md) -- Required/recommended tmux settings for AZITO and how they apply per managed/system mode
 - [misao runtime](misao.md) -- A runtime that uses the misao daemon instead of tmux: how to start using it (the server's default terminal), switching in the server settings, troubleshooting

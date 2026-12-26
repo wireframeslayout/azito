@@ -1,3 +1,5 @@
+import { KeyedMutex } from '../../shared/keyedMutex';
+import { NO_CONVERSATIONS } from '../agents/testing/noConversations';
 import { describe, it, expect, vi } from 'vitest';
 import { WindowSleepService } from './WindowSleepService';
 import type { Window, IWindowRepository } from './Window';
@@ -72,6 +74,7 @@ function buildService(overrides: {
   };
 
   const sessionStrategyFactory: ISessionStrategyFactory = {
+    conversations: NO_CONVERSATIONS,
     create: (workerType: string | null) => ({
       supportsSession: supportsSessionMap[workerType ?? ''] ?? (workerType !== 'generic'),
       needsPostLaunchScan: false,
@@ -126,6 +129,34 @@ describe('WindowSleepService', () => {
   });
 
   describe('sleep', () => {
+    it('tells the conversation gate that the window stopped: a key that window had stops with it', async () => {
+      const stopped = vi.spyOn(NO_CONVERSATIONS, 'windowStopped');
+      const { service } = buildService();
+      await service.sleep(1);
+      expect(stopped).toHaveBeenCalledWith(1);
+      stopped.mockRestore();
+    });
+
+    it('waits for what else is done with the window\'s conversation, and then sleeps what is there', async () => {
+      const mutex = new KeyedMutex();
+      const held = vi.spyOn(NO_CONVERSATIONS, 'exclusiveForWindow').mockImplementation((_id, run) => mutex.withLock('session', run));
+      const windows = [makeWindow()];
+      const { service, closeWindow } = buildService({ windows });
+      let release = (): void => {};
+      const remaking = mutex.withLock('session', () => new Promise<void>((resolve) => { release = resolve; }));
+
+      const slept = service.sleep(1);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(closeWindow).not.toHaveBeenCalled();
+      // Made again meanwhile: another window in the same row.
+      windows[0] = makeWindow({ tmuxTarget: 'azito:again', muxRef: { kind: 'tmux', workspace: 'azito', window: 'again' } });
+      release();
+      await Promise.all([remaking, slept]);
+
+      expect(closeWindow.mock.calls[0][1]).toMatchObject({ window: 'again' });
+      held.mockRestore();
+    });
+
     it('calls driver.closeWindow and windowRepo.update({sleeping: true})', async () => {
       const win = makeWindow();
       const { service, closeWindow, windowRepo } = buildService({ windows: [win] });

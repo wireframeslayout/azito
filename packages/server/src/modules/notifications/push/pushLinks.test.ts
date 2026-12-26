@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { taskPushUrl, agentPushUrl, agentActivityPushUrl } from './pushLinks';
+import { taskPushUrl, agentPushUrl, agentActivityPushUrl, chatPushUrl } from './pushLinks';
 
 describe('taskPushUrl', () => {
   it('returns /workspace/:projectId?task=:taskId', () => {
@@ -47,5 +47,11 @@ describe('agentActivityPushUrl', () => {
     expect(agentActivityPushUrl({ taskId: 3, serverName: 's', target: 't' }, (id) => (id === 3 ? 7 : undefined)))
       .toBe('/workspace/7?server=s&target=t');
     expect(agentActivityPushUrl({ taskId: 4, serverName: 's', target: 't' }, () => undefined)).toBe('/?server=s&target=t');
+  });
+});
+
+describe('chatPushUrl', () => {
+  it('opens the chat in the workspace of its project', () => {
+    expect(chatPushUrl(3, 9)).toBe('/workspace/3?chat=9');
   });
 });

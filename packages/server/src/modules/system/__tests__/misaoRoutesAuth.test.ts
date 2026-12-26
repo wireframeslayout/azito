@@ -5,6 +5,13 @@ import { resolvePrincipal } from '../../../shared/auth/resolvePrincipal';
 import { formatTaskToken } from '../../../shared/auth/taskTokenFormat';
 import systemRoutes from '../routes';
 import type { MisaoServiceService } from '../misao/MisaoServiceService';
+import type { MisaoServiceStatus } from '@azito/shared';
+
+const STATUS: MisaoServiceStatus = {
+  managed: false, serviceInstalled: false, daemon: { reachable: false }, socketSetting: 'unset', needsHubRestart: false, updateAvailable: false,
+};
+
+const clients = { authenticate: () => null };
 
 const UI_TOKEN = 'a'.repeat(64);
 const TASK_TOKEN = formatTaskToken(7, 'b'.repeat(64));
@@ -16,12 +23,12 @@ const TASK_TOKEN = formatTaskToken(7, 'b'.repeat(64));
  */
 async function buildApp(): Promise<{ app: FastifyInstance; misao: Record<'status' | 'install' | 'start' | 'update', ReturnType<typeof vi.fn>> }> {
   const misao = { status: vi.fn(), install: vi.fn(), start: vi.fn(), update: vi.fn() };
-  for (const fn of Object.values(misao)) fn.mockResolvedValue({ managed: true });
+  for (const fn of Object.values(misao)) fn.mockResolvedValue(STATUS);
   const verifyUiToken = createTokenVerifier(UI_TOKEN);
   const taskTokenRepo = { verify: (taskId: number, secret: string) => taskId === 7 && secret === 'b'.repeat(64) };
   const app = Fastify();
   app.addHook('onRequest', async (request, reply) => {
-    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo });
+    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo, clients, sessionKeys: { authenticate: () => null } });
     if (!principal) return reply.status(401).send({ error: 'Unauthorized' });
     request.principal = principal;
   });

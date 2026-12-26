@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../../../api/client';
+import { callApi } from '../../../api/contractClient';
 import { useTerminalTheme } from '../../../hooks/useTerminalTheme';
 import { PRESET_THEMES } from '../../../themes/presets';
 import { LoadingState } from '../../ui';
@@ -17,7 +17,7 @@ export default function ProjectThemeSettings() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    api<ProjectItem[]>('/projects')
+    callApi('GET /api/projects')
       .then((data) => {
         if (Array.isArray(data)) setProjects(data);
       })

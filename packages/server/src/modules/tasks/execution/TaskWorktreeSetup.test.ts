@@ -1,3 +1,4 @@
+import { runKeyed, runOf, type TaskKeyedRepo } from '../testing/runKeyedTaskRepo';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, mkdirSync, readFileSync, existsSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,7 +15,7 @@ function depsFor(codexHome: string | null) {
   const transport = { files: () => files, run: vi.fn(async () => ({ exitCode: 1, signal: null, stdout: '', stderr: '' })) };
   const appendLog = vi.fn();
   const deps: TaskWorktreeDeps = {
-    taskRepo: { update: vi.fn() },
+    taskRepo: runKeyed({ update: vi.fn() } as unknown as TaskKeyedRepo),
     contentExtractor: { generateSlug: vi.fn(async () => 'slug') },
     transportFactory: { getTransport: () => transport, getFileOps: () => files },
     worktreeServiceFactory: { create: () => ({ create: async () => ({ path: worktree, branch: 'azito/task-1' }), remove: vi.fn() }) },
@@ -27,7 +28,8 @@ function depsFor(codexHome: string | null) {
 
 const request = (workerType: string): TaskWorktreeRequest => ({
   server: { name: 'local', type: 'local' } as never,
-  task: { id: 1, title: 't', branch: null },
+  task: { id: 1, title: 't', branch: null, worktreePath: null, worktreeBranch: null },
+  run: runOf(1),
   unitId: 7,
   workerType,
   workingDir: home,
@@ -51,7 +53,7 @@ describe('createTaskWorktree — host trust for the worker', () => {
     const { deps, appendLog } = depsFor(null);
     await createTaskWorktree(deps, request('codex'), async () => {});
     expect(readFileSync(join(home, '.codex', 'config.toml'), 'utf8')).toBe(`[projects.${JSON.stringify(worktree)}]\ntrust_level = "trusted"\n`);
-    expect(appendLog).toHaveBeenCalledWith(1, 7, 'command', { type: 'codex_trust_registered', path: worktree });
+    expect(appendLog).toHaveBeenCalledWith(runOf(1), 7, 'command', { type: 'codex_trust_registered', path: worktree });
   });
 
   it('honours CODEX_HOME of the hub for its own server', async () => {
@@ -74,7 +76,7 @@ describe('createTaskWorktree — host trust for the worker', () => {
     writeFileSync(join(home, '.codex', 'config.toml'), 'not = = toml');
     const { deps, appendLog } = depsFor(null);
     await createTaskWorktree(deps, request('codex'), async () => {});
-    expect(appendLog).toHaveBeenCalledWith(1, 7, 'command', expect.objectContaining({ type: 'codex_trust_failed' }));
+    expect(appendLog).toHaveBeenCalledWith(runOf(1), 7, 'command', expect.objectContaining({ type: 'codex_trust_failed' }));
     expect(readFileSync(join(home, '.codex', 'config.toml'), 'utf8')).toBe('not = = toml');
   });
 });

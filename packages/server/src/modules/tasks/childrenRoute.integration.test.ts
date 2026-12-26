@@ -1,3 +1,4 @@
+import { runKeyed, type TaskKeyedRepo } from './testing/runKeyedTaskRepo';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import tasksRoutes from './routes';
@@ -11,6 +12,8 @@ import { resolvePrincipal } from '../../shared/auth/resolvePrincipal';
 import { evaluateRouteAuth } from '../../shared/auth/routeAuth';
 import { createTokenVerifier } from '../servers/auth/tokenAuth';
 import { TaskTempFiles } from '../../shared/os/taskTempFiles';
+
+const clients = { authenticate: () => null };
 
 // Integration coverage for Issue #28 design v3 §4's task-principal surface:
 // POST /api/tasks/:id/children (task-self-only, untrusted-fixed) and POST
@@ -75,13 +78,13 @@ function makeTask(id: number, overrides: Partial<Task> = {}): Task {
 function buildApp(scopedAuthEnabled: boolean, db: SqliteDatabase, createCalls: Record<string, unknown>[], auditRecordImpl: (...args: unknown[]) => unknown = vi.fn()): { app: FastifyInstance; taskTokenRepo: SqliteTaskTokenRepository; taskRepo: TasksRouteOptions['taskRepo'] } {
   const taskTokenRepo = new SqliteTaskTokenRepository(db);
   const verifyUiToken = createTokenVerifier(UI_TOKEN);
-  const auditLogService = new AuditLogService({ record: auditRecordImpl, listRecent: vi.fn(() => []) });
+  const auditLogService = new AuditLogService({ record: auditRecordImpl as () => number, updateDetail: vi.fn(), listRecent: vi.fn(() => []) });
 
   const tasks = new Map<number, Task>([
     [1, makeTask(1)],
     [2, makeTask(2)],
   ]);
-  const taskRepo: TasksRouteOptions['taskRepo'] = {
+  const fake: TaskKeyedRepo = {
     findAll: vi.fn(() => [...tasks.values()]),
     findByProject: vi.fn(() => []),
     findByUnit: vi.fn(() => []),
@@ -102,13 +105,14 @@ function buildApp(scopedAuthEnabled: boolean, db: SqliteDatabase, createCalls: R
     clearTmuxWindowIfMatches: vi.fn(() => true),
     updateStatusIfWindowMatches: vi.fn(() => true),
   };
-  const originationService = new TaskOriginationService(taskRepo as unknown as ITaskRepository, auditLogService);
+  const taskRepo = runKeyed(fake);
+  const originationService = new TaskOriginationService(taskRepo, auditLogService);
 
   const opts: TasksRouteOptions = {
     taskRepo,
     projectRepo: { findAll: vi.fn(() => []), findById: vi.fn(() => ({ id: 10, name: 'P', slug: 'p' })), create: vi.fn(), update: vi.fn(), delete: vi.fn(), addRepository: vi.fn(), findRepositoryById: vi.fn(() => null), removeRepository: vi.fn(), findRepositoryCredentialsByIds: vi.fn(() => []) } as unknown as TasksRouteOptions['projectRepo'],
     projectServerRepo: { findByProject: vi.fn(() => []), findByProjects: vi.fn(() => new Map()), findByServer: vi.fn(() => []), find: vi.fn(() => null), upsert: vi.fn(), remove: vi.fn() },
-    logRepo: { findByTask: vi.fn(() => []), findByUnit: vi.fn(() => []), append: vi.fn() },
+    logRepo: { findByTask: vi.fn(() => []), findByRun: vi.fn(() => []), findByUnit: vi.fn(() => []), append: vi.fn() },
     executeTaskUseCase: { stopByTaskId: vi.fn(() => false), execute: vi.fn(), followUp: vi.fn(), events: { on: vi.fn(), off: vi.fn(), emit: vi.fn() } } as unknown as TasksRouteOptions['executeTaskUseCase'],
     unitRepo: { findAll: vi.fn(() => []), findById: vi.fn(() => null), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
     muxDriverRegistry: { resolve: vi.fn(() => ({})) } as unknown as TasksRouteOptions['muxDriverRegistry'],
@@ -138,7 +142,7 @@ function buildApp(scopedAuthEnabled: boolean, db: SqliteDatabase, createCalls: R
   // resolution + evaluateRouteAuth + AZITO_SCOPED_AUTH gating), scoped down
   // to just this test's Fastify instance.
   app.addHook('onRequest', async (request, reply) => {
-    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo });
+    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo, clients, sessionKeys: { authenticate: () => null } });
     if (!principal) return reply.status(401).send({ error: 'Unauthorized' });
     request.principal = principal;
     const { allowed, operation } = evaluateRouteAuth(principal, request);

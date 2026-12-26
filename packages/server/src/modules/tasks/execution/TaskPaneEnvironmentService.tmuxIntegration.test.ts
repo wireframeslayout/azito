@@ -9,6 +9,9 @@ import type { Task } from '../Task';
 import type { ServerConfig } from '../../servers/Server';
 import { TaskTempFiles } from '../../../shared/os/taskTempFiles';
 import { testLocalHost } from '../../../shared/os/testing/testLocalHost';
+import { useIsolatedTmux } from '../../../test/isolatedTmux';
+
+useIsolatedTmux();
 
 // Issue #28 third-party review finding (Critical): a task pane must never
 // see AZITO_UI_TOKEN/AZITO_AGENT_TOKEN inherited from the tmux SESSION's

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { matchSettingsPath, matchUnitPath, matchSidekickEditPath, matchServerPath, paths } from '../../paths';
 import GlobalPageLayout from './GlobalPageLayout';
+import ReadScopeGate from '../ReadScopeGate';
 
 const Units = lazy(() => import('../../pages/Units'));
 const Sidekicks = lazy(() => import('../../pages/Sidekicks'));
@@ -57,13 +58,15 @@ export default function GlobalPageShell() {
     return (
       <GlobalPageLayout title="New Unit">
         <Suspense fallback={<LoadingFallback />}>
-          <UnitFormView
-            mode="create"
-            onSaved={() => navigate(paths.units())}
-            onCancel={() => navigate(paths.units())}
-            backLabel="Units"
-            onBack={() => navigate(paths.units())}
-          />
+          <ReadScopeGate>
+            <UnitFormView
+              mode="create"
+              onSaved={() => navigate(paths.units())}
+              onCancel={() => navigate(paths.units())}
+              backLabel="Units"
+              onBack={() => navigate(paths.units())}
+            />
+          </ReadScopeGate>
         </Suspense>
       </GlobalPageLayout>
     );
@@ -76,14 +79,16 @@ export default function GlobalPageShell() {
       return (
         <GlobalPageLayout title="Edit Unit">
           <Suspense fallback={<LoadingFallback />}>
-            <UnitFormView
-              mode="edit"
-              unitId={unitId}
-              onSaved={() => navigate(paths.units())}
-              onCancel={() => navigate(paths.units())}
-              backLabel="Units"
-              onBack={() => navigate(paths.units())}
-            />
+            <ReadScopeGate>
+              <UnitFormView
+                mode="edit"
+                unitId={unitId}
+                onSaved={() => navigate(paths.units())}
+                onCancel={() => navigate(paths.units())}
+                backLabel="Units"
+                onBack={() => navigate(paths.units())}
+              />
+            </ReadScopeGate>
           </Suspense>
         </GlobalPageLayout>
       );
@@ -104,10 +109,12 @@ export default function GlobalPageShell() {
     return (
       <GlobalPageLayout title="Sidekicks">
         <Suspense fallback={<LoadingFallback />}>
-          <Sidekicks
-            onOpenSidekick={(name) => navigate(paths.sidekickEdit(name))}
-            onCreate={() => navigate(paths.sidekickNew())}
-          />
+          <ReadScopeGate>
+            <Sidekicks
+              onOpenSidekick={(name) => navigate(paths.sidekickEdit(name))}
+              onCreate={() => navigate(paths.sidekickNew())}
+            />
+          </ReadScopeGate>
         </Suspense>
       </GlobalPageLayout>
     );
@@ -117,13 +124,15 @@ export default function GlobalPageShell() {
     return (
       <GlobalPageLayout title="New Sidekick">
         <Suspense fallback={<LoadingFallback />}>
-          <SidekickFormView
-            mode="create"
-            onSaved={() => navigate(paths.sidekicks())}
-            onCancel={() => navigate(paths.sidekicks())}
-            backLabel="Sidekicks"
-            onBack={() => navigate(paths.sidekicks())}
-          />
+          <ReadScopeGate>
+            <SidekickFormView
+              mode="create"
+              onSaved={() => navigate(paths.sidekicks())}
+              onCancel={() => navigate(paths.sidekicks())}
+              backLabel="Sidekicks"
+              onBack={() => navigate(paths.sidekicks())}
+            />
+          </ReadScopeGate>
         </Suspense>
       </GlobalPageLayout>
     );
@@ -134,14 +143,16 @@ export default function GlobalPageShell() {
     return (
       <GlobalPageLayout title={`Edit: ${sidekickMatch.name}`}>
         <Suspense fallback={<LoadingFallback />}>
-          <SidekickFormView
-            mode="edit"
-            sidekickName={sidekickMatch.name}
-            onSaved={() => navigate(paths.sidekicks())}
-            onCancel={() => navigate(paths.sidekicks())}
-            backLabel="Sidekicks"
-            onBack={() => navigate(paths.sidekicks())}
-          />
+          <ReadScopeGate>
+            <SidekickFormView
+              mode="edit"
+              sidekickName={sidekickMatch.name}
+              onSaved={() => navigate(paths.sidekicks())}
+              onCancel={() => navigate(paths.sidekicks())}
+              backLabel="Sidekicks"
+              onBack={() => navigate(paths.sidekicks())}
+            />
+          </ReadScopeGate>
         </Suspense>
       </GlobalPageLayout>
     );
@@ -156,7 +167,9 @@ export default function GlobalPageShell() {
         onBack={() => navigate(paths.servers())}
       >
         <Suspense fallback={<LoadingFallback />}>
-          <ServerDetailPage serverName={serverMatch.name} section={serverMatch.section} />
+          {serverMatch.section === 'setup' || serverMatch.section === 'danger'
+            ? <ReadScopeGate><ServerDetailPage serverName={serverMatch.name} section={serverMatch.section} /></ReadScopeGate>
+            : <ServerDetailPage serverName={serverMatch.name} section={serverMatch.section} />}
         </Suspense>
       </GlobalPageLayout>
     );
@@ -186,12 +199,14 @@ export default function GlobalPageShell() {
     return (
       <GlobalPageLayout title="New Project">
         <Suspense fallback={<LoadingFallback />}>
-          <ProjectFormView
-            onSaved={() => navigate(paths.projects())}
-            onCancel={() => navigate(paths.projects())}
-            backLabel="Projects"
-            onBack={() => navigate(paths.projects())}
-          />
+          <ReadScopeGate>
+            <ProjectFormView
+              onSaved={() => navigate(paths.projects())}
+              onCancel={() => navigate(paths.projects())}
+              backLabel="Projects"
+              onBack={() => navigate(paths.projects())}
+            />
+          </ReadScopeGate>
         </Suspense>
       </GlobalPageLayout>
     );

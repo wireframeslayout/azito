@@ -1,11 +1,14 @@
 import { useEffect, useRef } from 'react';
-import type { AgentActivityPayload, BrowserOpenedPayload, FirewallDiagnosis, NotificationEvent, WindowRenamedPayload } from '../types/notification';
-import { buildWsUrl } from '../api/wsUrl';
+import type { AgentActivityPayload, BrowserOpenedPayload, FirewallDiagnosis, NotificationEvent, WindowRenamedPayload, SessionWaitingPayload } from '../types/notification';
+import { openSocket } from '../api/wsUrl';
 
 export interface NotificationHandlers {
   onServerFirewall?: (payload: { serverName: string; diagnosis: FirewallDiagnosis }) => void;
   onWindowRenamed?: (payload: WindowRenamedPayload) => void;
   onSessionsUpdated?: (serverName: string) => void;
+  /** A headless conversation changed (its state, turns or name). */
+  onAgentSessionUpdated?: (sessionId: number) => void;
+  onAgentSessionWaiting?: (payload: SessionWaitingPayload) => void;
   onTaskStatus?: (payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string }) => void;
   onPaneExited?: (serverName: string) => void;
   onAgentActivity?: (payload: AgentActivityPayload) => void;
@@ -20,6 +23,8 @@ export interface NotificationHandlers {
 type Listener = (event: NotificationEvent) => void;
 
 let sharedWs: WebSocket | null = null;
+/** Set while a ticket for the next connection is being fetched. */
+let cancelOpening: (() => void) | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let retryCount = 0;
 let refCount = 0;
@@ -30,10 +35,16 @@ function dispatch(event: NotificationEvent): void {
   for (const fn of listeners) fn(event);
 }
 
-function connect(): void {
-  if (sharedWs && (sharedWs.readyState === WebSocket.CONNECTING || sharedWs.readyState === WebSocket.OPEN)) return;
+function scheduleReconnect(): void {
+  if (refCount <= 0) return;
+  const delay = Math.min(1000 * Math.pow(2, retryCount), 30000);
+  retryCount++;
+  console.log('[NotificationChannel] reconnecting in', delay, 'ms (attempt', retryCount, ')');
+  reconnectTimer = setTimeout(connect, delay);
+}
 
-  const ws = new WebSocket(buildWsUrl({ mode: 'events' }));
+function attach(ws: WebSocket): void {
+  cancelOpening = null;
   sharedWs = ws;
 
   ws.onopen = () => {
@@ -53,14 +64,20 @@ function connect(): void {
   ws.onclose = (ev) => {
     console.log('[NotificationChannel] WebSocket closed, code:', ev.code, 'reason:', ev.reason);
     sharedWs = null;
-    if (refCount <= 0) return;
-    const delay = Math.min(1000 * Math.pow(2, retryCount), 30000);
-    retryCount++;
-    console.log('[NotificationChannel] reconnecting in', delay, 'ms (attempt', retryCount, ')');
-    reconnectTimer = setTimeout(connect, delay);
+    scheduleReconnect();
   };
 
   ws.onerror = () => { /* close will follow */ };
+}
+
+function connect(): void {
+  if (cancelOpening) return;
+  if (sharedWs && (sharedWs.readyState === WebSocket.CONNECTING || sharedWs.readyState === WebSocket.OPEN)) return;
+
+  cancelOpening = openSocket({ mode: 'events' }, {
+    onSocket: attach,
+    onFailure: () => { cancelOpening = null; scheduleReconnect(); },
+  });
 }
 
 function subscribe(listener: Listener): void {
@@ -77,6 +94,8 @@ function unsubscribe(listener: Listener): void {
   if (refCount <= 0) {
     refCount = 0;
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+    cancelOpening?.();
+    cancelOpening = null;
     if (sharedWs) { sharedWs.onclose = null; sharedWs.close(); sharedWs = null; }
     retryCount = 0;
   }
@@ -98,6 +117,12 @@ export function useNotificationChannel(handlers: NotificationHandlers): void {
           break;
         case 'sessions:updated':
           h.onSessionsUpdated?.(event.payload.serverName);
+          break;
+        case 'agent-session:updated':
+          h.onAgentSessionUpdated?.(event.payload.sessionId);
+          break;
+        case 'agent-session:waiting':
+          h.onAgentSessionWaiting?.(event.payload);
           break;
         case 'task:status':
           h.onTaskStatus?.(event.payload);

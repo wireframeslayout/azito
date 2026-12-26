@@ -1,0 +1,101 @@
+import { useTranslation } from 'react-i18next';
+import MarkdownRenderer from '../MarkdownRenderer';
+import { Badge, Button, Notice, Spinner } from '../ui';
+import { StopButton } from '../transcript/StopButton';
+import { isWritten, NOTHING } from './streamText';
+import { useStreaming, type StreamStore } from './useSessionStream';
+import type { SessionDetail } from './sessionTypes';
+import type { TranscriptEntry } from '../transcript/transcriptTypes';
+import type { useSessionControls } from './useSessionControls';
+import { waitingTurns } from './waitingTurns';
+import RequestCards from './requests/RequestCards';
+
+interface SessionActivityProps {
+  detail: SessionDetail;
+  entries: TranscriptEntry[];
+  stream: StreamStore;
+  controls: ReturnType<typeof useSessionControls>;
+  onSettled: () => void;
+}
+
+/** Below the last entry of a conversation: what is being written, what waits, what went wrong and what can be stopped. */
+export default function SessionActivity({ detail, entries, stream, controls, onSettled }: SessionActivityProps) {
+  const { t } = useTranslation('chat');
+  const { session, turns } = detail;
+  const written = useStreaming(stream);
+  // While the CLI has the conversation the chat only reads it: nothing here operates.
+  const inCli = session.owner === 'cli';
+  const going = !inCli && (session.activity === 'running' || session.activity === 'waiting');
+  const streaming = going ? written : NOTHING;
+  const last = turns.at(-1);
+  const waiting = waitingTurns(turns);
+  const broken = turns.find((turn) => turn.state === 'broken' && turn.resolution === null);
+  const text = streaming.text && !isWritten(streaming, entries) ? streaming.text : '';
+
+  return (
+    <div className="chat-activity">
+      {text && <div className="chat-streaming"><MarkdownRenderer content={text} /></div>}
+      {!inCli && <RequestCards sessionId={session.id} requests={detail.requests} latestTurnId={last?.id ?? null} onSettled={onSettled} />}
+      {going && (
+        <div className="chat-running">
+          <Spinner size={14} />
+          <span role="status">{session.activity === 'waiting' ? t('activity.waiting') : streaming.tool ? t('running.tool', { name: streaming.tool }) : t('running.thinking')}</span>
+          <StopButton onStop={controls.interrupt} />
+        </div>
+      )}
+      {waiting.length > 0 && (
+        <ul className="chat-queue" aria-label={t('queue', { count: waiting.length })}>
+          {waiting.map((turn) => (
+            <li key={turn.id} className="chat-waiting">
+              <Badge tone="orange">{t('queued')}</Badge>
+              <p>{turn.text}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!inCli && session.background.length > 0 && (
+        <section className="chat-background" aria-label={t('background.title')}>
+          <span className="chat-field-label">{t('background.title')}</span>
+          <ul>
+            {session.background.map((task) => (
+              <li key={task.id}>
+                <span>{task.description || task.id}</span>
+                <Button size="sm" onClick={() => void controls.stopBackground(task.id)} disabled={controls.busy} aria-label={t('background.stopLabel', { name: task.description || task.id })}>{t('background.stop')}</Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {!inCli && broken && (
+        <Notice
+          tone="warning"
+          role="alert"
+          sub={broken.reason ?? undefined}
+          action={(
+            <div className="chat-actions">
+              <Button size="sm" variant="primary" onClick={() => void controls.resolve(broken.id, 'continue')} disabled={controls.busy}>{t('broken.continue')}</Button>
+              <Button size="sm" onClick={() => void controls.resolve(broken.id, 'end')} disabled={controls.busy}>{t('broken.end')}</Button>
+            </div>
+          )}
+        >
+          {t('broken.title')}
+        </Notice>
+      )}
+      {last?.state === 'failed' && <Notice tone="danger" role="alert" sub={last.reason ?? undefined}>{t('failed')}</Notice>}
+      {last?.notices.map((notice, index) => {
+        if (notice.kind === 'conversation_reset') return null;
+        if (notice.kind === 'tools_unavailable') {
+          return <Notice key={index} tone="warning">{t(`notices.toolsUnavailable.${notice.reason}`)}</Notice>;
+        }
+        return (
+          <Notice key={index} tone="info">
+            {notice.kind === 'processes_maybe_left'
+              ? t('notices.processesMaybeLeft', { pids: notice.pids.join(', ') })
+              : t('notices.backgroundEnded', { tasks: notice.tasks.join(', ') })}
+          </Notice>
+        );
+      })}
+      {session.problem === 'conversation_conflict' && <Notice tone="danger" role="alert">{t('problem.conversation_conflict')}</Notice>}
+    </div>
+  );
+}

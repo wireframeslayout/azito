@@ -37,6 +37,19 @@ describe('handleTerminalConnection driver selection', () => {
     expect(f.resolve).toHaveBeenCalledWith(tmuxServer);
   });
 
+  it('asks at every input of an attached terminal whether it may be written', async () => {
+    const ws = fakeWs();
+    const f = fixtures();
+    let refusal: string | null = null;
+    handleTerminalConnection(ws as unknown as WebSocket, tmuxServer, ref, 1 as PaneOrdinal, 100, 30, f.registry, undefined, () => refusal);
+    await vi.waitFor(() => expect(ws.listenerCount('message')).toBe(1));
+    ws.emit('message', 'ls\r');
+    refusal = 'rolling back';
+    ws.emit('message', 'claude\r');
+    expect(f.stream.write.mock.calls).toEqual([['ls\r']]);
+    expect(ws.send).toHaveBeenCalledWith('\r\nrolling back\r\n');
+  });
+
   it('relays the stream both ways for a misao server', async () => {
     const f = fixtures();
     const ws = fakeWs();
@@ -106,3 +119,41 @@ describe('handleTerminalConnection driver selection', () => {
     expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('misao'));
   });
 });
+
+// `frames=split`: the terminal's bytes are binary frames, control is JSON in text frames. The form above stays as it was.
+describe('handleTerminalConnection with split framing', () => {
+  async function attach(refusal: () => string | null = () => null) {
+    const f = fixtures();
+    const ws = fakeWs();
+    handleTerminalConnection(ws as unknown as WebSocket, misaoServer, ref, 1 as PaneOrdinal, 100, 30, f.registry, undefined, refusal, 'split');
+    await vi.waitFor(() => expect(ws.listenerCount('message')).toBe(1));
+    return { ...f, ws };
+  }
+  const resize = JSON.stringify({ type: 'resize', cols: 90, rows: 20 });
+
+  it('types a binary frame as it is, a resize message included', async () => {
+    const { ws, stream } = await attach();
+    ws.emit('message', Buffer.from(resize), true);
+    expect(stream.write.mock.calls).toEqual([[Buffer.from(resize)]]);
+    expect(stream.resize).not.toHaveBeenCalled();
+  });
+
+  it('takes a text frame as control only, and refuses one it does not know', async () => {
+    const { ws, stream } = await attach();
+    ws.emit('message', Buffer.from(resize), false);
+    expect(stream.resize).toHaveBeenCalledWith(90, 20);
+    ws.emit('message', Buffer.from('ls'), false);
+    expect(stream.write).not.toHaveBeenCalled();
+    expect(ws.send).toHaveBeenCalledWith(JSON.stringify({ type: 'error', message: 'unknown control message' }));
+  });
+
+  it('sends output as binary and a refusal as a control message', async () => {
+    const { ws, stream } = await attach(() => 'rolling back');
+    stream.emit('data', '出力');
+    expect(ws.send).toHaveBeenCalledWith(Buffer.from('出力'), { binary: true });
+    ws.emit('message', Buffer.from('ls'), true);
+    expect(ws.send).toHaveBeenCalledWith(JSON.stringify({ type: 'error', message: 'rolling back' }));
+    expect(stream.write).not.toHaveBeenCalled();
+  });
+});
+

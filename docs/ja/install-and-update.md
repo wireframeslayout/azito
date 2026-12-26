@@ -156,6 +156,8 @@ CLI は `current.txt` を読んで同梱のハブを実行します:
 | `azito version` | `current.txt` の版と、配布物自身の版 |
 | `azito service status\|start\|stop\|restart\|reload\|install` | Unix のサービスと同じ操作。`install` はタスクを登録する（install.ps1 が呼ぶ）。同じ定義の再登録は何もせず、違う定義はハブが動いている間は拒否される |
 | `azito misao status\|install\|update\|start` | ハブ自身の misao をタスクスケジューラのタスク `AzitoMisao` として扱う（下と `misao.md`）。`install.ps1` が `install` を実行する。`update` は先にすべてのペインを終了する |
+| `azito db status\|prepare\|confirm\|choose`、`azito rollback` | データベースの移行と確認、前の版への切り戻し |
+| `azito client add\|list\|revoke`、`azito pair` | 端末のトークンとペアリングコード（[端末の登録](devices.md)） |
 
 **未対応:** ハブのアンインストーラー。アプリ内の更新は [Windows のハブのアプリ内更新](#windows-のハブのアプリ内更新) です。
 
@@ -318,7 +320,7 @@ rm -f azito-hub-${VERSION}-${PLATFORM}-${ARCH}.tar.gz SHA256SUMS
 | | リリース版 | ソース版（開発） |
 |---|---|---|
 | 設定ファイル | `~/.azito/hub/.env` | `packages/server/.env` |
-| データ | `~/.azito/data/` | `<repo>/data.db`, `<repo>/data/` |
+| データ | `~/.azito/data/` | `<repo>/data.g2.db`（v0.13 までは `data.db`）、`<repo>/data/` |
 | 反映方法 | `systemctl --user restart azito`（macOS は `azito service restart`） | `touch packages/server/src/main.ts`（`tsx watch` が再読込） |
 
 `~/.azito/hub/.env` は**バージョンディレクトリの外**にあります（`~/.azito/hub/<version>/` ではない）。したがって更新で `current` が切り替わっても設定は失われません。データディレクトリ `~/.azito/data/` は DB・鍵・トークンの保管場所で、設定を書く場所ではありません。
@@ -557,6 +559,85 @@ SemVer 2.0 のプレリリース識別子に揃え、`-rc.N`（ドット区切�
 | 安定版への昇格 | 最後の rc と同一コミットに安定版タグを打つ |
 | GitHub 上の扱い | ハイフンを含むタグは pre-release として公開する |
 
+## データベースの世代（v0.14 から）
+
+手順だけを知りたい場合は [v0.14.0 への更新](upgrade-0.14.md) を参照してください。
+
+大きく変わる版は、前の版の DB を書き換えず、写しを作って移行します。
+
+| 世代 | ファイル | 使う版 |
+|---|---|---|
+| 1 | `data.db` | v0.13 まで |
+| 2 | `data.g2.db` | v0.14 |
+
+- ハブは受付を始める前に、写し → 移行 → 検査 → 名前の付け替えを行います。空き容量は DB の 2 倍が要ります。`master.key`（または `AZITO_MASTER_KEY`）は同じものを使います。
+- 時間の目安: 約 90 MB（記録 4 万 5 千件）のデータベースで約 20 秒でした。機械とデータの量によって変わります。
+- 動いている間は前の世代の DB を排他で押さえるので、旧版のハブは同時に起動できません。旧版が動いていると新しい版は起動しません。同じデータの新しい版どうしも 1 つだけです。
+- 移行は `azito db prepare`（ハブを止めた状態）で先に済ませられます。状態は `azito db status` で見ます。
+
+### 移行の練習（DB の写しで確かめる）
+
+本番の DB を移行する前に、写しで通して合否を見られます。ソースのチェックアウトで実行します（パスは絶対パス）。
+
+```bash
+npx -w packages/server tsx scripts/rehearse-migration.ts --source <data.db> --work-dir <作業フォルダー> [--master-key <master.key>]
+```
+
+- 元の DB は読み取り専用で開きます。写しは `--work-dir` の下の専用のフォルダーだけに、所有者だけが読める状態で作り、終わったら（中断しても）消します。
+- 出るのは、検査ごとの合否、表ごとの行数（前 → 後）、かかった時間だけです。保存されている中身は出ません。不合格の理由は、表・列・行の番号で示します。
+- 暗号化した値がある DB は鍵が要ります（`--master-key` か `AZITO_MASTER_KEY`）。鍵は作りません。
+- 検査には、移した値が同じ持ち主の下にそのままあるかを 1 行・1 列ずつ比べる `lineage` があります。どこからどこへ移したかは `shared/db/generation/lineageRules.ts` に書きます。
+
+### 更新の確定
+
+世代を上げたあと、**確定するまで起動時の復旧・新しい実行は止まります**。画面からの更新は、更新の成功の記録・更新処理の終了・版の指定の 3 つがそろうと自動で確定します。インストーラーやソースからの起動では、画面の「この版を使う」か `azito db confirm` で確定します（ソースでは `npx tsx packages/server/src/main.ts db confirm`。1 回だけです）。
+
+### 両方の DB が変わったとき
+
+前の版に戻して使ったあとで新しい版に上げると、新しい版は通常どおりには起動せず、両方の最後の日時と件数を出します。
+
+```bash
+azito db choose 2   # この版の DB を続ける
+azito db choose 1   # 前の版の DB から作り直す（今の data.g2.db は .replaced-… に残る）
+```
+
+混ぜ合わせはしません。確定の前に前の版の DB が変わった場合は、自動で作り直します。
+
+このとき新しい版のハブは、終了せずに**選ぶためだけの状態**で起動します。ブラウザで開くと、UI トークンを入れた人にだけ両方の最後の日時と件数が出て、続けるほうを選べます（ほかの API・端末・フックは断ります）。画面からの更新もこれで成功扱いになります。コマンドで選ぶ場合は、ハブを止めて `azito db choose <n>` を使います。
+
+### `azito` コマンド
+
+画面からの更新は、インストーラーが書いた `azito` を書き替えません。そのためハブは、確定のときに、AZITO が配ったものと一字一句同じ場合だけ新しい形（今の版の束に渡す）に書き替えます。自分で手を加えた `azito` はそのままにします。その場合は `~/.azito/hub/current/cli.sh db status`（Windows は `%USERPROFILE%\.azito\hub\<版>\cli.cmd`）を直接使います。
+
+### 新しく作るものの名前
+
+番号は両方の世代で続きを使うため、この版が新しく作るものには世代が入ります: worktree `.worktrees/g2-583`、ブランチ `task/g2-583-…`、ウィンドウ `g2-583`、一時ファイル `azito-…-g2-583-…`、チャットの添付 `g2-w12`。移したタスクの worktree とブランチは今の名前のまま使います。同じ名前のフォルダーがあり、そのタスクの記録に無い場合は、消さずに失敗します（中身を確かめて、移すか削除してから実行し直してください）。`azito db choose 1` で作り直したあとは、退避した側で作った `g2-<番号>` が残っていると、同じ番号の新しいタスクがこれで失敗します。移したタスクの `task-<番号>` に未コミットの変更がある状態で作り直すと、そのフォルダーは `task-<番号>.kept-<日時>` に移して残し、実行の記録に出します。
+
+### 更新が失敗して前の版に戻るとき
+
+新しい版の移行が時間内に終わらない・検査で止まるときは、更新処理が前の版に戻し、取り出した新しい版のフォルダーも消します。そのため `azito db prepare` は、新しい版を手で取り出して直接呼びます。
+
+```bash
+# Linux / macOS（<tag> は上げる版、アーカイブは Releases から取得して SHA256SUMS で確かめる）
+azito stop
+mkdir -p ~/.azito/hub/<tag>
+tar xzf azito-hub-<tag>-linux-x64.tar.gz -C ~/.azito/hub/<tag>
+~/.azito/hub/<tag>/node ~/.azito/hub/<tag>/azito-hub.cjs db prepare
+```
+
+```powershell
+# Windows
+azito stop
+Expand-Archive azito-hub-<tag>-win32-x64.zip -DestinationPath $HOME\.azito\hub\<tag>
+& $HOME\.azito\hub\<tag>\node.exe $HOME\.azito\hub\<tag>\azito-hub.cjs db prepare
+```
+
+`hub/<tag>` に取り出すと `hub/.env`（データの場所）が読まれます。
+
+- **失敗したら**、理由が表示されます。前の版の DB は変わっていないので、`azito start` で今の版のまま使えます。
+- **成功したら**、そのまま版を切り替えて起動します（下の「ロールバック」と同じ手順で `<tag>` を指定）。手で起動するので時間の制限はありません。起動後に「この版を使う」で確定します。
+- 前の版をもう一度起動してから画面の更新を使うと、DB が変わるので移行はやり直しになります。
+
 ## Agent サーバーの自動更新
 
 Hub 起動時に、登録済みの Agent サーバーすべてのバージョンを自動で確認します。更新はコンテンツハッシュ（バンドルファイルの SHA256）で判定されます。
@@ -576,6 +657,17 @@ Servers → Add → Agent で、SSH 経由で Windows ホストをエージェ�
 Windows の agent も、ハブの起動時に版が違えば自動で更新されます（[Agent サーバーの自動更新](#agent-サーバーの自動更新)と同じ判定。手順は[更新](./windows-agent.md#更新)）。
 
 ## ロールバック
+
+### v0.14 以降：`azito rollback`
+
+```bash
+azito rollback --yes                # 画面からの更新で上げた場合は、元の版に戻る
+azito rollback --to v0.13.0 --yes   # 版を指定する
+```
+
+戻す先の版の DB が無ければ断ります（v0.14 で新しく入れた場合は戻せません）。実行中のタスク、作業中のチャット、終わっていないタスクのターンと質問、エージェントのウィンドウで動いているプロセス（何が動いているか分からないものを含む）があれば断ります。確かめられないものも、止まったとは見なしません。つながらないサーバーは名前が出るので、そのサーバーを確かめずに進む場合は `--accept-unreachable <サーバー名>` を付けます。ハブを止めてから版を切り替えるまでの間は、開いている端末の入力も断ります（確定の前の端末の入力は通ります）。登録していないウィンドウ（古いセッションの画面から作ったもの）は調べられないので、自分で閉じてください。ハブを止め、止まったことを確かめてから版を切り替えて起動します。途中で止まった場合は、もう一度実行すると続きから行います（版を切り替えたあとなら `azito start`）。**更新のあとに書いた分は前の版では表示されません**（`data.g2.db` に残ります）。ソースからの起動では、ハブを止めて前の版をチェックアウトします。
+
+以下の手作業での切り替えは、実行中かどうかを確かめません。
 
 ```bash
 # 利用可能なバージョンを確認
@@ -605,6 +697,8 @@ azito token rotate   # UI トークン再生成
 azito misao status   # misao サービスの状態（install / update / start も同じ形）
 azito service status # ハブ自身のサービス（start / stop / restart / reload も同じ形。macOS は launchd のドメインも表示）
 azito version        # バージョン表示
+azito db status      # DB の世代と確定の状態（prepare / confirm / choose）
+azito rollback --yes # 前の版に戻す
 ```
 
 > **注意:** `azito` CLI はリリース版（`install.sh` で導入した環境）専用です。ソース版（`git clone` + `npm run dev`）には CLI ラッパーがないため、トークンは `packages/server/.env` または `data/ui-token` を直接参照してください。

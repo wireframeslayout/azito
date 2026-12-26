@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { CURRENT_GENERATION } from '../../shared/db/generation/generations';
 import type { HostPlatform } from '../../shared/os/hostEnv';
 import { isHostPathContained, pathApiFor } from '../../shared/os/hostPath';
 import { sanitizeFileName } from '../../shared/fs/sanitizeFileName';
@@ -65,7 +66,13 @@ export function attachmentRoot(platform: HostPlatform, home: string): string {
   return pathApiFor(platform).join(home, '.azito', 'attachments');
 }
 
+/** The folder of one headless conversation's attachments, beside the windows' (named by generation like them). */
+export function sessionAttachmentDir(platform: HostPlatform, root: string, sessionId: number): string {
+  return pathApiFor(platform).join(root, `g${CURRENT_GENERATION}-s${sessionId}`);
+}
+
 /** The folder of one window's attachments, directly under {@link attachmentRoot}. */
 export function windowAttachmentDir(platform: HostPlatform, root: string, windowId: number): string {
-  return pathApiFor(platform).join(root, `w${windowId}`);
+  // Window numbers are issued by both database generations, like task numbers (see `resourceNames`).
+  return pathApiFor(platform).join(root, `g${CURRENT_GENERATION}-w${windowId}`);
 }

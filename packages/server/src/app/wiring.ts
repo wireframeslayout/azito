@@ -1,3 +1,5 @@
+import type { AddressInfo } from 'node:net';
+import os from 'node:os';
 import { isLaunchdHub } from '../modules/servers/launchdHub';
 // ─── Dependency wiring ───
 //
@@ -8,6 +10,11 @@ import { isLaunchdHub } from '../modules/servers/launchdHub';
 import { execFileSync } from 'child_process';
 import { hkdfSync } from 'node:crypto';
 import { getDistributionInfo } from '../shared/distributionInfo';
+import { createWikiModule, type WikiModule } from '../modules/wiki/createWikiModule';
+import { createMcpModule, type McpModule } from '../modules/mcp/createMcpModule';
+import { ownHubUrl } from '../modules/mcp/hubAddress';
+import { WikiFiles } from '../modules/wiki/WikiFiles';
+import { wikiGitRunner } from '../modules/wiki/WikiGit';
 import { resolveStorageOnboarding } from '../modules/files/storageOnboarding';
 import { StorageStatusService } from '../modules/files/storage/StorageStatusService';
 import { EventEmitter } from 'events';
@@ -34,7 +41,22 @@ import { TransportFactory } from '../modules/servers/transport/TransportFactory'
 import { TmuxClient } from '../modules/tmux/TmuxClient';
 import { MuxDriverRegistry } from '../modules/tmux/MuxDriverRegistry';
 import { probeMisaoDaemon, registerMisaoDriver, resolveMisaoRuntimeForHub, type MisaoHandle, type MisaoRuntime } from '../modules/tmux/misao/misaoDriver';
-import { getBundleRoot } from '../shared/releaseInfo';
+import { getBundleRoot, getReleaseInfo } from '../shared/releaseInfo';
+import { createSessions, RECONCILE_INTERVAL_MS, type Sessions } from '../modules/sessions/createSessions';
+import { SqliteSessionRepository } from '../modules/sessions/SqliteSessionRepository';
+import { runnerCommand } from '../modules/sessions/host/runnerEntry';
+import { SessionTerminal } from '../modules/sessions/terminal/SessionTerminal';
+import { ConversationGate } from '../modules/sessions/ConversationGate';
+import { CURRENT_GENERATION } from '../shared/db/generation/generations';
+import { cliToolsFiles, type CliToolsFor } from '../modules/sessions/terminal/cliTools';
+import { conversationFiles } from '../modules/sessions/conversationExists';
+import { ensureClaudeTrust } from '../modules/agents/claude/ensureClaudeTrust';
+import { claudeFolders } from '../modules/sessions/claudeFolder';
+import { remoteCliTarget, remoteHubEndpoint } from '../modules/sessions/remoteTools';
+import { readHubId } from '../modules/sessions/host/hubId';
+import { DEFAULT_RUNNER_TIMING } from '../modules/sessions/host/LocalRunnerHost';
+import { systemdProbe } from '../modules/sessions/host/posixLaunch';
+import { MAX_RUNNERS } from '../modules/sessions/SessionRunners';
 import { readMisaoBundle } from '../modules/system/misao/MisaoBundle';
 import { HUB_SERVICE, runCommand } from '../modules/system/serviceManager';
 import { createMisaoServiceManager, createServiceManager } from '../modules/system/createServiceManager';
@@ -77,6 +99,7 @@ import { SqliteProjectRepository } from '../modules/projects/SqliteProjectReposi
 import { SqliteProviderRepository } from '../modules/llm/SqliteProviderRepository';
 import { SqliteUnitRepository } from '../modules/units/SqliteUnitRepository';
 import { SqliteTaskRepository } from '../modules/tasks/SqliteTaskRepository';
+import { SqliteRunRepository } from '../modules/runs/SqliteRunRepository';
 import { SqliteTaskTokenRepository } from '../modules/tasks/tokens/SqliteTaskTokenRepository';
 import { SqliteExecutionLogRepository } from '../modules/tasks/SqliteExecutionLogRepository';
 import { SqliteProjectServerRepository } from '../modules/projects/SqliteProjectServerRepository';
@@ -93,6 +116,13 @@ import { SqliteAuditLogRepository } from '../shared/audit/AuditLogRepository';
 import { AuditLogService } from '../shared/audit/AuditLogService';
 import { resolveScopedAuthEnabled } from '../shared/auth/scopedAuthFlag';
 import { KeyedMutex } from '../shared/keyedMutex';
+import { SqliteClientRepository } from '../modules/clients/SqliteClientRepository';
+import { ClientService } from '../modules/clients/ClientService';
+import { ClientConnections } from '../modules/clients/ClientConnections';
+import { SqlitePairingCodeRepository } from '../modules/clients/SqlitePairingCodeRepository';
+import { PairingService } from '../modules/clients/PairingService';
+import { PairingAttemptLimiter } from '../modules/clients/PairingAttemptLimiter';
+import { WsTicketStore } from '../shared/auth/WsTicketStore';
 import { TaskOriginationService } from '../modules/tasks/origination/TaskOriginationService';
 import { TaskPaneEnvironmentService } from '../modules/tasks/execution/TaskPaneEnvironmentService';
 import { resolveHarnessPrefix } from './harnessPrefix';
@@ -133,6 +163,11 @@ import { localAgentHomesFromEnv } from '../modules/agents/agentHomes';
 import { UsageService } from '../modules/usage/UsageService';
 import { UpdateChannelResolver } from '../modules/system/UpdateChannelResolver';
 import { UpdateStateManager } from '../modules/system/UpdateStateManager';
+import { ConfirmationGate } from '../modules/system/generation/ConfirmationGate';
+import { inspectCliWrapper, type CliWrapperState } from '../modules/system/generation/cliWrapper';
+import { guardMuxClient } from '../modules/system/generation/guardMuxClient';
+import { createUpdateEvidence } from '../modules/system/generation/updateEvidence';
+import { isRollbackInProgress, isRollbackStoppingHub } from '../modules/system/generation/rollbackState';
 import { DeployModeDetector } from '../modules/system/DeployModeDetector';
 import { SystemUpdateService, resolveGithubApiBase, type WindowsUpdateHost } from '../modules/system/SystemUpdateService';
 import { runCommandSpec, runHostOf } from '../shared/exec/runCommandSpec';
@@ -183,6 +218,8 @@ export interface SharedInfra {
   // live as a route-registration-only concern) because the application
   // services below are built first and need it too.
   serverIsolationMutex: KeyedMutex;
+  /** One conversation at a time: sending, handing over, and every launch that resumes one. */
+  sessionMutex: KeyedMutex;
 }
 
 export interface Repositories {
@@ -193,6 +230,7 @@ export interface Repositories {
   providerRepo: SqliteProviderRepository;
   unitRepo: SqliteUnitRepository;
   taskRepo: SqliteTaskRepository;
+  runRepo: SqliteRunRepository;
   taskTokenRepo: SqliteTaskTokenRepository;
   logRepo: SqliteExecutionLogRepository;
   projectServerRepo: SqliteProjectServerRepository;
@@ -207,6 +245,10 @@ export interface Repositories {
   auditLogRepo: SqliteAuditLogRepository;
   auditLogService: AuditLogService;
   browserGroupRepo: SqliteBrowserGroupRepository;
+  clientRepo: SqliteClientRepository;
+  /** Which conversation files belong to headless chats (window resolution leaves them alone). */
+  headlessConversations: SqliteSessionRepository;
+  pairingCodeRepo: SqlitePairingCodeRepository;
 }
 
 export interface PushNotificationModule {
@@ -239,6 +281,11 @@ export interface ApplicationServices {
   taskEvents: EventEmitter;
   /** Issue #28 Phase A後半: the sole task-creation funnel — see TaskOriginationService's own doc comment. */
   originationService: TaskOriginationService;
+  /** Registered clients and their tokens; revocation also cuts the sockets `clientConnections` holds. */
+  clientService: ClientService;
+  clientConnections: ClientConnections;
+  pairingService: PairingService;
+  wsTickets: WsTicketStore;
   /** Issue #28 Phase A後半: the sole task-pane env builder — see TaskPaneEnvironmentService's own doc comment. */
   taskPaneEnvironmentService: TaskPaneEnvironmentService;
 }
@@ -252,6 +299,10 @@ export interface SystemUpdateModule {
 }
 
 export interface Wiring extends SharedInfra, Repositories, PushNotificationModule, ApplicationServices, SystemUpdateModule {
+  /** Holds startup recovery and new runs back until an upgrade to a new database generation is confirmed. */
+  confirmationGate: ConfirmationGate;
+  /** How the installed `azito` script stands ('absent' for a source checkout). */
+  cliWrapperState: () => CliWrapperState;
   storageStatusService: StorageStatusService;
   uiToken: string;
   mediaSigningKey: Buffer;
@@ -269,6 +320,8 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   interactionMonitor: InteractionMonitor;
   paneHandleResolver: PaneHandleResolver;
   resourceGuard: ResourceGuard;
+  /** Headless conversations (their runners are separate processes that outlive the hub). */
+  sessions: Sessions;
   /** Shared with FetchDistributionService (its writer) — also read by projectsRoutes to render each project server's last-distribution record (Issue #87 配信状態の可視化). */
   distributionStateRepo: SqliteDistributionStateRepository;
   /** Also handed to projectsRoutes, which only checks its presence (the `service_not_wired` prerequisite stage). */
@@ -276,6 +329,9 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   /** Issue #28 Phase A: resolved once here (the composition root boundary) via shared/auth/scopedAuthFlag.ts, then threaded through — see that file's doc comment for why buildServer.ts reads this instead of process.env directly. */
   scopedAuthEnabled: boolean;
   harnessPrefix: string;
+  /** The wiki's services; the routes and (later) MCP share them. */
+  wiki: WikiModule;
+  mcp: McpModule;
   /** GIT_ASKPASS launcher and the empty hooks directory for the git commands that run on the hub's own machine. */
   hubGitSupport: HubGitSupport;
 }
@@ -343,6 +399,7 @@ function buildSharedInfra(agentBundler: AgentBundler, publicUrl: string, localUr
     browserGroupRepo,
   );
   const serverIsolationMutex = new KeyedMutex();
+  const sessionMutex = new KeyedMutex();
 
   return {
     sshClient,
@@ -373,6 +430,7 @@ function buildSharedInfra(agentBundler: AgentBundler, publicUrl: string, localUr
     supervisorRegistry,
     browserSessionManager,
     serverIsolationMutex,
+    sessionMutex,
   };
 }
 
@@ -385,6 +443,7 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
   const unitRepo = new SqliteUnitRepository(db);
   const taskTokenRepo = new SqliteTaskTokenRepository(db);
   const taskRepo = new SqliteTaskRepository(db, taskTokenRepo);
+  const runRepo = new SqliteRunRepository(db);
   const logRepo = new SqliteExecutionLogRepository(db);
   const projectServerRepo = new SqliteProjectServerRepository(db);
   const projectSecretRepo = new SqliteProjectSecretRepository(db);
@@ -398,6 +457,8 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
   const auditLogRepo = new SqliteAuditLogRepository(db);
   const auditLogService = new AuditLogService(auditLogRepo);
   const browserGroupRepo = new SqliteBrowserGroupRepository(db);
+  const clientRepo = new SqliteClientRepository(db);
+  const pairingCodeRepo = new SqlitePairingCodeRepository(db);
 
   return {
     serverRepo,
@@ -407,6 +468,7 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
     providerRepo,
     unitRepo,
     taskRepo,
+    runRepo,
     taskTokenRepo,
     logRepo,
     projectServerRepo,
@@ -421,6 +483,9 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
     auditLogRepo,
     auditLogService,
     browserGroupRepo,
+    clientRepo,
+    headlessConversations: new SqliteSessionRepository(db),
+    pairingCodeRepo,
   };
 }
 
@@ -507,14 +572,36 @@ function buildFetchDistributionService(infra: SharedInfra, hubGitSupport: HubGit
   return new FetchDistributionService(hubRepoCache, remoteBundleOps, sftpService, distributionStateRepo, infra.sshClient, hubGitIdentity);
 }
 
-function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiToken: string, scopedAuthEnabled: boolean, fetchDistributionService: FetchDistributionService, distributionStateRepo: SqliteDistributionStateRepository, hubGitIdentity: GitIdentity | null, harnessPrefix: string): ApplicationServices {
-  const sessionStrategyFactory = new SessionStrategyFactory(infra.agentRegistry, infra.transportFactory, localAgentHomesFromEnv(process.env));
+function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiToken: string, scopedAuthEnabled: boolean, fetchDistributionService: FetchDistributionService, distributionStateRepo: SqliteDistributionStateRepository, hubGitIdentity: GitIdentity | null, harnessPrefix: string, cliTools: CliToolsFor, conversations: Pick<Sessions, 'isRunning'>): ApplicationServices {
+  const isHeadless = (sessionId: string): boolean => repos.headlessConversations.isHeadlessConversation(sessionId);
+  // The provider of the conversation files is made below; this runs only when something is launched.
+  const claudeFolder = claudeFolders(infra.transportFactory, localAgentHomesFromEnv(process.env).claudeConfigDir);
+  const serverOf = (name: string): ServerConfig => {
+    const server = repos.serverRepo.findByName(name);
+    if (!server) throw new Error(`Server not found: ${name}`);
+    return server;
+  };
+  const conversationGate = new ConversationGate({
+    sessions: repos.headlessConversations, mutex: infra.sessionMutex, claudeCommand: ['claude'],
+    claudeFolder: (serverName) => claudeFolder(serverOf(serverName)),
+    cliTools,
+    // Made below; asked only when something is launched.
+    isRunning: (id) => conversations.isRunning(id),
+    conversationExists: (session) => (
+      conversationFiles({ transportFactory: infra.transportFactory, transcriptSourceProvider, claudeFolder })(serverOf(session.serverName), session)
+    ),
+  });
+  const sessionStrategyFactory = new SessionStrategyFactory(infra.agentRegistry, infra.transportFactory, localAgentHomesFromEnv(process.env), isHeadless, conversationGate);
   const sessionCaptureService = new SessionCaptureService(repos.windowRepo, repos.taskRepo, repos.serverRepo, sessionStrategyFactory);
   // Constructed here (ahead of ExecuteTaskUseCase, built later in
   // buildWiring) and shared with it below — see ApplicationServices.taskEvents'
   // own doc comment for why this must be ONE instance, not one per class.
   const taskEvents = new EventEmitter();
   const originationService = new TaskOriginationService(repos.taskRepo, repos.auditLogService);
+  const clientConnections = new ClientConnections();
+  const clientService = new ClientService(repos.clientRepo, clientConnections, repos.auditLogService, repos.pushSubRepo);
+  const pairingService = new PairingService(repos.pairingCodeRepo, clientService, new PairingAttemptLimiter(), repos.auditLogService);
+  const wsTickets = new WsTicketStore(clientConnections);
   const taskPaneEnvironmentService = new TaskPaneEnvironmentService(repos.taskTokenRepo, repos.projectSecretRepo, uiToken, scopedAuthEnabled, repos.auditLogService);
   const uiTokenEnvFn = (server: ServerConfig) => uiTokenEnvForServer(uiToken, server);
   const transcriptSourceProvider = new HostTranscriptSourceProvider(TRANSCRIPT_SOURCES, infra.transportFactory);
@@ -552,14 +639,14 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
   // (session resolution), windowsRoutes (GET /api/windows/activity-status, diagnostics)
   // and AgentActivityMonitor's Tier 4 probe — a single instance keeps the ps/tmux
   // lookups (and their cache) to one per process.
-  const windowSessionResolver = new WindowSessionResolver(repos.taskRepo, infra.muxDriverRegistry, repos.serverRepo, transcriptSourceProvider, sessionCaptureService, infra.transportFactory);
+  const windowSessionResolver = new WindowSessionResolver(repos.taskRepo, infra.muxDriverRegistry, repos.serverRepo, transcriptSourceProvider, sessionCaptureService, infra.transportFactory, isHeadless);
   const windowActivityStatusService = new WindowActivityStatusService(repos.windowRepo, repos.serverRepo, windowSessionResolver);
   const usageService = new UsageService(infra.agentRegistry);
   const agentSignalService = new AgentSignalService(repos.agentTurnRepo, infra.turnSignalHub, repos.logRepo, repos.auditLogService);
   return {
     sessionStrategyFactory, sessionCaptureService, daemonSessionChecker, transcriptSourceProvider, windowSessionResolver, windowActivityStatusService,
     windowRespawnService, windowSleepService, taskRestoreService, usageService, agentSignalService, taskEvents,
-    originationService, taskPaneEnvironmentService,
+    originationService, taskPaneEnvironmentService, clientService, clientConnections, pairingService, wsTickets,
   };
 }
 
@@ -675,6 +762,18 @@ function buildMisaoService(misao: MisaoHandle, hostEnv: HostEnv, secretFileGuard
     secretFileGuard,
     ...(windowsUser && paths ? { windows: createLocalMisaoWindows(hostEnv, paths, windowsUser.userName, process.env, secretFileGuard) } : {}),
     hub: { probeDaemon: () => probeMisaoDaemon(misao.connection), socketPath: misao.socketPath },
+    onAppControl: (blocked) => misao.connection.setBlockedByAppControl(blocked),
+  });
+}
+
+function buildConfirmationGate(db: SqliteDatabase, dataPaths: DataPaths, hostEnv: HostEnv, secretFileGuard: SecretFileGuard): ConfirmationGate {
+  const appVersion = getReleaseInfo()?.version ?? null;
+  return new ConfirmationGate({
+    db,
+    appVersion,
+    evidence: createUpdateEvidence({ dataPaths, hostEnv, secretFileGuard, bundleRoot: getBundleRoot() }),
+    rollbackInProgress: () => isRollbackInProgress(dataPaths.dir, appVersion),
+    rollbackStoppingHub: () => isRollbackStoppingHub(dataPaths.dir, appVersion),
   });
 }
 
@@ -736,7 +835,7 @@ function buildAgentActivityMonitor(
 
 // ─── Composition root ───
 
-export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUrl: string, dataPaths: DataPaths, uiToken: string, webhookToken: string, hostEnv: HostEnv, secretFileGuard: SecretFileGuard, launchedByTaskScheduler: boolean): Promise<Wiring> {
+export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUrl: string, dataPaths: DataPaths, uiToken: string, webhookToken: string, hostEnv: HostEnv, secretFileGuard: SecretFileGuard, launchedByTaskScheduler: boolean, listeningAddress: () => AddressInfo | string | null): Promise<Wiring> {
   // Build agent bundle (no-op if already up to date)
   const agentBundler = new AgentBundler();
   try {
@@ -790,7 +889,12 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const scopedAuthEnabled = resolveScopedAuthEnabled();
   // '' = no prefix. Resolved once here and handed to everything that names the harness folder (install, prompt azitoctl path).
   const harnessPrefix = resolveHarnessPrefix(process.env.AZITO_HARNESS_PREFIX);
-  const infra = buildSharedInfra(agentBundler, publicUrl, localUrl, dataPaths, uiToken, webhookToken, scopedAuthEnabled, harnessPrefix, misaoRuntime, hostEnv, secretFileGuard, hubHost, resolveWindowsAgentOptions(process.env), (name) => repos.serverRepo.findByName(name), db, fingerprintStore, repos.auditLogService);
+  // Built first: every start and keystroke of the hub goes through the clients it guards.
+  const confirmationGate = buildConfirmationGate(db, dataPaths, hostEnv, secretFileGuard);
+  const built = buildSharedInfra(agentBundler, publicUrl, localUrl, dataPaths, uiToken, webhookToken, scopedAuthEnabled, harnessPrefix, misaoRuntime, hostEnv, secretFileGuard, hubHost, resolveWindowsAgentOptions(process.env), (name) => repos.serverRepo.findByName(name), db, fingerprintStore, repos.auditLogService);
+  const blocked = () => confirmationGate.blockedReason();
+  built.muxDriverRegistry.wrapDrivers((driver) => guardMuxClient(driver, blocked));
+  const infra = { ...built, tmuxClient: guardMuxClient(built.tmuxClient, blocked) };
   const storageStatusService = new StorageStatusService(repos.storageSettingsRepo, infra.storageClient, resolveStorageOnboarding(getDistributionInfo()));
   const pushNotification = buildPushNotificationModule(repos.pushSubRepo);
   const agentHostRecorder = new AgentHostRecorder(repos.serverRepo, infra.transportFactory, Date.now, console);
@@ -813,9 +917,101 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const hubGitIdentity = readHubGitIdentity();
   const hubGitSupport = new HubGitSupport(hostEnv, secretFileGuard, path.join(dataPaths.dir, 'git-support'));
   const fetchDistributionService = buildFetchDistributionService(infra, hubGitSupport, dataPaths, distributionStateRepo, hubGitIdentity);
-  const appServices = buildApplicationServices(infra, repos, uiToken, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, hubGitIdentity, harnessPrefix);
+  // Made below, with the MCP module; asked only when a CLI is launched.
+  let cliToolsFor: CliToolsFor | undefined;
+  const cliTools: CliToolsFor = (session) => {
+    if (!cliToolsFor) throw new Error('The hub is still starting');
+    return cliToolsFor(session);
+  };
+  const appServices = buildApplicationServices(infra, repos, uiToken, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, hubGitIdentity, harnessPrefix, cliTools, { isRunning: (id) => sessions.isRunning(id) });
   const resourceGuard = new ResourceGuard(infra.transportFactory, repos.resourceGuardSettingsRepo);
   const executeTaskUseCase = buildExecuteTaskUseCase(infra, repos, appServices, resourceGuard, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, dataPaths, hubGitSupport, hubGitIdentity, harnessPrefix);
+  const wiki = createWikiModule({
+    db,
+    files: new WikiFiles(dataPaths.wiki),
+    run: wikiGitRunner(hostEnv),
+    platform: hostEnv.platform,
+    env: process.env,
+    projects: repos.projectRepo,
+    log: { warn: (m) => console.warn(m) },
+  });
+
+  const mcp = createMcpModule({
+    db,
+    wiki,
+    serverRepo: repos.serverRepo,
+    // Not `localUrl` (the hooks' 127.0.0.1): a hub bound to a Tailscale address is not listening there.
+    hubAddress: () => ownHubUrl(listeningAddress(), Object.values(os.networkInterfaces()).flatMap((list) => list ?? []).map((i) => i.address)),
+    holdsRunner: (sessionId) => sessions.holdsRunner(sessionId),
+    isOpening: (sessionId) => sessions.isOpening(sessionId),
+    warn: (message) => console.warn(message),
+  });
+  cliToolsFor = cliToolsFiles({
+    tools: mcp.tools, root: path.join(dataPaths.dir, 'sessions'), dbGeneration: CURRENT_GENERATION, guard: secretFileGuard,
+    warn: (message) => console.warn(message),
+    remote: async (session) => {
+      const server = repos.serverRepo.findByName(session.serverName);
+      if (server?.type !== 'agent') return null;
+      return remoteCliTarget({
+        transportFactory: infra.transportFactory, server, at: remoteHubEndpoint(publicUrl),
+        hubId: readHubId(dataPaths.dir), dbGeneration: CURRENT_GENERATION, sessionId: session.id,
+      });
+    },
+    host: (session) => {
+      const server = repos.serverRepo.findByName(session.serverName);
+      if (!server) throw new Error(`Server not found: ${session.serverName}`);
+      return { platform: infra.transportFactory.hostProfileFor(server)?.platform ?? 'linux', env: server.type === 'local' ? process.env : {} };
+    },
+  });
+  const sessions = createSessions({
+    db,
+    dataDir: dataPaths.dir,
+    hostEnv,
+    env: process.env,
+    secretFileGuard,
+    runnerCommand: runnerCommand(getReleaseInfo() ? getBundleRoot() : null),
+    claudeCommand: ['claude'],
+    mutex: infra.sessionMutex,
+    publicHubEndpoint: remoteHubEndpoint(publicUrl),
+    terminal: (gate) => new SessionTerminal({
+      windowRepo: repos.windowRepo,
+      muxDriverRegistry: infra.muxDriverRegistry,
+      serverRepo: repos.serverRepo,
+      serverIsolationMutex: infra.serverIsolationMutex,
+      transportFactory: infra.transportFactory,
+      uiTokenEnv: (server) => uiTokenEnvForServer(uiToken, server),
+      claudeCommand: ['claude'],
+      claudeFolder: claudeFolders(infra.transportFactory, localAgentHomesFromEnv(process.env).claudeConfigDir),
+      trustFolder: (server, folder, configDir) => ensureClaudeTrust(infra.transportFactory.getTransport(server), folder, configDir),
+      cliTools,
+      warn: (message) => console.warn(message),
+      windowsChanged: (serverName) => {
+        invalidateSessionCache(serverName);
+        infra.notificationBus.emit({ type: 'sessions:updated', payload: { serverName } });
+        // A project's window list is read again on this one.
+        infra.notificationBus.emit({ type: 'workspace:refresh', payload: {} });
+      },
+    }, gate),
+    cgroup: hostEnv.platform === 'linux' ? systemdProbe(process.getuid!(), process.env) : null,
+    timing: DEFAULT_RUNNER_TIMING,
+    reconcileIntervalMs: RECONCILE_INTERVAL_MS,
+    maxRunners: MAX_RUNNERS,
+    serverLock: infra.serverIsolationMutex,
+    harnessPrefix,
+    blocked,
+    configDir: localAgentHomesFromEnv(process.env).claudeConfigDir,
+    serverRepo: repos.serverRepo,
+    projectServerRepo: repos.projectServerRepo,
+    transportFactory: infra.transportFactory,
+    worktreeServiceFactory: infra.worktreeServiceFactory,
+    resourceGuard,
+    transcriptSourceProvider: appServices.transcriptSourceProvider,
+    taskBelongsTo: (taskId, projectId) => repos.taskRepo.findById(taskId)?.projectId === projectId,
+    notify: (sessionId) => infra.notificationBus.emit({ type: 'agent-session:updated', payload: { sessionId } }),
+    tools: mcp.tools,
+    waiting: (event) => infra.notificationBus.emit({ type: 'agent-session:waiting', payload: event }),
+    warn: (message) => console.warn(message),
+  });
   const paneHandleResolver = new PaneHandleResolver(infra.muxDriverRegistry, repos.windowRepo, repos.serverRepo);
   const interactionMonitor = new InteractionMonitor(repos.windowRepo, paneHandleResolver);
   const agentActivityMonitor = buildAgentActivityMonitor(infra, repos, executeTaskUseCase, appServices.sessionCaptureService, appServices.windowActivityStatusService, paneHandleResolver, infra.muxDriverRegistry, interactionMonitor);
@@ -823,7 +1019,14 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const systemUpdateModule = buildSystemUpdateModule(dataPaths, repos, infra.misao, hostEnv, secretFileGuard, launchedByTaskScheduler);
 
   return {
+    wiki,
+    mcp,
     uiToken,
+    confirmationGate,
+    cliWrapperState: () => {
+      const bundleRoot = getBundleRoot();
+      return bundleRoot === null ? 'absent' : inspectCliWrapper({ platform: hostEnv.platform, homeDir: hostEnv.homeDir, bundleRoot });
+    },
     mediaSigningKey: Buffer.from(hkdfSync('sha256', uiToken, 'azito', 'media-url', 32)),
     webhookToken,
     storageStatusService,
@@ -842,6 +1045,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     interactionMonitor,
     paneHandleResolver,
     resourceGuard,
+    sessions,
     scopedAuthEnabled,
     harnessPrefix,
     hubGitSupport,

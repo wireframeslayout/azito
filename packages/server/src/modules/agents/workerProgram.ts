@@ -39,6 +39,8 @@ export async function planNewWindowProgram(
   const strategy = strategies.create(request.workerType);
   let launch: WorkerLaunch = commandLineLaunch(request.command.trim());
   let agentSessionId: string | null = null;
+  // A new window: no conversation is its own yet.
+  strategies.conversations.assert({ command: request.command, windowId: null });
   if (strategy.supportsSession && !strategy.needsPostLaunchScan) {
     // Read from the split argument list, as the program will get it: a standalone `--session-id` / `--resume` and the word after it,
     // not text inside another (quoted) argument.

@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'path'
+import { forbidContractInBundle } from './scripts/forbidContractInBundle'
 
 // DNS rebinding 対策で許可ホストは明示リストにする。`.ts.net` は Tailscale の
 // MagicDNS 名（tailnet 内でしか解決されない）なので、Tailscale 前提の本プロジェクト
@@ -11,7 +12,7 @@ const extraHosts = (process.env.AZITO_ALLOWED_HOSTS ?? '')
   .filter(Boolean)
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), forbidContractInBundle()],
   resolve: {
     alias: {
       '@azito/shared': path.resolve(__dirname, '../shared/src/index.ts'),

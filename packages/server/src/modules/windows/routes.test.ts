@@ -1,3 +1,4 @@
+import { NO_CONVERSATIONS } from '../agents/testing/noConversations';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import { HostProfileError } from '../../shared/os/hostProfile';
 import { mapAppError } from '../../app/mapAppError';
@@ -125,6 +126,7 @@ describe('POST /api/windows/:id/launch-agent', () => {
       respawnService: { respawn: vi.fn(async () => ({ tmuxTarget: 'proj:win1' })) } as unknown as WindowRespawnService,
       sleepService: { canSleep: vi.fn(() => false), sleep: vi.fn() } as unknown as WindowSleepService,
       sessionStrategyFactory: {
+        conversations: NO_CONVERSATIONS,
         create: () => ({
           supportsSession: true,
           needsPostLaunchScan: false,
@@ -349,6 +351,7 @@ describe('POST /api/windows/:id/launch-agent', () => {
       respawnService: {} as WindowRespawnService,
       sleepService: { canSleep: vi.fn(() => false), sleep: vi.fn() } as unknown as WindowSleepService,
       sessionStrategyFactory: {
+        conversations: NO_CONVERSATIONS,
         create: () => ({
           supportsSession: true,
           needsPostLaunchScan: true,
@@ -636,6 +639,7 @@ describe('resource check in the answers of launch-agent and respawn (#531)', () 
       respawnService: { respawn: vi.fn(async () => ({ tmuxTarget: window.tmuxTarget })) } as unknown as WindowRespawnService,
       sleepService: { canSleep: vi.fn(() => false), sleep: vi.fn() } as unknown as WindowSleepService,
       sessionStrategyFactory: {
+        conversations: NO_CONVERSATIONS,
         create: () => ({
           supportsSession: true,
           needsPostLaunchScan: false,
@@ -681,7 +685,7 @@ describe('resource check in the answers of launch-agent and respawn (#531)', () 
 describe('GET /api/windows/activity-status (Issue #338 フォロー: process-based liveness supplement)', () => {
   it('proxies the WindowActivityStatusService snapshot as-is', async () => {
     const entries = [
-      { windowId: 20, serverName: 'local', target: 'test:win--39vh', status: 'working' as const, projectId: 6 },
+      { windowId: 20, serverName: 'local', target: 'test:win--39vh', status: 'working' as const, completedAt: null, interruptedAt: null, projectId: 6 },
     ];
     const app = Fastify();
     await app.register(windowsRoutes, {

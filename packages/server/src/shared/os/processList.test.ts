@@ -98,3 +98,28 @@ describe('parseProcessList', () => {
     expect(() => parseProcessList({})).toThrow();
   });
 });
+
+// procps works out the elapsed time from an uptime it read first: a process started after that comes out as a huge number
+// (seen with procps-ng 4.0.4). One such row must not make its start a wrong one, nor the list unreadable.
+describe('a start time that cannot be', () => {
+  const rows = [
+    '    1     0    01:20:17   512 /sbin/init',
+    '  100     1       00:42   100 claude',
+    '39246     1 441077234-00:18:40 100 ps -e',
+    '39247     1    02:00:00   100 older than the machine',
+  ].join('\n');
+
+  it('is unknown, and the other rows are read as they are', () => {
+    expect(parsePosixPsOutput(rows, NOW).map((p) => p.startMs)).toEqual([NOW - 4_817_000, NOW - 42_000, null, null]);
+  });
+
+  it('is unknown in the list of an agent that still sends it, which is not refused', () => {
+    const sent = { pid: 7, ppid: 1, startMs: -38_000_000_000_000, executable: null, commandLine: 'ps', rssBytes: 1 };
+    expect(parseProcessList([sent])).toEqual([{ ...sent, startMs: null }]);
+  });
+
+  it('is unknown for a Windows creation time before 1970', () => {
+    const row = { pid: 7, ppid: 1, fileTime: '0', executable: null, commandLine: 'x', rss: '1' };
+    expect(parseWindowsProcessOutput(JSON.stringify([row]))[0].startMs).toBeNull();
+  });
+});

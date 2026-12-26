@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
-import { api } from '../api/client';
+import { callApi, callApiAt } from '../api/contractClient';
 import { useNotificationChannel } from '../hooks/useNotificationChannel';
 import { timeAgo } from '../utils/time';
 import { ansiToHtml } from '../utils/ansi';
 import { EmptyState } from './ui';
 import { Icon } from './ui/Icon';
 import { useTerminalTheme } from '../hooks/useTerminalTheme';
-import { buildWsUrl } from '../api/wsUrl';
+import { openSocket } from '../api/wsUrl';
 import { useToast } from '../hooks/useToast';
 import { useTranslation } from 'react-i18next';
 import { classify } from '../lib/taskLogClassify';
@@ -392,14 +392,22 @@ export default function TaskLogView({ taskId, unitId, taskStatus, maxHeight, fil
 
   // WebSocket connection
   useEffect(() => {
-    const wsUrl = buildWsUrl({ mode: 'task-logs', server: 'local', target: 'logs', taskId: String(taskId) });
     let ws: WebSocket | null = null;
+    let cancelOpening: (() => void) | null = null;
     let reconnectTimeout: ReturnType<typeof setTimeout>;
+    const retry = () => { reconnectTimeout = setTimeout(connect, 3000); };
 
     function connect() {
-      ws = new WebSocket(wsUrl);
-      ws.onopen = () => setConnected(true);
-      ws.onmessage = (event) => {
+      cancelOpening = openSocket({ mode: 'task-logs', server: 'local', target: 'logs', taskId: String(taskId) }, {
+        onSocket: attach,
+        onFailure: (refused) => { if (!refused) retry(); },
+      });
+    }
+
+    function attach(socket: WebSocket) {
+      ws = socket;
+      socket.onopen = () => setConnected(true);
+      socket.onmessage = (event) => {
         try {
           const msg = JSON.parse(event.data);
           if (msg.type === 'init' && Array.isArray(msg.logs)) {
@@ -409,15 +417,16 @@ export default function TaskLogView({ taskId, unitId, taskStatus, maxHeight, fil
           }
         } catch { /* ignore */ }
       };
-      ws.onclose = () => {
+      socket.onclose = () => {
         setConnected(false);
-        reconnectTimeout = setTimeout(connect, 3000);
+        retry();
       };
-      ws.onerror = () => { ws?.close(); };
+      socket.onerror = () => { socket.close(); };
     }
 
     connect();
     return () => {
+      cancelOpening?.();
       clearTimeout(reconnectTimeout);
       if (ws) { ws.onclose = null; ws.close(); }
     };
@@ -425,7 +434,7 @@ export default function TaskLogView({ taskId, unitId, taskStatus, maxHeight, fil
 
   // Fetch available phase prompts
   useEffect(() => {
-    api<PhasePrompt[]>('/phase-prompts')
+    callApi('GET /api/phase-prompts')
       .then((data) => {
         if (Array.isArray(data)) {
           setPhasePrompts(data.filter((p) => p.enabled));
@@ -452,7 +461,7 @@ export default function TaskLogView({ taskId, unitId, taskStatus, maxHeight, fil
   useNotificationChannel({
     onTaskStatus: useCallback(({ taskId: id }: { taskId: number }) => {
       if (id !== taskId || taskStatus !== 'in_progress') return;
-      api<HealthData>(`/tasks/${taskId}/health`).then(setHealth).catch(() => {});
+      callApiAt('GET /api/tasks/:id/health', `/tasks/${taskId}/health`).then(setHealth).catch(() => {});
     }, [taskId, taskStatus]),
   });
 
@@ -465,7 +474,7 @@ export default function TaskLogView({ taskId, unitId, taskStatus, maxHeight, fil
     let cancelled = false;
     const poll = async () => {
       try {
-        const data = await api<HealthData>(`/tasks/${taskId}/health`);
+        const data = await callApiAt('GET /api/tasks/:id/health', `/tasks/${taskId}/health`);
         if (!cancelled) setHealth(data);
       } catch { /* ignore */ }
     };
@@ -478,9 +487,7 @@ export default function TaskLogView({ taskId, unitId, taskStatus, maxHeight, fil
     if (retrying) return;
     setRetrying(true);
     try {
-      const res = await api<{ ok?: boolean; error?: string }>(`/tasks/${taskId}/retry`, {
-        method: 'POST',
-      });
+      const res = await callApiAt('POST /api/tasks/:id/retry', `/tasks/${taskId}/retry`);
       if (res.error) {
         showToast(res.error);
       } else {
@@ -518,10 +525,7 @@ export default function TaskLogView({ taskId, unitId, taskStatus, maxHeight, fil
       const selectedNames = phasePrompts
         .filter((p) => selectedPhaseIds.has(p.id))
         .map((p) => p.phase);
-      const res = await api<{ error?: string }>(`/units/${unitId}/follow-up`, {
-        method: 'POST',
-        body: JSON.stringify({ taskId, comment: commentText.trim(), ...(selectedNames.length > 0 ? { phaseNames: selectedNames } : {}) }),
-      });
+      const res = await callApiAt('POST /api/units/:id/follow-up', `/units/${unitId}/follow-up`, { body: { taskId, comment: commentText.trim(), ...(selectedNames.length > 0 ? { phaseNames: selectedNames } : {}) } });
       if (res.error) {
         showToast(res.error);
       } else {

@@ -42,6 +42,8 @@ The default mode. Lists all tmux windows and panes assigned to the current proje
 - Windows with an active agent show a neon shimmer (gradient sheen) and a braille spinner; working / blocked / finished indicators are shown across all window lists (sidebar, task window lists, and dropdowns).
 - The sidebar width is synced across all projects.
 
+- **Chat**, at the top of this mode, opens the project's chats in a tab. See [Chat](chat.md).
+
 ### Tasks
 
 Lists tasks for the project. Each task runs under a Unit (workflow definition + execution runtime),
@@ -79,6 +81,10 @@ Project configuration panel with sections for:
 - **Secrets** -- Manage project secrets (injected as `AZITO_SECRET_*` environment variables during task execution)
 - **Danger Zone** -- Delete the project
 
+## Switching projects
+
+The project bar at the left edge shows an icon for each registered project (its emoji if set, otherwise its first letter) in the project's color. Click one to switch the workspace at once. Tapping the project name at the top of the sidebar opens a menu of the projects to switch from, on desktop and phone.
+
 ## Tab Management
 
 All content in the main area opens in tabs along the top edge. Tab types include:
@@ -90,6 +96,11 @@ All content in the main area opens in tabs along the top edge. Tab types include
 | `task:` | Task detail and log view |
 | `unit:` | Unit (workflow definition + execution runtime) detail/edit view |
 | `sidekick:` | Sidekick (tagged skill package) detail/edit view |
+| `chat` | The project's chat list, or one chat |
+
+### Keeping tabs
+
+Tabs can be switched by clicking, closed with their **×**, scrolled with the mouse wheel when there are many, and reordered by dragging. The **▾** button lists every open tab. Tabs stay when you switch projects, and the open tabs and the active one are kept in the browser and restored after a reload.
 
 ### Active Windows
 
@@ -186,7 +197,7 @@ AZITO is optimized for mobile browsers with the following features:
 
 ## Global Search
 
-One palette finds and opens windows, tasks and projects across all projects.
+One palette finds and opens windows, tasks, chats and projects across all projects.
 
 ### Opening it
 
@@ -200,6 +211,7 @@ One palette finds and opens windows, tasks and projects across all projects.
 |---|---|
 | Window | Display name, `W-123` (also `w123` or the bare number), server name, project name, the linked task's title and `#number` |
 | Task | Title, `#number`, project name, status, source reference |
+| Chat | Its title (or `#<id>`) |
 | Project | Name |
 
 Items whose own number or name (or the start of the name) is what you typed come first, ahead of the usual order of kinds; a bare number lists the task with that number, then the window. Words separated by spaces must all match. Case and full-width / half-width forms are ignored. With an empty query the palette lists running windows, recently opened tasks and recent projects.

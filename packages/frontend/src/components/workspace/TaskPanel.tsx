@@ -1,6 +1,8 @@
+import type { RouteBody } from '@azito/contract';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, apiWithStatus } from '../../api/client';
+import { callApiAt } from '../../api/contractClient';
 import { isOperatorRequiredError, reportIfOperatorRequired } from '../../api/operatorRequired';
 import { taskMutationFailure, type TaskMutationFailure } from '../../lib/taskMutationResult';
 import { useNotificationChannel } from '../../hooks/useNotificationChannel';
@@ -553,7 +555,7 @@ export default function TaskPanel({
   const fetchTaskData = useCallback(async () => {
     if (!taskId) return;
     try {
-      const res = await api<Task & { windows?: Window[] }>(`/tasks/${taskId}`);
+      const res = await (callApiAt('GET /api/tasks/:id', `/tasks/${taskId}`) as Promise<unknown> as Promise<Task & { windows?: Window[] }>);
       if (currentTaskIdRef.current !== taskId) return; // stale response for a previous task
       setTaskDetail(res);
       if (res.windows) {
@@ -740,7 +742,7 @@ export default function TaskPanel({
   }, [taskId, onRefresh, fetchTaskData, confirm, requestTaskMutation]);
 
   const handleRestore = useCallback(async () => {
-    await api(`/tasks/${taskId}/restore`, { method: 'POST' });
+    await callApiAt('POST /api/tasks/:id/restore', `/tasks/${taskId}/restore`);
     onRefresh();
     fetchTaskData();
   }, [taskId, onRefresh, fetchTaskData]);
@@ -783,7 +785,7 @@ export default function TaskPanel({
     setApprovalLoading(true);
     setApprovalError(null);
     try {
-      const res = await api<ExecutionApprovalData & { error?: string }>(`/tasks/${id}/execution-approval`, { signal: controller.signal });
+      const res = await (callApiAt('GET /api/tasks/:id/execution-approval', `/tasks/${id}/execution-approval`, undefined, { signal: controller.signal }) as Promise<unknown> as Promise<ExecutionApprovalData & { error?: string }>);
       if (!approvalTracker.isCurrent(requestId)) return; // superseded
       if (res.error) {
         setApprovalError(res.error);
@@ -827,14 +829,7 @@ export default function TaskPanel({
     }
     setSubmittingApproval(approved ? 'approve' : 'deny');
     try {
-      const res = await api<{ error?: string; code?: string }>(`/tasks/${approvalData.taskId}/approve-execution`, {
-        method: 'POST',
-        // origin: 'approval_panel' (task/328 follow-up, part B) — audit-only,
-        // marks this decision as made through the pending_approval panel
-        // (as opposed to the create-form's own auto pre-approval flow), so
-        // the two are distinguishable in the execution log later.
-        body: JSON.stringify(approved ? { approved, fingerprint: approvalData.fingerprint, origin: 'approval_panel' } : { approved, origin: 'approval_panel' }),
-      });
+      const res = await callApiAt('POST /api/tasks/:id/approve-execution', `/tasks/${approvalData.taskId}/approve-execution`, { body: approved ? { approved, fingerprint: approvalData.fingerprint, origin: 'approval_panel' } : { approved, origin: 'approval_panel' } });
       if (res.error) {
         if (res.code === 'fingerprint_mismatch') {
           // Do NOT resubmit — the content the human approved is not the
@@ -859,16 +854,10 @@ export default function TaskPanel({
     const el = planFormRef.current?.querySelector<HTMLTextAreaElement>('[data-plan-feedback]');
     const feedback = el?.value.trim() || undefined;
     if (!approved && !feedback) {
-      const res = await api<{ error?: string }>(`/units/${planTask.unitId}/approve-plan`, {
-        method: 'POST',
-        body: JSON.stringify({ taskId: planTask.id, approved: false }),
-      });
+      const res = await callApiAt('POST /api/units/:id/approve-plan', `/units/${planTask.unitId}/approve-plan`, { body: { taskId: planTask.id, approved: false } });
       if (res.error) return showToast(res.error);
     } else {
-      const res = await api<{ error?: string }>(`/units/${planTask.unitId}/approve-plan`, {
-        method: 'POST',
-        body: JSON.stringify({ taskId: planTask.id, approved, feedback }),
-      });
+      const res = await callApiAt('POST /api/units/:id/approve-plan', `/units/${planTask.unitId}/approve-plan`, { body: { taskId: planTask.id, approved, feedback } });
       if (res.error) return showToast(res.error);
     }
     if (el) el.value = '';
@@ -877,7 +866,7 @@ export default function TaskPanel({
 
   const handleStatusChange = useCallback(async (newStatus: string) => {
     try {
-      await api(`/tasks/${taskId}`, { method: 'PUT', body: JSON.stringify({ status: newStatus }) });
+      await callApiAt('PUT /api/tasks/:id', `/tasks/${taskId}`, { body: { status: newStatus } as RouteBody<'PUT /api/tasks/:id'> });
       onRefresh();
     } catch (err) {
       console.error('Status change failed:', err);
@@ -894,15 +883,12 @@ export default function TaskPanel({
     settings: { branchName?: string; skipPr?: boolean; workingDirectory?: string },
   ) => {
     if (!task) return;
-    await api(`/tasks/${task.id}`, {
-      method: 'PUT',
-      body: JSON.stringify({
+    await callApiAt('PUT /api/tasks/:id', `/tasks/${task.id}`, { body: {
         unit_id: unitId,
         branch: settings.branchName || undefined,
         skip_pr: settings.skipPr || false,
         working_directory: settings.workingDirectory || undefined,
-      }),
-    });
+      } });
     onRefresh();
     executeTask(task.id, unitId);
   }, [task, onRefresh, executeTask]);
@@ -1764,7 +1750,7 @@ export default function TaskPanel({
                     const additionalEl = answerFormRef.current?.querySelector<HTMLTextAreaElement>('[data-answer-additional]');
                     const additionalComment = additionalEl?.value.trim() || '';
                     try {
-                      const res = await api<{ error?: string }>(`/tasks/${task.id}/answer`, { method: 'POST', body: JSON.stringify({ answers, additionalComment }), headers: { 'Content-Type': 'application/json' } });
+                      const res = await callApiAt('POST /api/tasks/:id/answer', `/tasks/${task.id}/answer`, { body: { answers, additionalComment } });
                       if (res.error) {
                         showToast(res.error);
                         setSubmittingAnswers(false);

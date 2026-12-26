@@ -1,0 +1,202 @@
+{
+  "title": "Chat",
+  "untitled": "Chat #{{id}}",
+  "new": "New chat",
+  "start": "Start",
+  "open": "Open",
+  "archived": "Archived",
+  "filter": "Show",
+  "retry": "Reload",
+  "loadFailed": "Could not load.",
+  "empty": "No chats",
+  "emptyArchived": "Nothing archived",
+  "activity": {
+    "running": "Responding",
+    "background": "Background work",
+    "needs_resolution": "Cut off",
+    "idle": "Idle",
+    "unreachable": "Unreachable",
+    "error": "Error",
+    "waiting": "Waiting for you"
+  },
+  "server": "Server",
+  "folder": "Folder",
+  "branch": "Branch",
+  "model": "Model",
+  "effort": "Effort",
+  "default": "Default",
+  "name": "Name",
+  "permission": {
+    "label": "Permissions",
+    "bypassPermissions": "No prompts",
+    "default": "Ask first",
+    "hint": {
+      "bypassPermissions": "The agent changes files and runs commands without asking.",
+      "default": "Asks in this chat before changes and commands."
+    }
+  },
+  "trust": {
+    "title": "Trust this folder?",
+    "message": "Settings inside {{path}} (hooks, MCP and so on) run too. Start only in a folder you trust.",
+    "confirm": "Trust"
+  },
+  "status": {
+    "label": "Settings of this chat",
+    "fromNextStart": "From the next start: {{value}}",
+    "checking": "Checking"
+  },
+  "menu": "Chat actions",
+  "settings": "Settings",
+  "settingsApply": "Model, effort and permissions take effect at the next start.",
+  "archive": "Archive",
+  "archiveMessage": "Archive this chat. No more messages can be sent to it.",
+  "conversations": {
+    "label": "Conversation shown",
+    "current": "Current",
+    "earlier": "Earlier {{number}}"
+  },
+  "readOnly": {
+    "unreachable": "The server cannot be reached. You can continue once it can.",
+    "archived": "This chat is archived.",
+    "earlier": "A conversation from before /clear is read only.",
+    "cli": "In use in the CLI. The chat is read-only.",
+    "needsResolution": "Choose what to do with the cut-off message."
+  },
+  "running": {
+    "thinking": "Responding…",
+    "tool": "Running {{name}}…"
+  },
+  "queued": "Queued",
+  "queue": "{{count}} queued messages",
+  "background": {
+    "title": "Background work",
+    "stop": "Stop",
+    "stopLabel": "Stop {{name}}"
+  },
+  "broken": {
+    "title": "The previous message was cut off.",
+    "continue": "Continue",
+    "end": "End"
+  },
+  "failed": "The agent could not respond.",
+  "notices": {
+    "toolsUnavailable": {
+      "hub_address_local": "Started without the wiki: the hub has no address the agent server can reach (AZITO_PUBLIC_URL).",
+      "hub_unreachable": "Started without the wiki: this server cannot reach the hub (check AZITO_PUBLIC_URL).",
+      "agent_outdated": "Started without the wiki: update the AZITO agent on the server.",
+      "failed": "Started without the wiki: see the hub log for the reason."
+    },
+    "backgroundEnded": "Background work ended: {{tasks}}",
+    "processesMaybeLeft": "Processes may have been left running (pid: {{pids}})"
+  },
+  "problem": {
+    "conversation_conflict": "Stopped: this conversation collided with another one. Start a new chat."
+  },
+  "errors": {
+    "insufficient_resources": "Not enough free resources on the server to start.",
+    "too_many_conversations": "The limit of chats running at once is reached. Wait for another to finish.",
+    "agent_outdated": "The AZITO agent on the server is too old. Update the agent.",
+    "harness_outdated": "The harness on the server is too old. Update it in the server settings.",
+    "server_unreachable": "The server cannot be reached. Check that it and its agent are running.",
+    "linger_required": "Lingering is not enabled on the server. Run `loginctl enable-linger` there.",
+    "archived": "This chat is archived.",
+    "background_running": "Stop the background work first.",
+    "busy": "Stop it first.",
+    "earlier_pending": "An earlier message has not arrived yet.",
+    "folder_moved": "The project folder changed. Start again.",
+    "folder_unavailable": "The folder cannot be opened.",
+    "id_reused": "This message cannot be sent. Edit it and send again.",
+    "isolated_server": "Chat is not available on an isolated server.",
+    "needs_resolution": "Choose what to do with the cut-off message.",
+    "no_project_folder": "This project has no folder registered on a server chat can use.",
+    "outside_project": "A chat starts only in the registered folder or one of its worktrees.",
+    "runner_still_running": "The previous process has not ended yet. Wait a moment.",
+    "runner_unreachable": "The running process cannot be reached.",
+    "session_not_found": "Chat not found.",
+    "settings_pending": "The settings changed: send after the current work has finished.",
+    "start_failed": "Claude Code could not be started.",
+    "trust_required": "Trust the folder first.",
+    "unsupported_server": "Chat is not available on a Windows agent server yet.",
+    "outcome_unknown": "It is not known whether it arrived. Send again: it will not run twice.",
+    "earlier_unknown": "The outcome of the earlier message cannot be checked. Send when connected.",
+    "cannot_keep": "This browser cannot save it, so it is not sent.",
+    "unconfirmed_processes": "It could not be checked that no process of an earlier start is left.",
+    "busy_cli": "Wait for the answer to finish, or stop it, then open.",
+    "background_running_cli": "Wait for the background work, or stop it, then open.",
+    "waiting_input_cli": "Answer the question or permission request, then open.",
+    "waiting_input": "Answer the question or permission request.",
+    "app_control_blocked": "Windows Smart App Control (application control) is blocking misao.exe. You can go on in the chat.",
+    "terminal_failed": "The CLI window could not be opened. You can go on in the chat (if it shows as in use in the CLI, choose Back to chat).",
+    "terminal_failed_window": "The CLI could not be started, but its window is still there. Choose “Back to chat” to clear it.",
+    "config_dir_differs": "Not opened: the CLI would read another configuration folder (CLAUDE_CONFIG_DIR). Remove that variable on the server (on Windows, from the user or system environment variables; elsewhere, from where the hub or agent is started), then sign in again or restart the hub, agent and misao.",
+    "conversation_missing": "This conversation’s record was not found, so it cannot be resumed (no empty one is started). Start a new chat to go on.",
+    "owned_by_terminal": "In use in the CLI. Choose “Back to chat” first.",
+    "open_elsewhere": "Another claude has this conversation open. End it, then send.",
+    "conversation_taken": "The CLI’s conversation belongs to another chat. Choose “This chat’s”.",
+    "conversation_held_chat": "This conversation is in use in a chat.",
+    "conversation_held_cli": "This conversation is in use in the CLI.",
+    "terminal_occupied": "Another claude runs in the CLI window. Show the CLI, end it, then go back.",
+    "terminal_running": "Something is still running in the CLI.",
+    "conversation_unknown": "The CLI’s conversation is not known. Go back with “This chat’s”."
+  },
+  "firstMessage": "First message",
+  "firstMessagePlaceholder": "You can also start without one",
+  "request": {
+    "question": "Question",
+    "permission": "Allow {{tool}}?",
+    "announcePermission": "Waiting for permission to use {{tool}}",
+    "send": "Send answer",
+    "chooseAll": "Answer every question to send",
+    "ownAnswer": "Write your own",
+    "ownAnswerFor": "Your own answer: {{question}}",
+    "preview": "Preview of {{name}}",
+    "allowOnce": "Allow once",
+    "allowSession": "Allow for this chat",
+    "deny": "Deny",
+    "reason": "Reason for denying (optional)",
+    "sending": "Sending…",
+    "sent": "Sent",
+    "delivered": "Delivered",
+    "elsewhere": "Answered on another screen",
+    "expired": {
+      "cancelled": "Cancelled",
+      "claude_exited": "Expired: Claude exited",
+      "runner_lost": "Expired: the process was lost",
+      "delivery_unknown": "It is not known whether the answer arrived",
+      "no_hub": "Expired: the hub was not connected",
+      "not_waiting": "No longer waiting for an answer",
+      "other": "Expired"
+    },
+    "allowance": {
+      "label": "For this chat:",
+      "prefix": "{{tool}} starting with “{{prefix}}”",
+      "rule": "{{tool}} “{{content}}”",
+      "tool": "everything {{tool}} does",
+      "directory": "{{path}} added to the working folders",
+      "edits": "all edits in this chat’s folder (including commands that create or delete files)"
+    }
+  },
+  "confirmStopped": {
+    "title": "Have you checked nothing is left?",
+    "message": "Check on the machine that no claude of this chat is running. Confirming ends nothing.",
+    "confirm": "I have checked"
+  },
+  "cli": {
+    "open": "Open in CLI",
+    "show": "Show CLI",
+    "back": "Back to chat",
+    "inUse": "In CLI",
+    "endTitle": "End what is running in the CLI?",
+    "endMessage": "Going back ends what is running in the CLI window.",
+    "endConfirm": "End and go back",
+    "changedTitle": "Which conversation do you want to continue?",
+    "changedMessage": "The CLI has moved to another conversation (/clear, a resume and so on).",
+    "takeCli": "The CLI’s",
+    "keepChat": "This chat’s",
+    "unknownTitle": "Go back with this chat’s conversation?",
+    "oldHarness": "Update the harness on this machine to go on with the CLI’s conversation.",
+    "openSetup": "Open server setup",
+    "unknownMessage": "Which conversation the CLI is in is not known. If you changed it there, that one is not carried into the chat."
+  },
+  "openChat": "Open the chat"
+}

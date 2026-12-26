@@ -156,6 +156,8 @@ The CLI reads `current.txt` and runs the bundled hub:
 | `azito version` | The version in `current.txt` and the bundle's own |
 | `azito service status\|start\|stop\|restart\|reload\|install` | The same operations the Unix service has. `install` registers the task (install.ps1 calls it); registering the same definition again does nothing, and a different one is refused while the hub runs |
 | `azito misao status\|install\|update\|start` | The hub's own misao as the Task Scheduler task `AzitoMisao` (below and `misao.md`). `install.ps1` runs `install` for you; `update` ends every pane first |
+| `azito db status\|prepare\|confirm\|choose`, `azito rollback` | The database move and its confirmation, and going back a version |
+| `azito client add\|list\|revoke`, `azito pair` | Device tokens and pairing codes ([Devices](devices.md)) |
 
 **Not supported yet:** a hub uninstaller. The in-app update is [In-app update of a Windows hub](#in-app-update-of-a-windows-hub).
 
@@ -318,7 +320,7 @@ rm -f azito-hub-${VERSION}-${PLATFORM}-${ARCH}.tar.gz SHA256SUMS
 | | Release install | Source checkout (dev) |
 |---|---|---|
 | Config file | `~/.azito/hub/.env` | `packages/server/.env` |
-| Data | `~/.azito/data/` | `<repo>/data.db`, `<repo>/data/` |
+| Data | `~/.azito/data/` | `<repo>/data.g2.db` (`data.db` up to v0.13), `<repo>/data/` |
 | Applying changes | `systemctl --user restart azito` (macOS: `azito service restart`) | `touch packages/server/src/main.ts` (`tsx watch` reloads) |
 
 `~/.azito/hub/.env` sits **outside** the versioned directory (not `~/.azito/hub/<version>/`), so switching `current` during an update never loses your settings. The data directory `~/.azito/data/` holds the DB, keys and token — it is not where configuration goes.
@@ -560,6 +562,85 @@ Tags follow SemVer 2.0 pre-release identifiers with dot-separated numeric parts 
 | Promotion to stable | Tag the same commit as the last rc with the stable version |
 | GitHub treatment | Tags containing a hyphen are published as pre-releases |
 
+## Database generations (from v0.14)
+
+For the steps alone, see [Updating to v0.14.0](upgrade-0.14.md).
+
+A release with a large change does not rewrite the previous version's database: it migrates a copy.
+
+| Generation | File | Used by |
+|---|---|---|
+| 1 | `data.db` | up to v0.13 |
+| 2 | `data.g2.db` | v0.14 |
+
+- Before it starts listening the hub copies, migrates, checks and renames. It needs free space of twice the database, and the same `master.key` (or `AZITO_MASTER_KEY`).
+- How long: a database of about 90 MB (45,000 records) took about 20 seconds. It depends on the machine and the amount of data.
+- While it runs it holds the older database exclusively, so an older hub cannot run at the same time, and the new one does not start while an older one is running. Only one new hub runs per data directory.
+- `azito db prepare` (hub stopped) does the migration ahead of time; `azito db status` shows the state.
+
+### Rehearsing the migration (on a copy)
+
+Before migrating real data, you can run the whole move on a copy and see whether it passes. Run it from a source checkout (absolute paths):
+
+```bash
+npx -w packages/server tsx scripts/rehearse-migration.ts --source <data.db> --work-dir <work folder> [--master-key <master.key>]
+```
+
+- The original database is opened read only. The copy is made only in a folder of its own under `--work-dir`, readable by its owner only, and removed when it ends (also when interrupted).
+- It prints only the result of each check, the row counts of each table (before → after) and the time taken. Stored contents are not printed. A failure is named by table, column and row number.
+- A database with encrypted values needs the key (`--master-key` or `AZITO_MASTER_KEY`). No key is made.
+- The checks include `lineage`, which compares row by row and column by column that each moved value is still under the same owner. Where each one moves is written in `shared/db/generation/lineageRules.ts`.
+
+### Confirming an upgrade
+
+After a generation upgrade, **startup recovery and new runs wait until it is confirmed**. An in-app update confirms itself once the success record, the end of the updater and the version pointer all agree. After an installer or a source checkout, press "Use this version" or run `azito db confirm` (from source: `npx tsx packages/server/src/main.ts db confirm`; once).
+
+### When both databases changed
+
+If you go back to the older version, use it, and upgrade again, the new version does not run normally; it shows the last write time and row counts of both.
+
+```bash
+azito db choose 2   # continue with this version's database
+azito db choose 1   # copy the older one again (the current data.g2.db is kept as .replaced-…)
+```
+
+Nothing is merged. If the older database changed before the confirmation, the copy is simply made again.
+
+In this case the new hub does not exit: it starts in a state that **only asks**. In a browser, whoever enters the UI token sees the last write time and counts of both and picks one (every other API, terminals and hooks are refused). An in-app update counts as successful this way. To choose from the command line, stop the hub and run `azito db choose <n>`.
+
+### The `azito` command
+
+An in-app update does not rewrite the `azito` script the installer wrote. At confirmation the hub replaces it with the form that hands over to the version in use, but only when it is exactly one AZITO released. A script you changed is left alone; use `~/.azito/hub/current/cli.sh db status` (Windows: `%USERPROFILE%\.azito\hub\<version>\cli.cmd`) directly.
+
+### Names of new things
+
+Both generations go on issuing the same numbers, so what this version creates carries the generation: worktree `.worktrees/g2-583`, branch `task/g2-583-…`, window `g2-583`, temp files `azito-…-g2-583-…`, chat attachments `g2-w12`. The worktrees and branches of migrated tasks keep their names. A folder of that name that the task's record does not hold is not removed: the run fails, and you move or delete it first. After `azito db choose 1`, a `g2-<id>` left by the set-aside database makes a new task of the same number fail this way. When a migrated task's `task-<id>` is made again while it holds uncommitted changes, it is moved to `task-<id>.kept-<time>` and the run's log says so.
+
+### When an update fails and goes back
+
+If the new version does not finish migrating in time, or a check stops it, the updater goes back and removes the new version's folder. So to run `azito db prepare`, unpack the new version yourself and call it directly.
+
+```bash
+# Linux / macOS (<tag> = the version; download the archive from Releases and check it against SHA256SUMS)
+azito stop
+mkdir -p ~/.azito/hub/<tag>
+tar xzf azito-hub-<tag>-linux-x64.tar.gz -C ~/.azito/hub/<tag>
+~/.azito/hub/<tag>/node ~/.azito/hub/<tag>/azito-hub.cjs db prepare
+```
+
+```powershell
+# Windows
+azito stop
+Expand-Archive azito-hub-<tag>-win32-x64.zip -DestinationPath $HOME\.azito\hub\<tag>
+& $HOME\.azito\hub\<tag>\node.exe $HOME\.azito\hub\<tag>\azito-hub.cjs db prepare
+```
+
+Unpacked under `hub/<tag>`, it reads `hub/.env` (where the data is).
+
+- **If it fails**, it says why. The older database is unchanged: `azito start` runs the current version as before.
+- **If it succeeds**, switch the version and start it (the steps of "Rollback" below, with `<tag>`). Started by hand there is no time limit. Then confirm with "Use this version".
+- Starting the old version again and then using the in-app update changes the database, so the migration is made again.
+
 ## Agent Server Auto-Update
 
 On hub startup, all registered Agent servers are automatically version-checked. Updates are determined by a content hash (SHA256 of the bundle file).
@@ -579,6 +660,17 @@ Servers → Add → Agent adds a Windows host over SSH as an agent server (insta
 A Windows agent is also updated automatically when the hub starts and its version differs (the same test as in [Agent Server Auto-Update](#agent-server-auto-update); the steps are in [Update](./windows-agent.md#update)).
 
 ## Rollback
+
+### From v0.14: `azito rollback`
+
+```bash
+azito rollback --yes                # after an in-app update: back to the version it came from
+azito rollback --to v0.13.0 --yes   # name the version
+```
+
+It refuses when the version has no database to go back to (an installation that started with v0.14 cannot go back). It refuses while tasks are running or a chat is working, unfinished tasks have open turns or questions, or a process runs in an agent window (including one that cannot be told). What cannot be checked is not taken as stopped. A server that cannot be reached is named; to go on without checking it add `--accept-unreachable <server>`. Between stopping the hub and switching the version, typing into attached terminals is refused too (before the confirmation, terminal input is accepted). Windows that were never registered (made from the older sessions screen) cannot be checked: close them yourself. It stops the hub, checks that it stopped, switches the version and starts it. If it was cut off, run it again to finish (after the switch, `azito start`). **What was written after the upgrade is not shown by the older version** (it stays in `data.g2.db`). From a source checkout, stop the hub and check out the older version.
+
+Switching by hand, below, does not check for running work.
 
 ```bash
 # List available versions
@@ -608,6 +700,8 @@ azito token rotate   # Regenerate UI token
 azito misao status   # misao service state (install / update / start take the same form)
 azito service status # the hub's own service (start / stop / restart / reload take the same form; macOS also shows the launchd domain)
 azito version        # Show version
+azito db status      # database generation and confirmation (prepare / confirm / choose)
+azito rollback --yes # go back to the previous version
 ```
 
 > **Note:** The `azito` CLI is only available in release installs (deployed via `install.sh`). Source checkouts (`git clone` + `npm run dev`) have no CLI wrapper — check the token directly in `packages/server/.env` or `data/ui-token`.

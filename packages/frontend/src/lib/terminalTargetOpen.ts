@@ -87,7 +87,8 @@ export class PendingOpenQueue {
   private resolve(req: TerminalOpenTarget): TargetResolution {
     return resolveTerminalOpen(req, {
       muxKind: muxKindOfServer(this.deps.getServers(), req.serverName),
-      sessions: this.deps.getSessions(req.serverName) ?? this.fetched.get(req.serverName),
+      // The listing read for this wait is newer than the screen's.
+      sessions: this.fetched.get(req.serverName) ?? this.deps.getSessions(req.serverName),
     });
   }
 
@@ -125,7 +126,8 @@ export class PendingOpenQueue {
       if (r.status === 'ready') {
         clearTimeout(e.timer);
         this.deps.connect(r.ref, e.projectId);
-      } else if (r.status === 'unresolved') {
+      } else if (r.status === 'unresolved' || (this.fetched.has(e.req.serverName) && muxKindOfServer(this.deps.getServers(), e.req.serverName) !== undefined)) {
+        // Read afresh and still not listed: the server resolves the target.
         clearTimeout(e.timer);
         this.deps.connectByTarget(e.req, e.projectId);
       } else {
@@ -142,7 +144,7 @@ export class PendingOpenQueue {
 
   private ensureFetched(serverName: string): void {
     const kind = muxKindOfServer(this.deps.getServers(), serverName);
-    if (kind === undefined || this.deps.getSessions(serverName) || this.fetched.has(serverName) || this.fetching.has(serverName)) return;
+    if (kind === undefined || this.fetched.has(serverName) || this.fetching.has(serverName)) return;
     this.fetching.add(serverName);
     this.deps.fetchSessions(serverName).then(
       (sessions) => { this.fetching.delete(serverName); this.fetched.set(serverName, sessions); this.settle(); },

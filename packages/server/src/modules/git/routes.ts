@@ -1,4 +1,5 @@
 import type { FastifyPluginCallback } from 'fastify';
+import { hostPathFor } from '@azito/shared';
 import type { IServerRepository, ServerConfig } from '../servers/Server';
 import type { TransportFactory } from '../servers/transport/TransportFactory';
 import type { ITaskRepository } from '../tasks/Task';
@@ -15,8 +16,19 @@ import { GitNotFoundError } from '../../shared/exec/commandSpec';
 import { assertGitPathArg } from './assertSafeGitArgs';
 import { taskIdOfWorktreePath } from './gitPath';
 import type { HostPlatform } from '../../shared/os/hostEnv';
+import { registerRoute } from '../../shared/http/registerRoute';
 
 const VALID_SCOPES = new Set<string>(['uncommitted', 'base', 'commit']);
+/**
+ * Whether a task-named folder is this task's: only when the task recorded that name. The number alone does not say it — the
+ * other database generation issues the same numbers.
+ */
+function isNamedBy(platform: HostPlatform, recorded: string | null | undefined, folder: string): boolean {
+  const api = hostPathFor(platform);
+  const name = api.basename(api.normalize(folder));
+  return !!recorded && api.basename(api.normalize(recorded)) === name;
+}
+
 const VALID_PROVIDER_FILTERS = new Set<string>(['github', 'gitlab', 'all']);
 
 export interface GitRouteOptions {
@@ -46,8 +58,7 @@ const gitRoutes: FastifyPluginCallback<GitRouteOptions> = (fastify, opts, done) 
     projectRepo && gitProvider ? new RepositoryCandidateService(projectRepo, gitProvider) : null;
 
   // ── GET /api/servers/:name/git/commits ──
-  fastify.get<{ Params: { name: string }; Querystring: { path?: string; base?: string } }>(
-    '/api/servers/:name/git/commits',
+  registerRoute(fastify, 'GET /api/servers/:name/git/commits',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -70,8 +81,7 @@ const gitRoutes: FastifyPluginCallback<GitRouteOptions> = (fastify, opts, done) 
   );
 
   // ── GET /api/servers/:name/git/diff ──
-  fastify.get<{ Params: { name: string }; Querystring: { path?: string; base?: string; commit?: string; scope?: string; includeUncommitted?: string } }>(
-    '/api/servers/:name/git/diff',
+  registerRoute(fastify, 'GET /api/servers/:name/git/diff',
     async (request, reply) => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
@@ -106,8 +116,7 @@ const gitRoutes: FastifyPluginCallback<GitRouteOptions> = (fastify, opts, done) 
   );
 
   // ── GET /api/servers/:name/git/worktrees ──
-  fastify.get<{ Params: { name: string }; Querystring: { project_id?: string } }>(
-    '/api/servers/:name/git/worktrees',
+  registerRoute(fastify, 'GET /api/servers/:name/git/worktrees',
     async (request, reply) => {
       const { worktreeServiceFactory: wsf, taskRepo, projectServerRepo } = opts;
       if (!wsf || !taskRepo || !projectServerRepo) {
@@ -146,9 +155,9 @@ const gitRoutes: FastifyPluginCallback<GitRouteOptions> = (fastify, opts, done) 
         const worktrees = entries.map((entry, i) => {
           const taskId = taskIdOfWorktreePath(platform, entry.path);
           const found = taskId !== null ? taskRepo.findById(taskId) : null;
-          // The name `.worktrees/task-<id>` says which task; the project says whose. The recorded `worktreePath` is not compared:
+          // The folder name says which task; the project says whose. Only the name of the recorded `worktreePath` is compared:
           // git prints the real path (symlinks resolved, the host's case), which the stored string need not equal.
-          const task = found && found.projectId === projectId ? found : null;
+          const task = found && found.projectId === projectId && isNamedBy(platform, found.worktreePath, entry.path) ? found : null;
           return {
             path: entry.path,
             branch: entry.branch,
@@ -173,8 +182,7 @@ const gitRoutes: FastifyPluginCallback<GitRouteOptions> = (fastify, opts, done) 
 
   // ── GET /api/repository-candidates ──
   // プロジェクト非依存（プロジェクト作成ウィザードがプロジェクト作成前に呼ぶ）。
-  fastify.get<{ Querystring: { q?: string; provider?: string } }>(
-    '/api/repository-candidates',
+  registerRoute(fastify, 'GET /api/repository-candidates',
     async (request, reply) => {
       if (!repositoryCandidateService) {
         return reply.status(501).send({ error: 'Repository candidates not configured' });

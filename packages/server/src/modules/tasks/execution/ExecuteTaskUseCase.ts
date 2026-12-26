@@ -2,8 +2,10 @@ import { EventEmitter } from 'events';
 import { assertHostFeature, workerStartsAsProgram } from '../../../shared/os/hostFeature';
 import { changeDirectoryLine } from '../../../shared/os/changeDirectoryLine';
 import { randomBytes } from 'crypto';
-import type { ITaskRepository, Task } from '../Task';
-import type { TaskStatus } from '../TaskStatus';
+import type { ITaskRepository, Task, TaskRunUpdate } from '../Task';
+import type { RunRef } from '../../runs/Run';
+import { NON_TERMINAL_TASK_STATUSES, type TaskStatus } from '../TaskStatus';
+import { failedInRun } from '../../runs/failedInRun';
 import type { IUnitRepository, Unit } from '../../units/Unit';
 import { usesHttpSignalPath } from '../../units/Unit';
 import type { IServerRepository } from '../../servers/Server';
@@ -31,6 +33,7 @@ import type { PaneClassifier } from '../../llm/PaneClassifier';
 import type { IContentExtractor } from '../../llm/ContentExtractor';
 import type { IWindowRepository } from '../../windows/Window';
 import type { IPaneStreamFactory } from '../../tmux/PaneStream';
+import { taskResourceName } from '../../../shared/resourceNames';
 import type { TaskTempFiles } from '../../../shared/os/taskTempFiles';
 import type { ISessionStrategyFactory } from '../../agents/SessionStrategy';
 import { buildWorkerLaunchCommand } from '../../agents/LaunchCommand';
@@ -56,8 +59,11 @@ import { HttpSignalTurnCoordinator } from './HttpSignalTurnCoordinator';
 import type { SupervisorRegistry } from '../../supervisors/SupervisorRegistry';
 import { shouldSupervise } from '../../supervisors/SupervisorLaunch';
 import { ResourceExhaustedError, type ResourceGuard } from '../../servers/resources/ResourceGuard';
-import { checkExecutionGate, ExecutionGateDeniedError, ExecutionGatePendingApprovalError, reverifyExecutionGateInLock } from './ExecutionGate';
+import { checkExecutionGate, ExecutionGateDeniedError, ExecutionGatePendingApprovalError, reverifyExecutionGateInLock, type GateRequest } from './ExecutionGate';
+import { assertLaunchValuesHold, LaunchValuesGoneError, launchProjectServers, type LaunchValues } from './LaunchValues';
 import { resolveExecutionManifest, hashExecutionManifest } from './ExecutionManifest';
+import { buildExecutionSnapshot, freezeSidekicks } from './ExecutionSnapshot';
+import { RunReplacedError } from '../../../shared/runReplaced';
 import { TuiWorkerRuntime, TuiNotReadyError, workerNotReadyReason } from './runtime/TuiWorkerRuntime';
 import { PromptFileDelivery } from './PromptFileDelivery';
 import { tuiAgentKindOfWorkerType } from './runtime/workerScreen';
@@ -86,7 +92,15 @@ function sleep(ms: number): Promise<void> {
 
 // ─── Types ───
 
+/** The runs one call of `execute()` writes to: the one waiting for the start, then the one it started. */
+interface ExecutionAttempt {
+  pending: RunRef | null;
+  started: RunRef | null;
+}
+
 interface RunningExecution {
+  /** Which run this is: a previous run that ends late must not take the current one off the list. */
+  runId: number;
   taskId: number;
   handle: PaneHandle;
   muxRef: MuxRef;
@@ -205,12 +219,12 @@ export class ExecuteTaskUseCase {
     this.pullRequestCreator = new PullRequestCreator(
       this.taskRepo,
       this.gitProvider,
-      (taskId, unitId, type, content) => this.appendLog(taskId, unitId, type, content),
+      (run, unitId, type, content) => this.appendLog(run, unitId, type, content),
     );
     this.workerInput = new WorkerInputService(
       this.muxDriverRegistry,
       this.supervisorRegistry,
-      (taskId, unitId, type, content) => this.appendLog(taskId, unitId, type, content),
+      (run, unitId, type, content) => this.appendLog(run, unitId, type, content),
     );
     this.workerWaiter = new WorkerWaiter(
       this.muxDriverRegistry,
@@ -218,12 +232,12 @@ export class ExecuteTaskUseCase {
       this.paneClassifier,
       this.contentExtractor,
       this.paneStreamFactory,
-      (taskId, unitId, type, content) => this.appendLog(taskId, unitId, type, content),
-      (taskId) => this.taskRepo.touch(taskId),
+      (run, unitId, type, content) => this.appendLog(run, unitId, type, content),
+      (run) => this.taskRepo.touch(run),
       this.workerInput,
     );
     this.httpSignalCoordinator = new HttpSignalTurnCoordinator(this.turnRepo, this.turnSignalHub);
-    const promptFiles = new PromptFileDelivery(this.transportFactory, this.taskTempFiles, (taskId, unitId, type, content) => this.appendLog(taskId, unitId, type, content));
+    const promptFiles = new PromptFileDelivery(this.transportFactory, this.taskTempFiles, (run, unitId, type, content) => this.appendLog(run, unitId, type, content));
     const tuiRuntime = new TuiWorkerRuntime(this.workerInput, this.workerWaiter, this.httpSignalCoordinator, this.supervisorRegistry, this.harnessPrefix, promptFiles);
     this.runtimeRegistry = new WorkerRuntimeRegistry();
     this.runtimeRegistry.register('tui', tuiRuntime);
@@ -239,7 +253,7 @@ export class ExecuteTaskUseCase {
       this.gitProvider,
       this.pullRequestCreator,
       (server) => this.getWorktreeService(server),
-      (taskId, unitId, type, content) => this.appendLog(taskId, unitId, type, content),
+      (run, unitId, type, content) => this.appendLog(run, unitId, type, content),
       this.transportFactory,
       this.sidekickSyncService,
       this.httpSignalCoordinator,
@@ -286,7 +300,7 @@ export class ExecuteTaskUseCase {
       worktreeServiceFactory: this.worktreeServiceFactory,
       hubGitIdentity: this.hubGitIdentity,
       localHomes: this.localHomes,
-      appendLog: (taskId, unitId, type, content) => this.appendLog(taskId, unitId, type, content),
+      appendLog: (run, unitId, type, content) => this.appendLog(run, unitId, type, content),
     };
   }
 
@@ -382,11 +396,14 @@ export class ExecuteTaskUseCase {
   enforceExecutionGate(
     task: Task,
     unitId: number,
-    operation: 'execute' | 'resume' | 'resume_await_answer' | 'resume_await_plan_review' | 'follow_up',
+    request: GateRequest,
     baseBranchOverride?: string | null,
     followUpBody?: string,
     followUpPhases?: string[],
   ) {
+    const { operation } = request;
+    // What is refused or warned about is written on the run the operation is for; an execution has none yet.
+    const gateRun = (): RunRef => (request.operation === 'execute' ? this.taskRepo.currentRun(task.id) : request.run);
     // resolveExecutionManifest() re-resolves the same (task.unitId ??
     // project.defaultUnitId) / serverName the caller already resolved via
     // resolveExecutionEnv() — it's what turns the fingerprint into a
@@ -422,7 +439,7 @@ export class ExecuteTaskUseCase {
     // approval should freeze).
     const effective = resolveEffectiveInputPolicy(projectServer, serverConfig, this.scopedAuthEnabled);
     if (effective.allowDegradedReason) {
-      this.appendLog(task.id, unitId, 'command', {
+      this.appendLog(gateRun(), unitId, 'command', {
         type: 'execution_policy_degraded',
         requestedPolicy: effective.requestedPolicy,
         effectivePolicy: effective.effectivePolicy,
@@ -432,7 +449,7 @@ export class ExecuteTaskUseCase {
     const gate = checkExecutionGate(task, effective.effectivePolicy, manifestHash);
     if (gate.allowed) return { project, projectServer };
 
-    this.appendLog(task.id, unitId, 'command', { type: 'execution_gate_blocked', reason: gate.reason });
+    this.appendLog(gateRun(), unitId, 'command', { type: 'execution_gate_blocked', reason: gate.reason });
     if (gate.reason === 'pending_approval') {
       // Atomic compare-and-swap (Issue #328 review round): a second blocked
       // entry point (e.g. a follow-up racing an execute() for the same
@@ -445,7 +462,9 @@ export class ExecuteTaskUseCase {
       // manifestHash is passed through so the guarded UPDATE can also detect
       // a concurrent approval that already matches this exact manifest
       // (Issue #328 review round fix 2).
-      const recorded = this.taskRepo.recordExecutionGateBlock(task.id, {
+      // An execution's block waits on the run that will carry it out, made now; any other stays on the run going on.
+      const run = request.operation === 'execute' ? this.taskRepo.prepareRun(task.id) : request.run;
+      const recorded = this.taskRepo.recordExecutionGateBlock(run, {
         pendingOperation: operation,
         priorStatus: task.status,
         manifestHash,
@@ -460,13 +479,13 @@ export class ExecuteTaskUseCase {
         // mechanism that already surfaces 'waiting_for_human'/'phase_review'
         // as browser notifications. Without this, a task blocked here would
         // sit at pending_approval with no notification ever reaching the UI.
-        this.appendLog(task.id, unitId, 'status_change', { status: 'pending_approval', operation });
+        this.appendLog(gateRun(), unitId, 'status_change', { status: 'pending_approval', operation });
       } else {
         // Another operation is already recorded as the pending block — the
         // first block's own 'status_change' already notified the client;
         // logging a second one here would misreport `operation` as the one
         // that will actually resume on approval.
-        this.appendLog(task.id, unitId, 'command', { type: 'execution_gate_already_pending', operation });
+        this.appendLog(gateRun(), unitId, 'command', { type: 'execution_gate_already_pending', operation });
       }
       throw new ExecutionGatePendingApprovalError(task.id);
     }
@@ -505,32 +524,38 @@ export class ExecuteTaskUseCase {
   private reverifyGateInLock(
     currentTask: Task,
     unitId: number,
-    operation: NonNullable<Task['pendingOperation']>,
+    request: GateRequest,
     freshServer: ServerConfig,
     baseBranchOverride?: string | null,
     followUpBody?: string | null,
     followUpPhases?: string | null,
-  ): { project: ReturnType<typeof resolveExecutionManifest>['project']; projectServer: ReturnType<typeof resolveExecutionManifest>['projectServer'] } {
+    /** What the launch uses, when the check is of what is about to be launched instead of what is stored now. */
+    launching?: LaunchValues,
+  ): {
+    project: ReturnType<typeof resolveExecutionManifest>['project'];
+    projectServer: ReturnType<typeof resolveExecutionManifest>['projectServer'];
+    manifest: ReturnType<typeof resolveExecutionManifest>['manifest'];
+  } {
     // Same 'execute' vs 'continuation' mapping as enforceExecutionGate()
     // above — only a FRESH execute() (never distributed anything this run)
     // may hash the CURRENT project-server repository config; every other
     // `operation` value re-verifies a run that is already resuming/
     // continuing past distribution.
     const { manifest, project, projectServer } = resolveExecutionManifest(currentTask, {
-      unitRepo: this.unitRepo,
+      unitRepo: launching ? { findById: () => launching.unit } as unknown as IUnitRepository : this.unitRepo,
       projectRepo: this.projectRepo,
-      projectServerRepo: this.projectServerRepo,
+      projectServerRepo: launching ? launchProjectServers(this.projectServerRepo, launching) : this.projectServerRepo,
       serverRepo: this.serverRepo,
       projectSecretRepo: this.projectSecretRepo,
       unitTypeLoader: this.unitTypeLoader,
-      sidekickLoader: this.sidekickLoader,
-    }, operation === 'execute' ? 'execute' : 'continuation', undefined, undefined, baseBranchOverride);
+      sidekickLoader: launching?.sidekicks ?? this.sidekickLoader,
+    }, request.operation === 'execute' ? 'execute' : 'continuation', undefined, launching?.serverName, baseBranchOverride);
     const manifestHash = hashExecutionManifest(manifest);
     reverifyExecutionGateInLock(
       { taskRepo: this.taskRepo, logRepo: this.logRepo, events: this.events },
       currentTask,
       unitId,
-      operation,
+      request,
       projectServer,
       freshServer,
       this.scopedAuthEnabled,
@@ -539,11 +564,11 @@ export class ExecuteTaskUseCase {
       followUpBody,
       followUpPhases,
     );
-    return { project, projectServer };
+    return { project, projectServer, manifest };
   }
 
-  private appendLog(taskId: number, unitId: number, type: LogType, content: unknown): void {
-    appendLogAndEmit(this.logRepo, this.events, taskId, unitId, type, content);
+  private appendLog(run: RunRef, unitId: number, type: LogType, content: unknown): void {
+    appendLogAndEmit(this.logRepo, this.events, run, unitId, type, content);
   }
 
   /**
@@ -630,15 +655,15 @@ export class ExecuteTaskUseCase {
    * The status_change entry of a task stopped because its worker was not at its input (a dialog, a shell, an unknown screen). It is what
    * the push / in-app notification for a failed task follows; without it the task would fail without anyone being told.
    */
-  private logWorkerNotReady(taskId: number, unitId: number, err: unknown): void {
+  private logWorkerNotReady(run: RunRef, unitId: number, err: unknown): void {
     const reason = workerNotReadyReason(err);
-    this.appendLog(taskId, unitId, 'status_change', { status: 'worker_not_ready', ...(reason ? { reason } : {}), message: (err as Error).message });
+    this.appendLog(run, unitId, 'status_change', { status: 'worker_not_ready', ...(reason ? { reason } : {}), message: (err as Error).message });
   }
 
   /** Before a Claude worker is started on `server`: the host's Claude Code settings (see {@link prepareClaudeLaunch}); anything else is left alone. */
-  private async prepareClaudeLaunchFor(server: ServerConfig, unit: Pick<Unit, 'workerType'>, taskId: number, unitId: number): Promise<void> {
+  private async prepareClaudeLaunchFor(server: ServerConfig, unit: Pick<Unit, 'workerType'>, run: RunRef, unitId: number): Promise<void> {
     if (unit.workerType !== 'claude') return;
-    await prepareClaudeLaunch(this.transportFactory.getTransport(server), (entry) => this.appendLog(taskId, unitId, 'command', entry));
+    await prepareClaudeLaunch(this.transportFactory.getTransport(server), (entry) => this.appendLog(run, unitId, 'command', entry));
   }
 
   /**
@@ -647,7 +672,7 @@ export class ExecuteTaskUseCase {
    * (the task is failed with a `working_directory_rejected` entry), like a first run's. The checked (symlink-free) path is returned, and
    * null when the task has no directory at all.
    */
-  private async resolveFollowUpDirectory(server: ServerConfig, task: Task, serverName: string, unitId: number): Promise<string | null> {
+  private async resolveFollowUpDirectory(server: ServerConfig, task: Task, serverName: string, unitId: number, run: RunRef): Promise<string | null> {
     const project = this.projectRepo.findById(task.projectId);
     const projectServer = project ? this.projectServerRepo.find(task.projectId, serverName) : null;
     const allowedRoot = projectServer?.workingDirectory || null;
@@ -659,8 +684,8 @@ export class ExecuteTaskUseCase {
         dir = await this.assertDirectoryContained(server, { target: dir, allowedRoot }, 'follow-up working directory');
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        this.appendLog(task.id, unitId, 'command', { type: 'working_directory_rejected', message });
-        this.taskRepo.update(task.id, { status: 'failed' as TaskStatus } as Partial<Task>);
+        this.appendLog(run, unitId, 'command', { type: 'working_directory_rejected', message });
+        this.taskRepo.updateStatus(run, 'failed');
         throw new Error(`Follow-up working directory rejected: ${message}`);
       }
     }
@@ -668,18 +693,19 @@ export class ExecuteTaskUseCase {
   }
 
   /** Removes the worktree a Windows run made before its window, when the window could not be created; clears the task's record of it. */
-  private async discardPreparedWorktree(taskId: number, unitId: number, server: ServerConfig, workingDir: string | null, worktree: WorktreeInfo | null): Promise<void> {
+  private async discardPreparedWorktree(run: RunRef, unitId: number, server: ServerConfig, workingDir: string | null, worktree: WorktreeInfo | null): Promise<void> {
+    const { taskId } = run;
     if (!worktree || !workingDir) return;
     try {
       await this.getWorktreeService(server).remove(workingDir, worktree.path);
     } catch (cleanupErr) {
-      this.appendLog(taskId, unitId, 'command', { type: 'worktree_cleanup_failed', message: cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr) });
+      this.appendLog(run, unitId, 'command', { type: 'worktree_cleanup_failed', message: cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr) });
     }
-    this.taskRepo.update(taskId, { worktreePath: null, worktreeBranch: null } as Partial<Task>);
+    this.taskRepo.updateRun(run, { worktreePath: null, worktreeBranch: null });
   }
 
   private async rollbackWindowAfterPostCreationFailure(
-    taskId: number,
+    run: RunRef,
     server: ServerConfig,
     muxWorkspace: string,
     windowName: string,
@@ -687,10 +713,16 @@ export class ExecuteTaskUseCase {
     revokeReason: string,
     extraTaskUpdate?: { worktreePath: string | null; worktreeBranch: string | null },
   ): Promise<void> {
+    const { taskId } = run;
+    // The window name is the task's: once a later run has started, the window under it is that run's. Only this one's token goes.
+    if (this.taskRepo.isReplaced(run)) {
+      this.paneEnvService.revokeGeneration(tokenId, revokeReason);
+      return;
+    }
     if (extraTaskUpdate) {
-      this.taskRepo.updateStatusIfWindowMatches(taskId, windowName, 'failed' as TaskStatus, tokenId, extraTaskUpdate);
+      this.taskRepo.updateStatusIfWindowMatches(run, windowName, 'failed' as TaskStatus, tokenId, extraTaskUpdate);
     } else {
-      this.taskRepo.updateStatusIfWindowMatches(taskId, windowName, 'failed' as TaskStatus, tokenId);
+      this.taskRepo.updateStatusIfWindowMatches(run, windowName, 'failed' as TaskStatus, tokenId);
     }
     try {
       const rollbackDriver = this.resolveDriver(server);
@@ -700,7 +732,7 @@ export class ExecuteTaskUseCase {
         tokenId,
         revokeReason,
         () => {
-          this.taskRepo.clearTmuxWindowIfMatches(taskId, windowName);
+          this.taskRepo.clearTmuxWindowIfMatches(run, windowName);
           // The window is gone: so is the primary row `registerCreatedPrimaryWindow` saved for it.
           for (const w of this.windowRepo.findByTask(taskId)) {
             if (w.ownerType === 'task' && w.isPrimary && w.muxRef?.window === windowName) this.windowRepo.remove(w.id);
@@ -725,10 +757,12 @@ export class ExecuteTaskUseCase {
    * — returns whether `err` was in fact a mismatch, purely so call sites can
    * decide whether to fall through to their own generic handling.
    */
-  private failOnServerSnapshotMismatch(err: unknown, taskId: number, unitId: number): boolean {
+  private failOnServerSnapshotMismatch(err: unknown, runOf: () => RunRef, unitId: number): boolean {
     if (!(err instanceof ServerSnapshotMismatchError)) return false;
-    this.appendLog(taskId, unitId, 'command', { type: 'server_snapshot_mismatch', message: err.message });
-    this.taskRepo.update(taskId, { status: 'failed' as TaskStatus } as Partial<Task>);
+    const run = runOf();
+    const { taskId } = run;
+    this.appendLog(run, unitId, 'command', { type: 'server_snapshot_mismatch', message: err.message });
+    this.taskRepo.updateStatus(run, 'failed');
     return true;
   }
 
@@ -762,12 +796,12 @@ export class ExecuteTaskUseCase {
    * run registry point at another. A mismatch fails fast instead of silently
    * preferring either side.
    */
-  private resolveExecutionEnv(task: Task, requestedUnitId: number): { serverName: string; muxWorkspace: string; unit: Unit } {
+  private resolveExecutionEnv(task: Task, requestedUnitId: number, runOf: () => RunRef): { serverName: string; muxWorkspace: string; unit: Unit } {
     const serverName = resolveTaskServerName(task, this.projectServerRepo);
     if (!serverName) {
       const message = 'Cannot resolve execution server: task has no serverName and its project does not have exactly one project_servers entry';
-      this.appendLog(task.id, requestedUnitId, 'command', { type: 'env_resolution_failed', message });
-      this.taskRepo.updateStatus(task.id, 'failed' as TaskStatus);
+      this.appendLog(runOf(), requestedUnitId, 'command', { type: 'env_resolution_failed', message });
+      this.taskRepo.updateStatus(runOf(), 'failed');
       throw new Error(message);
     }
 
@@ -775,8 +809,8 @@ export class ExecuteTaskUseCase {
     const resolvedUnitId = resolveUnitId(task, project);
     if (!resolvedUnitId) {
       const message = 'Cannot resolve Unit: task has no unitId and its project has no defaultUnitId';
-      this.appendLog(task.id, requestedUnitId, 'command', { type: 'env_resolution_failed', message });
-      this.taskRepo.updateStatus(task.id, 'failed' as TaskStatus);
+      this.appendLog(runOf(), requestedUnitId, 'command', { type: 'env_resolution_failed', message });
+      this.taskRepo.updateStatus(runOf(), 'failed');
       throw new Error(message);
     }
 
@@ -784,15 +818,15 @@ export class ExecuteTaskUseCase {
       // Request/task disagreement, not a broken task — leave the task status
       // untouched so the caller can simply re-issue against the right Unit.
       const message = `Unit mismatch: request addressed unit ${requestedUnitId}, but task ${task.id} resolves to unit ${resolvedUnitId} (task.unitId ?? project.defaultUnitId). Re-issue the request against unit ${resolvedUnitId}.`;
-      this.appendLog(task.id, requestedUnitId, 'command', { type: 'env_resolution_failed', message });
+      this.appendLog(runOf(), requestedUnitId, 'command', { type: 'env_resolution_failed', message });
       throw new Error(message);
     }
 
     const unit = this.unitRepo.findById(resolvedUnitId);
     if (!unit) {
       const message = `Unit ${resolvedUnitId} not found`;
-      this.appendLog(task.id, requestedUnitId, 'command', { type: 'env_resolution_failed', message });
-      this.taskRepo.updateStatus(task.id, 'failed' as TaskStatus);
+      this.appendLog(runOf(), requestedUnitId, 'command', { type: 'env_resolution_failed', message });
+      this.taskRepo.updateStatus(runOf(), 'failed');
       throw new Error(message);
     }
 
@@ -800,18 +834,54 @@ export class ExecuteTaskUseCase {
     return { serverName, muxWorkspace, unit };
   }
 
+  /**
+   * A failure is recorded on the run this call was writing to, never left to the caller: the run it starts is a new one, and
+   * a caller writing to the run it knew would leave the new one working for ever.
+   */
   async execute(unitId: number, taskId: number, options?: { force?: boolean }): Promise<void> {
+    const attempt: ExecutionAttempt = { pending: null, started: null };
+    try {
+      await this.runExecution(unitId, taskId, attempt, options);
+    } catch (err) {
+      const run = attempt.started ?? attempt.pending;
+      if (!run) throw err;
+      const recorded = attempt.started ? this.failLeftWorking(attempt.started, unitId, err) : false;
+      throw failedInRun(err, run, { recorded });
+    }
+  }
+
+  /** A run this execution started and did not finish starting must not stay "working": nothing would ever end it. */
+  private failLeftWorking(run: RunRef, unitId: number, err: unknown): boolean {
+    const status = this.taskRepo.findByRun(run)?.status;
+    if (!status || !(NON_TERMINAL_TASK_STATUSES as readonly TaskStatus[]).includes(status)) return false;
+    this.taskRepo.updateStatus(run, 'failed');
+    this.appendLog(run, unitId, 'status_change', { status: 'failed', message: err instanceof Error ? err.message : String(err) });
+    return true;
+  }
+
+  /** Before anything of a run is sent, registered or removed after an await: a later run may have taken its place. */
+  private assertNotReplaced(run: RunRef): void {
+    if (this.taskRepo.isReplaced(run)) throw new RunReplacedError(run.taskId, run.runId);
+  }
+
+  private async runExecution(unitId: number, taskId: number, attempt: ExecutionAttempt, options?: { force?: boolean }): Promise<void> {
     const unitForRun = this.unitRepo.findById(unitId);
     if (!unitForRun) throw new Error('Unit not found');
 
     const task = this.taskRepo.findById(taskId);
     if (!task) throw new Error('Task not found');
+    // An execution refused before it starts makes no run: what it records goes on the run the task shows. (A block that waits
+    // for an approval is the one exception, see the gate.)
+    const beforeStart = (): RunRef => {
+      attempt.pending = this.taskRepo.currentRun(taskId);
+      return attempt.pending;
+    };
 
     // No blunt "task.unitId is required" guard here: resolveExecutionEnv already
     // fails fast (marks the task failed, throws) when neither task.unitId nor
     // project.defaultUnitId resolves to a Unit — same fallback the old
     // workerProfileId resolution used, now merged into Unit (Issue #263 Refine B).
-    const { serverName, muxWorkspace, unit } = this.resolveExecutionEnv(task, unitId);
+    const { serverName, muxWorkspace, unit } = this.resolveExecutionEnv(task, unitId, beforeStart);
 
     const serverAtStart = this.serverRepo.findByName(serverName);
     if (!serverAtStart) throw new Error('Server not found');
@@ -839,11 +909,11 @@ export class ExecuteTaskUseCase {
       this.transportFactory.getTransport(server), prelimWorkingDir,
     );
     if (!detectedBaseBranch && !resolveBaseBranch(task, prelimProjectServer, prelimProject)) {
-      this.appendLog(taskId, unitId, 'command', { type: 'base_branch_unresolvable' });
+      this.appendLog(beforeStart(), unitId, 'command', { type: 'base_branch_unresolvable' });
       throw new Error('ベースブランチを自動検出できません。プロジェクトまたはタスクの既定ブランチを設定してください');
     }
     if (detectedBaseBranch && !resolveBaseBranch(task, prelimProjectServer, prelimProject)) {
-      this.taskRepo.update(taskId, { baseBranch: detectedBaseBranch } as Partial<Task>);
+      this.taskRepo.update(taskId, { baseBranch: detectedBaseBranch });
       task.baseBranch = detectedBaseBranch;
     }
 
@@ -851,18 +921,18 @@ export class ExecuteTaskUseCase {
     // resource guard, before any tmux window, before any worktree, before
     // any secret is injected. Resolves project/projectServer once for reuse
     // below.
-    const { project, projectServer } = this.enforceExecutionGate(task, unitId, 'execute', detectedBaseBranch);
+    const { project, projectServer } = this.enforceExecutionGate(task, unitId, { operation: 'execute' }, detectedBaseBranch);
 
     // リソースひっ迫時はウィンドウ作成前に中断する（タスクは開始前なので status は変更しない）。
     // force 指定（フロントの「それでも実行」）でスキップできる。
     if (options?.force !== true) {
       const resourceStatus = await this.resourceGuard.check(server);
       if (!resourceStatus.ok) {
-        this.appendLog(taskId, unitId, 'command', { type: 'resource_guard_blocked', resources: resourceStatus });
+        this.appendLog(beforeStart(), unitId, 'command', { type: 'resource_guard_blocked', resources: resourceStatus });
         throw new ResourceExhaustedError(server.name, resourceStatus);
       }
       if (resourceStatus.skipped) {
-        this.appendLog(taskId, unitId, 'command', { type: 'resource_guard_skipped', reason: resourceStatus.skipped.reason });
+        this.appendLog(beforeStart(), unitId, 'command', { type: 'resource_guard_skipped', reason: resourceStatus.skipped.reason });
       }
     }
 
@@ -895,11 +965,11 @@ export class ExecuteTaskUseCase {
         workingDir = await this.assertDirectoryContained(server, { target: task.workingDirectory, allowedRoot }, 'task working directory');
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        this.appendLog(taskId, unitId, 'command', {
+        this.appendLog(beforeStart(), unitId, 'command', {
           type: 'working_directory_rejected',
           message,
         });
-        this.taskRepo.update(taskId, { status: 'failed' as TaskStatus } as Partial<Task>);
+        this.taskRepo.updateStatus(beforeStart(), 'failed');
         throw new Error(`Task working directory rejected: ${message}`);
       }
     }
@@ -913,7 +983,7 @@ export class ExecuteTaskUseCase {
       if (isDistributionRequired(server, projectServer)) assertHostFeature(this.transportFactory.hostProfileFor(server), 'codeDistribution', 'Running a task on a server that needs the code distribution');
       if (launchPlan) launchArgv(launchPlan.launch);
     }
-    const prepared: { worktree: WorktreeInfo | null } = { worktree: null };
+    const prepared: { worktree: WorktreeInfo | null; run: RunRef | null } = { worktree: null, run: null };
     // The branch name's slug comes from an LLM call: made here, not inside the per-server lock the worktree is made under.
     const worktreeSlug = startedAsProgram && workingDir ? await this.contentExtractor.generateSlug(task.title) : null;
 
@@ -945,7 +1015,7 @@ export class ExecuteTaskUseCase {
     try {
       sessionResult = await ensureSessionWithLock(this.resolveDriver(server), this.serverIsolationLock, server, muxWorkspace);
     } catch (err) {
-      this.failOnServerSnapshotMismatch(err, taskId, unitId);
+      this.failOnServerSnapshotMismatch(err, beforeStart, unitId);
       throw err;
     }
     server = sessionResult.server;
@@ -989,6 +1059,7 @@ export class ExecuteTaskUseCase {
     // the distribution call below anyway).
     let lockedProject = project;
     let lockedProjectServer = projectServer;
+    const launch: LaunchValues = { task, unit, sidekicks: freezeSidekicks(this.sidekickLoader), serverName, linked: projectServer !== null, allowedRoot, workingDir };
     try {
       ({ windowName, windowLabel, tokenId, server: createdServer } = await runExclusiveForTask(taskId, async () => {
         // Task/tmux state is re-read HERE, inside the lock (Issue #28
@@ -1025,6 +1096,8 @@ export class ExecuteTaskUseCase {
         // `freshServer` row, so a mismatch now aborts before anything is
         // killed.
         const { windowName: newWindowName, label: newWindowLabel, tokenId: newTokenId, server: newServer, ref: newWindowRef } = await withServerLock(this.serverIsolationLock, server, true, async (freshServer) => {
+          // Before the old window goes: a launch that cannot be made leaves its worker running. Asked again at the start itself.
+          assertLaunchValuesHold(this.projectServerRepo, launch);
           if (currentTask.tmuxWindow) {
             const killDriver = this.resolveDriver(freshServer);
             const preWorkspaces = await killDriver.listWorkspaces(freshServer);
@@ -1071,26 +1144,41 @@ export class ExecuteTaskUseCase {
                 if (workingDir) {
                   const configuredBranch = resolveBaseBranch(task, lockedProjectServer, lockedProject);
                   prepared.worktree = await createTaskWorktree(this.worktreeDeps, {
-                    server: fs, task, unitId, workerType: unit.workerType, workingDir, allowedRoot,
+                    server: fs, run: prepared.run!, task, unitId, workerType: unit.workerType, workingDir, allowedRoot,
                     baseBranch: configuredBranch ? canonicalizeBaseBranch(configuredBranch) : detectedBaseBranch!, distStatus: null, slug: worktreeSlug,
                   }, async () => {});
                 }
                 if (launchPlan) program = await programFor(launchPlan.launch, prepared.worktree?.path ?? null, () => this.transportFactory.getFileOps(fs));
               }
               // The worker is the window's first process: the host's Claude Code settings are prepared before the window exists.
-              if (startedAsProgram) await this.prepareClaudeLaunchFor(fs, unit, taskId, unitId);
-              const { ref: createdRef, result, windowName: displayName } = await execDriver.openWindow(fs, muxWorkspace, `task-${task.id}`, { extraEnv: env, ...(program ? { program } : {}) });
+              if (startedAsProgram) await this.prepareClaudeLaunchFor(fs, unit, prepared.run!, unitId);
+              const { ref: createdRef, result, windowName: displayName } = await execDriver.openWindow(fs, muxWorkspace, taskResourceName(task.id), { extraEnv: env, ...(program ? { program } : {}) });
               return { result, windowName: createdRef.window, ref: createdRef, label: displayName ?? createdRef.window };
             },
               (fs) => {
-                const locked = this.reverifyGateInLock(currentTask, unitId, 'execute', fs, detectedBaseBranch);
-                lockedProject = locked.project;
-                lockedProjectServer = locked.projectServer;
+                assertLaunchValuesHold(this.projectServerRepo, launch);
+                this.reverifyGateInLock(currentTask, unitId, { operation: 'execute' }, fs, detectedBaseBranch);
+                // Only now, past every check, does the execution start: a refused one leaves no run of its own behind.
+                // What is about to be launched passes the same gate with the values read before the lock (`launch`), so that an
+                // approval given to newer content does not start older content; it is what the run keeps as its snapshot, and
+                // what everything from here on is made from.
+                const { status, pendingOperation, executionApprovedFingerprintHash, inputTrust } = currentTask;
+                const launchTask = { ...launch.task, status, pendingOperation, executionApprovedFingerprintHash, inputTrust };
+                const launched = this.reverifyGateInLock(launchTask, unitId, { operation: 'execute' }, fs, detectedBaseBranch, undefined, undefined, launch);
+                lockedProject = launched.project;
+                lockedProjectServer = launched.projectServer;
+                prepared.run = this.taskRepo.startRun(taskId, { unitId: unit.id, serverName });
+                attempt.started = prepared.run;
+                const snapshotId = this.taskRepo.recordSnapshot(prepared.run, buildExecutionSnapshot(launched.manifest, launch.task.sourceRef, launch.sidekicks));
+                if (snapshotId !== null && currentTask.executionApprovedFingerprintHash === hashExecutionManifest(launched.manifest)) {
+                  this.taskRepo.approveSnapshot(prepared.run, snapshotId);
+                }
+                this.turnRepo.supersedeRunning(taskId);
               },
             );
           } catch (err) {
             // Still inside this task's lock: the worktree and its record are gone before the next run of the task can look at them.
-            await this.discardPreparedWorktree(taskId, unitId, freshServer, workingDir, prepared.worktree);
+            if (prepared.run) await this.discardPreparedWorktree(prepared.run, unitId, freshServer, workingDir, prepared.worktree);
             throw err;
           }
         });
@@ -1099,7 +1187,7 @@ export class ExecuteTaskUseCase {
         // a task whose `tmuxWindow` is set while no primary window row carries its `mux_ref` would be read as a tmux
         // window by everything that reads stored data. The row is completed (working directory, label) further down.
         this.registerCreatedPrimaryWindow(taskId, newServer.name, newWindowRef ?? { kind: this.resolveDriver(newServer).kind, workspace: muxWorkspace, window: newWindowName }, newWindowLabel ?? newWindowName, unit);
-        this.taskRepo.update(taskId, { status: 'in_progress' as TaskStatus, tmuxWindow: newWindowName });
+        this.taskRepo.updateRun(prepared.run!, { status: 'in_progress', tmuxWindow: newWindowName });
         // `server` is returned too (Issue #29 review, 10th pass, Important
         // finding 3) — the lock re-read and actually created the window
         // with this row; everything execute() does past this point
@@ -1111,10 +1199,10 @@ export class ExecuteTaskUseCase {
     } catch (err) {
       if (err instanceof TaskWorktreeError) {
         // The same end a POSIX run's worktree failure has: the task failed (no window exists to roll back).
-        this.taskRepo.updateStatus(taskId, 'failed' as TaskStatus);
+        this.taskRepo.updateStatus(prepared.run ?? beforeStart(), 'failed');
         throw err;
       }
-      if (this.failOnServerSnapshotMismatch(err, taskId, unitId)) throw err;
+      if (this.failOnServerSnapshotMismatch(err, () => prepared.run ?? beforeStart(), unitId)) throw err;
       // Issue #29 Step 3a review, Important finding 2: reverifyGateInLock
       // (run as this window creation's `preCheck`, above) throws the SAME
       // ExecutionGate* errors enforceExecutionGate() throws pre-lock — these
@@ -1122,9 +1210,14 @@ export class ExecuteTaskUseCase {
       // (routes.ts) to translate correctly, not be swallowed into the
       // generic "Failed to create tmux window" wrap below.
       if (err instanceof ExecutionGateDeniedError || err instanceof ExecutionGatePendingApprovalError) throw err;
+      if (err instanceof LaunchValuesGoneError) {
+        this.appendLog(beforeStart(), unitId, 'command', { type: 'launch_aborted', message: err.message });
+        throw err;
+      }
       throw new Error(`Failed to create task window: ${err instanceof Error ? err.message : err}`);
     }
     server = createdServer;
+    const run = prepared.run!;
 
     const executeDriver = this.resolveDriver(server);
     const ref: MuxRef = { kind: executeDriver.kind, workspace: muxWorkspace, window: windowName };
@@ -1190,6 +1283,7 @@ export class ExecuteTaskUseCase {
     // record untouched. See `onBeforeDistribute`'s doc comment in
     // DistributionHelper.ts. `TaskRestoreService.restore()` mirrors this
     // same ordering.
+    this.assertNotReplaced(run);
     const distOutcome: DistributionOutcome = await performDistribution({
       server,
       projectServer: lockedProjectServer,
@@ -1201,17 +1295,17 @@ export class ExecuteTaskUseCase {
       projectRepo: this.projectRepo,
       fetchDistributionService: this.fetchDistributionService,
       onBeforeDistribute: (repositoryId) => {
-        this.taskRepo.update(taskId, { distributionRepositoryId: repositoryId } as Partial<Task>);
+        this.taskRepo.updateRun(run, { distributionRepositoryId: repositoryId });
       },
     });
     if (distOutcome.required && !distOutcome.ok) {
-      this.appendLog(taskId, unitId, 'command', { type: 'fetch_distribution_failed', error: distOutcome.message });
+      this.appendLog(run, unitId, 'command', { type: 'fetch_distribution_failed', error: distOutcome.message });
       const rollbackReason = distOutcome.stage === 'distribute_failed'
         ? 'fetch_distribution_failed_rollback'
         : distOutcome.stage === 'stale_local_branch'
           ? 'fetch_distribution_stale_local_branch_rollback'
           : 'fetch_distribution_prereq_failed_rollback';
-      await this.rollbackWindowAfterPostCreationFailure(taskId, server, muxWorkspace, windowName, tokenId, rollbackReason);
+      await this.rollbackWindowAfterPostCreationFailure(run, server, muxWorkspace, windowName, tokenId, rollbackReason);
       // No write here — and whether one already happened depends on which
       // stage failed. `onBeforeDistribute` (passed to `performDistribution`
       // above) only fires once every prerequisite check has passed, right
@@ -1230,7 +1324,7 @@ export class ExecuteTaskUseCase {
       throw new Error(distOutcome.message);
     }
     if (distOutcome.required) {
-      this.appendLog(taskId, unitId, 'command', { type: 'fetch_distributed', sha: distOutcome.sha, bundleType: distOutcome.bundleType });
+      this.appendLog(run, unitId, 'command', { type: 'fetch_distributed', sha: distOutcome.sha, bundleType: distOutcome.bundleType });
       // Already persisted via `onBeforeDistribute` inside
       // `performDistribution()` (see above) — `distOutcome.repositoryId` is
       // always the same id resolved there, so writing it again here would
@@ -1260,7 +1354,7 @@ export class ExecuteTaskUseCase {
       // not wired), the record is left untouched — "insufficient information
       // fails toward keeping the record", not toward clearing it.
       if (this.distributionStateRepo && shouldClearRecordedDistributionRepository(this.distributionStateRepo, server.name, task.distributionRepositoryId)) {
-        this.taskRepo.update(taskId, { distributionRepositoryId: null } as Partial<Task>);
+        this.taskRepo.updateRun(run, { distributionRepositoryId: null });
       }
     }
     // Tracks fetch distribution's outcome this call (null when distribution
@@ -1275,12 +1369,13 @@ export class ExecuteTaskUseCase {
       // The worktree was made before the window (see the window creation above): the window already starts in it.
       if (prepared.worktree) effectiveDir = prepared.worktree.path;
     } else if (workingDir) {
+      this.assertNotReplaced(run);
       const wt = await createTaskWorktree(this.worktreeDeps, {
-        server, task, unitId, workerType: unit.workerType, workingDir, allowedRoot, baseBranch, distStatus, slug: null,
+        server, run, task, unitId, workerType: unit.workerType, workingDir, allowedRoot, baseBranch, distStatus, slug: null,
       }, async ({ reason }) => {
         // The window (and its token generation) exists already: it is rolled back with the worktree step's failure. A rejected path
         // also clears the worktree fields the task never got permission to keep.
-        await this.rollbackWindowAfterPostCreationFailure(taskId, server, muxWorkspace, windowName, tokenId, reason,
+        await this.rollbackWindowAfterPostCreationFailure(run, server, muxWorkspace, windowName, tokenId, reason,
           reason === 'worktree_path_rejected_rollback' ? { worktreePath: null, worktreeBranch: null } : undefined);
       });
       effectiveDir = wt.path;
@@ -1293,6 +1388,9 @@ export class ExecuteTaskUseCase {
         await sleep(500);
       } catch {}
     }
+
+    // The rows and the window are the task's, whichever run holds it: a run replaced during the steps above stops here.
+    this.assertNotReplaced(run);
 
     // Clean up stale task-owned window rows before completing the new one.
     // Stale primary rows are removed; the row `registerCreatedPrimaryWindow` saved for THIS window right after it was
@@ -1364,7 +1462,7 @@ export class ExecuteTaskUseCase {
     if (launchPlan) {
       const { launch: effectiveLaunch, sessionId, strategy } = launchPlan;
       if (sessionId !== null) {
-        this.taskRepo.update(taskId, { agentSessionId: sessionId } as Partial<Task>);
+        this.taskRepo.updateRun(run, { agentSessionId: sessionId });
 
         const taskWindows = this.windowRepo.findByTask(taskId);
         const primaryWin = taskWindows.find((w) => w.isPrimary);
@@ -1392,7 +1490,7 @@ export class ExecuteTaskUseCase {
                   strategy.excludeSessionId?.(scannedId);
                   continue;
                 }
-                scanTaskRepo.update(taskId, { agentSessionId: scannedId } as Partial<Task>);
+                scanTaskRepo.updateRun(run, { agentSessionId: scannedId });
                 if (scanPrimaryWinId) {
                   scanWindowRepo.update(scanPrimaryWinId, { agentSessionId: scannedId });
                 }
@@ -1407,10 +1505,11 @@ export class ExecuteTaskUseCase {
         this.supervisorRegistry.clearExitMarker(server.name, windowTarget);
       }
       const launchPrimaryWin = this.windowRepo.findByTask(taskId).find((w) => w.isPrimary);
-      if (!startedAsProgram) await this.prepareClaudeLaunchFor(server, unit, taskId, unitId);
+      if (!startedAsProgram) await this.prepareClaudeLaunchFor(server, unit, run, unitId);
+      this.assertNotReplaced(run);
       try {
         const actualCommand = await runtime.launch({
-          server, handle, driver: executeDriver, supervisorTarget: windowTarget, taskId, unitId,
+          server, handle, driver: executeDriver, supervisorTarget: windowTarget, run, unitId,
           windowKind: ref.kind,
           windowId: launchPrimaryWin?.id,
           windowType,
@@ -1421,43 +1520,44 @@ export class ExecuteTaskUseCase {
           agentKind: tuiAgentKindOfWorkerType(unit.workerType),
           startedAsProgram,
         });
-        this.appendLog(taskId, unitId, 'command', { type: 'worker_launch', command: actualCommand });
+        this.appendLog(run, unitId, 'command', { type: 'worker_launch', command: actualCommand });
       } catch (launchErr) {
+        if (launchErr instanceof RunReplacedError) throw launchErr;
         if (launchErr instanceof TuiNotReadyError && launchErr.reason === 'bypass_permissions_dialog') {
-          this.appendLog(taskId, unitId, 'command', {
+          this.appendLog(run, unitId, 'command', {
             type: 'bypass_permissions_dialog',
             message: 'Claude Code の Bypass Permissions mode の確認ダイアログで起動が停止しました。対象ホストで claude --dangerously-skip-permissions を一度起動して受け入れるか、~/.claude/settings.json に "skipDangerousModePermissionPrompt": true を追加してください（Claude Code 2.0.x は ~/.claude.json の "bypassPermissionsModeAccepted": true）',
           });
-          this.logWorkerNotReady(taskId, unitId, launchErr);
-          this.taskRepo.updateStatus(taskId, 'failed' as TaskStatus);
+          this.logWorkerNotReady(run, unitId, launchErr);
+          this.taskRepo.updateStatus(run, 'failed');
           return;
         }
         if (launchErr instanceof TuiNotReadyError && launchErr.reason === 'trust_dialog') {
-          this.appendLog(taskId, unitId, 'command', {
+          this.appendLog(run, unitId, 'command', {
             type: 'claude_trust_dialog_detected',
             message: `Claude Code の信頼確認ダイアログで起動が停止しました。作業ディレクトリ ${effectiveDir || workingDir} を信頼済みにしてください`,
           });
-          this.logWorkerNotReady(taskId, unitId, launchErr);
-          this.taskRepo.updateStatus(taskId, 'failed' as TaskStatus);
+          this.logWorkerNotReady(run, unitId, launchErr);
+          this.taskRepo.updateStatus(run, 'failed');
           return;
         }
         const notReady = workerNotReadyReason(launchErr);
         if (notReady) {
           // The worker is not at its input screen (back at a shell, a dialog this does not name, never ready): no prompt is sent.
-          this.appendLog(taskId, unitId, 'command', { type: 'worker_not_ready', reason: notReady, message: (launchErr as Error).message });
-          this.logWorkerNotReady(taskId, unitId, launchErr);
-          this.taskRepo.updateStatus(taskId, 'failed' as TaskStatus);
+          this.appendLog(run, unitId, 'command', { type: 'worker_not_ready', reason: notReady, message: (launchErr as Error).message });
+          this.logWorkerNotReady(run, unitId, launchErr);
+          this.taskRepo.updateStatus(run, 'failed');
           return;
         }
-        this.appendLog(taskId, unitId, 'command', { type: 'worker_launch_failed', message: (launchErr as Error).message });
+        this.appendLog(run, unitId, 'command', { type: 'worker_launch_failed', message: (launchErr as Error).message });
       }
     }
 
     const abortController = new AbortController();
     const executions = this.runningExecutions.get(unitId) || [];
-    executions.push({ taskId, abortController, handle, muxRef: ref, serverName });
+    executions.push({ taskId, runId: run.runId, abortController, handle, muxRef: ref, serverName });
     this.runningExecutions.set(unitId, executions);
-    this.appendLog(taskId, unitId, 'status_change', { status: 'started' });
+    this.appendLog(run, unitId, 'status_change', { status: 'started' });
 
     const effectiveSelfReviewMax = task.selfReviewMaxAttempts ?? unit.selfReviewMaxAttempts;
 
@@ -1482,7 +1582,7 @@ export class ExecuteTaskUseCase {
     const runLoop = this.phaseLoopRunner.stateMachineLoop(
       { ...unit, selfReviewMaxAttempts: effectiveSelfReviewMax },
       serverName,
-      task,
+      { ...task, run },
       server,
       handle,
       executeDriver,
@@ -1490,15 +1590,16 @@ export class ExecuteTaskUseCase {
       windowTarget,
       distributionRepoEntry,
       distributionRequired,
+      { task: launch.task, project: lockedProject, projectServer: lockedProjectServer, sidekicks: launch.sidekicks },
     );
 
     runLoop
       .catch((err: Error) => {
-        this.appendLog(taskId, unitId, 'status_change', { status: 'error', message: err.message });
-        this.taskRepo.updateStatus(taskId, 'failed');
+        this.appendLog(run, unitId, 'status_change', { status: 'error', message: err.message });
+        this.taskRepo.updateStatus(run, 'failed');
       })
       .finally(() => {
-        const remaining = (this.runningExecutions.get(unitId) || []).filter((e) => e.taskId !== taskId);
+        const remaining = (this.runningExecutions.get(unitId) || []).filter((e) => e.runId !== run.runId);
         if (remaining.length > 0) {
           this.runningExecutions.set(unitId, remaining);
         } else {
@@ -1519,14 +1620,14 @@ export class ExecuteTaskUseCase {
         // Collect final git info (changed files + PR URL)
         void (async () => {
           try {
-            const currentTask = this.taskRepo.findById(taskId);
+            const currentTask = this.taskRepo.findByRun(run);
             const wtPath = currentTask?.worktreePath;
             const wtBaseBranch = currentTask?.baseBranch;
             const wtBranch = currentTask?.worktreeBranch;
             const ws = this.getWorktreeService(server);
 
             if (wtPath && await ws.exists(wtPath)) {
-              const updates: Partial<Task> = {};
+              const updates: TaskRunUpdate = {};
               // worktreeBranch, not branch — same self-invalidation reasoning
               // as the worktree-creation write above: this async tail runs
               // for every completed/failed run of an already-approved task,
@@ -1543,16 +1644,16 @@ export class ExecuteTaskUseCase {
               const prUrl = await this.findPrUrl(repo, wtBranch ?? null);
               if (prUrl) updates.prUrl = prUrl;
               if (Object.keys(updates).length > 0) {
-                this.taskRepo.update(taskId, updates);
+                this.taskRepo.updateRun(run, updates);
               }
             } else if (workingDir) {
               let gitInfo: GitInfo = { branch: null, changedFiles: null };
               try {
                 gitInfo = await this.gitInfoCollector.collectGitInfo(server, workingDir, wtBaseBranch ?? undefined);
               } catch (err) {
-                this.appendLog(taskId, unitId, 'command', { type: 'git_info_failed', message: err instanceof Error ? err.message : String(err) });
+                this.appendLog(run, unitId, 'command', { type: 'git_info_failed', message: err instanceof Error ? err.message : String(err) });
               }
-              const updates: Partial<Task> = {};
+              const updates: TaskRunUpdate = {};
               if (gitInfo.changedFiles) updates.changedFiles = gitInfo.changedFiles;
               const prUrl = await this.findPrUrl(repo, gitInfo.branch);
               if (prUrl) updates.prUrl = prUrl;
@@ -1560,7 +1661,7 @@ export class ExecuteTaskUseCase {
               // branch above, applied to the no-worktree fallback path.
               if (gitInfo.branch) updates.worktreeBranch = gitInfo.branch;
               if (Object.keys(updates).length > 0) {
-                this.taskRepo.update(taskId, updates);
+                this.taskRepo.updateRun(run, updates);
               }
             }
           } catch {}
@@ -1574,8 +1675,14 @@ export class ExecuteTaskUseCase {
 
     const task = this.taskRepo.findById(taskId);
     if (!task) throw new Error('Task not found');
+    // A follow-up continues the run whose worker is there; everything below is written there, whatever starts meanwhile.
+    const run = this.taskRepo.continueRun(taskId);
+    // A successor waiting for an approval is what the task shows; the earlier worker is not put to work beside it.
+    if (task.status === 'pending_approval' && this.taskRepo.currentRun(taskId).runId !== run.runId) {
+      throw new Error('実行の承認を待っています。承認するか却下してから、続きを指示してください');
+    }
 
-    const { serverName, muxWorkspace, unit } = this.resolveExecutionEnv(task, unitId);
+    const { serverName, muxWorkspace, unit } = this.resolveExecutionEnv(task, unitId, () => run);
 
     const serverAtStart = this.serverRepo.findByName(serverName);
     if (!serverAtStart) throw new Error('Server not found');
@@ -1595,7 +1702,7 @@ export class ExecuteTaskUseCase {
         this.transportFactory.getTransport(serverAtStart), fuProjectServer?.workingDirectory || null,
       );
       if (fuBaseBranch) {
-        this.taskRepo.update(taskId, { baseBranch: fuBaseBranch } as Partial<Task>);
+        this.taskRepo.update(taskId, { baseBranch: fuBaseBranch });
       }
     }
 
@@ -1608,9 +1715,11 @@ export class ExecuteTaskUseCase {
     // re-deliver it (Issue #276). After approval the fingerprint matches so
     // the gate passes through; if state changed since approval it re-blocks
     // and body is re-saved automatically.
-    this.enforceExecutionGate(task, unitId, 'follow_up', fuBaseBranch, comment, opts?.phaseNames);
+    this.enforceExecutionGate(task, unitId, { operation: 'follow_up', run }, fuBaseBranch, comment, opts?.phaseNames);
 
-    this.taskRepo.updateStatus(taskId, 'in_progress');
+    this.taskRepo.updateStatus(run, 'in_progress');
+    // What a person asks for next is reviewed anew; only a loop that goes on by itself keeps the count.
+    this.taskRepo.updateRun(run, { selfReviewCount: 0 });
 
     // ===== Pre-lock phase (Issue #274) =====
     // Wake sleeping primary windows and detect running sessions BEFORE
@@ -1653,9 +1762,9 @@ export class ExecuteTaskUseCase {
           primaryWindow.id, serverName, {
             skipAgentLaunch: true, gateAlreadyEnforced: true,
             inLockGate: (fs) => {
-              const t = this.taskRepo.findById(taskId);
+              const t = this.taskRepo.findByRun(run);
               if (!t) throw new Error(`Task ${taskId} not found`);
-              this.reverifyGateInLock(t, unitId, 'follow_up', fs, fuBaseBranch, comment, opts?.phaseNames ? JSON.stringify(opts.phaseNames) : null);
+              this.reverifyGateInLock(t, unitId, { operation: 'follow_up', run }, fs, fuBaseBranch, comment, opts?.phaseNames ? JSON.stringify(opts.phaseNames) : null);
             },
           },
         );
@@ -1678,9 +1787,9 @@ export class ExecuteTaskUseCase {
             primaryWindow.id, serverName, {
               skipAgentLaunch: true, gateAlreadyEnforced: true,
               inLockGate: (fs) => {
-                const t = this.taskRepo.findById(taskId);
+                const t = this.taskRepo.findByRun(run);
                 if (!t) throw new Error(`Task ${taskId} not found`);
-                this.reverifyGateInLock(t, unitId, 'follow_up', fs, fuBaseBranch, comment, opts?.phaseNames ? JSON.stringify(opts.phaseNames) : null);
+                this.reverifyGateInLock(t, unitId, { operation: 'follow_up', run }, fs, fuBaseBranch, comment, opts?.phaseNames ? JSON.stringify(opts.phaseNames) : null);
               },
             },
           );
@@ -1709,7 +1818,7 @@ export class ExecuteTaskUseCase {
     try {
       sessionResult = await ensureSessionWithLock(this.resolveDriver(server), this.serverIsolationLock, server, muxWorkspace);
     } catch (err) {
-      this.failOnServerSnapshotMismatch(err, taskId, unitId);
+      this.failOnServerSnapshotMismatch(err, () => run, unitId);
       throw err;
     }
     server = sessionResult.server;
@@ -1736,6 +1845,8 @@ export class ExecuteTaskUseCase {
       // is always made against the latest state any prior queued rotation
       // for this task (execute()/followUp()/respawn()) actually persisted.
       ({ windowName, windowKind, windowExists, tokenId, server: createdServer } = await runExclusiveForTask(taskId, async () => {
+        // From here on this creates windows and tokens, which belong to the run that is current under this lock.
+        this.assertNotReplaced(run);
         // Issue #274: if a running session was found in a different window,
         // use that window directly.
         if (runningInWindow) {
@@ -1752,27 +1863,24 @@ export class ExecuteTaskUseCase {
             // Verify the woken window actually exists in tmux.
             const wakeDriver = this.resolveDriver(server);
             const wakeRef = windowRefOf(freshWin, windowKindOf(freshWin));
-            let wokenAlive = false;
-            try {
-              wokenAlive = await wakeDriver.windowExists(server, wakeRef);
-            } catch {}
-            if (wokenAlive) {
+            // A mux that cannot be asked fails the follow-up: reading that as "gone" would open a second window.
+            if (await wakeDriver.windowExists(server, wakeRef)) {
               // Issue #274 review: re-verify the execution gate inside the
               // per-task lock — state may have changed between the pre-lock
               // gate (line 1549) and lock acquisition.
-              const freshTask = this.taskRepo.findById(taskId);
+              const freshTask = this.taskRepo.findByRun(run);
               if (!freshTask) throw new Error(`Task ${taskId} not found`);
-              this.reverifyGateInLock(freshTask, unitId, 'follow_up', server, fuBaseBranch, comment, opts?.phaseNames ? JSON.stringify(opts.phaseNames) : null);
+              this.reverifyGateInLock(freshTask, unitId, { operation: 'follow_up', run }, server, fuBaseBranch, comment, opts?.phaseNames ? JSON.stringify(opts.phaseNames) : null);
 
               const wokenWindowName = wakeRef.window;
-              this.taskRepo.update(taskId, { tmuxWindow: wokenWindowName } as Partial<Task>);
+              this.taskRepo.updateRun(run, { tmuxWindow: wokenWindowName });
               return { windowName: wokenWindowName, windowKind: wakeRef.kind, windowExists: false, tokenId: null, server };
             }
           }
           // Wake result is stale — fall through to the standard path.
         }
 
-        const currentTask = this.taskRepo.findById(taskId);
+        const currentTask = this.taskRepo.findByRun(run);
         if (!currentTask) throw new Error(`Task ${taskId} not found`);
 
         // Finding 2: prefer the primary window's tmuxTarget/muxRef over
@@ -1782,7 +1890,7 @@ export class ExecuteTaskUseCase {
         const fuDriver = this.resolveDriver(server);
         const candidateKind = await resolveStoredWindowKind(this.muxDriverRegistry, server, freshPrimary, muxWorkspace, currentTask.tmuxWindow);
         const candidateRef = taskWindowRef(currentTask, freshPrimary, muxWorkspace, candidateKind, { tmuxPrefersPrimary: true })
-          ?? { kind: candidateKind, workspace: muxWorkspace, window: `task-${task.id}` };
+          ?? { kind: candidateKind, workspace: muxWorkspace, window: taskResourceName(task.id) };
         const candidateWindowName = candidateRef.window;
         let exists = false;
         if (candidateRef.kind === 'misao') {
@@ -1790,16 +1898,15 @@ export class ExecuteTaskUseCase {
           // (daemon down) must not read as "absent" — that would open a second window for the same conversation.
           exists = await fuDriver.windowExists(server, candidateRef);
         } else {
-          try {
-            const workspaces = await fuDriver.listWorkspaces(server);
-            const ws = workspaces.find((w) => w.name === muxWorkspace && (w.kind ?? candidateRef.kind) === candidateRef.kind);
-            if (ws) exists = ws.windows.some((w) => w.name === candidateWindowName);
-          } catch {}
+          // A listing that fails rejects: it does not say the window is gone.
+          const workspaces = await fuDriver.listWorkspaces(server);
+          const ws = workspaces.find((w) => w.name === muxWorkspace && (w.kind ?? candidateRef.kind) === candidateRef.kind);
+          if (ws) exists = ws.windows.some((w) => w.name === candidateWindowName);
         }
         if (exists) {
           // Sync task.tmuxWindow with the actual window name.
           if (currentTask.tmuxWindow !== candidateWindowName) {
-            this.taskRepo.update(taskId, { tmuxWindow: candidateWindowName } as Partial<Task>);
+            this.taskRepo.updateRun(run, { tmuxWindow: candidateWindowName });
           }
           return { windowName: candidateWindowName, windowKind: candidateRef.kind, windowExists: true, tokenId: null, server };
         }
@@ -1824,20 +1931,20 @@ export class ExecuteTaskUseCase {
         if (startedAsProgram) {
           const resumeLaunch = planResumeWorkerLaunch(unit, task.agentSessionId, this.sessionStrategyFactory);
           if (resumeLaunch) {
-            const dir = await this.resolveFollowUpDirectory(server, task, serverName, unitId);
+            const dir = await this.resolveFollowUpDirectory(server, task, serverName, unitId, run);
             program = await programFor(resumeLaunch, dir, () => this.transportFactory.getFileOps(server));
           }
         }
         const created = await createRotatedWindow(this.paneEnvService, this.serverIsolationLock, server, currentTask, 'followup_create_failed', async (freshServer, env) => {
           const fuCreateDriver = this.resolveDriver(freshServer);
-          if (startedAsProgram) await this.prepareClaudeLaunchFor(freshServer, unit, taskId, unitId);
-          const { ref: fuRef, result, windowName: displayName } = await fuCreateDriver.openWindow(freshServer, muxWorkspace, `task-${task.id}`, { extraEnv: env, ...(program ? { program } : {}) });
+          if (startedAsProgram) await this.prepareClaudeLaunchFor(freshServer, unit, run, unitId);
+          const { ref: fuRef, result, windowName: displayName } = await fuCreateDriver.openWindow(freshServer, muxWorkspace, taskResourceName(task.id), { extraEnv: env, ...(program ? { program } : {}) });
           return { result, windowName: fuRef.window, ref: fuRef, label: displayName ?? fuRef.window };
         },
           true,
-          (fs) => this.reverifyGateInLock(currentTask, unitId, 'follow_up', fs, fuBaseBranch, comment, opts?.phaseNames ? JSON.stringify(opts.phaseNames) : null),
+          (fs) => this.reverifyGateInLock(currentTask, unitId, { operation: 'follow_up', run }, fs, fuBaseBranch, comment, opts?.phaseNames ? JSON.stringify(opts.phaseNames) : null),
         );
-        this.taskRepo.update(taskId, { tmuxWindow: created.windowName } as Partial<Task>);
+        this.taskRepo.updateRun(run, { tmuxWindow: created.windowName });
 
         // Register or update the primary window row.
         const newTmuxTarget = `${muxWorkspace}:${created.windowName}`;
@@ -1876,7 +1983,7 @@ export class ExecuteTaskUseCase {
         return { windowName: created.windowName, windowKind: created.ref.kind, windowExists: false, tokenId: created.tokenId, server: created.server };
       }));
     } catch (err) {
-      if (this.failOnServerSnapshotMismatch(err, taskId, unitId)) throw err;
+      if (this.failOnServerSnapshotMismatch(err, () => run, unitId)) throw err;
       // Issue #29 Step 3a review, Important finding 2: see the matching
       // comment in execute() above — reverifyGateInLock's errors must not be
       // swallowed into the generic wrap below.
@@ -1891,7 +1998,7 @@ export class ExecuteTaskUseCase {
     // between the outer gate and the lock; if reverifyGateInLock blocked
     // (re-saving the body for approval), user_comment was logged once here
     // and a second time on the post-approval re-execution (Issue #276 nit).
-    this.appendLog(taskId, unitId, 'user_comment', { text: comment });
+    this.appendLog(run, unitId, 'user_comment', { text: comment });
 
     const fuMainDriver = this.resolveDriver(server);
     const ref: MuxRef = { kind: windowKind, workspace: muxWorkspace, window: windowName };
@@ -1902,18 +2009,19 @@ export class ExecuteTaskUseCase {
       if (!startedAsProgram) {
         let followUpDir: string | null;
         try {
-          followUpDir = await this.resolveFollowUpDirectory(server, task, serverName, unitId);
+          followUpDir = await this.resolveFollowUpDirectory(server, task, serverName, unitId, run);
         } catch (err) {
           // This branch only runs when !windowExists just created a fresh window (and rotated the task token, so `tokenId` is non-null
           // here): the window is rolled back with the token generation, scoped to `tokenId` and clearing `tmuxWindow` only when it still
           // names this window (this span runs outside runExclusiveForTask).
           try {
+            this.assertNotReplaced(run);
             await rollbackWindowReference(
               this.resolveDriver(server).closeWindow(server, ref),
               this.paneEnvService,
               tokenId!,
               'followup_working_directory_rejected_rollback',
-              () => this.taskRepo.clearTmuxWindowIfMatches(taskId, windowName),
+              () => this.taskRepo.clearTmuxWindowIfMatches(run, windowName),
               () => {},
             );
           } catch {}
@@ -1925,7 +2033,7 @@ export class ExecuteTaskUseCase {
             await this.resolveDriver(server).sendKeysToHandle(server, handle, [await changeDirectoryLine(() => this.transportFactory.getFileOps(server), this.dialectOf(server), followUpDir), 'Enter']);
             await sleep(500);
           } catch (err) {
-            this.appendLog(taskId, unitId, 'command', { type: 'cd_failed', directory: followUpDir, reason: err instanceof Error ? err.message : String(err) });
+            this.appendLog(run, unitId, 'command', { type: 'cd_failed', directory: followUpDir, reason: err instanceof Error ? err.message : String(err) });
           }
         }
       }
@@ -1938,7 +2046,7 @@ export class ExecuteTaskUseCase {
       // inheriting the hub's own CLAUDE_CONFIG_DIR.
       const followUpPrimaryWin = this.windowRepo.findByTask(taskId).find((w) => w.isPrimary);
       const effectiveFollowUpPlan: ResumeWorkerLaunchPlan | null = await planResumeWorkerLaunchDaemonAware(unit, task.agentSessionId, this.sessionStrategyFactory, this.daemonSessionChecker, server, followUpPrimaryWin?.claudeConfigDir ?? null);
-      if (effectiveFollowUpPlan?.daemonCheckUnknownReason) this.appendLog(taskId, unitId, 'command', { type: 'daemon_check_unavailable', reason: effectiveFollowUpPlan.daemonCheckUnknownReason });
+      if (effectiveFollowUpPlan?.daemonCheckUnknownReason) this.appendLog(run, unitId, 'command', { type: 'daemon_check_unavailable', reason: effectiveFollowUpPlan.daemonCheckUnknownReason });
       const effectiveFollowUpLaunch = effectiveFollowUpPlan?.launch ?? null;
       if (effectiveFollowUpLaunch) {
         const runtime = this.runtimeRegistry.get(unit.workerRuntime);
@@ -1947,10 +2055,11 @@ export class ExecuteTaskUseCase {
         if (shouldSupervise(server.type, followUpWindowType, ref.kind)) {
           this.supervisorRegistry.clearExitMarker(server.name, windowTarget);
         }
-        if (!startedAsProgram) await this.prepareClaudeLaunchFor(server, unit, taskId, unitId);
+        if (!startedAsProgram) await this.prepareClaudeLaunchFor(server, unit, run, unitId);
+        this.assertNotReplaced(run);
         try {
           const actualCommand = await runtime.resume({
-            server, handle, driver: fuMainDriver, supervisorTarget: windowTarget, taskId, unitId,
+            server, handle, driver: fuMainDriver, supervisorTarget: windowTarget, run, unitId,
             windowKind: ref.kind,
             windowId: primaryWin?.id,
             windowType: followUpWindowType,
@@ -1961,25 +2070,27 @@ export class ExecuteTaskUseCase {
             agentKind: tuiAgentKindOfWorkerType(unit.workerType),
             startedAsProgram,
           });
-          this.appendLog(taskId, unitId, 'command', { type: 'worker_launch', command: actualCommand });
+          this.appendLog(run, unitId, 'command', { type: 'worker_launch', command: actualCommand });
         } catch (launchErr) {
+          // No clean-up by window name: the name is the task's, and the window under it is now the later run's.
+          if (launchErr instanceof RunReplacedError) throw launchErr;
           const notReady = workerNotReadyReason(launchErr);
-          this.appendLog(taskId, unitId, 'command', { type: 'worker_launch_failed', message: (launchErr as Error).message, ...(notReady ? { reason: notReady } : {}) });
+          this.appendLog(run, unitId, 'command', { type: 'worker_launch_failed', message: (launchErr as Error).message, ...(notReady ? { reason: notReady } : {}) });
           // Announced as a status_change like the first run's: the notification of a failed task follows that entry, and the caller of a
           // follow-up (answer, plan approval) only turns the thrown error into its own failure.
-          if (notReady) this.logWorkerNotReady(taskId, unitId, launchErr);
-          this.taskRepo.updateStatus(taskId, 'failed');
+          if (notReady) this.logWorkerNotReady(run, unitId, launchErr);
+          this.taskRepo.updateStatus(run, 'failed');
           if (tokenId) {
             try {
               await rollbackWindowReference(
                 fuMainDriver.closeWindow(server, ref),
                 this.paneEnvService, tokenId,
                 'followup_worker_launch_failed_rollback',
-                () => this.taskRepo.clearTmuxWindowIfMatches(taskId, windowName),
+                () => this.taskRepo.clearTmuxWindowIfMatches(run, windowName),
                 () => {},
               );
             } catch (rollbackErr) {
-              this.appendLog(taskId, unitId, 'command', { type: 'followup_rollback_failed', message: (rollbackErr as Error).message });
+              this.appendLog(run, unitId, 'command', { type: 'followup_rollback_failed', message: (rollbackErr as Error).message });
             }
           }
           throw new Error(`Follow-up worker launch failed: ${(launchErr as Error).message}`);
@@ -1989,9 +2100,9 @@ export class ExecuteTaskUseCase {
 
     const abortController = new AbortController();
     const followUpExecutions = this.runningExecutions.get(unitId) || [];
-    followUpExecutions.push({ taskId, abortController, handle, muxRef: ref, serverName });
+    followUpExecutions.push({ taskId, runId: run.runId, abortController, handle, muxRef: ref, serverName });
     this.runningExecutions.set(unitId, followUpExecutions);
-    this.appendLog(taskId, unitId, 'status_change', { status: 'follow_up_started', comment });
+    this.appendLog(run, unitId, 'status_change', { status: 'follow_up_started', comment });
 
     const runFollowUp = async () => {
       // Generate unique markers for follow-up
@@ -2011,12 +2122,12 @@ export class ExecuteTaskUseCase {
 
       // Start pipe-pane BEFORE sending to capture all output — this capture runs
       // in BOTH execution modes (see PhaseLoopRunner.stateMachineLoop's identical note).
-      const followUpStream = this.workerWaiter.startPaneStream(server, tempServer, handle, taskId, unitId);
+      const followUpStream = this.workerWaiter.startPaneStream(server, tempServer, handle, run, unitId);
       if (!followUpStream) return;
 
       const followUpProject = this.projectRepo.findById(task.projectId);
       const followUpProjectServer = followUpProject ? this.projectServerRepo.find(task.projectId, serverName) : null;
-      const followUpCurrentTask = this.taskRepo.findById(taskId);
+      const followUpCurrentTask = this.taskRepo.findByRun(run);
       const followUpVars = {
         task: {
           title: task.title,
@@ -2059,7 +2170,7 @@ export class ExecuteTaskUseCase {
       let envelopeResult: ReturnType<typeof runtime.buildFollowUpEnvelope>;
       try {
         envelopeResult = runtime.buildFollowUpEnvelope({
-          nonce, taskId, unitId, workerExecutionMode: unit.workerExecutionMode,
+          nonce, run, unitId, workerExecutionMode: unit.workerExecutionMode,
           server, host: envelopeHost, tempServer, handle, supervisorTarget: windowTarget, prompt: expandedComment, outputFilePath,
           doneMarker, questionsMarker, testFailedMarker,
         });
@@ -2072,7 +2183,7 @@ export class ExecuteTaskUseCase {
       const commentWithMarkers = envelopeResult.markerizedPrompt;
       let httpSignalTurn = envelopeResult.httpSignalTurn;
 
-      this.appendLog(taskId, unitId, 'command', {
+      this.appendLog(run, unitId, 'command', {
         type: 'follow_up_prompt', text: commentWithMarkers, doneMarker, questionsMarker, outputFilePath,
         ...(httpSignalMode ? {} : { signalFilePath: followUpSignalStream.getFilePath() }),
       });
@@ -2084,26 +2195,26 @@ export class ExecuteTaskUseCase {
       if (streamFailure) {
         followUpStream.stop();
         followUpSignalStream.stop();
-        this.appendLog(taskId, unitId, 'status_change', { status: 'error', message: streamFailure.message });
-        this.taskRepo.updateStatus(taskId, 'failed');
+        this.appendLog(run, unitId, 'status_change', { status: 'error', message: streamFailure.message });
+        this.taskRepo.updateStatus(run, 'failed');
         return;
       }
       try {
-        await runtime.sendPrompt({ server, handle, driver: fuMainDriver, supervisorTarget: windowTarget, taskId, unitId, agentKind: tuiAgentKindOfWorkerType(unit.workerType) }, commentWithMarkers);
+        await runtime.sendPrompt({ server, handle, driver: fuMainDriver, supervisorTarget: windowTarget, run, unitId, agentKind: tuiAgentKindOfWorkerType(unit.workerType) }, commentWithMarkers);
       } catch (err: unknown) {
         followUpStream.stop();
         followUpSignalStream.stop();
         const notReady = workerNotReadyReason(err);
-        this.appendLog(taskId, unitId, 'status_change', {
+        this.appendLog(run, unitId, 'status_change', {
           status: notReady ? 'worker_not_ready' : 'send_error',
           ...(notReady ? { reason: notReady } : {}),
           message: (err as Error).message,
         });
-        this.taskRepo.updateStatus(taskId, 'failed');
+        this.taskRepo.updateStatus(run, 'failed');
         return;
       }
 
-      const waitResult = await this.workerWaiter.waitForWorker(server, handle, taskId, unitId, abortController.signal, followUpStream, doneMarker, followUpSignalStream, undefined, windowTarget);
+      const waitResult = await this.workerWaiter.waitForWorker(server, handle, run, unitId, abortController.signal, followUpStream, doneMarker, followUpSignalStream, undefined, windowTarget);
       const output = waitResult.output;
       let classification = waitResult.classification;
       let httpSignalFinalTurn = httpSignalTurn;
@@ -2114,17 +2225,17 @@ export class ExecuteTaskUseCase {
       }
 
       if (classification.status === 'question') {
-        this.appendLog(taskId, unitId, 'output', output);
-        this.taskRepo.update(taskId, { pendingQuestions: JSON.stringify(classification.questions || []) } as Partial<Task>);
-        this.appendLog(taskId, unitId, 'status_change', { status: 'waiting_for_human', question: output });
-        this.taskRepo.updateStatus(taskId, 'waiting_input');
+        this.appendLog(run, unitId, 'output', output);
+        this.taskRepo.updateRun(run, { pendingQuestions: JSON.stringify(classification.questions || []) });
+        this.appendLog(run, unitId, 'status_change', { status: 'waiting_for_human', question: output });
+        this.taskRepo.updateStatus(run, 'waiting_input');
         return;
       }
 
       if (classification.status === 'stopped' && !abortController.signal.aborted) {
-        this.appendLog(taskId, unitId, 'output', output);
-        this.appendLog(taskId, unitId, 'status_change', { status: 'error', message: classification.reason ?? 'Agent stopped unexpectedly during follow-up' });
-        this.taskRepo.updateStatus(taskId, 'failed');
+        this.appendLog(run, unitId, 'output', output);
+        this.appendLog(run, unitId, 'status_change', { status: 'error', message: classification.reason ?? 'Agent stopped unexpectedly during follow-up' });
+        this.taskRepo.updateStatus(run, 'failed');
         return;
       }
 
@@ -2137,13 +2248,13 @@ export class ExecuteTaskUseCase {
           ? this.httpSignalCoordinator.readOutput(httpSignalFinalTurn.id) ?? await this.workerWaiter.readPhaseOutputFile(server, outputFilePath)
           : await this.workerWaiter.readPhaseOutputFile(server, outputFilePath);
         if (followUpPhaseOutput !== null) {
-          this.appendLog(taskId, unitId, 'command', { type: 'phase_output_read', length: followUpPhaseOutput.length });
+          this.appendLog(run, unitId, 'command', { type: 'phase_output_read', length: followUpPhaseOutput.length });
         } else {
-          this.appendLog(taskId, unitId, 'command', { type: 'phase_output_missing' });
+          this.appendLog(run, unitId, 'command', { type: 'phase_output_missing' });
         }
-        this.appendLog(taskId, unitId, 'output', followUpPhaseOutput !== null ? followUpPhaseOutput : output);
+        this.appendLog(run, unitId, 'output', followUpPhaseOutput !== null ? followUpPhaseOutput : output);
 
-        const currentTask = this.taskRepo.findById(taskId);
+        const currentTask = this.taskRepo.findByRun(run);
         const ut = origCurrentPhase ? this.unitTypeLoader.get(unit.unitType) : null;
         const followUpPhaseDef = ut?.phases.find((p) => p.name === origCurrentPhase);
         if (followUpPhaseDef?.planApproval) {
@@ -2151,16 +2262,16 @@ export class ExecuteTaskUseCase {
             ? followUpPhaseOutput
             : await this.workerWaiter.extractPlanWithFallback(server, handle, output);
           if (planMarkdown) {
-            this.taskRepo.update(taskId, { planMarkdown } as Partial<Task>);
+            this.taskRepo.updateRun(run, { planMarkdown });
           }
           if (currentTask?.requirePlanApproval) {
-            this.appendLog(taskId, unitId, 'status_change', { status: 'phase_review', planOutput: followUpPhaseOutput !== null ? followUpPhaseOutput : output });
-            this.taskRepo.updateStatus(taskId, 'phase_review');
+            this.appendLog(run, unitId, 'status_change', { status: 'phase_review', planOutput: followUpPhaseOutput !== null ? followUpPhaseOutput : output });
+            this.taskRepo.updateStatus(run, 'phase_review');
             return;
           }
         }
       } else {
-        this.appendLog(taskId, unitId, 'output', output);
+        this.appendLog(run, unitId, 'output', output);
       }
 
       // Resume the phase flow after follow-up when the original currentPhase maps to a known phase.
@@ -2180,11 +2291,11 @@ export class ExecuteTaskUseCase {
           // `resolveRecordedDistributionRepositoryEntry`'s doc comment.
           const followUpResolution = resolveRecordedDistributionRepositoryEntry(task.distributionRepositoryId, server, followUpProjectServer, followUpProject);
           if (!followUpResolution.ok) {
-            this.appendLog(taskId, unitId, 'status_change', {
+            this.appendLog(run, unitId, 'status_change', {
               status: 'error',
               message: `This task's recorded distribution repository (id ${followUpResolution.recordedRepositoryId}) no longer exists — refusing to resume with a different repository`,
             });
-            this.taskRepo.updateStatus(taskId, 'failed');
+            this.taskRepo.updateStatus(run, 'failed');
             return;
           }
           const followUpDistributionRepoEntry = followUpResolution.entry;
@@ -2200,21 +2311,21 @@ export class ExecuteTaskUseCase {
           // `PhaseLoopRunner.stateMachineLoop`'s `distributionRequired`
           // parameter doc comment.
           const followUpDistributionRequired = isDistributionRequiredForContinuation(task.distributionRepositoryId, server, followUpProjectServer);
-          await this.phaseLoopRunner.stateMachineLoop({ ...unit, selfReviewMaxAttempts: effectiveSelfReviewMax }, serverName, { ...task, currentPhase: origCurrentPhase }, server, handle, fuMainDriver, abortController.signal, windowTarget, followUpDistributionRepoEntry, followUpDistributionRequired);
+          await this.phaseLoopRunner.stateMachineLoop({ ...unit, selfReviewMaxAttempts: effectiveSelfReviewMax }, serverName, { ...task, currentPhase: origCurrentPhase, run }, server, handle, fuMainDriver, abortController.signal, windowTarget, followUpDistributionRepoEntry, followUpDistributionRequired);
           return;
         }
       }
 
-      this.taskRepo.updateStatus(taskId, 'review');
+      this.taskRepo.updateStatus(run, 'review');
     };
 
     runFollowUp()
       .catch((err: Error) => {
-        this.appendLog(taskId, unitId, 'status_change', { status: 'error', message: err.message });
-        this.taskRepo.updateStatus(taskId, 'failed');
+        this.appendLog(run, unitId, 'status_change', { status: 'error', message: err.message });
+        this.taskRepo.updateStatus(run, 'failed');
       })
       .finally(() => {
-        const remainingFollowUp = (this.runningExecutions.get(unitId) || []).filter((e) => e.taskId !== taskId);
+        const remainingFollowUp = (this.runningExecutions.get(unitId) || []).filter((e) => e.runId !== run.runId);
         if (remainingFollowUp.length > 0) {
           this.runningExecutions.set(unitId, remainingFollowUp);
         } else {
@@ -2223,14 +2334,25 @@ export class ExecuteTaskUseCase {
       });
   }
 
-  async resumeStateMachine(unitId: number, taskId: number): Promise<void> {
+  /** Goes on with `run`, which the caller fixed when it decided to resume: never with whatever run is newest by now. */
+  /** A replaced run is not resumed, and one loop per task runs: a second would drive the same pane twice. */
+  private cannotResume(run: RunRef): boolean {
+    const running = [...this.runningExecutions.values()].flat().some((execution) => execution.taskId === run.taskId);
+    const replaced = this.taskRepo.isReplaced(run);
+    if (replaced || running) console.warn(`[execute-task] run ${run.runId} of task ${run.taskId} is not resumed: ${replaced ? 'it was replaced' : 'the task is already running'}`);
+    return replaced || running;
+  }
+
+  async resumeStateMachine(unitId: number, run: RunRef): Promise<void> {
+    const { taskId } = run;
+    if (this.cannotResume(run)) return;
     const unitForRun = this.unitRepo.findById(unitId);
     if (!unitForRun) throw new Error('Unit not found');
 
-    const task = this.taskRepo.findById(taskId);
+    const task = this.taskRepo.findByRun(run);
     if (!task) throw new Error('Task not found');
 
-    const { serverName, muxWorkspace, unit } = this.resolveExecutionEnv(task, unitId);
+    const { serverName, muxWorkspace, unit } = this.resolveExecutionEnv(task, unitId, () => run);
 
     const server = this.serverRepo.findByName(serverName);
     if (!server) throw new Error('Server not found');
@@ -2245,7 +2367,7 @@ export class ExecuteTaskUseCase {
         this.transportFactory.getTransport(server), rsmProjectServer?.workingDirectory || null,
       );
       if (rsmBaseBranch) {
-        this.taskRepo.update(taskId, { baseBranch: rsmBaseBranch } as Partial<Task>);
+        this.taskRepo.update(taskId, { baseBranch: rsmBaseBranch });
       }
     }
 
@@ -2254,15 +2376,15 @@ export class ExecuteTaskUseCase {
     // recovery (RecoverStuckTasksUseCase) — both resume a worker that may
     // have gone stale for an untrusted task (description edited since the
     // approval this run started under).
-    this.enforceExecutionGate(task, unitId, 'resume', rsmBaseBranch);
+    this.enforceExecutionGate(task, unitId, { operation: 'resume', run }, rsmBaseBranch);
 
     // Validate currentPhase against unitType phases
     if (task.currentPhase) {
       const ut = this.unitTypeLoader.getOrThrow(unit.unitType);
       const phaseNames = ut.phases.map((p) => p.name);
       if (!phaseNames.includes(task.currentPhase)) {
-        this.appendLog(taskId, unitId, 'status_change', { status: 'error', message: `currentPhase "${task.currentPhase}" not found in unitType "${unit.unitType}"` });
-        this.taskRepo.updateStatus(taskId, 'failed');
+        this.appendLog(run, unitId, 'status_change', { status: 'error', message: `currentPhase "${task.currentPhase}" not found in unitType "${unit.unitType}"` });
+        this.taskRepo.updateStatus(run, 'failed');
         throw new Error(`currentPhase "${task.currentPhase}" not found in unitType "${unit.unitType}"`);
       }
     }
@@ -2277,9 +2399,9 @@ export class ExecuteTaskUseCase {
       await this.primaryWindowWaker.wake(rsmPrimaryWindow.id, serverName, {
         gateAlreadyEnforced: true,
         inLockGate: (fs) => {
-          const t = this.taskRepo.findById(taskId);
+          const t = this.taskRepo.findByRun(run);
           if (!t) throw new Error(`Task ${taskId} not found`);
-          this.reverifyGateInLock(t, unitId, 'resume', fs, rsmBaseBranch);
+          this.reverifyGateInLock(t, unitId, { operation: 'resume', run }, fs, rsmBaseBranch);
         },
       });
     }
@@ -2295,16 +2417,18 @@ export class ExecuteTaskUseCase {
       if (!resolved) throw new Error(`Cannot resolve window name for primary window ${primaryWindow.id} (task ${taskId})`);
       windowName = resolved;
     } else {
-      windowName = task.tmuxWindow || `task-${task.id}`;
+      windowName = task.tmuxWindow || taskResourceName(task.id);
     }
     const resumeDriver = this.resolveDriver(server);
     const ref: MuxRef = { kind: await resolveStoredWindowKind(this.muxDriverRegistry, server, primaryWindow, muxWorkspace, windowName), workspace: muxWorkspace, window: windowName };
     const windowTarget = muxWindowTarget(ref);
     const handle = await resumeDriver.resolvePane(server, ref, 1);
 
+    // Again: everything above awaited, and a run may have started or a loop registered meanwhile.
+    if (this.cannotResume(run)) return;
     const abortController = new AbortController();
     const executions = this.runningExecutions.get(unitId) || [];
-    executions.push({ taskId, abortController, handle, muxRef: ref, serverName });
+    executions.push({ taskId, runId: run.runId, abortController, handle, muxRef: ref, serverName });
     this.runningExecutions.set(unitId, executions);
 
     const effectiveSelfReviewMax = task.selfReviewMaxAttempts ?? unit.selfReviewMaxAttempts;
@@ -2328,11 +2452,11 @@ export class ExecuteTaskUseCase {
     // longer resolves" rule.
     const resumeResolution = resolveRecordedDistributionRepositoryEntry(task.distributionRepositoryId, server, resumeProjectServer, resumeProject);
     if (!resumeResolution.ok) {
-      this.appendLog(taskId, unitId, 'status_change', {
+      this.appendLog(run, unitId, 'status_change', {
         status: 'error',
         message: `This task's recorded distribution repository (id ${resumeResolution.recordedRepositoryId}) no longer exists — refusing to resume with a different repository`,
       });
-      this.taskRepo.updateStatus(taskId, 'failed');
+      this.taskRepo.updateStatus(run, 'failed');
       return;
     }
     const resumeDistributionRepoEntry: ProjectRepositoryEntry | null = resumeResolution.entry;
@@ -2351,7 +2475,7 @@ export class ExecuteTaskUseCase {
     this.phaseLoopRunner.stateMachineLoop(
       { ...unit, selfReviewMaxAttempts: effectiveSelfReviewMax },
       serverName,
-      { ...task },
+      { ...task, run },
       server,
       handle,
       resumeDriver,
@@ -2361,11 +2485,11 @@ export class ExecuteTaskUseCase {
       resumeDistributionRequired,
     )
       .catch((err: Error) => {
-        this.appendLog(taskId, unitId, 'status_change', { status: 'error', message: err.message });
-        this.taskRepo.updateStatus(taskId, 'failed');
+        this.appendLog(run, unitId, 'status_change', { status: 'error', message: err.message });
+        this.taskRepo.updateStatus(run, 'failed');
       })
       .finally(() => {
-        const remaining = (this.runningExecutions.get(unitId) || []).filter((e) => e.taskId !== taskId);
+        const remaining = (this.runningExecutions.get(unitId) || []).filter((e) => e.runId !== run.runId);
         if (remaining.length > 0) {
           this.runningExecutions.set(unitId, remaining);
         } else {
@@ -2409,8 +2533,8 @@ export class ExecuteTaskUseCase {
     return result;
   }
 
-  async isPushCompleted(taskId: number): Promise<boolean> {
-    const task = this.taskRepo.findById(taskId);
+  async isPushCompleted(run: RunRef): Promise<boolean> {
+    const task = this.taskRepo.findByRun(run);
     if (!task) return false;
     const project = this.projectRepo.findById(task.projectId);
     // Same Unit resolution as resolveExecutionEnv (task.unitId ?? project.defaultUnitId):
@@ -2454,7 +2578,7 @@ export class ExecuteTaskUseCase {
     // with what this call actually resolved.
     if (isDistributionRequiredButRepositoryUnresolved(isDistributionRequiredForContinuation(task.distributionRepositoryId, server, ps), repo)) return false;
     if (!task.skipPr) {
-      await this.pullRequestCreator.ensureCreated(task.id, resolvedUnitId, repo, branch, {
+      await this.pullRequestCreator.ensureCreated(run, resolvedUnitId, repo, branch, {
         title: task.title,
         description: task.description,
         targetBranch: task.targetBranch,

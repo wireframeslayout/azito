@@ -1,4 +1,5 @@
 import Fastify from 'fastify';
+import { windowsTaskEnv } from '../modules/sessions/host/windowsTaskEnv';
 import websocket from '@fastify/websocket';
 import { EventEmitter } from 'node:events';
 import { execFile, execFileSync } from 'child_process';
@@ -14,6 +15,14 @@ import type { WebSocket } from 'ws';
 
 import agentRoutes from './routes';
 import { handleAgentTerminal } from '../modules/tmux/ws/agentTerminalHandler';
+import { createSecretFileGuard } from '../shared/os/secretFileGuard';
+import { RUNNER_RELAY_MODE } from '../shared/sessionRunner/agentWire';
+import { systemdProbe } from '../modules/sessions/host/posixLaunch';
+import runnerRoutes from './runnerRoutes';
+import { createRunnerRelay } from './runnerRelay';
+import { AgentRunners } from './agentRunners';
+import { agentRunnerCommand } from './runnerCommand';
+import { lingerProbe, logoutEndsRunners } from './linger';
 import { muxRefFromTmuxTarget, parseMuxRef, type MuxRef, type PaneOrdinal } from '@azito/shared';
 import { HOOK_EVENTS, buildHookValue, buildHookSetArgs, buildHookUnsetArgs } from '../modules/tmux/tmuxHooks';
 import { handleFileTail } from '../modules/files/ws/fileTailHandler';
@@ -209,6 +218,20 @@ async function main(): Promise<void> {
   // covered by it; reads only this host's own agent session directories, addressed by agent type + session id.
   await app.register(transcriptRoutes, { readers: TRANSCRIPT_READERS });
 
+  // Headless conversations: the hub starts and reaches the session runners of this machine (behind the token, like every route).
+  const uid = process.getuid?.() ?? 0;
+  const runners = new AgentRunners({
+    hostEnv, env: process.env, uid,
+    guard: createSecretFileGuard(hostEnv.platform, process.env),
+    runnerCommand: agentRunnerCommand(process.argv[1]),
+    claudeCommand: ['claude'],
+    cgroup: hostEnv.platform === 'linux' ? systemdProbe(uid, process.env) : null,
+    logoutEndsRunners: async () => (hostEnv.platform === 'linux' ? logoutEndsRunners(lingerProbe(uid)) : null),
+    ...(hostEnv.platform === 'win32' ? { windows: windowsTaskEnv(hostEnv) } : {}),
+  });
+  await app.register(runnerRoutes, { runners });
+  const relayRunner = createRunnerRelay(runners);
+
   // WebSocket routes
   await app.register(async (fastify) => {
     fastify.get('/ws', { websocket: true }, (socket: WebSocket, request) => {
@@ -242,6 +265,11 @@ async function main(): Promise<void> {
         const ordinal = (paneParam ? Number(paneParam) : 1) as PaneOrdinal;
 
         handleAgentTerminal(socket, ref, ordinal, cols, rows, agentTransport);
+        return;
+      }
+
+      if (mode === RUNNER_RELAY_MODE) {
+        relayRunner(socket, url.searchParams);
         return;
       }
 

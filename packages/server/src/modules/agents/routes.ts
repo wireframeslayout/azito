@@ -9,6 +9,7 @@ import {
 import { listAgentDefinitions, getAgentsForContext } from './registry';
 import type { AgentContext } from './AgentProvider';
 import { validateCustomBaseUrl } from '../../shared/validation/urlValidation';
+import { registerRoute } from '../../shared/http/registerRoute';
 
 // ─── Types ───
 
@@ -49,7 +50,7 @@ const providersRoutes: FastifyPluginCallback<ProvidersRouteOptions> = (fastify, 
   const { providerRepo } = opts;
 
   // ── GET /api/providers ──
-  fastify.get('/api/providers', async () => {
+  registerRoute(fastify, 'GET /api/providers', async () => {
     return providerRepo.findAll().map((p) => ({
       ...p,
       apiKey: maskKey(p.apiKey),
@@ -57,7 +58,7 @@ const providersRoutes: FastifyPluginCallback<ProvidersRouteOptions> = (fastify, 
   });
 
   // ── POST /api/providers ──
-  fastify.post('/api/providers', async (request, reply) => {
+  registerRoute(fastify, 'POST /api/providers', async (request, reply) => {
     const { id, name, type, api_key, base_url } = request.body as Record<string, unknown>;
     if (!id || !name || !type)
       return reply.status(400).send({ error: 'id, name, type required' });
@@ -75,16 +76,14 @@ const providersRoutes: FastifyPluginCallback<ProvidersRouteOptions> = (fastify, 
         apiKey: (api_key as string) ?? null,
         baseUrl: (base_url as string) ?? null,
       });
-      return { ok: true };
+      return { ok: true as const };
     } catch (err: unknown) {
       return reply.status(500).send({ error: (err as Error).message });
     }
   });
 
   // ── PUT /api/providers/:id ──
-  fastify.put<{ Params: { id: string } }>(
-    '/api/providers/:id',
-    async (request, reply) => {
+  registerRoute(fastify, 'PUT /api/providers/:id', async (request, reply) => {
       const existing = providerRepo.findById(request.params.id);
       if (!existing) return reply.status(404).send({ error: 'Provider not found' });
       const { name, type, api_key, base_url } = request.body as Record<string, unknown>;
@@ -107,7 +106,7 @@ const providersRoutes: FastifyPluginCallback<ProvidersRouteOptions> = (fastify, 
           apiKey: finalKey,
           baseUrl: nextBaseUrl,
         });
-        return { ok: true };
+        return { ok: true as const };
       } catch (err: unknown) {
         return reply.status(500).send({ error: (err as Error).message });
       }
@@ -115,20 +114,16 @@ const providersRoutes: FastifyPluginCallback<ProvidersRouteOptions> = (fastify, 
   );
 
   // ── DELETE /api/providers/:id ──
-  fastify.delete<{ Params: { id: string } }>(
-    '/api/providers/:id',
-    async (request, reply) => {
+  registerRoute(fastify, 'DELETE /api/providers/:id', async (request, reply) => {
       if (!providerRepo.findById(request.params.id))
         return reply.status(404).send({ error: 'Provider not found' });
       providerRepo.delete(request.params.id);
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
   // ── POST /api/providers/:id/test ──
-  fastify.post<{ Params: { id: string } }>(
-    '/api/providers/:id/test',
-    async (request, reply) => {
+  registerRoute(fastify, 'POST /api/providers/:id/test', async (request, reply) => {
       const provider = providerRepo.findById(request.params.id);
       if (!provider) return reply.status(404).send({ error: 'Provider not found' });
       const result = await testProviderFn({
@@ -141,17 +136,13 @@ const providersRoutes: FastifyPluginCallback<ProvidersRouteOptions> = (fastify, 
   );
 
   // ── GET /api/providers/models/:type ──
-  fastify.get<{ Params: { type: string } }>(
-    '/api/providers/models/:type',
-    async (request) => {
+  registerRoute(fastify, 'GET /api/providers/models/:type', async (request) => {
       return getAvailableModels(request.params.type);
     },
   );
 
   // ── GET /api/agents ──
-  fastify.get<{ Querystring: { context?: string } }>(
-    '/api/agents',
-    async (request) => {
+  registerRoute(fastify, 'GET /api/agents', async (request) => {
       const { context } = request.query;
       if (context === 'worker' || context === 'subagent') {
         return getAgentsForContext(context as AgentContext);
@@ -161,14 +152,12 @@ const providersRoutes: FastifyPluginCallback<ProvidersRouteOptions> = (fastify, 
   );
 
   // ── GET /api/workers/types ──
-  fastify.get('/api/workers/types', async () => {
+  registerRoute(fastify, 'GET /api/workers/types', async () => {
     return getWorkerTypes();
   });
 
   // ── GET /api/workers/models/:type ──
-  fastify.get<{ Params: { type: string } }>(
-    '/api/workers/models/:type',
-    async (request) => {
+  registerRoute(fastify, 'GET /api/workers/models/:type', async (request) => {
       return getWorkerModels(request.params.type);
     },
   );

@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
-import { api } from '../api/client';
+import { callApi } from '../api/contractClient';
 
 export type SystemUpdateStatus = 'up-to-date' | 'checking' | 'update-available' | 'check-failed'
   | 'confirming' | 'running' | 'restarting' | 'success' | 'failed'
@@ -136,7 +136,7 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
   const fetchStatus = useCallback(async () => {
     setChecking(true);
     try {
-      const result = await api<UpdateStatusResponse>('/system/update/status');
+      const result = await callApi('GET /api/system/update/status');
       setStatus(result);
     } catch {
       // ネットワークエラーやサーバー未応答時は前回の値を維持する
@@ -147,7 +147,7 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
   }, []);
 
   const fetchProgress = useCallback(async () => {
-    const result = await api<UpdateProgressResponse>('/system/update/progress');
+    const result = await callApi('GET /api/system/update/progress');
     setProgress(result);
     return result;
   }, []);
@@ -171,7 +171,7 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
     setRestarting(true);
     healthPollRef.current = setInterval(async () => {
       try {
-        const health = await api<{ version?: string }>('/health');
+        const health = await callApi('GET /api/health');
         if (health.version && health.version !== fromVersion) {
           clearHealthPoll();
           setRestarting(false);
@@ -216,7 +216,7 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
   }, [fetchStatus]);
 
   const startUpdate = useCallback(async (): Promise<{ started: boolean; error?: string }> => {
-    const res = await api<{ started?: boolean; error?: string }>('/system/update', { method: 'POST' });
+    const res = await callApi('POST /api/system/update');
     if (res.started) {
       setOverlayDismissed(false);
       try { localStorage.removeItem('azito-update-dismissed'); } catch { /* localStorage unavailable */ }
@@ -230,7 +230,7 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
   const fetchVersions = useCallback(async () => {
     setLoadingVersions(true);
     try {
-      const result = await api<{ versions: VersionEntry[] }>('/system/update/versions');
+      const result = await callApi('GET /api/system/update/versions');
       setVersions(result.versions);
     } catch {
       // Version listing is auxiliary to update status; keep the current list.
@@ -240,10 +240,7 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
   }, []);
 
   const setChannel = useCallback(async (kind: 'stable' | 'rc') => {
-    await api('/system/update/channel', {
-      method: 'PUT',
-      body: JSON.stringify({ channel: kind }),
-    });
+    await callApi('PUT /api/system/update/channel', { body: { channel: kind } });
     await fetchStatus();
     if (kind === 'rc') {
       await fetchVersions();
@@ -253,10 +250,7 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
   }, [fetchStatus, fetchVersions]);
 
   const startUpdateToVersion = useCallback(async (version: string): Promise<{ started: boolean; error?: string }> => {
-    const res = await api<{ started?: boolean; error?: string }>('/system/update', {
-      method: 'POST',
-      body: JSON.stringify({ version }),
-    });
+    const res = await callApi('POST /api/system/update', { body: { version } });
     if (res.started) {
       setOverlayDismissed(false);
       try { localStorage.removeItem('azito-update-dismissed'); } catch { /* localStorage unavailable */ }
@@ -282,7 +276,9 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
   useEffect(() => {
     void fetchStatus();
     void (async () => {
-      const result = await fetchProgress();
+      // Nothing to recover when it cannot be asked (hub unreachable, or a read-only device).
+      const result = await fetchProgress().catch(() => null);
+      if (!result) return;
       if (result.state?.status === 'running') {
         setOverlayDismissed(false);
         if (result.state.step === 'restart') {

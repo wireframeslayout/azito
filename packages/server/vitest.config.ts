@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 import { WINDOWS_EXCLUDED_UNIT_TESTS } from './vitest.windowsExclude';
 
@@ -21,7 +22,10 @@ const unitTestTimeout = isWindows ? { testTimeout: 30000, hookTimeout: 30000 } :
 // never contend for the same real tmux server concurrently, on top of the
 // per-file timeout increases in those files themselves.
 export default defineConfig({
+  // The contract's source, not its built `dist`, which may be older than the source (the routes and openapi.json are checked).
+  resolve: { alias: { '@azito/contract': fileURLToPath(new URL('../contract/src/index.ts', import.meta.url)) } },
   test: {
+    setupFiles: ['./src/test/contractCheckSetup.ts'],
     projects: [
       {
         extends: true,

@@ -1,4 +1,6 @@
 import { muxKindOfPaneHandle, type MuxDriverKind, type PaneHandle } from '@azito/shared';
+import type { RunRef } from '../../runs/Run';
+import { taskResourceName } from '../../../shared/resourceNames';
 import type { IMuxClient } from '../../tmux/IMuxClient';
 import type { MuxDriverRegistry } from '../../tmux/MuxDriverRegistry';
 import type { ServerConfig } from '../../servers/Server';
@@ -12,7 +14,7 @@ import { removeCompletionSignalBlock, extractPlanMarkdown } from './PromptExpand
 import type { TaskTempServer } from '../../../shared/os/taskTempFiles';
 import { FileOpsError } from '../../../shared/fs/fileOps';
 
-export type AppendLogFn = (taskId: number, unitId: number, type: LogType, content: unknown) => void;
+export type AppendLogFn = (run: RunRef, unitId: number, type: LogType, content: unknown) => void;
 
 export interface WaitResult {
   output: string;
@@ -65,7 +67,7 @@ export class WorkerWaiter {
     private contentExtractor: IContentExtractor,
     private paneStreamFactory: IPaneStreamFactory,
     private appendLog: AppendLogFn,
-    private touchTask: (taskId: number) => void,
+    private touchTask: (run: RunRef) => void,
     private workerInput: WorkerInputService,
   ) {}
 
@@ -77,25 +79,26 @@ export class WorkerWaiter {
     server: ServerConfig,
     tempServer: TaskTempServer,
     handle: PaneHandle,
-    taskId: number,
+    run: RunRef,
     unitId: number,
   ): IPaneStream | null {
-    const paneId = `${taskId}-${Date.now()}`;
+    const { taskId } = run;
+    const paneId = `${taskResourceName(taskId)}-${Date.now()}`;
     const paneStream = this.paneStreamFactory.create(paneId, server, tempServer, handle);
     // Attached before start(): a subscribe failure is reported right away, before waitForWorker runs.
     paneStream.on('gap', ({ reason }: PaneStreamGapEvent) => {
-      this.appendLog(taskId, unitId, 'command', { type: 'pane_stream_gap', reason });
+      this.appendLog(run, unitId, 'command', { type: 'pane_stream_gap', reason });
     });
     paneStream.on('subscription_error', (err: Error) => {
-      this.appendLog(taskId, unitId, 'command', { type: 'pane_stream_subscription_error', message: err.message });
+      this.appendLog(run, unitId, 'command', { type: 'pane_stream_subscription_error', message: err.message });
     });
-    this.watchStreamFailure(paneStream, taskId, unitId);
+    this.watchStreamFailure(paneStream, run, unitId);
     paneStream.start();
     const filePath = paneStream.getFilePath();
     if (filePath) {
       const driver = this.resolveDriver(server);
       driver.startOutputStream(server, handle, filePath).catch((err) => {
-        this.appendLog(taskId, unitId, 'command', { type: 'pipe_pane_error', message: (err as Error).message });
+        this.appendLog(run, unitId, 'command', { type: 'pipe_pane_error', message: (err as Error).message });
       });
     }
     return paneStream;
@@ -107,23 +110,24 @@ export class WorkerWaiter {
   }
 
   /** Subscribed before start(): a stream that can never work must fail its own task, not surface as an unhandled event. */
-  private watchStreamFailure(stream: IPaneStream, taskId: number, unitId: number): void {
+  private watchStreamFailure(stream: IPaneStream, run: RunRef, unitId: number): void {
     stream.on('stream_failed', (err: Error) => {
       this.streamFailures.set(stream, err);
-      this.appendLog(taskId, unitId, 'command', { type: 'pane_stream_failed', message: err.message });
+      this.appendLog(run, unitId, 'command', { type: 'pane_stream_failed', message: err.message });
     });
   }
 
   startSignalStream(
     server: ServerConfig,
     tempServer: TaskTempServer,
-    taskId: number,
+    run: RunRef,
     unitId: number,
     doneMarker: string,
     questionsMarker: string,
   ): IPaneStream {
-    const stream = this.paneStreamFactory.create(`${taskId}-sig`, server, tempServer);
-    this.watchStreamFailure(stream, taskId, unitId);
+    const { taskId } = run;
+    const stream = this.paneStreamFactory.create(`${taskResourceName(taskId)}-sig`, server, tempServer);
+    this.watchStreamFailure(stream, run, unitId);
     stream.start();
     stream.setMarkers(doneMarker, questionsMarker);
     stream.enableMarkerDetection();
@@ -193,7 +197,7 @@ export class WorkerWaiter {
   async waitForWorker(
     server: ServerConfig,
     handle: PaneHandle,
-    taskId: number,
+    run: RunRef,
     unitId: number,
     signal: AbortSignal,
     paneStream: IPaneStream,
@@ -204,6 +208,7 @@ export class WorkerWaiter {
     options?: { stillWorkingLimit?: number; activitySource?: { isWorking(): boolean } },
   ): Promise<WaitResult> {
     const MAX_IDLE = 300_000;
+    const { taskId } = run;
     const IDLE_TIMEOUT = 120_000;
     const HEARTBEAT_INTERVAL = 10_000;
     const MARKER_ENABLE_DELAY = 3_000;
@@ -213,7 +218,7 @@ export class WorkerWaiter {
     const QUIESCENCE_MS = 2_000;
     const QUIESCENCE_MAX_WAIT_MS = 45_000;
 
-    this.appendLog(taskId, unitId, 'command', {
+    this.appendLog(run, unitId, 'command', {
       type: 'wait_start_pipe',
       filePath: paneStream.getFilePath(),
       ...(signalStream ? { signalFilePath: signalStream.getFilePath() } : {}),
@@ -238,7 +243,7 @@ export class WorkerWaiter {
         enableTimer = setTimeout(() => {
           if (!resolved) {
             paneStream.enableMarkerDetection();
-            this.appendLog(taskId, unitId, 'command', { type: 'pipe_markers_enabled', lineCount: paneStream.getBuffer().split('\n').length });
+            this.appendLog(run, unitId, 'command', { type: 'pipe_markers_enabled', lineCount: paneStream.getBuffer().split('\n').length });
           }
         }, MARKER_ENABLE_DELAY);
       }
@@ -275,7 +280,7 @@ export class WorkerWaiter {
         completionProbe().then((verified) => {
           if (resolved) return;
           if (verified) {
-            this.appendLog(taskId, unitId, 'command', { type: 'completion_probe_verified' });
+            this.appendLog(run, unitId, 'command', { type: 'completion_probe_verified' });
             finish({ output: paneStream.getBuffer(), classification: { status: 'phase_complete' } });
           } else {
             finish({ output: paneStream.getBuffer(), classification: { status: 'stopped' } });
@@ -291,7 +296,7 @@ export class WorkerWaiter {
         // Avoid starting multiple quiescence waits
         if (quiescenceTimer !== null) return;
         const quiescenceStart = Date.now();
-        this.appendLog(taskId, unitId, 'command', { type: 'quiescence_wait_start' });
+        this.appendLog(run, unitId, 'command', { type: 'quiescence_wait_start' });
         quiescenceTimer = setInterval(() => {
           if (resolved) {
             if (quiescenceTimer) clearInterval(quiescenceTimer);
@@ -304,7 +309,7 @@ export class WorkerWaiter {
           if (paneIdle >= QUIESCENCE_MS || elapsed >= QUIESCENCE_MAX_WAIT_MS) {
             if (quiescenceTimer) clearInterval(quiescenceTimer);
             quiescenceTimer = null;
-            this.appendLog(taskId, unitId, 'command', { type: 'quiescence_wait_done', paneIdle, elapsed });
+            this.appendLog(run, unitId, 'command', { type: 'quiescence_wait_done', paneIdle, elapsed });
             finish(makeResult());
           }
         }, 500);
@@ -312,7 +317,7 @@ export class WorkerWaiter {
 
       // A stream that can never deliver (e.g. the agent is too old) ends this wait as a stopped worker, which fails only this task.
       const onStreamFailed = (err: Error) => {
-        this.appendLog(taskId, unitId, 'command', { type: 'wait_stream_failed', message: err.message });
+        this.appendLog(run, unitId, 'command', { type: 'wait_stream_failed', message: err.message });
         finish({ output: paneStream.getBuffer(), classification: { status: 'stopped', reason: err.message } });
       };
       for (const stream of signalStream ? [paneStream, signalStream] : [paneStream]) {
@@ -325,14 +330,14 @@ export class WorkerWaiter {
       const markerSource = signalStream ?? paneStream;
       markerSource.on('marker', (type: string, raw: string) => {
         if (type === 'phase_complete') {
-          this.appendLog(taskId, unitId, 'command', { type: 'pipe_marker', marker: 'phase_complete' });
+          this.appendLog(run, unitId, 'command', { type: 'pipe_marker', marker: 'phase_complete' });
           if (signalStream) {
             finishAfterQuiescence(() => ({ output: paneStream.getBuffer(), classification: { status: 'phase_complete' } }));
           } else {
             finish({ output: paneStream.getBuffer(), classification: { status: 'phase_complete' } });
           }
         } else if (type === 'questions_json') {
-          this.appendLog(taskId, unitId, 'command', { type: 'pipe_marker', marker: 'questions_json' });
+          this.appendLog(run, unitId, 'command', { type: 'pipe_marker', marker: 'questions_json' });
           // Parse the questions from raw at marker-receive time (signal file is stable)
           let classification: PaneClassification;
           try {
@@ -367,8 +372,8 @@ export class WorkerWaiter {
         const lastLines = buf.split('\n').slice(-5).join('\n');
         const needsConfirmation = CONFIRMATION_PATTERNS.some((p) => p.test(lastLines));
         if (needsConfirmation) {
-          this.appendLog(taskId, unitId, 'command', { type: 'auto_approve', detected: lastLines.trim().split('\n').pop() });
-          try { await this.workerInput.sendKeys(server, handle, ['y', 'Enter'], { taskId, unitId }, supervisorTarget); } catch {}
+          this.appendLog(run, unitId, 'command', { type: 'auto_approve', detected: lastLines.trim().split('\n').pop() });
+          try { await this.workerInput.sendKeys(server, handle, ['y', 'Enter'], { run, unitId }, supervisorTarget); } catch {}
         }
       }, 3000);
 
@@ -376,7 +381,7 @@ export class WorkerWaiter {
 
       heartbeatTimer = setInterval(async () => {
         if (resolved) return;
-        try { this.touchTask(taskId); } catch {}
+        try { this.touchTask(run); } catch {}
 
         let activity: number | null = null;
         const heartbeatDriver = this.resolveDriver(server);
@@ -393,7 +398,7 @@ export class WorkerWaiter {
             const extendedDeadline = Date.now() + MAX_IDLE;
             if (extendedDeadline > phaseDeadline && extendedDeadline - phaseStartTime <= MAX_PHASE_DURATION_EXTENDED) {
               phaseDeadline = extendedDeadline;
-              this.appendLog(taskId, unitId, 'command', {
+              this.appendLog(run, unitId, 'command', {
                 type: 'activity_extend',
                 activityAgeSec,
                 elapsedMs: Date.now() - phaseStartTime,
@@ -405,29 +410,29 @@ export class WorkerWaiter {
         const now = Date.now();
         if (now - lastDataTime > IDLE_TIMEOUT && now - lastClassifyTime > IDLE_TIMEOUT) {
           lastClassifyTime = now;
-          this.appendLog(taskId, unitId, 'command', { type: 'pipe_idle_timeout', idleMs: now - lastDataTime });
+          this.appendLog(run, unitId, 'command', { type: 'pipe_idle_timeout', idleMs: now - lastDataTime });
           this.resolveDriver(server).captureScreen(server, handle, -200).then(async (result) => {
             if (resolved) return;
             const bl = { phaseComplete: 0, question: 0 };
             const classification = await this.paneClassifier.classify(result.stdout, bl, doneMarker);
-            this.appendLog(taskId, unitId, 'command', { type: 'pipe_idle_classified', status: classification.status });
+            this.appendLog(run, unitId, 'command', { type: 'pipe_idle_classified', status: classification.status });
             if (classification.status === 'still_working') {
               if (completionProbe) {
                 const verified = await completionProbe();
                 if (verified) {
-                  this.appendLog(taskId, unitId, 'command', { type: 'completion_probe_verified' });
+                  this.appendLog(run, unitId, 'command', { type: 'completion_probe_verified' });
                   finish({ output: paneStream.getBuffer(), classification: { status: 'phase_complete' } });
                   return;
                 }
               }
               if (options?.activitySource?.isWorking()) {
-                this.appendLog(taskId, unitId, 'command', { type: 'still_working_suppressed_by_activity' });
+                this.appendLog(run, unitId, 'command', { type: 'still_working_suppressed_by_activity' });
                 consecutiveStillWorking = 0;
                 lastDataTime = Date.now();
               } else {
                 consecutiveStillWorking++;
                 if (consecutiveStillWorking >= MAX_CONSECUTIVE_STILL_WORKING) {
-                  this.appendLog(taskId, unitId, 'command', { type: 'still_working_limit', count: consecutiveStillWorking });
+                  this.appendLog(run, unitId, 'command', { type: 'still_working_limit', count: consecutiveStillWorking });
                   finishStoppedOrVerified();
                 } else {
                   lastDataTime = Date.now();
@@ -445,7 +450,7 @@ export class WorkerWaiter {
         if (resolved) return;
         const idleMs = Date.now() - lastDataTime;
         if (idleMs >= MAX_IDLE) {
-          this.appendLog(taskId, unitId, 'command', { type: 'pipe_timeout', idleMs });
+          this.appendLog(run, unitId, 'command', { type: 'pipe_timeout', idleMs });
           finishStoppedOrVerified();
         } else {
           timeoutTimer = setTimeout(checkMaxIdle, MAX_IDLE - idleMs + 1000);
@@ -458,7 +463,7 @@ export class WorkerWaiter {
         const now = Date.now();
         if (now >= phaseDeadline) {
           const elapsedMs = now - phaseStartTime;
-          this.appendLog(taskId, unitId, 'command', { type: 'phase_max_duration', elapsedMs });
+          this.appendLog(run, unitId, 'command', { type: 'phase_max_duration', elapsedMs });
           finishStoppedOrVerified();
         } else {
           phaseMaxTimer = setTimeout(checkPhaseMax, Math.min(phaseDeadline - now, 60_000));

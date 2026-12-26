@@ -9,6 +9,8 @@ import { evaluateRouteAuth, type RouteAuthRequirement } from '../../shared/auth/
 import { createTokenVerifier } from '../servers/auth/tokenAuth';
 import type { Principal } from '../../shared/auth/Principal';
 
+const clients = { authenticate: () => null };
+
 // Integration coverage for Issue #28 Phase E requirement 5 (design v3 §11):
 // scoping POST /api/projects/:id/storage/upload — the route browser-ops
 // uses to save screenshots/assets — to a task principal's OWN project.
@@ -26,13 +28,13 @@ function buildApp(uploadAuth: RouteAuthRequirement, db: SqliteDatabase): {
   const taskTokenRepo = new SqliteTaskTokenRepository(db);
   const verifyUiToken = createTokenVerifier(UI_TOKEN);
 
-  const uploadSpy = vi.fn(async (..._args: unknown[]) => ({ name: 'stored.txt', size: 5, url: 'http://minio/stored.txt' }));
+  const uploadSpy = vi.fn(async (..._args: unknown[]) => ({ key: 'projects/10/stored.txt', originalName: 'stored.txt', size: 5, lastModified: '2026-01-01T00:00:00.000Z' }));
   const opts: StorageRouteOptions = {
     projectRepo: { findById: vi.fn((id: number) => ({ id, name: 'P', slug: 'p' })) } as unknown as StorageRouteOptions['projectRepo'],
     storageSettingsRepo: { get: vi.fn(() => ({ endpoint: 'x', accessKey: 'a', secretKey: 'b', bucket: 'bkt', region: 'us-east-1', useSsl: false, maxFileSize: 10_000_000 })) } as unknown as StorageRouteOptions['storageSettingsRepo'],
     storageClient: { ensureBucket: vi.fn(async () => {}), upload: uploadSpy } as unknown as StorageRouteOptions['storageClient'],
     storageStatusService: { getStatus: vi.fn(async () => ({ state: 'ready' })), createBucket: vi.fn(async () => {}) } as unknown as StorageRouteOptions['storageStatusService'],
-    uploadAuth,
+    uploadCondition: uploadAuth.condition,
   };
 
   const app = Fastify();
@@ -43,7 +45,7 @@ function buildApp(uploadAuth: RouteAuthRequirement, db: SqliteDatabase): {
   // only 403s once AZITO_SCOPED_AUTH is on; this test exists to verify the
   // condition itself, independent of that rollout flag).
   app.addHook('onRequest', async (request, reply) => {
-    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo });
+    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo, clients, sessionKeys: { authenticate: () => null } });
     if (!principal) return reply.status(401).send({ error: 'Unauthorized' });
     request.principal = principal;
     const { allowed, operation } = evaluateRouteAuth(principal, request);

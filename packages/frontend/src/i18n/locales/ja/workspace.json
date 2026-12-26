@@ -32,7 +32,9 @@
     "offline": "オフライン",
     "sleeping": "スリープ中"
   },
-  "navigation": { "taskOpenFailed": "タスクを開けませんでした。" },
+  "navigation": {
+    "taskOpenFailed": "タスクを開けませんでした。"
+  },
   "tab": {
     "labels": {
       "projectSettings": "{{name}} の設定",
@@ -44,7 +46,9 @@
       "editSidekick": "編集: {{name}}",
       "newSidekick": "新しい Sidekick",
       "diff": "差分: {{base}}",
-      "browser": "ブラウザ ({{server}})"
+      "browser": "ブラウザ ({{server}})",
+      "chat": "チャット",
+      "chatSession": "チャット #{{id}}"
     },
     "closeDirtyTitle": "未保存の変更があるタブを閉じますか？",
     "closeDirtyMessage": "「{{name}}」には未保存の変更があります。このタブを閉じると変更は破棄されます。",
@@ -121,6 +125,7 @@
     "capturePanes": "ペインをキャプチャ",
     "respawn": "再起動",
     "respawnFailed": "再起動に失敗しました",
+    "respawnPartial": "一部の分割を戻せませんでした（{{reasons}}）",
     "sleep": "スリープ",
     "sleepFailed": "スリープに失敗しました",
     "showTask": "タスクを表示",
@@ -397,6 +402,7 @@
     "checking": "利用できる方式を確認中…",
     "checkFailed": "利用できる方式を確認できませんでした。作成時に判定されます。",
     "reason": {
+      "misaoBlocked": "Windows の Smart App Control（アプリの制御）が misao.exe を止めています",
       "misaoUnreachable": "misao デーモンに接続できません",
       "misaoIncompatible": "misao デーモンのバージョンがこのハブと合いません",
       "misaoNotRegistered": "misao が有効になっていません",

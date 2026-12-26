@@ -14,8 +14,11 @@ const FILETIME_EPOCH_OFFSET_MS = 11_644_473_600_000;
 const processEntrySchema = z.object({
   pid: z.number().int().nonnegative(),
   ppid: z.number().int().nonnegative(),
-  /** When the process started, epoch ms. Null: the host does not say (Windows System / Idle). */
-  startMs: z.number().nonnegative().nullable(),
+  /**
+   * When the process started, epoch ms. Null is "not known" (Windows System / Idle, or a time that cannot be): such a process
+   * is never ended on the strength of it, never matched with a recorded start, and not taken as gone.
+   */
+  startMs: z.number().nullable().transform((value) => (value !== null && value < 0 ? null : value)),
   /** The program's path as the host reports it. Null: not reported apart from the command line (Unix `ps`; a protected Windows process). */
   executable: z.string().nullable(),
   commandLine: z.string(),
@@ -27,6 +30,9 @@ const processEntrySchema = z.object({
 export type ProcessEntry = z.infer<typeof processEntrySchema>;
 
 const processListSchema = z.array(processEntrySchema);
+
+/** How much older than the first process of the machine a process may look (whole seconds, a namespace's own init). */
+const BOOT_SLACK_MS = 60_000;
 
 /** Reads a process list that crossed the agent wire (`GET /api/processes`). A body of another shape is an error. */
 export function parseProcessList(body: unknown): ProcessEntry[] {
@@ -82,7 +88,17 @@ export function parsePosixPsOutput(output: string, nowMs: number): ProcessEntry[
       rssBytes: Number(m[7]) * 1024,
     });
   }
-  return entries;
+  return withPossibleStarts(entries);
+}
+
+/**
+ * `ps` (procps) takes the elapsed time from an uptime it read first: a process started after that wraps to a huge number,
+ * which would put its start before the epoch, or before the machine's first process. Such a start is not known.
+ */
+function withPossibleStarts(entries: ProcessEntry[]): ProcessEntry[] {
+  const boot = entries.find((entry) => entry.pid === 1)?.startMs ?? null;
+  const earliest = boot === null || boot < 0 ? 0 : boot - BOOT_SLACK_MS;
+  return entries.map((entry) => (entry.startMs !== null && entry.startMs < earliest ? { ...entry, startMs: null } : entry));
 }
 
 /**
@@ -116,6 +132,13 @@ const windowsRowSchema = z.object({
   rss: z.string().regex(/^\d+$/).nullable(),
 });
 
+/** Null where Windows gives no creation time, or one before 1970. */
+function windowsStartMs(fileTime: string | null): number | null {
+  if (fileTime === null) return null;
+  const startMs = Math.round(Number(fileTime) / 10_000 - FILETIME_EPOCH_OFFSET_MS);
+  return startMs < 0 ? null : startMs;
+}
+
 /** Parses the output of the Windows script. A process whose command line is hidden from us (a protected one) has an empty one. */
 export function parseWindowsProcessOutput(output: string): ProcessEntry[] {
   const text = output.trim();
@@ -123,7 +146,7 @@ export function parseWindowsProcessOutput(output: string): ProcessEntry[] {
   return rows.map((row) => ({
     pid: row.pid,
     ppid: row.ppid,
-    startMs: row.fileTime === null ? null : Math.round(Number(row.fileTime) / 10_000 - FILETIME_EPOCH_OFFSET_MS),
+    startMs: windowsStartMs(row.fileTime),
     executable: row.executable,
     commandLine: row.commandLine ?? '',
     rssBytes: row.rss === null ? null : Number(row.rss),

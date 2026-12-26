@@ -1,6 +1,11 @@
 node_modules/
 node_modules
 data.db
+# Later database generations, the files a rebuild keeps aside, and the hub's run lock
+data.g[0-9]*.db*
+hub-run.lock*
+rollback-state.json*
+data/rollback-state.json*
 *.db-journal
 *.db-wal
 *.db-shm
@@ -13,10 +18,12 @@ packages/server/dist-agent/
 *.tsbuildinfo
 .env
 packages/shared/dist/
+packages/contract/dist/
 packages/tui-supervisor/dist/
 data.db.bak-*
 data/vapid-keys.json
 data/sidekicks/
+data/wiki/
 **/data/browser-profile/
 data/master.key
 **/data/master.key

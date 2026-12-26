@@ -5,6 +5,7 @@ import { HOST_OS_PROBE_COMMAND } from './hostOsProbe';
 import { buildWindowsPreflightCommand } from './windowsPreflight';
 import { AGENT_PRESENCE_COMMAND, AgentInstaller, type AgentMisaoInstaller, type InstallProgress } from './AgentInstaller';
 import { DEFAULT_WINDOWS_AGENT_OPTIONS } from './windowsAgentConfig';
+import { runnerCommand } from '../../sessions/host/runnerEntry';
 
 const VERSION = 'bundlehash1';
 
@@ -398,6 +399,22 @@ describe('AgentInstaller', () => {
     expect(text).not.toMatch(/azito-misao/);
     expect(text).not.toMatch(/pkill[^\n]*misao/);
     expect(text).toContain('pkill -f azito-agent.cjs');
+  });
+
+  // The conversations' runners outlive an update and a recovery of their agent: what stops the agent by name must not name them.
+  it('stops the agent by a pattern that its own command line matches and a runner\'s does not', async () => {
+    const { installer, commands } = make(okMisao());
+    await installer.update('user@host', '100.64.0.9', 'tok', null, 'system');
+    const patterns = [...commands.join('\n').matchAll(/pkill -f (\S+)/g)].map((match) => new RegExp(match[1]));
+    expect(patterns).not.toHaveLength(0);
+    const release = '/home/u/.azito/agent/0.14.0';
+    const agent = `/usr/bin/node ${release}/azito-agent.cjs`;
+    const spec = '/home/u/.azito/agent-sessions/00000000-0000-4000-8000-000000000000/g2-1/1/spec-1.json';
+    const runner = [...runnerCommand(release, '/usr/bin/node'), spec].join(' ');
+    for (const pattern of patterns) {
+      expect(agent).toMatch(pattern);
+      expect(runner).not.toMatch(pattern);
+    }
   });
 
   it('preserves a local network diagnosis in the result and progress', async () => {

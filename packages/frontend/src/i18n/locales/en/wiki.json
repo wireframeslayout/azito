@@ -1,0 +1,234 @@
+{
+  "loadFailed": "Could not load: {{error}}",
+  "conversation": "Conversation {{id}}",
+  "reviewedOn": "Seen {{date}}",
+  "neverReviewed": "Never seen",
+  "tabs": {
+    "label": "View",
+    "pages": "Pages",
+    "proposals": "Proposals",
+    "proposalsCount": "Proposals {{count}}",
+    "history": "History",
+    "settings": "Settings"
+  },
+  "scope": {
+    "label": "Scope",
+    "all": "All",
+    "global": "Global"
+  },
+  "kind": {
+    "rule": "Rule",
+    "procedure": "Procedure",
+    "fact": "Fact",
+    "caution": "Caution"
+  },
+  "mark": {
+    "unseen": "Auto update, not seen",
+    "pending_one": "{{count}} waiting",
+    "pending_other": "{{count}} waiting",
+    "locked": "Locked",
+    "blocked": "Auto apply stopped"
+  },
+  "pages": {
+    "search": "Search",
+    "new": "New page",
+    "empty": "No pages",
+    "emptyHint": "Apply a proposal or create one",
+    "noHit": "No match",
+    "partial": "Partial match",
+    "count_one": "{{count}} page",
+    "count_other": "{{count}} pages"
+  },
+  "page": {
+    "edit": "Edit",
+    "source": "Source: {{source}}",
+    "sinceSeen": "Changes since last seen",
+    "markSeen": "Mark as seen",
+    "marked": "Marked as seen",
+    "allowAuto": "Allow auto apply again",
+    "blockedHint": "A rejection or revert: a person applies changes to this page",
+    "history": "Page history"
+  },
+  "revert": {
+    "title": "Revert to last seen",
+    "summary": "Lines removed {{removed}}, restored {{restored}}",
+    "confirm": "Revert",
+    "done": "Reverted"
+  },
+  "diff": {
+    "add": "Added",
+    "remove": "Removed",
+    "whitespaceOnly": "Spaces only",
+    "trailingWhitespace": "Trailing space",
+    "unusual": "Look-alike characters",
+    "unchanged_one": "{{count}} unchanged line",
+    "unchanged_other": "{{count}} unchanged lines",
+    "attributes": "Attributes",
+    "yes": "Yes",
+    "attribute": {
+      "title": "Title",
+      "kind": "Kind",
+      "source": "Source",
+      "locked": "Locked",
+      "reviewed_on": "Seen on"
+    }
+  },
+  "history": {
+    "kind": {
+      "apply": "Applied",
+      "revert": "Reverted",
+      "review": "Seen"
+    },
+    "auto": "Auto",
+    "person": "Person",
+    "reverted": "Undone",
+    "conflict": "Conflict",
+    "revert": "Revert",
+    "revertOf": "Revert the change of “{{title}}” from {{when}}",
+    "revertConfirm": "Revert this change of “{{title}}”?",
+    "revertMessage": "Auto apply stops for this page",
+    "done": "Reverted",
+    "none": "No history",
+    "changedSince": "Later changes exist: use “Revert to last seen” on the page"
+  },
+  "proposal": {
+    "none": "Nothing to decide",
+    "noneHint": "New proposals appear here",
+    "selected": "Selected",
+    "newPage": "New",
+    "rebased": "Rebased",
+    "external": "External",
+    "stuck": "Cannot be applied",
+    "stale": "Page changed: submit again",
+    "failed": "Failed",
+    "dismiss": "Dismiss",
+    "dismissOf": "Dismiss the proposal for “{{title}}”",
+    "conflict": {
+      "yes": "Conflict: yes",
+      "unknown": "Conflict: unchecked"
+    },
+    "secret": "Possible secret",
+    "finding": "{{field}} line {{line}}: {{type}}",
+    "field": {
+      "body": "Body",
+      "title": "Title",
+      "source": "Source",
+      "provenance": "Provenance"
+    },
+    "secretType": {
+      "password_or_token": "Password or token",
+      "url_credentials": "Credentials in a URL",
+      "bearer_token": "Bearer token",
+      "long_random_string": "Long random string"
+    },
+    "unseen": "Overlaps an unseen auto update: applying accepts it too",
+    "diff": "Difference",
+    "confirmSecrets": "I checked the listed places",
+    "confirmUnseen": "I checked the unseen update",
+    "single": "One at a time: {{reasons}}",
+    "blocker": {
+      "secret": "Possible secret",
+      "unseen": "Unseen update",
+      "conflict": "Conflict",
+      "samePage": "Same page selected"
+    },
+    "select": "Select to apply together",
+    "reject": "Reject",
+    "apply": "Apply",
+    "applied_one": "Applied {{count}}",
+    "applied_other": "Applied {{count}}",
+    "rejected": "Rejected",
+    "selection": "Selected proposals",
+    "selectedCount_one": "{{count}} selected",
+    "selectedCount_other": "{{count}} selected",
+    "clear": "Clear",
+    "applyMany_one": "Apply {{count}}",
+    "applyMany_other": "Apply {{count}}",
+    "provenanceField": {
+      "by": "Proposer",
+      "source": "Source",
+      "sourceVersion": "Source version",
+      "sessionId": "Conversation"
+    },
+    "outcome": "Applied {{applied}}, failed {{failed}}",
+    "outcomeTitle": "Result of applying together"
+  },
+  "reason": {
+    "auto_apply_disabled": "Auto apply off",
+    "global_scope": "Global wiki",
+    "auto_blocked_on_page": "Auto apply stopped",
+    "other_proposal_pending": "Another proposal waiting",
+    "same_title_exists": "Same title exists",
+    "conflict_reported": "Conflict",
+    "conflict_unknown": "Conflict unchecked",
+    "possible_secret": "Possible secret",
+    "new_page": "New page",
+    "never_seen": "Page never seen",
+    "not_a_fact_page": "Not a fact page",
+    "attributes_changed": "Attributes changed",
+    "body_unchanged": "Body unchanged",
+    "body_emptied": "Body emptied",
+    "too_many_lines": "Too many lines",
+    "too_many_characters": "Too many characters",
+    "manual_requested": "By a person"
+  },
+  "editor": {
+    "editTitle": "Edit page",
+    "title": "Title",
+    "kind": "Kind",
+    "source": "Source",
+    "locked": "Locked",
+    "body": "Body",
+    "write": "Write",
+    "preview": "Preview",
+    "saved": "Saved",
+    "needsReview": "Check it, then apply",
+    "discard": "Discard changes?",
+    "discardConfirm": "Discard",
+    "checkFailed": "The proposal is made, but reading it back failed ({{error}})",
+    "resume": "Continue",
+    "openProposal": "Open proposal"
+  },
+  "settings": {
+    "auto": "Auto apply",
+    "autoHint": "Apply small updates of fact pages without waiting",
+    "maxLines": "Line limit",
+    "maxLinesHint": "Total difference from what was last seen",
+    "maxLinesError": "An integer from 1 to {{max}}",
+    "saved": "Saved"
+  },
+  "conflict": {
+    "title_one": "{{count}} conflicting change",
+    "title_other": "{{count}} conflicting changes",
+    "next": "Open the page from the history, check it, and mark it as seen"
+  },
+  "unavailable": {
+    "title": "The wiki is unavailable",
+    "next": "Install git on the hub or fix the reason shown, then retry"
+  },
+  "error": {
+    "status": "Failed ({{status}})",
+    "page_changed": "The page changed: read it again",
+    "proposal_changed": "The proposal was moved: look again",
+    "secret_acknowledgement_required": "Confirm the possible secret",
+    "unseen_updates_not_confirmed": "Confirm the unseen update",
+    "wiki_busy": "Another process is writing: retry shortly",
+    "wiki_git_locked": "A git lock exists: if no git runs, remove it and retry",
+    "wiki_unavailable": "The wiki is unavailable",
+    "hidden_characters": "Hidden characters",
+    "secret_detected": "A secret",
+    "page_unreadable": "The page file is broken: fix its header",
+    "unsafe_path": "A link inside the wiki: remove it",
+    "already_reverted": "Already reverted",
+    "nothing_to_revert": "Nothing to revert",
+    "not_pending": "Already decided",
+    "invalid_input": "Check the input",
+    "no_change": "No change",
+    "page_exists": "A page with this id exists",
+    "lock_not_allowed": "Only global rules can be locked",
+    "page_not_found": "No such page"
+  },
+  "manualEdit": "Edited by a person",
+  "loadImage": "Load image: {{url}}",
+  "sourceVersion": "version {{version}}"
+}

@@ -13,6 +13,8 @@ import { resolvePhaseSidekick } from '../modules/sidekicks/resolvePhaseSidekick'
 import { resolveUnitId } from '../modules/tasks/execution/TaskExecutionEnv';
 import type { ITaskPromptVarsResolver, TaskPromptVars } from '../modules/sidekicks/ITaskPromptVarsResolver';
 
+const clients = { authenticate: () => null };
+
 /**
  * Issue #28 third-party review fix 1+2: the azt-sidekick pane flow was
  * severed under AZITO_SCOPED_AUTH=1 —
@@ -98,20 +100,14 @@ function buildApp(scopedAuthEnabled = true): {
     return names;
   }
 
-  const detailAuth: RouteAuthRequirement = {
-    classes: ['task'],
-    operation: 'sidekicks.render',
-    condition: (principal, request) => {
-      const query = request.query as { render?: string; task_id?: string };
-      if (query.render !== '1' || !query.task_id) return false;
-      const taskId = Number(query.task_id);
-      if (!Number.isInteger(taskId) || principal.id !== taskId) return false;
-      const name = (request.params as { name: string }).name;
-      return resolveAssignedSidekickNamesForTask(taskId).has(name);
-    },
+  const detailCondition: NonNullable<RouteAuthRequirement['condition']> = (principal, request) => {
+    const query = request.query as { render?: string; task_id?: string };
+    if (query.render !== '1' || !query.task_id) return false;
+    const taskId = Number(query.task_id);
+    if (!Number.isInteger(taskId) || principal.id !== taskId) return false;
+    const name = (request.params as { name: string }).name;
+    return resolveAssignedSidekickNamesForTask(taskId).has(name);
   };
-
-  const listAuth: RouteAuthRequirement = { classes: ['task'], operation: 'sidekicks.list' };
 
   const app = Fastify();
 
@@ -125,7 +121,7 @@ function buildApp(scopedAuthEnabled = true): {
   // own task-principal filter unconditionally, even in compat mode.
   app.addHook('onRequest', async (request, reply) => {
     if (!request.url.startsWith('/api')) return;
-    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo });
+    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo, clients, sessionKeys: { authenticate: () => null } });
     if (!principal) return reply.status(401).send({ error: 'Unauthorized' });
     request.principal = principal;
     const { allowed, operation } = evaluateRouteAuth(principal, request);
@@ -144,8 +140,7 @@ function buildApp(scopedAuthEnabled = true): {
     sidekickService,
     taskPromptVarsResolver,
     unitTypeLoader,
-    detailAuth,
-    listAuth,
+    detailCondition,
     resolveAssignedSidekickNames: resolveAssignedSidekickNamesForTask,
     scopedAuthEnabled,
   });

@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import type { MuxDriverKind } from '@azito/shared';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../../api/client';
+import { callApiAt } from '../../../api/contractClient';
 import type { Server, Session } from '../../../hooks/useServerManagement';
 import { useIsMobile } from '../../../hooks/useIsMobile';
 import { terminalRefFromWindow, terminalRefDisplayLabel, terminalTabId, resolveTerminalTarget, paneDeletePath, windowKillRequest, type TerminalRef } from '../../../lib/terminalRef';
@@ -60,7 +61,7 @@ export default function WindowsSection({ server, sessions, sessionsState = 'read
     if (activeRef.kind === 'windowId') {
       const sessWin = sessions.flatMap(s => s.windows).find(w => w.windowId === activeRef.windowId);
       const pane = sessWin
-        ? (activeRef.pane != null ? sessWin.panes.find(p => p.index === activeRef.pane) : undefined) ?? sessWin.panes.find(p => p.active) ?? sessWin.panes[0]
+        ? (activeRef.pane != null ? sessWin.panes.find(p => p.ordinal === activeRef.pane) : undefined) ?? sessWin.panes.find(p => p.active) ?? sessWin.panes[0]
         : undefined;
       const regWin = windowById.get(activeRef.windowId);
       const display = resolveWindowTitle({
@@ -95,7 +96,7 @@ export default function WindowsSection({ server, sessions, sessionsState = 'read
   // The modal shows the returned text, so a thrown error (network, 5xx) is returned like a refusal body.
   const handleCreateSession = useCallback(async (name: string, kind: MuxDriverKind): Promise<string | null> => {
     try {
-      const res = await withMisaoInstall(server.name, () => api<unknown>(`/servers/${encodeURIComponent(server.name)}/mux/workspaces`, { method: 'POST', body: JSON.stringify({ name, kind }) }));
+      const res = await withMisaoInstall(server.name, () => callApiAt('POST /api/servers/:name/mux/workspaces', `/servers/${encodeURIComponent(server.name)}/mux/workspaces`, { body: { name, kind } }));
       const failure = failureText(res);
       if (failure === null) refresh();
       return failure;
@@ -108,7 +109,7 @@ export default function WindowsSection({ server, sessions, sessionsState = 'read
     if (addingWindow) return;
     setAddingWindow(true);
     try {
-      const res = await withMisaoInstall(server.name, () => api<unknown>(`/servers/${encodeURIComponent(server.name)}/mux/workspaces/${encodeURIComponent(sessionName)}/windows`, { method: 'POST', body: JSON.stringify({ kind }) }));
+      const res = await withMisaoInstall(server.name, () => callApiAt('POST /api/servers/:name/mux/workspaces/:workspace/windows', `/servers/${encodeURIComponent(server.name)}/mux/workspaces/${encodeURIComponent(sessionName)}/windows`, { body: { kind } }));
       const failure = failureText(res);
       if (failure !== null) {
         showToast(failure, { error: true });

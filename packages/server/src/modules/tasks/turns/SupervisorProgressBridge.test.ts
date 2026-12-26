@@ -6,6 +6,7 @@ function makeTurn(overrides: Partial<AgentTurn> = {}): AgentTurn {
   return {
     id: 42,
     taskId: 10,
+    runId: null,
     unitId: null,
     kind: 'phase',
     phase: 'implementing',
@@ -28,12 +29,27 @@ describe('bridgeSupervisorActivityToProgress', () => {
     const emitSignal = vi.fn();
 
     bridgeSupervisorActivityToProgress(
-      { taskId: 10, state: 'active' },
-      { agentTurnRepo: { findRunningByTask }, turnSignalHub: { emitSignal } },
+      { taskId: 10, runId: null, state: 'active' },
+      { agentTurnRepo: { findRunningByTask, findRunningByRun: vi.fn() }, turnSignalHub: { emitSignal } },
     );
 
     expect(findRunningByTask).toHaveBeenCalledWith(10);
     expect(emitSignal).toHaveBeenCalledWith(42, { type: 'progress' });
+  });
+
+  it('looks only in the run the supervisor was launched for, so an earlier run cannot keep the current turn alive', () => {
+    const findRunningByTask = vi.fn().mockReturnValue(makeTurn({ id: 42 }));
+    const findRunningByRun = vi.fn().mockReturnValue(null);
+    const emitSignal = vi.fn();
+
+    bridgeSupervisorActivityToProgress(
+      { taskId: 10, runId: 3, state: 'active' },
+      { agentTurnRepo: { findRunningByTask, findRunningByRun }, turnSignalHub: { emitSignal } },
+    );
+
+    expect(findRunningByRun).toHaveBeenCalledWith(3);
+    expect(findRunningByTask).not.toHaveBeenCalled();
+    expect(emitSignal).not.toHaveBeenCalled();
   });
 
   it('does nothing when the event is idle', () => {
@@ -41,8 +57,8 @@ describe('bridgeSupervisorActivityToProgress', () => {
     const emitSignal = vi.fn();
 
     bridgeSupervisorActivityToProgress(
-      { taskId: 10, state: 'idle' },
-      { agentTurnRepo: { findRunningByTask }, turnSignalHub: { emitSignal } },
+      { taskId: 10, runId: null, state: 'idle' },
+      { agentTurnRepo: { findRunningByTask, findRunningByRun: vi.fn() }, turnSignalHub: { emitSignal } },
     );
 
     expect(findRunningByTask).not.toHaveBeenCalled();
@@ -54,8 +70,8 @@ describe('bridgeSupervisorActivityToProgress', () => {
     const emitSignal = vi.fn();
 
     bridgeSupervisorActivityToProgress(
-      { taskId: null, state: 'active' },
-      { agentTurnRepo: { findRunningByTask }, turnSignalHub: { emitSignal } },
+      { taskId: null, runId: null, state: 'active' },
+      { agentTurnRepo: { findRunningByTask, findRunningByRun: vi.fn() }, turnSignalHub: { emitSignal } },
     );
 
     expect(findRunningByTask).not.toHaveBeenCalled();
@@ -67,8 +83,8 @@ describe('bridgeSupervisorActivityToProgress', () => {
     const emitSignal = vi.fn();
 
     bridgeSupervisorActivityToProgress(
-      { taskId: 10, state: 'active' },
-      { agentTurnRepo: { findRunningByTask }, turnSignalHub: { emitSignal } },
+      { taskId: 10, runId: null, state: 'active' },
+      { agentTurnRepo: { findRunningByTask, findRunningByRun: vi.fn() }, turnSignalHub: { emitSignal } },
     );
 
     expect(findRunningByTask).toHaveBeenCalledWith(10);

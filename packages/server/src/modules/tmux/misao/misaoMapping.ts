@@ -23,15 +23,20 @@ export function paneCommand(pane: MisaoPane): string {
   return pane.fgCommand ?? programFileName(pane.cmd[0]);
 }
 
+/** Whether `paneCommand` says what the pane runs now: not for a running pane whose foreground the daemon did not report. */
+export function isPaneCommandKnown(pane: MisaoPane): boolean {
+  return pane.fgCommand != null || pane.processState !== 'running';
+}
+
 /** Latest output time among the panes in epoch seconds (tmux's window_activity unit), or null when none has produced output. */
 export function lastOutputEpochSeconds(panes: readonly MisaoPane[]): number | null {
   const times = panes.flatMap((p) => (p.lastOutputAt === null ? [] : [Date.parse(p.lastOutputAt)]));
   return times.length === 0 ? null : Math.floor(Math.max(...times) / 1000);
 }
 
-/** Window and pane indexes are 1-based: AZITO's pane ordinals and window numbers follow tmux base-index / pane-base-index 1, and the UI uses `index` as the ordinal as-is. */
+/** Window and pane indexes are 1-based; misao has no numbering of its own, so a pane's `index` is its ordinal. */
 function toMuxPane(pane: MisaoPane, index: number): MuxPane {
-  return { index, handle: pane.paneId, command: paneCommand(pane), title: pane.title, width: pane.cols, height: pane.rows, active: false, pid: pane.pid ?? 0, processState: pane.processState, commandKnown: pane.fgCommand != null || pane.processState !== 'running' };
+  return { index, ordinal: index, handle: pane.paneId, command: paneCommand(pane), title: pane.title, width: pane.cols, height: pane.rows, active: false, pid: pane.pid ?? 0, processState: pane.processState, commandKnown: isPaneCommandKnown(pane) };
 }
 
 export function toMuxWindow(workspace: string, window: MisaoWorkspace['windows'][number], index: number, panes: readonly MisaoPane[]): MuxWindowInfo {

@@ -1,6 +1,7 @@
 import type { FastifyPluginCallback } from 'fastify';
 import type { AgentSignalService } from './AgentSignalService';
 import type { AuditLogService } from '../../../shared/audit/AuditLogService';
+import { registerRoute } from '../../../shared/http/registerRoute';
 
 export interface AgentSignalRouteOptions {
   agentSignalService: AgentSignalService;
@@ -36,7 +37,7 @@ export interface AgentSignalRouteOptions {
 const agentSignalRoutes: FastifyPluginCallback<AgentSignalRouteOptions> = (fastify, opts, done) => {
   const { agentSignalService, verifyToken, auditLogService } = opts;
 
-  fastify.post('/api/agent-signals', async (request, reply) => {
+  registerRoute(fastify, 'POST /api/agent-signals', async (request, reply) => {
     const webhookAuthenticated = verifyToken(request.headers.authorization);
 
     const result = agentSignalService.handleSignal(request.body);

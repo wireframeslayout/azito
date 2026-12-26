@@ -1,3 +1,4 @@
+import type { RouteBody } from '@azito/contract';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -5,7 +6,7 @@ import { resolveTabLabel } from '../lib/tabLabel';
 import { useNavigate, useLocation, matchPath } from 'react-router-dom';
 import { paths, matchWorkspacePath, isGlobalPagePath } from '../paths';
 import { useMobileShellPortalNode, useMobileStatusPortalNode } from '../hooks/useMobileShellPortalNode';
-import { api } from '../api/client';
+import { callApi, callApiAt } from '../api/contractClient';
 import ContextMenu, { useContextMenu, type ContextMenuItem } from '../components/ContextMenu';
 import { fileIconFor } from '../components/files/fileIconFor';
 import { useProjectSettings, type SettingsSection } from '../components/ProjectSettings';
@@ -117,7 +118,7 @@ function WorkspaceInner() {
     confirmLabel: t('workspace:tab.replaceDirtyConfirm'),
     danger: true,
   }), [confirm, t]);
-  const { tabs, activeTabId, setActiveTabId, connectPane: connectPaneRaw, connectTarget: connectTargetRaw, migrateSavedTabs, closeTab, retargetTabs: retargetTabsRaw, retargetTabPane: retargetTabPaneRaw, openFile: openFileRaw, openUnit: openUnitRaw, openTask: openTaskRaw, openTaskForm: openTaskFormRaw, openUnitForm, openSidekickForm, openIssue: openIssueRaw, openIssueList: openIssueListRaw, openServer: _openServerTab, openBrowser, updateBrowserActiveTab, openStorageFile: openStorageFileRaw, openDiff: openDiffRaw, openProjectTasks, openSettings: openSettingsRaw, togglePin, setTabDirty } = useTabPersistence(undefined, { confirmDiscard: confirmDiscardDirtyTabs });
+  const { tabs, activeTabId, setActiveTabId, connectPane: connectPaneRaw, connectTarget: connectTargetRaw, migrateSavedTabs, closeTab, retargetTabs: retargetTabsRaw, retargetTabPane: retargetTabPaneRaw, openFile: openFileRaw, openUnit: openUnitRaw, openTask: openTaskRaw, openTaskForm: openTaskFormRaw, openUnitForm, openSidekickForm, openIssue: openIssueRaw, openIssueList: openIssueListRaw, openServer: _openServerTab, openBrowser, updateBrowserActiveTab, openStorageFile: openStorageFileRaw, openDiff: openDiffRaw, openProjectTasks, openChat, renameTab, openSettings: openSettingsRaw, togglePin, setTabDirty } = useTabPersistence(undefined, { confirmDiscard: confirmDiscardDirtyTabs });
 
   const openServer = useCallback((serverName: string) => {
     navigate(paths.server(serverName, 'overview'));
@@ -690,7 +691,7 @@ function WorkspaceInner() {
 
   useEffect(() => {
     if (!id) {
-      api<Array<{ id: number }>>('/projects').then((projects) => {
+      callApi('GET /api/projects').then((projects) => {
         if (projects.length > 0) {
           const firstId = String(projects[0].id);
           setActiveProjectId(firstId);
@@ -701,15 +702,18 @@ function WorkspaceInner() {
   }, [id]);
 
   useEffect(() => {
-    const state = location.state as { openTaskId?: number; openTaskTitle?: string; from?: 'global' | 'workspace'; openTaskForm?: boolean } | null;
-    if (state?.openTaskId) {
+    const state = location.state as { openTaskId?: number; openTaskTitle?: string; from?: 'global' | 'workspace'; openTaskForm?: boolean; openChat?: { projectId: number; sessionId: number; title: string | null } } | null;
+    if (state?.openChat) {
+      openChat(state.openChat.projectId, state.openChat.sessionId, state.openChat.title);
+      navigate(location.pathname, { replace: true, state: {} });
+    } else if (state?.openTaskId) {
       openTask(state.openTaskId, state.openTaskTitle || t('tasks:detail.taskRef', { id: state.openTaskId }), state.from);
       navigate(location.pathname, { replace: true, state: {} });
     } else if (state?.openTaskForm) {
       openTaskForm({ mode: 'create', projectId: currentProjectId });
       navigate(location.pathname, { replace: true, state: {} });
     }
-  }, [location.state, openTask, openTaskForm, navigate, location.pathname, sidebarMode, switchSidebarMode, currentProjectId]);
+  }, [location.state, openTask, openTaskForm, openChat, navigate, location.pathname, sidebarMode, switchSidebarMode, currentProjectId]);
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -719,6 +723,13 @@ function WorkspaceInner() {
       if (!isNaN(taskId)) {
         openTask(taskId, t('tasks:detail.taskRef', { id: taskId }), 'global');
       }
+      navigate(location.pathname, { replace: true });
+      return;
+    }
+    // A chat waiting for the person (a push notification). One that is gone says so in its tab.
+    const chatParam = Number(params.get('chat'));
+    if (Number.isInteger(chatParam) && chatParam > 0 && currentProjectId) {
+      openChat(currentProjectId, chatParam, null);
       navigate(location.pathname, { replace: true });
       return;
     }
@@ -752,7 +763,8 @@ function WorkspaceInner() {
       const ok = await confirm({ title: t('workspace:toast.startExecution'), message: t('workspace:toast.startConfirm') });
       if (!ok) return;
     }
-    const res = await api<{ error?: string; code?: string; resources?: ResourceStatus }>(`/units/${unitId}/execute`, { method: 'POST', body: JSON.stringify({ taskId, force }) });
+    // The 409 of `insufficient_resources` also carries the measurement.
+    const res = await (callApiAt('POST /api/units/:id/execute', `/units/${unitId}/execute`, { body: { taskId, force } }) as Promise<{ error?: string; code?: string; resources?: ResourceStatus }>);
     if (isUnsupportedOsAnswer(res)) { showToast(describeUnsupportedOs(res, t)); return; }
     if (res.error === 'insufficient_resources' && res.resources) {
       setExecuteResourceWarning({
@@ -777,15 +789,12 @@ function WorkspaceInner() {
 
   const stopTask = useCallback(async (unitId: number | null, taskId: number) => {
     if (!unitId) return;
-    await api(`/units/${unitId}/stop`, { method: 'POST', body: JSON.stringify({ taskId }) });
+    await callApiAt('POST /api/units/:id/stop', `/units/${unitId}/stop`, { body: { taskId } });
     refreshWorkspace();
   }, [refreshWorkspace]);
 
   const handleAddWindowToProject = useCallback(async (projectId: number, serverName: string, tmuxTarget: string) => {
-    await api(`/projects/${projectId}/windows`, {
-      method: 'POST',
-      body: JSON.stringify({ server_name: serverName, tmux_target: tmuxTarget }),
-    });
+    await callApiAt('POST /api/projects/:id/windows', `/projects/${projectId}/windows`, { body: { server_name: serverName, tmux_target: tmuxTarget } });
     refreshWorkspace();
   }, [refreshWorkspace]);
 
@@ -823,7 +832,7 @@ function WorkspaceInner() {
     if (extra?.workingDirectory) body['working_directory'] = extra.workingDirectory;
     let res: { error?: string; tmuxTarget?: string };
     try {
-      res = await api<{ error?: string; tmuxTarget?: string }>(`/tasks/${taskId}/windows`, { method: 'POST', body: JSON.stringify(body) });
+      res = await callApiAt('POST /api/tasks/:id/windows', `/tasks/${taskId}/windows`, { body: body as RouteBody<'POST /api/tasks/:id/windows'> });
     } catch (err) {
       res = { error: err instanceof Error ? err.message : String(err) };
     }
@@ -847,8 +856,8 @@ function WorkspaceInner() {
     if (forTask && taskProjectId != null && String(taskProjectId) !== id) {
       try {
         const [taskProject, taskProjectServers] = await Promise.all([
-          api<Project>(`/projects/${taskProjectId}`),
-          api<{ serverName: string; workingDirectory?: string }[]>(`/projects/${taskProjectId}/servers`),
+          callApiAt('GET /api/projects/:id', `/projects/${taskProjectId}`) as Promise<unknown> as Promise<Project>,
+          callApiAt('GET /api/projects/:id/servers', `/projects/${taskProjectId}/servers`) as Promise<unknown> as Promise<{ serverName: string; workingDirectory: string }[]>,
         ]);
         addWindowModal.openAddWindow(true, {
           projectId: String(taskProjectId),
@@ -887,7 +896,7 @@ function WorkspaceInner() {
   }, [windowById]);
 
   const sessionWindowByWindowId = useMemo(() => {
-    const map = new Map<number, { panes: Array<{ index: number; title: string; command: string; active?: boolean }> }>();
+    const map = new Map<number, { panes: Array<{ ordinal: number; title: string; command: string; active?: boolean }> }>();
     for (const sessions of Object.values(sessionData)) {
       for (const sess of sessions) {
         for (const win of sess.windows) {
@@ -944,7 +953,7 @@ function WorkspaceInner() {
       let paneTitle: string | undefined;
       let paneCommand: string | undefined;
       if (sessWin) {
-        const pane = (paneOrdinal != null ? sessWin.panes.find(p => p.index === paneOrdinal) : undefined) ?? sessWin.panes.find(p => p.active) ?? sessWin.panes[0];
+        const pane = (paneOrdinal != null ? sessWin.panes.find(p => p.ordinal === paneOrdinal) : undefined) ?? sessWin.panes.find(p => p.active) ?? sessWin.panes[0];
         if (pane) { paneTitle = pane.title; paneCommand = pane.command; }
       }
       const projWin = windowById.get(windowId);
@@ -986,7 +995,7 @@ function WorkspaceInner() {
       const win = session.windows.find((w) => w.index === parseInt(winIdx, 10));
       if (win) {
         winName = win.name;
-        const pane = win.panes.find((p) => p.index === parseInt(paneIdx, 10));
+        const pane = win.panes.find((p) => String(p.index) === paneIdx);
         if (pane) pt = pane.title && pane.title !== pane.command ? pane.title : '';
       }
     }
@@ -1046,6 +1055,7 @@ function WorkspaceInner() {
       : tab.type === 'settings' ? 'settings'
       : tab.type === 'storage-file' ? fileIconFor(tab.label).icon
       : tab.type === 'diff' ? 'kanban'
+      : tab.type === 'chat' ? 'transcript'
       : tab.type === 'browser' ? 'browser'
       : null;
     const icon = iconName
@@ -1164,6 +1174,7 @@ function WorkspaceInner() {
       tasks={tasks}
       openTask={openTask}
       openProjectTasks={openProjectTasks}
+      openChat={openChat}
       onCreateTask={() => openTaskForm({ mode: 'create', projectId: currentProjectId })}
       onOpenTaskWindow={(taskId, title, terminal) => {
         selectTaskTerminal(taskId, terminal);
@@ -1510,6 +1521,8 @@ function WorkspaceInner() {
           onPaneDisconnect={data.refreshSessions}
           openIssue={openIssue}
           openProjectTasks={openProjectTasks}
+          openChat={openChat}
+          renameTab={renameTab}
           updateBrowserActiveTab={updateBrowserActiveTab}
           openFile={openFile}
           setTabDirty={setTabDirty}

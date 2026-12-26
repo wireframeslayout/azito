@@ -83,6 +83,25 @@ the operator's full-power token out of files that task-side processes read.
 skill works whether it's invoked from inside a task pane or from a human's manually-started
 terminal.
 
+### What each principal can use
+
+Who may call each API route is declared in one list, `packages/contract/src/access.ts` (CI fails on a route that is not in it).
+
+| Kind of route | UI token | `operator` device | `read` device | Task key (`AZITO_SCOPED_AUTH` on) | Task key (compat mode) |
+|---|---|---|---|---|---|
+| Lists and state (`read: true`) | yes | yes | yes | no | yes (recorded) |
+| Routes opened to tasks (below) | yes | yes | task detail only | its own task's | yes (another task's is recorded) |
+| Registering and revoking devices (`/api/clients`) | yes | no | no | no | no |
+| Operator only in compat mode too (`always: true`) | yes | yes | no | no | no |
+| Everything else (operator) | yes | yes | no | no | yes (recorded) |
+
+- Routes opened to tasks: a task's detail, creating a child task, a phase prompt, uploading to the project's storage, the Sidekick list and bodies, and the shared browser's open / close-group. The list and open / close-group limit a task to its own inside the route.
+- Operator only in compat mode too: updating the hub (`POST /api/system/update`), installing / starting / updating misao, removing an agent, confirming the DB generation, changing the upload limit, headless conversations (`/api/sessions*`), chat attachments, the Wiki (`/api/wiki/*`), WebSocket tickets (`POST /api/ws-ticket`, refused by the route itself).
+- Besides reading, a `read` device can ask who it is (`GET /api/auth/me`) and get a ticket for the notification WebSocket. Issuing and checking pairing codes (`/api/pairing-codes`) takes the UI token, like registering devices.
+- The key of a conversation (see [Wiki](wiki.md)) opens `/api/mcp` only, and nothing else can use that route.
+- "Recorded" means the call would be refused with the setting on. It is kept in the audit log as `route_auth.would_deny`, so you can check before turning it on.
+- Routes that take no API token check something of their own: webhooks (the webhook token), agent-signals (the turn's nonce), media and the DevTools frontend files (short-lived signed URLs; 24 hours for DevTools), `/ws` (`ticket` or `token`; a `read` device gets notifications only), `/api/pairing/claim` (the pairing code), `/api/health` (nothing).
+
 ### MCP blocking scope
 
 Agent processes launched in a task's worker window (`is_primary = 1`) receive flags that block
@@ -102,6 +121,76 @@ transport, the `command` override above conflicts with it and Codex fails to loa
 failure is on the safe side). To fix it, remove the `url`-style `[mcp_servers.azt-mcp]` from
 `~/.codex/config.toml` (under `CODEX_HOME` if set) and, if needed, register it again in the
 harness's stdio form (what `harness/setup.sh` / `setup.mjs` add with `codex mcp add`).
+
+### Per-device tokens
+
+For how to use it, see [Registering devices](devices.md).
+
+Besides the UI token, each device can be registered with a token of its own. Devices signed in with the UI token keep working.
+
+```bash
+azito client add <name> --scope <operator|read> --kind <browser|mobile|desktop|cli|other>   # the token is shown only once
+azito client list
+azito client revoke <id>                                                                 # immediate; open connections are cut
+```
+
+Run it on the hub's machine while the hub is running (from a source checkout: `npx tsx packages/server/src/main.ts client ...`).
+
+| Scope | What it can do |
+|---|---|
+| `operator` | Everything the UI token can, except registering, revoking and re-issuing clients |
+| `read` | Lists, status and notifications while the screen is open (no push notifications, terminal, files, conversations or execution logs) |
+
+### Registering with a pairing code
+
+Instead of copying a token to a new device, register it with a short code.
+
+1. Get a code from Settings → Devices → Add device on a screen signed in with the UI token, or run `azito pair [--scope <operator|read>]` on the hub's machine. A screen signed in with a device token cannot issue one.
+2. Open the hub on the new device and enter the code under "Pairing code". Opening the shown address (`https://<hub>/#pair=XXXX-XXXX`) fills it in. The code travels in the URL fragment, so it does not reach server logs.
+
+A code is 8 characters (30 symbols without the easily confused ones, about 39 bits), lasts 5 minutes and works once. Issuing a new code voids the previous one. After 5 wrong entries a peer waits 5 minutes, and after 20 in total the code is voided. Only its hash is stored.
+
+When the connection comes from loopback (behind `tailscale serve`, for instance), peers are told apart by `X-Forwarded-For`. **Limit:** a program on the hub's own machine can write that header, and so dodge the per-peer wait, make another peer wait 5 minutes, or use up a code so that a new one has to be issued. Guessing is still bounded by the 20 tries per code and its roughly 39 bits. Counting all of loopback as one peer would instead make it easy for anyone behind the proxy to void the code for everyone.
+
+A browser signed in with the UI token can switch to a device token with "Register this device" on its card there, or by opening a pairing address and confirming. Add your other devices first, then register this one, then renew the UI token.
+
+The same Devices screen (signed in with the UI token) lists, renames and revokes devices and re-issues their tokens.
+
+### WebSocket tickets
+
+The screen's WebSocket URLs carry a one-time ticket (`?ticket=`) that expires in 30 seconds (60 for DevTools), not a token. The older `?token=` is still accepted during v0.14.
+
+Revoking and re-issuing also cut the client's open WebSockets and HTTP requests in progress (uploads included). One thing remains:
+
+- signed media URLs already issued (for 10 minutes)
+
+Push notification subscriptions registered from that device are deleted on revoke and re-issue (those registered on a screen signed in with the UI token stay).
+
+**An in-app update** replaces the `azito` command once the new version is confirmed. A script you changed yourself is left as it is and may not know `client`; then call the bundled CLI directly:
+
+```bash
+~/.azito/hub/current/node ~/.azito/hub/current/azito-hub.cjs client list
+```
+
+```powershell
+$hub = "$env:USERPROFILE\.azito\hub"; $v = Get-Content "$hub\current.txt"
+& "$hub\$v\node.exe" "$hub\$v\azito-hub.cjs" client list
+```
+
+### When a token leaks
+
+An `operator` device can read the UI token through the hub's terminal. Whoever holds the UI token can register further clients, whose tokens stay valid after the UI token is changed. Do the following in order (start at 2 if only the UI token leaked):
+
+1. Revoke the leaked device: `azito client revoke <id>`. For a `read` device, you are done.
+2. Change the UI token.
+   - On an install made by `install.sh` / `install.ps1`, replace the `AZITO_UI_TOKEN=` line of `~/.azito/hub/.env` (`%USERPROFILE%\.azito\hub\.env` on Windows) with a new value (e.g. from `openssl rand -hex 32`). `azito token rotate` refuses to run here.
+   - A source checkout with the token in `packages/server/.env`: replace that line.
+   - Only when the token is set nowhere and `data/ui-token` is used: `azito token rotate`.
+3. Restart the hub. **The old token works until then.** Linux: `systemctl --user restart azito`; macOS: `azito stop`, then `azito start`; Windows: `azito restart`.
+4. Run `azito client list` and revoke every client you do not know. Do this after the restart (one could still be registered before it).
+5. Enter the new token in your browsers, then reinstall AZITO Harness under each server's details → Setup (without the screen: `harness/setup.sh --ui-token <new value>`).
+
+The leaked device or token could do anything on the hub and its servers, so change the other secrets (webhook token, agent tokens, Git tokens) as needed.
 
 ### `~/.azito/operator.env`
 
@@ -344,7 +433,7 @@ npm run dev
 
 Open `http://localhost:5173` (or `http://<tailscale-host>:3001`) and you will get a token prompt. Enter the `AZITO_UI_TOKEN` from Step 2.
 
-> The token is stored in `sessionStorage`, so it lives **for the browser session only** (until you close the tab). A new session requires re-entry.
+> The token is kept in this browser (`localStorage`) for 60 days, extended on each use; closing the tab does not remove it.
 
 ### Step 7. Re-run harness setup (every server)
 
@@ -583,7 +672,7 @@ systemctl --user start azito
 | Don't know the UI token | Need to find the auto-generated token | Release: `azito token show`. Source: `grep AZITO_UI_TOKEN packages/server/.env` or `cat data/ui-token` |
 | Exits with `AZITO_BIND must not be 0.0.0.0 or ::` | Binding to all interfaces is explicitly refused | Use `127.0.0.1` or a Tailscale IP |
 | Cannot reach the server (connection refused) | Listening on `127.0.0.1` only | Set `AZITO_BIND` to the Tailscale IP and restart |
-| UI loops on API 401 | Entered token does not match the server value | Check `packages/server/.env`, close the browser session and re-enter |
+| UI loops on API 401 | Entered token does not match the server value | Check `packages/server/.env`, clear this site's stored data and re-enter the token |
 | Terminal tab disconnects immediately (`1008 Unauthorized`) | The WebSocket carries no token | Reload the browser; close stale tabs |
 | Terminal disconnects with `1008 Forbidden origin` | The requesting origin is not allowlisted | Add it to `AZITO_ALLOWED_ORIGINS` and restart |
 | Vite replies `Blocked request. This host is not allowed` | Host missing from `allowedHosts` | Add the hostname to `vite.config.ts`, or use `:3001` |
@@ -618,7 +707,7 @@ Before doing that, check whether an old `master.key` survives elsewhere (backups
 
 Before v0.11.1, the UI token included in browser terminal WebSocket connection URLs was recorded in plaintext in request logs. Tokens may be readable in old logs retained by journald or log files.
 
-Remediation: run `azito token rotate` to invalidate the current token and issue a new one. Tokens in old logs become invalid.
+Remediation: change the UI token and revoke unknown clients as in [When a token leaks](#when-a-token-leaks). Tokens in old logs become invalid.
 
 ### Reverting to the previous version
 

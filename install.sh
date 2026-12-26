@@ -379,6 +379,11 @@ if [ ! -d "$CURRENT" ]; then
   exit 1
 fi
 
+# v0.14 and later carry their own commands, so this file does not change with them.
+if [ -f "${CURRENT}/cli.sh" ]; then
+  exec bash "${CURRENT}/cli.sh" "$@"
+fi
+
 case "${1:-}" in
   start)
     if [ "$(uname -s)" = "Darwin" ]; then

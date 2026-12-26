@@ -26,6 +26,7 @@ import { AGENT_FILE_OPS_PATH, RemoteFileOps, type FileOpRequest } from '../../..
 import type { IFileOps } from '../../../shared/fs/fileOps';
 import { AGENT_PROCESSES_PATH, listProcessesWith, parseProcessList, type ListProcessesOptions, type ProcessEntry } from '../../../shared/os/processList';
 import { ShellFileOps } from './ShellFileOps';
+import { RUNNER_RELAY_MODE, RUNNER_ROUTES_PREFIX, type RunnerOp, type RunnerRelayQuery } from '../../../shared/sessionRunner/agentWire';
 import { AgentFileOpOutdatedError, FILE_OPS_ADDED_LATER, rejectsOperationName } from './agentFileOpsProtocol';
 import type { MisaoReleaseFile, MisaoSocketStatus } from './agentMisaoSocket';
 import { type MuxRef, type PaneHandle, type PaneOrdinal, type MuxExecRequest, formatMuxRef, tmuxTargetFromMuxRef } from '@azito/shared';
@@ -85,7 +86,8 @@ class AgentTerminalStream extends EventEmitter implements ITerminalStream {
     this.startHeartbeat();
   }
 
-  write(data: string): void {
+  /** A Buffer goes as a binary frame, which the agent writes as it is (an older agent reads it as text). */
+  write(data: string | Buffer): void {
     if (this.ws.readyState === WebSocket.OPEN) this.ws.send(data);
   }
 
@@ -117,6 +119,21 @@ class AgentTerminalStream extends EventEmitter implements ITerminalStream {
 }
 
 const HOST_RESOURCES_TIMEOUT_MS = 8_000;
+
+const RELAY_HEARTBEAT_MS = 15_000;
+
+/** A connection that stopped answering (a network that went away without a word) is ended, not held as connected. */
+function endWhenSilent(ws: WebSocket, everyMs: number): void {
+  let answered = true;
+  ws.on('pong', () => { answered = true; });
+  const timer = setInterval(() => {
+    if (!answered) return ws.terminate();
+    answered = false;
+    ws.ping();
+  }, everyMs);
+  timer.unref();
+  ws.once('close', () => clearInterval(timer));
+}
 
 export class AgentTransport implements IServerTransport, IMuxTransport, IHostBoundTransport {
   private baseUrl: string;
@@ -235,6 +252,8 @@ export class AgentTransport implements IServerTransport, IMuxTransport, IHostBou
     }, fileOpDeadlineMs(workBytes), { isSlowWork: workBytes !== undefined });
     // An agent that has /api/fileops but not this operation rejects the request because its schema has no such `op`; any other 400 is a request it understood and refused.
     if (status === 400 && FILE_OPS_ADDED_LATER.has(request.op) && rejectsOperationName(text)) throw new AgentFileOpOutdatedError(this.serverName, request.op);
+    // No such route: an agent from before the file operations, on a host recorded by a later one.
+    if (status === 404) throw new AgentFileOpOutdatedError(this.serverName, request.op);
     if (status < 200 || status >= 300) throw new Error(`Agent ${AGENT_FILE_OPS_PATH} failed (${status}): ${text}`);
     return JSON.parse(text);
   }
@@ -398,11 +417,35 @@ export class AgentTransport implements IServerTransport, IMuxTransport, IHostBou
    * SDK sees as a lost connection.
    */
   connectMisaoRelay(signal: AbortSignal): Promise<Duplex> {
+    return this.connectRelay('mode=misao', 'misao relay', signal);
+  }
+
+  /** Opens `/ws?mode=runner`: a byte pipe to where a session runner of the agent's machine listens. */
+  connectRunnerRelay(query: RunnerRelayQuery): Promise<Duplex> {
+    const params = new URLSearchParams({ mode: RUNNER_RELAY_MODE });
+    for (const [name, value] of Object.entries(query)) params.set(name, String(value));
+    return this.connectRelay(params.toString(), 'runner relay', new AbortController().signal, { heartbeatMs: RELAY_HEARTBEAT_MS });
+  }
+
+  /** What the hub asks about session runners on the agent's machine (`shared/sessionRunner/agentWire.ts`). */
+  async runnerCall(op: RunnerOp, body: unknown): Promise<{ status: number; body: unknown }> {
+    this.assertCircuitClosed();
+    const { status, text } = await this.send(`${RUNNER_ROUTES_PREFIX}/${op}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: this.authHeader },
+      body: JSON.stringify(body),
+    }, DEFAULT_EXEC_TIMEOUT_MS + HTTP_SLACK_MS);
+    // A route that is not there answers with whatever the server says; only the status is read then.
+    if (status === 404) return { status, body: {} };
+    return { status, body: JSON.parse(text) };
+  }
+
+  private connectRelay(query: string, label: string, signal: AbortSignal, options: { heartbeatMs?: number } = {}): Promise<Duplex> {
     try { this.assertCircuitClosed(); } catch (err) { return Promise.reject(err); }
     return new Promise((resolve, reject) => {
       if (signal.aborted) { reject(new Error('aborted')); return; }
       const seq = ++this.nextSeq;
-      const ws = new WebSocket(`${this.wsBaseUrl}/ws?mode=misao`, { headers: { authorization: this.authHeader } });
+      const ws = new WebSocket(`${this.wsBaseUrl}/ws?${query}`, { headers: { authorization: this.authHeader } });
       const recordFailure = (): void => {
         if (seq <= this.appliedSeq) return;
         this.appliedSeq = seq;
@@ -433,14 +476,15 @@ export class AgentTransport implements IServerTransport, IMuxTransport, IHostBou
       };
       const onUnexpectedResponse = (_request: unknown, response: { statusCode?: number }): void => {
         recordReachable();
-        abandon(new Error(`misao relay rejected (${response.statusCode ?? 'unknown'})`));
+        abandon(new Error(`${label} rejected (${response.statusCode ?? 'unknown'})`));
       };
       const onOpen = (): void => {
         cleanup();
         recordReachable();
+        if (options.heartbeatMs) endWhenSilent(ws, options.heartbeatMs);
         resolve(createWebSocketStream(ws));
       };
-      const timer = setTimeout(() => { recordFailure(); abandon(new Error('misao relay timed out')); }, 4_000);
+      const timer = setTimeout(() => { recordFailure(); abandon(new Error(`${label} timed out`)); }, 4_000);
       signal.addEventListener('abort', onAbort, { once: true });
       ws.once('error', onError);
       ws.once('unexpected-response', onUnexpectedResponse);

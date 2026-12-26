@@ -2,8 +2,12 @@ import { LocalNetworkPermissionError } from '../modules/servers/localNetworkDiag
 import { MuxDriverUnavailableError, MuxOperationUnsupportedError } from '../modules/tmux/MuxCapabilityError';
 import { HostProfileError } from '../shared/os/hostProfile';
 import { AgentLocalNetworkPermissionError, AgentUnreachableError } from '../modules/servers/transport/AgentUnreachableError';
+import { SessionError } from '../modules/sessions/Session';
+import { ConversationHeldError } from '../modules/agents/ConversationGate';
 import { ConversationCheckError } from '../modules/agents/ConversationCheckError';
 import { GitNotFoundError } from '../shared/exec/commandSpec';
+import { ExecutionBlockedError } from '../modules/system/generation/ExecutionBlockedError';
+import { WikiError } from '../modules/wiki/wikiTypes';
 
 export interface AppErrorResponse {
   status: number;
@@ -12,6 +16,7 @@ export interface AppErrorResponse {
 
 /** Maps domain errors that have a dedicated HTTP answer; null means "use the default error handler". */
 export function mapAppError(err: unknown): AppErrorResponse | null {
+  if (err instanceof ExecutionBlockedError) return { status: 409, body: { error: err.message, code: err.reason } };
   if (err instanceof LocalNetworkPermissionError) return { status: 503, body: { error: err.message, code: err.code, detail: err.detail } };
   if (err instanceof MuxDriverUnavailableError) {
     return { status: 503, body: { error: 'mux_driver_unavailable', kind: err.kind, reason: err.reason } };
@@ -26,6 +31,10 @@ export function mapAppError(err: unknown): AppErrorResponse | null {
     // `error` is the reason in words, like the other install routes answer: the UI shows it as it is. `code` is `unsupported_os` / `unsupported_host`.
     return { status: 501, body: { error: err.message, code: err.code } };
   }
+  if (err instanceof SessionError) return { status: err.status, body: { error: err.message, code: err.code, ...err.details } };
+  if (err instanceof ConversationHeldError) {
+    return { status: 409, body: { error: err.message, code: 'conversation_held', holder: err.holder, sessionId: err.conversationId } };
+  }
   if (err instanceof ConversationCheckError) {
     // A respawn stopped before the window was touched because the conversation it would resume could not be looked up: the reason is `error`, like the other reasons here (the UI shows `error`).
     return { status: 409, body: { error: err.message, code: 'conversation_unverifiable', sessionId: err.sessionId } };
@@ -34,5 +43,6 @@ export function mapAppError(err: unknown): AppErrorResponse | null {
     // Same shape as the host-OS reasons above: the reason (with how to install Git for Windows) in `error`, `git_not_found` in `code`.
     return { status: 501, body: { error: err.message, code: 'git_not_found' } };
   }
+  if (err instanceof WikiError) return { status: err.status, body: { error: err.message, code: err.code } };
   return null;
 }

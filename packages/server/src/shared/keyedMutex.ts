@@ -15,6 +15,11 @@
 export class KeyedMutex {
   private readonly locks = new Map<string, Promise<unknown>>();
 
+  /** Whether something holds or waits for `key` now. A `withLock` called right after a `false` starts at once. */
+  isLocked(key: string): boolean {
+    return this.locks.has(key);
+  }
+
   async withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
     const prior = this.locks.get(key) ?? Promise.resolve();
     // Swallow the prior run's rejection here (not propagated) so one failed

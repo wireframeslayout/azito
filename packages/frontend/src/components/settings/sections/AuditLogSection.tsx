@@ -9,7 +9,7 @@ const AUDIT_LOG_LIMIT = 100;
 interface AuditLogRow {
   id: number;
   ts: string;
-  actorClass: 'operator' | 'task' | 'trigger' | 'runtime' | 'agent';
+  actorClass: 'operator' | 'task' | 'trigger' | 'runtime' | 'agent' | 'client' | 'session';
   actorId: number | null;
   event: string;
   detail: Record<string, unknown> | null;
@@ -21,6 +21,8 @@ const ACTOR_TONE: Record<AuditLogRow['actorClass'], BadgeTone> = {
   trigger: 'purple',
   runtime: 'neutral',
   agent: 'neutral',
+  client: 'accent',
+  session: 'accent',
 };
 
 function actorLabel(row: AuditLogRow): string {

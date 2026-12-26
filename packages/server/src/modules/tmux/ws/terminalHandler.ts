@@ -3,6 +3,7 @@ import type { ServerConfig } from '../../servers/Server';
 import type { ITerminalStream, OpenTerminalOpts } from '../../servers/transport/ServerTransport';
 import { TERMINAL_CLOSE, type MuxRef, type PaneOrdinal } from '@azito/shared';
 import type { MuxDriverRegistry } from '../MuxDriverRegistry';
+import { receiveFrom, sendFailure, sendOutput, type TerminalFraming } from './terminalFraming';
 
 const PING_INTERVAL_MS = 15_000;
 const OPEN_TERMINAL_TIMEOUT_MS = 30_000;
@@ -28,6 +29,9 @@ export function handleTerminalConnection(
   rows: number,
   muxDriverRegistry: MuxDriverRegistry,
   terminalOpts?: OpenTerminalOpts,
+  /** Why input is refused right now, or null; asked for every input, not only when the terminal is attached. */
+  inputRefusal: () => string | null = () => null,
+  framing: TerminalFraming = 'mixed',
 ): void {
   let closed = false;
   let activeStream: ITerminalStream | null = null;
@@ -72,7 +76,7 @@ export function handleTerminalConnection(
       activeStream = stream;
 
       stream.on('data', (data: string) => {
-        if (ws.readyState === ws.OPEN) ws.send(data);
+        if (ws.readyState === ws.OPEN) sendOutput(ws, framing, data);
       });
 
       stream.on('close', () => {
@@ -85,26 +89,15 @@ export function handleTerminalConnection(
         }
       });
 
-      ws.on('message', (msg: Buffer | string) => {
-        const str = msg.toString();
-        try {
-          const parsed = JSON.parse(str);
-          if (parsed.type === 'resize') {
-            stream.resize(parsed.cols, parsed.rows);
-            return;
-          }
-        } catch {
-          // not JSON — pass through as raw input
-        }
-        stream.write(str);
-      });
+      const input = { ws, framing, stream, refusal: inputRefusal };
+      ws.on('message', (msg: Buffer | string, isBinary: boolean) => receiveFrom(input, msg, isBinary));
     })
     .catch((err: Error) => {
       if (isOpenFailureKey(err.message)) {
         const { code, reason } = OPEN_FAILURE_CLOSE[err.message];
         ws.close(code, reason);
       } else {
-        ws.send(`\r\n${err.message}\r\n`);
+        sendFailure(ws, framing, err.message);
         ws.close();
       }
     });

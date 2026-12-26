@@ -77,13 +77,16 @@ setlocal EnableExtensions DisableDelayedExpansion
 for %%I in ("%~dp0..") do set "AZITO_ROOT=%%~fI"
 if not exist "%AZITO_ROOT%\hub\current.txt" goto :notinstalled
 rem current.txt must be exactly a version such as v0.12.0: a line that is anything else (a BOM, UTF-16, spaces) is refused here.
-findstr /r /x /v /c:"v*[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*[-+.0-9A-Za-z]*" "%AZITO_ROOT%\hub\current.txt" >nul
+rem `find` gives every line a CRLF first (`findstr /x` needs one): a file written with LF or with no line end reads the same.
+type "%AZITO_ROOT%\hub\current.txt" | "%SystemRoot%\System32\find.exe" /v "" | "%SystemRoot%\System32\findstr.exe" /r /x /v /c:"v*[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*[-+.0-9A-Za-z]*" >nul
 if not errorlevel 1 goto :badpointer
 set "AZITO_VER="
 set /p AZITO_VER=<"%AZITO_ROOT%\hub\current.txt"
 if not defined AZITO_VER goto :badpointer
 set "AZITO_HUB=%AZITO_ROOT%\hub\%AZITO_VER%"
 if not exist "%AZITO_HUB%\node.exe" goto :missinghub
+rem v0.14 and later carry their own commands, so this file does not change with them.
+if exist "%AZITO_HUB%\cli.cmd" goto :delegate
 set "AZITO_CMD=%~1"
 if /i "%AZITO_CMD%"=="start" goto :start
 if /i "%AZITO_CMD%"=="stop" goto :stop
@@ -100,6 +103,10 @@ echo Unknown command: !AZITO_CMD! 1>&2
 echo. 1>&2
 echo Usage: azito {start^|stop^|restart^|status^|run^|token show^|token rotate^|misao status^|service status^|version} 1>&2
 exit /b 1
+
+:delegate
+"%AZITO_HUB%\cli.cmd" %*
+exit /b %ERRORLEVEL%
 
 :forward
 "%AZITO_HUB%\node.exe" "%AZITO_HUB%\azito-hub.cjs" %*

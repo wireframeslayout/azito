@@ -13,7 +13,7 @@ import { MISAO_PANE_EXITED, MISAO_PANE_NOT_FOUND, MISAO_WINDOW_NOT_FOUND, MISAO_
 import { MisaoTerminalStream } from './MisaoTerminalStream';
 import { encodeMisaoKey } from './misaoKeys';
 import { requireCommandArgs, type PaneShellResolver } from './paneShell';
-import { type MisaoPane, type MisaoWorkspace, lastOutputEpochSeconds, misaoRef, paneCommand, panesOfWindow, toMuxPaneInfos, toMuxWorkspaces } from './misaoMapping';
+import { type MisaoPane, type MisaoWorkspace, lastOutputEpochSeconds, misaoRef, paneCommand, isPaneCommandKnown, panesOfWindow, toMuxPaneInfos, toMuxWorkspaces } from './misaoMapping';
 
 const LONG_TEXT_BYTES = 500;
 const BRACKETED_PASTE_START = '\x1b[200~';
@@ -203,7 +203,7 @@ export class MisaoMuxClient implements IMuxClient {
 
   async listPanesByRef(_server: ServerConfig, ref: MuxRef): Promise<Array<{ ordinal: PaneOrdinal; handle: PaneHandle; title: string; command: string; active: boolean }>> {
     const panes = await this.windowPanes(ref);
-    return panes.map((p, i) => ({ ordinal: i + 1, handle: asPaneHandle(p.paneId), title: p.title, command: paneCommand(p), active: false }));
+    return panes.map((p, i) => ({ ordinal: i + 1, handle: asPaneHandle(p.paneId), title: p.title, command: paneCommand(p), active: false, commandKnown: isPaneCommandKnown(p) }));
   }
 
   async listAllPanes(_server: ServerConfig): Promise<MuxPaneInfo[]> {

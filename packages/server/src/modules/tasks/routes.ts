@@ -1,6 +1,6 @@
 import type { FastifyPluginCallback } from 'fastify';
 import { HostProfileError } from '../../shared/os/hostProfile';
-import type { ITaskRepository, Task } from './Task';
+import type { ITaskRepository, Task, TaskRunUpdate } from './Task';
 import { deriveInputTrust, validateTaskSourceFields } from './Task';
 import type { TaskStatus } from './TaskStatus';
 import type { IProjectRepository } from '../projects/Project';
@@ -12,7 +12,8 @@ import type { IUnitRepository, SubagentConfig } from '../units/Unit';
 import type { IServerRepository } from '../servers/Server';
 import type { WorktreeServiceFactory } from '../git/WorktreeServiceFactory';
 import type { TransportFactory } from '../servers/transport/TransportFactory';
-import type { IWindowRepository } from '../windows/Window';
+import type { IWindowRepository, Window } from '../windows/Window';
+import type { RouteResponse } from '@azito/contract';
 import type { WindowRespawnService } from '../windows/WindowRespawnService';
 import type { TaskRestoreService } from './TaskRestoreService';
 import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
@@ -29,6 +30,7 @@ import { replyToExecutionGateError } from './execution/ExecutionGate';
 import { DuplicateAgentSessionError } from '../windows/DuplicateAgentSessionError';
 import { hashExecutionManifest } from './execution/ExecutionManifest';
 import { failAsyncTaskOperation } from './execution/AppendLog';
+import { buildExecutionSnapshot } from './execution/ExecutionSnapshot';
 import { decideExecutionApproval, decideExecutionPreApproval, denyPendingApproval, resolvePendingApprovalManifest, type ApprovalOrigin } from './execution/ExecutionApprovalDecision';
 import type { UnitTypeLoader } from '../sidekicks/UnitTypeLoader';
 import type { SidekickPackageLoader } from '../sidekicks/SidekickPackageLoader';
@@ -40,9 +42,9 @@ import type { RouteAuthRequirement } from '../../shared/auth/routeAuth';
 import { TaskOriginationService, originFromPrincipal } from './origination/TaskOriginationService';
 import type { ITaskTokenRepository } from './tokens/TaskToken';
 import { isValidModelId } from '@azito/shared';
-import { MuxDriverUnavailableError } from '../tmux/MuxCapabilityError';
 import { taskWindowRef } from '../tmux/windowIdentity';
-import { AmbiguousWindowKindError, resolveStoredWindowKind } from '../tmux/storedWindowKind';
+import { resolveStoredWindowKind } from '../tmux/storedWindowKind';
+import { registerRoute } from '../../shared/http/registerRoute';
 
 function parseSubagentConfigInput(raw: unknown, fieldName: string): SubagentConfig | null {
   if (raw === null || raw === undefined) return null;
@@ -165,14 +167,10 @@ export interface TasksRouteOptions {
   scopedAuthEnabled: boolean;
 }
 
-/** POST /api/tasks/:id/children: a task principal may only create children under its own (parent) task; operator always passes (Issue #28 design v3 §4). */
-const childrenAuth: RouteAuthRequirement = {
-  classes: ['task'],
-  operation: 'tasks.children.create',
-  condition: (principal: Principal, request) => {
-    const id = Number((request.params as { id: string }).id);
-    return Number.isInteger(id) && principal.id === id;
-  },
+/** A task principal reaches the task routes opened to it (packages/contract/src/access.ts) for its own task only. */
+const ownTask: NonNullable<RouteAuthRequirement['condition']> = (principal: Principal, request) => {
+  const id = Number((request.params as { id: string }).id);
+  return Number.isInteger(id) && principal.id === id;
 };
 
 /**
@@ -200,16 +198,6 @@ const MAX_CHILDREN_PER_GENERATION = 20;
  */
 const MAX_CHILDREN_PER_PARENT_OPERATOR = 100;
 
-/** GET /api/tasks/:id: a task principal may only read its own record (Issue #28 design v3 §4). */
-const taskSelfAuth: RouteAuthRequirement = {
-  classes: ['task'],
-  operation: 'tasks.detail',
-  condition: (principal: Principal, request) => {
-    const id = Number((request.params as { id: string }).id);
-    return Number.isInteger(id) && principal.id === id;
-  },
-};
-
 // ─── Plugin ───
 
 /**
@@ -221,10 +209,10 @@ const taskSelfAuth: RouteAuthRequirement = {
  */
 const LIST_OMITTED_FIELDS = ['planMarkdown', 'description', 'summaryJson', 'changedFiles'] as const;
 
-function toListItem(task: Task, windows: unknown[]): Record<string, unknown> {
+function toListItem(task: Task, windows: Window[]): RouteResponse<'GET /api/tasks'>[number] {
   const item: Record<string, unknown> = { ...task, windows };
   for (const field of LIST_OMITTED_FIELDS) delete item[field];
-  return item;
+  return item as RouteResponse<'GET /api/tasks'>[number];
 }
 
 const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, done) => {
@@ -234,9 +222,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
   const taskCleanupService = new TaskCleanupService({ serverRepo, worktreeServiceFactory, transportFactory, projectServerRepo, projectRepo, muxDriverRegistry, windowRepo, logRepo, taskTempFiles });
 
   // ── GET /api/tasks ──
-  fastify.get<{
-    Querystring: { project_id?: string; status?: string; unit_id?: string };
-  }>('/api/tasks', async (request) => {
+  registerRoute(fastify, 'GET /api/tasks', async (request) => {
     const { project_id, status, unit_id } = request.query;
     let tasks: Task[];
     if (project_id) {
@@ -253,7 +239,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
   });
 
   // ── POST /api/tasks ──
-  fastify.post('/api/tasks', async (request, reply) => {
+  registerRoute(fastify, 'POST /api/tasks', async (request, reply) => {
     const {
       project_id,
       unit_id,
@@ -347,16 +333,14 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         pendingFollowUpBody: null,
         pendingFollowUpPhases: null,
       }, originFromPrincipal(request.principal), request.principal ?? OPERATOR_PRINCIPAL);
-      return { ok: true, id };
+      return { ok: true as const, id };
     } catch (err: unknown) {
       return reply.status(500).send({ error: (err as Error).message });
     }
   });
 
   // ── GET /api/tasks/:id ──
-  fastify.get<{ Params: { id: string } }>(
-    '/api/tasks/:id',
-    { config: { auth: taskSelfAuth } },
+  registerRoute(fastify, 'GET /api/tasks/:id',
     async (request, reply) => {
       const t = taskRepo.findById(parseInt(request.params.id, 10));
       if (!t) return reply.status(404).send({ error: 'Task not found' });
@@ -374,10 +358,9 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
             const ref = taskWindowRef(t, primaryWin?.muxRef ? primaryWin : undefined, resolveMuxWorkspace(t.projectId, resolvedServerName, projectServerRepo), await resolveStoredWindowKind(muxDriverRegistry, srv, primaryWin, resolveMuxWorkspace(t.projectId, resolvedServerName, projectServerRepo), t.tmuxWindow), { tmuxPrefersPrimary: true });
             if (ref) paneAlive = await driver.windowExists(srv, ref);
           } catch (err) {
-            // The mux daemon being down makes liveness unknown, not the whole task unreadable.
-            // Likewise a window that exists in both muxes of a server whose data carries no mux_ref (#313).
-            if (!(err instanceof MuxDriverUnavailableError || err instanceof AmbiguousWindowKindError)) throw err;
-            request.log.warn(`paneAlive unknown for task ${t.id}: ${err.message}`);
+            // A mux that cannot be asked (daemon down, unreachable agent, tmux not answering) makes liveness unknown,
+            // not the whole task unreadable. Likewise a window that exists in both muxes of a server whose data carries no mux_ref (#313).
+            request.log.warn(`paneAlive unknown for task ${t.id}: ${err instanceof Error ? err.message : String(err)}`);
           }
         }
       }
@@ -397,6 +380,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
 
       return { ...t, paneAlive, windows, unitType: unitTypeInfo };
     },
+    { condition: ownTask },
   );
 
   // ── GET /api/tasks/:id/execution-approval ──
@@ -419,8 +403,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
   // (approved-and-running, denied-and-failed, or never gated at all), and a
   // stale UI polling this after the human already acted elsewhere should see
   // "gone", not a manifest for a decision that no longer applies.
-  fastify.get<{ Params: { id: string } }>(
-    '/api/tasks/:id/execution-approval',
+  registerRoute(fastify, 'GET /api/tasks/:id/execution-approval',
     async (request, reply) => {
       const task = taskRepo.findById(parseInt(request.params.id, 10));
       if (!task) {
@@ -493,6 +476,10 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       // `null` when the requested policy was never 'allow' in the first
       // place (nothing to explain).
       const effectivePolicy = resolveEffectiveInputPolicy(projectServer, resolvedServer, scopedAuthEnabled);
+
+      // What is shown is kept: when the source changed since the last look, this is a new snapshot and the approval is asked
+      // of it (an approval names the fingerprint it was shown).
+      taskRepo.recordSnapshot(taskRepo.currentRun(task.id), buildExecutionSnapshot(manifest, task.sourceRef, sidekickLoader));
 
       return {
         taskId: task.id,
@@ -576,8 +563,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
   // the browser approval screen submits to, and the whole point of fix 1 is
   // that an approval must be tied to the exact manifest the human looking at
   // that screen saw, not to whatever the CURRENT manifest happens to be.
-  fastify.post<{ Params: { id: string } }>(
-    '/api/tasks/:id/approve-execution',
+  registerRoute(fastify, 'POST /api/tasks/:id/approve-execution',
     async (request, reply) => {
       const taskId = parseInt(request.params.id, 10);
       const task = taskRepo.findById(taskId);
@@ -637,8 +623,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
   );
 
   // ── PUT /api/tasks/:id ──
-  fastify.put<{ Params: { id: string } }>(
-    '/api/tasks/:id',
+  registerRoute(fastify, 'PUT /api/tasks/:id',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const existing = taskRepo.findById(id);
@@ -712,18 +697,16 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         // between local/github/gitlab via this PUT.
         const nextInputTrust: Task['inputTrust'] =
           existing.inputTrust === 'untrusted' ? 'untrusted' : deriveInputTrust(existing.createdByKind, effectiveSource);
+        const changed = <T,>(value: unknown, convert: () => T): T | undefined => (value !== undefined ? convert() : undefined);
         taskRepo.update(id, {
           title: (title as string) || existing.title,
           description:
             description !== undefined ? (description as string) : existing.description,
-          status: (status as TaskStatus) || existing.status,
           unitId:
             unit_id !== undefined ? ((unit_id as number | null) ?? null) : existing.unitId,
           serverName:
             server_name !== undefined ? ((server_name as string | null) ?? null) : existing.serverName,
           priority: priority !== undefined ? (priority as number) : existing.priority,
-          tmuxWindow:
-            tmux_window !== undefined ? (tmux_window as string) : existing.tmuxWindow,
           selfReviewMaxAttempts:
             self_review_max_attempts !== undefined ? (self_review_max_attempts as number) : undefined,
           requirePlanApproval:
@@ -733,18 +716,23 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
           skipPr: skip_pr !== undefined ? !!(skip_pr as boolean) : undefined,
           workingDirectory: working_directory !== undefined ? ((working_directory as string) || null) : undefined,
           branch: branch !== undefined ? (branch as string) : undefined,
-          changedFiles: changed_files !== undefined ? (changed_files as string) : undefined,
-          prUrl: pr_url !== undefined ? (pr_url as string) : undefined,
           source: sourceFields.source,
           sourceRef: sourceFields.sourceRef,
           inputTrust: nextInputTrust !== existing.inputTrust ? nextInputTrust : undefined,
           reviewSubagent,
           implementSubagent,
           sleepAfterPush: sleep_after_push !== undefined ? (sleep_after_push != null ? !!sleep_after_push : null) : undefined,
-          worktreePath: worktree_path !== undefined ? (worktree_path as string) : undefined,
-          worktreeBranch: worktree_branch !== undefined ? (worktree_branch as string) : undefined,
-        } as Partial<import('./Task').Task>);
-        return { ok: true };
+        });
+        const runChanges: TaskRunUpdate = {
+          status: (status as TaskStatus) || undefined,
+          tmuxWindow: changed(tmux_window, () => tmux_window as string),
+          changedFiles: changed(changed_files, () => changed_files as string),
+          prUrl: changed(pr_url, () => pr_url as string),
+          worktreePath: changed(worktree_path, () => worktree_path as string),
+          worktreeBranch: changed(worktree_branch, () => worktree_branch as string),
+        };
+        if (Object.values(runChanges).some((value) => value !== undefined)) taskRepo.updateRun(taskRepo.currentRun(id), runChanges);
+        return { ok: true as const };
       } catch (err: unknown) {
         return reply.status(500).send({ error: (err as Error).message });
       }
@@ -752,8 +740,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
   );
 
   // ── DELETE /api/tasks/:id ──
-  fastify.delete<{ Params: { id: string } }>(
-    '/api/tasks/:id',
+  registerRoute(fastify, 'DELETE /api/tasks/:id',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const task = taskRepo.findById(id);
@@ -765,7 +752,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       await taskCleanupService.closeWindow(task, request.log);
       await taskCleanupService.cleanup(task, request.log);
       taskRepo.delete(id);
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
@@ -784,9 +771,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
   // TaskOriginationService's doc comment for why `origin` is fixed to the
   // PARENT task regardless of which principal (task or operator) issued this
   // request.
-  fastify.post<{ Params: { id: string } }>(
-    '/api/tasks/:id/children',
-    { config: { auth: childrenAuth } },
+  registerRoute(fastify, 'POST /api/tasks/:id/children',
     async (request, reply) => {
       const parentId = parseInt(request.params.id, 10);
       const parent = taskRepo.findById(parentId);
@@ -820,7 +805,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       // Task principal -> scope the count/cap to the PARENT's current active
       // window generation (per-run N=20, resets on every new generation).
       // Operator (or a task principal with no active generation, which
-      // `childrenAuth`'s condition above should never actually let through
+      // `ownTask` above should never actually let through
       // — defensive fallback only) -> the looser, ungenerationed lifetime
       // cap. See the two constants' doc comments above.
       const generation = actor.class === 'task' ? taskTokenRepo.getActiveGeneration(parentId) : null;
@@ -888,13 +873,13 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         pendingFollowUpPhases: null,
       }, { kind: 'task', id: parentId, generation }, actor);
 
-      return reply.status(201).send({ ok: true, id });
+      return reply.status(201).send({ ok: true as const, id });
     },
+    { condition: ownTask },
   );
 
   // ── GET /api/tasks/:id/logs ──
-  fastify.get<{ Params: { id: string } }>(
-    '/api/tasks/:id/logs',
+  registerRoute(fastify, 'GET /api/tasks/:id/logs',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       if (!taskRepo.findById(id))
@@ -904,8 +889,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
   );
 
   // ── GET /api/tasks/:id/health ──
-  fastify.get<{ Params: { id: string } }>(
-    '/api/tasks/:id/health',
+  registerRoute(fastify, 'GET /api/tasks/:id/health',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const task = taskRepo.findById(id);
@@ -927,8 +911,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
   );
 
   // ── POST /api/tasks/:id/retry ──
-  fastify.post<{ Params: { id: string } }>(
-    '/api/tasks/:id/retry',
+  registerRoute(fastify, 'POST /api/tasks/:id/retry',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const task = taskRepo.findById(id);
@@ -1002,15 +985,14 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       // `tmuxWindow` (Issue #28 review Important finding's invariant): a
       // reader must never observe `tmuxWindow: null` with the prior
       // generation's token still active.
-      taskRepo.update(id, { status: 'open' as TaskStatus, tmuxWindow: null });
+      taskRepo.updateRun(taskRepo.currentRun(id), { status: 'open' as TaskStatus });
 
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
   // ── POST /api/tasks/:id/answer ──
-  fastify.post<{ Params: { id: string } }>(
-    '/api/tasks/:id/answer',
+  registerRoute(fastify, 'POST /api/tasks/:id/answer',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const task = taskRepo.findById(id);
@@ -1059,10 +1041,11 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       // to pendingOperationPriorStatus ('waiting_input') and leaves it for
       // the human to resubmit this same /answer call. See the transition
       // table on Task.pendingOperation.
+      const run = taskRepo.continueRun(id);
       try {
-        executeTaskUseCase.enforceExecutionGate(task, answerUnitId, 'resume_await_answer');
+        executeTaskUseCase.enforceExecutionGate(task, answerUnitId, { operation: 'resume_await_answer', run });
       } catch (err) {
-        if (replyToExecutionGateError(err, reply)) return;
+        if (replyToExecutionGateError(err, reply)) return reply;
         throw err;
       }
 
@@ -1086,8 +1069,8 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       }
 
       // Clear pending questions and resume task
-      taskRepo.update(id, { pendingQuestions: null } as Partial<import('./Task').Task>);
-      logRepo.append(id, answerUnitId, 'status_change', { status: 'answers_submitted', answers });
+      taskRepo.updateRun(run, { pendingQuestions: null });
+      logRepo.append(run, answerUnitId, 'status_change', { status: 'answers_submitted', answers });
 
       // Resume execution via followUp with actual answer content
       // Keep current status (waiting_input) so followUp can resolve the correct phase.
@@ -1105,16 +1088,15 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       // event / push notification instead of leaving them stuck showing
       // `waiting_input` forever.
       executeTaskUseCase.followUp(answerUnitId, id, followUpComment).catch((err: unknown) => {
-        failAsyncTaskOperation({ taskRepo, logRepo, events: executeTaskUseCase.events, log: request.log }, id, answerUnitId, 'answer_followup', err, 'answer follow-up failed');
+        failAsyncTaskOperation({ taskRepo, logRepo, events: executeTaskUseCase.events, log: request.log }, run, answerUnitId, 'answer_followup', err, 'answer follow-up failed');
       });
 
-      return { ok: true };
+      return { ok: true as const };
     },
   );
 
   // ── POST /api/tasks/:id/recover-session (backward-compat wrapper) ──
-  fastify.post<{ Params: { id: string } }>(
-    '/api/tasks/:id/recover-session',
+  registerRoute(fastify, 'POST /api/tasks/:id/recover-session',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const task = taskRepo.findById(id);
@@ -1131,11 +1113,11 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         // (Issue #328) itself before touching tmux — this route only needs
         // to translate its errors into a response, same as /api/units/:id/
         // execute|follow-up and /api/windows/:id/respawn.
-        let result: { tmuxTarget: string };
+        let result: Awaited<ReturnType<typeof respawnService.respawn>>;
         try {
           result = await respawnService.respawn(primaryWindow.id, srv);
         } catch (err) {
-          if (replyToExecutionGateError(err, reply)) return;
+          if (replyToExecutionGateError(err, reply)) return reply;
           if (err instanceof DuplicateAgentSessionError) {
             return reply.status(409).send({ error: 'session_already_running', windowId: err.windowId, sessionId: err.sessionId, message: err.message });
           }
@@ -1146,7 +1128,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         const windowName = result.tmuxTarget.split(':')[1]?.split('.')[0];
         if (!windowName) throw new Error(`Invalid tmuxTarget after respawn: ${result.tmuxTarget}`);
 
-        return { tmuxWindow: windowName, tmuxTarget: result.tmuxTarget };
+        return { tmuxWindow: windowName, ...result };
       }
 
       // Fallback for tasks without window records (pre-migration 034). This
@@ -1167,7 +1149,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       try {
         legacyResult = await respawnService.resumeLegacySession(id, server);
       } catch (err) {
-        if (replyToExecutionGateError(err, reply)) return;
+        if (replyToExecutionGateError(err, reply)) return reply;
         throw err;
       }
 
@@ -1176,13 +1158,12 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
   );
 
   // ── POST /api/tasks/:id/archive ──
-  fastify.post<{ Params: { id: string } }>(
-    '/api/tasks/:id/archive',
+  registerRoute(fastify, 'POST /api/tasks/:id/archive',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const task = taskRepo.findById(id);
       if (!task) return reply.status(404).send({ error: 'Task not found' });
-      if (task.status === 'archived') return { ok: true };
+      if (task.status === 'archived') return { ok: true as const };
 
       // A mux driver that is not usable answers 503 before the approval is consumed or anything else is changed.
       taskCleanupService.assertWindowCloseable(task);
@@ -1227,14 +1208,13 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       for (const win of windowRepo.findByTask(id)) {
         windowRepo.remove(win.id);
       }
-      taskRepo.update(id, { status: 'archived' as TaskStatus, tmuxWindow: null });
-      return { ok: true };
+      taskRepo.updateRun(taskRepo.currentRun(id), { status: 'archived' as TaskStatus });
+      return { ok: true as const };
     },
   );
 
   // ── POST /api/tasks/:id/restore ──
-  fastify.post<{ Params: { id: string } }>(
-    '/api/tasks/:id/restore',
+  registerRoute(fastify, 'POST /api/tasks/:id/restore',
     async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const task = taskRepo.findById(id);
@@ -1244,12 +1224,12 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       }
       try {
         const result = await taskRestoreService.restore(task, request.log);
-        return { ok: true, tmuxTarget: result.tmuxTarget, worktreePath: result.worktreePath };
+        return { ok: true as const, tmuxTarget: result.tmuxTarget, worktreePath: result.worktreePath };
       } catch (err) {
         // Gate-blocked restores (Issue #328) become 409/403, not a generic
         // 500 — same conversion every other execution entry point applies
         // (see replyToExecutionGateError's doc comment for the full list).
-        if (replyToExecutionGateError(err, reply)) return;
+        if (replyToExecutionGateError(err, reply)) return reply;
         // Same answer as mapAppError gives (the reason in `error`, `unsupported_os` in `code`).
         if (err instanceof HostProfileError)
           return reply.status(501).send({ error: err.message, code: err.code });

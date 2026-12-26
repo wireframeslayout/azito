@@ -4,7 +4,7 @@ import type { SecretNamesState } from '../ui';
 import { buildIssueUrl, parseSourceRef } from '../../lib/issueRef';
 import { isSupportedProvider } from '../../lib/gitProvider';
 import { Icon } from '../ui/Icon';
-import { api } from '../../api/client';
+import { callApiAt } from '../../api/contractClient';
 import { failureOf } from '../../lib/failureReason';
 import Modal from '../Modal';
 import IssueImportModal from '../IssueImportModal';
@@ -27,7 +27,7 @@ export default function TaskGitTab({ task, projectId, onSwitchToDiff, onRefresh 
 
   useEffect(() => {
     let cancelled = false;
-    api<{ repositories?: Repository[] }>(`/projects/${projectId}`)
+    (callApiAt('GET /api/projects/:id', `/projects/${projectId}`) as Promise<unknown> as Promise<{ repositories?: Repository[] }>)
       .then((res) => { if (!cancelled) setRepositories(res.repositories ?? []); })
       .catch(() => {});
     return () => { cancelled = true; };
@@ -57,7 +57,7 @@ export default function TaskGitTab({ task, projectId, onSwitchToDiff, onRefresh 
   useEffect(() => {
     let cancelled = false;
     setSecretsState('loading');
-    api<{ name: string }[]>(`/projects/${projectId}/secrets`)
+    callApiAt('GET /api/projects/:id/secrets', `/projects/${projectId}/secrets`)
       .then((rows) => {
         if (cancelled) return;
         setSecretNames(rows.map((r) => r.name).sort());
@@ -100,7 +100,7 @@ export default function TaskGitTab({ task, projectId, onSwitchToDiff, onRefresh 
       payload.title = issue.title;
       payload.description = issue.body || '';
     }
-    const failure = await failureOf(api(`/tasks/${task.id}`, { method: 'PUT', body: JSON.stringify(payload) }));
+    const failure = await failureOf(callApiAt('PUT /api/tasks/:id', `/tasks/${task.id}`, { body: payload }));
     setLinking(false);
     if (failure) return showToast(t('common:errors.saveFailed', { error: failure }));
     setConfirmIssue(null);

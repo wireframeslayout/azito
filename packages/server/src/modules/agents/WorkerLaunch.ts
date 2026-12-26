@@ -30,6 +30,8 @@ export interface ProgramLaunch {
   readonly file: string;
   readonly args: readonly LaunchArg[];
   readonly env?: Readonly<Record<string, string>>;
+  /** Variables the pane's shell may have set that the program must not get. A program started without a shell is given only `env`. */
+  readonly unsetEnv?: readonly string[];
 }
 
 /** A command the user wrote as one line (a generic worker, a manually launched window): typed as it is on a POSIX host, split into arguments on a Windows one. */
@@ -57,10 +59,12 @@ export function withFlags(launch: WorkerLaunch, flags: readonly string[]): Worke
   return { ...launch, args: [...launch.args, ...flags.map(flag)] };
 }
 
-/** The line that starts `launch` in a pane running `dialect`'s shell. */
-export function renderLaunchLine(launch: WorkerLaunch, dialect: ShellDialect): string {
+/** The line that starts `launch` in a pane running `dialect`'s shell; `paneShell`: that shell's program, when known. */
+export function renderLaunchLine(launch: WorkerLaunch, dialect: ShellDialect, paneShell?: string | null): string {
   const line = launch.kind === 'commandLine' ? launch.line : [launch.file, ...launch.args.map((arg) => (arg.kind === 'value' ? dialect.quote(arg.text) : arg.text))].join(' ');
-  return launch.env ? dialect.withEnv(launch.env, line) : line;
+  const withEnv = launch.env ? dialect.withEnv(launch.env, line) : line;
+  const unset = launch.kind === 'program' ? launch.unsetEnv ?? [] : [];
+  return unset.reduce((command, name) => dialect.withoutEnv(name, command, paneShell), withEnv);
 }
 
 /**
@@ -79,6 +83,11 @@ export function launchArgv(launch: WorkerLaunch): string[] {
 }
 
 const CMD_SPECIAL = /[%^&|<>"!()]/;
+
+/** Whether `word` reaches a program as it is although cmd.exe may run it (`launchArgv` refuses one that does not). */
+export function isSafeForCmd(word: string): boolean {
+  return !CMD_SPECIAL.test(word);
+}
 
 // Characters a shell reads as more than text. A line containing one outside single quotes is not split: on a POSIX host it means
 // something, so the same text cannot be given to a program as arguments without changing what it says.

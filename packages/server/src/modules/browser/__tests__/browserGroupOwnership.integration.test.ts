@@ -9,6 +9,8 @@ import { resolvePrincipal } from '../../../shared/auth/resolvePrincipal';
 import { evaluateRouteAuth } from '../../../shared/auth/routeAuth';
 import { createTokenVerifier } from '../../servers/auth/tokenAuth';
 
+const clients = { authenticate: () => null };
+
 // Integration coverage for Issue #28 Phase E (design v3 §11): task-owned
 // browser groups. Mirrors modules/tasks/childrenRoute.integration.test.ts's
 // approach — wires the REAL onRequest auth pipeline (resolvePrincipal +
@@ -28,7 +30,7 @@ function buildApp(scopedAuthEnabled: boolean, db: SqliteDatabase): {
   const browserGroupRepo = new SqliteBrowserGroupRepository(db);
   const verifyUiToken = createTokenVerifier(UI_TOKEN);
   const auditRecord = vi.fn();
-  const auditLogService = new AuditLogService({ record: auditRecord, listRecent: vi.fn(() => []) });
+  const auditLogService = new AuditLogService({ record: auditRecord, updateDetail: vi.fn(), listRecent: vi.fn(() => []) });
 
   const mockPage = { targetId: 'target-abc', dispatchInput: vi.fn(async () => {}) };
   const mockSession = { getOrCreatePage: vi.fn(async () => mockPage), setGroupHold: vi.fn() };
@@ -52,7 +54,7 @@ function buildApp(scopedAuthEnabled: boolean, db: SqliteDatabase): {
   // resolution + evaluateRouteAuth + AZITO_SCOPED_AUTH gating), scoped down
   // to just this test's Fastify instance.
   app.addHook('onRequest', async (request, reply) => {
-    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo });
+    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo, clients, sessionKeys: { authenticate: () => null } });
     if (!principal) return reply.status(401).send({ error: 'Unauthorized' });
     request.principal = principal;
     const { allowed, operation } = evaluateRouteAuth(principal, request);

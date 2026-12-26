@@ -13,20 +13,16 @@ system モードのみとなります。
 「Apply recommended config」ボタンで `~/.azito/tmux/azito.conf` に AZITO 設定を配置し、
 `~/.tmux.conf` に `source-file` 行を1行追記します（既存の行は書き換えません）。
 
-## 必須設定（これが無いと動作しない）
+tmux を使うハブ・agent は、UTF-8 のロケール（`LANG=C.UTF-8` など）で起動してください。そうでないと tmux が出力の区切り文字を `_` に置き換え、ペインが見つからなくなります。リリース版の起動スクリプトは UTF-8 を選ぶので、ソースから起動するときだけ注意が必要です。
+
+## 番号の付け方
 
 ```tmux
 set -g base-index 1
 set -g pane-base-index 1
 ```
 
-- **`pane-base-index 1`**: 窓の座標は `windows.mux_ref`（ドライバ専有 JSON — `{kind, workspace, window}`）
-  と `windows.id`（DB 主キー）で管理し、ペインは実行時に pane ID（`%N` → `PaneHandle`）で解決します。
-  `tmux_target` は互換表示用の列として残っています。`pane-base-index 1` は推奨設定です
-  （直接 ordinal を使うパスは廃止済み）。
-
-> 補足: Issue #357 で予定されていたペイン参照の pane ID 統一は段階6で完了しました。
-> `pane-base-index 1` は推奨ですが必須ではありません。
+推奨の設定は、両方を指定します。**`pane-base-index 1` は必須ではありません。** AZITO が作るウィンドウには AZITO が設定し、自分で作ってインポートしたウィンドウは 0 でも 1 でも使えます。画面のペイン番号は、`pane-base-index` に関係なく 1 から数えます（tmux の target 文字列 `セッション:ウィンドウ.N` だけが tmux の番号です）。ウィンドウは `windows.mux_ref`（`{kind, workspace, window}`）で覚え、ペインは実行時に pane ID（`%N`）で特定します。
 
 ## 推奨設定（快適・正確な動作のため）
 
@@ -52,6 +48,7 @@ set -g mouse on
 - **tmux hooks**（`set-hook -g` によるウィンドウ/セッション変更の検知）
 - **リンクセッションの `status off`**（ブラウザタブごとの独立ウィンドウ選択用セッション）
 - **`window-status-format`**（タスクウィンドウの表示形式）
+- **`pane-base-index 1`**（AZITO が作るウィンドウに設定します。自分で作ったウィンドウは、0 でも 1 でもインポートして使えます。画面のペイン番号は、`pane-base-index` に関係なく 1 から数えます）
 - **pipe-pane**（タスク出力のストリーミング）
 
 ## 干渉に注意が必要な設定

@@ -100,6 +100,7 @@ iOS 16.4 以降が必要です。
 - タスクのフェーズ成果物がレビュー待ちになった（phase_review）
 - エージェントの処理が完了した（Agent Finished -- 稼働検知ベース）
 - エージェントが承認待ちになった（Approval Required -- 稼働検知ベース）
+- [チャット](chat.md)が質問・許可の答えを待っている（押すとその会話が開きます。応答が終わっただけでは通知しません）
 
 タスクステータス起因の通知（done / error 系 / stopped_by_user / waiting_for_human / phase_review）は、タスクのステータス変化を購読して送信されます。「Agent Finished」「Approval Required」はタスクの有無に関わらず、`AgentActivityMonitor` によるエージェントの稼働検知（running→idle、working→blocked の遷移）から送信されます。
 

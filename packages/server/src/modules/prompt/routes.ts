@@ -6,6 +6,7 @@ import { isPhaseTag, type TaskPhase } from '../sidekicks/TaskPhase';
 import type { UnitTypeLoader } from '../sidekicks/UnitTypeLoader';
 import type { UnitTypePhase } from '../sidekicks/UnitType';
 import type { RouteAuthRequirement } from '../../shared/auth/routeAuth';
+import { registerRoute } from '../../shared/http/registerRoute';
 
 /**
  * GET /api/phase-prompts/:phase: a task principal must supply task_id=self
@@ -25,17 +26,13 @@ import type { RouteAuthRequirement } from '../../shared/auth/routeAuth';
  * settings screen's phase-prompt preview); a task principal has no legitimate
  * use for it, only for its own resolved render.
  */
-const phasePromptSelfAuth: RouteAuthRequirement = {
-  classes: ['task'],
-  operation: 'phase-prompts.render',
-  condition: (principal, request) => {
-    const query = request.query as { task_id?: string; render?: string };
-    if (query.render !== 'skill') return false;
-    const taskIdParam = query.task_id;
-    if (!taskIdParam) return false;
-    const taskId = Number(taskIdParam);
-    return Number.isInteger(taskId) && principal.id === taskId;
-  },
+const isOwnSkillRender: NonNullable<RouteAuthRequirement['condition']> = (principal, request) => {
+  const query = request.query as { task_id?: string; render?: string };
+  if (query.render !== 'skill') return false;
+  const taskIdParam = query.task_id;
+  if (!taskIdParam) return false;
+  const taskId = Number(taskIdParam);
+  return Number.isInteger(taskId) && principal.id === taskId;
 };
 
 // ─── Types ───
@@ -89,7 +86,7 @@ const phasePromptsRoutes: FastifyPluginCallback<PhasePromptsRouteOptions> = (fas
   const { sidekickLoader, renderSkillPromptUseCase, unitTypeLoader } = opts;
 
   // ── GET /api/phase-prompts ── read-only, synthesized from each phase's default Sidekick package
-  fastify.get('/api/phase-prompts', async (_request, reply) => {
+  registerRoute(fastify, 'GET /api/phase-prompts', async (_request, reply) => {
     try {
       const unitType = unitTypeLoader.getOrThrow('devops');
       return unitType.phases.map((phase, i) => synthesizePhasePrompt(sidekickLoader, phase, i + 1));
@@ -99,9 +96,9 @@ const phasePromptsRoutes: FastifyPluginCallback<PhasePromptsRouteOptions> = (fas
   });
 
   // ── GET /api/phase-prompts/:phase ──
-  fastify.get<{ Params: { phase: string }; Querystring: { render?: string; task_id?: string } }>(
-    '/api/phase-prompts/:phase',
-    { config: { auth: phasePromptSelfAuth } },
+  registerRoute(
+    fastify,
+    'GET /api/phase-prompts/:phase',
     async (request, reply) => {
       const phaseParam = request.params.phase;
       const { render, task_id } = request.query;
@@ -141,11 +138,13 @@ const phasePromptsRoutes: FastifyPluginCallback<PhasePromptsRouteOptions> = (fas
         return reply.status(500).send({ error: message });
       }
     },
+    { condition: isOwnSkillRender },
   );
 
   // ── PUT /api/phase-prompts/:phase ── 410 Gone: editing moved to Sidekick packages (Issue #263 Phase 5)
-  fastify.put<{ Params: { phase: string } }>(
-    '/api/phase-prompts/:phase',
+  registerRoute(
+    fastify,
+    'PUT /api/phase-prompts/:phase',
     async (_request, reply) => {
       return reply.status(410).send({
         error: 'Editing phase prompts directly is no longer supported. Edit the phase\'s Sidekick package via /api/sidekicks instead.',

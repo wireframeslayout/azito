@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { apiWithStatus } from '../api/client';
+import { callApiWithStatusAt } from '../api/contractClient';
 import { matchWorkspacePath, paths } from '../paths';
 import type { TerminalOpenTarget } from '../lib/terminalTargetOpen';
 import { useWorkspaceTargets } from './useWorkspaceTargets';
@@ -12,6 +12,8 @@ interface Navigation {
   openTask: (taskId: number) => void;
   openTaskInProject: (taskId: number, projectId?: number) => void;
   openTerminal: (req: TerminalOpenTarget, projectId?: number) => void;
+  /** A headless conversation of a project, in its workspace. */
+  openChat: (projectId: number, sessionId: number, title: string | null) => void;
 }
 type Pending = { type: 'task'; taskId: number; projectId: number } | { type: 'terminal'; req: TerminalOpenTarget; projectId: number };
 const Context = createContext<Navigation | null>(null);
@@ -54,7 +56,7 @@ export function CrossProjectNavigationProvider({ children }: { children: React.R
     const known = allTasks.find(task => task.id === taskId);
     const resolved = known?.projectId;
     if (typeof resolved === 'number') { queue({ type: 'task', taskId, projectId: resolved }); return; }
-    void apiWithStatus<unknown>(`/tasks/${taskId}`).then(({ status, body }) => {
+    void callApiWithStatusAt('GET /api/tasks/:id', `/tasks/${taskId}`).then(({ status, body }) => {
       if (request !== sequence.current) return;
       if (status < 200 || status >= 300 || typeof body !== 'object' || body === null || typeof (body as { projectId?: unknown }).projectId !== 'number') throw new Error('Task project unavailable');
       queue({ type: 'task', taskId, projectId: (body as { projectId: number }).projectId });
@@ -66,6 +68,12 @@ export function CrossProjectNavigationProvider({ children }: { children: React.R
     if (projectId === undefined) { onOpenInTerminal?.(req); return; }
     queue({ type: 'terminal', req, projectId });
   }, [clear, onOpenInTerminal, queue]);
+  const openChat = useCallback((projectId: number, sessionId: number, title: string | null) => {
+    sequence.current++;
+    clear();
+    // The workspace of the project opens the tab from the state, whether it is shown already or not.
+    navigate(paths.workspace(projectId), { state: { openChat: { projectId, sessionId, title } } });
+  }, [clear, navigate]);
   useEffect(() => {
     const item = pending.current;
     const match = matchWorkspacePath(location.pathname);
@@ -73,7 +81,7 @@ export function CrossProjectNavigationProvider({ children }: { children: React.R
     if (item.type === 'task' && onOpenTask) { clear(); onOpenTask(item.taskId, item.projectId); }
     if (item.type === 'terminal' && onOpenInTerminal) { clear(); onOpenInTerminal(item.req); }
   }, [location.pathname, onOpenTask, onOpenInTerminal, clear]);
-  return <Context.Provider value={{ openTask, openTaskInProject, openTerminal }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ openTask, openTaskInProject, openTerminal, openChat }}>{children}</Context.Provider>;
 }
 export function useCrossProjectNavigation(): Navigation {
   const value = useContext(Context);

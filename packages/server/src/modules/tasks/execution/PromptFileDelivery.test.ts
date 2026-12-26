@@ -1,3 +1,4 @@
+import { runOf } from '../testing/runKeyedTaskRepo';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
@@ -79,13 +80,13 @@ describe('PromptFileDelivery', () => {
       new TaskTempFiles('/var/tmp', 'linux'),
       appendLog,
     );
-    const line = await delivery.stage(server, 4, 9, 'the whole prompt');
+    const line = await delivery.stage(server, runOf(4), 9, 'the whole prompt');
     const [[filePath, data, options]] = write.mock.calls as unknown as [[string, Buffer, { ownerOnly?: boolean }]];
-    expect(filePath).toMatch(/^\/var\/tmp\/azito-prompt-4-[0-9a-f]{16}\.md$/);
+    expect(filePath).toMatch(/^\/var\/tmp\/azito-prompt-g2-4-[0-9a-f]{16}\.md$/);
     expect(data.toString('utf8')).toBe('the whole prompt');
     expect(options).toEqual({ ownerOnly: true });
     expect(line.endsWith(filePath)).toBe(true);
-    expect(appendLog).toHaveBeenCalledWith(4, 9, 'command', { type: 'prompt_file', promptFilePath: filePath });
+    expect(appendLog).toHaveBeenCalledWith(runOf(4), 9, 'command', { type: 'prompt_file', promptFilePath: filePath });
   });
 
   it('writes under the Windows spelling and tells the worker the forward-slash one', async () => {
@@ -95,9 +96,9 @@ describe('PromptFileDelivery', () => {
       new TaskTempFiles('/var/tmp', 'linux'),
       vi.fn(),
     );
-    const line = await delivery.stage(server, 4, 9, 'p');
+    const line = await delivery.stage(server, runOf(4), 9, 'p');
     const [[filePath]] = write.mock.calls as unknown as [[string]];
-    expect(filePath).toMatch(/^C:\\Users\\Jun Matsuno\\AppData\\Local\\Temp\\azito-prompt-4-[0-9a-f]{16}\.md$/);
+    expect(filePath).toMatch(/^C:\\Users\\Jun Matsuno\\AppData\\Local\\Temp\\azito-prompt-g2-4-[0-9a-f]{16}\.md$/);
     expect(line.endsWith(filePath.replace(/\\/g, '/'))).toBe(true);
   });
 
@@ -107,7 +108,7 @@ describe('PromptFileDelivery', () => {
       new TaskTempFiles('/var/tmp/it$s', 'linux'),
       vi.fn(),
     );
-    await expect(delivery.stage(server, 4, 9, 'p')).rejects.toThrow(/shell could read/);
+    await expect(delivery.stage(server, runOf(4), 9, 'p')).rejects.toThrow(/shell could read/);
   });
 });
 
@@ -131,7 +132,7 @@ describe('a worker that ends while the prompt is being sent (Issue #532)', () =>
       vi.fn(),
     );
     const runtime = new TuiWorkerRuntime(workerInput, {} as never, {} as never, {} as never, '', delivery);
-    const ctx = { server, handle: asPaneHandle('s:1.1'), driver: driver as never, supervisorTarget: 's:1', taskId: 4, unitId: 1, agentKind: 'codex' as const };
+    const ctx = { server, handle: asPaneHandle('s:1.1'), driver: driver as never, supervisorTarget: 's:1', run: runOf(4), unitId: 1, agentKind: 'codex' as const };
     return { runtime, ctx, typed, files, driver, pane };
   }
 

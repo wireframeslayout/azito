@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Locator, Page } from '@playwright/test';
+import type { FileChooser, Locator, Page } from '@playwright/test';
 import { test, expect, type Harness } from '../fixtures/test';
 
 const MB = 1024 * 1024;
@@ -19,7 +19,7 @@ async function openFiles(app: Page, harness: Harness, name: string): Promise<str
 
 const file = (name: string, content: string | Buffer) => ({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(content) });
 
-async function choose(app: Page, open: () => Promise<void>, files: Parameters<Awaited<ReturnType<Page['waitForEvent']>>['setFiles']>[0]): Promise<void> {
+async function choose(app: Page, open: () => Promise<void>, files: Parameters<FileChooser['setFiles']>[0]): Promise<void> {
   const chooser = app.waitForEvent('filechooser');
   await open();
   await (await chooser).setFiles(files);

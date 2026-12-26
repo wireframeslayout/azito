@@ -3,10 +3,10 @@ import { isHubPointerVersion } from './hubVersion';
 
 /**
  * `<prefix>\hub\current.txt`, the pointer a Windows hub update switches (the Unix `current` symlink's counterpart). One line: the
- * version folder under `hub\` to run, as install.ps1 writes it: UTF-8, no BOM, `<tag>\r\n`. Three readers depend on that exact form:
- * azito.cmd (`findstr /x` on the line, then `set /p`), the Task Scheduler launcher (`ReadAllText().Trim()` then a regex) and
- * install.ps1. Reading here is stricter than they are (they tolerate a BOM or spaces by trimming; this refuses them) so that a
- * pointer in a form azito.cmd would refuse is found with its reason, not later.
+ * version folder under `hub\` to run, as install.ps1 writes it: UTF-8, no BOM, `<tag>\r\n`. A person may write it by hand, so
+ * every reader takes the line with CRLF, LF or no line end: azito.cmd (`findstr /x` after `find /v ""`, then `set /p`), the Task
+ * Scheduler launcher (`ReadAllText().Trim()` then a regex), install.ps1 and this. Reading here is stricter than the launcher and
+ * install.ps1 (they trim a BOM or spaces away; this refuses them, as azito.cmd does) so that such a pointer is found with its reason.
  */
 export class HubPointerError extends Error {
   constructor(message: string) {
@@ -21,7 +21,7 @@ export function formatHubPointer(version: string): string {
   return `${version}\r\n`;
 }
 
-/** The version a pointer's content holds; throws {@link HubPointerError} with the reason when it is not exactly `<tag>\r\n`. */
+/** The version a pointer's content holds; throws {@link HubPointerError} with the reason when it is not one line holding exactly a tag. */
 export function parseHubPointer(content: Buffer): string {
   if (content.length === 0) throw new HubPointerError('current.txt is empty');
   if (content[0] === 0xef && content[1] === 0xbb && content[2] === 0xbf) throw new HubPointerError('current.txt starts with a UTF-8 BOM');
@@ -29,8 +29,7 @@ export function parseHubPointer(content: Buffer): string {
     throw new HubPointerError('current.txt is not ASCII text (UTF-16?)');
   }
   const text = content.toString('utf8');
-  if (!text.endsWith('\r\n')) throw new HubPointerError('current.txt must end with a CRLF line ending after the version');
-  const version = text.slice(0, -2);
+  const version = text.replace(/\r?\n$/, '');
   if (/[\r\n]/.test(version)) throw new HubPointerError('current.txt must hold exactly one line');
   if (version !== version.trim()) throw new HubPointerError(`current.txt has spaces around the version ('${version}')`);
   if (!isHubPointerVersion(version)) throw new HubPointerError(`current.txt does not hold a version such as v0.12.0 (it holds '${version}')`);

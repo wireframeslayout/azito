@@ -7,7 +7,7 @@ import { CommandSpawnError } from '../../shared/exec/commandSpec';
 import { argvOfShellLine, argvOfSpec, failed, ok, specText } from '../../shared/exec/testing/commandTesting';
 
 const WD = '/home/user/project';
-const WT = `${WD}/.worktrees/task-1`;
+const WT = `${WD}/.worktrees/g2-1`;
 
 type GitResponder = (spec: CommandSpec) => CommandResult | Promise<CommandResult>;
 
@@ -55,6 +55,10 @@ function setup(onGit: GitResponder = () => ok(), files: Partial<FilesModel> = {}
   return { svc: new RemoteWorktreeService(transport), gitCalls, fileCalls, gitTexts: () => gitCalls.map(specText) };
 }
 
+const NONE = { path: null, branch: null };
+/** The task's record of the worktree the stale-folder tests find. */
+const RECORDED = { path: WT, branch: null };
+
 describe('RemoteWorktreeService', () => {
   describe('list', () => {
     it('runs git in the working directory as cwd', async () => {
@@ -85,13 +89,13 @@ describe('RemoteWorktreeService', () => {
   describe('create', () => {
     it('creates the worktree with the file operations on the host and git on run', async () => {
       const { svc, gitTexts, fileCalls } = setup();
-      const result = await svc.create(WD, 42, 'my-task', 'main');
+      const result = await svc.create(WD, 42, 'my-task', 'main', undefined, NONE);
 
-      expect(result).toEqual({ path: `${WD}/.worktrees/task-42`, branch: 'task/42-my-task' });
+      expect(result).toEqual({ path: `${WD}/.worktrees/g2-42`, branch: 'task/g2-42-my-task' });
       expect(fileCalls.slice(0, 2)).toEqual([`realpath ${WD}`, `create ${WD}/.worktrees`]);
       expect(gitTexts()).toEqual([
-        'git branch -D task/42-my-task',
-        `git worktree add -b task/42-my-task ${WD}/.worktrees/task-42 main`,
+        'git rev-parse --verify --quiet refs/heads/task/g2-42-my-task',
+        `git worktree add -b task/g2-42-my-task ${WD}/.worktrees/g2-42 main`,
       ]);
     });
 
@@ -100,7 +104,7 @@ describe('RemoteWorktreeService', () => {
         (spec) => (spec.args[1] === 'remove' ? failed(128, 'fatal: not a worktree') : ok()),
         { isDirectory: () => true },
       );
-      await svc.create(WD, 1, 'slug', 'main');
+      await svc.create(WD, 1, 'slug', 'main', undefined, RECORDED);
 
       expect(gitTexts().slice(0, 2)).toEqual([`git worktree remove ${WT} --force`, 'git worktree prune']);
       expect(fileCalls).toContain(`remove ${WT}`);
@@ -108,14 +112,34 @@ describe('RemoteWorktreeService', () => {
 
     it('does not prune or rm when the stale worktree was removed', async () => {
       const { svc, gitTexts, fileCalls } = setup(() => ok(), { isDirectory: () => true });
-      await svc.create(WD, 1, 'slug', 'main');
+      await svc.create(WD, 1, 'slug', 'main', undefined, RECORDED);
       expect(gitTexts()).not.toContain('git worktree prune');
       expect(fileCalls.some((c) => c.startsWith('remove'))).toBe(false);
     });
 
+    it('removes nothing and refuses when the folder is there but not recorded for this task', async () => {
+      const { svc, gitCalls, fileCalls } = setup(() => ok(), { isDirectory: () => true });
+      await expect(svc.create(WD, 1, 'slug', 'main', undefined, NONE)).rejects.toThrow('Nothing was removed');
+      expect(gitCalls).toHaveLength(0);
+      expect(fileCalls.some((c) => c.startsWith('remove'))).toBe(false);
+    });
+
+    it('does not take a recorded folder of another task or of another repository as its own', async () => {
+      for (const path of [`${WD}/.worktrees/task-2`, '/elsewhere/.worktrees/task-1']) {
+        const { svc } = setup(() => ok(), { isDirectory: () => true });
+        await expect(svc.create(WD, 1, 'slug', 'main', undefined, { path, branch: null })).rejects.toThrow('Nothing was removed');
+      }
+    });
+
+    it('keeps an unrecorded branch that holds commits of its own', async () => {
+      const { svc, gitTexts } = setup((spec) => (spec.args[0] === 'rev-parse' ? ok('a'.repeat(40)) : spec.args[0] === 'rev-list' ? ok('2\n') : ok()));
+      await expect(svc.create(WD, 1, 'slug', 'main', undefined, NONE)).rejects.toThrow('Nothing was removed');
+      expect(gitTexts().some((t) => t.startsWith('git branch -D'))).toBe(false);
+    });
+
     it('uses -b when branchName is specified and neither the local nor the remote branch exists', async () => {
       const { svc, gitTexts } = setup((spec) => (spec.args[0] === 'rev-parse' ? failed(128, 'fatal: Needed a single revision') : ok()));
-      const result = await svc.create(WD, 1, 'slug', 'main', 'feature/new-branch');
+      const result = await svc.create(WD, 1, 'slug', 'main', 'feature/new-branch', NONE);
 
       expect(result.branch).toBe('feature/new-branch');
       expect(gitTexts()).toEqual([
@@ -127,7 +151,7 @@ describe('RemoteWorktreeService', () => {
 
     it('reuses the existing local branch when rev-parse --verify exits 0', async () => {
       const { svc, gitTexts } = setup((spec) => (spec.args[0] === 'rev-parse' ? ok('a'.repeat(40) + '\n') : ok()));
-      const result = await svc.create(WD, 1, 'slug', 'main', 'feature/existing-branch');
+      const result = await svc.create(WD, 1, 'slug', 'main', 'feature/existing-branch', NONE);
 
       expect(result.branch).toBe('feature/existing-branch');
       expect(gitTexts()).toEqual([
@@ -138,13 +162,13 @@ describe('RemoteWorktreeService', () => {
 
     it('uses the remote branch when only origin/<branch> exists', async () => {
       const { svc, gitTexts } = setup((spec) => (spec.args[0] === 'rev-parse' && spec.args[2] === 'feature/x' ? failed(128) : ok()));
-      await svc.create(WD, 1, 'slug', 'main', 'feature/x');
+      await svc.create(WD, 1, 'slug', 'main', 'feature/x', NONE);
       expect(gitTexts()[2]).toBe(`git worktree add ${WT} feature/x`);
     });
 
     it('treats the exit code alone as "branch does not exist", with no text in the output', async () => {
       const { svc, gitTexts } = setup((spec) => (spec.args[0] === 'rev-parse' ? failed(128) : ok()));
-      await svc.create(WD, 1, 'slug', 'main', 'feature/missing-branch');
+      await svc.create(WD, 1, 'slug', 'main', 'feature/missing-branch', NONE);
       expect(gitTexts()).toContain(`git worktree add -b feature/missing-branch ${WT} main`);
     });
 
@@ -157,7 +181,7 @@ describe('RemoteWorktreeService', () => {
         }
         return ok();
       });
-      await expect(svc.create(WD, 1, 'slug', 'main', 'feature/x')).rejects.toThrow('git worktree add failed');
+      await expect(svc.create(WD, 1, 'slug', 'main', 'feature/x', NONE)).rejects.toThrow('git worktree add failed');
       expect(adds).toBe(3);
       expect(gitTexts().slice(-4)).toEqual([
         `git worktree add ${WT} feature/x`,
@@ -169,17 +193,17 @@ describe('RemoteWorktreeService', () => {
 
     it('throws with git\'s message when worktree add fails', async () => {
       const { svc } = setup((spec) => (spec.args[1] === 'add' ? failed(128, "fatal: invalid reference: bad-ref") : ok()));
-      await expect(svc.create(WD, 1, 'slug', 'main')).rejects.toThrow('git worktree add failed: fatal: invalid reference: bad-ref');
+      await expect(svc.create(WD, 1, 'slug', 'main', undefined, NONE)).rejects.toThrow('git worktree add failed: fatal: invalid reference: bad-ref');
     });
 
     it('throws when worktree directory does not exist after creation', async () => {
       const { svc } = setup(() => ok(), { isDirectory: () => false });
-      await expect(svc.create(WD, 1, 'slug', 'main')).rejects.toThrow('Worktree directory not found after creation');
+      await expect(svc.create(WD, 1, 'slug', 'main', undefined, NONE)).rejects.toThrow('Worktree directory not found after creation');
     });
 
     it('does not read a git exit 0 with "error:" in its output as a failure', async () => {
       const { svc } = setup((spec) => (spec.args[1] === 'add' ? ok('', 'error: unable to rmdir something (non-fatal)') : ok()));
-      await expect(svc.create(WD, 1, 'slug', 'main')).resolves.toBeDefined();
+      await expect(svc.create(WD, 1, 'slug', 'main', undefined, NONE)).resolves.toBeDefined();
     });
   });
 
@@ -264,25 +288,25 @@ describe('RemoteWorktreeService', () => {
   describe('input validation', () => {
     it.each(['relative/dir', '--upload-pack=x', '/tmp/a\nb', ''])('rejects the workingDir %j in create, before git runs', async (dir) => {
       const { svc, gitCalls } = setup();
-      await expect(svc.create(dir, 1, 'slug', 'main')).rejects.toThrow('Unsafe workingDir');
+      await expect(svc.create(dir, 1, 'slug', 'main', undefined, NONE)).rejects.toThrow('Unsafe workingDir');
       expect(gitCalls).toHaveLength(0);
     });
 
     it('takes shell metacharacters, spaces and Japanese in a path as plain characters: git gets an argv, never a shell line', async () => {
       const dir = "/home/u/my repo 日本語/it's $(id);`x`";
       const { svc, gitCalls } = setup();
-      const result = await svc.create(dir, 1, 'slug', 'main');
-      expect(result.path).toBe(`${dir}/.worktrees/task-1`);
-      expect(gitCalls.at(-1)!.args).toEqual(['worktree', 'add', '-b', 'task/1-slug', `${dir}/.worktrees/task-1`, 'main']);
+      const result = await svc.create(dir, 1, 'slug', 'main', undefined, NONE);
+      expect(result.path).toBe(`${dir}/.worktrees/g2-1`);
+      expect(gitCalls.at(-1)!.args).toEqual(['worktree', 'add', '-b', 'task/g2-1-slug', `${dir}/.worktrees/g2-1`, 'main']);
       expect(gitCalls.every((c) => c.cwd === dir)).toBe(true);
     });
 
     it('rejects unsafe taskSlug in create', async () => {
-      await expect(setup().svc.create(WD, 1, 'slug; echo pwned', 'main')).rejects.toThrow('Unsafe taskSlug');
+      await expect(setup().svc.create(WD, 1, 'slug; echo pwned', 'main', undefined, NONE)).rejects.toThrow('Unsafe taskSlug');
     });
 
     it('rejects unsafe baseBranch in create', async () => {
-      await expect(setup().svc.create(WD, 1, 'slug', 'main && echo pwned')).rejects.toThrow('Unsafe baseBranch');
+      await expect(setup().svc.create(WD, 1, 'slug', 'main && echo pwned', undefined, NONE)).rejects.toThrow('Unsafe baseBranch');
     });
 
     it('rejects a relative worktreePath in exists', async () => {
@@ -295,8 +319,8 @@ describe('RemoteWorktreeService', () => {
     });
 
     it.each([
-      ['baseBranch', (svc: RemoteWorktreeService) => svc.create(WD, 1, 'slug', '--help')],
-      ['branchName', (svc: RemoteWorktreeService) => svc.create(WD, 1, 'slug', 'main', '--force')],
+      ['baseBranch', (svc: RemoteWorktreeService) => svc.create(WD, 1, 'slug', '--help', undefined, NONE)],
+      ['branchName', (svc: RemoteWorktreeService) => svc.create(WD, 1, 'slug', 'main', '--force', NONE)],
       ['worktreePath', (svc: RemoteWorktreeService) => svc.remove(WD, '-rf')],
       ['baseBranch in getDiff', (svc: RemoteWorktreeService) => svc.getDiff(WT, '--output=x')],
     ])('refuses a value git would read as an option: %s', async (_label, call) => {
@@ -308,17 +332,17 @@ describe('RemoteWorktreeService', () => {
     // Issue #87 third-party review, 12th round: `assertSafeBranch` runs against PERSISTED values, so a task saved before the API
     // boundary rejected `refs/...` input must still run.
     it('does not reject a fully-qualified ref (refs/heads/main) as baseBranch — back-compat for persisted values', async () => {
-      await expect(setup().svc.create(WD, 1, 'slug', 'refs/heads/main')).resolves.toBeDefined();
+      await expect(setup().svc.create(WD, 1, 'slug', 'refs/heads/main', undefined, NONE)).resolves.toBeDefined();
     });
 
     it('does not reject a fully-qualified ref (refs/heads/main) as branchName — back-compat for persisted task.branch values', async () => {
       const { svc } = setup((spec) => (spec.args[0] === 'rev-parse' ? failed(128) : ok()));
-      const result = await svc.create(WD, 1, 'slug', 'main', 'refs/heads/main');
+      const result = await svc.create(WD, 1, 'slug', 'main', 'refs/heads/main', NONE);
       expect(result.branch).toBe('refs/heads/main');
     });
 
     it('still rejects a baseBranch containing shell metacharacters, refs/-qualified or not', async () => {
-      await expect(setup().svc.create(WD, 1, 'slug', 'refs/heads/main; rm -rf /')).rejects.toThrow('Unsafe baseBranch');
+      await expect(setup().svc.create(WD, 1, 'slug', 'refs/heads/main; rm -rf /', undefined, NONE)).rejects.toThrow('Unsafe baseBranch');
     });
   });
 
@@ -326,7 +350,7 @@ describe('RemoteWorktreeService', () => {
   describe('a Windows host', () => {
     const WIN_HOME = 'C:\\Users\\me';
     const WIN_WD = 'D:\\work\\my repo 日本語';
-    const WIN_WT = `${WIN_WD}\\.worktrees\\task-1`;
+    const WIN_WT = `${WIN_WD}\\.worktrees\\g2-1`;
 
     function winSetup(onGit: GitResponder = () => ok()) {
       const gitCalls: CommandSpec[] = [];
@@ -344,18 +368,18 @@ describe('RemoteWorktreeService', () => {
 
     it('builds the worktree path with backslashes', async () => {
       const { svc, gitCalls, fileCalls } = winSetup();
-      const result = await svc.create(WIN_WD, 1, 'slug', 'main');
+      const result = await svc.create(WIN_WD, 1, 'slug', 'main', undefined, NONE);
       expect(result.path).toBe(WIN_WT);
       expect(fileCalls).toContain(`create ${WIN_WD}\\.worktrees`);
-      expect(gitCalls.at(-1)!.args).toEqual(['worktree', 'add', '-b', 'task/1-slug', WIN_WT, 'main']);
+      expect(gitCalls.at(-1)!.args).toEqual(['worktree', 'add', '-b', 'task/g2-1-slug', WIN_WT, 'main']);
       expect(gitCalls.every((c) => c.cwd === WIN_WD)).toBe(true);
     });
 
     it('resolves ~\\ and ~/ against the host home, and builds the worktree under it', async () => {
       for (const tilde of ['~\\repo', '~/repo']) {
         const { svc, gitCalls } = winSetup();
-        const result = await svc.create(tilde, 2, 'slug', 'main');
-        expect(result.path).toBe(`${WIN_HOME}\\repo\\.worktrees\\task-2`);
+        const result = await svc.create(tilde, 2, 'slug', 'main', undefined, NONE);
+        expect(result.path).toBe(`${WIN_HOME}\\repo\\.worktrees\\g2-2`);
         expect(gitCalls.every((c) => c.cwd === `${WIN_HOME}\\repo`)).toBe(true);
       }
     });
@@ -371,7 +395,7 @@ describe('RemoteWorktreeService', () => {
 
     it('refuses a POSIX path, a drive-relative path and a device path', async () => {
       const { svc, gitCalls } = winSetup();
-      await expect(svc.create('/home/me/repo', 1, 'slug', 'main')).rejects.toThrow('Unsafe workingDir');
+      await expect(svc.create('/home/me/repo', 1, 'slug', 'main', undefined, NONE)).rejects.toThrow('Unsafe workingDir');
       await expect(svc.exists('C:foo')).rejects.toThrow('Unsafe worktreePath');
       await expect(svc.getBranch('\\\\?\\C:\\x')).rejects.toThrow('Unsafe worktreePath');
       expect(gitCalls).toHaveLength(0);
@@ -392,12 +416,12 @@ describe('RemoteWorktreeService', () => {
 
     it('creates the worktree under the resolved directory, and returns its absolute path', async () => {
       const { svc, gitCalls, fileCalls } = setup(() => ok(), { home: HOME });
-      const result = await svc.create(TILDE_DIR, 5, 'slug', 'main');
+      const result = await svc.create(TILDE_DIR, 5, 'slug', 'main', undefined, NONE);
 
-      expect(result.path).toBe(`${REAL_DIR}/.worktrees/task-5`);
+      expect(result.path).toBe(`${REAL_DIR}/.worktrees/g2-5`);
       expect(fileCalls).toContain(`create ${REAL_DIR}/.worktrees`);
       expect(gitCalls.every((c) => c.cwd === REAL_DIR)).toBe(true);
-      expect(gitCalls.at(-1)!.args).toEqual(['worktree', 'add', '-b', 'task/5-slug', `${REAL_DIR}/.worktrees/task-5`, 'main']);
+      expect(gitCalls.at(-1)!.args).toEqual(['worktree', 'add', '-b', 'task/g2-5-slug', `${REAL_DIR}/.worktrees/g2-5`, 'main']);
       expect(JSON.stringify([gitCalls, fileCalls.filter((c) => !c.startsWith('realpath'))])).not.toContain('~');
     });
 
@@ -442,7 +466,7 @@ describe('RemoteWorktreeService', () => {
   describe.skipIf(process.platform === 'win32')('argv is the same as the old shell strings', () => {
     it('matches every git command of the old implementation', async () => {
       const { svc, gitCalls } = setup(() => ok('a'.repeat(40)), { isDirectory: () => true });
-      await svc.create(WD, 1, 'slug', 'main', 'feature/x');
+      await svc.create(WD, 1, 'slug', 'main', 'feature/x', RECORDED);
       await svc.remove(WD, WT);
       await svc.getBranch(WT);
       await svc.getDiff(WT, 'main');

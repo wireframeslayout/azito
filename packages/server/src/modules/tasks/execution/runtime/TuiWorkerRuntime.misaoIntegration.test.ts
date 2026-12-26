@@ -1,3 +1,4 @@
+import { runOf } from '../../testing/runKeyedTaskRepo';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { spawn, type ChildProcess } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -81,7 +82,7 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('TuiWorkerRuntime.sendPrompt on a rea
     return handle;
   }
 
-  const ctxFor = (handle: PaneHandle) => ({ server, handle, driver: client, supervisorTarget: 'x', taskId: 4, unitId: 1, agentKind: 'codex' as const });
+  const ctxFor = (handle: PaneHandle) => ({ server, handle, driver: client, supervisorTarget: 'x', run: runOf(4), unitId: 1, agentKind: 'codex' as const });
   const screenOf = async (handle: PaneHandle): Promise<string> => (await client.captureScreen(server, handle)).stdout;
   const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -127,7 +128,7 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('TuiWorkerRuntime.sendPrompt on a rea
     await runtime.sendPrompt(ctxFor(handle), HOSTILE_PROMPT);
     await vi.waitFor(() => expect(fs.existsSync(fed)).toBe(true), { timeout: 10000, interval: 100 });
     const line = fs.readFileSync(fed, 'utf8');
-    expect(line).toMatch(/^AZITO prompt file\. .*\/azito-prompt-4-[0-9a-f]{16}\.md$/);
+    expect(line).toMatch(/^AZITO prompt file\. .*\/azito-prompt-g2-4-[0-9a-f]{16}\.md$/);
     const promptFile = line.slice(line.lastIndexOf(' ') + 1);
     expect(fs.readFileSync(promptFile, 'utf8')).toBe(HOSTILE_PROMPT);
     expect(fs.statSync(promptFile).mode & 0o777).toBe(0o600);

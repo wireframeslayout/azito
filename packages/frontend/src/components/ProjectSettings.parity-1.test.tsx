@@ -1,0 +1,38 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { SettingsContent, useProjectSettings } from './ProjectSettings';
+
+const mocks = vi.hoisted(() => ({ api: vi.fn(), data: {} as Record<string, unknown> }));
+vi.mock('../api/client', () => ({ api: mocks.api, apiWithStatus: vi.fn() }));
+vi.mock('react-router-dom', async (importOriginal) => ({ ...await importOriginal<typeof import('react-router-dom')>(), useNavigate: () => vi.fn() }));
+vi.mock('react-i18next', async (importOriginal) => {
+  const t = (key: string) => key;
+  return { ...await importOriginal<typeof import('react-i18next')>(), useTranslation: () => ({ t, i18n: { language: 'en' } }) };
+});
+vi.mock('../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
+vi.mock('../hooks/useConfirm', () => ({ useConfirm: () => async () => true }));
+vi.mock('../hooks/useApi', () => ({
+  useApi: (path: string | null) => ({ data: path ? mocks.data[path] ?? null : null, loading: false, refresh: vi.fn() }),
+}));
+vi.mock('../hooks/useAddWindowModal', () => ({ useAddWindowModal: () => ({ addWindowOpen: false, awResourceWarning: null }) }));
+vi.mock('./workspace/AddWindowModal', () => ({ default: () => null }));
+vi.mock('./ResourceWarningDialog', () => ({ default: () => null }));
+
+function Screen() {
+  const settings = useProjectSettings(1, [] as never, vi.fn());
+  return <><SettingsContent settings={{ ...settings, section: 'general' }} /><button onClick={() => void settings.handleSave()}>save-now</button></>;
+}
+
+it('P0730: 「Unit のプロンプト」を書いて保存すると sidekick_prompt を送る', async () => {
+  window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as unknown as typeof window.matchMedia;
+  mocks.data = { '/projects/1': { id: 1, name: 'demo', slug: 'demo', windows: [], repositories: [], sidekickPrompt: 'old' } };
+  mocks.api.mockImplementation(async (_path: string, o?: RequestInit) => (o?.method ? { ok: true } : []));
+  await act(async () => { render(<Screen />); });
+  const box = screen.getByPlaceholderText('general.unitPromptPlaceholder');
+  expect(box).toHaveValue('old');
+  fireEvent.change(box, { target: { value: 'always write tests' } });
+  await act(async () => { fireEvent.click(screen.getByText('save-now')); });
+  const [path, options] = mocks.api.mock.calls.find(([, o]) => o?.method === 'PUT')!;
+  expect(path).toBe('/projects/1');
+  expect(JSON.parse(options.body)).toMatchObject({ sidekick_prompt: 'always write tests' });
+});

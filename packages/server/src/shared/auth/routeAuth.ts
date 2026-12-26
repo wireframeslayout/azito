@@ -1,9 +1,10 @@
 import type { FastifyRequest } from 'fastify';
-import type { Principal, PrincipalClass } from './Principal';
+import { isOperatorEquivalent, type Principal, type PrincipalClass } from './Principal';
+import { isClientReadRoute } from './clientReadRoutes';
 
 /**
  * Declares which non-operator principal classes may reach a route, evaluated
- * by the onRequest hook in buildServer.ts via `evaluateRouteAuth()` below.
+ * by the onRequest hook (app/authHook.ts) via `evaluateRouteAuth()` below.
  *
  * Operators always pass regardless of this declaration (design v3 §4: "operator
  * は全部通る") — a route only needs this when it wants to allowlist a
@@ -32,9 +33,19 @@ declare module 'fastify' {
   }
 }
 
+/**
+ * Principal classes that are refused outside what they are allowed in BOTH auth modes. AZITO_SCOPED_AUTH only softens the
+ * rejection of the classes that existed before it (task panes relying on the old open API); a class added since has no such
+ * history, so a rejection of it is always enforced. A conversation key (`session`) is allowed only on the routes that list it
+ * in `classes`.
+ */
+const STRICT_CLASSES: ReadonlySet<PrincipalClass> = new Set<PrincipalClass>(['client', 'session']);
+
 export interface RouteAuthDecision {
   allowed: boolean;
   operation: string;
+  /** A rejection must be answered with 403 even in compat mode. */
+  enforced: boolean;
 }
 
 /**
@@ -51,18 +62,22 @@ export const UNMATCHED_ROUTE = '<unmatched>';
 
 /**
  * Single evaluation point for "may this principal reach this route" (design
- * v3 §1: "認可の判断構造は claim 評価と同型"). Called from buildServer.ts's
- * onRequest hook after the principal has already been resolved from the
+ * v3 §1: "認可の判断構造は claim 評価と同型"). Called from the onRequest
+ * hook after the principal has already been resolved from the
  * Authorization header — this function never touches request headers or
  * tokens itself.
  */
 export function evaluateRouteAuth(principal: Principal, request: FastifyRequest): RouteAuthDecision {
   const requirement = request.routeOptions.config?.auth;
   const operation = requirement?.operation ?? `${request.routeOptions.method as string} ${request.routeOptions.url ?? UNMATCHED_ROUTE}`;
+  return { allowed: isAllowed(principal, requirement, request), operation, enforced: STRICT_CLASSES.has(principal.class) };
+}
 
-  if (principal.class === 'operator') return { allowed: true, operation };
-  if (!requirement) return { allowed: false, operation };
-  if (!requirement.classes.includes(principal.class)) return { allowed: false, operation };
-  if (requirement.condition && !requirement.condition(principal, request)) return { allowed: false, operation };
-  return { allowed: true, operation };
+function isAllowed(principal: Principal, requirement: RouteAuthRequirement | undefined, request: FastifyRequest): boolean {
+  if (isOperatorEquivalent(principal)) return true;
+  // A `read` client also reaches the routes that list `client` in their own declaration (who it is, a WebSocket ticket).
+  if (principal.class === 'client' && principal.scope !== 'read') return false;
+  if (principal.class === 'client' && isClientReadRoute(request.method, request.routeOptions.url)) return true;
+  if (!requirement?.classes.includes(principal.class)) return false;
+  return !requirement.condition || requirement.condition(principal, request);
 }

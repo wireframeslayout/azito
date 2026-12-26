@@ -11,13 +11,14 @@ export const MISAO_ERROR_STATUS: Record<MisaoServiceErrorCode, number> = {
   busy: 409,
   lock_foreign: 409,
   daemon_not_ready: 502,
+  app_control_blocked: 409,
   update_failed: 502,
   unsupported_host: 409,
   transfer_failed: 502,
 };
 
 /** Runs a misao operation and answers its refusal as `{ error, code }`; anything else is not this route's to explain. */
-export async function runMisaoOperation(reply: FastifyReply, operation: () => Promise<unknown>): Promise<unknown> {
+export async function runMisaoOperation<T>(reply: FastifyReply, operation: () => Promise<T>): Promise<T | FastifyReply> {
   try {
     return await operation();
   } catch (err) {

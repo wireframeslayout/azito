@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from '../api/client';
+import { callApiAt } from '../api/contractClient';
+import { ClientRefusedError } from '../api/operatorRequired';
 import { useNotificationChannel } from './useNotificationChannel';
 
 export interface BrowserGroupInfo {
@@ -77,12 +78,14 @@ export function useBrowserGroups(serverNames: string[]): BrowserGroupsState {
       await Promise.all(
         names.map(async (name) => {
           try {
-            const status = await api<BrowserStatusResponse>(`/browser/status?server=${encodeURIComponent(name)}`);
+            const status = await callApiAt('GET /api/browser/status', `/browser/status?server=${encodeURIComponent(name)}`);
             const grouped = aggregateGroups(status.pages);
             if (grouped.length > 0) {
               result[name] = grouped;
             }
           } catch (e) {
+            // Not a failure to show: this device has no browser list.
+            if (e instanceof ClientRefusedError) return;
             console.debug(`[useBrowserGroups] failed to fetch status for ${name}:`, e);
             failed[name] = e instanceof Error ? e.message : String(e);
           }

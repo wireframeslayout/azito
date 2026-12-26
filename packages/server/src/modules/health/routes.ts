@@ -1,4 +1,6 @@
 import type { FastifyPluginCallback } from 'fastify';
+import { API_FEATURES, API_VERSION } from '@azito/contract';
+import { registerRoute } from '../../shared/http/registerRoute';
 import { getReleaseInfo } from '../../shared/releaseInfo';
 import type { DeployModeDetector } from '../system/DeployModeDetector';
 
@@ -17,13 +19,15 @@ interface HealthRouteOptions {
 const healthRoutes: FastifyPluginCallback<HealthRouteOptions> = (fastify, opts, done) => {
   const { deployModeDetector, scopedAuthEnabled } = opts;
 
-  fastify.get('/api/health', async () => {
+  registerRoute(fastify, 'GET /api/health', async () => {
     const release = getReleaseInfo();
     return {
-      status: 'ok',
+      status: 'ok' as const,
       uptime: process.uptime(),
       timestamp: new Date().toISOString(),
       version: release?.version ?? 'dev',
+      apiVersion: API_VERSION,
+      features: [...API_FEATURES],
       deployMode: deployModeDetector.detect(),
       scopedAuthEnabled,
       ...(release && {

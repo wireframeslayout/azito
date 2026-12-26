@@ -1,0 +1,195 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`mux session and browser routes > answer as recorded 1`] = `
+[
+  "GET /api/servers/local/sessions  -> 200 application/json; charset=utf-8
+[{"name":"s","windowCount":1,"attached":false,"created":1,"windows":[{"index":0,"name":"w","active":true,"activity":2,"panes":[{"index":0,"ordinal":1,"command":"bash","title":"t","width":80,"height":24,"active":true,"pid":3,"handle":"%1","commandKnown":true}],"ref":"{\\"kind\\":\\"tmux\\",\\"workspace\\":\\"s\\",\\"window\\":\\"w\\"}","windowId":null}],"kind":"tmux"}]",
+  "GET /api/servers/local/sessions?detail=1  -> 200 application/json; charset=utf-8
+{"sessions":[{"name":"s","windowCount":1,"attached":false,"created":1,"windows":[{"index":0,"name":"w","active":true,"activity":2,"panes":[{"index":0,"ordinal":1,"command":"bash","title":"t","width":80,"height":24,"active":true,"pid":3,"handle":"%1","commandKnown":true}],"ref":"{\\"kind\\":\\"tmux\\",\\"workspace\\":\\"s\\",\\"window\\":\\"w\\"}","windowId":null}],"kind":"tmux"}],"unavailable":[],"listedKinds":["tmux"]}",
+  "GET /api/servers/none/sessions  -> 404 application/json; charset=utf-8
+{"error":"Server not found"}",
+  "POST /api/servers/local/sessions {"name":"n","command":"c","windowName":"w"} -> 200 application/json; charset=utf-8
+{"ok":true,"windowName":"w-1","resourceCheck":{"skipped":{"reason":"timeout"}}}",
+  "POST /api/servers/local/sessions {"name":"bad"} -> 500 application/json; charset=utf-8
+{"error":"new-session failed: duplicate session"}",
+  "POST /api/servers/local/sessions {} -> 400 application/json; charset=utf-8
+{"error":"Session name required"}",
+  "POST /api/servers/local/sessions {"name":"n","nope":1} -> 400 application/json; charset=utf-8
+{"error":"unknown_fields","unknown":["nope"],"accepted":["name","command","windowName","force"]}",
+  "POST /api/servers/local/sessions {"name":5} -> 400 application/json; charset=utf-8
+{"error":"invalid_body","issues":[{"path":"name","message":"Invalid input: expected string, received number"}]}",
+  "POST /api/servers/local/sessions/s/windows {"name":"w","force":true} -> 200 application/json; charset=utf-8
+{"ok":true,"windowName":"w-1","windowId":null,"ref":"{\\"kind\\":\\"tmux\\",\\"workspace\\":\\"s\\",\\"window\\":\\"w-1\\"}"}",
+  "POST /api/servers/local/sessions/s/windows  -> 200 application/json; charset=utf-8
+{"ok":true,"windowName":"w-1","windowId":null,"ref":"{\\"kind\\":\\"tmux\\",\\"workspace\\":\\"s\\",\\"window\\":\\"w-1\\"}","resourceCheck":{"skipped":{"reason":"timeout"}}}",
+  "POST /api/servers/local/sessions/s/windows/w/panes {"direction":"h"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/servers/local/sessions/s/windows/w/panes {"x":1} -> 400 application/json; charset=utf-8
+{"error":"unknown_fields","unknown":["x"],"accepted":["direction"]}",
+  "PUT /api/servers/local/sessions/s/rename {"name":"n"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "PUT /api/servers/local/sessions/s/rename {} -> 400 application/json; charset=utf-8
+{"error":"New name required"}",
+  "PUT /api/servers/local/windows/s%3Aw/rename {"name":"n"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "PUT /api/servers/local/windows/s%3Aw/rename {} -> 400 application/json; charset=utf-8
+{"error":"New name required"}",
+  "PUT /api/servers/local/panes/s%3Aw.0/rename {"title":"n"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "PUT /api/servers/local/panes/s%3Aw.0/rename {} -> 400 application/json; charset=utf-8
+{"error":"New title required"}",
+  "GET /api/servers/local/panes/s%3Aw.0/capture?start=1&end=2  -> 200 application/json; charset=utf-8
+{"content":"screen"}",
+  "GET /api/servers/local/panes/s%3Aw.0/capture?history=10  -> 200 application/json; charset=utf-8
+{"content":"screen"}",
+  "POST /api/servers/local/panes/s%3Aw.0/send-keys {"keys":["a"]} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/servers/local/panes/s%3Aw.0/send-keys {} -> 400 application/json; charset=utf-8
+{"error":"keys array required"}",
+  "POST /api/servers/local/panes/s%3Aw.0/zoom  -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/servers/local/panes/s%3Aw.0/unzoom  -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "DELETE /api/servers/local/panes/s%3Aw.0  -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "DELETE /api/servers/local/windows/s%3Aw  -> 200 application/json; charset=utf-8
+{"ok":true,"identity":{"sessionName":"s","windowName":"w","windowIndex":0}}",
+  "POST /api/servers/local/mux/windows/tmux%3As%3Aw/kill  -> 400 application/json; charset=utf-8
+{"statusCode":400,"error":"Bad Request","message":"Invalid ref parameter"}",
+  "PUT /api/servers/local/mux/windows/tmux%3As%3Aw/rename {"name":"n"} -> 400 application/json; charset=utf-8
+{"statusCode":400,"error":"Bad Request","message":"Invalid ref parameter"}",
+  "POST /api/servers/local/mux/windows/tmux%3As%3Aw/panes {"ordinal":1,"direction":"v"} -> 400 application/json; charset=utf-8
+{"statusCode":400,"error":"Bad Request","message":"Invalid ref parameter"}",
+  "POST /api/servers/local/mux/windows/tmux%3As%3Aw/panes {"z":1} -> 400 application/json; charset=utf-8
+{"statusCode":400,"error":"Bad Request","message":"Invalid ref parameter"}",
+  "POST /api/servers/local/mux/windows/tmux%3As%3Aw/panes/open {"command":"c"} -> 400 application/json; charset=utf-8
+{"statusCode":400,"error":"Bad Request","message":"Invalid ref parameter"}",
+  "POST /api/servers/local/mux/windows/tmux%3As%3Aw/panes/open {"command":" "} -> 400 application/json; charset=utf-8
+{"error":"command must be a non-empty string"}",
+  "POST /api/servers/local/mux/windows/tmux%3As%3Aw/panes/open  -> 400 application/json; charset=utf-8
+{"statusCode":400,"error":"Bad Request","message":"Invalid ref parameter"}",
+  "GET /api/servers/local/mux/windows/tmux%3As%3Aw/panes/1/capture?history=5  -> 400 application/json; charset=utf-8
+{"statusCode":400,"error":"Bad Request","message":"Invalid ref parameter"}",
+  "POST /api/servers/local/mux/windows/tmux%3As%3Aw/panes/1/send-keys {"keys":["a"]} -> 400 application/json; charset=utf-8
+{"statusCode":400,"error":"Bad Request","message":"Invalid ref parameter"}",
+  "POST /api/servers/local/mux/windows/tmux%3As%3Aw/panes/1/send-keys {} -> 400 application/json; charset=utf-8
+{"statusCode":400,"error":"Bad Request","message":"Invalid ref parameter"}",
+  "POST /api/servers/local/mux/windows/tmux%3As%3Aw/panes/1/zoom  -> 400 application/json; charset=utf-8
+{"statusCode":400,"error":"Bad Request","message":"Invalid ref parameter"}",
+  "POST /api/servers/local/mux/windows/tmux%3As%3Aw/panes/1/unzoom  -> 400 application/json; charset=utf-8
+{"statusCode":400,"error":"Bad Request","message":"Invalid ref parameter"}",
+  "PUT /api/servers/local/mux/windows/tmux%3As%3Aw/panes/1/rename {"name":"n"} -> 400 application/json; charset=utf-8
+{"statusCode":400,"error":"Bad Request","message":"Invalid ref parameter"}",
+  "PUT /api/servers/local/mux/windows/tmux%3As%3Aw/panes/1/rename {} -> 400 application/json; charset=utf-8
+{"statusCode":400,"error":"Bad Request","message":"Invalid ref parameter"}",
+  "DELETE /api/servers/local/mux/windows/tmux%3As%3Aw/panes/1?handle=%251  -> 400 application/json; charset=utf-8
+{"statusCode":400,"error":"Bad Request","message":"Invalid ref parameter"}",
+  "POST /api/servers/local/mux/focus {"ref":"tmux:s:w"} -> 400 application/json; charset=utf-8
+{"statusCode":400,"error":"Bad Request","message":"Invalid ref parameter"}",
+  "POST /api/servers/local/mux/focus {} -> 400 application/json; charset=utf-8
+{"error":"ref is required"}",
+  "POST /api/servers/local/mux/workspaces {"name":"n","windowName":"w"} -> 200 application/json; charset=utf-8
+{"ok":true,"ref":"{\\"kind\\":\\"tmux\\",\\"workspace\\":\\"n\\",\\"window\\":\\"w\\"}","workspaceName":"n","target":"n:w","windowName":"w-1","resourceCheck":{"skipped":{"reason":"timeout"}}}",
+  "POST /api/servers/local/mux/workspaces {} -> 400 application/json; charset=utf-8
+{"error":"Workspace name required"}",
+  "POST /api/servers/local/mux/workspaces {"name":"n","kind":"zz"} -> 400 application/json; charset=utf-8
+{"error":"Invalid kind"}",
+  "POST /api/servers/local/mux/workspaces {"name":"n","launch":{"command":"c"}} -> 500 application/json; charset=utf-8
+{"error":"create workspace failed: execution failed"}",
+  "POST /api/servers/local/mux/workspaces {"name":"n","launch":1} -> 400 application/json; charset=utf-8
+{"error":"launch must be { command: string, workerType?: string, workingDirectory?: string }"}",
+  "POST /api/servers/local/mux/workspaces/s/windows {"name":"w"} -> 200 application/json; charset=utf-8
+{"ok":true,"ref":"{\\"kind\\":\\"tmux\\",\\"workspace\\":\\"s\\",\\"window\\":\\"w\\"}","target":"s:w","windowName":"w-2","resourceCheck":{"skipped":{"reason":"timeout"}}}",
+  "POST /api/servers/local/mux/workspaces/s/windows {"nope":1} -> 400 application/json; charset=utf-8
+{"error":"unknown_fields","unknown":["nope"],"accepted":["name","force","kind","launch"]}",
+  "PUT /api/servers/local/mux/workspaces/s/rename {"name":"n"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "PUT /api/servers/local/mux/workspaces/s/rename {} -> 400 application/json; charset=utf-8
+{"error":"New name required"}",
+  "PUT /api/servers/local/mux/workspaces/s/rename {"name":"n","kind":"zz"} -> 400 application/json; charset=utf-8
+{"error":"Invalid kind"}",
+  "DELETE /api/servers/local/mux/workspaces/s  -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "DELETE /api/servers/local/mux/workspaces/s?kind=zz  -> 400 application/json; charset=utf-8
+{"error":"Invalid kind"}",
+  "DELETE /api/servers/local/sessions/s  -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "DELETE /api/servers/local/sessions/bad  -> 500 application/json; charset=utf-8
+{"error":"kill-session failed: boom"}",
+  "GET /api/browser/status?server=local  -> 200 application/json; charset=utf-8
+{"running":false,"clientCount":0,"pages":[]}",
+  "GET /api/browser/status  -> 400 application/json; charset=utf-8
+{"error":"server query parameter required"}",
+  "POST /api/browser/stop?server=local  -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/browser/stop  -> 400 application/json; charset=utf-8
+{"error":"server query parameter required"}",
+  "POST /api/browser/keepalive {"server":"local","groups":["g"]} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/browser/keepalive {"server":"local","groups":"g"} -> 400 application/json; charset=utf-8
+{"error":"invalid groups"}",
+  "POST /api/browser/keepalive  -> 400 application/json; charset=utf-8
+{"error":"server required"}",
+  "POST /api/browser/open {} -> 400 application/json; charset=utf-8
+{"error":"server is required"}",
+  "POST /api/browser/open {"server":"none"} -> 404 application/json; charset=utf-8
+{"error":"Server not found: none"}",
+  "POST /api/browser/close-group {"server":"local","group":"g"} -> 200 application/json; charset=utf-8
+{"ok":true}",
+  "POST /api/browser/close-group {"server":"local"} -> 400 application/json; charset=utf-8
+{"error":"server and group required"}",
+  "GET /api/browser/devtools  -> 400 application/json; charset=utf-8
+{"error":"server query parameter required"}",
+  "GET /api/browser/devtools?server=local&page=p  -> 404 application/json; charset=utf-8
+{"error":"page target not found"}",
+  "GET /devtools-fe/x  -> 400 application/json; charset=utf-8
+{"error":"revision segment required (e.g. /devtools-fe/@<rev>/...)"}",
+  "GET /devtools-fe/@abc/  -> 400 application/json; charset=utf-8
+{"error":"file path required after revision"}",
+]
+`;
+
+exports[`mux session and browser routes > treat unusual bodies the same 1`] = `
+[
+  "POST /api/servers/local/sessions "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/servers/local/sessions "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/servers/local/sessions "x=1" -> 400 application/json; charset=utf-8
+{"error":"invalid_body","issues":[{"path":"","message":"Invalid input: expected object, received string"}]}",
+  "POST /api/servers/local/sessions "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "POST /api/servers/local/mux/windows/tmux%3As%3Aw/panes/open "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/servers/local/mux/windows/tmux%3As%3Aw/panes/open "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/servers/local/mux/windows/tmux%3As%3Aw/panes/open "x=1" -> 400 application/json; charset=utf-8
+{"statusCode":400,"error":"Bad Request","message":"Invalid ref parameter"}",
+  "POST /api/servers/local/mux/windows/tmux%3As%3Aw/panes/open "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "POST /api/servers/local/mux/windows/tmux%3As%3Aw/panes "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/servers/local/mux/windows/tmux%3As%3Aw/panes "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/servers/local/mux/windows/tmux%3As%3Aw/panes "x=1" -> 400 application/json; charset=utf-8
+{"statusCode":400,"error":"Bad Request","message":"Invalid ref parameter"}",
+  "POST /api/servers/local/mux/windows/tmux%3As%3Aw/panes "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "POST /api/browser/keepalive "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/browser/keepalive "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/browser/keepalive "x=1" -> 400 application/json; charset=utf-8
+{"error":"server required"}",
+  "POST /api/browser/keepalive "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+  "POST /api/browser/open "" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_EMPTY_JSON_BODY","error":"Bad Request","message":"Body cannot be empty when content-type is set to 'application/json'"}",
+  "POST /api/browser/open "{oops" -> 400 application/json; charset=utf-8
+{"statusCode":400,"code":"FST_ERR_CTP_INVALID_JSON_BODY","error":"Bad Request","message":"Body is not valid JSON but content-type is set to 'application/json'"}",
+  "POST /api/browser/open "x=1" -> 400 application/json; charset=utf-8
+{"error":"server is required"}",
+  "POST /api/browser/open "<a/>" -> 415 application/json; charset=utf-8
+{"statusCode":415,"code":"FST_ERR_CTP_INVALID_MEDIA_TYPE","error":"Unsupported Media Type","message":"Unsupported Media Type"}",
+]
+`;

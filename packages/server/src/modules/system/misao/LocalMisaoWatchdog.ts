@@ -1,3 +1,4 @@
+import { APP_CONTROL_MESSAGE } from './misaoAppControl';
 import { DEFAULT_RECOVERY_TIMING, FOREIGN_LOCK_PREFIX, NOTHING_TO_DO_WARNED, QUIET_OUTCOMES, afterAttempt, firstBackoff, isForeignLock, type Backoff, type RecoveryTiming } from '../../../shared/recoveryBackoff';
 
 /** How the watchdog sees the hub's own misao: everything it touches comes in here, so that it can be driven by a clock in a test. */
@@ -113,7 +114,13 @@ export class LocalMisaoWatchdog {
       }
       return;
     }
-    if (outcome !== undefined) this.report(outcome, wait.attempts + 1);
+    if (outcome === 'app_control_blocked') {
+      // Not something trying again changes: said once, and looked at again at the longer waits.
+      if (this.warned !== outcome) {
+        this.warned = outcome;
+        this.deps.logger.warn(APP_CONTROL_MESSAGE);
+      }
+    } else if (outcome !== undefined) this.report(outcome, wait.attempts + 1);
     this.wait = afterAttempt(wait, this.deps.now(), this.timing);
   }
 

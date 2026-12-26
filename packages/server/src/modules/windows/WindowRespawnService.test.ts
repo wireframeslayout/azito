@@ -1,3 +1,6 @@
+import { NO_CONVERSATIONS } from '../agents/testing/noConversations';
+import { ConversationHeldError, type IConversationGate } from '../agents/ConversationGate';
+import { runKeyed, runOf, type TaskKeyedRepo, runKeyedLog, type TaskKeyedLog } from '../tasks/testing/runKeyedTaskRepo';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'events';
 import { execFileSync } from 'node:child_process';
@@ -188,7 +191,7 @@ function buildService(opts: {
   /** The strategy cannot rebuild a launch (a generic worker: its custom command is not stored). */
   noRespawnLaunch?: boolean;
   /** Real strategies instead of the stub: the launch and the conversation check are then the production ones. */
-  strategyFactory?: { create(workerType: string | null): unknown };
+  strategyFactory?: { create(workerType: string | null): unknown; conversations?: IConversationGate };
   /** Answers whether a recorded conversation exists; the default says it does. */
   conversationProbe?: ConversationProbe;
   /** Answers whether the Claude daemon holds a conversation; the default answers resume (no daemon holds anything). */
@@ -246,15 +249,16 @@ function buildService(opts: {
   };
 
   const stubStrategyFactory = {
+    conversations: NO_CONVERSATIONS,
     create: vi.fn(() => ({
       supportsSession: true,
       buildRespawnLaunch: vi.fn(() => (opts.noRespawnLaunch ? null : { ...program('claude', ['--resume', 'abc', '--dangerously-skip-permissions']), env: { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'false' } })),
       conversationLogAgentType: null,
     })),
   };
-  const sessionStrategyFactory = (opts.strategyFactory ?? stubStrategyFactory) as typeof stubStrategyFactory;
+  const sessionStrategyFactory = { conversations: NO_CONVERSATIONS, ...(opts.strategyFactory ?? stubStrategyFactory) } as typeof stubStrategyFactory;
 
-  const taskRepo: Pick<ITaskRepository, 'findById' | 'updateStatus' | 'update' | 'recordExecutionGateBlock'> = {
+  const taskRepo: Pick<TaskKeyedRepo, 'findById' | 'updateStatus' | 'update' | 'recordExecutionGateBlock'> = {
     findById: vi.fn(() => opts.task ?? null),
     updateStatus: vi.fn(),
     update: vi.fn(),
@@ -333,13 +337,13 @@ function buildService(opts: {
     windowRepo,
     muxDriverRegistry,
     sessionStrategyFactory as any,
-    taskRepo as any,
+    runKeyed(taskRepo as unknown as TaskKeyedRepo),
     unitRepo as any,
     supervisorRegistry,
     (opts.projectServerRepo ?? defaultProjectServerRepo()) as any,
     (opts.projectRepo ?? defaultProjectRepo()) as any,
     (opts.transportFactory ?? defaultTransportFactory()) as any,
-    logRepo,
+    runKeyedLog(logRepo as unknown as TaskKeyedLog),
     unitTypeLoader,
     sidekickLoader,
     serverRepo,
@@ -456,6 +460,29 @@ describe('WindowRespawnService — prepares the host for a Claude worker (Bypass
   });
 });
 
+describe('WindowRespawnService — a run that started while this waited for the task lock (#787 second review)', () => {
+  const task = () => makeTask({ id: 7, unitId: 10, agentSessionId: 'sess-abc', inputTrust: 'trusted' });
+
+  it('respawns nothing for the replaced run', async () => {
+    const { service, tmux, taskRepo } = buildService({ window: makeWindow({ taskId: 7 }), task: task(), unit: makeUnit({ id: 10 }) });
+    (taskRepo as unknown as { isReplaced: () => boolean }).isReplaced = () => true;
+
+    await expect(service.respawn(1, makeServer())).rejects.toThrow(/replaced/);
+
+    expect(tmux.closeWindow).not.toHaveBeenCalled();
+    expect(tmux.openWindow).not.toHaveBeenCalled();
+  });
+
+  it('recovers nothing for the replaced run', async () => {
+    const { service, tmux, taskRepo } = buildService({ window: makeWindow({ taskId: 7 }), task: task(), unit: makeUnit({ id: 10 }) });
+    (taskRepo as unknown as { isReplaced: () => boolean }).isReplaced = () => true;
+
+    await expect(service.resumeLegacySession(7, makeServer())).rejects.toThrow(/replaced/);
+
+    expect(tmux.openWindow).not.toHaveBeenCalled();
+  });
+});
+
 describe('WindowRespawnService.respawn — supervisor wrap', () => {
   it('wraps the respawn command for agent windows on a local server', async () => {
     const task = makeTask({ id: 5, unitId: 10 });
@@ -533,6 +560,27 @@ describe('WindowRespawnService.respawn — supervisor wrap', () => {
   // splitPane(), or those panes silently inherit the tmux session's own
   // environment instead (see TmuxClient.splitPane's doc comment and the
   // real-tmux test in TmuxClient.splitPane.tmuxIntegration.test.ts).
+  it.each([
+    ['split is answered as failed', (tmux: ReturnType<typeof buildService>['tmux']) => tmux.splitPaneByHandle.mockResolvedValueOnce({ handle: '', result: { stdout: '', stderr: 'tmux split-window failed: exit 1', code: 1 } })],
+    ['split rejects', (tmux: ReturnType<typeof buildService>['tmux']) => tmux.splitPaneByHandle.mockRejectedValueOnce(new Error('tmux split-window failed: exit 1'))],
+    ['layout cannot be applied', (tmux: ReturnType<typeof buildService>['tmux']) => tmux.applyLayout.mockResolvedValueOnce({ stdout: '', stderr: 'tmux select-layout failed: exit 1', code: 1 })],
+  ])('keeps the window and says what was not restored when a %s', async (_what, fail) => {
+    const win = makeWindow({
+      taskId: null, windowType: 'terminal', workerType: null,
+      paneLayout: { layout: 'even-horizontal', panes: [{ index: 0, command: null, workingDirectory: null, title: null }, { index: 1, command: null, workingDirectory: null, title: null }] },
+    });
+    const { service, tmux } = buildService({ window: win });
+    fail(tmux);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const result = await service.respawn(1, makeServer());
+
+    expect(result.notRestored).toEqual([expect.stringContaining('exit 1')]);
+    expect(tmux.closeWindow).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('layout_restore_failed'));
+    warn.mockRestore();
+  });
+
   it('passes the task-rotated window env to every splitPane call when restoring a multi-pane task window', async () => {
     const win = makeWindow({
       id: 1,
@@ -1543,7 +1591,7 @@ describe('WindowRespawnService.resumeLegacySession (Issue #328 fourth-round revi
 
     const result = await service.resumeLegacySession(7, makeServer());
 
-    expect(tmux.openWindow).toHaveBeenCalledWith(expect.anything(), 'azito', 'task-7', { extraEnv: expect.objectContaining({ AZITO_TASK_TOKEN: expect.any(String), AZITO_TASK_ID: '1' }) });
+    expect(tmux.openWindow).toHaveBeenCalledWith(expect.anything(), 'azito', 'g2-7', { extraEnv: expect.objectContaining({ AZITO_TASK_TOKEN: expect.any(String), AZITO_TASK_ID: '1' }) });
     expect(sentCommands).toHaveLength(1);
     expect(sentCommands[0]).toMatch(/supervisor/);
     expect(sentCommands[0]).toContain('claude --resume sess-abc --dangerously-skip-permissions');
@@ -1552,7 +1600,7 @@ describe('WindowRespawnService.resumeLegacySession (Issue #328 fourth-round revi
     expect(sentCommands[0]).toContain('--task-id 7');
     expect(sentCommands[0]).toContain('--unit-id 10');
     expect(clearExitMarker).toHaveBeenCalled();
-    expect(result.windowName).toBe('task-7-new');
+    expect(result.windowName).toBe('g2-7-new');
   });
 
   it('launches legacy Claude with suggestions disabled when the window is not supervised', async () => {
@@ -1560,7 +1608,7 @@ describe('WindowRespawnService.resumeLegacySession (Issue #328 fourth-round revi
     const unit = makeUnit({ id: 10 });
     const { service, tmux, sentCommands } = buildService({ window: makeWindow({ taskId: 7 }), task, unit });
     const ref = { kind: 'misao' as const, workspace: 'azito', window: 'w_01M3XFD8H97JCPKS5Y5BH3JZQH' };
-    tmux.openWindow.mockResolvedValue({ ref, result: { stdout: '', stderr: '', code: 0 }, windowName: 'task-7' } as never);
+    tmux.openWindow.mockResolvedValue({ ref, result: { stdout: '', stderr: '', code: 0 }, windowName: 'g2-7' } as never);
 
     await service.resumeLegacySession(7, makeServer());
 
@@ -1574,7 +1622,7 @@ describe('WindowRespawnService.resumeLegacySession (Issue #328 fourth-round revi
     const unit = makeUnit({ id: 10 });
     const { service, tmux, windowRepo, taskRepo } = buildService({ window: makeWindow({ taskId: 7 }), task, unit });
     const misaoRef = { kind: 'misao' as const, workspace: 'azito', window: 'w_01M3XFD8H97JCPKS5Y5BH3JZQH' };
-    tmux.openWindow.mockResolvedValue({ ref: misaoRef, result: { stdout: '', stderr: '', code: 0 }, windowName: 'task-7' } as never);
+    tmux.openWindow.mockResolvedValue({ ref: misaoRef, result: { stdout: '', stderr: '', code: 0 }, windowName: 'g2-7' } as never);
 
     await service.resumeLegacySession(7, makeServer());
 
@@ -1665,7 +1713,7 @@ describe('WindowRespawnService.resumeLegacySession rollback safety (Issue #28 th
     const unit = makeUnit({ id: 10 });
     const win = makeWindow({ taskId: 7 });
     const { service, tmux, taskRepo, paneEnvService } = buildService({ window: win, task, unit });
-    tmux.openWindow.mockResolvedValue({ ref: { kind: 'tmux' as const, workspace: 'azito', window: 'task-7-new' }, result: { stdout: '', stderr: 'boom', code: 1 }, windowName: 'task-7-new' });
+    tmux.openWindow.mockResolvedValue({ ref: { kind: 'tmux' as const, workspace: 'azito', window: 'g2-7-new' }, result: { stdout: '', stderr: 'boom', code: 1 }, windowName: 'g2-7-new' });
 
     await expect(service.resumeLegacySession(7, makeServer())).rejects.toThrow(/Failed to create tmux window/);
 
@@ -1683,7 +1731,7 @@ describe('WindowRespawnService.resumeLegacySession rollback safety (Issue #28 th
 
     await expect(service.resumeLegacySession(7, makeServer())).rejects.toThrow(/no such pane/);
 
-    expect(tmux.closeWindow).toHaveBeenCalledWith(expect.anything(), { kind: 'tmux', workspace: 'azito', window: 'task-7-new' });
+    expect(tmux.closeWindow).toHaveBeenCalledWith(expect.anything(), { kind: 'tmux', workspace: 'azito', window: 'g2-7-new' });
     expect(paneEnvService.revokeGeneration).toHaveBeenCalledWith(5, 'resume_legacy_launch_failed_rollback');
     expect(taskRepo.update).not.toHaveBeenCalledWith(7, expect.objectContaining({ tmuxWindow: expect.anything() }));
   });
@@ -1718,7 +1766,7 @@ describe('WindowRespawnService.resumeLegacySession rollback safety (Issue #28 th
     await expect(service.resumeLegacySession(7, makeServer())).rejects.toThrow(/no such pane/);
 
     expect(paneEnvService.revokeGeneration).not.toHaveBeenCalled();
-    expect(taskRepo.update).toHaveBeenCalledWith(7, { tmuxWindow: 'task-7-new' });
+    expect(taskRepo.update).toHaveBeenCalledWith(7, { tmuxWindow: 'g2-7-new' });
   });
 
   it('(#313) also saves the primary window row (with its ref) for a window left alive when the launch failed and the kill failed', async () => {
@@ -1726,7 +1774,7 @@ describe('WindowRespawnService.resumeLegacySession rollback safety (Issue #28 th
     const unit = makeUnit({ id: 10 });
     const { service, tmux, windowRepo } = buildService({ window: makeWindow({ taskId: 7 }), task, unit });
     const misaoRef = { kind: 'misao' as const, workspace: 'azito', window: 'w_01M3XFD8H97JCPKS5Y5BH3JZQH' };
-    tmux.openWindow.mockResolvedValue({ ref: misaoRef, result: { stdout: '', stderr: '', code: 0 }, windowName: 'task-7' } as never);
+    tmux.openWindow.mockResolvedValue({ ref: misaoRef, result: { stdout: '', stderr: '', code: 0 }, windowName: 'g2-7' } as never);
     tmux.resolvePane.mockRejectedValue(new Error('no such pane'));
     tmux.closeWindow.mockResolvedValue({ stdout: '', stderr: 'device busy', code: 1 });
 
@@ -1835,13 +1883,14 @@ describe('WindowRespawnService.respawn — concurrent respawns for the same task
     const muxDriverRegistry = { resolve: vi.fn(() => tmux) } as any;
 
     const sessionStrategyFactory = {
+      conversations: NO_CONVERSATIONS,
       create: vi.fn(() => ({
         supportsSession: true,
         buildRespawnLaunch: vi.fn(() => ({ ...program('claude', ['--resume', 'abc', '--dangerously-skip-permissions']), env: { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'false' } })),
         conversationLogAgentType: null,
       })),
     };
-    const taskRepo: Pick<ITaskRepository, 'findById' | 'updateStatus' | 'update' | 'recordExecutionGateBlock'> = {
+    const taskRepo: Pick<TaskKeyedRepo, 'findById' | 'updateStatus' | 'update' | 'recordExecutionGateBlock'> = {
       findById: vi.fn(() => task),
       updateStatus: vi.fn(),
       update: vi.fn(),
@@ -1873,13 +1922,13 @@ describe('WindowRespawnService.respawn — concurrent respawns for the same task
       windowRepo,
       muxDriverRegistry,
       sessionStrategyFactory as any,
-      taskRepo as any,
+      runKeyed(taskRepo as unknown as TaskKeyedRepo),
       unitRepo as any,
       supervisorRegistry,
       defaultProjectServerRepo() as any,
       defaultProjectRepo() as any,
       defaultTransportFactory() as any,
-      logRepo,
+      runKeyedLog(logRepo as unknown as TaskKeyedLog),
       unitTypeLoader,
       sidekickLoader,
       serverRepo,
@@ -2510,7 +2559,7 @@ describe('WindowRespawnService — misao window identity', () => {
 
     await service.respawn(7, server);
 
-    expect(tmux.openWindow).toHaveBeenCalledWith(expect.anything(), 'azito', 'task-5-w7', expect.anything());
+    expect(tmux.openWindow).toHaveBeenCalledWith(expect.anything(), 'azito', 'g2-5-w7', expect.anything());
   });
 
   it('does not update label on respawn (label-less window)', async () => {
@@ -2535,8 +2584,8 @@ describe('WindowRespawnService — misao window identity', () => {
     await service1.respawn(7, server);
     await service2.respawn(8, server);
 
-    expect(tmux1.openWindow).toHaveBeenCalledWith(expect.anything(), 'azito', 'task-5-w7', expect.anything());
-    expect(tmux2.openWindow).toHaveBeenCalledWith(expect.anything(), 'azito', 'task-5-w8', expect.anything());
+    expect(tmux1.openWindow).toHaveBeenCalledWith(expect.anything(), 'azito', 'g2-5-w7', expect.anything());
+    expect(tmux2.openWindow).toHaveBeenCalledWith(expect.anything(), 'azito', 'g2-5-w8', expect.anything());
   });
 
   it('leaves a tmux window row and task untouched in name (tmux behaviour unchanged)', async () => {
@@ -2685,7 +2734,7 @@ describe('WindowRespawnService.respawn — a conversation that was never written
     writeFileSync(path.join(projects, folder, `${id}.jsonl`), '{}\n');
   }
 
-  const claude = new ClaudeSessionStrategy({ getFileOps: () => { throw new Error('not used'); } } as unknown as TransportFactory, { claudeConfigDir: null, codexHome: null });
+  const claude = new ClaudeSessionStrategy({ getFileOps: () => { throw new Error('not used'); } } as unknown as TransportFactory, { claudeConfigDir: null, codexHome: null }, () => false);
   const claudeFactory = { create: () => claude };
 
   /** The production probe over the hub's own conversation logs (a Claude reader on `projects`), or over whatever source is given. */
@@ -2966,7 +3015,7 @@ describe('WindowRespawnService.respawn — a conversation that was never written
 describe('WindowRespawnService.respawn — a conversation the Claude Code daemon holds (#639)', () => {
   const SESSION = '14b46fcb-1234-4def-8abc-000000000001';
 
-  const claude = new ClaudeSessionStrategy({ getFileOps: () => { throw new Error('not used'); } } as unknown as TransportFactory, { claudeConfigDir: null, codexHome: null });
+  const claude = new ClaudeSessionStrategy({ getFileOps: () => { throw new Error('not used'); } } as unknown as TransportFactory, { claudeConfigDir: null, codexHome: null }, () => false);
   const claudeFactory = { create: () => claude };
 
   it('attaches with the short id the daemon printed, instead of a --resume it would refuse', async () => {
@@ -3170,7 +3219,7 @@ describe('WindowRespawnService.respawn — a conversation the Claude Code daemon
 describe('WindowRespawnService.resumeLegacySession — a conversation the Claude Code daemon holds (#639)', () => {
   const SESSION = '14b46fcb-1234-4def-8abc-000000000001';
 
-  const claude = new ClaudeSessionStrategy({ getFileOps: () => { throw new Error('not used'); } } as unknown as TransportFactory, { claudeConfigDir: null, codexHome: null });
+  const claude = new ClaudeSessionStrategy({ getFileOps: () => { throw new Error('not used'); } } as unknown as TransportFactory, { claudeConfigDir: null, codexHome: null }, () => false);
   const claudeFactory = { create: () => claude };
 
   it('attaches to a daemon-held conversation instead of a --resume it would refuse', async () => {
@@ -3202,5 +3251,36 @@ describe('WindowRespawnService.resumeLegacySession — a conversation the Claude
     await service.resumeLegacySession(7, makeServer());
     expect(sentCommands[0]).toMatch(/supervisor/);
     expect(sentCommands[0]).toContain('claude attach 14b46fcb');
+  });
+});
+
+describe('WindowRespawnService.respawn — a conversation in the ledger', () => {
+  const window = () => makeWindow({ taskId: null, windowType: 'agent', workerType: 'claude', agentSessionId: 'abc' });
+
+  it('is refused before the window is touched when another holds it', async () => {
+    const launching = vi.fn(async () => { throw new ConversationHeldError('abc', 'chat'); });
+    const { service, sentCommands, tmux } = buildService({ window: window(), strategyFactory: { create: vi.fn(), conversations: { assert: vi.fn(), launching, windowStopped: vi.fn(), exclusiveForWindow: vi.fn() } } });
+
+    await expect(service.respawn(1, makeServer())).rejects.toThrow(ConversationHeldError);
+
+    expect(launching).toHaveBeenCalledWith({ ids: ['abc'], windowId: 1 }, expect.any(Function));
+    expect(tmux.closeWindow).not.toHaveBeenCalled();
+    expect(sentCommands).toEqual([]);
+  });
+
+  it('is started with the settings the conversation has when the window holds it: it does not lose its permission prompts', async () => {
+    const held = {
+      ids: ['abc'],
+      assertNotRunning: async () => {},
+      launch: vi.fn(async () => ({ kind: 'program' as const, file: 'claude', args: [{ kind: 'flag' as const, text: '--resume' }, { kind: 'flag' as const, text: 'abc' }, { kind: 'flag' as const, text: '--permission-mode' }, { kind: 'flag' as const, text: 'default' }] })),
+    };
+    const conversations: IConversationGate = { assert: vi.fn(), launching: (_target, run) => run(held), windowStopped: vi.fn(), exclusiveForWindow: (_id, run) => run() };
+    const create = () => ({ supportsSession: true, conversationLogAgentType: null, buildRespawnLaunch: () => program('claude', ['--resume', 'abc', '--dangerously-skip-permissions']) });
+    const { service, sentCommands } = buildService({ window: window(), strategyFactory: { create, conversations } });
+
+    await service.respawn(1, makeServer());
+
+    expect(sentCommands.join('\n')).toContain('claude --resume abc --permission-mode default');
+    expect(sentCommands.join('\n')).not.toContain('--dangerously-skip-permissions');
   });
 });

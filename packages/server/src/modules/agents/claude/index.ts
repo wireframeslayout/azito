@@ -53,7 +53,7 @@ function buildHeadlessCommand(model: string): string {
 }
 
 function createSessionStrategy(deps: SessionStrategyDeps): ISessionStrategy {
-  return new ClaudeSessionStrategy(deps.transportFactory, deps.localHomes);
+  return new ClaudeSessionStrategy(deps.transportFactory, deps.localHomes, deps.isReservedConversation);
 }
 
 export const claudeProvider: IAgentProvider = {

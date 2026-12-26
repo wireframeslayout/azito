@@ -34,7 +34,7 @@ export function SearchResultRow({ id, item, query, selected, status, activitySta
   const projectName = item.kind === 'project' ? undefined : item.projectName;
   const details = [byNumber ? undefined : number, item.window?.serverName, waiting ? undefined : taskStatus, status && t(`navigation:globalSearch.${status}`)].filter(Boolean).join(' · ');
   return <div id={id} role="option" aria-selected={selected} className="global-search-row" title={[item.title, projectName, details].filter(Boolean).join(' · ')} onMouseMove={onSelect} onClick={onOpen}>
-    <Icon name={item.window ? 'terminal' : item.kind === 'task' ? 'tasks' : 'projects'} size={16} />
+    <Icon name={item.window ? 'terminal' : item.kind === 'task' ? 'tasks' : item.kind === 'chat' ? 'transcript' : 'projects'} size={16} />
     <span className="global-search-name">{item.title}</span>
     {waiting && <span className="global-search-waiting">{waiting}</span>}
     <span className="global-search-meta">{[byNumber, projectName].filter(Boolean).join(' · ')}</span>

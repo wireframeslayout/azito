@@ -82,7 +82,7 @@ describe('TmuxClient setWindowStatusFormat (post-creation decoration is best-eff
 
     await client.createWindow(srv, 'test-session', 'task-1', { exactName: true });
 
-    expect(calls.some((c) => c[0] === 'set-window-option')).toBe(false);
+    expect(calls.some((c) => c.includes('window-status-format'))).toBe(false);
   });
 });
 
@@ -98,6 +98,6 @@ it('does not log environment values from a failed tmux command', async () => {
     const logged = JSON.stringify(warn.mock.calls);
     expect(logged).not.toContain('ui-secret');
     expect(logged).not.toContain('webhook-secret');
-    expect(logged).not.toContain('-e');
+    expect(logged).not.toContain(' -e '); // the generated window name may contain `-e`
   } finally { warn.mockRestore(); }
 });

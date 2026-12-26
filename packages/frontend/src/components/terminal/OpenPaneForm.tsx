@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import FormField from '../FormField';
 import { Button, FormInput, FormSelect, ModelSelect } from '../ui';
-import { api } from '../../api/client';
+import { callApiAt } from '../../api/contractClient';
 import { useAgentDefinitions } from '../../hooks/useAgentDefinitions';
 import { buildAgentCommand, buildAgentPresets } from '../../hooks/useAddWindowModal';
 import { errorMessageOf } from '../../lib/apiResult';
@@ -46,7 +46,7 @@ export function OpenPaneForm({ serverName, muxRef, onOpened, onSubmittingChange 
     setModels([]);
     if (next === 'none' || next === 'custom') return;
     try {
-      const res = await api<ModelOption[]>(`/workers/models/${next}`);
+      const res = await callApiAt('GET /api/workers/models/:type', `/workers/models/${next}`);
       if (Array.isArray(res)) setModels(res);
     } catch {
       // The model list is a convenience: without it the default model is used.
@@ -63,10 +63,7 @@ export function OpenPaneForm({ serverName, muxRef, onOpened, onSubmittingChange 
     onSubmittingChange(true);
     setError(null);
     try {
-      const res = await api<unknown>(`/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(muxRef)}/panes/open`, {
-        method: 'POST',
-        body: JSON.stringify(command ? { command } : {}),
-      });
+      const res = await callApiAt('POST /api/servers/:name/mux/windows/:ref/panes/open', `/servers/${encodeURIComponent(serverName)}/mux/windows/${encodeURIComponent(muxRef)}/panes/open`, { body: command ? { command } : {} });
       const failure = errorMessageOf(res);
       if (failure) {
         setError(failure);

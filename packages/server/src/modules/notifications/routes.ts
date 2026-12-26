@@ -6,6 +6,7 @@ import type { VapidKeys } from './push/VapidKeyManager';
 import { getPushMessage } from './push/pushCatalog';
 import { stripPaneSuffix } from '@azito/shared';
 import type { IWindowRepository } from '../windows/Window';
+import { registerRoute } from '../../shared/http/registerRoute';
 
 const ALLOWED_PUSH_HOSTS = [
   /\.googleapis\.com$/,
@@ -34,12 +35,12 @@ const notificationRoutes: FastifyPluginCallback<NotificationRouteOptions> = (fas
   const { pushSubRepo, pushService, vapidKeys, agentWatchRepo, windowRepo } = opts;
 
   // GET /api/notifications/vapid-public-key
-  fastify.get('/api/notifications/vapid-public-key', async () => {
+  registerRoute(fastify, 'GET /api/notifications/vapid-public-key', async () => {
     return { publicKey: vapidKeys.publicKey };
   });
 
   // POST /api/notifications/subscribe
-  fastify.post('/api/notifications/subscribe', async (request, reply) => {
+  registerRoute(fastify, 'POST /api/notifications/subscribe', async (request, reply) => {
     const body = request.body as {
       endpoint?: string;
       keys?: { p256dh?: string; auth?: string };
@@ -60,29 +61,30 @@ const notificationRoutes: FastifyPluginCallback<NotificationRouteOptions> = (fas
     const lang = body.lang === 'ja' ? 'ja' : 'en';
 
     try {
-      pushSubRepo.create(endpoint, p256dh, auth, lang);
-      return { ok: true };
+      const clientId = request.principal?.class === 'client' ? request.principal.id! : null;
+      pushSubRepo.create(endpoint, p256dh, auth, lang, clientId);
+      return { ok: true as const };
     } catch (err: unknown) {
       return reply.status(500).send({ error: (err as Error).message });
     }
   });
 
   // DELETE /api/notifications/unsubscribe
-  fastify.delete('/api/notifications/unsubscribe', async (request, reply) => {
+  registerRoute(fastify, 'DELETE /api/notifications/unsubscribe', async (request, reply) => {
     const { endpoint } = request.body as { endpoint?: string };
     if (!endpoint) {
       return reply.status(400).send({ error: 'endpoint required' });
     }
     try {
       pushSubRepo.deleteByEndpoint(endpoint);
-      return { ok: true };
+      return { ok: true as const };
     } catch (err: unknown) {
       return reply.status(500).send({ error: (err as Error).message });
     }
   });
 
   // POST /api/notifications/test
-  fastify.post('/api/notifications/test', async (request, reply) => {
+  registerRoute(fastify, 'POST /api/notifications/test', async (request, reply) => {
     const subs = pushSubRepo.findAll();
     if (subs.length === 0) {
       return reply.status(400).send({ error: 'No push subscriptions registered' });
@@ -95,7 +97,7 @@ const notificationRoutes: FastifyPluginCallback<NotificationRouteOptions> = (fas
   });
 
   // GET /api/agent-watches?endpoint=<url-encoded>
-  fastify.get('/api/agent-watches', async (request, reply) => {
+  registerRoute(fastify, 'GET /api/agent-watches', async (request, reply) => {
     const { endpoint } = request.query as { endpoint?: string };
     if (!endpoint) {
       return reply.status(400).send({ error: 'endpoint required' });
@@ -105,36 +107,36 @@ const notificationRoutes: FastifyPluginCallback<NotificationRouteOptions> = (fas
   });
 
   // POST /api/agent-watches
-  fastify.post('/api/agent-watches', async (request, reply) => {
+  registerRoute(fastify, 'POST /api/agent-watches', async (request, reply) => {
     const body = request.body as { endpoint?: string; serverName?: string; target?: string; label?: string; windowId?: number };
     if (!body.endpoint || !body.serverName || !body.target) {
       if (body.endpoint && body.windowId != null && windowRepo) {
         const win = windowRepo.findById(body.windowId);
         if (!win) return reply.status(404).send({ error: 'Window not found' });
         agentWatchRepo.add(body.endpoint, win.serverName, win.tmuxTarget, body.label ?? null, body.windowId);
-        return { ok: true };
+        return { ok: true as const };
       }
       return reply.status(400).send({ error: 'endpoint, serverName, target required' });
     }
     agentWatchRepo.add(body.endpoint, body.serverName, stripPaneSuffix(body.target), body.label ?? null, body.windowId);
-    return { ok: true };
+    return { ok: true as const };
   });
 
   // DELETE /api/agent-watches
-  fastify.delete('/api/agent-watches', async (request, reply) => {
+  registerRoute(fastify, 'DELETE /api/agent-watches', async (request, reply) => {
     const body = request.body as { endpoint?: string; serverName?: string; target?: string; windowId?: number };
     if (body.windowId != null && body.endpoint) {
       const watches = agentWatchRepo.findByWindowId(body.windowId);
       for (const w of watches) {
         if (w.endpoint === body.endpoint) agentWatchRepo.deleteById(w.id);
       }
-      return { ok: true };
+      return { ok: true as const };
     }
     if (!body.endpoint || !body.serverName || !body.target) {
       return reply.status(400).send({ error: 'endpoint, serverName, target required' });
     }
     agentWatchRepo.removeByKey(body.endpoint, body.serverName, stripPaneSuffix(body.target));
-    return { ok: true };
+    return { ok: true as const };
   });
 
   done();

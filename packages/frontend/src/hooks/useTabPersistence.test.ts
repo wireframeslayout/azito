@@ -183,8 +183,13 @@ describe('migrateTerminalTabs — id map, collisions and non-tmux servers', () =
   });
 
   it('still falls back to a tmux ref on a tmux server', () => {
-    const r = migrateTerminalTabs([legacy('azito:gone.1')], new Map([['local', sessions]]), () => true);
+    const r = migrateTerminalTabs([legacy('azito:gone')], new Map([['local', sessions]]), () => true);
     expect(r.tabs[0].terminalRef?.kind).toBe('ref');
+  });
+
+  it('keeps a tab that names a pane number of an unlisted window as it is: the server resolves the target', () => {
+    const tab = legacy('azito:gone.1');
+    expect(migrateTerminalTabs([tab], new Map([['local', sessions]]), () => true)).toMatchObject({ changed: false, tabs: [tab] });
   });
 });
 
@@ -217,6 +222,6 @@ describe('serverResolvedTerminalTab', () => {
     const tab = serverResolvedTerminalTab('misao', 'ws:ghost.2');
     expect(tab).toMatchObject({ id: 'terminal:misao/ws:ghost.2', target: 'ws:ghost.2', resolveOnServer: true });
     expect(legacyTargetWsParams('misao', tab.target!, 80, 24)).toMatchObject({ target: 'ws:ghost', pane: '2' });
-    expect(serverResolvedTerminalTab('misao', 'ws:ghost').target).toBe('ws:ghost.1');
+    expect(serverResolvedTerminalTab('misao', 'ws:ghost').target).toBe('ws:ghost');
   });
 });

@@ -24,7 +24,7 @@ npm run dev
 | Variable | Required | Notes |
 |---|---|---|
 | `AZITO_UI_TOKEN` | no | API/WS auth token. Resolution: env -> `$AZITO_DATA_DIR/ui-token` -> auto-generate. Use `azito token show/rotate` to manage |
-| `AZITO_DATA_DIR` | no | Persistent data directory. Consolidates `data.db`, `master.key`, `vapid-keys.json`, `ui-token`, `webhook-token`, `browser-profile/`, `sidekicks/` under one path (mode 700). Default: repo root (`data.db` + `data/`) |
+| `AZITO_DATA_DIR` | no | Persistent data directory. Consolidates `data.g2.db` (`data.db` up to v0.13), `master.key`, `vapid-keys.json`, `ui-token`, `webhook-token`, `browser-profile/`, `sidekicks/` under one path (mode 700). Default: repo root (`data.db` + `data/`) |
 | `AZITO_BIND` | no | Listen address, default `127.0.0.1`. `0.0.0.0`/`::` are rejected — use a Tailscale IP for remote access |
 | `AZITO_PUBLIC_URL` | no | URL that supervisors / remote agents use to reach the hub. Required when using `tailscale serve` (set to `https://<MagicDNS>`). Auto-detected from Tailscale IP if unset, but unreachable when bind is `127.0.0.1` |
 | `AZITO_ALLOWED_ORIGINS` | no | CORS + WS Origin allowlist, default `http://localhost:5173,http://localhost:3001` |
@@ -186,10 +186,23 @@ npx -w packages/server tsx scripts/build-hub.ts --version v0.3.0 --platform linu
   default). A Windows agent's panes are `%ComSpec%` opened bare (`PaneShell.commandArgs === null`; a worker is started as the window's program, #371). Tests: `MisaoAgentInstaller.windows.test.ts` (fake agent host, Linux-safe) and
   `MisaoWindowsInstaller.misaoIntegration.test.ts` (real `misao.exe` + real agent on Windows CI, job "misao integration tests (Windows)").
 
+## Where to read (v0.14.0)
+
+User guides are `docs/{ja,en}/`; read the page of the area before changing it.
+
+| Area | Guide | Code |
+|---|---|---|
+| Headless conversations (chat) | `chat.md` (use), `sessions.md` (how it works) | `modules/sessions/`, `server/src/runner/` |
+| Wiki and its MCP tools | `wiki.md` | `modules/wiki/`, `modules/mcp/` |
+| Device tokens, pairing, WebSocket tickets | `devices.md`, `security-setup.md` | `modules/clients/` |
+| Database generations, confirmation, rollback | `upgrade-0.14.md`, `install-and-update.md` | `shared/db/generation/`, `modules/system/generation/` |
+| API contract and who may call each route | `api-contract.md`, `security-setup.md` | `packages/contract` (`src/access.ts`) |
+
 ## Architecture
 
 ```
 packages/
+  contract/                        # HTTP API contract (#772): one Zod definition per route -> route registration (server `shared/http/registerRoute`), typed calls (frontend `api/contractClient`, `import type` only), `openapi.json`; new routes must be written here (`app/contractRatchet.test.ts`, which also pins each route's guards in `routeGuards.txt`) with `validateInput: true`. The dev hub reads its source (`--conditions=azito-source`). Guide: docs/{ja,en}/api-contract.md
   server/                          # Fastify + TypeScript (feature-first)
     src/
       main.ts                      # Composition root: wires repositories/services, registers routes, starts Fastify
@@ -214,7 +227,8 @@ packages/
         prompt/                   # [mid] PhasePrompt, PhasePromptRenderer, PromptModuleLoader, RenderSkillPromptUseCase
         sidekicks/                # [mid] SidekickPackage (Claude Skill型パッケージ: SKILL.md+scripts/+references/),
                                   #       SidekickPackageLoader (builtin/user 2層マージ), SidekickPackageService, renderSidekickBody
-        tasks/                    # [upper] Task, TaskStatus, ExecutionLog, SqliteTaskRepository
+        runs/                     # [upper] a task's executions (`runs`, `run_snapshots`): SqliteRunRepository, GET /api/tasks/:id/runs. A task's execution state is read from its newest run and written through a `RunRef` (which run an operation began with)
+      tasks/                    # [upper] Task, TaskStatus, ExecutionLog, SqliteTaskRepository
           execution/               # ExecuteTaskUseCase, WorkerWaiter, PromptExpander, GitInfoCollector, PushVerifier
           recovery/                # RecoverStuckTasksUseCase (startup stuck-task recovery)
           ws/                      # taskLogHandler
@@ -226,6 +240,12 @@ packages/
                                   #       (rg-preferred, grep fallback), SqliteStorageSettingsRepository
                                   # Storage onboarding is resolved once from an optional validated `distribution.json` at startup; `--distribution` includes it in a hub build. Storage status probes the bucket and distinguishes unconfigured, unreachable and ready. Project storage operations use validated relative paths and folder markers; folder moves copy before deletion and are limited to 1,000 objects. See `docs/en/storage.md` and `docs/ja/storage.md` for the API and configuration.
           storage/, ws/            # MinioStorageClient + file-tail WS handler
+        wiki/                     # [upper] Wiki (#788, docs/{ja,en}/wiki.md): Markdown pages with a git history under `<data dir>/wiki/{global,project-<id>-<hash>}`,
+                                  #         SQLite FTS5 (trigram, and pairs of characters for shorter terms) as a rebuildable index, propose -> apply.
+                                  #         `autoApply.ts` is the only place that lets a proposal in without a person, and its limits count from
+                                  #         what a person last saw (`wiki_page_state`). `WikiJournal` ties each commit to its database row.
+                                  #         `WikiGit` uses plumbing commands with an allow-listed environment; writes hold `wikiLock`.
+                                  #         Services take a `WikiAccess` (operator / one project's session). Routes `/api/wiki/*`: operator only.
         usage/                    # [upper] UsageService, Claude/CodexUsageCollector (token usage aggregation)
         notifications/            # [upper] NotificationBus, webhooks (agent-done), push subscriptions
           push/, ws/               # PushNotificationService, VapidKeyManager + notificationHandler
@@ -234,10 +254,11 @@ packages/
         system/                   # [upper] SystemUpdateService, DeployModeDetector, UpdateChannelResolver,
                                   #         updateScript (out-of-process self-update),
                                   #         serviceManager (ServiceManager over systemd / launchd for the hub and misao; launchd always uses user/<uid> with a Background-limited plist, moving older gui/<uid> installs)
+        clients/                  # [upper] Registered clients (devices) and their hashed tokens: ClientService, `/api/clients` (UI token only), ClientConnections (revocation cuts open `/ws`)
         health/                   # [upper] GET /api/health (hub-wide flags: scopedAuthEnabled)
       shared/
         fs/                       # IFileOps, LocalFileOps (Node fs on the host), fileOpsWire (agent /api/fileops request/response)
-        db/                       # Database.ts (SQLite/WAL) + migrations/ (001-083, 089; 084-088 are not used)
+        db/                       # Database.ts (SQLite/WAL) + migrations/ (001-083 and 089 onwards; 084-088 are not used)
   frontend/                        # React 19 + Vite + TypeScript
     src/
       components/                  # Layout, Terminal, Modal, FileExplorer, TaskLogView, etc.
@@ -427,6 +448,11 @@ packages/
   via `renderForSkill`) each append that protocol on top of the rendered body, gated by
   `signalCapabilitiesForPhase(phase)`; the standalone `/api/sidekicks/:name?render=1` path applies no envelope at all
 
+### Headless conversations (#782, v0.14.0 S1)
+- `modules/sessions/` (ledger, delivery, routes) + `runner/` (a separate process per conversation that owns `claude -p` stream-json; bundled as `azito-runner.cjs`) + `shared/sessionRunner/` (wire and file formats). Everything on the conversation's machine goes through `IRunnerHost` (`LocalRunnerHost`; an agent server is S4). Runners are started in one place, `SessionRunners.start` (conditions: `assertMayStart`).
+- Questions and permission requests (S2): `requests/` (`SessionRequests`, migration 092). Written down before shown, answered once, sent until the runner confirms (`request_answered`); `pickerReader` is for terminal windows only.
+- A message is recorded before it is sent and handed to `claude` at most once; when that cannot be told the turn is `broken` and is never re-sent by itself. The conversation text is not stored (the harness transcript is the record). Docs: `docs/{ja,en}/sessions.md`.
+
 ### Chat mode conversation logs (Issue #361)
 - `modules/transcripts/`: `TranscriptReader` (sync; Claude/Codex JSONL parsing, runs on the machine that owns the files) is
   wrapped for the hub as the async `TranscriptSource`: `LocalTranscriptSource` (hub's own `~/.claude`/Codex dir) or
@@ -504,6 +530,7 @@ packages/
 ### Terminal Handling
 - **Linked sessions**: Each browser tab creates `tmux new-session -t <source> -s <unique>` to allow independent window selection across tabs
 - **Resize guard**: ResizeObserver skips fit when container < 10px (prevents 0-size on hidden tabs)
+- **WebSocket auth**: one-time `ticket` query parameter (see "Client tokens")
 - **WebSocket modes**: `terminal` (node-pty / agent proxy), `task-logs` (EventEmitter), `events` (notification stream), `file-tail` (agent-process WS, streaming file content)
 
 ### Startup Task Recovery
@@ -517,8 +544,26 @@ packages/
 ### Database
 - SQLite (better-sqlite3) with WAL mode
 - Migration files in `packages/server/src/shared/db/migrations/`
-- DB path: `<project-root>/data.db`
-- Current migrations: 001-083, 089 (089 file upload settings and staging records, 082 storage_settings.configured, 083 window Claude configuration directories, 081 window label source, 080 server host profile `host_platform`/`host_arch`, 023 worker extra args, 024 subagent config, 025 inject prompt modules, 026 task target branch, 027 pushing target branch, 028 deduplicate project windows, 029 task summary, 030 agent session id, 031 task skip pr, 032 task working directory, 033 pushing prompt skip pr template vars, 036-038 Sidekick redesign split/rename, 039-041 Sidekick package export/phase-config/tags, 042 merge Operation+WorkerProfile into Unit, 043 agent turns, 044 agent watches, 045 server mux runtime, 046 remove orchestrator mode, 047 task current phase, 048 unit type column, 049 worker runtime, 050 window supervised, 051 resource guard settings, 052 project secrets, 053 browser tab snapshots, 054 ssh host fingerprint, 069 window mux ref, 070 supervisor launch pane ref and watch normalize, 071 agent watches window_id, 072-073 mux_ref kind fixes, 074 herdr navigation lock, 075 remove herdr remnants, 076 pending follow-up, 077 server default mux (servers.default_mux split from mux_runtime), 078 normalize misao window rows (mux_ref kind misao, tmux_target `<workspace>:<window id>`, duplicate rows merged), 079 merge duplicate `type=local` servers into one (rows re-pointed, `server_aliases` keeps the old names for webhooks / saved tabs for one release, #313))
+- DB path: one file per **generation** (`shared/db/generation/generations.ts` is the one place: `CURRENT_GENERATION`, the first migration of each, `REWRITTEN_BY_CURRENT_GENERATION`). Generation 1 = `<project-root>/data.db` (v0.13 and before), 2 = `data.g2.db` = a copy of 1 with migrations 090 and later. An older generation's content is never written
+- Opening: `openHubData` is the one entry (run lock `hub-run.lock` -> old-location import -> build: copy by SQLite backup -> migrate -> checks (`checks.ts`; add a release's own there) -> rename). The older files are held `locking_mode=EXCLUSIVE` while the hub runs. Change detection: a content hash (`contentHash.ts`), skipped while size and mtime of the file and its WAL are unchanged. A migration (090+) that changes existing data must name it in `REWRITTEN_BY_CURRENT_GENERATION`, or the content check stops the build
+- After an upgrade, startup recovery, agent / harness updates, watchdogs (`app/startLiveWork.ts`) and the routes in `modules/system/generation/executionGate.ts` wait for a confirmation (`ConfirmationGate`). **A new route that starts an agent or a run belongs in that list**. Names made from a task's number outside the database come from `shared/resourceNames.ts` (`g2-<id>`: worktree, branch, window, temp files; `task-<id>` is the older generation's and is only read, or reused when the task recorded it). The locks on older generations and `hub-run.lock` are held by a child process (`lockHolder.ts`: opening the file in the hub would drop a POSIX lock). Both changed + confirmed = the hub serves only the question (`app/choiceServer.ts`). Starting and typing are also refused at the mux clients (`guardMuxClient.ts`: a new `IMuxClient` method must be classified). The installed `azito` script delegates to the bundle's `cli.sh` / `cli.cmd`. CLI: `azito db status|prepare|confirm|choose`, `azito rollback` (docs: `docs/{ja,en}/install-and-update.md`)
+- Current migrations: 001-083, 089-096, 098, 099; the next one is 100 (084-088 and 097 are not used) (098 terminal side of a conversation, 094 wiki, 095 session tokens, 093 runs / run snapshots / `run_id` on a run's records, 092 pending requests, 091 headless sessions, 099 push subscription client, 096 `pairing_codes`, 090 `clients` / `client_tokens`, 089 file upload settings and staging records, 082 storage_settings.configured, 083 window Claude configuration directories, 081 window label source, 080 server host profile `host_platform`/`host_arch`, 023 worker extra args, 024 subagent config, 025 inject prompt modules, 026 task target branch, 027 pushing target branch, 028 deduplicate project windows, 029 task summary, 030 agent session id, 031 task skip pr, 032 task working directory, 033 pushing prompt skip pr template vars, 036-038 Sidekick redesign split/rename, 039-041 Sidekick package export/phase-config/tags, 042 merge Operation+WorkerProfile into Unit, 043 agent turns, 044 agent watches, 045 server mux runtime, 046 remove orchestrator mode, 047 task current phase, 048 unit type column, 049 worker runtime, 050 window supervised, 051 resource guard settings, 052 project secrets, 053 browser tab snapshots, 054 ssh host fingerprint, 069 window mux ref, 070 supervisor launch pane ref and watch normalize, 071 agent watches window_id, 072-073 mux_ref kind fixes, 074 herdr navigation lock, 075 remove herdr remnants, 076 pending follow-up, 077 server default mux (servers.default_mux split from mux_runtime), 078 normalize misao window rows (mux_ref kind misao, tmux_target `<workspace>:<window id>`, duplicate rows merged), 079 merge duplicate `type=local` servers into one (rows re-pointed, `server_aliases` keeps the old names for webhooks / saved tabs for one release, #313))
+
+### Client tokens (#778)
+- `azt.client.<clientId>.<secret>` (only sha256 is stored; returned once). `Principal` class `client` with `scope` `operator` | `read`. Managed by `/api/clients` and `azito client add|list|revoke` (the CLI calls the running hub, so that revoking also cuts open WebSockets)
+- `operator` scope passes every route and WebSocket mode the UI token does, except client management (`requireUiTokenOperator`). It is not a boundary against the device's owner: a terminal on the hub can read the UI token
+- `read` scope: the routes whose line in `packages/contract/src/access.ts` says `read: true` and `/ws?mode=events` only. A client's refusal is enforced in compat mode too (`routeAuth.ts` `STRICT_CLASSES`)
+- The auth hook is `app/authHook.ts`, the `/ws` check `app/wsAuth.ts`
+- Revoking / re-issuing cuts the client's `/ws` sockets and HTTP requests in progress (`ClientConnections`), and a `preHandler` checks the token again after the body was read
+- A `read` client gets project repository URLs without credentials (`modules/projects/visibleTo.ts`); a new route added to the read list must be checked for stored secrets the same way
+- A registered client cannot register another one, so pairing codes come only from a screen signed in with the UI token or `azito pair`
+- Pairing (#779, `modules/clients/PairingService`, migration 096): one active code at a time (8 symbols of 30, 5 min, once, sha256 only). `POST /api/pairing/claim` is the one token-less route (exact path in `app/apiAuthScope.ts`); wrong entries are limited per peer (`PairingAttemptLimiter`, in memory; loopback peers are told apart by `X-Forwarded-For`) and per code (20). The code goes into a URL only as a fragment (`#pair=`). Screen: Settings → Devices (`components/settings/devices/`), `GET /api/auth/me` says whose token is in use
+- WebSocket tickets (#781): the screen never puts a token into a `/ws` URL. `POST /api/ws-ticket {mode}` (`app/wsTicketRoute.ts`) issues a one-time, 30 s ticket bound to the principal and the mode, kept in memory (`shared/auth/WsTicketStore`, no table); revocation drops it. A task token gets none. The DevTools URL carries a 60 s one issued by `GET /api/browser/devtools`. `?token=` is accepted through v0.14. New screen sockets use `openSocket` (`frontend/src/api/wsUrl.ts`)
+- The frontend clears its stored token on `operator_required` only when it is a task token; a client keeps it and gets `ClientRefusedError`. A view a `read` client cannot fetch is wrapped in `components/ReadScopeGate`
+- A `read` device also sends no such request: `GET /api/auth/me` gives it `readableRoutes`, and the `api()` helpers refuse everything else locally (`api/readScope.ts`, set by `AuthSelfProvider` before the app mounts), so polling leaves no audit rows. `AuditLogService` collapses a client's identical `route_auth.denied` for an hour (everything else 30 s)
+- A browser already signed in that opens `#pair=` is asked before it becomes the new device (`components/PairingOffer`); Settings → Devices can register the UI-token browser itself (`RegisterThisDeviceDialog`)
+- A push subscription records the client that registered it (migration 099, `push_subscriptions.client_id`); revoke and re-issue delete them (`ClientService` `ClientRegistrations`)
+- The screen's ticket request is aborted after 10 s (or when the caller gives up) and counts as a dropped connection
 
 ### SSH (Tailscale)
 - Persistent shell pool with `\x02AGENTMGR_B/E` markers for command execution
@@ -547,6 +592,7 @@ packages/
 - Dynamic import of @xterm/xterm
 - FitAddon, WebLinksAddon
 - WebSocket to `/ws?server=X&target=Y&cols=C&rows=R` (legacy). Terminal mode also accepts `windowId=<id>&pane=<ordinal>` (registered window) and `ref=<formatMuxRef>&pane=<ordinal>` (by MuxRef); `target=` is a compatibility fallback
+- **Pane numbers**: a terminal ref, `:ordinal` and `pane=` are the **ordinal** (1-based position). tmux's `pane_index` (from 0 by default) appears only in tmux target strings and is typed `MuxPaneIndex` in the frontend, so it cannot be passed as an ordinal; turn one into the other through a listing. AZITO sets `pane-base-index 1` on the windows it makes.
 - Touch swipe scrolling via `useTmuxTouchScroll` hook (converts touch gestures to synthetic WheelEvents for xterm.js viewport)
 - Mobile quick action buttons (Enter/Tab/Esc/Ctrl+C/Arrow Up/Arrow Down) shown when viewport <= 768px
 
@@ -597,6 +643,7 @@ packages/
 - All routes return camelCase JSON
 - Request bodies accept snake_case (for historical reasons in some endpoints)
 - Session cache: 5s TTL for tmux session listings
+- Who may call a route is its line in `packages/contract/src/access.ts` (one per route, contracted or not): `registerRoute` takes the task access from it and the `read` clients' list is derived from it. A new route needs a line (`contractRatchet.test.ts` compares the list with what the server registers; `app/compatOpenRoutes.txt` is what a task key still passes in compat mode)
 - File APIs (path containment enforced via `assertDirectoryContained`/`assertPathContained`; write/create/delete/rename
   reject targets outside the project's `workingDirectory`, and delete additionally rejects `.git` and the root itself):
   - `GET /api/servers/:name/files?path=&showHidden=` (listing)
@@ -676,12 +723,18 @@ npm run depcruise                          # Module dependency direction / circu
 npm run e2e                                # Playwright E2E (activity detection suite; local only, not in CI)
 ```
 
+From a shell that AZITO opened (a hub's pane), clear what it injects: `env -u MISAO_SOCKET -u AZITO_UI_TOKEN npx -w packages/server vitest run`.
+A `*.tmuxIntegration.test.ts` file calls `useIsolatedTmux()` (`src/test/isolatedTmux.ts`): never drive the default tmux socket from a test.
+
 `npm run e2e` builds the frontend + tui-supervisor, then runs `e2e/` against a throwaway hub instance:
 temp `AZITO_DATA_DIR`, random free port, and an isolated tmux server via `TMUX_TMPDIR` (the host's tmux,
 :3001 and :5173 are never touched). Agents are scripted fakes — no LLM is launched. First run needs
 `npx playwright install chromium`. The server honours `AZITO_E2E_FAST_INTERVALS=1` to shorten the activity
 monitor's *observation* periods only (probe refresh / cache TTL); judgment thresholds are unchanged and the
 variable has no effect when unset.
+
+`e2e/specs/chat.spec.ts` covers a chat from the screen (trust, streaming, question and permission cards, stop, a hub restart, Open in CLI and back) with a scripted `claude` (`fixtures/chatHub.ts`: `runner/testing/fakeClaude.js`, a home of its own for the windows' shells); `e2e/specs/devices.spec.ts` covers
+registering devices with a pairing code, a `read` device and revoking, one browser context per device. A UTF-8 locale is needed by tmux (the chat spec sets it).
 
 `e2e/specs/misao.spec.ts` covers the misao runtime (settings switch, window creation, terminal
 attach, task execution with the scripted `fake-agent/task-agent`, activity detection via `pane.state`,
@@ -696,7 +749,7 @@ existing tmux specs and `fixtures/test.ts` are unaffected. Docs: `docs/{ja,en}/m
 1. Create `packages/server/src/shared/db/migrations/NNN_description.ts`
 2. Import in `Database.ts` and add to `migrations` array
 3. Export: `version`, `description`, `up(db)` function
-4. 084〜088 は v0.13.0 の RC（開発ブランチ）を入れた DB に別の意味で適用済みのため使わない（089 は使用済み）。番号は `migrations/` にある一番大きい番号の次にする。この節を書いた時点では 090
+4. 084〜088 は v0.13.0 の RC（開発ブランチ）を入れた DB に別の意味で適用済みのため使わない（089 は使用済み）。番号は `migrations/` にある一番大きい番号の次にする（いまは 100。空いている 097 は使わない）。ファイルを見て確かめる
 
 ### E2E Test Task (State Machine Flow)
 ```bash

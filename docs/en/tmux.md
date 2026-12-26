@@ -14,21 +14,16 @@ For **system** tmux, the "Apply recommended config" button in the Server Detail 
 places AZITO settings in `~/.azito/tmux/azito.conf` and appends a single `source-file` line
 to `~/.tmux.conf` (existing lines are never modified).
 
-## Required (AZITO does not work without these)
+Start a hub or an agent that uses tmux with a UTF-8 locale (`LANG=C.UTF-8` or similar). Without one, tmux replaces the separators in its output with `_` and panes cannot be found. The launch scripts of a release pick UTF-8, so this matters only when you start from source.
+
+## Numbering
 
 ```tmux
 set -g base-index 1
 set -g pane-base-index 1
 ```
 
-- **`pane-base-index 1`**: AZITO manages window coordinates via `windows.mux_ref`
-  (driver-specific JSON — `{kind, workspace, window}`) and `windows.id` (DB primary key).
-  Panes are resolved at runtime via pane ID (`%N` → `PaneHandle`). `tmux_target` remains
-  as a compatibility display column. `pane-base-index 1` is recommended but no longer
-  required (direct ordinal paths have been removed).
-
-> Note: The pane-reference migration to index-independent pane IDs (Issue #357) was
-> completed in Stage 6. `pane-base-index 1` is recommended but not required.
+The recommended configuration sets both. **`pane-base-index 1` is not required**: AZITO sets it on the windows it makes, and windows you made yourself and import work with either value. The screen counts panes from 1 whatever `pane-base-index` is; only tmux's own target strings (`session:window.N`) carry tmux's number. AZITO keeps a window by `windows.mux_ref` (`{kind, workspace, window}`) and finds a pane at runtime by its pane ID (`%N`).
 
 ## Recommended
 
@@ -55,6 +50,7 @@ You do not need any of the following in `.tmux.conf`; AZITO sets them programmat
 - **tmux hooks** (`set-hook -g` for window/session change detection)
 - **`status off` on linked sessions** (per-browser-tab sessions for independent window selection)
 - **`window-status-format`** (task window display format)
+- **`pane-base-index 1`** (set on the windows AZITO makes; windows you made yourself and import work with either value. The screen counts panes from 1 whatever `pane-base-index` is)
 - **pipe-pane** (task output streaming)
 
 ## Settings that can interfere

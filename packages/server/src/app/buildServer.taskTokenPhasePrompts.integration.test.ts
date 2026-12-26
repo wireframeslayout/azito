@@ -13,6 +13,8 @@ import { SqliteTaskRepository } from '../modules/tasks/SqliteTaskRepository';
 import { SqliteTaskTokenRepository } from '../modules/tasks/tokens/SqliteTaskTokenRepository';
 import type { Task } from '../modules/tasks/Task';
 
+const clients = { authenticate: () => null };
+
 /**
  * Issue #28 修正1: harness/skills/azt-<phase> 配下の SKILL.md の curl は
  * `${AZITO_TASK_TOKEN:-$AZITO_UI_TOKEN}` を Authorization ヘッダーに使う
@@ -44,7 +46,7 @@ function buildApp(opts: { scopedAuthEnabled: boolean }): {
   app.addHook('onRequest', async (request, reply) => {
     if (!request.url.startsWith('/api')) return;
 
-    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo });
+    const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken, taskTokenRepo, clients, sessionKeys: { authenticate: () => null } });
     if (!principal) return reply.status(401).send({ error: 'Unauthorized' });
     request.principal = principal;
 
@@ -60,7 +62,7 @@ function buildApp(opts: { scopedAuthEnabled: boolean }): {
   // condition and the route handler both resolve 'devops'/'planning' against in production.
   const unitTypeLoader = new UnitTypeLoader();
   const sidekickLoader = {} as SidekickPackageLoader; // unused on the render=skill path
-  const renderSkillPromptUseCase = { render: vi.fn(async () => 'rendered planning prompt') };
+  const renderSkillPromptUseCase = { render: vi.fn(async () => ({ phase: 'planning', prompt: 'rendered planning prompt', nextPhase: 'implementing' })) };
 
   app.register(phasePromptsRoutes, {
     sidekickLoader,
@@ -228,7 +230,7 @@ describe("task token survives a 'review' transition (Issue #28 review finding 1 
     const app = Fastify();
     app.addHook('onRequest', async (request, reply) => {
       if (!request.url.startsWith('/api')) return;
-      const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken: () => false, taskTokenRepo });
+      const principal = resolvePrincipal(request.headers.authorization, { verifyUiToken: () => false, taskTokenRepo, clients, sessionKeys: { authenticate: () => null } });
       if (!principal) return reply.status(401).send({ error: 'Unauthorized' });
       request.principal = principal;
       const { allowed, operation } = evaluateRouteAuth(principal, request);
@@ -237,7 +239,7 @@ describe("task token survives a 'review' transition (Issue #28 review finding 1 
 
     const unitTypeLoader = new UnitTypeLoader();
     const sidekickLoader = {} as SidekickPackageLoader;
-    const renderSkillPromptUseCase = { render: vi.fn(async () => 'rendered planning prompt') };
+    const renderSkillPromptUseCase = { render: vi.fn(async () => ({ phase: 'planning', prompt: 'rendered planning prompt', nextPhase: 'implementing' })) };
     app.register(phasePromptsRoutes, {
       sidekickLoader,
       renderSkillPromptUseCase: renderSkillPromptUseCase as unknown as RenderSkillPromptUseCase,
@@ -253,7 +255,7 @@ describe("task token survives a 'review' transition (Issue #28 review finding 1 
 
     // Task completes a run and lands on 'review' — the same call
     // PhaseLoopRunner.finalize() makes.
-    taskRepo.updateStatus(taskId, 'review');
+    taskRepo.updateStatus(taskRepo.currentRun(taskId), 'review');
 
     // The task pane is resumed via follow-up onto the SAME window (never
     // rotated), so this is still the only token that pane has. It must

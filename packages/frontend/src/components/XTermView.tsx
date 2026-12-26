@@ -7,11 +7,12 @@ import { useTmuxTouchScroll } from '../hooks/useTmuxTouchScroll';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { useVirtualKeyboard, KEYBOARD_HEIGHT_THRESHOLD } from '../hooks/useVirtualKeyboard';
 import { useSupervisedLoadingOverlay } from '../hooks/useSupervisedLoadingOverlay';
+import { refusedKey } from '../api/readScope';
 import { useToast } from '../hooks/useToast';
 import { Spinner } from './ui/Spinner';
 import { useTerminalTheme } from '../hooks/useTerminalTheme';
 import { createOsc52Extractor } from '../utils/osc52';
-import { buildWsUrl } from '../api/wsUrl';
+import { openSocket } from '../api/wsUrl';
 import { terminalWsParams, legacyTargetWsParams, terminalRefFromTabTarget, terminalConnectionKey, type TerminalRef } from '../lib/terminalRef';
 import TerminalBackdrop from './TerminalBackdrop';
 import { TERMINAL_CLOSE } from '@azito/shared';
@@ -186,6 +187,7 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
   useEffect(() => {
     if (!containerRef.current) return;
     let disposed = false;
+    let cancelOpening: (() => void) | null = null;
     let terminalContainer: HTMLDivElement | null = null;
     let focusHandler: (() => void) | null = null;
     let pasteHandler: ((event: ClipboardEvent) => void) | null = null;
@@ -326,10 +328,6 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
 
         function connect() {
           if (disposed) return;
-          const extractOsc52 = createOsc52Extractor((text) => {
-            writeClipboard(text, showClipboardError, tRef.current);
-          });
-
           onDataDisposable?.dispose();
           onDataDisposable = null;
           const prev = wsRef.current;
@@ -340,6 +338,7 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
             try { prev.close(); } catch { /* already closed */ }
           }
           clearTimeout(connectDataTimerRef.current);
+          cancelOpening?.();
 
           // A `w<id>` placeholder target can never be served by the legacy target= path;
           // recover the windowId form when the caller did not pass terminalRef.
@@ -347,7 +346,38 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
           const wsParams = effectiveRef
             ? terminalWsParams(effectiveRef, terminal.cols, terminal.rows)
             : legacyTargetWsParams(serverName, target, terminal.cols, terminal.rows);
-          const ws = new WebSocket(buildWsUrl(wsParams));
+          cancelOpening = openSocket(wsParams, {
+            onSocket: attach,
+            // No ticket: the hub is unreachable (retried like a dropped connection) or this device may not open terminals.
+            onFailure: (refused) => {
+              if (disposed) return;
+              if (!refused) { retryOrGiveUp(); return; }
+              // Nothing is going to come: the cover over the terminal does not wait for the agent in it.
+              loadingOverlay.dismiss();
+              terminal.write(`\r\n\x1b[33m[${tRef.current(refusedKey())}]\x1b[0m\r\n`);
+            },
+          });
+        }
+
+        function retryOrGiveUp() {
+          if (firstDisconnect) {
+            firstDisconnect = false;
+            onDisconnect?.();
+          }
+          const decision = counter.onClose(Date.now());
+          if (decision.action === 'reconnect') {
+            terminal.write(`\r\n\x1b[33m[${tRef.current('terminal.reconnecting', { attempt: decision.attempt, max: RECONNECT_MAX_ATTEMPTS })}]\x1b[0m\r\n`);
+            reconnectTimerRef.current = setTimeout(connect, decision.delayMs);
+          } else {
+            terminal.write(`\r\n\x1b[33m[${tRef.current('terminal.connectionClosed')}]\x1b[0m\r\n`);
+            onMaxRetriesReached?.();
+          }
+        }
+
+        function attach(ws: WebSocket) {
+          const extractOsc52 = createOsc52Extractor((text) => {
+            writeClipboard(text, showClipboardError, tRef.current);
+          });
           wsRef.current = ws;
           let firstMsg = true;
           let connectTimedOut = false;
@@ -380,18 +410,7 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
             if (e.code === TERMINAL_CLOSE.paneStopped.code) { onPaneUnavailable?.('pane_stopped'); return; }
             if (e.code === TERMINAL_CLOSE.windowEmpty.code) { onPaneUnavailable?.('window_empty'); return; }
             if (e.code === TERMINAL_CLOSE.paneClosed.code) { onPaneUnavailable?.('pane_closed'); return; }
-            if (firstDisconnect) {
-              firstDisconnect = false;
-              onDisconnect?.();
-            }
-            const decision = counter.onClose(Date.now());
-            if (decision.action === 'reconnect') {
-              terminal.write(`\r\n\x1b[33m[${tRef.current('terminal.reconnecting', { attempt: decision.attempt, max: RECONNECT_MAX_ATTEMPTS })}]\x1b[0m\r\n`);
-              reconnectTimerRef.current = setTimeout(connect, decision.delayMs);
-            } else {
-              terminal.write(`\r\n\x1b[33m[${tRef.current('terminal.connectionClosed')}]\x1b[0m\r\n`);
-              onMaxRetriesReached?.();
-            }
+            retryOrGiveUp();
           };
           ws.onerror = () => { /* close event follows */ };
           onDataDisposable = terminal.onData((d: string) => { if (ws.readyState === WebSocket.OPEN) ws.send(d); });
@@ -408,6 +427,7 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
     });
     return () => {
       disposed = true;
+      cancelOpening?.();
       if (terminalContainer && focusHandler) {
         terminalContainer.removeEventListener('mousedown', focusHandler);
       }
@@ -428,7 +448,12 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
       roRef.current?.disconnect();
       ioRef.current?.disconnect();
       wsRef.current?.close();
-      termRef.current?.dispose();
+      // Not at once: xterm sets a timer in `open` that reads its renderer, and does not cancel it when disposed (5.5:
+      // "Cannot read properties of undefined (reading 'dimensions')" when a terminal is replaced as soon as it opens). Ours
+      // is set after it, so it has run by then. The element is taken out now: a terminal opened here next must not find it.
+      const terminal = termRef.current;
+      terminal?.element?.remove();
+      if (terminal) setTimeout(() => terminal.dispose());
     };
   }, [connectionKey]);
   return (

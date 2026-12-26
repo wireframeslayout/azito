@@ -1,4 +1,6 @@
+import { RunReplacedError } from '../../shared/runReplaced';
 import type { ITaskRepository, Task } from './Task';
+import { taskResourceName } from '../../shared/resourceNames';
 import type { TaskStatus } from './TaskStatus';
 import type { IServerRepository, ServerConfig } from '../servers/Server';
 import type { IProjectRepository } from '../projects/Project';
@@ -130,6 +132,8 @@ export class TaskRestoreService {
 
   async restore(task: Task, log: { warn: (msg: string) => void }): Promise<{ tmuxTarget: string; worktreePath: string | null }> {
     const { taskRepo, serverRepo, projectRepo, projectServerRepo, unitRepo, windowRepo, worktreeServiceFactory, transportFactory, contentExtractor, logRepo, unitTypeLoader, sidekickLoader, projectSecretRepo, events, paneEnvService, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, hubGitIdentity } = this.deps;
+    // A restore continues the run the task was archived with.
+    const run = taskRepo.continueRun(task.id);
 
     const serverName = resolveTaskServerName(task, projectServerRepo);
     if (!serverName) {
@@ -189,7 +193,7 @@ export class TaskRestoreService {
     // Persist auto-detected baseBranch so subsequent resolveBaseBranch calls
     // return the same value (same pattern as execute()).
     if (restoreBaseBranch && !resolveBaseBranch(task, restoreProjectServer, restoreProject)) {
-      taskRepo.update(task.id, { baseBranch: restoreBaseBranch } as Partial<Task>);
+      taskRepo.update(task.id, { baseBranch: restoreBaseBranch });
     }
 
     const { manifest, project, unit, projectServer } = resolveExecutionManifest(task, { unitRepo, projectRepo, projectServerRepo, serverRepo, projectSecretRepo, unitTypeLoader, sidekickLoader }, 'redistribute', undefined, undefined, restoreBaseBranch);
@@ -201,7 +205,7 @@ export class TaskRestoreService {
     // resolveEffectiveInputPolicy's doc comment.
     const effective = resolveEffectiveInputPolicy(projectServer, server, scopedAuthEnabled);
     if (unitId !== null && effective.allowDegradedReason) {
-      appendLogAndEmit(logRepo, events, task.id, unitId, 'command', {
+      appendLogAndEmit(logRepo, events, run, unitId, 'command', {
         type: 'execution_policy_degraded',
         requestedPolicy: effective.requestedPolicy,
         effectivePolicy: effective.effectivePolicy,
@@ -211,7 +215,7 @@ export class TaskRestoreService {
     const gate = checkExecutionGate(task, effective.effectivePolicy, manifestHash);
     if (!gate.allowed) {
       if (unitId !== null) {
-        appendLogAndEmit(logRepo, events, task.id, unitId, 'command', { type: 'execution_gate_blocked', reason: gate.reason });
+        appendLogAndEmit(logRepo, events, run, unitId, 'command', { type: 'execution_gate_blocked', reason: gate.reason });
       }
       if (gate.reason === 'pending_approval') {
         // pendingOperation records that the blocked operation was a restore
@@ -235,7 +239,7 @@ export class TaskRestoreService {
         // restore for the same untrusted task) and corrupt
         // pendingOperationPriorStatus with 'pending_approval' itself. See
         // recordExecutionGateBlock's doc comment on ITaskRepository.
-        const recorded = taskRepo.recordExecutionGateBlock(task.id, {
+        const recorded = taskRepo.recordExecutionGateBlock(run, {
           pendingOperation: 'restore',
           priorStatus: task.status,
           manifestHash,
@@ -259,10 +263,10 @@ export class TaskRestoreService {
         // branch).
         if (recorded) {
           if (unitId !== null) {
-            appendLogAndEmit(logRepo, events, task.id, unitId, 'status_change', { status: 'pending_approval', operation: 'restore' });
+            appendLogAndEmit(logRepo, events, run, unitId, 'status_change', { status: 'pending_approval', operation: 'restore' });
           }
         } else if (unitId !== null) {
-          appendLogAndEmit(logRepo, events, task.id, unitId, 'command', { type: 'execution_gate_already_pending', operation: 'restore' });
+          appendLogAndEmit(logRepo, events, run, unitId, 'command', { type: 'execution_gate_already_pending', operation: 'restore' });
         }
         throw new ExecutionGatePendingApprovalError(task.id);
       }
@@ -305,8 +309,8 @@ export class TaskRestoreService {
       // reads as "never attempted") instead of letting the generic 500
       // handler in routes.ts leave status untouched.
       if (err instanceof ServerSnapshotMismatchError) {
-        if (unitId !== null) appendLogAndEmit(logRepo, events, task.id, unitId, 'command', { type: 'server_snapshot_mismatch', message: err.message });
-        taskRepo.update(task.id, { status: 'failed' as TaskStatus } as Partial<Task>);
+        if (unitId !== null) appendLogAndEmit(logRepo, events, run, unitId, 'command', { type: 'server_snapshot_mismatch', message: err.message });
+        taskRepo.updateStatus(run, 'failed' as TaskStatus);
       }
       throw err;
     }
@@ -347,6 +351,8 @@ export class TaskRestoreService {
     // concurrent execute()/respawn() for the same task could revoke this
     // generation before restore() finishes persisting it.
     return await runExclusiveForTask(task.id, async () => {
+    // A run may have started while this waited for the lock: nothing of this one's is made then (as in a respawn).
+    if (taskRepo.isReplaced(run)) throw new RunReplacedError(run.taskId, run.runId);
     try {
       // The directory, the base branch, the distribution and the worktree of the restored task: a host that types the worker into a shell pane
       // runs this after its window exists (and then changes into the worktree); a host that starts the worker as a program runs it while
@@ -395,7 +401,7 @@ export class TaskRestoreService {
         baseBranch = detectedBaseBranch;
         // Persist auto-detected baseBranch so subsequent phases use the same value.
         if (!resolveBaseBranch(task, lockedProjectServer, lockedProject)) {
-          taskRepo.update(task.id, { baseBranch } as Partial<Task>);
+          taskRepo.update(task.id, { baseBranch });
           task.baseBranch = baseBranch;
         }
 
@@ -474,12 +480,12 @@ export class TaskRestoreService {
           projectRepo,
           fetchDistributionService,
           onBeforeDistribute: (repositoryId) => {
-            taskRepo.update(task.id, { distributionRepositoryId: repositoryId } as Partial<Task>);
+            taskRepo.updateRun(run, { distributionRepositoryId: repositoryId });
           },
         });
         if (distOutcome.required && !distOutcome.ok) {
           if (unitId !== null) {
-            appendLogAndEmit(logRepo, events, task.id, unitId, 'command', { type: 'fetch_distribution_failed', error: distOutcome.message });
+            appendLogAndEmit(logRepo, events, run, unitId, 'command', { type: 'fetch_distribution_failed', error: distOutcome.message });
           }
           // No write here — and whether one already happened depends on
           // which stage failed. `onBeforeDistribute` (passed to
@@ -501,7 +507,7 @@ export class TaskRestoreService {
         }
         if (distOutcome.required) {
           if (unitId !== null) {
-            appendLogAndEmit(logRepo, events, task.id, unitId, 'command', { type: 'fetch_distributed', sha: distOutcome.sha, bundleType: distOutcome.bundleType });
+            appendLogAndEmit(logRepo, events, run, unitId, 'command', { type: 'fetch_distributed', sha: distOutcome.sha, bundleType: distOutcome.bundleType });
           }
           // Already persisted via `onBeforeDistribute` inside
           // `performDistribution()` (see above) — `distOutcome.repositoryId`
@@ -524,7 +530,7 @@ export class TaskRestoreService {
           // `shouldClearRecordedDistributionRepository`'s own doc comment
           // (DistributionHelper.ts) for the full rationale.
           if (distributionStateRepo && shouldClearRecordedDistributionRepository(distributionStateRepo, server.name, task.distributionRepositoryId)) {
-            taskRepo.update(task.id, { distributionRepositoryId: null } as Partial<Task>);
+            taskRepo.updateRun(run, { distributionRepositoryId: null });
           }
         }
         const distStatus: 'distributed' | 'already_current' | null = distOutcome.required ? distOutcome.distStatus : null;
@@ -558,11 +564,12 @@ export class TaskRestoreService {
           // `restoreBranch`'s own comment above for the resolution precedence
           // (task.branch first, worktreeBranch fallback) and normalization.
           const branch = restoreBranch;
-          const slug = branch ? `task-${task.id}` : (windowsSlug ?? await contentExtractor.generateSlug(task.title));
+          const slug = branch ? taskResourceName(task.id) : (windowsSlug ?? await contentExtractor.generateSlug(task.title));
 
           const transport = transportFactory.getTransport(server);
           const worktreeService = worktreeServiceFactory.create(transport);
-          const wt = await worktreeService.create(workingDir, task.id, slug, worktreeCreateBaseBranch, branch);
+          const wt = await worktreeService.create(workingDir, task.id, slug, worktreeCreateBaseBranch, branch, { path: task.worktreePath, branch: task.worktreeBranch });
+          if (wt.keptAside !== undefined && unitId !== null) appendLogAndEmit(logRepo, events, run, unitId, 'command', { type: 'worktree_kept_aside', path: wt.keptAside });
           worktreePath = wt.path;
           worktreeBranch = wt.branch;
           effectiveDir = wt.path;
@@ -578,13 +585,13 @@ export class TaskRestoreService {
           try {
             const identityResult = await ensureGitIdentity(transport, worktreePath, hubGitIdentity);
             if (unitId !== null && identityResult.action === 'applied') {
-              appendLogAndEmit(logRepo, events, task.id, unitId, 'command', { type: 'git_identity_applied', fields: identityResult.fields });
+              appendLogAndEmit(logRepo, events, run, unitId, 'command', { type: 'git_identity_applied', fields: identityResult.fields });
             } else if (unitId !== null && identityResult.action === 'hub_missing') {
-              appendLogAndEmit(logRepo, events, task.id, unitId, 'command', { type: 'git_identity_missing' });
+              appendLogAndEmit(logRepo, events, run, unitId, 'command', { type: 'git_identity_missing' });
             }
           } catch (err) {
             if (unitId !== null) {
-              appendLogAndEmit(logRepo, events, task.id, unitId, 'command', { type: 'git_identity_failed', message: err instanceof Error ? err.message : String(err) });
+              appendLogAndEmit(logRepo, events, run, unitId, 'command', { type: 'git_identity_failed', message: err instanceof Error ? err.message : String(err) });
             }
           }
         }
@@ -624,14 +631,14 @@ export class TaskRestoreService {
             // The worker is the window's first process: the host's Claude Code settings are prepared before the window exists.
             if (unit?.workerType === 'claude') {
               await prepareClaudeLaunch(transportFactory.getTransport(freshServer), (entry) => {
-                if (unitId !== null) appendLogAndEmit(logRepo, events, task.id, unitId, 'command', entry);
+                if (unitId !== null) appendLogAndEmit(logRepo, events, run, unitId, 'command', entry);
               });
             }
           } else {
             log.warn(`[task-restore] task ${task.id} has no worker to start: its window is opened with the shell's default directory`);
           }
         }
-        const opened = await this.resolveDriver(freshServer).openWindow(freshServer, tmuxSession, `task-${task.id}`, { extraEnv: env, ...(program ? { program } : {}) });
+        const opened = await this.resolveDriver(freshServer).openWindow(freshServer, tmuxSession, taskResourceName(task.id), { extraEnv: env, ...(program ? { program } : {}) });
         return { result: opened.result, windowName: opened.ref.window, ref: opened.ref, label: opened.windowName ?? opened.ref.window };
       },
         true,
@@ -653,7 +660,7 @@ export class TaskRestoreService {
             { taskRepo, logRepo, events },
             task,
             unitId,
-            'restore',
+            { operation: 'restore', run },
             freshProjectServer,
             freshServer,
             scopedAuthEnabled,
@@ -736,14 +743,14 @@ export class TaskRestoreService {
       // the correct field for "the branch the system actually
       // resolved/created" — it's in the execution-gate fingerprint's
       // deliberately-excluded list for exactly this reason.
-      taskRepo.update(task.id, {
+      taskRepo.update(task.id, { baseBranch });
+      taskRepo.updateRun(run, {
         status: 'open' as TaskStatus,
         tmuxWindow: windowName,
         worktreePath,
         worktreeBranch,
-        baseBranch,
         pendingOperation: null,
-      } as Partial<Task>);
+      });
 
       return { tmuxTarget: dbTarget, worktreePath };
     } catch (err) {
@@ -812,8 +819,8 @@ export class TaskRestoreService {
       // disagreed with the server row this run's checks ran against, so mark
       // the task failed rather than leaving it at 'archived'.
       if (err instanceof ServerSnapshotMismatchError) {
-        if (unitId !== null) appendLogAndEmit(logRepo, events, task.id, unitId, 'command', { type: 'server_snapshot_mismatch', message: err.message });
-        taskRepo.update(task.id, { status: 'failed' as TaskStatus } as Partial<Task>);
+        if (unitId !== null) appendLogAndEmit(logRepo, events, run, unitId, 'command', { type: 'server_snapshot_mismatch', message: err.message });
+        taskRepo.updateStatus(run, 'failed' as TaskStatus);
       }
       throw err;
     }

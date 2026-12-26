@@ -20,6 +20,15 @@ PROJECT_ID="$1"
 UNIT_ID="$2"
 PORT="${3:-3001}"
 
+# The hub's API needs its token: AZITO_UI_TOKEN, or the one a source checkout keeps in its data folder.
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+TOKEN_FILE="${AZITO_DATA_DIR:-$ROOT/data}/ui-token"
+if [ -z "${AZITO_UI_TOKEN:-}" ] && [ ! -r "$TOKEN_FILE" ]; then
+  echo "Error: set AZITO_UI_TOKEN (there is no $TOKEN_FILE)"
+  exit 1
+fi
+export AZITO_UI_TOKEN="${AZITO_UI_TOKEN:-$(cat "$TOKEN_FILE")}"
+
 node -e "
 const http = require('http');
 
@@ -43,7 +52,7 @@ const body = JSON.stringify({
   require_plan_approval: true,
 });
 
-const req = http.request({ hostname: 'localhost', port, path: '/api/tasks', method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } }, (res) => {
+const req = http.request({ hostname: 'localhost', port, path: '/api/tasks', method: 'POST', headers: { Authorization: 'Bearer ' + process.env.AZITO_UI_TOKEN, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } }, (res) => {
   let data = '';
   res.on('data', (c) => data += c);
   res.on('end', () => {
@@ -52,7 +61,7 @@ const req = http.request({ hostname: 'localhost', port, path: '/api/tasks', meth
       if (result.id) {
         console.log('✓ Test task created: id=' + result.id + ' project=' + projectId + ' unit=' + unitId);
         console.log('  Execute from UI or:');
-        console.log('  curl -X POST http://localhost:' + port + '/api/units/' + unitId + '/execute -H \"Content-Type: application/json\" -d \'{\"taskId\":' + result.id + '}\"');
+        console.log('  curl -X POST http://localhost:' + port + '/api/units/' + unitId + '/execute -H \"Authorization: Bearer \$AZITO_UI_TOKEN\" -H \"Content-Type: application/json\" -d \'{\"taskId\":' + result.id + '}\'');
       } else {
         console.error('Error:', data);
         process.exit(1);

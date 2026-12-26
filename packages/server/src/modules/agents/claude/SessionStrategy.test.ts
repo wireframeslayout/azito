@@ -25,9 +25,9 @@ afterEach(() => {
 });
 
 /** A strategy over the real files of a temporary home directory (the hub's own host: LocalFileOps). */
-function createStrategy(claudeConfigDir: string | null = null): ClaudeSessionStrategy {
+function createStrategy(claudeConfigDir: string | null = null, reserved: (id: string) => boolean = () => false): ClaudeSessionStrategy {
   const ops = new LocalFileOps(localFileOpsHost({ platform: process.platform, homeDir: home }));
-  return new ClaudeSessionStrategy({ getFileOps: () => ops } as unknown as TransportFactory, { claudeConfigDir, codexHome: null });
+  return new ClaudeSessionStrategy({ getFileOps: () => ops } as unknown as TransportFactory, { claudeConfigDir, codexHome: null }, reserved);
 }
 
 /** A session file under ~/.claude/projects/<encoded working directory>/. */
@@ -86,6 +86,13 @@ describe('ClaudeSessionStrategy.scanSessionId', () => {
     await expect(createStrategy().scanSessionId(server, '/work/app//')).resolves.toBe(SESSION_A);
   });
 
+  it('skips the conversations of headless chats in the same folder', async () => {
+    session('-work-app', `${SESSION_A}.jsonl`, 1000);
+    session('-work-app', `${SESSION_B}.jsonl`, 2000);
+
+    await expect(createStrategy(null, (id) => id === SESSION_B).scanSessionId(server, '/work/app')).resolves.toBe(SESSION_A);
+  });
+
   it('considers only files newer than the timestamp', async () => {
     session('-work-app', `${SESSION_A}.jsonl`, 1000);
     session('-work-app', `${SESSION_B}.jsonl`, 3000);
@@ -109,7 +116,7 @@ function respawnLine(strategy: ClaudeSessionStrategy, sessionId: string | null, 
 }
 
 describe('ClaudeSessionStrategy', () => {
-  const strategy = new ClaudeSessionStrategy({} as TransportFactory, { claudeConfigDir: null, codexHome: null });
+  const strategy = new ClaudeSessionStrategy({} as TransportFactory, { claudeConfigDir: null, codexHome: null }, () => false);
 
   it('starts a new session with --session-id', () => {
     expect(strategy.buildNewSessionArgs(SESSION_ID)).toEqual(['--session-id', SESSION_ID]);

@@ -1,7 +1,9 @@
+import type { RouteBody } from '@azito/contract';
 import { useState, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { api, apiWithStatus } from '../api/client';
+import { callApiAt, callApiWithStatusAt } from '../api/contractClient';
 import { failureOf } from '../lib/failureReason';
 import { outcomeOf } from '../lib/requestOutcome';
 import type { MuxDriverKind } from '@azito/shared';
@@ -152,7 +154,7 @@ export function useAddWindowModal(
       return;
     }
     try {
-      const models = await api<{ id: string; label: string }[]>(`/workers/models/${agent}`);
+      const models = await callApiAt('GET /api/workers/models/:type', `/workers/models/${agent}`);
       setAwWorkerModels(Array.isArray(models) ? models : []);
     } catch {
       setAwWorkerModels([]);
@@ -226,7 +228,7 @@ export function useAddWindowModal(
       let models: { id: string; label: string }[] = [];
       if (agent !== 'none') {
         try {
-          const m = await api<{ id: string; label: string }[]>(`/workers/models/${agent}`);
+          const m = await callApiAt('GET /api/workers/models/:type', `/workers/models/${agent}`);
           if (Array.isArray(m)) models = m;
         } catch {}
       }
@@ -266,10 +268,7 @@ export function useAddWindowModal(
 
   // launch-agent の再送（force 付き）。ウィンドウ作成後に 409 になったケースの retry 用。
   const launchAgent = useCallback(async function launch(windowId: number, command: string, force: boolean, where: { name: string; server: string }): Promise<void> {
-    const outcome = await outcomeOf(apiWithStatus<Record<string, unknown>>(`/windows/${windowId}/launch-agent`, {
-      method: 'POST',
-      body: JSON.stringify({ command, force }),
-    }));
+    const outcome = await outcomeOf((callApiWithStatusAt('POST /api/windows/:id/launch-agent', `/windows/${windowId}/launch-agent`, { body: { command, force } }) as Promise<unknown> as Promise<{ status: number; body: Record<string, unknown> }>));
     if (outcome.kind === 'refused' && isInsufficientResources(outcome.body)) {
       setAwResourceWarning({
         resources: outcome.body.resources,
@@ -312,7 +311,7 @@ export function useAddWindowModal(
       windowBody['worker_model'] = awAgentModel || undefined;
       windowBody['working_directory'] = awWorkDir.trim() || undefined;
     }
-    const registration = await outcomeOf(apiWithStatus<{ ok: boolean; id: number }>(`/projects/${effectiveProjectId}/windows`, { method: 'POST', body: JSON.stringify(windowBody) }));
+    const registration = await outcomeOf(callApiWithStatusAt('POST /api/projects/:id/windows', `/projects/${effectiveProjectId}/windows`, { body: windowBody as RouteBody<'POST /api/projects/:id/windows'> }) as Promise<unknown> as Promise<{ status: number; body: { ok: boolean; id: number } }>);
     if (registration.kind !== 'ok') {
       // Every later step addresses the registered window, so none of them runs.
       const refused = registration.kind === 'refused';
@@ -386,7 +385,7 @@ export function useAddWindowModal(
         const sess = findSessionByKey(awSessionData[awServer] || [], awSelectedSession);
         if (!sess) throw new Error(`session ${awSelectedSession} is not listed on ${awServer}`);
         const sessionKind = sessionKindOf(sess);
-        const refused = await failureOf(api(`/projects/${effectiveProjectId}/windows/session`, { method: 'POST', body: JSON.stringify({ server_name: awServer, session: sess.name, kind: sessionKind }) }));
+        const refused = await failureOf(callApiAt('POST /api/projects/:id/windows/session', `/projects/${effectiveProjectId}/windows/session`, { body: { server_name: awServer, session: sess.name, kind: sessionKind } }));
         if (refused) return showToast(t('addWindow.addFailed', { error: refused }));
         if (sess.windows.length > 0) {
           if (awTaskId != null) {
@@ -406,8 +405,8 @@ export function useAddWindowModal(
             if (firstPane) {
               // The server-reported windowId / ref identifies the window for every mux kind; no tmux ref is synthesised from the target.
               const termRef: TerminalRef = firstWin.windowId !== null
-                ? { kind: 'windowId', serverName: awServer, windowId: firstWin.windowId, pane: firstPane.index }
-                : { kind: 'ref', serverName: awServer, ref: firstWin.ref, pane: firstPane.index };
+                ? { kind: 'windowId', serverName: awServer, windowId: firstWin.windowId, pane: firstPane.ordinal }
+                : { kind: 'ref', serverName: awServer, ref: firstWin.ref, pane: firstPane.ordinal };
               onConnect?.(termRef, numericProjectId);
             }
           }
@@ -421,7 +420,7 @@ export function useAddWindowModal(
           ? resolveWindowRegistrationRef({ muxKind, target: awTarget, sessions: awSessionData[awServer] })
           : option.ref;
         if (!existingRef) throw new Error(`window ref is not resolved for ${awTarget}`);
-        const registered = await api<{ ok: boolean; id: number }>(`/projects/${effectiveProjectId}/windows`, { method: 'POST', body: JSON.stringify({ server_name: awServer, tmux_target: awTarget, ref: existingRef, label: awLabel.trim() }) });
+        const registered = await callApiAt('POST /api/projects/:id/windows', `/projects/${effectiveProjectId}/windows`, { body: { server_name: awServer, tmux_target: awTarget, ref: existingRef, label: awLabel.trim() } });
         const refused = await failureOf(Promise.resolve(registered));
         if (refused) return showToast(t('addWindow.addFailed', { error: refused }));
         if (awTaskId != null) {

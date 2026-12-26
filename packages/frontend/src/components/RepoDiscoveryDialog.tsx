@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiWithStatus } from '../api/client';
+import { callApiWithStatusAt } from '../api/contractClient';
 import Modal from './Modal';
 import { Badge } from './ui/Badge';
 import { Button, Spinner } from './ui';
@@ -61,9 +61,7 @@ export default function RepoDiscoveryDialog({ open, onClose, projectId, serverNa
     setLoading(true);
     setError(null);
     try {
-      const { status, body } = await apiWithStatus<DiscoverResponse | DiscoverErrorResponse>(
-        `/projects/${projectId}/servers/${serverName}/discover-repositories`,
-      );
+      const { status, body } = await callApiWithStatusAt('GET /api/projects/:id/servers/:serverName/discover-repositories', `/projects/${projectId}/servers/${serverName}/discover-repositories`);
       if (!requestGuardRef.current.isCurrent(requestId)) return;
       if (status !== 200 || !('repositories' in body)) {
         setRepos([]);
@@ -136,10 +134,7 @@ export default function RepoDiscoveryDialog({ open, onClose, projectId, serverNa
 
     setSubmitting(true);
     try {
-      const { status, body } = await apiWithStatus<{ added: number; skipped: number } | DiscoverErrorResponse>(
-        `/projects/${projectId}/repositories/bulk`,
-        { method: 'POST', body: JSON.stringify({ repositories: toRegister }) },
-      );
+      const { status, body } = await callApiWithStatusAt('POST /api/projects/:id/repositories/bulk', `/projects/${projectId}/repositories/bulk`, { body: { repositories: toRegister } });
       if (status !== 200) {
         setError(('error' in body && body.error) || t('settings.repositories.discover.registerFailed'));
         return;

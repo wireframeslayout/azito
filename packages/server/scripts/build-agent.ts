@@ -81,6 +81,17 @@ async function main(): Promise<void> {
     logLevel: 'warning',
   });
 
+  // The runner of a headless conversation, beside the agent for the same reason. Node builtins only.
+  await esbuild.build({
+    entryPoints: [path.join(ROOT, 'src', 'runner', 'main.ts')],
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    target: 'node24',
+    outfile: path.join(STAGE, 'azito-runner.cjs'),
+    logLevel: 'warning',
+  });
+
   stageNodePty(resolveLinuxNodePtyDir(), path.join(STAGE, 'node_modules', 'node-pty'));
 
   for (const pkgName of ['playwright', 'playwright-core']) {

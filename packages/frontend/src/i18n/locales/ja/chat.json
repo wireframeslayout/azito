@@ -1,0 +1,202 @@
+{
+  "title": "チャット",
+  "untitled": "チャット #{{id}}",
+  "new": "新しいチャット",
+  "start": "開始",
+  "open": "進行中",
+  "archived": "アーカイブ",
+  "filter": "表示",
+  "retry": "再読み込み",
+  "loadFailed": "読み込めませんでした。",
+  "empty": "チャットはありません",
+  "emptyArchived": "アーカイブはありません",
+  "activity": {
+    "running": "応答中",
+    "background": "裏で作業中",
+    "needs_resolution": "途切れ",
+    "idle": "待機",
+    "unreachable": "接続できません",
+    "error": "エラー",
+    "waiting": "回答待ち"
+  },
+  "server": "サーバー",
+  "folder": "フォルダー",
+  "branch": "ブランチ",
+  "model": "モデル",
+  "effort": "考える深さ",
+  "default": "既定",
+  "name": "名前",
+  "permission": {
+    "label": "許可",
+    "bypassPermissions": "確認なし",
+    "default": "確認する",
+    "hint": {
+      "bypassPermissions": "変更やコマンドの前に確認しません。",
+      "default": "変更やコマンドの前に、このチャットで確認します。"
+    }
+  },
+  "trust": {
+    "title": "このフォルダーを信頼しますか",
+    "message": "{{path}} の中の設定（フック・MCP など）も実行されます。信頼できるフォルダーだけで始めてください。",
+    "confirm": "信頼する"
+  },
+  "status": {
+    "label": "このチャットの設定",
+    "fromNextStart": "次の起動から: {{value}}",
+    "checking": "確認中"
+  },
+  "menu": "チャットの操作",
+  "settings": "設定",
+  "settingsApply": "モデル・考える深さ・許可は、次の起動から効きます。",
+  "archive": "アーカイブ",
+  "archiveMessage": "このチャットをアーカイブします。続きは送れなくなります。",
+  "conversations": {
+    "label": "表示する会話",
+    "current": "いまの会話",
+    "earlier": "前の会話 {{number}}"
+  },
+  "readOnly": {
+    "unreachable": "サーバーに接続できません。つながると続きを送れます。",
+    "archived": "アーカイブ済みのチャットです。",
+    "earlier": "/clear より前の会話は読むだけです。",
+    "cli": "CLI で使用中です。チャットは閲覧のみです。",
+    "needsResolution": "途切れた発言をどうするか選んでください。"
+  },
+  "running": {
+    "thinking": "応答中…",
+    "tool": "{{name}} を実行中…"
+  },
+  "queued": "待機中",
+  "queue": "待機中のメッセージ {{count}} 件",
+  "background": {
+    "title": "裏の作業",
+    "stop": "停止",
+    "stopLabel": "{{name}} を停止"
+  },
+  "broken": {
+    "title": "前の発言は途中で途切れました。",
+    "continue": "続ける",
+    "end": "終える"
+  },
+  "failed": "応答できませんでした。",
+  "notices": {
+    "toolsUnavailable": {
+      "hub_address_local": "Wiki を使わずに開始しました。エージェントのサーバーから届くハブのアドレスが設定されていません（AZITO_PUBLIC_URL）。",
+      "hub_unreachable": "Wiki を使わずに開始しました。このサーバーからハブに届きません（AZITO_PUBLIC_URL を確かめてください）。",
+      "agent_outdated": "Wiki を使わずに開始しました。サーバーの AZITO agent を更新してください。",
+      "failed": "Wiki を使わずに開始しました。理由はハブのログを確認してください。"
+    },
+    "backgroundEnded": "裏の作業が終了しました: {{tasks}}",
+    "processesMaybeLeft": "プロセスが残っている可能性があります（pid: {{pids}}）"
+  },
+  "problem": {
+    "conversation_conflict": "会話が別の会話と重なったため停止しました。新しいチャットを始めてください。"
+  },
+  "errors": {
+    "insufficient_resources": "サーバーの空きが足りないため始められません。",
+    "too_many_conversations": "同時に動かせる上限に達しました。ほかのチャットの終了を待ってください。",
+    "agent_outdated": "サーバーの AZITO agent が古いため始められません。agent を更新してください。",
+    "harness_outdated": "サーバーのハーネスが古いため始められません。サーバーの設定から更新してください。",
+    "server_unreachable": "サーバーに接続できません。サーバーと agent が動いていることを確かめてください。",
+    "linger_required": "サーバーで linger が有効になっていないため始められません。そのサーバーで `loginctl enable-linger` を実行してください。",
+    "archived": "アーカイブ済みです。",
+    "background_running": "裏の作業を止めてから実行してください。",
+    "busy": "停止してから実行してください。",
+    "earlier_pending": "前のメッセージがまだ届いていません。",
+    "folder_moved": "プロジェクトのフォルダーが変わりました。もう一度始めてください。",
+    "folder_unavailable": "フォルダーを開けません。",
+    "id_reused": "このメッセージは送れません。書き直して送ってください。",
+    "isolated_server": "隔離したサーバーではチャットを使えません。",
+    "needs_resolution": "途切れた発言をどうするか選んでください。",
+    "no_project_folder": "このプロジェクトには、チャットで使えるサーバーに登録したフォルダーがありません。",
+    "outside_project": "登録したフォルダーと、その worktree でだけ始められます。",
+    "runner_still_running": "前のプロセスが終わっていません。少し待ってください。",
+    "runner_unreachable": "実行中のプロセスにつながりません。",
+    "session_not_found": "チャットが見つかりません。",
+    "settings_pending": "設定を変えたため、いまの作業が終わってから送ってください。",
+    "start_failed": "Claude Code を起動できませんでした。",
+    "trust_required": "フォルダーを信頼してください。",
+    "unsupported_server": "Windows の agent サーバーでは、まだチャットを使えません。",
+    "outcome_unknown": "送れたか分かりません。もう一度送ると、二重にならずに確かめます。",
+    "earlier_unknown": "前の発言の結果を確認できません。つながってから送ってください。",
+    "cannot_keep": "このブラウザーに保存できないため送れません。",
+    "unconfirmed_processes": "前の起動のプロセスが残っていないか確認できません。",
+    "busy_cli": "応答が終わるのを待つか、停止してから開いてください。",
+    "background_running_cli": "裏の作業が終わるのを待つか、停止してから開いてください。",
+    "waiting_input_cli": "質問か許可に答えてから開いてください。",
+    "waiting_input": "質問か許可に答えてください。",
+    "app_control_blocked": "Windows の Smart App Control（アプリの制御）が misao.exe を止めています。チャットでそのまま続けられます。",
+    "terminal_failed": "CLI のウィンドウを開けませんでした。チャットでそのまま続けられます（「CLI で使用中」になったときは、「チャットに戻る」で戻せます）。",
+    "terminal_failed_window": "CLI を開けませんでしたが、ウィンドウが残っています。「チャットに戻る」で片付けてください。",
+    "config_dir_differs": "CLI が別の設定フォルダー（CLAUDE_CONFIG_DIR）を読むことになるため開けません。そのサーバーの環境変数 CLAUDE_CONFIG_DIR（Windows はユーザーかシステムの環境変数、ほかはハブや agent を起動した環境）を外し、サインインし直す（またはハブ・agent・misao を起動し直す）とできます。",
+    "conversation_missing": "この会話の記録が見つからないため、再開できません（空の会話は始めません）。続けるには、新しいチャットを始めてください。",
+    "owned_by_terminal": "CLI で使用中です。「チャットに戻る」を押してから操作してください。",
+    "open_elsewhere": "この会話は別の claude が開いています。それを終了してから送ってください。",
+    "conversation_taken": "CLI の会話は別のチャットで使われています。「このチャットの会話」を選んでください。",
+    "conversation_held_chat": "この会話はチャットで使用中です。",
+    "conversation_held_cli": "この会話は CLI で使用中です。",
+    "terminal_occupied": "CLI のウィンドウで別の claude が動いています。CLI を開いて終了してから、戻ってください。",
+    "terminal_running": "CLI で実行中のものがあります。",
+    "conversation_unknown": "CLI の会話が分かりません。「このチャットの会話」で戻ってください。"
+  },
+  "firstMessage": "最初の発言",
+  "firstMessagePlaceholder": "空のまま始めることもできます",
+  "request": {
+    "question": "質問",
+    "permission": "{{tool}} の許可",
+    "announcePermission": "{{tool}} の許可を待っています",
+    "send": "回答する",
+    "chooseAll": "すべての質問に答えると送れます",
+    "ownAnswer": "自分で書く",
+    "ownAnswerFor": "自分の回答: {{question}}",
+    "preview": "{{name}} のプレビュー",
+    "allowOnce": "1 回だけ",
+    "allowSession": "この会話の間",
+    "deny": "断る",
+    "reason": "断る理由（任意）",
+    "sending": "送信中…",
+    "sent": "送信しました",
+    "delivered": "届きました",
+    "elsewhere": "ほかの画面で回答済みです",
+    "expired": {
+      "cancelled": "取り消されました",
+      "claude_exited": "Claude が終了したため期限切れです",
+      "runner_lost": "実行中のプロセスを失ったため期限切れです",
+      "delivery_unknown": "回答が届いたか分かりません",
+      "no_hub": "ハブにつながらなかったため期限切れです",
+      "not_waiting": "もう回答を待っていません",
+      "other": "期限切れです"
+    },
+    "allowance": {
+      "label": "この会話の間:",
+      "prefix": "{{tool}}「{{prefix}}」で始まるもの",
+      "rule": "{{tool}}「{{content}}」",
+      "tool": "{{tool}} のすべて",
+      "directory": "{{path}} を作業フォルダーに追加",
+      "edits": "このチャットのフォルダーの編集すべて（ファイルを作る・消すコマンドを含む）"
+    }
+  },
+  "confirmStopped": {
+    "title": "残っていないことを確認しましたか",
+    "message": "このマシンで、この会話の claude が動いていないことを確かめてください。確認しても何も止めません。",
+    "confirm": "確認した"
+  },
+  "cli": {
+    "open": "CLI で開く",
+    "show": "CLI を開く",
+    "back": "チャットに戻る",
+    "inUse": "CLI で使用中",
+    "endTitle": "CLI で実行中のものを終了しますか",
+    "endMessage": "チャットに戻ると、CLI のウィンドウで実行中のものは終了します。",
+    "endConfirm": "終了して戻る",
+    "changedTitle": "どちらの会話を続けますか",
+    "changedMessage": "CLI では別の会話に切り替わっています（/clear や再開など）。",
+    "takeCli": "CLI の会話",
+    "keepChat": "このチャットの会話",
+    "unknownTitle": "このチャットの会話で戻りますか",
+    "oldHarness": "このマシンのハーネスを更新すると、CLI の会話を続けられます。",
+    "openSetup": "サーバーのセットアップを開く",
+    "unknownMessage": "CLI がどの会話にいるか分かりません。CLI で別の会話にした場合、その内容はチャットに引き継がれません。"
+  },
+  "openChat": "チャットを開く"
+}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../api/client';
+import type { RouteBody } from '@azito/contract';
+import { callApi, callApiAt } from '../api/contractClient';
 import { errorMessageOf } from '../lib/apiResult';
 import { failureOf, readableReason } from '../lib/failureReason';
 import { useApi } from '../hooks/useApi';
@@ -121,13 +122,13 @@ export default function UnitFormView({ mode, unitId, onSaved, onCancel, backLabe
   const selectedPhases = selectedUnitType?.phases ?? [];
 
   const loadModels = useCallback(async (type: string) => {
-    const models = await api<{ id: string; label: string }[]>(`/workers/models/${type}`);
+    const models = await callApiAt('GET /api/workers/models/:type', `/workers/models/${type}`);
     setModelOptions(models);
     if (!isEdit && models.length) setWorkerModel(models[0].id);
   }, [isEdit]);
 
   useEffect(() => {
-    api<string[]>('/workers/types').then((types) => {
+    callApi('GET /api/workers/types').then((types) => {
       setWorkerTypes(types);
       if (isEdit && unit) {
         const type = unit.workerType || 'generic';
@@ -187,7 +188,11 @@ export default function UnitFormView({ mode, unitId, onSaved, onCancel, backLabe
         worker_runtime: workerRuntime,
         sleep_after_push: sleepAfterPush,
       };
-      const saved = await api<{ id: number }>(isEdit ? `/units/${unitId}` : '/units', { method: isEdit ? 'PUT' : 'POST', body: JSON.stringify(payload) });
+      // Only the id of a created Unit is read; the answer to a change has none.
+      const body = payload as RouteBody<'POST /api/units'>;
+      const saved = await ((isEdit
+        ? callApiAt('PUT /api/units/:id', `/units/${unitId}`, { body })
+        : callApi('POST /api/units', { body })) as Promise<unknown> as Promise<{ id: number }>);
       const refused = errorMessageOf(saved);
       if (refused) {
         setError(t('common:errors.saveFailed', { error: readableReason(refused) }));
@@ -205,7 +210,7 @@ export default function UnitFormView({ mode, unitId, onSaved, onCancel, backLabe
   const handleDelete = async () => {
     const ok = await confirm({ title: t('form.deleteUnit'), message: t('form.deleteConfirm'), danger: true });
     if (!ok) return;
-    const failure = await failureOf(api(`/units/${unitId}`, { method: 'DELETE' }));
+    const failure = await failureOf(callApiAt('DELETE /api/units/:id', `/units/${unitId}`));
     if (failure) return setError(t('common:errors.deleteFailed', { error: failure }));
     onCancel();
   };

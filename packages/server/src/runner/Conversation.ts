@@ -1,0 +1,217 @@
+import { randomUUID } from 'crypto';
+import { backgroundTasksOf, controlErrorLine, controlResponseLine, denyResponse, isToolRequest, readClaudeEvent, requestIdOf, type ClaudeEvent } from '../shared/sessionRunner/records';
+import type { OutputRecord, ReceiptOutcome, RunnerCommand, RunnerWork } from '../shared/sessionRunner/protocol';
+import type { CommandLedger } from './CommandLedger';
+import type { OutputLog } from './OutputLog';
+import type { ClaudeExit, ClaudeProcess } from './ClaudeProcess';
+
+export const NO_HUB_MESSAGE = 'AZITO is not there to answer this, so it was refused. Do not retry; end your turn and say what you needed.';
+
+export interface Receipt {
+  outcome: ReceiptOutcome;
+  reason?: string;
+}
+
+/** Points where the fault tests end the runner. */
+export interface CommandSteps {
+  beforeAccept?(): void;
+  accepted?(): void;
+  written?(): void;
+  delivered?(): void;
+}
+
+export interface ConversationListener {
+  record(record: OutputRecord): void;
+  partial(data: Record<string, unknown>): void;
+  work(work: RunnerWork): void;
+}
+
+/** What one `claude` is doing: unfinished messages, unanswered requests, turns of its own and background tasks. */
+export class Conversation {
+  private readonly openCommands = new Set<string>();
+  /** The messages the turn being worked on has taken. None during a turn of its own. */
+  private readonly started = new Set<string>();
+  private selfTurn: string | null = null;
+  private background: RunnerWork['background'] = [];
+  private readonly openRequests = new Map<string, Record<string, unknown>>();
+  /** Requests whose answer is being written now. */
+  private readonly responding = new Set<string>();
+  private readonly inFlight = new Map<string, Promise<Receipt>>();
+  private claude: ClaudeProcess | null = null;
+  private listener: ConversationListener | null = null;
+  /** No hub for too long: requests are refused and the runner ends when the current message does. */
+  private draining = false;
+  /** By `performance.now()`: how long it is quiet does not change with a corrected clock. */
+  lastActivity = performance.now();
+
+  constructor(
+    private readonly ledger: CommandLedger,
+    private readonly output: OutputLog,
+    private readonly steps: CommandSteps = {},
+  ) {}
+
+  attach(claude: ClaudeProcess): void {
+    this.claude = claude;
+  }
+
+  listen(listener: ConversationListener | null): void {
+    this.listener = listener;
+  }
+
+  /** In a turn: a message, a request or a turn of its own. */
+  get working(): boolean {
+    return this.selfTurn !== null || this.openCommands.size > 0 || this.openRequests.size > 0 || this.inFlight.size > 0;
+  }
+
+  /** Anything that ending `claude` would cut off. */
+  get busy(): boolean {
+    return this.working || this.background.length > 0;
+  }
+
+  get work(): RunnerWork {
+    return { selfTurn: this.selfTurn, background: this.background };
+  }
+
+  get requests(): Record<string, unknown>[] {
+    return [...this.openRequests.values()];
+  }
+
+  onLine(data: Record<string, unknown>): void {
+    this.lastActivity = performance.now();
+    // Text in progress is only for a hub that is watching: the transcript holds the whole message.
+    if (data.type === 'stream_event') {
+      this.listener?.partial(data);
+      return;
+    }
+    const before = JSON.stringify(this.work);
+    this.track(data, readClaudeEvent(data));
+    const requestId = requestIdOf(data);
+    if (requestId && !isToolRequest(data)) return void this.claude?.write(controlErrorLine(requestId)).catch(() => undefined);
+    if (requestId) this.openRequests.set(requestId, data);
+    if (data.type === 'control_cancel_request' && typeof data.request_id === 'string') this.openRequests.delete(data.request_id);
+    this.emit('claude', data);
+    if (JSON.stringify(this.work) !== before) this.listener?.work(this.work);
+    if (requestId && this.draining) void this.refuse(requestId);
+  }
+
+  /** Records something the runner saw, for the hub. */
+  note(data: Record<string, unknown>): void {
+    this.emit('runner', data);
+  }
+
+  /** `instance`: which start of the runner saw it, written with the end. */
+  onExit(exit: ClaudeExit & { instance?: number }): void {
+    const cut = this.background.map((task) => task.description);
+    this.openCommands.clear();
+    this.openRequests.clear();
+    this.started.clear();
+    this.selfTurn = null;
+    this.background = [];
+    this.emit('runner', { type: 'claude_exit', ...exit, ...(cut.length > 0 ? { background: cut } : {}) });
+    this.listener?.work(this.work);
+  }
+
+  /** Takes a command once: the same ID is answered again, never written again. */
+  take(command: RunnerCommand): Promise<Receipt> {
+    const running = this.inFlight.get(command.id);
+    if (running) return running;
+    const phase = this.ledger.phase(command.id);
+    if (phase === 'delivered') return Promise.resolve({ outcome: 'delivered' });
+    if (phase === 'accepted') return Promise.resolve({ outcome: 'unknown', reason: 'the runner ended while it was delivering this' });
+    if (!this.claude?.alive) return Promise.resolve({ outcome: 'rejected', reason: 'claude has ended' });
+    // An interrupt that arrives late must not stop something else.
+    if (command.kind === 'interrupt' && !this.isRunning(command.target)) return Promise.resolve({ outcome: 'rejected', reason: 'target_finished' });
+    const delivery = this.deliver(command, this.claude).finally(() => this.inFlight.delete(command.id));
+    this.inFlight.set(command.id, delivery);
+    return delivery;
+  }
+
+  /**
+   * Gives claude the answer to a request, once: the ID is written down first, and the hub is told with a record when claude
+   * has it (again when asked again), or that the request is not waiting any more.
+   */
+  async respond(requestId: string, response: Record<string, unknown>): Promise<void> {
+    if (this.responding.has(requestId)) return;
+    const key = `response:${requestId}`;
+    const phase = this.ledger.phase(key);
+    if (phase === 'delivered') return this.emit('runner', { type: 'request_answered', request_id: requestId });
+    if (!this.openRequests.has(requestId) || !this.claude?.alive) {
+      return this.emit('runner', { type: 'request_gone', request_id: requestId, reason: phase === 'accepted' ? 'delivery_unknown' : 'not_waiting' });
+    }
+    this.openRequests.delete(requestId);
+    this.responding.add(requestId);
+    this.lastActivity = performance.now();
+    try {
+      this.ledger.record(key, 'accepted');
+      await this.claude.write(controlResponseLine(requestId, response));
+      this.ledger.record(key, 'delivered');
+      this.emit('runner', { type: 'request_answered', request_id: requestId });
+    } catch {
+      this.emit('runner', { type: 'request_gone', request_id: requestId, reason: 'delivery_unknown' });
+    } finally {
+      this.responding.delete(requestId);
+    }
+  }
+
+  drain(on: boolean): void {
+    this.draining = on;
+    if (on) for (const id of [...this.openRequests.keys()]) void this.refuse(id);
+  }
+
+  /** No hub is there to ask: claude is told so, and the hub learns why the request ended when it is back. */
+  private async refuse(requestId: string): Promise<void> {
+    if (!this.openRequests.delete(requestId) || !this.claude?.alive) return;
+    this.emit('runner', { type: 'request_gone', request_id: requestId, reason: 'no_hub' });
+    await this.claude.write(controlResponseLine(requestId, denyResponse(NO_HUB_MESSAGE))).catch(() => undefined);
+  }
+
+  private async deliver(command: RunnerCommand, claude: ClaudeProcess): Promise<Receipt> {
+    this.steps.beforeAccept?.();
+    this.ledger.record(command.id, 'accepted');
+    this.steps.accepted?.();
+    this.lastActivity = performance.now();
+    if (command.kind === 'user') this.openCommands.add(command.id);
+    try {
+      await claude.write(claudeLine(command));
+    } catch (err) {
+      this.openCommands.delete(command.id);
+      // A failed write means claude is ending: its exit (with what it said) is reported before this receipt.
+      await claude.closed;
+      return { outcome: 'unknown', reason: String(err) };
+    }
+    this.steps.written?.();
+    this.ledger.record(command.id, 'delivered');
+    this.steps.delivered?.();
+    return { outcome: 'delivered' };
+  }
+
+  private isRunning(target: string): boolean {
+    return target === this.selfTurn || this.openCommands.has(target);
+  }
+
+  private track(data: Record<string, unknown>, event: ClaudeEvent): void {
+    for (const id of event.commandIds) {
+      if (event.started) this.started.add(id);
+      if (!event.end) continue;
+      this.openCommands.delete(id);
+      if (data.type === 'command_lifecycle') this.started.delete(id);
+    }
+    // A turn that begins with no message of ours is one the agent started by itself.
+    if (data.type === 'system' && data.subtype === 'init' && this.started.size === 0) this.selfTurn = `self-${randomUUID()}`;
+    if (data.type === 'result') this.selfTurn = null;
+    this.background = backgroundTasksOf(data) ?? this.background;
+  }
+
+  private emit(source: OutputRecord['source'], data: Record<string, unknown>): void {
+    const record = this.output.append(source, data);
+    if (record) this.listener?.record(record);
+  }
+}
+
+function claudeLine(command: RunnerCommand): Record<string, unknown> {
+  if (command.kind === 'interrupt') return { type: 'control_request', request_id: command.id, request: { subtype: 'interrupt' } };
+  if (command.kind === 'stop_task') {
+    return { type: 'control_request', request_id: command.id, request: { subtype: 'stop_task', task_id: command.taskId } };
+  }
+  return { type: 'user', uuid: command.id, message: { role: 'user', content: [{ type: 'text', text: command.text }] } };
+}

@@ -18,6 +18,15 @@ AZITO はこれらの課題を解消し、ブラウザひとつで完結する�
 
 ## 特長
 
+### チャット
+ターミナルを開かずに、ブラウザーで Claude Code と会話できます。質問や許可にはカードで答え、通知からその会話を開けます。ハブを再起動しても作業は続きます。詳しくは [チャット](./docs/ja/chat.md)。
+
+### Wiki
+エージェントが読んで変更を提案し、人が確かめて反映する知識の置き場所です。詳しくは [Wiki](./docs/ja/wiki.md)。
+
+### 端末の登録
+端末ごとのトークンをペアリングコードで登録し、1 台ずつ取り消せます。閲覧のみの端末も作れます。詳しくは [端末の登録](./docs/ja/devices.md)。
+
 ### ブラウザベースのターミナル管理
 xterm.js によるフルターミナルモードを提供し、タッチスワイプスクロールやモバイル向けクイックアクションキー（Enter / Esc / Ctrl+C / 矢印）に対応。tmux セッション・ウィンドウ・ペインをブラウザから直接操作できます。
 
@@ -25,7 +34,7 @@ xterm.js によるフルターミナルモードを提供し、タッチスワ�
 ウィンドウ、タスク、ファイル、Unit（実行チーム定義）をプロジェクトごとに統合管理。プロジェクト間の切り替えはドロップダウンからワンクリックで行え、タブはプロジェクトを横断して維持されます。タブグループによる整理にも対応しています。
 
 ### 自律エージェント実行
-オーケストレーターがタスクを分析し、ワーカーエージェントに指示を送る自律実行ループ。Planning → Implementing → Reviewing → Testing → Pushing のフェーズ管理に対応し、フェーズ完了はファイルベースで検知されます。各フェーズの作業内容は Sidekick（タグ付きスキルパッケージ）が定義し、フェーズワークフロー（どのフェーズをどの Sidekick が担うか）と実行ランタイム（ワーカー種別・モデル・オーケストレーターモード）は Unit が定義します。Unit の1回の実行ランを Operation と呼びます。停滞検知（5分間無出力）とリトライにも対応しています。
+ワーカーエージェントを Planning → Implementing → Reviewing → Testing → Pushing のフェーズで進める自律実行ループです。各フェーズの作業内容は Sidekick（タグ付きスキルパッケージ）が定義し、フェーズワークフロー（どのフェーズをどの Sidekick が担うか）と実行ランタイム（ワーカー種別・モデル）は Unit が定義します。Unit の 1 回の実行ランを Operation と呼びます。停滞検知（5 分間無出力）とリトライにも対応しています。
 
 ### azt-harness（Claude Code ネイティブ実行）
 タスクの各フェーズを Claude Code の **`/azt-*` スキル**として実行できるハーネスです。`AZITO_DONE` などのマーカーに依存せず、Claude Code がユーザーと自然に対話しながら plan → implement → review → test → push を進めます。AZITO API を MCP ツールとして公開する **azt-mcp**、サブエージェントへ渡す実装ルール（prompt-modules）、完了通知・アクティビティ通知 hook を同梱し、`setup.sh` 一発で Claude Code 環境に組み込めます。
@@ -72,7 +81,7 @@ Browser (React 19 + Vite)
         │     ├── tmux/, servers/          # 基盤層: tmux クライアント、サーバートランスポート（Local / Agent）
         │     ├── agents/, git/, llm/,     # 中間層: ワーカー、worktree、LLM クライアント、
         │     │   prompt/, sidekicks/      #   フェーズプロンプト、Sidekick パッケージ
-        │     └── tasks/, windows/, units/, operations/,   # 上位層: タスク実行（オーケストレーター）、
+        │     └── tasks/, windows/, units/, operations/,   # 上位層: タスク実行（フェーズループ）、
         │         projects/, files/, usage/, notifications/ #   プロジェクト、ファイル、使用量、プッシュ通知
         └── shared/db/       # SQLite（WAL モード）+ マイグレーション
 ```
@@ -159,6 +168,10 @@ npm run dev
 | [ユーザーガイド](./docs/ja/README.md) | 全体概要とクイックスタート |
 | [インストールとアップデート](./docs/ja/install-and-update.md) | リリース版の導入、設定ファイルの場所、Tailscale 経由のアクセス、更新とロールバック |
 | [セキュリティ設定・環境構築](./docs/ja/security-setup.md) | 環境変数、トークン管理、公開範囲の設定、トラブルシューティング |
+| [チャット](./docs/ja/chat.md) | ブラウザーで Claude Code と会話する（始める、質問と許可、裏の作業、CLI との行き来） |
+| [Wiki](./docs/ja/wiki.md) | エージェントが読んで提案し、人が反映する知識の置き場所 |
+| [端末の登録](./docs/ja/devices.md) | ペアリング、閲覧のみの端末、取り消し |
+| [v0.14.0 への更新](./docs/ja/upgrade-0.14.md) | 更新の前に知っておくことと、前の版への戻し方 |
 | [ワークスペース](./docs/ja/workspace.md) | レイアウト、サイドバー、タブ管理 |
 | [Sidekick / Unit / Operation](./docs/ja/sidekicks.md) | Sidekick（タグ付きスキルパッケージ）・Unit（実行チーム）・Operation（実行ラン）の全体像 |
 | [azt-harness](./docs/ja/harness.md) | Claude Code ネイティブ実行（/azt-* スキル・azt-mcp・hook） |

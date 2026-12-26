@@ -1,19 +1,34 @@
 import type { FastifyPluginCallback } from 'fastify';
 import { z } from 'zod';
 import type { KeyedMutex } from '../../../shared/keyedMutex';
+import { registerRoute } from '../../../shared/http/registerRoute';
 import { requireOperator } from '../../../shared/auth/requireOperator';
 import { HostProfileError } from '../../../shared/os/hostProfile';
 import type { IServerRepository } from '../Server';
+import { runningConversationsRefusal, type ServerConversationsPort } from '../ServerConversationsPort';
 import type { AgentInstaller } from './AgentInstaller';
+import { AgentUnreachableError } from '../transport/AgentUnreachableError';
 
 export interface AgentUninstallRoutesOptions {
   serverRepo: Pick<IServerRepository, 'findByName'>;
   agentInstaller: Pick<AgentInstaller, 'uninstallFromWindowsHost'>;
   /** The per-server-name lock the other server routes, the updater and the watchdog take. */
   serverIsolationMutex: Pick<KeyedMutex, 'withLock'>;
+  /** The chat conversations: their runners are processes from the agent's folder. */
+  conversations: Pick<ServerConversationsPort, 'release'>;
 }
 
-const bodySchema = z.object({ removeMisao: z.boolean().default(false) }).strict();
+const bodySchema = z.object({
+  removeMisao: z.boolean().default(false),
+  /** Go on although the agent cannot be reached to say what still runs there: what is left is then left. */
+  evenIfUnreachable: z.boolean().default(false),
+}).strict();
+
+const notCheckedRefusal = {
+  error: 'conversations_not_checked',
+  message: 'agent に届かないため、このサーバーの会話を確かめられません。agent を起こしてから、もう一度実行してください。'
+    + '確かめずに消す場合は、evenIfUnreachable を付けて実行してください（残ったランナーは、自分で終わるまで残ります）。',
+};
 
 /**
  * `POST /api/servers/:name/agent/uninstall`: takes the agent off its host (Windows only in this release; Linux / macOS are #499).
@@ -26,11 +41,11 @@ const bodySchema = z.object({ removeMisao: z.boolean().default(false) }).strict(
  * restarting the agent it is removing.
  */
 const agentUninstallRoutes: FastifyPluginCallback<AgentUninstallRoutesOptions> = (fastify, opts, done) => {
-  const { serverRepo, agentInstaller, serverIsolationMutex } = opts;
+  const { serverRepo, agentInstaller, serverIsolationMutex, conversations } = opts;
 
-  fastify.post<{ Params: { name: string }; Body: unknown }>(
-    '/api/servers/:name/agent/uninstall',
-    { preHandler: requireOperator('servers.agent_uninstall') },
+  registerRoute(
+    fastify,
+    'POST /api/servers/:name/agent/uninstall',
     async (request, reply) => {
       const body = bodySchema.safeParse(request.body ?? {});
       if (!body.success) return reply.status(400).send({ error: 'invalid_body', message: body.error.message });
@@ -43,9 +58,19 @@ const agentUninstallRoutes: FastifyPluginCallback<AgentUninstallRoutesOptions> =
         }
         const sshHost = srv.sshHost || srv.host;
         if (!sshHost) return reply.status(400).send({ error: 'No SSH host configured for this server' });
+        // Only this hub's: the runners of another hub are not touched (the folder stays while one of them runs from it).
+        let working: string[];
+        try {
+          working = await conversations.release(srv, { mustReach: !body.data.evenIfUnreachable });
+        } catch (err) {
+          if (!(err instanceof AgentUnreachableError)) throw err;
+          return reply.status(409).send(notCheckedRefusal);
+        }
+        if (working.length > 0) return reply.status(409).send(runningConversationsRefusal(working));
         return agentInstaller.uninstallFromWindowsHost(sshHost, { removeMisao: body.data.removeMisao });
       });
     },
+    { preHandler: requireOperator('servers.agent_uninstall') },
   );
 
   done();

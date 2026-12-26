@@ -1,0 +1,98 @@
+# Chat
+
+Talk with Claude Code in the browser, without opening a terminal. Chats belong to a project. Work goes on while the hub is restarted or updated.
+
+For how it works and the API, see [Headless conversations](sessions.md).
+
+## Before you start
+
+- Install Claude Code (`claude`) on the machine the chat runs on and sign in.
+- Register the working folder of your server in the project.
+- Chat is not available on an isolated server.
+- Up to 8 chats run at the same time on each machine. At the limit, the process of an idle chat is ended to make room (its next message resumes it).
+
+Chat also works on agent servers (Linux, macOS and Windows; macOS agents have not been checked on a real machine), from the same screen. Choose the server when you start. That server needs:
+
+- Claude Code installed and signed in
+- An up-to-date AZITO agent and harness (the screen says so when they are too old)
+- On Linux, when the agent runs in the user's systemd, lingering enabled (`loginctl enable-linger`)
+
+While the server cannot be reached, its chats show **Unreachable**. Work goes on there and appears once the connection is back (after 10 minutes without it, a chat stops once its current message is done). Windows agent servers work too (only while the user is signed in there). For a chat on an agent server to use the wiki tools (MCP), that server has to reach the hub (the hub's `AZITO_PUBLIC_URL`). When it cannot, the chat starts without the wiki and says why.
+
+## Start
+
+1. Open **Chat** in the project's sidebar and choose **New chat**.
+2. Choose:
+   - **Folder**: the project's folder, or one of its git worktrees
+   - **First message**: sent as the chat starts. You can also start without one
+   - **Model** and **Effort**: your last choice is offered
+   - **Permissions**: **No prompts** (the default) changes files and runs commands without asking. **Ask first** asks in the chat before it does
+3. Choose **Start**. The first time a folder is used, you are asked whether to trust it. Settings inside the folder (hooks, MCP and so on) run too, so start only in folders you trust.
+
+A chat you have not named is titled by the first line of its first message. Rename it, or change the model and permissions, under **Chat actions → Settings** (model, effort and permissions apply from the next start).
+
+## Send, wait, stop
+
+- Send with Ctrl+Enter (⌘+Enter on a Mac) or the send button.
+- Attach files with the attach button or by dropping them. Type `@` to pick a file of the working folder.
+- A message sent while Claude is working is **Queued** and handled after the current work. A single queued message cannot be cancelled.
+- **Stop** ends the current work. Background work may stop with it.
+- If it is not known whether a message arrived, send it again: it does not run twice.
+
+## Questions and permissions
+
+When Claude asks something, or needs permission in an **Ask first** chat, a card appears in the chat. The chat list marks it **Waiting for you**.
+
+- **Question**: choose or write your own, then **Send answer**. You can also **Deny** it.
+- **Permission**: check what will be done (the command, the file change), then choose:
+  - **Allow once**
+  - **Allow for this chat**: what is written above the button is allowed without asking for the rest of the chat. It is not offered when that cannot be shown
+  - **Deny**, with an optional reason
+- Characters you cannot see, or that change the reading order, are shown as codes such as `U+202E`.
+- A card says so when it was answered on another screen, or the work was stopped.
+
+When a chat you are not looking at asks something, a notification appears; click it to open the chat. With [push notifications](push-notifications.md) on, you are told even with the browser closed (tapping a push notification opens the chat).
+
+## Background work
+
+Work that goes on after the answer, such as a development server, is listed under **Background work**. When it ends, Claude goes on by itself.
+
+- Stop what you no longer need with **Stop**. It is not ended automatically.
+- A chat with background work cannot be archived.
+
+## Cut off messages, and new conversations
+
+- When you see **The previous message was cut off.**, choose **Continue** or **End**. No new message is sent until you do.
+- `/clear` starts a new conversation. Earlier ones can be read from the list at the top (read only).
+- Put away a finished chat with **Chat actions → Archive**. An archived chat takes no more messages. A chat in use in the CLI cannot be archived.
+
+## Open in CLI, and back to chat
+
+You can continue the same conversation in Claude Code in a terminal. Only one of the chat and the CLI can write to it at a time.
+
+A chat on an agent server opens in a window on that server. The wiki tools work there too, in the chat and in the CLI, when the server can reach the hub (the hub's `AZITO_PUBLIC_URL`); otherwise it starts without them.
+
+1. Choose **Open in CLI** above the chat. The conversation resumes in a new window. It cannot be opened while Claude is working, waiting for an answer, or has background work: follow the reason shown, then try again.
+2. While it is in the CLI, the chat is read only. **Show CLI** shows the window.
+3. To come back, choose **Back to chat** in the chat or in the CLI window. If something is running there, you are asked first. Only the Claude of this conversation (and what it started) is ended; anything else running in the window is left running and the window stays open.
+4. If the conversation changed in the CLI (`/clear` and so on), choose which one to continue. If it is not known which conversation the CLI is in (the harness on that machine is old or missing), you can only go back with this chat's own; what was done in another conversation is not carried over.
+
+## Restarting or updating the hub
+
+- A chat's process runs apart from the hub, so work goes on through a restart or an update. Reload the page to read on.
+- If the hub is away for more than 10 minutes, a chat finishes its current message and ends. Waiting questions expire and background work ends.
+- After an update, no message can be sent while **Update not confirmed** is shown. See [Updating to v0.14.0](upgrade-0.14.md).
+
+## When something is refused
+
+Follow the reason on screen. Common ones:
+
+| Reason | What to do |
+|---|---|
+| This project has no folder registered on a server chat can use | Register one in the project's settings |
+| Claude Code could not be started | Check that `claude` runs and is signed in on that server |
+| Not enough free resources on the server | End windows or chats you are not using |
+| The limit of chats running at once is reached | Wait for another chat to finish, or stop it |
+| It could not be checked that no process of an earlier start is left | Check on that machine that no `claude` of this chat is running, then confirm. Nothing is stopped |
+
+On Linux, if you set the hub up yourself as a system service that does not run as root, chats may be refused because a restart of the hub would end them. Follow the fix shown.

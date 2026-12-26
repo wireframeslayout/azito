@@ -32,7 +32,9 @@
     "offline": "offline",
     "sleeping": "sleeping"
   },
-  "navigation": { "taskOpenFailed": "Could not open the task." },
+  "navigation": {
+    "taskOpenFailed": "Could not open the task."
+  },
   "tab": {
     "labels": {
       "projectSettings": "{{name}} Settings",
@@ -44,7 +46,9 @@
       "editSidekick": "Edit: {{name}}",
       "newSidekick": "New Sidekick",
       "diff": "Diff: {{base}}",
-      "browser": "Browser ({{server}})"
+      "browser": "Browser ({{server}})",
+      "chat": "Chat",
+      "chatSession": "Chat #{{id}}"
     },
     "closeDirtyTitle": "Close tab with unsaved changes?",
     "closeDirtyMessage": "\"{{name}}\" has unsaved changes. Closing this tab will discard them.",
@@ -121,6 +125,7 @@
     "capturePanes": "Capture panes",
     "respawn": "Respawn",
     "respawnFailed": "Respawn failed",
+    "respawnPartial": "Some panes could not be restored ({{reasons}})",
     "sleep": "Sleep",
     "sleepFailed": "Sleep failed",
     "showTask": "Show Task",
@@ -397,6 +402,7 @@
     "checking": "Checking which types are available…",
     "checkFailed": "Could not check which types are available. The hub decides when you create.",
     "reason": {
+      "misaoBlocked": "Windows Smart App Control (application control) is blocking misao.exe",
       "misaoUnreachable": "Cannot connect to the misao daemon",
       "misaoIncompatible": "The misao daemon version does not match this hub",
       "misaoNotRegistered": "misao is not enabled",

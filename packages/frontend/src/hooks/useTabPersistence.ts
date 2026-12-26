@@ -20,7 +20,7 @@ import {
   } from '../lib/terminalRef';
 import type { Session } from '../pages/workspace/types';
 
-export type TabType = 'terminal' | 'file' | 'unit' | 'task' | 'task-form' | 'unit-form' | 'sidekick-form' | 'issue' | 'issue-list' | 'server' | 'settings' | 'project-tasks' | 'storage-file' | 'diff' | 'browser';
+export type TabType = 'terminal' | 'file' | 'unit' | 'task' | 'task-form' | 'unit-form' | 'sidekick-form' | 'issue' | 'issue-list' | 'server' | 'settings' | 'project-tasks' | 'storage-file' | 'diff' | 'browser' | 'chat';
 
 const FORM_TAB_TYPES: readonly TabType[] = ['task-form', 'unit-form', 'sidekick-form'];
 
@@ -85,6 +85,8 @@ export interface PersistedTab {
   projectFormData?: { mode: 'create' };
   // Sidekick form-specific
   sidekickFormData?: { mode: 'create' | 'edit'; sidekickName?: string };
+  // Headless chat: the project's list, or one conversation
+  chatData?: { sessionId?: number };
   // Browser-specific
   browserData?: { serverName: string; pageId: string; lastActiveTabId?: string };
   reconnectKey?: number;
@@ -164,8 +166,11 @@ function migratePerProjectTabs(): { tabs: PersistedTab[]; activeTabId: string | 
  * - 'operation:<id>' (detail tab) -> 'unit:<id>'
  * - 'page:operations' (definitions list) -> 'page:units'
  */
-function normalizeLegacyTabId(id: string): string {
+export function normalizeLegacyTabId(id: string): string {
   if (id === 'page:operations') return 'page:units';
+  // Panes are counted from 1. A tab saved as pane 0 came from a listing's tmux number (0 by default): the first pane.
+  const zeroPane = id.match(/^(terminal:.+::(?:w\d+|ref:.+))\.0$/);
+  if (zeroPane) return `${zeroPane[1]}.1`;
   const detailMatch = id.match(/^operation:(\d+)$/);
   if (detailMatch) return `unit:${detailMatch[1]}`;
   return id;
@@ -173,8 +178,9 @@ function normalizeLegacyTabId(id: string): string {
 
 /** The tab for a target the server resolves; its `target` keeps the pane so the WS connects to the right one. */
 export function serverResolvedTerminalTab(serverName: string, target: string, projectId?: number): PersistedTab {
-  const { windowPart, pane } = splitPaneSuffix(target);
-  return { id: `terminal:${serverName}/${windowPart}.${pane}`, type: 'terminal', label: windowPart, serverName, target: `${windowPart}.${pane}`, projectId, resolveOnServer: true };
+  // Kept as given: a `.N` is tmux's pane number, and a target without one must not get one (it would be read as a number).
+  const { windowPart } = splitPaneSuffix(target);
+  return { id: `terminal:${serverName}/${target}`, type: 'terminal', label: windowPart, serverName, target, projectId, resolveOnServer: true };
 }
 
 /**
@@ -201,7 +207,10 @@ export function normalizeLegacyTabs(tabs: PersistedTab[]): PersistedTab[] {
   const next: PersistedTab[] = [];
   const seenIds = new Set<string>();
   for (const rawTab of tabs) {
-    const tab = stripDirty(rawTab);
+    const stripped = stripDirty(rawTab);
+    const tab = stripped.terminalRef?.pane === 0
+      ? { ...stripped, id: normalizeLegacyTabId(stripped.id), terminalRef: { ...stripped.terminalRef, pane: 1 } }
+      : stripped;
     const rawType = tab.type as string;
     if (rawType === 'worker-profiles-list' || rawType === 'tasks-list' || rawType === 'operations-running') continue;
     if (rawType === 'projects-list' || rawType === 'units-list' || rawType === 'sidekicks-list' || rawType === 'global-settings' || rawType === 'project-form') continue;
@@ -215,9 +224,9 @@ export function normalizeLegacyTabs(tabs: PersistedTab[]): PersistedTab[] {
       // Rebuilt as a legacy-form tab so migrateTerminalTabs resolves it against the server's
       // sessions (windowId / the driver's own ref) instead of guessing a tmux ref here — a
       // misao window's target has the same `<session>:<window>` shape.
-      const pane = tab.terminalRef?.pane ?? Number(/\.(\d+)$/.exec(target)?.[1] ?? 1);
       const { terminalRef: _broken, ...rest } = tab;
-      const repairedTab: PersistedTab = { ...rest, id: `terminal:${tab.serverName}/${stripPaneSuffix(target)}.${pane}`, label: stripPaneSuffix(target) };
+      // The target's `.N` (a pane number) is what is kept; the broken ref's pane is an ordinal and does not go into a target.
+      const repairedTab: PersistedTab = { ...rest, id: `terminal:${tab.serverName}/${target}`, label: stripPaneSuffix(target) };
       if (seenIds.has(repairedTab.id)) continue;
       seenIds.add(repairedTab.id);
       next.push(repairedTab);
@@ -264,7 +273,9 @@ export function migrateTerminalTabs(
     // A window that is not listed can only be given a tmux ref; on any other driver that ref is
     // wrong (and is what the broken-tab repair hands over), so the tab is dropped.
     const tmux = isTmuxServer(parsed.serverName);
-    const resolution = resolveTerminalRefFromTarget(parsed.serverName, parsed.target, {
+    // The same resolution as for showing the tab: the id's `.N` is a pane number.
+    const target = parsed.paneNumber === null ? parsed.target : `${parsed.target}.${parsed.paneNumber}`;
+    const resolution = resolveTerminalRefFromTarget(parsed.serverName, target, {
       sessions,
       muxKind: tmux === undefined ? undefined : tmux ? 'tmux' : 'misao',
     });
@@ -273,7 +284,7 @@ export function migrateTerminalTabs(
       if (!tab.resolveOnServer) dropped.add(tab.id); // a server-resolved tab stays: the server decides
       continue;
     }
-    const terminalRef: TerminalRef = { ...resolution.ref, pane: parsed.pane };
+    const terminalRef: TerminalRef = resolution.ref;
     const newId = terminalTabId(terminalRef);
     migrated.set(tab.id, { ...tab, id: newId, terminalRef, resolveOnServer: undefined });
     migratedIds.add(tab.id);
@@ -689,6 +700,17 @@ export function useTabPersistence(storageKey?: string, options?: TabPersistenceO
     openTab({ id: tabId, type: 'issue-list', label: `${owner}/${repo}`, projectId, issueListData: { repoId, owner, repo, provider } });
   }, [openTab]);
 
+  const openChat = useCallback((projectId: number, sessionId?: number, title?: string | null) => {
+    const tabId = sessionId === undefined ? `chat:list:${projectId}` : `chat:${sessionId}`;
+    const label = sessionId === undefined ? t('tab.labels.chat') : title ?? t('tab.labels.chatSession', { id: sessionId });
+    openTab({ id: tabId, type: 'chat', label, projectId, chatData: { sessionId } });
+  }, [openTab, t]);
+
+  /** A tab named after something that got its name later (a chat). */
+  const renameTab = useCallback((tabId: string, label: string) => {
+    setTabs((prev) => (prev.some((t) => t.id === tabId && t.label !== label) ? prev.map((t) => (t.id === tabId ? { ...t, label } : t)) : prev));
+  }, []);
+
   const openBrowser = useCallback((serverName: string, existingGroupId?: string) => {
     if (existingGroupId) {
       const existingTabId = `browser:${serverName}/${existingGroupId}`;
@@ -736,5 +758,5 @@ export function useTabPersistence(storageKey?: string, options?: TabPersistenceO
     });
   }, []);
 
-  return { tabs, activeTabId, setActiveTabId, openTab, connectPane, connectTarget, migrateSavedTabs, openFile, openUnit, openTask, openTaskForm, openUnitForm, openSidekickForm, openIssue, openIssueList, openServer, openSettings, openStorageFile, openDiff, openBrowser, updateBrowserActiveTab, closeTab, retargetTabs, retargetTabPane, reorderTab, openProjectTasks, togglePin, activateOpener, getTabDisplayName, setTabDirty };
+  return { tabs, activeTabId, setActiveTabId, openTab, connectPane, connectTarget, migrateSavedTabs, openFile, openUnit, openTask, openTaskForm, openUnitForm, openSidekickForm, openIssue, openIssueList, openServer, openSettings, openStorageFile, openDiff, openBrowser, openChat, renameTab, updateBrowserActiveTab, closeTab, retargetTabs, retargetTabPane, reorderTab, openProjectTasks, togglePin, activateOpener, getTabDisplayName, setTabDirty };
 }

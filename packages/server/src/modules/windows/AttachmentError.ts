@@ -1,4 +1,4 @@
-export type AttachmentFailure = 'window_not_found' | 'empty' | 'too_large' | 'agent_outdated' | 'unsafe_folder';
+export type AttachmentFailure = 'window_not_found' | 'session_not_found' | 'empty' | 'too_large' | 'agent_outdated' | 'unsafe_folder';
 
 /**
  * Why an attachment folder was refused (`unsafe_folder`): a link or junction, something that is not a directory (a file with the folder's name), a folder
