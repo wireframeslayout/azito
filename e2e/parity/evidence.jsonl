@@ -40,25 +40,25 @@
 {"id":"P0040","marks":[{"kind":"same_code","at":"packages/frontend/src/components/statusbar/ResourceDropdown.tsx"}]}
 {"id":"P0041","marks":[{"kind":"same_code","at":"packages/frontend/src/components/statusbar/HealthDot.tsx packages/frontend/src/components/statusbar/HealthDot.tsx"}]}
 {"id":"P0042","marks":[{"kind":"same_code","at":"packages/frontend/src/components/statusbar/StatusBarItem.tsx"}]}
-{"id":"P0043","marks":[{"kind":"read","at":"見出しのペイン名の表示条件（PC のみ、aria-live）は差分なし。","commit":"ae6670e59"}]}
-{"id":"P0044","marks":[{"kind":"read","at":"isTaskOwnedPane と TaskOwnedPaneBadge は差分なし。","commit":"ae6670e59"}]}
-{"id":"P0045","marks":[{"kind":"test","at":"e2e/specs/mobile-window-view.spec.ts › mobile agent defaults to chat and an explicit terminal choice survives resize and reload","commit":"ae6670e59"},{"kind":"screen","at":"chat-window","label":"端末"},{"kind":"screen","at":"chat-window","label":"チャット"}]}
-{"id":"P0046","marks":[{"kind":"read","at":"StyleSwitcher の表示条件は差分なし。","commit":"ae6670e59"}]}
-{"id":"P0047","marks":[{"kind":"test","at":"packages/frontend/src/components/WindowStatusDropdown.parity-2.test.tsx › P0047: ウィンドウの状態のドロップダウンから、結びついたタスクを開く","commit":"ae6670e59"}]}
-{"id":"P0048","marks":[{"kind":"read","at":"分割ボタンと showSplit の条件は差分なし（出す条件は shouldShowSplitButton.test にあるが押下は未試験）。","commit":"ae6670e59"},{"kind":"route","at":"POST /api/windows/:id/panes","commit":"ae6670e59"},{"kind":"screen","at":"chat-window","label":"水平分割"},{"kind":"screen","at":"chat-window","label":"垂直分割"}]}
-{"id":"P0049","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0049: ウィンドウの場所が分かるまで「接続中…」を出し、分かるまで接続しない","commit":"ae6670e59"}]}
-{"id":"P0050","marks":[{"kind":"read","at":"画面とボタンは同じだが出る条件が一部違う。前: 初回に WS が10秒応答しないと「接続できません」。後: その前段の /ws-ticket が10秒返らない場合は再接続の扱い（XTermView.tsx:349-372）になり、以後は「接続できません」でなく再試行のあと「切断されました」になる。WS 作成後の10秒打ち切りは同じ。閲覧のみ端末には権限の文が端末内に出る。","commit":"ae6670e59","verdict":"differs"},{"kind":"screen","at":"task-tab-context","label":"タブを閉じる"}]}
-{"id":"P0051","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0051: 再接続を使い切ったら「切断されました」と 再接続 / タブを閉じる を出す","commit":"ae6670e59"},{"kind":"screen","at":"task-tab-context","label":"タブを閉じる"}]}
-{"id":"P0052","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0052: 眠っているウィンドウは「復帰」で respawn し、タブを閉じるもできる","commit":"ae6670e59"},{"kind":"screen","at":"task-tab-context","label":"タブを閉じる"}]}
-{"id":"P0053","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0053: 消えたウィンドウは「再起動」で respawn し、未登録の窓はその旨を出す","commit":"ae6670e59"},{"kind":"screen","at":"task-tab-context","label":"タブを閉じる"}]}
-{"id":"P0054","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0054: 資源が足りないと警告を出し、「それでも再作成」で force を付けて送り直す","commit":"ae6670e59"}]}
-{"id":"P0055","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0055: 消えた表示は、後から窓の一覧に現れたら自動で戻して接続する","commit":"ae6670e59"}]}
-{"id":"P0056","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0056: %s は画面中央の案内で知らせる","commit":"ae6670e59"}]}
-{"id":"P0057","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0057: 止まったペインの案内の「会話を再開」で respawn する","commit":"ae6670e59"}]}
+{"id":"P0043","marks":[{"kind":"read","at":"見出しのペイン名の表示条件（PC のみ、aria-live）は差分なし。 f82990d0 で読み直し: 増えたのは、再作成で一部の分割を戻せなかった時の知らせだけ。","commit":"7fe3af988"}]}
+{"id":"P0044","marks":[{"kind":"read","at":"isTaskOwnedPane と TaskOwnedPaneBadge は差分なし。 f82990d0 で読み直し: 増えたのは、再作成で一部の分割を戻せなかった時の知らせだけ。","commit":"7fe3af988"}]}
+{"id":"P0045","marks":[{"kind":"test","at":"e2e/specs/mobile-window-view.spec.ts › mobile agent defaults to chat and an explicit terminal choice survives resize and reload","commit":"7fe3af988"},{"kind":"screen","at":"chat-window","label":"端末"},{"kind":"screen","at":"chat-window","label":"チャット"}]}
+{"id":"P0046","marks":[{"kind":"read","at":"StyleSwitcher の表示条件は差分なし。 f82990d0 で読み直し: 増えたのは、再作成で一部の分割を戻せなかった時の知らせだけ。","commit":"7fe3af988"}]}
+{"id":"P0047","marks":[{"kind":"test","at":"packages/frontend/src/components/WindowStatusDropdown.parity-2.test.tsx › P0047: ウィンドウの状態のドロップダウンから、結びついたタスクを開く","commit":"7fe3af988"}]}
+{"id":"P0048","marks":[{"kind":"read","at":"分割ボタンと showSplit の条件は差分なし（出す条件は shouldShowSplitButton.test にあるが押下は未試験）。 f82990d0 で読み直し: 増えたのは、再作成で一部の分割を戻せなかった時の知らせだけ。","commit":"7fe3af988"},{"kind":"route","at":"POST /api/windows/:id/panes","commit":"7fe3af988"},{"kind":"screen","at":"chat-window","label":"水平分割"},{"kind":"screen","at":"chat-window","label":"垂直分割"}]}
+{"id":"P0049","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0049: ウィンドウの場所が分かるまで「接続中…」を出し、分かるまで接続しない","commit":"7fe3af988"}]}
+{"id":"P0050","marks":[{"kind":"read","at":"画面とボタンは同じだが出る条件が一部違う。前: 初回に WS が10秒応答しないと「接続できません」。後: その前段の /ws-ticket が10秒返らない場合は再接続の扱い（XTermView.tsx:349-372）になり、以後は「接続できません」でなく再試行のあと「切断されました」になる。WS 作成後の10秒打ち切りは同じ。閲覧のみ端末には権限の文が端末内に出る。 f82990d0 で読み直し: 増えたのは、再作成で一部の分割を戻せなかった時の知らせだけ。","commit":"7fe3af988","verdict":"differs"},{"kind":"screen","at":"task-tab-context","label":"タブを閉じる"}]}
+{"id":"P0051","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0051: 再接続を使い切ったら「切断されました」と 再接続 / タブを閉じる を出す","commit":"7fe3af988"},{"kind":"screen","at":"task-tab-context","label":"タブを閉じる"}]}
+{"id":"P0052","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0052: 眠っているウィンドウは「復帰」で respawn し、タブを閉じるもできる","commit":"7fe3af988"},{"kind":"screen","at":"task-tab-context","label":"タブを閉じる"}]}
+{"id":"P0053","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0053: 消えたウィンドウは「再起動」で respawn し、未登録の窓はその旨を出す","commit":"7fe3af988"},{"kind":"screen","at":"task-tab-context","label":"タブを閉じる"}]}
+{"id":"P0054","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0054: 資源が足りないと警告を出し、「それでも再作成」で force を付けて送り直す","commit":"7fe3af988"}]}
+{"id":"P0055","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0055: 消えた表示は、後から窓の一覧に現れたら自動で戻して接続する","commit":"7fe3af988"}]}
+{"id":"P0056","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0056: %s は画面中央の案内で知らせる","commit":"7fe3af988"}]}
+{"id":"P0057","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0057: 止まったペインの案内の「会話を再開」で respawn する","commit":"7fe3af988"}]}
 {"id":"P0058","marks":[{"kind":"same_code","at":"packages/frontend/src/components/terminal/PaneUnavailableNotice.tsx packages/frontend/src/components/terminal/PaneUnavailableNotice.tsx"}]}
 {"id":"P0059","marks":[{"kind":"same_code","at":"packages/frontend/src/components/terminal/PaneUnavailableNotice.tsx packages/frontend/src/components/terminal/PaneUnavailableNotice.tsx"}]}
 {"id":"P0060","marks":[{"kind":"same_code","at":"packages/frontend/src/components/terminal/PaneUnavailableNotice.tsx packages/frontend/src/components/terminal/PaneUnavailableNotice.tsx"},{"kind":"screen","at":"object-context","label":"ウィンドウを削除"}]}
-{"id":"P0061","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0061: 閉じたペインの案内で「最初のペインを開く」「タブを閉じる」を選べる","commit":"ae6670e59"}]}
+{"id":"P0061","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0061: 閉じたペインの案内で「最初のペインを開く」「タブを閉じる」を選べる","commit":"7fe3af988"}]}
 {"id":"P0062","marks":[{"kind":"test","at":"packages/frontend/src/components/settingsForms.parity-3.test.tsx › P0062 P0063: エージェントを選ぶとモデルを選べ、選んだものの起動コマンドで開く","commit":"ae6670e59"},{"kind":"screen","at":"add-window","label":"コーディングエージェント"},{"kind":"screen","at":"add-window","label":"なし（シェルのみ）"}]}
 {"id":"P0063","marks":[{"kind":"test","at":"packages/frontend/src/components/settingsForms.parity-3.test.tsx › P0062 P0063: エージェントを選ぶとモデルを選べ、選んだものの起動コマンドで開く","commit":"ae6670e59"}]}
 {"id":"P0064","marks":[{"kind":"test","at":"packages/frontend/src/components/settingsForms.parity-3.test.tsx › P0064: 任意のコマンドを入力して開く","commit":"ae6670e59"},{"kind":"screen","at":"add-window","label":"カスタムコマンド"}]}
@@ -81,8 +81,8 @@
 {"id":"P0081","marks":[{"kind":"read","at":"WindowTreePopover の差分はペインの識別が pane.index→pane.ordinal になった点だけで、選ぶと端末が出るのは同じだが、渡すペイン番号が順番になった（WindowTreePopover.tsx:167）。pane-base-index 0 の tmux だけ前と違う（#784 の直し）。","commit":"ae6670e59","verdict":"differs"}]}
 {"id":"P0082","marks":[{"kind":"test","at":"packages/frontend/src/components/servers/windows.parity-3.test.tsx › P0082: セッションの行の「+ Window」でそのセッションに窓を足す","commit":"ae6670e59"}]}
 {"id":"P0083","marks":[{"kind":"read","at":"WindowTreePopover の差分はペインの識別が pane.index→pane.ordinal になった点だけで、分割ボタンは同じで、WindowsSection の分割処理に差分は無い。","commit":"ae6670e59"},{"kind":"route","at":"POST /api/servers/:name/sessions/:session/windows/:window/panes","commit":"ae6670e59"}]}
-{"id":"P0084","marks":[{"kind":"read","at":"WindowTreePopover の差分はペインの識別が pane.index→pane.ordinal になった点だけで、削除の操作は同じだが、ボタン名と確認に出る「窓名.N」の N が順番になった（WindowTreePopover.tsx:181-185）。pane-base-index 0 の tmux では前の .0 が .1 になる。","commit":"ae6670e59","verdict":"differs"}]}
-{"id":"P0085","marks":[{"kind":"read","at":"WindowTreePopover の差分はペインの識別が pane.index→pane.ordinal になった点だけで、ペインの無い窓の操作は同じ。","commit":"ae6670e59"},{"kind":"screen","at":"object-context","label":"ウィンドウを削除"}]}
+{"id":"P0084","marks":[{"kind":"read","at":"WindowTreePopover の差分はペインの識別が pane.index→pane.ordinal になった点だけで、削除の操作は同じだが、ボタン名と確認に出る「窓名.N」の N が順番になった（WindowTreePopover.tsx:181-185）。pane-base-index 0 の tmux では前の .0 が .1 になる。","commit":"ae6670e59","verdict":"differs"},{"kind":"route","at":"DELETE /api/windows/:id/panes/:ordinal","commit":"ae6670e59"}]}
+{"id":"P0085","marks":[{"kind":"read","at":"WindowTreePopover の差分はペインの識別が pane.index→pane.ordinal になった点だけで、ペインの無い窓の操作は同じ。","commit":"ae6670e59"},{"kind":"route","at":"POST /api/servers/:name/mux/windows/:ref/kill","commit":"ae6670e59"},{"kind":"screen","at":"object-context","label":"ウィンドウを削除"}]}
 {"id":"P0086","marks":[{"kind":"read","at":"WindowTreePopover の差分はペインの識別が pane.index→pane.ordinal になった点だけで、種類・状態・題の表示は同じ。","commit":"ae6670e59"},{"kind":"screen","at":"settings-system","label":"オフライン"}]}
 {"id":"P0087","marks":[{"kind":"read","at":"WindowTreePopover の差分はペインの識別が pane.index→pane.ordinal になった点だけで、セッション作成は WindowsSection で同じ URL・body {name, kind} の型付き呼び出し、失敗の返し方も同じ。","commit":"ae6670e59"},{"kind":"route","at":"POST /api/servers/:name/mux/workspaces","commit":"ae6670e59"},{"kind":"screen","at":"server","label":"セッション"}]}
 {"id":"P0088","marks":[{"kind":"test","at":"packages/frontend/src/components/servers/windows.parity-3.test.tsx › P0088: セッションが無いと作成ボタンを出し、押して名前を決めると作る","commit":"ae6670e59"}]}
@@ -93,7 +93,7 @@
 {"id":"P0093","marks":[{"kind":"test","at":"e2e/specs/misao.spec.ts › 端末 attach: ブラウザ端末への入力が misao のペインへ届き、出力が返る","commit":"ae6670e59"}]}
 {"id":"P0094","marks":[{"kind":"test","at":"e2e/specs/pane-delete-sidebar.spec.ts › tmux: ペインを削除するとサイドバーからその行だけが消える","commit":"ae6670e59"}],"hand":"H1"}
 {"id":"P0095","marks":[{"kind":"test","at":"e2e/specs/pane-delete-sidebar.spec.ts › tmux: ペインを削除するとサイドバーからその行だけが消える","commit":"ae6670e59"}]}
-{"id":"P0096","marks":[{"kind":"read","at":"WindowPaneTree の差分は unzoom の型つき呼び出し化とペインの index→ordinal のみで、全ペイン表示の URL・POST・無効条件・失敗の無視は同じ。","commit":"ae6670e59"}]}
+{"id":"P0096","marks":[{"kind":"read","at":"WindowPaneTree の差分は unzoom の型つき呼び出し化とペインの index→ordinal のみで、全ペイン表示の URL・POST・無効条件・失敗の無視は同じ。","commit":"ae6670e59"},{"kind":"route","at":"POST /api/windows/:id/panes/:ordinal/unzoom","commit":"ae6670e59"}]}
 {"id":"P0097","marks":[{"kind":"read","at":"WindowPaneTree の差分は unzoom の型つき呼び出し化とペインの index→ordinal のみで、OfflineRow は無変更。","commit":"ae6670e59"}]}
 {"id":"P0098","marks":[{"kind":"read","at":"WindowPaneTree の差分は unzoom の型つき呼び出し化とペインの index→ordinal のみで、SleepingRow は無変更。","commit":"ae6670e59"}]}
 {"id":"P0099","marks":[{"kind":"test","at":"packages/frontend/src/components/ui/WindowPaneTree.parity-2.test.tsx › P0099: ペインの無い窓は「ペインなし」と出し、行の下に開くフォームと削除を出す","commit":"ae6670e59"}]}
@@ -121,7 +121,7 @@
 {"id":"P0121","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/AddWindowModal.tsx"}]}
 {"id":"P0122","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/FileDropZone.tsx packages/frontend/src/components/workspace/FileDropZone.tsx packages/frontend/src/components/workspace/FileDropZone.tsx"}]}
 {"id":"P0123","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/HomeFeed.tsx packages/frontend/src/components/workspace/HomeFeed.tsx packages/frontend/src/components/workspace/HomeFeed.tsx"}]}
-{"id":"P0124","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/HomeFeed.tsx packages/frontend/src/components/workspace/HomeFeed.tsx packages/frontend/src/components/workspace/HomeFeed.tsx"}]}
+{"id":"P0124","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/HomeFeed.tsx packages/frontend/src/components/workspace/HomeFeed.tsx packages/frontend/src/components/workspace/HomeFeed.tsx"},{"kind":"screen","at":"settings-system","label":"稼働中"}]}
 {"id":"P0125","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/HomeFeed.tsx packages/frontend/src/components/workspace/HomeFeed.tsx"},{"kind":"screen","at":"home","label":"ウィンドウを追加"}]}
 {"id":"P0126","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/TabBar.tsx packages/frontend/src/components/ui/TabBar.tsx packages/frontend/src/components/ui/TabBar.tsx"}]}
 {"id":"P0127","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/TabBar.tsx"}]}
@@ -166,11 +166,11 @@
 {"id":"P0166","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/MobileStatusBar.tsx packages/frontend/src/components/workspace/MobileStatusBar.tsx packages/frontend/src/components/workspace/MobileStatusBar.tsx packages/frontend/src/components/workspace/MobileStatusBar.tsx"}]}
 {"id":"P0167","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/MuxKindField.tsx"},{"kind":"screen","at":"add-window","label":"ターミナル方式"}]}
 {"id":"P0168","marks":[{"kind":"read","at":"ObjectsSidebar の差分は API 呼び出しの型付け（callApi/callApiAt）と ActiveLevel 型だけで、区分・サーバーごとのまとめのコードは変わっていない。","commit":"ae6670e59"}]}
-{"id":"P0169","marks":[{"kind":"read","at":"ObjectsSidebar の差分は API 呼び出しの型付け（callApi/callApiAt）と ActiveLevel 型だけで、折りたたみと記憶のコード（useObjectSectionCollapse 含む）は変わっていない。","commit":"ae6670e59"}]}
+{"id":"P0169","marks":[{"kind":"read","at":"ObjectsSidebar の差分は API 呼び出しの型付け（callApi/callApiAt）と ActiveLevel 型だけで、折りたたみと記憶のコード（useObjectSectionCollapse 含む）は変わっていない。","commit":"ae6670e59"},{"kind":"screen","at":"settings-system","label":"稼働中"}]}
 {"id":"P0170","marks":[{"kind":"read","at":"ObjectsSidebar の差分は API 呼び出しの型付け（callApi/callApiAt）と ActiveLevel 型だけで、見出しの件数と「+」は変わっていない。","commit":"ae6670e59"},{"kind":"screen","at":"home","label":"オブジェクト"},{"kind":"screen","at":"home","label":"ウィンドウを追加"}]}
 {"id":"P0171","marks":[{"kind":"read","at":"ObjectsSidebar の差分は API 呼び出しの型付け（callApi/callApiAt）と ActiveLevel 型だけで、検索欄の絞り込みと Esc は変わっていない。","commit":"ae6670e59"},{"kind":"screen","at":"home","label":"タイトル・ID・ブランチで検索…"}]}
 {"id":"P0172","marks":[{"kind":"read","at":"ObjectsSidebar の差分は API 呼び出しの型付け（callApi/callApiAt）と ActiveLevel 型だけで、空のときの表示は変わっていない。","commit":"ae6670e59"}]}
-{"id":"P0173","marks":[{"kind":"read","at":"ObjectsSidebar の差分は API 呼び出しの型付け（callApi/callApiAt）と ActiveLevel 型だけで、ズームの URL・POST・失敗の無視と、タブを開く分岐は同じ。行のペインは順番（i+1）で渡る。","commit":"ae6670e59"}]}
+{"id":"P0173","marks":[{"kind":"read","at":"ObjectsSidebar の差分は API 呼び出しの型付け（callApi/callApiAt）と ActiveLevel 型だけで、ズームの URL・POST・失敗の無視と、タブを開く分岐は同じ。行のペインは順番（i+1）で渡る。","commit":"ae6670e59"},{"kind":"route","at":"POST /api/windows/:id/panes/:ordinal/zoom","commit":"ae6670e59"}]}
 {"id":"P0174","marks":[{"kind":"read","at":"ObjectsSidebar の差分は API 呼び出しの型付け（callApi/callApiAt）と ActiveLevel 型だけで、タスク窓の題・副題・#番号は変わっていない。","commit":"ae6670e59"}]}
 {"id":"P0175","marks":[{"kind":"read","at":"ObjectsSidebar の差分は API 呼び出しの型付け（callApi/callApiAt）と ActiveLevel 型だけで、タスク画面の端末として開く分岐（resolveOperationClick）は変わっていない。","commit":"ae6670e59"}]}
 {"id":"P0176","marks":[{"kind":"read","at":"ObjectsSidebar の差分は API 呼び出しの型付け（callApi/callApiAt）と ActiveLevel 型だけで、右クリック／長押しのメニュー項目は変わっていない。","commit":"ae6670e59"}],"hand":"H1"}
@@ -217,11 +217,11 @@
 {"id":"P0217","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/WorkspaceLayout.tsx packages/frontend/src/components/workspace/WorkspaceLayout.tsx packages/frontend/src/hooks/useSidebarState.ts packages/frontend/src/hooks/useSidebarState.ts packages/frontend/src/hooks/useSidebarState.ts packages/frontend/src/hooks/useSidebarState.ts"}]}
 {"id":"P0218","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/WorkspaceLayout.tsx packages/frontend/src/hooks/useSidebarState.ts"}]}
 {"id":"P0219","marks":[{"kind":"same_code","at":"packages/frontend/src/hooks/useSidebarState.ts packages/frontend/src/hooks/useSidebarState.ts packages/frontend/src/hooks/useSidebarState.ts packages/frontend/src/hooks/useSidebarState.ts packages/frontend/src/hooks/useSidebarState.ts"}]}
-{"id":"P0220","marks":[{"kind":"read","at":"WorkspaceSidebarContent の差分はチャット入口の追加と ReadScopeGate のみで、モードごとの出し分けは同じ(ウィンドウ欄の上に「チャット」の入口が足された)。","commit":"ae6670e59"}]}
-{"id":"P0221","marks":[{"kind":"read","at":"WorkspaceSidebarContent の差分はチャット入口の追加と ReadScopeGate のみで、作業ディレクトリ無しの理由と設定リンクは無変更。","commit":"ae6670e59"},{"kind":"screen","at":"home","label":"プロジェクト設定"}]}
-{"id":"P0222","marks":[{"kind":"read","at":"WorkspaceSidebarContent の差分はチャット入口の追加と ReadScopeGate のみで、RootSwitcher・パス表示・孤立警告は無変更。","commit":"ae6670e59"}]}
-{"id":"P0223","marks":[{"kind":"test","at":"packages/frontend/src/components/servers/windows.parity-3.test.tsx › P0223: ファイル欄の見出しで追加・検索・差分・再読み込み・サーバー切り替えができる","commit":"ae6670e59"}]}
-{"id":"P0224","marks":[{"kind":"read","at":"WorkspaceSidebarContent の差分はチャット入口の追加と ReadScopeGate のみで、スマホで開いたら閉じる呼び出しは残っている。","commit":"ae6670e59"}]}
+{"id":"P0220","marks":[{"kind":"read","at":"WorkspaceSidebarContent の差分はチャット入口の追加と ReadScopeGate のみで、モードごとの出し分けは同じ(ウィンドウ欄の上に「チャット」の入口が足された)。 f82990d0 で読み直し: ファイル欄が閲覧のみの端末には権限の案内になった。それ以外の端末では同じ。","commit":"7fe3af988"}]}
+{"id":"P0221","marks":[{"kind":"read","at":"WorkspaceSidebarContent の差分はチャット入口の追加と ReadScopeGate のみで、作業ディレクトリ無しの理由と設定リンクは無変更。 f82990d0 で読み直し: ファイル欄が閲覧のみの端末には権限の案内になった。それ以外の端末では同じ。","commit":"7fe3af988"},{"kind":"screen","at":"home","label":"プロジェクト設定"}]}
+{"id":"P0222","marks":[{"kind":"read","at":"WorkspaceSidebarContent の差分はチャット入口の追加と ReadScopeGate のみで、RootSwitcher・パス表示・孤立警告は無変更。 f82990d0 で読み直し: ファイル欄が閲覧のみの端末には権限の案内になった。それ以外の端末では同じ。","commit":"7fe3af988"}]}
+{"id":"P0223","marks":[{"kind":"test","at":"packages/frontend/src/components/servers/windows.parity-3.test.tsx › P0223: ファイル欄の見出しで追加・検索・差分・再読み込み・サーバー切り替えができる","commit":"7fe3af988"}]}
+{"id":"P0224","marks":[{"kind":"read","at":"WorkspaceSidebarContent の差分はチャット入口の追加と ReadScopeGate のみで、スマホで開いたら閉じる呼び出しは残っている。 f82990d0 で読み直し: ファイル欄が閲覧のみの端末には権限の案内になった。それ以外の端末では同じ。","commit":"7fe3af988"}]}
 {"id":"P0225","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/WorkspaceWelcome.tsx packages/frontend/src/components/workspace/WorkspaceWelcome.tsx packages/frontend/src/components/workspace/WorkspaceWelcome.tsx packages/frontend/src/components/workspace/WorkspaceWelcome.tsx"}]}
 {"id":"P0226","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/globalNavItems.ts packages/frontend/src/components/workspace/globalNavItems.ts"}]}
 {"id":"P0227","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/mobileTabGroups.ts packages/frontend/src/components/workspace/mobileTabGroups.ts"}]}
@@ -254,10 +254,10 @@
 {"id":"P0254","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useTabPersistence.parity-2.test.tsx › P0254: ブラウザのタブを閉じると、サーバー側のグループも閉じる","commit":"ae6670e59"}]}
 {"id":"P0255","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useTabPersistence.parity-2.test.tsx › P0255: 開いたタブと選んでいたタブを次に開くと復元し、入力フォームのタブは残さない","commit":"ae6670e59"}]}
 {"id":"P0256","marks":[{"kind":"test","at":"packages/frontend/src/lib/serverAliasTabs.test.ts › re-points terminal tabs (windowId and ref forms, legacy form) at the merged server","commit":"ae6670e59"}]}
-{"id":"P0257","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useTabPersistence.open.test.tsx › opens at once without asking when no unpinned tab is dirty","commit":"ae6670e59"}]}
-{"id":"P0258","marks":[{"kind":"read","at":"差分は型つき呼び出し(同じURL・メソッド・body)への置換のみで、メニュー構成(windowMenuItems.ts)は無変更。","commit":"ae6670e59"}]}
-{"id":"P0259","marks":[{"kind":"test","at":"packages/frontend/src/hooks/windowMenu.parity-3.test.tsx › P0259: タブのメニューからピンで留める／ピンを外すと togglePin が呼ばれる","commit":"ae6670e59"}]}
-{"id":"P0260","marks":[{"kind":"test","at":"packages/frontend/src/hooks/windowMenu.parity-3.test.tsx › P0260: タブのメニューの「タブを閉じる」でそのタブを閉じる","commit":"ae6670e59"},{"kind":"screen","at":"task-tab-context","label":"タブを閉じる"}]}
+{"id":"P0257","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useTabPersistence.open.test.tsx › opens at once without asking when no unpinned tab is dirty","commit":"7fe3af988"}]}
+{"id":"P0258","marks":[{"kind":"read","at":"差分は型つき呼び出し(同じURL・メソッド・body)への置換のみで、メニュー構成(windowMenuItems.ts)は無変更。 f82990d0 で読み直し: 増えたのは、再起動で一部の分割を戻せなかった時の知らせだけ。","commit":"7fe3af988"}]}
+{"id":"P0259","marks":[{"kind":"test","at":"packages/frontend/src/hooks/windowMenu.parity-3.test.tsx › P0259: タブのメニューからピンで留める／ピンを外すと togglePin が呼ばれる","commit":"7fe3af988"}]}
+{"id":"P0260","marks":[{"kind":"test","at":"packages/frontend/src/hooks/windowMenu.parity-3.test.tsx › P0260: タブのメニューの「タブを閉じる」でそのタブを閉じる","commit":"7fe3af988"},{"kind":"screen","at":"task-tab-context","label":"タブを閉じる"}]}
 {"id":"P0261","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useTabPersistence.parity-2.test.tsx › P0261: 並べ替えた順は記憶される","commit":"ae6670e59"}]}
 {"id":"P0262","marks":[{"kind":"test","at":"packages/frontend/src/lib/retargetTab.test.ts › only reconnects a windowId tab whose pane still exists","commit":"ae6670e59"}]}
 {"id":"P0263","marks":[{"kind":"read","at":"従来の種類はすべて残り、chatが1つ追加された。","commit":"ae6670e59"}]}
@@ -269,17 +269,17 @@
 {"id":"P0269","marks":[{"kind":"same_code","at":"packages/frontend/src/hooks/useTerminalTheme.tsx packages/frontend/src/hooks/useTerminalTheme.tsx"}]}
 {"id":"P0270","marks":[{"kind":"same_code","at":"packages/frontend/src/hooks/useTerminalTheme.tsx packages/frontend/src/hooks/useTerminalTheme.tsx packages/frontend/src/hooks/useTerminalTheme.tsx"}]}
 {"id":"P0271","marks":[{"kind":"same_code","at":"packages/frontend/src/hooks/useTmuxTouchScroll.ts packages/frontend/src/hooks/useTmuxTouchScroll.ts packages/frontend/src/hooks/useTmuxTouchScroll.ts"}]}
-{"id":"P0272","marks":[{"kind":"read","at":"差分は型つき呼び出し(同じURL・メソッド・body)への置換のみで、メニュー構成(windowMenuItems.ts)は無変更。","commit":"ae6670e59"},{"kind":"route","at":"PUT /api/windows/:id","commit":"ae6670e59"}]}
-{"id":"P0273","marks":[{"kind":"read","at":"差分は型つき呼び出し(同じURL・メソッド・body)への置換のみで、メニュー構成(windowMenuItems.ts)は無変更。","commit":"ae6670e59"},{"kind":"route","at":"PUT /api/windows/:id/rename","commit":"ae6670e59"}]}
-{"id":"P0274","marks":[{"kind":"read","at":"差分は型つき呼び出し(同じURL・メソッド・body)への置換のみで、メニュー構成(windowMenuItems.ts)は無変更。","commit":"ae6670e59"},{"kind":"route","at":"PUT /api/servers/:name/panes/:target/rename","commit":"ae6670e59"}]}
-{"id":"P0275","marks":[{"kind":"read","at":"差分は型つき呼び出し(同じURL・メソッド・body)への置換のみで、メニュー構成(windowMenuItems.ts)は無変更。","commit":"ae6670e59"},{"kind":"route","at":"POST /api/windows/:id/capture-panes","commit":"ae6670e59"}]}
-{"id":"P0276","marks":[{"kind":"read","at":"呼び出しは同じPOST /windows/:id/sleep。サーバー側は会話のCLI窓向けに直列化が足されただけで失敗はトースト。","commit":"ae6670e59"},{"kind":"route","at":"POST /api/windows/:id/sleep","commit":"ae6670e59"}]}
-{"id":"P0277","marks":[{"kind":"test","at":"packages/frontend/src/hooks/windowMenu.parity-3.test.tsx › P0277: 眠っている窓は「復帰」、資源不足なら警告を出し、続行すると force で再起動して端末をつなぎ直す","commit":"ae6670e59"}]}
-{"id":"P0278","marks":[{"kind":"read","at":"差分は型つき呼び出し(同じURL・メソッド・body)への置換のみで、メニュー構成(windowMenuItems.ts)は無変更。","commit":"ae6670e59"}]}
-{"id":"P0279","marks":[{"kind":"read","at":"差分は型つき呼び出し(同じURL・メソッド・body)への置換のみで、メニュー構成(windowMenuItems.ts)は無変更。","commit":"ae6670e59"},{"kind":"route","at":"DELETE /api/windows/:id","commit":"ae6670e59"}]}
-{"id":"P0280","marks":[{"kind":"test","at":"packages/frontend/src/hooks/windowMenu.parity-3.test.tsx › P0280: 「ペインを削除」は確認のあと DELETE を送り、そのペインのタブを閉じる","commit":"ae6670e59"}]}
-{"id":"P0281","marks":[{"kind":"test","at":"packages/frontend/src/hooks/windowMenu.parity-3.test.tsx › P0281: 「ウィンドウを削除」は確認のあと kill を送り、関係するタブも閉じる","commit":"ae6670e59"}]}
-{"id":"P0282","marks":[{"kind":"read","at":"末尾の「W-番号 · tmux 場所」の無効項目は無変更。","commit":"ae6670e59"}]}
+{"id":"P0272","marks":[{"kind":"read","at":"差分は型つき呼び出し(同じURL・メソッド・body)への置換のみで、メニュー構成(windowMenuItems.ts)は無変更。 f82990d0 で読み直し: 増えたのは、再起動で一部の分割を戻せなかった時の知らせだけ。","commit":"7fe3af988"},{"kind":"route","at":"PUT /api/windows/:id","commit":"7fe3af988"}]}
+{"id":"P0273","marks":[{"kind":"read","at":"差分は型つき呼び出し(同じURL・メソッド・body)への置換のみで、メニュー構成(windowMenuItems.ts)は無変更。 f82990d0 で読み直し: 増えたのは、再起動で一部の分割を戻せなかった時の知らせだけ。","commit":"7fe3af988"},{"kind":"route","at":"PUT /api/windows/:id/rename","commit":"7fe3af988"}]}
+{"id":"P0274","marks":[{"kind":"read","at":"差分は型つき呼び出し(同じURL・メソッド・body)への置換のみで、メニュー構成(windowMenuItems.ts)は無変更。 f82990d0 で読み直し: 増えたのは、再起動で一部の分割を戻せなかった時の知らせだけ。","commit":"7fe3af988"},{"kind":"route","at":"PUT /api/servers/:name/panes/:target/rename","commit":"7fe3af988"}]}
+{"id":"P0275","marks":[{"kind":"read","at":"差分は型つき呼び出し(同じURL・メソッド・body)への置換のみで、メニュー構成(windowMenuItems.ts)は無変更。 f82990d0 で読み直し: 増えたのは、再起動で一部の分割を戻せなかった時の知らせだけ。","commit":"7fe3af988"},{"kind":"route","at":"POST /api/windows/:id/capture-panes","commit":"7fe3af988"}]}
+{"id":"P0276","marks":[{"kind":"read","at":"呼び出しは同じPOST /windows/:id/sleep。サーバー側は会話のCLI窓向けに直列化が足されただけで失敗はトースト。 f82990d0 で読み直し: 増えたのは、再起動で一部の分割を戻せなかった時の知らせだけ。","commit":"7fe3af988"},{"kind":"route","at":"POST /api/windows/:id/sleep","commit":"7fe3af988"}]}
+{"id":"P0277","marks":[{"kind":"test","at":"packages/frontend/src/hooks/windowMenu.parity-3.test.tsx › P0277: 眠っている窓は「復帰」、資源不足なら警告を出し、続行すると force で再起動して端末をつなぎ直す","commit":"7fe3af988"}]}
+{"id":"P0278","marks":[{"kind":"read","at":"差分は型つき呼び出し(同じURL・メソッド・body)への置換のみで、メニュー構成(windowMenuItems.ts)は無変更。 f82990d0 で読み直し: 増えたのは、再起動で一部の分割を戻せなかった時の知らせだけ。","commit":"7fe3af988"}]}
+{"id":"P0279","marks":[{"kind":"read","at":"差分は型つき呼び出し(同じURL・メソッド・body)への置換のみで、メニュー構成(windowMenuItems.ts)は無変更。 f82990d0 で読み直し: 増えたのは、再起動で一部の分割を戻せなかった時の知らせだけ。","commit":"7fe3af988"},{"kind":"route","at":"DELETE /api/windows/:id","commit":"7fe3af988"}]}
+{"id":"P0280","marks":[{"kind":"test","at":"packages/frontend/src/hooks/windowMenu.parity-3.test.tsx › P0280: 「ペインを削除」は確認のあと DELETE を送り、そのペインのタブを閉じる","commit":"7fe3af988"}]}
+{"id":"P0281","marks":[{"kind":"test","at":"packages/frontend/src/hooks/windowMenu.parity-3.test.tsx › P0281: 「ウィンドウを削除」は確認のあと kill を送り、関係するタブも閉じる","commit":"7fe3af988"}]}
+{"id":"P0282","marks":[{"kind":"read","at":"末尾の「W-番号 · tmux 場所」の無効項目は無変更。 f82990d0 で読み直し: 増えたのは、再起動で一部の分割を戻せなかった時の知らせだけ。","commit":"7fe3af988"}]}
 {"id":"P0283","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/PromptInputBar.attach.test.tsx › inserts several files one after another, separated by spaces, in the order given","commit":"ae6670e59"}]}
 {"id":"P0284","marks":[{"kind":"same_code","at":"packages/frontend/src/hooks/useWindowViewMode.ts packages/frontend/src/hooks/useWindowViewMode.ts"}]}
 {"id":"P0285","marks":[{"kind":"same_code","at":"packages/frontend/src/lib/finishedWindows.ts packages/frontend/src/lib/finishedWindows.ts"}]}
@@ -314,8 +314,8 @@
 {"id":"P0314","marks":[{"kind":"read","at":"?task / ?windowId / ?target の分岐は同じ。手前に ?chat の分岐が足されただけ。","commit":"ae6670e59"}]}
 {"id":"P0315","marks":[{"kind":"read","at":"ブラウザが開かれた通知の自動表示・トーストの箇所に差分なし。","commit":"ae6670e59"}]}
 {"id":"P0316","marks":[{"kind":"read","at":"別プロジェクトのタブを選んだときの移動の箇所に差分なし。","commit":"ae6670e59"}]}
-{"id":"P0317","marks":[{"kind":"read","at":"未保存タブを閉じる確認の箇所に差分なし。","commit":"ae6670e59"}]}
-{"id":"P0318","marks":[{"kind":"read","at":"beforeunload の箇所に差分なし。","commit":"ae6670e59"}]}
+{"id":"P0317","marks":[{"kind":"test","at":"e2e/specs/workspace-tabs.spec.ts › P0317: 未保存のタブを閉じるときは確認し、やめると書きかけが残り、破棄すると閉じる","commit":"7fe3af988"}]}
+{"id":"P0318","marks":[{"kind":"test","at":"e2e/specs/workspace-tabs.spec.ts › P0318: 未保存のタブがあるまま再読み込みすると、ブラウザの警告が出る。保存したあとは出ない","commit":"7fe3af988"}]}
 {"id":"P0319","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useTabPersistence.open.test.tsx › opens nothing and keeps the dirty tab when the discard is cancelled, whatever kind of tab is opened","commit":"ae6670e59"}]}
 {"id":"P0320","marks":[{"kind":"read","at":"次のペインへ移動のメニュー・ボタンの箇所（Workspace.tsx の v0.13.1:1112-1134 付近）に差分なし。","commit":"ae6670e59"}]}
 {"id":"P0321","marks":[{"kind":"read","at":"右に分割して表示のメニュー・ボタンの箇所（Workspace.tsx の v0.13.1:1112-1134 付近）に差分なし。","commit":"ae6670e59"}]}
@@ -331,8 +331,8 @@
 {"id":"P0331","marks":[{"kind":"read","at":"色とアイコンの組み立てに差分なし（chat タブのアイコンが足されただけ）。","commit":"ae6670e59"}]}
 {"id":"P0332","marks":[{"kind":"read","at":"types.ts の差分は Pane の型だけで、色を決める関数は変わっていない。","commit":"ae6670e59"}]}
 {"id":"P0333","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useSplitPane.test.tsx › says the pane was split when it was","commit":"ae6670e59"}]}
-{"id":"P0334","marks":[{"kind":"read","at":"他プロジェクトのタスクからの追加は GET のプロジェクト・サーバーが型つきになっただけ。","commit":"ae6670e59"}]}
-{"id":"P0335","marks":[{"kind":"read","at":"追加した窓の選択と失敗トーストは同じ。POST /tasks/:id/windows の URL・body は不変。","commit":"ae6670e59"}]}
+{"id":"P0334","marks":[{"kind":"test","at":"e2e/specs/workspace-tabs.spec.ts › P0334 / P0335: ほかのプロジェクトのタスクから窓を追加すると、そのプロジェクトのサーバーと作業ディレクトリで開き、タスクの端末として選ばれる","commit":"7fe3af988"}]}
+{"id":"P0335","marks":[{"kind":"test","at":"e2e/specs/workspace-tabs.spec.ts › P0334 / P0335: ほかのプロジェクトのタスクから窓を追加すると、そのプロジェクトのサーバーと作業ディレクトリで開き、タスクの端末として選ばれる","commit":"7fe3af988"}]}
 {"id":"P0336","marks":[{"kind":"test","at":"packages/frontend/src/lib/retargetTab.test.ts › retargets every pane tab of the window, resolving each pane against the new sessions","commit":"ae6670e59"}]}
 {"id":"P0337","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useWindowActions.parity-2.test.tsx › P0337: ウィンドウやペインを削除すると、開いていたタブを閉じる","commit":"ae6670e59"}]}
 {"id":"P0338","marks":[{"kind":"read","at":"プロジェクト設定を選んでタブも開く箇所に差分なし。","commit":"ae6670e59"}]}
@@ -845,7 +845,7 @@
 {"id":"P0845","marks":[{"kind":"behavior","at":"task-review"}]}
 {"id":"P0846","marks":[{"kind":"read","at":"TaskPanel の差分は API 呼び出しの型つき化のみで、タブの切り替えと × の表示条件は無変更。","commit":"ae6670e59"}],"unchecked":"not_written"}
 {"id":"P0847","marks":[{"kind":"presence","at":"task-running"},{"kind":"read","at":"タブの描画は無変更で、useAgentActivity の差分はスナップショット取得の型つき化のみ。","commit":"ae6670e59"}]}
-{"id":"P0848","marks":[{"kind":"read","at":"タブのドラッグ・分割の処理(TaskPanel と paneLayoutTree)は無変更。","commit":"ae6670e59"}],"unchecked":"not_written"}
+{"id":"P0848","marks":[{"kind":"test","at":"e2e/specs/workspace-tabs.spec.ts › P0848: タスクのタブは、端へ落とすと分割し、別の区画へ落とすと移る","commit":"7fe3af988"}],"unchecked":"not_written"}
 {"id":"P0849","marks":[{"kind":"behavior","at":"task-review"}]}
 {"id":"P0850","marks":[{"kind":"behavior","at":"task-review"},{"kind":"screen","at":"task-tab-context","label":"タブを閉じる"},{"kind":"screen","at":"task-tab-context","label":"右に分割して表示"}]}
 {"id":"P0851","marks":[{"kind":"behavior","at":"task-running"}]}
@@ -905,7 +905,7 @@
 {"id":"P0905","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/UnitPanel.parity-1.test.tsx › P0905: システムプロンプトを開閉して読む","commit":"ae6670e59"}]}
 {"id":"P0906","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/UnitPanel.parity-1.test.tsx › P0906: タスクを実行中が先・更新順に並べ、状態の札（件数付き・複数選択）で絞り、押すと開く","commit":"ae6670e59"}]}
 {"id":"P0907","marks":[{"kind":"test","at":"packages/frontend/src/components/UnitFormView.parity-1.test.tsx › P0907: 名前と工程の型を選んで作ると、その値を送る","commit":"ae6670e59"},{"kind":"screen","at":"unit-new","label":"Unitは操作を実行するチームです。ワーカーランタイムと各フェーズに割り当てられたSidekickパッケージ、およびその中で委任されるサブエージェントを組み合わせます。タスクはこれらの設定の下で実行するためにUnitに割り当てられます。"},{"kind":"screen","at":"unit-new","label":"名前"},{"kind":"screen","at":"unit-new","label":"例: backend-dev"},{"kind":"screen","at":"unit-new","label":"Unit種別"}]}
-{"id":"P0908","marks":[{"kind":"read","at":"差分は同じURL・メソッド・bodyの型つき呼び出しへの置換のみで、入力欄と表示は無変更。","commit":"ae6670e59"},{"kind":"screen","at":"unit-new","label":"ランタイム"},{"kind":"screen","at":"unit-new","label":"ワーカー種別"},{"kind":"screen","at":"unit-new","label":"モデル"}]}
+{"id":"P0908","marks":[{"kind":"read","at":"#856 で、前の版からの不具合（候補の選択中に自由入力が開かない）を直した。","commit":"ae6670e59"},{"kind":"screen","at":"unit-new","label":"ランタイム"},{"kind":"screen","at":"unit-new","label":"ワーカー種別"},{"kind":"screen","at":"unit-new","label":"モデル"}]}
 {"id":"P0909","marks":[{"kind":"test","at":"packages/frontend/src/components/UnitFormView.parity-1.test.tsx › P0909: 追加の起動引数を書くと起動コマンドがその場で変わり、汎用は起動コマンドそのものになる","commit":"ae6670e59"},{"kind":"screen","at":"unit-new","label":"追加オプション"},{"kind":"screen","at":"unit-new","label":"--verbose"},{"kind":"screen","at":"unit-new","label":"起動コマンド（自動生成）"}]}
 {"id":"P0910","marks":[{"kind":"test","at":"packages/frontend/src/components/UnitFormView.parity-1.test.tsx › P0910: ワーカーの動かし方（headless/API は選べない）と完了の検出方式を選ぶ","commit":"ae6670e59"},{"kind":"screen","at":"unit-new","label":"ワーカーランタイム"},{"kind":"screen","at":"unit-new","label":"ワーカーのターン完了をどのように検出するかを決定します。"}]}
 {"id":"P0911","marks":[{"kind":"test","at":"packages/frontend/src/components/UnitFormView.parity-1.test.tsx › P0911: 工程ごとに実行しないと使うスキルを選ぶ","commit":"ae6670e59"}]}
@@ -944,7 +944,7 @@
 {"id":"P0944","marks":[{"kind":"same_code","at":"packages/frontend/src/components/servers/sections/OverviewSection.tsx packages/frontend/src/components/servers/sections/OverviewSection.tsx"}],"unchecked":"environment"}
 {"id":"P0945","marks":[{"kind":"read","at":"差分は型つき呼び出しへの置換のみ(URL・失敗時の扱い同じ)で、GET /api/servers/:name のハンドラ本体も同一。","commit":"ae6670e59"}],"unchecked":"environment"}
 {"id":"P0946","marks":[{"kind":"same_code","at":"packages/frontend/src/components/servers/sections/OverviewSection.tsx packages/frontend/src/components/servers/sections/OverviewSection.tsx packages/frontend/src/components/servers/sections/isolationDoctorState.ts"}],"unchecked":"environment"}
-{"id":"P0947","marks":[{"kind":"read","at":"isolation/doctor は同じ POST で失敗の扱いも同じ。OverviewSection は差分なし。","commit":"ae6670e59"}],"unchecked":"environment"}
+{"id":"P0947","marks":[{"kind":"read","at":"isolation/doctor は同じ POST で失敗の扱いも同じ。OverviewSection は差分なし。","commit":"ae6670e59"},{"kind":"route","at":"POST /api/servers/:name/isolation/doctor","commit":"ae6670e59"}],"unchecked":"environment"}
 {"id":"P0948","marks":[{"kind":"presence","at":"server-overview"},{"kind":"same_code","at":"packages/frontend/src/components/servers/sections/OverviewSection.tsx packages/frontend/src/components/servers/sections/OverviewSection.tsx"}]}
 {"id":"P0949","marks":[{"kind":"presence","at":"server-offline"},{"kind":"read","at":"差分は型つき呼び出しへの置換のみ(URL・失敗時の扱い同じ)で、GET /api/servers/:name のハンドラ本体も同一。","commit":"ae6670e59"}]}
 {"id":"P0950","marks":[{"kind":"presence","at":"server-overview"},{"kind":"same_code","at":"packages/frontend/src/components/servers/sections/OverviewSection.tsx"},{"kind":"screen","at":"server","label":"隔離"}]}
@@ -1083,7 +1083,7 @@
 {"id":"P1083","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/MenuButton.tsx packages/frontend/src/components/ui/MenuItemContent.tsx"}]}
 {"id":"P1084","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/PageHeader.tsx packages/frontend/src/components/ui/PageHeader.tsx"}]}
 {"id":"P1085","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/PageContainer.tsx packages/frontend/src/components/ui/PageBody.tsx"}]}
-{"id":"P1086","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/ModelSelect.tsx packages/frontend/src/components/ui/ModelSelect.tsx packages/frontend/src/hooks/useAgentDefinitions.ts"}]}
+{"id":"P1086","marks":[{"kind":"read","at":"#856 で、候補を選んだ状態から自由入力を開けるようにした。候補の選択と自由入力の結果は同じ。","commit":"7fe3af988","verdict":"differs"}]}
 {"id":"P1087","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/Notice.tsx"}]}
 {"id":"P1088","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/Badge.tsx packages/frontend/src/components/ui/Chip.tsx"}]}
 {"id":"P1089","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/TagChipInput.tsx packages/frontend/src/components/ui/TagChipInput.tsx packages/frontend/src/components/ui/TagChipInput.tsx"}]}

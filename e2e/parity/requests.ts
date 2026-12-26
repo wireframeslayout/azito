@@ -16,6 +16,8 @@ const QUERY_PLACEHOLDERS: Record<string, string> = { cols: '<n>', rows: '<n>', t
 const PATTERNS: Array<[RegExp, string]> = [
   [/\b\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)?/g, '<time>'],
   [/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '<uuid>'],
+  // misao's ids of windows and panes.
+  [/([wp]_)[0-9A-HJKMNP-TV-Z]{26}/g, '$1<ulid>'],
   [/\b\d{10,}\b/g, '<n>'],
   [/\b[0-9a-f]{16,}\b/gi, '<hex>'],
   [/\/tmp\/[^\s"'?&]+/g, '<tmp>'],
@@ -119,8 +121,13 @@ export async function intercept(page: Page, stubs: Record<string, unknown>): Pro
     }
     // A function: the hub's own answer, changed.
     if (stub && typeof stub.body === 'function') {
-      const real = await route.fetch();
-      return route.fulfill({ status: 200, json: (stub.body as (json: unknown) => unknown)(await real.json()) });
+      // A screen still polling when it is closed: the answer is gone with it, and there is nothing to answer.
+      const json = await route.fetch().then((real) => real.json()).catch((err: unknown) => {
+        if (!/disposed|closed/.test(String(err))) throw err;
+        return undefined;
+      });
+      if (json === undefined) return;
+      return route.fulfill({ status: 200, json: (stub.body as (body: unknown) => unknown)(json) });
     }
     if (stub) return route.fulfill({ status: 200, json: stub.body });
     if (request.method() === 'GET' || url.pathname === '/api/ws-ticket') return route.fallback();
