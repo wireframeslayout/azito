@@ -17,6 +17,10 @@ export interface ConversationGateDeps {
   /** A new key for the window's CLI: a window made again is given one again. */
   cliTools: CliToolsFor;
   conversationExists(session: Session): Promise<boolean>;
+  /** The CLI window of a conversation is about to be made again, or has just been. */
+  windowRemade(windowId: number): void;
+  /** Whether what is recorded of the CLI's conversation may be gone on with. */
+  certain(session: Session): Promise<boolean>;
   /** Whether a `claude` of the conversation is a process (`IRunnerHost.isRunning`: rejects when it cannot be told). */
   isRunning(sessionId: number): Promise<boolean>;
 }
@@ -29,9 +33,9 @@ interface Named {
 }
 
 /** The conversation the CLI is in: its own when it said so, with the folder it said. A folder it did not say is not assumed. */
-function cliConversation(session: Session, defaultConfigDir: string): Session {
+function cliConversation(session: Session, defaultConfigDir: string, certain: boolean): Session {
   if (session.cliSessionId === null) return session;
-  if (session.cliConfigDir === null) {
+  if (session.cliConfigDir === null || !certain) {
     throw new SessionError(409, 'conversation_unknown', 'Where the CLI\'s conversation is kept is not known, so its window is not started again: go back to the chat first');
   }
   return { ...session, harnessSessionId: session.cliSessionId, configDir: asRecorded(session, session.cliConfigDir, defaultConfigDir) };
@@ -62,9 +66,19 @@ export class ConversationGate implements IConversationGate {
       // Looked at again now that nothing can change hands.
       this.assert(target);
       const [own] = this.named(target);
-      return run(own ? this.held(own) : null);
+      if (!own || target.windowId === null) return run(own ? this.held(own) : null);
+      return this.remaking(target.windowId, () => run(this.held(own)));
     };
     return locked(keys);
+  }
+
+  private async remaking<T>(windowId: number, run: () => Promise<T>): Promise<T> {
+    this.deps.windowRemade(windowId);
+    try {
+      return await run();
+    } finally {
+      this.deps.windowRemade(windowId);
+    }
   }
 
   private assertHolder({ session, found }: Named, windowId: number | null): void {
@@ -89,9 +103,10 @@ export class ConversationGate implements IConversationGate {
         throw new SessionError(409, 'cli_running', 'This conversation\'s claude is still running in the window: end it there first');
       },
       launch: async () => {
+        const certain = await this.deps.certain(this.deps.sessions.find(session.id)!);
         const found = this.deps.sessions.find(session.id)!;
         const claude = await this.deps.claudeFolder(found.serverName);
-        const current = cliConversation(found, claude.folder);
+        const current = cliConversation(found, claude.folder, certain);
         const resume = resumesConversation(current, await this.deps.conversationExists(current));
         if (resume) this.deps.sessions.markSeen(current.id, current);
         // The key is for the window about to run it, whatever was last seen.

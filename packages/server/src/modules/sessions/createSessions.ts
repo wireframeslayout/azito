@@ -1,6 +1,8 @@
 import path from 'path';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import { conversationFiles } from './conversationExists';
+import { cliCertainty, type CliCertainty } from './unreportedConversation';
+import type { IWindowRepository } from '../windows/Window';
 import { claudeFolders } from './claudeFolder';
 import type { HubEndpoint } from './ConversationTools';
 import { reachHubFrom } from './remoteTools';
@@ -83,6 +85,9 @@ export interface SessionsDeps {
   worktreeServiceFactory: WorktreeServiceFactory;
   resourceGuard: ResourceGuard;
   transcriptSourceProvider: TranscriptSourceProvider;
+  windows: Pick<IWindowRepository, 'findAll' | 'findById'>;
+  /** The CLI's session starts still being placed (`CliConversationHooks`); `settle` is false when one stays unplaced. */
+  cliStarts: { settle(serverName: string): Promise<boolean> };
   taskBelongsTo(taskId: number, projectId: number): boolean;
   notify(sessionId: number): void;
   tools: ConversationTools;
@@ -114,6 +119,7 @@ export interface Sessions {
   isOpening(sessionId: number): boolean;
   /** Whether a runner or a `claude` of the conversation is a process. */
   isRunning(sessionId: number): Promise<boolean>;
+  cliCertain: CliCertainty;
   /** What `azito rollback` asks of the conversations (the command builds its own from the same parts). */
   runningWork: ActiveWorkSource;
   stopRunners(): Promise<void>;
@@ -213,7 +219,12 @@ export function createSessions(deps: SessionsDeps): Sessions {
     void settled.then(() => underWay.delete(settled));
     return run;
   };
+  const cliCertain = cliCertainty({
+    sessions, windows: deps.windows, transcriptSourceProvider: deps.transcriptSourceProvider, claudeFolder, warn: deps.warn,
+    settle: (serverName) => deps.cliStarts.settle(serverName),
+  });
   const handoff = new SessionHandoff({
+    cliCertain: gate.call(cliCertain),
     sessions, turns, requests, runners, delivery, conversationExists, changed, warn: deps.warn, tools: deps.tools,
     claudeFolder: gate.call(claudeFolder),
     terminal: gate.object(deps.terminal(gate)), server: (name) => deps.serverRepo.findByName(name) ?? null,
@@ -247,6 +258,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
   return {
     service,
     handoff,
+    cliCertain,
     events,
     requests,
     recover: async () => {

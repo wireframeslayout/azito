@@ -1,5 +1,6 @@
 // A hub's conversation part on a throwaway database, with real runner processes and a fake `claude`. Used in-process by
 // the tests and by `hubRole.ts`, a process of its own that the fault tests kill.
+import { SqliteWindowRepository } from '../../windows/SqliteWindowRepository';
 import { KeyedMutex } from '../../../shared/keyedMutex';
 import fs from 'fs';
 import os from 'os';
@@ -86,6 +87,7 @@ export interface HarnessOptions {
   mutex?: KeyedMutex;
   tools?: (db: ReturnType<typeof openDatabase>) => ConversationTools;
   claudeEnv?: SessionsDeps['claudeEnv'];
+  cliStarts?: (db: ReturnType<typeof openDatabase>) => { settle(serverName: string): Promise<boolean> };
   secretFileGuard?: SecretFileGuard;
   terminal?: (db: ReturnType<typeof openDatabase>, gate: StopGate) => ISessionTerminal;
   /** Where an agent server reaches the hub. */
@@ -111,6 +113,20 @@ const NO_TOOLS: ConversationTools = {
 
 const unused = async (): Promise<never> => { throw new Error('This test has no terminal'); };
 const NO_TERMINAL: ISessionTerminal = { open: unused, locate: unused, exists: unused, find: unused, end: unused, close: unused };
+
+/** The fake claude's files as conversation logs: every one of the fixture's project. */
+function fakeTranscripts(fixture: Fixture) {
+  const fileOf = (id: string) => path.join(fixture.fakeStore, `${id}.jsonl`);
+  const statOf = (id: string) => (fs.existsSync(fileOf(id)) ? fs.statSync(fileOf(id)) : null);
+  return {
+    agentType: 'claude',
+    sessionExists: async (id: string) => fs.existsSync(fileOf(id)),
+    getSessionMtimeMs: async (id: string) => statOf(id)?.mtimeMs ?? null,
+    getSessionCreatedMs: async (id: string) => statOf(id)?.birthtimeMs ?? null,
+    listSessions: async () => fs.readdirSync(fixture.fakeStore).filter((name) => name.endsWith('.jsonl'))
+      .map((name) => ({ sessionId: name.slice(0, -'.jsonl'.length), cwd: fixture.project, mtimeMs: statOf(name.slice(0, -'.jsonl'.length))!.mtimeMs })),
+  };
+}
 
 export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabase>, options: HarnessOptions = {}): SessionsDeps {
   // A home of its own, where Claude Code has been run before: nothing here depends on this machine's ~/.claude.
@@ -143,8 +159,10 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     worktreeServiceFactory: new WorktreeServiceFactory(),
     resourceGuard: { check: async () => { options.duringStartCheck?.(); return { ok: true, skipped: null }; } } as unknown as ResourceGuard,
     transcriptSourceProvider: {
-      forServer: () => [{ agentType: 'claude', sessionExists: async (id: string) => fs.existsSync(path.join(fixture.fakeStore, `${id}.jsonl`)) }],
+      forServer: () => [fakeTranscripts(fixture)],
     } as unknown as TranscriptSourceProvider,
+    windows: new SqliteWindowRepository(db),
+    cliStarts: options.cliStarts?.(db) ?? { settle: async () => true },
     taskBelongsTo: () => false,
     notify: () => {},
     tools: options.tools?.(db) ?? NO_TOOLS,
