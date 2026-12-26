@@ -64,9 +64,10 @@ describe('an agent server with conversations', () => {
     const { pid } = runnerRecord(fixture, session);
     hub.db.prepare('DELETE FROM sessions WHERE id = ?').run(session);
     hub.close();
+    // A start asks the runner to end and waits a few seconds for it; the files of one that takes longer go at a later start.
     hub = await startHarness(fixture);
+    await until(() => !isAlive(pid), 'the runner to end');
     await hub.sessions.recover();
-    expect(isAlive(pid)).toBe(false);
     expect(fs.existsSync(left)).toBe(false);
   });
 

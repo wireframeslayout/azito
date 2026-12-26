@@ -237,7 +237,11 @@ describe('a conversation', () => {
     await send(session, 'hi');
     await finished(session);
     const dir = path.join(fixture.dataDir, 'sessions', `g2-${session}`);
+    const pid = runnerPid(session);
     hub.db.prepare('DELETE FROM projects WHERE id = 1').run();
+    // A start asks the runner to end and waits a few seconds for it; the files of one that takes longer go at a later start.
+    await restartWith({});
+    await until(() => !alive(pid), 'the runner to end');
     await restartWith({});
     expect(fs.existsSync(dir)).toBe(false);
   });
