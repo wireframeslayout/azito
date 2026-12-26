@@ -425,6 +425,62 @@ describe('going back to the chat', () => {
   });
 });
 
+describe('the look at the window of a conversation the CLI has', () => {
+  it('goes on while the CLI runs, after the hub was restarted', async () => {
+    await run('one');
+    await open();
+    hub.close();
+    hub = await startHarness(fixture, { terminal: (db, gate) => terminal.build(db, gate) });
+    expect(repo().find(session)!.windowState).toBeNull();
+    terminal.hidden = true;
+    await until(() => repo().find(session)!.windowState === 'cli_window_gone', 'the window to be missed', 10_000);
+    expect(terminal.live()).toHaveLength(1);
+  });
+});
+
+describe('a CLI started with its window, when the answer of the making is lost', () => {
+  beforeEach(async () => {
+    hub.close();
+    terminal.asProgram = true;
+    hub = await startHarness(fixture, { terminal: (db, gate) => terminal.build(db, gate) });
+  });
+
+  it('stays the CLI\'s, is found again by name, and goes back to the chat', async () => {
+    await run('one');
+    terminal.loseAnswer = true;
+    await expect(handoff().toTerminal(session)).rejects.toMatchObject({ code: 'terminal_failed' });
+    expect(view().owner).toBe('cli');
+    await until(() => terminal.live().length === 1, 'the CLI to be running');
+    await until(() => view().windowId !== null, 'the window to be found by its name');
+    await toChat(true, 'chat');
+    expect(view()).toMatchObject({ owner: 'chat', windowId: null });
+    expect(terminal.live()).toEqual([]);
+    expect(terminal.windowNames()).toEqual([]);
+  });
+
+  // On Windows nothing is left in the pane once the CLI has ended: the window must not stay for it.
+  it.each(['paneEndsWithCli', 'startedByLingers'] as const)('closes the window once nothing runs in it (%s)', async (how) => {
+    terminal[how] = true;
+    await run('one');
+    await handoff().toTerminal(session);
+    await until(() => terminal.live().length === 1, 'the CLI to be running');
+    await toChat(true, 'chat');
+    expect(view()).toMatchObject({ owner: 'chat', windowId: null });
+    expect(terminal.windowNames()).toEqual([]);
+  });
+
+  it('asks nothing about a window whose CLI was left by the user, and closes it', async () => {
+    terminal.paneEndsWithCli = true;
+    await run('one');
+    await handoff().toTerminal(session);
+    await until(() => terminal.live().length === 1, 'the CLI to be running');
+    process.kill(terminal.live()[0], 'SIGTERM');
+    await until(() => terminal.live().length === 0, 'the CLI to end');
+    await toChat(false, 'chat');
+    expect(terminal.windowNames()).toEqual([]);
+  });
+});
+
 describe('a conversation whose file is gone', () => {
   const forget = () => fs.rmSync(path.join(fixture.fakeStore, `${view().harnessSessionId}.jsonl`));
 

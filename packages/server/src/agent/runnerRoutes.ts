@@ -21,7 +21,7 @@ function handlers(runners: AgentRunners): Handlers {
       await runners.ready(scope);
       return { ready: true };
     },
-    'claude-home': async () => ({ configDir: runners.claudeConfigDir }),
+    'claude-home': async () => runners.claudeHome(),
     'end-claudes': async ({ conversationIds, processes }) => {
       await runners.endClaudes(conversationIds, processes);
       return { ended: true };

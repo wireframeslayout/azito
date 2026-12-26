@@ -10,6 +10,16 @@ export interface SpawnPlan {
 /** What cmd.exe would read as its own syntax: a `.cmd` shim is run through it, so such a word is refused, not escaped. */
 const CMD_SPECIAL = /[%^&|<>"!\r\n]/;
 
+/** A PATH is long and nothing in it is secret: its beginning is what is looked at. */
+const PATH_SHOWN_CHARS = 1000;
+
+export function notFoundOnPath(name: string, env: Record<string, string>): string {
+  const searched = env.Path ?? env.PATH;
+  if (!searched) return `${name} was not found on PATH (PATH is not set)`;
+  const shown = searched.length > PATH_SHOWN_CHARS ? `${searched.slice(0, PATH_SHOWN_CHARS)}…` : searched;
+  return `${name} was not found on PATH (searched: ${shown})`;
+}
+
 function findOnPath(name: string, env: Record<string, string>, isFile: (file: string) => boolean): string {
   const extensions = (env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean);
   for (const dir of (env.Path ?? env.PATH ?? '').split(';').filter(Boolean)) {
@@ -18,7 +28,7 @@ function findOnPath(name: string, env: Record<string, string>, isFile: (file: st
       if (isFile(candidate)) return candidate;
     }
   }
-  throw new Error(`${name} was not found on PATH`);
+  throw new Error(notFoundOnPath(name, env));
 }
 
 const isExistingFile = (file: string): boolean => fs.existsSync(file) && fs.statSync(file).isFile();

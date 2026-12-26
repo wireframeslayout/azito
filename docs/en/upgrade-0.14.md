@@ -26,6 +26,10 @@ After the update, **recovery of unfinished work and new runs are stopped until t
 
 Until the version is confirmed, the installed `azito` command is still the old one and has no `db` command. Use `bash ~/.azito/hub/current/cli.sh db confirm` (Windows: `%USERPROFILE%\.azito\hub\<version>\cli.cmd db confirm`); the same applies to `db status` and `rollback`. See [When both databases changed](install-and-update.md#when-both-databases-changed).
 
+## Agent servers
+
+Once the new version is confirmed, the hub updates the agent and the harness of each agent server by itself. A server it cannot update (unreachable, or a Linux / macOS agent with no SSH connection set) has to be updated from the server's settings. Chats on a server need both to be up to date; the screen says so when one is too old.
+
 ## Going back
 
 A source checkout has no rollback command: stop the hub and check out the earlier version. On Windows, a later in-app update removes versions older than the one before it, v0.13 included; put that version back under `hub\<tag>` before rolling back. See [Rollback](install-and-update.md#rollback).

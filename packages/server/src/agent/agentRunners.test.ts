@@ -49,6 +49,14 @@ describe('a Windows agent', () => {
     expect(ensureProtectedDir.mock.invocationCallOrder[0]).toBeLessThan(client.register.mock.invocationCallOrder[0]);
   });
 
+  // The CLI's tools file holds a key, and may be the first thing ever written there.
+  it('protects the folder before the key of a CLI window is written', () => {
+    const { runners, ensureProtectedDir } = windowsAgent();
+    const file = runners.writeCliTools(SCOPE, 4, '{}');
+    expect(ensureProtectedDir).toHaveBeenCalledWith(path.join(home, '.azito', 'agent-sessions'));
+    expect(fs.readFileSync(file, 'utf8')).toBe('{}');
+  });
+
   it('keeps the files, to try again, when a task cannot be removed', async () => {
     const { runners, client } = windowsAgent();
     await runners.launch(SCOPE, timing, request);

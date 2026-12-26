@@ -85,7 +85,7 @@ OS の判定は、sh・cmd.exe・PowerShell で出力が変わる 1 本の `echo
 | タスク・Unit の実行（実行・follow-up・復元・承認後の再開・セッションの復旧）。詳しくは [タスクの実行](./tasks.md#windows-の-agent-でのタスクの実行371) | 使える。タスクの worktree を先に作り、窓は worktree の中でワーカーを最初のペインとして作る（`cd` も起動行も打たない）。プロンプトは、出力と signal を `harness/bin/azitoctl.mjs`（Node）で行うよう指示し、pushing フェーズは `pushing-default/scripts/push.mjs`（Git for Windows の `git.exe`。`gh` / `glab` は任意）を使う。Claude Code はネイティブ版の `claude.exe` も npm 版の `claude.cmd` も PATHEXT で起動でき、Codex は npm 版の `codex.cmd` | — |
 | 新しいウィンドウでの claude / codex（や、単語だけでできたコマンド）の起動と、その窓の respawn | 使える（窓をエージェントを最初のペインとして作る。misao がプログラムを直接起動し、シェルには何も打ち込まない。`claude` は PATHEXT で `claude.cmd` として見つかる）。すでにある窓にエージェントを起動することはできない（新しい窓を作る）。シェルの構文を含むコマンドと、cmd.exe の `% ^ & \| < > " ! ( )` を含む引数は `unsupported_os` で断る。ペインの配置を保存した窓、作業ディレクトリのあるシェルだけの窓、カスタムコマンドの窓（コマンドを保存していない）の respawn はまだ使えない。エージェントの窓の respawn は古い窓を消してから新しい窓を作るので、プログラムが見つからない（PATH / PATHEXT）と窓は残らず、エラーにその旨が出る | — |
 | AZITO ハーネス（`setup.mjs`）と、その install-status の行 | 使える | — |
-| チャット（ヘッドレスの会話） | 使える。利用者がログオンしている間だけ。「CLI で開く」はまだ使えない | — |
+| チャット（ヘッドレスの会話） | 使える。利用者がログオンしている間だけ。「CLI で開く」も使える | — |
 | tmux（既定の mux の選択・tmux の実行方式・tmux 設定の適用・tmux の導入） | 出さない | Windows には tmux が無く、ペインサーバーは misao だけ |
 | コード配信（プロジェクトのサーバー環境のオプション） | 使えない。Windows の agent ではオンにできず（API は 501 `unsupported_os`、フォームは理由を出す）、すでにオンの行での実行も断る。Windows のハブから Linux / macOS の agent への配信は、今までどおり使える | #464 |
 | 隔離サーバー（`isolationIntent`） | 使えない。API は 501 `unsupported_os` で断り、サーバーのフォームに理由を出す | #464 |

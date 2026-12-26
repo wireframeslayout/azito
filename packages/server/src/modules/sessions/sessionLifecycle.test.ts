@@ -61,6 +61,33 @@ async function orphanClaude(): Promise<number> {
   return claudePid;
 }
 
+describe('a connection that ends as soon as the runner has answered', () => {
+  it('is not taken for a connected runner: the hub connects again and reads what was done meanwhile', async () => {
+    await send(`hold:${file('release')}`);
+    await until(() => turns()[0].state === 'running', 'the work');
+    hub.close();
+    // The answer and the end of the connection arrive together: the end is heard of before what waits for the answer goes on.
+    type Open = (socket: { destroy(): void }, auth: unknown, handlers: { onClose(): void }, whenOpen: unknown) => Promise<unknown>;
+    const links = RunnerLink as unknown as { open: Open };
+    const real = links.open.bind(RunnerLink);
+    const cut = vi.spyOn(links, 'open').mockImplementationOnce(async (socket, auth, handlers, whenOpen) => {
+      let told = false;
+      const closed = () => { if (!told) { told = true; handlers.onClose(); } };
+      const made = await real(socket, auth, { ...handlers, onClose: closed }, whenOpen);
+      closed();
+      socket.destroy();
+      return made;
+    });
+    hub = await startHarness(fixture);
+    await until(() => cut.mock.calls.length > 0, 'the first connection');
+    touch('release');
+    await finished();
+    expect(turns()[0].state).toBe('completed');
+    expect(starts()).toHaveLength(1);
+    cut.mockRestore();
+  });
+});
+
 describe('a claude that outlives its runner', () => {
   it('is not joined by a second one: a message is refused before it is written down', async () => {
     const claude = await orphanClaude();

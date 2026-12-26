@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { persistedWindowsEnv } from '../shared/os/windowsEnvVar';
 import path from 'path';
 import { runCommandSpec, runHostOf } from '../shared/exec/runCommandSpec';
 import { listProcessesWith } from '../shared/os/processList';
@@ -73,21 +74,33 @@ export class AgentRunners {
       timing: timing ?? { idleMs: 0, hublessMs: 0, maxOutputBytes: 0 },
       ...(deps.cgroup ? { cgroup: deps.cgroup } : {}),
       // Outside the agent's own (protected) folder, and a mode means nothing to Windows.
-      ...(deps.windows ? { windows: deps.windows, protectedRoot: path.join(deps.hostEnv.homeDir, '.azito', 'agent-sessions') } : {}),
+      ...(deps.windows ? { windows: deps.windows, protectedRoot: this.protectedRoot() } : {}),
       listProcesses: () => listProcessesWith(deps.hostEnv.platform, (spec) => runCommandSpec(spec, run)),
       inspect: processInspector(deps.hostEnv.platform, deps.uid, (spec) => runCommandSpec(spec, run)),
       ...known,
     });
   }
 
+  private protectedRoot(): string {
+    return path.join(this.deps.hostEnv.homeDir, '.azito', 'agent-sessions');
+  }
+
   private root(scope: RunnerScope): string {
-    return path.join(this.deps.hostEnv.homeDir, '.azito', 'agent-sessions', scope.hubId);
+    return path.join(this.protectedRoot(), scope.hubId);
   }
 
   /**
    * The configuration folder of this agent's own environment (the one its conversation reader looks in too), or null when
    * it names none and `~/.claude` is the one.
    */
+  async claudeHome(): Promise<{ configDir: string | null; persisted: string | null }> {
+    const { hostEnv } = this.deps;
+    const persisted = hostEnv.platform === 'win32'
+      ? await persistedWindowsEnv((spec) => runCommandSpec(spec, runHostOf(hostEnv)), hostEnv.systemRoot!, 'CLAUDE_CONFIG_DIR')
+      : null;
+    return { configDir: this.claudeConfigDir, persisted };
+  }
+
   get claudeConfigDir(): string | null {
     return localAgentHomesFromEnv(this.deps.env).claudeConfigDir;
   }
@@ -135,6 +148,8 @@ export class AgentRunners {
   writeCliTools(scope: RunnerScope, sessionId: number, content: string): string {
     this.host(scope);
     const dir = sessionDir(this.root(scope), scope.dbGeneration, sessionId);
+    // May be the first thing written there; a mode means nothing to Windows.
+    if (this.deps.hostEnv.platform === 'win32') this.deps.guard.ensureProtectedDir(this.protectedRoot());
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     const file = path.join(dir, 'cli-mcp.json');
     this.deps.guard.writeSecretFile(file, content);
