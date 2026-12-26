@@ -147,3 +147,33 @@ test('takes a message on a phone', async ({ browser }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.close();
 });
+
+test('has one tab send at a time, and another takes over under the same ID when that one is closed', async ({ page, context }) => {
+  test.setTimeout(90_000);
+  const turns = /\/api\/sessions\/\d+\/turns$/;
+  await open(page);
+  await reopen(page);
+  // The first tab's sending never reaches the hub.
+  const first: string[] = [];
+  await page.route(turns, (route) => { first.push(route.request().postDataJSON().id); });
+  await say(page, '引き継ぐ発言');
+  await expect.poll(() => first.length).toBe(1);
+
+  const other = await context.newPage();
+  const second: string[] = [];
+  other.on('request', (request) => { if (request.method() === 'POST' && turns.test(request.url())) second.push(request.postDataJSON().id); });
+  await open(other);
+  await reopen(other);
+  const log = other.getByRole('region', { name: '会話ログ' });
+  await expect(log.getByText('引き継ぐ発言', { exact: true })).toBeVisible({ timeout: 30_000 });
+  // It waits for its turn.
+  await other.waitForTimeout(1500);
+  expect(second).toEqual([]);
+
+  await page.close();
+  await expect.poll(() => second.length, { timeout: 30_000 }).toBe(1);
+  expect(second).toEqual(first);
+  await expect(log.getByText('送信中')).toHaveCount(0, { timeout: 30_000 });
+  await expect(log.getByText('引き継ぐ発言', { exact: true })).toHaveCount(1);
+  await expect(box(other)).toHaveValue('');
+});
