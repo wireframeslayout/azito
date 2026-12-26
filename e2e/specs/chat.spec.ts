@@ -145,6 +145,11 @@ test('takes a message on a phone', async ({ browser }) => {
   await expect(page.getByText('done', { exact: true }).last()).toBeVisible();
   // Nothing is wider than the screen.
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  // Nor at the narrowest width: nothing sticks out to the side.
+  await page.setViewportSize({ width: 320, height: 640 });
+  const beyond = () => page.evaluate(() => [...document.querySelectorAll('.chat-session > *, .thread-composer *, .chat-status *')]
+    .filter((element) => !element.classList.contains('sr-only') && element.getBoundingClientRect().right > 320.5).length);
+  await expect.poll(beyond).toBe(0);
   await page.close();
 });
 

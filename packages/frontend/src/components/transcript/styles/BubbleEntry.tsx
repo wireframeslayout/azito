@@ -30,7 +30,7 @@ function GroupEntries({ entries, prevTimestamp, isUser, thread }: {
     return content;
   };
   return <>{buildBlockSegments(entries, prevTimestamp).map((segment, i) => (
-    <div key={segment.key} style={{ marginTop: i > 0 ? 'var(--space-1)' : 0, minWidth: 0, maxWidth: '100%' }}>
+    <div key={segment.key} className={thread ? 'thread-segment' : undefined} style={{ marginTop: i > 0 ? 'var(--space-1)' : 0, minWidth: 0, maxWidth: '100%' }}>
       {renderSegment(segment)}
     </div>
   ))}</>;

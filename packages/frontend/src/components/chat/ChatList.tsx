@@ -61,6 +61,15 @@ export default function ChatList({ projectId, onOpen }: ChatListProps) {
     return <ListRowGroup>{[...list.data].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id - a.id).map(row)}</ListRowGroup>;
   };
 
+  // Starting one takes the place of the list; cancelling brings it back.
+  if (starting) {
+    return (
+      <PageContainer maxWidth={760}>
+        <NewChatForm projectId={projectId} onCancel={() => setStarting(false)} onCreated={(session, title) => { setStarting(false); onOpen(session.id, title); }} />
+      </PageContainer>
+    );
+  }
+
   return (
     <PageContainer maxWidth={760}>
       <PageHeader title={t('title')} />
@@ -71,9 +80,8 @@ export default function ChatList({ projectId, onOpen }: ChatListProps) {
           onChange={(value) => setArchived(value === 'archived')}
           options={[{ value: 'open', label: t('open') }, { value: 'archived', label: t('archived') }]}
         />
-        <Button variant="primary" onClick={() => setStarting(true)} disabled={starting}>{t('new')}</Button>
+        <Button variant="primary" onClick={() => setStarting(true)}>{t('new')}</Button>
       </div>
-      {starting && <NewChatForm projectId={projectId} onCancel={() => setStarting(false)} onCreated={(session, title) => { setStarting(false); onOpen(session.id, title); }} />}
       {body()}
     </PageContainer>
   );
