@@ -4,7 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { randomUUID } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { postSessionHook } from './testing/cliHooks';
+import { HookHub, type HookedPane } from './testing/cliHooks';
 import { SqliteWindowRepository } from '../windows/SqliteWindowRepository';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import { sessionKeyFormat } from '../../shared/auth/resolvePrincipal';
@@ -377,11 +377,16 @@ describe('going back to the chat', () => {
   // As the hooks do it, over the webhook: a /clear in the CLI is followed on every host.
   it('follows a /clear that the CLI\'s hook reports', async () => {
     const windowId = await open({ reports: false });
-    const [sessionName, windowName] = windows().findById(windowId)!.tmuxTarget.split(':');
+    const window = windows().findById(windowId)!;
+    const [sessionName, windowName] = window.tmuxTarget.split(':');
     const configDir = path.join(fixture.root, '.claude');
-    await postSessionHook(hub.db, { serverName: 'local', sessionName, windowName }, { sessionId: view().harnessSessionId, configDir });
+    const hooks = new HookHub(hub.db);
+    hooks.panes.set('%1', { windowId, ordinal: 1, tmuxTarget: window.tmuxTarget } as never);
+    const pane: HookedPane = { mux: 'tmux', serverName: 'local', sessionName, windowName, paneHandle: '%1' };
+    await hooks.sessionStart(pane, { sessionId: view().harnessSessionId, configDir });
     const cleared = randomUUID();
-    await postSessionHook(hub.db, { serverName: 'local', sessionName, windowName }, { sessionId: cleared, configDir });
+    await hooks.sessionStart(pane, { sessionId: cleared, configDir });
+    hooks.stop();
     await expect(toChat(true)).rejects.toMatchObject({ code: 'conversation_changed', details: { harnessSessionId: cleared } });
     await toChat(true, 'terminal');
     expect(view()).toMatchObject({ owner: 'chat', harnessSessionId: cleared, configDir: null });

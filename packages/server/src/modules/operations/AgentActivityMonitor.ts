@@ -1,4 +1,5 @@
 import type { ITaskRepository } from '../tasks/Task';
+import { CliConversationHooks, type CliConversations } from './CliConversationHooks';
 import type { ExecuteTaskUseCase } from '../tasks/execution/ExecuteTaskUseCase';
 import { ACTIVITY_THRESHOLD_SEC } from '../tasks/execution/WorkerWaiter';
 import type { AgentWindow, IWindowRepository, Window } from '../windows/Window';
@@ -723,6 +724,7 @@ export class AgentActivityMonitor {
   private hookMatchedBy = new Map<string, 'muxPaneRef' | 'windowSpec'>();
 
   private sessionUpdates = new Map<string, SessionUpdate>();
+  private cliHooks?: CliConversationHooks;
   private pendingClaudeHooks = new Map<string, { timestamp: string; sessionId: string; expiresAt: number }>();
 
   // Last MuxDriverUnavailableError reason logged per server, so a server whose driver is
@@ -746,11 +748,13 @@ export class AgentActivityMonitor {
     /** An agent window whose pane fell back to a bare shell: the agent is gone, so a question it had open is not waiting on anyone. */
     private onAgentExitedToShell?: (windowId: number, observedAt: number) => void,
     /**
-     * Whether a chat conversation is open in the CLI of this window: its folder is recorded on every host, since going back
-     * to the chat has to know where the conversation the CLI is in (after `/clear`) is kept.
+     * The chat conversations open in a CLI window. What their windows record of the CLI's conversation is written only from a
+     * session start whose pane is known (see CliConversationHooks), on every host.
      */
-    private holdsConversation: (windowId: number) => boolean = () => false,
-  ) {}
+    private cliConversations?: CliConversations,
+  ) {
+    if (cliConversations) this.cliHooks = this.cliConversationHooks(cliConversations);
+  }
 
   start(): void {
     if (this.timer) return;
@@ -760,6 +764,8 @@ export class AgentActivityMonitor {
   }
 
   stop(): void {
+    this.cliHooks?.stop();
+    this.pendingClaudeHooks.clear();
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = null;
@@ -856,10 +862,8 @@ export class AgentActivityMonitor {
       const paneIndex = extractPaneIndex(windowSpec, signal.windowIndex, signal.windowName);
       if (paneIndex !== null && !hasPaneNumber({ index: signal.paneIndex }, paneIndex)) continue;
 
-      // A hook whose pane is not looked up yet is matched here: a conversation's window needs its folder all the same.
-      if (signal.event === 'session' && signal.sessionId && signal.claudeConfigDir && signal.claudeConfigDirExplicit !== undefined && !w.sleeping && this.holdsConversation(w.id)) {
-        this.recordClaudeSession(w, null, signal.sessionId, signal.claudeConfigDir, signal.claudeConfigDirExplicit);
-      } else this.updateAgentSessionId(w, signal.sessionId, signal.event);
+      // Matched by names, which do not say which pane spoke: a conversation's window takes nothing from that.
+      if (!this.cliConversations?.holds(w.id)) this.updateAgentSessionId(w, signal.sessionId, signal.event);
       if (signal.event === 'session') continue;
 
       const key = windowKey(w.serverName, w.tmuxTarget);
@@ -889,6 +893,8 @@ export class AgentActivityMonitor {
 
   /** Hold early SessionStart events until the window is registered; ignore older deliveries. */
   recordClaudeSessionHook(serverName: string, paneHandle: string, sessionId: string, configDir: string, timestamp: string, explicit: boolean, onUnresolved?: () => void): boolean {
+    // A conversation's window is written from here alone, on every host; what follows is for the other windows.
+    this.cliHooks?.offer({ serverName, paneHandle, sessionId, configDir, timestamp, explicit });
     if (!this.paneHandleResolver || this.serverRepo.findByName(serverName)?.type !== 'local' || process.platform === 'win32') return false;
     const key = `${serverName}::${paneHandle}`;
     const previous = this.pendingClaudeHooks.get(key);
@@ -931,10 +937,8 @@ export class AgentActivityMonitor {
       const target = this.windowRepo.findAll().find(
         (w): w is AgentWindow => w.serverName === serverName && isSameWindowTarget(w.tmuxTarget, tmuxTarget) && isAgentWindow(w),
       );
-      if (target && !target.sleeping) {
-        // A window that is started again is given the folder recorded here, which only this machine's own POSIX windows can be.
-        if (event === 'session' && claudeConfigDir && claudeConfigDirExplicit !== undefined
-          && ((this.serverRepo.findByName(serverName)?.type === 'local' && process.platform !== 'win32') || this.holdsConversation(target.id))) {
+      if (target && !target.sleeping && !this.cliConversations?.holds(target.id)) {
+        if (event === 'session' && claudeConfigDir && claudeConfigDirExplicit !== undefined && this.serverRepo.findByName(serverName)?.type === 'local' && process.platform !== 'win32') {
           this.recordClaudeSession(target, paneOrdinal ?? null, sessionId, claudeConfigDir, claudeConfigDirExplicit);
         } else if (paneOrdinal === undefined || paneOrdinal === 1) this.updateAgentSessionId(target, sessionId, event);
       }
@@ -944,6 +948,21 @@ export class AgentActivityMonitor {
     this.hookStates.set(key, { status: event === 'start' ? 'running' : 'idle', at: Date.now() });
     this.hookMatchedBy.set(key, 'muxPaneRef');
     this.requestTick();
+  }
+
+  private cliConversationHooks(conversations: CliConversations): CliConversationHooks {
+    return new CliConversationHooks({
+      conversations,
+      resolvePane: async (serverName, paneHandle) => {
+        this.paneHandleResolver?.invalidatePane(serverName, paneHandle);
+        return await this.paneHandleResolver?.resolveWindowByPaneHandle(serverName, asPaneHandle(paneHandle)) ?? null;
+      },
+      record: (windowId, started) => {
+        const window = this.windowRepo.findById(windowId);
+        if (window && isAgentWindow(window) && !window.sleeping) this.recordClaudeSession(window, 1, started.sessionId, started.configDir, started.explicit);
+      },
+      warn: (message) => console.warn(message),
+    });
   }
 
   private recordClaudeSession(w: AgentWindow, paneOrdinal: number | null, sessionId: string, configDir: string, explicit: boolean): void {
