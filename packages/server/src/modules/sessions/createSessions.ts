@@ -188,7 +188,11 @@ export function createSessions(deps: SessionsDeps): Sessions {
     reconcile: (id) => pickUp(id),
     isConnected: (id) => runners.get(id) !== null,
     isRunning: (id) => host.isRunning(id),
-    isOpen: (id) => sessions.find(id)?.archivedAt === null,
+    // A conversation the CLI has was given up by its runner first: what still runs of it is the CLI's own `claude`.
+    mayHaveRunner: (id) => {
+      const session = sessions.find(id);
+      return session !== null && session.archivedAt === null && session.owner !== 'cli';
+    },
     changed,
   });
   const reconnectLater = (id: number): void => {

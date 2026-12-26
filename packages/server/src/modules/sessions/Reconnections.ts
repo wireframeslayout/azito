@@ -15,7 +15,8 @@ export class Reconnections {
     reconcile(sessionId: number): Promise<void>;
     isConnected(sessionId: number): boolean;
     isRunning(sessionId: number): Promise<boolean>;
-    isOpen(sessionId: number): boolean;
+    /** False for one that is archived, gone, or not the chat's: there is nothing to connect to. */
+    mayHaveRunner(sessionId: number): boolean;
     changed(sessionId: number): void;
   }) {}
 
@@ -45,7 +46,7 @@ export class Reconnections {
   }
 
   private async tryOne(id: number): Promise<void> {
-    if (!this.deps.isOpen(id) || this.deps.isConnected(id)) return this.done(id);
+    if (!this.deps.mayHaveRunner(id) || this.deps.isConnected(id)) return this.done(id);
     try {
       await this.deps.reconcile(id);
       if (this.deps.isConnected(id) || !(await this.deps.isRunning(id))) return this.done(id);
