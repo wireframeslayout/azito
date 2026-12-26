@@ -57,8 +57,9 @@ export class SqliteRunRepository {
   }
 
   /**
-   * Starts an execution: the run that waited for it, or a new one that closes the previous. The progress and the questions a
-   * waiting run was given to show are dropped here: a recovery must not go on from a phase the earlier run had reached.
+   * Starts an execution: the run that waited for it, or a new one that closes the previous. The progress, the count of
+   * self-reviews and the questions a waiting run was given to show are dropped here: a recovery must not go on from a phase the
+   * earlier run had reached, nor count what that one reviewed.
    */
   start(taskId: number, placement: RunPlacement): RunRef {
     return this.db.transaction((): RunRef => {
@@ -68,7 +69,7 @@ export class SqliteRunRepository {
       this.db.prepare(`
         UPDATE runs SET started_at = datetime('now'), unit_id = ?, server_name = ?,
           base_branch = (SELECT base_branch FROM tasks WHERE tasks.id = runs.task_id),
-          current_phase = NULL, pending_questions = NULL WHERE id = ?
+          current_phase = NULL, pending_questions = NULL, self_review_count = 0 WHERE id = ?
       `).run(placement.unitId, placement.serverName, runId);
       return { taskId, runId };
     })();

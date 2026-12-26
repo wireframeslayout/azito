@@ -1718,6 +1718,8 @@ export class ExecuteTaskUseCase {
     this.enforceExecutionGate(task, unitId, { operation: 'follow_up', run }, fuBaseBranch, comment, opts?.phaseNames);
 
     this.taskRepo.updateStatus(run, 'in_progress');
+    // What a person asks for next is reviewed anew; only a loop that goes on by itself keeps the count.
+    this.taskRepo.updateRun(run, { selfReviewCount: 0 });
 
     // ===== Pre-lock phase (Issue #274) =====
     // Wake sleeping primary windows and detect running sessions BEFORE

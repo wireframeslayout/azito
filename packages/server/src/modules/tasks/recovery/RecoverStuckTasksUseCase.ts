@@ -361,7 +361,7 @@ export class RecoverStuckTasksUseCase {
     const phaseNames = unitType.phases.map((p) => p.name);
     if (task.selfReviewCount + 1 < maxSelfReview && phaseDef.testFailedRollbackTo) {
       const selfReviewCount = task.selfReviewCount + 1;
-      this.taskRepo.updateRun(task.run, { selfReviewCount }); // not stored (it never was)
+      this.taskRepo.updateRun(task.run, { selfReviewCount });
       this.taskRepo.updateStatus(task.run, 'running');
       this.taskRepo.updateCurrentPhase(task.run, phaseDef.testFailedRollbackTo);
       this.logger.info(`Recovery: task ${task.id} test failed -> ${phaseDef.testFailedRollbackTo} (self-review ${selfReviewCount}/${maxSelfReview})`);
