@@ -50,6 +50,7 @@ import { ConversationGate } from '../modules/sessions/ConversationGate';
 import { CURRENT_GENERATION } from '../shared/db/generation/generations';
 import { cliToolsFiles, type CliToolsFor } from '../modules/sessions/terminal/cliTools';
 import { conversationFiles } from '../modules/sessions/conversationExists';
+import { ensureClaudeTrust } from '../modules/agents/claude/ensureClaudeTrust';
 import { claudeFolders } from '../modules/sessions/claudeFolder';
 import { remoteCliTarget, remoteHubEndpoint } from '../modules/sessions/remoteTools';
 import { readHubId } from '../modules/sessions/host/hubId';
@@ -981,6 +982,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
       uiTokenEnv: (server) => uiTokenEnvForServer(uiToken, server),
       claudeCommand: ['claude'],
       claudeFolder: claudeFolders(infra.transportFactory, localAgentHomesFromEnv(process.env).claudeConfigDir),
+      trustFolder: (server, folder, configDir) => ensureClaudeTrust(infra.transportFactory.getTransport(server), folder, configDir),
       cliTools,
       warn: (message) => console.warn(message),
       windowsChanged: (serverName) => {

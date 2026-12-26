@@ -22,6 +22,7 @@ import { isInsufficientResources } from '../hooks/useAddWindowModal';
 import { useWindowViewMode } from '../hooks/useWindowViewMode';
 import { resolveWindowViewMode, type WindowViewMode } from '../lib/windowViewMode';
 import { useIsMobile } from '../hooks/useIsMobile';
+import { useToast } from '../hooks/useToast';
 import { useWorkspaceTargets } from '../hooks/useWorkspaceTargets';
 import type { Project, Task, Session } from '../pages/workspace/types';
 import { resolveTerminalTarget, resolveTabTargetRef, type TerminalRef } from '../lib/terminalRef';
@@ -134,6 +135,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
   }, [rawTarget, terminalRef, sessions]);
 
   const { t } = useTranslation('common');
+  const { showToast } = useToast();
   const [windowMissingState, setWindowMissing] = useState(false);
   const windowMissing = windowMissingState || refUnresolved;
   const [paneUnavailable, setPaneUnavailable] = useState<PaneUnavailableReason | null>(null);
@@ -213,7 +215,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
     setRespawning(true);
     setRespawnError(null);
     try {
-      const res = await (callApiAt('POST /api/windows/:id/respawn', `/windows/${respawnWindowId}/respawn`, { body: { force } }) as Promise<unknown> as Promise<{ tmuxTarget: string; error?: string; message?: string; windowId?: number; sessionId?: string }>);
+      const res = await (callApiAt('POST /api/windows/:id/respawn', `/windows/${respawnWindowId}/respawn`, { body: { force } }) as Promise<unknown> as Promise<{ tmuxTarget: string; error?: string; message?: string; windowId?: number; sessionId?: string; notRestored?: string[] }>);
       if (isInsufficientResources(res)) {
         setResourceWarning({
           resources: res.resources,
@@ -232,6 +234,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
         }
         return;
       }
+      if (res.notRestored) showToast(t('terminal.respawnPartial', { reasons: res.notRestored.join(' / ') }));
       setWindowMissing(false);
       setPaneUnavailable(null);
       setDisconnected(false);
@@ -245,7 +248,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
     } finally {
       setRespawning(false);
     }
-  }, [respawnWindowId, serverName, onRetargetTab, onWindowChanged, t]);
+  }, [respawnWindowId, serverName, onRetargetTab, onWindowChanged, showToast, t]);
 
   // The pane-unavailable notice can open a pane in the window, which needs the window's MuxRef.
   const windowMuxRef = useMemo<string | null>(() => {

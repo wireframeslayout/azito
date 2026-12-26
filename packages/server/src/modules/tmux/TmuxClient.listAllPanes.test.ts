@@ -41,9 +41,10 @@ describe('TmuxClient.listAllPanes', () => {
     await expect(client.listAllPanes(srv)).resolves.toEqual([]);
   });
 
-  it.each(['listSessions', 'listAllPanes'] as const)('%s rethrows a missing socket error', async (method) => {
+  // As after a restart of the machine: the same judgement as "is the window there".
+  it.each(['listSessions', 'listAllPanes'] as const)('%s is empty where the socket is not there yet', async (method) => {
     const client = makeClient(async () => { throw new Error('error connecting to /tmp/tmux-1000/default (No such file or directory)'); });
-    await expect(client[method](srv)).rejects.toThrow('no server running on tmux socket (no such socket file)');
+    await expect(client[method](srv)).resolves.toEqual([]);
   });
 
   it('returns an empty session list when no tmux server is running', async () => {

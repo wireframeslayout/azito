@@ -325,6 +325,8 @@ describe('the order of what is sent', () => {
     await expect(send('after')).rejects.toMatchObject({ code: 'earlier_pending' });
     cut.mockRestore();
     await send('after');
+    // Sent is when the runner has it; the fake writes it down a moment later.
+    await until(() => fakeLog(fixture).some((e) => e.text === 'after'), 'the message to arrive');
     expect(fakeLog(fixture).map((e) => (e.interrupt ? 'interrupt' : e.text)).filter(Boolean)).toEqual([`hold:${file('release')}`, 'interrupt', 'after']);
   });
 });

@@ -282,6 +282,17 @@ describe('RecoverStuckTasksUseCase', () => {
     vi.mocked(fs.readFileSync).mockReturnValue('');
   });
 
+  it('goes on with the other tasks when sending to one of them fails', async () => {
+    const tasks = [1, 2, 3, 4, 5].map((id) => makeTask({ id }));
+    mocks.taskRepo.findByStatus.mockImplementation((status: TaskStatus) => (status === 'running' ? tasks : []));
+    mocks.tmuxClient.sendKeysToHandle.mockRejectedValueOnce(new Error("tmux send-keys failed: can't find target"));
+
+    await createUseCase(mocks).run();
+
+    expect(mocks.tmuxClient.sendKeysToHandle).toHaveBeenCalledTimes(5);
+    expect(mocks.logger.warn).toHaveBeenCalledWith(expect.stringContaining('Recovery failed for task 1'));
+  });
+
   it('should skip when no stuck tasks exist', async () => {
     const useCase = createUseCase(mocks);
     await useCase.run();

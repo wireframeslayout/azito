@@ -19,6 +19,7 @@ import { resolveCurrentHostEnv } from '../../shared/os/hostEnv';
 import { createSecretFileGuard } from '../../shared/os/secretFileGuard';
 import { TaskTempFiles } from '../../shared/os/taskTempFiles';
 import { testLocalHost } from '../../shared/os/testing/testLocalHost';
+import { ensureClaudeTrust } from '../agents/claude/ensureClaudeTrust';
 import { createConversationTools } from '../mcp/conversationTools';
 import { SessionKeyService } from '../mcp/SessionKeyService';
 import { SqliteSessionKeyRepository } from '../mcp/SqliteSessionKeyRepository';
@@ -167,6 +168,7 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('a conversation on an agent server an
         uiTokenEnv: () => ({}),
         claudeCommand,
         claudeFolder: claudeFolders(transportFactory, null),
+        trustFolder: (target, folder, configDir) => ensureClaudeTrust(transportFactory.getTransport(target), folder, configDir),
         cliTools: (conversation) => cliToolsFiles({
           tools, root: path.join(fixture.dataDir, 'sessions'), dbGeneration: CURRENT_GENERATION, guard,
           warn: (message) => warnings.push(message),

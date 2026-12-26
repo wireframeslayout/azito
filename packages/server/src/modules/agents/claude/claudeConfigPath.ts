@@ -12,9 +12,9 @@ export async function realpathOrSelf(ops: IFileOps, filePath: string): Promise<s
 }
 
 /**
- * The real path of the host's `~/.claude.json` (a symbolic link, as kept by a dotfiles manager, is followed: the file operations refuse to
+ * The real path of the host's `~/.claude.json`, or of the one in the folder `CLAUDE_CONFIG_DIR` names (`configDir`) (a symbolic link, as kept by a dotfiles manager, is followed: the file operations refuse to
  * write through one). It is also the key of `configLocks`, so every writer of the file takes the same lock whichever spelling it came by.
  */
-export async function resolveClaudeConfigPath(ops: IFileOps): Promise<string> {
-  return realpathOrSelf(ops, pathApiFor(ops.platform).join(await ops.realpath('~'), '.claude.json'));
+export async function resolveClaudeConfigPath(ops: IFileOps, configDir: string | null = null): Promise<string> {
+  return realpathOrSelf(ops, pathApiFor(ops.platform).join(configDir ?? await ops.realpath('~'), '.claude.json'));
 }

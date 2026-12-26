@@ -11,6 +11,8 @@ import { SqliteServerRepository } from '../../servers/SqliteServerRepository';
 import { TransportFactory } from '../../servers/transport/TransportFactory';
 import { TaskTempFiles } from '../../../shared/os/taskTempFiles';
 import type { MuxDriverRegistry } from '../../tmux/MuxDriverRegistry';
+import type { MuxRef } from '@azito/shared';
+import { agentTmuxExists } from '../../tmux/testing/agentTmuxExists';
 import { SqliteWindowRepository } from '../../windows/SqliteWindowRepository';
 import { claudeFolders } from '../claudeFolder';
 import type { CliToolsFor } from '../terminal/cliTools';
@@ -126,6 +128,8 @@ export class FakeTerminal {
       uiTokenEnv: () => ({}),
       claudeCommand: [process.execPath, this.script],
       claudeFolder: claudeFolders(transportFactory, null),
+      // Never the file of whoever runs the tests.
+      trustFolder: async () => ({ action: 'skipped', reason: 'a test' }),
       cliTools: (session) => this.cliTools(session),
       warn: () => {},
       windowsChanged: () => {},
@@ -148,6 +152,11 @@ export class FakeTerminal {
       // Everything in it has ended.
     }
   }
+
+  private readonly exists = agentTmuxExists((window) => {
+    if (this.unanswering) return 'command timed out';
+    return !this.hidden && this.shells.has(window) ? null : `can't find window: ${window}`;
+  });
 
   private mux() {
     const ok = { code: 0, stdout: '', stderr: '' };
@@ -182,8 +191,8 @@ export class FakeTerminal {
         this.typed.push(keys[0]);
         this.shells.get(name)!.stdin!.write(`${keys[0]}\n`);
       },
-      // As tmux: false also when it did not answer, which only the strict listing tells apart.
-      windowExists: async (_s: unknown, ref: { window: string }) => !this.hidden && !this.unanswering && this.shells.has(ref.window),
+      // Through the real tmux client, over a transport that answers a failed command as an agent does.
+      windowExists: (_s: unknown, ref: MuxRef) => this.exists(ref),
       probePane: async (_s: unknown, target: string) => {
         if (this.unanswering) return { alive: false, verified: false };
         const shell = this.shells.get(target.split(':').at(-1)!);

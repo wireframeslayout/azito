@@ -91,7 +91,7 @@ export const windowRouteContract = {
     summary: 'Make the window again, resuming its conversation.',
     params: id,
     body: force,
-    response: z.object({ ok: z.literal(true), tmuxTarget: z.string(), windowId: z.number(), ...resourceCheck }),
+    response: z.object({ ok: z.literal(true), tmuxTarget: z.string(), windowId: z.number(), notRestored: z.array(z.string()).optional(), ...resourceCheck }),
     errors: { 400: refused, ...notFound, 403: apiErrorSchema, 409: busy, 501: apiErrorSchema },
   },
   'POST /api/windows/:id/sleep': { summary: 'End an agent window, keeping its conversation.', params: id, response: okSchema, errors: { 400: apiErrorSchema, ...notFound } },
