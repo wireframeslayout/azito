@@ -263,8 +263,9 @@ $adapter | Add-Member ScriptMethod GetIPProperties { [pscustomobject]@{ UnicastA
         const out = spawnSync(shell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], {
           encoding: 'utf8', timeout: 120_000, env: { ...process.env, AZITO_TEST_CLI: cli, ProgramFiles: dir },
         });
-        expect(out.status, out.stderr).toBe(0);
-        const info = parseWindowsPreflight(out.stdout);
+        // As the installer reads it: by what is between the markers, not by the exit code (PowerShell has ended with 1 and an
+        // empty error stream on a busy runner). What it did say is part of the failure.
+        const info = parseWindowsPreflight(out.stdout, out.stderr, out.status);
         expect(info.tailscaleCli).toBe(scenario.status);
         expect(info.tailscaleIp).toBe(scenario.ip);
         expect(info.networkStatus).toBe(scenario.network);
