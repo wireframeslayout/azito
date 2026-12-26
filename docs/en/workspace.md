@@ -120,6 +120,20 @@ A section that stays docked at the bottom of the sidebar, listing windows an age
 - The expand/collapse toggle state and the unacknowledged-completion entries are persisted to localStorage and restored after reload.
 - On mobile (≤768px), open the glass-panel list from the Active Windows button (with a count badge) in the floating menu bar.
 
+### What chats (headless conversations) are doing
+
+A [chat](chat.md) shows its state in the same places a window does.
+
+| Where | What it shows |
+|---|---|
+| A chat tab | Responding or working in the background: the neon comet and braille spinner. Waiting for you, cut off, cannot connect or error: an orange dot and the words. Nothing while you are looking at that tab |
+| Active Windows (on a phone, the bar at the bottom and the menu; also **Active** on the home view) | Chats that are responding or working in the background, chats waiting for you (waiting for an answer, cut off, cannot connect), and chats that just finished. A row opens the chat, whatever its project. Order, confirmed history and counts follow the same rules as windows. An answer that ended in a failure says **Error** |
+| **Chats** in the objects list | The project's chats, archived ones left out, most recently used first. A row opens the chat |
+
+- While a chat is open in the CLI, its window's row stands for it and the chat gets no row of its own.
+- An answer you stop makes no finished row.
+- A read-only device cannot list chats, so none of this appears there.
+
 ### Tab interactions
 
 - **Click** a tab to switch to it.

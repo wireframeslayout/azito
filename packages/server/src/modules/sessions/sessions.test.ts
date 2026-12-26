@@ -103,6 +103,10 @@ describe('a conversation', () => {
     await send(first.id, 'fix the login\nplease');
     await finished(first.id);
     expect(service().detail(first.id).session).toMatchObject({ title: 'fix the login', lastTurn: 'completed' });
+    // The list says which message ended and when, so that a screen can tell one ending from the next.
+    const [turn] = service().detail(first.id).turns;
+    expect(service().detail(first.id).session).toMatchObject({ lastTurnId: turn!.id, lastTurnEndedAt: turn!.endedAt });
+    expect(turn!.endedAt).not.toBeNull();
     const named = await create();
     await service().update(named.id, { title: 'mine' });
     await send(named.id, 'another');

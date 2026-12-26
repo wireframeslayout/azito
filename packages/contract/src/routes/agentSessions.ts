@@ -45,6 +45,9 @@ const sessionSchema = z.object({
   /** What the running agent process was started with; null when none is known to run. */
   applied: z.object({ model: z.string().nullable(), effort: effort.nullable(), permissionMode }).nullable(),
   lastTurn: z.enum(['accepted', 'running', 'completed', 'interrupted', 'broken', 'failed']).nullable(),
+  /** Which message `lastTurn` is of, and when it ended (UTC, `YYYY-MM-DD HH:MM:SS`; null while it has not). */
+  lastTurnId: z.number().nullable(),
+  lastTurnEndedAt: z.string().nullable(),
 });
 
 const turnSchema = z.object({

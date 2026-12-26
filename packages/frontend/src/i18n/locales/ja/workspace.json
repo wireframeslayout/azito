@@ -338,6 +338,7 @@
     "sectionIdle": "待機中",
     "sectionSleeping": "スリープ中",
     "sectionOffline": "オフライン",
+    "sectionChats": "チャット",
     "sectionBrowsers": "ブラウザ",
     "noObjects": "このプロジェクトにはまだオブジェクトがありません",
     "noOperations": "実行中のオペレーションはありません",

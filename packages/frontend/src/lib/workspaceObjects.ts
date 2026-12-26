@@ -2,6 +2,8 @@ import type { Window } from '../pages/workspace/types';
 import type { BrowserGroupInfo } from '../hooks/useBrowserGroups';
 import { buildWindowTaskMap, lookupWindowTask } from './windowTask';
 import { windowKey } from '@azito/shared';
+import type { ChatSession } from '../components/chat/sessionTypes';
+import { isShownByItsWindow } from './chatActivity';
 
 export interface BrowserObject {
   serverName: string;
@@ -14,6 +16,8 @@ export interface ObjectSections {
   windows: Window[];
   operationWindows: Window[];
   browsers: BrowserObject[];
+  /** Headless conversations, most recently used first. One open in a CLI window that is listed above is left out. */
+  chats: ChatSession[];
   totalCount: number;
 }
 
@@ -41,6 +45,7 @@ export function buildObjectSections(
   taskOwnedWindows: Window[],
   browserGroups: Record<string, BrowserGroupInfo[]>,
   projectServerNames: string[],
+  projectChats: ChatSession[],
 ): ObjectSections {
   const taskMap = buildWindowTaskMap(taskWindows);
   const resolved = windows.map((w) =>
@@ -85,10 +90,16 @@ export function buildObjectSections(
     }
   }
 
+  const listedIds = new Set([...projectWindows, ...operationWindows].map((w) => w.id));
+  const chats = projectChats
+    .filter((chat) => !(isShownByItsWindow(chat) && listedIds.has(chat.windowId!)))
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id - a.id);
+
   return {
     windows: projectWindows,
     operationWindows,
     browsers,
-    totalCount: projectWindows.length + operationWindows.length + browsers.length,
+    chats,
+    totalCount: projectWindows.length + operationWindows.length + browsers.length + chats.length,
   };
 }

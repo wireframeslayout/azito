@@ -82,8 +82,8 @@ export function callApi<K extends JsonRouteKey>(key: K, ...[input, init]: Args<C
 }
 
 /** `apiWithStatus()` typed by the contract, for a caller that acts on the status: `status` narrows `body`. */
-export function callApiWithStatus<K extends JsonRouteKey>(key: K, ...[input, init]: Args<CallInput<K>>): Promise<RouteResult<K>> {
-  return apiWithStatus(...toRequest(key, input as RawInput | undefined, init)) as Promise<RouteResult<K>>;
+export function callApiWithStatus<K extends JsonRouteKey>(key: K, ...[input, init]: Args<CallInput<K>>): Promise<RouteResult<K> & { servedAt?: number }> {
+  return apiWithStatus(...toRequest(key, input as RawInput | undefined, init)) as Promise<RouteResult<K> & { servedAt?: number }>;
 }
 
 type BodyArgs<K extends ContractKey> = Args<Given<'body', RouteBody<K>>>;

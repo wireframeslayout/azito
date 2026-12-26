@@ -7,6 +7,7 @@ import { useClickOutside } from '../../hooks/useClickOutside';
 import { BrailleSpinner, BlockedDot, FinishedIndicator } from '../ui/WindowActivityIndicator';
 import { formatRelativeTime } from '../../utils/time';
 import { openActivityTarget } from '../../lib/activityOpen';
+import { useCrossProjectNavigation } from '../../hooks/useCrossProjectNavigation';
 import { useOpenTerminalTarget } from '../../hooks/useTerminalTargetOpener';
 import type { ConnectPaneFn } from '../../lib/terminalRef';
 import { groupRunningRows } from '../../lib/activityPillLogic';
@@ -84,6 +85,11 @@ const rowTitleStyle: CSSProperties = {
 
 export function MobileStatusBar({ titleData, allTasks, openTask, connectPane }: MobileStatusBarProps) {
   const openTerminal = useOpenTerminalTarget(connectPane);
+  const { openChat } = useCrossProjectNavigation();
+  const openRow = (row: ActiveWindowRow, title: string, projectId = row.projectId) => {
+    if (row.sessionId != null) openChat(projectId!, row.sessionId, title);
+    else openActivityTarget({ taskId: row.taskId, serverName: row.serverName, windowId: row.windowId, target: row.target, projectId }, title, openTask, openTerminal);
+  };
   const { t } = useTranslation(['workspace', 'common']);
   const { rows, historyCount } = useActiveWindowRows(titleData);
   const [open, setOpen] = useState(false);
@@ -94,7 +100,7 @@ export function MobileStatusBar({ titleData, allTasks, openTask, connectPane }: 
   const closePanel = () => {
     for (const captured of openedUnread.current) {
       const current = rows.find((row) => row.key === captured.key && row.finishedAt === captured.finishedAt && row.seenAt == null);
-      if (current) markFinishedSeen(current.serverName, current.target, current.windowId);
+      if (current) markFinishedSeen(current.serverName, current.target, current.windowId, current.sessionId);
     }
     openedUnread.current = [];
     setOpen(false);
@@ -144,24 +150,14 @@ export function MobileStatusBar({ titleData, allTasks, openTask, connectPane }: 
   };
 
   const handleWorkingRowOpen = (group: WorkingGroup) => {
-    openActivityTarget(
-      { taskId: group.taskId, serverName: group.row.serverName, windowId: group.row.windowId, target: group.row.target, projectId: group.projectId },
-      group.title,
-      openTask,
-      openTerminal,
-    );
+    openRow(group.row, group.title, group.projectId);
     closePanel();
   };
 
   const handleFinishedRowOpen = (row: ActiveWindowRow) => {
-    openActivityTarget(
-      { taskId: row.taskId, serverName: row.serverName, windowId: row.windowId, target: row.target, projectId: row.projectId },
-      row.title,
-      openTask,
-      openTerminal,
-    );
+    openRow(row, row.title);
     if (!openedUnread.current.some((captured) => captured.key === row.key && captured.finishedAt === row.finishedAt)) {
-      markFinishedSeen(row.serverName, row.target, row.windowId);
+      markFinishedSeen(row.serverName, row.target, row.windowId, row.sessionId);
     }
     closePanel();
   };
@@ -198,7 +194,11 @@ export function MobileStatusBar({ titleData, allTasks, openTask, connectPane }: 
                   style={rowButtonStyle}
                 >
                   {group.isBlocked ? <BlockedDot /> : <BrailleSpinner />}
+                  {group.row.sessionId != null && <Icon name="transcript" size={14} style={{ flexShrink: 0, color: 'var(--text-dim)' }} />}
                   <span style={rowTitleStyle}>{group.title}</span>
+                  {group.row.chatMark && group.row.chatMark !== 'running' && (
+                    <span style={{ flexShrink: 0, fontSize: 'var(--font-2xs)', color: group.isBlocked ? 'var(--warning)' : 'var(--text-dim)' }}>{t(`chat:activity.${group.row.chatMark}`)}</span>
+                  )}
                   {group.meta && (
                     <span style={{ flexShrink: 0, fontSize: 'var(--font-2xs)', color: 'var(--text-dim)' }}>
                       {group.meta}
@@ -212,8 +212,8 @@ export function MobileStatusBar({ titleData, allTasks, openTask, connectPane }: 
             <section>
               <div style={sectionHeaderStyle}>{t('workspace:activityPill.finishedSection', { count: unreadRows.length })}</div>
               {unreadRows.map((row) => <button key={row.key} type="button" className="row-hover" onClick={() => handleFinishedRowOpen(row)} style={rowButtonStyle}>
-                <FinishedIndicator /><span style={rowTitleStyle}>{row.title}</span>
-                {row.finishedAt != null && <span style={{ color: 'var(--success)', fontSize: 'var(--font-2xs)' }}>{t('workspace:activeWindows.done')} · {formatRelativeTime(row.finishedAt)}</span>}
+                {row.chatMark === 'error' ? <BlockedDot /> : <FinishedIndicator />}{row.sessionId != null && <Icon name="transcript" size={14} style={{ flexShrink: 0, color: 'var(--text-dim)' }} />}<span style={rowTitleStyle}>{row.title}</span>
+                {row.finishedAt != null && <span style={{ color: row.chatMark === 'error' ? 'var(--danger)' : 'var(--success)', fontSize: 'var(--font-2xs)' }}>{row.chatMark === 'error' ? t('chat:activity.error') : t('workspace:activeWindows.done')} · {formatRelativeTime(row.finishedAt)}</span>}
               </button>)}
             </section>
           )}
@@ -230,7 +230,7 @@ export function MobileStatusBar({ titleData, allTasks, openTask, connectPane }: 
                     <span style={{ ...rowTitleStyle, color: 'var(--text-dim)' }}>{row.title}</span>
                     {row.finishedAt != null && <span style={{ color: 'var(--text-dim)', fontSize: 'var(--font-2xs)' }}>{t('workspace:activeWindows.done')} · {formatRelativeTime(row.finishedAt)}</span>}
                   </button>
-                  <IconButton type="button" aria-label={t('workspace:activeWindows.deleteHistory')} onClick={() => dismissFinished(row.serverName, row.target, row.windowId)} style={{ minWidth: 44, minHeight: 44 }}><Icon name="close" size={14} /></IconButton>
+                  <IconButton type="button" aria-label={t('workspace:activeWindows.deleteHistory')} onClick={() => dismissFinished(row.serverName, row.target, row.windowId, row.sessionId)} style={{ minWidth: 44, minHeight: 44 }}><Icon name="close" size={14} /></IconButton>
                 </div>
               ))}
             </section>

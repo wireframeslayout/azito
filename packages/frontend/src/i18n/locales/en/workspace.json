@@ -338,6 +338,7 @@
     "sectionIdle": "Idle",
     "sectionSleeping": "Sleeping",
     "sectionOffline": "Offline",
+    "sectionChats": "Chats",
     "sectionBrowsers": "Browsers",
     "noObjects": "No objects in this project yet",
     "noOperations": "No running operations",
