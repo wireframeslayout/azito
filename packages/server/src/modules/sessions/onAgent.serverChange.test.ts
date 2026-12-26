@@ -41,15 +41,16 @@ const release = (name: string) => path.join(fixture.root, name);
 const folder = () => path.join(fixture.dataDir, 'sessions', `g2-${session}`);
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Holds the server's lock as a removal does, until `let go` is called. */
-async function takeServer(): Promise<() => void> {
+/** Holds the server's lock as a removal does, until `letGo`. `asked`: something else has come to wait for it. */
+async function takeServer(): Promise<{ letGo: () => void; asked: () => boolean }> {
   await new Promise<void>((taken) => {
     void lock.withLock('local', () => new Promise<void>((resolve) => {
       held = resolve;
       taken();
     }));
   });
-  return held!;
+  const waiting = vi.spyOn(lock, 'withLock');
+  return { letGo: held!, asked: () => waiting.mock.calls.some(([key]) => key === 'local') };
 }
 
 describe('a start and a removal of its server', () => {
@@ -62,11 +63,10 @@ describe('a start and a removal of its server', () => {
     // (A loaded machine may have needed a second start for the first message.)
     const before = detail().runnerInstance;
     const started = starts().length;
-    const letGo = await takeServer();
+    const { letGo, asked } = await takeServer();
     const sent = send(`hold:${release('a')}`);
     // Written down, and now starting: the conversation is held and the start waits for the server.
-    await until(() => turns().length === 2, 'the message');
-    await pause(1500);
+    await until(asked, 'the start to wait for the server');
     // Not even numbered: a start takes its number under the server's lock. (`claude` itself takes longer to show.)
     expect(detail().runnerInstance).toBe(before);
     expect(await hub.sessions.servers.release(server())).toEqual([expect.stringContaining(`conversation ${session}`)]);
@@ -77,10 +77,10 @@ describe('a start and a removal of its server', () => {
 
   it('starts nothing on a server that was removed while it waited', async () => {
     await begin();
-    const letGo = await takeServer();
+    const { letGo, asked } = await takeServer();
     const sent = send('hi');
     sent.catch(() => undefined);
-    await pause(500);
+    await until(asked, 'the start to wait for the server');
     hub.db.prepare("DELETE FROM servers WHERE name = 'local'").run();
     letGo();
     await expect(sent).rejects.toMatchObject({ code: expect.stringMatching(/^server_/) });

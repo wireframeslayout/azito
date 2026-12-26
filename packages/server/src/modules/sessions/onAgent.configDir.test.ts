@@ -27,17 +27,23 @@ describe('the configuration folder of an agent server', () => {
     fs.mkdirSync(custom);
     fs.rmSync(path.join(fixture.root, '.claude'), { recursive: true });
     process.env.CLAUDE_CONFIG_DIR = custom;
-    hub = await startHarness(fixture, { timing: { idleMs: 300 } });
+    // Longer than a busy machine takes from a runner's start to its message: a runner idle for that long ends, rightly.
+    hub = await startHarness(fixture, { timing: { idleMs: 2000 } });
     const session = await newConversation(hub.sessions, fixture);
-    const send = async () => {
-      await hub.sessions.service.send(session, { id: randomUUID(), text: 'hi' });
-      await until(() => !['accepted', 'running'].includes(hub.sessions.service.detail(session).turns.at(-1)!.state), 'the turn');
-    };
-    await send();
+    const turn = () => hub.sessions.service.detail(session).turns.at(-1)!.state;
+    const finished = () => until(() => !['accepted', 'running'].includes(turn()), 'the turn');
+    const send = (text: string) => hub.sessions.service.send(session, { id: randomUUID(), text });
+    // Its environment is read while the turn is held: an idle claude may be gone.
+    const release = path.join(fixture.root, 'release');
+    await send(`hold:${release}`);
+    await until(() => turn() === 'running', 'the work');
     const first = runnerRecord(fixture, session);
     expect(fs.readFileSync(`/proc/${first.claudePid}/environ`, 'utf8').split('\0')).toContain(`CLAUDE_CONFIG_DIR=${custom}`);
+    fs.writeFileSync(release, '');
+    await finished();
     await until(() => !hub.sessions.service.detail(session).session.activity.startsWith('running') && !alive(first.pid), 'the idle runner to end');
-    await send();
+    await send('hi');
+    await finished();
     const starts = fakeLog(fixture).filter((entry) => entry.start).map((entry) => entry.start as string[]);
     expect(starts).toHaveLength(2);
     expect(starts[1]).toContain('--resume');
