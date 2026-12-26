@@ -37,6 +37,8 @@ A chat you have not named is titled by the first line of its first message. Rena
 - Attach files with the attach button or by dropping them. Type `@` to pick a file of the working folder.
 - A message sent while Claude is working is **Queued** and handled after the current work. A single queued message cannot be cancelled.
 - **Stop** ends the current work. Background work may stop with it.
+- What you send appears in the conversation at once (marked **Sending** until it is accepted), and the input is free for the next one. A message that could not be sent comes back into the input with the reason.
+- What you are writing stays when the page is reloaded.
 - If it is not known whether a message arrived, send it again: it does not run twice.
 
 ## Questions and permissions
