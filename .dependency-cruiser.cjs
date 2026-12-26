@@ -263,6 +263,32 @@ module.exports = {
       },
     },
 
+    // --- agent の配布物に入る部分: ハブの DB・サービスを持ち込まない (#785) ---
+    {
+      name: 'agent-side-no-hub-db-or-services',
+      severity: 'error',
+      comment:
+        'agent/・runner/・modules/sessions/host は agent サーバーの上で動く（配布物に入る）。ハブの DB、リポジトリ、' +
+        'サービス、ハブだけのモジュールを import しない（型だけの import は実行物に入らないので除く）。' +
+        '直接の import を見る規則なので、これらから使うモジュールを足すときは、その先も確かめる。' +
+        '例外: host/windowsTaskEnv.ts は system/windowsHubService.ts の readWindowsUserId（タスクを登録する利用者名を' +
+        '読むだけの関数。DB もハブの状態も持たない）を使う。',
+      from: { path: '^packages/server/src/(agent|runner|modules/sessions/host)/' },
+      to: {
+        path: [
+          '^packages/server/src/(app|cli)/',
+          '^packages/server/src/main\\.ts$',
+          '^packages/server/src/shared/db/',
+          'node_modules/better-sqlite3/',
+          '^packages/server/src/modules/.*(Repository|Service|UseCase)[^/]*\\.ts$',
+          '^packages/server/src/modules/(clients|mcp|operations|projects|runs|tasks|units|usage|wiki|windows)/',
+          '^packages/server/src/modules/sessions/(?!host/|Session\\.ts$)',
+        ],
+        pathNot: ['^packages/server/src/modules/system/windowsHubService\\.ts$'],
+        dependencyTypesNot: ['type-only'],
+      },
+    },
+
     // --- TmuxClient import 制限 (#408) ---
     {
       name: 'no-tmuxclient-outside-tmux',

@@ -3,6 +3,7 @@ import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { planSpawn } from './claudeCommand';
+import { ClaudeProcess } from './ClaudeProcess';
 import { CommandLedger } from './CommandLedger';
 import { OutputLog } from './OutputLog';
 
@@ -58,6 +59,28 @@ describe('OutputLog', () => {
     const log = new OutputLog(path.join(dir, 'output.jsonl'), 10 * 1024 * 1024);
     log.append('claude', { type: 'control_request', request_id: 'r', request: { input: 'x'.repeat(2 * 1024 * 1024) } });
     expect(log.after(0)[0].data).toMatchObject({ type: 'control_request', request_id: 'r', truncated: true });
+  });
+});
+
+describe('a claude that is not there', () => {
+  const failureOf = (env: Record<string, string>, cwd: string) => new Promise<string>((resolve) => {
+    new ClaudeProcess(['azito-no-such-claude'], [], cwd, env, { onLine: () => {}, onExit: (exit) => resolve(exit.stderrTail) });
+  });
+
+  it('is said with the PATH it was looked for in, only its beginning when long', async () => {
+    await expect(failureOf({ PATH: '/opt/a:/opt/b' }, dir)).resolves.toContain('not found on PATH (searched: /opt/a:/opt/b)');
+    const long = await failureOf({ PATH: `/first:${'/very/long'.repeat(300)}` }, dir);
+    expect(long).toContain('searched: /first:');
+    expect(long.length).toBeLessThan(1100);
+  });
+
+  it('is not said of a folder that is gone', async () => {
+    await expect(failureOf({ PATH: '/opt/a' }, path.join(dir, 'gone'))).resolves.not.toContain('not found on PATH');
+  });
+
+  it('is said with the PATH on Windows too', () => {
+    expect(() => planSpawn('win32', ['claude'], [], { Path: 'C:\\npm;C:\\tools' }, () => false))
+      .toThrow('claude was not found on PATH (searched: C:\\npm;C:\\tools)');
   });
 });
 

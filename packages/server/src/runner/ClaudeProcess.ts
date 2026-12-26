@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'child_process';
+import fs from 'fs';
 import { createLineReader } from '../shared/sessionRunner/ndjson';
-import { planSpawn } from './claudeCommand';
+import { notFoundOnPath, planSpawn } from './claudeCommand';
 
 const STDERR_TAIL_BYTES = 4096;
 /** How long `claude` gets to end after its input is closed before its process tree is ended. */
@@ -17,6 +18,12 @@ export interface ClaudeExit {
 export interface ClaudeHandlers {
   onLine(data: Record<string, unknown>): void;
   onExit(exit: ClaudeExit): void;
+}
+
+/** `ENOENT` says nothing of where the program was looked for; it is also what a folder that is gone gives. */
+function startFailure(err: NodeJS.ErrnoException, program: string, cwd: string, env: Record<string, string>): string {
+  const searchedFor = err.code === 'ENOENT' && !program.includes('/') && fs.existsSync(cwd);
+  return searchedFor ? notFoundOnPath(program, env) : err.message;
 }
 
 export class ClaudeProcess {
@@ -45,11 +52,11 @@ export class ClaudeProcess {
       this.stderrTail = `${this.stderrTail}${chunk.toString('utf8')}`.slice(-STDERR_TAIL_BYTES);
     });
     this.child.stdin!.on('error', () => undefined); // reported to the write's own callback
-    this.watchEnd(handlers);
+    this.watchEnd(handlers, (err) => startFailure(err, command[0], cwd, env));
   }
 
   /** The end of the process and the end of its pipes are two things: the second is waited for only so long. */
-  private watchEnd(handlers: ClaudeHandlers): void {
+  private watchEnd(handlers: ClaudeHandlers, describe: (err: NodeJS.ErrnoException) => string): void {
     let drain: ReturnType<typeof setTimeout> | undefined;
     const finish = (code: number | null, signal: string | null, error?: string): void => {
       if (this.finished) return;
@@ -61,7 +68,7 @@ export class ClaudeProcess {
       handlers.onExit({ code, signal, stderrTail: error ?? this.stderrTail });
       this.markClosed();
     };
-    this.child.on('error', (err) => finish(null, null, err.message));
+    this.child.on('error', (err) => finish(null, null, describe(err)));
     this.child.on('exit', (code, signal) => { drain = setTimeout(() => finish(code, signal), DRAIN_MS); });
     this.child.on('close', (code, signal) => finish(code, signal));
   }
