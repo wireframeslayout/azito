@@ -704,13 +704,15 @@ function tryHandleLocalCommandRecord(
 
 /**
  * A message the person sent while the agent was working is not a `user` record: it is an attachment of the running turn
- * (Claude Code 2.1.358: `queued_command`, `source_uuid` = the ID it was sent with). Without this it leaves the conversation
- * when the turn ends. What the harness queued itself (task notifications, messages of other agents) is not the person's.
+ * (`queued_command`, `source_uuid` = the ID it was sent with). Without this it leaves the conversation when the turn ends.
+ * What the harness queued itself (task notifications, messages of other agents: `origin.kind` `peer`, `isMeta`) is not the
+ * person's: a headless conversation writes no `origin`, an interactive Claude Code writes `{ kind: 'human' }`.
  */
 function tryHandleQueuedPromptRecord(record: Record<string, unknown>): TranscriptEntry | null {
   if (record.type !== 'attachment' || record.isSidechain === true || !isRecord(record.attachment)) return null;
   const { type, commandMode, source_uuid: sourceUuid, prompt, origin, isMeta } = record.attachment;
-  if (type !== 'queued_command' || commandMode !== 'prompt' || typeof sourceUuid !== 'string' || origin !== undefined || isMeta === true) return null;
+  const byPerson = origin === undefined || (isRecord(origin) && origin.kind === 'human');
+  if (type !== 'queued_command' || commandMode !== 'prompt' || typeof sourceUuid !== 'string' || !byPerson || isMeta === true) return null;
   const blocks = typeof prompt === 'string' ? [{ type: 'text', text: prompt }] : Array.isArray(prompt) ? prompt : [];
   const text = blocks.flatMap((block) => (isRecord(block) && block.type === 'text' && typeof block.text === 'string' ? [block.text] : [])).join('\n');
   if (text.length === 0) return null;

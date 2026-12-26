@@ -59,11 +59,15 @@ describe('ClaudeTranscriptSource', () => {
     writeSession(dir, 'proj-a', SID_A, [
       queued({ source_uuid: 'sent-id', prompt: [{ type: 'text', text: 'add this too' }] }, 'r1'),
       queued({ source_uuid: 'task', commandMode: 'task-notification', prompt: '<task-notification/>' }, 'r2'),
-      queued({ source_uuid: 'peer', origin: { kind: 'peer' }, prompt: 'from another agent' }, 'r3'),
+      queued({ source_uuid: 'peer', origin: { kind: 'peer' }, isMeta: true, prompt: 'from another agent' }, 'r3'),
+      queued({ source_uuid: 'typed', origin: { kind: 'human' }, humanTurn: true, prompt: 'typed in a terminal' }, 'r5'),
       queued({ prompt: 'no id' }, 'r4'),
     ]);
     const entries = service.readSession(SID_A)!.entries;
-    expect(entries).toEqual([expect.objectContaining({ uuid: 'sent-id', type: 'user', blocks: [{ kind: 'text', text: 'add this too' }] })]);
+    expect(entries).toEqual([
+      expect.objectContaining({ uuid: 'sent-id', type: 'user', blocks: [{ kind: 'text', text: 'add this too' }] }),
+      expect.objectContaining({ uuid: 'typed', type: 'user', blocks: [{ kind: 'text', text: 'typed in a terminal' }] }),
+    ]);
   });
 
   it('preserves user input, unconfirmed mixtures, other meta and assistant content', () => {
