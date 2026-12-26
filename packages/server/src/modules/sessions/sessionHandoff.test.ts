@@ -300,6 +300,14 @@ describe('going back to the chat', () => {
     expect(terminal.windowNames()).toHaveLength(1);
   });
 
+  it('takes an agreement for the same claude although its start time is told some seconds off (a corrected clock)', async () => {
+    await open();
+    const ask = (endSeen: string | null) => handoff().toChat(session, { end: true, endSeen, conversation: null, seen: shown() });
+    const first = await ask(null).catch((err: SessionError) => err.details.running as string) as string;
+    await ask(first.replace(/-(\d+)$/, (_all, start) => `-${Number(start) - 3000}`));
+    expect(view().owner).toBe('chat');
+  });
+
   it('does not take an agreement for another claude that got the same process ID', async () => {
     await open();
     const ask = (endSeen: string | null) => handoff().toChat(session, { end: true, endSeen, conversation: null, seen: shown() });

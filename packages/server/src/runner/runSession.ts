@@ -3,6 +3,7 @@ import fs from 'fs';
 import net from 'net';
 import path from 'path';
 import { RUNNER_FILES, ensurePrivateSocketDir } from '../shared/sessionRunner/sessionFiles';
+import { readBootClock } from '../shared/os/bootClock';
 import { HEADLESS_SESSION_ENV, RUNNER_PROTOCOL, type RunnerProcessRecord, type RunnerSpec } from '../shared/sessionRunner/protocol';
 import { ClaudeProcess } from './ClaudeProcess';
 import { CommandLedger } from './CommandLedger';
@@ -125,6 +126,7 @@ function writeProcessRecord(dir: string, instance: number, claude: ClaudeProcess
     startMs: Math.round(Date.now() - process.uptime() * 1000),
     claudePid: claude?.pid ?? null,
     claudeStartMs: claude?.startedAt ?? null,
+    clock: readBootClock(process.platform),
   };
   const file = path.join(dir, RUNNER_FILES.process(instance));
   const write = (more: Partial<RunnerProcessRecord>): void => {

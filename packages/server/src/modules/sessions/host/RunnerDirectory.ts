@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { readLedger, type LedgerPhase } from '../../../shared/sessionRunner/ledgerFile';
 import { readOutputRecords } from '../../../shared/sessionRunner/outputFile';
+import { clockShift, readBootClock } from '../../../shared/os/bootClock';
 import type { OutputRecord, RunnerProcessRecord, RunnerWork } from '../../../shared/sessionRunner/protocol';
 import { RUNNER_FILES, runnerDir, runnerEndpoint, sessionDir, type RunnerDirRef } from '../../../shared/sessionRunner/sessionFiles';
 import type { ProcessEntry } from '../../../shared/os/processList';
@@ -266,9 +267,12 @@ export class RunnerDirectory {
     fs.renameSync(`${file}.tmp`, file);
   }
 
+  /** Who a runner recorded, with their start times as this machine's clock tells them now. */
   private identities(record: RunnerProcessRecord): ProcessId[] {
-    const { claudePid, claudeStartMs, descendants = [] } = record;
-    return [...(claudePid !== null && claudeStartMs !== null ? [{ pid: claudePid, startMs: claudeStartMs }] : []), ...descendants];
+    const { claudePid, claudeStartMs, descendants = [], clock } = record;
+    const shift = clockShift(clock, readBootClock(this.directory.platform));
+    const claude = claudePid !== null && claudeStartMs !== null ? [{ pid: claudePid, startMs: claudeStartMs }] : [];
+    return [...claude, ...descendants].map(({ pid, startMs }) => ({ pid, startMs: startMs + shift }));
   }
 
   /** What the runners of this conversation recorded that is still the same process, and what lives below it. */

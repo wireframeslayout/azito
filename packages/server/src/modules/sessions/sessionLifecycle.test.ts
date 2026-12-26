@@ -61,6 +61,37 @@ async function orphanClaude(): Promise<number> {
   return claudePid;
 }
 
+// On Linux what is worked out for a process's start moves with the clock; WSL2 steps it under load and after a sleep.
+describe.runIf(process.platform === 'linux')('a clock that was corrected since the conversation was started', () => {
+  const recordedAs = (change: (record: { claudeStartMs: number; clock: { bootId: string; bootMs: number } }) => void): void => {
+    const folder = path.join(fixture.dataDir, 'sessions', `g2-${session}`, '1');
+    const record = path.join(folder, 'runner-1.json');
+    const read = JSON.parse(fs.readFileSync(record, 'utf8')) as { claudeStartMs: number; clock: { bootId: string; bootMs: number } };
+    change(read);
+    fs.writeFileSync(record, JSON.stringify(read));
+  };
+  const work = async (): Promise<void> => {
+    await send(`bg:${file('never')}`);
+    await until(() => turns()[0].state === 'completed', 'the turn');
+  };
+
+  it('does not make its own claude a stranger to it: the next message is taken', async () => {
+    await work();
+    // A minute was added to the clock and taken back.
+    recordedAs((record) => { record.claudeStartMs += 60_000; record.clock.bootMs += 60_000; });
+    await send('next');
+    await finished();
+    expect(turns().map((turn) => turn.state)).toEqual(['completed', 'completed']);
+    expect(starts()).toHaveLength(1);
+  });
+
+  it('is not taken for the same machine running on after a restart of it', async () => {
+    await work();
+    recordedAs((record) => { record.claudeStartMs += 60_000; record.clock.bootMs += 60_000; record.clock.bootId = 'an earlier one'; });
+    await expect(send('next')).rejects.toMatchObject({ code: 'open_elsewhere' });
+  });
+});
+
 describe('a connection that ends as soon as the runner has answered', () => {
   it('is not taken for a connected runner: the hub connects again and reads what was done meanwhile', async () => {
     await send(`hold:${file('release')}`);
