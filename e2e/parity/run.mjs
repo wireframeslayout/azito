@@ -5,7 +5,7 @@
 //
 // Both checkouts need `npm ci`, `npm run build:web` and the tui-supervisor built. The head checkout defaults to this one.
 // The two builds run at the same time, a hub each.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -57,7 +57,8 @@ const runs = [['base', base], ['head', head]];
 const [before, after] = serial
   ? [await build(...runs[0]), await build(...runs[1])]
   : await Promise.all(runs.map((run) => build(...run)));
-const text = report(before, after);
+const baseRef = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: path.resolve(base), encoding: 'utf8' }).trim();
+const text = report(before, after, baseRef);
 fs.writeFileSync(path.join(out, 'report.md'), text.markdown);
 console.log(text.markdown);
 process.exit(text.lost > 0 ? 1 : 0);
