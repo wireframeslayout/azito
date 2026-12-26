@@ -17,6 +17,7 @@ vi.mock('../hooks/useCrossProjectNavigation', async (importOriginal) => ({ ...aw
 vi.mock('./ProjectSidebar', () => ({ default: pass.none }));
 vi.mock('../hooks/useWorkspaceTargets', () => ({ WorkspaceTargetsProvider: pass.through }));
 vi.mock('../hooks/useAgentActivity', () => ({ AgentActivityProvider: pass.through }));
+vi.mock('../hooks/useChatSessions', () => ({ ChatSessionsProvider: pass.through }));
 vi.mock('../hooks/useNotificationCenter', () => ({ NotificationCenterProvider: pass.through }));
 vi.mock('../hooks/useToast', () => ({ ToastProvider: pass.through }));
 vi.mock('./files/upload/FileUploadProvider', () => ({ FileUploadProvider: pass.through }));

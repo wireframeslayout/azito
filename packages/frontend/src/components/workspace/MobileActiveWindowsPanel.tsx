@@ -6,6 +6,7 @@ import { buildWindowTaskMap, lookupWindowTask } from '../../lib/windowTask';
 import { BrailleSpinner, BlockedDot, FinishedIndicator } from '../ui/WindowActivityIndicator';
 import { formatRelativeTime } from '../../utils/time';
 import { selectTaskTerminal } from './TaskPanel';
+import { useCrossProjectNavigation } from '../../hooks/useCrossProjectNavigation';
 import { useOpenTerminalTarget } from '../../hooks/useTerminalTargetOpener';
 import type { TerminalRef } from '../../lib/terminalRef';
 import { useMemo, useState } from 'react';
@@ -23,6 +24,7 @@ export interface MobileActiveWindowsPanelProps {
 
 export function MobileActiveWindowsPanel({ titleData, onClose, connectPane, openTask, taskWindows }: MobileActiveWindowsPanelProps) {
   const openTerminal = useOpenTerminalTarget(connectPane);
+  const { openChat } = useCrossProjectNavigation();
   const { t } = useTranslation(['workspace', 'tasks']);
   const { rows, historyCount } = useActiveWindowRows(titleData);
   const { markFinishedSeen, clearSeenFinished, dismissFinished, retention } = useAgentActivity();
@@ -68,15 +70,19 @@ export function MobileActiveWindowsPanel({ titleData, onClose, connectPane, open
           const displayName = row.title;
           const isFinished = row.status === 'finished';
           const isBlocked = !isFinished && row.activityStatus === 'blocked';
+          const isFailed = isFinished && row.chatMark === 'error';
+          const stateLabel = row.chatMark && row.chatMark !== 'running' ? t(`chat:activity.${row.chatMark}`) : isBlocked ? t('activeWindows.planReview') : null;
 
           const handleRowOpen = () => {
-            if (taskId != null) {
+            if (row.sessionId != null) {
+              openChat(row.projectId!, row.sessionId, row.title);
+            } else if (taskId != null) {
               selectTaskTerminal(taskId, { serverName: row.serverName, target: row.target });
               openTask(taskId, t('tasks:detail.taskRef', { id: taskId }), row.projectId);
             } else {
               openTerminal({ serverName: row.serverName, target: row.target, windowId: row.windowId }, row.projectId);
             }
-            if (isFinished) markFinishedSeen(row.serverName, row.target, row.windowId);
+            if (isFinished) markFinishedSeen(row.serverName, row.target, row.windowId, row.sessionId);
             onClose();
           };
 
@@ -104,22 +110,24 @@ export function MobileActiveWindowsPanel({ titleData, onClose, connectPane, open
                 width: '100%',
               }}
             >
-              {isFinished ? <FinishedIndicator seen={row.seenAt != null} /> : isBlocked ? <BlockedDot /> : <BrailleSpinner />}
+              {isFailed && row.seenAt == null ? <BlockedDot /> : isFinished ? <FinishedIndicator seen={row.seenAt != null} /> : isBlocked ? <BlockedDot /> : <BrailleSpinner />}
               <div style={{ flex: 1, overflow: 'hidden', minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  {row.sessionId != null && <Icon name="transcript" size={14} style={{ flexShrink: 0, color: 'var(--text-dim)' }} />}
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {displayName}
                   </span>
                   {isFinished && row.finishedAt != null && (
-                    <span style={{ fontSize: 'var(--font-2xs)', color: row.seenAt != null ? 'var(--text-dim)' : 'var(--success)', flexShrink: 0, whiteSpace: 'nowrap' }}>
-                      {t('activeWindows.done')} · {formatRelativeTime(row.finishedAt)}
+                    <span style={{ fontSize: 'var(--font-2xs)', color: row.seenAt != null ? 'var(--text-dim)' : isFailed ? 'var(--danger)' : 'var(--success)', flexShrink: 0, whiteSpace: 'nowrap' }}>
+                      {isFailed ? stateLabel : t('activeWindows.done')} · {formatRelativeTime(row.finishedAt)}
                     </span>
                   )}
                 </div>
               </div>
+              {!isFinished && stateLabel && !isBlocked && <span style={{ fontSize: 'var(--font-2xs)', color: 'var(--text-dim)', flexShrink: 0, whiteSpace: 'nowrap' }}>{stateLabel}</span>}
               {isBlocked && (
                 <span className="raised-surface" style={{ fontSize: 'var(--font-2xs)', color: 'var(--warning)', background: 'var(--warning-a15)', borderRadius: 'var(--radius-sm)', padding: '1px 5px', flexShrink: 0 }}>
-                  {t('activeWindows.planReview')}
+                  {stateLabel}
                 </span>
               )}
               {taskId != null && (
@@ -128,7 +136,7 @@ export function MobileActiveWindowsPanel({ titleData, onClose, connectPane, open
                 </span>
               )}
             </button>
-            {row.seenAt != null && <IconButton type="button" aria-label={t('activeWindows.deleteHistory')} onClick={() => dismissFinished(row.serverName, row.target, row.windowId)} style={{ minWidth: 44, minHeight: 44 }}><Icon name="close" size={14} /></IconButton>}
+            {row.seenAt != null && <IconButton type="button" aria-label={t('activeWindows.deleteHistory')} onClick={() => dismissFinished(row.serverName, row.target, row.windowId, row.sessionId)} style={{ minWidth: 44, minHeight: 44 }}><Icon name="close" size={14} /></IconButton>}
             </div>}
             </div>
           );

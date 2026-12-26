@@ -61,6 +61,8 @@ When Claude asks something, or needs permission in an **Ask first** chat, a card
 
 When a chat you are not looking at asks something, a notification appears; click it to open the chat. With [push notifications](push-notifications.md) on, you are told even with the browser closed (tapping a push notification opens the chat).
 
+What a chat is doing (responding, waiting for you and so on) also shows outside its screen: on its tab, in Active Windows and in the objects list. See the [workspace guide](workspace.md#what-chats-headless-conversations-are-doing).
+
 ## Background work
 
 Work that goes on after the answer, such as a development server, is listed under **Background work**. When it ends, Claude goes on by itself.

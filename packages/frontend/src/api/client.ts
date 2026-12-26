@@ -62,10 +62,16 @@ export async function api<T = unknown>(
  * 呼び出し元が「404（見つからない）」と「その他のエラー（一時的な 500 等）」を区別したい場合に使う。
  * api() の既存挙動（ステータス無視で body を返す）は変更しない。
  */
+/** When the hub answered, by the hub's clock (the response's `Date`, to the second); undefined if it does not say. */
+function servedAtOf(res: Response): number | undefined {
+  const time = Date.parse(res.headers?.get('date') ?? '');
+  return Number.isNaN(time) ? undefined : time;
+}
+
 export async function apiWithStatus<T = unknown>(
   path: string,
   options?: RequestInit,
-): Promise<{ status: number; body: T }> {
+): Promise<{ status: number; body: T; servedAt?: number }> {
   assertWithinReach(path, options?.method);
   const token = getUiToken();
   const headers: Record<string, string> = {};
@@ -83,7 +89,7 @@ export async function apiWithStatus<T = unknown>(
   }
   const body = (await res.json()) as T;
   throwIfRefused(res.status, body, options?.method);
-  return { status: res.status, body: wordConversationHeld(body) };
+  return { status: res.status, body: wordConversationHeld(body), servedAt: servedAtOf(res) };
 }
 
 export async function fetchBlob(path: string): Promise<Blob> {

@@ -19,18 +19,23 @@ export interface FinishedEntry {
   finishedAt: number;
   seenAt?: number;
   paneName?: string;
+  /** A headless conversation's row: `target` is empty, and `label` is its title. */
+  sessionId?: number;
+  turnId?: number | null;
+  failed?: boolean;
 }
 
 import { isSameWindowTarget, windowKey } from '@azito/shared';
 import { DEFAULT_FINISHED_RETENTION, type FinishedRetentionSettings } from './finishedRetentionSettings';
 
-export function activityKey(serverName: string, target: string, windowId?: number): string {
+export function activityKey(serverName: string, target: string, windowId?: number, sessionId?: number): string {
+  if (sessionId != null) return `chat:${sessionId}`;
   if (windowId != null) return `wid:${windowId}`;
   return windowKey(serverName, target);
 }
 
 export function activityKeyForEntry(entry: FinishedEntry): string {
-  return activityKey(entry.serverName, entry.target, entry.windowId);
+  return activityKey(entry.serverName, entry.target, entry.windowId, entry.sessionId);
 }
 
 /** TTL を過ぎた完了行を落とす。落とすものが無ければ同一参照を返す（無駄な再レンダリングを避ける）。 */
@@ -66,6 +71,7 @@ export function removeDeletedFinished(
   entries: FinishedEntry[], deleted: Pick<FinishedEntry, 'serverName' | 'target' | 'windowId'>,
 ): FinishedEntry[] {
   const kept = entries.filter((entry) => {
+    if (entry.sessionId != null) return true;
     if (entry.windowId != null && deleted.windowId != null) return entry.windowId !== deleted.windowId;
     return entry.serverName !== deleted.serverName || !isSameWindowTarget(entry.target, deleted.target);
   });

@@ -18,7 +18,7 @@ describe('buildObjectSections', () => {
       makeWindow({ id: 1, serverName: 'srv1', tmuxTarget: 'main:1', ownerType: 'project' }),
       makeWindow({ id: 2, serverName: 'srv1', tmuxTarget: 'main:2', ownerType: 'task', taskId: 10 }),
     ];
-    const result = buildObjectSections(windows, [], [], {}, ['srv1']);
+    const result = buildObjectSections(windows, [], [], {}, ['srv1'], []);
     expect(result.windows).toHaveLength(1);
     expect(result.windows[0].id).toBe(1);
     expect(result.operationWindows).toHaveLength(1);
@@ -31,7 +31,7 @@ describe('buildObjectSections', () => {
       makeWindow({ id: 2, serverName: 'srv1', tmuxTarget: 'main:2', ownerType: 'project' }),
     ];
     const taskWindows = [{ serverName: 'srv1', tmuxTarget: 'main:2', taskId: 20 }];
-    const result = buildObjectSections(windows, taskWindows, [], {}, ['srv1']);
+    const result = buildObjectSections(windows, taskWindows, [], {}, ['srv1'], []);
     expect(result.windows).toHaveLength(1);
     expect(result.operationWindows).toHaveLength(1);
     expect(result.operationWindows[0].taskId).toBe(20);
@@ -46,7 +46,7 @@ describe('buildObjectSections', () => {
     const taskOwnedWindows = [
       makeWindow({ id: 2, serverName: 'srv1', tmuxTarget: 'agent:1', ownerType: 'task', taskId: 30 }),
     ];
-    const result = buildObjectSections(projectWindows, [], taskOwnedWindows, {}, ['srv1']);
+    const result = buildObjectSections(projectWindows, [], taskOwnedWindows, {}, ['srv1'], []);
     expect(result.windows).toHaveLength(1);
     expect(result.windows[0].id).toBe(1);
     expect(result.operationWindows).toHaveLength(1);
@@ -62,7 +62,7 @@ describe('buildObjectSections', () => {
     const taskOwnedWindows = [
       makeWindow({ id: 2, serverName: 'srv1', tmuxTarget: 'agent:1', ownerType: 'task', taskId: 40, workerType: 'claude' }),
     ];
-    const result = buildObjectSections(projectWindows, taskWindows, taskOwnedWindows, {}, ['srv1']);
+    const result = buildObjectSections(projectWindows, taskWindows, taskOwnedWindows, {}, ['srv1'], []);
     expect(result.operationWindows).toHaveLength(1);
     expect(result.operationWindows[0].id).toBe(2);
     expect(result.operationWindows[0].workerType).toBe('claude');
@@ -73,7 +73,7 @@ describe('buildObjectSections', () => {
       makeWindow({ id: 1, serverName: 'srv1', tmuxTarget: 'agent:1.1', ownerType: 'task', taskId: 50 }),
       makeWindow({ id: 2, serverName: 'srv1', tmuxTarget: 'agent:1', ownerType: 'task', taskId: 50 }),
     ];
-    const result = buildObjectSections([], [], taskOwnedWindows, {}, ['srv1']);
+    const result = buildObjectSections([], [], taskOwnedWindows, {}, ['srv1'], []);
     expect(result.operationWindows).toHaveLength(1);
   });
 
@@ -85,7 +85,7 @@ describe('buildObjectSections', () => {
       makeWindow({ id: 1, serverName: 'srv1', tmuxTarget: 'agent:1', ownerType: 'task', taskId: 60, workerType: 'claude' }),
       makeWindow({ id: 2, serverName: 'srv1', tmuxTarget: 'agent:1', ownerType: 'task', taskId: 61, workerType: 'codex' }),
     ];
-    const result = buildObjectSections([], [], taskOwnedWindows, {}, ['srv1']);
+    const result = buildObjectSections([], [], taskOwnedWindows, {}, ['srv1'], []);
     expect(result.operationWindows).toHaveLength(2);
     const byTaskId = new Map(result.operationWindows.map((w) => [w.taskId, w]));
     expect(byTaskId.get(60)?.id).toBe(1);
@@ -104,7 +104,7 @@ describe('buildObjectSections', () => {
     const taskOwnedWindows = [
       makeWindow({ id: 2, serverName: 'srv1', tmuxTarget: 'agent:1', ownerType: 'task', taskId: 71 }),
     ];
-    const result = buildObjectSections(projectWindows, taskWindows, taskOwnedWindows, {}, ['srv1']);
+    const result = buildObjectSections(projectWindows, taskWindows, taskOwnedWindows, {}, ['srv1'], []);
     expect(result.operationWindows).toHaveLength(2);
     const taskIds = result.operationWindows.map((w) => w.taskId).sort();
     expect(taskIds).toEqual([70, 71]);
@@ -116,7 +116,7 @@ describe('buildObjectSections', () => {
       makeWindow({ id: 1, serverName: 'srv1', tmuxTarget: 'agent:1', ownerType: 'task', taskId: 10, label: 'z' }),
       makeWindow({ id: 2, serverName: 'srv1', tmuxTarget: 'agent:2', ownerType: 'task', taskId: 20, label: 'a' }),
     ];
-    const result = buildObjectSections([], [], taskOwnedWindows, {}, ['srv1']);
+    const result = buildObjectSections([], [], taskOwnedWindows, {}, ['srv1'], []);
     expect(result.operationWindows.map((w) => w.id)).toEqual([1, 2, 3]);
   });
 
@@ -125,7 +125,7 @@ describe('buildObjectSections', () => {
       srv1: [{ groupId: 'g1', pageCount: 2, urls: ['https://a.com', null] }],
       srv2: [{ groupId: 'g2', pageCount: 1, urls: ['https://b.com'] }],
     };
-    const result = buildObjectSections([], [], [], browserGroups, ['srv1']);
+    const result = buildObjectSections([], [], [], browserGroups, ['srv1'], []);
     expect(result.browsers).toHaveLength(1);
     expect(result.browsers[0].serverName).toBe('srv1');
   });
@@ -138,7 +138,7 @@ describe('buildObjectSections', () => {
     const browserGroups = {
       srv1: [{ groupId: 'g1', pageCount: 1, urls: ['https://x.com'] }],
     };
-    const result = buildObjectSections(windows, [], [], browserGroups, ['srv1']);
+    const result = buildObjectSections(windows, [], [], browserGroups, ['srv1'], []);
     expect(result.totalCount).toBe(3);
   });
 
@@ -146,7 +146,7 @@ describe('buildObjectSections', () => {
     const browserGroups = {
       srv1: [{ groupId: 'g1', pageCount: 3, urls: [null, 'https://first.com', 'https://second.com'] }],
     };
-    const result = buildObjectSections([], [], [], browserGroups, ['srv1']);
+    const result = buildObjectSections([], [], [], browserGroups, ['srv1'], []);
     expect(result.browsers[0].primaryUrl).toBe('https://first.com');
   });
 
@@ -154,7 +154,23 @@ describe('buildObjectSections', () => {
     const browserGroups = {
       srv1: [{ groupId: 'g1', pageCount: 1, urls: [null] }],
     };
-    const result = buildObjectSections([], [], [], browserGroups, ['srv1']);
+    const result = buildObjectSections([], [], [], browserGroups, ['srv1'], []);
     expect(result.browsers[0].primaryUrl).toBeNull();
+  });
+});
+
+describe('buildObjectSections: conversations', () => {
+  const chat = (id: number, updatedAt: string, over: object = {}) => ({ id, updatedAt, owner: 'chat', windowId: null, ...over }) as never;
+
+  it('lists them, newest first, leaving out one whose CLI window is already in the list', () => {
+    const windows = [makeWindow({ id: 7, serverName: 'local', tmuxTarget: 'main:1' })];
+    const chats = [
+      chat(1, '2026-01-01T00:00:00Z'),
+      chat(2, '2026-01-03T00:00:00Z', { owner: 'cli', windowId: 7 }),
+      chat(3, '2026-01-02T00:00:00Z', { owner: 'cli', windowId: 99 }),
+    ];
+    const result = buildObjectSections(windows, [], [], {}, [], chats);
+    expect(result.chats.map((c) => c.id)).toEqual([3, 1]);
+    expect(result.totalCount).toBe(3);
   });
 });

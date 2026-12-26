@@ -7,6 +7,7 @@ import { useLocation } from 'react-router-dom';
 import ProjectSidebar from './ProjectSidebar';
 import { WorkspaceTargetsProvider } from '../hooks/useWorkspaceTargets';
 import { AgentActivityProvider } from '../hooks/useAgentActivity';
+import { ChatSessionsProvider } from '../hooks/useChatSessions';
 import { NotificationCenterProvider } from '../hooks/useNotificationCenter';
 import { ToastProvider } from '../hooks/useToast';
 import { FileUploadProvider } from './files/upload/FileUploadProvider';
@@ -50,6 +51,7 @@ export default function Layout() {
     <WorkspaceTargetsProvider>
     <CrossProjectNavigationProvider>
       <AgentActivityProvider>
+      <ChatSessionsProvider>
       <NotificationCenterProvider>
       <GlobalSearchProvider>
       <ServerResourcesProvider servers={servers}>
@@ -123,6 +125,7 @@ export default function Layout() {
       </ServerResourcesProvider>
       </GlobalSearchProvider>
       </NotificationCenterProvider>
+      </ChatSessionsProvider>
       </AgentActivityProvider>
     </CrossProjectNavigationProvider>
     </WorkspaceTargetsProvider>
