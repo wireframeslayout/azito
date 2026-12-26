@@ -385,6 +385,10 @@ function markInserted(record: Record<string, unknown>, entry: TranscriptEntry): 
   if (!isPutIn(record)) return entry;
   const origin = record.origin;
   if (!isRecord(origin) || origin.kind !== 'peer') return { ...entry, type: 'system', systemKind: 'inserted' };
+  return peerMessage(entry, origin);
+}
+
+function peerMessage(entry: TranscriptEntry, origin: Record<string, unknown>): TranscriptEntry {
   return {
     ...entry,
     type: 'system',
@@ -730,18 +734,21 @@ function tryHandleLocalCommandRecord(
 /**
  * A message the person sent while the agent was working is not a `user` record: it is an attachment of the running turn
  * (`queued_command`, `source_uuid` = the ID it was sent with). Without this it leaves the conversation when the turn ends.
- * What the harness queued itself (task notifications, messages of other agents: `origin.kind` `peer`, `isMeta`) is not the
- * person's: a headless conversation writes no `origin`, an interactive Claude Code writes `{ kind: 'human' }`.
+ * A headless conversation writes no `origin` for the person's, an interactive Claude Code writes `{ kind: 'human' }`. A message
+ * of another session that arrived meanwhile (`origin.kind` `peer`) is shown as one (as where it is a record of its own, see
+ * `markInserted`). What else the harness queued (task notifications) is not shown.
  */
 function tryHandleQueuedPromptRecord(record: Record<string, unknown>): TranscriptEntry | null {
   if (record.type !== 'attachment' || record.isSidechain === true || !isRecord(record.attachment)) return null;
   const { type, commandMode, source_uuid: sourceUuid, prompt, origin, isMeta } = record.attachment;
-  const byPerson = origin === undefined || (isRecord(origin) && origin.kind === 'human');
-  if (type !== 'queued_command' || commandMode !== 'prompt' || typeof sourceUuid !== 'string' || !byPerson || isMeta === true) return null;
+  const peer = isRecord(origin) && origin.kind === 'peer' ? origin : null;
+  const byPerson = isMeta !== true && (origin === undefined || (isRecord(origin) && origin.kind === 'human'));
+  if (type !== 'queued_command' || commandMode !== 'prompt' || typeof sourceUuid !== 'string' || (!byPerson && !peer)) return null;
   const blocks = typeof prompt === 'string' ? [{ type: 'text', text: prompt }] : Array.isArray(prompt) ? prompt : [];
   const text = blocks.flatMap((block) => (isRecord(block) && block.type === 'text' && typeof block.text === 'string' ? [block.text] : [])).join('\n');
   if (text.length === 0) return null;
-  return { uuid: sourceUuid, type: 'user', timestamp: typeof record.timestamp === 'string' ? record.timestamp : null, blocks: [{ kind: 'text', text }] };
+  const entry: TranscriptEntry = { uuid: sourceUuid, type: 'user', timestamp: typeof record.timestamp === 'string' ? record.timestamp : null, blocks: [{ kind: 'text', text }] };
+  return peer ? peerMessage(entry, peer) : entry;
 }
 
 /**
