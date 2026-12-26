@@ -31,7 +31,7 @@ You are not expected to provide support for your Contributions, except to the ex
 
 ## 6. How to Agree (Electronic Signature)
 
-Agreement to this CLA is indicated electronically: when you open your first pull request, the CLA bot will post a comment with instructions, and you signify your acceptance by replying with the requested comment on the pull request. This constitutes your electronic signature of this Agreement, covering that Contribution and all future Contributions you submit to AZITO.
+Agreement to this CLA is indicated electronically: on your first pull request you signify your acceptance by posting the comment that the CLA check of the pull request asks for ("I have read the CLA Document and I hereby sign the CLA"). This constitutes your electronic signature of this Agreement, covering that Contribution and all future Contributions you submit to AZITO.
 
 ## 7. Corporate CLA
 

@@ -84,6 +84,10 @@ One commit = one logical change.
 
 ## Contributor License Agreement (CLA)
 
-All contributors must agree to the [Contributor License Agreement](CLA.md) before their first pull request is merged. Signing is handled automatically: a CLA bot will comment on your PR with instructions, and you indicate agreement by replying with the requested comment. You only need to sign once; subsequent PRs are covered.
+All contributors must agree to the [Contributor License Agreement](CLA.md) before their first pull request is merged. The `CLA` check on your PR tells whether you have signed. To sign, read the CLA and post this as a comment on your PR:
+
+> I have read the CLA Document and I hereby sign the CLA
+
+You only need to sign once; subsequent PRs are covered.
 
 If you are contributing on behalf of an employer, a Corporate CLA is available on request — see [CLA.md](CLA.md).
