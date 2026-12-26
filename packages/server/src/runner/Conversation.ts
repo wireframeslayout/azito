@@ -41,7 +41,8 @@ export class Conversation {
   private listener: ConversationListener | null = null;
   /** No hub for too long: requests are refused and the runner ends when the current message does. */
   private draining = false;
-  lastActivity = Date.now();
+  /** By `performance.now()`: how long it is quiet does not change with a corrected clock. */
+  lastActivity = performance.now();
 
   constructor(
     private readonly ledger: CommandLedger,
@@ -76,7 +77,7 @@ export class Conversation {
   }
 
   onLine(data: Record<string, unknown>): void {
-    this.lastActivity = Date.now();
+    this.lastActivity = performance.now();
     // Text in progress is only for a hub that is watching: the transcript holds the whole message.
     if (data.type === 'stream_event') {
       this.listener?.partial(data);
@@ -139,7 +140,7 @@ export class Conversation {
     }
     this.openRequests.delete(requestId);
     this.responding.add(requestId);
-    this.lastActivity = Date.now();
+    this.lastActivity = performance.now();
     try {
       this.ledger.record(key, 'accepted');
       await this.claude.write(controlResponseLine(requestId, response));
@@ -168,7 +169,7 @@ export class Conversation {
     this.steps.beforeAccept?.();
     this.ledger.record(command.id, 'accepted');
     this.steps.accepted?.();
-    this.lastActivity = Date.now();
+    this.lastActivity = performance.now();
     if (command.kind === 'user') this.openCommands.add(command.id);
     try {
       await claude.write(claudeLine(command));

@@ -22,7 +22,8 @@ export class HubConnections {
   private readonly authed = new Set<net.Socket>();
   private readonly all = new Set<net.Socket>();
   /** When the last hub left (or the runner started): null while one is connected. */
-  absentSince: number | null = Date.now();
+  /** By `performance.now()`: a clock that is corrected (or a computer that slept) does not end the work of a hub just gone. */
+  absentSince: number | null = performance.now();
 
   constructor(private readonly deps: HubServerDeps) {
     deps.conversation.listen({
@@ -51,7 +52,7 @@ export class HubConnections {
     socket.on('error', () => undefined);
     socket.on('close', () => {
       this.all.delete(socket);
-      if (this.authed.delete(socket) && this.authed.size === 0) this.absentSince = Date.now();
+      if (this.authed.delete(socket) && this.authed.size === 0) this.absentSince = performance.now();
     });
   }
 

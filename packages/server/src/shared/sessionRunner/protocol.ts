@@ -1,6 +1,7 @@
 // The wire and file formats between the hub and a session runner (one process per conversation that owns `claude`). The
 // runner and the hub are separate processes that may be of different builds for a while (a hub update leaves runners
 // running), so a change here keeps old runners readable or bumps RUNNER_PROTOCOL.
+import type { BootClock } from '../os/bootClock';
 
 export const RUNNER_PROTOCOL = 1;
 
@@ -40,6 +41,8 @@ export interface RunnerProcessRecord {
   startMs: number | null;
   claudePid: number | null;
   claudeStartMs: number | null;
+  /** The clock the start times were read by (Linux). */
+  clock?: BootClock | null;
   /** Windows only: what was seen to descend from claude and may outlive it. */
   descendants?: { pid: number; startMs: number }[];
   /** Written by the hub at the launch and not yet replaced by the runner: what this start did is not known. */

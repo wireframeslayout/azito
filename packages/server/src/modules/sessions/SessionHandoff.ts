@@ -51,8 +51,8 @@ export function seenToken(harnessSessionId: string, configDir: string | null): s
   return createHash('sha256').update(conversationKey(harnessSessionId, configDir)).digest('hex').slice(0, 32);
 }
 
-/** A start time read twice may differ by this much for the same process. */
-const START_SLACK_MS = 1000;
+/** A start time read twice may differ by this much for the same process (a clock that is corrected moves it); as for a runner's. */
+const START_SLACK_MS = 5000;
 
 const aboutOf = (session: Session, window: TerminalWindow): string =>
   createHash('sha256').update(JSON.stringify([session.generation, window.windowId, session.cliSessionId, session.cliConfigDir])).digest('hex').slice(0, 32);
