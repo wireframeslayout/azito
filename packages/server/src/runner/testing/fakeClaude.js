@@ -37,7 +37,7 @@ if (!resume && fs.existsSync(transcript)) {
   process.exit(1);
 }
 // The key is logged for the tests of the hub's tools, which call the hub with what claude was given.
-log({ start: argv, env: Object.keys(process.env).sort(), cwd: process.cwd(), key: process.env.AZITO_SESSION_TOKEN });
+log({ start: argv, env: Object.keys(process.env).sort(), cwd: process.cwd(), key: process.env.AZITO_SESSION_TOKEN, url: process.env.AZITO_URL, uiHash: process.env.AZITO_UI_TOKEN && require('crypto').createHash('sha256').update(process.env.AZITO_UI_TOKEN).digest('hex') });
 
 let current = null; // the turn: { uuids: [], timer, requestId }
 const background = new Map(); // task id -> timer

@@ -111,7 +111,7 @@ async function parent(dir: string): Promise<void> {
   const wmi = `(Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${commandLine}' }).ProcessId`;
   const created = spawnSync(path.join(process.env.SystemRoot!, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), powershellEncodedArgs(wmi), { encoding: 'utf-8' });
   fs.writeFileSync(path.join(dir, 'others.json'), JSON.stringify({ parent: process.pid, detached: child.pid, wmi: Number(created.stdout.trim()), wmiError: created.stderr }));
-  await runnerHost(dir).launch({ ref: REF, instance: 1, cwd, args: ['--session-id', randomUUID()], configDir: null, launchSignature: 'smoke', outputFrom: 0, mcp: { config: '{"mcpServers":{}}', env: {}, directHost: '127.0.0.1' }, toolsUnavailable: (reason) => step(`without the hub's tools: ${reason}`) });
+  await runnerHost(dir).launch({ ref: REF, instance: 1, cwd, args: ['--session-id', randomUUID()], configDir: null, launchSignature: 'smoke', env: {}, outputFrom: 0, mcp: { config: '{"mcpServers":{}}', env: {}, directHost: '127.0.0.1' }, toolsUnavailable: (reason) => step(`without the hub's tools: ${reason}`) });
   setInterval(() => {}, 1000);
 }
 
@@ -253,7 +253,7 @@ async function throughAnAgent(): Promise<void> {
     await client.register(AGENT_TASK, runnerTaskXml([process.execPath, '--import', tsx, __filename, 'agent', dir], dir, await userId(), systemRoot));
     await startAgent();
     const cwd = path.join(dir, 'project dir (1)');
-    await host.launch({ ref: REF, instance: 1, cwd, args: ['--session-id', randomUUID()], configDir: null, launchSignature: 'smoke', outputFrom: 0, mcp: null, toolsUnavailable: () => {} });
+    await host.launch({ ref: REF, instance: 1, cwd, args: ['--session-id', randomUUID()], configDir: null, launchSignature: 'smoke', env: {}, outputFrom: 0, mcp: null, toolsUnavailable: () => {} });
     await until(() => host.hasStarted(REF, 1), 'the runner to start through the agent');
     const records: OutputRecord[] = [];
     (await send(records, 'hi')).close();

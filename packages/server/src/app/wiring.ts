@@ -27,6 +27,7 @@ import type { SqliteDatabase } from '../shared/db/Database';
 import type { DataPaths } from '../shared/dataDir';
 import type { ServerConfig } from '../modules/servers/Server';
 import { uiTokenEnvForServer } from '../shared/auth/uiTokenEnv';
+import { hubUrlForServer } from '../modules/tmux/hubPaneEnv';
 import { SftpService } from '../modules/servers/ssh/SftpService';
 import { HubRepoCache } from '../modules/git/hub-transfer/HubRepoCache';
 import { RemoteBundleOps } from '../modules/git/hub-transfer/RemoteBundleOps';
@@ -973,6 +974,12 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     claudeCommand: ['claude'],
     mutex: infra.sessionMutex,
     publicHubEndpoint: remoteHubEndpoint(publicUrl),
+    // As a window the user opens (hubPaneEnv and uiTokenEnvForServer), without the webhook token.
+    claudeEnv: (server) => ({
+      AZITO_URL: hubUrlForServer({ publicUrl, localUrl, webhookToken, harnessPrefix }, server),
+      AZITO_PREFIX: harnessPrefix,
+      ...uiTokenEnvForServer(uiToken, server),
+    }),
     terminal: (gate) => new SessionTerminal({
       windowRepo: repos.windowRepo,
       muxDriverRegistry: infra.muxDriverRegistry,

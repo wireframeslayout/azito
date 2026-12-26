@@ -85,6 +85,7 @@ export interface HarnessOptions {
   serverLock?: KeyedMutex;
   mutex?: KeyedMutex;
   tools?: (db: ReturnType<typeof openDatabase>) => ConversationTools;
+  claudeEnv?: SessionsDeps['claudeEnv'];
   secretFileGuard?: SecretFileGuard;
   terminal?: (db: ReturnType<typeof openDatabase>, gate: StopGate) => ISessionTerminal;
   /** Where an agent server reaches the hub. */
@@ -147,6 +148,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     taskBelongsTo: () => false,
     notify: () => {},
     tools: options.tools?.(db) ?? NO_TOOLS,
+    claudeEnv: options.claudeEnv ?? (() => ({})),
     waiting: options.waiting ?? (() => {}),
     warn: options.warn ?? (() => {}),
   };

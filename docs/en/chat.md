@@ -31,6 +31,14 @@ While the server cannot be reached, its chats show **Unreachable**. Work goes on
 
 A chat you have not named is titled by the first line of its first message. Rename it, or change the model and permissions, under **Chat actions → Settings** (model, effort and permissions apply from the next start).
 
+### Operating the hub from a chat
+
+The Claude Code of a chat is given what **Open in CLI** and a window you make are given: where the hub is (`AZITO_URL`) and the UI token (`AZITO_UI_TOKEN`). The `/azt-*` skills work in a chat as they are.
+
+So a chat can do what you can do on the screens. With **No prompts**, that includes approvals (approving a task's execution, approving a Wiki proposal, registering a device), without asking. Choose **Ask first** if you do not want that.
+
+After the UI token is changed, a running conversation keeps the old one until its next start.
+
 ## Send, wait, stop
 
 - Send with Ctrl+Enter (⌘+Enter on a Mac) or the send button.

@@ -2,11 +2,12 @@ import { createSecretFileGuard } from '../../shared/os/secretFileGuard';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runnerEndpoint } from '../../shared/sessionRunner/sessionFiles';
 import { buildClaudeEnv } from './host/runnerEnv';
 import { RunnerLink, RunnerRefusedError } from './host/RunnerLink';
+import { uiTokenEnv } from '../../shared/auth/uiTokenEnv';
 import { ON_AGENT, createFixture, deliveries, destroyFixture, fakeLog, newConversation, startHarness, until, type Fixture, type Harness, type HarnessOptions } from './testing/sessionHarness';
 
 // Each test starts real processes; on a busy machine that takes well over the default timeout.
@@ -272,18 +273,48 @@ describe('a conversation', () => {
     fs.writeFileSync(release, '');
   });
 
-  it('starts claude without the hub\'s secrets or the marks of another Claude Code session', async () => {
+  // What a window the user opens is given (the UI token and where the hub is), and nothing else of the hub's.
+  it('starts claude with what a window of the user is given, and none of the hub\'s own environment', async () => {
+    const token = randomUUID();
+    const warned: string[] = [];
+    await restartWith({ claudeEnv: () => ({ AZITO_URL: 'http://127.0.0.1:1', AZITO_PREFIX: '', ...uiTokenEnv(token) }), warn: (m) => warned.push(m) });
     const before = { ...process.env };
-    Object.assign(process.env, { AZITO_UI_TOKEN: 'x', AZITO_WEBHOOK_TOKEN: 'x', AZITO_MASTER_KEY: 'x', CLAUDECODE: '1', CLAUDE_CODE_CHILD_SESSION: '1', TMUX_PANE: '%1' });
+    Object.assign(process.env, { AZITO_UI_TOKEN: 'x', AZITO_WEBHOOK_TOKEN: 'x', AZITO_MASTER_KEY: 'x', AZITO_AGENT_TOKEN: 'x', CLAUDECODE: '1', CLAUDE_CODE_CHILD_SESSION: '1', TMUX_PANE: '%1' });
     try {
       await send(session, 'hi');
       await finished(session);
     } finally {
       process.env = before;
     }
-    const env = fakeLog(fixture).find((entry) => entry.start)!.env as string[];
-    expect(env).toContain('AZITO_HEADLESS_SESSION');
-    expect(env.filter((name) => /^(AZITO_|CLAUDE|TMUX)/.test(name))).toEqual(['AZITO_HEADLESS_SESSION']);
+    const start = fakeLog(fixture).find((entry) => entry.start)!;
+    expect((start.env as string[]).filter((name) => /^(AZITO_|CLAUDE|TMUX)/.test(name)))
+      .toEqual(['AZITO_HEADLESS_SESSION', 'AZITO_PREFIX', 'AZITO_URL', 'AZITO_UI_TOKEN'].sort());
+    expect(start.uiHash).toBe(createHash('sha256').update(token).digest('hex'));
+    // Nowhere but in that environment: no file that stays (the database among them), no log, no answer.
+    const kept = (fs.readdirSync(fixture.root, { recursive: true, encoding: 'utf8' }))
+      .map((name) => path.join(fixture.root, name))
+      .filter((file) => fs.statSync(file, { throwIfNoEntry: false })?.isFile() && fs.readFileSync(file).includes(token));
+    expect(kept).toEqual([]);
+    expect(JSON.stringify([warned, service().detail(session)]).includes(token)).toBe(false);
+  });
+
+  it('gives a changed token from the next start on', async () => {
+    let token = randomUUID();
+    await restartWith({ claudeEnv: () => uiTokenEnv(token), timing: { idleMs: 2000 } });
+    await send(session, 'one');
+    await finished(session);
+    token = randomUUID();
+    await until(() => !alive(runnerPid(session, service().detail(session).session.runnerInstance)), 'the idle runner to end');
+    // What a start that never read its spec left goes at the next one.
+    const left = path.join(fixture.dataDir, 'sessions', `g2-${session}`, '1', 'spec-9.json');
+    if (!ON_AGENT) {
+      fs.writeFileSync(left, token);
+      fs.utimesSync(left, 0, 0); // long past the time a start takes: nothing is starting from it
+    }
+    await send(session, 'two');
+    await until(() => fakeLog(fixture).filter((entry) => entry.start).length === 2, 'the second start');
+    expect(fakeLog(fixture).filter((entry) => entry.start)[1].uiHash).toBe(createHash('sha256').update(token).digest('hex'));
+    expect(fs.existsSync(left)).toBe(false);
   });
 });
 
