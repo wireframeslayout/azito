@@ -33150,7 +33150,15 @@
                               },
                               "systemKind": {
                                 "type": "string",
-                                "const": "task_notification"
+                                "enum": [
+                                  "task_notification",
+                                  "peer_message",
+                                  "compact_summary",
+                                  "inserted"
+                                ]
+                              },
+                              "peerName": {
+                                "type": "string"
                               },
                               "messageId": {
                                 "type": "string"
@@ -33546,7 +33554,15 @@
                               },
                               "systemKind": {
                                 "type": "string",
-                                "const": "task_notification"
+                                "enum": [
+                                  "task_notification",
+                                  "peer_message",
+                                  "compact_summary",
+                                  "inserted"
+                                ]
+                              },
+                              "peerName": {
+                                "type": "string"
                               },
                               "messageId": {
                                 "type": "string"
@@ -34211,7 +34227,15 @@
                               },
                               "systemKind": {
                                 "type": "string",
-                                "const": "task_notification"
+                                "enum": [
+                                  "task_notification",
+                                  "peer_message",
+                                  "compact_summary",
+                                  "inserted"
+                                ]
+                              },
+                              "peerName": {
+                                "type": "string"
                               },
                               "messageId": {
                                 "type": "string"
@@ -34607,7 +34631,15 @@
                               },
                               "systemKind": {
                                 "type": "string",
-                                "const": "task_notification"
+                                "enum": [
+                                  "task_notification",
+                                  "peer_message",
+                                  "compact_summary",
+                                  "inserted"
+                                ]
+                              },
+                              "peerName": {
+                                "type": "string"
                               },
                               "messageId": {
                                 "type": "string"
@@ -35598,7 +35630,15 @@
                               },
                               "systemKind": {
                                 "type": "string",
-                                "const": "task_notification"
+                                "enum": [
+                                  "task_notification",
+                                  "peer_message",
+                                  "compact_summary",
+                                  "inserted"
+                                ]
+                              },
+                              "peerName": {
+                                "type": "string"
                               },
                               "messageId": {
                                 "type": "string"
@@ -35860,7 +35900,15 @@
                               },
                               "systemKind": {
                                 "type": "string",
-                                "const": "task_notification"
+                                "enum": [
+                                  "task_notification",
+                                  "peer_message",
+                                  "compact_summary",
+                                  "inserted"
+                                ]
+                              },
+                              "peerName": {
+                                "type": "string"
                               },
                               "messageId": {
                                 "type": "string"
