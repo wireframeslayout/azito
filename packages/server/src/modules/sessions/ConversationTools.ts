@@ -19,17 +19,28 @@ export interface CliGrant {
   directHost: string;
 }
 
+/** Where a `claude` on another machine reaches the hub. */
+export interface HubEndpoint {
+  url: string;
+  /** The host alone, as `NO_PROXY` names it. */
+  host: string;
+}
+
 /** The hub's tools as the conversations see them (implemented by modules/mcp). */
 export interface ConversationTools {
   /** For the runner about to start. */
-  grant(session: Session, runnerInstance: number): ToolsGrant;
+  /**
+   * `at`: the runner is on an agent server and reaches the hub there. The key is then in the config file itself and not in
+   * the environment (`env` is empty).
+   */
+  grant(session: Session, runnerInstance: number, at?: HubEndpoint): ToolsGrant;
   /** That runner's `claude` is gone (or never came). */
   runnerEnded(sessionId: number, runnerInstance: number): void;
   archived(sessionId: number): void;
   /** The hub is connected to that runner of the conversation. */
   runnerAlive(sessionId: number, generation: number, runnerInstance: number): void;
   /** For the CLI about to be started in the conversation's window: good while that window has the conversation. */
-  cliGrant(session: Session): CliGrant;
+  cliGrant(session: Session, at?: HubEndpoint): CliGrant;
   /** A window still has the conversation. */
   cliAlive(sessionId: number, generation: number): void;
   /** The chat has the conversation again. */

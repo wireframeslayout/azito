@@ -32,16 +32,16 @@ export function agentHostOf(deps: AgentHostsDeps, server: ServerConfig): AgentRu
 }
 
 /**
- * The conversations of this hub an agent server holds files of. A server that cannot hold one says none without being
- * asked (Windows), or by not knowing the question (an agent from before conversations). One that cannot be reached is
+ * The conversations of this hub an agent server holds files of. A server that cannot hold one says none by not knowing the
+ * question (an agent from before conversations). One that cannot be reached is
  * taken to hold none only when the hub never started a conversation there; otherwise this rejects.
  */
 export async function storedOn(deps: AgentHostsDeps, server: ServerConfig): Promise<number[]> {
-  if (server.hostProfile?.platform === 'win32') return [];
   try {
     return await agentHostOf(deps, server).storedSessionIds();
   } catch (err) {
-    if (err instanceof SessionError && err.code === 'agent_outdated') return [];
+    // (`unsupported_server`: an agent from before conversations on Windows, which holds none.)
+    if (err instanceof SessionError && (err.code === 'agent_outdated' || err.code === 'unsupported_server')) return [];
     if (err instanceof AgentUnreachableError && !deps.records.has(server.name)
       && !remoteSessionIds(deps).some((id) => deps.sessions.find(id)?.serverName === server.name)) return [];
     throw err;

@@ -28,12 +28,14 @@ export const runnerRequests = {
     configDir: z.string().nullable(),
     launchSignature: z.string(),
     outputFrom: z.number().int().nonnegative(),
-    /** An agent's conversations are started without the hub's tools for now. */
-    mcp: z.null(),
+    /** The key is in `config`: nothing of the hub's tools is put into the environment of an agent's conversation. */
+    mcp: z.object({ config: z.string().max(10_000), env: z.object({}).strict(), directHost: z.string() }).nullable(),
     timing: z.object({ idleMs: z.number().positive(), hublessMs: z.number().positive(), maxOutputBytes: z.number().int().positive() }),
   }),
   key: z.object({ ...scope, ref }),
   'claude-home': z.object({}),
+  'reach-hub': z.object({ url: z.string().url() }),
+  'write-cli-tools': z.object({ ...session, content: z.string().max(10_000) }),
   'end-claudes': z.object({ ...known, processes: z.array(z.object({ pid: z.number().int().positive(), startMs: z.number() })).max(1000) }),
   ready: z.object(scope),
   'what-runs': z.object({ ...session, ...known }),

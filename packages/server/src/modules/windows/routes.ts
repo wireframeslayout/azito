@@ -20,6 +20,7 @@ import type { IMuxClient } from '../tmux/IMuxClient';
 import type { TmuxClient } from '../tmux/TmuxClient';
 import type { IServerRepository } from '../servers/Server';
 import type { WindowRespawnService } from './WindowRespawnService';
+import type { RespawnResult } from './WindowRespawnService';
 import type { WindowSleepService } from './WindowSleepService';
 import type { ISessionStrategyFactory } from '../agents/SessionStrategy';
 import type { NotificationBus } from '../notifications/NotificationBus';
@@ -564,7 +565,7 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
       // (Issue #328) itself before touching tmux — this route only needs to
       // translate its errors into a response, same as
       // /api/tasks/:id/recover-session and /api/units/:id/execute|follow-up.
-      let result: { tmuxTarget: string };
+      let result: RespawnResult;
       try {
         result = await respawnService.respawn(id, srv);
       } catch (err) {
@@ -579,7 +580,7 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
         opts.invalidateSessionCache?.(srv.name);
       }
       notifyWindowsChanged(srv.name);
-      return { ok: true as const, tmuxTarget: result.tmuxTarget, windowId: id, ...resourceCheckBody(resourceSkipped) };
+      return { ok: true as const, ...result, windowId: id, ...resourceCheckBody(resourceSkipped) };
     },
   );
 

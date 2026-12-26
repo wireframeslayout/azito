@@ -17,9 +17,9 @@ import { WorktreeServiceFactory } from '../../git/WorktreeServiceFactory';
 import type { ResourceGuard } from '../../servers/resources/ResourceGuard';
 import type { TranscriptSourceProvider } from '../../transcripts/sources/TranscriptSourceProvider';
 import { createSessions, type Sessions, type SessionsDeps } from '../createSessions';
+import { startTestAgent, type TestAgent } from './agentServer';
 import type { ConversationTools } from '../ConversationTools';
 import type { SecretFileGuard } from '../../../shared/os/secretFileGuard';
-import { startTestAgent, type TestAgent } from './agentServer';
 import type { StopGate } from '../stopGate';
 import type { ISessionTerminal } from '../terminal/ISessionTerminal';
 import type { CgroupProbe } from '../host/posixLaunch';
@@ -87,6 +87,9 @@ export interface HarnessOptions {
   tools?: (db: ReturnType<typeof openDatabase>) => ConversationTools;
   secretFileGuard?: SecretFileGuard;
   terminal?: (db: ReturnType<typeof openDatabase>, gate: StopGate) => ISessionTerminal;
+  /** Where an agent server reaches the hub. */
+  publicHubEndpoint?: { url: string; host: string } | null;
+  warn?: (message: string) => void;
   /** What holds runs back (an upgrade not confirmed yet). */
   blocked?: () => BlockedReason | null;
 }
@@ -129,6 +132,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     reconcileIntervalMs: 200,
     maxRunners: options.maxRunners ?? 8,
     harnessPrefix: '',
+    publicHubEndpoint: options.publicHubEndpoint ?? null,
     serverLock: options.serverLock ?? new KeyedMutex(),
     blocked: options.blocked ?? (() => null),
     configDir: null,
@@ -144,7 +148,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     notify: () => {},
     tools: options.tools?.(db) ?? NO_TOOLS,
     waiting: options.waiting ?? (() => {}),
-    warn: () => {},
+    warn: options.warn ?? (() => {}),
   };
 }
 

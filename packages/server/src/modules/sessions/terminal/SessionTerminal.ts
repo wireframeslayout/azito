@@ -1,4 +1,5 @@
 import { muxRefFromTmuxTarget, type MuxRef } from '@azito/shared';
+import type { EnsureClaudeTrustResult } from '../../agents/claude/ensureClaudeTrust';
 import { chatWorkspaceName } from '../../../shared/resourceNames';
 import { changeDirectoryLine } from '../../../shared/os/changeDirectoryLine';
 import { shellDialectFor } from '../../../shared/os/shellDialect';
@@ -32,6 +33,8 @@ export interface SessionTerminalDeps {
   uiTokenEnv(server: ServerConfig): Record<string, string>;
   claudeCommand: string[];
   claudeFolder: ClaudeFolderOf;
+  /** Has the folder accepted in the file the CLI reads (`ensureClaudeTrust`). */
+  trustFolder(server: ServerConfig, folder: string, configDir: string | null): Promise<EnsureClaudeTrustResult>;
   cliTools: CliToolsFor;
   warn(message: string): void;
   /** A window was made or closed: the screens list them again. */
@@ -46,7 +49,9 @@ export class SessionTerminal implements ISessionTerminal {
   constructor(private readonly deps: SessionTerminalDeps, private readonly gate: StopGate) {}
 
   async open(session: Session, server: ServerConfig, resume: boolean, name: string, opened: (windowId: number) => void): Promise<void> {
-    const launch = buildCliLaunch(session, resume, this.deps.claudeCommand, this.deps.cliTools(session), await this.deps.claudeFolder(server));
+    const folder = await this.deps.claudeFolder(server);
+    const launch = buildCliLaunch(session, resume, this.deps.claudeCommand, await this.deps.cliTools(session), folder);
+    await this.acceptFolder(server, session.cwd, session.configDir ?? folder.named);
     const profile = this.deps.transportFactory.hostProfileFor(server);
     const files = () => this.gate.object(this.transport(server).files());
     // A Windows host starts it as the window's first pane; any other types it into the window's shell (#371).
@@ -88,6 +93,20 @@ export class SessionTerminal implements ISessionTerminal {
     }
   }
 
+  /**
+   * The person has answered for this folder (a conversation is opened in no other), but in the hub: the interactive `claude`
+   * reads its own file and would ask again. Where that cannot be written, it asks in the window.
+   */
+  private async acceptFolder(server: ServerConfig, folder: string, configDir: string | null): Promise<void> {
+    const failed = (reason: string): void => this.deps.warn(`[sessions] ${server.name}: the CLI may ask again whether the folder is trusted: ${reason}`);
+    try {
+      const result = await this.deps.trustFolder(server, folder, configDir);
+      if (result.action === 'failed') failed(result.reason);
+    } catch (err) {
+      failed(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   async locate(session: Session, server: ServerConfig, name: string): Promise<number | null> {
     // In whichever mux it was made: the default may have been changed since.
     const [found] = (await this.driver(server).listWorkspacesStrict(server))
@@ -102,20 +121,9 @@ export class SessionTerminal implements ISessionTerminal {
 
   async exists(server: ServerConfig, windowId: number): Promise<boolean> {
     const window = this.deps.windowRepo.findById(windowId);
-    return window !== undefined && window !== null && !window.sleeping && this.present(server, refOf(window));
+    return window !== undefined && window !== null && !window.sleeping && this.driver(server).windowExists(server, refOf(window));
   }
 
-  /** Whether the mux has the window. Rejects when it does not answer: "not there" is said only when that is certain. */
-  private async present(server: ServerConfig, ref: MuxRef): Promise<boolean> {
-    const driver = this.driver(server);
-    if (await driver.windowExists(server, ref)) return true;
-    // The other muxes reject when they cannot be asked. tmux answers false, so its strict listing says whether that is
-    // certain (it takes a machine with no tmux server or socket left as holding nothing).
-    if (ref.kind !== 'tmux') return false;
-    const listed = await driver.listWorkspacesStrict(server);
-    return listed.some((workspace) => (workspace.kind ?? 'tmux') === 'tmux' && workspace.name === ref.workspace
-      && workspace.windows.some((window) => window.name === ref.window));
-  }
 
   async find(server: ServerConfig, windowId: number, conversationIds: readonly string[]): Promise<TerminalWindow | null> {
     const window = this.deps.windowRepo.findById(windowId);

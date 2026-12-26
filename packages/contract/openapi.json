@@ -2271,6 +2271,42 @@
               }
             }
           },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "conversations": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "500": {
             "description": "Error",
             "content": {
@@ -2836,6 +2872,12 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "conversations": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     },
                     "windowCount": {
                       "type": "number"
@@ -26790,6 +26832,28 @@
                                     "kind",
                                     "pids"
                                   ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "tools_unavailable"
+                                    },
+                                    "reason": {
+                                      "type": "string",
+                                      "enum": [
+                                        "hub_address_local",
+                                        "hub_unreachable",
+                                        "agent_outdated",
+                                        "failed"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "reason"
+                                  ]
                                 }
                               ]
                             }
@@ -45531,6 +45595,9 @@
                 "properties": {
                   "removeMisao": {
                     "type": "boolean"
+                  },
+                  "evenIfUnreachable": {
+                    "type": "boolean"
                   }
                 }
               }
@@ -45635,6 +45702,42 @@
                     },
                     "message": {
                       "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "conversations": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
@@ -56366,6 +56469,28 @@
                                   "kind",
                                   "pids"
                                 ]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "tools_unavailable"
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "enum": [
+                                      "hub_address_local",
+                                      "hub_unreachable",
+                                      "agent_outdated",
+                                      "failed"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "reason"
+                                ]
                               }
                             ]
                           }
@@ -57101,6 +57226,28 @@
                                     "required": [
                                       "kind",
                                       "pids"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "tools_unavailable"
+                                      },
+                                      "reason": {
+                                        "type": "string",
+                                        "enum": [
+                                          "hub_address_local",
+                                          "hub_unreachable",
+                                          "agent_outdated",
+                                          "failed"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "reason"
                                     ]
                                   }
                                 ]
@@ -60044,6 +60191,12 @@
                     },
                     "tmuxTarget": {
                       "type": "string"
+                    },
+                    "notRestored": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
@@ -66274,6 +66427,12 @@
                     },
                     "windowId": {
                       "type": "number"
+                    },
+                    "notRestored": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     },
                     "resourceCheck": {
                       "type": "object",

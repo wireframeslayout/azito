@@ -77,7 +77,7 @@ describe('AgentTransport.files: the route is chosen by whether the agent host is
 
     it('does not retry through the shell when /api/fileops fails', async () => {
       fetchSpy.mockResolvedValue(json({ error: 'nope' }, 404));
-      await expect(make().files().list('/work')).rejects.toThrow(/\/api\/fileops failed \(404\)/);
+      await expect(make().files().list('/work')).rejects.toBeInstanceOf(AgentFileOpOutdatedError);
       expect(fetchSpy).toHaveBeenCalledOnce();
       expect(fetchSpy.mock.calls[0][0]).toBe('http://10.0.0.1:4021/api/fileops');
     });

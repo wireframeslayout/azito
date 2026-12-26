@@ -205,7 +205,7 @@ export const taskRouteContract = {
   'POST /api/tasks/:id/recover-session': {
     summary: "Start the task's window again on its conversation.",
     params: id,
-    response: z.object({ tmuxWindow: z.string(), tmuxTarget: z.string().optional() }),
+    response: z.object({ tmuxWindow: z.string(), tmuxTarget: z.string().optional(), notRestored: z.array(z.string()).optional() }),
     errors: { 400: apiErrorSchema, ...notFound, 403: apiErrorSchema, 409: apiErrorSchema.extend({ windowId: z.number().optional(), sessionId: z.string().optional(), holder: z.string().optional() }) },
   },
   'POST /api/tasks/:id/archive': { summary: 'Put the task away: its window and worktree go.', params: id, response: okSchema, errors: { ...notFound, 409: apiErrorSchema } },

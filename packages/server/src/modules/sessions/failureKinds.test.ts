@@ -1,5 +1,6 @@
 // What goes wrong while a message is sent is one of three things: the hub is stopping (nothing is written), a machine is
 // out of reach (the message is kept), or it failed (the turn says so).
+import { AgentFileOpOutdatedError } from '../servers/transport/agentFileOpsProtocol';
 import { describe, expect, it, vi } from 'vitest';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
@@ -97,5 +98,16 @@ describe('a project folder on an agent that is out of reach', () => {
       transportFactory: { getTransport: () => ({ files: () => ({ realpath: async () => { throw unreachable(); } }) }) },
     } as never);
     await expect(locations.resolve(1, 'box', null)).rejects.toBeInstanceOf(AgentUnreachableError);
+  });
+});
+
+describe('a project folder on an agent from before its file operations', () => {
+  it('is told as an agent to update, not as a folder that cannot be opened', async () => {
+    const locations = new StartLocationPolicy({
+      serverRepo: { findByName: () => ({ name: 'box', isolationIntent: false }) },
+      projectServerRepo: { find: () => ({ workingDirectory: '/p' }) },
+      transportFactory: { getTransport: () => ({ files: () => ({ realpath: async () => { throw new AgentFileOpOutdatedError('box', 'realpath'); } }) }) },
+    } as never);
+    await expect(locations.resolve(1, 'box', null)).rejects.toMatchObject({ status: 409, code: 'agent_outdated' });
   });
 });

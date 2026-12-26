@@ -5,7 +5,7 @@ const WORDED_CODES: ReadonlySet<string> = new Set([
   'agent_outdated', 'archived', 'background_running', 'busy', 'earlier_pending', 'folder_moved', 'folder_unavailable', 'harness_outdated', 'id_reused', 'isolated_server', 'linger_required',
   'needs_resolution', 'no_project_folder', 'outside_project', 'runner_still_running', 'runner_unreachable', 'server_unreachable', 'session_not_found',
   'settings_pending', 'start_failed', 'too_many_conversations', 'trust_required', 'unconfirmed_processes', 'unsupported_server', 'terminal_failed', 'app_control_blocked', 'owned_by_terminal', 'open_elsewhere', 'conversation_taken', 'terminal_occupied', 'terminal_running',
-  'conversation_unknown', 'conversation_missing', 'config_dir_differs',
+  'conversation_unknown', 'conversation_missing', 'config_dir_differs', 'cli_not_on_windows_agent',
   'waiting_input',
 ]);
 

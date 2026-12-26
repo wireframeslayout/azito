@@ -26,12 +26,14 @@ function build(platform: 'linux' | 'win32', serverInUse: unknown = server, stopp
     windowExists: vi.fn(async () => false),
   };
   const windowRepo = { add: vi.fn(() => 3), update: vi.fn(), remove: vi.fn() };
+  const trustFolder = vi.fn(async (_server: unknown, _folder: string, _configDir: string | null) => ({ action: 'registered' as const }));
+  const warn = vi.fn();
   const terminal = new SessionTerminal({
-    windowRepo, muxDriverRegistry: { resolve: () => driver }, serverRepo: { findByName: (name: string) => (name === 'local' ? serverInUse : null) },
+    trustFolder, windowRepo, muxDriverRegistry: { resolve: () => driver }, serverRepo: { findByName: (name: string) => (name === 'local' ? serverInUse : null) },
     serverIsolationMutex: new KeyedMutex(), transportFactory: { hostProfileFor: () => ({ platform, arch: 'x64' }) },
-    uiTokenEnv: () => ({}), claudeCommand: ['claude'], claudeFolder: async () => ({ folder: '/home/u/.claude', named: null, inherited: null, asProgram: platform === 'win32' }), cliTools: () => ({ configFile: '/data/it/cli-mcp.json', allowedTools: ['a', 'b'], env: { NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' } }), windowsChanged: () => {}, warn: () => {},
+    uiTokenEnv: () => ({}), claudeCommand: ['claude'], claudeFolder: async () => ({ folder: '/home/u/.claude', named: null, inherited: null, asProgram: platform === 'win32' }), cliTools: () => ({ configFile: '/data/it/cli-mcp.json', allowedTools: ['a', 'b'], env: { NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' } }), windowsChanged: () => {}, warn,
   } as unknown as SessionTerminalDeps, stopGate(stopped));
-  return { terminal, driver, windowRepo };
+  return { terminal, driver, windowRepo, trustFolder, warn };
 }
 
 describe('opening a conversation in a terminal', () => {
@@ -98,16 +100,27 @@ describe('opening a conversation in a terminal', () => {
     expect(windowRepo.remove).not.toHaveBeenCalled();
   });
 
-  it('says a window is gone only when the strict listing can be had and lacks it', async () => {
+  it('does not say a window is gone when the mux cannot be asked', async () => {
     const { terminal, driver, windowRepo } = build('linux');
     Object.assign(windowRepo, { findById: () => ({ id: 3, serverName: 'local', tmuxTarget: 'g2-chat:w', muxRef: { kind: 'tmux', workspace: 'g2-chat', window: 'w' }, sleeping: false }) });
-    // tmux answers false to "is it there" also when it did not answer at all.
-    driver.listWorkspacesStrict.mockRejectedValueOnce(new Error('tmux list-panes failed: timeout'));
-    await expect(terminal.exists(server, 3)).rejects.toThrow('timeout');
-    // As after a restart of the machine: no server and no socket, which the listing takes as nothing there.
-    await expect(terminal.exists(server, 3)).resolves.toBe(false);
-    driver.listWorkspacesStrict.mockResolvedValueOnce([{ name: 'g2-chat', kind: 'tmux', windows: [{ name: 'w' }] }] as never);
-    await expect(terminal.exists(server, 3)).resolves.toBe(true);
+    driver.windowExists.mockRejectedValueOnce(new Error('tmux list-panes failed: timed out'));
+    await expect(terminal.exists(server, 3)).rejects.toThrow('timed out');
+  });
+
+  // The chat's `claude` asks nothing; the interactive one would ask again about a folder the person has already answered for.
+  it.each(['/cfg', null])('has the folder accepted where the CLI will look, before it is started (CLAUDE_CONFIG_DIR %s)', async (configDir) => {
+    const { terminal, driver, trustFolder } = build('linux');
+    await terminal.open({ ...session, configDir }, server, true, 'g2-chat-7-2', () => {});
+    expect(trustFolder.mock.calls).toEqual([[server, '/work/it', configDir]]);
+    expect(trustFolder.mock.invocationCallOrder[0]).toBeLessThan(driver.sendKeysToHandle.mock.invocationCallOrder[0]);
+  });
+
+  it('opens all the same when the acceptance cannot be written, and says so', async () => {
+    const { terminal, driver, trustFolder, warn } = build('linux');
+    trustFolder.mockRejectedValueOnce(new Error('permission denied'));
+    await terminal.open(session, server, true, 'g2-chat-7-2', () => {});
+    expect(driver.sendKeysToHandle).toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('permission denied'));
   });
 
   it('leaves no window when it cannot be started', async () => {

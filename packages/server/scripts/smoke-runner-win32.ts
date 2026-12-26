@@ -5,9 +5,19 @@ import * as os from 'os';
 import * as path from 'path';
 import { pathToFileURL } from 'url';
 import esbuild from 'esbuild';
+import Fastify from 'fastify';
+import websocket from '@fastify/websocket';
+import WebSocket, { createWebSocketStream } from 'ws';
+import { AgentRunners } from '../src/agent/agentRunners';
+import runnerRoutes from '../src/agent/runnerRoutes';
+import { createRunnerRelay } from '../src/agent/runnerRelay';
+import { AgentRunnerHost } from '../src/modules/sessions/host/AgentRunnerHost';
+import { windowsTaskEnv } from '../src/modules/sessions/host/windowsTaskEnv';
+import { RUNNER_RELAY_MODE, RUNNER_ROUTES_PREFIX } from '../src/shared/sessionRunner/agentWire';
 import { runCommandSpec, runHostOf } from '../src/shared/exec/runCommandSpec';
 import { resolveCurrentHostEnv, type HostEnv } from '../src/shared/os/hostEnv';
 import { createSecretFileGuard } from '../src/shared/os/secretFileGuard';
+import { createPowerShellRunner, INSPECT_SCRIPT, parseAclSnapshot, resolveWindowsPowerShellPath } from '../src/shared/os/windowsSecretFileGuard';
 import { SchtasksClient, rawRunnerOf } from '../src/shared/os/taskScheduler/schtasks';
 import { powershellEncodedArgs } from '../src/shared/os/shellDialect';
 import { LocalRunnerHost } from '../src/modules/sessions/host/LocalRunnerHost';
@@ -22,6 +32,9 @@ import type { OutputRecord } from '../src/shared/sessionRunner/protocol';
  * ended (`/End`, what stop / restart / update do). The script REPORTS which of the three are still there, and FAILS unless
  * the runner is: it must still take a message (through claude.cmd and cmd.exe, over its named pipe) and delete its own
  * task when it ends.
+ *
+ * Then the same through an AGENT (#785): an agent's routes and relay run in a task, the hub side starts a runner and talks to
+ * it through them, the agent's task is ended and started again (its update or restart), and the hub finds the same runner.
  * Usage: tsx smoke-runner-win32.ts
  */
 
@@ -150,6 +163,171 @@ async function main(): Promise<void> {
   } finally {
     await cleanUp(dir, client, others);
   }
+  await throughAnAgent();
+}
+
+const AGENT_TASK = 'AzitoSmokeRunnerAgent';
+/** The folder of the agent's version that started the runner. */
+const RELEASE = 'release-1';
+const SCOPE = { hubId: randomUUID(), dbGeneration: 2 };
+
+/** Runs inside the agent's task: what `agent/main.ts` registers for the runners, without the token. */
+async function agent(dir: string): Promise<void> {
+  const hostEnv = resolveCurrentHostEnv();
+  const runners = new AgentRunners({
+    hostEnv: { ...hostEnv, homeDir: dir },
+    env: process.env,
+    guard: createSecretFileGuard('win32', process.env),
+    // As in an agent's release folder, which a later update removes while the runner goes on.
+    runnerCommand: [process.execPath, path.join(dir, RELEASE, 'azito-runner.cjs')],
+    claudeCommand: [path.join(dir, 'claude.cmd')],
+    uid: 0,
+    cgroup: null,
+    logoutEndsRunners: async () => null,
+    windows: windowsTaskEnv(hostEnv),
+  });
+  const app = Fastify();
+  await app.register(websocket);
+  await app.register(runnerRoutes, { runners });
+  const relay = createRunnerRelay(runners);
+  await app.register(async (scope) => {
+    scope.get('/ws', { websocket: true }, (socket, request) => relay(socket, new URL(request.url, 'http://localhost').searchParams));
+  });
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  fs.writeFileSync(path.join(dir, 'agent.json'), JSON.stringify({ port: (app.server.address() as { port: number }).port, pid: process.pid }));
+}
+
+/** The hub's side, over HTTP and the relay. */
+function hubOf(dir: string): AgentRunnerHost {
+  const port = (): number => (JSON.parse(fs.readFileSync(path.join(dir, 'agent.json'), 'utf-8')) as { port: number }).port;
+  return new AgentRunnerHost({
+    serverName: 'smoke', ...SCOPE, conversationIds: () => [], timing: { idleMs: 120_000, hublessMs: 120_000, maxOutputBytes: 1024 * 1024 },
+    agent: {
+      runnerCall: async (op, body) => {
+        const answer = await fetch(`http://127.0.0.1:${port()}${RUNNER_ROUTES_PREFIX}/${op}`, {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+        });
+        return { status: answer.status, body: await answer.json() };
+      },
+      connectRunnerRelay: (query) => new Promise((resolve, reject) => {
+        const params = new URLSearchParams({ mode: RUNNER_RELAY_MODE, ...Object.fromEntries(Object.entries(query).map(([k, v]) => [k, String(v)])) });
+        const socket = new WebSocket(`ws://127.0.0.1:${port()}/ws?${params}`);
+        socket.once('open', () => resolve(createWebSocketStream(socket)));
+        socket.once('error', reject);
+      }),
+    },
+  });
+}
+
+async function throughAnAgent(): Promise<void> {
+  const hostEnv = resolveCurrentHostEnv();
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'azito agent smoke ')));
+  const { client, userId, systemRoot } = tools(hostEnv);
+  const host = hubOf(dir);
+  const answering = path.join(dir, 'agent.json');
+  let agentPid: number | null = null;
+  const startAgent = async (): Promise<void> => {
+    fs.rmSync(answering, { force: true });
+    await client.start(AGENT_TASK);
+    await until(() => fs.existsSync(answering), 'the agent to listen');
+    agentPid = (JSON.parse(fs.readFileSync(answering, 'utf-8')) as { pid: number }).pid;
+  };
+  // `/End` ends only the conhost: the node below it is ended by its pid.
+  const stopAgent = async (): Promise<void> => {
+    await client.stop(AGENT_TASK);
+    if (agentPid !== null) await endAll([agentPid]);
+  };
+  const send = async (records: OutputRecord[], text: string) => {
+    const { link } = await host.connect(REF, 1, records.at(-1)?.seq ?? 0, { onRecord: (record) => records.push(record), onPartial: () => {}, onWork: () => {}, onClose: () => {} });
+    const before = records.filter((r) => r.data.type === 'result').length;
+    const receipt = await link.command({ id: randomUUID(), kind: 'user', text });
+    assert(receipt.outcome === 'delivered', `The runner did not take the message: ${JSON.stringify(receipt)}`);
+    await until(() => records.filter((r) => r.data.type === 'result').length > before, `the result (${await host.errorText(REF)})`);
+    return link;
+  };
+  try {
+    await prepare(dir);
+    fs.mkdirSync(path.join(dir, RELEASE));
+    fs.renameSync(path.join(dir, 'azito-runner.cjs'), path.join(dir, RELEASE, 'azito-runner.cjs'));
+    const tsx = pathToFileURL(require.resolve('tsx')).href;
+    await client.register(AGENT_TASK, runnerTaskXml([process.execPath, '--import', tsx, __filename, 'agent', dir], dir, await userId(), systemRoot));
+    await startAgent();
+    const cwd = path.join(dir, 'project dir (1)');
+    await host.launch({ ref: REF, instance: 1, cwd, args: ['--session-id', randomUUID()], configDir: null, launchSignature: 'smoke', outputFrom: 0, mcp: null, toolsUnavailable: () => {} });
+    await until(() => host.hasStarted(REF, 1), 'the runner to start through the agent');
+    const records: OutputRecord[] = [];
+    (await send(records, 'hi')).close();
+    step('a runner started through the agent took a message');
+    const kept = path.join(dir, '.azito', 'agent-sessions');
+    for (const folder of [kept, path.join(kept, SCOPE.hubId, 'g2-1', '1')]) assertOnlyThisUser(folder);
+    step('the conversation\'s folders are kept to this user');
+    // The runner is one file read at its start: an update that removes the folder it came from leaves it working.
+    fs.rmSync(path.join(dir, RELEASE), { recursive: true, force: true, maxRetries: 20, retryDelay: 500 });
+    assert(!fs.existsSync(path.join(dir, RELEASE)), 'The release folder is still there');
+    await stopAgent();
+    await sleep(5000);
+    await startAgent();
+    assert((await host.storedSessionIds()).includes(REF.sessionId), 'The restarted agent does not list the conversation');
+    assert(await host.isRunning(REF.sessionId), 'The runner did not outlive the agent');
+    const link = await send(records, 'again');
+    step('the runner SURVIVED the agent\'s task being ended and its release folder being removed');
+    link.shutdown();
+    await until(async () => !(await host.isRunning(REF.sessionId)), 'the runner to end');
+    await host.remove(REF.sessionId);
+    assert((await host.storedSessionIds()).length === 0, 'The files of the conversation are still there');
+    const name = runnerTaskName(path.join(dir, '.azito', 'agent-sessions', SCOPE.hubId, 'g2-1', '1'), 1);
+    await until(async () => !(await client.query(name)).exists, `the task ${name} to be gone`, 60_000);
+    step('its files and its task are gone');
+  } finally {
+    await tidy('the agent', async () => {
+      await stopAgent();
+      await client.delete(AGENT_TASK);
+    });
+    const session = path.join(dir, '.azito', 'agent-sessions', SCOPE.hubId, 'g2-1', '1');
+    // A runner left by a failed step holds its folders.
+    await tidy('the runner', async () => {
+      await endAll(recordedPids(path.join(session, 'runner-1.json')));
+      const name = runnerTaskName(session, 1);
+      if ((await client.query(name)).exists) await client.delete(name);
+    });
+    await removeFolder(dir);
+  }
+}
+
+/**
+ * Only this user is allowed in. The owner is not looked at: what an elevated process makes below a protected folder is
+ * owned by Administrators (this runner's account), who could take it anyway.
+ */
+function assertOnlyThisUser(folder: string): void {
+  const run = createPowerShellRunner(resolveWindowsPowerShellPath(process.env), process.env);
+  const seen = parseAclSnapshot(run(INSPECT_SCRIPT, folder));
+  const allowed = seen.entries.filter((e) => e.type === 'Allow');
+  assert(allowed.length > 0 && allowed.every((e) => e.sid === seen.currentSid), `Others can reach ${folder}: ${JSON.stringify(seen)}`);
+}
+
+/** A failure while cleaning up is told and does not take the place of the check's own. */
+async function tidy(what: string, action: () => Promise<void>): Promise<void> {
+  try {
+    await action();
+  } catch (err) {
+    step(`warning: could not clean up ${what}: ${(err as Error).message}`);
+  }
+}
+
+const removeFolder = (dir: string): Promise<void> => tidy(dir, async () => {
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+});
+
+async function endAll(pids: number[]): Promise<void> {
+  for (const pid of pids) if (alive(pid)) process.kill(pid);
+  await until(() => !pids.some(alive), 'the started processes to end', 30_000);
+}
+
+/** The runner and its claude, as the runner recorded them. */
+function recordedPids(record: string): number[] {
+  if (!fs.existsSync(record)) return [];
+  const { pid, claudePid } = JSON.parse(fs.readFileSync(record, 'utf-8')) as { pid: number | null; claudePid: number | null };
+  return [claudePid, pid].filter((p): p is number => p !== null && p > 0);
 }
 
 /**
@@ -157,21 +335,18 @@ async function main(): Promise<void> {
  * `/End`, which ends only the conhost) and waits until they are gone, so that the folder can be removed.
  */
 async function cleanUp(dir: string, client: SchtasksClient, others: Others | null): Promise<void> {
-  const started = [others?.parent, others?.wmi, others?.detached];
-  const record = path.join(dir, 'sessions', 'g2-1', '1', 'runner-1.json');
-  if (fs.existsSync(record)) {
-    const { pid, claudePid } = JSON.parse(fs.readFileSync(record, 'utf-8')) as { pid: number | null; claudePid: number | null };
-    started.push(claudePid ?? undefined, pid ?? undefined);
-  }
-  const pids = started.filter((pid): pid is number => pid !== undefined && pid > 0);
-  for (const pid of pids) if (alive(pid)) process.kill(pid);
-  await until(() => !pids.some(alive), 'the started processes to end', 30_000);
-  if ((await client.query(PARENT_TASK)).exists) await client.delete(PARENT_TASK);
+  await tidy('the started processes', async () => {
+    const started = [others?.parent, others?.wmi, others?.detached].filter((pid): pid is number => pid !== undefined && pid > 0);
+    await endAll([...started, ...recordedPids(path.join(dir, 'sessions', 'g2-1', '1', 'runner-1.json'))]);
+  });
+  await tidy(PARENT_TASK, async () => {
+    if ((await client.query(PARENT_TASK)).exists) await client.delete(PARENT_TASK);
+  });
   // What is above them (the task's powershell) ends right after its child.
-  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 });
+  await removeFolder(dir);
 }
 
-const run = process.argv[2] === 'parent' ? parent(process.argv[3]) : main();
+const run = process.argv[2] === 'parent' ? parent(process.argv[3]) : process.argv[2] === 'agent' ? agent(process.argv[3]) : main();
 run.catch((err) => {
   console.error(err);
   process.exit(1);
