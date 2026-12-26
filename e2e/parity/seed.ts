@@ -52,6 +52,9 @@ export async function seed(harness: Harness): Promise<Seed> {
     fs.writeFileSync(path.join(home, '.tmux.conf'), `set -g pane-base-index ${Number(process.env.PARITY_PANE_BASE)}\n`);
   }
   const repo = createGitRepo();
+  // The project's session is there before a server is bound to the project, which would make one (with a window of a random
+  // name) where the build can tell there is none.
+  await harness.tmux(['new-session', '-d', '-s', 'parity', '-n', 'shell']);
   const projectId = await harness.createProject('parity');
   await harness.api(`/projects/${projectId}/servers/local`, { method: 'PUT', body: JSON.stringify({ working_directory: repo }) });
   const { id: unitId } = await harness.api<{ id: number }>('/units', {
