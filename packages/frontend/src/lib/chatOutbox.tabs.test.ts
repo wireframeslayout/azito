@@ -42,7 +42,10 @@ describe('two tabs writing at once', () => {
     b.enqueue(1, 'from b');
     a.enqueue(1, 'from a again');
     const third = await tab();
-    expect(third.outgoingOf(1).map((message) => message.text)).toEqual(['from a', 'from b', 'from a again']);
+    const kept = third.outgoingOf(1).map((message) => message.text);
+    expect([...kept].sort()).toEqual(['from a', 'from a again', 'from b']);
+    // Two tabs may write in the same millisecond: only the order within a tab is told.
+    expect(kept.filter((text) => text !== 'from b')).toEqual(['from a', 'from a again']);
   });
 
   it('do not bring back what the other has finished with, when an answer comes late', async () => {
