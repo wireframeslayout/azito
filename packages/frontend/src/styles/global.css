@@ -1221,7 +1221,7 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
   .storage-list.is-drop-target, .file-tree-area.is-drop-target, .tool-run > summary:hover, .tool-run[open] > summary,
   .azt-settings-row:hover, .hf-card:hover, .chat-request-code, .option-row-choice.is-operable:hover,
   input:hover, input:focus, select:hover, select:focus, textarea:hover, textarea:focus,
-  button.chat-new-chip:hover, button.chat-new-chip[aria-expanded="true"], .chat-new-choice:hover, .chat-new-choice select option,
+  button.chat-new-chip:hover, button.chat-new-chip[aria-expanded="true"], .chat-new-choice:hover, .chat-new-choice select option, .chat-new-choice.is-warning,
   .chat-status-button:hover, .thread-tool:hover:not(:disabled), .thread-tool[aria-expanded="true"], .thread-send, .thread-send:hover:not(:disabled),
   .btn, .icon-btn:hover, .file-pick-btn:hover, .file-pick-btn:active, .kbd-key, .toolbar-btn[aria-expanded="true"],
   .toolbar-text-btn[aria-expanded="true"], .notification-bell-btn:hover, .notification-row:hover,

@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useConfirm } from '../../hooks/useConfirm';
 import { loadChatDefaults, saveChatDefaults } from '../../lib/chatDefaults';
@@ -47,6 +47,8 @@ export default function NewChatForm({ projectId, onCreated, onCancel }: NewChatF
     element.style.height = 'auto';
     element.style.height = `${element.scrollHeight}px`;
   }, [message, start.loading]);
+  // It takes the place of the list and its button: the focus goes to where one writes.
+  useEffect(() => { if (!start.loading) textRef.current?.focus(); }, [start.loading]);
   const panelId = useId();
   const hintId = useId();
   const selected = start.folders.find((folder) => folder.cwd === cwd) ?? start.folders[0];

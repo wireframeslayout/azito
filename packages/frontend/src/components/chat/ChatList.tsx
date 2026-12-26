@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { relativeTime } from '../../lib/relativeTime';
 import { Badge, type BadgeTone, Button, EmptyState, ListRow, ListRowGroup, LoadingState, Notice, PageContainer, PageHeader, SegmentedToggle } from '../ui';
@@ -23,6 +23,14 @@ export default function ChatList({ projectId, onOpen }: ChatListProps) {
   const { t, i18n } = useTranslation('chat');
   const [archived, setArchived] = useState(false);
   const [starting, setStarting] = useState(false);
+  // After a cancel the button that opened the form is there again: the focus goes back to it.
+  const newRef = useRef<HTMLButtonElement>(null);
+  const cancelled = useRef(false);
+  useEffect(() => {
+    if (starting || !cancelled.current) return;
+    cancelled.current = false;
+    newRef.current?.focus();
+  }, [starting]);
   const list = useSessionList(projectId, archived);
   // Folder names come from one server's list: a folder of another server is named after itself.
   const folders = useFolders(projectId, list.data?.[0]?.serverName ?? '');
@@ -65,7 +73,7 @@ export default function ChatList({ projectId, onOpen }: ChatListProps) {
   if (starting) {
     return (
       <PageContainer maxWidth={760}>
-        <NewChatForm projectId={projectId} onCancel={() => setStarting(false)} onCreated={(session, title) => { setStarting(false); onOpen(session.id, title); }} />
+        <NewChatForm projectId={projectId} onCancel={() => { cancelled.current = true; setStarting(false); }} onCreated={(session, title) => { setStarting(false); onOpen(session.id, title); }} />
       </PageContainer>
     );
   }
@@ -80,7 +88,7 @@ export default function ChatList({ projectId, onOpen }: ChatListProps) {
           onChange={(value) => setArchived(value === 'archived')}
           options={[{ value: 'open', label: t('open') }, { value: 'archived', label: t('archived') }]}
         />
-        <Button variant="primary" onClick={() => setStarting(true)}>{t('new')}</Button>
+        <Button ref={newRef} variant="primary" onClick={() => setStarting(true)}>{t('new')}</Button>
       </div>
       {body()}
     </PageContainer>

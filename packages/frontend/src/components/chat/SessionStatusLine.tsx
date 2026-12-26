@@ -25,17 +25,18 @@ export default function SessionStatusLine({ session, onOpenSettings }: SessionSt
   const effort = applied ? applied.effort : session.effort;
   const next = (value: string) => <span className="chat-next">{t('status.fromNextStart', { value })}</span>;
   const shown = unknown ? t('status.checking') : [model ?? t('default'), effort].filter(Boolean).join(' · ');
-  const item = (icon: IconName, label: string, value: string, className?: string) => (
-    <div className={className} title={`${label}: ${value}`}>
+  // `full`: what `value` is short for, told on hover and to a screen reader.
+  const item = (icon: IconName, label: string, value: string, className?: string, full?: string) => (
+    <div className={className} title={`${label}: ${full ?? value}`}>
       <dt className="sr-only">{label}</dt>
       <Icon name={icon} size={14} />
-      <dd>{value}</dd>
+      {full === undefined ? <dd>{value}</dd> : <dd><span aria-hidden="true">{value}</span><span className="sr-only">{full}</span></dd>}
     </div>
   );
 
   return (
     <dl className="chat-status" aria-label={t('status.label')}>
-      {item('folder-open', t('folder'), folderName(session.cwd, folders), 'chat-status-folder')}
+      {item('folder-open', t('folder'), folderName(session.cwd, folders), 'chat-status-folder', `${session.cwd}（${t('server')}: ${session.serverName}）`)}
       {session.activity === 'unreachable'
         ? <div className="chat-status-unreachable"><Icon name="warning" size={14} /><dt className="sr-only">{t('server')}</dt><dd>{t('status.unreachable', { server: session.serverName })}</dd></div>
         : item('servers', t('server'), session.serverName, 'chat-status-server')}
@@ -57,7 +58,7 @@ export default function SessionStatusLine({ session, onOpenSettings }: SessionSt
       {/* Always shown: whether the agent asks before it changes anything. */}
       <div>
         <dt className="sr-only">{t('permission.label')}</dt>
-        <dd>{unknown ? t('status.checking') : <Badge tone={mode === 'bypassPermissions' ? 'orange' : 'neutral'}>{t(`permission.${mode}`)}</Badge>}</dd>
+        <dd>{unknown ? t('status.checking') : <Badge tone={mode === 'bypassPermissions' ? 'orange' : 'neutral'}><span className={mode === 'bypassPermissions' ? 'chat-status-warning' : undefined}>{t(`permission.${mode}`)}</span></Badge>}</dd>
         {applied && applied.permissionMode !== session.permissionMode && next(t(`permission.${session.permissionMode}`))}
       </div>
     </dl>
