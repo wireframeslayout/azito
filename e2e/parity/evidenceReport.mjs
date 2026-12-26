@@ -11,7 +11,7 @@ const repo = path.resolve(here, '..', '..');
 /** Strongest first. A row is counted once, by its strongest mark. */
 const STRENGTH = {
   behavior: 'strong: operated on both builds by a check',
-  test: 'medium: a test that asserts it (read, not run here)',
+  test: 'medium: a test that asserts it (run by the test suite, not by this comparison)',
   route: 'medium-weak: the request its cited source sends is the same in both builds',
   presence: 'weak: the way in was seen on both builds',
   screen: 'weak: a label its cited source writes is on a screen of both builds',
