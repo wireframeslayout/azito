@@ -17,8 +17,14 @@ export interface Held {
 export interface Queued {
   key: string;
   text: string;
-  sending: boolean;
+  /** `unconfirmed`: whether it arrived is not known; the person sends it again (`id`) or lets it go. */
+  state: 'sending' | 'waiting' | 'unconfirmed';
+  id?: string;
+  error?: string | null;
 }
+
+/** Nothing here is sending it and it was last sent this long ago: it is not said to be on its way any more. */
+const QUIET_MS = 60_000;
 
 /**
  * By the ID only: Claude Code records a message under the ID it was sent with (also a slash command, and one sent while it was
@@ -48,20 +54,32 @@ export interface Pending {
   sending: boolean;
 }
 
-export function pendingMessages(recorded: readonly TranscriptEntry[], held: readonly Held[], turns: readonly Turn[], outgoing: readonly Outgoing[]): Pending {
+export function pendingMessages(recorded: readonly TranscriptEntry[], held: readonly Held[], turns: readonly Turn[], outgoing: readonly Outgoing[], now: number): Pending {
   const waiting = waitingTurns(turns);
   const behind = new Set(waiting.map((turn) => turn.commandId));
   const listed = new Set(turns.map((turn) => turn.commandId));
   const entries = held.filter((message) => !behind.has(message.commandId) && !isRecorded(recorded, message))
     .map((message) => entryOf(message.commandId, message.text, message.at));
-  const queued: Queued[] = waiting.map((turn) => ({ key: `turn-${turn.id}`, text: turn.text ?? '', sending: false }));
+  const queued: Queued[] = waiting.map((turn) => ({ key: `turn-${turn.id}`, text: turn.text ?? '', state: 'waiting' }));
   // Nothing is being answered or shown ahead: the first one on its way is the next message of the conversation.
   let ahead = entries.length > 0 || headTurn(turns) !== null;
+  // Behind one whose outcome is not known nothing is sent.
+  let blocked = false;
+  let sending = false;
   for (const item of outgoing) {
-    if (item.commandId !== null && (listed.has(item.commandId) || isRecorded(recorded, { commandId: item.commandId }))) continue;
-    if (ahead) queued.push({ key: item.key, text: item.text, sending: item.commandId === null });
-    else entries.push(entryOf(item.commandId ?? item.key, item.text, item.at));
+    if (listed.has(item.id) || isRecorded(recorded, { commandId: item.id })) continue;
+    const quiet = !item.sending && now - (item.postedAt ?? Date.parse(item.at)) > QUIET_MS;
+    if (!item.accepted && !item.sending && (item.error !== null || (!blocked && quiet))) {
+      queued.push({ key: item.id, id: item.id, text: item.text, state: 'unconfirmed', error: item.error });
+      blocked = true;
+      ahead = true;
+      continue;
+    }
+    const state = blocked && !item.accepted ? 'waiting' : 'sending';
+    sending ||= !item.accepted && state === 'sending';
+    if (ahead) queued.push({ key: item.id, text: item.text, state: item.accepted ? 'waiting' : state });
+    else entries.push(entryOf(item.id, item.text, item.at));
     ahead = true;
   }
-  return { entries, queued, sending: outgoing.some((item) => item.commandId === null) };
+  return { entries, queued, sending };
 }

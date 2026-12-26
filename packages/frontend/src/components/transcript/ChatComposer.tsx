@@ -49,8 +49,8 @@ export interface ChatComposerProps {
   commands: ChatCommand[];
   /** Finds files of the conversation's folder for `@…`. Not set: `@` is ordinary text. */
   searchFiles?: (query: string) => Promise<string[]>;
-  /** With `submit`: a message written before this input was there (a new conversation's first), sent once as if from it. */
-  firstMessage?: string;
+  /** With `submit`: why a message that nobody waited for was given back to this input. */
+  refusal?: string | null;
   /** Under the input: where this conversation runs and how. */
   footer?: ReactNode;
   /** A caution above the input that does not stop sending. */
@@ -77,7 +77,7 @@ export interface ChatComposerProps {
  * 送信内容自体は会話の記録の読み取りで反映される。記録に現れる前の表示は、`submit` を渡す画面の側が持つ。
  * textarea＋履歴🕘＋送信↑ の1行構成（SP実機の高さ節約のため）。
  */
-export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey, send, submit, firstMessage, upload, commands: availableCommands, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
+export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey, send, submit, refusal, upload, commands: availableCommands, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
   const { t } = useTranslation('transcript');
   const [style, setStyle] = useTranscriptStyle();
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -301,14 +301,6 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     changeDraft(draftKey, (current) => (current.trim() ? `${restore}${TEXT_SEPARATOR}${current}` : restore));
     if (mountedRef.current && currentDraftKeyRef.current === draftKey) setSendError(error);
   };
-
-  const sentFirstRef = useRef(false);
-  useEffect(() => {
-    if (!firstMessage || !submit || sentFirstRef.current) return;
-    sentFirstRef.current = true;
-    void detached(firstMessage, submit);
-    // Once, when the input appears: what it is called with is of that moment.
-  }, []);
 
   // value を明示指定できる送信本体（コマンドパレットの option 選択時は textarea の内容ではなく
   // 展開済みの output テキストを直接送るため、text state 経由にしない）。
@@ -705,8 +697,8 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
 
       <AttachmentStatus progress={attachments.progress} failures={attachments.failures} onDismissFailures={attachments.dismissFailures} />
 
-      {sendError && (
-        <div role="alert" style={{ marginTop: 6, fontSize: 'var(--font-xs)', color: 'var(--danger)' }}>{sendError}</div>
+      {(sendError ?? refusal) && (
+        <div role="alert" style={{ marginTop: 6, fontSize: 'var(--font-xs)', color: 'var(--danger)' }}>{sendError ?? refusal}</div>
       )}
       {footer}
     </div>

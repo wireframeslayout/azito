@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { discard, resend } from '../../lib/chatOutbox';
 import MarkdownRenderer from '../MarkdownRenderer';
 import { Badge, Button, Notice, Spinner } from '../ui';
 import { StopButton } from '../transcript/StopButton';
@@ -55,10 +56,19 @@ export default function SessionActivity({ detail, entries, pending, stream, cont
         <ul className="chat-queue" aria-label={t('queue', { count: queued.length })}>
           {queued.map((message) => (
             <li key={message.key} className="chat-waiting">
-              {message.sending
-                ? <><Spinner size={12} /><Badge tone="neutral">{t('sending')}</Badge></>
-                : <Badge tone="orange">{t('queued')}</Badge>}
+              {message.state === 'sending' && <><Spinner size={12} /><Badge tone="neutral">{t('sending')}</Badge></>}
+              {message.state === 'waiting' && <Badge tone="orange">{t('queued')}</Badge>}
+              {message.state === 'unconfirmed' && <Badge tone="orange">{t('unconfirmed.title')}</Badge>}
               <p>{message.text}</p>
+              {message.state === 'unconfirmed' && message.id !== undefined && (
+                <>
+                  {message.error && <p className="chat-hint">{message.error}</p>}
+                  <div className="chat-actions">
+                    <Button size="sm" variant="primary" onClick={() => resend(session.id, message.id!)}>{t('unconfirmed.resend')}</Button>
+                    <Button size="sm" onClick={() => discard(session.id, message.id!)}>{t('unconfirmed.discard')}</Button>
+                  </div>
+                </>
+              )}
             </li>
           ))}
         </ul>

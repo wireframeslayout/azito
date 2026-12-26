@@ -8,25 +8,27 @@ type Turn = SessionDetail['turns'][number];
 
 const turn = (id: number, text: string, state: Turn['state'] = 'running') => ({ id, commandId: `c${id}`, text, state, createdAt: '2026-01-01 10:00:00' }) as Turn & { text: string };
 const user = (uuid: string, text: string, timestamp = '2026-01-01T10:00:01Z'): TranscriptEntry => ({ uuid, type: 'user', timestamp, blocks: [{ kind: 'text', text }] });
-const out = (key: string, text: string, commandId: string | null = null): Outgoing => ({ key, text, commandId, at: '2026-01-01T10:00:02Z' });
+const NOW = Date.parse('2026-01-01T10:00:03Z');
+const out = (id: string, text: string, patch: Partial<Outgoing> = {}): Outgoing =>
+  ({ id, text, at: '2026-01-01T10:00:02Z', attempts: 0, postedAt: null, accepted: false, error: null, sending: false, ...patch });
 const shown = (entries: TranscriptEntry[]) => entries.map((entry) => entry.blocks.map((block) => (block.kind === 'text' ? block.text : '')).join(''));
 
 describe('a message the record does not have yet', () => {
   it('is the one being answered, shown until the record has it', () => {
     const turns = [turn(1, 'first')];
-    expect(shown(pendingMessages([], [heldOf(turns[0])], turns, []).entries)).toEqual(['first']);
-    expect(pendingMessages([user('c1', 'first')], [heldOf(turns[0])], turns, []).entries).toEqual([]);
+    expect(shown(pendingMessages([], [heldOf(turns[0])], turns, [], NOW).entries)).toEqual(['first']);
+    expect(pendingMessages([user('c1', 'first')], [heldOf(turns[0])], turns, [], NOW).entries).toEqual([]);
   });
 
   it('is not taken for another message of the same words, however close', () => {
     const held = heldOf(turn(2, 'yes'));
     expect(isRecorded([user('c1', 'yes', '2026-01-01T10:00:00Z')], held)).toBe(false);
     expect(isRecorded([user('c2', 'yes')], held)).toBe(true);
-    expect(shown(pendingMessages([user('c1', 'yes')], [held], [turn(2, 'yes')], []).entries)).toEqual(['yes']);
+    expect(shown(pendingMessages([user('c1', 'yes')], [held], [turn(2, 'yes')], [], NOW).entries)).toEqual(['yes']);
   });
 
   it('is shown as sent from the moment it is written, as the next message when nothing is ahead of it', () => {
-    const pending = pendingMessages([], [], [], [out('o1', 'hello')]);
+    const pending = pendingMessages([], [], [], [out('o1', 'hello')], NOW);
     expect(shown(pending.entries)).toEqual(['hello']);
     expect(pending.queued).toEqual([]);
     expect(pending.sending).toBe(true);
@@ -34,16 +36,32 @@ describe('a message the record does not have yet', () => {
 
   it('waits behind the one being answered, in the order written', () => {
     const turns = [turn(1, 'first'), turn(2, 'second', 'accepted')];
-    const pending = pendingMessages([], [heldOf(turns[0])], turns, [out('o3', 'third', 'c3'), out('o4', 'fourth')]);
+    const pending = pendingMessages([], [heldOf(turns[0])], turns, [out('c3', 'third', { accepted: true }), out('o4', 'fourth')], NOW);
     expect(shown(pending.entries)).toEqual(['first']);
-    expect(pending.queued.map((message) => [message.text, message.sending])).toEqual([['second', false], ['third', false], ['fourth', true]]);
+    expect(pending.queued.map((message) => [message.text, message.state])).toEqual([['second', 'waiting'], ['third', 'waiting'], ['fourth', 'sending']]);
   });
 
   it('is not shown twice once the hub lists it', () => {
     const turns = [turn(1, 'first')];
-    const pending = pendingMessages([], [heldOf(turns[0])], turns, [out('o1', 'first', 'c1')]);
+    const pending = pendingMessages([], [heldOf(turns[0])], turns, [out('c1', 'first', { accepted: true })], NOW);
     expect(shown(pending.entries)).toEqual(['first']);
     expect(pending.queued).toEqual([]);
     expect(pending.sending).toBe(false);
+  });
+
+  it('is offered to be sent again when whether it arrived is not known, and those behind it wait', () => {
+    const pending = pendingMessages([], [], [], [out('a', 'one', { attempts: 1, error: 'lost' }), out('b', 'two')], NOW);
+    expect(pending.entries).toEqual([]);
+    expect(pending.queued).toEqual([
+      { key: 'a', id: 'a', text: 'one', state: 'unconfirmed', error: 'lost' },
+      { key: 'b', text: 'two', state: 'waiting' },
+    ]);
+    expect(pending.sending).toBe(false);
+  });
+
+  it('is not said to be on its way for ever when nothing here is sending it', () => {
+    const late = NOW + 120_000;
+    expect(pendingMessages([], [], [], [out('a', 'one', { attempts: 1, postedAt: NOW })], late).queued[0].state).toBe('unconfirmed');
+    expect(pendingMessages([], [], [], [out('a', 'one', { attempts: 1, postedAt: NOW, sending: true })], late).queued).toEqual([]);
   });
 });
