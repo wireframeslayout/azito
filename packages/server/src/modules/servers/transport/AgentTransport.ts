@@ -252,6 +252,8 @@ export class AgentTransport implements IServerTransport, IMuxTransport, IHostBou
     }, fileOpDeadlineMs(workBytes), { isSlowWork: workBytes !== undefined });
     // An agent that has /api/fileops but not this operation rejects the request because its schema has no such `op`; any other 400 is a request it understood and refused.
     if (status === 400 && FILE_OPS_ADDED_LATER.has(request.op) && rejectsOperationName(text)) throw new AgentFileOpOutdatedError(this.serverName, request.op);
+    // No such route: an agent from before the file operations, on a host recorded by a later one.
+    if (status === 404) throw new AgentFileOpOutdatedError(this.serverName, request.op);
     if (status < 200 || status >= 300) throw new Error(`Agent ${AGENT_FILE_OPS_PATH} failed (${status}): ${text}`);
     return JSON.parse(text);
   }

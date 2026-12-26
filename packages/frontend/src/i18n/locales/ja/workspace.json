@@ -125,6 +125,7 @@
     "capturePanes": "ペインをキャプチャ",
     "respawn": "再起動",
     "respawnFailed": "再起動に失敗しました",
+    "respawnPartial": "一部の分割を戻せませんでした（{{reasons}}）",
     "sleep": "スリープ",
     "sleepFailed": "スリープに失敗しました",
     "showTask": "タスクを表示",

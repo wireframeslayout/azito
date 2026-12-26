@@ -188,6 +188,7 @@ export function useWindowActions(
         showToast(result.error || t('windows.respawnFailed'));
         return;
       }
+      if (result.notRestored) showToast(t('windows.respawnPartial', { reasons: result.notRestored.join(' / ') }));
       refreshWorkspace();
       await refreshSessions?.();
       if (serverName) {

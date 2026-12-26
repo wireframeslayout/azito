@@ -1,4 +1,5 @@
 import { hostPathFor } from '@azito/shared';
+import { AgentFileOpOutdatedError } from '../servers/transport/agentFileOpsProtocol';
 import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
 import { assertPathContained } from '../git/PathContainment';
 import { runGit } from '../git/runGit';
@@ -50,6 +51,7 @@ export class StartLocationPolicy {
       root = await files.realpath(folder);
     } catch (err) {
       if (err instanceof AgentUnreachableError) throw err;
+      if (err instanceof AgentFileOpOutdatedError) throw new SessionError(409, 'agent_outdated', `The agent on ${server.name} is too old for chat: update it`);
       throw new SessionError(409, 'folder_unavailable', `The project folder cannot be opened: ${err instanceof Error ? err.message : String(err)}`);
     }
     if (requested === null) return { server, root, cwd: root };

@@ -60191,6 +60191,12 @@
                     },
                     "tmuxTarget": {
                       "type": "string"
+                    },
+                    "notRestored": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
@@ -66421,6 +66427,12 @@
                     },
                     "windowId": {
                       "type": "number"
+                    },
+                    "notRestored": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     },
                     "resourceCheck": {
                       "type": "object",

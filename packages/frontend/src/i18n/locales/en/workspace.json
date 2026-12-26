@@ -125,6 +125,7 @@
     "capturePanes": "Capture panes",
     "respawn": "Respawn",
     "respawnFailed": "Respawn failed",
+    "respawnPartial": "Some panes could not be restored ({{reasons}})",
     "sleep": "Sleep",
     "sleepFailed": "Sleep failed",
     "showTask": "Show Task",

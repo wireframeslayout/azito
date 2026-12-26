@@ -42,9 +42,8 @@ import type { RouteAuthRequirement } from '../../shared/auth/routeAuth';
 import { TaskOriginationService, originFromPrincipal } from './origination/TaskOriginationService';
 import type { ITaskTokenRepository } from './tokens/TaskToken';
 import { isValidModelId } from '@azito/shared';
-import { MuxDriverUnavailableError } from '../tmux/MuxCapabilityError';
 import { taskWindowRef } from '../tmux/windowIdentity';
-import { AmbiguousWindowKindError, resolveStoredWindowKind } from '../tmux/storedWindowKind';
+import { resolveStoredWindowKind } from '../tmux/storedWindowKind';
 import { registerRoute } from '../../shared/http/registerRoute';
 
 function parseSubagentConfigInput(raw: unknown, fieldName: string): SubagentConfig | null {
@@ -359,10 +358,9 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
             const ref = taskWindowRef(t, primaryWin?.muxRef ? primaryWin : undefined, resolveMuxWorkspace(t.projectId, resolvedServerName, projectServerRepo), await resolveStoredWindowKind(muxDriverRegistry, srv, primaryWin, resolveMuxWorkspace(t.projectId, resolvedServerName, projectServerRepo), t.tmuxWindow), { tmuxPrefersPrimary: true });
             if (ref) paneAlive = await driver.windowExists(srv, ref);
           } catch (err) {
-            // The mux daemon being down makes liveness unknown, not the whole task unreadable.
-            // Likewise a window that exists in both muxes of a server whose data carries no mux_ref (#313).
-            if (!(err instanceof MuxDriverUnavailableError || err instanceof AmbiguousWindowKindError)) throw err;
-            request.log.warn(`paneAlive unknown for task ${t.id}: ${err.message}`);
+            // A mux that cannot be asked (daemon down, unreachable agent, tmux not answering) makes liveness unknown,
+            // not the whole task unreadable. Likewise a window that exists in both muxes of a server whose data carries no mux_ref (#313).
+            request.log.warn(`paneAlive unknown for task ${t.id}: ${err instanceof Error ? err.message : String(err)}`);
           }
         }
       }
@@ -1115,7 +1113,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         // (Issue #328) itself before touching tmux — this route only needs
         // to translate its errors into a response, same as /api/units/:id/
         // execute|follow-up and /api/windows/:id/respawn.
-        let result: { tmuxTarget: string };
+        let result: Awaited<ReturnType<typeof respawnService.respawn>>;
         try {
           result = await respawnService.respawn(primaryWindow.id, srv);
         } catch (err) {
@@ -1130,7 +1128,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         const windowName = result.tmuxTarget.split(':')[1]?.split('.')[0];
         if (!windowName) throw new Error(`Invalid tmuxTarget after respawn: ${result.tmuxTarget}`);
 
-        return { tmuxWindow: windowName, tmuxTarget: result.tmuxTarget };
+        return { tmuxWindow: windowName, ...result };
       }
 
       // Fallback for tasks without window records (pre-migration 034). This

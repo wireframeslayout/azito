@@ -1861,11 +1861,8 @@ export class ExecuteTaskUseCase {
             // Verify the woken window actually exists in tmux.
             const wakeDriver = this.resolveDriver(server);
             const wakeRef = windowRefOf(freshWin, windowKindOf(freshWin));
-            let wokenAlive = false;
-            try {
-              wokenAlive = await wakeDriver.windowExists(server, wakeRef);
-            } catch {}
-            if (wokenAlive) {
+            // A mux that cannot be asked fails the follow-up: reading that as "gone" would open a second window.
+            if (await wakeDriver.windowExists(server, wakeRef)) {
               // Issue #274 review: re-verify the execution gate inside the
               // per-task lock — state may have changed between the pre-lock
               // gate (line 1549) and lock acquisition.
@@ -1899,11 +1896,10 @@ export class ExecuteTaskUseCase {
           // (daemon down) must not read as "absent" — that would open a second window for the same conversation.
           exists = await fuDriver.windowExists(server, candidateRef);
         } else {
-          try {
-            const workspaces = await fuDriver.listWorkspaces(server);
-            const ws = workspaces.find((w) => w.name === muxWorkspace && (w.kind ?? candidateRef.kind) === candidateRef.kind);
-            if (ws) exists = ws.windows.some((w) => w.name === candidateWindowName);
-          } catch {}
+          // A listing that fails rejects: it does not say the window is gone.
+          const workspaces = await fuDriver.listWorkspaces(server);
+          const ws = workspaces.find((w) => w.name === muxWorkspace && (w.kind ?? candidateRef.kind) === candidateRef.kind);
+          if (ws) exists = ws.windows.some((w) => w.name === candidateWindowName);
         }
         if (exists) {
           // Sync task.tmuxWindow with the actual window name.

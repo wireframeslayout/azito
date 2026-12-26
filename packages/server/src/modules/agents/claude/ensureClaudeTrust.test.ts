@@ -39,6 +39,16 @@ describe('ensureClaudeTrust', () => {
     expect(readdirSync(fakeHome)).toEqual(['.claude.json']);
   });
 
+  it('registers it in the folder CLAUDE_CONFIG_DIR names, and leaves ~/.claude.json as it is', async () => {
+    const home = JSON.stringify({ projects: {} });
+    writeFileSync(configPath(), home);
+    const named = mkdtempSync(join(fakeHome, 'named-'));
+    writeFileSync(join(named, '.claude.json'), '{}');
+    expect(await ensureClaudeTrust(transportWithHome(fakeHome), '/wt', named)).toEqual({ action: 'registered' });
+    expect(registered(JSON.parse(readFileSync(join(named, '.claude.json'), 'utf8')).projects, '/wt')).toEqual(keysOf('/wt').map(() => ({ hasTrustDialogAccepted: true })));
+    expect(readFileSync(configPath(), 'utf8')).toBe(home);
+  });
+
   it('returns already_trusted without rewriting', async () => {
     const original = JSON.stringify({ projects: entriesFor('/wt', { hasTrustDialogAccepted: true }) });
     writeFileSync(configPath(), original);
