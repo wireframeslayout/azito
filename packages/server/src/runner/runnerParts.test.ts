@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { planSpawn } from './claudeCommand';
 import { ClaudeProcess } from './ClaudeProcess';
 import { CommandLedger } from './CommandLedger';
+import { Conversation } from './Conversation';
 import { OutputLog } from './OutputLog';
 
 let dir: string;
@@ -82,6 +83,22 @@ describe('a claude that is not there', () => {
   it('is said with the PATH on Windows too', () => {
     expect(() => planSpawn('win32', ['claude'], [], { Path: 'C:\\npm;C:\\tools' }, () => false))
       .toThrow('claude was not found on PATH (searched: C:\\npm;C:\\tools)');
+  });
+});
+
+// A runner that has begun to end (idle, or told to) while claude is still a process: nothing of a message can be written then.
+describe('a message that comes while claude is being ended', () => {
+  it('is refused as not taken, so that the hub gives it to a new runner', async () => {
+    // Stays for a while after its input is closed, as claude does while it ends.
+    const lingering = "process.stdin.resume(); process.stdin.on('end', () => setTimeout(() => process.exit(0), 500));";
+    let exited = (): void => {};
+    const gone = new Promise<void>((resolve) => { exited = resolve; });
+    const claude = new ClaudeProcess([process.execPath, '-e', lingering], [], dir, { PATH: process.env.PATH ?? '' }, { onLine: () => {}, onExit: () => exited() });
+    const conversation = new Conversation(new CommandLedger(path.join(dir, 'ledger')), new OutputLog(path.join(dir, 'output'), 1 << 20, 0));
+    conversation.attach(claude);
+    claude.end();
+    await expect(conversation.take({ id: 'm1', kind: 'user', text: 'hi' })).resolves.toEqual({ outcome: 'rejected', reason: 'claude has ended' });
+    await gone;
   });
 });
 
