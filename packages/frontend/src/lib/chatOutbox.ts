@@ -35,6 +35,20 @@ function boxOf(sessionId: number): Box {
   return box;
 }
 
+const firstMessages = new Map<number, string>();
+
+/** The message written where the conversation was started: its view sends it when it opens. */
+export function setFirstMessage(sessionId: number, text: string): void {
+  firstMessages.set(sessionId, text);
+}
+
+/** Once: null when there is none, or it has been taken. */
+export function takeFirstMessage(sessionId: number): string | null {
+  const text = firstMessages.get(sessionId) ?? null;
+  firstMessages.delete(sessionId);
+  return text;
+}
+
 export const TEXT_SEPARATOR = '\n\n';
 
 /**
@@ -118,4 +132,5 @@ export function forgetListed(sessionId: number, commandIds: ReadonlySet<string>)
 /** For tests: nothing is on its way. */
 export function resetOutbox(): void {
   boxes.clear();
+  firstMessages.clear();
 }
