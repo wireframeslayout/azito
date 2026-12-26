@@ -22,12 +22,11 @@ While the server cannot be reached, its chats show **Unreachable**. Work goes on
 ## Start
 
 1. Open **Chat** in the project's sidebar and choose **New chat**.
-2. Choose:
+2. Write your first message in the box (you can also start without one; what you have written stays across a reload). Choose the following with the model button in the box and the row under it:
    - **Folder**: the project's folder, or one of its git worktrees
-   - **First message**: sent as the chat starts. You can also start without one
    - **Model** and **Effort**: your last choice is offered
    - **Permissions**: **No prompts** (the default) changes files and runs commands without asking. **Ask first** asks in the chat before it does
-3. Choose **Start**. The first time a folder is used, you are asked whether to trust it. Settings inside the folder (hooks, MCP and so on) run too, so start only in folders you trust.
+3. Press the send button (**Start**). The conversation opens at once and your message is sent there. The first time a folder is used, you are asked whether to trust it. Settings inside the folder (hooks, MCP and so on) run too, so start only in folders you trust.
 
 A chat you have not named is titled by the first line of its first message. Rename it, or change the model and permissions, under **Chat actions → Settings** (model, effort and permissions apply from the next start).
 

@@ -18,7 +18,7 @@ interface SessionHeaderProps {
 
 export default function SessionHeader({ detail, shown, onShow, onSettings, onArchive, onOpenCli }: SessionHeaderProps) {
   const { t } = useTranslation('chat');
-  const [style, setStyle] = useTranscriptStyle();
+  const [style, setStyle] = useTranscriptStyle('bubble');
   const { session, conversations } = detail;
   return (
     <header className="chat-header">

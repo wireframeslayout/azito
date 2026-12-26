@@ -16,6 +16,8 @@ export default function SessionSettingsDialog({ session, onClose, onSaved }: { s
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const titleId = useId();
+  const serverId = useId();
+  const folderId = useId();
 
   const save = async () => {
     setSaving(true);
@@ -45,6 +47,13 @@ export default function SessionSettingsDialog({ session, onClose, onSaved }: { s
         <FormInput id={titleId} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} />
       </FormField>
       <AgentSettingsFields value={settings} onChange={setSettings} />
+      {/* Where it runs, in full: the line under the input shortens it, and leaves the server out on a narrow screen. */}
+      <FormField label={t('server')} htmlFor={serverId}>
+        <FormInput id={serverId} value={session.serverName} readOnly />
+      </FormField>
+      <FormField label={t('folder')} htmlFor={folderId}>
+        <FormInput id={folderId} value={session.cwd} readOnly />
+      </FormField>
       <p className="chat-hint">{t('settingsApply')}</p>
       {error && <Notice tone="danger" role="alert">{error}</Notice>}
     </Modal>

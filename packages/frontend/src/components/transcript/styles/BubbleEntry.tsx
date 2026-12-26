@@ -16,19 +16,21 @@ import type { StyleGroupProps } from './types';
 const BUBBLE_MAX_WIDTH = '86%';
 
 /** グループ内の各エントリを縦に連結して描画する（B1: ロールグルーピング）。gap は小さめ。 */
-function GroupEntries({ entries, prevTimestamp, isUser }: {
+function GroupEntries({ entries, prevTimestamp, isUser, thread }: {
   entries: TranscriptEntry[];
   prevTimestamp: string | null;
   isUser: boolean;
+  thread?: boolean;
 }) {
   const renderSegment = (segment: BlockSegment) => {
     const content = segment.blocks.map((item) => <BlockList key={item.key} blocks={[item.block]} markdownText={item.markdownText} thinkingSeconds={item.thinkingSeconds} />);
     if (segment.isToolRun) return <ToolRunGroup blocks={segment.blocks}>{content}</ToolRunGroup>;
+    if (thread && segment.entryType !== 'tool') return <div className={isUser ? 'thread-bubble' : 'thread-answer'}>{content}</div>;
     if (segment.entryType !== 'tool') return <div className={isUser ? 'raised-surface' : undefined} style={{ padding: 'var(--space-3) var(--space-4)', borderRadius: isUser ? 'var(--radius-lg) var(--radius-lg) var(--space-1) var(--radius-lg)' : 'var(--radius-lg) var(--radius-lg) var(--radius-lg) var(--space-1)', background: isUser ? 'var(--accent-a15)' : 'var(--bg-card)', minWidth: 0, maxWidth: '100%' }}>{content}</div>;
     return content;
   };
   return <>{buildBlockSegments(entries, prevTimestamp).map((segment, i) => (
-    <div key={segment.key} style={{ marginTop: i > 0 ? 'var(--space-1)' : 0, minWidth: 0, maxWidth: '100%' }}>
+    <div key={segment.key} className={thread ? 'thread-segment' : undefined} style={{ marginTop: i > 0 ? 'var(--space-1)' : 0, minWidth: 0, maxWidth: '100%' }}>
       {renderSegment(segment)}
     </div>
   ))}</>;
@@ -40,15 +42,15 @@ function GroupEntries({ entries, prevTimestamp, isUser }: {
  * ロールグルーピング（B1）: 連続する同一種別のエントリは1グループとして扱い、見出しと時刻は
  * グループにつき1回だけ描画する。
  */
-export default function BubbleEntry({ group, prevTimestamp, agentLabel }: StyleGroupProps) {
-  const { i18n } = useTranslation('transcript');
+export default function BubbleEntry({ group, prevTimestamp, agentLabel, thread }: StyleGroupProps) {
+  const { t, i18n } = useTranslation('transcript');
   const lastEntry = group.entries[group.entries.length - 1];
   const timeLabel = formatEntryTimestamp(lastEntry.timestamp, i18n.language);
 
   if (group.type === 'tool') {
     return (
-      <div style={{ display: 'flex', justifyContent: 'flex-start', margin: '4px 0' }}>
-        <div style={{ maxWidth: BUBBLE_MAX_WIDTH, minWidth: 0, width: '100%' }}>
+      <div className={thread ? 'thread-group' : undefined} style={thread ? undefined : { display: 'flex', justifyContent: 'flex-start', margin: '4px 0' }}>
+        <div style={{ maxWidth: thread ? '100%' : BUBBLE_MAX_WIDTH, minWidth: 0, width: '100%' }}>
           <GroupEntries entries={group.entries} prevTimestamp={prevTimestamp} isUser={false} />
         </div>
       </div>
@@ -96,6 +98,17 @@ export default function BubbleEntry({ group, prevTimestamp, agentLabel }: StyleG
 
   const isUser = group.type === 'user';
   const groupModel = !isUser ? [...group.entries].reverse().find((entry) => entry.model)?.model : undefined;
+
+  if (thread) {
+    return (
+      <div className={isUser ? 'thread-group is-user' : 'thread-group'}>
+        {/* Who said it is told by the layout to the eye, and in words to a screen reader. */}
+        <span className="sr-only">{isUser ? t('styleSwitcher.flow.userLabel') : agentLabel}</span>
+        <GroupEntries entries={group.entries} prevTimestamp={prevTimestamp} isUser={isUser} thread />
+        {(timeLabel || groupModel) && <div className="thread-meta">{[timeLabel, groupModel].filter(Boolean).join(' · ')}</div>}
+      </div>
+    );
+  }
 
   return (
     <div style={{ display: 'flex', justifyContent: isUser ? 'flex-end' : 'flex-start', margin: '10px 0 8px' }}>

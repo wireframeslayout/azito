@@ -50,7 +50,7 @@ it('opens the chat at once with what was written to be sent there, and remembers
   const onCreated = vi.fn();
   render(<NewChatForm projectId={1} onCreated={onCreated} onCancel={() => {}} />);
   fireEvent.change(screen.getByRole('textbox', { name: 'firstMessage' }), { target: { value: 'hello' } });
-  await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'permission.default' })); });
+  fireEvent.change(screen.getByRole('combobox', { name: 'permission.label' }), { target: { value: 'default' } });
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'start' })); });
   // Nothing is waited for here: the view of the conversation sends it.
   expect(sent.map((request) => request.url)).toEqual(['/api/sessions']);
@@ -120,4 +120,12 @@ it('keeps the choice of server while one of them cannot be used, and says why', 
   expect(screen.getByRole('combobox', { name: 'server' })).toHaveValue('box');
   expect(screen.getByRole('button', { name: 'start' })).toBeDisabled();
   folders.current = LISTED;
+});
+
+it('keeps what was written before there is a conversation across a reload', () => {
+  const first = render(<NewChatForm projectId={3} onCreated={() => {}} onCancel={() => {}} />);
+  fireEvent.change(screen.getByRole('textbox', { name: 'firstMessage' }), { target: { value: 'half written' } });
+  first.unmount();
+  render(<NewChatForm projectId={3} onCreated={() => {}} onCancel={() => {}} />);
+  expect(screen.getByRole('textbox', { name: 'firstMessage' })).toHaveValue('half written');
 });

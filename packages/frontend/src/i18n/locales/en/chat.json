@@ -2,6 +2,8 @@
   "title": "Chat",
   "untitled": "Chat #{{id}}",
   "new": "New chat",
+  "newHeading": "What shall we work on?",
+  "modelDefault": "Default model",
   "start": "Start",
   "open": "Open",
   "archived": "Archived",
@@ -41,6 +43,8 @@
     "confirm": "Trust"
   },
   "status": {
+    "unreachable": "Cannot reach {{server}}",
+    "changeSettings": "Change the model and settings: {{value}}",
     "label": "Settings of this chat",
     "fromNextStart": "From the next start: {{value}}",
     "checking": "Checking"

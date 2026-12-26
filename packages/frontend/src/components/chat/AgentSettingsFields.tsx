@@ -14,7 +14,21 @@ export interface AgentSettings {
 }
 
 /** How the agent runs: for a new conversation and for changing one. */
-export default function AgentSettingsFields({ value, onChange }: { value: AgentSettings; onChange: (value: AgentSettings) => void }) {
+export default function AgentSettingsFields({ value, onChange }: FieldsProps) {
+  return (
+    <>
+      <ModelEffortFields value={value} onChange={onChange} />
+      <PermissionModeField value={value.permissionMode} onChange={(permissionMode) => onChange({ ...value, permissionMode })} />
+    </>
+  );
+}
+
+interface FieldsProps {
+  value: AgentSettings;
+  onChange: (value: AgentSettings) => void;
+}
+
+export function ModelEffortFields({ value, onChange }: FieldsProps) {
   const { t } = useTranslation('chat');
   const { agents } = useAgentDefinitions('worker');
   const effortId = useId();
@@ -29,7 +43,6 @@ export default function AgentSettingsFields({ value, onChange }: { value: AgentS
           {EFFORTS.map((effort) => <option key={effort} value={effort}>{effort}</option>)}
         </FormSelect>
       </FormField>
-      <PermissionModeField value={value.permissionMode} onChange={(permissionMode) => onChange({ ...value, permissionMode })} />
     </>
   );
 }

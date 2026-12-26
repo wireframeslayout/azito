@@ -32,7 +32,12 @@ test('starts a chat, answers what it asks, stops it, and goes on across a restar
   await open(page);
   await page.getByRole('button', { name: 'チャット', exact: true }).click();
   await page.getByRole('button', { name: '新しいチャット' }).click();
-  await page.getByRole('group', { name: '許可' }).getByText('確認する', { exact: true }).click();
+  // The focus follows: to where one writes, and back to the button after a cancel.
+  await expect(page.getByRole('textbox', { name: '最初の発言' })).toBeFocused();
+  await page.getByRole('button', { name: 'キャンセル' }).click();
+  await expect(page.getByRole('button', { name: '新しいチャット' })).toBeFocused();
+  await page.getByRole('button', { name: '新しいチャット' }).click();
+  await page.getByRole('combobox', { name: '許可' }).selectOption({ label: '確認する' });
   await page.getByRole('textbox', { name: '最初の発言' }).fill('こんにちは');
   await page.getByRole('button', { name: '開始' }).click();
   await page.getByRole('alertdialog', { name: 'このフォルダーを信頼しますか' }).getByRole('button', { name: '信頼する' }).click();
@@ -145,6 +150,18 @@ test('takes a message on a phone', async ({ browser }) => {
   await expect(page.getByText('done', { exact: true }).last()).toBeVisible();
   // Nothing is wider than the screen.
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  // Nor at the narrowest width: nothing sticks out to the side.
+  await page.setViewportSize({ width: 320, height: 640 });
+  const beyond = () => page.evaluate(() => [...document.querySelectorAll('.chat-session > *, .thread-composer *, .chat-status *')]
+    .filter((element) => !element.classList.contains('sr-only') && element.getBoundingClientRect().right > 320.5).length);
+  await expect.poll(beyond).toBe(0);
+  // Where it runs, in full, also where the line has no room for it.
+  await expect(page.locator('.chat-status')).toContainText(`${hub.projectDir}（サーバー: local）`);
+  await page.locator('.chat-status-button').click();
+  const settings = page.getByRole('dialog');
+  await expect(settings.getByRole('textbox', { name: 'サーバー' })).toHaveValue('local');
+  await expect(settings.getByRole('textbox', { name: 'フォルダー' })).toHaveValue(hub.projectDir);
+  await page.keyboard.press('Escape');
   await page.close();
 });
 

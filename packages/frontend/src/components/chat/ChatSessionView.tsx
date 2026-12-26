@@ -54,7 +54,7 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
   const { t } = useTranslation('chat');
   const { session } = detail;
   const confirm = useConfirm();
-  const [style] = useTranscriptStyle();
+  const [style] = useTranscriptStyle('bubble');
   const [earlier, setEarlier] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const shown = earlier ?? session.harnessSessionId;
@@ -116,6 +116,7 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
         older={feed.older}
         style={style}
         agentLabel="CLAUDE"
+        thread
         followFooter={[running, session.activity === 'waiting', pending.sending]}
         footer={activity}
         emptyState={activity}
@@ -138,7 +139,8 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
         contextHistory={contextHistory}
         // After the message is drawn.
         onSent={() => requestAnimationFrame(() => logRef.current?.scrollToBottom('smooth'))}
-        footer={<SessionStatusLine session={session} />}
+        thread
+        footer={<SessionStatusLine session={session} onOpenSettings={session.archivedAt ? undefined : () => setSettingsOpen(true)} />}
       />
       {settingsOpen && <SessionSettingsDialog session={session} onClose={() => setSettingsOpen(false)} onSaved={() => { setSettingsOpen(false); refresh(); }} />}
     </div>
