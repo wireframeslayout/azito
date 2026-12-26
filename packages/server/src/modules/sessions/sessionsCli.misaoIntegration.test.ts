@@ -2,6 +2,7 @@
 // daemon, a real agent process in front of it, the hub's own MisaoMuxClient through the agent's relay, and the real terminal
 // side of the conversation. Only `claude` is a stand-in (a script that says what it was started with and stays). On Windows
 // this is the path of a Windows agent (the CLI is the first pane of its window); elsewhere the line is typed into a shell.
+import { pathToFileURL } from 'node:url';
 import { spawn, type ChildProcess } from 'node:child_process';
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
@@ -37,12 +38,14 @@ import { SqliteSessionRepository } from './SqliteSessionRepository';
 import { cliToolsFiles } from './terminal/cliTools';
 import { SessionTerminal } from './terminal/SessionTerminal';
 import { createFixture, destroyFixture, isAlive, newConversation, openDb, sessionsDeps, until, type Fixture } from './testing/sessionHarness';
+import { endWithThisProcess } from '../../test/endWithThisProcess';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 120_000 });
 
 const WINDOWS = process.platform === 'win32';
 const AGENT_MAIN = path.resolve(__dirname, '../../agent/main.ts');
-const TSX_CLI = path.join(path.dirname(require.resolve('tsx/package.json')), 'dist', 'cli.mjs');
+// Loaded into the agent's own node: `tsx` of the command line would start a second one, which a kill would leave.
+const TSX = pathToFileURL(require.resolve('tsx')).href;
 const TOKEN = crypto.randomBytes(16).toString('hex');
 
 const CLI = `
@@ -121,13 +124,13 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('a conversation on an agent server an
     const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, TMUX_TMPDIR: tmp, ...(WINDOWS ? {} : { SHELL: '/bin/bash' }) };
     for (const name of ['MISAO_SOCKET', 'TMUX', 'CLAUDE_CONFIG_DIR', 'AZITO_UI_TOKEN', 'AZITO_AGENT_TOKEN']) delete env[name];
     const socket = WINDOWS ? windowsMisaoPipe(path.join(tmp, 'misao'), os.userInfo().username) : path.join(tmp, 'm.sock');
-    daemon = spawn(MISAO_CLI, ['serve', '--socket', socket, '--data', path.join(tmp, 'misao')], { env, stdio: 'ignore', windowsHide: true });
+    daemon = endWithThisProcess(spawn(MISAO_CLI, ['serve', '--socket', socket, '--data', path.join(tmp, 'misao')], { env, stdio: 'ignore', windowsHide: true }));
 
     const port = await freePort();
-    agent = spawn(process.execPath, [TSX_CLI, AGENT_MAIN], {
+    agent = endWithThisProcess(spawn(process.execPath, ['--import', TSX, AGENT_MAIN], {
       env: { ...env, AZITO_AGENT_BIND: '127.0.0.1', AZITO_AGENT_TOKEN: TOKEN, PORT: String(port), MISAO_SOCKET: socket },
       stdio: ['ignore', 'pipe', 'pipe'], cwd: path.resolve(__dirname, '../../..'), windowsHide: true,
-    });
+    }));
     agent.stdout?.on('data', (chunk: Buffer) => { output += chunk.toString(); });
     agent.stderr?.on('data', (chunk: Buffer) => { output += chunk.toString(); });
     await vi.waitFor(async () => {

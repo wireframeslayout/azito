@@ -15,6 +15,7 @@ import { TaskTempFiles } from '../../../../shared/os/taskTempFiles';
 import { PromptFileDelivery } from '../PromptFileDelivery';
 import { WorkerInputService } from '../WorkerInputService';
 import { TuiWorkerRuntime } from './TuiWorkerRuntime';
+import { endWithThisProcess } from '../../../../test/endWithThisProcess';
 
 // Issue #532 on a real pane: the scripted "agents" below show the screens that stopped the real ones (a Codex update prompt, a folder trust
 // screen) or end and leave a shell. Whatever the prompt holds, nothing of it may reach what is reading the pane.
@@ -46,7 +47,7 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('TuiWorkerRuntime.sendPrompt on a rea
     fs.symlinkSync('/bin/bash', path.join(dir, 'fakeagent'));
     const socketPath = path.join(dir, 'm.sock');
     expect(Buffer.byteLength(socketPath)).toBeLessThanOrEqual(SOCKET_BYTES_MAX);
-    daemon = spawn(MISAO_CLI, ['serve', '--socket', socketPath, '--data', dir], { stdio: 'ignore' });
+    daemon = endWithThisProcess(spawn(MISAO_CLI, ['serve', '--socket', socketPath, '--data', dir], { stdio: 'ignore' }));
     daemonPid = daemon.pid!;
     await vi.waitFor(() => expect(fs.existsSync(socketPath)).toBe(true), { timeout: 10000, interval: 50 });
 

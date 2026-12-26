@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url';
 import { decodedTaskScript } from '../../../shared/os/taskScheduler/taskLauncher';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
@@ -26,6 +27,7 @@ import { readMisaoBundle } from './MisaoBundle';
 import { writeHubBundle } from './misaoBundleFixture';
 import { MisaoAgentInstaller } from './MisaoAgentInstaller';
 import { readFakeAgentReport, readFakeTaskAgentResult, writeFakeAgent, writeFakeTaskAgent } from '../../../shared/misaoFakeAgent';
+import { endWithThisProcess } from '../../../test/endWithThisProcess';
 
 /**
  * misao on a real Windows, end to end: the hub's installer puts the real `misao.exe` (the pinned release the hub ships; CI fetches
@@ -46,7 +48,8 @@ const OLD_VERSION = '0.2.0';
 const VERSION = '0.3.0';
 const NO_INTERACTIVE_LOGON = /0x(8004130f|80070520)/i;
 const AGENT_MAIN = path.resolve(__dirname, '../../../agent/main.ts');
-const TSX_CLI = path.join(path.dirname(require.resolve('tsx/package.json')), 'dist', 'cli.mjs');
+// Loaded into the agent's own node: `tsx` of the command line would start a second one, which a kill would leave.
+const TSX = pathToFileURL(require.resolve('tsx')).href;
 const HUB_ENV = { publicUrl: 'http://hub.example:3001', localUrl: 'http://127.0.0.1:3001', webhookToken: 'wh-token-secret', harnessPrefix: '' };
 const AGENT_TOKEN = crypto.randomBytes(16).toString('hex');
 const SYSTEM_ROOT = process.env.SystemRoot ?? 'C:\\Windows';
@@ -141,7 +144,7 @@ describe.skipIf(process.platform !== 'win32' || !fs.existsSync(MISAO_CLI))('misa
       AZITO_MISAO_DIR: MISAO_DIR,
     };
     delete env.MISAO_SOCKET;
-    agent = spawn(process.execPath, [TSX_CLI, AGENT_MAIN], { env, stdio: ['ignore', 'pipe', 'pipe'], cwd: path.resolve(__dirname, '../../../..'), windowsHide: true });
+    agent = endWithThisProcess(spawn(process.execPath, ['--import', TSX, AGENT_MAIN], { env, stdio: ['ignore', 'pipe', 'pipe'], cwd: path.resolve(__dirname, '../../../..'), windowsHide: true }));
     agent.stdout?.on('data', (chunk: Buffer) => { agentLog += chunk.toString(); });
     agent.stderr?.on('data', (chunk: Buffer) => { agentLog += chunk.toString(); });
     await vi.waitFor(async () => {
@@ -225,7 +228,7 @@ describe.skipIf(process.platform !== 'win32' || !fs.existsSync(MISAO_CLI))('misa
       expect(fs.existsSync(path.win32.join(ROOT, 'current'))).toBe(false);
       expect(fs.existsSync(path.win32.join(ROOT, OLD_VERSION, 'misao.exe'))).toBe(true);
       fs.mkdirSync(ROOT, { recursive: true });
-      direct = spawn(path.win32.join(ROOT, OLD_VERSION, 'misao.exe'), ['serve', '--socket', PIPE, '--data', ROOT], { stdio: 'ignore', windowsHide: true });
+      direct = endWithThisProcess(spawn(path.win32.join(ROOT, OLD_VERSION, 'misao.exe'), ['serve', '--socket', PIPE, '--data', ROOT], { stdio: 'ignore', windowsHide: true }));
       await vi.waitFor(async () => expect((await transport.fetchMisaoStatus()).socketPresent).toBe(true), { timeout: 30_000, interval: 250 });
       ctx.skip('the Task Scheduler has no logon session here; the daemon was started directly');
       return;

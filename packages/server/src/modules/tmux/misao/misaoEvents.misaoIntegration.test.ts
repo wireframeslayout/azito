@@ -7,6 +7,7 @@ import { MisaoConnection } from './MisaoConnection';
 import { MisaoChangeEvents, CHANGE_COALESCE_MS } from './misaoChangeEvents';
 import { MisaoPaneStateEvents } from './misaoPaneStateEvents';
 import { MISAO_CLI } from '../../../shared/misaoTestBinary';
+import { endWithThisProcess } from '../../../test/endWithThisProcess';
 
 // Drives a real misao daemon started in a throwaway directory (never the resident ~/.misao one).
 
@@ -26,7 +27,7 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('misao event consumers sharing one co
   beforeAll(async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'azme-'));
     const socketPath = path.join(dir, 'm.sock');
-    daemon = spawn(MISAO_CLI, ['serve', '--socket', socketPath, '--data', dir], { stdio: 'ignore' });
+    daemon = endWithThisProcess(spawn(MISAO_CLI, ['serve', '--socket', socketPath, '--data', dir], { stdio: 'ignore' }));
     daemonPid = daemon.pid!;
     await vi.waitFor(() => expect(fs.existsSync(socketPath)).toBe(true), { timeout: 10000, interval: 50 });
     const sdk = await import('@misao/sdk');

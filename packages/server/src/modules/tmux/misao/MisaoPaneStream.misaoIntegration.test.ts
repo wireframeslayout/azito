@@ -8,6 +8,7 @@ import { asPaneHandle, type PaneHandle } from '@azito/shared';
 import { MisaoConnection } from './MisaoConnection';
 import { MisaoPaneStream } from './MisaoPaneStream';
 import { MISAO_CLI } from '../../../shared/misaoTestBinary';
+import { endWithThisProcess } from '../../../test/endWithThisProcess';
 
 // Drives a real misao daemon started in a throwaway directory (never the resident ~/.misao one).
 const SOCKET_BYTES_MAX = 107;
@@ -72,7 +73,7 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('MisaoPaneStream against a real misao
     const socketPath = path.join(dir, 'm.sock');
     const proxyPath = path.join(dir, 'p.sock');
     expect(Buffer.byteLength(socketPath)).toBeLessThanOrEqual(SOCKET_BYTES_MAX);
-    daemon = spawn(MISAO_CLI, ['serve', '--socket', socketPath, '--data', dir], { stdio: 'ignore' });
+    daemon = endWithThisProcess(spawn(MISAO_CLI, ['serve', '--socket', socketPath, '--data', dir], { stdio: 'ignore' }));
     daemonPid = daemon.pid!;
     await vi.waitFor(() => expect(fs.existsSync(socketPath)).toBe(true), { timeout: 10000, interval: 50 });
 
