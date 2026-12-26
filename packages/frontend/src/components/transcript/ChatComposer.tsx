@@ -6,7 +6,7 @@ import { FilePickButton } from '../ui/FilePickButton';
 import { Spinner } from '../ui/Spinner';
 import { TerminalChatToggle } from '../ui/TerminalChatToggle';
 import type { WindowViewMode } from '../../lib/windowViewMode';
-import { appendToDraft, clearDraft, createDebouncedDraftSaver, loadDraft, saveDraft, subscribeToDraftAppends } from './transcriptDrafts';
+import { appendToDraft, clearDraft, createDebouncedDraftSaver, loadDraft, changeDraft, subscribeToDraftChanges, subscribeToDraftAppends } from './transcriptDrafts';
 import { TEXT_SEPARATOR, type Submitted } from '../../lib/chatOutbox';
 import { loadHistory, pushHistory } from './inputHistory';
 import { HistoryPopover } from './HistoryPopover';
@@ -79,7 +79,14 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
   const { t } = useTranslation('transcript');
   const [style, setStyle] = useTranscriptStyle();
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [text, setText] = useState('');
+  // The draft from the start: a value that is not yet the draft must never be saved over it (StrictMode saves at once).
+  const [text, setText] = useState(() => loadDraft(draftKey));
+  const [textKey, setTextKey] = useState(draftKey);
+  // Another conversation: its draft takes the input before anything is saved under its key.
+  if (textKey !== draftKey) {
+    setTextKey(draftKey);
+    setText(loadDraft(draftKey));
+  }
   const [historyIndex, setHistoryIndex] = useState(-1); // -1 = 履歴を辿っていない
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -204,7 +211,6 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
   // 「復元」表示が次のセッションに残留することはない（クリーンアップでタイマーは毎回破棄される）。
   useEffect(() => {
     const draft = loadDraft(draftKey);
-    setText(draft);
     setHistoryIndex(-1);
     setShowRestoredHint(draft !== '');
     if (draft !== '') {
@@ -227,6 +233,20 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
       saver.flush();
     };
   }, [draftKey]);
+
+  // 再読み込み・タブを閉じる前に、保留中の保存を書き出す。スマホでは pagehide が来ないことがあるので、隠れた時点でも。
+  useEffect(() => {
+    const saver = draftSaverRef.current;
+    const onHidden = () => { if (document.visibilityState === 'hidden') saver.flush(); };
+    window.addEventListener('pagehide', saver.flush);
+    document.addEventListener('visibilitychange', onHidden);
+    return () => {
+      window.removeEventListener('pagehide', saver.flush);
+      document.removeEventListener('visibilitychange', onHidden);
+    };
+  }, []);
+
+  useEffect(() => subscribeToDraftChanges(draftKey, (change) => setText(change)), [draftKey]);
 
   // テキスト内容に応じて textarea の高さを追従させる（ユーザー入力・履歴挿入・送信後クリアの全経路）。
   useEffect(() => {
@@ -261,7 +281,9 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     setActiveCommand(null);
     setPaletteDismissed(false);
     setHighlightIndex(0);
-    clearDraft(draftKey);
+    // At once, not when the input is drawn again: a reload right now must not bring the sent text back as a draft.
+    draftSaverRef.current.schedule(draftKey, '');
+    draftSaverRef.current.flush();
     const taking = take(value);
     onSent();
     let outcome: Submitted;
@@ -273,14 +295,9 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     if (outcome === null) { pushHistory(value); return; }
     if (outcome === 'returned') return;
     const { error, restore } = outcome;
-    const before = (current: string) => (current.trim() ? `${restore}${TEXT_SEPARATOR}${current}` : restore);
-    // 入力欄がもう無い（タブを離れた、別の会話になった）: 下書きへ戻す。
-    if (!mountedRef.current || currentDraftKeyRef.current !== draftKey) {
-      saveDraft(draftKey, before(loadDraft(draftKey)));
-      return;
-    }
-    setText(before);
-    setSendError(error);
+    // 入力欄がもう無くても（タブを離れた、別の会話になった）、その会話の入力欄か下書きへ戻る。
+    changeDraft(draftKey, (current) => (current.trim() ? `${restore}${TEXT_SEPARATOR}${current}` : restore));
+    if (mountedRef.current && currentDraftKeyRef.current === draftKey) setSendError(error);
   };
 
   // value を明示指定できる送信本体（コマンドパレットの option 選択時は textarea の内容ではなく

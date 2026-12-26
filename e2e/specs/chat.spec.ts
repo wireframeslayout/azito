@@ -128,6 +128,12 @@ test('shows what was sent at once, also while Claude Code is slow to start, once
   await expect(log.getByText('断られる発言', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('alert').filter({ hasText: '途切れた発言' })).toBeVisible();
   hub.slowStart(0);
+
+  // Half written, and the page loaded again before the debounce: still there.
+  await box(page).fill('書きかけの文');
+  await reopen(page);
+  await expect(box(page)).toHaveValue('書きかけの文');
+  await page.unroute(turns);
 });
 
 test('takes a message on a phone', async ({ browser }) => {

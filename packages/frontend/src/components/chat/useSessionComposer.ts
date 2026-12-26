@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { uploadFile } from '../../api/client';
 import { callApiWithStatus, contractPath } from '../../api/contractClient';
@@ -9,7 +9,7 @@ import { clearPendingSend, loadPendingSend, savePendingSend } from '../../lib/pe
 import { joinRelative } from '../../lib/serverPath';
 import { randomUuid } from '../../lib/uuid';
 import { WindowAttachmentError } from '../../lib/windowAttachment';
-import { clearDraft, loadDraft, saveDraft } from '../transcript/transcriptDrafts';
+import { changeDraft, clearDraft, loadDraft, saveDraft } from '../transcript/transcriptDrafts';
 import { refusalOf, sessionErrorText } from './sessionErrors';
 import { useConfirmStopped } from './useConfirmStopped';
 import type { SessionDetail } from './sessionTypes';
@@ -43,6 +43,14 @@ export function useSessionComposer(detail: SessionDetail, onSent: () => void) {
     restoreUnsent(session.id);
   });
   const params = { id: String(session.id) };
+
+  // A message a reload cut off may be listed only later: it has arrived, so it leaves the input it was put back into.
+  useEffect(() => {
+    const pending = loadPendingSend(session.id);
+    if (!pending || outbox.outgoingOf(session.id).length > 0 || !turns.some((turn) => turn.commandId === pending.id)) return;
+    clearPendingSend(session.id);
+    changeDraft(`session-${session.id}`, (current) => (current.trim() === pending.text ? '' : current));
+  }, [session.id, turns]);
 
   /** The turns the hub lists now; null when it could not be asked. */
   const listedTurns = async (): Promise<SessionDetail['turns'] | null> => {

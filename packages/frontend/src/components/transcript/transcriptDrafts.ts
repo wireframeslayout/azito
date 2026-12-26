@@ -73,6 +73,30 @@ export function appendToDraft(sessionId: string, paths: readonly string[]): void
   saveDraft(sessionId, appendPaths(loadDraft(sessionId), paths));
 }
 
+type DraftChange = (current: string) => string;
+const changeListeners = new Map<string, Set<(change: DraftChange) => void>>();
+
+/** The input that is mounted for this conversation takes changes made to its draft from outside (see `changeDraft`). */
+export function subscribeToDraftChanges(sessionId: string, listener: (change: DraftChange) => void): () => void {
+  const listeners = changeListeners.get(sessionId) ?? new Set();
+  listeners.add(listener);
+  changeListeners.set(sessionId, listeners);
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) changeListeners.delete(sessionId);
+  };
+}
+
+/** Changes what is being written for a conversation: in its input when one is mounted (which then saves it), else as stored. */
+export function changeDraft(sessionId: string, change: DraftChange): void {
+  const listeners = changeListeners.get(sessionId);
+  if (listeners && listeners.size > 0) {
+    for (const listener of [...listeners]) listener(change);
+    return;
+  }
+  saveDraft(sessionId, change(loadDraft(sessionId)));
+}
+
 export interface DebouncedDraftSaver {
   /** 保存を delayMs 後に予約する。連続呼び出しは直前の予約を上書きする（デバウンス）。 */
   schedule(sessionId: string, text: string): void;
