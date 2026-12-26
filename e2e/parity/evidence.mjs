@@ -35,8 +35,10 @@ function marksOf(row) {
   if (judgement?.how === 'test' && judgement.verdict === 'same') marks.push({ kind: 'test', at: `${judgement.test.file} › ${judgement.test.name}`, commit: judgement.commit });
   else if (judgement && judgement.verdict !== 'unsure') marks.push({ kind: 'read', at: judgement.note, commit: judgement.commit, ...(judgement.verdict !== 'same' && { verdict: judgement.verdict }) });
   const cited = citedOf(row);
+  // A reader matched the row's operation to one of the operations whose requests are compared.
+  if (judgement?.route && before.writes[judgement.route]?.pass && after.writes[judgement.route]?.pass) marks.push({ kind: 'route', at: judgement.route, commit: judgement.commit });
   if (cited.every((file) => !changed.has(file.path))) marks.push({ kind: 'same_code', at: cited.map((file) => file.path).join(' ') });
-  for (const route of routesIn(cited, baseRef)) if (before.writes[route]?.pass && after.writes[route]?.pass) marks.push({ kind: 'route', at: route });
+  for (const route of routesIn(cited, baseRef)) if (route !== judgement?.route && before.writes[route]?.pass && after.writes[route]?.pass) marks.push({ kind: 'route', at: route });
   for (const label of labelsIn(cited, baseRef)) {
     const screen = Object.keys(before.screens).find((name) => onScreen(before.screens[name], label) && onScreen(after.screens[name], label));
     if (screen) marks.push({ kind: 'screen', at: screen, label });

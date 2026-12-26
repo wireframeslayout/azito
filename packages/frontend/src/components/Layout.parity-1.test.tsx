@@ -1,0 +1,51 @@
+import { act, render, screen } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import Layout from './Layout';
+
+const mocks = vi.hoisted(() => ({ path: '/workspace/1', mounts: 0, unmounts: 0 }));
+vi.mock('react-router-dom', async (importOriginal) => ({ ...await importOriginal<typeof import('react-router-dom')>(), useLocation: () => ({ pathname: mocks.path }) }));
+vi.mock('../pages/Workspace', async () => {
+  const { useEffect } = await import('react');
+  return { default: () => { useEffect(() => { mocks.mounts++; return () => { mocks.unmounts++; }; }, []); return <div>workspace-body</div>; } };
+});
+vi.mock('./global/GlobalPageShell', () => ({ default: () => <div>global-body</div> }));
+const pass = vi.hoisted(() => ({ through: ({ children }: { children: React.ReactNode }) => <>{children}</>, none: () => null }));
+vi.mock('./chat/ConversationHeldNotice', () => ({ default: pass.none }));
+vi.mock('./search/GlobalSearch', () => ({ GlobalSearchProvider: pass.through }));
+vi.mock('../hooks/useWorkspaceCatalog', () => ({ WorkspaceCatalogProvider: pass.through }));
+vi.mock('../hooks/useCrossProjectNavigation', async (importOriginal) => ({ ...await importOriginal<object>(), CrossProjectNavigationProvider: pass.through }));
+vi.mock('./ProjectSidebar', () => ({ default: pass.none }));
+vi.mock('../hooks/useWorkspaceTargets', () => ({ WorkspaceTargetsProvider: pass.through }));
+vi.mock('../hooks/useAgentActivity', () => ({ AgentActivityProvider: pass.through }));
+vi.mock('../hooks/useNotificationCenter', () => ({ NotificationCenterProvider: pass.through }));
+vi.mock('../hooks/useToast', () => ({ ToastProvider: pass.through }));
+vi.mock('./files/upload/FileUploadProvider', () => ({ FileUploadProvider: pass.through }));
+vi.mock('../hooks/useConfirm', () => ({ ConfirmProvider: pass.through }));
+vi.mock('../hooks/useHotkeys', () => ({ HotkeyProvider: pass.through }));
+vi.mock('../hooks/useLeftBehind', () => ({ LeftBehindProvider: pass.through }));
+vi.mock('../hooks/useTerminalTheme', () => ({ TerminalThemeProvider: pass.through }));
+vi.mock('./TerminalBackdrop', () => ({ default: pass.none }));
+vi.mock('./StatusBar', () => ({ StatusBar: pass.none }));
+vi.mock('../hooks/useServerResources', () => ({ useServerResources: () => ({ data: null }), ServerResourcesProvider: pass.through }));
+vi.mock('../hooks/useServerStatuses', () => ({ ServerStatusProvider: pass.through }));
+vi.mock('../hooks/useSystemUpdate', () => ({ SystemUpdateProvider: pass.through }));
+vi.mock('../hooks/useHealth', () => ({ HealthProvider: pass.through }));
+vi.mock('./system/UpdateOverlay', () => ({ UpdateOverlay: pass.none }));
+vi.mock('./system/UpgradeBanner', () => ({ UpgradeBanner: pass.none }));
+vi.mock('./ReadOnlyBanner', () => ({ default: pass.none }));
+vi.mock('./PairingOffer', () => ({ default: pass.none }));
+
+it('P0008: 全体ページを開いても作業画面は裏で生きたまま残り、戻ると同じものが見える', async () => {
+  let view!: ReturnType<typeof render>;
+  await act(async () => { view = render(<Layout />); });
+  const body = await screen.findByText('workspace-body');
+  mocks.path = '/settings/providers';
+  await act(async () => { view.rerender(<Layout />); });
+  expect(await screen.findByText('global-body')).toBeInTheDocument();
+  expect(body.isConnected).toBe(true);
+  expect(body.parentElement!.style.display).toBe('none');
+  mocks.path = '/workspace/1';
+  await act(async () => { view.rerender(<Layout />); });
+  expect(body.parentElement!.style.display).toBe('contents');
+  expect([mocks.mounts, mocks.unmounts]).toEqual([1, 0]);
+});
