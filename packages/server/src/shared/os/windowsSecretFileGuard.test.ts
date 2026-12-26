@@ -2,7 +2,7 @@ import { execFileSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDatabase } from '../db/Database';
 import {
   createPowerShellRunner,
@@ -28,6 +28,41 @@ describe('parseAclSnapshot', () => {
 
   it('現在のユーザーの SID が無ければ投げる', () => {
     expect(() => parseAclSnapshot(JSON.stringify({ entries: [] }))).toThrow('current user SID');
+  });
+});
+
+describe('createPowerShellRunner', () => {
+  const failure = (status: number | null, stdout = '', stderr = '') => Object.assign(new Error('Command failed'), { status, stdout, stderr });
+  const run = (...results: (string | Error)[]) => {
+    const exec = vi.fn(() => {
+      const next = results.shift()!;
+      if (next instanceof Error) throw next;
+      return next;
+    });
+    return { exec, runner: createPowerShellRunner('powershell.exe', {}, exec as unknown as typeof execFileSync) };
+  };
+
+  it('最後の出力があれば、終了番号が 1 でも済んだものとする', () => {
+    for (const out of ['created\r\n', `${PROTECT_CHANGED}\r\n`, '{"currentSid":"S-1"}\r\n']) {
+      const { exec, runner } = run(failure(1, out));
+      expect(runner('script', 'C:\\f')).toBe(out);
+      expect(exec).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('何も書かずに終わったら 1 回だけやり直し、それでも駄目なら終了番号つきで投げる', () => {
+    expect(run(failure(1), 'created').runner('script', 'C:\\f')).toBe('created');
+    const twice = run(failure(1), failure(1), 'created');
+    expect(() => twice.runner('script', 'C:\\f')).toThrow('exit code 1');
+    expect(twice.exec).toHaveBeenCalledTimes(2);
+  });
+
+  it('エラーの文があるとき・時間切れ・途中までの出力では、やり直さずに投げる', () => {
+    for (const err of [failure(1, 'created', 'Access is denied'), failure(null), failure(1, '{"currentSid"')]) {
+      const { exec, runner } = run(err, 'created');
+      expect(() => runner('script', 'C:\\f')).toThrow('Failed to restrict access');
+      expect(exec).toHaveBeenCalledTimes(1);
+    }
   });
 });
 
