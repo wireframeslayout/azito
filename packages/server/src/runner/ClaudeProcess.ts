@@ -30,6 +30,7 @@ export class ClaudeProcess {
   private readonly child: ChildProcess;
   private stderrTail = '';
   private finished = false;
+  private ending = false;
   readonly startedAt = Date.now();
   /** Resolves once the exit has been reported. */
   readonly closed: Promise<void>;
@@ -81,6 +82,16 @@ export class ClaudeProcess {
     return !this.finished && this.child.pid !== undefined && this.child.exitCode === null && this.child.signalCode === null;
   }
 
+  /** A process that nothing has begun to end: only such a one is given anything. */
+  get takesInput(): boolean {
+    return this.alive && !this.ending;
+  }
+
+  /** From here on it takes nothing more, although its input is closed only later. */
+  refuseInput(): void {
+    this.ending = true;
+  }
+
   /** Resolves when the line has been handed to the pipe; rejects when it could not be. */
   write(message: Record<string, unknown>): Promise<void> {
     return new Promise((resolve, reject) => {
@@ -91,6 +102,7 @@ export class ClaudeProcess {
   /** Closes the input (`claude` finishes what it is doing and ends), and ends the tree if it does not. */
   end(graceMs: number = END_GRACE_MS): void {
     if (!this.alive) return;
+    this.refuseInput();
     this.child.stdin!.end();
     setTimeout(() => this.killTree(), graceMs).unref();
   }
