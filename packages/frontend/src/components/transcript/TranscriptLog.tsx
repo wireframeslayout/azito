@@ -3,10 +3,11 @@ import { useTranslation } from 'react-i18next';
 import { Button, EmptyState, LoadingState } from '../ui';
 import { Icon } from '../ui/Icon';
 import { DateDivider } from './DateDivider';
-import { groupEntries, type EntryGroup } from './groupEntries';
+import { groupEntries, isInserted, type EntryGroup } from './groupEntries';
 import { nextNearBottom } from './scrollFollow';
 import BubbleEntry from './styles/BubbleEntry';
 import FlowEntry from './styles/FlowEntry';
+import { InsertedRow } from './styles/InsertedRow';
 import RailEntry from './styles/RailEntry';
 import TuiEntry from './styles/TuiEntry';
 import type { StyleGroupProps } from './styles/types';
@@ -201,7 +202,9 @@ export default function TranscriptLog({ ref, entries, loading, notFound, error, 
       {day.dateLabel && <DateDivider label={day.dateLabel} />}
       {day.items.map(({ group, prevTimestamp }) => (
         <div key={group.entries[0].uuid} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 200px' }}>
-          <EntryComponent group={group} prevTimestamp={prevTimestamp} agentLabel={agentLabel} thread={thread} />
+          {isInserted(group.entries[0])
+            ? <InsertedRow entry={group.entries[0]} />
+            : <EntryComponent group={group} prevTimestamp={prevTimestamp} agentLabel={agentLabel} thread={thread} />}
         </div>
       ))}
     </div>

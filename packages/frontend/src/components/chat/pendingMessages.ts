@@ -20,17 +20,12 @@ export interface Queued {
   sending: boolean;
 }
 
-/** A record of the same text made before the message was written is another message. */
-const CLOCK_SLACK_MS = 5000;
-
-const textOf = (entry: TranscriptEntry) => entry.blocks.map((block) => (block.kind === 'text' ? block.text : '')).join('').trim();
-
-export function isRecorded(entries: readonly TranscriptEntry[], message: Held): boolean {
-  // Claude Code records a message under the ID it was sent with; the text is the fallback where it does not.
-  const since = Date.parse(message.at) - CLOCK_SLACK_MS;
-  return entries.some((entry) => entry.uuid === message.commandId
-    || (entry.type === 'user' && entry.timestamp !== null && Date.parse(entry.timestamp) >= since && textOf(entry) === message.text.trim()));
-}
+/**
+ * By the ID only: Claude Code records a message under the ID it was sent with (also a slash command, and one sent while it was
+ * working). The same words are no sign of the same message - "yes" is said twice.
+ */
+export const isRecorded = (entries: readonly TranscriptEntry[], message: Pick<Held, 'commandId'>): boolean =>
+  entries.some((entry) => entry.uuid === message.commandId);
 
 /** The hub writes `2026-01-01 00:00:00`, in UTC. */
 const isoOf = (stored: string) => `${stored.replace(' ', 'T')}Z`;
@@ -63,7 +58,7 @@ export function pendingMessages(recorded: readonly TranscriptEntry[], held: read
   // Nothing is being answered or shown ahead: the first one on its way is the next message of the conversation.
   let ahead = entries.length > 0 || headTurn(turns) !== null;
   for (const item of outgoing) {
-    if (item.commandId !== null && (listed.has(item.commandId) || isRecorded(recorded, { commandId: item.commandId, text: item.text, at: item.at }))) continue;
+    if (item.commandId !== null && (listed.has(item.commandId) || isRecorded(recorded, { commandId: item.commandId }))) continue;
     if (ahead) queued.push({ key: item.key, text: item.text, sending: item.commandId === null });
     else entries.push(entryOf(item.commandId ?? item.key, item.text, item.at));
     ahead = true;

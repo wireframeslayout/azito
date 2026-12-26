@@ -1,4 +1,5 @@
 import type { ITaskRepository } from '../tasks/Task';
+import type { CliConversationHooks } from './CliConversationHooks';
 import type { ExecuteTaskUseCase } from '../tasks/execution/ExecuteTaskUseCase';
 import { ACTIVITY_THRESHOLD_SEC } from '../tasks/execution/WorkerWaiter';
 import type { AgentWindow, IWindowRepository, Window } from '../windows/Window';
@@ -745,6 +746,11 @@ export class AgentActivityMonitor {
     private taskRepo?: Pick<ITaskRepository, 'findById'>,
     /** An agent window whose pane fell back to a bare shell: the agent is gone, so a question it had open is not waiting on anyone. */
     private onAgentExitedToShell?: (windowId: number, observedAt: number) => void,
+    /**
+     * The chat conversations open in a CLI window. What their windows record of the CLI's conversation is written only from a
+     * session start whose pane is known, on every host.
+     */
+    private cliHooks?: CliConversationHooks,
   ) {}
 
   start(): void {
@@ -755,6 +761,8 @@ export class AgentActivityMonitor {
   }
 
   stop(): void {
+    this.cliHooks?.stop();
+    this.pendingClaudeHooks.clear();
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = null;
@@ -851,7 +859,8 @@ export class AgentActivityMonitor {
       const paneIndex = extractPaneIndex(windowSpec, signal.windowIndex, signal.windowName);
       if (paneIndex !== null && !hasPaneNumber({ index: signal.paneIndex }, paneIndex)) continue;
 
-      this.updateAgentSessionId(w, signal.sessionId, signal.event);
+      // Matched by names, which do not say which pane spoke: a conversation's window takes nothing from that.
+      if (!this.cliHooks?.holds(w.id)) this.updateAgentSessionId(w, signal.sessionId, signal.event);
       if (signal.event === 'session') continue;
 
       const key = windowKey(w.serverName, w.tmuxTarget);
@@ -881,6 +890,8 @@ export class AgentActivityMonitor {
 
   /** Hold early SessionStart events until the window is registered; ignore older deliveries. */
   recordClaudeSessionHook(serverName: string, paneHandle: string, sessionId: string, configDir: string, timestamp: string, explicit: boolean, onUnresolved?: () => void): boolean {
+    // A conversation's window is written from here alone, on every host; what follows is for the other windows.
+    this.cliHooks?.offer({ serverName, paneHandle, sessionId, configDir, timestamp, explicit });
     if (!this.paneHandleResolver || this.serverRepo.findByName(serverName)?.type !== 'local' || process.platform === 'win32') return false;
     const key = `${serverName}::${paneHandle}`;
     const previous = this.pendingClaudeHooks.get(key);
@@ -923,13 +934,9 @@ export class AgentActivityMonitor {
       const target = this.windowRepo.findAll().find(
         (w): w is AgentWindow => w.serverName === serverName && isSameWindowTarget(w.tmuxTarget, tmuxTarget) && isAgentWindow(w),
       );
-      if (target && !target.sleeping) {
+      if (target && !target.sleeping && !this.cliHooks?.holds(target.id)) {
         if (event === 'session' && claudeConfigDir && claudeConfigDirExplicit !== undefined && this.serverRepo.findByName(serverName)?.type === 'local' && process.platform !== 'win32') {
-          this.windowRepo.updateClaudeSessionByPane(serverName, target.tmuxTarget, paneOrdinal ?? null, sessionId, claudeConfigDir, claudeConfigDirExplicit);
-          if ((paneOrdinal === undefined || paneOrdinal === 1) && target.agentSessionId !== sessionId) {
-            this.sessionUpdates.set(windowKey(serverName, target.tmuxTarget), { from: target.agentSessionId, to: sessionId, at: Date.now(), event });
-            this.onSessionIdUpdated?.(serverName, target.tmuxTarget, target.id, target.agentSessionId, sessionId, event);
-          }
+          this.recordClaudeSession(target, paneOrdinal ?? null, sessionId, claudeConfigDir, claudeConfigDirExplicit);
         } else if (paneOrdinal === undefined || paneOrdinal === 1) this.updateAgentSessionId(target, sessionId, event);
       }
     }
@@ -938,6 +945,14 @@ export class AgentActivityMonitor {
     this.hookStates.set(key, { status: event === 'start' ? 'running' : 'idle', at: Date.now() });
     this.hookMatchedBy.set(key, 'muxPaneRef');
     this.requestTick();
+  }
+
+  private recordClaudeSession(w: AgentWindow, paneOrdinal: number | null, sessionId: string, configDir: string, explicit: boolean): void {
+    this.windowRepo.updateClaudeSessionByPane(w.serverName, w.tmuxTarget, paneOrdinal, sessionId, configDir, explicit);
+    if ((paneOrdinal === null || paneOrdinal === 1) && w.agentSessionId !== sessionId) {
+      this.sessionUpdates.set(windowKey(w.serverName, w.tmuxTarget), { from: w.agentSessionId, to: sessionId, at: Date.now(), event: 'session' });
+      this.onSessionIdUpdated?.(w.serverName, w.tmuxTarget, w.id, w.agentSessionId, sessionId, 'session');
+    }
   }
 
   /** Persist a changed Claude Code session id on an agent window so a respawn `--resume`s the live session. */

@@ -35,7 +35,37 @@ function boxOf(sessionId: number): Box {
   return box;
 }
 
+const firstMessages = new Map<number, string>();
+
+/** The message written where the conversation was started: its view sends it when it opens. */
+export function setFirstMessage(sessionId: number, text: string): void {
+  firstMessages.set(sessionId, text);
+}
+
+/** Once: null when there is none, or it has been taken. */
+export function takeFirstMessage(sessionId: number): string | null {
+  const text = firstMessages.get(sessionId) ?? null;
+  firstMessages.delete(sessionId);
+  return text;
+}
+
 export const TEXT_SEPARATOR = '\n\n';
+
+/**
+ * `text` without `message`, where that stands in it as a message of its own (from the start or a separator, to the end or a
+ * separator), as messages given back to the input do. Null when it is not there.
+ */
+export function withoutMessage(text: string, message: string): string | null {
+  for (let at = text.indexOf(message); at >= 0; at = text.indexOf(message, at + 1)) {
+    const end = at + message.length;
+    const before = text.slice(0, at);
+    const after = text.slice(end);
+    if ((before !== '' && !before.endsWith(TEXT_SEPARATOR)) || (after !== '' && !after.startsWith(TEXT_SEPARATOR))) continue;
+    if (after !== '') return before + after.slice(TEXT_SEPARATOR.length);
+    return before.slice(0, Math.max(0, before.length - TEXT_SEPARATOR.length));
+  }
+  return null;
+}
 
 export const outgoingOf = (sessionId: number): readonly Outgoing[] => boxOf(sessionId).items;
 
@@ -102,4 +132,5 @@ export function forgetListed(sessionId: number, commandIds: ReadonlySet<string>)
 /** For tests: nothing is on its way. */
 export function resetOutbox(): void {
   boxes.clear();
+  firstMessages.clear();
 }

@@ -82,13 +82,28 @@ describe('a message whose outcome is not known', () => {
     expect(localStorage.getItem('azito:chat-pending:7')).toBeNull();
   });
 
-  it('is not sent twice when it came back into the input in front of what was written after it', async () => {
+  it('goes first under its own ID when it came back into the input and is sent along with more', async () => {
     next = 'lost';
     expect(await send(open(), 'deploy')).toMatchObject({ restore: 'deploy' });
-    accepted.push({ commandId: posted[0].id });
     next = 'ok';
+    // Whether the hub lists it or not yet, an ID it has seen is not run again.
     expect(await send(open(), 'deploy\n\nthen test')).toBeNull();
-    expect(posted[1].text).toBe('then test');
+    expect(posted[1]).toEqual(posted[0]);
+    expect(posted[2].text).toBe('then test');
+    expect(posted[2].id).not.toBe(posted[0].id);
+  });
+
+  it('leaves the input alone but for that part, when it is found to have arrived after a reload', async () => {
+    localStorage.setItem('azito:chat-pending:7', JSON.stringify({ id: 'a', text: 'A' }));
+    localStorage.setItem('azito:chat-queued:7', JSON.stringify(['B']));
+    localStorage.setItem('azito.transcript.draft.session-7', 'C');
+    const view = renderHook((turns: { commandId: string }[]) => useSessionComposer(detail(turns), () => {}), { initialProps: [] as { commandId: string }[] });
+    expect(localStorage.getItem('azito.transcript.draft.session-7')).toBe('A\n\nB\n\nC');
+    view.rerender([{ commandId: 'a' }]);
+    expect(localStorage.getItem('azito.transcript.draft.session-7')).toBe('B\n\nC');
+    expect(localStorage.getItem('azito:chat-pending:7')).toBeNull();
+    await act(async () => { await view.result.current.submit('B\n\nC'); });
+    expect(posted.map((message) => message.text)).toEqual(['B\n\nC']);
   });
 
   it('puts the one that failed and those behind it back together, in order, and sends none of them', async () => {

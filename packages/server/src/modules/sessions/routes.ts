@@ -1,7 +1,7 @@
 import type { FastifyPluginCallback, FastifyReply } from 'fastify';
 import { requireOperator } from '../../shared/auth/requireOperator';
 import { registerRoute } from '../../shared/http/registerRoute';
-import { resourceCheckBody } from '../servers/resources/ResourceGuard';
+import { ResourceExhaustedError, resourceCheckBody } from '../servers/resources/ResourceGuard';
 import { SessionError } from './Session';
 import type { SessionHandoff } from './SessionHandoff';
 import type { SessionService } from './SessionService';
@@ -18,6 +18,8 @@ async function answer<T>(reply: FastifyReply, work: () => T | Promise<T>): Promi
   try {
     return await work();
   } catch (err) {
+    // Refused before anything was written down, as where a window is made.
+    if (err instanceof ResourceExhaustedError) return reply.status(409).send({ error: 'insufficient_resources', resources: err.status });
     if (!(err instanceof SessionError)) throw err;
     return reply.status(err.status).send({ error: err.message, code: err.code, ...err.details });
   }

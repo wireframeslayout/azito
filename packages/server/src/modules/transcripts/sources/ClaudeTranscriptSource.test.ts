@@ -59,11 +59,16 @@ describe('ClaudeTranscriptSource', () => {
     writeSession(dir, 'proj-a', SID_A, [
       queued({ source_uuid: 'sent-id', prompt: [{ type: 'text', text: 'add this too' }] }, 'r1'),
       queued({ source_uuid: 'task', commandMode: 'task-notification', prompt: '<task-notification/>' }, 'r2'),
-      queued({ source_uuid: 'peer', origin: { kind: 'peer' }, prompt: 'from another agent' }, 'r3'),
+      queued({ source_uuid: 'peer', origin: { kind: 'peer', name: 'reviewer', body: 'the body' }, isMeta: true, prompt: '<cross-session-message>the body</cross-session-message>' }, 'r3'),
+      queued({ source_uuid: 'typed', origin: { kind: 'human' }, humanTurn: true, prompt: 'typed in a terminal' }, 'r5'),
       queued({ prompt: 'no id' }, 'r4'),
     ]);
     const entries = service.readSession(SID_A)!.entries;
-    expect(entries).toEqual([expect.objectContaining({ uuid: 'sent-id', type: 'user', blocks: [{ kind: 'text', text: 'add this too' }] })]);
+    expect(entries).toEqual([
+      expect.objectContaining({ uuid: 'sent-id', type: 'user', blocks: [{ kind: 'text', text: 'add this too' }] }),
+      expect.objectContaining({ uuid: 'peer', type: 'system', systemKind: 'peer_message', peerName: 'reviewer', blocks: [{ kind: 'text', text: 'the body' }] }),
+      expect.objectContaining({ uuid: 'typed', type: 'user', blocks: [{ kind: 'text', text: 'typed in a terminal' }] }),
+    ]);
   });
 
   it('preserves user input, unconfirmed mixtures, other meta and assistant content', () => {
@@ -143,6 +148,38 @@ describe('ClaudeTranscriptSource', () => {
     expect(service.readSession(SID_A)!.entries.map((e) => e.uuid)).toEqual([
       'literal', 'prefix', 'suffix', 'missing-prefix', 'missing-tag', 'missing-marker', 'marker-after-tag', 'missing-notice', 'altered-notice', 'other-meta', 'blocks', 'assistant',
     ]);
+  });
+
+  it('tells what Claude Code put in as a user record from what a person wrote', async () => {
+    const wrapped = 'Another Claude session sent a message:\n<cross-session-message from="uds:/tmp/x.sock" from-name="w-1">\nThe body\n</cross-session-message>\n\nThis came from another Claude session';
+    const peer = { type: 'user', isMeta: true, promptSource: 'system', message: { content: wrapped } };
+    const file = writeSession(dir, 'proj-a', SID_A, [
+      { type: 'user', isMeta: true, uuid: 'skill', message: { content: [{ type: 'text', text: 'Base directory for this skill: /x' }] } },
+      { type: 'user', uuid: 'typed', origin: { kind: 'human' }, message: { content: 'Hello' } },
+      { type: 'user', isMeta: true, uuid: 'typed-meta', origin: { kind: 'human' }, message: { content: 'Hello again' } },
+      { type: 'user', uuid: 'pasted', message: { content: wrapped } },
+      { ...peer, uuid: 'peer', origin: { kind: 'peer', name: 'w-1', from: 'uds:/tmp/x.sock', body: 'The body' } },
+      { ...peer, uuid: 'peer-bare', origin: { kind: 'peer' } },
+      { type: 'user', uuid: 'compact', isCompactSummary: true, isVisibleInTranscriptOnly: true, message: { content: 'This session is being continued' } },
+      { type: 'user', isMeta: true, uuid: 'tool', message: { content: [{ type: 'tool_result', tool_use_id: 't', content: 'ok' }] } },
+    ]);
+    const entries = service.readSession(SID_A)!.entries;
+    expect(entries.map(({ uuid, type, systemKind, peerName }) => [uuid, type, systemKind, peerName])).toEqual([
+      ['skill', 'system', 'inserted', undefined],
+      ['typed', 'user', undefined, undefined],
+      ['typed-meta', 'user', undefined, undefined],
+      ['pasted', 'user', undefined, undefined],
+      ['peer', 'system', 'peer_message', 'w-1'],
+      ['peer-bare', 'system', 'peer_message', undefined],
+      ['compact', 'system', 'compact_summary', undefined],
+      ['tool', 'tool', undefined, undefined],
+    ]);
+    expect(entries[4].blocks).toEqual([{ kind: 'text', text: 'The body' }]);
+    expect(entries[5].blocks).toEqual([{ kind: 'text', text: wrapped }]);
+    expect((await service.listSessions(10))[0].preview).toBe('Hello');
+    // The agent answers a message from another session: it is working.
+    fs.appendFileSync(file, `${JSON.stringify({ ...peer, uuid: 'last', origin: { kind: 'peer', name: 'w-1', body: 'More' } })}\n`);
+    expect((await service.getSessionTailState(SID_A)).state).toBe('in_progress');
   });
 
   describe('sessionExists (#542)', () => {

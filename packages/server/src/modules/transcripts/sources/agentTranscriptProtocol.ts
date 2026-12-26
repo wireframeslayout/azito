@@ -78,7 +78,8 @@ const entrySchema = z.object({
   commandName: z.string().optional(),
   model: z.string().optional(),
   interaction: interactionSchema.optional(),
-  systemKind: z.literal('task_notification').optional(),
+  systemKind: z.enum(['task_notification', 'peer_message', 'compact_summary', 'inserted']).optional(),
+  peerName: z.string().optional(),
   messageId: z.string().optional(),
 });
 

@@ -14,12 +14,12 @@ import { refusalOf, sessionErrorText } from './sessionErrors';
 import { useConfirmStopped } from './useConfirmStopped';
 import type { SessionDetail } from './sessionTypes';
 
-/** A pending message the hub lists was accepted: it is not sent again, and the copy left in the input goes. */
+/** A pending message the hub lists was accepted: its ID is done with, and it leaves the input it may have come back into. */
 function settleAccepted(sessionId: number, turns: SessionDetail['turns']): void {
   const pending = loadPendingSend(sessionId);
   if (!pending || !turns.some((turn) => turn.commandId === pending.id)) return;
   clearPendingSend(sessionId);
-  if (loadDraft(`session-${sessionId}`).trim() === pending.text) clearDraft(`session-${sessionId}`);
+  changeDraft(`session-${sessionId}`, (current) => outbox.withoutMessage(current.trim(), pending.text) ?? current);
 }
 
 /** What was written and had not been sent when the page was loaded again goes back into the input, in order. */
@@ -27,7 +27,7 @@ function restoreUnsent(sessionId: number): void {
   if (outbox.outgoingOf(sessionId).length > 0) return;
   const pending = loadPendingSend(sessionId);
   const draft = loadDraft(`session-${sessionId}`);
-  const lost = [...(pending && !draft.includes(pending.text) ? [pending.text] : []), ...outbox.takeUnsent(sessionId)];
+  const lost = [...(pending && outbox.withoutMessage(draft.trim(), pending.text) === null ? [pending.text] : []), ...outbox.takeUnsent(sessionId)];
   if (lost.length > 0) saveDraft(`session-${sessionId}`, [...lost, draft].filter((text) => text.trim()).join(TEXT_SEPARATOR));
 }
 
@@ -46,10 +46,7 @@ export function useSessionComposer(detail: SessionDetail, onSent: () => void) {
 
   // A message a reload cut off may be listed only later: it has arrived, so it leaves the input it was put back into.
   useEffect(() => {
-    const pending = loadPendingSend(session.id);
-    if (!pending || outbox.outgoingOf(session.id).length > 0 || !turns.some((turn) => turn.commandId === pending.id)) return;
-    clearPendingSend(session.id);
-    changeDraft(`session-${session.id}`, (current) => (current.trim() === pending.text ? '' : current));
+    if (outbox.outgoingOf(session.id).length === 0) settleAccepted(session.id, turns);
   }, [session.id, turns]);
 
   /** The turns the hub lists now; null when it could not be asked. */
@@ -64,32 +61,18 @@ export function useSessionComposer(detail: SessionDetail, onSent: () => void) {
 
   const listed = async (id: string): Promise<boolean> => (await listedTurns())?.some((turn) => turn.commandId === id) ?? false;
 
-  /**
-   * Looks up an earlier message with no known outcome before another one is sent: whether the hub has it, or null when it
-   * could not be asked.
-   */
-  const settleEarlier = async (): Promise<boolean | null> => {
+  /** Looks up an earlier message with no known outcome before another one replaces it. False: it could not be asked. */
+  const settleEarlier = async (): Promise<boolean> => {
     const turnsNow = await listedTurns();
-    if (turnsNow === null) return null;
-    const pending = loadPendingSend(session.id);
-    const arrived = turnsNow.some((turn) => turn.commandId === pending?.id);
+    if (turnsNow === null) return false;
     settleAccepted(session.id, turnsNow);
-    // Not listed: it never arrived, and what is sent now replaces it.
+    // Not listed: it did not arrive, and what is sent now takes its place.
     clearPendingSend(session.id);
-    return arrived;
+    return true;
   };
 
-  const post = async (written: string): Promise<Posted> => {
-    let text = written;
-    let pending = loadPendingSend(session.id);
-    if (pending && pending.text !== text) {
-      const arrived = await settleEarlier();
-      if (arrived === null) return { error: t('errors.earlier_unknown') };
-      // The one that did not answer came back into the input, in front of what was written since: it is not sent twice.
-      if (arrived && text.startsWith(pending.text + TEXT_SEPARATOR)) text = text.slice(pending.text.length + TEXT_SEPARATOR.length);
-      pending = null;
-    }
-    const id = pending?.id ?? randomUuid();
+  /** Sends `text` under `id`, which the hub accepts once however often it is sent. */
+  const deliver = async (id: string, text: string): Promise<Posted> => {
     if (!savePendingSend(session.id, { id, text })) return { error: t('errors.cannot_keep') };
     let answer: { status: number; body: unknown };
     try {
@@ -102,6 +85,21 @@ export function useSessionComposer(detail: SessionDetail, onSent: () => void) {
     if (answer.status >= 400 && answer.status < 500) clearPendingSend(session.id);
     else if (await listed(id)) return accepted(id);
     return { error: sessionErrorText(t, refusalOf(answer.body) ?? { error: `HTTP ${answer.status}` }) };
+  };
+
+  const post = async (written: string): Promise<Posted> => {
+    const pending = loadPendingSend(session.id);
+    if (!pending) return deliver(randomUuid(), written);
+    if (pending.text === written) return deliver(pending.id, written);
+    // The one with no known outcome came back into the input and is sent along with more. Whether it arrived cannot be told
+    // for certain (it may still be on its way), so it goes first under its own ID, and what is new after it.
+    const rest = outbox.withoutMessage(written, pending.text);
+    if (rest !== null) {
+      const earlier = await deliver(pending.id, pending.text);
+      return 'error' in earlier || !rest.trim() ? earlier : deliver(randomUuid(), rest.trim());
+    }
+    if (!await settleEarlier()) return { error: t('errors.earlier_unknown') };
+    return deliver(randomUuid(), written);
   };
 
   const accepted = (id: string): Posted => {

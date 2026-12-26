@@ -369,6 +369,35 @@ function tryHandleTaskNotificationRecord(record: Record<string, unknown>): Trans
   };
 }
 
+/** isMeta が付いていても、記録が人の発言だと言っていれば人の発言。 */
+function isPutIn(record: Record<string, unknown>): boolean {
+  return record.isMeta === true && !(isRecord(record.origin) && record.origin.kind === 'human');
+}
+
+/**
+ * role=user の記録のうち、人が書いていないものを system のエントリにする。Claude Code は自分で入れた文に isMeta（圧縮の
+ * 要約には isCompactSummary）を付け、ほかのセッションからの連絡には origin.kind: 'peer' と本文・送り主を付ける。本文の
+ * 文字列では判定しない（人が同じ文を貼り付けることがある）。
+ */
+function markInserted(record: Record<string, unknown>, entry: TranscriptEntry): TranscriptEntry {
+  if (entry.type !== 'user') return entry;
+  if (record.isCompactSummary === true) return { ...entry, type: 'system', systemKind: 'compact_summary' };
+  if (!isPutIn(record)) return entry;
+  const origin = record.origin;
+  if (!isRecord(origin) || origin.kind !== 'peer') return { ...entry, type: 'system', systemKind: 'inserted' };
+  return peerMessage(entry, origin);
+}
+
+function peerMessage(entry: TranscriptEntry, origin: Record<string, unknown>): TranscriptEntry {
+  return {
+    ...entry,
+    type: 'system',
+    systemKind: 'peer_message',
+    ...(typeof origin.body === 'string' && { blocks: [{ kind: 'text', text: origin.body }] }),
+    ...(typeof origin.name === 'string' && origin.name !== '' && { peerName: origin.name }),
+  };
+}
+
 export interface ClaudeTranscriptSourceOptions {
   /** 初回読みで末尾から遡って読む最大バイト数（テスト用に上書き可能）。既定値は DEFAULT_INITIAL_READ_MAX_BYTES。 */
   initialReadMaxBytes?: number;
@@ -474,7 +503,7 @@ function scanSessionMetaOnce(file: string, previewScanBytes: number, metadataOnl
       cwd = record.cwd;
     }
 
-    if (!metadataOnly && !preview && record.type === 'user') {
+    if (!metadataOnly && !preview && record.type === 'user' && !isPutIn(record)) {
       const message = record.message;
       if (isRecord(message)) {
         const previewText = extractPreviewText(message.content);
@@ -704,17 +733,22 @@ function tryHandleLocalCommandRecord(
 
 /**
  * A message the person sent while the agent was working is not a `user` record: it is an attachment of the running turn
- * (Claude Code 2.1.358: `queued_command`, `source_uuid` = the ID it was sent with). Without this it leaves the conversation
- * when the turn ends. What the harness queued itself (task notifications, messages of other agents) is not the person's.
+ * (`queued_command`, `source_uuid` = the ID it was sent with). Without this it leaves the conversation when the turn ends.
+ * A headless conversation writes no `origin` for the person's, an interactive Claude Code writes `{ kind: 'human' }`. A message
+ * of another session that arrived meanwhile (`origin.kind` `peer`) is shown as one (as where it is a record of its own, see
+ * `markInserted`). What else the harness queued (task notifications) is not shown.
  */
 function tryHandleQueuedPromptRecord(record: Record<string, unknown>): TranscriptEntry | null {
   if (record.type !== 'attachment' || record.isSidechain === true || !isRecord(record.attachment)) return null;
   const { type, commandMode, source_uuid: sourceUuid, prompt, origin, isMeta } = record.attachment;
-  if (type !== 'queued_command' || commandMode !== 'prompt' || typeof sourceUuid !== 'string' || origin !== undefined || isMeta === true) return null;
+  const peer = isRecord(origin) && origin.kind === 'peer' ? origin : null;
+  const byPerson = isMeta !== true && (origin === undefined || (isRecord(origin) && origin.kind === 'human'));
+  if (type !== 'queued_command' || commandMode !== 'prompt' || typeof sourceUuid !== 'string' || (!byPerson && !peer)) return null;
   const blocks = typeof prompt === 'string' ? [{ type: 'text', text: prompt }] : Array.isArray(prompt) ? prompt : [];
   const text = blocks.flatMap((block) => (isRecord(block) && block.type === 'text' && typeof block.text === 'string' ? [block.text] : [])).join('\n');
   if (text.length === 0) return null;
-  return { uuid: sourceUuid, type: 'user', timestamp: typeof record.timestamp === 'string' ? record.timestamp : null, blocks: [{ kind: 'text', text }] };
+  const entry: TranscriptEntry = { uuid: sourceUuid, type: 'user', timestamp: typeof record.timestamp === 'string' ? record.timestamp : null, blocks: [{ kind: 'text', text }] };
+  return peer ? peerMessage(entry, peer) : entry;
 }
 
 /**
@@ -776,7 +810,8 @@ function buildParseLine(
     const interactionEntry = tryHandleAskUserQuestionResult(entryRecord, askUserQuestionCache, lineStart, options.io);
     if (interactionEntry) return interactionEntry;
 
-    return normalizeEntry(entryRecord, askUserQuestionCache, allowCacheWrite, keepAskUserQuestionBlocks);
+    const entry = normalizeEntry(entryRecord, askUserQuestionCache, allowCacheWrite, keepAskUserQuestionBlocks);
+    return entry && markInserted(entryRecord, entry);
   };
 }
 
