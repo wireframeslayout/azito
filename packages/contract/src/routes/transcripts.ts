@@ -26,7 +26,9 @@ const entrySchema = z.object({
     outcome: z.enum(['answered', 'declined']).optional(),
     answers: z.array(z.object({ fieldId: z.string(), value: z.string() })).optional(),
   }).optional(),
-  systemKind: z.literal('task_notification').optional(),
+  systemKind: z.enum(['task_notification', 'peer_message', 'compact_summary', 'inserted']).optional(),
+  /** Who sent it (`systemKind: 'peer_message'`), when the record says. */
+  peerName: z.string().optional(),
   /** The API message an assistant line belongs to (`type: 'assistant'`). */
   messageId: z.string().optional(),
 });

@@ -1169,6 +1169,9 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
 .tool-run > summary:hover, .tool-run[open] > summary { background: var(--bg-hover); }
 .tool-run > summary:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .tool-run-errors { color: var(--danger); }
+.inserted-row { margin: var(--space-3) 0; }
+.inserted-row > summary > span { min-width: 0; overflow-wrap: anywhere; }
+.inserted-row-body { padding: var(--space-2) var(--space-3); color: var(--text-dim); overflow-wrap: anywhere; }
 
 .overlay-backdrop {
   position: fixed;

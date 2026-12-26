@@ -106,6 +106,16 @@ export class SqliteSessionRepository {
     this.db.prepare('UPDATE sessions SET switching = ? WHERE id = ?').run(switching, id);
   }
 
+  /** Whether a conversation is open in the CLI of this window. */
+  isCliWindow(windowId: number): boolean {
+    return this.db.prepare("SELECT 1 FROM sessions WHERE window_id = ? AND owner = 'cli'").get(windowId) !== undefined;
+  }
+
+  /** Whether a conversation is open, or being opened, in a CLI window of this server. */
+  hasCliConversation(serverName: string): boolean {
+    return this.db.prepare("SELECT 1 FROM sessions WHERE server_name = ? AND owner = 'cli'").get(serverName) !== undefined;
+  }
+
   setWindow(id: number, windowId: number): void {
     this.db.transaction(() => {
       // A window that was given another conversation before is this one's now.
@@ -120,6 +130,20 @@ export class SqliteSessionRepository {
       session,
       ids: [...this.conversationIds(session.id), ...(session.cliSessionId ? [session.cliSessionId] : [])],
     }));
+  }
+
+  /** Every ID any conversation of this server has or had, archived ones too. */
+  knownConversationIds(serverName: string): string[] {
+    return (this.db.prepare(`
+      SELECT harness_session_id AS id FROM sessions WHERE server_name = @server
+      UNION SELECT cli_session_id FROM sessions WHERE server_name = @server AND cli_session_id IS NOT NULL
+      UNION SELECT c.harness_session_id FROM session_conversations c JOIN sessions s ON s.id = c.session_id WHERE s.server_name = @server
+    `).all({ server: serverName }) as { id: string }[]).map((row) => row.id);
+  }
+
+  /** The folder of what a CLI is in is what makes it known: without it, going back and starting again ask. */
+  doubtCli(serverName: string): void {
+    this.db.prepare("UPDATE sessions SET cli_config_dir = NULL WHERE server_name = ? AND owner = 'cli'").run(serverName);
   }
 
   /** Names a conversation that has no name; one a person gave stays. */

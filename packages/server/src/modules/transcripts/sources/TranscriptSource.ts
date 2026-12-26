@@ -96,12 +96,15 @@ export interface TranscriptEntry {
   /** type === 'interaction' のときのみ設定。 */
   interaction?: TranscriptInteraction;
   /**
-   * type === 'system' のときのみ設定され得るサブ種別。'task_notification' は `<task-notification>`
-   * 生XML（バックグラウンドタスク完了通知）を整形した行を表す — blocks[0] のテキストは抽出した
-   * `<summary>` の内容（無ければ空文字列）。フロントはこの値を見て通常の system 表示ではなく
-   * 「バックグラウンドタスク: {{summary}}」の専用文言で描画する。
+   * type === 'system' のときのみ設定され得るサブ種別。どれも人が書いたものではない。
+   * - 'task_notification': バックグラウンドタスクの完了通知。blocks[0] は `<summary>` の内容（無ければ空文字列）
+   * - 'peer_message': ほかのセッション・サブエージェントから届いた連絡。blocks[0] は本文、`peerName` は送り主
+   * - 'compact_summary': 会話の圧縮で Claude Code が書いた要約
+   * - 'inserted': そのほか Claude Code が自動で入れた文（スキルの本文、フックの文、画像の注記など）
    */
-  systemKind?: 'task_notification';
+  systemKind?: 'task_notification' | 'peer_message' | 'compact_summary' | 'inserted';
+  /** systemKind === 'peer_message' のとき、記録に送り主の名前があれば設定。 */
+  peerName?: string;
   /** type === 'assistant' のみ: この行が属する API のメッセージ ID。流れてきた文と記録の対応に使う。 */
   messageId?: string;
 }

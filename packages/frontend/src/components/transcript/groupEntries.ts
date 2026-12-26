@@ -1,6 +1,11 @@
 import { dateKeyOf } from './transcriptFormat';
 import type { TranscriptEntry, TranscriptEntryType } from './transcriptTypes';
 
+/** 人の発言でも通常の system 表示でもなく、1 件ずつ InsertedRow で見せるエントリ。 */
+export function isInserted(entry: TranscriptEntry): boolean {
+  return entry.systemKind !== undefined && entry.systemKind !== 'task_notification';
+}
+
 /** ロールグルーピング（B1）で作る、連続する同一種別エントリの束。 */
 export interface EntryGroup {
   type: TranscriptEntryType;
@@ -25,9 +30,10 @@ export function groupEntries(entries: TranscriptEntry[]): EntryGroup[] {
   for (const entry of entries) {
     const last = groups[groups.length - 1];
     const lastEntry = last ? last.entries[last.entries.length - 1] : null;
+    const alone = isInserted(entry) || (lastEntry !== null && isInserted(lastEntry));
     const sameDate = !lastEntry || dateKeyOf(lastEntry.timestamp) === dateKeyOf(entry.timestamp);
 
-    if (last && sameDate && (last.type === entry.type || (entry.type === 'tool' && last.type === 'assistant'))) {
+    if (last && sameDate && !alone && (last.type === entry.type || (entry.type === 'tool' && last.type === 'assistant'))) {
       last.entries.push(entry);
       continue;
     }
