@@ -307,14 +307,17 @@ describe('a conversation', () => {
     await until(() => !alive(runnerPid(session, service().detail(session).session.runnerInstance)), 'the idle runner to end');
     // What a start that never read its spec left goes at the next one.
     const left = path.join(fixture.dataDir, 'sessions', `g2-${session}`, '1', 'spec-9.json');
+    // As a Windows guard that was killed before its rename leaves it.
+    const unrenamed = path.join(path.dirname(left), '.spec-9.json.1234.0a1b2c3d4e5f.tmp');
     if (!ON_AGENT) {
+      fs.writeFileSync(unrenamed, token);
       fs.writeFileSync(left, token);
       fs.utimesSync(left, 0, 0); // long past the time a start takes: nothing is starting from it
     }
     await send(session, 'two');
     await until(() => fakeLog(fixture).filter((entry) => entry.start).length === 2, 'the second start');
     expect(fakeLog(fixture).filter((entry) => entry.start)[1].uiHash).toBe(createHash('sha256').update(token).digest('hex'));
-    expect(fs.existsSync(left)).toBe(false);
+    expect([left, unrenamed].filter((file) => fs.existsSync(file))).toEqual([]);
   });
 });
 
