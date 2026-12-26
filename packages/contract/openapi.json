@@ -25156,6 +25156,18 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "lastTurnId": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "lastTurnEndedAt": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
                       }
                     },
                     "required": [
@@ -25183,7 +25195,9 @@
                       "activity",
                       "background",
                       "applied",
-                      "lastTurn"
+                      "lastTurn",
+                      "lastTurnId",
+                      "lastTurnEndedAt"
                     ]
                   }
                 }
@@ -25942,6 +25956,18 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "lastTurnId": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "lastTurnEndedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -25969,7 +25995,9 @@
                     "activity",
                     "background",
                     "applied",
-                    "lastTurn"
+                    "lastTurn",
+                    "lastTurnId",
+                    "lastTurnEndedAt"
                   ]
                 }
               }
@@ -26686,6 +26714,18 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "lastTurnId": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "lastTurnEndedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -26713,7 +26753,9 @@
                         "activity",
                         "background",
                         "applied",
-                        "lastTurn"
+                        "lastTurn",
+                        "lastTurnId",
+                        "lastTurnEndedAt"
                       ]
                     },
                     "turns": {
@@ -27835,6 +27877,18 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "lastTurnId": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "lastTurnEndedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -27862,7 +27916,9 @@
                     "activity",
                     "background",
                     "applied",
-                    "lastTurn"
+                    "lastTurn",
+                    "lastTurnId",
+                    "lastTurnEndedAt"
                   ]
                 }
               }
@@ -53531,6 +53587,18 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "lastTurnId": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "lastTurnEndedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
@@ -53558,7 +53626,9 @@
                     "activity",
                     "background",
                     "applied",
-                    "lastTurn"
+                    "lastTurn",
+                    "lastTurnId",
+                    "lastTurnEndedAt"
                   ]
                 }
               }

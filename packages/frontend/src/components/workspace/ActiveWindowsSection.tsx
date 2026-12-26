@@ -9,6 +9,7 @@ import { BrailleSpinner, BlockedDot, FinishedIndicator } from '../ui/WindowActiv
 import { formatRelativeTime } from '../../utils/time';
 import { buildWindowTaskMap, lookupWindowTask } from '../../lib/windowTask';
 import { selectTaskTerminal } from './TaskPanel';
+import { useCrossProjectNavigation } from '../../hooks/useCrossProjectNavigation';
 import { useOpenTerminalTarget } from '../../hooks/useTerminalTargetOpener';
 import type { TerminalRef } from '../../lib/terminalRef';
 
@@ -40,6 +41,7 @@ export interface ActiveWindowsSectionProps {
 
 export default function ActiveWindowsSection({ titleData, connectPane, openTask, taskWindows }: ActiveWindowsSectionProps) {
   const openTerminal = useOpenTerminalTarget(connectPane);
+  const { openChat } = useCrossProjectNavigation();
   const { t } = useTranslation(['workspace', 'tasks']);
   const { dismissFinished, markFinishedSeen, clearSeenFinished, retention } = useAgentActivity();
   const { rows, totalCount: count, historyCount } = useActiveWindowRows(titleData);
@@ -125,11 +127,15 @@ export default function ActiveWindowsSection({ titleData, connectPane, openTask,
             const displayName = row.title;
             const isFinished = row.status === 'finished';
             const isBlocked = !isFinished && row.activityStatus === 'blocked';
+            const isFailed = isFinished && row.chatMark === 'error';
+            const stateLabel = row.chatMark && row.chatMark !== 'running' ? t(`chat:activity.${row.chatMark}`) : isBlocked ? t('activeWindows.planReview') : null;
             const markSeenIfFinished = () => {
-              if (isFinished) markFinishedSeen(row.serverName, row.target, row.windowId);
+              if (isFinished) markFinishedSeen(row.serverName, row.target, row.windowId, row.sessionId);
             };
             const handleRowOpen = () => {
-              if (taskId != null) {
+              if (row.sessionId != null) {
+                openChat(row.projectId!, row.sessionId, row.title);
+              } else if (taskId != null) {
                 selectTaskTerminal(taskId, { serverName: row.serverName, target: row.target });
                 openTask(taskId, t('tasks:detail.taskRef', { id: taskId }), row.projectId);
               } else {
@@ -152,11 +158,11 @@ export default function ActiveWindowsSection({ titleData, connectPane, openTask,
                   background: isBlocked ? 'var(--warning-a08)' : undefined,
                 }}
               >
-                {isFinished ? (row.seenAt != null ? <Icon name="check" size={14} style={{ color: 'var(--text-dim)' }} /> : <FinishedIndicator />) : isBlocked ? <BlockedDot /> : <BrailleSpinner />}
+                {isFinished ? (row.seenAt != null ? <Icon name="check" size={14} style={{ color: 'var(--text-dim)' }} /> : isFailed ? <BlockedDot /> : <FinishedIndicator />) : isBlocked ? <BlockedDot /> : <BrailleSpinner />}
                 <button
                   type="button"
                   onClick={handleRowOpen}
-                  title={isFinished ? `${displayName} (${t('activeWindows.done')})` : isBlocked ? `${displayName} (${t('activeWindows.planReview')})` : displayName}
+                  title={stateLabel ? `${displayName} (${stateLabel})` : isFinished ? `${displayName} (${t('activeWindows.done')})` : displayName}
                   style={{
                     flex: 1,
                     minWidth: 0,
@@ -172,13 +178,15 @@ export default function ActiveWindowsSection({ titleData, connectPane, openTask,
                 >
                   <div style={{ flex: 1, overflow: 'hidden', minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      {row.sessionId != null && <Icon name="transcript" size={14} style={{ flexShrink: 0, color: 'var(--text-dim)' }} />}
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {displayName}
                       </span>
                     </div>
                   </div>
                 </button>
-                {isFinished && row.seenAt == null && <span style={{ fontSize: 'var(--font-2xs)', color: 'var(--success)', background: 'var(--bg)', borderRadius: 'var(--radius-sm)', padding: '0 var(--space-1)', flexShrink: 0, whiteSpace: 'nowrap' }}>{t('activeWindows.done')}{row.finishedAt != null && ` · ${formatRelativeTime(row.finishedAt)}`}</span>}
+                {isFinished && row.seenAt == null && <span style={{ fontSize: 'var(--font-2xs)', color: isFailed ? 'var(--danger)' : 'var(--success)', background: 'var(--bg)', borderRadius: 'var(--radius-sm)', padding: '0 var(--space-1)', flexShrink: 0, whiteSpace: 'nowrap' }}>{isFailed ? stateLabel : t('activeWindows.done')}{row.finishedAt != null && ` · ${formatRelativeTime(row.finishedAt)}`}</span>}
+                {!isFinished && stateLabel && !isBlocked && <span style={{ fontSize: 'var(--font-2xs)', color: 'var(--text-dim)', flexShrink: 0, whiteSpace: 'nowrap' }}>{stateLabel}</span>}
                 {isBlocked && (
                   <span
                     className="raised-surface"
@@ -187,7 +195,7 @@ export default function ActiveWindowsSection({ titleData, connectPane, openTask,
                       borderRadius: 'var(--radius-sm)', padding: '0 var(--space-1)', flexShrink: 0,
                     }}
                   >
-                    {t('activeWindows.planReview')}
+                    {stateLabel}
                   </span>
                 )}
                 {taskId != null && (
@@ -200,7 +208,7 @@ export default function ActiveWindowsSection({ titleData, connectPane, openTask,
                     #{taskId}
                   </span>
                 )}
-                {isFinished && row.seenAt != null && <span className="aw-history-action"><span className="aw-history-time" style={{ fontSize: 'var(--font-2xs)', color: 'var(--text-dim)', whiteSpace: 'nowrap' }}>{row.finishedAt != null && formatRelativeTime(row.finishedAt)}</span><IconButton size="sm" style={{ marginBlock: 'calc(-1 * var(--space-1))' }} className="icon-btn aw-history-delete" type="button" aria-label={t('activeWindows.deleteHistory')} onClick={() => dismissFinished(row.serverName, row.target, row.windowId)}><Icon name="close" size={14} /></IconButton></span>}
+                {isFinished && row.seenAt != null && <span className="aw-history-action"><span className="aw-history-time" style={{ fontSize: 'var(--font-2xs)', color: 'var(--text-dim)', whiteSpace: 'nowrap' }}>{row.finishedAt != null && formatRelativeTime(row.finishedAt)}</span><IconButton size="sm" style={{ marginBlock: 'calc(-1 * var(--space-1))' }} className="icon-btn aw-history-delete" type="button" aria-label={t('activeWindows.deleteHistory')} onClick={() => dismissFinished(row.serverName, row.target, row.windowId, row.sessionId)}><Icon name="close" size={14} /></IconButton></span>}
               </div>
               </div>
             );

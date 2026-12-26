@@ -28,6 +28,9 @@ export interface SessionView extends Omit<Session, 'cliConfigDir' | 'cliWindow' 
   applied: AppliedSettings | null;
   /** The state of the latest message, for a list to show what went wrong. Null before the first one. */
   lastTurn: TurnState | null;
+  /** Which message that is and when it ended (UTC; null while it has not), so that a screen can tell one ending from the next. */
+  lastTurnId: number | null;
+  lastTurnEndedAt: string | null;
   background: RunnerWork['background'];
 }
 
@@ -354,6 +357,7 @@ export class SessionService {
     const { cliConfigDir: _dir, cliWindow: _window, cliOpened: _opened, seenConversations: _seen, windowState: _windowState, ...shown } = session;
         const runner = this.deps.runners.get(session.id);
     const applied = runner ? appliedSettings(runner.launchSignature) : null;
-    return { ...shown, activity, background, applied, lastTurn: this.deps.turns.latest(session.id)?.state ?? null };
+    const latest = this.deps.turns.latest(session.id);
+    return { ...shown, activity, background, applied, lastTurn: latest?.state ?? null, lastTurnId: latest?.id ?? null, lastTurnEndedAt: latest?.endedAt ?? null };
   }
 }
