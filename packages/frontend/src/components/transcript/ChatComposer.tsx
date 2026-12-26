@@ -6,7 +6,8 @@ import { FilePickButton } from '../ui/FilePickButton';
 import { Spinner } from '../ui/Spinner';
 import { TerminalChatToggle } from '../ui/TerminalChatToggle';
 import type { WindowViewMode } from '../../lib/windowViewMode';
-import { appendToDraft, clearDraft, createDebouncedDraftSaver, loadDraft, subscribeToDraftAppends } from './transcriptDrafts';
+import { appendToDraft, clearDraft, createDebouncedDraftSaver, loadDraft, changeDraft, subscribeToDraftChanges, subscribeToDraftAppends } from './transcriptDrafts';
+import { TEXT_SEPARATOR, type Submitted } from '../../lib/chatOutbox';
 import { loadHistory, pushHistory } from './inputHistory';
 import { HistoryPopover } from './HistoryPopover';
 import { StyleSwitcher } from './StyleSwitcher';
@@ -35,14 +36,21 @@ export interface ChatComposerProps {
   readOnlyActions?: ReactNode;
   /** Which conversation the text being written belongs to (drafts and input history). */
   draftKey: string;
-  /** Sends one message: null when it was taken, otherwise why not (the text then stays). */
-  send: (text: string) => Promise<string | null>;
+  /** Sends one message: null when it was taken, otherwise why not (the text then stays). Not used where `submit` is set. */
+  send?: (text: string) => Promise<string | null>;
+  /**
+   * Takes a message off the input at once, to be shown as being sent; the next one can be written and sent meanwhile. Set
+   * instead of `send` where the view shows what is on its way.
+   */
+  submit?: (text: string) => Promise<Submitted>;
   /** Stores an attached file where the agent can read it. */
   upload: (file: File) => Promise<{ path: string }>;
   /** The `/` commands offered. Empty: no palette. */
   commands: ChatCommand[];
   /** Finds files of the conversation's folder for `@…`. Not set: `@` is ordinary text. */
   searchFiles?: (query: string) => Promise<string[]>;
+  /** With `submit`: why a message that nobody waited for was given back to this input. */
+  refusal?: string | null;
   /** Under the input: where this conversation runs and how. */
   footer?: ReactNode;
   /** A caution above the input that does not stop sending. */
@@ -66,14 +74,21 @@ export interface ChatComposerProps {
 
 /**
  * 会話ビュー下部の固定入力バー。送り先は持たない（send / upload を受け取る）。
- * 送信内容自体は既存の JSONL ポーリングで会話に反映される（オプティミスティック表示はしない）。
+ * 送信内容自体は会話の記録の読み取りで反映される。記録に現れる前の表示は、`submit` を渡す画面の側が持つ。
  * textarea＋履歴🕘＋送信↑ の1行構成（SP実機の高さ節約のため）。
  */
-export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey, send, upload, commands: availableCommands, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
+export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey, send, submit, refusal, upload, commands: availableCommands, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
   const { t } = useTranslation('transcript');
   const [style, setStyle] = useTranscriptStyle();
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [text, setText] = useState('');
+  // The draft from the start: a value that is not yet the draft must never be saved over it (StrictMode saves at once).
+  const [text, setText] = useState(() => loadDraft(draftKey));
+  const [textKey, setTextKey] = useState(draftKey);
+  // Another conversation: its draft takes the input before anything is saved under its key.
+  if (textKey !== draftKey) {
+    setTextKey(draftKey);
+    setText(loadDraft(draftKey));
+  }
   const [historyIndex, setHistoryIndex] = useState(-1); // -1 = 履歴を辿っていない
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -198,7 +213,6 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
   // 「復元」表示が次のセッションに残留することはない（クリーンアップでタイマーは毎回破棄される）。
   useEffect(() => {
     const draft = loadDraft(draftKey);
-    setText(draft);
     setHistoryIndex(-1);
     setShowRestoredHint(draft !== '');
     if (draft !== '') {
@@ -221,6 +235,20 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
       saver.flush();
     };
   }, [draftKey]);
+
+  // 再読み込み・タブを閉じる前に、保留中の保存を書き出す。スマホでは pagehide が来ないことがあるので、隠れた時点でも。
+  useEffect(() => {
+    const saver = draftSaverRef.current;
+    const onHidden = () => { if (document.visibilityState === 'hidden') saver.flush(); };
+    window.addEventListener('pagehide', saver.flush);
+    document.addEventListener('visibilitychange', onHidden);
+    return () => {
+      window.removeEventListener('pagehide', saver.flush);
+      document.removeEventListener('visibilitychange', onHidden);
+    };
+  }, []);
+
+  useEffect(() => subscribeToDraftChanges(draftKey, (change) => setText(change)), [draftKey]);
 
   // テキスト内容に応じて textarea の高さを追従させる（ユーザー入力・履歴挿入・送信後クリアの全経路）。
   useEffect(() => {
@@ -247,18 +275,49 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     setHistoryIndex(-1);
   }, []);
 
+  /** `submit` の送信: 入力欄はすぐ空く。送れなかった文は、その後に書いた文の前へ戻す。 */
+  const detached = async (value: string, take: (text: string) => Promise<Submitted>) => {
+    setText('');
+    setHistoryIndex(-1);
+    setSendError(null);
+    setActiveCommand(null);
+    setPaletteDismissed(false);
+    setHighlightIndex(0);
+    // At once, not when the input is drawn again: a reload right now must not bring the sent text back as a draft.
+    draftSaverRef.current.schedule(draftKey, '');
+    draftSaverRef.current.flush();
+    const taking = take(value);
+    onSent();
+    let outcome: Submitted;
+    try {
+      outcome = await taking;
+    } catch (err) {
+      outcome = { error: err instanceof Error ? err.message : t('promptBar.sendError'), restore: value };
+    }
+    if (outcome === null) { pushHistory(value); return; }
+    if (outcome === 'returned') return;
+    const { error, restore } = outcome;
+    // 入力欄がもう無くても（タブを離れた、別の会話になった）、その会話の入力欄か下書きへ戻る。
+    changeDraft(draftKey, (current) => (current.trim() ? `${restore}${TEXT_SEPARATOR}${current}` : restore));
+    if (mountedRef.current && currentDraftKeyRef.current === draftKey) setSendError(error);
+  };
+
   // value を明示指定できる送信本体（コマンドパレットの option 選択時は textarea の内容ではなく
   // 展開済みの output テキストを直接送るため、text state 経由にしない）。
   const sendText = useCallback(async (value: string) => {
     const trimmed = value.trim();
     if (!trimmed || sending || readOnlyReason) return;
+    if (submit) {
+      void detached(trimmed, submit);
+      return;
+    }
 
     setSending(true);
     sendingRef.current = true;
     setSendError(null);
     let sent = false;
     try {
-      const refusal = await send(trimmed);
+      const refusal = await send!(trimmed);
       if (refusal !== null) {
         setSendError(refusal);
         return;
@@ -279,7 +338,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
       setSending(false);
       releaseQueuedPaths(sent);
     }
-  }, [sending, readOnlyReason, send, draftKey, onSent, releaseQueuedPaths, t]);
+  }, [sending, readOnlyReason, send, submit, draftKey, onSent, releaseQueuedPaths, t]);
 
   const handleSend = useCallback(() => sendText(text), [sendText, text]);
 
@@ -638,8 +697,8 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
 
       <AttachmentStatus progress={attachments.progress} failures={attachments.failures} onDismissFailures={attachments.dismissFailures} />
 
-      {sendError && (
-        <div role="alert" style={{ marginTop: 6, fontSize: 'var(--font-xs)', color: 'var(--danger)' }}>{sendError}</div>
+      {(sendError ?? refusal) && (
+        <div role="alert" style={{ marginTop: 6, fontSize: 'var(--font-xs)', color: 'var(--danger)' }}>{sendError ?? refusal}</div>
       )}
       {footer}
     </div>

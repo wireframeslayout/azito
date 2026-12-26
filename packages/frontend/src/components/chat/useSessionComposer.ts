@@ -1,24 +1,22 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { uploadFile } from '../../api/client';
 import { callApiWithStatus, contractPath } from '../../api/contractClient';
 import { useServerPath } from '../../hooks/useServerPath';
-import { clearPendingSend, loadPendingSend, savePendingSend } from '../../lib/pendingSend';
+import * as outbox from '../../lib/chatOutbox';
+import type { Posted } from '../../lib/chatOutbox';
 import { joinRelative } from '../../lib/serverPath';
-import { randomUuid } from '../../lib/uuid';
 import { WindowAttachmentError } from '../../lib/windowAttachment';
-import { clearDraft, loadDraft } from '../transcript/transcriptDrafts';
+import { changeDraft } from '../transcript/transcriptDrafts';
 import { refusalOf, sessionErrorText } from './sessionErrors';
 import { useConfirmStopped } from './useConfirmStopped';
 import type { SessionDetail } from './sessionTypes';
 
-/** A pending message the hub lists was accepted: it is not sent again, and the copy left in the input goes. */
-function settleAccepted(sessionId: number, turns: SessionDetail['turns']): void {
-  const pending = loadPendingSend(sessionId);
-  if (!pending || !turns.some((turn) => turn.commandId === pending.id)) return;
-  clearPendingSend(sessionId);
-  if (loadDraft(`session-${sessionId}`).trim() === pending.text) clearDraft(`session-${sessionId}`);
-}
+/**
+ * A 4xx of the sessions API says the message was not written down. These do not come from it: the request did not get that
+ * far, which says nothing about an earlier sending under the same ID.
+ */
+const NOT_AN_ANSWER: ReadonlySet<number> = new Set([401, 403, 408, 429]);
 
 /** What the input of a conversation does: sending, attaching and finding files of its folder. */
 export function useSessionComposer(detail: SessionDetail, onSent: () => void) {
@@ -26,43 +24,58 @@ export function useSessionComposer(detail: SessionDetail, onSent: () => void) {
   const { session, turns } = detail;
   const pathApi = useServerPath(session.serverName);
   const confirmStopped = useConfirmStopped(session.id);
-  // Before the input is mounted, so that it does not restore a message that has already arrived.
-  useState(() => settleAccepted(session.id, turns));
+  /** Why a message that nobody waited for was given back to the input. */
+  const [refusal, setRefusal] = useState<string | null>(null);
   const params = { id: String(session.id) };
 
-  /** Looks up an earlier message with no known outcome before another one is sent. False: it could not be asked. */
-  const settleEarlier = async (): Promise<boolean> => {
+  const listed = async (id: string): Promise<boolean> => {
     try {
       const { status, body } = await callApiWithStatus('GET /api/sessions/:id', { params });
-      if (status !== 200) return false;
-      settleAccepted(session.id, (body as SessionDetail).turns);
-      // Not listed: it never arrived, and what is sent now replaces it.
-      clearPendingSend(session.id);
-      return true;
+      return status === 200 && (body as SessionDetail).turns.some((turn) => turn.commandId === id);
     } catch {
       return false;
     }
   };
 
-  const send = async (text: string): Promise<string | null> => {
-    let pending = loadPendingSend(session.id);
-    if (pending && pending.text !== text) {
-      if (!await settleEarlier()) return t('errors.earlier_unknown');
-      pending = null;
-    }
-    const id = pending?.id ?? randomUuid();
-    if (!savePendingSend(session.id, { id, text })) return t('errors.cannot_keep');
+  const accepted = (): Posted => {
+    onSent();
+    return { accepted: true };
+  };
+
+  /** Sends one message under its ID, which the hub accepts once however often it is sent. */
+  const post = async ({ id, text }: { id: string; text: string }): Promise<Posted> => {
     let answer: { status: number; body: unknown };
     try {
       answer = await confirmStopped(() => callApiWithStatus('POST /api/sessions/:id/turns', { params, body: { id, text } }));
     } catch {
-      return t('errors.outcome_unknown');
+      return await listed(id) ? accepted() : { unknown: t('errors.outcome_unknown') };
     }
-    // A refusal means nothing was written down; a failure of the hub or the runner does not tell, so the ID is kept.
-    if (answer.status === 202 || (answer.status >= 400 && answer.status < 500)) clearPendingSend(session.id);
-    if (answer.status !== 202) return sessionErrorText(t, refusalOf(answer.body) ?? { error: `HTTP ${answer.status}` });
-    onSent();
-    return null;
+    if (answer.status === 202) return accepted();
+    const reason = sessionErrorText(t, refusalOf(answer.body) ?? { error: `HTTP ${answer.status}` });
+    if (answer.status >= 400 && answer.status < 500 && !NOT_AN_ANSWER.has(answer.status)) return { refused: reason };
+    return await listed(id) ? accepted() : { unknown: reason };
+  };
+
+  useEffect(() => {
+    outbox.connectOutbox(session.id, {
+      post,
+      refused: (error, restore) => {
+        changeDraft(`session-${session.id}`, (current) => (current.trim() ? `${restore}${outbox.TEXT_SEPARATOR}${current}` : restore));
+        setRefusal(error);
+      },
+    });
+    // Once per conversation: what is left from before goes out when the conversation is opened.
+  }, [session.id]);
+
+  // What the hub lists was accepted, whichever tab sent it.
+  useEffect(() => {
+    outbox.forgetListed(session.id, new Set(turns.map((turn) => turn.commandId)));
+  }, [session.id, turns]);
+
+  /** Takes the message off the input at once and sends it after the ones written before it. */
+  const submit = (text: string): Promise<outbox.Submitted> => {
+    setRefusal(null);
+    return outbox.submit(session.id, text, t('errors.cannot_keep'));
   };
 
   const upload = async (file: File): Promise<{ path: string }> => {
@@ -82,5 +95,5 @@ export function useSessionComposer(detail: SessionDetail, onSent: () => void) {
     return !pathApi || pathApi.sep === '/' ? files : files.map((path) => joinRelative(pathApi, '.', path));
   };
 
-  return { send, upload, searchFiles };
+  return { submit, upload, searchFiles, refusal };
 }

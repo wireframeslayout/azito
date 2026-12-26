@@ -85,6 +85,57 @@ test('starts a chat, answers what it asks, stops it, and goes on across a restar
   expect(hub.given('戻った')).toBe(1);
 });
 
+test('shows what was sent at once, also while Claude Code is slow to start, once, and gives back what was refused', async ({ page }) => {
+  test.setTimeout(90_000);
+  hub.slowStart(6000);
+  await open(page);
+  await page.getByRole('button', { name: 'チャット', exact: true }).click();
+  await page.getByRole('button', { name: '新しいチャット' }).click();
+  await page.getByRole('textbox', { name: '最初の発言' }).fill('最初の発言です');
+  const log = page.getByRole('region', { name: '会話ログ' });
+  let started = Date.now();
+  await page.getByRole('button', { name: '開始' }).click();
+  await expect(log.getByText('最初の発言です', { exact: true })).toBeVisible({ timeout: 30_000 });
+  console.log(`first message visible after ${Date.now() - started} ms`);
+  await expect(log.getByText('このセッションにはまだメッセージがありません')).toHaveCount(0);
+  // The record has it now as well: still one.
+  await expect(log.getByText('done', { exact: true })).toHaveCount(1, { timeout: 30_000 });
+  await expect(log.getByText('最初の発言です', { exact: true })).toHaveCount(1);
+
+  // A follow-up: on screen before the hub has answered, the input free, and one of it afterwards.
+  const turns = /\/api\/sessions\/\d+\/turns$/;
+  await page.route(turns, async (route) => { await new Promise((resolve) => setTimeout(resolve, 3000)); await route.continue(); });
+  started = Date.now();
+  await say(page, '続きの発言です');
+  await expect(log.getByText('続きの発言です', { exact: true })).toBeVisible({ timeout: 30_000 });
+  console.log(`follow-up visible after ${Date.now() - started} ms`);
+  await expect(log.getByText('送信中')).toBeVisible();
+  await expect(box(page)).toBeEditable();
+  await expect(box(page)).toHaveValue('');
+  await expect(log.getByText('done', { exact: true })).toHaveCount(2, { timeout: 30_000 });
+  await expect(log.getByText('続きの発言です', { exact: true })).toHaveCount(1);
+  await expect(log.getByText('送信中')).toHaveCount(0);
+  await page.unroute(turns);
+
+  // Refused: it comes back into the input, in front of what was written since.
+  await page.route(turns, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'no', code: 'needs_resolution' }) });
+  });
+  await say(page, '断られる発言');
+  await box(page).fill('次の下書き');
+  await expect(box(page)).toHaveValue('断られる発言\n\n次の下書き');
+  await expect(log.getByText('断られる発言', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('alert').filter({ hasText: '途切れた発言' })).toBeVisible();
+  hub.slowStart(0);
+
+  // Half written, and the page loaded again before the debounce: still there.
+  await box(page).fill('書きかけの文');
+  await reopen(page);
+  await expect(box(page)).toHaveValue('書きかけの文');
+  await page.unroute(turns);
+});
+
 test('takes a message on a phone', async ({ browser }) => {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'ja-JP' });
   await open(page);
@@ -95,4 +146,34 @@ test('takes a message on a phone', async ({ browser }) => {
   // Nothing is wider than the screen.
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.close();
+});
+
+test('has one tab send at a time, and another takes over under the same ID when that one is closed', async ({ page, context }) => {
+  test.setTimeout(90_000);
+  const turns = /\/api\/sessions\/\d+\/turns$/;
+  await open(page);
+  await reopen(page);
+  // The first tab's sending never reaches the hub.
+  const first: string[] = [];
+  await page.route(turns, (route) => { first.push(route.request().postDataJSON().id); });
+  await say(page, '引き継ぐ発言');
+  await expect.poll(() => first.length).toBe(1);
+
+  const other = await context.newPage();
+  const second: string[] = [];
+  other.on('request', (request) => { if (request.method() === 'POST' && turns.test(request.url())) second.push(request.postDataJSON().id); });
+  await open(other);
+  await reopen(other);
+  const log = other.getByRole('region', { name: '会話ログ' });
+  await expect(log.getByText('引き継ぐ発言', { exact: true })).toBeVisible({ timeout: 30_000 });
+  // It waits for its turn.
+  await other.waitForTimeout(1500);
+  expect(second).toEqual([]);
+
+  await page.close();
+  await expect.poll(() => second.length, { timeout: 30_000 }).toBe(1);
+  expect(second).toEqual(first);
+  await expect(log.getByText('送信中')).toHaveCount(0, { timeout: 30_000 });
+  await expect(log.getByText('引き継ぐ発言', { exact: true })).toHaveCount(1);
+  await expect(box(other)).toHaveValue('');
 });

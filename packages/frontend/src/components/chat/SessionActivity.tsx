@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { discard, resend } from '../../lib/chatOutbox';
 import MarkdownRenderer from '../MarkdownRenderer';
 import { Badge, Button, Notice, Spinner } from '../ui';
 import { StopButton } from '../transcript/StopButton';
@@ -7,19 +8,21 @@ import { useStreaming, type StreamStore } from './useSessionStream';
 import type { SessionDetail } from './sessionTypes';
 import type { TranscriptEntry } from '../transcript/transcriptTypes';
 import type { useSessionControls } from './useSessionControls';
-import { waitingTurns } from './waitingTurns';
+import type { Pending } from './pendingMessages';
 import RequestCards from './requests/RequestCards';
 
 interface SessionActivityProps {
   detail: SessionDetail;
   entries: TranscriptEntry[];
+  /** What has been written and is not in the record yet. */
+  pending: Pending;
   stream: StreamStore;
   controls: ReturnType<typeof useSessionControls>;
   onSettled: () => void;
 }
 
 /** Below the last entry of a conversation: what is being written, what waits, what went wrong and what can be stopped. */
-export default function SessionActivity({ detail, entries, stream, controls, onSettled }: SessionActivityProps) {
+export default function SessionActivity({ detail, entries, pending, stream, controls, onSettled }: SessionActivityProps) {
   const { t } = useTranslation('chat');
   const { session, turns } = detail;
   const written = useStreaming(stream);
@@ -28,12 +31,18 @@ export default function SessionActivity({ detail, entries, stream, controls, onS
   const going = !inCli && (session.activity === 'running' || session.activity === 'waiting');
   const streaming = going ? written : NOTHING;
   const last = turns.at(-1);
-  const waiting = waitingTurns(turns);
+  const { queued, sending } = pending;
   const broken = turns.find((turn) => turn.state === 'broken' && turn.resolution === null);
   const text = streaming.text && !isWritten(streaming, entries) ? streaming.text : '';
 
   return (
     <div className="chat-activity">
+      {sending && (
+        <div className="chat-sending">
+          <Spinner size={14} />
+          <span role="status">{t('sending')}</span>
+        </div>
+      )}
       {text && <div className="chat-streaming"><MarkdownRenderer content={text} /></div>}
       {!inCli && <RequestCards sessionId={session.id} requests={detail.requests} latestTurnId={last?.id ?? null} onSettled={onSettled} />}
       {going && (
@@ -43,12 +52,23 @@ export default function SessionActivity({ detail, entries, stream, controls, onS
           <StopButton onStop={controls.interrupt} />
         </div>
       )}
-      {waiting.length > 0 && (
-        <ul className="chat-queue" aria-label={t('queue', { count: waiting.length })}>
-          {waiting.map((turn) => (
-            <li key={turn.id} className="chat-waiting">
-              <Badge tone="orange">{t('queued')}</Badge>
-              <p>{turn.text}</p>
+      {queued.length > 0 && (
+        <ul className="chat-queue" aria-label={t('queue', { count: queued.length })}>
+          {queued.map((message) => (
+            <li key={message.key} className="chat-waiting">
+              {message.state === 'sending' && <><Spinner size={12} /><Badge tone="neutral">{t('sending')}</Badge></>}
+              {message.state === 'waiting' && <Badge tone="orange">{t('queued')}</Badge>}
+              {message.state === 'unconfirmed' && <Badge tone="orange">{t('unconfirmed.title')}</Badge>}
+              <p>{message.text}</p>
+              {message.state === 'unconfirmed' && message.id !== undefined && (
+                <>
+                  {message.error && <p className="chat-hint">{message.error}</p>}
+                  <div className="chat-actions">
+                    <Button size="sm" variant="primary" onClick={() => resend(session.id, message.id!)}>{t('unconfirmed.resend')}</Button>
+                    <Button size="sm" onClick={() => discard(session.id, message.id!)}>{t('unconfirmed.discard')}</Button>
+                  </div>
+                </>
+              )}
             </li>
           ))}
         </ul>

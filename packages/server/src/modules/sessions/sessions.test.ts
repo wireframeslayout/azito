@@ -246,6 +246,15 @@ describe('a conversation', () => {
     expect(fs.existsSync(dir)).toBe(false);
   });
 
+  it('takes a message once when it arrives twice at the same time', async () => {
+    const id = randomUUID();
+    const answers = await Promise.all([service().send(session, { id, text: 'hi' }), service().send(session, { id, text: 'hi' })]);
+    expect(answers.map((answer) => answer.duplicate).sort()).toEqual([false, true]);
+    await finished(session);
+    expect(service().detail(session).turns).toHaveLength(1);
+    expect(deliveries(fixture, id)).toBe(1);
+  });
+
   it('rejects the same ID for another message, and is archived only when idle', async () => {
     const id = randomUUID();
     const release = path.join(fixture.root, 'release');
@@ -260,6 +269,8 @@ describe('a conversation', () => {
     await until(() => !alive(pid), 'the runner to end');
     expect(deliveries(fixture, id)).toBe(1);
     await expect(send(session, 'hi')).rejects.toMatchObject({ code: 'archived' });
+    // Written down before: answered as that, so that a sender that lost the answer does not take it for never sent.
+    await expect(service().send(session, { id, text: `hold:${release}` })).resolves.toMatchObject({ duplicate: true });
   });
 
   // The test dials the runner where the hub's own machine would put it.

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { outgoingOf, resetOutbox } from '../../lib/chatOutbox';
 import NewChatForm from './NewChatForm';
 
 vi.mock('react-i18next', async (importOriginal) => {
@@ -16,10 +17,10 @@ vi.mock('./useStartFolders', () => ({
   useStartFolders: () => folders.current,
   folderName: () => 'p',
 }));
-vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock('../../hooks/useAgentDefinitions', () => ({ useAgentDefinitions: () => ({ agents: [] }) }));
 
-afterEach(() => { vi.unstubAllGlobals(); confirm.mockClear(); });
+afterEach(() => { vi.unstubAllGlobals(); confirm.mockClear(); localStorage.clear(); resetOutbox(); });
+const toSend = (session: number) => outgoingOf(session).map((message) => message.text);
 
 it('asks once whether the folder is trusted, then starts the chat there without prompts by default', async () => {
   const sent: { url: string; body: unknown }[] = [];
@@ -40,17 +41,21 @@ it('asks once whether the folder is trusted, then starts the chat there without 
   expect(onCreated).toHaveBeenCalled();
 });
 
-it('sends what was written on the start screen as the first message, and remembers the settings', async () => {
+it('opens the chat at once with what was written to be sent there, and remembers the settings', async () => {
   const sent: { url: string; body: Record<string, unknown> }[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
     sent.push({ url, body: JSON.parse(options.body as string) });
-    return url === '/api/sessions' ? new Response('{"id":5,"title":null}', { status: 201 }) : new Response('{"turn":{}}', { status: 202 });
+    return new Response('{"id":5,"title":null}', { status: 201 });
   }));
-  render(<NewChatForm projectId={1} onCreated={() => {}} onCancel={() => {}} />);
+  const onCreated = vi.fn();
+  render(<NewChatForm projectId={1} onCreated={onCreated} onCancel={() => {}} />);
   fireEvent.change(screen.getByRole('textbox', { name: 'firstMessage' }), { target: { value: 'hello' } });
   await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'permission.default' })); });
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'start' })); });
-  expect(sent[1]).toMatchObject({ url: '/api/sessions/5/turns', body: { text: 'hello' } });
+  // Nothing is waited for here: the view of the conversation sends it.
+  expect(sent.map((request) => request.url)).toEqual(['/api/sessions']);
+  expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ id: 5 }), 'hello');
+  expect(toSend(5)).toEqual(['hello']);
   expect(JSON.parse(localStorage.getItem('azito:chat-defaults')!)).toMatchObject({ permissionMode: 'default' });
 });
 
@@ -60,7 +65,7 @@ it('starts once however often start is pressed before the answer', async () => {
   let answer!: (response: Response) => void;
   vi.stubGlobal('fetch', vi.fn((url: string) => {
     sent.push(url);
-    return url === '/api/sessions' ? new Promise<Response>((resolve) => { answer = resolve; }) : Promise.resolve(new Response('{"turn":{}}', { status: 202 }));
+    return new Promise<Response>((resolve) => { answer = resolve; });
   }));
   render(<NewChatForm projectId={1} onCreated={() => {}} onCancel={() => {}} />);
   const box = screen.getByRole('textbox', { name: 'firstMessage' });
@@ -70,14 +75,18 @@ it('starts once however often start is pressed before the answer', async () => {
     fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true });
   });
   await act(async () => { answer(new Response('{"id":5,"title":null}', { status: 201 })); });
-  expect(sent).toEqual(['/api/sessions', '/api/sessions/5/turns']);
+  expect(sent).toEqual(['/api/sessions']);
 });
 
 it('does not send a first message it could not keep, and keeps it on the screen', async () => {
   localStorage.clear();
   const sent: string[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string) => { sent.push(url); return new Response('{"id":5,"title":null}', { status: 201 }); }));
-  const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+  const write = Storage.prototype.setItem;
+  const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+    if (key.includes('outbox')) throw new Error('quota');
+    write.call(this, key, value);
+  });
   const created = vi.fn();
   render(<NewChatForm projectId={1} onCreated={created} onCancel={() => {}} />);
   const box = screen.getByRole('textbox', { name: 'firstMessage' });
@@ -90,27 +99,8 @@ it('does not send a first message it could not keep, and keeps it on the screen'
   full.mockRestore();
   // Pressed again with room: the same conversation, not another one.
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'start' })); });
-  expect(sent).toEqual(['/api/sessions', '/api/sessions/5/turns']);
-});
-
-it('sends nothing when only the ID could be kept, not the text to go back to', async () => {
-  const sent: string[] = [];
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => { sent.push(url); return new Response('{"id":6,"title":null}', { status: 201 }); }));
-  const write = Storage.prototype.setItem;
-  const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
-    if (key.includes('draft')) throw new Error('quota');
-    write.call(this, key, value);
-  });
-  const created = vi.fn();
-  render(<NewChatForm projectId={1} onCreated={created} onCancel={() => {}} />);
-  const box = screen.getByRole('textbox', { name: 'firstMessage' });
-  fireEvent.change(box, { target: { value: 'hello' } });
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'start' })); });
-  full.mockRestore();
   expect(sent).toEqual(['/api/sessions']);
-  expect(created).not.toHaveBeenCalled();
-  expect(box).toHaveValue('hello');
-  expect(localStorage.getItem('azito:chat-pending:6')).toBeNull();
+  expect(toSend(5)).toEqual(['hello']);
 });
 
 it('says why the folders could not be listed and offers to read them again', () => {

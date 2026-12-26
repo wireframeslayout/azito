@@ -45,7 +45,8 @@ After the UI token is changed, a running conversation keeps the old one until it
 - Attach files with the attach button or by dropping them. Type `@` to pick a file of the working folder.
 - A message sent while Claude is working is **Queued** and handled after the current work. A single queued message cannot be cancelled.
 - **Stop** ends the current work. Background work may stop with it.
-- If it is not known whether a message arrived, send it again: it does not run twice.
+- What you send appears in the conversation at once (marked **Sending** until it is accepted), and the input is free for the next one. A message the hub refused comes back into the input with the reason. When it cannot be told whether one arrived (a dropped connection, for example) it stays as **Not known whether it was sent**: choose **Send again** or **Remove**. Sending again never makes it run twice, and what you write afterwards waits for it. A message cut off by a reload is sent again by itself (one older than 10 minutes waits for your choice).
+- What you are writing stays when the page is reloaded.
 
 ## Questions and permissions
 

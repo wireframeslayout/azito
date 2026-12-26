@@ -1,16 +1,13 @@
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useConfirm } from '../../hooks/useConfirm';
-import { useToast } from '../../hooks/useToast';
 import { loadChatDefaults, saveChatDefaults } from '../../lib/chatDefaults';
 import { isImeKey } from '../../lib/ime';
-import { clearPendingSend, savePendingSend } from '../../lib/pendingSend';
-import { randomUuid } from '../../lib/uuid';
+import { enqueue } from '../../lib/chatOutbox';
 import FormField from '../FormField';
 import { Button, FormSelect, FormTextarea, LoadingState, Notice } from '../ui';
-import { loadDraft, saveDraft } from '../transcript/transcriptDrafts';
 import AgentSettingsFields, { type AgentSettings } from './AgentSettingsFields';
-import { createSession, sendFirstMessage, trustFolder, type NewSession } from './createSession';
+import { createSession, trustFolder, type NewSession } from './createSession';
 import { sessionErrorText, type SessionRefusal } from './sessionErrors';
 import type { ChatSession } from './sessionTypes';
 import { folderName, useStartFolders } from './useStartFolders';
@@ -24,7 +21,6 @@ interface NewChatFormProps {
 export default function NewChatForm({ projectId, onCreated, onCancel }: NewChatFormProps) {
   const { t } = useTranslation(['chat', 'common']);
   const confirm = useConfirm();
-  const { showToast } = useToast();
   const [selectedServer, setSelectedServer] = useState('');
   const [cwd, setCwd] = useState('');
   const [settings, setSettings] = useState<AgentSettings>(loadChatDefaults);
@@ -40,19 +36,6 @@ export default function NewChatForm({ projectId, onCreated, onCancel }: NewChatF
   const folderId = useId();
   const messageId = useId();
   const selected = start.folders.find((folder) => folder.cwd === cwd) ?? start.folders[0];
-
-  /** Sends what was written here. False, and nothing sent, when it cannot be kept first: then it stays on this screen. */
-  const sendFirst = async (session: ChatSession, text: string): Promise<boolean> => {
-    const id = randomUuid();
-    if (!savePendingSend(session.id, { id, text })) return false;
-    const draft = `session-${session.id}`;
-    saveDraft(draft, text);
-    // The conversation opens with this text in its input when the message did not arrive.
-    if (loadDraft(draft) !== text) { clearPendingSend(session.id); return false; }
-    const failed = await sendFirstMessage(session.id, id, text);
-    if (failed) showToast(sessionErrorText(t, failed), { error: true });
-    return true;
-  };
 
   /** The conversation to start with; a folder used for the first time is asked about once. Null when none was made. */
   const make = async (input: NewSession): Promise<ChatSession | null> => {
@@ -75,7 +58,8 @@ export default function NewChatForm({ projectId, onCreated, onCancel }: NewChatF
     if (!session) return;
     saveChatDefaults(settings);
     const text = message.trim();
-    if (text && !await sendFirst(session, text)) { setRefusal({ error: t('errors.cannot_keep') }); return; }
+    // The conversation's view sends it as soon as it opens; it is kept with its ID until the hub has it.
+    if (text && !enqueue(session.id, text)) { setRefusal({ error: t('errors.cannot_keep') }); return; }
     onCreated(session, session.title ?? (text.split('\n')[0] || null));
   };
 

@@ -33,7 +33,12 @@ if (!argv.includes('-p')) {
     }
     return write(chunk, ...rest);
   };
-  require(${JSON.stringify(FAKE)});
+  const start = () => {
+    require(${JSON.stringify(FAKE)});
+  };
+  // \`slow\` beside this file: a machine on which Claude Code takes that many milliseconds to start.
+  const slow = path.join(path.dirname(__filename), 'slow');
+  setTimeout(start, fs.existsSync(slow) ? Number(fs.readFileSync(slow, 'utf8')) : 0);
 }
 `;
 
@@ -42,6 +47,8 @@ export interface ChatHub {
   /** The folder of the project that was made for the chat. */
   projectDir: string;
   projectId: number;
+  /** Claude Code started from now on takes this long before it does anything. */
+  slowStart(ms: number): void;
   /** How many times a message with this text was handed to `claude`. */
   given(text: string): number;
   stop(): Promise<void>;
@@ -61,6 +68,7 @@ export async function startChatHub(): Promise<ChatHub> {
   await harness.api(`/projects/${projectId}/servers/local`, { method: 'PUT', body: JSON.stringify({ working_directory: projectDir }) });
   return {
     harness, projectDir, projectId,
+    slowStart: (ms) => fs.writeFileSync(path.join(bin, 'slow'), String(ms)),
     given: (text) => fs.readFileSync(path.join(bin, 'claude.log'), 'utf8').split('\n').filter((line) => line.includes(`"text":${JSON.stringify(text)}`)).length,
     stop: async () => {
       await harness.stop();

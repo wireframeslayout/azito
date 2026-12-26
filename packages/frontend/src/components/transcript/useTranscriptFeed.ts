@@ -49,6 +49,8 @@ export interface TranscriptFeed {
   notFound: boolean;
   error: string | null;
   retry: () => void;
+  /** Reads what came since the last read now, not at the next turn of the clock. False when it could not. */
+  readNow: () => Promise<boolean>;
   older: OlderEntries;
   pendingInteraction: boolean;
   pendingQuestion: PendingQuestion | null;
@@ -69,6 +71,7 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
   const [pendingQuestion, setPendingQuestion] = useState<PendingQuestion | null>(null);
   const [pendingContentIssue, setPendingContentIssue] = useState<PendingContentIssue | null>(null);
   const nextOffsetRef = useRef<number | null>(null);
+  const readNowRef = useRef<() => Promise<boolean>>(async () => false);
 
   // 世代トークン（Important #1）: 読み先が切り替わるたびに発行し直す。飛行中の
   // 非同期応答（初回読み込み・ポーリング・older 読み込み）は、応答受信時にこの値が発行時と一致する
@@ -182,24 +185,27 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
     if (loading || notFound || error) return;
 
     let inFlight = false;
+    // One read after another, so that two never ask from the same place.
+    let reading: Promise<boolean> = Promise.resolve(true);
+    // The conversation these reads are of. One still waiting its turn when it is switched must not run: it would ask the old
+    // conversation from the new one's place, and what it answered would count as the new one's.
+    const conversation = generationRef.current;
+    let stopped = false;
 
-    const tick = async () => {
-      if (inFlight) return;
-      if (document.visibilityState !== 'visible') return;
-      if (nextOffsetRef.current === null) return;
-      const myGeneration = generationRef.current;
-      inFlight = true;
+    const read = async (): Promise<boolean> => {
+      if (stopped || generationRef.current !== conversation || nextOffsetRef.current === null) return false;
+      const myGeneration = conversation;
       try {
         const { status, body } = await source.read<ReadSessionResult | TranscriptErrorResponse>(`offset=${nextOffsetRef.current}`);
-        if (generationRef.current !== myGeneration) return;
-        if (status === 409 && source.onConflict) { source.onConflict(); return; }
+        if (generationRef.current !== myGeneration) return false;
+        if (status === 409 && source.onConflict) { source.onConflict(); return false; }
         if (status === 404) {
           setNotFound(true);
-          return;
+          return false;
         }
         if (status !== 200 || isErrorResponse(body)) {
           // 一時的なサーバーエラー: 次回tickでリトライする（UIには出さない、ポーリングは継続）
-          return;
+          return false;
         }
         nextOffsetRef.current = body.nextOffset;
         setPendingInteraction(body.pendingInteraction ?? false);
@@ -209,11 +215,22 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
           setEntries((prev) => [...prev, ...body.entries]);
           view.current?.appended(body.entries.length);
         }
+        return true;
       } catch {
         // ネットワーク一時エラー: 次回tickでリトライする（UIには出さない）
-      } finally {
-        inFlight = false;
+        return false;
       }
+    };
+
+    const readNow = (): Promise<boolean> => (reading = reading.then(read, read));
+    readNowRef.current = readNow;
+
+    const tick = async () => {
+      // A slow read is not joined by more of them from the clock.
+      if (inFlight || document.visibilityState !== 'visible') return;
+      inFlight = true;
+      await readNow();
+      inFlight = false;
     };
 
     const intervalId = setInterval(tick, POLL_INTERVAL_MS);
@@ -223,12 +240,15 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
     document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
+      stopped = true;
       clearInterval(intervalId);
+      readNowRef.current = async () => false;
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [source, view, loading, notFound, error]);
 
   const retry = useCallback(() => setRetryTick((n) => n + 1), []);
+  const readNow = useCallback(() => readNowRef.current(), []);
 
   return {
     entries,
@@ -236,6 +256,7 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
     notFound,
     error,
     retry,
+    readNow,
     older: {
       loadingOlder,
       retryVersion: olderRetryVersion,

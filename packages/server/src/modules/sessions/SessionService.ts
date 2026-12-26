@@ -140,9 +140,11 @@ export class SessionService {
   /** Accepts a message once per ID: what was accepted before goes first, then it is written down and sent. */
   send(sessionId: number, message: { id: string; text: string }): Promise<SendResult> {
     return this.deps.delivery.exclusive(sessionId, async () => {
-      this.requireChat(sessionId);
+      // Before any refusal: a message that was written down is answered as that, whatever has become of the conversation
+      // since. A sender takes a refusal to mean that nothing has its message.
       const known = this.duplicateOf(sessionId, message);
       if (known) return { turn: known, duplicate: true, resourceCheckSkipped: null };
+      this.requireChat(sessionId);
       this.deps.runners.assertNotBlocked();
       await this.deps.delivery.catchUp(this.require(sessionId));
       const session = this.require(sessionId);

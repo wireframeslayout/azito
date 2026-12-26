@@ -21,6 +21,7 @@ import { useSessionControls } from './useSessionControls';
 import { useSessionDetail } from './useSessions';
 import { useSessionStream } from './useSessionStream';
 import { useSessionTranscript } from './useSessionTranscript';
+import { usePendingMessages } from './usePendingMessages';
 import { watchChat } from '../../lib/watchedChats';
 import { waitingTurns, withoutWaiting } from './waitingTurns';
 
@@ -62,15 +63,21 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
   const running = session.activity === 'running' || session.activity === 'waiting';
   const stream = useSessionStream(session.id, running, refresh);
   const composer = useSessionComposer(detail, () => {
+    // Accepted: what the hub and the record say is read now, not at the next turn of the clock.
     refresh();
-    logRef.current?.scrollToBottom('smooth');
+    void feed.readNow();
   });
   const controls = useSessionControls(session.id, refresh);
   const handoff = useHandoff(session, refresh);
   const inCli = session.owner === 'cli';
   const commands = useChatCommands('claude');
   const contextHistory = useMemo(() => deriveContextHistory(feed.entries), [feed.entries]);
-  const entries = withoutWaiting(feed.entries, earlier === null ? waitingTurns(detail.turns) : []);
+  const pending = usePendingMessages(session.id, detail.turns, feed.entries, feed.readNow);
+  const recorded = withoutWaiting(feed.entries, earlier === null ? waitingTurns(detail.turns) : []);
+  const entries = earlier === null && pending.entries.length > 0 ? [...recorded, ...pending.entries] : recorded;
+  const activity = earlier === null
+    ? <SessionActivity detail={detail} entries={feed.entries} pending={pending} stream={stream} controls={controls} onSettled={refresh} />
+    : undefined;
 
   const archive = async () => {
     if (await confirm({ title: t('archive'), message: t('archiveMessage'), confirmLabel: t('archive') })) await controls.archive();
@@ -101,7 +108,7 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
       <TranscriptLog
         ref={logRef}
         entries={entries}
-        loading={feed.loading}
+        loading={feed.loading && entries.length === 0}
         notFound={feed.notFound}
         error={feed.error}
         errorDescription={null}
@@ -109,9 +116,9 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
         older={feed.older}
         style={style}
         agentLabel="CLAUDE"
-        followFooter={[running, session.activity === 'waiting']}
-        footer={earlier === null ? <SessionActivity detail={detail} entries={feed.entries} stream={stream} controls={controls} onSettled={refresh} /> : undefined}
-        emptyState={earlier === null ? <SessionActivity detail={detail} entries={feed.entries} stream={stream} controls={controls} onSettled={refresh} /> : undefined}
+        followFooter={[running, session.activity === 'waiting', pending.sending]}
+        footer={activity}
+        emptyState={activity}
       />
       <ConversationChoice handoff={handoff} />
       <ChatComposer
@@ -123,12 +130,14 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
           </>
         ) : undefined}
         draftKey={`session-${session.id}`}
-        send={composer.send}
+        submit={composer.submit}
+        refusal={composer.refusal}
         upload={composer.upload}
         searchFiles={composer.searchFiles}
         commands={commands}
         contextHistory={contextHistory}
-        onSent={() => logRef.current?.scrollToBottom('smooth')}
+        // After the message is drawn.
+        onSent={() => requestAnimationFrame(() => logRef.current?.scrollToBottom('smooth'))}
         footer={<SessionStatusLine session={session} />}
       />
       {settingsOpen && <SessionSettingsDialog session={session} onClose={() => setSettingsOpen(false)} onSaved={() => { setSettingsOpen(false); refresh(); }} />}

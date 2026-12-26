@@ -2,6 +2,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { evaluateRouteAuth } from '../../shared/auth/routeAuth';
 import type { Principal } from '../../shared/auth/Principal';
+import { ResourceExhaustedError } from '../servers/resources/ResourceGuard';
 import sessionRoutes from './routes';
 import { SessionError } from './Session';
 import type { SessionService } from './SessionService';
@@ -39,6 +40,14 @@ describe('the conversation routes', () => {
     }
     expect(send).not.toHaveBeenCalled();
     expect((await app.inject({ method: 'GET', url: '/api/sessions' })).statusCode).toBe(200);
+  });
+
+  it('answer 409, not an error of the hub, when the machine has no room for one more', async () => {
+    const status = { ok: false, memAvailablePercent: 47, loadPerCore: 2.07, memAvailablePercentMin: 10, loadPerCoreMax: 2, skipped: null, reasons: [] };
+    await build({ send: async () => { throw new ResourceExhaustedError('local', status); } });
+    const sent = await app.inject({ method: 'POST', url: '/api/sessions/1/turns', payload: { id: ID, text: 'x' } });
+    expect(sent.statusCode).toBe(409);
+    expect(sent.json()).toMatchObject({ error: 'insufficient_resources', resources: { loadPerCore: 2.07 } });
   });
 
   it('check what is sent before the service sees it', async () => {
