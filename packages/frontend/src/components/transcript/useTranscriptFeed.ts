@@ -187,10 +187,14 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
     let inFlight = false;
     // One read after another, so that two never ask from the same place.
     let reading: Promise<boolean> = Promise.resolve(true);
+    // The conversation these reads are of. One still waiting its turn when it is switched must not run: it would ask the old
+    // conversation from the new one's place, and what it answered would count as the new one's.
+    const conversation = generationRef.current;
+    let stopped = false;
 
     const read = async (): Promise<boolean> => {
-      if (nextOffsetRef.current === null) return false;
-      const myGeneration = generationRef.current;
+      if (stopped || generationRef.current !== conversation || nextOffsetRef.current === null) return false;
+      const myGeneration = conversation;
       try {
         const { status, body } = await source.read<ReadSessionResult | TranscriptErrorResponse>(`offset=${nextOffsetRef.current}`);
         if (generationRef.current !== myGeneration) return false;
@@ -236,6 +240,7 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
     document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
+      stopped = true;
       clearInterval(intervalId);
       readNowRef.current = async () => false;
       document.removeEventListener('visibilitychange', onVisibilityChange);

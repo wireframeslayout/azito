@@ -10,6 +10,6 @@ it('treats every unfinished message behind the first as waiting, and shows it on
   const waiting = waitingTurns([turn(1, 'completed', 'a'), turn(2, 'running', 'work'), turn(3, 'running', 'yes')]);
   expect(waiting.map((t) => t.id)).toEqual([3]);
   // An earlier message with the same words stays.
-  const entries = [user('old', 'yes'), user('w', 'work'), user('x', 'yes')];
+  const entries = [user('old', 'yes'), user('w', 'work'), user('c3', 'yes')];
   expect(withoutWaiting(entries, waiting).map((e) => e.uuid)).toEqual(['old', 'w']);
 });

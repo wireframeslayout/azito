@@ -37,6 +37,22 @@ function boxOf(sessionId: number): Box {
 
 export const TEXT_SEPARATOR = '\n\n';
 
+/**
+ * `text` without `message`, where that stands in it as a message of its own (from the start or a separator, to the end or a
+ * separator), as messages given back to the input do. Null when it is not there.
+ */
+export function withoutMessage(text: string, message: string): string | null {
+  for (let at = text.indexOf(message); at >= 0; at = text.indexOf(message, at + 1)) {
+    const end = at + message.length;
+    const before = text.slice(0, at);
+    const after = text.slice(end);
+    if ((before !== '' && !before.endsWith(TEXT_SEPARATOR)) || (after !== '' && !after.startsWith(TEXT_SEPARATOR))) continue;
+    if (after !== '') return before + after.slice(TEXT_SEPARATOR.length);
+    return before.slice(0, Math.max(0, before.length - TEXT_SEPARATOR.length));
+  }
+  return null;
+}
+
 export const outgoingOf = (sessionId: number): readonly Outgoing[] => boxOf(sessionId).items;
 
 export function subscribeOutbox(sessionId: number, listener: () => void): () => void {

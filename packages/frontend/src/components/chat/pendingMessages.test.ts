@@ -18,10 +18,11 @@ describe('a message the record does not have yet', () => {
     expect(pendingMessages([user('c1', 'first')], [heldOf(turns[0])], turns, []).entries).toEqual([]);
   });
 
-  it('is not taken for an earlier message of the same words', () => {
+  it('is not taken for another message of the same words, however close', () => {
     const held = heldOf(turn(2, 'yes'));
-    expect(isRecorded([user('other', 'yes', '2026-01-01T09:00:00Z')], held)).toBe(false);
-    expect(isRecorded([user('other', 'yes', '2026-01-01T10:00:03Z')], held)).toBe(true);
+    expect(isRecorded([user('c1', 'yes', '2026-01-01T10:00:00Z')], held)).toBe(false);
+    expect(isRecorded([user('c2', 'yes')], held)).toBe(true);
+    expect(shown(pendingMessages([user('c1', 'yes')], [held], [turn(2, 'yes')], []).entries)).toEqual(['yes']);
   });
 
   it('is shown as sent from the moment it is written, as the next message when nothing is ahead of it', () => {
