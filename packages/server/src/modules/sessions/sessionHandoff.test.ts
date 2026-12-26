@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { randomUUID } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { HookHub, type HookedPane } from './testing/cliHooks';
 import { SqliteWindowRepository } from '../windows/SqliteWindowRepository';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import { sessionKeyFormat } from '../../shared/auth/resolvePrincipal';
@@ -73,7 +74,7 @@ const toChat = async (end = false, conversation: 'terminal' | 'chat' | null = nu
 };
 const repo = () => new SqliteSessionRepository(hub.db);
 const gate = (mutex = new KeyedMutex()) => new ConversationGate({
-    sessions: repo(), mutex, claudeCommand: ['claude'], cliTools: terminal.cliTools, isRunning: async () => terminal.live().length > 0, claudeFolder: async () => ({ folder: path.join(fixture.root, '.claude'), named: null, inherited: null, asProgram: false }), conversationExists: async (s) => fs.existsSync(path.join(fixture.fakeStore, `${s.harnessSessionId}.jsonl`)),
+    sessions: repo(), mutex, claudeCommand: ['claude'], cliTools: terminal.cliTools, certain: async () => true, windowRemade: () => {}, isRunning: async () => terminal.live().length > 0, claudeFolder: async () => ({ folder: path.join(fixture.root, '.claude'), named: null, inherited: null, asProgram: false }), conversationExists: async (s) => fs.existsSync(path.join(fixture.fakeStore, `${s.harnessSessionId}.jsonl`)),
   });
 /** What the hooks record for a window: the conversation its CLI is in. */
 const hook = (windowId: number, conversation: string, configDir = path.join(fixture.root, '.claude')) => (
@@ -373,6 +374,24 @@ describe('going back to the chat', () => {
     expect(view().owner).toBe('chat');
   });
 
+  // As the hooks do it, over the webhook: a /clear in the CLI is followed on every host.
+  it('follows a /clear that the CLI\'s hook reports', async () => {
+    const windowId = await open({ reports: false });
+    const window = windows().findById(windowId)!;
+    const [sessionName, windowName] = window.tmuxTarget.split(':');
+    const configDir = path.join(fixture.root, '.claude');
+    const hooks = new HookHub(hub.db);
+    hooks.panes.set('%1', { windowId, ordinal: 1, tmuxTarget: window.tmuxTarget } as never);
+    const pane: HookedPane = { mux: 'tmux', serverName: 'local', sessionName, windowName, paneHandle: '%1' };
+    await hooks.sessionStart(pane, { sessionId: view().harnessSessionId, configDir });
+    const cleared = randomUUID();
+    await hooks.sessionStart(pane, { sessionId: cleared, configDir });
+    hooks.stop();
+    await expect(toChat(true)).rejects.toMatchObject({ code: 'conversation_changed', details: { harnessSessionId: cleared } });
+    await toChat(true, 'terminal');
+    expect(view()).toMatchObject({ owner: 'chat', harnessSessionId: cleared, configDir: null });
+  });
+
   it('takes the configuration folder along when only the folder changed', async () => {
     const windowId = await open();
     const same = view().harnessSessionId;
@@ -486,6 +505,114 @@ describe('a CLI started with its window, when the answer of the making is lost',
     await until(() => terminal.live().length === 0, 'the CLI to end');
     await toChat(false, 'chat');
     expect(terminal.windowNames()).toEqual([]);
+  });
+});
+
+// The CLI's starts as the hooks send them, over the webhook, to the hub whose conversations are handed back.
+describe('what the CLI is in, when the hub could not take it all in', () => {
+  let hooks: HookHub;
+  let pane: HookedPane;
+  const PANE = '%1';
+  const configDir = () => path.join(fixture.root, '.claude');
+  const written = (id: string) => fs.writeFileSync(path.join(fixture.fakeStore, `${id}.jsonl`), '');
+
+  beforeEach(async () => {
+    hub.close();
+    hub = await startHarness(fixture, {
+      terminal: (db, gate) => terminal.build(db, gate),
+      cliStarts: (db) => (hooks = new HookHub(db)).starts,
+    });
+    await run('one');
+  });
+  afterEach(() => hooks.stop());
+
+  /** Opened in the CLI, which reported the chat's own conversation. */
+  async function opened(): Promise<void> {
+    const windowId = await open({ reports: false });
+    const window = windows().findById(windowId)!;
+    const [sessionName, windowName] = window.tmuxTarget.split(':');
+    hooks.panes.set(PANE, { windowId, ordinal: 1, tmuxTarget: window.tmuxTarget } as never);
+    pane = { mux: 'tmux', serverName: 'local', sessionName, windowName, paneHandle: PANE };
+    await hooks.sessionStart(pane, { sessionId: view().harnessSessionId, configDir: configDir() });
+    expect(repo().find(session)!.cliSessionId).toBe(view().harnessSessionId);
+  }
+
+  it('goes back without asking when nothing moved on', async () => {
+    await opened();
+    // Another chat of the same folder, written meanwhile, is not this CLI's doing.
+    const other = await newConversation(hub.sessions, fixture);
+    written(repo().find(other)!.harnessSessionId);
+    await toChat(true);
+    expect(view().owner).toBe('chat');
+  });
+
+  it('places a /clear it was still looking for before it goes back', async () => {
+    await opened();
+    const cleared = randomUUID();
+    hooks.unasked.add(PANE);
+    await hooks.sessionStart(pane, { sessionId: cleared, configDir: configDir() });
+    await expect(toChat(true)).rejects.toMatchObject({ code: 'conversation_unknown' });
+    expect(terminal.live()).toHaveLength(1);
+    hooks.unasked.delete(PANE);
+    await expect(toChat(true)).rejects.toMatchObject({ code: 'conversation_changed', details: { harnessSessionId: cleared } });
+    await toChat(true, 'terminal');
+    expect(view()).toMatchObject({ owner: 'chat', harnessSessionId: cleared });
+  });
+
+  // The files of the recorded one are not where they are looked for: nothing can be said of what else is there.
+  it('asks when the recorded conversation, which had a file, is not found', async () => {
+    await opened();
+    const file = path.join(fixture.fakeStore, `${view().harnessSessionId}.jsonl`);
+    fs.renameSync(file, `${file}.elsewhere`);
+    await expect(toChat(true)).rejects.toMatchObject({ code: 'conversation_unknown' });
+    expect(terminal.live()).toHaveLength(1);
+  });
+
+  it('asks only which to go on with after a /clear that has written nothing yet', async () => {
+    await opened();
+    const cleared = randomUUID();
+    await hooks.sessionStart(pane, { sessionId: cleared, configDir: configDir() });
+    await expect(toChat(true)).rejects.toMatchObject({ code: 'conversation_changed', details: { harnessSessionId: cleared } });
+    await toChat(true, 'terminal');
+    expect(view().harnessSessionId).toBe(cleared);
+  });
+
+  it('does not ask about a conversation opened in the CLI before anything was said', async () => {
+    const fresh = await newConversation(hub.sessions, fixture);
+    const { windowId } = await handoff().toTerminal(fresh);
+    await until(() => terminal.live().length > 0, 'the CLI');
+    const window = windows().findById(windowId)!;
+    const [sessionName, windowName] = window.tmuxTarget.split(':');
+    hooks.panes.set(PANE, { windowId, ordinal: 1, tmuxTarget: window.tmuxTarget } as never);
+    const own = repo().find(fresh)!.harnessSessionId;
+    await hooks.sessionStart({ mux: 'tmux', serverName: 'local', sessionName, windowName, paneHandle: PANE }, { sessionId: own, configDir: configDir() });
+    expect(repo().find(fresh)!.cliSessionId).toBe(own);
+    const back = { end: true, conversation: null, seen: null };
+    await handoff().toChat(fresh, { ...back, endSeen: null }).catch((err: SessionError) => {
+      if (err.code !== 'terminal_running') throw err;
+      return handoff().toChat(fresh, { ...back, endSeen: err.details.running as string });
+    });
+    expect(service().detail(fresh).session.owner).toBe('chat');
+  });
+
+  // A hook is sent once: what the CLI did while the hub was away is only in the files.
+  it('asks when the folder has a conversation nothing reported, begun after the recorded one', async () => {
+    await opened();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    written(randomUUID());
+    await expect(toChat(true)).rejects.toMatchObject({ code: 'conversation_unknown' });
+    expect(terminal.live()).toHaveLength(1);
+    // Nor is its window started again with what may be the conversation before.
+    const again = new ConversationGate({
+      sessions: repo(), mutex: new KeyedMutex(), claudeCommand: ['claude'], cliTools: terminal.cliTools, isRunning: async () => false,
+      claudeFolder: async () => ({ folder: configDir(), named: null, inherited: null, asProgram: false }), conversationExists: async () => true,
+      windowRemade: (windowId) => hooks.starts.remade(windowId),
+      certain: (current) => hub.sessions.cliCertain(hub.serverRepo.findByName('local')!, current),
+    });
+    await expect(again.launching({ ids: [view().harnessSessionId], windowId: view().windowId }, (held) => held!.launch()))
+      .rejects.toMatchObject({ code: 'conversation_unknown' });
+    await toChat(true, 'chat');
+    expect(view().owner).toBe('chat');
   });
 });
 

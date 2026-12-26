@@ -70,7 +70,7 @@ jobs:
     name: Unit tests (Windows)
     runs-on: windows-latest
     needs: agent-native
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
