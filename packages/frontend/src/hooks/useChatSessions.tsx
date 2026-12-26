@@ -30,12 +30,18 @@ function saveSeen(seen: SeenEndings): void {
   }
 }
 
+interface Listing {
+  sessions: ChatSession[];
+  /** The hub's time when it answered; undefined if the answer did not say. */
+  servedAt: number | undefined;
+}
+
 /** One listing: `failed` is worth another try, `refused` is not (this device may not read it). */
-async function readList(): Promise<ChatSession[] | 'failed' | 'refused'> {
+async function readList(): Promise<Listing | 'failed' | 'refused'> {
   try {
-    const { status, body } = await callApiWithStatus('GET /api/sessions', { query: {} });
+    const { status, body, servedAt } = await callApiWithStatus('GET /api/sessions', { query: {} });
     if (status === 401 || status === 403) return 'refused';
-    return status === 200 && Array.isArray(body) ? (body as ChatSession[]) : 'failed';
+    return status === 200 && Array.isArray(body) ? { sessions: body as ChatSession[], servedAt } : 'failed';
   } catch (err) {
     return err instanceof ClientRefusedError ? 'refused' : 'failed';
   }
@@ -55,9 +61,11 @@ export function ChatSessionsProvider({ children }: { children: React.ReactNode }
   const reading = useRef(false);
   const readAgain = useRef(false);
   const retry = useRef<{ timer?: ReturnType<typeof setTimeout>; failures: number }>({ failures: 0 });
+  // False once the provider is gone: what still arrives is dropped, and nothing more is asked.
+  const alive = useRef(true);
 
-  const take = useCallback((list: ChatSession[]) => {
-    const endings = chatEndings(seen.current, list, Date.now());
+  const take = useCallback(({ sessions: list, servedAt }: Listing) => {
+    const endings = chatEndings(seen.current, list, { device: Date.now(), hub: servedAt ?? null });
     seen.current = endings.seen;
     saveSeen(endings.seen);
     setSessions(list);
@@ -73,13 +81,14 @@ export function ChatSessionsProvider({ children }: { children: React.ReactNode }
     }
     reading.current = true;
     clearTimeout(retry.current.timer);
-    let result: ChatSession[] | 'failed' | 'refused';
+    let result: Listing | 'failed' | 'refused';
     do {
       readAgain.current = false;
       result = await readList();
-      if (typeof result !== 'string') take(result);
-    } while (readAgain.current && result !== 'refused');
+      if (alive.current && typeof result !== 'string') take(result);
+    } while (alive.current && readAgain.current && result !== 'refused');
     reading.current = false;
+    if (!alive.current) return;
     if (result !== 'failed') {
       retry.current.failures = 0;
       return;
@@ -90,12 +99,14 @@ export function ChatSessionsProvider({ children }: { children: React.ReactNode }
   }, [take]);
 
   useEffect(() => {
+    alive.current = true;
     void read();
     const state = retry.current;
     // A project removed (or made) on this screen takes its conversations with it.
     const changed = () => void read();
     window.addEventListener(PROJECTS_CHANGED_EVENT, changed);
     return () => {
+      alive.current = false;
       window.removeEventListener(PROJECTS_CHANGED_EVENT, changed);
       clearTimeout(state.timer);
     };

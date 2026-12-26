@@ -23,7 +23,7 @@ describe('chatEndings', () => {
     let seen: SeenEndings | null = null;
     let finished: [number, boolean][] = [];
     for (const list of listings) {
-      const result: ReturnType<typeof chatEndings> = chatEndings(seen, list, 1000);
+      const result: ReturnType<typeof chatEndings> = chatEndings(seen, list, { device: 1000, hub: null });
       seen = result.seen;
       finished = result.finished.map((f) => [f.session.id, f.failed]);
     }
@@ -51,8 +51,20 @@ describe('chatEndings', () => {
     expect(after([chat(1), chat(2, { lastTurn: 'failed' })])).toEqual([]);
   });
 
-  it('dates the row when the message ended', () => {
-    expect(chatEndings({}, [chat(1)], 1000).finished[0]!.finishedAt).toBe(Date.UTC(2026, 0, 2, 3, 4, 5));
+  it.each([-2, 2])('dates the row by how long ago the message ended on the hub, with the device %i hours apart', (hours) => {
+    const ended = Date.UTC(2026, 0, 2, 3, 4, 5);
+    const finishedAt = (sinceEnd: number) => {
+      const hub = ended + sinceEnd;
+      const device = hub + hours * 3_600_000;
+      return { device, at: chatEndings({}, [chat(1)], { device, hub }).finished[0]!.finishedAt };
+    };
+    const justNow = finishedAt(0);
+    expect(justNow.at).toBe(justNow.device);
+    const earlier = finishedAt(10 * 60_000);
+    expect(earlier.at).toBe(earlier.device - 10 * 60_000);
+    // The response's time is cut to the second: never in the future.
+    const rounded = finishedAt(-900);
+    expect(rounded.at).toBe(rounded.device);
   });
 
   it('makes none for what its CLI window shows, also after it comes back to the chat', () => {

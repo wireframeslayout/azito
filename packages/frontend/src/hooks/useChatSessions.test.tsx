@@ -166,3 +166,19 @@ it('reads again later after a failure, and not after a refusal', async () => {
     vi.useRealTimers();
   }
 });
+
+it('asks nothing more once it is gone, also when the read in flight then fails', async () => {
+  vi.useFakeTimers();
+  try {
+    let fail!: () => void;
+    mocks.list.mockImplementationOnce(() => new Promise((_, reject) => { fail = () => reject(new Error('down')); }));
+    let view!: ReturnType<typeof render>;
+    await act(async () => { view = render(<AgentActivityProvider><ChatSessionsProvider><Rows /></ChatSessionsProvider></AgentActivityProvider>); });
+    await changed([chat()]);
+    view.unmount();
+    await act(async () => { fail(); await vi.advanceTimersByTimeAsync(10 * 60_000); });
+    expect(mocks.list).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});

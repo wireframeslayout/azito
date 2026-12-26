@@ -39,6 +39,18 @@ export interface FinishedChat {
   finishedAt: number;
 }
 
+/** This device's clock and, for the same moment, the hub's (null if the answer did not say). */
+export interface Clocks {
+  device: number;
+  hub: number | null;
+}
+
+/**
+ * A time of the hub's on this device's clock: as long ago as it is on the hub's. The two need not agree (a hub in WSL2 is
+ * hours behind after its machine slept). Never in the future; without the hub's time it is taken as now.
+ */
+const onDevice = (hubTime: number, { device, hub }: Clocks): number => (hub === null ? device : device - Math.max(0, hub - hubTime));
+
 /** The hub's times are UTC, written `YYYY-MM-DD HH:MM:SS`. */
 const timeOf = (value: string): number => Date.parse(`${value.replace(' ', 'T')}Z`);
 
@@ -48,7 +60,7 @@ const timeOf = (value: string): number => Date.parse(`${value.replace(' ', 'T')}
  * and came back is not. `seen` null: the device's first listing, where everything already over is old news.
  * A stopped answer, and a conversation its CLI window shows, make no row.
  */
-export function chatEndings(seen: SeenEndings | null, sessions: ChatSession[], now: number): { finished: FinishedChat[]; seen: SeenEndings } {
+export function chatEndings(seen: SeenEndings | null, sessions: ChatSession[], clocks: Clocks): { finished: FinishedChat[]; seen: SeenEndings } {
   const next: SeenEndings = {};
   const finished: FinishedChat[] = [];
   for (const session of sessions) {
@@ -58,7 +70,7 @@ export function chatEndings(seen: SeenEndings | null, sessions: ChatSession[], n
     if (seen === null || ending === null || ending === before || isShownByItsWindow(session)) continue;
     const stopped = session.problem !== null;
     if (!stopped && session.lastTurn !== 'completed' && session.lastTurn !== 'failed') continue;
-    finished.push({ session, failed: markOf(session) === 'error', finishedAt: stopped ? now : timeOf(session.lastTurnEndedAt!) });
+    finished.push({ session, failed: markOf(session) === 'error', finishedAt: stopped ? clocks.device : onDevice(timeOf(session.lastTurnEndedAt!), clocks) });
   }
   return { finished, seen: next };
 }
