@@ -27,6 +27,7 @@ it('asks a signed-in browser before it becomes the new device, then reloads with
   act(() => { window.dispatchEvent(new Event('hashchange')); });
   expect(screen.getByRole('dialog')).toBeInTheDocument();
   expect(getUiToken()).toBe('a'.repeat(64));
+  expect(screen.getByText('pairingOffer.fromManagement')).toBeInTheDocument();
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'tokenGate.pairing.register' })); });
   expect(getUiToken()).toBe('azt.client.1.x');
   expect(reload).toHaveBeenCalled();
@@ -59,4 +60,14 @@ it('does not register when this browser cannot keep the token', async () => {
   expect(reload).not.toHaveBeenCalled();
   expect(screen.getByRole('alert')).toHaveTextContent('tokenGate.pairing.cannotStore');
   vi.restoreAllMocks();
+});
+
+it('does not speak of losing the UI token to a browser that is a sub-client already', () => {
+  setUiToken('azt.client.1.x');
+  window.location.hash = '';
+  render(<HotkeyProvider><PairingOffer /></HotkeyProvider>);
+  window.location.hash = '#pair=ABCD-EFGH';
+  act(() => { window.dispatchEvent(new Event('hashchange')); });
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+  expect(screen.queryByText('pairingOffer.fromManagement')).toBeNull();
 });

@@ -2,16 +2,19 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuthSelf } from '../../../hooks/useAuthSelf';
 import { Badge, Button, LoadingState, Notice, CopyableCommand } from '../../ui';
+import BecomeManagementDialog from './BecomeManagementDialog';
+import BecomeSubClientDialog from './BecomeSubClientDialog';
 import DeviceList from './DeviceList';
-import RegisterThisDeviceDialog from './RegisterThisDeviceDialog';
-import RotateUiTokenGuide from './RotateUiTokenGuide';
 import './devices.css';
 
-/** Registered devices. Only a screen signed in with the UI token may see or change them; a device is told where that is done. */
+/**
+ * Devices, in two roles: a management client is signed in with the UI token and may see, add and revoke devices; a sub-client is a
+ * registered device, and is told where that is done and how to become a management client.
+ */
 export default function DevicesSection() {
   const { t } = useTranslation('settings');
   const { self, loading, failed, refresh } = useAuthSelf();
-  const [registering, setRegistering] = useState(false);
+  const [changing, setChanging] = useState(false);
 
   if (loading) return <LoadingState />;
   if (failed || !self) {
@@ -22,45 +25,52 @@ export default function DevicesSection() {
     );
   }
 
+  const management = self.kind === 'operator';
   const current = (
     <div className="device-card">
       <div className="device-main">
         <div className="device-name">
-          {self.kind === 'client' ? self.client.name : t('devices.uiTokenDevice')}
-          <Badge tone="accent">{t('devices.thisDevice')}</Badge>
+          {management ? t('devices.uiTokenDevice') : self.client.name}
+          <Badge>{t('devices.thisDevice')}</Badge>
+          <Badge tone="accent">{t(management ? 'devices.roles.management' : 'devices.roles.sub')}</Badge>
         </div>
         <div className="device-meta">
-          {self.kind === 'client' ? t(`devices.scopes.${self.client.scope}.label`) : t('devices.uiTokenMeta')}
+          {management ? t('devices.uiTokenMeta') : t('devices.subMeta', { scope: t(`devices.scopes.${self.client.scope}.label`) })}
         </div>
       </div>
-      {self.kind === 'operator' && (
-        <div className="device-actions">
-          <Button size="sm" onClick={() => setRegistering(true)}>{t('devices.registerThis.title')}</Button>
-        </div>
-      )}
     </div>
   );
 
-  if (self.kind === 'operator') {
+  if (management) {
     return (
       <>
         <DeviceList current={current} />
-        {registering && <RegisterThisDeviceDialog onClose={() => setRegistering(false)} />}
+        {/* Last, and quiet: next to "This browser" it looked like the first thing to press. */}
+        <div className="device-leave">
+          <p className="device-meta">{t('devices.toSub.hint')}</p>
+          <Button size="sm" variant="ghost" onClick={() => setChanging(true)}>{t('devices.toSub.title')}</Button>
+        </div>
+        {changing && <BecomeSubClientDialog onClose={() => setChanging(false)} />}
       </>
     );
   }
   return (
     <>
       {current}
-      <Notice tone="info" style={{ marginTop: 'var(--space-3)' }} sub={t('devices.restrictedWhere')}>
+      <Notice
+        tone="info"
+        style={{ marginTop: 'var(--space-3)' }}
+        sub={t('devices.restrictedWhere')}
+        action={<Button size="sm" onClick={() => setChanging(true)}>{t('devices.toManagement.title')}</Button>}
+      >
         {t('devices.restricted')}
       </Notice>
+      <p className="device-meta device-commands-label">{t('devices.restrictedCommands')}</p>
       <div className="device-commands">
         <CopyableCommand command="azito client list" />
         <CopyableCommand command="azito pair" />
       </div>
-      {/* The last step after registering this browser: it has to stay readable from here. */}
-      {self.client.scope === 'operator' && <RotateUiTokenGuide />}
+      {changing && <BecomeManagementDialog onClose={() => setChanging(false)} />}
     </>
   );
 }

@@ -288,17 +288,17 @@
     "loadFailed": "Could not load the limit"
   },
   "devices": {
-    "registered": "Registered devices",
+    "registered": "Sub-clients (registered devices)",
     "add": "Add device",
     "retry": "Reload",
     "loadFailed": "Could not load device information.",
     "empty": "No registered devices",
-    "emptyDescription": "A registered device has its own token, which you can revoke on its own.",
+    "emptyDescription": "A device you add is registered as a sub-client, and can be revoked on its own.",
     "thisDevice": "This device",
     "uiTokenDevice": "This browser",
-    "uiTokenMeta": "Signed in with the UI token",
-    "restricted": "This screen is signed in with a device token, so it cannot list or manage devices.",
-    "restrictedWhere": "Use Settings → Devices on a screen signed in with the UI token, or run these on the hub machine.",
+    "uiTokenMeta": "Signed in with the UI token. It can add and revoke devices.",
+    "restricted": "Devices are added and revoked on a management client.",
+    "restrictedWhere": "A management client is a screen signed in with the UI token.",
     "name": "Name",
     "nameRequired": "Enter a name.",
     "scope": "Access",
@@ -354,21 +354,47 @@
       "exhausted": "Too many wrong entries, so this code no longer works."
     },
     "rotate": {
-      "title": "Once your devices are registered, renew the UI token.",
-      "why": "Someone who knows the UI token keeps access even after a device is revoked.",
-      "steps": "Steps",
+      "title": "If you ever entered the UI token on another device",
+      "why": "That device can still connect with the UI token after its registration is revoked. Once your devices are registered, renew the UI token in this order. Registered devices keep working.",
       "replace": "Set a new AZITO_UI_TOKEN in the hub's .env (~/.azito/hub/.env for an installed hub). If it is not written anywhere, run azito token rotate.",
       "restart": "Restart the hub (the old token works until you do).",
-      "review": "Revoke any device you do not know, with azito client list or on the Devices screen signed in with the UI token.",
-      "signIn": "Enter the new token in your browser, then reinstall AZITO Harness under each server's details → Setup.",
-      "docs": "Full procedure (if a token leaks)"
+      "review": "Revoke any device you do not know in the device list.",
+      "signIn": "Enter the new token in the browser of the management client.",
+      "docs": "Full procedure (if a token leaks)",
+      "harness": "Reinstall AZITO Harness under each server's details → Setup."
     },
-    "registerThis": {
-      "title": "Register this device",
-      "confirm": "Register",
-      "body": "This browser switches from the UI token to a device token (full access). After that it can no longer open the device list.",
-      "order": "Add your other devices first, then register this one, then renew the UI token.",
-      "failed": "Could not register."
+    "roles": {
+      "management": "Management client",
+      "sub": "Sub-client"
+    },
+    "subMeta": "Access: {{scope}}",
+    "restrictedCommands": "On the hub machine, these commands also list and add devices.",
+    "addSteps": {
+      "issue": "Press \"Add device\" on this screen to get a code.",
+      "enter": "Open the hub on the new device and enter the code under \"Pairing code\".",
+      "register": "Check the device name and press \"Register\". It becomes a sub-client."
+    },
+    "toSub": {
+      "title": "Change to a sub-client",
+      "confirm": "Change to a sub-client",
+      "hint": "Only if you do not manage devices from this browser.",
+      "lead": "The UI token is removed from this browser, which is registered as a device with full access.",
+      "lost": "This browser can no longer list, add or revoke devices.",
+      "last": "If there is no other management client, devices can only be added and revoked with the azito command on the hub machine.",
+      "back": "To change back, enter the UI token with \"Change to a management client\" on this screen. Make sure you know where the UI token is first.",
+      "docs": "How to find the UI token",
+      "failed": "Could not change."
+    },
+    "toManagement": {
+      "title": "Change to a management client",
+      "confirm": "Change to a management client",
+      "body": "Enter the UI token to add and revoke devices from this browser.",
+      "token": "UI token",
+      "where": "Run azito token show on the hub machine to see the UI token.",
+      "docs": "Other ways to find it",
+      "left": "The current registration stays in the device list. If you do not need it, revoke it after the change. That also stops push notifications on this device.",
+      "refused": "This is not the UI token. Check what you entered.",
+      "unreachable": "Could not check the token. Check that the hub is reachable."
     }
   }
 }

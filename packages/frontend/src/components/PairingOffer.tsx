@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { discardPairingCode, openedPairingCode, takePairingCode } from '../lib/pairingLink';
+import { getUiToken, isClientToken } from '../api/token';
 import Modal from './Modal';
 import PairingForm from './tokenGate/PairingForm';
+import { Notice } from './ui/Notice';
 
 /**
  * A pairing address opened in a browser that is already signed in (with the UI token, or as a device): asks before this browser
@@ -30,6 +32,9 @@ export default function PairingOffer() {
   return (
     <Modal title={t('pairingOffer.title')} open onClose={close} maxWidth={400} hideCancel busy={sending}>
       <p className="token-gate-instruction">{t('pairingOffer.body')}</p>
+      {!isClientToken(getUiToken()) && (
+        <Notice tone="warning" style={{ marginBottom: 'var(--space-3)' }}>{t('pairingOffer.fromManagement')}</Notice>
+      )}
       {/* Reloaded, so that every connection is made again with the new token. */}
       <PairingForm key={code} initialCode={code} onCancel={close} onSendingChange={setSending} onRegistered={() => window.location.reload()} hideInstruction />
     </Modal>

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { getUiToken, setUiToken } from '../../../api/token';
 import DevicesSection from './DevicesSection';
 import { HotkeyProvider } from '../../../hooks/useHotkeys';
 
@@ -18,6 +19,7 @@ function hub(answers: Record<string, unknown>) {
   return fetch;
 }
 
+beforeEach(() => localStorage.clear());
 afterEach(() => vi.unstubAllGlobals());
 
 it('tells a registered device where devices are managed, without asking for the list', async () => {
@@ -56,4 +58,52 @@ it('names the rename input and ties the error to it', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'common:actions.save' }));
   expect(input).toHaveAttribute('aria-invalid', 'true');
   expect(input).toHaveAccessibleDescription('devices.nameRequired');
+});
+
+const DEVICE_TOKEN = 'azt.client.3.x';
+const UI_TOKEN = 'a'.repeat(64);
+
+/** The sub-client's screen with the UI token entered; `answer` is what the hub says about it. */
+async function enterUiToken(answer: () => Promise<Response>) {
+  setUiToken(DEVICE_TOKEN);
+  const reload = vi.fn();
+  vi.stubGlobal('location', { ...window.location, reload });
+  const fetch = vi.fn(async (_url: string, options?: RequestInit) => {
+    const bearer = new Headers(options?.headers).get('Authorization');
+    return bearer === `Bearer ${UI_TOKEN}` ? answer() : new Response(JSON.stringify({ kind: 'client', client: phone }));
+  });
+  vi.stubGlobal('fetch', fetch);
+  render(<HotkeyProvider><DevicesSection /></HotkeyProvider>);
+  fireEvent.click(await screen.findByRole('button', { name: 'devices.toManagement.title' }));
+  const input = screen.getByLabelText('devices.toManagement.token');
+  fireEvent.change(input, { target: { value: UI_TOKEN } });
+  fireEvent.click(screen.getByRole('button', { name: 'devices.toManagement.confirm' }));
+  return { reload, input };
+}
+
+it('makes a sub-client the management client once the hub has taken the UI token', async () => {
+  const { reload } = await enterUiToken(async () => new Response(JSON.stringify({ kind: 'operator' })));
+  await waitFor(() => expect(reload).toHaveBeenCalled());
+  expect(getUiToken()).toBe(UI_TOKEN);
+});
+
+it.each([
+  ['a wrong token', async () => new Response('{}', { status: 401 }), 'refused'],
+  ['a task token', async () => new Response('{}', { status: 403 }), 'refused'],
+  ["another device's token", async () => new Response(JSON.stringify({ kind: 'client', client: phone })), 'refused'],
+  ['a hub in trouble', async () => new Response('{}', { status: 502 }), 'unreachable'],
+  ['no hub', async () => { throw new TypeError('offline'); }, 'unreachable'],
+])('keeps the device token after %s', async (_name, answer, reason) => {
+  const { reload, input } = await enterUiToken(answer);
+  await waitFor(() => expect(input).toHaveAccessibleDescription(`devices.toManagement.${reason}`));
+  expect(getUiToken()).toBe(DEVICE_TOKEN);
+  expect(reload).not.toHaveBeenCalled();
+});
+
+it('says what a management client loses, and the way back, before it becomes a sub-client', async () => {
+  const fetch = hub({ '/api/auth/me': { kind: 'operator' }, '/api/clients': [] });
+  render(<HotkeyProvider><DevicesSection /></HotkeyProvider>);
+  fireEvent.click(await screen.findByRole('button', { name: 'devices.toSub.title' }));
+  for (const line of ['lost', 'last', 'back']) expect(screen.getByText(`devices.toSub.${line}`)).toBeInTheDocument();
+  expect(fetch.mock.calls.some(([url]) => url === '/api/pairing-codes')).toBe(false);
 });
