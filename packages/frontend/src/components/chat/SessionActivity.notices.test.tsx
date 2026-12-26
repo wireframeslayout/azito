@@ -19,6 +19,6 @@ const detail = (notice: unknown) => ({
 }) as never;
 
 it.each(['hub_address_local', 'hub_unreachable', 'agent_outdated', 'failed'])('says that the chat was started without the wiki, and why (%s)', (reason) => {
-  render(<SessionActivity detail={detail({ kind: 'tools_unavailable', reason })} entries={[]} stream={STREAM as never} controls={{} as never} onSettled={() => {}} />);
+  render(<SessionActivity detail={detail({ kind: 'tools_unavailable', reason })} entries={[]} pending={{ entries: [], queued: [], sending: false }} stream={STREAM as never} controls={{} as never} onSettled={() => {}} />);
   expect(screen.getByText(`notices.toolsUnavailable.${reason}`)).toBeInTheDocument();
 });

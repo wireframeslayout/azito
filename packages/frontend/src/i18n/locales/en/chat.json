@@ -66,6 +66,7 @@
     "thinking": "Responding…",
     "tool": "Running {{name}}…"
   },
+  "sending": "Sending",
   "queued": "Queued",
   "queue": "{{count}} queued messages",
   "background": {

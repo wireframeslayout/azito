@@ -1,0 +1,46 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { forgetListed, outgoingOf, subscribeOutbox } from '../../lib/chatOutbox';
+import type { TranscriptEntry } from '../transcript/transcriptTypes';
+import { headTurn, heldOf, isRecorded, pendingMessages, type Held, type Pending } from './pendingMessages';
+import type { SessionDetail } from './sessionTypes';
+
+/**
+ * The messages to show that the record of the conversation does not have yet. A message stays until it is there: also when its
+ * turn has ended and the record has not been read since.
+ */
+export function usePendingMessages(sessionId: number, turns: SessionDetail['turns'], recorded: readonly TranscriptEntry[], readNow: () => Promise<boolean>): Pending {
+  const outgoing = useSyncExternalStore(
+    (listener) => subscribeOutbox(sessionId, listener),
+    () => outgoingOf(sessionId),
+  );
+  const held = useRef(new Map<string, Held>());
+  const [, setDropped] = useState(0);
+
+  const head = headTurn(turns);
+  if (head && !held.current.has(head.commandId)) held.current.set(head.commandId, heldOf(head));
+  for (const message of held.current.values()) if (isRecorded(recorded, message)) held.current.delete(message.commandId);
+
+  const going = new Set(turns.filter((turn) => turn.state === 'accepted' || turn.state === 'running').map((turn) => turn.commandId));
+  const ended = [...held.current.keys()].filter((commandId) => !going.has(commandId)).join(',');
+  useEffect(() => {
+    forgetListed(sessionId, new Set(turns.map((turn) => turn.commandId)));
+  }, [sessionId, turns, outgoing]);
+  useEffect(() => {
+    if (!ended) return;
+    let stopped = false;
+    const settle = () => void readNow().then((read) => {
+      if (stopped) return;
+      // Read since it ended: what the record has not got by now, it will not get.
+      if (!read) { retry = setTimeout(settle, RETRY_MS); return; }
+      for (const commandId of ended.split(',')) held.current.delete(commandId);
+      setDropped((count) => count + 1);
+    });
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    settle();
+    return () => { stopped = true; clearTimeout(retry); };
+  }, [ended, readNow]);
+
+  return pendingMessages(recorded, [...held.current.values()], turns, outgoing);
+}
+
+const RETRY_MS = 1000;

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetOutbox, type Submitted } from '../../lib/chatOutbox';
 import { useSessionComposer } from './useSessionComposer';
 import type { SessionDetail } from './sessionTypes';
 
@@ -14,12 +15,16 @@ vi.mock('../../hooks/useConfirm', () => ({ useConfirm: () => confirm }));
 
 const detail = (turns: { commandId: string }[] = []) => ({ session: { id: 7, serverName: 'local', cwd: '/p' }, turns, conversations: [] }) as unknown as SessionDetail;
 let posted: { id: string; text: string }[];
-/** What the hub does with the next message: 'lost' accepts it and the answer never arrives. */
-let next: 'ok' | 'lost' | 'refused';
+/**
+ * What the hub does with the next message: 'lost' accepts it, the answer never arrives and it is not listed yet; 'lost-listed'
+ * lists it already.
+ */
+let next: 'ok' | 'lost' | 'lost-listed' | 'refused';
 let accepted: { commandId: string }[];
 
 beforeEach(() => {
   localStorage.clear();
+  resetOutbox();
   posted = [];
   accepted = [];
   next = 'ok';
@@ -28,8 +33,9 @@ beforeEach(() => {
     const body = JSON.parse(options.body as string) as { id: string; text: string };
     posted.push(body);
     if (next === 'refused') return new Response('{"error":"no","code":"needs_resolution"}', { status: 409 });
-    accepted.push({ commandId: body.id });
     if (next === 'lost') throw new TypeError('network');
+    accepted.push({ commandId: body.id });
+    if (next === 'lost-listed') throw new TypeError('network');
     return new Response('{"turn":{}}', { status: 202 });
   }));
 });
@@ -37,8 +43,8 @@ afterEach(() => vi.unstubAllGlobals());
 
 const open = (turns: { commandId: string }[] = []) => renderHook(() => useSessionComposer(detail(turns), () => {}));
 const send = async (view: ReturnType<typeof open>, text: string) => {
-  let answer: string | null = null;
-  await act(async () => { answer = await view.result.current.send(text); });
+  let answer: Submitted = null;
+  await act(async () => { answer = await view.result.current.submit(text); });
   return answer;
 };
 
@@ -56,7 +62,7 @@ describe('a message whose outcome is not known', () => {
     next = 'lost';
     await send(open(), 'deploy');
     localStorage.setItem('azito.transcript.draft.session-7', 'deploy');
-    open(accepted);
+    open([{ commandId: posted[0].id }]);
     expect(localStorage.getItem('azito:chat-pending:7')).toBeNull();
     expect(localStorage.getItem('azito.transcript.draft.session-7')).toBeNull();
   });
@@ -68,6 +74,44 @@ describe('a message whose outcome is not known', () => {
     expect(await send(open(), 'deploy to staging')).toBeNull();
     expect(posted).toHaveLength(2);
     expect(posted[1].id).not.toBe(posted[0].id);
+  });
+
+  it('counts as sent when the hub lists it although its answer was lost', async () => {
+    next = 'lost-listed';
+    expect(await send(open(), 'deploy')).toBeNull();
+    expect(localStorage.getItem('azito:chat-pending:7')).toBeNull();
+  });
+
+  it('is not sent twice when it came back into the input in front of what was written after it', async () => {
+    next = 'lost';
+    expect(await send(open(), 'deploy')).toMatchObject({ restore: 'deploy' });
+    accepted.push({ commandId: posted[0].id });
+    next = 'ok';
+    expect(await send(open(), 'deploy\n\nthen test')).toBeNull();
+    expect(posted[1].text).toBe('then test');
+  });
+
+  it('puts the one that failed and those behind it back together, in order, and sends none of them', async () => {
+    next = 'refused';
+    const view = open();
+    let first: Submitted = null;
+    let second: Submitted = null;
+    await act(async () => {
+      const one = view.result.current.submit('first');
+      const two = view.result.current.submit('second');
+      [first, second] = await Promise.all([one, two]);
+    });
+    expect(first).toMatchObject({ restore: 'first\n\nsecond' });
+    expect(second).toBe('returned');
+    expect(posted.map((message) => message.text)).toEqual(['first']);
+  });
+
+  it('gives back after a reload what had not been sent', () => {
+    localStorage.setItem('azito:chat-pending:7', JSON.stringify({ id: 'a', text: 'on its way' }));
+    localStorage.setItem('azito:chat-queued:7', JSON.stringify(['behind it']));
+    localStorage.setItem('azito.transcript.draft.session-7', 'being written');
+    open();
+    expect(localStorage.getItem('azito.transcript.draft.session-7')).toBe('on its way\n\nbehind it\n\nbeing written');
   });
 
   it('is forgotten when the hub refused it', async () => {
