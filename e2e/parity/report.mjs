@@ -3,13 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { allowed } from './allowed.mjs';
+import { evidenceSection } from './evidenceReport.mjs';
+import { ledger, unreached } from './sources.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-
-const ledger = () => fs.readFileSync(path.join(here, 'ledger.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
-
-/** `P0843: 'data',` lines of unreached.ts. */
-const unreached = () => Object.fromEntries([...fs.readFileSync(path.join(here, 'unreached.ts'), 'utf8').matchAll(/^\s*(P\d{4}): '(\w+)',$/gm)].map((m) => [m[1], m[2]]));
 
 const isAllowed = (side, line) => allowed.some((entry) => entry.side === side && entry.pattern.test(line));
 
@@ -102,7 +99,7 @@ function routeSection(base, head) {
   return { lines, lost: count.lost + count.differ };
 }
 
-export function report(base, head) {
+export function report(base, head, baseRef) {
   const why = unreached();
   const rows = ledger();
   const anywhere = { base: allReads(base), head: allReads(head) };
@@ -140,6 +137,7 @@ export function report(base, head) {
   lines.push('', '### Asked by the head, never by the base', '', ...byLine(screens.readsNew));
   lines.push('', '### Other writes while a screen opens', '', ...byLine(screens.writes));
   const routes = routeSection(base, head);
-  lines.push(...routes.lines);
-  return { markdown: `${lines.join('\n')}\n`, lost: lost + screens.itemsGone.length + routes.lost };
+  const evidence = evidenceSection(head, baseRef);
+  lines.push(...routes.lines, ...evidence.lines);
+  return { markdown: `${lines.join('\n')}\n`, lost: lost + screens.itemsGone.length + routes.lost + evidence.failures };
 }
