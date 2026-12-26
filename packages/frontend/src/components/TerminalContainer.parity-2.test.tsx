@@ -2,11 +2,12 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { TerminalContainer } from './TerminalContainer';
 import { HotkeyProvider } from '../hooks/useHotkeys';
+import { ToastProvider } from '../hooks/useToast';
 
 const mocks = vi.hoisted(() => ({ api: vi.fn(), xterm: { props: {} as any, mounts: 0 } }));
 vi.mock('../api/client', () => ({ api: mocks.api }));
 vi.mock('react-i18next', async (importOriginal) => {
-  const t = (key: string) => key;
+  const t = (key: string, values?: { reasons?: string }) => (values?.reasons ? `${key}: ${values.reasons}` : key);
   return { ...await importOriginal<typeof import('react-i18next')>(), useTranslation: () => ({ t, i18n: { language: 'en' } }) };
 });
 vi.mock('./XTermView', async () => {
@@ -31,8 +32,9 @@ const listed = () => [{ name: 'main', windows: [{ index: 1, name: 'w', windowId:
 const view = (props: Record<string, unknown> = {}, window: object = {}) => {
   const all = { serverName: 'local', target: 'w7', terminalRef: ref, project: { id: 1, name: 'P', windows: [win(window)] }, sessions: listed(), ...props } as any;
   globalThis.window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as unknown as typeof globalThis.window.matchMedia;
-  const result = render(<HotkeyProvider><TerminalContainer {...all} /></HotkeyProvider>);
-  return { ...result, update: (more: Record<string, unknown>) => result.rerender(<HotkeyProvider><TerminalContainer {...all} {...more} /></HotkeyProvider>) };
+  const element = (props: Record<string, unknown>) => <ToastProvider><HotkeyProvider><TerminalContainer {...(props as typeof all)} /></HotkeyProvider></ToastProvider>;
+  const result = render(element(all));
+  return { ...result, update: (more: Record<string, unknown>) => result.rerender(element({ ...all, ...more })) };
 };
 const click = (name: string) => act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
 const posted = () => mocks.api.mock.calls.filter((c) => c[1]?.method === 'POST').map((c) => [c[0], c[1].body && JSON.parse(c[1].body)]);
@@ -45,8 +47,9 @@ const missing = (props: Record<string, unknown> = {}, window: object = {}) => {
 beforeEach(() => { mocks.api.mockReset(); mocks.api.mockResolvedValue({}); mocks.xterm.props = {}; mocks.xterm.mounts = 0; localStorage.clear(); });
 
 it('P0049: ウィンドウの場所が分かるまで「接続中…」を出し、分かるまで接続しない', () => {
-  render(<TerminalContainer serverName="unknown" target="main:1" />);
-  expect(screen.getByRole('status')).toHaveTextContent('terminal.connecting');
+  render(<ToastProvider><TerminalContainer serverName="unknown" target="main:1" /></ToastProvider>);
+  // The toast's own live region is a status too, so the message is asked for and its role checked.
+  expect(screen.getByText('terminal.connecting').closest('[role="status"]')).not.toBeNull();
   expect(screen.queryByTestId('xterm')).toBeNull();
 });
 
@@ -104,6 +107,13 @@ it('P0054: 資源が足りないと警告を出し、「それでも再作成」
   await click('terminal.respawn');
   await click('resourceWarning.respawnAnyway');
   expect(posted()).toEqual([['/windows/7/respawn', { force: false }], ['/windows/7/respawn', { force: true }]]);
+});
+
+it('P0057: 再作成で一部の分割を戻せなかったときは、理由をつけて知らせる', async () => {
+  mocks.api.mockResolvedValueOnce({ tmuxTarget: 'main:1', notRestored: ['pane 2: no directory', 'pane 3: too small'] });
+  missing();
+  await click('terminal.respawn');
+  expect(screen.getByText('terminal.respawnPartial: pane 2: no directory / pane 3: too small')).toBeInTheDocument();
 });
 
 it('P0055: 消えた表示は、後から窓の一覧に現れたら自動で戻して接続する', () => {
