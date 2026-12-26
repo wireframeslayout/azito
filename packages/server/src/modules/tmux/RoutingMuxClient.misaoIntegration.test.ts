@@ -20,6 +20,7 @@ import { MISAO_CLI } from '../../shared/misaoTestBinary';
 import { TaskTempFiles } from '../../shared/os/taskTempFiles';
 import { hubPaneShell } from './misao/paneShell';
 import { testLocalHost } from '../../shared/os/testing/testLocalHost';
+import { endWithThisProcess } from '../../test/endWithThisProcess';
 
 // One local server holding a tmux window and a misao window side by side (#311), driven through the routing driver.
 // tmux runs on a throwaway socket (TMUX_TMPDIR) and misao is a throwaway daemon: the resident ones are never touched.
@@ -75,7 +76,7 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('one local server with a tmux and a m
     misaoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'azm-'));
     const socketPath = path.join(misaoDir, 'm.sock');
     expect(Buffer.byteLength(socketPath)).toBeLessThanOrEqual(SOCKET_BYTES_MAX);
-    daemon = spawn(MISAO_CLI, ['serve', '--socket', socketPath, '--data', misaoDir], { stdio: 'ignore' });
+    daemon = endWithThisProcess(spawn(MISAO_CLI, ['serve', '--socket', socketPath, '--data', misaoDir], { stdio: 'ignore' }));
     daemonPid = daemon.pid!;
     await vi.waitFor(() => expect(fs.existsSync(socketPath)).toBe(true), { timeout: 10000, interval: 50 });
 

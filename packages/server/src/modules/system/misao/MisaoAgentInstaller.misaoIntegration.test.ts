@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import * as crypto from 'node:crypto';
@@ -18,12 +19,14 @@ import { MISAO_CLI } from '../../../shared/misaoTestBinary';
 import { TaskTempFiles } from '../../../shared/os/taskTempFiles';
 import { hubPaneShell } from '../../tmux/misao/paneShell';
 import { testLocalHost } from '../../../shared/os/testing/testLocalHost';
+import { endWithThisProcess } from '../../../test/endWithThisProcess';
 
 // Installs the "bundled" misao on a real agent process (a throwaway port, token and HOME) the way the hub does, and then
 // talks to the daemon it started through the relay. The bundle carries the misao binary named by MISAO_CLI, and no misao
 // of the developer's (~/.misao) is touched.
 const AGENT_MAIN = path.resolve(__dirname, '../../../agent/main.ts');
-const TSX_CLI = path.join(path.dirname(require.resolve('tsx/package.json')), 'dist', 'cli.mjs');
+// Loaded into the agent's own node: `tsx` of the command line would start a second one, which a kill would leave.
+const TSX = pathToFileURL(require.resolve('tsx')).href;
 const HUB_ENV = { publicUrl: 'http://hub.example:3001', localUrl: 'http://127.0.0.1:3001', webhookToken: 'wh', harnessPrefix: '' };
 const AGENT_SECRET_TOKEN = crypto.randomBytes(16).toString('hex');
 
@@ -75,7 +78,7 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('installing misao on a real agent pro
     };
     delete env.TMUX;
     delete env.MISAO_SOCKET;
-    agent = spawn(process.execPath, [TSX_CLI, AGENT_MAIN], { env, stdio: ['ignore', 'pipe', 'pipe'], cwd: path.resolve(__dirname, '../../../..') });
+    agent = endWithThisProcess(spawn(process.execPath, ['--import', TSX, AGENT_MAIN], { env, stdio: ['ignore', 'pipe', 'pipe'], cwd: path.resolve(__dirname, '../../../..') }));
     agent.stdout?.on('data', (chunk: Buffer) => { agentLog += chunk.toString(); });
     agent.stderr?.on('data', (chunk: Buffer) => { agentLog += chunk.toString(); });
     await vi.waitFor(async () => {

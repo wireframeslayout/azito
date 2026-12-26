@@ -44,7 +44,8 @@ describe('an agent server with conversations', () => {
     await converse('hi');
     await until(() => state() === 'completed', 'the turn');
     const { pid } = runnerRecord(fixture, session);
-    expect(await hub.sessions.servers.release(server())).toEqual([]);
+    // A release waits a few seconds for a runner to end; one that takes longer is named, and the user asks again.
+    await vi.waitFor(async () => expect(await hub.sessions.servers.release(server())).toEqual([]), { timeout: 30_000 });
     expect(isAlive(pid)).toBe(false);
     expect(fs.existsSync(folder())).toBe(false);
   });

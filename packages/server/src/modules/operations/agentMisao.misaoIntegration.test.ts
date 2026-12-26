@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { spawn, type ChildProcess } from 'node:child_process';
 import * as crypto from 'node:crypto';
@@ -23,12 +24,14 @@ import { MISAO_CLI } from '../../shared/misaoTestBinary';
 import { TaskTempFiles } from '../../shared/os/taskTempFiles';
 import { hubPaneShell } from '../tmux/misao/paneShell';
 import { testLocalHost } from '../../shared/os/testing/testLocalHost';
+import { endWithThisProcess } from '../../test/endWithThisProcess';
 
 // Drives a real agent process (started here, on a throwaway port and token) in front of a real misao daemon started in a
 // throwaway directory (never the resident ~/.misao one). The hub side is the real driver stack over the agent's relay.
 const SOCKET_BYTES_MAX = 107;
 const AGENT_MAIN = path.resolve(__dirname, '../../agent/main.ts');
-const TSX_CLI = path.join(path.dirname(require.resolve('tsx/package.json')), 'dist', 'cli.mjs');
+// Loaded into the agent's own node: `tsx` of the command line would start a second one, which a kill would leave.
+const TSX = pathToFileURL(require.resolve('tsx')).href;
 const HUB_ENV = { publicUrl: 'http://hub.example:3001', localUrl: 'http://127.0.0.1:3001', webhookToken: 'wh-token-secret', harnessPrefix: '' };
 const DAEMON_LEAK = 'daemon-inherited-secret';
 
@@ -84,10 +87,10 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('an agent server\'s misao, through th
     const socketPath = path.join(dir, 'm.sock');
     expect(Buffer.byteLength(socketPath)).toBeLessThanOrEqual(SOCKET_BYTES_MAX);
     // The daemon inherits a "secret" the way a daemon started from the agent's environment would.
-    daemon = spawn(MISAO_CLI, ['serve', '--socket', socketPath, '--data', dir], {
+    daemon = endWithThisProcess(spawn(MISAO_CLI, ['serve', '--socket', socketPath, '--data', dir], {
       stdio: 'ignore',
       env: { ...process.env, AZITO_AGENT_TOKEN: DAEMON_LEAK, AZITO_UI_TOKEN: DAEMON_LEAK, AZITO_WEBHOOK_TOKEN: DAEMON_LEAK },
-    });
+    }));
     await vi.waitFor(() => expect(fs.existsSync(socketPath)).toBe(true), { timeout: 10000, interval: 50 });
 
     port = await freePort();
@@ -104,7 +107,7 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('an agent server\'s misao, through th
     delete agentEnv.TMUX;
     fs.mkdirSync(agentEnv.HOME!, { recursive: true });
     fs.mkdirSync(agentEnv.TMUX_TMPDIR!, { recursive: true });
-    agent = spawn(process.execPath, [TSX_CLI, AGENT_MAIN], { env: agentEnv, stdio: ['ignore', 'pipe', 'pipe'], cwd: path.resolve(__dirname, '../../..') });
+    agent = endWithThisProcess(spawn(process.execPath, ['--import', TSX, AGENT_MAIN], { env: agentEnv, stdio: ['ignore', 'pipe', 'pipe'], cwd: path.resolve(__dirname, '../../..') }));
     agent.stdout?.on('data', (chunk: Buffer) => { agentLog += chunk.toString(); });
     agent.stderr?.on('data', (chunk: Buffer) => { agentLog += chunk.toString(); });
     await vi.waitFor(async () => {
