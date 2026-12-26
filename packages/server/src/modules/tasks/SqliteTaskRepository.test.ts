@@ -949,3 +949,67 @@ describe('SqliteTaskRepository.updateStatusIfWindowMatches (Issue #87 third-part
     expect(repo.findById(taskId)!.status).toBe('failed');
   });
 });
+
+describe('SqliteTaskRepository.update selfReviewCount (Issue #803 regression)', () => {
+  it('persists selfReviewCount through update() (Issue #803 regression)', () => {
+    const db = openDatabase(':memory:');
+    const repo = new SqliteTaskRepository(db, new SqliteTaskTokenRepository(db));
+    db.prepare(
+      "INSERT INTO projects (id, name, slug, default_branch) VALUES (1, 'P', 'p', 'main')",
+    ).run();
+    const taskId = repo.create({
+      projectId: 1,
+      unitId: null,
+      serverName: null,
+      title: 'Self review task',
+      description: null,
+      status: 'open',
+      currentPhase: null,
+      selfReviewCount: 0,
+      priority: 0,
+      tmuxWindow: null,
+      selfReviewMaxAttempts: null,
+      requirePlanApproval: false,
+      source: 'github',
+      sourceRef: null,
+      worktreePath: null,
+      worktreeBranch: null,
+      baseBranch: null,
+      targetBranch: null,
+      skipPr: false,
+      workingDirectory: null,
+      branch: null,
+      planMarkdown: null,
+      pendingQuestions: null,
+      changedFiles: null,
+      summaryJson: null,
+      prUrl: null,
+      agentSessionId: null,
+      reviewSubagent: null,
+      implementSubagent: null,
+      sleepAfterPush: null,
+      inputTrust: 'trusted',
+      executionApprovedFingerprintHash: null,
+      pendingOperation: null,
+      pendingOperationWindowId: null,
+      pendingOperationPriorStatus: null,
+      pendingFollowUpBody: null,
+      pendingFollowUpPhases: null,
+      createdByKind: 'operator',
+      createdById: null,
+      createdViaGeneration: null,
+    });
+
+    repo.update(taskId, { selfReviewCount: 2 });
+    expect(repo.findById(taskId)!.selfReviewCount).toBe(2);
+
+    // A fresh repository over the same database stands in for a hub restart:
+    // the saved count must come back from the table, not from memory.
+    const afterRestart = new SqliteTaskRepository(db, new SqliteTaskTokenRepository(db));
+    expect(afterRestart.findById(taskId)!.selfReviewCount).toBe(2);
+
+    // An unrelated update must not reset the saved count.
+    repo.update(taskId, { title: 'Renamed' });
+    expect(repo.findById(taskId)!.selfReviewCount).toBe(2);
+  });
+});
