@@ -126,7 +126,7 @@ test('shows what was sent at once, also while Claude Code is slow to start, once
   await box(page).fill('次の下書き');
   await expect(box(page)).toHaveValue('断られる発言\n\n次の下書き');
   await expect(log.getByText('断られる発言', { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: '途切れた発言' })).toBeVisible();
   hub.slowStart(0);
 });
 
