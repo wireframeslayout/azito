@@ -34,17 +34,6 @@ if (!argv.includes('-p')) {
     return write(chunk, ...rest);
   };
   const start = () => {
-    // As Claude Code does: what it is given is written down under the ID it was sent with.
-    let buffered = '';
-    process.stdin.on('data', (chunk) => {
-      const lines = (buffered + chunk).split('\\n');
-      buffered = lines.pop();
-      for (const line of lines.filter(Boolean)) {
-        const message = JSON.parse(line);
-        if (message.type !== 'user') continue;
-        fs.appendFileSync(path.join(store, session + '.jsonl'), JSON.stringify({ ...message, sessionId: session, cwd: process.cwd(), timestamp: new Date().toISOString() }) + '\\n');
-      }
-    });
     require(${JSON.stringify(FAKE)});
   };
   // \`slow\` beside this file: a machine on which Claude Code takes that many milliseconds to start.
