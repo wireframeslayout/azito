@@ -137,6 +137,7 @@ describe('ClaudeTranscriptSource', () => {
     const file = writeSession(dir, 'proj-a', SID_A, [
       { type: 'user', isMeta: true, uuid: 'skill', message: { content: [{ type: 'text', text: 'Base directory for this skill: /x' }] } },
       { type: 'user', uuid: 'typed', origin: { kind: 'human' }, message: { content: 'Hello' } },
+      { type: 'user', isMeta: true, uuid: 'typed-meta', origin: { kind: 'human' }, message: { content: 'Hello again' } },
       { type: 'user', uuid: 'pasted', message: { content: wrapped } },
       { ...peer, uuid: 'peer', origin: { kind: 'peer', name: 'w-1', from: 'uds:/tmp/x.sock', body: 'The body' } },
       { ...peer, uuid: 'peer-bare', origin: { kind: 'peer' } },
@@ -147,14 +148,15 @@ describe('ClaudeTranscriptSource', () => {
     expect(entries.map(({ uuid, type, systemKind, peerName }) => [uuid, type, systemKind, peerName])).toEqual([
       ['skill', 'system', 'inserted', undefined],
       ['typed', 'user', undefined, undefined],
+      ['typed-meta', 'user', undefined, undefined],
       ['pasted', 'user', undefined, undefined],
       ['peer', 'system', 'peer_message', 'w-1'],
       ['peer-bare', 'system', 'peer_message', undefined],
       ['compact', 'system', 'compact_summary', undefined],
       ['tool', 'tool', undefined, undefined],
     ]);
-    expect(entries[3].blocks).toEqual([{ kind: 'text', text: 'The body' }]);
-    expect(entries[4].blocks).toEqual([{ kind: 'text', text: wrapped }]);
+    expect(entries[4].blocks).toEqual([{ kind: 'text', text: 'The body' }]);
+    expect(entries[5].blocks).toEqual([{ kind: 'text', text: wrapped }]);
     expect((await service.listSessions(10))[0].preview).toBe('Hello');
     // The agent answers a message from another session: it is working.
     fs.appendFileSync(file, `${JSON.stringify({ ...peer, uuid: 'last', origin: { kind: 'peer', name: 'w-1', body: 'More' } })}\n`);

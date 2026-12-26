@@ -369,6 +369,11 @@ function tryHandleTaskNotificationRecord(record: Record<string, unknown>): Trans
   };
 }
 
+/** isMeta が付いていても、記録が人の発言だと言っていれば人の発言。 */
+function isPutIn(record: Record<string, unknown>): boolean {
+  return record.isMeta === true && !(isRecord(record.origin) && record.origin.kind === 'human');
+}
+
 /**
  * role=user の記録のうち、人が書いていないものを system のエントリにする。Claude Code は自分で入れた文に isMeta（圧縮の
  * 要約には isCompactSummary）を付け、ほかのセッションからの連絡には origin.kind: 'peer' と本文・送り主を付ける。本文の
@@ -377,7 +382,7 @@ function tryHandleTaskNotificationRecord(record: Record<string, unknown>): Trans
 function markInserted(record: Record<string, unknown>, entry: TranscriptEntry): TranscriptEntry {
   if (entry.type !== 'user') return entry;
   if (record.isCompactSummary === true) return { ...entry, type: 'system', systemKind: 'compact_summary' };
-  if (record.isMeta !== true) return entry;
+  if (!isPutIn(record)) return entry;
   const origin = record.origin;
   if (!isRecord(origin) || origin.kind !== 'peer') return { ...entry, type: 'system', systemKind: 'inserted' };
   return {
@@ -494,7 +499,7 @@ function scanSessionMetaOnce(file: string, previewScanBytes: number, metadataOnl
       cwd = record.cwd;
     }
 
-    if (!metadataOnly && !preview && record.type === 'user' && record.isMeta !== true) {
+    if (!metadataOnly && !preview && record.type === 'user' && !isPutIn(record)) {
       const message = record.message;
       if (isRecord(message)) {
         const previewText = extractPreviewText(message.content);
