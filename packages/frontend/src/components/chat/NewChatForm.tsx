@@ -3,10 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { useConfirm } from '../../hooks/useConfirm';
 import { loadChatDefaults, saveChatDefaults } from '../../lib/chatDefaults';
 import { isImeKey } from '../../lib/ime';
-import { setFirstMessage } from '../../lib/chatOutbox';
+import { enqueue } from '../../lib/chatOutbox';
 import FormField from '../FormField';
 import { Button, FormSelect, FormTextarea, LoadingState, Notice } from '../ui';
-import { loadDraft, saveDraft } from '../transcript/transcriptDrafts';
 import AgentSettingsFields, { type AgentSettings } from './AgentSettingsFields';
 import { createSession, trustFolder, type NewSession } from './createSession';
 import { sessionErrorText, type SessionRefusal } from './sessionErrors';
@@ -38,19 +37,6 @@ export default function NewChatForm({ projectId, onCreated, onCancel }: NewChatF
   const messageId = useId();
   const selected = start.folders.find((folder) => folder.cwd === cwd) ?? start.folders[0];
 
-  /**
-   * Hands what was written here to the conversation's view, which sends it as soon as it opens. It is kept as the
-   * conversation's draft until then, so that a reload loses nothing. False, and nothing handed over, when it cannot be kept:
-   * then it stays on this screen.
-   */
-  const handOver = (session: ChatSession, text: string): boolean => {
-    const draft = `session-${session.id}`;
-    saveDraft(draft, text);
-    if (loadDraft(draft) !== text) return false;
-    setFirstMessage(session.id, text);
-    return true;
-  };
-
   /** The conversation to start with; a folder used for the first time is asked about once. Null when none was made. */
   const make = async (input: NewSession): Promise<ChatSession | null> => {
     const wanted = JSON.stringify(input);
@@ -72,7 +58,8 @@ export default function NewChatForm({ projectId, onCreated, onCancel }: NewChatF
     if (!session) return;
     saveChatDefaults(settings);
     const text = message.trim();
-    if (text && !handOver(session, text)) { setRefusal({ error: t('errors.cannot_keep') }); return; }
+    // The conversation's view sends it as soon as it opens; it is kept with its ID until the hub has it.
+    if (text && !enqueue(session.id, text)) { setRefusal({ error: t('errors.cannot_keep') }); return; }
     onCreated(session, session.title ?? (text.split('\n')[0] || null));
   };
 

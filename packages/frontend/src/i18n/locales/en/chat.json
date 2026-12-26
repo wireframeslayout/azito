@@ -68,6 +68,11 @@
     "thinking": "Responding…",
     "tool": "Running {{name}}…"
   },
+  "unconfirmed": {
+    "title": "Not known whether it was sent",
+    "resend": "Send again",
+    "discard": "Remove"
+  },
   "sending": "Sending",
   "queued": "Queued",
   "queue": "{{count}} queued messages",

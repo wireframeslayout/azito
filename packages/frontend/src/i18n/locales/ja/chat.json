@@ -68,6 +68,11 @@
     "thinking": "応答中…",
     "tool": "{{name}} を実行中…"
   },
+  "unconfirmed": {
+    "title": "送れたか確認できません",
+    "resend": "もう一度送る",
+    "discard": "消す"
+  },
   "sending": "送信中",
   "queued": "待機中",
   "queue": "待機中のメッセージ {{count}} 件",

@@ -22,9 +22,10 @@ export function usePendingMessages(sessionId: number, turns: SessionDetail['turn
 
   const going = new Set(turns.filter((turn) => turn.state === 'accepted' || turn.state === 'running').map((turn) => turn.commandId));
   const ended = [...held.current.keys()].filter((commandId) => !going.has(commandId)).join(',');
+  // Also what is only in the record (sent by another tab, long ago) is not waited for.
   useEffect(() => {
-    forgetListed(sessionId, new Set(turns.map((turn) => turn.commandId)));
-  }, [sessionId, turns, outgoing]);
+    forgetListed(sessionId, new Set(outgoing.filter((item) => isRecorded(recorded, { commandId: item.id })).map((item) => item.id)));
+  }, [sessionId, recorded, outgoing]);
   useEffect(() => {
     if (!ended) return;
     let stopped = false;
@@ -40,7 +41,7 @@ export function usePendingMessages(sessionId: number, turns: SessionDetail['turn
     return () => { stopped = true; clearTimeout(retry); };
   }, [ended, readNow]);
 
-  return pendingMessages(recorded, [...held.current.values()], turns, outgoing);
+  return pendingMessages(recorded, [...held.current.values()], turns, outgoing, Date.now());
 }
 
 const RETRY_MS = 1000;

@@ -22,7 +22,6 @@ import { useSessionDetail } from './useSessions';
 import { useSessionStream } from './useSessionStream';
 import { useSessionTranscript } from './useSessionTranscript';
 import { usePendingMessages } from './usePendingMessages';
-import { takeFirstMessage } from '../../lib/chatOutbox';
 import { watchChat } from '../../lib/watchedChats';
 import { waitingTurns, withoutWaiting } from './waitingTurns';
 
@@ -63,7 +62,6 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
   // A turn that waits for an answer is still going on.
   const running = session.activity === 'running' || session.activity === 'waiting';
   const stream = useSessionStream(session.id, running, refresh);
-  const [firstMessage] = useState(() => takeFirstMessage(session.id));
   const composer = useSessionComposer(detail, () => {
     // Accepted: what the hub and the record say is read now, not at the next turn of the clock.
     refresh();
@@ -134,7 +132,7 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
         ) : undefined}
         draftKey={`session-${session.id}`}
         submit={composer.submit}
-        firstMessage={firstMessage ?? undefined}
+        refusal={composer.refusal}
         upload={composer.upload}
         searchFiles={composer.searchFiles}
         commands={commands}

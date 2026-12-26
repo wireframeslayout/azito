@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { resetOutbox, takeFirstMessage } from '../../lib/chatOutbox';
+import { outgoingOf, resetOutbox } from '../../lib/chatOutbox';
 import NewChatForm from './NewChatForm';
 
 vi.mock('react-i18next', async (importOriginal) => {
@@ -19,7 +19,8 @@ vi.mock('./useStartFolders', () => ({
 }));
 vi.mock('../../hooks/useAgentDefinitions', () => ({ useAgentDefinitions: () => ({ agents: [] }) }));
 
-afterEach(() => { vi.unstubAllGlobals(); confirm.mockClear(); resetOutbox(); });
+afterEach(() => { vi.unstubAllGlobals(); confirm.mockClear(); localStorage.clear(); resetOutbox(); });
+const toSend = (session: number) => outgoingOf(session).map((message) => message.text);
 
 it('asks once whether the folder is trusted, then starts the chat there without prompts by default', async () => {
   const sent: { url: string; body: unknown }[] = [];
@@ -54,8 +55,7 @@ it('opens the chat at once with what was written to be sent there, and remembers
   // Nothing is waited for here: the view of the conversation sends it.
   expect(sent.map((request) => request.url)).toEqual(['/api/sessions']);
   expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ id: 5 }), 'hello');
-  expect(takeFirstMessage(5)).toBe('hello');
-  expect(localStorage.getItem('azito.transcript.draft.session-5')).toBe('hello');
+  expect(toSend(5)).toEqual(['hello']);
   expect(JSON.parse(localStorage.getItem('azito:chat-defaults')!)).toMatchObject({ permissionMode: 'default' });
 });
 
@@ -82,7 +82,11 @@ it('does not send a first message it could not keep, and keeps it on the screen'
   localStorage.clear();
   const sent: string[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string) => { sent.push(url); return new Response('{"id":5,"title":null}', { status: 201 }); }));
-  const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+  const write = Storage.prototype.setItem;
+  const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+    if (key.includes('outbox')) throw new Error('quota');
+    write.call(this, key, value);
+  });
   const created = vi.fn();
   render(<NewChatForm projectId={1} onCreated={created} onCancel={() => {}} />);
   const box = screen.getByRole('textbox', { name: 'firstMessage' });
@@ -96,7 +100,7 @@ it('does not send a first message it could not keep, and keeps it on the screen'
   // Pressed again with room: the same conversation, not another one.
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'start' })); });
   expect(sent).toEqual(['/api/sessions']);
-  expect(takeFirstMessage(5)).toBe('hello');
+  expect(toSend(5)).toEqual(['hello']);
 });
 
 it('says why the folders could not be listed and offers to read them again', () => {
