@@ -44,10 +44,12 @@ export interface TranscriptLogProps {
   followFooter?: readonly boolean[];
   /** Shown under "nothing yet": what is already going on before the first entry is written. */
   emptyState?: ReactNode;
+  /** The conversation of a chat: its own spacing and, in the bubble style, its own shape. */
+  thread?: boolean;
 }
 
 /** The entries of a conversation, scrolled like a chat: it follows the end while the person is there, and holds still while they read. */
-export default function TranscriptLog({ ref, entries, loading, notFound, error, errorDescription, onRetry, older, style, agentLabel, footer, followFooter, emptyState }: TranscriptLogProps) {
+export default function TranscriptLog({ ref, entries, loading, notFound, error, errorDescription, onRetry, older, style, agentLabel, footer, followFooter, emptyState, thread }: TranscriptLogProps) {
   const { t, i18n } = useTranslation('transcript');
   const EntryComponent = STYLE_ENTRY_COMPONENTS[style];
   const [newCount, setNewCount] = useState(0);
@@ -199,21 +201,21 @@ export default function TranscriptLog({ ref, entries, loading, notFound, error, 
       {day.dateLabel && <DateDivider label={day.dateLabel} />}
       {day.items.map(({ group, prevTimestamp }) => (
         <div key={group.entries[0].uuid} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 200px' }}>
-          <EntryComponent group={group} prevTimestamp={prevTimestamp} agentLabel={agentLabel} />
+          <EntryComponent group={group} prevTimestamp={prevTimestamp} agentLabel={agentLabel} thread={thread} />
         </div>
       ))}
     </div>
-  )), [entries, i18n.language, EntryComponent, agentLabel]);
+  )), [entries, i18n.language, EntryComponent, agentLabel, thread]);
 
   return (
     <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
       <div
         ref={containerRef}
-        className={style === 'rail' ? 'transcript-rail' : style === 'bubble' ? 'transcript-bubble' : undefined}
+        className={[style === 'rail' ? 'transcript-rail' : style === 'bubble' ? 'transcript-bubble' : undefined, thread ? 'transcript-thread' : undefined].filter(Boolean).join(' ') || undefined}
         role="region"
         aria-label={t('conversation.logLabel')}
         onScroll={handleScroll}
-        style={{ height: '100%', overflowY: 'auto', overflowX: 'hidden', padding: '16px' }}
+        style={{ height: '100%', overflowY: 'auto', overflowX: 'hidden', ...(thread ? {} : { padding: '16px' }) }}
       >
         {loading ? (
           <LoadingState />

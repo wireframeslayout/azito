@@ -17,13 +17,28 @@
 .chat-queue, .chat-background ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
 .chat-queue li { background: var(--bg-card); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-background li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); overflow-wrap: anywhere; }
-.chat-status { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin: var(--space-2) 0 0; font-size: var(--font-xs); color: var(--text-dim); }
+.chat-status {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); min-height: 24px; margin: var(--space-1) 0 0;
+  font-size: var(--font-sm); color: var(--text-dim); container-type: inline-size;
+}
 .chat-status div { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
-.chat-status dt { flex-shrink: 0; white-space: nowrap; }
-.chat-status dt::after { content: ":"; }
-.chat-status dd { margin: 0; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-status dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-status .chat-status-folder { max-width: 100%; }
 .chat-status .chat-status-folder dd { max-width: 260px; direction: rtl; }
+/* The model and the permission to the right. */
+.chat-status .chat-status-model { margin-left: auto; }
+.chat-status .chat-status-unreachable { color: var(--danger); }
+.chat-status-button {
+  display: inline-flex; align-items: center; gap: var(--space-1); min-height: 24px; padding: 0 var(--space-1); background: transparent;
+  border: none; border-radius: var(--radius-sm); color: var(--text); font: inherit; cursor: pointer;
+}
+.chat-status-button:hover { background: var(--bg-hover); }
+.chat-status-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Narrow: the server is in the folder's title and the settings; the folder keeps its end. */
+@container (max-width: 420px) {
+  .chat-status .chat-status-server { display: none; }
+  .chat-status .chat-status-folder dd { max-width: 140px; }
+}
 .chat-mark { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--text-dim); }
 .chat-mark.is-idle { width: 6px; height: 6px; opacity: 0.4; }
 .chat-mark.is-running { background: var(--success); animation: chat-pulse 1.4s ease-in-out infinite; }
@@ -61,3 +76,44 @@
 .chat-return-notice { flex-shrink: 0; max-height: 50%; overflow-y: auto; }
 .chat-return-notice .chat-refusal { padding-bottom: var(--space-2); overflow-wrap: anywhere; }
 .chat-owned-actions { display: flex; gap: var(--space-2); }
+
+/* The thread of a conversation: the person's messages on the right, the answers as text across the width. */
+.transcript-thread { padding: var(--space-6); }
+.thread-group { display: flex; flex-direction: column; min-width: 0; margin: 0 0 var(--space-6); font-size: var(--font-base); }
+.thread-group.is-user { align-items: flex-end; }
+.thread-bubble {
+  min-width: 0; max-width: min(400px, 80%); box-sizing: border-box; padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md); background: var(--input-bg);
+}
+.thread-answer { min-width: 0; max-width: 100%; }
+.thread-meta { margin-top: var(--space-1); font-size: var(--font-2xs); color: var(--text-dim); overflow-wrap: anywhere; }
+
+/* The input of a conversation: one box, with the line about where it runs under it. */
+.thread-composer { position: relative; flex-shrink: 0; padding: var(--space-2) var(--space-6) var(--space-3); }
+.thread-input {
+  display: flex; align-items: flex-end; gap: var(--space-3); min-height: 48px; box-sizing: border-box;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); border-radius: var(--radius-md);
+  background: var(--input-bg); border: 1px solid var(--border);
+}
+.thread-input:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.thread-input:has(textarea:disabled) { opacity: 0.6; }
+.thread-textarea {
+  flex: 1; min-width: 0; min-height: 32px; max-height: 120px; box-sizing: border-box; padding: 6px 0;
+  background: transparent; border: none; outline: none; resize: none; color: var(--text); font-family: inherit;
+  font-size: var(--font-base); line-height: 20px;
+}
+.thread-input .file-pick-btn, .thread-tool { background: transparent; border: none; border-radius: var(--radius-sm); }
+.thread-tool, .thread-send {
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 32px; height: 32px; padding: 0; cursor: pointer;
+}
+.thread-tool { color: var(--text-dim); }
+.thread-tool:hover:not(:disabled), .thread-tool[aria-expanded="true"] { background: var(--bg-hover); color: var(--text); }
+.thread-send { background: var(--accent-a15); color: var(--accent); border: none; border-radius: var(--radius-sm); }
+.thread-send:hover:not(:disabled) { background: var(--accent-a35); }
+.thread-send:disabled { background: transparent; color: var(--text-dim); cursor: not-allowed; }
+.thread-tool:focus-visible, .thread-send:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.thread-tool:disabled { opacity: 0.5; cursor: not-allowed; }
+@media (max-width: 768px) {
+  .transcript-thread { padding: var(--space-4); }
+  .thread-composer { padding: var(--space-2) var(--space-4); }
+}

@@ -95,6 +95,7 @@
     }
   },
   "promptBar": {
+    "threadPlaceholder": "Write an instruction, or / for commands",
     "placeholder": "Type a prompt…",
     "send": "Send",
     "sendWithShortcut": "Send (Ctrl/Cmd+Enter)",

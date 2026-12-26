@@ -25,6 +25,7 @@ import { extractCommandQuery, filterChatCommands, expandCommandOutput, textComma
 import { isImeKey } from '../../lib/ime';
 
 const TEXTAREA_MIN_HEIGHT = 38;
+const THREAD_BUTTON_SIZE = 32;
 const TEXTAREA_MAX_HEIGHT = 120;
 const DRAFT_SAVE_DEBOUNCE_MS = 300;
 const RESTORED_HINT_MS = 1500;
@@ -49,6 +50,8 @@ export interface ChatComposerProps {
   commands: ChatCommand[];
   /** Finds files of the conversation's folder for `@…`. Not set: `@` is ordinary text. */
   searchFiles?: (query: string) => Promise<string[]>;
+  /** The chat conversation's form of the input: one box with attach, text and send in it. */
+  thread?: boolean;
   /** Under the input: where this conversation runs and how. */
   footer?: ReactNode;
   /** A caution above the input that does not stop sending. */
@@ -75,7 +78,7 @@ export interface ChatComposerProps {
  * 送信内容自体は会話の記録の読み取りで反映される。記録に現れる前の表示は、`submit` を渡す画面の側が持つ。
  * textarea＋履歴🕘＋送信↑ の1行構成（SP実機の高さ節約のため）。
  */
-export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey, send, submit, upload, commands: availableCommands, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
+export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey, send, submit, upload, commands: availableCommands, searchFiles, thread, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
   const { t } = useTranslation('transcript');
   const [style, setStyle] = useTranscriptStyle();
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -441,7 +444,8 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
 
   return (
     <div
-      style={{
+      className={thread ? 'thread-composer' : undefined}
+      style={thread ? undefined : {
         position: 'relative',
         flexShrink: 0,
         borderTop: '1px solid var(--border)',
@@ -583,13 +587,14 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
           {readOnlyActions && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>{readOnlyActions}</div>}
         </div>
       )}
-      <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
+      <div className={thread ? 'thread-input' : undefined} style={thread ? undefined : { display: 'flex', gap: 8, alignItems: 'flex-end' }}>
         <FilePickButton
           label={t('promptBar.attach.label')}
           onFiles={(files) => { void attachments.attach(files); }}
           disabledReason={readOnlyReason}
           busy={attachments.progress.total > 0}
-          size={TEXTAREA_MIN_HEIGHT}
+          icon={thread ? 'plus' : undefined}
+          size={thread ? THREAD_BUTTON_SIZE : TEXTAREA_MIN_HEIGHT}
         />
         <textarea
           ref={textareaRef}
@@ -609,9 +614,10 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
           onPaste={handlePaste}
           rows={1}
           disabled={sending || !!readOnlyReason}
-          placeholder={t('promptBar.placeholder')}
+          placeholder={t(thread ? 'promptBar.threadPlaceholder' : 'promptBar.placeholder')}
           aria-label={t('promptBar.placeholder')}
-          style={{
+          className={thread ? 'thread-textarea' : undefined}
+          style={thread ? undefined : {
             flex: 1,
             minWidth: 0,
             background: 'var(--bg)',
@@ -640,7 +646,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
 
         <div style={{ position: 'relative', flexShrink: 0 }}>
           <button
-            className={historyOpen ? 'raised-surface' : undefined}
+            className={thread ? 'thread-tool' : historyOpen ? 'raised-surface' : undefined}
             type="button"
             onClick={() => setHistoryOpen((o) => !o)}
             disabled={!!readOnlyReason}
@@ -648,7 +654,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
             aria-expanded={historyOpen}
             aria-label={t('promptBar.history')}
             title={t('promptBar.history')}
-            style={{
+            style={thread ? undefined : {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -674,7 +680,8 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
           disabled={!canSend}
           aria-label={t('promptBar.sendWithShortcut')}
           title={t('promptBar.sendWithShortcut')}
-          style={{
+          className={thread ? 'thread-send' : undefined}
+          style={thread ? undefined : {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -689,7 +696,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
             opacity: canSend ? 1 : 0.6,
           }}
         >
-          {sending ? <Spinner size={14} color={canSend ? 'var(--bg-solid)' : undefined} /> : <Icon name="arrow-up" size={16} />}
+          {sending ? <Spinner size={14} color={canSend && !thread ? 'var(--bg-solid)' : undefined} /> : <Icon name="arrow-up" size={16} />}
         </button>
       </div>
 

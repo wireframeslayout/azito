@@ -95,6 +95,7 @@
     }
   },
   "promptBar": {
+    "threadPlaceholder": "指示を書く、または / でコマンド",
     "placeholder": "プロンプトを入力…",
     "send": "送信",
     "sendWithShortcut": "送信（Ctrl/Cmd+Enter）",

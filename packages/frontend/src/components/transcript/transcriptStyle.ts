@@ -20,14 +20,14 @@ function isTranscriptStyle(value: string | null): value is TranscriptStyle {
   return value !== null && (TRANSCRIPT_STYLES as readonly string[]).includes(value);
 }
 
-function readStoredStyle(): TranscriptStyle {
+function readStoredStyle(fallback: TranscriptStyle): TranscriptStyle {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
-    return isTranscriptStyle(stored) ? stored : DEFAULT_STYLE;
+    return isTranscriptStyle(stored) ? stored : fallback;
   } catch {
     // プライベートブラウジング等で localStorage が使えない場合は既定スタイルにフォールバックする
     // （表示スタイルの永続化はオプション機能であり、必須データの欠落ではない）。
-    return DEFAULT_STYLE;
+    return fallback;
   }
 }
 
@@ -37,8 +37,8 @@ function readStoredStyle(): TranscriptStyle {
  * （分割ペインで複数チャットビューを開いている等）、いずれか1つでの切替を STYLE_CHANGED_EVENT
  * 経由で他の全マウントへ即時反映する。
  */
-export function useTranscriptStyle(): [TranscriptStyle, (style: TranscriptStyle) => void] {
-  const [style, setStyleState] = useState<TranscriptStyle>(readStoredStyle);
+export function useTranscriptStyle(fallback: TranscriptStyle = DEFAULT_STYLE): [TranscriptStyle, (style: TranscriptStyle) => void] {
+  const [style, setStyleState] = useState<TranscriptStyle>(() => readStoredStyle(fallback));
 
   useEffect(() => {
     // Minor #4: detail に次の値を積んでおき、それがあれば localStorage を再読みせずそのまま採用する。
@@ -47,11 +47,11 @@ export function useTranscriptStyle(): [TranscriptStyle, (style: TranscriptStyle)
     // Event(...)) で呼ばれた場合等）のみ localStorage 再読みへフォールバックする。
     const onChanged = (event: Event) => {
       const detail = (event as CustomEvent<TranscriptStyle | undefined>).detail;
-      setStyleState(isTranscriptStyle(detail ?? null) ? (detail as TranscriptStyle) : readStoredStyle());
+      setStyleState(isTranscriptStyle(detail ?? null) ? (detail as TranscriptStyle) : readStoredStyle(fallback));
     };
     window.addEventListener(STYLE_CHANGED_EVENT, onChanged);
     return () => window.removeEventListener(STYLE_CHANGED_EVENT, onChanged);
-  }, []);
+  }, [fallback]);
 
   const setStyle = useCallback((next: TranscriptStyle) => {
     setStyleState(next);

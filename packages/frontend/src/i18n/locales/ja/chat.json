@@ -41,6 +41,8 @@
     "confirm": "信頼する"
   },
   "status": {
+    "unreachable": "{{server}} につながりません",
+    "changeSettings": "モデルと設定を変える: {{value}}",
     "label": "このチャットの設定",
     "fromNextStart": "次の起動から: {{value}}",
     "checking": "確認中"
