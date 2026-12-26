@@ -73,6 +73,8 @@ export async function runSession(specFile: string, steps: RunnerSteps = {}): Pro
   // What lives below claude is looked at once more while claude is still there to be followed from.
   const stop = (): void => {
     if (!claude?.alive) return finished();
+    // At once: looking at what lives below takes a moment (seconds on Windows), and a message must not be taken meanwhile.
+    claude.refuseInput();
     void (descendants?.look() ?? Promise.resolve()).catch(() => undefined).then(() => claude!.end());
   };
   const shutdown = (ifIdle: boolean): void => { if (!ifIdle || !conversation.busy) stop(); };

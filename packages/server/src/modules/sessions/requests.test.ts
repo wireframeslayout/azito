@@ -58,9 +58,9 @@ async function ask(text = 'ask'): Promise<void> {
 
 describe('a question', () => {
   it('is shown, announced once, and keeps the process while it waits', async () => {
-    await restartWith({ timing: { idleMs: 300 } });
+    await restartWith({ timing: { idleMs: 2000 } });
     await ask();
-    await new Promise((resolve) => setTimeout(resolve, 900));
+    await new Promise((resolve) => setTimeout(resolve, 4000));
     expect(detail().session.activity).toBe('waiting');
     expect(requests()).toMatchObject([{ kind: 'question', tool: 'AskUserQuestion', state: 'open', input: { questions: [{ header: 'Color' }, { header: 'Extras', multiSelect: true }] } }]);
     expect(waiting).toEqual([expect.objectContaining({ sessionId: session, kind: 'question' })]);
