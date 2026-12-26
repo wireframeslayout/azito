@@ -99,6 +99,16 @@ function assertPrerequisites({ root: REPO_ROOT, supervisorDist: SUPERVISOR_DIST,
   }
 }
 
+function spawnHub(files: HubFiles, env: NodeJS.ProcessEnv, logPath: string): ChildProcess {
+  const logFd = fs.openSync(logPath, 'a');
+  try {
+    return spawn(process.execPath, [files.tsxCli, '--conditions=azito-source', files.serverEntry], { cwd: files.root, env, stdio: ['ignore', logFd, logFd] });
+  } finally {
+    // spawn() は fd を複製して子へ渡すので、親側の記述子はここで閉じてよい（閉じないとワーカーの寿命ぶんリークする）。
+    fs.closeSync(logFd);
+  }
+}
+
 export class Harness {
   private constructor(
     readonly baseUrl: string,
@@ -109,7 +119,7 @@ export class Harness {
     readonly claudeConfigDir: string,
     readonly tmuxTmpDir: string,
     readonly fakeAgentPath: string,
-    private readonly serverProcess: ChildProcess,
+    private serverProcess: ChildProcess,
     private readonly childEnv: NodeJS.ProcessEnv,
     private readonly logPath: string,
     private readonly files: HubFiles,
@@ -131,7 +141,7 @@ export class Harness {
    *
    * `path` を渡すと、ハブの PATH をそれに置き換える（tmux を引けないホストの再現: fixtures/tmuxlessPath.ts）。
    */
-  static async start(options: { misaoSocket?: string; path?: string; repoRoot?: string; ownHome?: boolean } = {}): Promise<Harness> {
+  static async start(options: { misaoSocket?: string; path?: string; repoRoot?: string; ownHome?: boolean; env?: NodeJS.ProcessEnv } = {}): Promise<Harness> {
     const files = hubFilesOf(options.repoRoot ?? REPO_ROOT);
     assertPrerequisites(files);
 
@@ -182,6 +192,7 @@ export class Harness {
       delete childEnv.CODEX_HOME;
       delete childEnv.XDG_CONFIG_HOME;
     }
+    Object.assign(childEnv, options.env);
     childEnv.MISAO_SOCKET = options.misaoSocket ?? path.join(root, 'misao-none.sock');
     if (options.path !== undefined) childEnv.PATH = options.path;
     // 継承した TMUX を残すと、ハーネス自身が tmux 内から起動された場合に tmux CLI が
@@ -189,19 +200,7 @@ export class Harness {
     delete childEnv.TMUX;
 
     const logPath = path.join(root, 'server.log');
-    const logFd = fs.openSync(logPath, 'a');
-    let serverProcess: ChildProcess;
-    try {
-      serverProcess = spawn(process.execPath, [files.tsxCli, '--conditions=azito-source', files.serverEntry], {
-        cwd: files.root,
-        env: childEnv,
-        stdio: ['ignore', logFd, logFd],
-      });
-    } finally {
-      // spawn() は fd を複製して子へ渡すので、親側の記述子はここで閉じてよい
-      // （閉じないとワーカーの寿命ぶんリークする）。
-      fs.closeSync(logFd);
-    }
+    const serverProcess = spawnHub(files, childEnv, logPath);
 
     const harness = new Harness(
       baseUrl, uiToken, webhookToken, root, dataDir, claudeConfigDir, tmuxTmpDir, fakeAgentPath,
@@ -214,6 +213,22 @@ export class Harness {
       throw err;
     }
     return harness;
+  }
+
+  /** Ends the hub and starts it again on the same data and port; what runs apart from it (tmux, a chat's runner) stays. */
+  async restartHub(): Promise<void> {
+    await this.endHub();
+    this.serverProcess = spawnHub(this.files, this.childEnv, this.logPath);
+    await this.waitUntilHealthy();
+  }
+
+  private async endHub(): Promise<void> {
+    if (this.serverProcess.exitCode !== null || this.serverProcess.signalCode !== null) return;
+    const gone = new Promise<void>((resolve) => this.serverProcess.once('exit', () => resolve()));
+    this.serverProcess.kill('SIGTERM');
+    const force = setTimeout(() => this.serverProcess.kill('SIGKILL'), 10_000);
+    await gone;
+    clearTimeout(force);
   }
 
   private async waitUntilHealthy(): Promise<void> {
@@ -465,12 +480,7 @@ export class Harness {
     } catch {
       /* tmux サーバーが立っていない場合は何もしなくてよい */
     }
-    if (this.serverProcess.exitCode === null) {
-      this.serverProcess.kill('SIGTERM');
-      const deadline = Date.now() + 10_000;
-      while (this.serverProcess.exitCode === null && Date.now() < deadline) await sleep(100);
-      if (this.serverProcess.exitCode === null) this.serverProcess.kill('SIGKILL');
-    }
+    await this.endHub();
     fs.rmSync(this.rootDir, { recursive: true, force: true });
   }
 }
