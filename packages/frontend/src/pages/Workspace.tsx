@@ -20,6 +20,10 @@ import type { TerminalOpenTarget } from '../lib/terminalTargetOpen';
 import { useBrowserKeepalive } from '../hooks/useBrowserKeepalive';
 import { useBrowserGroups } from '../hooks/useBrowserGroups';
 import { useBrailleSpinner } from '../hooks/useBrailleSpinner';
+import { useChatSessions } from '../hooks/useChatSessions';
+import { isShownByItsWindow, isWorking, needsPerson } from '../lib/chatActivity';
+import { markOf } from '../components/chat/SessionMark';
+import { BlockedDot } from '../components/ui/WindowActivityIndicator';
 import { useWorkspaceTargets } from '../hooks/useWorkspaceTargets';
 import { useAgentActivity } from '../hooks/useAgentActivity';
 import { useNotificationChannel } from '../hooks/useNotificationChannel';
@@ -166,6 +170,7 @@ function WorkspaceInner() {
 
   // SP の M1 メニュー「オブジェクト」行に表示する総件数（Issue #69 T1）。ObjectsSidebar 本体と
   // 同じ buildObjectSections を、同じ入力（プロジェクトスコープの windows/tasks）で呼び出す
+  const chats = useChatSessions();
   // ことで、メニューの件数バッジと実際のオブジェクト一覧が食い違わないようにする。
   const objectsCount = useMemo(() => {
     if (!project) return 0;
@@ -174,8 +179,8 @@ function WorkspaceInner() {
       if (!task.windows) continue;
       for (const w of task.windows) taskOwnedWindows.push(w);
     }
-    return buildObjectSections(project.windows, taskWindows, taskOwnedWindows, browserGroups, browserCapableServers).totalCount;
-  }, [project, tasks, taskWindows, browserGroups, browserCapableServers]);
+    return buildObjectSections(project.windows, taskWindows, taskOwnedWindows, browserGroups, browserCapableServers, chats.filter((c) => c.projectId === project.id)).totalCount;
+  }, [project, tasks, taskWindows, browserGroups, browserCapableServers, chats]);
 
   const projectSettings = useProjectSettings(parseInt(id || '0', 10), tabs, closeTab);
 
@@ -515,7 +520,7 @@ function WorkspaceInner() {
   }, [connectRef, openTerminalTarget]);
 
   const { setOnOpenInTerminal, setOnOpenTask, setActiveTabId: setTargetsActiveTabId, setFocusedTarget, setOnOpenTabSwitcher } = useWorkspaceTargets();
-  const { shouldShowActivity, shouldShowTaskActivity } = useAgentActivity();
+  const { shouldShowActivity, shouldShowTaskActivity, isChatTabWatched } = useAgentActivity();
   useEffect(() => { setTargetsActiveTabId(activeTabId); }, [activeTabId, setTargetsActiveTabId]);
 
   useEffect(() => {
@@ -1065,11 +1070,15 @@ function WorkspaceInner() {
       ? getTerminalTabLabel(tab.serverName, tab.target, tab.terminalRef, tab.id)
       : undefined;
     const displayLabel = terminalInfo?.label ?? resolveTabLabel(tab, allProjects, tWorkspace);
+    // The conversation of a chat tab, unless its CLI window stands for it; not marked while the person is looking at it.
+    const chat = tab.type === 'chat' ? chats.find((c) => c.id === tab.chatData?.sessionId) : undefined;
+    const chatMark = chat && !isShownByItsWindow(chat) && !isChatTabWatched(chat.id) ? markOf(chat) : undefined;
+    const waitingLabel = chatMark && needsPerson(chatMark) ? tWorkspace(`chat:activity.${chatMark}`) : undefined;
     const running = tab.type === 'terminal' && tab.serverName && tab.target
       ? shouldShowActivity(tab.serverName, tab.target)
       : tab.type === 'task' && tab.entityId !== undefined
         ? shouldShowTaskActivity(tab.entityId)
-        : false;
+        : chatMark !== undefined && isWorking(chatMark);
     return {
       id: tab.id,
       label: displayLabel,
@@ -1080,10 +1089,15 @@ function WorkspaceInner() {
       projectColor: tab.projectId
         ? (allProjects.find(p => p.id === tab.projectId)?.color || getProjectColorFallback(tab.projectId))
         : undefined,
-      extra: running ? <span className="tab-braille-spinner" style={{ fontSize: 'var(--font-xs)', lineHeight: 1 }}>{brailleFrame}</span> : undefined,
+      extra: running ? <span className="tab-braille-spinner" style={{ fontSize: 'var(--font-xs)', lineHeight: 1 }}>{brailleFrame}</span>
+        : waitingLabel ? (
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)', flexShrink: 0, color: chatMark === 'error' ? 'var(--danger)' : 'var(--warning)', fontSize: 'var(--font-2xs)', whiteSpace: 'nowrap' }}>
+            <BlockedDot />{waitingLabel}
+          </span>
+        ) : undefined,
       dirty: tab.dirty,
     };
-  }, [getTerminalTabLabel, shouldShowActivity, shouldShowTaskActivity, allProjects, brailleFrame, tWorkspace]);
+  }, [getTerminalTabLabel, shouldShowActivity, shouldShowTaskActivity, allProjects, brailleFrame, tWorkspace, chats, isChatTabWatched]);
 
   // These pane operations (from the tab context menu / trailing buttons)
   // make `tabId`/the pane's own active tab active in a (possibly different)

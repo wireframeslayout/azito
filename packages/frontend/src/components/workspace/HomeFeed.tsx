@@ -3,10 +3,12 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../ui/Icon';
 import { Chip, WindowActivityIndicator, Button } from '../ui';
+import { BlockedDot, BrailleSpinner } from '../ui/WindowActivityIndicator';
 import { useActiveWindowRows } from '../../hooks/useActiveWindowRows';
 import type { ActiveWindowRow } from '../../hooks/useActiveWindowRows';
 import { formatRelativeTime } from '../../utils/time';
 import { openActivityTarget } from '../../lib/activityOpen';
+import { useCrossProjectNavigation } from '../../hooks/useCrossProjectNavigation';
 import { useOpenTerminalTarget } from '../../hooks/useTerminalTargetOpener';
 import type { Task } from '../../pages/workspace/types';
 import { getProjectColorFallback } from '../../pages/workspace/types';
@@ -60,6 +62,7 @@ function statusLabelKey(status: string): string {
 
 export default function HomeFeed({ titleData, allTasks, allProjects, openTask, connectPane, onAddWindow }: HomeFeedProps) {
   const openTerminal = useOpenTerminalTarget(connectPane);
+  const { openChat } = useCrossProjectNavigation();
   const { t } = useTranslation(['workspace', 'common']);
   const { rows } = useActiveWindowRows(titleData);
 
@@ -109,6 +112,10 @@ export default function HomeFeed({ titleData, allTasks, allProjects, openTask, c
   };
 
   const handleActiveGroupClick = (group: ActiveGroupEntry) => {
+    if (group.primaryRow.sessionId != null) {
+      openChat(group.projectId!, group.primaryRow.sessionId, group.title);
+      return;
+    }
     openActivityTarget(
       { taskId: group.taskId, windowId: group.primaryRow.windowId, serverName: group.primaryRow.serverName, target: group.primaryRow.target, projectId: group.projectId },
       group.title,
@@ -263,7 +270,10 @@ function ActiveGroupCard({ group, project, onClick, t }: ActiveGroupCardProps) {
     >
       <div style={{ minWidth: 0, flex: 1 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-          <WindowActivityIndicator status={group.hasBlocked ? 'blocked' : 'working'} />
+          {/* A conversation says its own state below; a window's words for waiting are about a plan. */}
+          {group.primaryRow.sessionId == null
+            ? <WindowActivityIndicator status={group.hasBlocked ? 'blocked' : 'working'} />
+            : group.hasBlocked ? <BlockedDot /> : <BrailleSpinner />}
           <span style={{ fontSize: 'var(--font-md)', fontWeight: 600, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {group.title}
           </span>
@@ -271,10 +281,12 @@ function ActiveGroupCard({ group, project, onClick, t }: ActiveGroupCardProps) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 3, fontSize: 'var(--font-xs)', color: 'var(--text-dim)', minWidth: 0, flexWrap: 'wrap' }}>
           <ProjectMeta project={project} />
           {project && <span aria-hidden="true">·</span>}
-          <span style={{ flexShrink: 0 }}>{t('workspace:home.windowsActive', { active: group.activeWindows, total: group.totalWindows })}</span>
+          <span style={{ flexShrink: 0 }}>{group.primaryRow.sessionId != null
+            ? t(`chat:activity.${group.primaryRow.chatMark}`)
+            : t('workspace:home.windowsActive', { active: group.activeWindows, total: group.totalWindows })}</span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 6, flexWrap: 'wrap' }}>
-          {shown.map((name, i) => (
+          {group.primaryRow.sessionId == null && shown.map((name, i) => (
             <Chip key={i} tone="default" maxWidth={120} style={{ fontSize: 'var(--font-2xs)' }}>{name}</Chip>
           ))}
           {overflowCount > 0 && (

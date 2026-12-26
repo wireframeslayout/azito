@@ -26,21 +26,24 @@ import { resolveWindowTitle } from '@azito/shared';
 import { buildWindowSearchText } from './objects/windowRowTitle';
 import ObjectSection from './objects/ObjectSection';
 import BrowserSection from './objects/BrowserSection';
+import ChatSection from './objects/ChatSection';
+import { useChatSessions } from '../../hooks/useChatSessions';
 import { RUNNING_STATUSES } from '../task/StatusDropdown';
 
 const COLLAPSE_STORAGE_KEY = 'workspace-objects-collapsed-v2';
 
-type SectionId = 'active' | 'idle' | 'sleeping' | 'offline' | 'browsers';
+type SectionId = 'active' | 'idle' | 'sleeping' | 'offline' | 'chats' | 'browsers';
 
 interface CollapseState {
   active: boolean;
   idle: boolean;
   sleeping: boolean;
   offline: boolean;
+  chats: boolean;
   browsers: boolean;
 }
 
-const DEFAULT_COLLAPSE: CollapseState = { active: false, idle: false, sleeping: true, offline: true, browsers: false };
+const DEFAULT_COLLAPSE: CollapseState = { active: false, idle: false, sleeping: true, offline: true, chats: false, browsers: false };
 
 function loadCollapseState(): CollapseState {
   try {
@@ -179,9 +182,10 @@ export default function ObjectsSidebar({
     return list;
   }, [tasks]);
 
+  const chats = useChatSessions();
   const sections = useMemo(
-    () => buildObjectSections(project.windows, taskWindows ?? [], taskOwnedWindows, browserGroups, browserCapableServerNames),
-    [project.windows, taskWindows, taskOwnedWindows, browserGroups, browserCapableServerNames],
+    () => buildObjectSections(project.windows, taskWindows ?? [], taskOwnedWindows, browserGroups, browserCapableServerNames, chats.filter((c) => c.projectId === project.id)),
+    [project.id, project.windows, taskWindows, taskOwnedWindows, browserGroups, browserCapableServerNames, chats],
   );
 
   const taskById = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
@@ -224,7 +228,11 @@ export default function ObjectsSidebar({
     () => (normalizedQuery ? sections.browsers.filter((b) => browserSearchText(b).includes(normalizedQuery)) : sections.browsers),
     [sections.browsers, normalizedQuery, browserSearchText],
   );
-  const filteredTotalCount = filteredWindows.length + filteredOperationWindows.length + filteredBrowsers.length;
+  const filteredChats = useMemo(
+    () => (normalizedQuery ? sections.chats.filter((c) => `${c.title ?? ''} ${c.serverName} ${c.cwd} #${c.id}`.toLowerCase().includes(normalizedQuery)) : sections.chats),
+    [sections.chats, normalizedQuery],
+  );
+  const filteredTotalCount = filteredWindows.length + filteredOperationWindows.length + filteredBrowsers.length + filteredChats.length;
 
   // agentByType（ラベル解決）専用。押下可否の判定は agentDefsLoading/agentDefsError props（useAddWindowModal 側の取得）を使う。
   const { agents: agentDefs } = useAgentDefinitions('worker');
@@ -828,6 +836,18 @@ export default function ObjectsSidebar({
                     />
                   )}
                 </ObjectSection>
+
+                {sections.chats.length > 0 && (
+                  <ObjectSection
+                    id="chats"
+                    label={t('objects.sectionChats')}
+                    count={filteredChats.length}
+                    collapsed={collapsed.chats}
+                    onToggleCollapse={() => toggle('chats')}
+                  >
+                    <ChatSection chats={filteredChats} activeTabId={activeTabId} onOpened={() => { if (mobile) onCloseMobileSidebar(); }} />
+                  </ObjectSection>
+                )}
 
                 {browserCapableServerNames.length > 0 && (
                   <ObjectSection

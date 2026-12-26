@@ -86,9 +86,15 @@ interface AgentActivityContextValue {
   findFinished: (serverName: string, target: string, windowId?: number) => FinishedEntry | undefined;
   retention: FinishedRetentionSettings;
   setRetention: (settings: FinishedRetentionSettings) => void;
-  markFinishedSeen: (serverName: string, target: string, windowId?: number) => void;
+  markFinishedSeen: (serverName: string, target: string, windowId?: number, sessionId?: number) => void;
   clearSeenFinished: () => void;
-  dismissFinished: (serverName: string, target: string, windowId?: number) => void;
+  dismissFinished: (serverName: string, target: string, windowId?: number, sessionId?: number) => void;
+  /** A headless conversation whose turn has just ended: a finished row like a window's. */
+  recordChatFinished: (session: { id: number; serverName: string; projectId: number; title: string | null }, failed: boolean) => void;
+  /** Takes back the finished rows of conversations that are at work again, or no longer listed. */
+  forgetChatsFinished: (sessionIds: number[]) => void;
+  /** True while the person has that conversation's tab in front of them. */
+  isChatTabWatched: (sessionId: number) => boolean;
 }
 
 const AgentActivityContext = createContext<AgentActivityContextValue>({
@@ -106,6 +112,9 @@ const AgentActivityContext = createContext<AgentActivityContextValue>({
   markFinishedSeen: () => {},
   clearSeenFinished: () => {},
   dismissFinished: () => {},
+  recordChatFinished: () => {},
+  forgetChatsFinished: () => {},
+  isChatTabWatched: () => false,
 });
 
 export function snapshotToMap(snapshot: AgentActivitySnapshotEntry[]): Map<string, AgentActivityInfo> {
@@ -347,6 +356,10 @@ export function AgentActivityProvider({ children }: { children: React.ReactNode 
     return isWatchedWindow(browserFocused, activeTabId, focusedTarget, serverName, target, windowId);
   }, [browserFocused, activeTabId, focusedTarget]);
   isWatchedRef.current = isWatched;
+  const isChatTabWatched = useCallback((sessionId: number) => browserFocused && activeTabId === `chat:${sessionId}`, [browserFocused, activeTabId]);
+  const isEntryWatched = useCallback((e: FinishedEntry) => (e.sessionId != null
+    ? isChatTabWatched(e.sessionId)
+    : isWatched(e.serverName, e.target, e.windowId)), [isChatTabWatched, isWatched]);
 
   useEffect(() => {
     if (!finished.some((e) => entries.has(activityKeyForEntry(e)))) return;
@@ -364,9 +377,9 @@ export function AgentActivityProvider({ children }: { children: React.ReactNode 
   useEffect(() => {
     setFinished((cur) => {
       const now = Date.now();
-      return pruneFinished(markSeen(cur, now, (e) => isWatched(e.serverName, e.target, e.windowId)), now, retention);
+      return pruneFinished(markSeen(cur, now, isEntryWatched), now, retention);
     });
-  }, [finished, isWatched, retention]);
+  }, [finished, isEntryWatched, retention]);
 
   useEffect(() => {
     const pruned = pruneFinished(finished, Date.now(), retention);
@@ -374,14 +387,24 @@ export function AgentActivityProvider({ children }: { children: React.ReactNode 
     if (pruned !== finished) setFinished(pruned);
   }, [finished, retention]);
 
-  const markFinishedSeen = useCallback((serverName: string, target: string, windowId?: number) => {
-    const key = activityKey(serverName, target, windowId);
+  const markFinishedSeen = useCallback((serverName: string, target: string, windowId?: number, sessionId?: number) => {
+    const key = activityKey(serverName, target, windowId, sessionId);
     setFinished((cur) => pruneFinished(markSeen(cur, Date.now(), (e) => activityKeyForEntry(e) === key), Date.now(), retention));
   }, [retention]);
   const clearSeenFinished = useCallback(() => setFinished((cur) => cur.filter((e) => e.seenAt == null)), []);
-  const dismissFinished = useCallback((serverName: string, target: string, windowId?: number) => {
-    const key = activityKey(serverName, target, windowId);
+  const dismissFinished = useCallback((serverName: string, target: string, windowId?: number, sessionId?: number) => {
+    const key = activityKey(serverName, target, windowId, sessionId);
     setFinished((cur) => cur.filter((e) => activityKeyForEntry(e) !== key));
+  }, []);
+  const recordChatFinished = useCallback((session: { id: number; serverName: string; projectId: number; title: string | null }, failed: boolean) => {
+    setFinished((cur) => upsertFinished(cur, {
+      sessionId: session.id, serverName: session.serverName, target: '', projectId: session.projectId,
+      label: session.title ?? undefined, failed, finishedAt: Date.now(),
+    }));
+  }, []);
+  const forgetChatsFinished = useCallback((sessionIds: number[]) => {
+    const ids = new Set(sessionIds);
+    setFinished((cur) => cur.some((e) => e.sessionId != null && ids.has(e.sessionId)) ? cur.filter((e) => e.sessionId == null || !ids.has(e.sessionId)) : cur);
   }, []);
 
   const findEntry = useCallback((serverName: string, target: string, windowId?: number): AgentActivityInfo | undefined => {
@@ -455,6 +478,7 @@ export function AgentActivityProvider({ children }: { children: React.ReactNode 
         findFinished,
         dismissFinished,
         retention, setRetention, markFinishedSeen, clearSeenFinished,
+        recordChatFinished, forgetChatsFinished, isChatTabWatched,
       }}
     >
       {children}

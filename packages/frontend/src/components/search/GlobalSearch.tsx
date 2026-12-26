@@ -90,7 +90,8 @@ function GlobalSearchPalette({ onClose, fallbackFocusTo }: { onClose: () => void
   const [selected, setSelected] = useState(0);
   const windows = [...allProjects.flatMap(project => project.windows ?? []), ...allTasks.flatMap(task => task.windows ?? [])];
   const { sessions, failed, unreachable, retry } = useSearchServerStatus(windows);
-  const runningRows = rows.filter(row => row.status === 'running');
+  // Conversations are their own results; only windows are marked active here.
+  const runningRows = rows.filter(row => row.status === 'running' && row.sessionId == null);
   const activeTargets = new Set(runningRows.map(row => windowKey(row.serverName, row.target)));
   const activeIds = new Set(runningRows.flatMap(row => row.windowId == null ? [] : [row.windowId]));
   for (const window of windows) {

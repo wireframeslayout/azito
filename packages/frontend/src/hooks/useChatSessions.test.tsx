@@ -1,0 +1,101 @@
+import { act, render, screen } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { AgentActivityProvider, useAgentActivity } from './useAgentActivity';
+import { ChatSessionsProvider } from './useChatSessions';
+import { useActiveWindowRows } from './useActiveWindowRows';
+
+const mocks = vi.hoisted(() => ({
+  list: vi.fn(),
+  handlers: [] as { onAgentSessionUpdated?: (id: number) => void }[],
+  targets: { activeTabId: null as string | null, focusedTarget: null as string | null },
+}));
+vi.mock('../api/contractClient', () => ({
+  callApi: vi.fn(async () => []),
+  callApiWithStatus: mocks.list,
+}));
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, values?: { id?: number }) => (values?.id ? `${key} ${values.id}` : key) }) }));
+vi.mock('./useNotificationChannel', () => ({ useNotificationChannel: (handlers: (typeof mocks.handlers)[number]) => { mocks.handlers.push(handlers); } }));
+vi.mock('./useWorkspaceTargets', () => ({ useWorkspaceTargets: () => mocks.targets }));
+
+const chat = (over: object = {}) => ({ id: 1, projectId: 3, serverName: 'local', title: '調べもの', owner: 'chat', windowId: null, activity: 'idle', lastTurn: 'completed', problem: null, ...over });
+const data = { windowById: new Map(), taskById: new Map() };
+let listed: unknown[] = [];
+
+function Rows() {
+  const { rows, totalCount, blockedCount } = useActiveWindowRows(data);
+  const { markFinishedSeen } = useAgentActivity();
+  return (
+    <>
+      <output>{JSON.stringify({ totalCount, blockedCount, rows: rows.map((r) => [r.title, r.status, r.activityStatus ?? (r.seenAt == null ? 'unread' : 'seen'), r.chatMark ?? null, r.sessionId]) })}</output>
+      <button onClick={() => markFinishedSeen('local', '', undefined, 1)}>seen</button>
+    </>
+  );
+}
+const state = () => JSON.parse(screen.getByRole('status').textContent!);
+const mount = async () => { await act(async () => { render(<AgentActivityProvider><ChatSessionsProvider><Rows /></ChatSessionsProvider></AgentActivityProvider>); }); };
+/** The hub says the conversation changed; the list is read again. */
+const changed = async (next: unknown[]) => {
+  listed = next;
+  await act(async () => { for (const h of mocks.handlers) h.onAgentSessionUpdated?.(1); });
+};
+
+beforeEach(() => {
+  localStorage.clear();
+  mocks.handlers.length = 0;
+  mocks.targets.activeTabId = null;
+  listed = [chat({ activity: 'running', lastTurn: 'running' })];
+  mocks.list.mockReset().mockImplementation(async () => ({ status: 200, body: listed }));
+});
+
+it('lists a conversation while it works and while it waits, and keeps it as finished until seen', async () => {
+  await mount();
+  expect(state().rows).toEqual([['調べもの', 'running', 'working', 'running', 1]]);
+
+  await changed([chat({ activity: 'waiting', lastTurn: 'running' })]);
+  expect(state()).toMatchObject({ blockedCount: 1, rows: [['調べもの', 'running', 'blocked', 'waiting', 1]] });
+
+  await changed([chat()]);
+  expect(state()).toMatchObject({ totalCount: 1, rows: [['調べもの', 'finished', 'unread', null, 1]] });
+
+  await act(async () => { screen.getByRole('button', { name: 'seen' }).click(); });
+  expect(state()).toMatchObject({ totalCount: 0, rows: [['調べもの', 'finished', 'seen', null, 1]] });
+
+  // At work again: one row, not two. Archived: none.
+  await changed([chat({ activity: 'running', lastTurn: 'running' })]);
+  expect(state().rows).toHaveLength(1);
+  await changed([]);
+  expect(state().rows).toEqual([]);
+});
+
+it('shows a failed turn as such, and nothing for a conversation its CLI window shows', async () => {
+  await mount();
+  await changed([chat({ lastTurn: 'failed' })]);
+  expect(state().rows).toEqual([['調べもの', 'finished', 'unread', 'error', 1]]);
+  await changed([chat({ owner: 'cli', windowId: 9 })]);
+  expect(state().rows).toEqual([]);
+});
+
+it('takes an answer that finishes in front of the person as seen', async () => {
+  mocks.targets.activeTabId = 'chat:1';
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  await mount();
+  await changed([chat()]);
+  expect(state()).toMatchObject({ totalCount: 0, rows: [['調べもの', 'finished', 'seen', null, 1]] });
+});
+
+it('reads once at a time, and once more for what arrived meanwhile', async () => {
+  let release!: () => void;
+  mocks.list.mockImplementationOnce(() => new Promise((resolve) => { release = () => resolve({ status: 200, body: [] }); }));
+  await mount();
+  await changed([chat()]);
+  await changed([chat()]);
+  expect(mocks.list).toHaveBeenCalledTimes(1);
+  await act(async () => { release(); });
+  expect(mocks.list).toHaveBeenCalledTimes(2);
+});
+
+it('stays empty where the list may not be read', async () => {
+  mocks.list.mockRejectedValue(new Error('refused'));
+  await mount();
+  expect(state().rows).toEqual([]);
+});

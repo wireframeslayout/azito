@@ -4,10 +4,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useActiveWindowRows, type ActiveWindowRow } from '../../hooks/useActiveWindowRows';
 import { useAgentActivity } from '../../hooks/useAgentActivity';
-import { BrailleSpinner } from '../ui/WindowActivityIndicator';
+import { BlockedDot, BrailleSpinner } from '../ui/WindowActivityIndicator';
 import { ActiveWindowDot } from '../ui/ActiveWindowDot';
 import { buildWindowTaskMap, lookupWindowTask } from '../../lib/windowTask';
 import { selectTaskTerminal } from './TaskPanel';
+import { useCrossProjectNavigation } from '../../hooks/useCrossProjectNavigation';
 import { useOpenTerminalTarget } from '../../hooks/useTerminalTargetOpener';
 import type { TerminalRef } from '../../lib/terminalRef';
 
@@ -39,6 +40,7 @@ function useMaxVisible(containerRef: React.RefObject<HTMLDivElement | null>): nu
 
 export default function ActiveWindowIcons({ titleData, connectPane, openTask, taskWindows }: ActiveWindowIconsProps) {
   const openTerminal = useOpenTerminalTarget(connectPane);
+  const { openChat } = useCrossProjectNavigation();
   const { t } = useTranslation(['workspace', 'tasks']);
   const { rows: allRows } = useActiveWindowRows(titleData);
   const rows = allRows.filter(isAttentionRow);
@@ -51,13 +53,15 @@ export default function ActiveWindowIcons({ titleData, connectPane, openTask, ta
 
   const handleRowOpen = (row: ActiveWindowRow) => {
     const taskId = row.taskId ?? lookupWindowTask(windowTaskMap, row.serverName, row.target);
-    if (taskId != null) {
+    if (row.sessionId != null) {
+      openChat(row.projectId!, row.sessionId, row.title);
+    } else if (taskId != null) {
       selectTaskTerminal(taskId, { serverName: row.serverName, target: row.target });
       openTask(taskId, t('tasks:detail.taskRef', { id: taskId }), row.projectId);
     } else {
       openTerminal({ serverName: row.serverName, target: row.target, windowId: row.windowId }, row.projectId);
     }
-    if (row.status === 'finished') markFinishedSeen(row.serverName, row.target, row.windowId);
+    if (row.status === 'finished') markFinishedSeen(row.serverName, row.target, row.windowId, row.sessionId);
   };
 
   useEffect(() => {
@@ -181,7 +185,7 @@ export default function ActiveWindowIcons({ titleData, connectPane, openTask, ta
                   width: '100%',
                 }}
               >
-                {isWorking ? <BrailleSpinner /> : <GreenDotInline />}
+                {isWorking ? <BrailleSpinner /> : row.sessionId != null && row.status === 'running' ? <BlockedDot /> : <GreenDotInline />}
                 <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {displayName}
                 </span>
@@ -221,15 +225,20 @@ interface ActiveWindowIconItemProps {
 
 function ActiveWindowIconItem({ row, onOpen, taskWindows }: ActiveWindowIconItemProps) {
   const taskId = row.taskId ?? lookupWindowTask(taskWindows, row.serverName, row.target);
+  const { t } = useTranslation('chat');
   const displayName = row.title;
   const isWorking = row.status === 'running' && row.activityStatus !== 'blocked';
+  const waitingChat = row.sessionId != null && row.status === 'running' && !isWorking;
+  // A conversation's state is said, not only drawn.
+  const label = row.chatMark ? `${displayName} (${t(`activity.${row.chatMark}`)})` : displayName;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: 2 }}>
       <button
         type="button"
         onClick={() => onOpen(row)}
-        title={displayName}
+        title={label}
+        aria-label={label}
         className={isWorking ? 'aw-icon-working' : undefined}
         style={{
           width: 34,
@@ -251,7 +260,7 @@ function ActiveWindowIconItem({ row, onOpen, taskWindows }: ActiveWindowIconItem
           <span style={{ fontSize: 'var(--font-base)' }}>
             <BrailleSpinner />
           </span>
-        ) : (
+        ) : waitingChat ? <BlockedDot /> : (
           <>
             <span
               style={{
