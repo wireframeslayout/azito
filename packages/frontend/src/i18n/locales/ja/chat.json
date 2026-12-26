@@ -2,6 +2,8 @@
   "title": "チャット",
   "untitled": "チャット #{{id}}",
   "new": "新しいチャット",
+  "newHeading": "何を進めますか",
+  "modelDefault": "既定のモデル",
   "start": "開始",
   "open": "進行中",
   "archived": "アーカイブ",

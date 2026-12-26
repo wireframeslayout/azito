@@ -32,7 +32,7 @@ test('starts a chat, answers what it asks, stops it, and goes on across a restar
   await open(page);
   await page.getByRole('button', { name: 'チャット', exact: true }).click();
   await page.getByRole('button', { name: '新しいチャット' }).click();
-  await page.getByRole('group', { name: '許可' }).getByText('確認する', { exact: true }).click();
+  await page.getByRole('combobox', { name: '許可' }).selectOption({ label: '確認する' });
   await page.getByRole('textbox', { name: '最初の発言' }).fill('こんにちは');
   await page.getByRole('button', { name: '開始' }).click();
   await page.getByRole('alertdialog', { name: 'このフォルダーを信頼しますか' }).getByRole('button', { name: '信頼する' }).click();

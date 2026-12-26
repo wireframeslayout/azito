@@ -2,6 +2,8 @@
   "title": "Chat",
   "untitled": "Chat #{{id}}",
   "new": "New chat",
+  "newHeading": "What shall we work on?",
+  "modelDefault": "Default model",
   "start": "Start",
   "open": "Open",
   "archived": "Archived",
