@@ -40,6 +40,7 @@ export function evidenceSection(head, baseRef) {
   const count = Object.fromEntries([...Object.keys(STRENGTH), 'unchecked'].map((kind) => [kind, 0]));
   const failures = [];
   const differs = [];
+  const unreachable = [];
   const unchecked = [];
   let nothingRun = 0;
   for (const row of ledger()) {
@@ -51,8 +52,11 @@ export function evidenceSection(head, baseRef) {
     for (const mark of entry.marks) {
       const why = broken(mark, row, head, changed);
       if (why) failures.push(`- NO LONGER HOLDS ${row.id} ${row.where} (${mark.kind}): ${why}`);
-      if (mark.verdict) differs.push(`- ${mark.verdict.toUpperCase()} ${row.id} ${row.where}: ${mark.at}`);
+      // A difference has to be accepted in the ledger (`changed`), with why.
+      if (mark.verdict && !row.changed) failures.push(`- ${mark.verdict.toUpperCase()} AND NOT ACCEPTED ${row.id} ${row.where}: ${mark.at}`);
     }
+    if (row.changed) differs.push(`- ${row.id} ${row.where}: ${row.changed}`);
+    if (row.unreachableInBase) unreachable.push(`- ${row.id} ${row.where}: ${row.unreachableInBase}`);
     const strongest = Object.keys(STRENGTH).find((kind) => entry.marks.some((mark) => mark.kind === kind));
     count[strongest ?? 'unchecked'] += 1;
     if (strongest === 'read' || strongest === 'same_code') nothingRun += 1;
@@ -63,7 +67,8 @@ export function evidenceSection(head, baseRef) {
     ...Object.entries(count).map(([kind, n]) => `- ${kind} ${n}${STRENGTH[kind] ? ` — ${STRENGTH[kind]}` : ''}`),
     '', `Rows that rest on the code alone, with nothing run or seen: ${nothingRun}.`,
     '', `### Without a mark, or a mark that no longer holds (${failures.length})`, '', ...failures,
-    '', `### Read as different from the base (${differs.length})`, '', ...differs,
+    '', `### Changed on purpose (${differs.length})`, '', ...differs,
+    '', `### Could not be done from a screen in the base either (${unreachable.length})`, '', ...unreachable,
     '', `### Not checked (${unchecked.length})`, '', ...unchecked,
   ];
   return { lines, failures: failures.length };
