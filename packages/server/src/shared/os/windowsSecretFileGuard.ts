@@ -42,6 +42,7 @@ const BUILD_RULE =
 /** 保護スクリプトの出力: 既に方針どおりで書かなかった / ACL を書いた（テストが実際の出力で確かめる）。 */
 export const PROTECT_UNCHANGED = 'unchanged';
 export const PROTECT_CHANGED = 'protected';
+export const CREATED = 'created';
 
 /**
  * 既存のファイル / ディレクトリを、所有者と DACL を現在のユーザーだけにして置き換える。ディレクトリは子へ継承させる。
@@ -71,7 +72,7 @@ export const CREATE_SCRIPT = PS_PREAMBLE +
   "$inh=[System.Security.AccessControl.InheritanceFlags]'None'; $ownerOk=$false; " +
   BUILD_RULE +
   "$stream=New-Object System.IO.FileStream($p,[System.IO.FileMode]'CreateNew',[System.Security.AccessControl.FileSystemRights]'FullControl',[System.IO.FileShare]'None',4096,[System.IO.FileOptions]'None',$acl); " +
-  '$stream.Dispose()';
+  `$stream.Dispose(); Write-Output '${CREATED}'`;
 
 /** 全エントリを SID に解決して JSON で返す（表示名はロケールで変わるので、判定は SID だけで行う）。 */
 export const INSPECT_SCRIPT = PS_PREAMBLE + OPEN_INFO +
@@ -91,20 +92,38 @@ function powerShellEnv(base: NodeJS.ProcessEnv, targetPath: string): NodeJS.Proc
   return env;
 }
 
-/** PATH 探索に頼らないよう、境界で解決した powershell.exe の絶対パスを使う。 */
-export function createPowerShellRunner(powershellPath: string, baseEnv: NodeJS.ProcessEnv): PowerShellRunner {
+/** 3 つのスクリプトはどれも、最後の処理が済んでから 1 つだけ出力する（ErrorActionPreference='Stop' なので、途中の失敗では出力しない）。 */
+function isFinished(stdout: string): boolean {
+  const out = stdout.trim();
+  if (out === PROTECT_UNCHANGED || out === PROTECT_CHANGED || out === CREATED) return true;
+  return out.startsWith('{') && out.endsWith('}');
+}
+
+/**
+ * PATH 探索に頼らないよう、境界で解決した powershell.exe の絶対パスを使う。
+ * powershell.exe は、何も書かずに終了番号 1 で終わることがまれにある（Windows の CI で観測）。最後の出力があれば済んでいる。
+ * 出力もエラーの文も無ければ、始まる前に終わったものとして 1 回だけやり直す（作成が済んでいたなら、CreateNew が在ることを理由に断る）。
+ */
+export function createPowerShellRunner(powershellPath: string, baseEnv: NodeJS.ProcessEnv, exec = execFileSync): PowerShellRunner {
   return (script, targetPath) => {
-    try {
-      return execFileSync(powershellPath, ['-NoProfile', '-NonInteractive', '-Command', script], {
-        env: powerShellEnv(baseEnv, targetPath),
-        encoding: 'utf8',
-        windowsHide: true,
-        timeout: 60_000,
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-    } catch (err) {
-      const stderr = (err as { stderr?: string }).stderr?.trim();
-      throw new Error(`Failed to restrict access to ${targetPath} (${powershellPath}): ${stderr || (err as Error).message}`);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return exec(powershellPath, ['-NoProfile', '-NonInteractive', '-Command', script], {
+          env: powerShellEnv(baseEnv, targetPath),
+          encoding: 'utf8',
+          windowsHide: true,
+          timeout: 60_000,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+      } catch (err) {
+        const { stdout, stderr, status, message } = err as { stdout?: string; stderr?: string; status?: number | null; message: string };
+        const said = stderr?.trim();
+        // status が無いのは、時間切れなどで終わらせたか、起動できなかったとき。
+        const silent = typeof status === 'number' && !said;
+        if (silent && isFinished(stdout ?? '')) return stdout!;
+        if (silent && !stdout?.trim() && attempt === 1) continue;
+        throw new Error(`Failed to restrict access to ${targetPath} (${powershellPath}): ${said || `${message} (exit code ${status})`}`);
+      }
     }
   };
 }
