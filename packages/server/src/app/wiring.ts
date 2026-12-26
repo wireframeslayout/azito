@@ -573,7 +573,7 @@ function buildFetchDistributionService(infra: SharedInfra, hubGitSupport: HubGit
   return new FetchDistributionService(hubRepoCache, remoteBundleOps, sftpService, distributionStateRepo, infra.sshClient, hubGitIdentity);
 }
 
-function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiToken: string, scopedAuthEnabled: boolean, fetchDistributionService: FetchDistributionService, distributionStateRepo: SqliteDistributionStateRepository, hubGitIdentity: GitIdentity | null, harnessPrefix: string, cliTools: CliToolsFor, conversations: Pick<Sessions, 'isRunning' | 'cliCertain'>): ApplicationServices {
+function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiToken: string, scopedAuthEnabled: boolean, fetchDistributionService: FetchDistributionService, distributionStateRepo: SqliteDistributionStateRepository, hubGitIdentity: GitIdentity | null, harnessPrefix: string, cliTools: CliToolsFor, conversations: Pick<Sessions, 'isRunning' | 'cliCertain'> & { windowRemade(windowId: number): void }): ApplicationServices {
   const isHeadless = (sessionId: string): boolean => repos.headlessConversations.isHeadlessConversation(sessionId);
   // The provider of the conversation files is made below; this runs only when something is launched.
   const claudeFolder = claudeFolders(infra.transportFactory, localAgentHomesFromEnv(process.env).claudeConfigDir);
@@ -588,6 +588,7 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
     cliTools,
     // Made below; asked only when something is launched.
     isRunning: (id) => conversations.isRunning(id),
+    windowRemade: (windowId) => conversations.windowRemade(windowId),
     certain: (session) => conversations.cliCertain(serverOf(session.serverName), session),
     conversationExists: (session) => (
       conversationFiles({ transportFactory: infra.transportFactory, transcriptSourceProvider, claudeFolder })(serverOf(session.serverName), session)
@@ -941,6 +942,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     warn: (message) => console.warn(message),
   });
   const appServices = buildApplicationServices(infra, repos, uiToken, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, hubGitIdentity, harnessPrefix, cliTools, {
+    windowRemade: (windowId) => cliStarts.remade(windowId),
     isRunning: (id) => sessions.isRunning(id),
     cliCertain: (server, session) => sessions.cliCertain(server, session),
   });

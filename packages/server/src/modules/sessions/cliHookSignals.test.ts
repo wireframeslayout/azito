@@ -156,6 +156,17 @@ describe.each(HOSTS.flatMap((on) => (['tmux', 'misao'] as const).map((mux) => ({
     expect(recorded(id)).toEqual(nothing);
   });
 
+  // The lookup was answered from the panes the window had before.
+  it('writes nothing for a window made again while its pane was looked up', async () => {
+    const windowId = openWindow();
+    const id = heldByCli(windowId);
+    knows(FIRST, windowId);
+    let asked = 0;
+    hub.located = () => { if (++asked === 2) hub.starts.remade(windowId); };
+    await start(FIRST, randomUUID());
+    expect(recorded(id)).toEqual(nothing);
+  });
+
   // A window made again has other panes: the late word of the earlier one is of no pane any more.
   it('takes nothing late from a pane of the window as it was before', async () => {
     const windowId = openWindow();

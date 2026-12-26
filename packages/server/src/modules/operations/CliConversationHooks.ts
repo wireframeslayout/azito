@@ -74,12 +74,23 @@ export class CliConversationHooks {
    * which needs a hook (sent once, given up after seconds) to arrive across that restart.
    */
   private readonly written = new Map<number, bigint>();
+  /** Counts the windows made again; `remadeAt` says when each last was. */
+  private remakes = 0;
+  private readonly remadeAt = new Map<number, number>();
 
   constructor(private readonly deps: CliConversationHooksDeps) {}
 
   /** Whether a conversation is open in this window: nothing else writes what its CLI is in. */
   holds(windowId: number): boolean {
     return this.deps.conversations.holds(windowId);
+  }
+
+  /**
+   * A window is being, or has just been, made again: what a lookup begun before this finds may be of the panes it had. Such a
+   * lookup writes nothing and is made again.
+   */
+  remade(windowId: number): void {
+    this.remadeAt.set(windowId, ++this.remakes);
   }
 
   /** What is still being looked for is dropped: the database may close. */
@@ -125,6 +136,7 @@ export class CliConversationHooks {
    * made again meanwhile has other panes, and an earlier one's late word ends there.
    */
   private async attempt(key: string, started: SessionStart): Promise<Outcome> {
+    const before = this.remakes;
     const place = await this.locate(started);
     if (this.pending.get(key) !== started) return 'dealt';
     if (place === null) return 'unplaced';
@@ -134,6 +146,8 @@ export class CliConversationHooks {
     const still = await this.locate(started);
     if (this.pending.get(key) !== started) return 'dealt';
     if (still?.windowId !== place.windowId || still.ordinal !== place.ordinal) return 'unplaced';
+    // Looked at here, with nothing awaited before the write.
+    if ((this.remadeAt.get(place.windowId) ?? 0) > before || !this.deps.conversations.holds(place.windowId)) return 'unplaced';
     if (place.ordinal === 1) this.write(place.windowId, started);
     return this.done(key);
   }

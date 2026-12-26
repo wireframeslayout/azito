@@ -25,6 +25,11 @@ const writtenAt = (window: { createdAt: string } | undefined | null): number => 
   window ? Date.parse(`${window.createdAt.replace(' ', 'T')}Z`) - CLOCK_MARGIN_MS : 0
 );
 
+/** Whether a file of this ID was ever seen, whichever folder it was looked for in. */
+const wasWritten = (session: Session, harnessSessionId: string): boolean => (
+  session.seenConversations.some((key) => (JSON.parse(key) as [string, string | null])[0] === harnessSessionId)
+);
+
 /** True when the CLI may be in a conversation it did not report, or when that cannot be told. */
 export function unreportedConversation(deps: UnreportedDeps): (server: ServerConfig, session: Session) => Promise<boolean> {
   return async (server, session) => {
@@ -39,8 +44,16 @@ export function unreportedConversation(deps: UnreportedDeps): (server: ServerCon
         ...deps.windows.findAll().filter((w) => w.serverName === server.name).map((w) => w.agentSessionId),
       ]);
       const window = session.windowId === null ? null : deps.windows.findById(session.windowId);
-      const after = Math.max(await source.getSessionMtimeMs(session.cliSessionId) ?? 0, writtenAt(window));
-      for (const found of await source.listSessions(LISTED, { metadataOnly: true })) {
+      const recorded = await source.getSessionMtimeMs(session.cliSessionId);
+      // A file that was there and is not found: this is not where it is (a folder that cannot be read, or an agent that reads
+      // its own folder whatever the CLI's is). One never seen to be written says nothing either way, so a conversation begun
+      // in the CLI and not yet seen is not protected by this.
+      if (recorded === null && wasWritten(session, session.cliSessionId)) return true;
+      const after = Math.max(recorded ?? 0, writtenAt(window));
+      const listed = await source.listSessions(LISTED, { metadataOnly: true });
+      // The newest of every folder, cut before the folders are told apart: what was cut off may be newer than the recorded one.
+      if (listed.length >= LISTED && Math.min(...listed.map((s) => s.mtimeMs)) > after) return true;
+      for (const found of listed) {
         if (found.cwd !== session.cwd || known.has(found.sessionId) || found.mtimeMs <= after) continue;
         if ((await source.getSessionCreatedMs(found.sessionId) ?? found.mtimeMs) > after) return true;
       }
