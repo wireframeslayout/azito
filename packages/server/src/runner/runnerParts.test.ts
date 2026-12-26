@@ -6,6 +6,8 @@ import { planSpawn } from './claudeCommand';
 import { ClaudeProcess } from './ClaudeProcess';
 import { CommandLedger } from './CommandLedger';
 import { Conversation } from './Conversation';
+import { runSession } from './runSession';
+import { RUNNER_PROTOCOL } from '../shared/sessionRunner/protocol';
 import { OutputLog } from './OutputLog';
 
 let dir: string;
@@ -99,6 +101,16 @@ describe('a message that comes while claude is being ended', () => {
     claude.end();
     await expect(conversation.take({ id: 'm1', kind: 'user', text: 'hi' })).resolves.toEqual({ outcome: 'rejected', reason: 'claude has ended' });
     await gone;
+  });
+});
+
+// The spec holds the environment of claude.
+describe('a runner that cannot read what it needs', () => {
+  it.each([['another protocol', '{"protocol":0}'], ['no key beside it', JSON.stringify({ protocol: RUNNER_PROTOCOL })]])('removes its spec (%s)', async (_name, content) => {
+    const spec = path.join(dir, 'spec-1.json');
+    fs.writeFileSync(spec, content);
+    await expect(runSession(spec)).rejects.toThrow();
+    expect(fs.existsSync(spec)).toBe(false);
   });
 });
 

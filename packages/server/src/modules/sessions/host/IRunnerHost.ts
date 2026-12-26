@@ -12,6 +12,8 @@ export interface LaunchRequest {
   /** The arguments of `claude`; the program itself and the environment are the host's. */
   args: string[];
   configDir: string | null;
+  /** What the hub adds to the environment of `claude`: what a window the user opens is given, and nothing else of the hub's. */
+  env: Record<string, string>;
   launchSignature: string;
   /**
    * The number of the last record the hub has taken in. What the runner writes is numbered after it, also where there is no

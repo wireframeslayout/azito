@@ -26,6 +26,8 @@ export const runnerRequests = {
     cwd: z.string().min(1),
     args: z.array(z.string()),
     configDir: z.string().nullable(),
+    /** As the hub gives a window of this machine; only its own names (`LaunchRequest.env`). */
+    env: z.record(z.string().regex(/^AZITO_[A-Z_]+$/), z.string().max(4_000)),
     launchSignature: z.string(),
     outputFrom: z.number().int().nonnegative(),
     /** The key is in `config`: nothing of the hub's tools is put into the environment of an agent's conversation. */

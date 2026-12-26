@@ -46,6 +46,9 @@ export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     const key = this.ensureKey(dir);
     const name = this.options.platform === 'win32' ? runnerTaskName(dir, request.instance) : null;
+    // What an earlier start that never got to read its spec left (it holds the environment): every one has been seen to end,
+    // and this one has written nothing yet. On Windows the file a spec is written to before it is renamed can be left too.
+    for (const name of fs.readdirSync(dir)) if (/^(spec-[0-9]+\.json|\.spec-[0-9]+\.json\..+\.tmp)$/.test(name)) fs.rmSync(path.join(dir, name), { force: true });
     const specFile = path.join(dir, RUNNER_FILES.spec(request.instance));
     const mcpFile = this.writeToolsConfig(dir, request);
     this.options.guard.writeSecretFile(specFile, JSON.stringify(this.spec(request, mcpFile, dir, key, name)));
@@ -116,7 +119,9 @@ export class LocalRunnerHost extends RunnerDirectory implements IRunnerHost {
   private spec(request: LaunchRequest, mcpFile: string | null, dir: string, key: string, taskName: string | null): RunnerSpec {
     const { options } = this;
     if (options.platform !== 'win32') ensurePrivateSocketDir(unixSocketDir(options.uid), options.uid);
-    const env = buildClaudeEnv(options.platform, options.env, request.configDir);
+    const own = { ...buildClaudeEnv(options.platform, options.env, request.configDir), ...request.env };
+    // What goes there carries the UI token: not through a proxy.
+    const env = request.env.AZITO_URL ? withDirectHost(options.platform, own, new URL(request.env.AZITO_URL).hostname) : own;
     return {
       protocol: RUNNER_PROTOCOL,
       sessionId: request.ref.sessionId,

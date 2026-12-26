@@ -49,9 +49,18 @@ function listen(server: net.Server, endpoint: string): Promise<void> {
  * hub is there, not while a background task runs either.
  */
 export async function runSession(specFile: string, steps: RunnerSteps = {}): Promise<void> {
-  const spec = readSpec(specFile);
   const dir = path.dirname(specFile);
-  const key = fs.readFileSync(path.join(dir, RUNNER_FILES.key), 'utf8').trim();
+  // The spec holds the environment: it goes also when the start fails before the runner has its lock.
+  const orRemoveSpec = <T>(read: () => T): T => {
+    try {
+      return read();
+    } catch (err) {
+      fs.rmSync(specFile, { force: true });
+      throw err;
+    }
+  };
+  const spec = orRemoveSpec(() => readSpec(specFile));
+  const key = orRemoveSpec(() => fs.readFileSync(path.join(dir, RUNNER_FILES.key), 'utf8').trim());
   // The spec holds the environment, so it does not stay on disk. It goes only once the lock is held (or given up):
   // until then it is what tells the hub that a runner is starting.
   // Every way out writes what this start did; a launch without that is one the hub cannot account for.
