@@ -369,6 +369,26 @@ function tryHandleTaskNotificationRecord(record: Record<string, unknown>): Trans
   };
 }
 
+/**
+ * role=user の記録のうち、人が書いていないものを system のエントリにする。Claude Code は自分で入れた文に isMeta（圧縮の
+ * 要約には isCompactSummary）を付け、ほかのセッションからの連絡には origin.kind: 'peer' と本文・送り主を付ける。本文の
+ * 文字列では判定しない（人が同じ文を貼り付けることがある）。
+ */
+function markInserted(record: Record<string, unknown>, entry: TranscriptEntry): TranscriptEntry {
+  if (entry.type !== 'user') return entry;
+  if (record.isCompactSummary === true) return { ...entry, type: 'system', systemKind: 'compact_summary' };
+  if (record.isMeta !== true) return entry;
+  const origin = record.origin;
+  if (!isRecord(origin) || origin.kind !== 'peer') return { ...entry, type: 'system', systemKind: 'inserted' };
+  return {
+    ...entry,
+    type: 'system',
+    systemKind: 'peer_message',
+    ...(typeof origin.body === 'string' && { blocks: [{ kind: 'text', text: origin.body }] }),
+    ...(typeof origin.name === 'string' && origin.name !== '' && { peerName: origin.name }),
+  };
+}
+
 export interface ClaudeTranscriptSourceOptions {
   /** 初回読みで末尾から遡って読む最大バイト数（テスト用に上書き可能）。既定値は DEFAULT_INITIAL_READ_MAX_BYTES。 */
   initialReadMaxBytes?: number;
@@ -474,7 +494,7 @@ function scanSessionMetaOnce(file: string, previewScanBytes: number, metadataOnl
       cwd = record.cwd;
     }
 
-    if (!metadataOnly && !preview && record.type === 'user') {
+    if (!metadataOnly && !preview && record.type === 'user' && record.isMeta !== true) {
       const message = record.message;
       if (isRecord(message)) {
         const previewText = extractPreviewText(message.content);
@@ -757,7 +777,8 @@ function buildParseLine(
     const interactionEntry = tryHandleAskUserQuestionResult(entryRecord, askUserQuestionCache, lineStart, options.io);
     if (interactionEntry) return interactionEntry;
 
-    return normalizeEntry(entryRecord, askUserQuestionCache, allowCacheWrite, keepAskUserQuestionBlocks);
+    const entry = normalizeEntry(entryRecord, askUserQuestionCache, allowCacheWrite, keepAskUserQuestionBlocks);
+    return entry && markInserted(entryRecord, entry);
   };
 }
 
