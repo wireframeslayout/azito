@@ -194,6 +194,8 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('a conversation on an agent server an
     const node = misao.servers.nodeFor(serverRow());
     await vi.waitFor(() => expect(node.connection.availability()).toEqual({ available: true }), { timeout: 60_000, interval: 300 });
     sessions = createSessions(built);
+    // Starts the periodic look too: what finds a window whose making was not answered.
+    await sessions.recover();
     session = await newConversation(sessions, fixture);
   });
 
