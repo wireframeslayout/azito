@@ -118,7 +118,8 @@ export class Conversation {
     const phase = this.ledger.phase(command.id);
     if (phase === 'delivered') return Promise.resolve({ outcome: 'delivered' });
     if (phase === 'accepted') return Promise.resolve({ outcome: 'unknown', reason: 'the runner ended while it was delivering this' });
-    if (!this.claude?.alive) return Promise.resolve({ outcome: 'rejected', reason: 'claude has ended' });
+    // One being ended is still a process: a message written to it then could not be told as delivered or not.
+    if (!this.claude?.takesInput) return Promise.resolve({ outcome: 'rejected', reason: 'claude has ended' });
     // An interrupt that arrives late must not stop something else.
     if (command.kind === 'interrupt' && !this.isRunning(command.target)) return Promise.resolve({ outcome: 'rejected', reason: 'target_finished' });
     const delivery = this.deliver(command, this.claude).finally(() => this.inFlight.delete(command.id));

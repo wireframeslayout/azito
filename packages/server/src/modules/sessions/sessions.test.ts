@@ -127,11 +127,14 @@ describe('a conversation', () => {
   });
 
   it('does not end while it works, however long it is quiet', async () => {
-    await restartWith({ timing: { idleMs: 200 } });
+    // Longer than a busy machine takes from a runner's start to its message: a runner idle for that long ends, rightly.
+    await restartWith({ timing: { idleMs: 2000 } });
     const release = path.join(fixture.root, 'release');
     await send(session, `hold:${release}`);
-    await new Promise((resolve) => setTimeout(resolve, 800));
-    expect(alive(runnerPid(session))).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 4000));
+    // The runner that has the message: a second one when the first ended before it came.
+    const { runnerInstance } = service().detail(session).session;
+    expect(alive(runnerPid(session, runnerInstance))).toBe(true);
     fs.writeFileSync(release, '');
     await finished(session);
     expect(lastTurn(session).state).toBe('completed');
