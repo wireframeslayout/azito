@@ -733,6 +733,9 @@ temp `AZITO_DATA_DIR`, random free port, and an isolated tmux server via `TMUX_T
 monitor's *observation* periods only (probe refresh / cache TTL); judgment thresholds are unchanged and the
 variable has no effect when unset.
 
+`e2e/specs/chat.spec.ts` covers a chat from the screen (trust, streaming, question and permission cards, stop, a hub restart, Open in CLI and back) with a scripted `claude` (`fixtures/chatHub.ts`: `runner/testing/fakeClaude.js`, a home of its own for the windows' shells); `e2e/specs/devices.spec.ts` covers
+registering devices with a pairing code, a `read` device and revoking, one browser context per device. A UTF-8 locale is needed by tmux (the chat spec sets it).
+
 `e2e/specs/misao.spec.ts` covers the misao runtime (settings switch, window creation, terminal
 attach, task execution with the scripted `fake-agent/task-agent`, activity detection via `pane.state`,
 daemon-down notice). It starts its own `misao serve` from a temp dir (`e2e/fixtures/misaoDaemon.ts`, never the

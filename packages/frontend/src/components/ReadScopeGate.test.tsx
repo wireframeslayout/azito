@@ -9,10 +9,22 @@ vi.mock('react-i18next', async (importOriginal) => {
 });
 
 const answer = (body: unknown) => vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(body), { status: 200 })));
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  localStorage.clear();
+});
+
+const holdDeviceToken = () => localStorage.setItem('azito_ui_token', JSON.stringify({ token: 'azt.client.1.secret', expiresAt: Date.now() + 60_000 }));
+
+it('shows the view at once with the UI token: nothing about it can turn out to be read only', () => {
+  answer({ kind: 'operator' });
+  render(<ReadScopeGate><div>view</div></ReadScopeGate>);
+  expect(screen.getByText('view')).toBeInTheDocument();
+});
 
 it('says why a read device sees nothing, without mounting the view', async () => {
   answer({ kind: 'client', client: { id: 1, scope: 'read' } });
+  holdDeviceToken();
   const View = vi.fn(() => <div>view</div>);
   render(<ReadScopeGate><View /></ReadScopeGate>);
   expect(await screen.findByText('readOnly.hidden')).toBeInTheDocument();

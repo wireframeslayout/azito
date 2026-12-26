@@ -13,6 +13,8 @@ system モードのみとなります。
 「Apply recommended config」ボタンで `~/.azito/tmux/azito.conf` に AZITO 設定を配置し、
 `~/.tmux.conf` に `source-file` 行を1行追記します（既存の行は書き換えません）。
 
+tmux を使うハブ・agent は、UTF-8 のロケール（`LANG=C.UTF-8` など）で起動してください。そうでないと tmux が出力の区切り文字を `_` に置き換え、ペインが見つからなくなります。リリース版の起動スクリプトは UTF-8 を選ぶので、ソースから起動するときだけ注意が必要です。
+
 ## 番号の付け方
 
 ```tmux

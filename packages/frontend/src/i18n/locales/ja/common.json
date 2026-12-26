@@ -279,6 +279,7 @@
     "muxKindUnavailable": "{{kind}} を利用できません",
     "unknownCode": "ハブが操作を受け付けませんでした（{{code}}）",
     "clientRefused": "この端末の範囲では、この操作はできません。",
+    "readOnlyRefused": "閲覧のみの端末のため、この操作はできません。",
     "deviceRevoked": "この端末の登録は取り消されたか、トークンが替わりました。"
   },
   "docs": {

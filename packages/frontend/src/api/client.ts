@@ -1,7 +1,7 @@
 import { wordConversationHeld } from '../lib/conversationHeld';
 import i18n from 'i18next';
 import { getUiToken, clearUiToken, isTaskToken, isClientToken } from './token';
-import { isOutOfReach } from './readScope';
+import { isOutOfReach, refusedKey } from './readScope';
 import { isOperatorRequiredError, reportIfOperatorRequired, ClientRefusedError, dispatchClientRefused } from './operatorRequired';
 
 /**
@@ -13,7 +13,7 @@ function throwIfRefused(status: number, body: unknown, method = 'GET'): void {
   if (!isOperatorRequiredError(status, body)) return;
   if (!isTaskToken(getUiToken())) {
     if (method !== 'GET') dispatchClientRefused();
-    throw new ClientRefusedError(i18n.t('common:errors.clientRefused'));
+    throw new ClientRefusedError(i18n.t(`common:${refusedKey()}`));
   }
   reportIfOperatorRequired(status, body);
   // Cleared, so the caller never treats this 403 body as a success value.
@@ -25,7 +25,7 @@ function throwIfRefused(status: number, body: unknown, method = 'GET'): void {
 function assertWithinReach(path: string, method = 'GET'): void {
   if (!isOutOfReach(method, path)) return;
   if (method !== 'GET') dispatchClientRefused();
-  throw new ClientRefusedError(i18n.t('common:errors.clientRefused'));
+  throw new ClientRefusedError(i18n.t(`common:${refusedKey()}`));
 }
 
 /** A 401: the token is dropped and the token prompt comes back, saying so when it was a device's. */

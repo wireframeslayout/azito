@@ -28,6 +28,8 @@ export interface LoadingOverlayState {
   agentToken: string | null;
   /** Call once, when the terminal WebSocket receives its first message (pane output actually started flowing). */
   markConnected: () => void;
+  /** Takes the cover away: the terminal is not going to connect. */
+  dismiss: () => void;
   /** Wire to the overlay element's `onTransitionEnd` so it unmounts once the fade-out finishes. */
   handleTransitionEnd: (event: { propertyName: string }) => void;
 }
@@ -246,5 +248,5 @@ export function useSupervisedLoadingOverlay(serverName: string, target: string, 
     setMounted(false);
   };
 
-  return { mounted, fadingOut, phase, agentToken, markConnected, handleTransitionEnd };
+  return { mounted, fadingOut, phase, agentToken, markConnected, dismiss: fadeOut, handleTransitionEnd };
 }

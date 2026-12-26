@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { getUiToken, isClientToken } from '../api/token';
 import { useAuthSelf, useIsReadOnly } from '../hooks/useAuthSelf';
 import { CompactState, EmptyState, LoadingState } from './ui';
 
@@ -11,7 +12,8 @@ export default function ReadScopeGate({ children, compact = false }: { children:
   const { t } = useTranslation('common');
   const { loading } = useAuthSelf();
   const readOnly = useIsReadOnly();
-  if (loading) return <LoadingState />;
+  // Only a device's token can turn out to be `read`: with the UI token the view does not wait, nor flash "loading".
+  if (loading && isClientToken(getUiToken())) return <LoadingState />;
   if (!readOnly) return <>{children}</>;
   const title = t('readOnly.hidden');
   const description = t('readOnly.hiddenReason');

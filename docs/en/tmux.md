@@ -14,6 +14,8 @@ For **system** tmux, the "Apply recommended config" button in the Server Detail 
 places AZITO settings in `~/.azito/tmux/azito.conf` and appends a single `source-file` line
 to `~/.tmux.conf` (existing lines are never modified).
 
+Start a hub or an agent that uses tmux with a UTF-8 locale (`LANG=C.UTF-8` or similar). Without one, tmux replaces the separators in its output with `_` and panes cannot be found. The launch scripts of a release pick UTF-8, so this matters only when you start from source.
+
 ## Numbering
 
 ```tmux
