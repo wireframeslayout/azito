@@ -80,6 +80,12 @@
   },
   "failed": "The agent could not respond.",
   "notices": {
+    "toolsUnavailable": {
+      "hub_address_local": "Started without the wiki: the hub has no address the agent server can reach (AZITO_PUBLIC_URL).",
+      "hub_unreachable": "Started without the wiki: this server cannot reach the hub (check AZITO_PUBLIC_URL).",
+      "agent_outdated": "Started without the wiki: update the AZITO agent on the server.",
+      "failed": "Started without the wiki: see the hub log for the reason."
+    },
     "backgroundEnded": "Background work ended: {{tasks}}",
     "processesMaybeLeft": "Processes may have been left running (pid: {{pids}})"
   },
@@ -123,6 +129,7 @@
     "terminal_failed": "The CLI window could not be opened. You can go on in the chat.",
     "terminal_failed_window": "The CLI could not be started, but its window is still there. Choose “Back to chat” to clear it.",
     "config_dir_differs": "Not opened: the CLI would read another configuration folder (CLAUDE_CONFIG_DIR). Unset CLAUDE_CONFIG_DIR on the server.",
+    "cli_not_on_windows_agent": "A conversation on a Windows agent server cannot be opened in the CLI yet.",
     "conversation_missing": "This conversation’s record was not found, so it cannot be resumed (no empty one is started). Start a new chat to go on.",
     "owned_by_terminal": "In use in the CLI. Choose “Back to chat” first.",
     "open_elsewhere": "Another claude has this conversation open. End it, then send.",

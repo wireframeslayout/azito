@@ -57,7 +57,9 @@ export type TurnNotice =
   /** Background tasks that were still running when `claude` ended. */
   | { kind: 'background_ended'; tasks: string[] }
   /** Processes that may have been left running and were not ended, because nothing says they are claude's. */
-  | { kind: 'processes_maybe_left'; pids: number[] };
+  | { kind: 'processes_maybe_left'; pids: number[] }
+  /** The agent was started for this message without the hub's tools (the wiki). */
+  | { kind: 'tools_unavailable'; reason: 'hub_address_local' | 'hub_unreachable' | 'agent_outdated' | 'failed' };
 
 export interface SessionTurn {
   id: number;

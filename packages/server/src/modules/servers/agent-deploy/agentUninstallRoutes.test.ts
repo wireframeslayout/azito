@@ -5,6 +5,7 @@ import { OPERATOR_PRINCIPAL, type Principal } from '../../../shared/auth/Princip
 import type { HostProfile } from '../../../shared/os/hostProfile';
 import { KeyedMutex } from '../../../shared/keyedMutex';
 import type { ServerConfig } from '../Server';
+import { AgentUnreachableError } from '../transport/AgentUnreachableError';
 import agentUninstallRoutes from './agentUninstallRoutes';
 import type { WindowsUninstallResult } from './windowsAgentUninstall';
 
@@ -22,6 +23,7 @@ describe('POST /api/servers/:name/agent/uninstall', () => {
   let servers: Record<string, ServerConfig>;
   let mutex: KeyedMutex;
   const uninstallFromWindowsHost = vi.fn();
+  const release = vi.fn(async (_server: ServerConfig, _options?: { mustReach: boolean }): Promise<string[]> => []);
 
   beforeEach(async () => {
     principal = OPERATOR_PRINCIPAL;
@@ -41,6 +43,7 @@ describe('POST /api/servers/:name/agent/uninstall', () => {
       serverRepo: { findByName: (name: string) => servers[name] ?? null },
       agentInstaller: { uninstallFromWindowsHost },
       serverIsolationMutex: mutex,
+      conversations: { release },
     });
   });
   afterEach(async () => { await app.close(); });
@@ -52,6 +55,30 @@ describe('POST /api/servers/:name/agent/uninstall', () => {
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual(RESULT);
     expect(uninstallFromWindowsHost).toHaveBeenCalledWith('dev@win', { removeMisao: false });
+  });
+
+  // A runner is a process from the agent's folder: the idle ones are ended first, and one that works stops the removal.
+  it('ends the chat conversations of this hub first, and removes nothing while one works', async () => {
+    release.mockResolvedValueOnce(['conversation 3 is working']);
+    const res = await post('w1');
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ error: 'server_has_running_conversations', conversations: ['conversation 3 is working'] });
+    expect(uninstallFromWindowsHost).not.toHaveBeenCalled();
+    await post('w1');
+    expect(release).toHaveBeenLastCalledWith(servers.w1, { mustReach: true });
+    expect(uninstallFromWindowsHost).toHaveBeenCalled();
+  });
+
+  // Without the agent nobody can say what still runs there: the machine is left as it is, unless the person insists.
+  it('removes nothing while the agent cannot be reached, and says how to go on', async () => {
+    release.mockRejectedValueOnce(new AgentUnreachableError('w1', 'network_error' as never));
+    const res = await post('w1');
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ error: 'conversations_not_checked', message: expect.stringContaining('evenIfUnreachable') });
+    expect(uninstallFromWindowsHost).not.toHaveBeenCalled();
+    await post('w1', { evenIfUnreachable: true });
+    expect(release).toHaveBeenLastCalledWith(servers.w1, { mustReach: false });
+    expect(uninstallFromWindowsHost).toHaveBeenCalled();
   });
 
   it('leaves the misao alone unless asked, and passes the choice when it is', async () => {

@@ -92,6 +92,10 @@ export class SessionHandoff {
       this.deps.runners.assertNotBlocked();
       const session = this.require(sessionId);
       const server = this.serverOf(session);
+      // Said before anything of the chat is touched: ending a CLI there is not done yet.
+      if (server.type === 'agent' && server.hostProfile?.platform === 'win32') {
+        throw new SessionError(409, 'cli_not_on_windows_agent', 'Opening in the CLI is not available yet for a conversation on a Windows agent server');
+      }
       if (session.owner === 'cli') {
         const bound = await this.bind(session, server);
         const open = bound.windowId === null ? null : await this.deps.terminal.find(server, bound.windowId, this.idsOf(bound));

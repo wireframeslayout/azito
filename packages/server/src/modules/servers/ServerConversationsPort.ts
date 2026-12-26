@@ -4,8 +4,11 @@ import type { ServerConfig } from './Server';
 export interface ServerConversationsPort {
   /** How many have a process there; rejects when that cannot be told. */
   running(server: ServerConfig): Promise<number>;
-  /** One line per conversation that still has work (then nothing was changed); otherwise ends the idle ones. */
-  release(server: ServerConfig): Promise<string[]>;
+  /**
+   * One line per conversation that still has work (then nothing was changed); otherwise ends the idle ones. A server that
+   * cannot be reached is judged by the hub's records, unless `mustReach`: then this rejects.
+   */
+  release(server: ServerConfig, options?: { mustReach: boolean }): Promise<string[]>;
 }
 
 /** The refusal of an operation that would cut conversations off. */

@@ -46,7 +46,7 @@ export class SessionTerminal implements ISessionTerminal {
   constructor(private readonly deps: SessionTerminalDeps, private readonly gate: StopGate) {}
 
   async open(session: Session, server: ServerConfig, resume: boolean, name: string, opened: (windowId: number) => void): Promise<void> {
-    const launch = buildCliLaunch(session, resume, this.deps.claudeCommand, this.deps.cliTools(session), await this.deps.claudeFolder(server));
+    const launch = buildCliLaunch(session, resume, this.deps.claudeCommand, await this.deps.cliTools(session), await this.deps.claudeFolder(server));
     const profile = this.deps.transportFactory.hostProfileFor(server);
     const files = () => this.gate.object(this.transport(server).files());
     // A Windows host starts it as the window's first pane; any other types it into the window's shell (#371).
