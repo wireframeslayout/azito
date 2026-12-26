@@ -114,6 +114,8 @@ export class FakeTerminal {
       uiTokenEnv: () => ({}),
       claudeCommand: [process.execPath, this.script],
       claudeFolder: claudeFolders(transportFactory, null),
+      // Never the file of whoever runs the tests.
+      trustFolder: async () => ({ action: 'skipped', reason: 'a test' }),
       cliTools: (session) => this.cliTools(session),
       warn: () => {},
       windowsChanged: () => {},
