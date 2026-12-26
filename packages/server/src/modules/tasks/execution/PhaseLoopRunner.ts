@@ -347,7 +347,8 @@ export class PhaseLoopRunner {
 
     await this.ensureSidekicksSynced(server);
 
-    let selfReviewCount = 0;
+    // What the run has used up: a loop that goes on after an approval or a restart of the hub does not start over (#803).
+    let selfReviewCount = this.taskRepo.findByRun(task.run)?.selfReviewCount ?? 0;
     let firstPhaseSources = launch;
     const maxSelfReview = unit.selfReviewMaxAttempts ?? 2;
 
@@ -883,7 +884,7 @@ export class PhaseLoopRunner {
         if (output.includes(testFailedMarker) || (phaseOutput !== null && phaseOutput.includes(testFailedMarker)) || testFailedByHttpSignal) {
           if (phaseDef.testFailedRollbackTo && selfReviewCount + 1 < maxSelfReview) {
             selfReviewCount++;
-            this.taskRepo.updateRun(task.run, { selfReviewCount }); // not stored (it never was)
+            this.taskRepo.updateRun(task.run, { selfReviewCount });
             const rollbackIdx = enabledPhases.indexOf(phaseDef.testFailedRollbackTo);
             if (rollbackIdx >= 0) {
               currentPhaseIndex = rollbackIdx;
@@ -897,7 +898,7 @@ export class PhaseLoopRunner {
       if (phaseDef.selfReviewRetry && classification.status !== 'phase_complete') {
         if (selfReviewCount + 1 < maxSelfReview) {
           selfReviewCount++;
-          this.taskRepo.updateRun(task.run, { selfReviewCount }); // not stored (it never was)
+          this.taskRepo.updateRun(task.run, { selfReviewCount });
           continue;
         }
       }

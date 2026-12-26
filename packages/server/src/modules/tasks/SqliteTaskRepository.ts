@@ -124,7 +124,7 @@ const BY_PRIORITY = 'ORDER BY t.priority DESC, t.created_at DESC';
 
 /** `updateRun` writes these; a null leaves `status` and `tmux_window` as they are (`clearTmuxWindowIfMatches` clears the window). */
 const RUN_UPDATE_COLUMNS: ReadonlyArray<readonly [field: keyof TaskRunUpdate, column: string]> = [
-  ['status', 'status'], ['tmuxWindow', 'tmux_window'], ['worktreePath', 'worktree_path'], ['worktreeBranch', 'worktree_branch'],
+  ['status', 'status'], ['selfReviewCount', 'self_review_count'], ['tmuxWindow', 'tmux_window'], ['worktreePath', 'worktree_path'], ['worktreeBranch', 'worktree_branch'],
   ['planMarkdown', 'plan_markdown'], ['pendingQuestions', 'pending_questions'], ['changedFiles', 'changed_files'],
   ['summaryJson', 'summary_json'], ['prUrl', 'pr_url'], ['agentSessionId', 'agent_session_id'],
   ['executionApprovedFingerprintHash', 'execution_approved_fingerprint_hash'], ['pendingOperation', 'pending_operation'],
@@ -347,10 +347,10 @@ export class SqliteTaskRepository implements ITaskRepository {
   create(data: Omit<Task, 'id' | 'createdAt' | 'updatedAt'>): number {
     return this.db.transaction((): number => {
       const taskId = this.insertRequest(data);
-      // A status is not taken at creation: a new task is open.
+      // A status is not taken at creation: a new task is open. Nor a count of reviews: it has run nothing.
       const state: TaskRunUpdate = {};
       for (const [field] of RUN_UPDATE_COLUMNS) {
-        if (field !== 'status' && data[field] != null) Object.assign(state, { [field]: data[field] });
+        if (field !== 'status' && field !== 'selfReviewCount' && data[field] != null) Object.assign(state, { [field]: data[field] });
       }
       if (Object.keys(state).length > 0) this.updateRun(this.runs.current(taskId), state);
       return taskId;
