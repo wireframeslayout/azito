@@ -64,18 +64,18 @@
 {"id":"P0064","marks":[{"kind":"test","at":"packages/frontend/src/components/settingsForms.parity-3.test.tsx › P0064: 任意のコマンドを入力して開く","commit":"ae6670e59"},{"kind":"screen","at":"add-window","label":"カスタムコマンド"}]}
 {"id":"P0065","marks":[{"kind":"test","at":"packages/frontend/src/components/settingsForms.parity-3.test.tsx › P0065: 「開く」で起動し、実行中は入力を無効にする","commit":"ae6670e59"}]}
 {"id":"P0066","marks":[{"kind":"same_code","at":"packages/frontend/src/components/terminal/EmptyWindowActions.tsx packages/frontend/src/components/terminal/EmptyWindowActions.tsx"},{"kind":"screen","at":"object-context","label":"ウィンドウを削除"}]}
-{"id":"P0067","marks":[{"kind":"test","at":"e2e/specs/global-search.spec.ts › 端末で空白や大文字を打っても検索を開かず、Shift 2 回では開く","commit":"ae6670e59"}],"hand":"A4"}
-{"id":"P0068","marks":[{"kind":"test","at":"packages/frontend/src/components/XTermView.parity-2.test.tsx › P0068: 接続直後は自動でフォーカスし、端末を押すとフォーカスが戻る","commit":"ae6670e59"}]}
-{"id":"P0069","marks":[{"kind":"test","at":"packages/frontend/src/components/XTermView.parity-2.test.tsx › P0069: 選択があれば Ctrl+C / Cmd+C でコピーし、無ければ端末へ渡して割り込みになる","commit":"ae6670e59"}]}
-{"id":"P0070","marks":[{"kind":"test","at":"packages/frontend/src/components/XTermView.parity-2.test.tsx › P0070: 貼り付けた文字を端末へ送る","commit":"ae6670e59"}]}
-{"id":"P0071","marks":[{"kind":"test","at":"packages/frontend/src/components/XTermView.parity-2.test.tsx › P0071: 端末の中のプログラムの OSC52 をクリップボードへ入れる","commit":"ae6670e59"}]}
-{"id":"P0072","marks":[{"kind":"test","at":"e2e/specs/global-search.spec.ts › 端末で空白や大文字を打っても検索を開かず、Shift 2 回では開く","commit":"ae6670e59"}]}
-{"id":"P0073","marks":[{"kind":"test","at":"packages/frontend/src/components/XTermView.parity-2.test.tsx › P0073: 大きさが変わると桁数・行数を送り直す","commit":"ae6670e59"}]}
-{"id":"P0074","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useTmuxTouchScroll.test.ts › touchend 後、十分な速度があれば rAF を数回 flush すると wheel が継続 dispatch される(慣性)。新しい touchstart で止まる","commit":"ae6670e59"}],"hand":"H2"}
-{"id":"P0075","marks":[{"kind":"read","at":"XTermView の差分は接続(チケット取得後に WebSocket を開く)と破棄の遅延が中心で、visualViewport で高さを縮める処理は無変更。","commit":"ae6670e59"}]}
-{"id":"P0076","marks":[{"kind":"test","at":"packages/frontend/src/lib/reconnectCounter.test.ts › (d) backs off 1s, 2s, 4s, 8s, 15s, 15s, 15s, 15s then gives up","commit":"ae6670e59"}],"hand":"H5"}
-{"id":"P0077","marks":[{"kind":"test","at":"packages/frontend/src/components/XTermView.parity-2.test.tsx › P0077: 覆いは %s (%s) を示し、覆いが外れると消える","commit":"ae6670e59"}]}
-{"id":"P0078","marks":[{"kind":"read","at":"XTermView の差分は接続(チケット取得後に WebSocket を開く)と破棄の遅延が中心で、TerminalBackdrop とその配置は無変更。","commit":"ae6670e59"}]}
+{"id":"P0067","marks":[{"kind":"test","at":"e2e/specs/global-search.spec.ts › 端末で空白や大文字を打っても検索を開かず、Shift 2 回では開く","commit":"2462ea71d"}],"hand":"A4"}
+{"id":"P0068","marks":[{"kind":"test","at":"packages/frontend/src/components/XTermView.parity-2.test.tsx › P0068: 接続直後は自動でフォーカスし、端末を押すとフォーカスが戻る","commit":"2462ea71d"}]}
+{"id":"P0069","marks":[{"kind":"test","at":"packages/frontend/src/components/XTermView.parity-2.test.tsx › P0069: 選択があれば Ctrl+C / Cmd+C でコピーし、無ければ端末へ渡して割り込みになる","commit":"2462ea71d"}]}
+{"id":"P0070","marks":[{"kind":"test","at":"packages/frontend/src/components/XTermView.parity-2.test.tsx › P0070: 貼り付けた文字を端末へ送る","commit":"2462ea71d"}]}
+{"id":"P0071","marks":[{"kind":"test","at":"packages/frontend/src/components/XTermView.parity-2.test.tsx › P0071: 端末の中のプログラムの OSC52 をクリップボードへ入れる","commit":"2462ea71d"}]}
+{"id":"P0072","marks":[{"kind":"test","at":"e2e/specs/global-search.spec.ts › 端末で空白や大文字を打っても検索を開かず、Shift 2 回では開く","commit":"2462ea71d"}]}
+{"id":"P0073","marks":[{"kind":"test","at":"packages/frontend/src/components/XTermView.parity-2.test.tsx › P0073: 大きさが変わると桁数・行数を送り直す","commit":"2462ea71d"}]}
+{"id":"P0074","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useTmuxTouchScroll.test.ts › touchend 後、十分な速度があれば rAF を数回 flush すると wheel が継続 dispatch される(慣性)。新しい touchstart で止まる","commit":"2462ea71d"}],"hand":"H2"}
+{"id":"P0075","marks":[{"kind":"read","at":"XTermView の差分は接続(チケット取得後に WebSocket を開く)と破棄の遅延が中心で、visualViewport で高さを縮める処理は無変更。 2462ea71 で読み直し: 変わったのは、端末の接続を権限で断られた時だけ（覆いを外して理由を書く）。","commit":"2462ea71d"}]}
+{"id":"P0076","marks":[{"kind":"test","at":"packages/frontend/src/lib/reconnectCounter.test.ts › (d) backs off 1s, 2s, 4s, 8s, 15s, 15s, 15s, 15s then gives up","commit":"2462ea71d"}],"hand":"H5"}
+{"id":"P0077","marks":[{"kind":"test","at":"packages/frontend/src/components/XTermView.parity-2.test.tsx › P0077: 覆いは %s (%s) を示し、覆いが外れると消える","commit":"2462ea71d"}]}
+{"id":"P0078","marks":[{"kind":"read","at":"XTermView の差分は接続(チケット取得後に WebSocket を開く)と破棄の遅延が中心で、TerminalBackdrop とその配置は無変更。 2462ea71 で読み直し: 変わったのは、端末の接続を権限で断られた時だけ（覆いを外して理由を書く）。","commit":"2462ea71d"}]}
 {"id":"P0079","marks":[{"kind":"read","at":"開くボタンと木の吹き出し・シートは同じ。ペインの鍵と削除ボタンの表記が index から順番(ordinal)になった（tmux で番号が0始まりの設定のときだけ見え方が変わる）。","commit":"ae6670e59"}]}
 {"id":"P0080","marks":[{"kind":"read","at":"WindowTreePopover の差分はペインの識別が pane.index→pane.ordinal になった点だけで、開閉と件数は同じ。","commit":"ae6670e59"}]}
 {"id":"P0081","marks":[{"kind":"read","at":"WindowTreePopover の差分はペインの識別が pane.index→pane.ordinal になった点だけで、選ぶと端末が出るのは同じだが、渡すペイン番号が順番になった（WindowTreePopover.tsx:167）。pane-base-index 0 の tmux だけ前と違う（#784 の直し）。","commit":"ae6670e59","verdict":"differs"}]}
@@ -121,7 +121,7 @@
 {"id":"P0121","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/AddWindowModal.tsx"}]}
 {"id":"P0122","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/FileDropZone.tsx packages/frontend/src/components/workspace/FileDropZone.tsx packages/frontend/src/components/workspace/FileDropZone.tsx"}]}
 {"id":"P0123","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/HomeFeed.tsx packages/frontend/src/components/workspace/HomeFeed.tsx packages/frontend/src/components/workspace/HomeFeed.tsx"}]}
-{"id":"P0124","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/HomeFeed.tsx packages/frontend/src/components/workspace/HomeFeed.tsx packages/frontend/src/components/workspace/HomeFeed.tsx"},{"kind":"screen","at":"settings-system","label":"稼働中"}]}
+{"id":"P0124","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/HomeFeed.tsx packages/frontend/src/components/workspace/HomeFeed.tsx packages/frontend/src/components/workspace/HomeFeed.tsx"}]}
 {"id":"P0125","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/HomeFeed.tsx packages/frontend/src/components/workspace/HomeFeed.tsx"},{"kind":"screen","at":"home","label":"ウィンドウを追加"}]}
 {"id":"P0126","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/TabBar.tsx packages/frontend/src/components/ui/TabBar.tsx packages/frontend/src/components/ui/TabBar.tsx"}]}
 {"id":"P0127","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/TabBar.tsx"}]}
@@ -166,7 +166,7 @@
 {"id":"P0166","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/MobileStatusBar.tsx packages/frontend/src/components/workspace/MobileStatusBar.tsx packages/frontend/src/components/workspace/MobileStatusBar.tsx packages/frontend/src/components/workspace/MobileStatusBar.tsx"}]}
 {"id":"P0167","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/MuxKindField.tsx"},{"kind":"screen","at":"add-window","label":"ターミナル方式"}]}
 {"id":"P0168","marks":[{"kind":"read","at":"ObjectsSidebar の差分は API 呼び出しの型付け（callApi/callApiAt）と ActiveLevel 型だけで、区分・サーバーごとのまとめのコードは変わっていない。","commit":"ae6670e59"}]}
-{"id":"P0169","marks":[{"kind":"read","at":"ObjectsSidebar の差分は API 呼び出しの型付け（callApi/callApiAt）と ActiveLevel 型だけで、折りたたみと記憶のコード（useObjectSectionCollapse 含む）は変わっていない。","commit":"ae6670e59"},{"kind":"screen","at":"settings-system","label":"稼働中"}]}
+{"id":"P0169","marks":[{"kind":"read","at":"ObjectsSidebar の差分は API 呼び出しの型付け（callApi/callApiAt）と ActiveLevel 型だけで、折りたたみと記憶のコード（useObjectSectionCollapse 含む）は変わっていない。","commit":"ae6670e59"}]}
 {"id":"P0170","marks":[{"kind":"read","at":"ObjectsSidebar の差分は API 呼び出しの型付け（callApi/callApiAt）と ActiveLevel 型だけで、見出しの件数と「+」は変わっていない。","commit":"ae6670e59"},{"kind":"screen","at":"home","label":"オブジェクト"},{"kind":"screen","at":"home","label":"ウィンドウを追加"}]}
 {"id":"P0171","marks":[{"kind":"read","at":"ObjectsSidebar の差分は API 呼び出しの型付け（callApi/callApiAt）と ActiveLevel 型だけで、検索欄の絞り込みと Esc は変わっていない。","commit":"ae6670e59"},{"kind":"screen","at":"home","label":"タイトル・ID・ブランチで検索…"}]}
 {"id":"P0172","marks":[{"kind":"read","at":"ObjectsSidebar の差分は API 呼び出しの型付け（callApi/callApiAt）と ActiveLevel 型だけで、空のときの表示は変わっていない。","commit":"ae6670e59"}]}
@@ -977,15 +977,15 @@
 {"id":"P0977","marks":[{"kind":"same_code","at":"packages/frontend/src/components/servers/sections/DeleteServerPanel.tsx packages/frontend/src/components/servers/sections/DeleteServerPanel.tsx"},{"kind":"screen","at":"project-new","label":"キャンセル"}]}
 {"id":"P0978","marks":[{"kind":"test","at":"packages/frontend/src/lib/serverDeletion.test.ts › are handed to the screen when the row is deleted after a host removal that left something, and not when it left nothing or the host was not touched","commit":"ae6670e59"}],"hand":"I3"}
 {"id":"P0979","marks":[{"kind":"test","at":"packages/frontend/src/hooks/refetch.parity-2.test.tsx › P0979: 接続状態は 30 秒ごとと画面に戻ったときに取り直し、隠れている間は止まる","commit":"ae6670e59"}],"unchecked":"timing"}
-{"id":"P0980","marks":[{"kind":"read","at":"一覧の再取得はワークスペース側(useWorkspaceData の通知+60秒)で差分は型つき呼び出しのみ。タブ自動クローズは v0.13.1 でも useServerManagement を空タブで使う一覧ページにしか無く実行されていなかった(今回その未使用コードを削除)ので、実際の動きは同じ。台帳の記述は実態とずれている。","commit":"ae6670e59"}],"unchecked":"timing"}
+{"id":"P0980","marks":[{"kind":"read","at":"一覧の再取得はワークスペース側(useWorkspaceData の通知+60秒)で差分は型つき呼び出しのみ。タブ自動クローズは v0.13.1 でも useServerManagement を空タブで使う一覧ページにしか無く実行されていなかった(今回その未使用コードを削除)ので、実際の動きは同じ。台帳の記述は実態とずれている。 2462ea71 で読み直し: 変わったのは、サーバーの追加が失敗した時にも「導入中」を解くことだけ。","commit":"2462ea71d"}],"unchecked":"timing"}
 {"id":"P0981","marks":[{"kind":"behavior","at":"server-list"}]}
-{"id":"P0982","marks":[{"kind":"test","at":"packages/frontend/src/components/settingsForms.parity-3.test.tsx › P0982: 接続設定の保存が %s で断られたら理由をトーストで出す","commit":"ae6670e59"}],"unchecked":"not_written"}
-{"id":"P0983","marks":[{"kind":"test","at":"packages/frontend/src/components/servers/servers.parity-2.test.tsx › P0983: エージェントの再インストールは確認してから送る","commit":"ae6670e59"}],"hand":"I2","unchecked":"remote_server"}
+{"id":"P0982","marks":[{"kind":"test","at":"packages/frontend/src/components/settingsForms.parity-3.test.tsx › P0982: 接続設定の保存が %s で断られたら理由をトーストで出す","commit":"2462ea71d"}],"unchecked":"not_written"}
+{"id":"P0983","marks":[{"kind":"test","at":"packages/frontend/src/components/servers/servers.parity-2.test.tsx › P0983: エージェントの再インストールは確認してから送る","commit":"2462ea71d"}],"hand":"I2","unchecked":"remote_server"}
 {"id":"P0984","marks":[{"kind":"behavior","at":"server-danger"}]}
-{"id":"P0985","marks":[{"kind":"read","at":"src の prompt 版(初期コマンド入力)は v0.13.1 でも呼ばれていなかった。実際の操作は WindowsSection の CreateSessionModal(名前と種類)で、POST /mux/workspaces {name,kind} は同じ。台帳の記述は実態とずれている。","commit":"ae6670e59"},{"kind":"route","at":"POST /api/servers/:name/mux/workspaces","commit":"ae6670e59"}],"unchecked":"not_written"}
-{"id":"P0986","marks":[{"kind":"read","at":"窓名・ペイン名の変更は useWindowActions で、差分は callApiAt 化のみ(URL・PUT・body 同じ)。セッション名の変更は src のフックが v0.13.1 でも未配線で、他に画面の入口は無かった。","commit":"ae6670e59"},{"kind":"route","at":"PUT /api/windows/:id/rename","commit":"ae6670e59"}],"unchecked":"not_written"}
-{"id":"P0987","marks":[{"kind":"test","at":"e2e/specs/pane-delete-sidebar.spec.ts › tmux: ペインを削除するとサイドバーからその行だけが消える","commit":"ae6670e59"}],"unchecked":"not_written"}
-{"id":"P0988","marks":[{"kind":"test","at":"packages/frontend/src/components/servers/servers.parity-2.test.tsx › P0988: サーバーのページの一覧の「＋Window」でそのセッションに窓を足し、一覧を取り直す","commit":"ae6670e59"}],"unchecked":"not_written"}
+{"id":"P0985","marks":[{"kind":"read","at":"src の prompt 版(初期コマンド入力)は v0.13.1 でも呼ばれていなかった。実際の操作は WindowsSection の CreateSessionModal(名前と種類)で、POST /mux/workspaces {name,kind} は同じ。台帳の記述は実態とずれている。 2462ea71 で読み直し: 変わったのは、サーバーの追加が失敗した時にも「導入中」を解くことだけ。","commit":"2462ea71d"},{"kind":"route","at":"POST /api/servers/:name/mux/workspaces","commit":"2462ea71d"}],"unchecked":"not_written"}
+{"id":"P0986","marks":[{"kind":"read","at":"窓名・ペイン名の変更は useWindowActions で、差分は callApiAt 化のみ(URL・PUT・body 同じ)。セッション名の変更は src のフックが v0.13.1 でも未配線で、他に画面の入口は無かった。 2462ea71 で読み直し: 変わったのは、サーバーの追加が失敗した時にも「導入中」を解くことだけ。","commit":"2462ea71d"},{"kind":"route","at":"PUT /api/windows/:id/rename","commit":"2462ea71d"}],"unchecked":"not_written"}
+{"id":"P0987","marks":[{"kind":"test","at":"e2e/specs/pane-delete-sidebar.spec.ts › tmux: ペインを削除するとサイドバーからその行だけが消える","commit":"2462ea71d"}],"unchecked":"not_written"}
+{"id":"P0988","marks":[{"kind":"test","at":"packages/frontend/src/components/servers/servers.parity-2.test.tsx › P0988: サーバーのページの一覧の「＋Window」でそのセッションに窓を足し、一覧を取り直す","commit":"2462ea71d"}],"unchecked":"not_written"}
 {"id":"P0989","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useServerResources.parity-1.test.tsx › P0989: 窓ごとのメモリを5秒ごとに読み直し、窓を削除して空きを作る","commit":"ae6670e59"}],"unchecked":"not_written"}
 {"id":"P0990","marks":[{"kind":"read","at":"前の8節に「端末」(devices) と「Wiki」が通知とセキュリティの間に増え10節になった。閲覧のみ端末には ReadScopeGate がかかる。既存の節と既定「プロバイダ」は同じ。設計書の柱 C・F の追加。","commit":"ae6670e59","verdict":"differs"}]}
 {"id":"P0991","marks":[{"kind":"test","at":"e2e/specs/hotkeys.spec.ts › キーボード設定が再読込後も維持される","commit":"ae6670e59"}]}
@@ -1036,8 +1036,8 @@
 {"id":"P1036","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useSystemUpdate.parity-1.test.tsx › P1036: 更新の有無を1時間ごとに確認する","commit":"ae6670e59"}]}
 {"id":"P1037","marks":[{"kind":"read","at":"前はトークン欄だけの画面。後は「トークン／ペアリング」の切り替えが足され（既定はトークン、ペアリングのリンクならペアリング）、入力と接続の動きは TokenForm に移って同じ（設計 F2）。","commit":"ae6670e59","verdict":"differs"}]}
 {"id":"P1038","marks":[{"kind":"read","at":"60 日の保存と延長は同じ。別タブで別のトークンに変わると前は状態を読み直すだけ、後はページを再読み込みする（api/token.ts の storage リスナー）。期限だけの更新は無視し、保存期間の説明は欄の下へ移った。","commit":"ae6670e59","verdict":"differs"}]}
-{"id":"P1039","marks":[{"kind":"test","at":"packages/frontend/src/components/TokenGate.test.tsx › says why the token prompt came back after an operator_required answer (%s)","commit":"ae6670e59"}]}
-{"id":"P1040","marks":[{"kind":"read","at":"タスクトークンを貼った場合は前と同じ（消して入力画面へ）。それ以外のトークンが operator_required を受けた場合は、前は消して入力画面へ戻ったが、後は消さず「この端末の範囲では、この操作はできません」を出す（api/client.ts:13-25、端末登録の追加 v0140-design.md 214行の端末登録に伴う意図した変更）。","commit":"ae6670e59","verdict":"differs"}]}
+{"id":"P1039","marks":[{"kind":"test","at":"packages/frontend/src/components/TokenGate.test.tsx › says why the token prompt came back after an operator_required answer (%s)","commit":"2462ea71d"}]}
+{"id":"P1040","marks":[{"kind":"read","at":"タスクトークンを貼った場合は前と同じ（消して入力画面へ）。それ以外のトークンが operator_required を受けた場合は、前は消して入力画面へ戻ったが、後は消さず「この端末の範囲では、この操作はできません」を出す（api/client.ts:13-25、端末登録の追加 v0140-design.md 214行の端末登録に伴う意図した変更）。 2462ea71 で読み直し: 変わったのは、閲覧のみの端末が断られた時の文言だけ。","commit":"2462ea71d","verdict":"differs"}]}
 {"id":"P1041","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ConfirmDialog.tsx packages/frontend/src/components/ConfirmDialog.tsx packages/frontend/src/hooks/useConfirm.tsx"}]}
 {"id":"P1042","marks":[{"kind":"test","at":"packages/frontend/src/components/modalEscape.test.ts › closes on Escape when nothing else handled the keypress","commit":"ae6670e59"}]}
 {"id":"P1043","marks":[{"kind":"same_code","at":"packages/frontend/src/components/FormField.tsx packages/frontend/src/components/ui/FormInput.tsx"}]}
@@ -1060,7 +1060,7 @@
 {"id":"P1060","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/ActionSheet.tsx packages/frontend/src/components/ui/ActionSheet.tsx"}]}
 {"id":"P1061","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/GlassPopover.tsx packages/frontend/src/components/ui/GlassPopover.tsx packages/frontend/src/components/ui/GlassPopover.tsx packages/frontend/src/hooks/useClickOutside.ts"}]}
 {"id":"P1062","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/Tooltip.tsx packages/frontend/src/components/ui/Tooltip.tsx packages/frontend/src/components/ui/tooltipLogic.ts"}]}
-{"id":"P1063","marks":[{"kind":"read","at":"3秒で消えて置き換わる処理は同じ。Wikiの下部固定バーがある時だけ上にずれ、権限拒否の知らせが追加された(useToast.test.tsxは置き換えのみで3秒は未検証)。","commit":"ae6670e59"}]}
+{"id":"P1063","marks":[{"kind":"read","at":"3秒で消えて置き換わる処理は同じ。Wikiの下部固定バーがある時だけ上にずれ、権限拒否の知らせが追加された(useToast.test.tsxは置き換えのみで3秒は未検証)。 2462ea71 で読み直し: 変わったのは、閲覧のみの端末が断られた時の文言だけ。","commit":"2462ea71d"}]}
 {"id":"P1064","marks":[{"kind":"same_code","at":"packages/frontend/src/hooks/useHotkeys.tsx packages/frontend/src/hooks/useHotkeys.tsx packages/frontend/src/lib/hotkeys/chordMatcher.ts packages/frontend/src/lib/hotkeys/shiftTap.ts"}]}
 {"id":"P1065","marks":[{"kind":"same_code","at":"packages/frontend/src/lib/platformKeys.ts packages/frontend/src/lib/hotkeys/keySpec.ts"}]}
 {"id":"P1066","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/MobileKeyboardOverlay.tsx packages/frontend/src/components/ui/MobileKeyboardOverlay.tsx packages/frontend/src/components/ui/QuickActionButtons.tsx"}]}
@@ -1105,7 +1105,7 @@
 {"id":"P1105","marks":[{"kind":"same_code","at":"packages/frontend/src/lib/reconnectCounter.ts"}]}
 {"id":"P1106","marks":[{"kind":"same_code","at":"packages/frontend/src/lib/isWatched.ts"}]}
 {"id":"P1107","marks":[{"kind":"same_code","at":"packages/frontend/src/hooks/useApi.ts packages/frontend/src/hooks/useBlobUrl.ts"}]}
-{"id":"P1108","marks":[{"kind":"same_code","at":"packages/frontend/src/hooks/useSupervisedLoadingOverlay.ts packages/frontend/src/hooks/useSupervisedLoadingOverlay.ts packages/frontend/src/hooks/useSupervisedLoadingOverlay.ts"}]}
+{"id":"P1108","marks":[{"kind":"read","at":"2462ea71 で読んだ: useSupervisedLoadingOverlay の差分は、覆いを外す dismiss を外へ出したことだけで、表示・準備の通知・時間切れの流れは変わらない。","commit":"2462ea71d"}]}
 {"id":"P1109","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/PaneStateChip.tsx packages/frontend/src/lib/paneState.ts packages/frontend/src/lib/paneDisplay.ts packages/frontend/src/lib/paneRowBadge.ts"}]}
 {"id":"P1110","marks":[{"kind":"same_code","at":"packages/frontend/src/lib/paneState.ts packages/frontend/src/lib/paneState.ts packages/frontend/src/lib/paneState.ts"}]}
 {"id":"P1111","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/AgentIcons.tsx"}]}
