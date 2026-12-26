@@ -295,7 +295,7 @@ async function main(): Promise<void> {
   wiring.confirmationGate.onConfirmed(() => refreshCliWrapper(app, hostEnv.homeDir, hostEnv.platform));
   wiring.confirmationGate.start();
   if (wiring.confirmationGate.blockedReason() === 'upgrade_unconfirmed') {
-    app.log.warn('This version has not been confirmed yet: startup recovery and new runs wait. Press "Use this version" in the browser, or run `azito db confirm` (from source: `npx tsx packages/server/src/main.ts db confirm`)');
+    app.log.warn('This version has not been confirmed yet: startup recovery and new runs wait. Press "Use this version" in the browser. On the command line: `bash <hub>/current/cli.sh db confirm` (Windows: `<hub>\\<version>\\cli.cmd db confirm`; from source: `npx tsx packages/server/src/main.ts db confirm`)');
   }
 }
 

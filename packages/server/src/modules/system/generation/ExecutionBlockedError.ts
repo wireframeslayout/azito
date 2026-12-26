@@ -1,7 +1,8 @@
 import type { BlockedReason } from './ConfirmationGate';
 
 export const BLOCKED_MESSAGES: Record<BlockedReason, string> = {
-  upgrade_unconfirmed: 'この版の確認中のため、実行できません（「この版を使う」または azito db confirm） / Not confirmed yet: press "Use this version" or run `azito db confirm`',
+  // Not `azito db confirm`: the installed command is the earlier version's until this one is confirmed, and does not have it.
+  upgrade_unconfirmed: 'この版の確認中のため、実行できません。ハブの画面で「この版を使う」を押してください / Not confirmed yet: press "Use this version" on the hub\'s screen',
   rollback_in_progress: '前の版に戻す処理が終わっていません（続ける: azito rollback --yes、やめる: azito db confirm） / A rollback is unfinished: `azito rollback --yes` finishes it, `azito db confirm` drops it',
   locks_lost: 'データベースの保護が外れたため、実行を停止中です。ハブを再起動してください / The database locks were lost: restart the hub',
 };
