@@ -247,6 +247,8 @@ describe('POST /api/tasks/:id/answer — untrusted-input execution gate (Issue #
 
     expect(task.pendingQuestions).toBeNull();
     expect(opts.executeTaskUseCase.followUp).toHaveBeenCalledTimes(1);
+    // An answer goes on with the same run: its count of self-reviews is kept (#803).
+    expect(vi.mocked(opts.executeTaskUseCase.followUp).mock.calls[0][3]).toEqual({ answersQuestion: true });
     const [, , followUpComment] = (opts.executeTaskUseCase.followUp as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(followUpComment).toContain('Option A');
   });

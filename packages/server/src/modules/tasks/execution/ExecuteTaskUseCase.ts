@@ -1099,7 +1099,7 @@ export class ExecuteTaskUseCase {
         // a task whose `tmuxWindow` is set while no primary window row carries its `mux_ref` would be read as a tmux
         // window by everything that reads stored data. The row is completed (working directory, label) further down.
         this.registerCreatedPrimaryWindow(taskId, newServer.name, newWindowRef ?? { kind: this.resolveDriver(newServer).kind, workspace: muxWorkspace, window: newWindowName }, newWindowLabel ?? newWindowName, unit);
-        this.taskRepo.update(taskId, { status: 'in_progress' as TaskStatus, tmuxWindow: newWindowName });
+        this.taskRepo.update(taskId, { status: 'in_progress' as TaskStatus, tmuxWindow: newWindowName, selfReviewCount: 0 });
         // `server` is returned too (Issue #29 review, 10th pass, Important
         // finding 3) — the lock re-read and actually created the window
         // with this row; everything execute() does past this point
@@ -1568,7 +1568,8 @@ export class ExecuteTaskUseCase {
       });
   }
 
-  async followUp(unitId: number, taskId: number, comment: string, opts?: { phaseNames?: string[] }): Promise<void> {
+  /** `answersQuestion`: the comment answers what the agent asked, so the same run goes on (its count of self-reviews is kept). */
+  async followUp(unitId: number, taskId: number, comment: string, opts?: { phaseNames?: string[]; answersQuestion?: boolean }): Promise<void> {
     const unitForRun = this.unitRepo.findById(unitId);
     if (!unitForRun) throw new Error('Unit not found');
 
@@ -1611,6 +1612,8 @@ export class ExecuteTaskUseCase {
     this.enforceExecutionGate(task, unitId, 'follow_up', fuBaseBranch, comment, opts?.phaseNames);
 
     this.taskRepo.updateStatus(taskId, 'in_progress');
+    // What a person asks for next is reviewed anew; an answer to the agent's question goes on with what was used up.
+    if (!opts?.answersQuestion) this.taskRepo.update(taskId, { selfReviewCount: 0 });
 
     // ===== Pre-lock phase (Issue #274) =====
     // Wake sleeping primary windows and detect running sessions BEFORE

@@ -72,6 +72,16 @@ describe('SqliteTaskRepository.consumePendingApproval (Issue #328 ninth-round re
     repo.updateStatus(taskId, 'pending_approval');
   });
 
+  // #803: the count was read but never written, so a restart forgot how many self-reviews had been used up.
+  it('stores how many self-reviews were used, and leaves the count alone in other updates', () => {
+    repo.update(taskId, { selfReviewCount: 1 });
+    repo.update(taskId, { title: 'Renamed' });
+    const reopened = new SqliteTaskRepository(db, new SqliteTaskTokenRepository(db));
+    expect(reopened.findById(taskId)).toMatchObject({ title: 'Renamed', selfReviewCount: 1 });
+    repo.update(taskId, { selfReviewCount: 0 });
+    expect(repo.findById(taskId)?.selfReviewCount).toBe(0);
+  });
+
   it('the first call consumes the pending approval and clears the bookkeeping fields', () => {
     const consumed = repo.consumePendingApproval(taskId, { executionApprovedFingerprintHash: 'abc123' });
 

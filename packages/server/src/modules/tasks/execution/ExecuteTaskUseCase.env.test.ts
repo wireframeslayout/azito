@@ -618,6 +618,38 @@ describe('ExecuteTaskUseCase execution-env resolution', () => {
       expect(tmux.sendKeysToHandle.mock.calls.some((call: unknown[]) => (call[2] as string[])[0]?.includes('CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION'))).toBe(true);
     });
 
+    // What a person asks for next is reviewed anew; only a loop that goes on by itself keeps the count (#803).
+    it('followUp() starts the count of self-reviews again', async () => {
+      const unit = makeUnit({ id: 62, workerType: 'claude', workerModel: 'opus' });
+      const task = makeTask({ id: 6, serverName: 'local-server', unitId: 62, tmuxWindow: null, selfReviewCount: 1 });
+      const { useCase, taskRepo } = buildUseCase({ task, project: makeProject({ defaultUnitId: null }), units: [unit] });
+
+      await useCase.followUp(62, 6, 'please continue');
+
+      expect(taskRepo.update).toHaveBeenCalledWith(6, { selfReviewCount: 0 });
+    });
+
+    it('followUp() with an answer to the agent keeps the count of self-reviews', async () => {
+      const unit = makeUnit({ id: 62, workerType: 'claude', workerModel: 'opus' });
+      const task = makeTask({ id: 6, serverName: 'local-server', unitId: 62, tmuxWindow: null, selfReviewCount: 1 });
+      const { useCase, taskRepo } = buildUseCase({ task, project: makeProject({ defaultUnitId: null }), units: [unit] });
+
+      await useCase.followUp(62, 6, 'the answer', { answersQuestion: true });
+
+      expect(taskRepo.updateStatus).toHaveBeenCalledWith(6, 'in_progress');
+      expect(vi.mocked(taskRepo.update).mock.calls.filter(([, change]: unknown[]) => 'selfReviewCount' in (change as object))).toEqual([]);
+    });
+
+    it('execute() starts the count of self-reviews again', async () => {
+      const unit = makeUnit({ id: 62, workerType: 'claude', workerModel: 'opus' });
+      const task = makeTask({ id: 6, serverName: 'local-server', unitId: 62, selfReviewCount: 1 });
+      const { useCase, taskRepo } = buildUseCase({ task, project: makeProject({ defaultUnitId: null }), units: [unit] });
+
+      await useCase.execute(62, 6);
+
+      expect(taskRepo.update).toHaveBeenCalledWith(6, expect.objectContaining({ status: 'in_progress', selfReviewCount: 0 }));
+    });
+
     it('a Bypass Permissions dialog that is still on the screen fails the task with its reason, without waiting or typing the prompt', async () => {
       const unit = makeUnit({ id: 63, workerType: 'claude', workerModel: 'opus' });
       const task = makeTask({ id: 6, serverName: 'local-server', unitId: 63 });

@@ -342,7 +342,8 @@ export class PhaseLoopRunner {
 
     await this.ensureSidekicksSynced(server);
 
-    let selfReviewCount = 0;
+    // What the task has used up: a loop that goes on after an approval or a restart of the hub does not start over (#803).
+    let selfReviewCount = this.taskRepo.findById(task.id)?.selfReviewCount ?? 0;
     const maxSelfReview = unit.selfReviewMaxAttempts ?? 2;
 
     // Shared with ExecutionManifest.ts's approval-manifest resolution
