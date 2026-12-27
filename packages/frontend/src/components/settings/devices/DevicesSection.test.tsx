@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { getUiToken, isTokenNeverExpiring, setUiToken } from '../../../api/token';
+import { getUiToken, isTokenNeverExpiring, NEVER_EXPIRES, setUiToken } from '../../../api/token';
 import DevicesSection from './DevicesSection';
 import { HotkeyProvider } from '../../../hooks/useHotkeys';
 
@@ -47,6 +47,21 @@ it('lets a sub-client switch its own expiry, without asking the hub', async () =
   fireEvent.click(toggle);
   expect(isTokenNeverExpiring()).toBe(false);
   expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/auth/me']);
+});
+
+it('follows an expiry switched in another tab', async () => {
+  setUiToken(DEVICE_TOKEN);
+  hub({ '/api/auth/me': { kind: 'client', client: phone } });
+  render(<HotkeyProvider><DevicesSection /></HotkeyProvider>);
+  const toggle = await screen.findByRole('checkbox', { name: 'devices.expiry.label' });
+  const otherTab = (expiresAt: number) => act(() => {
+    localStorage.setItem('azito_ui_token', JSON.stringify({ token: DEVICE_TOKEN, expiresAt }));
+    window.dispatchEvent(new StorageEvent('storage', { key: 'azito_ui_token' }));
+  });
+  otherTab(NEVER_EXPIRES);
+  expect(toggle).toBeChecked();
+  otherTab(Date.now() + 60_000);
+  expect(toggle).not.toBeChecked();
 });
 
 it('says why the expiry was not changed when the browser cannot save it', async () => {

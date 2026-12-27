@@ -152,6 +152,22 @@ export function isTokenNeverExpiring(): boolean {
   return readStored(Date.now())?.expiresAt === NEVER_EXPIRES;
 }
 
+// The browser's `storage` event only reports other tabs, so a switch made in this one is told to the subscribers directly.
+const expiryListeners = new Set<() => void>();
+
+/** For `useSyncExternalStore` over `isTokenNeverExpiring`. Returns the unsubscribe. */
+export function subscribeTokenExpiry(onChange: () => void): () => void {
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === STORAGE_KEY) onChange();
+  };
+  expiryListeners.add(onChange);
+  window.addEventListener('storage', onStorage);
+  return () => {
+    expiryListeners.delete(onChange);
+    window.removeEventListener('storage', onStorage);
+  };
+}
+
 /**
  * Switches this device between no expiry and the usual 60 days. The sign-in stays the same, so nothing is announced. False
  * when no device token is kept or the change could not be saved: what was stored then stays.
@@ -159,7 +175,9 @@ export function isTokenNeverExpiring(): boolean {
 export function setDeviceTokenExpiry(neverExpires: boolean): boolean {
   const stored = readStored(Date.now());
   if (stored === null || !isClientToken(stored.token)) return false;
-  return rewrite({ token: stored.token, expiresAt: neverExpires ? NEVER_EXPIRES : Date.now() + TTL_MS });
+  if (!rewrite({ token: stored.token, expiresAt: neverExpires ? NEVER_EXPIRES : Date.now() + TTL_MS })) return false;
+  expiryListeners.forEach((listener) => listener());
+  return true;
 }
 
 /** Why the hub threw the token away, carried on `azito:token-changed` so the token prompt can say it. */

@@ -1,19 +1,15 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isTokenNeverExpiring, setDeviceTokenExpiry } from '../../../api/token';
+import { isTokenNeverExpiring, setDeviceTokenExpiry, subscribeTokenExpiry } from '../../../api/token';
 import { Notice, ToggleField } from '../../ui';
 
 /** A sub-client's own choice of how long it stays signed in. Kept in this browser only: the hub is not asked. */
 export default function SignInExpiry() {
   const { t } = useTranslation('settings');
-  const [neverExpires, setNeverExpires] = useState(isTokenNeverExpiring);
+  const neverExpires = useSyncExternalStore(subscribeTokenExpiry, isTokenNeverExpiring);
   const [failed, setFailed] = useState(false);
 
-  const change = (next: boolean) => {
-    const saved = setDeviceTokenExpiry(next);
-    setFailed(!saved);
-    if (saved) setNeverExpires(next);
-  };
+  const change = (next: boolean) => setFailed(!setDeviceTokenExpiry(next));
 
   return (
     <>
