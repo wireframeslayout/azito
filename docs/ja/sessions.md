@@ -52,6 +52,8 @@
 
 `activity` は `waiting`（質問か許可の答え待ち）、`running`（回の途中。エージェントが自分で始めた回を含む）、`background`（裏の作業だけが動いている）、`needs_resolution`、`unreachable`（agent サーバーに届かず、ランナーが作業中かもしれない。戻ればハブからつなぎ直す）、`idle`。
 
+`number` はウィンドウと共通の続き番号（`W-番号`）。ウィンドウの AUTOINCREMENT と同じ `sqlite_sequence` の `windows` 行から取る。作成のときに決まり、変わらない。アーカイブや削除をしても使い回さない。既存の会話には移行（100）で `id` 順に付く。
+
 `/clear` などで会話の ID が変わると、台帳の `harnessSessionId` が追従する。前の ID は詳細の `conversations` に残り、切り替わった発言には `conversation_reset` の印が付く。
 
 会話の本文は DB に写さない。`GET /api/transcripts/claude/<harnessSessionId>` で読む。

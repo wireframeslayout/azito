@@ -1,4 +1,4 @@
-import { formatWindowTitleLine, isSameWindowTarget, resolveWindowTitle } from '@azito/shared';
+import { formatWindowId, formatWindowTitleLine, isSameWindowTarget, resolveWindowTitle } from '@azito/shared';
 import type { SupervisorRegisteredEvent } from '../modules/supervisors/SupervisorRegistry';
 import { windowKindOf } from '../modules/tmux/windowIdentity';
 // ─── Fastify instance assembly ───
@@ -185,8 +185,8 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   // ─── A headless conversation waits for the user (question / permission request) ───
   notificationBus.on((event) => {
     if (event.type !== 'agent-session:waiting') return;
-    const { sessionId, projectId, serverName, title, kind } = event.payload;
-    const label = title ?? `#${sessionId}`;
+    const { sessionId, number, projectId, serverName, title, kind } = event.payload;
+    const label = title ?? formatWindowId(number);
     pushService.sendToAll(pushSubRepo.findAll(), (sub) => ({
       ...getPushMessage(sub.lang, kind === 'question' ? 'chat.question' : 'chat.permission', { label, serverName }),
       data: { url: chatPushUrl(projectId, sessionId), serverName, sessionId },

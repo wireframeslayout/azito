@@ -1,5 +1,6 @@
 import { conversationKey } from './startMode';
 import type { SqliteDatabase } from '../../shared/db/Database';
+import { takeWindowNumber } from '../../shared/db/windowNumber';
 import type { Effort, PermissionMode, Session, SessionOwner, WindowState } from './Session';
 
 export interface NewSession {
@@ -23,6 +24,7 @@ export interface SessionSettings {
 
 interface SessionRow {
   id: number;
+  number: number | null;
   task_id: number | null;
   project_id: number;
   server_name: string;
@@ -51,8 +53,9 @@ interface SessionRow {
 }
 
 function toSession(row: SessionRow): Session {
+  if (row.number == null) throw new Error(`Session ${row.id} has no number`);
   return {
-    id: row.id, taskId: row.task_id, projectId: row.project_id, serverName: row.server_name, harness: row.harness,
+    id: row.id, number: row.number, taskId: row.task_id, projectId: row.project_id, serverName: row.server_name, harness: row.harness,
     harnessSessionId: row.harness_session_id, cwd: row.cwd, configDir: row.config_dir, model: row.model, effort: row.effort,
     permissionMode: row.permission_mode, owner: row.owner, generation: row.generation, runnerInstance: row.runner_instance,
     windowId: row.window_id, cliSessionId: row.cli_session_id, cliConfigDir: row.cli_config_dir, cliWindow: row.cli_window, cliOpened: row.cli_opened === 1, windowState: row.switching as WindowState, seenConversations: row.seen_conversations ? (JSON.parse(row.seen_conversations) as string[]) : [],
@@ -64,11 +67,18 @@ export class SqliteSessionRepository {
   constructor(private readonly db: SqliteDatabase) {}
 
   create(data: NewSession): Session {
-    const result = this.db.prepare(`
-      INSERT INTO sessions (task_id, project_id, server_name, harness, harness_session_id, cwd, config_dir, model, effort, permission_mode)
-      VALUES (@taskId, @projectId, @serverName, 'claude', @harnessSessionId, @cwd, @configDir, @model, @effort, @permissionMode)
-    `).run(data);
-    return this.find(Number(result.lastInsertRowid))!;
+    return this.db.transaction(() => {
+      const number = takeWindowNumber(this.db);
+      const result = this.db.prepare(`
+        INSERT INTO sessions (number, task_id, project_id, server_name, harness, harness_session_id, cwd, config_dir, model, effort, permission_mode)
+        VALUES (@number, @taskId, @projectId, @serverName, 'claude', @harnessSessionId, @cwd, @configDir, @model, @effort, @permissionMode)
+      `).run({
+        number, taskId: data.taskId, projectId: data.projectId, serverName: data.serverName,
+        harnessSessionId: data.harnessSessionId, cwd: data.cwd, configDir: data.configDir,
+        model: data.model, effort: data.effort, permissionMode: data.permissionMode,
+      });
+      return this.find(Number(result.lastInsertRowid))!;
+    })();
   }
 
   find(id: number): Session | null {

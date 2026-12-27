@@ -37,11 +37,11 @@ interface ChatSessionViewProps {
 export default function ChatSessionView({ sessionId, onTitle }: ChatSessionViewProps) {
   const { t } = useTranslation('chat');
   const detail = useSessionDetail(sessionId);
-  const title = detail.data?.session.title;
+  const tabTitle = detail.data ? detail.data.session.title ?? t('untitled', { number: detail.data.session.number }) : null;
   useEffect(() => {
-    if (title) onTitle(title);
+    if (tabTitle !== null) onTitle(tabTitle);
     // The callback is made anew at every render; the name is what changes.
-  }, [title]);
+  }, [tabTitle]);
   if (detail.data) return <Conversation detail={detail.data} refresh={detail.refresh} />;
   if (detail.loading) {
     return (

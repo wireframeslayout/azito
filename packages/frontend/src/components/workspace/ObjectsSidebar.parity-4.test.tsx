@@ -15,7 +15,7 @@ vi.mock('../../hooks/useTerminalTargetOpener', () => ({ useOpenTerminalTarget: (
 vi.mock('../../hooks/useChatSessions', () => ({ useChatSessions: () => mocks.chats }));
 vi.mock('../../hooks/useCrossProjectNavigation', () => ({ useCrossProjectNavigation: () => ({ openChat: vi.fn() }) }));
 
-const chat = { id: 90, serverName: 'local', projectId: 1, cwd: '/tmp/x', title: '会話', owner: 'chat', windowId: null, activity: 'idle', problem: null, lastTurn: null, lastTurnId: null, updatedAt: '2026-01-01 00:00:00' };
+const chat = { id: 90, number: 1025, serverName: 'local', projectId: 1, cwd: '/tmp/x', title: '会話', owner: 'chat', windowId: null, activity: 'idle', problem: null, lastTurn: null, lastTurnId: null, updatedAt: '2026-01-01 00:00:00' };
 const win = (id: number, label: string, over: object = {}) => ({ id, ownerType: 'project', serverName: 'local', tmuxTarget: `main:${id}`, windowType: 'terminal', label, labelSource: 'user', isPrimary: false, ...over });
 const windows = [win(1, 'うごく'), win(2, 'まつ'), win(3, 'まつ別', { serverName: 'other' }), win(4, 'ねる', { sleeping: true }), win(5, 'きえた')];
 const session = (ids: number[]) => [{ name: 'main', windows: ids.map((id) => ({ index: id, name: `w${id}`, windowId: id, ref: `{"kind":"tmux","workspace":"main","window":"w${id}"}`, panes: [{ index: 0, ordinal: 1, title: '', command: 'sh', active: true }] })) }];
@@ -88,6 +88,20 @@ it('P0171: 検索欄で絞り込み、該当なしは検索語を出し、Esc �
   fireEvent.keyDown(field, { key: 'Escape' });
   expect(field).toHaveValue('');
   expect(screen.getByText('うごく')).toBeInTheDocument();
+});
+
+it('P0173: チャットは番号のどの書き方でも絞り込め、未題は「チャット W-番号」で出す', () => {
+  mocks.chats = [chat, { ...chat, id: 91, number: 1026, title: null }];
+  view();
+  const field = screen.getByRole('textbox');
+  for (const query of ['W-1025', 'w1025', '1025', 'Ｗ－１０２５']) {
+    fireEvent.change(field, { target: { value: query } });
+    expect(screen.getByText('会話')).toBeInTheDocument();
+    expect(screen.queryByText('チャット W-1026')).toBeNull();
+  }
+  fireEvent.change(field, { target: { value: 'チャット W-1026' } });
+  expect(screen.getByText('チャット W-1026')).toBeInTheDocument();
+  expect(screen.queryByText('会話')).toBeNull();
 });
 
 it('P0172: 何も無いとき「ウィンドウを追加」と「ブラウザを開く」を出し、サーバーが複数なら選ばせる', () => {

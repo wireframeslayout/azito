@@ -4,6 +4,7 @@ import { useCrossProjectNavigation } from '../../../hooks/useCrossProjectNavigat
 import { isWorking, needsPerson } from '../../../lib/chatActivity';
 import { relativeTime } from '../../../lib/relativeTime';
 import { markOf } from '../../chat/SessionMark';
+import { ChatTitle } from '../../chat/ChatTitle';
 import type { ChatSession } from '../../chat/sessionTypes';
 import { Badge } from '../../ui';
 import { Icon } from '../../ui/Icon';
@@ -27,7 +28,6 @@ export default function ChatSection({ chats, activeTabId, onOpened }: ChatSectio
         const mark = markOf(chat);
         const isActive = activeTabId === `chat:${chat.id}`;
         const unread = finishedEntries.some((e) => e.sessionId === chat.id && e.seenAt == null);
-        const title = chat.title ?? t('untitled', { id: chat.id });
         return (
           <button
             key={chat.id}
@@ -45,7 +45,7 @@ export default function ChatSection({ chats, activeTabId, onOpened }: ChatSectio
               <Icon name="transcript" size={16} />
             </span>
             <span style={{ flex: 1, minWidth: 0 }}>
-              <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</span>
+              <ChatTitle title={chat.title} number={chat.number} />
               <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 'var(--font-xs)', color: 'var(--text-dim)' }}>
                 {chat.serverName} · {relativeTime(chat.updatedAt, i18n.language)}
               </span>

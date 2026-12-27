@@ -1,6 +1,7 @@
 {
   "title": "Chat",
-  "untitled": "Chat #{{id}}",
+  "untitled": "Chat W-{{number}}",
+  "numberLabel": "Chat number",
   "new": "New chat",
   "newHeading": "What shall we work on?",
   "modelDefault": "Default model",

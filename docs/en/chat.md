@@ -30,6 +30,8 @@ While the server cannot be reached, its chats show **Unreachable**. Work goes on
    - **Permissions**: **No prompts** (the default) changes files and runs commands without asking. **Ask first** asks in the chat before it does
 3. Press the send button (**Start**). The conversation opens at once and your message is sent there. The first time a folder is used, you are asked whether to trust it. Settings inside the folder (hooks, MCP and so on) run too, so start only in folders you trust.
 
+Every chat has a W-number, in the same running sequence as windows (`W-1025`). A titled chat shows its number as a chip beside the title; a chat with no title yet is shown as **Chat W-1025**. The number never changes and is not reused after a chat is archived or removed. Global Search and the objects list's filter find a chat by `W-1025`, `w1025` or `1025` (full-width forms work too).
+
 A chat you have not named is titled by the first line of its first message. Rename it, or change the model and permissions, under **Chat actions → Settings** (model, effort and permissions apply from the next start).
 
 ### Operating the hub from a chat

@@ -45,3 +45,11 @@ it('P0261: 並べ替えた順は記憶される', () => {
   first.unmount();
   expect(tabs().result.current.tabs.map((t) => t.id)).toEqual(['server:c', 'server:a', 'server:b']);
 });
+
+it('P0262: チャットのタブは題名があればその名、無ければ「チャット」で開く', () => {
+  const view = tabs();
+  act(() => { view.result.current.openChat(1, 5); });
+  expect(view.result.current.tabs.map((t) => [t.id, t.label])).toEqual([['chat:5', 'tab.labels.chat']]);
+  act(() => { view.result.current.openChat(1, 6, '調べもの'); });
+  expect(view.result.current.tabs.map((t) => [t.id, t.label])).toEqual([['chat:6', '調べもの']]);
+});

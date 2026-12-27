@@ -141,6 +141,13 @@ function buildAgentNotification(kind: AppNotificationKind, messageKey: string, m
   };
 }
 
+/** Notifications saved before chats had a W-number used the old `#<session id>` as the chat's title. */
+export function hasLegacyChatTitle(notification: AppNotification): boolean {
+  if (notification.sessionId === undefined) return false;
+  const title = notification.messageParams?.title;
+  return title === `#${notification.sessionId}`;
+}
+
 /**
  * デデュープ判定。
  * - agent系: kind + serverName + target をキーに、直近5分以内の同一通知（既読/未読問わず）
@@ -165,7 +172,7 @@ function isDuplicate(notifications: AppNotification[], candidate: AppNotificatio
 }
 
 export function NotificationCenterProvider({ children }: { children: React.ReactNode }) {
-  const { t } = useTranslation('notifications');
+  const { t } = useTranslation(['notifications', 'chat']);
   const [notifications, setNotifications] = useState<AppNotification[]>(loadNotifications);
   const [toasts, setToasts] = useState<EphemeralToast[]>([]);
   const { openTask, openTaskInProject, openTerminal, openChat } = useCrossProjectNavigation();
@@ -238,13 +245,13 @@ export function NotificationCenterProvider({ children }: { children: React.React
         id: makeId(),
         kind: 'qa',
         messageKey: payload.kind === 'permission' ? 'notifications:kinds.chatPermission' : 'notifications:kinds.chatQuestion',
-        messageParams: { title: payload.title ?? `#${payload.sessionId}` },
+        messageParams: { title: payload.title ?? t('chat:untitled', { number: payload.number }) },
         sessionId: payload.sessionId,
         projectId: payload.projectId,
         read: false,
         createdAt: Date.now(),
       }); }, WATCH_CHECK_MS);
-    }, [pushNotification]),
+    }, [pushNotification, t]),
     onTaskStatus: useCallback((payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string }) => {
       const taskTitle = taskTitleOf(payload.title, payload.taskId, t('fallbackTaskTitle', { taskId: payload.taskId }));
       switch (payload.status) {
@@ -310,7 +317,8 @@ export function NotificationCenterProvider({ children }: { children: React.React
     dismissToast(notification.id);
 
     if (notification.sessionId !== undefined && notification.projectId !== undefined) {
-      openChat(notification.projectId, notification.sessionId, notification.messageParams?.title ?? null);
+      const title = hasLegacyChatTitle(notification) ? null : notification.messageParams?.title ?? null;
+      openChat(notification.projectId, notification.sessionId, title);
       return;
     }
 

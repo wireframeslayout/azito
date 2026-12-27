@@ -1,6 +1,7 @@
 {
   "title": "チャット",
-  "untitled": "チャット #{{id}}",
+  "untitled": "チャット W-{{number}}",
+  "numberLabel": "チャットの番号",
   "new": "新しいチャット",
   "newHeading": "何を進めますか",
   "modelDefault": "既定のモデル",

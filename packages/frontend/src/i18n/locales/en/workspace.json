@@ -47,8 +47,7 @@
       "newSidekick": "New Sidekick",
       "diff": "Diff: {{base}}",
       "browser": "Browser ({{server}})",
-      "chat": "Chat",
-      "chatSession": "Chat #{{id}}"
+      "chat": "Chat"
     },
     "closeDirtyTitle": "Close tab with unsaved changes?",
     "closeDirtyMessage": "\"{{name}}\" has unsaved changes. Closing this tab will discard them.",

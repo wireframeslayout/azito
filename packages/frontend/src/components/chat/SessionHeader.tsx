@@ -3,6 +3,7 @@ import { Button, FormSelect, MenuButton } from '../ui';
 import { Icon } from '../ui/Icon';
 import type { ChatCapabilities } from '../transcript/chatCapabilities';
 import type { SessionDetail } from './sessionTypes';
+import { ChatTitle } from './ChatTitle';
 
 interface SessionHeaderProps {
   detail: SessionDetail;
@@ -21,7 +22,7 @@ export default function SessionHeader({ detail, shown, onShow, onSettings, onArc
   const { session, conversations } = detail;
   return (
     <header className="chat-header">
-      <h2 className="chat-title">{session.title ?? t('untitled', { id: session.id })}</h2>
+      <h2 className="chat-title"><ChatTitle title={session.title} number={session.number} /></h2>
       {conversations.length > 0 && (
         <FormSelect className="chat-conversations" aria-label={t('conversations.label')} value={shown} onChange={(e) => onShow(e.target.value)}>
           <option value={session.harnessSessionId}>{t('conversations.current')}</option>

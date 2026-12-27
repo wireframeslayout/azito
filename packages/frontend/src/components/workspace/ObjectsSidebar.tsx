@@ -22,7 +22,8 @@ import type { PersistedTab } from '../../hooks/useTabPersistence';
 import type { Project, Session, Window, Task } from '../../pages/workspace/types';
 import { useToast } from '../../hooks/useToast';
 import type { ContextMenuItem } from '../ContextMenu';
-import { resolveWindowTitle } from '@azito/shared';
+import { formatWindowId, resolveWindowTitle } from '@azito/shared';
+import { normalizeSearch } from '../../lib/globalSearch/searchIndex';
 import { buildWindowSearchText } from './objects/windowRowTitle';
 import ObjectSection from './objects/ObjectSection';
 import BrowserSection from './objects/BrowserSection';
@@ -162,7 +163,7 @@ export default function ObjectsSidebar({
   onStopOperation,
   onWindowFocus,
 }: ObjectsSidebarProps) {
-  const { t } = useTranslation(['workspace', 'tasks', 'browser']);
+  const { t } = useTranslation(['workspace', 'tasks', 'browser', 'chat']);
   const { showToast } = useToast();
   const { collapsed, toggle } = useObjectSectionCollapse();
 
@@ -192,13 +193,13 @@ export default function ObjectsSidebar({
 
   // --- 検索（タイトル・ID・ブランチの部分一致、クライアントサイドフィルタ） ---
   const [searchQuery, setSearchQuery] = useState('');
-  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const normalizedQuery = normalizeSearch(searchQuery);
 
   // 検索対象には主表示に使うペインタイトルも含める（既存の sessionData から解決するので追加取得は無い）
   const windowSearchText = useCallback((w: Window): string => {
     const task = w.taskId != null ? taskById.get(w.taskId) : undefined;
     const extra = resolveWindowContextExtra(w, sessionData);
-    return buildWindowSearchText({
+    return normalizeSearch(buildWindowSearchText({
       paneTitle: extra.paneTitle,
       paneCommand: extra.paneCommand,
       label: w.label,
@@ -209,11 +210,11 @@ export default function ObjectsSidebar({
       taskTitle: task?.title,
       branch: task?.branch,
       worktreeBranch: task?.worktreeBranch,
-    });
+    }));
   }, [taskById, sessionData]);
 
   const browserSearchText = useCallback((b: BrowserObject): string =>
-    [b.serverName, b.groupId, b.primaryUrl].filter(Boolean).join(' ').toLowerCase(),
+    normalizeSearch([b.serverName, b.groupId, b.primaryUrl].filter(Boolean).join(' ')),
   []);
 
   const filteredWindows = useMemo(
@@ -229,8 +230,10 @@ export default function ObjectsSidebar({
     [sections.browsers, normalizedQuery, browserSearchText],
   );
   const filteredChats = useMemo(
-    () => (normalizedQuery ? sections.chats.filter((c) => `${c.title ?? ''} ${c.serverName} ${c.cwd} #${c.id}`.toLowerCase().includes(normalizedQuery)) : sections.chats),
-    [sections.chats, normalizedQuery],
+    () => (normalizedQuery ? sections.chats.filter((c) => normalizeSearch(
+      [c.title ?? '', t('chat:untitled', { number: c.number }), formatWindowId(c.number), `w${c.number}`, String(c.number), c.serverName, c.cwd].join(' '),
+    ).includes(normalizedQuery)) : sections.chats),
+    [sections.chats, normalizedQuery, t],
   );
   const filteredTotalCount = filteredWindows.length + filteredOperationWindows.length + filteredBrowsers.length + filteredChats.length;
 
