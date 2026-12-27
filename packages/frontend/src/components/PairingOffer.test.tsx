@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import PairingOffer from './PairingOffer';
 import { HotkeyProvider } from '../hooks/useHotkeys';
-import { getUiToken, setUiToken } from '../api/token';
+import { getUiToken, isTokenNeverExpiring, setUiToken } from '../api/token';
 
 vi.mock('react-i18next', async (importOriginal) => {
   const t = (key: string) => key;
@@ -32,8 +32,10 @@ it('asks a signed-in browser before it becomes the new device, then reloads with
   expect(screen.getByRole('dialog')).toBeInTheDocument();
   expect(getUiToken()).toBe('a'.repeat(64));
   expect(screen.getByText('pairingOffer.fromManagement')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'tokenGate.pairing.neverExpires' }));
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'tokenGate.pairing.register' })); });
   expect(getUiToken()).toBe('azt.client.1.x');
+  expect(isTokenNeverExpiring()).toBe(true);
   expect(reload).toHaveBeenCalled();
 });
 

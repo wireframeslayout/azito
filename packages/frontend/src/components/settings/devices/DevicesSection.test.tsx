@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { getUiToken, setUiToken } from '../../../api/token';
+import { getUiToken, isTokenNeverExpiring, setUiToken } from '../../../api/token';
 import DevicesSection from './DevicesSection';
 import { HotkeyProvider } from '../../../hooks/useHotkeys';
 
@@ -12,6 +12,9 @@ vi.mock('react-i18next', async (importOriginal) => {
 vi.mock('../../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 
 const phone = { id: 3, name: 'Phone', kind: 'mobile', scope: 'read', createdAt: '2026-01-01 00:00:00', lastUsedAt: null, revokedAt: null };
+
+const DEVICE_TOKEN = 'azt.client.3.x';
+const UI_TOKEN = 'a'.repeat(64);
 
 function hub(answers: Record<string, unknown>) {
   const fetch = vi.fn(async (url: string, _options?: RequestInit) => new Response(JSON.stringify(answers[url] ?? {}), { status: url in answers ? 200 : 500 }));
@@ -28,6 +31,42 @@ it('tells a registered device where devices are managed, without asking for the 
   expect(await screen.findByText('devices.restricted')).toBeInTheDocument();
   expect(screen.getByText('devices.thisDevice')).toBeInTheDocument();
   expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/auth/me']);
+});
+
+it('lets a sub-client switch its own expiry, without asking the hub', async () => {
+  setUiToken(DEVICE_TOKEN);
+  const fetch = hub({ '/api/auth/me': { kind: 'client', client: phone } });
+  render(<HotkeyProvider><DevicesSection /></HotkeyProvider>);
+  const toggle = await screen.findByRole('checkbox', { name: 'devices.expiry.label' });
+  expect(toggle).not.toBeChecked();
+  expect(toggle).toHaveAccessibleDescription('devices.expiry.standard');
+  fireEvent.click(toggle);
+  expect(toggle).toBeChecked();
+  expect(toggle).toHaveAccessibleDescription('devices.expiry.never');
+  expect(isTokenNeverExpiring()).toBe(true);
+  fireEvent.click(toggle);
+  expect(isTokenNeverExpiring()).toBe(false);
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/auth/me']);
+});
+
+it('says why the expiry was not changed when the browser cannot save it', async () => {
+  setUiToken(DEVICE_TOKEN);
+  hub({ '/api/auth/me': { kind: 'client', client: phone } });
+  render(<HotkeyProvider><DevicesSection /></HotkeyProvider>);
+  const toggle = await screen.findByRole('checkbox', { name: 'devices.expiry.label' });
+  const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
+  fireEvent.click(toggle);
+  refuse.mockRestore();
+  expect(screen.getByRole('alert')).toHaveTextContent('devices.expiry.failed');
+  expect(toggle).not.toBeChecked();
+  expect(isTokenNeverExpiring()).toBe(false);
+});
+
+it('offers no expiry choice to the management client', async () => {
+  hub({ '/api/auth/me': { kind: 'operator' }, '/api/clients': [] });
+  render(<HotkeyProvider><DevicesSection /></HotkeyProvider>);
+  expect(await screen.findByText('devices.empty')).toBeInTheDocument();
+  expect(screen.queryByRole('checkbox', { name: 'devices.expiry.label' })).toBeNull();
 });
 
 it('lists devices and revokes one after confirmation', async () => {
@@ -60,8 +99,6 @@ it('names the rename input and ties the error to it', async () => {
   expect(input).toHaveAccessibleDescription('devices.nameRequired');
 });
 
-const DEVICE_TOKEN = 'azt.client.3.x';
-const UI_TOKEN = 'a'.repeat(64);
 
 /** The sub-client's screen with the UI token entered; `answer` is what the hub says about it. */
 async function enterUiToken(answer: () => Promise<Response>) {

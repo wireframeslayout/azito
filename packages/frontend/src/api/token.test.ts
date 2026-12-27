@@ -151,6 +151,56 @@ describe('ui token storage', () => {
     expect(session.getItem(KEY)).toBeNull();
   });
 
+  describe('期限なし', () => {
+    const DEVICE = 'azt.client.1.x';
+
+    it('指定しなければ 60 日', async () => {
+      const { setUiToken, isTokenNeverExpiring } = await import('./token');
+      setUiToken(DEVICE);
+      expect(isTokenNeverExpiring()).toBe(false);
+      expect(storedExpiresAt()).toBeLessThanOrEqual(Date.now() + TTL_MS);
+    });
+
+    it('60 日を大きく過ぎても残り、更新処理で縮まない', async () => {
+      const { setUiToken, getUiToken, NEVER_EXPIRES } = await import('./token');
+      expect(setUiToken(DEVICE, { neverExpires: true })).toBe(true);
+      expect(getUiToken(Date.now() + 100 * TTL_MS)).toBe(DEVICE);
+      expect(storedExpiresAt()).toBe(NEVER_EXPIRES);
+    });
+
+    it('切り替えて戻せる。イベントは出さない', async () => {
+      const { setUiToken, getUiToken, setDeviceTokenExpiry, isTokenNeverExpiring } = await import('./token');
+      setUiToken(DEVICE);
+      const changed = vi.fn();
+      window.addEventListener('azito:token-changed', changed);
+      expect(setDeviceTokenExpiry(true)).toBe(true);
+      expect(isTokenNeverExpiring()).toBe(true);
+      expect(setDeviceTokenExpiry(false)).toBe(true);
+      expect(isTokenNeverExpiring()).toBe(false);
+      expect(getUiToken(Date.now() + TTL_MS + DAY_MS)).toBe('');
+      expect(changed).not.toHaveBeenCalled();
+    });
+
+    it('保存できなければ失敗を返し、元の保存を残す', async () => {
+      const { setUiToken, setDeviceTokenExpiry } = await import('./token');
+      setUiToken(DEVICE);
+      const before = local.getItem(KEY);
+      local.setItem = () => { throw new DOMException('QuotaExceededError'); };
+      expect(setDeviceTokenExpiry(true)).toBe(false);
+      expect(local.getItem(KEY)).toBe(before);
+      expect(session.getItem(KEY)).toBeNull();
+    });
+
+    it('UI トークンには設定できない', async () => {
+      const { setUiToken, getUiToken, setDeviceTokenExpiry, isTokenNeverExpiring } = await import('./token');
+      expect(setUiToken('ui', { neverExpires: true })).toBe(false);
+      expect(getUiToken()).toBe('');
+      setUiToken('ui');
+      expect(setDeviceTokenExpiry(true)).toBe(false);
+      expect(isTokenNeverExpiring()).toBe(false);
+    });
+  });
+
   describe('validateTokenInput', () => {
     it('前後の空白を除いて受け入れる', async () => {
       const { validateTokenInput } = await import('./token');

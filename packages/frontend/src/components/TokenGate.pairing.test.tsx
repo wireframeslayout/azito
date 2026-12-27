@@ -2,7 +2,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { TokenGate } from './TokenGate';
-import { getUiToken } from '../api/token';
+import { getUiToken, isTokenNeverExpiring } from '../api/token';
 import { api } from '../api/client';
 
 vi.mock('react-i18next', async (importOriginal) => {
@@ -16,11 +16,12 @@ const respond = (status: number, body: unknown) => {
   return fetch;
 };
 
-async function register(code: string): Promise<void> {
+async function register(code: string, { neverExpires = false } = {}): Promise<void> {
   render(<TokenGate><div>app</div></TokenGate>);
   fireEvent.click(screen.getByRole('tab', { name: 'tokenGate.methodPairing' }));
   fireEvent.change(screen.getByLabelText('tokenGate.pairing.code'), { target: { value: code } });
   fireEvent.change(screen.getByLabelText('tokenGate.pairing.name'), { target: { value: 'phone' } });
+  if (neverExpires) fireEvent.click(screen.getByRole('checkbox', { name: 'tokenGate.pairing.neverExpires' }));
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'tokenGate.pairing.register' })); });
 }
 
@@ -35,6 +36,24 @@ it('registers with a code and keeps the token where the UI token is kept', async
   const [url, options] = fetch.mock.calls[0] as unknown as [string, RequestInit];
   expect(url).toBe('/api/pairing/claim');
   expect(JSON.parse(options.body as string)).toMatchObject({ code: 'ABCD-EFGH', name: 'phone' });
+});
+
+it.each([
+  ['keeps the usual 60 days unless asked', false],
+  ['keeps the token without an expiry when asked', true],
+])('%s', async (_name, neverExpires) => {
+  respond(200, { token: 'azt.client.1.abc' });
+  await register('abcd-efgh', { neverExpires });
+  expect(isTokenNeverExpiring()).toBe(neverExpires);
+});
+
+it('explains the expiry choice with the pairing code, and the fixed 60 days only with the UI token', () => {
+  render(<TokenGate><div>app</div></TokenGate>);
+  expect(screen.getByText('tokenGate.storageDuration')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('tab', { name: 'tokenGate.methodPairing' }));
+  expect(screen.queryByText('tokenGate.storageDuration')).toBeNull();
+  expect(screen.getByRole('checkbox')).not.toBeChecked();
+  expect(screen.getByRole('checkbox')).toHaveAccessibleDescription('tokenGate.pairing.neverExpiresHint');
 });
 
 it.each([

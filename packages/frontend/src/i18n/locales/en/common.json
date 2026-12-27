@@ -118,7 +118,9 @@
       "invalidCode": "The code is wrong or has expired. Check what you typed, or get a new one.",
       "tooManyAttempts": "Too many attempts. Wait about {{minutes}} min.",
       "failed": "Could not register. Check that the hub is reachable.",
-      "cannotStore": "This browser cannot save the token. Check its storage settings and free space."
+      "cannotStore": "This browser cannot save the token. Check its storage settings and free space.",
+      "neverExpires": "Keep this device signed in without an expiry",
+      "neverExpiresHint": "Off: stays signed in for 60 days, extended on each use. If a device without an expiry is lost, revoke it on a management client."
     }
   },
   "windowPaneTree": {

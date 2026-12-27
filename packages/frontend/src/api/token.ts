@@ -1,6 +1,9 @@
 const STORAGE_KEY = 'azito_ui_token';
 const TTL_MS = 60 * 24 * 60 * 60 * 1000;
 const REFRESH_INTERVAL_MS = 60 * 60 * 1000;
+// A number, not null: a tab or a hub of an earlier version reads it as a valid entry, where null would be thrown away as broken
+// and sign the device out. It is also far enough ahead that the refresh below never pulls it back.
+export const NEVER_EXPIRES = Number.MAX_SAFE_INTEGER;
 
 interface StoredToken {
   token: string;
@@ -80,18 +83,17 @@ function write(entry: StoredToken): boolean {
 }
 
 /**
- * Moves the expiry of the token already kept. When localStorage refuses it, the entry there stays as it is: the other tabs
+ * Changes the expiry of the token already kept. When localStorage refuses it, the entry there stays as it is: the other tabs
  * read it, and removing it would sign them out.
  */
-function renew(entry: StoredToken): void {
-  if (localStorage.getItem(STORAGE_KEY) === null) {
-    write(entry);
-    return;
-  }
+function rewrite(entry: StoredToken): boolean {
+  if (localStorage.getItem(STORAGE_KEY) === null) return write(entry);
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(entry));
+    return true;
   } catch {
-    // The token stays valid until the expiry it has; the next read tries again.
+    // The token stays valid until the expiry it has.
+    return false;
   }
 }
 
@@ -130,16 +132,34 @@ export function getUiToken(now: number = Date.now()): string {
   const stored = readStored(now);
   if (stored === null) return '';
   if (stored.expiresAt - TTL_MS + REFRESH_INTERVAL_MS < now) {
-    renew({ token: stored.token, expiresAt: now + TTL_MS });
+    rewrite({ token: stored.token, expiresAt: now + TTL_MS });
   }
   return stored.token;
 }
 
-/** False when the token could not be saved: nothing has changed then. */
-export function setUiToken(token: string): boolean {
-  if (!write({ token, expiresAt: Date.now() + TTL_MS })) return false;
+/**
+ * False when the token could not be saved: nothing has changed then. Only a registered device's token can be kept without an
+ * expiry; asking that for another one saves nothing either.
+ */
+export function setUiToken(token: string, { neverExpires = false }: { neverExpires?: boolean } = {}): boolean {
+  if (neverExpires && !isClientToken(token)) return false;
+  if (!write({ token, expiresAt: neverExpires ? NEVER_EXPIRES : Date.now() + TTL_MS })) return false;
   window.dispatchEvent(new Event('azito:token-changed'));
   return true;
+}
+
+export function isTokenNeverExpiring(): boolean {
+  return readStored(Date.now())?.expiresAt === NEVER_EXPIRES;
+}
+
+/**
+ * Switches this device between no expiry and the usual 60 days. The sign-in stays the same, so nothing is announced. False
+ * when no device token is kept or the change could not be saved: what was stored then stays.
+ */
+export function setDeviceTokenExpiry(neverExpires: boolean): boolean {
+  const stored = readStored(Date.now());
+  if (stored === null || !isClientToken(stored.token)) return false;
+  return rewrite({ token: stored.token, expiresAt: neverExpires ? NEVER_EXPIRES : Date.now() + TTL_MS });
 }
 
 /** Why the hub threw the token away, carried on `azito:token-changed` so the token prompt can say it. */
