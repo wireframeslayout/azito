@@ -14,6 +14,7 @@ export function useSearchChats(): SearchChat[] {
       number: session.number,
       projectId: session.projectId,
       title: session.title ?? t('untitled', { number: session.number }),
+      untitled: session.title == null,
       activity: session.activity,
     }))
     : [];

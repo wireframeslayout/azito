@@ -145,7 +145,7 @@ function buildAgentNotification(kind: AppNotificationKind, messageKey: string, m
 export function hasLegacyChatTitle(notification: AppNotification): boolean {
   if (notification.sessionId === undefined) return false;
   const title = notification.messageParams?.title;
-  return title !== undefined && /^#\d+$/.test(title);
+  return title === `#${notification.sessionId}`;
 }
 
 /**

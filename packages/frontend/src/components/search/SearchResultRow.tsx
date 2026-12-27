@@ -29,7 +29,10 @@ export function SearchResultRow({ id, item, query, selected, status, activitySta
   // A window waits when its task does: its agent is idle then, and reports nothing by itself.
   const waiting = item.task && WAITING_TASKS.includes(item.task.status) ? t(`common:status.${statusLabelKey(item.task.status)}`)
     : activityStatus === 'blocked' ? t('workspace:activeWindows.planReview') : undefined;
-  const number = item.kind === 'window' ? formatWindowId(item.id)
+  // An untitled chat's generated name already contains its W-number, so do not print the number a second time.
+  const numberInTitle = item.kind === 'chat' && item.untitled === true;
+  const number = numberInTitle ? undefined
+    : item.kind === 'window' ? formatWindowId(item.id)
     : item.kind === 'chat' && item.number !== undefined ? formatWindowId(item.number)
     : item.kind === 'task' ? `#${item.id}` : undefined;
   const byNumber = item.identifiers.includes(normalizeSearch(query)) ? number : undefined;

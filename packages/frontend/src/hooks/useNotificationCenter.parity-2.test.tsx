@@ -87,3 +87,14 @@ it('P0653: 旧形式のチャット通知を開くときは #番号 の題名を
   act(() => center.openNotification(center.notifications[0]));
   expect(m.openChat).toHaveBeenCalledWith(3, 7, null);
 });
+
+it('P0654: 題名が #番号 でも会話 ID と違えばその題名を渡す', () => {
+  localStorage.setItem('azito-notifications', JSON.stringify([{
+    id: 'titled', kind: 'qa', messageKey: 'notifications:kinds.chatQuestion', messageParams: { title: '#899' },
+    sessionId: 7, projectId: 3, read: false, createdAt: Date.now(),
+  }]));
+  cleanup();
+  render(<NotificationCenterProvider><View /></NotificationCenterProvider>);
+  act(() => center.openNotification(center.notifications[0]));
+  expect(m.openChat).toHaveBeenCalledWith(3, 7, '#899');
+});

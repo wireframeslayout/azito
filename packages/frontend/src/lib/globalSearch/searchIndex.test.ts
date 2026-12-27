@@ -70,22 +70,28 @@ describe('what the query names goes first', () => {
 
 describe('chats', () => {
   it('are found by their name, within their project', () => {
-    const index = buildSearchIndex(projects, [], {}, new Set(), {}, [{ id: 5, number: 1025, projectId: 1, title: 'Fix the login', activity: 'idle' }, { id: 6, number: 1026, projectId: 99, title: 'login elsewhere', activity: 'idle' }]);
+    const index = buildSearchIndex(projects, [], {}, new Set(), {}, [{ id: 5, number: 1025, projectId: 1, title: 'Fix the login', untitled: false, activity: 'idle' }, { id: 6, number: 1026, projectId: 99, title: 'login elsewhere', untitled: false, activity: 'idle' }]);
     expect(searchIndex(index, 'login').map(item => [item.kind, item.id])).toEqual([['chat', 5]]);
   });
   it.each(['W-1025', 'w1025', '1025', 'Ｗ－１０２５'])('are found first by their W-number (%s)', (query) => {
-    const index = buildSearchIndex(projects, [], {}, new Set(), {}, [{ id: 5, number: 1025, projectId: 1, title: 'Fix the login', activity: 'idle' }]);
-    const first = searchIndex(index, query)[0];
-    expect(first).toMatchObject({ kind: 'chat', id: 5, number: 1025 });
-    expect(first?.identifiers).toEqual(['w-1025', 'w1025', '1025']);
+    const mentioningWindow = { ...projects[0].windows![0], id: 900, label: 'W-1025 w1025 1025 notes' };
+    const competingProjects = [{ ...projects[0], windows: [mentioningWindow] }];
+    const index = buildSearchIndex(competingProjects, [], {}, new Set([900]), {}, [
+      { id: 5, number: 1025, projectId: 1, title: 'Fix the login', untitled: false, activity: 'idle' },
+      { id: 8, number: 2000, projectId: 1, title: 'Following W-1025 w1025 1025', untitled: false, activity: 'running' },
+    ]);
+    const results = searchIndex(index, query);
+    expect(results[0]).toMatchObject({ kind: 'chat', id: 5, number: 1025 });
+    expect(results[0]?.identifiers).toEqual(['w-1025', 'w1025', '1025']);
+    expect(results.map(item => `${item.kind}:${item.id}`)).toEqual(expect.arrayContaining(['chat:8', 'window:900']));
   });
   it('find an untitled conversation by the name the screen gives it', () => {
-    const index = buildSearchIndex(projects, [], {}, new Set(), {}, [{ id: 7, number: 1025, projectId: 1, title: 'Chat W-1025', activity: 'idle' }]);
-    expect(searchIndex(index, 'W-1025').map(item => item.title)).toEqual(['Chat W-1025']);
+    const index = buildSearchIndex(projects, [], {}, new Set(), {}, [{ id: 7, number: 1025, projectId: 1, title: 'Chat W-1025', untitled: true, activity: 'idle' }]);
+    expect(searchIndex(index, 'W-1025')).toEqual([expect.objectContaining({ kind: 'chat', id: 7, title: 'Chat W-1025', untitled: true })]);
   });
   it('put a task with the same number first', () => {
     const sameNumber = [{ ...tasks[0], id: 1025, title: 'Same number' }];
-    const index = buildSearchIndex(projects, sameNumber, {}, new Set(), {}, [{ id: 5, number: 1025, projectId: 1, title: 'Fix the login', activity: 'idle' }]);
+    const index = buildSearchIndex(projects, sameNumber, {}, new Set(), {}, [{ id: 5, number: 1025, projectId: 1, title: 'Fix the login', untitled: false, activity: 'idle' }]);
     expect(searchIndex(index, '1025').slice(0, 2).map(item => item.kind)).toEqual(['task', 'chat']);
   });
 });

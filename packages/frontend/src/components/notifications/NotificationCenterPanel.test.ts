@@ -34,4 +34,15 @@ describe('NotificationRow', () => {
     expect(html).toContain('チャットの質問: チャット');
     expect(html).not.toContain('#7');
   });
+
+  it('keeps a chat title that looks like #id when it is not the conversation id', () => {
+    const html = renderToStaticMarkup(createElement(NotificationRow, {
+      notification: {
+        id: 'titled', kind: 'qa', messageKey: 'notifications:kinds.chatQuestion', messageParams: { title: '#899' },
+        sessionId: 7, projectId: 3, read: false, createdAt: Date.now(),
+      },
+      onSelect: () => {},
+    }));
+    expect(html).toContain('チャットの質問: #899');
+  });
 });

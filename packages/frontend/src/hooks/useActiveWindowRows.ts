@@ -6,7 +6,7 @@ import { activeChats, isWorking, type ChatMark } from '../lib/chatActivity';
 import { useChatSessions } from './useChatSessions';
 import { resolveActivityTitle, type ActivityTitleData } from '../lib/windowDisplay';
 import { useAgentActivity } from './useAgentActivity';
-import { activityKey, activityKeyForEntry } from '../lib/finishedWindows';
+import { activityKey, activityKeyForEntry, type FinishedEntry } from '../lib/finishedWindows';
 import { isAttentionRow, sortActiveWindowRows } from '../lib/sortActiveWindowRows';
 
 export interface ActiveWindowRow {
@@ -81,63 +81,40 @@ export function useActiveWindowRows(data: ActivityTitleData) {
         activityStatus: isWorking(mark) ? 'working' : 'blocked',
       });
     }
+    const finishedDisplay = (e: FinishedEntry): Pick<ActiveWindowRow, 'title' | 'sessionTitle' | 'chatMark'> => {
+      if (e.sessionId == null) return { title: resolveActivityTitle(e, data) };
+      const chat = chats.find((c) => c.id === e.sessionId);
+      const sessionNumber = e.sessionNumber ?? chat?.number;
+      const sessionTitle = e.label ?? chat?.title ?? null;
+      const title = sessionNumber !== undefined
+        ? chatLine(sessionTitle, sessionNumber)
+        : sessionTitle ?? t('title');
+      return { title, sessionTitle, chatMark: e.failed ? 'error' : undefined };
+    };
     const runningKeys = new Set(running.map((r) => r.key));
     const finishedRows: ActiveWindowRow[] = finishedEntries
       .filter((e) => !runningKeys.has(activityKeyForEntry(e)))
-      .map((e) => {
-        if (e.sessionId == null) {
-          return {
-            title: resolveActivityTitle(e, data),
-            key: activityKeyForEntry(e),
-            sessionId: e.sessionId,
-            serverName: e.serverName,
-            target: e.target,
-            windowId: e.windowId,
-            label: e.label,
-            labelSource: e.labelSource,
-            taskTitle: e.taskTitle,
-            workerType: e.workerType,
-            windowType: e.windowType,
-            paneTitle: e.paneTitle,
-            paneCommand: e.paneCommand,
-            taskId: e.taskId,
-            projectId: e.projectId,
-            status: 'finished',
-            finishedAt: e.finishedAt,
-            seenAt: e.seenAt,
-            paneName: e.paneName,
-          };
-        }
-        const chat = chats.find((c) => c.id === e.sessionId);
-        const sessionNumber = e.sessionNumber ?? chat?.number;
-        const sessionTitle = e.label ?? chat?.title ?? null;
-        const title = sessionNumber !== undefined
-          ? chatLine(sessionTitle, sessionNumber)
-          : sessionTitle ?? t('title');
-        return {
-          title,
-          key: activityKeyForEntry(e),
-          sessionId: e.sessionId,
-          sessionTitle,
-          chatMark: e.failed ? 'error' as const : undefined,
-          serverName: e.serverName,
-          target: e.target,
-          windowId: e.windowId,
-          label: e.label,
-          labelSource: e.labelSource,
-          taskTitle: e.taskTitle,
-          workerType: e.workerType,
-          windowType: e.windowType,
-          paneTitle: e.paneTitle,
-          paneCommand: e.paneCommand,
-          taskId: e.taskId,
-          projectId: e.projectId,
-          status: 'finished',
-          finishedAt: e.finishedAt,
-          seenAt: e.seenAt,
-          paneName: e.paneName,
-        };
-      });
+      .map((e) => ({
+        ...finishedDisplay(e),
+        key: activityKeyForEntry(e),
+        sessionId: e.sessionId,
+        serverName: e.serverName,
+        target: e.target,
+        windowId: e.windowId,
+        label: e.label,
+        labelSource: e.labelSource,
+        taskTitle: e.taskTitle,
+        workerType: e.workerType,
+        windowType: e.windowType,
+        paneTitle: e.paneTitle,
+        paneCommand: e.paneCommand,
+        taskId: e.taskId,
+        projectId: e.projectId,
+        status: 'finished',
+        finishedAt: e.finishedAt,
+        seenAt: e.seenAt,
+        paneName: e.paneName,
+      }));
     return sortActiveWindowRows([...running, ...finishedRows]);
   }, [entries, finishedEntries, data, chats, t]);
 
