@@ -9,7 +9,8 @@ function classifyTmuxOutput(output: string): string | null {
   if (/can't find/i.test(output)) return "can't find target";
   if (/no such session/i.test(output)) return 'no such session';
   // How an older tmux (1.8) says it. Told apart from any other "not found", which says nothing about what was asked about.
-  if (/(window|session|pane) not found:/i.test(output)) return 'target not found (gone)';
+  // A local server's failure is put into words twice (the transport, then the client): the mark has to survive its own reading.
+  if (/(window|session|pane) not found:|target not found \(gone\)/i.test(output)) return 'target not found (gone)';
   if (/duplicate session/i.test(output)) return 'duplicate session';
   if (/not found|no such|does not exist/i.test(output)) return 'target not found';
   return null;
