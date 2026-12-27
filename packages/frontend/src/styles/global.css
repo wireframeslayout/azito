@@ -299,6 +299,13 @@ html {
 input, select, textarea {
   font-size: 16px;
 }
+/* Many fields set a smaller size, inline too. Where a finger is the pointer, none of them may: iOS would zoom the page in on focus
+   and leave it there. Zooming by hand stays possible, which a viewport `maximum-scale` would take away. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea, [contenteditable="true"] {
+    font-size: 16px !important;
+  }
+}
 
 body {
   font-family: var(--font-ui);
