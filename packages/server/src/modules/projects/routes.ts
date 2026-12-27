@@ -112,6 +112,16 @@ export interface ProjectServerDistributionInfo {
 
 // ─── Plugin ───
 
+/** Why what a new project says about itself is refused, or null: `default_branch` is checked as a change of it is (Issue #87). */
+function newProjectFieldsRefusal({ default_branch, icon, color }: { default_branch?: unknown; icon?: unknown; color?: unknown }): string | null {
+  for (const [name, value] of Object.entries({ default_branch, icon, color })) {
+    if (value !== undefined && value !== null && typeof value !== 'string') return `Invalid ${name}: must be a string`;
+  }
+  if (typeof default_branch !== 'string' || !default_branch) return null;
+  const reason = rejectQualifiedBranchInput(default_branch);
+  return reason ? `Invalid default_branch: ${reason}` : null;
+}
+
 const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, opts, done) => {
   const { projectRepo, projectServerRepo, taskRepo, gitProvider, tmux, serverRepo, transportFactory, projectSecretRepo, originationService, serverIsolationMutex, repoDiscovery, localRepoCloneService, distributionStateRepo, fetchDistributionService } = opts;
   const serverIsolationLock: ServerIsolationLock = { serverIsolationMutex, serverRepo };
@@ -124,18 +134,23 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
 
   // ── POST /api/projects ──
   fastify.post('/api/projects', async (request, reply) => {
-    const { name, slug, description, sidekick_prompt } = request.body as {
+    const { name, slug, description, sidekick_prompt, default_branch, icon, color } = request.body as {
       name?: string;
       slug?: string;
       description?: string;
       sidekick_prompt?: string;
+      default_branch?: string | null;
+      icon?: string | null;
+      color?: string | null;
     };
     if (!name) return reply.status(400).send({ error: 'Name required' });
     const finalSlug = slug?.trim() || name.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '') || 'project';
     if (!/^[a-z0-9][a-z0-9-]*$/.test(finalSlug))
       return reply.status(400).send({ error: 'Slug must contain only lowercase letters, numbers, and hyphens' });
+    const invalid = newProjectFieldsRefusal({ default_branch, icon, color });
+    if (invalid) return reply.status(400).send({ error: invalid });
     try {
-      const id = projectRepo.create(name, finalSlug, description, sidekick_prompt);
+      const id = projectRepo.create(name, finalSlug, description, sidekick_prompt, { defaultBranch: default_branch, icon, color });
       return { ok: true, id };
     } catch (err: unknown) {
       return reply.status(500).send({ error: (err as Error).message });
