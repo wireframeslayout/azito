@@ -619,6 +619,29 @@ describe('PhaseLoopRunner http-signal execution mode (Issue: AZITO監視強化 P
     expect(reviewingCalls.length).toBeGreaterThan(1);
   });
 
+  // A loop that goes on (after an approval, or a restart of the hub) counts from what the task has used (#803).
+  it.each([[0, true], [1, false]])('with %i of 2 self-reviews used, a failed test goes back to reviewing: %s', async (used, again) => {
+    const unit = makeUnitForRun({ workerExecutionMode: 'http-signal' });
+    const { runner, taskRepo, sidekickLoader } = makeRunner({
+      httpSignalCoordinator: {
+        start: vi.fn(() => ({
+          turn: makeHttpTurn(),
+          signalStream: { on: vi.fn(), stop: vi.fn(), getFilePath: () => '(in-process)' },
+          markerizedPrompt: 'http-signal prompt',
+        })),
+        finalize: vi.fn(async () => ({ classification: { status: 'phase_complete' }, turn: makeHttpTurn({ status: 'test_failed' }) })),
+        readOutput: vi.fn(() => 'output body'),
+      },
+    });
+    const stored = taskRepo.findById();
+    taskRepo.findById.mockImplementation(() => ({ ...stored, selfReviewCount: used }));
+
+    await runner.stateMachineLoop(unit, 'local', { ...task, currentPhase: 'testing' }, server, asPaneHandle('sess:1.1'), {} as any, new AbortController().signal, 'sess:1', null, false);
+
+    const reviewing = (sidekickLoader.findDefaultForTag.mock.calls as unknown as [string][]).filter(([phase]) => phase === 'reviewing');
+    expect(reviewing.length > 0).toBe(again);
+  });
+
   it('puts the task into waiting_input when finalize reports a question turn', async () => {
     const { runner, taskRepo } = makeRunner({
       httpSignalCoordinator: {
