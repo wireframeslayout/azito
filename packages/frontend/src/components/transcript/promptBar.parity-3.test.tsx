@@ -13,8 +13,13 @@ vi.mock('./useChatCommands', () => ({
   useChatCommands: () => [{ name: 'model', description: 'm', agentTypes: ['claude'], type: 'select', options: [{ value: 'opus', label: 'Opus' }], output: '/model ${value}' }],
 }));
 vi.mock('./useTranscriptFeed', () => ({
-  useTranscriptFeed: () => ({ entries: [], loading: false, notFound: false, error: null, pendingInteraction: false, pendingQuestion: null, pendingContentIssue: null, older: { load: vi.fn(), loading: false, hasOlder: false, error: null }, retry: vi.fn(), setPendingQuestion: vi.fn() }),
+  useTranscriptFeed: () => ({ entries: [], loading: false, notFound: false, error: null, pendingInteraction: false, pendingQuestion: null, pendingContentIssue: null, older: { load: vi.fn(), loading: false, hasOlder: false, error: null }, retry: vi.fn(), setPendingQuestion: vi.fn(), position: () => 0, entriesSince: () => [], readNow: async () => true }),
 }));
+
+const echoTarget = () => ({
+  controller: { echoes: [], begin: vi.fn(() => 'e'), accepted: vi.fn(), refused: vi.fn(), unknown: vi.fn(), reconcile: vi.fn(() => ({ echoes: [], handled: new Set<string>() })), clear: vi.fn() },
+  getPosition: () => 0,
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -27,7 +32,7 @@ beforeEach(() => {
 });
 
 const bar = (props: Partial<React.ComponentProps<typeof PromptInputBar>> = {}) =>
-  render(<PromptInputBar windowId={5} paneId="%1" draftKey="k" agentDetected contextHistory={[]} onSent={vi.fn()} {...props} />);
+  render(<PromptInputBar windowId={5} paneId="%1" draftKey="k" agentDetected contextHistory={[]} onSent={vi.fn()} windowEcho={echoTarget()} {...props} />);
 const box = () => screen.getByRole('textbox') as HTMLTextAreaElement;
 
 describe('chat input', () => {
@@ -69,11 +74,11 @@ describe('chat input', () => {
     expect(document.body.textContent + box().placeholder).toContain('subagents.readOnly');
   });
 
-  it('P0698: 入力欄の端末／チャット切り替えと表示スタイルを押せる', () => {
+  it('P0698: 入力欄の端末／チャット切り替えを押せる（表示スタイル切替は無い）', () => {
     const change = vi.fn();
     bar({ viewMode: 'chat', onChangeViewMode: change });
     fireEvent.click(screen.getByRole('tab', { name: 'terminal.viewMode.terminal' }));
     expect(change).toHaveBeenCalledWith('terminal');
-    expect(document.querySelector('[aria-label="styleSwitcher.ariaLabel"]')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: /style|スタイル/i })).toBeNull();
   });
 });

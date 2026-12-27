@@ -9,6 +9,11 @@ import SubagentChat from './SubagentChat';
 import WindowChatPanel from './WindowChatPanel';
 import WindowStopButton from './WindowStopButton';
 
+const echoTarget = () => ({
+  controller: { echoes: [], begin: vi.fn(() => 'e'), accepted: vi.fn(), refused: vi.fn(), unknown: vi.fn(), reconcile: vi.fn(() => ({ echoes: [], handled: new Set<string>() })), clear: vi.fn() },
+  getPosition: () => null,
+});
+
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 
@@ -63,7 +68,7 @@ it('asks which conversation a window is in', async () => {
 
 it('types a message into the window', async () => {
   answer = () => ({ ok: true });
-  render(<PromptInputBar windowId={5} paneId="%1" draftKey="k" agentDetected contextHistory={[]} onSent={() => {}} />);
+  render(<PromptInputBar windowId={5} paneId="%1" draftKey="k" agentDetected contextHistory={[]} onSent={() => {}} windowEcho={echoTarget()} />);
   const box = screen.getByRole('textbox');
   fireEvent.change(box, { target: { value: 'hello' } });
   await act(async () => { fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true }); });

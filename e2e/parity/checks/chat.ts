@@ -8,20 +8,13 @@ import { behavior, presence, see, type Check, type Ctx } from '../types';
 const log = ({ page }: Ctx) => page.getByRole('region', { name: '会話ログ' });
 const input = ({ page }: Ctx) => page.getByRole('textbox', { name: 'プロンプトを入力…' });
 const button = ({ page }: Ctx, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
-const tools = (ctx: Ctx) => log(ctx).locator('summary').filter({ hasText: 'ツール 3 件' });
+const tools = (ctx: Ctx) => log(ctx).locator('.tool-run > summary').filter({ hasText: '3 件の操作' });
 
 /** A prompt just given: the agent is working (the sign of it fades a while after the last entry). */
 const working = async (ctx: Ctx) => {
   const line = { uuid: `ask-${Date.now()}`, type: 'user', timestamp: new Date().toISOString(), message: { role: 'user', content: 'もう一度お願いします' } };
   fs.appendFileSync(ctx.seed.chat.filePath, `${JSON.stringify(line)}\n`);
   await see(button(ctx, '停止'));
-};
-
-/** The style is chosen on the screen, as a user does. */
-const choose = async (ctx: Ctx, style: string) => {
-  await button(ctx, 'トランスクリプトの表示スタイル').click();
-  await ctx.page.getByRole('menuitemradio', { name: style }).or(ctx.page.getByRole('menuitem', { name: style })).or(ctx.page.getByRole('option', { name: style }))
-    .or(ctx.page.getByRole('radio', { name: style })).or(button(ctx, style)).first().click();
 };
 
 export const chatChecks: Check[] = [
@@ -56,6 +49,8 @@ export const chatChecks: Check[] = [
     await see(log(ctx).getByText('✗'));
   }),
   behavior('P0676', 'chat', async (ctx) => {
+    await expect(tools(ctx)).toContainText('3 件の操作');
+    await expect(tools(ctx)).toContainText('読み取り 1、検索 1、実行 1');
     await expect(tools(ctx)).toContainText('失敗 1 件');
     await tools(ctx).click();
     await see(log(ctx).getByText('Glob', { exact: true }));
@@ -68,26 +63,9 @@ export const chatChecks: Check[] = [
     await see(log(ctx).getByText('見本の質問'));
     await see(log(ctx).getByText('はい'));
   }),
-  behavior('P0679', 'm-chat', async (ctx) => {
-    await choose(ctx, 'ログ');
-    await expect.poll(() => ctx.page.evaluate(() => localStorage.getItem('azito.transcript.style'))).toBe('rail');
-  }),
   presence('P0680', 'm-chat', async (ctx) => {
-    await choose(ctx, 'バブル');
-    await see(log(ctx).getByText('見本の依頼です'));
-  }),
-  presence('P0681', 'm-chat', async (ctx) => {
-    await choose(ctx, 'ログ');
-    for (const glyph of ['❯', '●']) await see(log(ctx).getByText(glyph));
-  }),
-  presence('P0682', 'm-chat', async (ctx) => {
-    await choose(ctx, 'TUI');
-    for (const glyph of [/⏺/, /⎿/]) await see(log(ctx).getByText(glyph));
-  }),
-  behavior('P0683', 'm-chat', async (ctx) => {
-    await choose(ctx, 'TUI');
-    await log(ctx).getByText(/\+\d+ 行/).first().click();
-    await see(log(ctx).getByText(/\bh\b/));
+    await see(log(ctx).locator('.thread-group.is-user .thread-bubble').filter({ hasText: '見本の依頼です' }));
+    await see(log(ctx).locator('.thread-answer').filter({ hasText: '見本の返事です。' }));
   }),
   presence('P0684', 'chat', async (ctx) => {
     await working(ctx);
@@ -112,6 +90,7 @@ export const chatChecks: Check[] = [
     await input(ctx).press('Control+Enter');
     await see(ctx.page.getByRole('alert').filter({ hasText: /入力待ち|できません/ }));
     await expect(input(ctx)).toHaveValue('parity-refused');
+    await expect(log(ctx).getByText('parity-refused')).toHaveCount(0);
   }),
   behavior('P0687', 'chat', async (ctx) => {
     ctx.seed.chat.showScreen(READY_SCREEN);
@@ -162,7 +141,8 @@ export const chatChecks: Check[] = [
   }),
   presence('P0698', 'm-chat', async (ctx) => {
     await see(ctx.page.getByRole('tablist', { name: '表示モード' }));
-    await see(button(ctx, 'トランスクリプトの表示スタイル'));
+    await expect(button(ctx, 'トランスクリプトの表示スタイル')).toHaveCount(0);
+    await expect(ctx.page.getByRole('button', { name: /スタイル/ })).toHaveCount(0);
     await see(input(ctx));
   }),
   behavior('P0699', 'chat', async (ctx) => {

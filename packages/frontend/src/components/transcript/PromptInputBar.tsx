@@ -1,10 +1,21 @@
 import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../api/contractClient';
+import { ClientRefusedError } from '../../api/operatorRequired';
+import type { Submitted } from '../../lib/chatOutbox';
 import { uploadWindowAttachment } from '../../lib/windowAttachment';
 import type { WindowViewMode } from '../../lib/windowViewMode';
 import ChatComposer from './ChatComposer';
 import { isErrorResponse } from './transcriptFormat';
 import { useChatCommands } from './useChatCommands';
+import type { WindowEchoController } from './windowEcho';
+
+export interface WindowEchoTarget {
+  controller: WindowEchoController;
+  /** The record position the next read starts from (null before the conversation is known). */
+  getPosition: () => number | null;
+  /** Reads what came at once after the server took the text. */
+  readNow?: () => Promise<boolean>;
+}
 
 interface PromptInputBarProps {
   readOnlyReason?: string;
@@ -35,27 +46,59 @@ interface PromptInputBarProps {
   onSent: () => void;
   viewMode?: WindowViewMode;
   onChangeViewMode?: (mode: WindowViewMode) => void;
+  /** The sender's provisional bubbles: the sender removes, replaces or marks them. */
+  windowEcho: WindowEchoTarget;
 }
 
 /**
  * ウィンドウのチャットの入力バー: 表示は ChatComposer、ここは送り先（resolve-window が固定したペインへの window-input と、
  * ウィンドウのホストへの添付）を持つ（Issue #69 仕様調整3: ペイン選択 UI は無い）。
  */
-export default function PromptInputBar({ windowId, paneId, agentDetected, slashCommandsVisibleInLog, agentType, ...composer }: PromptInputBarProps) {
+export default function PromptInputBar({ windowId, paneId, agentDetected, slashCommandsVisibleInLog, agentType, windowEcho, ...composer }: PromptInputBarProps) {
   const { t } = useTranslation('transcript');
   const commands = useChatCommands(agentType);
 
-  const send = async (text: string): Promise<string | null> => {
-    const { status, body } = await callApiWithStatus('POST /api/transcripts/window-input', { body: { windowId, paneId, text } });
-    if (status === 200 && !isErrorResponse(body)) return null;
-    if (!isErrorResponse(body)) return t('promptBar.sendError');
-    return body.code ? t(`promptBar.reject.${body.code}`, { defaultValue: body.error }) : body.error;
+  const submit = async (text: string): Promise<Submitted> => {
+    const localId = windowEcho.controller.begin(text, windowEcho.getPosition());
+    let answer: { status: number; body: unknown };
+    try {
+      answer = await callApiWithStatus('POST /api/transcripts/window-input', { body: { windowId, paneId, text } });
+    } catch (err) {
+      // Refused before reaching the pane (the hub's or the screen's access refusal): put the text back.
+      if (err instanceof ClientRefusedError) {
+        windowEcho.controller.refused(localId);
+        return { error: err.message, restore: text };
+      }
+      if (err instanceof Error && (err.message === 'Unauthorized' || err.message === 'OperatorRequired')) {
+        windowEcho.controller.refused(localId);
+        return { error: t('promptBar.sendError'), restore: text };
+      }
+      // The request may or may not have reached the pane: nothing is sent again, and the bubble says so.
+      windowEcho.controller.unknown(localId);
+      return null;
+    }
+    const { status, body } = answer;
+    if (status >= 200 && status < 300 && !isErrorResponse(body)) {
+      windowEcho.controller.accepted(localId);
+      if (windowEcho.readNow) void windowEcho.readNow();
+      return null;
+    }
+    if (status >= 400 && status < 500) {
+      windowEcho.controller.refused(localId);
+      const error = !isErrorResponse(body)
+        ? t('promptBar.sendError')
+        : body.code ? t(`promptBar.reject.${body.code}`, { defaultValue: body.error }) : body.error;
+      return { error, restore: text };
+    }
+    // 5xx (or a body that says it failed): the text may have reached the pane. Not resent; put back nowhere.
+    windowEcho.controller.unknown(localId);
+    return null;
   };
 
   return (
     <ChatComposer
       {...composer}
-      send={send}
+      submit={submit}
       upload={(file) => uploadWindowAttachment(windowId, file)}
       commands={commands}
       warning={agentDetected ? undefined : t('promptBar.agentNotDetectedWarning')}

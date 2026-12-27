@@ -43,6 +43,15 @@ export interface OlderEntries {
   load: () => Promise<void>;
 }
 
+/** An entry added after the first read, with the record position its read began at. */
+export interface RecordedEntry {
+  /** Unique across the reads of one conversation. */
+  key: string;
+  /** The offset the read that brought this entry asked from. */
+  batchStart: number;
+  entry: TranscriptEntry;
+}
+
 export interface TranscriptFeed {
   entries: TranscriptEntry[];
   loading: boolean;
@@ -51,6 +60,13 @@ export interface TranscriptFeed {
   retry: () => void;
   /** Reads what came since the last read now, not at the next turn of the clock. False when it could not. */
   readNow: () => Promise<boolean>;
+  /** Where the next read will begin in the record (null before the first read or after a reset). */
+  position: () => number | null;
+  /**
+   * Entries added since the first read, in the order they arrived, each with the position its read began at.
+   * `afterOffset` null: all of them (a message held before the conversation was known matches by its time).
+   */
+  entriesSince: (afterOffset: number | null) => RecordedEntry[];
   older: OlderEntries;
   pendingInteraction: boolean;
   pendingQuestion: PendingQuestion | null;
@@ -72,6 +88,9 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
   const [pendingContentIssue, setPendingContentIssue] = useState<PendingContentIssue | null>(null);
   const nextOffsetRef = useRef<number | null>(null);
   const readNowRef = useRef<() => Promise<boolean>>(async () => false);
+  // 取り込みのまとまり（照合の位置を比べるため）。初回・古いページは含めない。
+  const batchesRef = useRef<{ seq: number; start: number; entries: TranscriptEntry[] }[]>([]);
+  const batchSeqRef = useRef(0);
 
   // 世代トークン（Important #1）: 読み先が切り替わるたびに発行し直す。飛行中の
   // 非同期応答（初回読み込み・ポーリング・older 読み込み）は、応答受信時にこの値が発行時と一致する
@@ -138,6 +157,7 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
     onReset();
     setLoadingOlder(false);
     nextOffsetRef.current = null;
+    batchesRef.current = [];
     startOffsetRef.current = null;
     hasOlderRef.current = false;
     loadingOlderInFlightRef.current = false;
@@ -159,6 +179,9 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
           return;
         }
         setEntries(body.entries);
+        if (body.entries.length > 0) {
+          batchesRef.current = [{ seq: ++batchSeqRef.current, start: body.startOffset, entries: body.entries }];
+        }
         nextOffsetRef.current = body.nextOffset;
         startOffsetRef.current = body.startOffset;
         hasOlderRef.current = body.hasOlder;
@@ -195,8 +218,9 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
     const read = async (): Promise<boolean> => {
       if (stopped || generationRef.current !== conversation || nextOffsetRef.current === null) return false;
       const myGeneration = conversation;
+      const readStart = nextOffsetRef.current;
       try {
-        const { status, body } = await source.read<ReadSessionResult | TranscriptErrorResponse>(`offset=${nextOffsetRef.current}`);
+        const { status, body } = await source.read<ReadSessionResult | TranscriptErrorResponse>(`offset=${readStart}`);
         if (generationRef.current !== myGeneration) return false;
         if (status === 409 && source.onConflict) { source.onConflict(); return false; }
         if (status === 404) {
@@ -212,6 +236,7 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
         setPendingQuestion(body.pendingQuestion ?? null);
         setPendingContentIssue(body.pendingContentIssue ?? null);
         if (body.entries.length > 0) {
+          batchesRef.current.push({ seq: ++batchSeqRef.current, start: readStart, entries: body.entries });
           setEntries((prev) => [...prev, ...body.entries]);
           view.current?.appended(body.entries.length);
         }
@@ -249,6 +274,17 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
 
   const retry = useCallback(() => setRetryTick((n) => n + 1), []);
   const readNow = useCallback(() => readNowRef.current(), []);
+  const position = useCallback(() => nextOffsetRef.current, []);
+  const entriesSince = useCallback((afterOffset: number | null): RecordedEntry[] => {
+    const out: RecordedEntry[] = [];
+    for (const batch of batchesRef.current) {
+      if (afterOffset !== null && batch.start < afterOffset) continue;
+      batch.entries.forEach((entry, index) => {
+        out.push({ key: `${batch.seq}:${index}`, batchStart: batch.start, entry });
+      });
+    }
+    return out;
+  }, []);
 
   return {
     entries,
@@ -257,6 +293,8 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
     error,
     retry,
     readNow,
+    position,
+    entriesSince,
     older: {
       loadingOlder,
       retryVersion: olderRetryVersion,
