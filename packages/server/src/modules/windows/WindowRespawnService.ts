@@ -1,7 +1,7 @@
 import type { HeldConversation } from '../agents/ConversationGate';
 import type { ProgramLaunch } from '../agents/WorkerLaunch';
 import { RunReplacedError } from '../../shared/runReplaced';
-import { isPrimaryTaskWindow, type IWindowRepository, type PaneLayout, type Window } from './Window';
+import { isPrimaryTaskWindow, savedPaneOrdinal, type IWindowRepository, type PaneLayout, type Window } from './Window';
 import { taskResourceName } from '../../shared/resourceNames';
 import { workerStartsAsProgram } from '../../shared/os/hostFeature';
 import { HostProfileError } from '../../shared/os/hostProfile';
@@ -1494,12 +1494,12 @@ export class WindowRespawnService {
     const paneIdMap = new Map<number, PaneHandle>();
     const paneEntries = await driver.listPanesByRef(server, ref);
     for (const entry of paneEntries) {
-      paneIdMap.set(entry.ordinal - 1, entry.handle);
+      paneIdMap.set(entry.ordinal, entry.handle);
     }
 
     const panesToRestore = paneLayout.panes;
     for (const pane of panesToRestore) {
-      const paneId = paneIdMap.get(pane.index);
+      const paneId = paneIdMap.get(savedPaneOrdinal(paneLayout, pane));
       if (!paneId) continue;
       const cwd = paneCwds.get(pane.index);
       if (cwd) {
