@@ -1,5 +1,7 @@
 # Updating to v0.14.0, and going back
 
+> **Part of the experimental versions.** Available in the pre-releases from v0.14 on. It is not in the general release (v0.13), and may change before v0.20.0 makes it public.
+
 v0.14.0 moves your data into a **new database file** (`data.g2.db`). The earlier file (`data.db`) is not rewritten, so you can go back.
 
 ## Before you update

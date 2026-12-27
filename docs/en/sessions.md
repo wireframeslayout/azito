@@ -1,5 +1,7 @@
 # Headless conversations
 
+> **Part of the experimental versions.** Available in the pre-releases from v0.14 on. It is not in the general release (v0.13), and may change before v0.20.0 makes it public.
+
 For how to use it, see [Chat](chat.md). This page is about how it works, and the API.
 
 Chatting with Claude Code without a terminal. A process of its own per conversation (the runner) holds `claude -p --input-format stream-json --output-format stream-json`, so work goes on across a restart or an update of the hub. It runs on the hub's machine and on agent servers (Linux, macOS and Windows). Agents use the wiki over MCP ([wiki.md](wiki.md)). For a conversation on an agent server, the agent first checks that it reaches the hub (`AZITO_PUBLIC_URL`; never localhost). The key is in neither the environment nor the arguments: it is written in the `--mcp-config` file only its owner reads, and works only while the hub is connected to that runner (or is starting it). Otherwise the conversation starts without the tools, and the message's notice (`tools_unavailable`) says why.

@@ -21,6 +21,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      # v0.14 to v0.19 are experimental: without a hyphen the tag would become "latest", which every installer and hub updates to.
+      # Every build needs this job, so nothing is published. To go with v0.20.0.
+      - name: Refuse a general release of an experimental version
+        if: github.ref_type == 'tag'
+        run: |
+          if [[ "$GITHUB_REF_NAME" =~ ^v0\.1[4-9]\.[0-9]+$ ]]; then
+            echo "::error::$GITHUB_REF_NAME is an experimental version: release it as $GITHUB_REF_NAME-rc.N"
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4

@@ -552,6 +552,10 @@ Pre-release:  v0.4.0-rc.1, v0.4.0-rc.2, …
 
 Tags follow SemVer 2.0 pre-release identifiers with dot-separated numeric parts (`-rc.N`).
 
+### v0.14 to v0.19 (experimental versions)
+
+Until v0.20.0 makes them public, v0.14 to v0.19 come out as `-rc.N` pre-releases only. The release workflow refuses a tag without a hyphen (such as `v0.14.0`). The `stable` channel gets v0.13.x.
+
 ### rc creation and promotion rules
 
 | Item | Rule |

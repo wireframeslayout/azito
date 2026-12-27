@@ -343,7 +343,9 @@ async function main(): Promise<void> {
 
   // 1. Build frontend
   console.log('[build-hub] Building frontend...');
-  execSync('npm run build:web', { cwd: REPO_ROOT, stdio: 'inherit', timeout: 120000 });
+  // The screen links to the documents of its own version; a trial build has no tag to link to.
+  const docsRef = args.version.startsWith('v0.0.0-') ? {} : { VITE_AZITO_DOCS_REF: args.version };
+  execSync('npm run build:web', { cwd: REPO_ROOT, stdio: 'inherit', timeout: 120000, env: { ...process.env, ...docsRef } });
 
   // 2. Build agent bundle
   // Always the Linux x86-64 agent. Off a Linux x86-64 host this needs AZITO_AGENT_NODE_PTY_LINUX (a node-pty folder built
