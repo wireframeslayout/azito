@@ -6,7 +6,7 @@ English | [日本語](./README.ja.md)
 
 AZITO is a web application for controlling tmux sessions on remote servers from your browser and managing multiple AI coding agents (Claude Code, Codex) in one place.
 
-> **The version for general use is v0.13**, which the steps below install. Versions from v0.14 on are experimental, still in development, and come out as pre-releases only. The next general release is planned as v0.20.0. The "Features in development" below, and documents marked "v0.14 and later", are not available in v0.13.
+> **The version for general use is v0.13**, which the steps below install. Versions v0.14 to v0.19 are experimental, still in development, and come out as pre-releases only. The next general release is planned as v0.20.0. This page and the documents it links to describe the version in development: if you use v0.13, read [the documents of v0.13.1](https://github.com/wireframeslayout/azito/blob/v0.13.1/docs/en/README.md).
 
 ## The Problem
 
@@ -62,7 +62,7 @@ Each server can use either the system tmux or an AZITO-managed tmux (a static bi
 ### File storage
 File upload and sharing via MinIO (S3-compatible), with drag & drop support.
 
-## Features in development (experimental, v0.14 and later)
+## Features in development (experimental, v0.14 to v0.19)
 
 These may change in the next version. To try them, turn on "Development channel" under Settings → System. Read [Updating to v0.14.0](./docs/en/upgrade-0.14.md) first.
 

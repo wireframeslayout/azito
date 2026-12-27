@@ -1,6 +1,6 @@
 # Chat
 
-> **Part of the experimental versions.** Available in the pre-releases from v0.14 on. It is not in the general release (v0.13), and may change before v0.20.0 makes it public.
+> **Part of the experimental versions.** Available in the pre-releases v0.14 to v0.19. It is not in the general release (v0.13), and may change before v0.20.0 makes it public.
 
 Talk with Claude Code in the browser, without opening a terminal. Chats belong to a project. Work goes on while the hub is restarted or updated.
 

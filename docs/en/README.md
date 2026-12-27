@@ -1,5 +1,7 @@
 # AZITO User Guide
 
+> These documents describe the experimental versions in development (v0.14 to v0.19). If you use v0.13, the version for general use, read [the documents of v0.13.1](https://github.com/wireframeslayout/azito/blob/v0.13.1/docs/en/README.md).
+
 AZITO is a browser-based tmux session manager designed for autonomous agent development. It lets you manage multiple coding agents -- Claude Code, Codex -- across local and remote servers through a unified web interface. Its core feature drives agents through a UnitType-defined phase loop, enabling fully autonomous task execution: a **Unit** (the team that runs an operation) drives a task through phases and determines what actually runs it (worker runtime), each phase's work is defined by a **Sidekick** (tagged skill package), and an **Operation** is one execution run of a Unit carrying out a task.
 
 ## Key Features

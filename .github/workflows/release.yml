@@ -26,8 +26,8 @@ jobs:
       - name: Refuse a general release of an experimental version
         if: github.ref_type == 'tag'
         run: |
-          if [[ "$GITHUB_REF_NAME" =~ ^v0\.1[4-9]\.[0-9]+$ ]]; then
-            echo "::error::$GITHUB_REF_NAME is an experimental version: release it as $GITHUB_REF_NAME-rc.N"
+          if [[ "$GITHUB_REF_NAME" =~ ^v0\.1[4-9]([^0-9]|$) && "$GITHUB_REF_NAME" != *-* ]]; then
+            echo "::error::$GITHUB_REF_NAME is an experimental version: release it with a hyphen, as v0.14.0-rc.2"
             exit 1
           fi
 
