@@ -52,6 +52,8 @@ Operator only (a task token is refused in compat mode too). Shapes: `packages/co
 
 `activity` is `waiting` (a question or permission request is for the user), `running` (in a turn, also one the agent started by itself), `background` (only background tasks run), `needs_resolution`, `unreachable` (an agent server cannot be reached and a runner there may be working; the hub connects again by itself once it can) or `idle`.
 
+`number` is the running number a chat shares with windows (its `W-number`). It comes from the `windows` row of `sqlite_sequence`, the same one windows' AUTOINCREMENT ids use. It is given when the chat is created and never changes; archiving or deleting a chat does not give its number to another one. Migration 100 numbers existing chats in `id` order.
+
 When the harness gives the conversation a new ID (`/clear`), `harnessSessionId` follows it. Earlier IDs are in `conversations` of the detail, and the turn where it changed carries a `conversation_reset` notice.
 
 The text of a conversation is not copied into the database: read `GET /api/transcripts/claude/<harnessSessionId>`.

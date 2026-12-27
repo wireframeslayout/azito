@@ -130,6 +130,7 @@ A [chat](chat.md) shows its state in the same places a window does.
 | Active Windows (on a phone, the bar at the bottom and the menu; also **Active** on the home view) | Chats that are responding or working in the background, chats waiting for you (waiting for an answer, cut off, cannot connect), and chats that just finished. A row opens the chat, whatever its project. Order, confirmed history and counts follow the same rules as windows. An answer that ended in a failure says **Error** |
 | **Chats** in the objects list | The project's chats, archived ones left out, most recently used first. A row opens the chat |
 
+- A chat's row shows its `W-number` beside its title (an untitled chat shows **Chat W-number**).
 - While a chat is open in the CLI, its window's row stands for it and the chat gets no row of its own.
 - An answer you stop makes no finished row.
 - A read-only device cannot list chats, so none of this appears there.
@@ -226,10 +227,10 @@ One palette finds and opens windows, tasks, chats and projects across all projec
 |---|---|
 | Window | Display name, `W-123` (also `w123` or the bare number), server name, project name, the linked task's title and `#number` |
 | Task | Title, `#number`, project name, status, source reference |
-| Chat | Its title (or `#<id>`) |
+| Chat | Its title (or **Chat W-number** when it has none), `W-123` (also `w123` or the bare number) |
 | Project | Name |
 
-Items whose own number or name (or the start of the name) is what you typed come first, ahead of the usual order of kinds; a bare number lists the task with that number, then the window. Words separated by spaces must all match. Case and full-width / half-width forms are ignored. With an empty query the palette lists running windows, recently opened tasks and recent projects.
+Items whose own number or name (or the start of the name) is what you typed come first, ahead of the usual order of kinds; for a bare number a task with that number comes first, and windows and chats match by the same number too. Words separated by spaces must all match. Case and full-width / half-width forms are ignored. With an empty query the palette lists running windows, recently opened tasks and recent projects.
 
 Opening a result from another project switches to that project's workspace first. If the sessions of a server cannot be read, the palette says so at the bottom and offers a retry. Each result is one line with its name and project; a state is shown only when somebody has to act (approval or input needed). Point at a row to see its number, server and other states.
 
