@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../i18n';
 import i18n from '../../i18n';
 import ConversationView from './ConversationView';
+import { useWindowEcho } from './windowEcho';
 import WindowChatPanel from './WindowChatPanel';
 
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
@@ -56,6 +57,15 @@ afterEach(() => {
 });
 
 const terminal = () => render(<ConversationView windowId={5} sessionId="s1" agentType="claude" paneId="%1" agentDetected />);
+function SubagentEchoHarness({ subagentId }: { subagentId?: string }) {
+  const echo = useWindowEcho('harness');
+  return (
+    <>
+      <button type="button" onClick={() => echo.begin('hello', 50)}>echo</button>
+      <ConversationView key={subagentId ?? 'parent'} windowId={5} sessionId="s1" agentType="claude" paneId="%1" agentDetected subagentId={subagentId} echo={echo} />
+    </>
+  );
+}
 const send = (input: HTMLElement, text: string) => {
   fireEvent.change(input, { target: { value: text } });
   fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
@@ -227,6 +237,20 @@ describe('the bubble of a message sent to a terminal window', () => {
     await pass(2000);
     expect(screen.getAllByText('hello')).toHaveLength(1);
     expect(screen.queryByText('送信中')).toBeNull();
+  });
+
+  it('does not show or reconcile the parent conversation\'s echo on a subagent conversation', async () => {
+    transcriptAnswer = (url) => (url.includes('/subagents/')
+      ? page([userEntry('su1', 'hello')])
+      : page([]));
+    const view = render(<SubagentEchoHarness subagentId="a1" />);
+    await screen.findByText('hello');
+    fireEvent.click(screen.getByRole('button', { name: 'echo' }));
+    expect(screen.getAllByText('hello')).toHaveLength(1);
+    expect(screen.queryByText('送信中')).toBeNull();
+
+    view.rerender(<SubagentEchoHarness />);
+    expect(await screen.findByText('hello')).toBeInTheDocument();
   });
 
   it('shows the sent bubble in a pane-only window whose conversation log cannot be read', async () => {

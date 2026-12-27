@@ -75,10 +75,15 @@ function ConversationViewBody({ windowId, sessionId, agentType, paneId, agentDet
   const agentLabel = agentType.toUpperCase();
 
   // 記録に入った発言と、送信した仮の発言を照らし合わせる。記録の側が出たら、そちらだけを出す。
+  // 仮の発言は親の会話への送信なので、サブエージェントの会話には出さず、その記録とも照合しない。
   useLayoutEffect(() => {
+    if (subagentId) return;
     echo.reconcile(entriesSince(null));
-  }, [entries, entriesSince, echo]);
-  const provisional = useMemo(() => echo.echoes.map((item) => ({ key: item.localId, text: item.text, state: item.state, quiet: item.quiet })), [echo.echoes]);
+  }, [entries, entriesSince, echo, subagentId]);
+  const provisional = useMemo(
+    () => (subagentId ? [] : echo.echoes.map((item) => ({ key: item.localId, text: item.text, state: item.state, quiet: item.quiet }))),
+    [echo.echoes, subagentId],
+  );
   const echoTarget = useMemo(() => ({ controller: echo, getPosition: () => feed.position(), readNow: feed.readNow }), [echo, feed.position, feed.readNow]);
 
   // ライブ状態インジケータ（C1）: kind/toolName の算出のみ行う。経過秒の1秒毎更新と90秒経過での
