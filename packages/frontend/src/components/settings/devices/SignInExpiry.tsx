@@ -7,9 +7,10 @@ import { Notice, ToggleField } from '../../ui';
 export default function SignInExpiry() {
   const { t } = useTranslation('settings');
   const neverExpires = useSyncExternalStore(subscribeTokenExpiry, isTokenNeverExpiring);
-  const [failed, setFailed] = useState(false);
+  // What was asked for and could not be saved: said only while it still differs, since another tab may make the change.
+  const [refused, setRefused] = useState<boolean | null>(null);
 
-  const change = (next: boolean) => setFailed(!setDeviceTokenExpiry(next));
+  const change = (next: boolean) => setRefused(setDeviceTokenExpiry(next) ? null : next);
 
   return (
     <>
@@ -23,7 +24,7 @@ export default function SignInExpiry() {
           />
         </div>
       </div>
-      {failed && <Notice tone="danger" role="alert" style={{ marginTop: 'var(--space-2)' }}>{t('devices.expiry.failed')}</Notice>}
+      {refused !== null && refused !== neverExpires && <Notice tone="danger" role="alert" style={{ marginTop: 'var(--space-2)' }}>{t('devices.expiry.failed')}</Notice>}
     </>
   );
 }

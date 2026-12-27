@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { getUiToken, isTokenNeverExpiring, NEVER_EXPIRES, setUiToken } from '../../../api/token';
+import { getUiToken, setUiToken } from '../../../api/token';
 import DevicesSection from './DevicesSection';
 import { HotkeyProvider } from '../../../hooks/useHotkeys';
 
@@ -33,66 +33,13 @@ it('tells a registered device where devices are managed, without asking for the 
   expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/auth/me']);
 });
 
-it('lets a sub-client switch its own expiry, without asking the hub', async () => {
+// What the switch does is in SignInExpiry.test.tsx.
+it('offers a sub-client its own expiry choice, without asking the hub for more', async () => {
   setUiToken(DEVICE_TOKEN);
   const fetch = hub({ '/api/auth/me': { kind: 'client', client: phone } });
   render(<HotkeyProvider><DevicesSection /></HotkeyProvider>);
-  const toggle = await screen.findByRole('checkbox', { name: 'devices.expiry.label' });
-  expect(toggle).not.toBeChecked();
-  expect(toggle).toHaveAccessibleDescription('devices.expiry.standard');
-  fireEvent.click(toggle);
-  expect(toggle).toBeChecked();
-  expect(toggle).toHaveAccessibleDescription('devices.expiry.never');
-  expect(isTokenNeverExpiring()).toBe(true);
-  fireEvent.click(toggle);
-  expect(isTokenNeverExpiring()).toBe(false);
+  expect(await screen.findByRole('checkbox', { name: 'devices.expiry.label' })).not.toBeChecked();
   expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/auth/me']);
-});
-
-it('follows an expiry switched in another tab', async () => {
-  setUiToken(DEVICE_TOKEN);
-  hub({ '/api/auth/me': { kind: 'client', client: phone } });
-  render(<HotkeyProvider><DevicesSection /></HotkeyProvider>);
-  const toggle = await screen.findByRole('checkbox', { name: 'devices.expiry.label' });
-  const otherTab = (expiresAt: number) => act(() => {
-    localStorage.setItem('azito_ui_token', JSON.stringify({ token: DEVICE_TOKEN, expiresAt }));
-    window.dispatchEvent(new StorageEvent('storage', { key: 'azito_ui_token' }));
-  });
-  otherTab(NEVER_EXPIRES);
-  expect(toggle).toBeChecked();
-  otherTab(Date.now() + 60_000);
-  expect(toggle).not.toBeChecked();
-});
-
-it('says why the expiry was not changed when the browser cannot save it', async () => {
-  setUiToken(DEVICE_TOKEN);
-  hub({ '/api/auth/me': { kind: 'client', client: phone } });
-  render(<HotkeyProvider><DevicesSection /></HotkeyProvider>);
-  const toggle = await screen.findByRole('checkbox', { name: 'devices.expiry.label' });
-  const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
-  fireEvent.click(toggle);
-  refuse.mockRestore();
-  expect(screen.getByRole('alert')).toHaveTextContent('devices.expiry.failed');
-  expect(toggle).not.toBeChecked();
-  expect(isTokenNeverExpiring()).toBe(false);
-});
-
-it('does not claim no expiry when the token is only kept for this tab', async () => {
-  const write = Storage.prototype.setItem;
-  const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
-    if (this === localStorage) throw new DOMException('full', 'QuotaExceededError');
-    write.call(this, key, value);
-  });
-  setUiToken(DEVICE_TOKEN);
-  hub({ '/api/auth/me': { kind: 'client', client: phone } });
-  render(<HotkeyProvider><DevicesSection /></HotkeyProvider>);
-  const toggle = await screen.findByRole('checkbox', { name: 'devices.expiry.label' });
-  fireEvent.click(toggle);
-  expect(screen.getByRole('alert')).toHaveTextContent('devices.expiry.failed');
-  expect(toggle).not.toBeChecked();
-  expect(getUiToken()).toBe(DEVICE_TOKEN);
-  refuse.mockRestore();
-  sessionStorage.clear();
 });
 
 it('offers no expiry choice to the management client', async () => {
