@@ -1,22 +1,27 @@
 # Contributing to AZITO
 
-Thank you for your interest in contributing to AZITO! Contributions of all kinds are welcome — bug reports, feature proposals, documentation improvements, and code.
+Thank you for your interest in AZITO!
 
-## Filing Issues
+AZITO is open source, but it does not accept pull requests from outside. It is built by one maintainer, and reviewing a change properly often takes longer than writing it. Keeping the code in one hand also keeps its licensing simple.
 
-- Search existing issues first to avoid duplicates.
-- For bugs, include reproduction steps, expected vs. actual behavior, and your environment (OS, Node.js version, tmux version).
-- For feature requests, describe the use case and the problem you are trying to solve, not only the proposed solution.
-- **Do not report security vulnerabilities in public issues.** See [SECURITY.md](SECURITY.md) instead.
+You are free to use, modify and fork AZITO under the [AGPL-3.0](LICENSE).
 
-## Proposing Changes
+## How You Can Help
+
+- **Report a bug**: search the existing issues first, then open an issue with steps to reproduce it, expected vs. actual behavior, and your environment (OS, Node.js version, tmux version).
+- **Suggest an improvement**: describe your use case and the problem in an issue, not only the proposed solution.
+- **Report a vulnerability**: do **not** open a public issue. See [SECURITY.md](SECURITY.md).
+
+Please describe the problem in words rather than attaching a patch.
+
+## Pull Requests by Invitation
+
+If the maintainer asks you for a pull request, please sign the [CLA](#contributor-license-agreement-cla) first. The rest of this document is for that case, and for people who work on their own fork.
 
 1. Fork the repository and create a branch from `master`.
 2. Make your changes, following the guidelines below.
 3. Ensure all quality gates pass (see [Testing and Quality Gates](#testing-and-quality-gates)).
 4. Open a pull request against `master` with a clear description of what the change does and why.
-
-For larger changes, please open an issue first to discuss the approach before investing significant effort.
 
 ## Development Setup
 
@@ -84,7 +89,7 @@ One commit = one logical change.
 
 ## Contributor License Agreement (CLA)
 
-All contributors must agree to the [Contributor License Agreement](CLA.md) before their first pull request is merged. The `CLA` check on your PR tells whether you have signed. To sign, read the CLA and post this as a comment on your PR:
+Anyone the maintainer invites to open a pull request must agree to the [Contributor License Agreement](CLA.md) before it is merged. The `CLA` check on your PR tells whether you have signed. To sign, read the CLA and post this as a comment on your PR:
 
 > I have read the CLA Document and I hereby sign the CLA
 
