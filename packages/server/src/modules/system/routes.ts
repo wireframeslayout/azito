@@ -19,7 +19,8 @@ const systemRoutes: FastifyPluginCallback<SystemRouteOptions> = (fastify, opts, 
     return systemUpdateService.getStatus();
   });
 
-  fastify.post<{ Body: { version?: string } }>('/api/system/update', async (request, reply) => {
+  // Also in compat mode, where a task token otherwise passes: it replaces the hub, with any released version.
+  fastify.post<{ Body: { version?: string } }>('/api/system/update', { preHandler: requireOperator('system.update') }, async (request, reply) => {
     const { version } = (request.body ?? {}) as { version?: string };
     if (version !== undefined) {
       if (typeof version !== 'string' || !isReleaseTag(version)) {
