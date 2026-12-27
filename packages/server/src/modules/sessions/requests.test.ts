@@ -63,7 +63,7 @@ describe('a question', () => {
     await new Promise((resolve) => setTimeout(resolve, 4000));
     expect(detail().session.activity).toBe('waiting');
     expect(requests()).toMatchObject([{ kind: 'question', tool: 'AskUserQuestion', state: 'open', input: { questions: [{ header: 'Color' }, { header: 'Extras', multiSelect: true }] } }]);
-    expect(waiting).toEqual([expect.objectContaining({ sessionId: session, kind: 'question' })]);
+    expect(waiting).toEqual([expect.objectContaining({ sessionId: session, number: detail().session.number, kind: 'question' })]);
   });
 
   it('takes several questions, several choices and free text, in the form claude reads', async () => {

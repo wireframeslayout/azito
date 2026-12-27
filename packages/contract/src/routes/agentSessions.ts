@@ -16,6 +16,8 @@ const messageText = z.string().min(1).max(200_000);
 
 const sessionSchema = z.object({
   id: z.number(),
+  /** The W-number shared with windows; never changed or reused. */
+  number: z.number().int().positive(),
   taskId: z.number().nullable(),
   projectId: z.number(),
   serverName: z.string(),

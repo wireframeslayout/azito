@@ -11,6 +11,7 @@ import { RunnerLink, RunnerUnreachableError } from './host/RunnerLink';
 import { TRANSCRIPT_SOURCES } from '../transcripts/sources/registry';
 import { HostTranscriptSourceProvider } from '../transcripts/sources/TranscriptSourceProvider';
 import { createSessions } from './createSessions';
+import { takeWindowNumber } from '../../shared/db/windowNumber';
 import {
   ON_AGENT, createFixture, destroyFixture, fakeLog, isAlive, liveClaudes, newConversation, openDb, runnerRecord, sessionsDeps, startHarness, until,
   type Fixture, type Harness, type HarnessOptions,
@@ -189,8 +190,8 @@ describe('a conversation whose new ID is taken', () => {
     await finished();
     const taken = '11111111-2222-4333-8444-555555555555';
     fs.writeFileSync(file(path.join('store', 'next-id')), taken);
-    hub.db.prepare("INSERT INTO sessions (project_id, server_name, harness, harness_session_id, cwd, permission_mode) VALUES (1, 'local', 'claude', ?, ?, 'default')")
-      .run(taken, fixture.project);
+    hub.db.prepare("INSERT INTO sessions (project_id, server_name, harness, harness_session_id, cwd, permission_mode, number) VALUES (1, 'local', 'claude', ?, ?, 'default', ?)")
+      .run(taken, fixture.project, takeWindowNumber(hub.db));
     await send('/clear').catch(() => undefined);
     await until(() => detail().session.problem !== null, 'the problem');
     expect(detail().session.problem).toBe('conversation_conflict');

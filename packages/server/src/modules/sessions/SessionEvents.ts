@@ -3,6 +3,7 @@ import type { RequestKind } from './requests/PendingRequest';
 /** A request that started waiting for the user. */
 export interface SessionWaiting {
   sessionId: number;
+  number: number;
   projectId: number;
   serverName: string;
   title: string | null;

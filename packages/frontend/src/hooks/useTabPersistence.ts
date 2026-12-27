@@ -702,7 +702,7 @@ export function useTabPersistence(storageKey?: string, options?: TabPersistenceO
 
   const openChat = useCallback((projectId: number, sessionId?: number, title?: string | null) => {
     const tabId = sessionId === undefined ? `chat:list:${projectId}` : `chat:${sessionId}`;
-    const label = sessionId === undefined ? t('tab.labels.chat') : title ?? t('tab.labels.chatSession', { id: sessionId });
+    const label = sessionId === undefined || !title ? t('tab.labels.chat') : title;
     openTab({ id: tabId, type: 'chat', label, projectId, chatData: { sessionId } });
   }, [openTab, t]);
 

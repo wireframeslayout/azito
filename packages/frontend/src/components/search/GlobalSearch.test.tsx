@@ -3,11 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HotkeyProvider } from '../../hooks/useHotkeys';
 import { GlobalSearchProvider, useOpenGlobalSearch } from './GlobalSearch';
 
-const mocks = vi.hoisted(() => ({ openTask: vi.fn(), openTerminal: vi.fn(), navigate: vi.fn(), fetch: vi.fn(), refresh: vi.fn(), catalogError: false, mobile: false, linked: false, taskStatus: 'running', many: false, withWindow: false, muxKind: 'tmux', activity: '' }));
+const mocks = vi.hoisted(() => ({ openTask: vi.fn(), openTerminal: vi.fn(), openChat: vi.fn(), chats: [] as Array<{ id: number; number: number; projectId: number; title: string; untitled: boolean; activity: string }>, navigate: vi.fn(), fetch: vi.fn(), refresh: vi.fn(), catalogError: false, mobile: false, linked: false, taskStatus: 'running', many: false, withWindow: false, muxKind: 'tmux', activity: '' }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, values?: { count?: number; query?: string }) => values?.query ? `${key} ${values.query}` : values?.count == null ? key : `${key} ${values.count}` }) }));
 vi.mock('react-router-dom', () => ({ useNavigate: () => mocks.navigate }));
 vi.mock('../../hooks/useWorkspaceCatalog', () => ({ useWorkspaceCatalog: () => ({ allProjects: [{ id: 1, name: 'Alpha', windows: mocks.withWindow ? [{ id: 806, muxRef: { kind: mocks.muxKind }, ownerType: 'project', projectId: 1, serverName: 'broken', tmuxTarget: 's:1', isPrimary: true, windowType: 'terminal' }] : [] }], allTasks: [{ id: 371, projectId: 1, title: 'Search task', status: mocks.taskStatus, windows: mocks.linked ? [{ id: 900, ownerType: 'task', taskId: 371, serverName: 'broken', tmuxTarget: 's:2', isPrimary: true, windowType: 'terminal' }] : [] }, ...(mocks.many ? Array.from({ length: 8 }, (_, i) => ({ id: 400 + i, projectId: 1, title: `Many ${i}`, status: 'running', windows: [] })) : [])], loading: false, error: mocks.catalogError ? new Error('failed') : null, refresh: mocks.refresh }) }));
-vi.mock('../../hooks/useCrossProjectNavigation', () => ({ useCrossProjectNavigation: () => ({ openTask: mocks.openTask, openTerminal: mocks.openTerminal }) }));
+vi.mock('../../hooks/useCrossProjectNavigation', () => ({ useCrossProjectNavigation: () => ({ openTask: mocks.openTask, openTerminal: mocks.openTerminal, openChat: mocks.openChat }) }));
+vi.mock('../../hooks/useSearchChats', () => ({ useSearchChats: () => mocks.chats }));
 vi.mock('../../hooks/useNotificationChannel', () => ({ useNotificationChannel: () => {} }));
 vi.mock('../../hooks/useRecentTasks', () => ({ useRecentTasks: () => ({ openedAt: { 371: 10, ...(mocks.many ? { 400: 9, 401: 8, 402: 7, 403: 6 } : {}) } }) }));
 vi.mock('../../hooks/useProjectRail', () => ({ useProjectRail: () => ({ recentIds: [1], touch: vi.fn() }) }));
@@ -19,7 +20,7 @@ function OpenButton() { const open = useOpenGlobalSearch(); return <button onCli
 function setup() { return render(<HotkeyProvider><GlobalSearchProvider><OpenButton /></GlobalSearchProvider></HotkeyProvider>); }
 
 describe('global search', () => {
-  beforeEach(() => { localStorage.clear(); vi.clearAllMocks(); mocks.catalogError = false; mocks.withWindow = false; mocks.mobile = false; mocks.linked = false; mocks.taskStatus = 'running'; mocks.many = false; mocks.muxKind = 'tmux'; mocks.activity = ''; });
+  beforeEach(() => { localStorage.clear(); vi.clearAllMocks(); mocks.catalogError = false; mocks.withWindow = false; mocks.mobile = false; mocks.linked = false; mocks.taskStatus = 'running'; mocks.many = false; mocks.muxKind = 'tmux'; mocks.activity = ''; mocks.chats = []; });
   it('searches tasks and opens a result using the keyboard', async () => {
     setup(); fireEvent.click(screen.getByText('Open'));
     const input = screen.getByRole('combobox');
@@ -188,6 +189,19 @@ describe('global search', () => {
     expect(row).toHaveAttribute('title', expect.stringContaining('W-806 · broken'));
     fireEvent.change(input, { target: { value: '806' } });
     expect(document.querySelector('#search-window-806 .global-search-meta')).toHaveTextContent('W-806 · Alpha');
+  });
+  it('finds a chat by its W-number and opens it', async () => {
+    mocks.chats = [{ id: 5, number: 1025, projectId: 1, title: 'Chat W-1025', untitled: true, activity: 'idle' }];
+    setup(); fireEvent.click(screen.getByText('Open'));
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: 'Ｗ－１０２５' } });
+    expect(document.querySelector('#search-chat-5 .global-search-meta')).toHaveTextContent(/^Alpha$/);
+    const row = document.getElementById('search-chat-5')!;
+    expect(row).toHaveTextContent('Chat W-1025');
+    expect(row.textContent?.match(/W-1025/g) ?? []).toHaveLength(1);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(mocks.openChat).toHaveBeenCalledWith(1, 5, 'Chat W-1025');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
   it('offers a visible close button on a phone', () => {
     mocks.mobile = true;

@@ -5,6 +5,7 @@ import { Badge, type BadgeTone, Button, EmptyState, ListRow, ListRowGroup, Loadi
 import NewChatForm from './NewChatForm';
 import { sessionErrorText } from './sessionErrors';
 import SessionMark, { markOf } from './SessionMark';
+import { ChatTitle } from './ChatTitle';
 import type { ChatSession } from './sessionTypes';
 import { folderName, useFolders } from './useStartFolders';
 import { useSessionList } from './useSessions';
@@ -42,7 +43,7 @@ export default function ChatList({ projectId, onOpen }: ChatListProps) {
       key={session.id}
       icon={<SessionMark session={session} />}
       iconTone="plain"
-      title={session.title ?? t('untitled', { id: session.id })}
+      title={<ChatTitle title={session.title} number={session.number} />}
       description={<span title={session.cwd}>{`${folderName(session.cwd, folders)} · ${relativeTime(session.updatedAt, i18n.language)}`}</span>}
       chips={mark === 'idle' && session.owner !== 'cli' ? undefined : (
         <>

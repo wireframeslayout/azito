@@ -24950,6 +24950,11 @@
                       "id": {
                         "type": "number"
                       },
+                      "number": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
                       "taskId": {
                         "type": [
                           "number",
@@ -25172,6 +25177,7 @@
                     },
                     "required": [
                       "id",
+                      "number",
                       "taskId",
                       "projectId",
                       "serverName",
@@ -25750,6 +25756,11 @@
                     "id": {
                       "type": "number"
                     },
+                    "number": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
                     "taskId": {
                       "type": [
                         "number",
@@ -25972,6 +25983,7 @@
                   },
                   "required": [
                     "id",
+                    "number",
                     "taskId",
                     "projectId",
                     "serverName",
@@ -26508,6 +26520,11 @@
                         "id": {
                           "type": "number"
                         },
+                        "number": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
                         "taskId": {
                           "type": [
                             "number",
@@ -26730,6 +26747,7 @@
                       },
                       "required": [
                         "id",
+                        "number",
                         "taskId",
                         "projectId",
                         "serverName",
@@ -27671,6 +27689,11 @@
                     "id": {
                       "type": "number"
                     },
+                    "number": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
                     "taskId": {
                       "type": [
                         "number",
@@ -27893,6 +27916,7 @@
                   },
                   "required": [
                     "id",
+                    "number",
                     "taskId",
                     "projectId",
                     "serverName",
@@ -53381,6 +53405,11 @@
                     "id": {
                       "type": "number"
                     },
+                    "number": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
                     "taskId": {
                       "type": [
                         "number",
@@ -53603,6 +53632,7 @@
                   },
                   "required": [
                     "id",
+                    "number",
                     "taskId",
                     "projectId",
                     "serverName",
@@ -70337,6 +70367,9 @@
                   "sessionId": {
                     "type": "number"
                   },
+                  "number": {
+                    "type": "number"
+                  },
                   "projectId": {
                     "type": "number"
                   },
@@ -70359,6 +70392,7 @@
                 },
                 "required": [
                   "sessionId",
+                  "number",
                   "projectId",
                   "serverName",
                   "title",

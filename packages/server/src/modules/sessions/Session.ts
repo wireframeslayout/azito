@@ -6,6 +6,8 @@ export type WindowState = 'cli_opening' | 'cli_window_gone' | null;
 
 export interface Session {
   id: number;
+  /** The W-number shared with windows; never changed or reused. */
+  number: number;
   taskId: number | null;
   projectId: number;
   serverName: string;
