@@ -46,7 +46,7 @@ Both are git-ignored. Templates live in `.env.example`.
 | `AZITO_WEBHOOK_TOKEN` | No | auto-generates `$AZITO_DATA_DIR/webhook-token` | Shared token for hooks / agent-signal / supervisor. Resolution: env -> file -> auto-generate |
 | `AZITO_MASTER_KEY` | No | auto-generates `$AZITO_DATA_DIR/master.key` | Encryption key for DB secret columns (64 hex chars). Takes precedence over the file |
 | `AZITO_SIDEKICKS_DIR` | No | `$AZITO_DATA_DIR/sidekicks` | User-layer Sidekick package directory. Defaults to `sidekicks/` under `AZITO_DATA_DIR` |
-| `AZITO_VAPID_SUBJECT` | No | `mailto:admin@example.com` | VAPID subject for push notifications |
+| `AZITO_VAPID_SUBJECT` | No | `mailto:admin@example.com` | Contact that push notifications are sent with: a `mailto:` address or an `https:` URL (`mailto:` may be left out). With a malformed one, iPhones, iPads and Safari on a Mac get no notifications |
 | `AZITO_PUBLIC_URL` | No | none | URL that supervisors and remote agents use to reach the hub. Set to `https://<MagicDNS>` when using `tailscale serve` |
 | `AZITO_MUX_RUNTIME` | No | `system` | Server's tmux runtime (`system` / `managed`) |
 | `AZITO_UNIT_TYPES_DIR` | No | `data/unit-types` | User-layer UnitType TOML definition directory (the built-in layer `harness/unit-types/` is always loaded) |
