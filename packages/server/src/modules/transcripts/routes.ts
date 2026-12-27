@@ -11,7 +11,7 @@ import type { AnswerKey, WindowInputService } from './WindowInputService';
 import type { IWindowRepository, Window } from '../windows/Window';
 import type { InteractionMonitor } from '../notifications/InteractionMonitor';
 import { answerSetSchema, toolUseIdSchema, type InteractionContentIssue } from '../notifications/interactionContent';
-import type { ReadSessionBeforeResult, ReadSessionResult } from './sources/TranscriptSource';
+import type { ReadSessionBeforeResult, ReadSessionResult, TranscriptEntry } from './sources/TranscriptSource';
 import { getAgentTranscriptProfile, type InterruptKey } from './sources/profiles';
 import { sessionIdSchema, subagentIdSchema } from './sources/agentTranscriptProtocol';
 import { ParentSessionCache } from './ParentSessionCache';
@@ -33,6 +33,8 @@ export interface TranscriptsRouteOptions {
   windowInputService: WindowInputService;
   windowRepo: IWindowRepository;
   interactionMonitor: InteractionMonitor;
+  /** Whether a transcript entry's uuid is the notice of a message from another conversation (its text is then shown as `peer_message`). */
+  isNotice(commandId: string): boolean;
 }
 
 /**
@@ -108,6 +110,19 @@ function toReadBeforeResponse(result: ReadSessionBeforeResult): ReadSessionBefor
   return { entries: result.entries, prevOffset: result.prevOffset, hasOlder: result.hasOlder };
 }
 
+/** A notice delivered from another conversation is recorded as the user's message; the screen shows it as a message from another session. */
+function withNotices<T extends { entries: TranscriptEntry[] }>(result: T, isNotice: (commandId: string) => boolean): T {
+  let changed = false;
+  const entries = result.entries.map((entry) => {
+    // Only a user entry with an id can be a notice; other kinds are never looked up.
+    if (entry.type !== 'user' || typeof entry.uuid !== 'string' || entry.uuid === '') return entry;
+    if (!isNotice(entry.uuid)) return entry;
+    changed = true;
+    return { ...entry, type: 'system' as const, systemKind: 'peer_message' as const };
+  });
+  return changed ? { ...result, entries } : result;
+}
+
 /**
  * 単一セッション読み取りの GET ハンドラ本体。offset（差分読み・初回読み）と before（後方ページング）
  * は排他: 同時指定は 400。
@@ -140,6 +155,7 @@ interface ReadSessionDeps extends QuestionSyncDeps {
   recoveryThrottle: RecoveryThrottle;
   /** 持っている質問の画面を確かめる間隔（窓ごと）。復元の試行と同じ間隔。 */
   screenWatchThrottle: RecoveryThrottle;
+  isNotice(commandId: string): boolean;
 }
 
 async function handleReadSession(
@@ -163,7 +179,7 @@ async function handleReadSession(
     if (before === 'invalid' || before === undefined) return reply.status(400).send({ error: 'Invalid before' });
     const result = await source.readSessionBefore(sessionId, before);
     if (!result) return reply.status(404).send({ error: 'Session not found' });
-    return toReadBeforeResponse(result);
+    return toReadBeforeResponse(withNotices(result, deps.isNotice));
   }
 
   const offset = parseNonNegativeInt(offsetRaw);
@@ -171,7 +187,7 @@ async function handleReadSession(
 
   const read = await source.readSession(sessionId, offset);
   if (!read) return reply.status(404).send({ error: 'Session not found' });
-  const result = toReadResponse(read);
+  const result = toReadResponse(withNotices(read, deps.isNotice));
 
   if (windowId === undefined) return result;
 
@@ -218,7 +234,7 @@ function paneHandleMatchesWindow(windowRepo: IWindowRepository, windowId: number
 }
 
 const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fastify, opts, done) => {
-  const { sources, sourceProvider, serverRepo, transcriptPaneService, windowSessionResolver, windowInputService, windowRepo, interactionMonitor } = opts;
+  const { sources, sourceProvider, serverRepo, transcriptPaneService, windowSessionResolver, windowInputService, windowRepo, interactionMonitor, isNotice } = opts;
   const parentSessions = new ParentSessionCache(PARENT_SESSION_TTLS);
   const questionSessions = new ParentSessionCache(PARENT_SESSION_TTLS);
   /** Windows whose conversation could not be resolved, and until when that is not asked again (the resolution is heavy and the question poll runs every 2 s). */
@@ -241,7 +257,7 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
     }
     return current === sessionId;
   }
-  const readDeps: ReadSessionDeps = { interactionMonitor, windowInputService, windowRepo, recoveryThrottle: new RecoveryThrottle(), screenWatchThrottle: createScreenWatchThrottle(), now: Date.now, warn: (context, message) => fastify.log.warn(context, message), isWindowSession };
+  const readDeps: ReadSessionDeps = { interactionMonitor, windowInputService, windowRepo, recoveryThrottle: new RecoveryThrottle(), screenWatchThrottle: createScreenWatchThrottle(), now: Date.now, warn: (context, message) => fastify.log.warn(context, message), isWindowSession, isNotice };
 
   /**
    * 読み取りの対象にする会話ログ。windowId が指すウィンドウのサーバーのもの（リモートはエージェント上）。

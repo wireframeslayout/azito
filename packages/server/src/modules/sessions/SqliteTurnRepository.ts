@@ -113,6 +113,12 @@ export class SqliteTurnRepository {
     return row ? toTurn(row) : null;
   }
 
+  /** Every command ID that has a turn of this conversation, oldest first. */
+  turnCommands(sessionId: number): string[] {
+    return (this.db.prepare('SELECT command_id FROM session_turns WHERE session_id = ? ORDER BY id').all(sessionId) as { command_id: string }[])
+      .map((row) => row.command_id);
+  }
+
   /** The latest `limit` turns, oldest first. */
   recent(sessionId: number, limit: number): SessionTurn[] {
     const rows = this.db.prepare('SELECT * FROM session_turns WHERE session_id = ? ORDER BY id DESC LIMIT ?').all(sessionId, limit) as TurnRow[];

@@ -13,6 +13,11 @@ import { hkdfSync } from 'node:crypto';
 import { getDistributionInfo } from '../shared/distributionInfo';
 import { createWikiModule, type WikiModule } from '../modules/wiki/createWikiModule';
 import { createMcpModule, type McpModule } from '../modules/mcp/createMcpModule';
+import { ChatNoticeCarrier } from '../modules/messages/ChatNoticeCarrier';
+import { Conversations } from '../modules/messages/Conversations';
+import { MessageDispatcher } from '../modules/messages/MessageDispatcher';
+import { MessageService } from '../modules/messages/MessageService';
+import { SqliteMessageRepository } from '../modules/messages/SqliteMessageRepository';
 import { ownHubUrl } from '../modules/mcp/hubAddress';
 import { WikiFiles } from '../modules/wiki/WikiFiles';
 import { wikiGitRunner } from '../modules/wiki/WikiGit';
@@ -293,6 +298,13 @@ export interface ApplicationServices {
   taskPaneEnvironmentService: TaskPaneEnvironmentService;
 }
 
+export interface MessagesModule {
+  service: MessageService;
+  dispatcher: MessageDispatcher;
+  repo: SqliteMessageRepository;
+  conversations: Conversations;
+}
+
 export interface SystemUpdateModule {
   deployModeDetector: DeployModeDetector;
   systemUpdateService: SystemUpdateService;
@@ -335,6 +347,8 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   /** The wiki's services; the routes and (later) MCP share them. */
   wiki: WikiModule;
   mcp: McpModule;
+  /** Messages between conversations: the routes, MCP tools and the dispatcher share them. */
+  messages: MessagesModule;
   /** GIT_ASKPASS launcher and the empty hooks directory for the git commands that run on the hub's own machine. */
   hubGitSupport: HubGitSupport;
 }
@@ -959,9 +973,21 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     log: { warn: (m) => console.warn(m) },
   });
 
+  const messageRepo = new SqliteMessageRepository(db);
+  const messageConversations = new Conversations(db);
+  // Made after the conversations are built; the closures are called only once they are.
+  let messageDispatcher: MessageDispatcher | null = null;
+  const messageService = new MessageService({
+    repo: messageRepo,
+    conversations: messageConversations,
+    nudge: () => { if (messageDispatcher) void messageDispatcher.kick(); },
+    listSessions: () => sessions.service.list({ archived: false }),
+  });
+
   const mcp = createMcpModule({
     db,
     wiki,
+    messages: messageService,
     serverRepo: repos.serverRepo,
     // Not `localUrl` (the hooks' 127.0.0.1): a hub bound to a Tailscale address is not listening there.
     hubAddress: () => ownHubUrl(listeningAddress(), Object.values(os.networkInterfaces()).flatMap((list) => list ?? []).map((i) => i.address)),
@@ -1038,11 +1064,25 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     resourceGuard,
     transcriptSourceProvider: appServices.transcriptSourceProvider,
     taskBelongsTo: (taskId, projectId) => repos.taskRepo.findById(taskId)?.projectId === projectId,
+    isNotice: (commandId) => messageRepo.isNotice(commandId),
     notify: (sessionId) => infra.notificationBus.emit({ type: 'agent-session:updated', payload: { sessionId } }),
     tools: mcp.tools,
     waiting: (event) => infra.notificationBus.emit({ type: 'agent-session:waiting', payload: event }),
     warn: (message) => console.warn(message),
   });
+  const messageDispatcherInstance = new MessageDispatcher({
+    repo: messageRepo,
+    conversations: messageConversations,
+    carrier: new ChatNoticeCarrier({
+      conversations: messageConversations,
+      sessions: () => sessions.service,
+      warn: (message) => console.warn(message),
+    }),
+    warn: (message) => console.warn(message),
+    isBlocked: () => confirmationGate.blockedReason() !== null,
+  });
+  messageDispatcher = messageDispatcherInstance;
+  sessions.events.subscribe((sessionId) => messageDispatcherInstance.conversationChanged(sessionId));
   const paneHandleResolver = new PaneHandleResolver(infra.muxDriverRegistry, repos.windowRepo, repos.serverRepo);
   const interactionMonitor = new InteractionMonitor(repos.windowRepo, paneHandleResolver);
   const agentActivityMonitor = buildAgentActivityMonitor(infra, repos, executeTaskUseCase, appServices.sessionCaptureService, appServices.windowActivityStatusService, paneHandleResolver, infra.muxDriverRegistry, interactionMonitor, cliStarts);
@@ -1052,6 +1092,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   return {
     wiki,
     mcp,
+    messages: { service: messageService, dispatcher: messageDispatcherInstance, repo: messageRepo, conversations: messageConversations },
     uiToken,
     confirmationGate,
     cliWrapperState: () => {

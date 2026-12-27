@@ -78,6 +78,7 @@ beforeAll(async () => {
       claimPendingAnswer: () => ({ restore: () => {} }), holdForAnswer: () => null,
       closeQuestion: () => {}, recordRecoveredQuestion: () => {},
     },
+    isNotice: () => false,
   } as unknown as TranscriptsRouteOptions);
 });
 afterAll(() => app.close());

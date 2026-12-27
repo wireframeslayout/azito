@@ -52,7 +52,7 @@ async function main(): Promise<void> {
     await sessions.service.answer(Number(sessionId), Number(id), JSON.parse(text));
     await new Promise((resolve) => setTimeout(resolve, 5000));
   } else {
-    await sessions.service.send(Number(sessionId), { id, text });
+    await sessions.service.send(Number(sessionId), { id, text, kind: 'typed' });
   }
   if (step === 'working') die();
   process.exit(0);

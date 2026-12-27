@@ -63,6 +63,8 @@ export type TurnNotice =
   /** The agent was started for this message without the hub's tools (the wiki). */
   | { kind: 'tools_unavailable'; reason: 'hub_address_local' | 'hub_unreachable' | 'agent_outdated' | 'failed' };
 
+export type TurnKind = 'typed' | 'notice';
+
 export interface SessionTurn {
   id: number;
   sessionId: number;
@@ -77,6 +79,9 @@ export interface SessionTurn {
   startedAt: string | null;
   endedAt: string | null;
 }
+
+/** A turn as the API shows it: a user's message (`typed`) or a notice delivered from another conversation (`notice`). */
+export type SessionTurnView = SessionTurn & { kind: TurnKind };
 
 /** `expired`: an interrupt that will not be delivered. */
 export type CommandState = 'recorded' | 'sent' | 'received' | 'expired';

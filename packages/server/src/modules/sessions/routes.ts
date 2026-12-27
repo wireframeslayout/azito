@@ -65,7 +65,7 @@ const sessionRoutes: FastifyPluginCallback<SessionRouteOptions> = (fastify, { se
   }), options);
 
   registerRoute(fastify, 'POST /api/sessions/:id/turns', async (request, reply) => answer(reply, async () => {
-    const { turn, duplicate, resourceCheckSkipped } = await sessionService.send(Number(request.params.id), request.body);
+    const { turn, duplicate, resourceCheckSkipped } = await sessionService.send(Number(request.params.id), { ...request.body, kind: 'typed' });
     void reply.status(202);
     return { turn, duplicate, ...resourceCheckBody(resourceCheckSkipped) };
   }), options);

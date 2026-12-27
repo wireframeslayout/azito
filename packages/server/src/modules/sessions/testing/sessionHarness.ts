@@ -93,6 +93,7 @@ export interface HarnessOptions {
   /** Where an agent server reaches the hub. */
   publicHubEndpoint?: { url: string; host: string } | null;
   warn?: (message: string) => void;
+  isNotice?: SessionsDeps['isNotice'];
   /** What holds runs back (an upgrade not confirmed yet). */
   blocked?: () => BlockedReason | null;
 }
@@ -164,6 +165,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     windows: new SqliteWindowRepository(db),
     cliStarts: options.cliStarts?.(db) ?? { settle: async () => true },
     taskBelongsTo: () => false,
+    isNotice: options.isNotice ?? (() => false),
     notify: () => {},
     tools: options.tools?.(db) ?? NO_TOOLS,
     claudeEnv: options.claudeEnv ?? (() => ({})),

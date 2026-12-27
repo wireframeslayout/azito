@@ -10,6 +10,7 @@ export const REQUIRED_QUERY: Partial<Record<ContractKey, readonly string[]>> = {
   'GET /api/browser/status': ['server'],
   'POST /api/browser/stop': ['server'],
   'GET /api/chat-commands': ['worker_type'],
+  'GET /api/messages': ['number'],
   'POST /api/hooks/tmux': ['event', 'server'],
   'GET /api/projects/:id/remote-issues': ['repo_id'],
   'GET /api/projects/:id/remote-issues/:number': ['repo_id'],

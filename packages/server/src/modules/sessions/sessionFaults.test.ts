@@ -48,7 +48,7 @@ describe('the hub is killed', () => {
     await sendFromDyingHub('beforeRecord', id, 'hi');
     expect(turns()).toEqual([]);
     expect(deliveries(fixture, id)).toBe(0);
-    await hub.sessions.service.send(session, { id, text: 'hi' });
+    await hub.sessions.service.send(session, { id, text: 'hi', kind: 'typed' });
     await until(() => state() === 'completed', 'the turn');
     expect(deliveries(fixture, id)).toBe(1);
   });
@@ -59,7 +59,7 @@ describe('the hub is killed', () => {
     await until(() => state() === 'completed', `the turn (${state()} ${turns().at(-1)?.reason})`);
     expect(turns()).toHaveLength(1);
     expect(deliveries(fixture, id)).toBe(1);
-    expect((await hub.sessions.service.send(session, { id, text: 'hi' })).duplicate).toBe(true);
+    expect((await hub.sessions.service.send(session, { id, text: 'hi', kind: 'typed' })).duplicate).toBe(true);
     expect(deliveries(fixture, id)).toBe(1);
   });
 
@@ -100,7 +100,7 @@ describe('the runner is killed', () => {
   async function sendWithRunnerDyingAt(step: string): Promise<string> {
     const id = randomUUID();
     fs.writeFileSync(path.join(fixture.root, 'crash-runner'), step);
-    await hub.sessions.service.send(session, { id, text: 'hi' });
+    await hub.sessions.service.send(session, { id, text: 'hi', kind: 'typed' });
     await until(() => !['accepted', 'running'].includes(state()!), `the turn after ${step}`);
     expect(fs.existsSync(path.join(fixture.root, 'crash-runner'))).toBe(false);
     return id;
@@ -124,8 +124,8 @@ describe('the runner is killed', () => {
     expect(turns().at(-1)!.reason).toContain(reason);
     expect(deliveries(fixture, id)).toBeLessThanOrEqual(atMost);
     expect(hub.sessions.service.detail(session).session.activity).toBe('needs_resolution');
-    await expect(hub.sessions.service.send(session, { id: randomUUID(), text: 'next' })).rejects.toMatchObject({ code: 'needs_resolution' });
-    expect((await hub.sessions.service.send(session, { id, text: 'hi' })).duplicate).toBe(true);
+    await expect(hub.sessions.service.send(session, { id: randomUUID(), text: 'next', kind: 'typed' })).rejects.toMatchObject({ code: 'needs_resolution' });
+    expect((await hub.sessions.service.send(session, { id, text: 'hi', kind: 'typed' })).duplicate).toBe(true);
     expect(deliveries(fixture, id)).toBeLessThanOrEqual(atMost);
   });
 

@@ -50,7 +50,7 @@ const service = () => hub.sessions.service;
 const handoff = () => hub.sessions.handoff;
 const view = () => service().detail(session).session;
 const turns = () => service().detail(session).turns;
-const send = (text: string, id: string = randomUUID()) => service().send(session, { id, text });
+const send = (text: string, id: string = randomUUID()) => service().send(session, { id, text, kind: 'typed' });
 const finished = () => until(() => !['accepted', 'running'].includes(turns().at(-1)!.state), 'the turn');
 const run = async (text: string) => {
   await send(text);

@@ -34,6 +34,7 @@ import { serverRouteContract } from './routes/servers';
 import { sessionRouteContract } from './routes/sessions';
 import { wikiRouteContract } from './routes/wiki';
 import { mcpRouteContract } from './routes/mcp';
+import { messageRouteContract } from './routes/messages';
 export { WIKI_CONFLICTS, WIKI_PAGE_KINDS, WIKI_PROPOSAL_STATUSES } from './routes/wiki';
 import { windowAttachmentRouteContract } from './routes/windowAttachments';
 import { windowRouteContract } from './routes/windows';
@@ -93,6 +94,7 @@ export const contract = {
   ...sessionRouteContract,
   ...wikiRouteContract,
   ...mcpRouteContract,
+  ...messageRouteContract,
   ...windowAttachmentRouteContract,
   ...windowRouteContract,
 } satisfies Record<string, RouteDefinition>;

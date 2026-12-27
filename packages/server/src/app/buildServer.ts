@@ -92,6 +92,7 @@ import sessionBrowseRoutes from '../modules/sessions/browseRoutes';
 import { StartFolders } from '../modules/sessions/StartFolders';
 import { StartLocationPolicy } from '../modules/sessions/StartLocationPolicy';
 import mcpRoutes from '../modules/mcp/routes';
+import messagesRoutes from '../modules/messages/routes';
 import { handleSessionStream } from '../modules/sessions/ws/sessionStreamHandler';
 import browserRoutes from '../modules/browser/routes';
 import devtoolsRoutes, { handleDevtoolsRelay } from '../modules/browser/devtools';
@@ -726,7 +727,11 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     }),
   });
   await app.register(mcpRoutes, { protocol: wiring.mcp.protocol, keys: wiring.mcp.keys });
-  app.addHook('onClose', async () => wiring.sessions.stop());
+  await app.register(messagesRoutes, { messages: wiring.messages.service });
+  app.addHook('onClose', async () => {
+    wiring.messages.dispatcher.stop();
+    await wiring.sessions.stop();
+  });
   await app.register(chatCommandsRoutes, { chatCommandLoader });
   await app.register(supervisorsRoutes, { supervisorRegistry });
   await app.register(healthRoutes, { deployModeDetector, scopedAuthEnabled });
@@ -739,6 +744,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     windowInputService: new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportFactory),
     windowRepo,
     interactionMonitor,
+    isNotice: (commandId) => wiring.messages.repo.isNotice(commandId),
   });
   await app.register(systemRoutes, { systemUpdateService, channelResolver, misaoService: wiring.misaoService });
   await app.register(generationRoutes, { gate: confirmationGate, cliWrapper: wiring.cliWrapperState });

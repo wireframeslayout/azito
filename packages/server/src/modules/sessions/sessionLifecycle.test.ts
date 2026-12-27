@@ -38,7 +38,7 @@ const service = () => hub.sessions.service;
 const detail = (id = session) => service().detail(id);
 const turns = () => detail().turns;
 const activity = () => detail().session.activity;
-const send = async (text: string, id = session) => (await service().send(id, { id: randomUUID(), text })).turn;
+const send = async (text: string, id = session) => (await service().send(id, { id: randomUUID(), text, kind: 'typed' })).turn;
 const finished = () => until(() => !['accepted', 'running'].includes(turns().at(-1)!.state), `the turn (${turns().at(-1)?.state})`);
 const starts = () => fakeLog(fixture).filter((entry) => entry.start);
 const file = (name: string) => path.join(fixture.root, name);

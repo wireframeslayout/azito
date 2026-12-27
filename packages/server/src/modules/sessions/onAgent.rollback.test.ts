@@ -26,7 +26,7 @@ async function withIdleRunner() {
   fixture = createFixture();
   hub = await startHarness(fixture);
   const session = await newConversation(hub.sessions, fixture);
-  await hub.sessions.service.send(session, { id: randomUUID(), text: 'hi' });
+  await hub.sessions.service.send(session, { id: randomUUID(), text: 'hi', kind: 'typed' });
   await until(() => hub.sessions.service.detail(session).turns.at(-1)!.state === 'completed', 'the turn');
   return { session, record: runnerRecord(fixture, session) };
 }
