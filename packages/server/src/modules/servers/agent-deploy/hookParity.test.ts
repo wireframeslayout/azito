@@ -4,6 +4,7 @@ import http from 'http';
 import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { giveStdin } from '../../../test/giveStdin';
 
 // The bash hooks (POSIX) and azito-hook.mjs (Windows) must send the same requests. Both are run for real against one HTTP server
 // and the bodies are compared as text. The bash hooks need bash + curl, so this runs where those are (not on the Windows runner).
@@ -60,7 +61,7 @@ afterEach(async () => {
 function run(file: string, args: string[], stdin: string, env: Record<string, string>): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = execFile(file, args, { env }, (err) => (err ? reject(err) : resolve()));
-    child.stdin?.end(stdin);
+    giveStdin(child, stdin);
   });
 }
 

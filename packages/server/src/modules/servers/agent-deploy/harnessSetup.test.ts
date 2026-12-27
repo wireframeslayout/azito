@@ -6,6 +6,7 @@ import path from 'path';
 import { pathToFileURL } from 'url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createWindowsSecretFileGuard } from '../../../shared/os/windowsSecretFileGuard';
+import { giveStdin } from '../../../test/giveStdin';
 
 // setup.mjs is run for real, against a temporary home directory (never the developer's ~/.claude or ~/.azito). It runs on every
 // OS the CI has; on Windows it creates real junctions and real ACLs, and the hook commands it writes are run by the shells Claude
@@ -351,7 +352,7 @@ describe('the hook written by setup.mjs', () => {
     return new Promise((resolve, reject) => {
       const env = baseEnv({ MISAO_PANE_ID: MISAO_PANE, PATH: `${path.dirname(process.execPath)}${path.delimiter}${emptyBin}`, ...extraEnv });
       const child = execFile(shell, [...shellArgs, command], { env }, (err) => (err ? reject(err) : resolve()));
-      child.stdin?.end(JSON.stringify({ session_id: '0f8fad5b-d9cb-469f-a165-70867728950e' }));
+      giveStdin(child, JSON.stringify({ session_id: '0f8fad5b-d9cb-469f-a165-70867728950e' }));
     });
   }
 

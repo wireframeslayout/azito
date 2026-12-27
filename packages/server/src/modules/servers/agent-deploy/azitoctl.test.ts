@@ -5,6 +5,7 @@ import os from 'os';
 import path from 'path';
 import { pathToFileURL } from 'url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { giveStdin } from '../../../test/giveStdin';
 
 // azitoctl.mjs (Windows) is run for real, as a program, against one HTTP server and in a temp home; the bash azitoctl (POSIX) is run
 // against the same server and the two bodies are compared as text (it needs bash + curl, so that part is not run on the Windows runner).
@@ -52,7 +53,7 @@ function run(file: string, args: string[], env: Record<string, string>, stdin = 
       const code = err ? (typeof err.code === 'number' ? err.code : 1) : 0;
       resolve({ code, stdout, stderr });
     });
-    child.stdin?.end(stdin);
+    giveStdin(child, stdin);
   });
 }
 
