@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { NotificationCenterProvider, useNotificationCenter } from './useNotificationCenter';
 
-const m = vi.hoisted(() => ({ handlers: {} as any, openTask: vi.fn(), openTaskInProject: vi.fn(), openTerminal: vi.fn() }));
+const m = vi.hoisted(() => ({ handlers: {} as any, openTask: vi.fn(), openTaskInProject: vi.fn(), openTerminal: vi.fn(), openChat: vi.fn() }));
 vi.mock('./useAgentActivity', () => ({ useAgentActivity: () => ({ isWatched: () => false }) }));
 vi.mock('./useNotificationChannel', () => ({ useNotificationChannel: (handlers: unknown) => { m.handlers = handlers; } }));
 vi.mock('./useCrossProjectNavigation', () => ({ useCrossProjectNavigation: () => m }));
@@ -66,4 +66,12 @@ it('P0651: エージェントが API エラーで止まったら知らせる', (
   activity('api_error');
   expect(kinds).toEqual(['agent_finished notifications:kinds.agentApiError']);
   expect(toasts()).toHaveLength(1);
+});
+
+it('P0652: チャットが質問で待ち、題名が無ければ W-番号で知らせる', () => {
+  act(() => m.handlers.onAgentSessionWaiting({ sessionId: 7, number: 1025, projectId: 3, serverName: 'local', title: null, kind: 'question' }));
+  act(() => { vi.advanceTimersByTime(1500); });
+  expect(toasts()).toHaveLength(1);
+  fireEvent.click(toasts()[0]);
+  expect(m.openChat).toHaveBeenCalledWith(3, 7, 'chat:untitled');
 });

@@ -101,6 +101,7 @@ export type NotificationEvent =
 
 export interface SessionWaitingPayload {
   sessionId: number;
+  number: number;
   projectId: number;
   serverName: string;
   title: string | null;

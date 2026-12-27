@@ -160,8 +160,8 @@ export function createSessions(deps: SessionsDeps): Sessions {
   const changed = (id: number): void => {
     const session = sessions.find(id);
     if (session) {
-      const { projectId, serverName, title } = session;
-      for (const { kind } of requests.takeUnannounced(id)) deps.waiting({ sessionId: id, projectId, serverName, title, kind });
+      const { number, projectId, serverName, title } = session;
+      for (const { kind } of requests.takeUnannounced(id)) deps.waiting({ sessionId: id, number, projectId, serverName, title, kind });
     }
     events.changed(id);
   };

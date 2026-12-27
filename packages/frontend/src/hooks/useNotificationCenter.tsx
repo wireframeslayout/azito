@@ -165,7 +165,7 @@ function isDuplicate(notifications: AppNotification[], candidate: AppNotificatio
 }
 
 export function NotificationCenterProvider({ children }: { children: React.ReactNode }) {
-  const { t } = useTranslation('notifications');
+  const { t } = useTranslation(['notifications', 'chat']);
   const [notifications, setNotifications] = useState<AppNotification[]>(loadNotifications);
   const [toasts, setToasts] = useState<EphemeralToast[]>([]);
   const { openTask, openTaskInProject, openTerminal, openChat } = useCrossProjectNavigation();
@@ -238,13 +238,13 @@ export function NotificationCenterProvider({ children }: { children: React.React
         id: makeId(),
         kind: 'qa',
         messageKey: payload.kind === 'permission' ? 'notifications:kinds.chatPermission' : 'notifications:kinds.chatQuestion',
-        messageParams: { title: payload.title ?? `#${payload.sessionId}` },
+        messageParams: { title: payload.title ?? t('chat:untitled', { number: payload.number }) },
         sessionId: payload.sessionId,
         projectId: payload.projectId,
         read: false,
         createdAt: Date.now(),
       }); }, WATCH_CHECK_MS);
-    }, [pushNotification]),
+    }, [pushNotification, t]),
     onTaskStatus: useCallback((payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string }) => {
       const taskTitle = taskTitleOf(payload.title, payload.taskId, t('fallbackTaskTitle', { taskId: payload.taskId }));
       switch (payload.status) {
