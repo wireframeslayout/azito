@@ -20,6 +20,8 @@
 /* The states of a conversation (loading, none yet, unreadable): centered in the same column, both entry points. */
 .chat-state-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
 .chat-state-actions > * { min-height: var(--touch-target); }
+/* .btn's own 36px must not win over the touch target here (same specificity, whichever CSS comes last). */
+.chat-state-actions > .btn { min-height: var(--touch-target); }
 
 /* Cards inside a conversation: questions, requests for permission. The same frame in both chat entry points. */
 .chat-request { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; width: 90%; box-sizing: border-box; background: var(--bg-card); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4); margin: var(--space-3) auto; }
