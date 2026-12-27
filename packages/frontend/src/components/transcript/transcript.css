@@ -1,5 +1,7 @@
 /* The conversation: the person's messages in a bubble on the right, the answers as borderless text on the left.
    One centered column, at most 760px wide (the answer itself at most 70 characters a line). */
+/* The frame both chat entry points are drawn in (ChatSurface). */
+.chat-session { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .transcript-scroll { height: 100%; overflow-y: auto; overflow-x: hidden; }
 .transcript-thread { padding: var(--space-6); }
 .transcript-column { width: 100%; max-width: 760px; min-width: 0; margin: 0 auto; }
@@ -15,7 +17,15 @@
 .thread-answer { min-width: 0; max-width: 70ch; }
 .thread-meta { margin-top: var(--space-1); font-size: var(--font-2xs); color: var(--text-dim); overflow-wrap: anywhere; }
 .thread-sending-status { display: inline-flex; align-items: center; gap: var(--space-1); }
-.thread-unknown-status { color: var(--danger); }
+.thread-unknown-status { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-1); color: var(--danger); }
+.thread-unknown-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.thread-unknown-action {
+  display: inline-flex; align-items: center; justify-content: center; min-height: var(--touch-target); box-sizing: border-box;
+  padding: 0 var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: transparent; color: var(--text); font-size: var(--font-xs); cursor: pointer;
+}
+.thread-unknown-action:hover { background: var(--bg-hover); }
+.thread-unknown-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* The states of a conversation (loading, none yet, unreadable): centered in the same column, both entry points. */
 .chat-state-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }

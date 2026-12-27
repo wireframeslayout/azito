@@ -11,6 +11,10 @@ export interface ProvisionalMessage {
   state: ProvisionalState;
   /** Accepted a while ago and still not in the record: no sending mark (a conversation that never logs it). */
   quiet?: boolean;
+  /** Unknown outcome: take the text back into the input (never sent again by itself). */
+  onRestore?: () => void;
+  /** Unknown outcome: drop the bubble. */
+  onDiscard?: () => void;
 }
 
 export default function SendingBubble({ message }: { message: ProvisionalMessage }) {
@@ -32,7 +36,21 @@ export default function SendingBubble({ message }: { message: ProvisionalMessage
         )}
         {state === 'unknown' && (
           <div className="thread-meta thread-unknown-status" role="alert">
-            {t('conversation.sendUnknown')}
+            <span>{t('conversation.sendUnknown')}</span>
+            {(message.onRestore || message.onDiscard) && (
+              <div className="thread-unknown-actions">
+                {message.onRestore && (
+                  <button type="button" className="thread-unknown-action" onClick={message.onRestore}>
+                    {t('conversation.sendUnknownRestore')}
+                  </button>
+                )}
+                {message.onDiscard && (
+                  <button type="button" className="thread-unknown-action" onClick={message.onDiscard}>
+                    {t('conversation.sendUnknownDiscard')}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>

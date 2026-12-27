@@ -86,7 +86,9 @@
       "edit": "Edit",
       "run": "Run",
       "other": "Other"
-    }
+    },
+    "sendUnknownRestore": "Put back in the input",
+    "sendUnknownDiscard": "Discard"
   },
   "speaker": {
     "you": "You"
@@ -156,7 +158,8 @@
       }
     },
     "filePalette": "Files",
-    "fileSearchFailed": "Could not search the files."
+    "fileSearchFailed": "Could not search the files.",
+    "waitingNotSent": "Not sent because whether the previous message arrived could not be confirmed"
   },
   "windowChat": {
     "loading": "Resolving session…",

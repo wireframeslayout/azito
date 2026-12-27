@@ -86,7 +86,9 @@
       "edit": "編集",
       "run": "実行",
       "other": "その他"
-    }
+    },
+    "sendUnknownRestore": "入力欄に戻す",
+    "sendUnknownDiscard": "消す"
   },
   "speaker": {
     "you": "あなた"
@@ -156,7 +158,8 @@
       }
     },
     "filePalette": "ファイルの候補",
-    "fileSearchFailed": "ファイルを検索できませんでした。"
+    "fileSearchFailed": "ファイルを検索できませんでした。",
+    "waitingNotSent": "前の文を送れたか確認できないため、この文は送っていません"
   },
   "windowChat": {
     "loading": "セッションを解決中…",

@@ -8,8 +8,8 @@ import IssueListPanel from './IssueListPanel';
 import PromptInputBar from './transcript/PromptInputBar';
 
 const echoTarget = () => ({
-  controller: { echoes: [], begin: vi.fn(() => 'e'), accepted: vi.fn(), refused: vi.fn(), unknown: vi.fn(), reconcile: vi.fn(() => ({ echoes: [], handled: new Set<string>() })), clear: vi.fn() },
-  getPosition: () => null,
+  controller: { echoes: [], begin: vi.fn(() => 'e'), addKnown: vi.fn(), accepted: vi.fn(), refused: vi.fn(), dismiss: vi.fn(), unknown: vi.fn(), reconcile: vi.fn(() => ({ echoes: [], handled: new Set<string>() })), clear: vi.fn() },
+  knownKeys: () => null,
 });
 import RepositoryCandidateInput from './RepositoryCandidateInput';
 import TaskLogView from './TaskLogView';

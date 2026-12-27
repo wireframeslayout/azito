@@ -3,10 +3,9 @@ import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../ui/Icon';
 import { FilePickButton } from '../ui/FilePickButton';
-import { Spinner } from '../ui/Spinner';
 import { TerminalChatToggle } from '../ui/TerminalChatToggle';
 import type { WindowViewMode } from '../../lib/windowViewMode';
-import { appendToDraft, clearDraft, createDebouncedDraftSaver, loadDraft, changeDraft, subscribeToDraftChanges, subscribeToDraftAppends } from './transcriptDrafts';
+import { appendToDraft, createDebouncedDraftSaver, loadDraft, changeDraft, subscribeToDraftChanges, subscribeToDraftAppends } from './transcriptDrafts';
 import { TEXT_SEPARATOR, type Submitted } from '../../lib/chatOutbox';
 import { loadHistory, pushHistory } from './inputHistory';
 import { HistoryPopover } from './HistoryPopover';
@@ -34,13 +33,10 @@ export interface ChatComposerProps {
   readOnlyActions?: ReactNode;
   /** Which conversation the text being written belongs to (drafts and input history). */
   draftKey: string;
-  /** Sends one message: null when it was taken, otherwise why not (the text then stays). Not used where `submit` is set. */
-  send?: (text: string) => Promise<string | null>;
   /**
-   * Takes a message off the input at once, to be shown as being sent; the next one can be written and sent meanwhile. Set
-   * instead of `send` where the view shows what is on its way.
+   * Takes a message off the input at once, to be shown as being sent; the next one can be written and sent meanwhile.
    */
-  submit?: (text: string) => Promise<Submitted>;
+  submit: (text: string) => Promise<Submitted>;
   /** Stores an attached file where the agent can read it. */
   upload: (file: File) => Promise<{ path: string }>;
   /** The `/` commands offered. Empty: no palette. */
@@ -71,11 +67,11 @@ export interface ChatComposerProps {
 }
 
 /**
- * 会話ビュー下部の固定入力バー。送り先は持たない（send / upload を受け取る）。
+ * 会話ビュー下部の固定入力バー。送り先は持たない（submit / upload を受け取る）。
  * 送信内容自体は会話の記録の読み取りで反映される。記録に現れる前の表示は、`submit` を渡す画面の側が持つ。
  * textarea＋履歴🕘＋送信↑ の1行構成（SP実機の高さ節約のため）。
  */
-export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey, send, submit, refusal, upload, commands: availableCommands, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
+export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey, submit, refusal, upload, commands: availableCommands, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
   const { t } = useTranslation('transcript');
   const [historyOpen, setHistoryOpen] = useState(false);
   // The draft from the start: a value that is not yet the draft must never be saved over it (StrictMode saves at once).
@@ -87,7 +83,6 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     setText(loadDraft(draftKey));
   }
   const [historyIndex, setHistoryIndex] = useState(-1); // -1 = 履歴を辿っていない
-  const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [showRestoredHint, setShowRestoredHint] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -95,9 +90,6 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
 
   // ─── ファイル添付: ホストの利用者のホーム（~/.azito/attachments）へ置き、その絶対パスをカーソル位置へ差し込む ───
   const isMobile = useIsMobile();
-  // 送信中に終わったアップロードのパスは、送信の結果が出るまで取っておく（成功で入力欄ごと消されるのを避ける）。
-  const sendingRef = useRef(false);
-  const queuedPathsRef = useRef<{ draftKey: string; path: string }[]>([]);
   // アップロードを始めた時点の会話（draftKey）と、いまの会話・マウント状態を比べるための最新値。
   const currentDraftKeyRef = useRef(draftKey);
   const mountedRef = useRef(true);
@@ -110,12 +102,8 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
   }, []);
 
   // 入力欄が作り直された（アンマウントして再マウント）あとに、古い入力欄で始めたアップロードが終わると、パスは appendToDraft で
-  // この会話の下書きへ足される。マウント中のこの入力欄へはその通知で届く（送信中なら結果が出るまで取っておく）。
+  // この会話の下書きへ足される。マウント中のこの入力欄へはその通知で届く。
   useEffect(() => subscribeToDraftAppends(draftKey, (paths) => {
-    if (sendingRef.current) {
-      for (const path of paths) queuedPathsRef.current.push({ draftKey, path });
-      return;
-    }
     setText((cur) => appendPaths(cur, paths));
     setHistoryIndex(-1);
   }), [draftKey]);
@@ -124,10 +112,6 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
   const insertAttachedPath = (path: string) => {
     if (!mountedRef.current || currentDraftKeyRef.current !== draftKey) {
       appendToDraft(draftKey, [path]);
-      return;
-    }
-    if (sendingRef.current) {
-      queuedPathsRef.current.push({ draftKey, path });
       return;
     }
     const el = textareaRef.current;
@@ -255,25 +239,8 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     el.style.height = Math.min(el.scrollHeight, TEXTAREA_MAX_HEIGHT) + 'px';
   }, [text]);
 
-  // 送信中に届いたパスを、送信の結果が出たところで入力欄へ渡す。成功なら送った文は消えているので空の入力欄へ、失敗なら残っている文の末尾へ。
-  // 送信中に会話が切り替わっていた分は、始めた会話の下書きへ入れる。
-  const releaseQueuedPaths = useCallback((sent: boolean) => {
-    const queued = queuedPathsRef.current.splice(0);
-    if (queued.length === 0) return;
-    const here = queued.filter((q) => q.draftKey === currentDraftKeyRef.current).map((q) => q.path);
-    for (const key of new Set(queued.filter((q) => q.draftKey !== currentDraftKeyRef.current).map((q) => q.draftKey))) {
-      appendToDraft(key, queued.filter((q) => q.draftKey === key).map((q) => q.path));
-    }
-    if (here.length === 0 || !mountedRef.current) {
-      if (here.length > 0) appendToDraft(currentDraftKeyRef.current, here);
-      return;
-    }
-    setText((cur) => appendPaths(sent ? '' : cur, here));
-    setHistoryIndex(-1);
-  }, []);
-
   /** `submit` の送信: 入力欄はすぐ空く。送れなかった文は、その後に書いた文の前へ戻す。 */
-  const detached = async (value: string, take: (text: string) => Promise<Submitted>) => {
+  const detached = useCallback(async (value: string, take: (text: string) => Promise<Submitted>) => {
     setText('');
     setHistoryIndex(-1);
     setSendError(null);
@@ -297,45 +264,15 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     // 入力欄がもう無くても（タブを離れた、別の会話になった）、その会話の入力欄か下書きへ戻る。
     changeDraft(draftKey, (current) => (current.trim() ? `${restore}${TEXT_SEPARATOR}${current}` : restore));
     if (mountedRef.current && currentDraftKeyRef.current === draftKey) setSendError(error);
-  };
+  }, [draftKey, onSent, t]);
 
   // value を明示指定できる送信本体（コマンドパレットの option 選択時は textarea の内容ではなく
   // 展開済みの output テキストを直接送るため、text state 経由にしない）。
-  const sendText = useCallback(async (value: string) => {
+  const sendText = useCallback((value: string) => {
     const trimmed = value.trim();
-    if (!trimmed || sending || readOnlyReason) return;
-    if (submit) {
-      void detached(trimmed, submit);
-      return;
-    }
-
-    setSending(true);
-    sendingRef.current = true;
-    setSendError(null);
-    let sent = false;
-    try {
-      const refusal = await send!(trimmed);
-      if (refusal !== null) {
-        setSendError(refusal);
-        return;
-      }
-      setText('');
-      setHistoryIndex(-1);
-      clearDraft(draftKey);
-      pushHistory(trimmed);
-      setActiveCommand(null);
-      setPaletteDismissed(false);
-      setHighlightIndex(0);
-      sent = true;
-      onSent();
-    } catch (err) {
-      setSendError(err instanceof Error ? err.message : t('promptBar.sendError'));
-    } finally {
-      sendingRef.current = false;
-      setSending(false);
-      releaseQueuedPaths(sent);
-    }
-  }, [sending, readOnlyReason, send, submit, draftKey, onSent, releaseQueuedPaths, t]);
+    if (!trimmed || readOnlyReason) return;
+    void detached(trimmed, submit);
+  }, [detached, readOnlyReason, submit]);
 
   const handleSend = useCallback(() => sendText(text), [sendText, text]);
 
@@ -431,7 +368,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     }
   };
 
-  const canSend = text.trim().length > 0 && !sending && !readOnlyReason;
+  const canSend = text.trim().length > 0 && !readOnlyReason;
   // 「/」誘導ヒント（実装C、Issue #338 followup）: 送信はブロックしない非ブロッキング注記。
   // slashCommandsUnseen（例: codex）のときのみ、入力が「/」で始まる間だけ表示する。
   // 定義済みコマンドパレットが表示されている間はパレットを優先し、ヒントは出さない
@@ -598,7 +535,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           rows={1}
-          disabled={sending || !!readOnlyReason}
+          disabled={!!readOnlyReason}
           placeholder={t(isMobile ? 'promptBar.threadPlaceholderShort' : 'promptBar.threadPlaceholder')}
           aria-label={t('promptBar.placeholder')}
           className="thread-textarea"
@@ -630,7 +567,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
           title={t('promptBar.sendWithShortcut')}
           className="thread-send"
         >
-          {sending ? <Spinner size={14} /> : <Icon name="arrow-up" size={16} />}
+          <Icon name="arrow-up" size={16} />
         </button>
       </div>
 

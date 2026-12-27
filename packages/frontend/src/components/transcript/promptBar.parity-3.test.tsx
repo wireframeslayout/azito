@@ -13,12 +13,12 @@ vi.mock('./useChatCommands', () => ({
   useChatCommands: () => [{ name: 'model', description: 'm', agentTypes: ['claude'], type: 'select', options: [{ value: 'opus', label: 'Opus' }], output: '/model ${value}' }],
 }));
 vi.mock('./useTranscriptFeed', () => ({
-  useTranscriptFeed: () => ({ entries: [], loading: false, notFound: false, error: null, pendingInteraction: false, pendingQuestion: null, pendingContentIssue: null, older: { load: vi.fn(), loading: false, hasOlder: false, error: null }, retry: vi.fn(), setPendingQuestion: vi.fn(), position: () => 0, entriesSince: () => [], readNow: async () => true }),
+  useTranscriptFeed: () => ({ entries: [], loading: false, notFound: false, error: null, pendingInteraction: false, pendingQuestion: null, pendingContentIssue: null, older: { load: vi.fn(), loading: false, hasOlder: false, error: null }, retry: vi.fn(), setPendingQuestion: vi.fn(), recordedEntries: () => [], knownKeys: () => new Set<string>(), readNow: async () => true }),
 }));
 
 const echoTarget = () => ({
-  controller: { echoes: [], begin: vi.fn(() => 'e'), accepted: vi.fn(), refused: vi.fn(), unknown: vi.fn(), reconcile: vi.fn(() => ({ echoes: [], handled: new Set<string>() })), clear: vi.fn() },
-  getPosition: () => 0,
+  controller: { echoes: [], begin: vi.fn(() => 'e'), addKnown: vi.fn(), accepted: vi.fn(), refused: vi.fn(), dismiss: vi.fn(), unknown: vi.fn(), reconcile: vi.fn(() => ({ echoes: [], handled: new Set<string>() })), clear: vi.fn() },
+  knownKeys: () => null,
 });
 
 beforeEach(() => {

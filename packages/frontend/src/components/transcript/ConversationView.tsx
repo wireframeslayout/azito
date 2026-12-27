@@ -19,6 +19,8 @@ import { useTranscriptFeed, type TranscriptSource } from './useTranscriptFeed';
 import { terminalCapabilities } from './chatCapabilities';
 import ChatSurface from './ChatSurface';
 import { useWindowEcho, type WindowEchoController } from './windowEcho';
+import { echoProvisional } from './echoProvisional';
+import type { WindowSendQueue } from './windowSendQueue';
 
 interface ConversationViewProps {
   windowId: number;
@@ -41,6 +43,8 @@ interface ConversationViewProps {
   onParentChanged?: () => void;
   /** Held by the panel across the pane-only → conversation change; created here when the view stands alone. */
   echo?: WindowEchoController;
+  /** The window's sending column; created here when the view stands alone. */
+  sendQueue?: WindowSendQueue;
 }
 
 export default function ConversationView(props: ConversationViewProps) {
@@ -48,7 +52,7 @@ export default function ConversationView(props: ConversationViewProps) {
   return <ConversationViewBody {...props} echo={props.echo ?? owned} />;
 }
 
-function ConversationViewBody({ windowId, sessionId, agentType, paneId, agentDetected, slashCommandsVisibleInLog, viewMode, onChangeViewMode, subagentId, onParentChanged, echo }: ConversationViewProps & { echo: WindowEchoController }) {
+function ConversationViewBody({ windowId, sessionId, agentType, paneId, agentDetected, slashCommandsVisibleInLog, viewMode, onChangeViewMode, subagentId, onParentChanged, echo, sendQueue }: ConversationViewProps & { echo: WindowEchoController }) {
   const { t } = useTranslation('transcript');
   // Memoized because its identity is the identity of the conversation: a new one reloads it.
   const source = useMemo((): TranscriptSource => {
@@ -69,7 +73,7 @@ function ConversationViewBody({ windowId, sessionId, agentType, paneId, agentDet
   const { submission, submit: submitAnswer, reset: resetSubmission } = useAnswerSubmission(windowId, paneId, (question) => setQuestionRef.current(question));
   const feed = useTranscriptFeed(source, logRef, resetSubmission);
   setQuestionRef.current = feed.setPendingQuestion;
-  const { entries, loading, notFound, error, pendingInteraction, pendingQuestion, pendingContentIssue, entriesSince } = feed;
+  const { entries, loading, notFound, error, pendingInteraction, pendingQuestion, pendingContentIssue, recordedEntries } = feed;
   // assistant 見出しラベル: サーバー側 IAgentProvider の displayName と重複定義しないよう、
   // フロント側では agentType.toUpperCase() のみで十分（claude→CLAUDE, codex→CODEX）。
   const agentLabel = agentType.toUpperCase();
@@ -78,13 +82,16 @@ function ConversationViewBody({ windowId, sessionId, agentType, paneId, agentDet
   // 仮の発言は親の会話への送信なので、サブエージェントの会話には出さず、その記録とも照合しない。
   useLayoutEffect(() => {
     if (subagentId) return;
-    echo.reconcile(entriesSince(null));
-  }, [entries, entriesSince, echo, subagentId]);
+    echo.reconcile(recordedEntries());
+  }, [entries, recordedEntries, echo, subagentId]);
   const provisional = useMemo(
-    () => (subagentId ? [] : echo.echoes.map((item) => ({ key: item.localId, text: item.text, state: item.state, quiet: item.quiet }))),
-    [echo.echoes, subagentId],
+    () => (subagentId ? [] : echo.echoes.map((item) => echoProvisional(item, sessionId, echo.dismiss))),
+    [echo, sessionId, subagentId],
   );
-  const echoTarget = useMemo(() => ({ controller: echo, getPosition: () => feed.position(), readNow: feed.readNow }), [echo, feed.position, feed.readNow]);
+  const echoTarget = useMemo(
+    () => ({ controller: echo, knownKeys: feed.knownKeys, readNow: feed.readNow }),
+    [echo, feed.knownKeys, feed.readNow],
+  );
 
   // ライブ状態インジケータ（C1）: kind/toolName の算出のみ行う。経過秒の1秒毎更新と90秒経過での
   // 非表示化は LiveStatusRow 側の責務（親の再レンダーを entries 更新時のみに抑えるため）。
@@ -169,6 +176,7 @@ function ConversationViewBody({ windowId, sessionId, agentType, paneId, agentDet
           viewMode={viewMode}
           onChangeViewMode={onChangeViewMode}
           windowEcho={echoTarget}
+          sendQueue={sendQueue}
         />
       ) : undefined}
     />

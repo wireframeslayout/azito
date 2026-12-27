@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../api/contractClient';
 import { ClientRefusedError } from '../../api/operatorRequired';
@@ -8,13 +9,14 @@ import ChatComposer from './ChatComposer';
 import { isErrorResponse } from './transcriptFormat';
 import { useChatCommands } from './useChatCommands';
 import type { WindowEchoController } from './windowEcho';
+import { createWindowSendQueue, type SendOutcome, type WindowSendQueue } from './windowSendQueue';
 
 export interface WindowEchoTarget {
   controller: WindowEchoController;
-  /** The record position the next read starts from (null before the conversation is known). */
-  getPosition: () => number | null;
-  /** Reads what came at once after the server took the text. */
-  readNow?: () => Promise<boolean>;
+  /** IDs of the entries known just before sending; null while the conversation is not known. */
+  knownKeys: () => ReadonlySet<string> | null;
+  /** Reads what came in now; `capture` gets the IDs known after that read, before they are rendered. */
+  readNow?: (capture?: (keys: ReadonlySet<string>) => void) => Promise<boolean>;
 }
 
 interface PromptInputBarProps {
@@ -48,51 +50,63 @@ interface PromptInputBarProps {
   onChangeViewMode?: (mode: WindowViewMode) => void;
   /** The sender's provisional bubbles: the sender removes, replaces or marks them. */
   windowEcho: WindowEchoTarget;
+  /** The window's sending column; given by the window so it survives the view being made again. */
+  sendQueue?: WindowSendQueue;
 }
 
 /**
  * ウィンドウのチャットの入力バー: 表示は ChatComposer、ここは送り先（resolve-window が固定したペインへの window-input と、
  * ウィンドウのホストへの添付）を持つ（Issue #69 仕様調整3: ペイン選択 UI は無い）。
  */
-export default function PromptInputBar({ windowId, paneId, agentDetected, slashCommandsVisibleInLog, agentType, windowEcho, ...composer }: PromptInputBarProps) {
+export default function PromptInputBar({ windowId, paneId, agentDetected, slashCommandsVisibleInLog, agentType, windowEcho, sendQueue, ...composer }: PromptInputBarProps) {
   const { t } = useTranslation('transcript');
   const commands = useChatCommands(agentType);
+  const queue = useMemo(() => sendQueue ?? createWindowSendQueue(), [sendQueue, windowId]);
 
-  const submit = async (text: string): Promise<Submitted> => {
-    const localId = windowEcho.controller.begin(text, windowEcho.getPosition());
-    let answer: { status: number; body: unknown };
-    try {
-      answer = await callApiWithStatus('POST /api/transcripts/window-input', { body: { windowId, paneId, text } });
-    } catch (err) {
-      // Refused before reaching the pane (the hub's or the screen's access refusal): put the text back.
-      if (err instanceof ClientRefusedError) {
-        windowEcho.controller.refused(localId);
-        return { error: err.message, restore: text };
-      }
-      if (err instanceof Error && (err.message === 'Unauthorized' || err.message === 'OperatorRequired')) {
-        windowEcho.controller.refused(localId);
-        return { error: t('promptBar.sendError'), restore: text };
-      }
-      // The request may or may not have reached the pane: nothing is sent again, and the bubble says so.
-      windowEcho.controller.unknown(localId);
-      return null;
-    }
-    const { status, body } = answer;
-    if (status >= 200 && status < 300 && !isErrorResponse(body)) {
-      windowEcho.controller.accepted(localId);
-      if (windowEcho.readNow) void windowEcho.readNow();
-      return null;
-    }
-    if (status >= 400 && status < 500) {
-      windowEcho.controller.refused(localId);
-      const error = !isErrorResponse(body)
-        ? t('promptBar.sendError')
-        : body.code ? t(`promptBar.reject.${body.code}`, { defaultValue: body.error }) : body.error;
-      return { error, restore: text };
-    }
-    // 5xx (or a body that says it failed): the text may have reached the pane. Not resent; put back nowhere.
-    windowEcho.controller.unknown(localId);
-    return null;
+  const submit = (text: string): Promise<Submitted> => {
+    const controller = windowEcho.controller;
+    const localId = controller.begin(text, windowEcho.knownKeys());
+    return queue.submit({
+      draftKey: composer.draftKey,
+      text,
+      prepare: async () => {
+        if (!windowEcho.readNow) return;
+        await windowEcho.readNow((keys) => controller.addKnown(localId, keys));
+        const known = windowEcho.knownKeys();
+        if (known) controller.addKnown(localId, known);
+      },
+      send: async (): Promise<SendOutcome> => {
+        let answer: { status: number; body: unknown };
+        try {
+          answer = await callApiWithStatus('POST /api/transcripts/window-input', { body: { windowId, paneId, text } });
+        } catch (err) {
+          // Refused before reaching the pane (the hub's or the screen's access refusal): put the text back.
+          if (err instanceof ClientRefusedError) return { kind: 'refused', error: err.message };
+          if (err instanceof Error && (err.message === 'Unauthorized' || err.message === 'OperatorRequired')) {
+            return { kind: 'refused', error: t('promptBar.sendError') };
+          }
+          // The request may or may not have reached the pane: nothing is sent again, and the bubble says so.
+          return { kind: 'unknown' };
+        }
+        const { status, body } = answer;
+        if (status >= 200 && status < 300 && !isErrorResponse(body)) return { kind: 'accepted' };
+        if (status >= 400 && status < 500) {
+          const error = !isErrorResponse(body)
+            ? t('promptBar.sendError')
+            : body.code ? t(`promptBar.reject.${body.code}`, { defaultValue: body.error }) : body.error;
+          return { kind: 'refused', error };
+        }
+        // 5xx (or a body that says it failed): the text may have reached the pane. Not resent; put back nowhere.
+        return { kind: 'unknown' };
+      },
+      accepted: () => {
+        controller.accepted(localId);
+        if (windowEcho.readNow) void windowEcho.readNow();
+      },
+      refused: () => controller.refused(localId),
+      unknown: () => controller.unknown(localId),
+      blockedReason: t('promptBar.waitingNotSent'),
+    });
   };
 
   return (

@@ -1,11 +1,9 @@
-.chat-session { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .chat-header {
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4);
   border-bottom: 1px solid var(--border);
 }
 .chat-title { flex: 1 1 0; min-width: 0; font-size: var(--font-md); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-header .chat-conversations { width: auto; max-width: 100%; }
-.chat-unavailable { padding: var(--space-4); }
 .chat-list-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-3); }
 .chat-new {
   display: flex; flex-direction: column; gap: var(--space-6); width: 100%; margin: 0 auto var(--space-6);

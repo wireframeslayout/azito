@@ -54,8 +54,16 @@ describe('tool classification', () => {
     ['mcp__wiki__search', 'other'],
     ['Task', 'other'],
     ['future_tool', 'other'],
+    ['constructor', 'other'],
+    ['toString', 'other'],
+    ['__proto__', 'other'],
   ])('%s is counted as %s', (name, kind) => {
     expect(toolCategoryOf(name)).toBe(kind);
+  });
+
+  it('treats a tool named like an Object property as an ordinary unknown tool', () => {
+    expect(toolCategoryOf('constructor')).toBe('other');
+    expect(summarizeToolRun([use('constructor'), use('Read')]).counts).toEqual({ read: 1, search: 0, edit: 0, run: 0, other: 1 });
   });
 
   it('never counts a write as a read', () => {

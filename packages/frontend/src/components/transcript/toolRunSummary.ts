@@ -10,25 +10,25 @@ export type ToolCategory = (typeof TOOL_CATEGORIES)[number];
  * A name not listed here is `other` (MCP tools, subagent requests, tools added later).
  * Codex records `apply_patch` as a custom tool and `exec` / `exec_command` as its shell calls.
  */
-const TOOL_CATEGORY_BY_NAME: Readonly<Record<string, ToolCategory>> = {
-  Read: 'read',
-  NotebookRead: 'read',
-  Grep: 'search',
-  Glob: 'search',
-  WebSearch: 'search',
-  WebFetch: 'search',
-  ToolSearch: 'search',
-  Edit: 'edit',
-  MultiEdit: 'edit',
-  Write: 'edit',
-  NotebookEdit: 'edit',
-  apply_patch: 'edit',
-  Bash: 'run',
-  BashOutput: 'run',
-  shell: 'run',
-  exec_command: 'run',
-  exec: 'run',
-};
+const TOOL_CATEGORY_BY_NAME: ReadonlyMap<string, ToolCategory> = new Map<string, ToolCategory>([
+  ['Read', 'read'],
+  ['NotebookRead', 'read'],
+  ['Grep', 'search'],
+  ['Glob', 'search'],
+  ['WebSearch', 'search'],
+  ['WebFetch', 'search'],
+  ['ToolSearch', 'search'],
+  ['Edit', 'edit'],
+  ['MultiEdit', 'edit'],
+  ['Write', 'edit'],
+  ['NotebookEdit', 'edit'],
+  ['apply_patch', 'edit'],
+  ['Bash', 'run'],
+  ['BashOutput', 'run'],
+  ['shell', 'run'],
+  ['exec_command', 'run'],
+  ['exec', 'run'],
+]);
 
 export interface ToolRunCounts {
   total: number;
@@ -42,7 +42,7 @@ export interface ToolRunKindCount {
 }
 
 export function toolCategoryOf(name: string): ToolCategory {
-  return TOOL_CATEGORY_BY_NAME[name] ?? 'other';
+  return TOOL_CATEGORY_BY_NAME.get(name) ?? 'other';
 }
 
 /** Counts the tool calls of one tool run by kind, and the failed results among them. */

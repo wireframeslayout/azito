@@ -16,8 +16,8 @@ function setMobile(matches: boolean): void {
 }
 
 const echoTarget = (): WindowEchoTarget => ({
-  controller: { echoes: [], begin: vi.fn(() => 'e'), accepted: vi.fn(), refused: vi.fn(), unknown: vi.fn(), reconcile: vi.fn(() => ({ echoes: [], handled: new Set<string>() })), clear: vi.fn() },
-  getPosition: () => 0,
+  controller: { echoes: [], begin: vi.fn(() => 'e'), addKnown: vi.fn(), accepted: vi.fn(), refused: vi.fn(), dismiss: vi.fn(), unknown: vi.fn(), reconcile: vi.fn(() => ({ echoes: [], handled: new Set<string>() })), clear: vi.fn() },
+  knownKeys: () => null,
 });
 
 function renderBar(props: Partial<React.ComponentProps<typeof PromptInputBar>> = {}) {
