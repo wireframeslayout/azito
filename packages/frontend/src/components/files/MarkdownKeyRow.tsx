@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { KEYBOARD_HEIGHT_THRESHOLD } from '../../hooks/useVirtualKeyboard';
+import { KEYBOARD_HEIGHT_THRESHOLD } from '../../lib/softKeyboard';
 
 interface MarkdownKeyRowProps { onInsert: (value: string) => void }
 const keys = ['#', '-', '`', '|', '⇥', '[', ']'];

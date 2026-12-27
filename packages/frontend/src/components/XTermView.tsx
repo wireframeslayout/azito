@@ -5,7 +5,6 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { useTmuxTouchScroll } from '../hooks/useTmuxTouchScroll';
 import { useIsMobile } from '../hooks/useIsMobile';
-import { useVirtualKeyboard, KEYBOARD_HEIGHT_THRESHOLD } from '../hooks/useVirtualKeyboard';
 import { useSupervisedLoadingOverlay } from '../hooks/useSupervisedLoadingOverlay';
 import { refusedKey } from '../api/readScope';
 import { useToast } from '../hooks/useToast';
@@ -90,7 +89,6 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
   const { dispatchFromTerminal } = useHotkeyDispatch();
   const dispatchRef = useRef(dispatchFromTerminal);
   dispatchRef.current = dispatchFromTerminal;
-  const wrapperRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<any>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -101,7 +99,6 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
   const connectDataTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const loadingOverlay = useSupervisedLoadingOverlay(serverName, target);
   const isMobile = useIsMobile();
-  const keyboardVisible = useVirtualKeyboard();
   const { xtermTheme } = useTerminalTheme();
   const { showToast } = useToast();
   const showToastRef = useRef(showToast);
@@ -137,52 +134,6 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
     if (!term) return;
     term.options.theme = xtermTheme;
   }, [xtermTheme]);
-
-  useEffect(() => {
-    if (!isMobile || !window.visualViewport) return;
-    const vp = window.visualViewport;
-    const wrapper = wrapperRef.current;
-    if (!wrapper) return;
-
-    let debounceTimer: ReturnType<typeof setTimeout> | undefined;
-
-    const applyViewport = () => {
-      const shrink = window.innerHeight - vp.height;
-      if (shrink >= KEYBOARD_HEIGHT_THRESHOLD) {
-        // キーボード出現中: 親のpaddingは0になるため、画面下端までの明示heightでよい
-        const rect = wrapper.getBoundingClientRect();
-        const available = vp.height - rect.top;
-        wrapper.style.height = `${Math.max(available, 100)}px`;
-        fitRef.current?.fit();
-      } else {
-        // キーボード収納: 明示heightをJSX指定の100%に戻し、flexレイアウト+親paddingに委ねる
-        wrapper.style.height = '100%';
-        requestAnimationFrame(() => fitRef.current?.fit());
-      }
-    };
-
-    // visualViewport の resize/scroll はキーボード開閉アニメーション中に連続発火し、
-    // レイアウト未確定の中途半端な値で高さを確定させてしまうため、最後のイベントから
-    // 一定時間後に1回だけ処理する
-    const onResize = () => {
-      clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(applyViewport, 120);
-    };
-
-    vp.addEventListener('resize', onResize);
-    vp.addEventListener('scroll', onResize);
-    // 一部ブラウザはキーボード収納時に visualViewport の resize を発火せず
-    // window の resize しか飛ばさないため、フォールバックとして window resize も監視する
-    window.addEventListener('resize', onResize);
-    return () => {
-      clearTimeout(debounceTimer);
-      vp.removeEventListener('resize', onResize);
-      vp.removeEventListener('scroll', onResize);
-      window.removeEventListener('resize', onResize);
-      wrapper.style.height = '100%';
-      fitRef.current?.fit();
-    };
-  }, [isMobile]);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -285,16 +236,13 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
       resizeHandler = doFit;
       window.addEventListener('resize', doFit);
 
-      // タブが非表示→表示に切り替わったとき（ワークスペースのタブ切替など）、
-      // 表示されなくなっている間に残った明示heightが原因で中途半端なサイズのまま
-      // 固定されてしまうことがあるため、再表示を検知して明示heightをJSX指定の100%に戻しrefitする
+      // タブが非表示→表示に切り替わったとき（ワークスペースのタブ切替など）は、隠れていた間の変化に合わせて refit する
       let wasVisible = true;
       const io = new IntersectionObserver((entries) => {
         const e = entries[0];
         if (!e) return;
         if (e.isIntersecting) {
           if (!wasVisible) {
-            if (wrapperRef.current) wrapperRef.current.style.height = '100%';
             requestAnimationFrame(() => fitAddon.fit());
           }
           wasVisible = true;
@@ -458,7 +406,6 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
   }, [connectionKey]);
   return (
     <div
-      ref={wrapperRef}
       style={{
         width: '100%',
         height: '100%',
@@ -466,11 +413,13 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
         display: 'flex',
         flexDirection: 'column',
         background: 'transparent',
-        paddingBottom: isMobile && !keyboardVisible ? 'var(--mobile-bottom-inset)' : 0,
       }}
     >
       <TerminalBackdrop variant="terminal" />
-      <div ref={containerRef} tabIndex={0} style={{ flex: 1, padding: 4, overflow: 'hidden', outline: 'none', position: 'relative', zIndex: 1 }} />
+      {/* The space around the rows is outside of what is measured: the fit addon counts the padding of the terminal's own parent as room for rows. */}
+      <div style={{ flex: 1, minHeight: 0, padding: 4, position: 'relative', zIndex: 1 }}>
+        <div ref={containerRef} tabIndex={0} style={{ height: '100%', overflow: 'hidden', outline: 'none' }} />
+      </div>
       {loadingOverlay.mounted && (
         <div
           role="status"

@@ -1,10 +1,9 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import type { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../ui/Icon';
 import { QuickActionButtons, type QuickActionButton } from '../ui/QuickActionButtons';
 import { TerminalChatToggle } from '../ui/TerminalChatToggle';
 import type { WindowViewMode } from '../../lib/windowViewMode';
-import { KEYBOARD_HEIGHT_THRESHOLD } from '../../hooks/useVirtualKeyboard';
 
 export interface TerminalQuickKeyBarProps {
   /** SPECIAL_KEY_MAP (XTermView) 準拠のキー名で送出する。Issue #69 T3 — 送出経路は
@@ -64,50 +63,6 @@ const QUICK_KEYS: QuickActionButton[] = [
 export function TerminalQuickKeyBar({ onSendKey, keyboardOpen, onToggleKeyboard, onOpenTabSwitcher, viewMode, onChangeViewMode }: TerminalQuickKeyBarProps) {
   const { t } = useTranslation('common');
 
-  // ソフトキーボード追従（Issue #338 T9 #4）。このバーは通常、TerminalContainer の flex 末尾
-  // に画面下端固定として置かれているだけ（position: fixed ではない）— ソフトキーボードが開くと
-  // visualViewport は縮むがレイアウトビューポート（100dvh 等）は縮まないブラウザが多く、この
-  // バーはキーボードの裏に隠れてしまう。旧 XTermView（削除済み、Issue #69 T3 以前）が端末本体の
-  // 高さをこの同じ visualViewport resize/scroll 監視で追従させていたのと同じ手法を、今度は
-  // バー自身の位置に適用する: キーボード出現中（shrink >= KEYBOARD_HEIGHT_THRESHOLD）は
-  // position: fixed に切り替え、bottom を「レイアウトビューポート下端から visualViewport 下端
-  // までの距離」（≈ キーボード高）に設定してキーボード直上に浮かせる。閉じたら通常の
-  // 画面下端固定（in-flow）に戻す。resize/scroll はキーボード開閉アニメーション中に連続発火
-  // するため、XTermView と同じく最後のイベントから120ms後に1回だけ確定する。
-  const [keyboardBottom, setKeyboardBottom] = useState<number | null>(null);
-  useEffect(() => {
-    if (!window.visualViewport) return undefined;
-    const vp = window.visualViewport;
-    let debounceTimer: ReturnType<typeof setTimeout> | undefined;
-
-    const applyViewport = () => {
-      const shrink = window.innerHeight - vp.height;
-      if (shrink >= KEYBOARD_HEIGHT_THRESHOLD) {
-        setKeyboardBottom(Math.max(window.innerHeight - (vp.offsetTop + vp.height), 0));
-      } else {
-        setKeyboardBottom(null);
-      }
-    };
-
-    const onResize = () => {
-      clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(applyViewport, 120);
-    };
-
-    vp.addEventListener('resize', onResize);
-    vp.addEventListener('scroll', onResize);
-    // 一部ブラウザはキーボード収納時に visualViewport の resize を発火せず
-    // window の resize しか飛ばさないため、フォールバックとして window resize も監視する
-    window.addEventListener('resize', onResize);
-    return () => {
-      clearTimeout(debounceTimer);
-      vp.removeEventListener('resize', onResize);
-      vp.removeEventListener('scroll', onResize);
-      window.removeEventListener('resize', onResize);
-      setKeyboardBottom(null);
-    };
-  }, []);
-
   return (
     <div
       role="toolbar"
@@ -119,13 +74,9 @@ export function TerminalQuickKeyBar({ onSendKey, keyboardOpen, onToggleKeyboard,
         minHeight: 44,
         flexShrink: 0,
         padding: 'var(--space-2)',
-        // safe-area は下段の MobileStatusBar が一括確保する（Issue #338 T13）。キーボード表示中は
-        // キーボード自体が safe-area を覆うため、この分岐はどちらも通常の padding のままでよい
+        // safe-area は下段の MobileStatusBar が一括確保する（Issue #338 T13）
         paddingBottom: 'var(--space-2)',
         background: 'var(--bg-card)',
-        ...(keyboardBottom !== null
-          ? { position: 'fixed', left: 0, right: 0, bottom: keyboardBottom, zIndex: 60, boxShadow: 'var(--shadow-2)' }
-          : null),
       }}
     >
       {viewMode !== undefined && onChangeViewMode && (
