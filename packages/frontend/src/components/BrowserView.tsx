@@ -1181,24 +1181,6 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
     };
   }, [canvasEl, sendMessage, anchorImeInput]);
 
-  const openDevtools = useCallback(async () => {
-    const win = window.open('about:blank', '_blank');
-    try {
-      const { inspectorUrl } = await api<{ inspectorUrl: string }>(
-        `/browser/devtools?server=${encodeURIComponent(serverName)}`
-        + `&group=${encodeURIComponent(groupId)}&page=${encodeURIComponent(activeTabId)}`,
-      );
-      if (!inspectorUrl) throw new Error('inspectorUrl missing');
-      if (win) {
-        win.opener = null;
-        win.location.href = inspectorUrl;
-      }
-    } catch {
-      win?.close();
-      showToast(t('devtoolsOpenFailed'), { error: true });
-    }
-  }, [serverName, groupId, activeTabId, showToast, t]);
-
   // Only show the start page once we actually know the tab is blank — never
   // during the initial connecting gap before any {type:'url'} has arrived.
   const showStartPage = receivedUrl !== null && (receivedUrl === '' || receivedUrl === 'about:blank');
@@ -1354,17 +1336,6 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
             <circle cx={8} cy={8} r={6} fill="none" stroke="currentColor" strokeWidth={1.4} />
           </svg>
         </IconButton>
-        <button
-          type="button"
-          onClick={openDevtools}
-          style={{
-            background: 'none', border: 'none', padding: 0, cursor: 'pointer',
-            color: 'var(--text-dim)', fontSize: 'var(--font-xs)', flexShrink: 0,
-          }}
-          title={t('toolbar.openDevtools')}
-        >
-          DevTools
-        </button>
         <div
           className={`browser-progress-track${isLoading ? ' is-loading' : ''}`}
           aria-hidden="true"

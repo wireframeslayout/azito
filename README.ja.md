@@ -131,7 +131,7 @@ Windows 用のバンドルを含む最初のリリース v0.12.0 から使えま
 ### ソースから起動（開発）
 
 ```bash
-git clone <repository-url> azito
+git clone --branch release/v0.13 <repository-url> azito
 cd azito
 npm install
 ```

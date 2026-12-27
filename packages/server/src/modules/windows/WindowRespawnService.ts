@@ -1,4 +1,4 @@
-import { isPrimaryTaskWindow, type IWindowRepository, type PaneLayout, type Window } from './Window';
+import { isPrimaryTaskWindow, savedPaneOrdinal, type IWindowRepository, type PaneLayout, type Window } from './Window';
 import { workerStartsAsProgram } from '../../shared/os/hostFeature';
 import { HostProfileError } from '../../shared/os/hostProfile';
 import { programFor } from '../agents/workerProgram';
@@ -13,6 +13,7 @@ import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
 import { muxRefFromTmuxTarget, type MuxDriverKind, type MuxRef, type PaneHandle } from '@azito/shared';
 import type { ISessionStrategyFactory } from '../agents/SessionStrategy';
 import type { ITaskRepository, Task } from '../tasks/Task';
+import type { ExecResult } from '../servers/transport/ServerTransport';
 import type { IUnitRepository } from '../units/Unit';
 import type { IProjectRepository } from '../projects/Project';
 import type { IProjectServerRepository } from '../projects/ProjectServer';
@@ -618,10 +619,10 @@ export class WindowRespawnService {
             await restoreDriver.sendKeysToHandle(respawnServer, paneId, [await changeDirectoryLine(() => this.transportFactory.getFileOps(respawnServer), this.dialectOf(respawnServer), resolvedCwds.singleCwd), 'Enter']);
           } else if (win.paneLayout) {
             // Multi-pane: restore layout and cds, but no agent commands.
-            await this.restorePaneLayout(respawnServer, newRef, baseTarget, win.paneLayout, win, supervision, resolvedCwds.paneCwds, windowEnv, true);
+            this.reportLayoutFailures(await this.restorePaneLayout(respawnServer, newRef, baseTarget, win.paneLayout, win, supervision, resolvedCwds.paneCwds, windowEnv, true), windowId, task?.id ?? null, unitId);
           }
         } else if (win.paneLayout) {
-          await this.restorePaneLayout(respawnServer, newRef, baseTarget, win.paneLayout, win, supervision, resolvedCwds.paneCwds, windowEnv, false, blockMcp, launchPlan?.panes);
+          this.reportLayoutFailures(await this.restorePaneLayout(respawnServer, newRef, baseTarget, win.paneLayout, win, supervision, resolvedCwds.paneCwds, windowEnv, false, blockMcp, launchPlan?.panes), windowId, task?.id ?? null, unitId);
         } else if (!respawnProgram) {
           // (A worker started as a program is already the window's pane: there is nothing to type.)
           const paneId = await restoreDriver.resolvePane(respawnServer, newRef, 1);
@@ -1386,6 +1387,14 @@ export class WindowRespawnService {
     return { single: null, panes };
   }
 
+  /** Says what of a saved pane layout did not come back: in the server's log, and in the task's when the window is one's. */
+  private reportLayoutFailures(failures: string[], windowId: number, taskId: number | null, unitId: number | null): void {
+    if (failures.length === 0) return;
+    const reason = failures.join('; ');
+    console.warn(`[WindowRespawnService] layout_restore_failed (window ${windowId}): ${reason}`);
+    if (taskId !== null && unitId !== null) appendLogAndEmit(this.logRepo, this.events, taskId, unitId, 'command', { type: 'layout_restore_failed', reason });
+  }
+
   private async restorePaneLayout(
     server: ServerConfig,
     ref: MuxRef,
@@ -1408,29 +1417,35 @@ export class WindowRespawnService {
     // Issue #471: when true, include MCP blocking flags in agent commands.
     blockMcp = true,
     panePlans?: Map<number, AgentLaunchPlan>,
-  ): Promise<void> {
+  ): Promise<string[]> {
     const driver = this.resolveDriver(server);
     const paneCount = paneLayout.panes.length;
     const firstPaneId = await driver.resolvePane(server, ref, 1);
 
+    // What could not be restored is told and the rest goes on: the window the person had is worth more than all its panes.
+    const failures: string[] = [];
+    const attempt = async (what: string, run: () => Promise<ExecResult>): Promise<boolean> => {
+      const reason = await run().then((result) => (result.code === 0 ? null : result.stderr), (err: unknown) => (err instanceof Error ? err.message : String(err)));
+      if (reason !== null) failures.push(`${what}: ${reason}`);
+      return reason === null;
+    };
     for (let i = 1; i < paneCount; i++) {
-      await driver.splitPaneByHandle(server, firstPaneId, i % 2 === 0 ? 'v' : 'h', paneEnv);
+      // After one that failed the panes would no longer be the ones their commands are for.
+      if (!await attempt(`pane ${i + 1} of ${paneCount}`, async () => (await driver.splitPaneByHandle(server, firstPaneId, i % 2 === 0 ? 'v' : 'h', paneEnv)).result)) break;
       await sleep(200);
     }
 
-    if (paneLayout.layout) {
-      await driver.applyLayout(server, ref, paneLayout.layout);
-    }
+    if (paneLayout.layout) await attempt('layout', () => driver.applyLayout(server, ref, paneLayout.layout!));
 
     const paneIdMap = new Map<number, PaneHandle>();
     const paneEntries = await driver.listPanesByRef(server, ref);
     for (const entry of paneEntries) {
-      paneIdMap.set(entry.ordinal - 1, entry.handle);
+      paneIdMap.set(entry.ordinal, entry.handle);
     }
 
     const panesToRestore = paneLayout.panes;
     for (const pane of panesToRestore) {
-      const paneId = paneIdMap.get(pane.index);
+      const paneId = paneIdMap.get(savedPaneOrdinal(paneLayout, pane));
       if (!paneId) continue;
       const cwd = paneCwds.get(pane.index);
       if (cwd) {
@@ -1452,6 +1467,7 @@ export class WindowRespawnService {
         }
       }
     }
+    return failures;
   }
 
   private async setupSinglePane(

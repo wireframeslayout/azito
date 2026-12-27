@@ -6,8 +6,7 @@
     "reload": "Reload",
     "urlPlaceholder": "Enter URL...",
     "go": "Go",
-    "history": "History",
-    "openDevtools": "Open DevTools"
+    "history": "History"
   },
   "connection": {
     "connected": "Connected",
@@ -21,7 +20,6 @@
   "clipboardDenied": "Clipboard access denied by the browser",
   "fileSizeExceeded": "File size exceeds the limit (10MB): {{names}}",
   "fileReadFailed": "Failed to read file",
-  "devtoolsOpenFailed": "Failed to open DevTools",
   "keyboardInputAriaLabel": "Browser keyboard input",
   "historyAriaLabel": "Browsing history",
   "dialog": {
@@ -46,7 +44,7 @@
       },
       "devtools": {
         "title": "DevTools",
-        "description": "Open DevTools for this tab from the link in the top-right corner"
+        "description": "DevTools is not available in this version (it could not connect, so it was removed)"
       },
       "cursor": {
         "title": "Cursor sharing",

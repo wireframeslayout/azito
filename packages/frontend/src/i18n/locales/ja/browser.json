@@ -6,8 +6,7 @@
     "reload": "再読み込み",
     "urlPlaceholder": "URL を入力…",
     "go": "移動",
-    "history": "履歴",
-    "openDevtools": "DevTools を開く"
+    "history": "履歴"
   },
   "connection": {
     "connected": "接続済み",
@@ -21,7 +20,6 @@
   "clipboardDenied": "ブラウザによりクリップボードへのアクセスが拒否されました",
   "fileSizeExceeded": "ファイルサイズが上限（10MB）を超えています: {{names}}",
   "fileReadFailed": "ファイルの読み取りに失敗しました",
-  "devtoolsOpenFailed": "DevTools を開けませんでした",
   "keyboardInputAriaLabel": "ブラウザキーボード入力",
   "historyAriaLabel": "閲覧履歴",
   "dialog": {
@@ -46,7 +44,7 @@
       },
       "devtools": {
         "title": "DevTools",
-        "description": "右上のリンクから、このタブ専用の DevTools を開けます"
+        "description": "この版では DevTools は使えません（接続できないため外しています）"
       },
       "cursor": {
         "title": "カーソル共有",

@@ -2,9 +2,9 @@ name: CI
 
 on:
   pull_request:
-    branches: [master, 'mission/**']
+    branches: [master, 'mission/**', 'release/**']
   push:
-    branches: [master, 'mission/**']
+    branches: [master, 'mission/**', 'release/**']
 
 # A newer push to the same branch supersedes an in-flight run.
 concurrency:

@@ -119,13 +119,13 @@ export default function SessionTree({
                       })()}
                     </div>
                     {win.panes.map((pane) => {
-                      const tRef = terminalRefFromWindow(serverName, win.windowId, win.ref, pane.index);
+                      const tRef = terminalRefFromWindow(serverName, win.windowId, win.ref, pane.ordinal);
                       const target = `${session.name}:${windowId}.${pane.index}`;
                       const tabId = terminalTabId(tRef);
                       const isActive = activeTabId === tabId;
                       const paneLabel = pane.title && pane.title !== pane.command ? pane.title : pane.command;
                       return (
-                        <div key={pane.index} onClick={() => onConnectPane(tRef)}
+                        <div key={pane.ordinal} onClick={() => onConnectPane(tRef)}
                           onContextMenu={(e) => { e.stopPropagation(); showPaneContextMenu(e, target, paneLabel); }}
                           {...bindLongPress((x, y) => showContextMenuAt(x, y, getPaneMenuItems(serverName, target, paneLabel)))}
                           className={`row-hover${isActive ? ' row-selected' : ''}`}

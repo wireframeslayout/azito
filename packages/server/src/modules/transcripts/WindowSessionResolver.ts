@@ -1,5 +1,5 @@
 import { configDirForSession } from './windowConfigDir';
-import type { Window, PaneLayout } from '../windows/Window';
+import { savedPaneOrdinal, type Window, type PaneLayout } from '../windows/Window';
 import type { ITaskRepository } from '../tasks/Task';
 import type { MuxPaneInfo } from '@azito/shared';
 import { asPaneHandle, muxRefFromTmuxTarget } from '@azito/shared';
@@ -165,7 +165,7 @@ export function splitWindowTarget(tmuxTarget: string): { sessionName: string; wi
  * そのペインを返す（優先順位・最優先）。paneLayout はウィンドウ作成時に確定したペイン構成のメタデータで、
  * pane_current_command のようなランタイム状態のブレに影響されない。
  */
-function findPaneLayoutMatch(
+export function findPaneLayoutMatch(
   paneLayout: PaneLayout | null,
   windowPanes: MuxPaneInfo[],
   resolvedSessionId: string,
@@ -177,7 +177,9 @@ function findPaneLayoutMatch(
   const metaPane = bySessionId ?? paneLayout.panes.find((p) => p.workerType === resolvedAgentType);
   if (!metaPane) return null;
 
-  const match = windowPanes.find((p) => p.paneIndex === metaPane.index);
+  // By place, not by tmux's number: a window made again may be numbered otherwise than the one the layout was saved on.
+  const inOrder = [...windowPanes].sort((a, b) => a.paneIndex - b.paneIndex);
+  const match = inOrder[savedPaneOrdinal(paneLayout, metaPane) - 1];
   return match?.paneId ?? null;
 }
 

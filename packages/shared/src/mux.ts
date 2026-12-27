@@ -25,6 +25,18 @@ export type PaneHandle = string & { readonly __brand: 'PaneHandle' };
 
 export type PaneOrdinal = number;
 
+/**
+ * The mux's own number of a pane (tmux `pane_index`: from 0 unless `pane-base-index` says otherwise), used only in a tmux target
+ * string. Not a number to the type checker, so that it cannot be taken for a `PaneOrdinal` (compared with one, or passed as one).
+ */
+export type MuxPaneIndex = { readonly __brand: 'MuxPaneIndex' };
+
+/** A pane number read out of a target string, or reported by the mux. */
+export const muxPaneIndex = (value: number): MuxPaneIndex => value as unknown as MuxPaneIndex;
+
+/** Whether a listed pane (`index`) is the one with this number. */
+export const hasPaneNumber = (pane: { index: number | MuxPaneIndex }, number: MuxPaneIndex): boolean => pane.index === (number as unknown);
+
 export interface MuxCapabilities {
   changeEvents: boolean;
   agentState: boolean;
@@ -46,6 +58,8 @@ export const TERMINAL_CLOSE = {
 
 export interface MuxPane {
   index: number;
+  /** The pane's 1-based position in its window, which is how every API and terminal ref names a pane. */
+  ordinal: PaneOrdinal;
   /** The pane's stable handle (tmux `%<n>`, misao `p_<ULID>`): unlike `index` it does not shift when a sibling is deleted. */
   handle?: string;
   command: string;

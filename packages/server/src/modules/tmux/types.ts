@@ -3,7 +3,10 @@ import { muxKindOfPaneHandle, type MuxWorkspace, type MuxWindowInfo, type MuxPan
 export type { MuxWorkspace, MuxWindowInfo, MuxPane, MuxPaneInfo };
 
 export interface TmuxPane {
+  /** tmux's own `pane_index`: for target strings. */
   index: number;
+  /** 1-based position in the window: what `:ordinal` and a terminal ref mean. */
+  ordinal: number;
   command: string;
   title: string;
   width: number;

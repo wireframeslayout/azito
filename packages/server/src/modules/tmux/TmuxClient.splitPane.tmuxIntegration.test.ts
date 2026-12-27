@@ -6,6 +6,9 @@ import { TransportFactory } from '../servers/transport/TransportFactory';
 import type { ServerConfig } from '../servers/Server';
 import { TaskTempFiles } from '../../shared/os/taskTempFiles';
 import { testLocalHost } from '../../shared/os/testing/testLocalHost';
+import { useIsolatedTmux } from '../../test/isolatedTmux';
+
+useIsolatedTmux();
 
 // Issue #28 review (Critical finding): WindowRespawnService.restorePaneLayout()
 // restores a multi-pane task window by calling TmuxClient.splitPane() for

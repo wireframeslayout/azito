@@ -131,7 +131,7 @@ To pass options such as `-Port 3010`: `[Net.ServicePointManager]::SecurityProtoc
 ### Run from source (development)
 
 ```bash
-git clone <repository-url> azito
+git clone --branch release/v0.13 <repository-url> azito
 cd azito
 npm install
 ```

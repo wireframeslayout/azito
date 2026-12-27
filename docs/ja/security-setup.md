@@ -243,7 +243,7 @@ cp packages/server/.env packages/server/.env.bak 2>/dev/null || true
 
 ```bash
 git fetch origin
-git checkout master && git pull --ff-only origin master
+git checkout release/v0.13 && git pull --ff-only origin release/v0.13
 npm ci
 ```
 
@@ -420,7 +420,7 @@ UI 側は次を確認します。
 ### 1. 取得とインストール
 
 ```bash
-git clone <repository-url> azito
+git clone --branch release/v0.13 <repository-url> azito
 cd azito
 npm ci
 ```

@@ -87,8 +87,8 @@ describe('isTerminalTabActive', () => {
   });
 
   it('matches a windowId tab at pane level only for the same pane ordinal', () => {
-    expect(isTerminalTabActive('terminal:local::w12.2', 'local', 'ws:w_X.2', 'pane', 12)).toBe(true);
-    expect(isTerminalTabActive('terminal:local::w12.2', 'local', 'ws:w_X.1', 'pane', 12)).toBe(false);
+    expect(isTerminalTabActive('terminal:local::w12.2', 'local', 'ws:w_X.2', { ordinal: 2 }, 12)).toBe(true);
+    expect(isTerminalTabActive('terminal:local::w12.2', 'local', 'ws:w_X.1', { ordinal: 1 }, 12)).toBe(false);
   });
 
   it('does not match another window or server', () => {
@@ -105,8 +105,8 @@ describe('isTerminalTabActive', () => {
   it('matches a ref tab by the ref its target names, at window and pane level', () => {
     const refTab = `terminal:ws::ref:${encodeURIComponent(formatMuxRef(misaoRef))}.2`;
     expect(isTerminalTabActive(refTab, 'ws', 'ws:w_01HZZZZZZZZZZZZZZZZZZZZZZZ.1', 'window')).toBe(true);
-    expect(isTerminalTabActive(refTab, 'ws', 'ws:w_01HZZZZZZZZZZZZZZZZZZZZZZZ.2', 'pane')).toBe(true);
-    expect(isTerminalTabActive(refTab, 'ws', 'ws:w_01HZZZZZZZZZZZZZZZZZZZZZZZ.1', 'pane')).toBe(false);
+    expect(isTerminalTabActive(refTab, 'ws', 'ws:w_01HZZZZZZZZZZZZZZZZZZZZZZZ.2', { ordinal: 2 })).toBe(true);
+    expect(isTerminalTabActive(refTab, 'ws', 'ws:w_01HZZZZZZZZZZZZZZZZZZZZZZZ.1', { ordinal: 1 })).toBe(false);
     expect(isTerminalTabActive(refTab, 'ws', 'ws:w_OTHER.1', 'window')).toBe(false);
   });
 

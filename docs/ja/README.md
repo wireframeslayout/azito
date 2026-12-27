@@ -69,7 +69,7 @@ AZITO は、ブラウザベースの tmux セッションマネージャーで�
 **リリース版**の手順は [インストールとアップデート](./install-and-update.md) を参照してください。以降はソース版の手順です。
 
 ```bash
-git clone <repository-url> azito
+git clone --branch release/v0.13 <repository-url> azito
 cd azito
 npm ci
 ```

@@ -9,7 +9,7 @@ import type { IServerRepository, ServerConfig } from '../servers/Server';
 import type { NotificationBus } from '../notifications/NotificationBus';
 import type { AgentActivityStopReason } from '../notifications/NotificationEvent';
 import { classifyPaneState, CLASSIFIABLE_AGENT_TYPES, type PaneAgentState } from './paneStateClassifier';
-import { windowKey, asPaneHandle, isSameWindowTarget, muxRefFromTmuxTarget, type PaneOrdinal, type MuxWorkspace, type MuxRef, type MuxDriverKind } from '@azito/shared';
+import { windowKey, asPaneHandle, isSameWindowTarget, muxRefFromTmuxTarget, muxPaneIndex, hasPaneNumber, type MuxPaneIndex, type PaneOrdinal, type MuxWorkspace, type MuxRef, type MuxDriverKind } from '@azito/shared';
 import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
 import { MuxDriverUnavailableError } from '../tmux/MuxCapabilityError';
 import { resolveInterval } from '../../shared/testIntervals';
@@ -39,6 +39,7 @@ function workspacesToTmuxSessions(workspaces: MuxWorkspace[]): LiveSession[] {
       active: win.active,
       panes: win.panes.map(p => ({
         index: p.index,
+        ordinal: p.ordinal,
         command: p.command,
         commandKnown: p.commandKnown,
         title: p.title,
@@ -76,12 +77,13 @@ function specMatchesWindow(spec: string, windowIndex: number, windowName: string
  * literally named `foo.1` has no pane suffix), and only if that fails to match
  * do we treat a trailing `.digits` as a pane index.
  */
-function extractPaneIndex(windowSpec: string, windowIndex: number, windowName: string): number | null {
+/** The `.N` of a stored target: tmux's own pane number, never an ordinal. */
+function extractPaneIndex(windowSpec: string, windowIndex: number, windowName: string): MuxPaneIndex | null {
   if (specMatchesWindow(windowSpec, windowIndex, windowName)) return null;
   const m = windowSpec.match(/\.(\d+)$/);
   if (!m) return null;
   const stripped = windowSpec.slice(0, -m[0].length);
-  return specMatchesWindow(stripped, windowIndex, windowName) ? parseInt(m[1], 10) : null;
+  return specMatchesWindow(stripped, windowIndex, windowName) ? muxPaneIndex(parseInt(m[1], 10)) : null;
 }
 
 /**
@@ -115,8 +117,8 @@ export function findLiveWindow(sessions: LiveSession[], target: string, muxRef?:
  * (conservative: err toward considering the window rather than losing a
  * legitimate agent window whose pane suffix no longer resolves).
  */
-function selectRelevantPanes(panes: TmuxWindow['panes'], paneIndex: number | null): TmuxWindow['panes'] {
-  const targeted = paneIndex === null ? panes : panes.filter((p) => p.index === paneIndex);
+function selectRelevantPanes(panes: TmuxWindow['panes'], paneIndex: MuxPaneIndex | null): TmuxWindow['panes'] {
+  const targeted = paneIndex === null ? panes : panes.filter((p) => hasPaneNumber(p, paneIndex));
   return targeted.length > 0 ? targeted : panes;
 }
 
@@ -136,7 +138,7 @@ function selectRelevantPanes(panes: TmuxWindow['panes'], paneIndex: number | nul
  * `strict` (Tier 3 only) judges such a pane by its launch command instead, which
  * keeps the activity-advance heuristic from over-detecting a bare shell.
  */
-function hasNonShellForegroundPane(panes: TmuxWindow['panes'], paneIndex: number | null, strict = false): boolean {
+function hasNonShellForegroundPane(panes: TmuxWindow['panes'], paneIndex: MuxPaneIndex | null, strict = false): boolean {
   return selectRelevantPanes(panes, paneIndex).some((p) => (p.commandKnown === false && !strict) || !isBareShellCommand(p.command));
 }
 
@@ -147,13 +149,13 @@ function hasNonShellForegroundPane(panes: TmuxWindow['panes'], paneIndex: number
  * an empty string) when there is no relevant pane at all, so the classifier
  * can tell "no data" apart from "title observed empty".
  */
-function getRelevantPaneTitle(panes: TmuxWindow['panes'], paneIndex: number | null): string | null {
+function getRelevantPaneTitle(panes: TmuxWindow['panes'], paneIndex: MuxPaneIndex | null): string | null {
   const relevant = selectRelevantPanes(panes, paneIndex);
   const pane = relevant.find((p) => p.active) ?? relevant[0];
   return pane ? pane.title : null;
 }
 
-function getRelevantPaneName(panes: TmuxWindow['panes'], paneIndex: number | null): string | undefined {
+function getRelevantPaneName(panes: TmuxWindow['panes'], paneIndex: MuxPaneIndex | null): string | undefined {
   const relevant = selectRelevantPanes(panes, paneIndex);
   const pane = relevant.find((p) => p.active) ?? relevant[0];
   if (!pane) return undefined;
@@ -399,12 +401,15 @@ function isMisaoWindow(w: Pick<AgentWindow, 'muxRef'>): boolean {
  * is found through the window's mux_ref — and a misao window without one is
  * unreadable (null), never guessed from a tmux target.
  */
-function screenTargetFor(
+export function screenTargetFor(
   w: AgentWindow,
-  paneIndex: number | null,
-): { ref: MuxRef; ordinal: number } | null {
+  window: TmuxWindow,
+  paneNumber: MuxPaneIndex | null,
+): { ref: MuxRef; ordinal: PaneOrdinal } | null {
   if (isMisaoWindow(w)) return w.muxRef ? { ref: w.muxRef, ordinal: 1 } : null;
-  return { ref: w.muxRef ?? muxRefFromTmuxTarget(w.tmuxTarget), ordinal: paneIndex ?? 1 };
+  // The driver reads by ordinal: the pane with the target's number gives it. No such pane: unreadable.
+  const ordinal = paneNumber === null ? 1 : window.panes.find((p) => hasPaneNumber(p, paneNumber))?.ordinal;
+  return ordinal === undefined ? null : { ref: w.muxRef ?? muxRefFromTmuxTarget(w.tmuxTarget), ordinal };
 }
 
 /** Mux-native agent status values (e.g. pane.agent_status_changed). */
@@ -844,7 +849,7 @@ export class AgentActivityMonitor {
       if (!windowSpecMatches(windowSpec, signal.windowIndex, signal.windowName)) continue;
 
       const paneIndex = extractPaneIndex(windowSpec, signal.windowIndex, signal.windowName);
-      if (paneIndex !== null && paneIndex !== signal.paneIndex) continue;
+      if (paneIndex !== null && !hasPaneNumber({ index: signal.paneIndex }, paneIndex)) continue;
 
       this.updateAgentSessionId(w, signal.sessionId, signal.event);
       if (signal.event === 'session') continue;
@@ -1945,7 +1950,7 @@ export class AgentActivityMonitor {
     server: ServerConfig,
     w: AgentWindow,
     window: TmuxWindow,
-    paneIndex: number | null,
+    paneIndex: MuxPaneIndex | null,
     key: string,
   ): Promise<PaneAgentState> {
     if (!(CLASSIFIABLE_AGENT_TYPES as readonly string[]).includes(w.workerType)) return 'unknown';
@@ -1974,7 +1979,7 @@ export class AgentActivityMonitor {
     const activityAdvanced = prevHistory !== undefined && window.activity > prevHistory.lastActivity;
     if (!activityAdvanced) return 'unknown';
 
-    const target = screenTargetFor(w, paneIndex);
+    const target = screenTargetFor(w, window, paneIndex);
     if (!target) return 'unknown';
     const screenTail = await this.captureScreenTail(server, target.ref, target.ordinal);
     if (screenTail === null) return 'unknown';
@@ -2100,7 +2105,7 @@ export class AgentActivityMonitor {
     server: ServerConfig,
     w: AgentWindow,
     window: TmuxWindow,
-    paneIndex: number | null,
+    paneIndex: MuxPaneIndex | null,
     key: string,
   ): Promise<ScreenVerdict> {
     const cached = this.screenChecks.get(key);
@@ -2145,10 +2150,10 @@ export class AgentActivityMonitor {
     server: ServerConfig,
     w: AgentWindow,
     window: TmuxWindow,
-    paneIndex: number | null,
+    paneIndex: MuxPaneIndex | null,
   ): Promise<ScreenVerdict> {
     if (!(CLASSIFIABLE_AGENT_TYPES as readonly string[]).includes(w.workerType)) return 'unknown';
-    const target = screenTargetFor(w, paneIndex);
+    const target = screenTargetFor(w, window, paneIndex);
     if (!target) return 'unknown';
     const screenTail = await this.captureScreenTail(server, target.ref, target.ordinal);
     if (screenTail === null) return 'unknown';
@@ -2234,7 +2239,7 @@ export class AgentActivityMonitor {
    * classifyCandidateState. Reading it wrong only costs (or saves) a prefetch;
    * the ladder itself still asks, and a missed prefetch simply captures inline.
    */
-  private willConsultScreen(w: AgentWindow, window: TmuxWindow, paneIndex: number | null, key: string): boolean {
+  private willConsultScreen(w: AgentWindow, window: TmuxWindow, paneIndex: MuxPaneIndex | null, key: string): boolean {
     if (!(CLASSIFIABLE_AGENT_TYPES as readonly string[]).includes(w.workerType)) return false;
     if (this.supervisorStates.get(key)?.status === 'idle') return true;
     if (w.workerType !== 'claude') return false;
