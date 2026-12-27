@@ -26,7 +26,7 @@ describe('PushNotificationService.sendToAll — dead subscription pruning', () =
   });
 
   it('prunes subscriptions rejected with 404 / 410 (subscription gone)', async () => {
-    const service = new PushNotificationService(VAPID, 'x@y.z', pruner);
+    const service = new PushNotificationService(VAPID, 'mailto:x@y.z', pruner);
     sendNotification.mockImplementation((sub: { endpoint: string }) => {
       const code = { gone: 410, missing: 404 }[sub.endpoint];
       if (code) return Promise.reject({ statusCode: code, body: 'dead' });
@@ -43,7 +43,7 @@ describe('PushNotificationService.sendToAll — dead subscription pruning', () =
   });
 
   it('does NOT prune on VAPID key/auth errors (400/403) — could be a server-side misconfig', async () => {
-    const service = new PushNotificationService(VAPID, 'x@y.z', pruner);
+    const service = new PushNotificationService(VAPID, 'mailto:x@y.z', pruner);
     sendNotification.mockImplementation((sub: { endpoint: string }) => {
       const code = { hashmismatch: 400, badjwt: 403 }[sub.endpoint];
       return Promise.reject({ statusCode: code, body: 'VapidPkHashMismatch' });
@@ -56,7 +56,7 @@ describe('PushNotificationService.sendToAll — dead subscription pruning', () =
   });
 
   it('does NOT prune on transient failures (e.g. 500 / network error without status)', async () => {
-    const service = new PushNotificationService(VAPID, 'x@y.z', pruner);
+    const service = new PushNotificationService(VAPID, 'mailto:x@y.z', pruner);
     sendNotification.mockImplementation((sub: { endpoint: string }) => {
       if (sub.endpoint === 'server-error') return Promise.reject({ statusCode: 500, body: 'oops' });
       return Promise.reject(new Error('network down')); // no statusCode
@@ -69,7 +69,7 @@ describe('PushNotificationService.sendToAll — dead subscription pruning', () =
   });
 
   it('does not throw and still delivers others when one subscription fails', async () => {
-    const service = new PushNotificationService(VAPID, 'x@y.z', pruner);
+    const service = new PushNotificationService(VAPID, 'mailto:x@y.z', pruner);
     sendNotification.mockImplementation((sub: { endpoint: string }) =>
       sub.endpoint === 'bad'
         ? Promise.reject({ statusCode: 410, body: 'gone' })
@@ -83,7 +83,7 @@ describe('PushNotificationService.sendToAll — dead subscription pruning', () =
   });
 
   it('works without a pruner injected (optional store)', async () => {
-    const service = new PushNotificationService(VAPID, 'x@y.z');
+    const service = new PushNotificationService(VAPID, 'mailto:x@y.z');
     sendNotification.mockRejectedValue({ statusCode: 410, body: 'gone' });
     const result = await service.sendToAll([makeSub('gone')], { title: 't', body: 'b' });
     expect(result).toEqual({ attempted: 1, sent: 0, failed: 0, pruned: 1 });
@@ -99,7 +99,7 @@ describe('PushNotificationService.sendToAll — result aggregation', () => {
   });
 
   it('returns correct counts for mixed success/failure/prune', async () => {
-    const service = new PushNotificationService(VAPID, 'x@y.z', pruner);
+    const service = new PushNotificationService(VAPID, 'mailto:x@y.z', pruner);
     sendNotification.mockImplementation((sub: { endpoint: string }) => {
       if (sub.endpoint === 'ok') return Promise.resolve({ statusCode: 201 });
       if (sub.endpoint === 'vapid-err') return Promise.reject({ statusCode: 403, body: 'VapidPkHashMismatch' });
@@ -116,7 +116,7 @@ describe('PushNotificationService.sendToAll — result aggregation', () => {
   });
 
   it('returns all-success for healthy subscriptions', async () => {
-    const service = new PushNotificationService(VAPID, 'x@y.z', pruner);
+    const service = new PushNotificationService(VAPID, 'mailto:x@y.z', pruner);
     sendNotification.mockResolvedValue({ statusCode: 201 });
 
     const result = await service.sendToAll(
@@ -128,7 +128,7 @@ describe('PushNotificationService.sendToAll — result aggregation', () => {
   });
 
   it('returns zero counts for empty subscription list', async () => {
-    const service = new PushNotificationService(VAPID, 'x@y.z', pruner);
+    const service = new PushNotificationService(VAPID, 'mailto:x@y.z', pruner);
     const result = await service.sendToAll([], { title: 't', body: 'b' });
     expect(result).toEqual({ attempted: 0, sent: 0, failed: 0, pruned: 0 });
   });
@@ -141,7 +141,7 @@ describe('PushNotificationService.sendToAll — callback payload', () => {
   });
 
   it('calls payloadFn per subscription with different lang', async () => {
-    const service = new PushNotificationService(VAPID, 'x@y.z');
+    const service = new PushNotificationService(VAPID, 'mailto:x@y.z');
     const sub1 = { ...makeSub('ep1'), lang: 'ja' };
     const sub2 = { ...makeSub('ep2'), lang: 'en' };
 
@@ -161,7 +161,7 @@ describe('PushNotificationService.sendToAll — callback payload', () => {
   });
 
   it('works with static payload (backward compat)', async () => {
-    const service = new PushNotificationService(VAPID, 'x@y.z');
+    const service = new PushNotificationService(VAPID, 'mailto:x@y.z');
     await service.sendToAll([makeSub('ep')], { title: 'T', body: 'B' });
     expect(sendNotification).toHaveBeenCalledTimes(1);
     const payload = JSON.parse(sendNotification.mock.calls[0][1] as string);
