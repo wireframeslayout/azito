@@ -629,6 +629,17 @@ describe('ExecuteTaskUseCase execution-env resolution', () => {
       expect(taskRepo.update).toHaveBeenCalledWith(6, { selfReviewCount: 0 });
     });
 
+    it('followUp() with an answer to the agent keeps the count of self-reviews', async () => {
+      const unit = makeUnit({ id: 62, workerType: 'claude', workerModel: 'opus' });
+      const task = makeTask({ id: 6, serverName: 'local-server', unitId: 62, tmuxWindow: null, selfReviewCount: 1 });
+      const { useCase, taskRepo } = buildUseCase({ task, project: makeProject({ defaultUnitId: null }), units: [unit] });
+
+      await useCase.followUp(62, 6, 'the answer', { answersQuestion: true });
+
+      expect(taskRepo.updateStatus).toHaveBeenCalledWith(6, 'in_progress');
+      expect(vi.mocked(taskRepo.update).mock.calls.filter(([, change]: unknown[]) => 'selfReviewCount' in (change as object))).toEqual([]);
+    });
+
     it('execute() starts the count of self-reviews again', async () => {
       const unit = makeUnit({ id: 62, workerType: 'claude', workerModel: 'opus' });
       const task = makeTask({ id: 6, serverName: 'local-server', unitId: 62, selfReviewCount: 1 });

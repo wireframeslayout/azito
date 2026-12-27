@@ -1568,7 +1568,8 @@ export class ExecuteTaskUseCase {
       });
   }
 
-  async followUp(unitId: number, taskId: number, comment: string, opts?: { phaseNames?: string[] }): Promise<void> {
+  /** `answersQuestion`: the comment answers what the agent asked, so the same run goes on (its count of self-reviews is kept). */
+  async followUp(unitId: number, taskId: number, comment: string, opts?: { phaseNames?: string[]; answersQuestion?: boolean }): Promise<void> {
     const unitForRun = this.unitRepo.findById(unitId);
     if (!unitForRun) throw new Error('Unit not found');
 
@@ -1611,8 +1612,8 @@ export class ExecuteTaskUseCase {
     this.enforceExecutionGate(task, unitId, 'follow_up', fuBaseBranch, comment, opts?.phaseNames);
 
     this.taskRepo.updateStatus(taskId, 'in_progress');
-    // What a person asks for next is reviewed anew; only a loop that goes on by itself keeps the count.
-    this.taskRepo.update(taskId, { selfReviewCount: 0 });
+    // What a person asks for next is reviewed anew; an answer to the agent's question goes on with what was used up.
+    if (!opts?.answersQuestion) this.taskRepo.update(taskId, { selfReviewCount: 0 });
 
     // ===== Pre-lock phase (Issue #274) =====
     // Wake sleeping primary windows and detect running sessions BEFORE
