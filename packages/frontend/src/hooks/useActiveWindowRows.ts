@@ -33,7 +33,6 @@ export interface ActiveWindowRow {
   sessionId?: number;
   /** The conversation's own title, without the W-number the row shows; null while it has none. */
   sessionTitle?: string | null;
-  sessionNumber?: number;
   /** What the conversation is doing or waiting for; `error` also on the finished row of a failed turn. */
   chatMark?: ChatMark;
 }
@@ -77,7 +76,6 @@ export function useActiveWindowRows(data: ActivityTitleData) {
         projectId: chat.projectId,
         sessionId: chat.id,
         sessionTitle: chat.title,
-        sessionNumber: chat.number,
         chatMark: mark,
         status: 'running',
         activityStatus: isWorking(mark) ? 'working' : 'blocked',
@@ -121,7 +119,6 @@ export function useActiveWindowRows(data: ActivityTitleData) {
           key: activityKeyForEntry(e),
           sessionId: e.sessionId,
           sessionTitle,
-          sessionNumber,
           chatMark: e.failed ? 'error' as const : undefined,
           serverName: e.serverName,
           target: e.target,

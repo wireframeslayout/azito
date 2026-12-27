@@ -141,6 +141,13 @@ function buildAgentNotification(kind: AppNotificationKind, messageKey: string, m
   };
 }
 
+/** Notifications saved before chats had a W-number used the old `#<session id>` as the chat's title. */
+export function hasLegacyChatTitle(notification: AppNotification): boolean {
+  if (notification.sessionId === undefined) return false;
+  const title = notification.messageParams?.title;
+  return title !== undefined && /^#\d+$/.test(title);
+}
+
 /**
  * デデュープ判定。
  * - agent系: kind + serverName + target をキーに、直近5分以内の同一通知（既読/未読問わず）
@@ -310,7 +317,8 @@ export function NotificationCenterProvider({ children }: { children: React.React
     dismissToast(notification.id);
 
     if (notification.sessionId !== undefined && notification.projectId !== undefined) {
-      openChat(notification.projectId, notification.sessionId, notification.messageParams?.title ?? null);
+      const title = hasLegacyChatTitle(notification) ? null : notification.messageParams?.title ?? null;
+      openChat(notification.projectId, notification.sessionId, title);
       return;
     }
 
