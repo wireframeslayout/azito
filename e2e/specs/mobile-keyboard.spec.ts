@@ -46,6 +46,26 @@ test('the last row of a terminal stays above the keys, and the keys above the ke
   await keyboard(app, false);
   await fits(PAGE);
   expect(await edges(app, '.xterm-screen')).toEqual(closed);
+
+  // The pad of more keys: beside the rows, not over them, until it is dragged somewhere.
+  const pad = '[role="dialog"][aria-label="キーボードコントロール"]';
+  await app.getByRole('button', { name: 'キーボード操作パッドを表示' }).click();
+  for (const open of [false, true]) {
+    await keyboard(app, open);
+    await expect(async () => {
+      const box = await edges(app, pad);
+      expect((await edges(app, '.xterm-screen')).bottom).toBeLessThanOrEqual(box.top);
+      expect(box.bottom).toBeLessThanOrEqual((await edges(app, keys)).top);
+    }).toPass({ timeout: 10_000 });
+  }
+  await keyboard(app, false);
+  const grip = (await app.getByRole('separator', { name: 'ドラッグして移動' }).boundingBox())!;
+  await app.mouse.move(grip.x + 5, grip.y + 5);
+  await app.mouse.down();
+  await app.mouse.move(grip.x + 5, grip.y - 200, { steps: 4 });
+  await app.mouse.up();
+  await fits(PAGE);
+  expect((await edges(app, pad)).bottom).toBeLessThan((await edges(app, keys)).top - 100);
   await harness.deleteWindow(id);
 });
 

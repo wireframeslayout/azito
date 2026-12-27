@@ -36,30 +36,6 @@ const CONTROL_ROW_BUTTONS: QuickActionButton[] = [
   { label: 'Ctrl+D', key: 'C-d' },
 ];
 
-function measureSafeAreaInsetBottom(): number {
-  if (typeof document === 'undefined') return 0;
-  const probe = document.createElement('div');
-  probe.style.position = 'fixed';
-  probe.style.bottom = 'env(safe-area-inset-bottom, 0px)';
-  probe.style.height = '0px';
-  probe.style.visibility = 'hidden';
-  probe.style.pointerEvents = 'none';
-  document.body.appendChild(probe);
-  const bottom = window.innerHeight - probe.getBoundingClientRect().bottom;
-  document.body.removeChild(probe);
-  return Math.max(0, bottom);
-}
-
-function getInitialPosition(): { x: number; y: number } {
-  const width = typeof window !== 'undefined' ? window.innerWidth : BAR_WIDTH + EDGE_MARGIN * 2;
-  const height = typeof window !== 'undefined' ? window.innerHeight : 800;
-  const barWidth = getEffectiveBarWidth();
-  const safeAreaBottom = measureSafeAreaInsetBottom();
-  const x = Math.max(EDGE_MARGIN, Math.min(width - barWidth - EDGE_MARGIN, (width - barWidth) / 2));
-  const y = Math.max(EDGE_MARGIN, height - BAR_HEIGHT - 80 - safeAreaBottom);
-  return { x, y };
-}
-
 function clampPosition(x: number, y: number): { x: number; y: number } {
   const width = typeof window !== 'undefined' ? window.innerWidth : BAR_WIDTH + EDGE_MARGIN * 2;
   const height = typeof window !== 'undefined' ? window.innerHeight : 800;
@@ -70,22 +46,31 @@ function clampPosition(x: number, y: number): { x: number; y: number } {
   };
 }
 
+/**
+ * 端末へキーを送る操作パッド。はじめは置かれた場所に並び、端末の行を隠さない（端末がその分だけ低くなる）。つまみをドラッグすると
+ * 浮いて、好きな場所へ動かせる。
+ */
 export function MobileKeyboardOverlay({ onSendKey, onClose }: MobileKeyboardOverlayProps) {
   const { t } = useTranslation('common');
-  const [position, setPosition] = useState(getInitialPosition);
+  // null: まだ動かされていない（並んだまま）
+  const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
+  const padRef = useRef<HTMLDivElement>(null);
   const [barWidth] = useState(getEffectiveBarWidth);
   const dragStateRef = useRef<{ pointerId: number; startX: number; startY: number; originX: number; originY: number } | null>(null);
 
   const handleGripPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    const pad = padRef.current;
+    if (!pad) return;
+    const { left, top } = pad.getBoundingClientRect();
     e.currentTarget.setPointerCapture(e.pointerId);
     dragStateRef.current = {
       pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
-      originX: position.x,
-      originY: position.y,
+      originX: left,
+      originY: top,
     };
-  }, [position.x, position.y]);
+  }, []);
 
   const handleGripPointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     const drag = dragStateRef.current;
@@ -103,20 +88,25 @@ export function MobileKeyboardOverlay({ onSendKey, onClose }: MobileKeyboardOver
 
   return (
     <div
+      ref={padRef}
       className="fixed-dark-surface"
       role="dialog"
       aria-label={t('mobileKeyboard.controls')}
       style={{
-        position: 'fixed',
-        left: position.x,
-        top: position.y,
-        width: barWidth,
-        zIndex: 119,
-        borderRadius: 'var(--radius-lg)',
-        // 後ろのターミナル内容が透けて見えるよう、blurは掛けず背景のみ約40%透過にする
-        background: 'rgba(13, 17, 23, 0.6)',
-        border: '1px solid var(--border)',
-        boxShadow: '0 8px 28px rgba(0, 0, 0, 0.45)',
+        ...(position
+          ? {
+            position: 'fixed',
+            left: position.x,
+            top: position.y,
+            width: barWidth,
+            zIndex: 119,
+            borderRadius: 'var(--radius-lg)',
+            // 後ろのターミナル内容が透けて見えるよう、blurは掛けず背景のみ約40%透過にする
+            background: 'rgba(13, 17, 23, 0.6)',
+            border: '1px solid var(--border)',
+            boxShadow: '0 8px 28px rgba(0, 0, 0, 0.45)',
+          }
+          : { flexShrink: 0, background: 'rgb(13, 17, 23)' }),
         padding: '6px 8px',
         display: 'flex',
         alignItems: 'stretch',

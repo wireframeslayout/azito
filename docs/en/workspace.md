@@ -200,7 +200,7 @@ AZITO is optimized for mobile browsers with the following features:
 - **Floating menu bar (MobileMenuBar)** -- A floating menu docked at the bottom of the screen, with a left group (project switcher / task list / files / more) and a right group (keyboard control / notifications / settings). It slides down out of view automatically while the soft keyboard is visible.
 - **Mobile sidebar** -- Same activity bar + sidebar layout as desktop, sized and spaced for touch.
 - **Project switching** -- Tapping the project icon in the floating menu bar opens a project-switcher popover; each project is identified by its icon and color.
-- **SP keyboard control overlay** -- Opened from the keyboard icon in the floating menu bar. It's draggable and rendered at 40% opacity, letting you send commands (arrow keys, Ctrl+C, etc.) to the currently displayed window without needing focus.
+- **SP keyboard control overlay** -- Opened from the keyboard icon in the row of keys under a terminal. It starts below the terminal without hiding any row; drag its grip to float it, translucent, wherever you like. It lets you send commands (arrow keys, Ctrl+C, etc.) to the currently displayed window without needing focus.
 - **Soft keyboard** -- While it is open, the whole screen fits above it: the last row of a terminal, the quick keys and the input of a chat sit right on the keyboard, and the status bar at the bottom is hidden until it closes. Where very little is left above the keyboard (a phone on its side), nothing is resized.
 - **Notifications menu** -- Renders as a full-screen overlay.
 - **Active Windows panel** -- The Active Windows button (with a running-count badge) in the floating menu bar opens a glass-panel list of active windows.

@@ -642,6 +642,9 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
           </>
         )}
       </div>
+      {showQuickKeyBar && keyboardOverlayOpen && (
+        <MobileKeyboardOverlay onSendKey={sendQuickKey} onClose={() => setKeyboardOverlayOpen(false)} />
+      )}
       {showQuickKeyBar && (
         <TerminalQuickKeyBar
           onSendKey={sendQuickKey}
@@ -651,9 +654,6 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
           viewMode={windowId !== null ? viewMode : undefined}
           onChangeViewMode={windowId !== null ? changeViewMode : undefined}
         />
-      )}
-      {showQuickKeyBar && keyboardOverlayOpen && (
-        <MobileKeyboardOverlay onSendKey={sendQuickKey} onClose={() => setKeyboardOverlayOpen(false)} />
       )}
       <ResourceWarningDialog
         open={resourceWarning !== null}
