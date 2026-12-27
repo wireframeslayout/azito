@@ -68,6 +68,10 @@ export class MessageDispatcher {
           this.again = false;
           await this.runOnce();
         } while (this.again);
+      } catch (err) {
+        // Only the error's code is logged (never a message text or a conversation's name). The next interval or kick looks again.
+        const reason = typeof (err as { code?: unknown }).code === 'string' ? (err as { code: string }).code : 'error';
+        this.deps.warn(`[messages] dispatch failed: ${reason}`);
       } finally {
         this.running = null;
       }

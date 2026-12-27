@@ -41,26 +41,46 @@ export class MessageService {
 
   /** Writes a message to another conversation. The same `id` is accepted once, with the same content. */
   send(fromSessionId: number, input: { id?: string; to: string; text: string }): MessageSent {
-    const from = this.requireSession(fromSessionId);
+    const from = this.sessionOf(fromSessionId);
     const toNumber = parseNumber(input.to);
     if (toNumber === null) throw new MessageError(400, 'invalid_number', 'A conversation number is written like W-41');
     const to = this.deps.conversations.resolveNumber(toNumber);
-    if (!to || (to.kind === 'session' && to.archivedAt !== null)) {
+    // Before any refusal: a message that was written down is answered as that, whatever has become of either
+    // conversation since. A sender takes a refusal to mean that nothing has its message.
+    const known = this.knownDuplicate(input.id, {
+      fromNumber: from.number, toNumber: to?.number ?? toNumber, body: input.text, replyTo: null,
+    });
+    if (known) return known;
+    if (!to || (to.kind === 'session' && to.archivedAt !== null) || from.archivedAt !== null) {
       throw new MessageError(404, 'conversation_not_found', 'No such conversation');
+    }
+    this.assertBody(input.text);
+    if (to.kind === 'session' && to.id === from.id) throw new MessageError(400, 'to_self', 'A conversation cannot send a message to itself');
+    if (!this.deps.conversations.isEnabled(from) || !this.deps.conversations.isEnabled(to)) {
+      throw new MessageError(409, 'messaging_off', 'Messaging is off for this conversation');
     }
     return this.write(from, to, { id: input.id, text: input.text, replyTo: null, threadId: null });
   }
 
   /** Replies to a message sent to this conversation: it goes to the sender, in the same exchange. */
   reply(fromSessionId: number, messageId: string, input: { id?: string; text: string }): MessageSent {
-    const from = this.requireSession(fromSessionId);
+    const from = this.sessionOf(fromSessionId);
     const original = this.deps.repo.findById(messageId);
     if (!original || original.toNumber !== from.number) {
       throw new MessageError(404, 'message_not_found', 'No such message for this conversation');
     }
     const to = this.deps.conversations.resolveNumber(original.fromNumber);
-    if (!to || (to.kind === 'session' && to.archivedAt !== null)) {
+    const known = this.knownDuplicate(input.id, {
+      fromNumber: from.number, toNumber: to?.number ?? original.fromNumber, body: input.text, replyTo: original.id,
+    });
+    if (known) return known;
+    if (!to || (to.kind === 'session' && to.archivedAt !== null) || from.archivedAt !== null) {
       throw new MessageError(404, 'conversation_not_found', 'The sender\'s conversation is gone');
+    }
+    this.assertBody(input.text);
+    if (to.kind === 'session' && to.id === from.id) throw new MessageError(400, 'to_self', 'A conversation cannot send a message to itself');
+    if (!this.deps.conversations.isEnabled(from) || !this.deps.conversations.isEnabled(to)) {
+      throw new MessageError(409, 'messaging_off', 'Messaging is off for this conversation');
     }
     return this.write(from, to, { id: input.id, text: input.text, replyTo: original.id, threadId: original.threadId });
   }
@@ -112,26 +132,32 @@ export class MessageService {
     return { number: formatNumber(target.number), enabled };
   }
 
+  private knownDuplicate(
+    id: string | undefined,
+    expected: { fromNumber: number; toNumber: number; body: string; replyTo: string | null },
+  ): MessageSent | null {
+    if (id === undefined) return null;
+    const known = this.deps.repo.findById(id);
+    if (!known) return null;
+    if (known.fromNumber === expected.fromNumber && known.toNumber === expected.toNumber
+      && known.body === expected.body && known.replyTo === expected.replyTo) {
+      return { id: known.id, state: known.state };
+    }
+    throw new MessageError(409, 'id_reused', 'This message ID was used for another message');
+  }
+
+  private assertBody(text: string): void {
+    if (typeof text !== 'string' || text.length < 1 || text.length > MESSAGE_BODY_MAX) {
+      throw new MessageError(400, 'invalid_body', `A message is 1 to ${MESSAGE_BODY_MAX} characters`);
+    }
+  }
+
   private write(
     from: SessionTarget,
     to: ConversationTarget,
     input: { id?: string; text: string; replyTo: string | null; threadId: string | null },
   ): MessageSent {
-    if (to.kind === 'session' && to.id === from.id) throw new MessageError(400, 'to_self', 'A conversation cannot send a message to itself');
-    if (typeof input.text !== 'string' || input.text.length < 1 || input.text.length > MESSAGE_BODY_MAX) {
-      throw new MessageError(400, 'invalid_body', `A message is 1 to ${MESSAGE_BODY_MAX} characters`);
-    }
-    if (!this.deps.conversations.isEnabled(from) || !this.deps.conversations.isEnabled(to)) {
-      throw new MessageError(409, 'messaging_off', 'Messaging is off for this conversation');
-    }
     const id = input.id ?? randomUUID();
-    const known = this.deps.repo.findById(id);
-    if (known) {
-      if (known.fromNumber === from.number && known.toNumber === to.number && known.body === input.text && known.replyTo === input.replyTo) {
-        return { id: known.id, state: known.state };
-      }
-      throw new MessageError(409, 'id_reused', 'This message ID was used for another message');
-    }
     this.deps.repo.insert({
       id,
       threadId: input.threadId ?? id,
@@ -148,9 +174,15 @@ export class MessageService {
     return { id, state: 'pending' };
   }
 
-  private requireSession(sessionId: number): SessionTarget {
+  private sessionOf(sessionId: number): SessionTarget {
     const target = this.deps.conversations.resolveSession(sessionId);
-    if (!target || target.archivedAt !== null) throw new MessageError(404, 'conversation_not_found', 'No such conversation');
+    if (!target) throw new MessageError(404, 'conversation_not_found', 'No such conversation');
+    return target;
+  }
+
+  private requireSession(sessionId: number): SessionTarget {
+    const target = this.sessionOf(sessionId);
+    if (target.archivedAt !== null) throw new MessageError(404, 'conversation_not_found', 'No such conversation');
     return target;
   }
 

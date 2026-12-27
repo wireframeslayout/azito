@@ -42,11 +42,6 @@ export class SqliteMessageRepository {
     return row ? toMessage(row) : null;
   }
 
-  /** Whether a command ID is the notice of a message (its text is shown as a message from another conversation). */
-  isNotice(commandId: string): boolean {
-    return this.db.prepare('SELECT 1 FROM conversation_messages WHERE notice_id = ?').get(commandId) !== undefined;
-  }
-
   /** Every message still to be delivered, oldest first. */
   pending(): ConversationMessage[] {
     return (this.db.prepare("SELECT * FROM conversation_messages WHERE state = 'pending' ORDER BY rowid").all() as MessageRow[]).map(toMessage);

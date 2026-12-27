@@ -10,7 +10,6 @@ export interface EnabledPeerRow {
   number: number;
   title: string | null;
   project: string;
-  cwd: string;
 }
 
 interface TargetRow {
@@ -60,7 +59,7 @@ export class Conversations {
   /** The chats that accept messages now, other than `sessionId`. */
   enabledPeers(sessionId: number): EnabledPeerRow[] {
     return this.db.prepare(`
-      SELECT s.id AS sessionId, s.number AS number, s.title AS title, p.name AS project, s.cwd AS cwd
+      SELECT s.id AS sessionId, s.number AS number, s.title AS title, p.name AS project
       FROM sessions s JOIN projects p ON p.id = s.project_id
       WHERE s.messaging_enabled = 1 AND s.archived_at IS NULL AND s.id != ?
       ORDER BY s.number

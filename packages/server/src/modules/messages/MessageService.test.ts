@@ -141,6 +141,38 @@ describe('send', () => {
     expect((db.prepare('SELECT COUNT(*) AS n FROM conversation_messages').get() as { n: number }).n).toBe(1);
     expect(nudges).toBe(1);
   });
+
+  it('answers a retry of an accepted id as already taken even after messaging is off or either chat is archived', () => {
+    const a = makeSession(1, 'Alpha');
+    const b = makeSession(2, 'Beta');
+    enable(a.id, b.id);
+    const sendId = randomUUID();
+    expect(service.send(a.id, { id: sendId, to: `W-${b.number}`, text: 'first' })).toEqual({ id: sendId, state: 'pending' });
+    repo.markNotified(sendId);
+    db.prepare('UPDATE sessions SET messaging_enabled = 0 WHERE id = ?').run(b.id);
+    expect(service.send(a.id, { id: sendId, to: `W-${b.number}`, text: 'first' })).toEqual({ id: sendId, state: 'notified' });
+    expect(errorOf(() => service.send(a.id, { id: sendId, to: `W-${b.number}`, text: 'other' }))).toMatchObject({ status: 409, code: 'id_reused' });
+    enable(b.id);
+    db.prepare("UPDATE sessions SET archived_at = datetime('now') WHERE id = ?").run(b.id);
+    expect(service.send(a.id, { id: sendId, to: `W-${b.number}`, text: 'first' })).toEqual({ id: sendId, state: 'notified' });
+    db.prepare("UPDATE sessions SET archived_at = datetime('now') WHERE id = ?").run(a.id);
+    expect(service.send(a.id, { id: sendId, to: `W-${b.number}`, text: 'first' })).toEqual({ id: sendId, state: 'notified' });
+    expect(errorOf(() => service.send(a.id, { to: `W-${b.number}`, text: 'after archive' }))).toMatchObject({ status: 404, code: 'conversation_not_found' });
+
+    db.prepare('UPDATE sessions SET archived_at = NULL WHERE id = ?').run(b.id);
+    const c = makeSession(1, 'Gamma');
+    enable(c.id, b.id);
+    const replyId = randomUUID();
+    const incoming = repo.insert({
+      id: randomUUID(), threadId: randomUUID(), replyTo: null, fromNumber: b.number, toNumber: c.number, fromName: 'Beta',
+      body: 'question', noticeId: randomUUID(), state: 'notified', reason: null,
+    });
+    expect(service.reply(c.id, incoming.id, { id: replyId, text: 'answer' })).toEqual({ id: replyId, state: 'pending' });
+    repo.markNotified(replyId);
+    db.prepare('UPDATE sessions SET messaging_enabled = 0 WHERE id = ?').run(b.id);
+    expect(service.reply(c.id, incoming.id, { id: replyId, text: 'answer' })).toEqual({ id: replyId, state: 'notified' });
+    expect(errorOf(() => service.reply(c.id, incoming.id, { id: replyId, text: 'other' }))).toMatchObject({ status: 409, code: 'id_reused' });
+  });
 });
 
 describe('read and reply', () => {
@@ -198,7 +230,10 @@ describe('numbers, windows and the operator view', () => {
     expect(conversations.resolveNumber(51)).toMatchObject({ kind: 'session', id: chat.id, number: chat.number });
     expect(conversations.resolveNumber(50)).toMatchObject({ kind: 'window', id: 50, number: 50 });
     // A message to the CLI window number is addressed to the chat's canonical number.
-    service.send(other.id, { to: 'W-51', text: 'via window number' });
+    const viaWindowId = randomUUID();
+    service.send(other.id, { id: viaWindowId, to: 'W-51', text: 'via window number' });
+    expect(service.send(other.id, { id: viaWindowId, to: 'W-51', text: 'via window number' })).toEqual({ id: viaWindowId, state: 'pending' });
+    expect(errorOf(() => service.send(other.id, { id: viaWindowId, to: 'W-51', text: 'different' }))).toMatchObject({ status: 409, code: 'id_reused' });
     const list = service.list('W-51');
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ to: { number: `W-${chat.number}` }, text: 'via window number' });

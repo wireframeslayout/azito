@@ -6,7 +6,7 @@ import { openDatabase, type SqliteDatabase } from '../../shared/db/Database';
 import { SessionError } from '../sessions/Session';
 import type { SessionService } from '../sessions/SessionService';
 import { SqliteSessionRepository } from '../sessions/SqliteSessionRepository';
-import { createFixture, deliveries, destroyFixture, newConversation, openDb, startHarness, until, type Fixture, type Harness } from '../sessions/testing/sessionHarness';
+import { createFixture, deliveries, destroyFixture, newConversation, startHarness, until, type Fixture, type Harness } from '../sessions/testing/sessionHarness';
 import { ChatNoticeCarrier } from './ChatNoticeCarrier';
 import { noticeText, type ConversationMessage } from './ConversationMessage';
 import { Conversations, type ConversationTarget } from './Conversations';
@@ -133,6 +133,23 @@ describe('MessageDispatcher', () => {
     expect(log).not.toContain('SecretTargetName');
   });
 
+  it('catches a ledger error with its code only and can run again on the next kick', async () => {
+    const a = makeSession();
+    const b = makeSession(2);
+    const sent = messages.send(a.id, { to: `W-${b.number}`, text: 'SecretBodyText' });
+    const spy = vi.spyOn(repo, 'pending').mockImplementationOnce(() => {
+      throw Object.assign(new Error('SecretBodyText'), { code: 'E_DB' });
+    });
+    const d = dispatcher({ carry: async () => delivered });
+    await expect(d.kick()).resolves.toBeUndefined();
+    expect(warnings.join('\n')).toContain('E_DB');
+    expect(warnings.join('\n')).not.toContain('SecretBodyText');
+    expect(repo.findById(sent.id)).toMatchObject({ state: 'pending' });
+    await d.kick();
+    expect(repo.findById(sent.id)).toMatchObject({ state: 'notified' });
+    spy.mockRestore();
+  });
+
   it('looks only at a conversation that has a pending message of its own when it changes', async () => {
     const a = makeSession();
     const b = makeSession(2);
@@ -257,24 +274,19 @@ describe('ChatNoticeCarrier', () => {
 
 describe('delivery through sessions (hub restarts)', () => {
   let fixture: Fixture;
-  let lookDb: SqliteDatabase;
-  let lookRepo: SqliteMessageRepository;
   let hub: Harness | null;
 
   beforeEach(() => {
     fixture = createFixture();
-    lookDb = openDb(fixture);
-    lookRepo = new SqliteMessageRepository(lookDb);
     hub = null;
   });
 
   afterEach(async () => {
     hub?.close();
-    lookDb.close();
     await destroyFixture(fixture);
   });
 
-  const start = () => startHarness(fixture, { isNotice: (id: string) => lookRepo.isNotice(id) });
+  const start = () => startHarness(fixture);
 
   function numberOf(db: SqliteDatabase, sessionId: number): number {
     return (db.prepare('SELECT number FROM sessions WHERE id = ?').get(sessionId) as { number: number }).number;
