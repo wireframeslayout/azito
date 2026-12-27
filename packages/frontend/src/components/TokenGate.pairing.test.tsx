@@ -47,6 +47,27 @@ it.each([
   expect(isTokenNeverExpiring()).toBe(neverExpires);
 });
 
+it('does not use the code up when no expiry is asked of a browser that keeps nothing beyond the tab', async () => {
+  const write = Storage.prototype.setItem;
+  const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+    if (this === localStorage) throw new DOMException('full', 'QuotaExceededError');
+    write.call(this, key, value);
+  });
+  const fetch = respond(200, { token: 'azt.client.1.abc' });
+  await register('abcd-efgh', { neverExpires: true });
+  expect(fetch).not.toHaveBeenCalled();
+  const toggle = screen.getByRole('checkbox');
+  expect(screen.getByRole('alert')).toHaveTextContent('tokenGate.pairing.cannotKeep');
+  expect(toggle).toHaveAccessibleDescription('tokenGate.pairing.neverExpiresHint tokenGate.pairing.cannotKeep');
+  expect(toggle).toHaveAttribute('aria-invalid', 'true');
+  expect(screen.getByLabelText('tokenGate.pairing.code')).toHaveAttribute('aria-invalid', 'false');
+  fireEvent.click(toggle);
+  expect(screen.queryByRole('alert')).toBeNull();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'tokenGate.pairing.register' })); });
+  expect(getUiToken()).toBe('azt.client.1.abc');
+  refuse.mockRestore();
+});
+
 it('explains the expiry choice with the pairing code, and the fixed 60 days only with the UI token', () => {
   render(<TokenGate><div>app</div></TokenGate>);
   expect(screen.getByText('tokenGate.storageDuration')).toBeInTheDocument();

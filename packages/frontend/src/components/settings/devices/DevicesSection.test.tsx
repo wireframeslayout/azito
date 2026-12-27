@@ -77,6 +77,24 @@ it('says why the expiry was not changed when the browser cannot save it', async 
   expect(isTokenNeverExpiring()).toBe(false);
 });
 
+it('does not claim no expiry when the token is only kept for this tab', async () => {
+  const write = Storage.prototype.setItem;
+  const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+    if (this === localStorage) throw new DOMException('full', 'QuotaExceededError');
+    write.call(this, key, value);
+  });
+  setUiToken(DEVICE_TOKEN);
+  hub({ '/api/auth/me': { kind: 'client', client: phone } });
+  render(<HotkeyProvider><DevicesSection /></HotkeyProvider>);
+  const toggle = await screen.findByRole('checkbox', { name: 'devices.expiry.label' });
+  fireEvent.click(toggle);
+  expect(screen.getByRole('alert')).toHaveTextContent('devices.expiry.failed');
+  expect(toggle).not.toBeChecked();
+  expect(getUiToken()).toBe(DEVICE_TOKEN);
+  refuse.mockRestore();
+  sessionStorage.clear();
+});
+
 it('offers no expiry choice to the management client', async () => {
   hub({ '/api/auth/me': { kind: 'operator' }, '/api/clients': [] });
   render(<HotkeyProvider><DevicesSection /></HotkeyProvider>);

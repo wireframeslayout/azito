@@ -25,8 +25,8 @@ export default function PairingForm({ initialCode, onRegistered, onCancel, onSen
   const [device] = useState(() => guessDevice(navigator.userAgent));
   const [code, setCode] = useState(initialCode);
   const [name, setName] = useState(() => device.name || t('tokenGate.pairing.defaultName'));
-  // Which input the message is about: it is linked to that one only. A refusal by the hub is about the code.
-  const [error, setError] = useState<{ field: 'code' | 'name'; message: string } | null>(null);
+  // Which control the message is about: it is linked to that one only. A refusal by the hub is about the code.
+  const [error, setError] = useState<{ field: 'code' | 'name' | 'neverExpires'; message: string } | null>(null);
   const [sending, setSending] = useState(false);
   const [neverExpires, setNeverExpires] = useState(false);
 
@@ -40,6 +40,11 @@ export default function PairingForm({ initialCode, onRegistered, onCancel, onSen
     // Asked first: a device registered without its token being kept is of no use to anyone.
     if (!canStoreToken()) {
       setError({ field: 'code', message: t('tokenGate.pairing.cannotStore') });
+      return;
+    }
+    // Before the code is used up: without localStorage the sign-in ends with the tab.
+    if (neverExpires && !canStoreToken({ lasting: true })) {
+      setError({ field: 'neverExpires', message: t('tokenGate.pairing.cannotKeep') });
       return;
     }
     setSending(true);
@@ -85,13 +90,14 @@ export default function PairingForm({ initialCode, onRegistered, onCancel, onSen
       <div className="token-gate-option">
         <ToggleField
           checked={neverExpires}
-          onChange={setNeverExpires}
+          onChange={(next) => { setNeverExpires(next); setError(null); }}
+          error={error?.field === 'neverExpires' ? error.message : undefined}
           disabled={sending}
           label={t('tokenGate.pairing.neverExpires')}
           description={t('tokenGate.pairing.neverExpiresHint')}
         />
       </div>
-      {error && <p id="pairing-error" role="alert" className="token-gate-error">{error.message}</p>}
+      {error && error.field !== 'neverExpires' && <p id="pairing-error" role="alert" className="token-gate-error">{error.message}</p>}
       <div className="token-gate-actions">
         {onCancel && <Button type="button" onClick={onCancel} disabled={sending}>{t('actions.cancel')}</Button>}
         <Button variant="primary" type="submit" loading={sending} loadingLabel={t('tokenGate.pairing.registering')}>

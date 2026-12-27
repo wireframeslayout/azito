@@ -191,6 +191,30 @@ describe('ui token storage', () => {
       expect(session.getItem(KEY)).toBeNull();
     });
 
+    it('localStorage に書けなければ期限なしにせず、sessionStorage の保存を残す', async () => {
+      local.setItem = () => { throw new DOMException('QuotaExceededError'); };
+      const { setUiToken, getUiToken, setDeviceTokenExpiry, canStoreToken } = await import('./token');
+      expect(canStoreToken()).toBe(true);
+      expect(canStoreToken({ lasting: true })).toBe(false);
+      expect(setUiToken(DEVICE)).toBe(true);
+      const before = session.getItem(KEY);
+      expect(setUiToken('azt.client.2.y', { neverExpires: true })).toBe(false);
+      expect(setDeviceTokenExpiry(true)).toBe(false);
+      expect(session.getItem(KEY)).toBe(before);
+      expect(getUiToken()).toBe(DEVICE);
+    });
+
+    it('localStorage に書けたら sessionStorage の古い値を消す', async () => {
+      const { setUiToken, setDeviceTokenExpiry, NEVER_EXPIRES } = await import('./token');
+      session.setItem(KEY, JSON.stringify({ token: DEVICE, expiresAt: Date.now() + TTL_MS }));
+      expect(setDeviceTokenExpiry(true)).toBe(true);
+      expect(storedExpiresAt()).toBe(NEVER_EXPIRES);
+      expect(session.getItem(KEY)).toBeNull();
+      session.setItem(KEY, 'old');
+      expect(setUiToken(DEVICE, { neverExpires: true })).toBe(true);
+      expect(session.getItem(KEY)).toBeNull();
+    });
+
     it('UI トークンには設定できない', async () => {
       const { setUiToken, getUiToken, setDeviceTokenExpiry, isTokenNeverExpiring } = await import('./token');
       expect(setUiToken('ui', { neverExpires: true })).toBe(false);
