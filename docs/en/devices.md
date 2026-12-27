@@ -1,5 +1,7 @@
 # Registering devices
 
+> **Part of the experimental versions.** Available in the pre-releases v0.14 to v0.19. It is not in the general release (v0.13), and may change before v0.20.0 makes it public.
+
 Register each device (computer, phone, tablet) that uses the hub. A registered device has its own token, which can be revoked on its own.
 
 For how it works, see [Security setup](security-setup.md).

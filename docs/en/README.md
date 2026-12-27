@@ -1,12 +1,14 @@
 # AZITO User Guide
 
+> These documents describe the experimental versions in development (v0.14 to v0.19). If you use v0.13, the version for general use, read [the documents of v0.13.1](https://github.com/wireframeslayout/azito/blob/v0.13.1/docs/en/README.md).
+
 AZITO is a browser-based tmux session manager designed for autonomous agent development. It lets you manage multiple coding agents -- Claude Code, Codex -- across local and remote servers through a unified web interface. Its core feature drives agents through a UnitType-defined phase loop, enabling fully autonomous task execution: a **Unit** (the team that runs an operation) drives a task through phases and determines what actually runs it (worker runtime), each phase's work is defined by a **Sidekick** (tagged skill package), and an **Operation** is one execution run of a Unit carrying out a task.
 
 ## Key Features
 
-- **Chat** -- Talk with Claude Code in the browser. See [Chat](chat.md).
-- **Wiki** -- Knowledge agents read and propose to, and people apply. See [Wiki](wiki.md).
-- **Registering Devices** -- A token per device, and read-only devices. See [Registering devices](devices.md).
+- **Chat** (v0.14 and later) -- Talk with Claude Code in the browser. See [Chat](chat.md).
+- **Wiki** (v0.14 and later) -- Knowledge agents read and propose to, and people apply. See [Wiki](wiki.md).
+- **Registering Devices** (v0.14 and later) -- A token per device, and read-only devices. See [Registering devices](devices.md).
 - **Terminal Management** -- View and interact with tmux sessions across multiple servers from your browser, using a full xterm.js terminal with touch scrolling and quick action buttons.
 - **Terminal Themes** -- 7 preset themes plus savable custom themes. Live-edit colors (including all 16 ANSI colors), backgrounds (gradient / image / solid), and scope (terminal only / entire screen).
 - **tmux Runtime Selection** -- Choose per server between system (existing tmux) and managed (AZITO-managed tmux, auto-provisioned with the recommended config).
@@ -110,9 +112,9 @@ Click a project name to open its Workspace. The workspace is the main working ar
 - [Security & Environment Setup Guide](security-setup.md) -- Required env vars, migrating an existing install, new environment setup, Tailscale, troubleshooting
 - [Isolated Execution Profile](isolated-execution.md) -- Running externally-sourced tasks on credential-free servers (the 3-layer model, the isolation doctor, the allow policy, network isolation)
 - [Code Distribution](code-distribution.md) -- How hub-proxied code distribution works (bare mirror, bundle transfer, incremental delivery), and where it applies beyond isolated servers
-- [Chat](chat.md) -- Talk with Claude Code in the browser
-- [Wiki](wiki.md) -- Knowledge agents read and propose to, and people apply
-- [Registering devices](devices.md) -- Pairing, read-only devices, revoking
+- [Chat](chat.md) -- Talk with Claude Code in the browser (v0.14 and later)
+- [Wiki](wiki.md) -- Knowledge agents read and propose to, and people apply (v0.14 and later)
+- [Registering devices](devices.md) -- Pairing, read-only devices, revoking (v0.14 and later)
 - [Updating to v0.14.0](upgrade-0.14.md) -- What to know before updating, and how to go back
 - [Workspace Guide](workspace.md) -- Layout, sidebar modes, tab management, keyboard shortcuts
 - [Push Notifications Setup](push-notifications.md) -- Enable PWA notifications via Tailscale HTTPS

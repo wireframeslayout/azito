@@ -1,4 +1,5 @@
-const DOCS_BASE_URL = 'https://github.com/wireframeslayout/azito/blob/master/docs';
+/** The tag of a release build, whose documents describe that version (see build-hub.ts); a screen run from source reads the newest. */
+const DOCS_BASE_URL = `https://github.com/wireframeslayout/azito/blob/${import.meta.env.VITE_AZITO_DOCS_REF ?? 'master'}/docs`;
 
 export type DocsPage = 'isolated-execution' | 'security-setup' | 'devices' | 'install-and-update' | 'windows-agent';
 
