@@ -341,6 +341,8 @@ a:hover {
 
 /* キーボードの上は狭い: 常駐のステータスバーは、書いている間は場所をゆずる */
 [data-keyboard-open] #mobile-status-slot { display: none; }
+/* 入力中の欄を見える所へ動かすとき（lib/softKeyboard.ts）、キーボードに付けない */
+[data-keyboard-open] :is(input, textarea, select) { scroll-margin-block: var(--space-4); }
 
 /* タブとして表示され、モバイルのフローティングメニューと重なりうる縦スクロール領域に付与する。
    ドロワー（オフキャンバス）内のスクロール領域には付与しない（メニューが退場するため対象外） */
