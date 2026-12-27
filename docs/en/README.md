@@ -45,7 +45,7 @@ Two ways in, depending on what you are doing.
 For the **release build**, see [Installation and Updates](install-and-update.md). The rest of this page covers the source checkout.
 
 ```bash
-git clone <your-repo-url> azito
+git clone --branch release/v0.13 <your-repo-url> azito
 cd azito
 npm ci
 ```

@@ -242,7 +242,7 @@ cp packages/server/.env packages/server/.env.bak 2>/dev/null || true
 
 ```bash
 git fetch origin
-git checkout master && git pull --ff-only origin master
+git checkout release/v0.13 && git pull --ff-only origin release/v0.13
 npm ci
 ```
 
@@ -418,7 +418,7 @@ To use coding agents you also need the `claude` and/or `codex` commands.
 ### 1. Clone and install
 
 ```bash
-git clone <repository-url> azito
+git clone --branch release/v0.13 <repository-url> azito
 cd azito
 npm ci
 ```
