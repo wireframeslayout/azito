@@ -3,14 +3,19 @@ import { cleanup, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import ChatSessionView from './ChatSessionView';
 
-const seen = vi.hoisted(() => ({ type: 'local', onOpenCli: undefined as unknown }));
+const seen = vi.hoisted(() => ({
+  type: 'local',
+  onOpenCli: undefined as unknown,
+  session: { id: 1, number: 7, projectId: 2, serverName: 's', owner: 'chat', activity: 'idle', title: null as string | null },
+}));
 vi.mock('react-i18next', async (importOriginal) => ({
-  ...await importOriginal<typeof import('react-i18next')>(), useTranslation: () => ({ t: (key: string) => key }),
+  ...await importOriginal<typeof import('react-i18next')>(),
+  useTranslation: () => ({ t: (key: string, values?: { number?: number }) => (key === 'untitled' ? `チャット W-${values?.number}` : key) }),
 }));
 vi.mock('../../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ servers: [{ name: 's', type: seen.type }] }) }));
 vi.mock('../../hooks/useConfirm', () => ({ useConfirm: () => vi.fn() }));
 vi.mock('./useSessions', () => ({
-  useSessionDetail: () => ({ data: { session: { id: 1, projectId: 2, serverName: 's', owner: 'chat', activity: 'idle' }, turns: [], conversations: [] }, refresh: vi.fn() }),
+  useSessionDetail: () => ({ data: { session: seen.session, turns: [], conversations: [] }, refresh: vi.fn() }),
 }));
 vi.mock('./useSessionTranscript', () => ({ useSessionTranscript: () => ({ logRef: { current: null }, feed: { entries: [] } }) }));
 vi.mock('./useSessionStream', () => ({ useSessionStream: () => ({}) }));
@@ -30,4 +35,18 @@ it.each(['local', 'agent'])('offers the CLI for a conversation on a %s server', 
   seen.type = type;
   render(<ChatSessionView sessionId={1} onTitle={() => {}} />);
   expect(seen.onOpenCli).toBeDefined();
+});
+
+it('names an untitled tab with its W-number once the conversation is read', () => {
+  seen.session = { ...seen.session, title: null };
+  const onTitle = vi.fn();
+  render(<ChatSessionView sessionId={1} onTitle={onTitle} />);
+  expect(onTitle).toHaveBeenLastCalledWith('チャット W-7');
+});
+
+it('names a titled tab after its title', () => {
+  seen.session = { ...seen.session, title: '調べもの' };
+  const onTitle = vi.fn();
+  render(<ChatSessionView sessionId={1} onTitle={onTitle} />);
+  expect(onTitle).toHaveBeenLastCalledWith('調べもの');
 });

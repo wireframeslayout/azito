@@ -97,7 +97,7 @@ interface AgentActivityContextValue {
   isChatTabWatched: (sessionId: number) => boolean;
 }
 
-interface ChatRow { id: number; serverName: string; projectId: number; title: string | null; lastTurnId: number | null }
+interface ChatRow { id: number; number: number; serverName: string; projectId: number; title: string | null; lastTurnId: number | null }
 
 const AgentActivityContext = createContext<AgentActivityContextValue>({
   entries: new Map(),
@@ -400,7 +400,7 @@ export function AgentActivityProvider({ children }: { children: React.ReactNode 
   }, []);
   const recordChatFinished = useCallback((session: ChatRow, failed: boolean, finishedAt: number) => {
     setFinished((cur) => upsertFinished(cur, {
-      sessionId: session.id, turnId: session.lastTurnId, serverName: session.serverName, target: '', projectId: session.projectId,
+      sessionId: session.id, sessionNumber: session.number, turnId: session.lastTurnId, serverName: session.serverName, target: '', projectId: session.projectId,
       label: session.title ?? undefined, failed, finishedAt,
     }));
   }, []);

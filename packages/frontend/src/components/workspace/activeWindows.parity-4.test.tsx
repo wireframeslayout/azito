@@ -21,7 +21,7 @@ const window = (n: number, over: Partial<AgentActivityPayload> = {}): AgentActiv
 });
 const send = (payload: AgentActivityPayload) => act(() => mocks.send(payload));
 const finish = (n: number, over: Partial<AgentActivityPayload> = {}) => send(window(n, { running: false, reason: 'completed', ...over }));
-const chat = { id: 90, serverName: 'local', projectId: 1, title: '会話', owner: 'chat', windowId: null, activity: 'running', problem: null, lastTurn: null, lastTurnId: 1 };
+const chat = { id: 90, number: 90, serverName: 'local', projectId: 1, title: '会話', owner: 'chat', windowId: null, activity: 'running', problem: null, lastTurn: null, lastTurnId: 1 };
 const titleData = { windowById: new Map(), taskById: new Map() };
 const openTask = vi.fn();
 const props = { titleData, connectPane: vi.fn(), openTask, taskWindows: [] };
@@ -80,6 +80,20 @@ it('P0106: 入り切らない分は「+N」で一覧を開いてそこから開�
   fireEvent.click(screen.getByRole('menuitem', { name: /^.?窓6/ }));
   expect(mocks.openTerminal).toHaveBeenCalledWith({ serverName: 'local', target: 's:6', windowId: 6 }, 1);
   expect(screen.queryByRole('menu')).toBeNull();
+});
+
+it('P0107: チャットの行は題名に W-番号を添え、開くときは W-番号を題名に混ぜない', async () => {
+  mocks.chats = [chat];
+  await mount(<ActiveWindowsSection {...props} />);
+  fireEvent.click(screen.getByTitle('会話 · W-90'));
+  expect(mocks.openChat).toHaveBeenCalledWith(1, 90, '会話');
+});
+
+it('P0107: 題名の無いチャットは「チャット W-番号」で出し、開くときは題名無しで開く', async () => {
+  mocks.chats = [{ ...chat, title: null }];
+  await mount(<ActiveWindowsSection {...props} />);
+  fireEvent.click(screen.getByTitle('チャット W-90'));
+  expect(mocks.openChat).toHaveBeenCalledWith(1, 90, null);
 });
 
 it('P0107: 見出しで欄を開閉して状態を覚え、0 件は押せず、0 件から増えると自動で開く', async () => {

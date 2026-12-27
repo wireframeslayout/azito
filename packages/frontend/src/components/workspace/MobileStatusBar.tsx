@@ -87,7 +87,7 @@ export function MobileStatusBar({ titleData, allTasks, openTask, connectPane }: 
   const openTerminal = useOpenTerminalTarget(connectPane);
   const { openChat } = useCrossProjectNavigation();
   const openRow = (row: ActiveWindowRow, title: string, projectId = row.projectId) => {
-    if (row.sessionId != null) openChat(projectId!, row.sessionId, title);
+    if (row.sessionId != null) openChat(projectId!, row.sessionId, row.sessionTitle ?? null);
     else openActivityTarget({ taskId: row.taskId, serverName: row.serverName, windowId: row.windowId, target: row.target, projectId }, title, openTask, openTerminal);
   };
   const { t } = useTranslation(['workspace', 'common']);

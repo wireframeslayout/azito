@@ -47,8 +47,7 @@
       "newSidekick": "新しい Sidekick",
       "diff": "差分: {{base}}",
       "browser": "ブラウザ ({{server}})",
-      "chat": "チャット",
-      "chatSession": "チャット #{{id}}"
+      "chat": "チャット"
     },
     "closeDirtyTitle": "未保存の変更があるタブを閉じますか？",
     "closeDirtyMessage": "「{{name}}」には未保存の変更があります。このタブを閉じると変更は破棄されます。",
