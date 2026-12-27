@@ -263,9 +263,12 @@ export class TmuxClient implements IMuxClient {
     const args = ['new-session', '-d', '-s', sessionName, '-n', windowName, ...this.envArgs(server, options?.extraEnv)];
     if (options?.command) args.push(options.command);
     const result = await this.runTmuxCommand(server, args);
-    await this.setPaneNumbering(server, sessionName, windowName);
-    await this.setWindowStatusFormat(server, sessionName, windowName);
-    if (result.code === 0) await this.restoreChangeHooks(server);
+    // Only on what was made: an agent answers a refusal (the name is taken) with its exit code, and the name is another window's.
+    if (result.code === 0) {
+      await this.setPaneNumbering(server, sessionName, windowName);
+      await this.setWindowStatusFormat(server, sessionName, windowName);
+      await this.restoreChangeHooks(server);
+    }
     return { result, windowName };
   }
 
@@ -280,8 +283,10 @@ export class TmuxClient implements IMuxClient {
     // when respawning a window while the RC hub ran in a window named azito-rc).
     const args = ['new-window', '-t', `${sessionName}:`, '-n', windowName, ...this.envArgs(server, options?.extraEnv)];
     const result = await this.runTmuxCommand(server, args);
-    await this.setPaneNumbering(server, sessionName, windowName);
-    await this.setWindowStatusFormat(server, sessionName, windowName);
+    if (result.code === 0) {
+      await this.setPaneNumbering(server, sessionName, windowName);
+      await this.setWindowStatusFormat(server, sessionName, windowName);
+    }
     return { result, windowName };
   }
 

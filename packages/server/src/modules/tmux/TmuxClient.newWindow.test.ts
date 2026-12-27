@@ -39,3 +39,15 @@ describe('a window AZITO makes', () => {
       expect(hooks()).toEqual([]);
     });
 });
+
+// An agent answers a tmux command that failed with its exit code: nothing is to be done to what has the name already.
+describe('a window that could not be made', () => {
+  it.each([
+    ['a session', (client: TmuxClient) => client.createSession(local, 's', { windowName: 'w', exactName: true })],
+    ['a window', (client: TmuxClient) => client.createWindow(local, 's', 'w', { exactName: true })],
+  ])('changes no window when %s was refused', async (_name, make) => {
+    const { client, calls } = setUp(1);
+    await make(client);
+    expect(calls.map((c) => c[0])).toEqual([expect.stringMatching(/^new-/)]);
+  });
+});
