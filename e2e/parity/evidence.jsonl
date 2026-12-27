@@ -4,12 +4,12 @@
 {"id":"P0004","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ContextMenu.tsx packages/frontend/src/components/ContextMenu.tsx packages/frontend/src/components/ContextMenu.tsx"}]}
 {"id":"P0005","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ContextMenu.tsx"}]}
 {"id":"P0006","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ContextMenu.tsx packages/frontend/src/components/ContextMenu.tsx packages/frontend/src/components/ContextMenu.tsx"}]}
-{"id":"P0007","marks":[{"kind":"read","at":"Layout は上部に条件付きの帯（閲覧のみ・ペアリング・DB更新確認・会話の持ち主）が増えただけで、並びは同じ。通常の操作者には出ない。","commit":"ae6670e59"}]}
-{"id":"P0008","marks":[{"kind":"test","at":"packages/frontend/src/components/Layout.parity-1.test.tsx › P0008: 全体ページを開いても作業画面は裏で生きたまま残り、戻ると同じものが見える","commit":"ae6670e59"}]}
-{"id":"P0009","marks":[{"kind":"read","at":"Suspense の読み込み表示は差分に無い。","commit":"ae6670e59"}]}
-{"id":"P0010","marks":[{"kind":"read","at":"スマホ用の差し込み口とレール・帯を隠すクラスは差分に無い。","commit":"ae6670e59"}]}
-{"id":"P0011","marks":[{"kind":"read","at":"TerminalBackdrop は差分なしで、Layout の敷き方も同じ。","commit":"ae6670e59"}]}
-{"id":"P0012","marks":[{"kind":"read","at":"UpdateOverlay は差分なしで、置き場所も同じ。","commit":"ae6670e59"}]}
+{"id":"P0007","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): Layout の差分は ChatSessionsProvider（表示の無い囲み）が 1 段増えたことだけ。サイドバー・中央・ステータスバーの要素と順番に変更なし。前からの差は、条件付きの帯だけ。","commit":"ce9ad1bf3"}]}
+{"id":"P0008","marks":[{"kind":"test","at":"packages/frontend/src/components/Layout.parity-1.test.tsx › P0008: 全体ページを開いても作業画面は裏で生きたまま残り、戻ると同じものが見える","commit":"ce9ad1bf3"}]}
+{"id":"P0009","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): Layout の差分は ChatSessionsProvider（表示の無い囲み）が 1 段増えたことだけ。Suspense と読み込み表示の行は差分に無い。","commit":"ce9ad1bf3"}]}
+{"id":"P0010","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): Layout の差分は ChatSessionsProvider（表示の無い囲み）が 1 段増えたことだけ。スマホの差し込み口（チップ行・シート・下の帯）と、レール・帯を隠すクラスの行は差分に無い。","commit":"ce9ad1bf3"}]}
+{"id":"P0011","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): Layout の差分は ChatSessionsProvider（表示の無い囲み）が 1 段増えたことだけ。TerminalBackdrop は差分なし、Layout で敷く行も差分に無い。","commit":"ce9ad1bf3"}]}
+{"id":"P0012","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): Layout の差分は ChatSessionsProvider（表示の無い囲み）が 1 段増えたことだけ。UpdateOverlay を置く行は差分に無い。","commit":"ce9ad1bf3"}]}
 {"id":"P0013","marks":[{"kind":"same_code","at":"packages/frontend/src/components/global/GlobalPageLayout.tsx packages/frontend/src/components/global/GlobalPageLayout.tsx"},{"kind":"screen","at":"projects","label":"ワークスペースに戻る"}]}
 {"id":"P0014","marks":[{"kind":"same_code","at":"packages/frontend/src/components/global/GlobalPageLayout.tsx packages/frontend/src/components/global/GlobalPageLayout.tsx"},{"kind":"screen","at":"projects","label":"ワークスペース"}]}
 {"id":"P0015","marks":[{"kind":"test","at":"packages/frontend/src/components/ProjectSidebar.parity-1.test.tsx › P0015: プロジェクトを絵文字・頭文字で並べ、押すと切り替える","commit":"ae6670e59"}]}
@@ -101,14 +101,14 @@
 {"id":"P0101","marks":[{"kind":"test","at":"packages/frontend/src/lib/paneState.test.ts › names stopped and exited panes only","commit":"ae6670e59"}]}
 {"id":"P0102","marks":[{"kind":"read","at":"WindowPaneTree の差分は unzoom の型つき呼び出し化とペインの index→ordinal のみで、activityClassName の付与は無変更。","commit":"ae6670e59"}]}
 {"id":"P0103","marks":[{"kind":"read","at":"WindowPaneTree の差分は unzoom の型つき呼び出し化とペインの index→ordinal のみで、空状態の表示は無変更。","commit":"ae6670e59"}]}
-{"id":"P0104","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/ActiveWindowIcons.tsx packages/frontend/src/components/workspace/ActiveWindowIcons.tsx packages/frontend/src/components/workspace/ActiveWindowIcons.tsx packages/frontend/src/components/ui/ActiveWindowDot.tsx"}]}
-{"id":"P0105","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/ActiveWindowIcons.tsx packages/frontend/src/components/workspace/ActiveWindowIcons.tsx"}]}
-{"id":"P0106","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/ActiveWindowIcons.tsx packages/frontend/src/components/workspace/ActiveWindowIcons.tsx packages/frontend/src/components/workspace/ActiveWindowIcons.tsx"}]}
-{"id":"P0107","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/ActiveWindowsSection.tsx packages/frontend/src/components/workspace/ActiveWindowsSection.tsx packages/frontend/src/components/workspace/ActiveWindowsSection.tsx"}]}
-{"id":"P0108","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/ActiveWindowsSection.tsx packages/frontend/src/components/workspace/ActiveWindowsSection.tsx packages/frontend/src/components/workspace/ActiveWindowsSection.tsx packages/frontend/src/components/workspace/ActiveWindowsSection.tsx"}]}
-{"id":"P0109","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/ActiveWindowsSection.tsx packages/frontend/src/components/workspace/ActiveWindowsSection.tsx"}]}
-{"id":"P0110","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/ActiveWindowsSection.tsx"}]}
-{"id":"P0111","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/ActiveWindowsSection.tsx"}]}
+{"id":"P0104","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/activeWindows.parity-4.test.tsx › P0104: 細いサイドバーは注意の要る窓だけをアイコンで縦に並べ、作業中は回転、完了は緑の印、下にタスク番号を出す","commit":"ce9ad1bf3"}]}
+{"id":"P0105","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/activeWindows.parity-4.test.tsx › P0105: アイコンを押すとその窓（タスクならタスクの端末）を開き、完了のものは見たことになる","commit":"ce9ad1bf3"}]}
+{"id":"P0106","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/activeWindows.parity-4.test.tsx › P0106: 入り切らない分は「+N」で一覧を開いてそこから開き、Esc か外側のクリックで閉じる","commit":"ce9ad1bf3"}]}
+{"id":"P0107","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/activeWindows.parity-4.test.tsx › P0107: 見出しで欄を開閉して状態を覚え、0 件は押せず、0 件から増えると自動で開く","commit":"ce9ad1bf3"}]}
+{"id":"P0108","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/activeWindows.parity-4.test.tsx › P0108 / P0238: 承認待ち・作業中・完了を状態つきで順に並べ、行を押すと開く","commit":"ce9ad1bf3"}]}
+{"id":"P0109","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/activeWindows.parity-4.test.tsx › P0109 / P0239: 完了して見た窓は件数（上限つき）の付いた履歴に分かれて薄く残り、見出しの件数からは外れる","commit":"ce9ad1bf3"}]}
+{"id":"P0110","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/activeWindows.parity-4.test.tsx › P0110 / P0111: 履歴は 1 件だけ × で消すか、ゴミ箱でまとめて消す","commit":"ce9ad1bf3"}]}
+{"id":"P0111","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/activeWindows.parity-4.test.tsx › P0110 / P0111: 履歴は 1 件だけ × で消すか、ゴミ箱でまとめて消す","commit":"ce9ad1bf3"}]}
 {"id":"P0112","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/AddWindowModal.tsx packages/frontend/src/components/workspace/AddWindowModal.tsx packages/frontend/src/components/workspace/AddWindowModal.tsx"},{"kind":"screen","at":"home","label":"サーバー"},{"kind":"screen","at":"settings-system","label":"オフライン"}]}
 {"id":"P0113","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/AddWindowModal.tsx"},{"kind":"screen","at":"settings-system","label":"オフライン"},{"kind":"screen","at":"server","label":"セッション"}]}
 {"id":"P0114","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/AddWindowModal.tsx packages/frontend/src/components/workspace/AddWindowModal.tsx packages/frontend/src/components/workspace/AddWindowModal.tsx"},{"kind":"screen","at":"server","label":"セッション"},{"kind":"screen","at":"add-window","label":"ウィンドウ名（任意）"},{"kind":"screen","at":"add-window","label":"例: dev"}]}
@@ -120,9 +120,9 @@
 {"id":"P0120","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/AddWindowModal.tsx"},{"kind":"screen","at":"home","label":"ウィンドウを追加"},{"kind":"screen","at":"add-window","label":"作成して追加"},{"kind":"screen","at":"server-add","label":"追加"}]}
 {"id":"P0121","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/AddWindowModal.tsx"}]}
 {"id":"P0122","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/FileDropZone.tsx packages/frontend/src/components/workspace/FileDropZone.tsx packages/frontend/src/components/workspace/FileDropZone.tsx"}]}
-{"id":"P0123","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/HomeFeed.tsx packages/frontend/src/components/workspace/HomeFeed.tsx packages/frontend/src/components/workspace/HomeFeed.tsx"}]}
-{"id":"P0124","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/HomeFeed.tsx packages/frontend/src/components/workspace/HomeFeed.tsx packages/frontend/src/components/workspace/HomeFeed.tsx"}]}
-{"id":"P0125","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/HomeFeed.tsx packages/frontend/src/components/workspace/HomeFeed.tsx"},{"kind":"screen","at":"home","label":"ウィンドウを追加"}]}
+{"id":"P0123","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/activeWindowsHome.parity-4.test.tsx › P0123: 「要対応」に回答待ち・承認待ちのタスクを新しい順に並べ、押すと開く。0 件なら欄を出さない","commit":"ce9ad1bf3"}]}
+{"id":"P0124","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/activeWindowsHome.parity-4.test.tsx › P0124: 「稼働中」に動いている窓をタスクごとにまとめ、承認待ちと本数を示し、押すと開く","commit":"ce9ad1bf3"},{"kind":"screen","at":"settings-system","label":"稼働中"}]}
+{"id":"P0125","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/activeWindowsHome.parity-4.test.tsx › P0125: 稼働中が無いとき「いません」と「ウィンドウを追加」を出す","commit":"ce9ad1bf3"},{"kind":"screen","at":"home","label":"ウィンドウを追加"}]}
 {"id":"P0126","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/TabBar.tsx packages/frontend/src/components/ui/TabBar.tsx packages/frontend/src/components/ui/TabBar.tsx"}]}
 {"id":"P0127","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/TabBar.tsx"}]}
 {"id":"P0128","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/TabBar.tsx packages/frontend/src/components/ui/TabBar.tsx packages/frontend/src/components/ui/TabBar.tsx"}]}
@@ -157,30 +157,30 @@
 {"id":"P0157","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/MobileNavMenu.tsx packages/frontend/src/components/workspace/MobileNavMenu.tsx packages/frontend/src/components/workspace/MobileNavSheet.tsx"},{"kind":"screen","at":"m-menu","label":"AZITO 全体"}]}
 {"id":"P0158","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/MobileNavMenu.tsx packages/frontend/src/components/workspace/MobileNavMenu.tsx"},{"kind":"screen","at":"m-menu","label":"稼働ペイン一覧"}]}
 {"id":"P0159","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/MobileNavSheet.tsx packages/frontend/src/components/workspace/MobileNavSheet.tsx packages/frontend/src/components/workspace/MobileNavSheet.tsx"}]}
-{"id":"P0160","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/MobileActiveWindowsPanel.tsx packages/frontend/src/components/workspace/MobileActiveWindowsPanel.tsx packages/frontend/src/components/workspace/MobileActiveWindowsPanel.tsx packages/frontend/src/components/workspace/MobileActiveWindowsPanel.tsx"}]}
-{"id":"P0161","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/MobileActiveWindowsPanel.tsx packages/frontend/src/components/workspace/MobileActiveWindowsPanel.tsx"}]}
-{"id":"P0162","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/MobileStatusBar.tsx packages/frontend/src/components/workspace/MobileStatusBar.tsx packages/frontend/src/components/workspace/MobileStatusBar.tsx packages/frontend/src/components/workspace/MobileStatusBar.tsx"}]}
-{"id":"P0163","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/MobileStatusBar.tsx packages/frontend/src/components/workspace/MobileStatusBar.tsx packages/frontend/src/components/workspace/MobileStatusBar.tsx"}]}
-{"id":"P0164","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/MobileStatusBar.tsx packages/frontend/src/components/workspace/MobileStatusBar.tsx"}]}
-{"id":"P0165","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/MobileStatusBar.tsx packages/frontend/src/components/workspace/MobileStatusBar.tsx packages/frontend/src/components/workspace/MobileStatusBar.tsx packages/frontend/src/components/workspace/MobileStatusBar.tsx"}]}
-{"id":"P0166","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/MobileStatusBar.tsx packages/frontend/src/components/workspace/MobileStatusBar.tsx packages/frontend/src/components/workspace/MobileStatusBar.tsx packages/frontend/src/components/workspace/MobileStatusBar.tsx"}]}
+{"id":"P0160","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/activeWindowsHome.parity-4.test.tsx › P0160: スマホの吹き出しは作業中・承認待ち・完了を一覧し、押すと開いて閉じる。空は「ありません」","commit":"ce9ad1bf3"}]}
+{"id":"P0161","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/activeWindowsHome.parity-4.test.tsx › P0161: 吹き出しの履歴を開閉し、1 件ずつ・まとめて消す。押せる場所は 44px 以上","commit":"ce9ad1bf3"}]}
+{"id":"P0162","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/activeWindowsHome.parity-4.test.tsx › P0162: 下の帯に稼働中の数・未確認の完了の数・一番悪いサーバーの MEM を出し、作業中は光が流れる","commit":"ce9ad1bf3"}]}
+{"id":"P0163","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/activeWindowsHome.parity-4.test.tsx › P0163: 帯で一覧を開き、もう一度か外側で閉じる。閉じると未確認の完了が既読になる","commit":"ce9ad1bf3"}]}
+{"id":"P0164","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/activeWindowsHome.parity-4.test.tsx › P0164: 一覧は作業中の窓をタスク単位でまとめ、承認待ちは点を変え、押すと開く","commit":"ce9ad1bf3"}]}
+{"id":"P0165","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/activeWindowsHome.parity-4.test.tsx › P0165: 一覧に未確認の完了と、開閉できる上限つきの履歴を出し、開く・1 件消す・全部消す","commit":"ce9ad1bf3"}]}
+{"id":"P0166","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/activeWindowsHome.parity-4.test.tsx › P0166: 一覧にサーバーの健康（理由と MEM・CPU）を出し、「詳細」で健康シートを開く。中身が無いと「ありません」","commit":"ce9ad1bf3"}]}
 {"id":"P0167","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/MuxKindField.tsx"},{"kind":"screen","at":"add-window","label":"ターミナル方式"}]}
-{"id":"P0168","marks":[{"kind":"read","at":"ObjectsSidebar の差分は API 呼び出しの型付け（callApi/callApiAt）と ActiveLevel 型だけで、区分・サーバーごとのまとめのコードは変わっていない。","commit":"ae6670e59"}]}
-{"id":"P0169","marks":[{"kind":"read","at":"ObjectsSidebar の差分は API 呼び出しの型付け（callApi/callApiAt）と ActiveLevel 型だけで、折りたたみと記憶のコード（useObjectSectionCollapse 含む）は変わっていない。","commit":"ae6670e59"}]}
-{"id":"P0170","marks":[{"kind":"read","at":"ObjectsSidebar の差分は API 呼び出しの型付け（callApi/callApiAt）と ActiveLevel 型だけで、見出しの件数と「+」は変わっていない。","commit":"ae6670e59"},{"kind":"screen","at":"home","label":"オブジェクト"},{"kind":"screen","at":"home","label":"ウィンドウを追加"}]}
-{"id":"P0171","marks":[{"kind":"read","at":"ObjectsSidebar の差分は API 呼び出しの型付け（callApi/callApiAt）と ActiveLevel 型だけで、検索欄の絞り込みと Esc は変わっていない。","commit":"ae6670e59"},{"kind":"screen","at":"home","label":"タイトル・ID・ブランチで検索…"}]}
-{"id":"P0172","marks":[{"kind":"read","at":"ObjectsSidebar の差分は API 呼び出しの型付け（callApi/callApiAt）と ActiveLevel 型だけで、空のときの表示は変わっていない。","commit":"ae6670e59"}]}
-{"id":"P0173","marks":[{"kind":"read","at":"ObjectsSidebar の差分は API 呼び出しの型付け（callApi/callApiAt）と ActiveLevel 型だけで、ズームの URL・POST・失敗の無視と、タブを開く分岐は同じ。行のペインは順番（i+1）で渡る。","commit":"ae6670e59"},{"kind":"route","at":"POST /api/windows/:id/panes/:ordinal/zoom","commit":"ae6670e59"}]}
-{"id":"P0174","marks":[{"kind":"read","at":"ObjectsSidebar の差分は API 呼び出しの型付け（callApi/callApiAt）と ActiveLevel 型だけで、タスク窓の題・副題・#番号は変わっていない。","commit":"ae6670e59"}]}
-{"id":"P0175","marks":[{"kind":"read","at":"ObjectsSidebar の差分は API 呼び出しの型付け（callApi/callApiAt）と ActiveLevel 型だけで、タスク画面の端末として開く分岐（resolveOperationClick）は変わっていない。","commit":"ae6670e59"}]}
-{"id":"P0176","marks":[{"kind":"read","at":"ObjectsSidebar の差分は API 呼び出しの型付け（callApi/callApiAt）と ActiveLevel 型だけで、右クリック／長押しのメニュー項目は変わっていない。","commit":"ae6670e59"}],"hand":"H1"}
-{"id":"P0177","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/ObjectsSidebar.parity-2.test.tsx › P0177: タスクの窓の右クリックの「ペインをキャプチャ」でその窓を取り込む","commit":"ae6670e59"},{"kind":"screen","at":"object-context","label":"ペインをキャプチャ"}]}
-{"id":"P0178","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/ObjectsSidebar.parity-2.test.tsx › P0178: 実行中のタスクの窓の右クリックで、赤い「オペレーションを停止」がそのタスクを止める","commit":"ae6670e59"},{"kind":"screen","at":"object-context","label":"ペインをキャプチャ"}]}
-{"id":"P0179","marks":[{"kind":"read","at":"ObjectsSidebar の差分は API 呼び出しの型付け（callApi/callApiAt）と ActiveLevel 型だけで、状態の印と行の色は同じ。useAgentActivity の差分は初期取得の型付けだけ。","commit":"ae6670e59"}]}
-{"id":"P0180","marks":[{"kind":"read","at":"ObjectsSidebar の差分は API 呼び出しの型付け（callApi/callApiAt）と ActiveLevel 型だけで、サーバー見出しのすぐ追加ボタンは変わっていない。","commit":"ae6670e59"},{"kind":"route","at":"POST /api/servers/:name/mux/workspaces/:workspace/windows","commit":"ae6670e59"}]}
-{"id":"P0181","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/ObjectsSidebar.parity-2.test.tsx › P0181: ブラウザの区分の「+」か「ブラウザを開く」でサーバーのブラウザを開く","commit":"ae6670e59"}]}
-{"id":"P0182","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/ObjectsSidebar.browser.test.tsx › says why a shared browser could not be closed from its context menu","commit":"ae6670e59"}],"hand":"H1"}
-{"id":"P0183","marks":[{"kind":"read","at":"ObjectsLoadingSkeleton と注入する keyframes（reduced-motion 対応）は変わっていない。","commit":"ae6670e59"}]}
+{"id":"P0168","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/ObjectsSidebar.parity-4.test.tsx › P0168 / P0169: ウィンドウを稼働中・待機・スリープ・オフラインに分け、開閉を前の版の記憶から引き継いで覚える（%s）","commit":"ce9ad1bf3"}]}
+{"id":"P0169","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/ObjectsSidebar.parity-4.test.tsx › P0168 / P0169: ウィンドウを稼働中・待機・スリープ・オフラインに分け、開閉を前の版の記憶から引き継いで覚える（%s）","commit":"ce9ad1bf3"},{"kind":"screen","at":"settings-system","label":"稼働中"}]}
+{"id":"P0170","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/ObjectsSidebar.parity-4.test.tsx › P0170: 見出し横に件数を出し、「+」でウィンドウ追加を開く。読み込み中は「—」","commit":"ce9ad1bf3"},{"kind":"screen","at":"home","label":"オブジェクト"},{"kind":"screen","at":"home","label":"ウィンドウを追加"}]}
+{"id":"P0171","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/ObjectsSidebar.parity-4.test.tsx › P0171: 検索欄で絞り込み、該当なしは検索語を出し、Esc で消す","commit":"ce9ad1bf3"},{"kind":"screen","at":"home","label":"タイトル・ID・ブランチで検索…"}]}
+{"id":"P0172","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/ObjectsSidebar.parity-4.test.tsx › P0172: 何も無いとき「ウィンドウを追加」と「ブラウザを開く」を出し、サーバーが複数なら選ばせる","commit":"ce9ad1bf3"}]}
+{"id":"P0173","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): ObjectsSidebar の差分は「チャット」の区分が増えたことと、件数・検索に会話を含めること。handlePaneClick（ズームの送信・失敗の無視・サイドバーを閉じる・開く）は差分に無い。送る内容は見比べの書き込みで同じ。","commit":"ce9ad1bf3"},{"kind":"route","at":"POST /api/windows/:id/panes/:ordinal/zoom","commit":"ce9ad1bf3"}]}
+{"id":"P0174","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): ObjectsSidebar の差分は「チャット」の区分が増えたことと、件数・検索に会話を含めること。タスクの窓の題・副題・#番号を作る resolveOperationTitle などは差分に無い。","commit":"ce9ad1bf3"}]}
+{"id":"P0175","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): ObjectsSidebar の差分は「チャット」の区分が増えたことと、件数・検索に会話を含めること。resolveOperationClick で端末かタスク画面かを決める行は差分に無い。","commit":"ce9ad1bf3"}]}
+{"id":"P0176","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): ObjectsSidebar の差分は「チャット」の区分が増えたことと、件数・検索に会話を含めること。getOperationMenuItems の「タスクを表示」「ターミナルを開く」と長押しは差分に無い。","commit":"ce9ad1bf3"}],"hand":"H1"}
+{"id":"P0177","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/ObjectsSidebar.parity-2.test.tsx › P0177: タスクの窓の右クリックの「ペインをキャプチャ」でその窓を取り込む","commit":"ce9ad1bf3"},{"kind":"screen","at":"object-context","label":"ペインをキャプチャ"}]}
+{"id":"P0178","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/ObjectsSidebar.parity-2.test.tsx › P0178: 実行中のタスクの窓の右クリックで、赤い「オペレーションを停止」がそのタスクを止める","commit":"ce9ad1bf3"},{"kind":"screen","at":"object-context","label":"ペインをキャプチャ"}]}
+{"id":"P0179","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): ObjectsSidebar の差分は「チャット」の区分が増えたことと、件数・検索に会話を含めること。renderActivityExtra / renderActivityClassName は差分に無く、もとの windowIndicator も useAgentActivity の差分に含まれない。","commit":"ce9ad1bf3"}]}
+{"id":"P0180","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): ObjectsSidebar の差分は「チャット」の区分が増えたことと、件数・検索に会話を含めること。QUICK_ADD_TYPES とサーバー見出しのボタン・無効の理由は差分に無い。送る内容は見比べの書き込みで同じ。","commit":"ce9ad1bf3"},{"kind":"route","at":"POST /api/servers/:name/mux/workspaces/:workspace/windows","commit":"ce9ad1bf3"}]}
+{"id":"P0181","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/ObjectsSidebar.parity-2.test.tsx › P0181: ブラウザの区分の「+」か「ブラウザを開く」でサーバーのブラウザを開く","commit":"ce9ad1bf3"}]}
+{"id":"P0182","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/ObjectsSidebar.browser.test.tsx › says why a shared browser could not be closed from its context menu","commit":"ce9ad1bf3"}],"hand":"H1"}
+{"id":"P0183","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): ObjectsSidebar の差分は「チャット」の区分が増えたことと、件数・検索に会話を含めること。ObjectsLoadingSkeleton と点滅の指定（動きを減らす設定を含む）、出す条件は差分に無い。","commit":"ce9ad1bf3"}]}
 {"id":"P0184","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/ProjectsPanel.tsx packages/frontend/src/components/workspace/ProjectsPanel.tsx packages/frontend/src/components/workspace/ProjectsPanel.tsx"}]}
 {"id":"P0185","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/ProjectsPanel.tsx packages/frontend/src/components/workspace/ProjectsPanel.tsx"},{"kind":"screen","at":"projects","label":"+ 新規プロジェクト"},{"kind":"screen","at":"m-projects","label":"+ 新規"}]}
 {"id":"P0186","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/QuickAddWindowModal.tsx packages/frontend/src/components/workspace/QuickAddWindowModal.tsx packages/frontend/src/components/workspace/QuickAddWindowModal.tsx packages/frontend/src/components/workspace/QuickAddWindowModal.tsx packages/frontend/src/components/workspace/QuickAddWindowModal.tsx"},{"kind":"screen","at":"add-window","label":"作業ディレクトリ"},{"kind":"screen","at":"add-window","label":"作成して追加"}]}
@@ -235,8 +235,8 @@
 {"id":"P0235","marks":[{"kind":"same_code","at":"packages/frontend/src/hooks/usePaneLayout.ts packages/frontend/src/hooks/usePaneLayout.ts packages/frontend/src/hooks/usePaneLayout.ts packages/frontend/src/hooks/usePaneLayout.ts"}]}
 {"id":"P0236","marks":[{"kind":"same_code","at":"packages/frontend/src/hooks/paneLayoutTree.ts packages/frontend/src/hooks/paneLayoutTree.ts packages/frontend/src/hooks/usePaneLayout.ts"}]}
 {"id":"P0237","marks":[{"kind":"same_code","at":"packages/frontend/src/hooks/touchScrollPhysics.ts packages/frontend/src/hooks/touchScrollPhysics.ts packages/frontend/src/hooks/touchScrollPhysics.ts"}]}
-{"id":"P0238","marks":[{"kind":"same_code","at":"packages/frontend/src/hooks/useActiveWindowRows.ts"}]}
-{"id":"P0239","marks":[{"kind":"same_code","at":"packages/frontend/src/hooks/useActiveWindowRows.ts packages/frontend/src/hooks/useActiveWindowRows.ts"}]}
+{"id":"P0238","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/activeWindows.parity-4.test.tsx › P0108 / P0238: 承認待ち・作業中・完了を状態つきで順に並べ、行を押すと開く","commit":"ce9ad1bf3"}]}
+{"id":"P0239","marks":[{"kind":"test","at":"packages/frontend/src/components/workspace/activeWindows.parity-4.test.tsx › P0109 / P0239: 完了して見た窓は件数（上限つき）の付いた履歴に分かれて薄く残り、見出しの件数からは外れる","commit":"ce9ad1bf3"}]}
 {"id":"P0240","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useAddWindowModal.parity-1.test.tsx › P0240: 選び忘れ（窓・セッション・セッション名・起動コマンド）は知らせて止める","commit":"ae6670e59"}]}
 {"id":"P0241","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useAddWindowModal.parity-1.test.tsx › P0241: 同じ名前の窓があると「すでにあります」と知らせる","commit":"ae6670e59"}]}
 {"id":"P0242","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useAddWindowModal.parity-1.test.tsx › P0242: メモリなどが足りないと警告し、「それでも」で force を付けて続ける","commit":"ae6670e59"},{"kind":"screen","at":"search","label":"閉じる"}]}
@@ -282,8 +282,8 @@
 {"id":"P0282","marks":[{"kind":"read","at":"末尾の「W-番号 · tmux 場所」の無効項目は無変更。 f82990d0 で読み直し: 増えたのは、再起動で一部の分割を戻せなかった時の知らせだけ。","commit":"7fe3af988"}]}
 {"id":"P0283","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/PromptInputBar.attach.test.tsx › inserts several files one after another, separated by spaces, in the order given","commit":"ae6670e59"}]}
 {"id":"P0284","marks":[{"kind":"same_code","at":"packages/frontend/src/hooks/useWindowViewMode.ts packages/frontend/src/hooks/useWindowViewMode.ts"}]}
-{"id":"P0285","marks":[{"kind":"same_code","at":"packages/frontend/src/lib/finishedWindows.ts packages/frontend/src/lib/finishedWindows.ts"}]}
-{"id":"P0286","marks":[{"kind":"same_code","at":"packages/frontend/src/lib/finishedWindows.ts packages/frontend/src/lib/finishedWindows.ts"}]}
+{"id":"P0285","marks":[{"kind":"test","at":"packages/frontend/src/lib/finishedWindows.test.ts › keeps unread entries and the newest confirmed entries, then expires both","commit":"ce9ad1bf3"}]}
+{"id":"P0286","marks":[{"kind":"test","at":"packages/frontend/src/lib/finishedWindows.test.ts › replaces the existing row for the same window instead of discarding the new completion","commit":"ce9ad1bf3"}]}
 {"id":"P0287","marks":[{"kind":"same_code","at":"packages/frontend/src/lib/hotkeys/terminalDispatch.ts packages/frontend/src/lib/hotkeys/editable.ts packages/frontend/src/lib/hotkeys/editable.ts"}]}
 {"id":"P0288","marks":[{"kind":"read","at":"未到達・版不一致・未導入の判定は同じ。新しく app_control_blocked が blocked になり「ブロックされています」の警告が出る（lib/muxDriverStatus.ts:14、MuxDriverNotice.tsx:15、serverSections.ts:67）。追加の意図した変更。","commit":"ae6670e59","verdict":"differs"}]}
 {"id":"P0289","marks":[{"kind":"read","at":"使えない理由に app_control_blocked→misaoBlocked が増え、その場合は前の汎用理由でなく専用の文が出る（lib/muxKindChoice.ts:32）。押せない・既定の代替は同じ。試験(e2e)は tmux が無い場合の disabled と理由を確認。","commit":"ae6670e59","verdict":"differs"}]}
@@ -293,7 +293,7 @@
 {"id":"P0293","marks":[{"kind":"test","at":"packages/frontend/src/lib/retargetTab.test.ts › retargets every pane tab of the window, resolving each pane against the new sessions","commit":"ae6670e59"}]}
 {"id":"P0294","marks":[{"kind":"same_code","at":"packages/frontend/src/lib/shouldShowSplitButton.ts"}]}
 {"id":"P0295","marks":[{"kind":"same_code","at":"packages/frontend/src/lib/sortActiveWindowRows.ts packages/frontend/src/lib/sortActiveWindowRows.ts packages/frontend/src/lib/sortActiveWindowRows.ts"}]}
-{"id":"P0296","marks":[{"kind":"read","at":"名前の組み立ては同じだが、番号の元が tmux の pane index から順番(ordinal、1 始まり)に変わった。pane-base-index 0 の窓では前は .0/.1、後は .1/.2（docs/ja/tmux.md の記述どおりの意図した変更）。","commit":"ae6670e59","verdict":"differs"}]}
+{"id":"P0296","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): Workspace.tsx の差分は、件数に会話を含めることと、チャットのタブの印だけ。端末のタブの名前（getTerminalTabLabel）の行は差分に無い。v0.13.1 との違いは前の読みのとおり、番号の元が pane index から順番(ordinal、1 始まり)になったこと（docs/ja/tmux.md の意図した変更）。","commit":"ce9ad1bf3","verdict":"differs"}]}
 {"id":"P0297","marks":[{"kind":"test","at":"packages/frontend/src/lib/windowMenuItems.test.ts › disables mux actions on a stale row","commit":"ae6670e59"}]}
 {"id":"P0298","marks":[{"kind":"same_code","at":"packages/frontend/src/lib/windowMenuItems.ts"}]}
 {"id":"P0299","marks":[{"kind":"same_code","at":"packages/frontend/src/lib/windowMenuItems.ts"}]}
@@ -308,37 +308,37 @@
 {"id":"P0308","marks":[{"kind":"test","at":"packages/frontend/src/lib/tmuxPane.test.ts › reports pane missing when pane index does not exist","commit":"ae6670e59"}]}
 {"id":"P0309","marks":[{"kind":"read","at":"10 秒待ちと名前解決は残る。後は画面の一覧があっても取り直した一覧を優先し、取り直して無ければ 10 秒を待たずサーバー解決に回す（terminalTargetOpen.ts:87-148、#784）。","commit":"ae6670e59","verdict":"differs"}]}
 {"id":"P0310","marks":[{"kind":"same_code","at":"packages/frontend/src/lib/windowViewMode.ts packages/frontend/src/lib/windowViewMode.ts"}]}
-{"id":"P0311","marks":[{"kind":"read","at":"ACTIVE_PROJECT_KEY の保存と、URL に無いときの先頭選択は同じ。GET /projects が型つき呼び出しになっただけ。","commit":"ae6670e59"}]}
-{"id":"P0312","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useTerminalTheme.test.tsx › follows the theme of the active project","commit":"ae6670e59"}]}
-{"id":"P0313","marks":[{"kind":"read","at":"プロジェクトが無いときの FirstRun と LoadingState の条件に差分なし。App には起動時の DB 選択の門が足されたが、選択が要らなければ素通り。","commit":"ae6670e59"}]}
-{"id":"P0314","marks":[{"kind":"read","at":"?task / ?windowId / ?target の分岐は同じ。手前に ?chat の分岐が足されただけ。","commit":"ae6670e59"}]}
-{"id":"P0315","marks":[{"kind":"read","at":"ブラウザが開かれた通知の自動表示・トーストの箇所に差分なし。","commit":"ae6670e59"}]}
-{"id":"P0316","marks":[{"kind":"read","at":"別プロジェクトのタブを選んだときの移動の箇所に差分なし。","commit":"ae6670e59"}]}
-{"id":"P0317","marks":[{"kind":"test","at":"e2e/specs/workspace-tabs.spec.ts › P0317: 未保存のタブを閉じるときは確認し、やめると書きかけが残り、破棄すると閉じる","commit":"7fe3af988"}]}
-{"id":"P0318","marks":[{"kind":"test","at":"e2e/specs/workspace-tabs.spec.ts › P0318: 未保存のタブがあるまま再読み込みすると、ブラウザの警告が出る。保存したあとは出ない","commit":"7fe3af988"}]}
-{"id":"P0319","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useTabPersistence.open.test.tsx › opens nothing and keeps the dirty tab when the discard is cancelled, whatever kind of tab is opened","commit":"ae6670e59"}]}
-{"id":"P0320","marks":[{"kind":"read","at":"次のペインへ移動のメニュー・ボタンの箇所（Workspace.tsx の v0.13.1:1112-1134 付近）に差分なし。","commit":"ae6670e59"}]}
-{"id":"P0321","marks":[{"kind":"read","at":"右に分割して表示のメニュー・ボタンの箇所（Workspace.tsx の v0.13.1:1112-1134 付近）に差分なし。","commit":"ae6670e59"}]}
-{"id":"P0322","marks":[{"kind":"read","at":"下に分割して表示のメニュー・ボタンの箇所（Workspace.tsx の v0.13.1:1112-1134 付近）に差分なし。","commit":"ae6670e59"}]}
-{"id":"P0323","marks":[{"kind":"read","at":"タブ列の右に分割・下に分割のメニュー・ボタンの箇所（Workspace.tsx の v0.13.1:1112-1134 付近）に差分なし。","commit":"ae6670e59"}]}
-{"id":"P0324","marks":[{"kind":"read","at":"隣にまとめるのメニュー・ボタンの箇所（Workspace.tsx の v0.13.1:1112-1134 付近）に差分なし。","commit":"ae6670e59"}]}
-{"id":"P0325","marks":[{"kind":"read","at":"空の領域を閉じるのメニュー・ボタンの箇所（Workspace.tsx の v0.13.1:1112-1134 付近）に差分なし。","commit":"ae6670e59"}]}
-{"id":"P0326","marks":[{"kind":"read","at":"空の領域でホームかドラッグ案内を出す条件に差分なし。","commit":"ae6670e59"}]}
-{"id":"P0327","marks":[{"kind":"read","at":"領域の選択と現在地の追従の箇所に差分なし。","commit":"ae6670e59"}]}
-{"id":"P0328","marks":[{"kind":"read","at":"ドラッグ中に中身がクリックを奪わない指定に差分なし。","commit":"ae6670e59"}]}
-{"id":"P0329","marks":[{"kind":"read","at":"題とホバーの組み立ては同じだが、.番号が順番(ordinal)になった。pane-base-index 0 の窓では番号が 1 つ大きく出る（意図した変更に見える）。","commit":"ae6670e59","verdict":"differs"}]}
-{"id":"P0330","marks":[{"kind":"read","at":"作業中の印の条件と表示に差分なし。useAgentActivity は取得の呼び方が型つきになっただけ。","commit":"ae6670e59"},{"kind":"screen","at":"task-tab-context","label":"右に分割して表示"},{"kind":"screen","at":"task-tab-context","label":"下に分割して表示"}]}
-{"id":"P0331","marks":[{"kind":"read","at":"色とアイコンの組み立てに差分なし（chat タブのアイコンが足されただけ）。","commit":"ae6670e59"}]}
+{"id":"P0311","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): Workspace.tsx の差分は、件数に会話を含めることと、チャットのタブの印だけ。最後のプロジェクトの保存と、URL に無いときの戻り先の行は差分に無い。","commit":"ce9ad1bf3"}]}
+{"id":"P0312","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useTerminalTheme.test.tsx › follows the theme of the active project","commit":"ce9ad1bf3"}]}
+{"id":"P0313","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): Workspace.tsx の差分は、件数に会話を含めることと、チャットのタブの印だけ。FirstRun と LoadingState を出す条件の行は差分に無い。","commit":"ce9ad1bf3"}]}
+{"id":"P0314","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): Workspace.tsx の差分は、件数に会話を含めることと、チャットのタブの印だけ。?task / ?windowId / ?target を読んで URL を戻す effect は差分に無い。","commit":"ce9ad1bf3"}]}
+{"id":"P0315","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): Workspace.tsx の差分は、件数に会話を含めることと、チャットのタブの印だけ。ブラウザが開いた知らせを受ける行（自動で開く・トースト・タスクを開く）は差分に無い。","commit":"ce9ad1bf3"}]}
+{"id":"P0316","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): Workspace.tsx の差分は、件数に会話を含めることと、チャットのタブの印だけ。別プロジェクトのタブを選んだときの移動と、全体ページから戻る行は差分に無い。","commit":"ce9ad1bf3"}]}
+{"id":"P0317","marks":[{"kind":"test","at":"e2e/specs/workspace-tabs.spec.ts › P0317: 未保存のタブを閉じるときは確認し、やめると書きかけが残り、破棄すると閉じる","commit":"ce9ad1bf3"}]}
+{"id":"P0318","marks":[{"kind":"test","at":"e2e/specs/workspace-tabs.spec.ts › P0318: 未保存のタブがあるまま再読み込みすると、ブラウザの警告が出る。保存したあとは出ない","commit":"ce9ad1bf3"}]}
+{"id":"P0319","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useTabPersistence.open.test.tsx › opens nothing and keeps the dirty tab when the discard is cancelled, whatever kind of tab is opened","commit":"ce9ad1bf3"}]}
+{"id":"P0320","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): Workspace.tsx の差分は、件数に会話を含めることと、チャットのタブの印だけ。「次のペインへ移動」の項目と出す条件は差分に無い。","commit":"ce9ad1bf3"}]}
+{"id":"P0321","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): Workspace.tsx の差分は、件数に会話を含めることと、チャットのタブの印だけ。「右に分割して表示」の項目は差分に無い。","commit":"ce9ad1bf3"}]}
+{"id":"P0322","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): Workspace.tsx の差分は、件数に会話を含めることと、チャットのタブの印だけ。「下に分割して表示」の項目は差分に無い。","commit":"ce9ad1bf3"}]}
+{"id":"P0323","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): Workspace.tsx の差分は、件数に会話を含めることと、チャットのタブの印だけ。タブ列の右端の「右に分割」「下に分割」は差分に無い。","commit":"ce9ad1bf3"}]}
+{"id":"P0324","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): Workspace.tsx の差分は、件数に会話を含めることと、チャットのタブの印だけ。「隣にまとめる」のボタンと合流の処理は差分に無い。","commit":"ce9ad1bf3"}]}
+{"id":"P0325","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): Workspace.tsx の差分は、件数に会話を含めることと、チャットのタブの印だけ。空の領域の「閉じる」は差分に無い。","commit":"ce9ad1bf3"}]}
+{"id":"P0326","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): Workspace.tsx の差分は、件数に会話を含めることと、チャットのタブの印だけ。ホームかドラッグの案内かを決める条件は差分に無い。ホームの中身の変更は P0123〜P0125 で見た。","commit":"ce9ad1bf3"}]}
+{"id":"P0327","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): Workspace.tsx の差分は、件数に会話を含めることと、チャットのタブの印だけ。領域の選択（pointer / focus）と setFocusedTarget の行は差分に無い。","commit":"ce9ad1bf3"}]}
+{"id":"P0328","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): Workspace.tsx の差分は、件数に会話を含めることと、チャットのタブの印だけ。ドラッグ中に中身の pointer-events を止める行は差分に無い。","commit":"ce9ad1bf3"}]}
+{"id":"P0329","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): Workspace.tsx の差分は、件数に会話を含めることと、チャットのタブの印だけ。題・ホバーの組み立ては差分に無い。v0.13.1 との違いは前の読みのとおり、.番号が順番(ordinal)になったこと（意図した変更）。","commit":"ce9ad1bf3","verdict":"differs"}]}
+{"id":"P0330","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): Workspace.tsx の差分は、件数に会話を含めることと、チャットのタブの印だけ。端末とタスクの分岐（shouldShowActivity / shouldShowTaskActivity）はそのままで、その後ろの「それ以外」がチャットの印になった。回転表示の要素も同じ。","commit":"ce9ad1bf3"},{"kind":"screen","at":"task-tab-context","label":"右に分割して表示"},{"kind":"screen","at":"task-tab-context","label":"下に分割して表示"}]}
+{"id":"P0331","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): Workspace.tsx の差分は、件数に会話を含めることと、チャットのタブの印だけ。色と種類のアイコンを決める行は差分に無い。","commit":"ce9ad1bf3"}]}
 {"id":"P0332","marks":[{"kind":"read","at":"types.ts の差分は Pane の型だけで、色を決める関数は変わっていない。","commit":"ae6670e59"}]}
-{"id":"P0333","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useSplitPane.test.tsx › says the pane was split when it was","commit":"ae6670e59"}]}
-{"id":"P0334","marks":[{"kind":"test","at":"e2e/specs/workspace-tabs.spec.ts › P0334 / P0335: ほかのプロジェクトのタスクから窓を追加すると、そのプロジェクトのサーバーと作業ディレクトリで開き、タスクの端末として選ばれる","commit":"7fe3af988"}]}
-{"id":"P0335","marks":[{"kind":"test","at":"e2e/specs/workspace-tabs.spec.ts › P0334 / P0335: ほかのプロジェクトのタスクから窓を追加すると、そのプロジェクトのサーバーと作業ディレクトリで開き、タスクの端末として選ばれる","commit":"7fe3af988"}]}
-{"id":"P0336","marks":[{"kind":"test","at":"packages/frontend/src/lib/retargetTab.test.ts › retargets every pane tab of the window, resolving each pane against the new sessions","commit":"ae6670e59"}]}
-{"id":"P0337","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useWindowActions.parity-2.test.tsx › P0337: ウィンドウやペインを削除すると、開いていたタブを閉じる","commit":"ae6670e59"}]}
-{"id":"P0338","marks":[{"kind":"read","at":"プロジェクト設定を選んでタブも開く箇所に差分なし。","commit":"ae6670e59"}]}
-{"id":"P0339","marks":[{"kind":"read","at":"「新しいタブ」でウィンドウ一覧を開く箇所に差分なし。","commit":"ae6670e59"}]}
-{"id":"P0340","marks":[{"kind":"read","at":"スマホで 1 枚だけ出す分岐に差分なし。","commit":"ae6670e59"}]}
-{"id":"P0341","marks":[{"kind":"test","at":"e2e/specs/global-search.spec.ts › スマホでタスクを開くとナビシートが閉じる","commit":"ae6670e59"}]}
+{"id":"P0333","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useSplitPane.test.tsx › says the pane was split when it was","commit":"ce9ad1bf3"}]}
+{"id":"P0334","marks":[{"kind":"test","at":"e2e/specs/workspace-tabs.spec.ts › P0334 / P0335: ほかのプロジェクトのタスクから窓を追加すると、そのプロジェクトのサーバーと作業ディレクトリで開き、タスクの端末として選ばれる","commit":"ce9ad1bf3"}]}
+{"id":"P0335","marks":[{"kind":"test","at":"e2e/specs/workspace-tabs.spec.ts › P0334 / P0335: ほかのプロジェクトのタスクから窓を追加すると、そのプロジェクトのサーバーと作業ディレクトリで開き、タスクの端末として選ばれる","commit":"ce9ad1bf3"}]}
+{"id":"P0336","marks":[{"kind":"test","at":"packages/frontend/src/lib/retargetTab.test.ts › retargets every pane tab of the window, resolving each pane against the new sessions","commit":"ce9ad1bf3"}]}
+{"id":"P0337","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useWindowActions.parity-2.test.tsx › P0337: ウィンドウやペインを削除すると、開いていたタブを閉じる","commit":"ce9ad1bf3"}]}
+{"id":"P0338","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): Workspace.tsx の差分は、件数に会話を含めることと、チャットのタブの印だけ。プロジェクト設定を選んでタブも開く行は差分に無い。","commit":"ce9ad1bf3"}]}
+{"id":"P0339","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): Workspace.tsx の差分は、件数に会話を含めることと、チャットのタブの印だけ。「新しいタブ」からウィンドウ一覧を開く行は差分に無い（すぐ上の件数の計算だけが変わった）。","commit":"ce9ad1bf3"}]}
+{"id":"P0340","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): Workspace.tsx の差分は、件数に会話を含めることと、チャットのタブの印だけ。スマホで今のタブ 1 枚だけを出す分岐は差分に無い。","commit":"ce9ad1bf3"}]}
+{"id":"P0341","marks":[{"kind":"test","at":"e2e/specs/global-search.spec.ts › スマホでタスクを開くとナビシートが閉じる","commit":"ce9ad1bf3"}]}
 {"id":"P0342","marks":[{"kind":"read","at":"windowId つきは直接開くまま。tmux の「番号つき target で一覧に無い窓」は前は即座に開き、後は一覧を待ってから開く（terminalRef.ts:113-124、#784 の意図した変更）。","commit":"ae6670e59","verdict":"differs"}]}
 {"id":"P0343","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/WorkspaceLayout.tsx packages/frontend/src/components/workspace/WorkspaceLayout.tsx"}]}
 {"id":"P0344","marks":[{"kind":"same_code","at":"packages/frontend/src/components/workspace/WorkspaceLayout.tsx packages/frontend/src/components/workspace/WorkspaceLayout.tsx"}]}
@@ -535,20 +535,20 @@
 {"id":"P0535","marks":[{"kind":"test","at":"packages/frontend/src/components/task/TaskGitTab.parity-1.test.tsx › P0535: ベース → 作業ブランチ、ワークツリーの場所、PR へのリンクを出す","commit":"ae6670e59"}]}
 {"id":"P0536","marks":[{"kind":"test","at":"packages/frontend/src/components/task/TaskGitTab.parity-1.test.tsx › P0536: 変更ファイルを押すと差分を開き、「すべて表示」もある","commit":"ae6670e59"}]}
 {"id":"P0537","marks":[{"kind":"test","at":"packages/frontend/src/components/task/TaskGitTab.parity-1.test.tsx › P0537: Git の情報が何も無いときはその旨を出す","commit":"ae6670e59"}]}
-{"id":"P0538","marks":[{"kind":"test","at":"e2e/specs/global-search.spec.ts › 端末で空白や大文字を打っても検索を開かず、Shift 2 回では開く","commit":"ae6670e59"}]}
-{"id":"P0539","marks":[{"kind":"test","at":"e2e/specs/global-search.spec.ts › モバイルのメニューから検索しシートを閉じる","commit":"ae6670e59"}]}
+{"id":"P0538","marks":[{"kind":"test","at":"e2e/specs/global-search.spec.ts › 端末で空白や大文字を打っても検索を開かず、Shift 2 回では開く","commit":"ce9ad1bf3"}]}
+{"id":"P0539","marks":[{"kind":"test","at":"e2e/specs/global-search.spec.ts › モバイルのメニューから検索しシートを閉じる","commit":"ce9ad1bf3"}]}
 {"id":"P0540","marks":[{"kind":"same_code","at":"packages/frontend/src/lib/hotkeys/bindingsStorage.ts packages/frontend/src/lib/hotkeys/bindingsStorage.ts packages/frontend/src/lib/hotkeys/bindingsStorage.ts"}]}
-{"id":"P0541","marks":[{"kind":"read","at":"前はウィンドウ・タスク・プロジェクトだけ。新版は useSearchChats の会話（chat）も索引に入り結果に出る（searchIndex.ts / GlobalSearch.tsx:99付近）。既存3種の照合は同じ。意図した追加に見える。","commit":"ae6670e59","verdict":"differs"}]}
-{"id":"P0542","marks":[{"kind":"read","at":"空欄の「最近」に、前は無かったチャット（最大5件、表示は3件まで）がタスクとプロジェクトの間に出る（recentItems.ts、GlobalSearch.tsx の PER_KIND_RECENT）。","commit":"ae6670e59","verdict":"differs"},{"kind":"screen","at":"sidebar-タスク","label":"最近"}]}
-{"id":"P0543","marks":[{"kind":"read","at":"種類が すべて／ウィンドウ／タスク／チャット／プロジェクト になり、Tab の順に「チャット」が1つ増えた（GlobalSearch.tsx の categories）。解除の操作は同じ。","commit":"ae6670e59","verdict":"differs"},{"kind":"screen","at":"home","label":"検索"}]}
-{"id":"P0544","marks":[{"kind":"test","at":"packages/frontend/src/components/search/GlobalSearch.test.tsx › shows five of a kind, and all of them from the last row","commit":"ae6670e59"}]}
-{"id":"P0545","marks":[{"kind":"test","at":"packages/frontend/src/components/search/GlobalSearch.test.tsx › shows five of a kind, and all of them from the last row","commit":"ae6670e59"}]}
-{"id":"P0546","marks":[{"kind":"test","at":"packages/frontend/src/components/search/GlobalSearch.test.tsx › opens a window in its project and a project by navigating, with Shift+Enter behaving like Enter","commit":"ae6670e59"}]}
-{"id":"P0547","marks":[{"kind":"test","at":"packages/frontend/src/components/search/GlobalSearch.test.tsx › shows one line per result: the number only when it was searched for, no key guidance","commit":"ae6670e59"},{"kind":"screen","at":"task-approval","label":"承認待ち"}]}
-{"id":"P0548","marks":[{"kind":"test","at":"e2e/specs/global-search.spec.ts › サーバーの取得失敗を表示し再取得する","commit":"ae6670e59"}]}
-{"id":"P0549","marks":[{"kind":"test","at":"packages/frontend/src/components/search/GlobalSearch.test.tsx › includes the missing query in the empty state","commit":"ae6670e59"},{"kind":"screen","at":"search","label":"閉じる"},{"kind":"screen","at":"search","label":"検索結果"}]}
-{"id":"P0550","marks":[{"kind":"test","at":"packages/frontend/src/components/search/GlobalSearch.test.tsx › offers a visible close button on a phone","commit":"ae6670e59"},{"kind":"screen","at":"home","label":"検索"},{"kind":"screen","at":"search","label":"矢印で選び、Enter で開きます。Tab で種類を絞ります。"},{"kind":"screen","at":"search","label":"閉じる"}]}
-{"id":"P0551","marks":[{"kind":"read","at":"F6 の処理は差分に含まれず変わっていない。","commit":"ae6670e59"}]}
+{"id":"P0541","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): GlobalSearch の差分は、動いている窓の集まりから会話の行を除く 1 行だけ。索引を作る行と searchIndex は差分に無い。v0.13.1 との違いは前の読みのとおり、会話も結果に出ること。窓の照合の試験を流して確認。","commit":"ce9ad1bf3","verdict":"differs"}]}
+{"id":"P0542","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): GlobalSearch の差分は、動いている窓の集まりから会話の行を除く 1 行だけ。その 1 行は「最近」に出す窓を決める所で、会話の行（target が空）が窓に混ざらないようにするもの。窓の選び方は同じ。v0.13.1 との違いは、チャットも「最近」に出ること。試験を流して確認。","commit":"ce9ad1bf3","verdict":"differs"},{"kind":"screen","at":"sidebar-タスク","label":"最近"}]}
+{"id":"P0543","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): GlobalSearch の差分は、動いている窓の集まりから会話の行を除く 1 行だけ。種類の切り替えと解除の行は差分に無い。v0.13.1 との違いは、種類に「チャット」が増えたこと。試験を流して確認。","commit":"ce9ad1bf3","verdict":"differs"},{"kind":"screen","at":"home","label":"検索"}]}
+{"id":"P0544","marks":[{"kind":"test","at":"packages/frontend/src/components/search/GlobalSearch.test.tsx › shows five of a kind, and all of them from the last row","commit":"ce9ad1bf3"}]}
+{"id":"P0545","marks":[{"kind":"test","at":"packages/frontend/src/components/search/GlobalSearch.test.tsx › shows five of a kind, and all of them from the last row","commit":"ce9ad1bf3"}]}
+{"id":"P0546","marks":[{"kind":"test","at":"packages/frontend/src/components/search/GlobalSearch.test.tsx › opens a window in its project and a project by navigating, with Shift+Enter behaving like Enter","commit":"ce9ad1bf3"}]}
+{"id":"P0547","marks":[{"kind":"test","at":"packages/frontend/src/components/search/GlobalSearch.test.tsx › shows one line per result: the number only when it was searched for, no key guidance","commit":"ce9ad1bf3"},{"kind":"screen","at":"task-approval","label":"承認待ち"}]}
+{"id":"P0548","marks":[{"kind":"test","at":"e2e/specs/global-search.spec.ts › サーバーの取得失敗を表示し再取得する","commit":"ce9ad1bf3"}]}
+{"id":"P0549","marks":[{"kind":"test","at":"packages/frontend/src/components/search/GlobalSearch.test.tsx › includes the missing query in the empty state","commit":"ce9ad1bf3"},{"kind":"screen","at":"search","label":"閉じる"},{"kind":"screen","at":"search","label":"検索結果"}]}
+{"id":"P0550","marks":[{"kind":"test","at":"packages/frontend/src/components/search/GlobalSearch.test.tsx › offers a visible close button on a phone","commit":"ce9ad1bf3"},{"kind":"screen","at":"home","label":"検索"},{"kind":"screen","at":"search","label":"矢印で選び、Enter で開きます。Tab で種類を絞ります。"},{"kind":"screen","at":"search","label":"閉じる"}]}
+{"id":"P0551","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): GlobalSearch の差分は、動いている窓の集まりから会話の行を除く 1 行だけ。F6 の行は差分に無い。","commit":"ce9ad1bf3"}]}
 {"id":"P0552","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ProjectSearchPopover.tsx packages/frontend/src/components/ProjectSearchPopover.tsx packages/frontend/src/components/ProjectSearchPopover.tsx"}]}
 {"id":"P0553","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ProjectSearchContent.tsx packages/frontend/src/components/ProjectSearchContent.tsx"}]}
 {"id":"P0554","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ProjectSearchContent.tsx"},{"kind":"screen","at":"project-menu","label":"ピン留め"}]}
@@ -626,15 +626,15 @@
 {"id":"P0626","marks":[{"kind":"same_code","at":"packages/frontend/src/components/settings/sections/ActivityDiagnosticsPanel.tsx packages/frontend/src/components/activity/ActivityDiagnosticsDropdown.tsx"}]}
 {"id":"P0627","marks":[{"kind":"same_code","at":"packages/frontend/src/components/activity/activityDiagnosticsCells.tsx packages/frontend/src/components/activity/activityDiagnosticsCells.tsx packages/frontend/src/components/activity/activityDiagnosticsCells.tsx"}]}
 {"id":"P0628","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/WindowActivityIndicator.tsx packages/frontend/src/components/ui/WindowActivityIndicator.tsx"}]}
-{"id":"P0629","marks":[{"kind":"read","at":"表示部品は無変更。e2eは橙の点(.aw-blocked-dot)は見るが「プラン確認」の文言は見ないので読み取り判定。","commit":"ae6670e59"}]}
-{"id":"P0630","marks":[{"kind":"test","at":"e2e/specs/activity.spec.ts › Tier 0: supervisor 付きエージェントの稼働化と完了行の生成","commit":"ae6670e59"}]}
-{"id":"P0631","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useAgentActivity.test.tsx › records a completion in the focused window as seen","commit":"ae6670e59"}]}
-{"id":"P0632","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useAgentActivity.test.tsx › restores a confirmed row on remount","commit":"ae6670e59"}]}
-{"id":"P0633","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useAgentActivity.parity-1.test.tsx › P0633: 保持期間を過ぎた完了の記録は自動で消える","commit":"ae6670e59"}]}
-{"id":"P0634","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useAgentActivity.parity-1.test.tsx › P0634: 完了の記録を確認済みにする・個別に消す・確認済みをまとめて消す","commit":"ae6670e59"}]}
-{"id":"P0635","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useAgentActivity.test.tsx › retains an unregistered rename through status, reconnect and completion, then forgets it","commit":"ae6670e59"}]}
-{"id":"P0636","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useAgentActivity.test.tsx › replays multiple events in order for different keys during reconnect","commit":"ae6670e59"}]}
-{"id":"P0637","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useAgentActivity.test.tsx › removes a completed row on deletion with windowId %s and persists the rest","commit":"ae6670e59"}]}
+{"id":"P0629","marks":[{"kind":"read","at":"読み直し(ae6670e5→ce9ad1bf): useAgentActivity の差分は会話の完了の行を足すことだけで、キーは sessionId が無ければ前と同じ。windowIndicator / activityStatus は差分に無く、WindowActivityIndicator も差分なし。","commit":"ce9ad1bf3"}]}
+{"id":"P0630","marks":[{"kind":"test","at":"e2e/specs/activity.spec.ts › Tier 0: supervisor 付きエージェントの稼働化と完了行の生成","commit":"ce9ad1bf3"}]}
+{"id":"P0631","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useAgentActivity.test.tsx › records a completion in the focused window as seen","commit":"ce9ad1bf3"}]}
+{"id":"P0632","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useAgentActivity.test.tsx › restores a confirmed row on remount","commit":"ce9ad1bf3"}]}
+{"id":"P0633","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useAgentActivity.parity-1.test.tsx › P0633: 保持期間を過ぎた完了の記録は自動で消える","commit":"ce9ad1bf3"}]}
+{"id":"P0634","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useAgentActivity.parity-1.test.tsx › P0634: 完了の記録を確認済みにする・個別に消す・確認済みをまとめて消す","commit":"ce9ad1bf3"}]}
+{"id":"P0635","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useAgentActivity.test.tsx › retains an unregistered rename through status, reconnect and completion, then forgets it","commit":"ce9ad1bf3"}]}
+{"id":"P0636","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useAgentActivity.test.tsx › replays multiple events in order for different keys during reconnect","commit":"ce9ad1bf3"}]}
+{"id":"P0637","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useAgentActivity.test.tsx › removes a completed row on deletion with windowId %s and persists the rest","commit":"ce9ad1bf3"}]}
 {"id":"P0638","marks":[{"kind":"same_code","at":"packages/frontend/src/lib/activityPillLogic.ts"}]}
 {"id":"P0639","marks":[{"kind":"behavior","at":"m-chat"},{"kind":"same_code","at":"packages/frontend/src/components/ui/TerminalChatToggle.tsx packages/frontend/src/components/ui/TerminalChatToggle.tsx"}]}
 {"id":"P0640","marks":[{"kind":"test","at":"e2e/specs/firewall-notification.spec.ts › randomUUID がない環境でもファイアウォール通知を表示して保存する","commit":"ae6670e59"}]}
@@ -669,7 +669,7 @@
 {"id":"P0669","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/ConversationView.test.tsx › reads older entries when the top comes into view","commit":"ae6670e59"}],"unchecked":"not_written"}
 {"id":"P0670","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/ConversationView.test.tsx › offers a retry after a failed load, and says when the conversation is gone","commit":"ae6670e59"}],"unchecked":"environment"}
 {"id":"P0671","marks":[{"kind":"presence","at":"chat"},{"kind":"test","at":"packages/frontend/src/components/transcript/chat.parity-2.test.tsx › P0671: 日付が変わる所に日付の区切りを出す","commit":"ae6670e59"}]}
-{"id":"P0672","marks":[{"kind":"presence","at":"chat"},{"kind":"same_code","at":"packages/frontend/src/components/transcript/styles/GroupHeading.tsx packages/frontend/src/components/transcript/styles/FlowEntry.tsx packages/frontend/src/components/transcript/groupEntries.ts"}]}
+{"id":"P0672","marks":[{"kind":"presence","at":"chat"},{"kind":"read","at":"groupEntries の差分は、人が書いていない文（ほかのセッションの連絡・圧縮の要約・自動で入った文）を 1 件ずつ別の行（InsertedRow）にすることだけ。人の発言・エージェント・ツールのまとめ方と、GroupHeading / FlowEntry（差分なし）の発言者・モデル名・時刻は同じ。前はその文も「あなた」の発言として出ていた（687e560a の意図した直し）。InsertedRow.test と GroupHeading.dom.test を流して確認。","commit":"ce9ad1bf3"}]}
 {"id":"P0673","marks":[{"kind":"behavior","at":"chat"},{"kind":"same_code","at":"packages/frontend/src/components/transcript/styles/BlockList.tsx packages/frontend/src/components/transcript/styles/BlockList.tsx"}]}
 {"id":"P0674","marks":[{"kind":"behavior","at":"chat"},{"kind":"same_code","at":"packages/frontend/src/components/transcript/styles/ThinkingChip.tsx"}]}
 {"id":"P0675","marks":[{"kind":"behavior","at":"chat"},{"kind":"same_code","at":"packages/frontend/src/components/transcript/styles/BlockList.tsx packages/frontend/src/components/transcript/CollapsibleBlock.tsx"}]}
@@ -677,11 +677,11 @@
 {"id":"P0677","marks":[{"kind":"presence","at":"chat"},{"kind":"same_code","at":"packages/frontend/src/components/transcript/styles/InterruptedRow.tsx packages/frontend/src/components/transcript/styles/CommandRow.tsx packages/frontend/src/components/transcript/styles/SystemOtherChip.tsx packages/frontend/src/components/transcript/styles/SystemEntryText.tsx"}]}
 {"id":"P0678","marks":[{"kind":"presence","at":"chat"},{"kind":"same_code","at":"packages/frontend/src/components/transcript/styles/InteractionCard.tsx packages/frontend/src/components/transcript/styles/InteractionCard.tsx packages/frontend/src/components/transcript/styles/InteractionCard.tsx"}]}
 {"id":"P0679","marks":[{"kind":"behavior","at":"m-chat"},{"kind":"screen","at":"chat-window","label":"トランスクリプトの表示スタイル"}]}
-{"id":"P0680","marks":[{"kind":"presence","at":"m-chat"},{"kind":"same_code","at":"packages/frontend/src/components/transcript/styles/BubbleEntry.tsx"}]}
+{"id":"P0680","marks":[{"kind":"presence","at":"m-chat"},{"kind":"read","at":"BubbleEntry の差分は thread の分岐だけ。窓のチャットは TranscriptLog に thread を渡さないので、自分は右の色面・相手は左のカードのまま。thread はヘッドレスの新しいチャットだけ。","commit":"ce9ad1bf3"}]}
 {"id":"P0681","marks":[{"kind":"presence","at":"m-chat"},{"kind":"same_code","at":"packages/frontend/src/components/transcript/styles/RailEntry.tsx packages/frontend/src/components/transcript/styles/RailEntry.tsx"}]}
 {"id":"P0682","marks":[{"kind":"presence","at":"m-chat"},{"kind":"same_code","at":"packages/frontend/src/components/transcript/styles/TuiEntry.tsx packages/frontend/src/components/transcript/styles/TuiEntry.tsx"}]}
 {"id":"P0683","marks":[{"kind":"behavior","at":"m-chat"},{"kind":"same_code","at":"packages/frontend/src/components/transcript/styles/TuiEntry.tsx"}]}
-{"id":"P0684","marks":[{"kind":"presence","at":"chat"},{"kind":"test","at":"packages/frontend/src/components/transcript/liveStatus.test.ts › returns null when the last entry is older than 90 seconds","commit":"ae6670e59"}]}
+{"id":"P0684","marks":[{"kind":"presence","at":"chat"},{"kind":"test","at":"packages/frontend/src/components/transcript/liveStatus.test.ts › returns null when the last entry is older than 90 seconds","commit":"ce9ad1bf3"}]}
 {"id":"P0685","marks":[{"kind":"behavior","at":"chat"},{"kind":"screen","at":"task-running","label":"停止"}]}
 {"id":"P0686","marks":[{"kind":"behavior","at":"chat"},{"kind":"screen","at":"task-running","label":"停止"}]}
 {"id":"P0687","marks":[{"kind":"behavior","at":"chat"}]}
@@ -700,7 +700,7 @@
 {"id":"P0700","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/PromptInputBar.attach.test.tsx › takes a paste that carries files, and leaves a text paste alone","commit":"ae6670e59"}],"unchecked":"not_written"}
 {"id":"P0701","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/PromptInputBar.attach.test.tsx › takes dropped files without letting the drop reach a surrounding drop zone","commit":"ae6670e59"}],"unchecked":"not_written"}
 {"id":"P0702","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/PromptInputBar.attach.test.tsx › reports a file that was too large with the limit, and keeps the files that went through","commit":"ae6670e59"}],"unchecked":"environment"}
-{"id":"P0703","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/PromptInputBar.attach.test.tsx › does not put the path into the input of another conversation the bar moved to","commit":"ae6670e59"}],"unchecked":"not_written"}
+{"id":"P0703","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/PromptInputBar.attach.test.tsx › does not put the path into the input of another conversation the bar moved to","commit":"ce9ad1bf3"}],"unchecked":"not_written"}
 {"id":"P0704","marks":[{"kind":"read","at":"差分は一覧取得が同じURLの型つき呼び出しになっただけで、切替・更新・失敗の扱いは無変更。","commit":"ae6670e59"},{"kind":"screen","at":"unit-new","label":"サブエージェント"}],"unchecked":"data"}
 {"id":"P0705","marks":[{"kind":"read","at":"差分は一覧取得が同じURLの型つき呼び出しになっただけで、切替・更新・失敗の扱いは無変更。","commit":"ae6670e59"},{"kind":"screen","at":"server-windows","label":"再試行"}],"unchecked":"data"}
 {"id":"P0706","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/PendingQuestionCard.test.tsx › lists every question as its own group with its header, text and options","commit":"ae6670e59"}]}
@@ -1036,8 +1036,8 @@
 {"id":"P1036","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useSystemUpdate.parity-1.test.tsx › P1036: 更新の有無を1時間ごとに確認する","commit":"ae6670e59"}]}
 {"id":"P1037","marks":[{"kind":"read","at":"前はトークン欄だけの画面。後は「トークン／ペアリング」の切り替えが足され（既定はトークン、ペアリングのリンクならペアリング）、入力と接続の動きは TokenForm に移って同じ（設計 F2）。","commit":"ae6670e59","verdict":"differs"}]}
 {"id":"P1038","marks":[{"kind":"read","at":"60 日の保存と延長は同じ。別タブで別のトークンに変わると前は状態を読み直すだけ、後はページを再読み込みする（api/token.ts の storage リスナー）。期限だけの更新は無視し、保存期間の説明は欄の下へ移った。","commit":"ae6670e59","verdict":"differs"}]}
-{"id":"P1039","marks":[{"kind":"test","at":"packages/frontend/src/components/TokenGate.test.tsx › says why the token prompt came back after an operator_required answer (%s)","commit":"2462ea71d"}]}
-{"id":"P1040","marks":[{"kind":"read","at":"タスクトークンを貼った場合は前と同じ（消して入力画面へ）。それ以外のトークンが operator_required を受けた場合は、前は消して入力画面へ戻ったが、後は消さず「この端末の範囲では、この操作はできません」を出す（api/client.ts:13-25、端末登録の追加 v0140-design.md 214行の端末登録に伴う意図した変更）。 2462ea71 で読み直し: 変わったのは、閲覧のみの端末が断られた時の文言だけ。","commit":"2462ea71d","verdict":"differs"}]}
+{"id":"P1039","marks":[{"kind":"test","at":"packages/frontend/src/components/TokenGate.test.tsx › says why the token prompt came back after an operator_required answer (%s)","commit":"ce9ad1bf3"}]}
+{"id":"P1040","marks":[{"kind":"read","at":"読み直し(2462ea71→ce9ad1bf): client.ts の throwIfRefused は差分に無く、Layout は表示の無い囲みが増えただけ。v0.13.1 との違いは前の読みのとおり: タスクトークンなら同じ（消して入力画面へ）、それ以外のトークンは消さずに「この端末の範囲では、この操作はできません」を出す（端末登録に伴う意図した変更）。試験を流して確認。","commit":"ce9ad1bf3","verdict":"differs"}]}
 {"id":"P1041","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ConfirmDialog.tsx packages/frontend/src/components/ConfirmDialog.tsx packages/frontend/src/hooks/useConfirm.tsx"}]}
 {"id":"P1042","marks":[{"kind":"test","at":"packages/frontend/src/components/modalEscape.test.ts › closes on Escape when nothing else handled the keypress","commit":"ae6670e59"}]}
 {"id":"P1043","marks":[{"kind":"same_code","at":"packages/frontend/src/components/FormField.tsx packages/frontend/src/components/ui/FormInput.tsx"}]}
@@ -1069,7 +1069,7 @@
 {"id":"P1069","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/Button.tsx packages/frontend/src/components/ui/Button.tsx"}]}
 {"id":"P1070","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/ColorSwatchInput.tsx packages/frontend/src/components/ui/ColorSwatchInput.tsx"}]}
 {"id":"P1071","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/CopyableCommand.tsx"}]}
-{"id":"P1072","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/DocsLink.tsx packages/frontend/src/lib/docsUrl.ts"}]}
+{"id":"P1072","marks":[{"kind":"read","at":"DocsLink は見出し（section）を渡せるようになっただけで、渡さない呼び出しの開き方（新しいタブ・言語）は同じ。リリースの版では行き先が master でなくその版のタグの文書になった（docsUrl.ts、build-hub.ts:347。意図した変更）。","commit":"ce9ad1bf3"}]}
 {"id":"P1073","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/EmptyState.tsx packages/frontend/src/components/ui/EmptyState.tsx packages/frontend/src/components/ui/LoadingState.tsx"}]}
 {"id":"P1074","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/EyebrowBack.tsx"}]}
 {"id":"P1075","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/FilePickButton.tsx packages/frontend/src/components/ui/FilePickButton.tsx"}]}
@@ -1097,7 +1097,7 @@
 {"id":"P1097","marks":[{"kind":"same_code","at":"packages/frontend/src/lib/distributeCodePolicy.ts packages/frontend/src/lib/distributeCodePolicy.ts"}]}
 {"id":"P1098","marks":[{"kind":"same_code","at":"packages/frontend/src/lib/hostFeature.ts packages/frontend/src/lib/hostFeature.ts"}]}
 {"id":"P1099","marks":[{"kind":"same_code","at":"packages/frontend/src/lib/serverPath.ts packages/frontend/src/lib/serverPath.ts packages/frontend/src/lib/serverPath.ts packages/frontend/src/hooks/useServerPath.ts"}]}
-{"id":"P1100","marks":[{"kind":"same_code","at":"packages/frontend/src/lib/docsUrl.ts"}]}
+{"id":"P1100","marks":[{"kind":"test","at":"packages/frontend/src/lib/docsUrl.test.ts › resolves ja-JP to the Japanese doc","commit":"ce9ad1bf3"}]}
 {"id":"P1101","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useWorkspaceCatalog.test.tsx › polls every 60 seconds and stops after unmount","commit":"ae6670e59"}]}
 {"id":"P1102","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useWorkspaceCatalog.test.tsx › ignores session updates until something needs the catalog fresh, then reloads once per interval","commit":"ae6670e59"}]}
 {"id":"P1103","marks":[{"kind":"test","at":"packages/frontend/src/lib/fetchServerSessions.test.ts › keeps the previous sessions of a mux that could not be listed, so its windows do not read as deleted","commit":"ae6670e59"}]}
@@ -1124,7 +1124,7 @@
 {"id":"P1124","marks":[{"kind":"same_code","at":"packages/frontend/src/hooks/useIsMobile.ts packages/frontend/src/hooks/useMediaQuery.ts"}]}
 {"id":"P1125","marks":[{"kind":"read","at":"Icon は devices アイコンを足しただけで、IconButton / ToolbarButton は無変更。","commit":"ae6670e59"}]}
 {"id":"P1126","marks":[{"kind":"same_code","at":"packages/frontend/src/lib/inputModality.ts"}]}
-{"id":"P1127","marks":[{"kind":"same_code","at":"packages/frontend/src/lib/workspaceObjects.ts"}]}
+{"id":"P1127","marks":[{"kind":"test","at":"packages/frontend/src/lib/workspaceObjects.test.ts › sorts operationWindows by taskId then label then id for a stable order","commit":"ce9ad1bf3"}]}
 {"id":"P1128","marks":[{"kind":"test","at":"e2e/specs/smoke.spec.ts › ログイン → プロジェクト作成 → ウィンドウ登録 → オブジェクト一覧","commit":"ae6670e59"}]}
 {"id":"P1129","marks":[{"kind":"test","at":"packages/frontend/src/components/global/GlobalPageShell.parity-2.test.tsx › P1129: sidekick の一覧・新規・編集を URL で開き、保存や取消で一覧へ戻る","commit":"ae6670e59"}]}
 {"id":"P1130","marks":[{"kind":"test","at":"packages/frontend/src/components/global/GlobalPageShell.parity-2.test.tsx › P1130: unit の一覧・新規・編集を URL で開き、保存や取消で一覧へ戻る","commit":"ae6670e59"}]}
