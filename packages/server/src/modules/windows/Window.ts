@@ -33,6 +33,15 @@ export interface PaneLayout {
   panes: PaneConfig[];
 }
 
+/**
+ * The place of a saved pane in its layout (1-based): what names it in a window made again. `index` is tmux's number at the
+ * time it was saved (from 0, or from 1 where `pane-base-index` says so), which the new window need not share; a layout saved
+ * without `ordinal` is ordered by it.
+ */
+export function savedPaneOrdinal(layout: PaneLayout, pane: PaneConfig): number {
+  return pane.ordinal ?? layout.panes.filter((other) => other.index < pane.index).length + 1;
+}
+
 export interface PaneConfig {
   index: number;
   ordinal?: number;
