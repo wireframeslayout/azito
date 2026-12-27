@@ -131,9 +131,13 @@ export async function seed(harness: Harness): Promise<Seed> {
   return { projectId, unitId, repo, tasks, chat };
 }
 
-/** An agent waiting at an empty input, as the hub reads a pane before it types into it. */
+/**
+ * An agent waiting at an empty input, as the hub reads a pane before it types into it. The rules are short so that they do not
+ * wrap in a pane that a terminal on a phone has made narrow (P0639 does), and a reply stands above them, as in a tall pane of a
+ * real agent: otherwise the hub cannot tell that the input is empty, and refuses.
+ */
 export const READY_SCREEN = [
-  '─'.repeat(60), '❯ ', '─'.repeat(60), '  bypass permissions on (shift+tab to cycle)',
+  '● 見本の返事です。', '', '─'.repeat(20), '❯ ', '─'.repeat(20), '  bypass permissions on (shift+tab to cycle)',
 ].join('\n');
 
 /** A conversation with one of each thing the chat view draws. */
