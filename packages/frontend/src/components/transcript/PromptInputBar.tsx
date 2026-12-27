@@ -1,23 +1,15 @@
-import { useMemo } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../api/contractClient';
 import { ClientRefusedError } from '../../api/operatorRequired';
-import type { Submitted } from '../../lib/chatOutbox';
+import { TEXT_SEPARATOR, type Submitted } from '../../lib/chatOutbox';
 import { uploadWindowAttachment } from '../../lib/windowAttachment';
 import type { WindowViewMode } from '../../lib/windowViewMode';
 import ChatComposer from './ChatComposer';
+import { changeDraft } from './transcriptDrafts';
 import { isErrorResponse } from './transcriptFormat';
 import { useChatCommands } from './useChatCommands';
-import type { WindowEchoController } from './windowEcho';
-import { createWindowSendQueue, type SendOutcome, type WindowSendQueue } from './windowSendQueue';
-
-export interface WindowEchoTarget {
-  controller: WindowEchoController;
-  /** IDs of the entries known just before sending; null while the conversation is not known. */
-  knownKeys: () => ReadonlySet<string> | null;
-  /** Reads what came in now; `capture` gets the IDs known after that read, before they are rendered. */
-  readNow?: (capture?: (keys: ReadonlySet<string>) => void) => Promise<boolean>;
-}
+import { submitWindowMessage, takeReturns, useWindowOutbox, type SendOutcome } from './windowOutbox';
 
 interface PromptInputBarProps {
   readOnlyReason?: string;
@@ -48,33 +40,40 @@ interface PromptInputBarProps {
   onSent: () => void;
   viewMode?: WindowViewMode;
   onChangeViewMode?: (mode: WindowViewMode) => void;
-  /** The sender's provisional bubbles: the sender removes, replaces or marks them. */
-  windowEcho: WindowEchoTarget;
-  /** The window's sending column; given by the window so it survives the view being made again. */
-  sendQueue?: WindowSendQueue;
 }
 
 /**
  * ウィンドウのチャットの入力バー: 表示は ChatComposer、ここは送り先（resolve-window が固定したペインへの window-input と、
  * ウィンドウのホストへの添付）を持つ（Issue #69 仕様調整3: ペイン選択 UI は無い）。
+ * 送る列・仮の発言・戻された文は、この入力欄ではなくウィンドウの送信箱（windowOutbox）が持つ。
  */
-export default function PromptInputBar({ windowId, paneId, agentDetected, slashCommandsVisibleInLog, agentType, windowEcho, sendQueue, ...composer }: PromptInputBarProps) {
+export default function PromptInputBar({ windowId, paneId, agentDetected, slashCommandsVisibleInLog, agentType, ...composer }: PromptInputBarProps) {
   const { t } = useTranslation('transcript');
   const commands = useChatCommands(agentType);
-  const queue = useMemo(() => sendQueue ?? createWindowSendQueue(), [sendQueue, windowId]);
+  const { returns } = useWindowOutbox(windowId);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const { draftKey, readOnlyReason } = composer;
+
+  useEffect(() => {
+    setRefusal(null);
+  }, [windowId, draftKey]);
+
+  // The input on screen takes what could not be sent: in written order, in front of what is being written, with the reason.
+  useEffect(() => {
+    if (readOnlyReason || returns.length === 0) return;
+    const taken = takeReturns(windowId);
+    if (taken.length === 0) return;
+    const text = taken.map((item) => item.text).join(TEXT_SEPARATOR);
+    changeDraft(draftKey, (current) => (current.trim() ? `${text}${TEXT_SEPARATOR}${current}` : text));
+    const reasons = [...new Set(taken.flatMap((item) => (item.error === null ? [] : [item.error])))];
+    if (reasons.length > 0) setRefusal(reasons.join('\n'));
+  }, [readOnlyReason, returns, windowId, draftKey]);
 
   const submit = (text: string): Promise<Submitted> => {
-    const controller = windowEcho.controller;
-    const localId = controller.begin(text, windowEcho.knownKeys());
-    return queue.submit({
-      draftKey: composer.draftKey,
+    setRefusal(null);
+    return submitWindowMessage(windowId, {
       text,
-      prepare: async () => {
-        if (!windowEcho.readNow) return;
-        await windowEcho.readNow((keys) => controller.addKnown(localId, keys));
-        const known = windowEcho.knownKeys();
-        if (known) controller.addKnown(localId, known);
-      },
+      blockedReason: t('promptBar.waitingNotSent'),
       send: async (): Promise<SendOutcome> => {
         let answer: { status: number; body: unknown };
         try {
@@ -99,13 +98,6 @@ export default function PromptInputBar({ windowId, paneId, agentDetected, slashC
         // 5xx (or a body that says it failed): the text may have reached the pane. Not resent; put back nowhere.
         return { kind: 'unknown' };
       },
-      accepted: () => {
-        controller.accepted(localId);
-        if (windowEcho.readNow) void windowEcho.readNow();
-      },
-      refused: () => controller.refused(localId),
-      unknown: () => controller.unknown(localId),
-      blockedReason: t('promptBar.waitingNotSent'),
     });
   };
 
@@ -113,6 +105,7 @@ export default function PromptInputBar({ windowId, paneId, agentDetected, slashC
     <ChatComposer
       {...composer}
       submit={submit}
+      refusal={refusal}
       upload={(file) => uploadWindowAttachment(windowId, file)}
       commands={commands}
       warning={agentDetected ? undefined : t('promptBar.agentNotDetectedWarning')}

@@ -77,6 +77,7 @@
     "toolRunErrors_one": "{{count}} failed",
     "toolRunErrors_other": "{{count}} failed",
     "sending": "Sending",
+    "queued": "Waiting to send",
     "sendUnknown": "Could not check whether it arrived. Check the terminal.",
     "toolRunGap": " · ",
     "toolRunSeparator": ", ",

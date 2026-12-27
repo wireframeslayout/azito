@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../api/contractClient';
 import { Button } from '../ui';
@@ -7,9 +7,8 @@ import ConversationView from './ConversationView';
 import SubagentChat from './SubagentChat';
 import PromptInputBar from './PromptInputBar';
 import { NO_OLDER_ENTRIES } from './TranscriptLog';
-import { useWindowEcho } from './windowEcho';
 import { echoProvisional } from './echoProvisional';
-import { createWindowSendQueue } from './windowSendQueue';
+import { useWindowOutbox } from './windowOutbox';
 import { hostUnavailableReason, type HostUnavailableReason } from './hostUnavailable';
 import type { ResolveWindowResult, TranscriptErrorResponse, UnresolvedReason } from './transcriptTypes';
 import type { WindowViewMode } from '../../lib/windowViewMode';
@@ -62,20 +61,7 @@ export default function WindowChatPanel({ windowId, viewMode, onChangeViewMode, 
   const { t } = useTranslation('transcript');
   const [state, setState] = useState<ResolveState>({ kind: 'loading' });
   const [retryTick, setRetryTick] = useState(0);
-  // Held here, not in ConversationView: the bubble of a message sent before the conversation is known
-  // has to stay across the pane-only → conversation change (where the view is made again).
-  const echo = useWindowEcho(`window-${windowId}`);
-  // Held here too: the input bar and the conversation are made again when the conversation is found, and the
-  // requests already waiting must keep going out one at a time.
-  const sendQueue = useMemo(() => createWindowSendQueue(), [windowId]);
-  const lastSessionRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (state.kind === 'session') {
-      if (lastSessionRef.current !== null && lastSessionRef.current !== state.sessionId) echo.clear();
-      lastSessionRef.current = state.sessionId;
-    }
-  }, [state, echo]);
-  useEffect(() => { lastSessionRef.current = null; }, [windowId]);
+  const outbox = useWindowOutbox(windowId);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollAttemptsRef = useRef(0);
   // 世代トークン（Important #2、ConversationView の generationRef パターンを踏襲）: windowId が
@@ -207,7 +193,7 @@ export default function WindowChatPanel({ windowId, viewMode, onChangeViewMode, 
   }
 
   if (state.kind === 'pane-only') {
-    const provisional = echo.echoes.map((item) => echoProvisional(item, `window-${windowId}`, echo.dismiss));
+    const provisional = outbox.echoes.map((item) => echoProvisional(windowId, item));
     const unavailable = state.hostUnavailable;
     return (
       <ChatSurface
@@ -237,8 +223,6 @@ export default function WindowChatPanel({ windowId, viewMode, onChangeViewMode, 
             onSent={pollForSession}
             viewMode={viewMode}
             onChangeViewMode={onChangeViewMode}
-            windowEcho={{ controller: echo, knownKeys: () => null }}
-            sendQueue={sendQueue}
           />
         )}
       />
@@ -258,8 +242,6 @@ export default function WindowChatPanel({ windowId, viewMode, onChangeViewMode, 
       slashCommandsVisibleInLog={state.slashCommandsVisibleInLog}
       viewMode={viewMode}
       onChangeViewMode={onChangeViewMode}
-      echo={echo}
-      sendQueue={sendQueue}
     />
   );
 }

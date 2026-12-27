@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PromptInputBar from './PromptInputBar';
 import ConversationView from './ConversationView';
+import { resetWindowOutboxes } from './windowOutbox';
 
 const mocks = vi.hoisted(() => ({ api: vi.fn(), apiWithStatus: vi.fn() }));
 vi.mock('../../api/client', () => ({ api: mocks.api, apiWithStatus: mocks.apiWithStatus, uploadFile: vi.fn() }));
@@ -16,14 +17,10 @@ vi.mock('./useTranscriptFeed', () => ({
   useTranscriptFeed: () => ({ entries: [], loading: false, notFound: false, error: null, pendingInteraction: false, pendingQuestion: null, pendingContentIssue: null, older: { load: vi.fn(), loading: false, hasOlder: false, error: null }, retry: vi.fn(), setPendingQuestion: vi.fn(), recordedEntries: () => [], knownKeys: () => new Set<string>(), readNow: async () => true }),
 }));
 
-const echoTarget = () => ({
-  controller: { echoes: [], begin: vi.fn(() => 'e'), addKnown: vi.fn(), accepted: vi.fn(), refused: vi.fn(), dismiss: vi.fn(), unknown: vi.fn(), reconcile: vi.fn(() => ({ echoes: [], handled: new Set<string>() })), clear: vi.fn() },
-  knownKeys: () => null,
-});
-
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
+  resetWindowOutboxes();
   window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as unknown as typeof window.matchMedia;
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
@@ -32,7 +29,7 @@ beforeEach(() => {
 });
 
 const bar = (props: Partial<React.ComponentProps<typeof PromptInputBar>> = {}) =>
-  render(<PromptInputBar windowId={5} paneId="%1" draftKey="k" agentDetected contextHistory={[]} onSent={vi.fn()} windowEcho={echoTarget()} {...props} />);
+  render(<PromptInputBar windowId={5} paneId="%1" draftKey="k" agentDetected contextHistory={[]} onSent={vi.fn()} {...props} />);
 const box = () => screen.getByRole('textbox') as HTMLTextAreaElement;
 
 describe('chat input', () => {

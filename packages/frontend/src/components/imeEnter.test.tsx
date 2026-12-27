@@ -7,10 +7,6 @@ import IssueImportModal from './IssueImportModal';
 import IssueListPanel from './IssueListPanel';
 import PromptInputBar from './transcript/PromptInputBar';
 
-const echoTarget = () => ({
-  controller: { echoes: [], begin: vi.fn(() => 'e'), addKnown: vi.fn(), accepted: vi.fn(), refused: vi.fn(), dismiss: vi.fn(), unknown: vi.fn(), reconcile: vi.fn(() => ({ echoes: [], handled: new Set<string>() })), clear: vi.fn() },
-  knownKeys: () => null,
-});
 import RepositoryCandidateInput from './RepositoryCandidateInput';
 import TaskLogView from './TaskLogView';
 import InlineNameInput from './files/InlineNameInput';
@@ -197,7 +193,7 @@ describe.each(IME_ENTERS)('an IME conversion Enter (%s) does not submit', (_name
 
   it('the chat input history (the arrow keys belong to the conversion too)', () => {
     window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as unknown as typeof window.matchMedia;
-    render(<PromptInputBar windowId={1} paneId="p" draftKey="ime" agentDetected contextHistory={['earlier']} onSent={vi.fn()} windowEcho={echoTarget()} />);
+    render(<PromptInputBar windowId={1} paneId="p" draftKey="ime" agentDetected contextHistory={['earlier']} onSent={vi.fn()} />);
     const box = screen.getByRole('textbox') as HTMLTextAreaElement;
     fireEvent.keyDown(box, { ...ime, key: 'ArrowUp' });
     expect(box.value).toBe('');
@@ -207,7 +203,7 @@ describe.each(IME_ENTERS)('an IME conversion Enter (%s) does not submit', (_name
 
   it('the chat input does not send on Ctrl/Cmd+Enter while the conversion is going on', () => {
     window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as unknown as typeof window.matchMedia;
-    render(<PromptInputBar windowId={1} paneId="p" draftKey="ime-send" agentDetected contextHistory={[]} onSent={vi.fn()} windowEcho={echoTarget()} />);
+    render(<PromptInputBar windowId={1} paneId="p" draftKey="ime-send" agentDetected contextHistory={[]} onSent={vi.fn()} />);
     const box = screen.getByRole('textbox') as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: 'にほんご' } });
     expect(fireEvent.keyDown(box, { ...ime, ctrlKey: true })).toBe(true);

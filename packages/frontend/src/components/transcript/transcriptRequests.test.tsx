@@ -8,11 +8,7 @@ import PromptInputBar from './PromptInputBar';
 import SubagentChat from './SubagentChat';
 import WindowChatPanel from './WindowChatPanel';
 import WindowStopButton from './WindowStopButton';
-
-const echoTarget = () => ({
-  controller: { echoes: [], begin: vi.fn(() => 'e'), addKnown: vi.fn(), accepted: vi.fn(), refused: vi.fn(), dismiss: vi.fn(), unknown: vi.fn(), reconcile: vi.fn(() => ({ echoes: [], handled: new Set<string>() })), clear: vi.fn() },
-  knownKeys: () => null,
-});
+import { resetWindowOutboxes } from './windowOutbox';
 
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
@@ -26,6 +22,7 @@ beforeEach(() => {
   sent = [];
   answer = () => ({ entries: [], nextOffset: 7, truncated: false, startOffset: 3, hasOlder: false });
   localStorage.clear();
+  resetWindowOutboxes();
   vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
     if (url.includes('/api/transcripts/')) sent.push([url, options?.method, options?.body as string | undefined]);
     return new Response(JSON.stringify(url.includes('chat-commands') ? { commands: [] } : answer(url)), { status: 200 });
@@ -68,7 +65,7 @@ it('asks which conversation a window is in', async () => {
 
 it('types a message into the window', async () => {
   answer = () => ({ ok: true });
-  render(<PromptInputBar windowId={5} paneId="%1" draftKey="k" agentDetected contextHistory={[]} onSent={() => {}} windowEcho={echoTarget()} />);
+  render(<PromptInputBar windowId={5} paneId="%1" draftKey="k" agentDetected contextHistory={[]} onSent={() => {}} />);
   const box = screen.getByRole('textbox');
   fireEvent.change(box, { target: { value: 'hello' } });
   await act(async () => { fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true }); });

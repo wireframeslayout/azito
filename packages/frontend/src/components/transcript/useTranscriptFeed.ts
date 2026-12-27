@@ -64,8 +64,8 @@ export interface TranscriptFeed {
   readNow: (capture?: (keys: ReadonlySet<string>) => void) => Promise<boolean>;
   /** Everything this feed has read (its first page and what followed), in the order it arrived. */
   recordedEntries: () => RecordedEntry[];
-  /** IDs of the entries this feed has read so far. */
-  knownKeys: () => ReadonlySet<string>;
+  /** IDs of the entries this feed has read so far; null until a read has succeeded (the conversation is not known yet). */
+  knownKeys: () => ReadonlySet<string> | null;
   older: OlderEntries;
   pendingInteraction: boolean;
   pendingQuestion: PendingQuestion | null;
@@ -89,6 +89,8 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
   const readNowRef = useRef<(capture?: (keys: ReadonlySet<string>) => void) => Promise<boolean>>(async () => false);
   // このfeedが読んだ記録（照合の鍵として使う）。古いページは含めない。
   const recordedRef = useRef<RecordedEntry[]>([]);
+  // 一度でも読み取りに成功したか。成功するまでは knownKeys() が null（照合は時刻まかせ）を返す。
+  const readSucceededRef = useRef(false);
 
   // 世代トークン（Important #1）: 読み先が切り替わるたびに発行し直す。飛行中の
   // 非同期応答（初回読み込み・ポーリング・older 読み込み）は、応答受信時にこの値が発行時と一致する
@@ -156,6 +158,7 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
     setLoadingOlder(false);
     nextOffsetRef.current = null;
     recordedRef.current = [];
+    readSucceededRef.current = false;
     startOffsetRef.current = null;
     hasOlderRef.current = false;
     loadingOlderInFlightRef.current = false;
@@ -176,10 +179,9 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
           setLoading(false);
           return;
         }
+        readSucceededRef.current = true;
         setEntries(body.entries);
-        if (body.entries.length > 0) {
-          recordedRef.current = body.entries.map((entry) => ({ key: transcriptEntryKey(entry), entry }));
-        }
+        recordedRef.current = body.entries.map((entry) => ({ key: transcriptEntryKey(entry), entry }));
         nextOffsetRef.current = body.nextOffset;
         startOffsetRef.current = body.startOffset;
         hasOlderRef.current = body.hasOlder;
@@ -291,7 +293,10 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
   const retry = useCallback(() => setRetryTick((n) => n + 1), []);
   const readNow = useCallback((capture?: (keys: ReadonlySet<string>) => void) => readNowRef.current(capture), []);
   const recordedEntries = useCallback(() => [...recordedRef.current], []);
-  const knownKeys = useCallback(() => new Set(recordedRef.current.map((item) => item.key)), []);
+  const knownKeys = useCallback(
+    () => (readSucceededRef.current ? new Set(recordedRef.current.map((item) => item.key)) : null),
+    [],
+  );
 
   return {
     entries,

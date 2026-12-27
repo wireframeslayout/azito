@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { Spinner } from '../ui/Spinner';
 import { BlockList } from './styles/BlockList';
 
-export type ProvisionalState = 'sending' | 'sent' | 'unknown';
+export type ProvisionalState = 'queued' | 'sending' | 'sent' | 'unknown';
 
 /** A message shown before the record has it: the same bubble a recorded user message is drawn in. */
 export interface ProvisionalMessage {
@@ -20,7 +20,8 @@ export interface ProvisionalMessage {
 export default function SendingBubble({ message }: { message: ProvisionalMessage }) {
   const { t } = useTranslation('transcript');
   const { text, state, quiet = false } = message;
-  const showSending = !quiet && state !== 'unknown';
+  const showWaiting = !quiet && state === 'queued';
+  const showSending = !quiet && (state === 'sending' || state === 'sent');
   return (
     <div className="thread-group is-user">
       <span className="sr-only">{t('speaker.you')}</span>
@@ -28,6 +29,12 @@ export default function SendingBubble({ message }: { message: ProvisionalMessage
         <div className="thread-bubble">
           <BlockList blocks={[{ kind: 'text', text }]} markdownText={false} thinkingSeconds={null} />
         </div>
+        {showWaiting && (
+          <div className="thread-meta thread-sending-status" role="status">
+            <Spinner size={12} />
+            <span>{t('conversation.queued')}</span>
+          </div>
+        )}
         {showSending && (
           <div className="thread-meta thread-sending-status" role="status">
             <Spinner size={12} />

@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import PromptInputBar, { type WindowEchoTarget } from './PromptInputBar';
+import PromptInputBar from './PromptInputBar';
 import { loadDraft } from './transcriptDrafts';
+import { resetWindowOutboxes } from './windowOutbox';
 
 const { uploadFile, apiWithStatus } = vi.hoisted(() => ({ uploadFile: vi.fn(), apiWithStatus: vi.fn() }));
 vi.mock('../../api/client', () => ({ uploadFile, apiWithStatus }));
@@ -15,16 +16,11 @@ function setMobile(matches: boolean): void {
   window.matchMedia = ((query: string) => ({ matches, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as unknown as typeof window.matchMedia;
 }
 
-const echoTarget = (): WindowEchoTarget => ({
-  controller: { echoes: [], begin: vi.fn(() => 'e'), addKnown: vi.fn(), accepted: vi.fn(), refused: vi.fn(), dismiss: vi.fn(), unknown: vi.fn(), reconcile: vi.fn(() => ({ echoes: [], handled: new Set<string>() })), clear: vi.fn() },
-  knownKeys: () => null,
-});
-
 function renderBar(props: Partial<React.ComponentProps<typeof PromptInputBar>> = {}) {
   const onParentDrop = vi.fn();
   const view = render(
     <div onDrop={onParentDrop} onDragOver={vi.fn()}>
-      <PromptInputBar windowId={5} paneId="pane" draftKey="k" agentDetected contextHistory={[]} onSent={vi.fn()} windowEcho={echoTarget()} {...props} />
+      <PromptInputBar windowId={5} paneId="pane" draftKey="k" agentDetected contextHistory={[]} onSent={vi.fn()} {...props} />
     </div>,
   );
   const textarea = screen.getByRole('textbox') as HTMLTextAreaElement;
@@ -40,6 +36,7 @@ describe('PromptInputBar attachments', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    resetWindowOutboxes();
     setMobile(false);
   });
 
@@ -238,10 +235,10 @@ describe('PromptInputBar attachments', () => {
     it('does not put the path into the input of another conversation the bar moved to', async () => {
       let finish: (value: unknown) => void = () => {};
       uploadFile.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
-      const view = render(<PromptInputBar windowId={5} paneId="pane" draftKey="k" agentDetected contextHistory={[]} onSent={vi.fn()} windowEcho={echoTarget()} />);
+      const view = render(<PromptInputBar windowId={5} paneId="pane" draftKey="k" agentDetected contextHistory={[]} onSent={vi.fn()} />);
       const picker = view.container.querySelector('input[type="file"]') as HTMLInputElement;
       fireEvent.change(picker, { target: { files: [file('a.png')] } });
-      view.rerender(<PromptInputBar windowId={5} paneId="pane" draftKey="other" agentDetected contextHistory={[]} onSent={vi.fn()} windowEcho={echoTarget()} />);
+      view.rerender(<PromptInputBar windowId={5} paneId="pane" draftKey="other" agentDetected contextHistory={[]} onSent={vi.fn()} />);
       await act(async () => { finish(stored('/p/first.png')); });
       expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('');
       expect(loadDraft('k')).toBe('/p/first.png');

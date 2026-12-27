@@ -8,12 +8,13 @@ import {
   acceptEcho,
   addKnownToEcho,
   markEchoUnknown,
-  newEcho,
   nextEchoQuietAt,
   normalizeEchoText,
+  queuedEcho,
   quietEchoes,
   reconcileEchoes,
-  refuseEcho,
+  startEcho,
+  withoutConversationEchoes,
   type EchoState,
   type WindowEcho,
 } from './windowEcho';
@@ -27,8 +28,11 @@ const assistant = (uuid: string, text: string, timestamp = '2026-08-10T09:00:01.
 const command = (uuid: string, commandName: string, timestamp = '2026-08-10T09:00:00.000Z'): TranscriptEntry =>
   ({ uuid, type: 'command', commandName, timestamp, blocks: [{ kind: 'text', text: commandName }] }) as unknown as TranscriptEntry;
 const recorded = (entry: TranscriptEntry): RecordedEntry => ({ key: transcriptEntryKey(entry), entry });
-const echo = (localId: string, text: string, knownBefore: ReadonlySet<string> | null, startedAt = 1_000): WindowEcho =>
-  newEcho(localId, text, knownBefore, startedAt);
+const echo = (localId: string, text: string, knownBefore: ReadonlySet<string> | null, startedAt = 1_000): WindowEcho => {
+  const started = startEcho([queuedEcho(localId, text, 500)], localId, knownBefore, startedAt)[0]!;
+  expect(started.state).toBe('sending');
+  return started;
+};
 const withState = (item: WindowEcho, state: EchoState): WindowEcho => ({ ...item, state });
 
 describe('normalizeEchoText', () => {
@@ -38,22 +42,39 @@ describe('normalizeEchoText', () => {
 });
 
 describe('echo state', () => {
-  it('is accepted once and marked, and refused is removed', () => {
+  it('is accepted once and marked', () => {
     const sent = acceptEcho([echo('a', 'hello', new Set())], 'a', 2_000);
     expect(sent[0]).toMatchObject({ state: 'sent', sentAt: 2_000 });
     expect(acceptEcho(sent, 'a', 3_000)).toEqual(sent);
     const unknown = markEchoUnknown([echo('a', 'hello', new Set())], 'a');
     expect(unknown[0]).toMatchObject({ state: 'unknown', quiet: false });
-    expect(refuseEcho([echo('a', 'hello', new Set()), echo('b', 'next', new Set())], 'a').map((item) => item.localId)).toEqual(['b']);
   });
 
   it('adds the IDs learned while the message was being sent to what was known before it', () => {
     const items = [echo('a', 'hello', new Set(['uuid:known']))];
     const next = addKnownToEcho(items, 'a', new Set(['uuid:known', 'uuid:late']));
-    expect(next[0].knownBefore).toEqual(new Set(['uuid:known', 'uuid:late']));
+    expect((next[0] as WindowEcho).knownBefore).toEqual(new Set(['uuid:known', 'uuid:late']));
     expect(addKnownToEcho(items, 'a', new Set(['uuid:known']))).toBe(items);
     const byClock = [echo('a', 'hello', null)];
-    expect(addKnownToEcho(byClock, 'a', new Set(['uuid:late']))).toBe(byClock);
+    const learned = addKnownToEcho(byClock, 'a', new Set(['uuid:late']));
+    expect((learned[0] as WindowEcho).knownBefore).toEqual(new Set(['uuid:late']));
+  });
+
+  it('starts queued messages with the IDs known at that moment, and leaves queued ones out until then', () => {
+    const queued = [queuedEcho('a', 'hello', 500)];
+    expect(queued[0]).toMatchObject({ state: 'queued', knownBefore: null, startedAt: 500 });
+    const started = startEcho(queued, 'a', new Set(['uuid:known']), 700);
+    expect(started[0]).toMatchObject({ state: 'sending', knownBefore: new Set(['uuid:known']), startedAt: 700 });
+    expect(addKnownToEcho(queued, 'a', new Set(['uuid:late']))).toBe(queued);
+    expect(acceptEcho(queued, 'a', 2_000)).toEqual(queued);
+    expect(markEchoUnknown(queued, 'a')).toEqual(queued);
+  });
+
+  it('keeps queued messages on a conversation change and drops sent, unknown and sending ones', () => {
+    const queued = queuedEcho('q', 'later', 500);
+    const items = [queued, echo('s', 'a', new Set()), markEchoUnknown([echo('u', 'b', new Set())], 'u')[0]!];
+    expect(withoutConversationEchoes(items)).toEqual([queued]);
+    expect(withoutConversationEchoes([queued])).toEqual([queued]);
   });
 });
 
@@ -102,6 +123,13 @@ describe('matching the record', () => {
   it('replaces an unknown echo when the record later has it, without leaving a duplicate', () => {
     const unknown = withState(echo('a', 'maybe', new Set()), 'unknown');
     expect(reconcileEchoes([unknown], new Set(), [recorded(user('u1', 'maybe'))], 2_000).echoes).toEqual([]);
+  });
+
+  it('leaves a queued message alone and never matches it to the record', () => {
+    const queued = [queuedEcho('q', 'hello', 500)];
+    const result = reconcileEchoes(queued, new Set(), [recorded(user('u1', 'hello', new Date().toISOString()))], 2_000);
+    expect(result.echoes).toEqual(queued);
+    expect(result.handled.has('uuid:u1')).toBe(true);
   });
 
   it('does not match a non-user entry or an entry already handled', () => {

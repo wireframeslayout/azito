@@ -6,8 +6,6 @@ import { Button } from '../ui';
 import type { WindowViewMode } from '../../lib/windowViewMode';
 import ConversationView from './ConversationView';
 import { hostUnavailableReason, type HostUnavailableReason } from './hostUnavailable';
-import type { WindowEchoController } from './windowEcho';
-import type { WindowSendQueue } from './windowSendQueue';
 
 interface Subagent {
   id: string;
@@ -27,8 +25,6 @@ interface Props {
   viewMode?: WindowViewMode;
   onChangeViewMode?: (mode: WindowViewMode) => void;
   onParentChanged: () => void;
-  echo?: WindowEchoController;
-  sendQueue?: WindowSendQueue;
 }
 type ListState = { kind: 'loading' } | { kind: 'error'; reason: HostUnavailableReason | null } | { kind: 'ready'; agents: Subagent[] };
 

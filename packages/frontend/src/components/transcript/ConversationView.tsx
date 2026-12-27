@@ -18,9 +18,8 @@ import type { TranscriptLogHandle } from './TranscriptLog';
 import { useTranscriptFeed, type TranscriptSource } from './useTranscriptFeed';
 import { terminalCapabilities } from './chatCapabilities';
 import ChatSurface from './ChatSurface';
-import { useWindowEcho, type WindowEchoController } from './windowEcho';
 import { echoProvisional } from './echoProvisional';
-import type { WindowSendQueue } from './windowSendQueue';
+import { attachWindowOutboxReader, enterConversation, reconcileWindowOutbox, useWindowOutbox } from './windowOutbox';
 
 interface ConversationViewProps {
   windowId: number;
@@ -41,18 +40,9 @@ interface ConversationViewProps {
   onChangeViewMode?: (mode: WindowViewMode) => void;
   subagentId?: string;
   onParentChanged?: () => void;
-  /** Held by the panel across the pane-only → conversation change; created here when the view stands alone. */
-  echo?: WindowEchoController;
-  /** The window's sending column; created here when the view stands alone. */
-  sendQueue?: WindowSendQueue;
 }
 
-export default function ConversationView(props: ConversationViewProps) {
-  const owned = useWindowEcho(props.echo ? '' : `${props.windowId}:${props.sessionId}:${props.agentType}:${props.subagentId ?? ''}`);
-  return <ConversationViewBody {...props} echo={props.echo ?? owned} />;
-}
-
-function ConversationViewBody({ windowId, sessionId, agentType, paneId, agentDetected, slashCommandsVisibleInLog, viewMode, onChangeViewMode, subagentId, onParentChanged, echo, sendQueue }: ConversationViewProps & { echo: WindowEchoController }) {
+export default function ConversationView({ windowId, sessionId, agentType, paneId, agentDetected, slashCommandsVisibleInLog, viewMode, onChangeViewMode, subagentId, onParentChanged }: ConversationViewProps) {
   const { t } = useTranslation('transcript');
   // Memoized because its identity is the identity of the conversation: a new one reloads it.
   const source = useMemo((): TranscriptSource => {
@@ -74,24 +64,26 @@ function ConversationViewBody({ windowId, sessionId, agentType, paneId, agentDet
   const feed = useTranscriptFeed(source, logRef, resetSubmission);
   setQuestionRef.current = feed.setPendingQuestion;
   const { entries, loading, notFound, error, pendingInteraction, pendingQuestion, pendingContentIssue, recordedEntries } = feed;
+  const outbox = useWindowOutbox(windowId);
   // assistant 見出しラベル: サーバー側 IAgentProvider の displayName と重複定義しないよう、
   // フロント側では agentType.toUpperCase() のみで十分（claude→CLAUDE, codex→CODEX）。
   const agentLabel = agentType.toUpperCase();
+
+  // 親の会話の記録だけが、仮の発言の照合用の既知 ID と読み取りを送信箱へ渡す。
+  useLayoutEffect(() => {
+    if (subagentId) return undefined;
+    const detach = attachWindowOutboxReader(windowId, { knownKeys: feed.knownKeys, readNow: feed.readNow });
+    enterConversation(windowId, sessionId);
+    return detach;
+  }, [windowId, sessionId, subagentId, feed.knownKeys, feed.readNow]);
 
   // 記録に入った発言と、送信した仮の発言を照らし合わせる。記録の側が出たら、そちらだけを出す。
   // 仮の発言は親の会話への送信なので、サブエージェントの会話には出さず、その記録とも照合しない。
   useLayoutEffect(() => {
     if (subagentId) return;
-    echo.reconcile(recordedEntries());
-  }, [entries, recordedEntries, echo, subagentId]);
-  const provisional = useMemo(
-    () => (subagentId ? [] : echo.echoes.map((item) => echoProvisional(item, sessionId, echo.dismiss))),
-    [echo, sessionId, subagentId],
-  );
-  const echoTarget = useMemo(
-    () => ({ controller: echo, knownKeys: feed.knownKeys, readNow: feed.readNow }),
-    [echo, feed.knownKeys, feed.readNow],
-  );
+    reconcileWindowOutbox(windowId, recordedEntries());
+  }, [windowId, entries, recordedEntries, subagentId]);
+  const provisional = subagentId ? [] : outbox.echoes.map((item) => echoProvisional(windowId, item));
 
   // ライブ状態インジケータ（C1）: kind/toolName の算出のみ行う。経過秒の1秒毎更新と90秒経過での
   // 非表示化は LiveStatusRow 側の責務（親の再レンダーを entries 更新時のみに抑えるため）。
@@ -175,8 +167,6 @@ function ConversationViewBody({ windowId, sessionId, agentType, paneId, agentDet
           onSent={() => requestAnimationFrame(() => logRef.current?.scrollToBottom('smooth'))}
           viewMode={viewMode}
           onChangeViewMode={onChangeViewMode}
-          windowEcho={echoTarget}
-          sendQueue={sendQueue}
         />
       ) : undefined}
     />

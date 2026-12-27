@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import '../../i18n';
 import ConversationView from './ConversationView';
+import { resetWindowOutboxes } from './windowOutbox';
 
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
@@ -18,6 +19,7 @@ let answer: (url: string) => { status?: number; body: unknown } | Promise<{ stat
 let intersect: (() => void) | null;
 
 beforeEach(() => {
+  resetWindowOutboxes();
   vi.useFakeTimers();
   requests = [];
   intersect = null;
@@ -37,6 +39,7 @@ beforeEach(() => {
   Element.prototype.scrollTo = () => {};
 });
 afterEach(() => {
+  resetWindowOutboxes();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
