@@ -2,7 +2,7 @@
 // `pane-base-index 1`. The screen must behave the same with either.
 import { describe, expect, it } from 'vitest';
 import { formatMuxRef } from '@azito/shared';
-import { migrateTerminalTabs, serverResolvedTerminalTab, type PersistedTab } from '../hooks/useTabPersistence';
+import { migrateTerminalTabs, normalizeLegacyTabId, normalizeLegacyTabs, serverResolvedTerminalTab, type PersistedTab } from '../hooks/useTabPersistence';
 import type { Session } from '../pages/workspace/types';
 import { resolveTerminalRefFromTarget, resolveTerminalTarget, terminalRefFromTabTarget, terminalRefFromTarget, terminalTabId, type TerminalRef } from './terminalRef';
 import { checkWindowExists, findPaneHandle, resolveActivePane, resolveActivePaneByRef } from './tmuxPane';
@@ -77,5 +77,12 @@ describe.each([0, 1])('tmux with pane-base-index %i', (base) => {
     const plan = planWindowRow({ id: 7, serverName: 's', tmuxTarget: 'main:own', muxRef: { kind: 'tmux', workspace: 'main', window: 'own' } } as never, sessions);
     if (plan.kind !== 'multi') throw new Error(plan.kind);
     expect(terminalRefFromTarget('s', plan.panes[ordinal - 1].target, { sessions, muxKind: 'tmux' })).toEqual(terminal(ordinal));
+  });
+
+  it('keeps a tab saved with pane 0 (an earlier sidebar tree on a tmux numbering from 0) as the first pane', () => {
+    const ref = terminal(1);
+    const saved = { id: 'terminal:s::w7.0', type: 'terminal' as const, label: 'own', serverName: 's', target: 'w7', terminalRef: { ...ref, pane: 0 } };
+    expect(normalizeLegacyTabs([saved])).toMatchObject([{ id: terminalTabId(ref), terminalRef: ref }]);
+    expect(normalizeLegacyTabId(saved.id)).toBe(terminalTabId(ref));
   });
 });
