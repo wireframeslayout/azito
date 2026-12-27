@@ -43,7 +43,7 @@
 {"id":"P0043","marks":[{"kind":"read","at":"読み直し(7fe3af98→461eaa92): TerminalContainer の差分は、表示スタイルの切り替え（StyleSwitcher と useTranscriptStyle）を削除したことだけ。見出しのペイン名（PC のみ、読み上げにも通知）と aria-live の行は差分に無い。","commit":"461eaa927"}]}
 {"id":"P0044","marks":[{"kind":"read","at":"読み直し(7fe3af98→461eaa92): TerminalContainer の差分は表示スタイルの切り替えの削除のみ。isTaskOwnedPane と TaskOwnedPaneBadge の行は差分に無い。","commit":"461eaa927"}]}
 {"id":"P0045","marks":[{"kind":"test","at":"e2e/specs/mobile-window-view.spec.ts › mobile agent defaults to chat and an explicit terminal choice survives resize and reload","commit":"461eaa927"},{"kind":"screen","at":"chat-window","label":"端末"},{"kind":"screen","at":"chat-window","label":"チャット"}]}
-{"id":"P0046","marks":[{"kind":"read","at":"読み直し(7fe3af98→461eaa92): 表示スタイルの切り替えは #881 で廃止した。StyleSwitcher と useTranscriptStyle を削除し、会話はバブル表示に一本化している。端末／チャットの切替は残る。","commit":"461eaa927"}],"unchecked":"not_written"}
+{"id":"P0046","marks":[{"kind":"read","at":"読み直し(7fe3af98→461eaa92): 表示スタイルの切り替えは #881 で廃止した（受け入れた違い）。StyleSwitcher と useTranscriptStyle を削除し、会話はバブル表示に一本化している。端末／チャットの切替は残る。","commit":"461eaa927","verdict":"differs"}],"unchecked":"removed"}
 {"id":"P0047","marks":[{"kind":"test","at":"packages/frontend/src/components/WindowStatusDropdown.parity-2.test.tsx › P0047: ウィンドウの状態のドロップダウンから、結びついたタスクを開く","commit":"461eaa927"}]}
 {"id":"P0048","marks":[{"kind":"read","at":"読み直し(7fe3af98→461eaa92): TerminalContainer の差分は表示スタイルの切り替えの削除のみ。分割ボタン、showSplit の条件、POST /api/windows/:id/panes の呼び出しは差分に無い。","commit":"461eaa927"},{"kind":"route","at":"POST /api/windows/:id/panes","commit":"461eaa927"},{"kind":"screen","at":"chat-window","label":"水平分割"},{"kind":"screen","at":"chat-window","label":"垂直分割"}]}
 {"id":"P0049","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0049: ウィンドウの場所が分かるまで「接続中…」を出し、分かるまで接続しない","commit":"461eaa927"}]}
@@ -676,11 +676,11 @@
 {"id":"P0676","marks":[{"kind":"behavior","at":"chat"}]}
 {"id":"P0677","marks":[{"kind":"presence","at":"chat"},{"kind":"same_code","at":"packages/frontend/src/components/transcript/styles/InterruptedRow.tsx packages/frontend/src/components/transcript/styles/CommandRow.tsx packages/frontend/src/components/transcript/styles/SystemOtherChip.tsx packages/frontend/src/components/transcript/styles/SystemEntryText.tsx"}]}
 {"id":"P0678","marks":[{"kind":"presence","at":"chat"}]}
-{"id":"P0679","marks":[],"unchecked":"not_written"}
+{"id":"P0679","marks":[{"kind":"read","at":"読み直し(e54e83441): 表示スタイルの切り替えは #881 で廃止し、バブル表示に一本化した（受け入れた違い）。StyleSwitcher と useTranscriptStyle は削除され、会話の見た目は常にバブル表示。","commit":"e54e83441","verdict":"differs"}],"unchecked":"removed"}
 {"id":"P0680","marks":[{"kind":"presence","at":"m-chat"},{"kind":"read","at":"読み直し(ce9ad1bf→461eaa92): 全画面をバブル表示に一本化した。自分は右寄せの色面のバブル（.thread-bubble）、相手は左寄せの枠なしの本文（.thread-answer）になった。BubbleEntry の thread 分岐と幅指定、GroupHeading / FlowEntry / RailEntry / TuiEntry を削除した。","commit":"461eaa927","verdict":"differs"}]}
-{"id":"P0681","marks":[],"unchecked":"not_written"}
-{"id":"P0682","marks":[],"unchecked":"not_written"}
-{"id":"P0683","marks":[],"unchecked":"not_written"}
+{"id":"P0681","marks":[{"kind":"read","at":"読み直し(e54e83441): ログ表示のスタイルは #881 で廃止し、バブル表示に一本化した（受け入れた違い）。RailEntry は削除された。","commit":"e54e83441","verdict":"differs"}],"unchecked":"removed"}
+{"id":"P0682","marks":[{"kind":"read","at":"読み直し(e54e83441): TUI 表示のスタイルは #881 で廃止し、バブル表示に一本化した（受け入れた違い）。TuiEntry は削除された。","commit":"e54e83441","verdict":"differs"}],"unchecked":"removed"}
+{"id":"P0683","marks":[{"kind":"read","at":"読み直し(e54e83441): TUI 表示のスタイルは #881 で廃止し、バブル表示に一本化した（受け入れた違い）。長いツール結果の展開表示も無くなった。","commit":"e54e83441","verdict":"differs"}],"unchecked":"removed"}
 {"id":"P0684","marks":[{"kind":"presence","at":"chat"},{"kind":"test","at":"packages/frontend/src/components/transcript/liveStatus.test.ts › returns null when the last entry is older than 90 seconds","commit":"461eaa927"}]}
 {"id":"P0685","marks":[{"kind":"behavior","at":"chat"},{"kind":"screen","at":"task-running","label":"停止"}]}
 {"id":"P0686","marks":[{"kind":"behavior","at":"chat"},{"kind":"screen","at":"task-running","label":"停止"}]}

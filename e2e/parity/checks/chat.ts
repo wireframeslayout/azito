@@ -10,6 +10,13 @@ const input = ({ page }: Ctx) => page.getByRole('textbox', { name: 'プロンプ
 const button = ({ page }: Ctx, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 const tools = (ctx: Ctx) => log(ctx).locator('.tool-run > summary').filter({ hasText: /3 件の操作|ツール 3 件/ });
 
+/** The style is chosen on the screen, as a user does (the base still has the style switcher). */
+const choose = async (ctx: Ctx, style: string) => {
+  await button(ctx, 'トランスクリプトの表示スタイル').click();
+  await ctx.page.getByRole('menuitemradio', { name: style }).or(ctx.page.getByRole('menuitem', { name: style })).or(ctx.page.getByRole('option', { name: style }))
+    .or(ctx.page.getByRole('radio', { name: style })).or(button(ctx, style)).first().click();
+};
+
 /** A prompt just given: the agent is working (the sign of it fades a while after the last entry). */
 const working = async (ctx: Ctx) => {
   const line = { uuid: `ask-${Date.now()}`, type: 'user', timestamp: new Date().toISOString(), message: { role: 'user', content: 'もう一度お願いします' } };
@@ -32,14 +39,14 @@ export const chatChecks: Check[] = [
   behavior('P0662', 'chat', async (ctx) => { await see(log(ctx).getByText('見本の依頼です')); }),
   presence('P0671', 'chat', async (ctx) => { await see(log(ctx).getByText(/\d+月\d+日/)); }),
   presence('P0672', 'chat', async (ctx) => {
-    const meta = log(ctx).locator('.thread-meta').filter({ hasText: /claude-parity/ }).filter({ hasText: /\d\d:\d\d/ });
-    if (await meta.count()) {
-      await see(meta);
-      await expect(log(ctx).getByText(/あなた/).first()).toBeAttached();
-      await expect(log(ctx).getByText(/CLAUDE/).first()).toBeAttached();
-    } else {
+    if (ctx.side === 'base') {
       for (const value of [/あなた/, /CLAUDE/, /claude-parity/, /\d\d:\d\d/]) await see(log(ctx).getByText(value));
+      return;
     }
+    // The bubbles draw the speaker for a screen reader and put time and model once at the end of the group.
+    await see(log(ctx).locator('.thread-meta').filter({ hasText: /claude-parity/ }).filter({ hasText: /\d\d:\d\d/ }));
+    await expect(log(ctx).getByText(/あなた/).first()).toBeAttached();
+    await expect(log(ctx).getByText(/CLAUDE/).first()).toBeAttached();
   }),
   behavior('P0673', 'chat', async (ctx) => {
     await see(log(ctx).getByRole('heading', { name: '見出し' }));
@@ -77,14 +84,14 @@ export const chatChecks: Check[] = [
     await see(log(ctx).getByText('はい'));
   }),
   presence('P0680', 'm-chat', async (ctx) => {
-    const bubble = log(ctx).locator('.thread-group.is-user .thread-bubble').filter({ hasText: '見本の依頼です' });
-    if (await bubble.count()) {
-      await see(bubble);
-      await see(log(ctx).locator('.thread-answer').filter({ hasText: '見本の返事です。' }));
-    } else {
+    if (ctx.side === 'base') {
+      await choose(ctx, 'バブル');
       await see(log(ctx).getByText('見本の依頼です'));
       await see(log(ctx).getByText('見本の返事です。'));
+      return;
     }
+    await see(log(ctx).locator('.thread-group.is-user .thread-bubble').filter({ hasText: '見本の依頼です' }));
+    await see(log(ctx).locator('.thread-answer').filter({ hasText: '見本の返事です。' }));
   }),
   presence('P0684', 'chat', async (ctx) => {
     await working(ctx);
@@ -160,11 +167,12 @@ export const chatChecks: Check[] = [
   }),
   presence('P0698', 'm-chat', async (ctx) => {
     await see(ctx.page.getByRole('tablist', { name: '表示モード' }));
-    const oldStyle = button(ctx, 'トランスクリプトの表示スタイル');
-    if (await oldStyle.count()) {
-      await see(oldStyle);
+    if (ctx.side === 'base') {
+      await see(button(ctx, 'トランスクリプトの表示スタイル'));
     } else {
-      await expect(oldStyle).toHaveCount(0);
+      // Wait for the conversation to be drawn before saying the style control is not there.
+      await see(log(ctx).getByText('見本の依頼です'));
+      await expect(button(ctx, 'トランスクリプトの表示スタイル')).toHaveCount(0);
       await expect(ctx.page.getByRole('button', { name: /スタイル/ })).toHaveCount(0);
     }
     await see(input(ctx));

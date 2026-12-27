@@ -3,7 +3,7 @@ import type { Reason } from './types';
 
 export const unreached: Record<string, Reason> = {
   // ターミナル
-  P0046: 'not_written',
+  P0046: 'removed',
   // タスク詳細
   P0843: 'data',
   P0844: 'timing',
@@ -16,10 +16,10 @@ export const unreached: Record<string, Reason> = {
   P0864: 'not_written',
   P0866: 'not_written',
   // チャット
-  P0679: 'not_written',
-  P0681: 'not_written',
-  P0682: 'not_written',
-  P0683: 'not_written',
+  P0679: 'removed',
+  P0681: 'removed',
+  P0682: 'removed',
+  P0683: 'removed',
   P0690: 'data',
   P0691: 'data',
   P0697: 'data',

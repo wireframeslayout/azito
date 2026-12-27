@@ -7,6 +7,8 @@ export interface Ctx {
   page: Page;
   seed: Seed;
   harness: Harness;
+  /** Which checkout is being run: the earlier version or the current one. */
+  side: 'base' | 'head';
 }
 
 export type Viewport = 'pc' | 'mobile';
@@ -44,6 +46,7 @@ export const REASONS = {
   timing: 'happens by itself over time (polling, automatic refresh)',
   data: 'needs sample data the seed does not make yet',
   not_written: 'can be checked with the current seed; the check is not written yet',
+  removed: 'the operation was taken out on purpose (#881)',
 } as const;
 
 export type Reason = keyof typeof REASONS;
