@@ -343,7 +343,7 @@ function normalizeResponseItem(record: Record<string, unknown>, callId: string |
 /**
  * event_msg 行のうち payload.type === 'turn_aborted'（ユーザーによる中断）のみを 'interrupted'
  * エントリへ変換する。それ以外の event_msg は response_item と重複するため引き続き無視（null）。
- * uuid は対応する call_id を持たないため、呼び出し側の行インデックス由来の fallbackUuid をそのまま使う。
+ * uuid は対応する call_id を持たないため、呼び出し側の行の開始バイト位置由来の fallbackUuid をそのまま使う。
  */
 function normalizeEventMsg(record: Record<string, unknown>, fallbackUuid: string): TranscriptEntry | null {
   const payload = record.payload;
@@ -354,7 +354,7 @@ function normalizeEventMsg(record: Record<string, unknown>, fallbackUuid: string
 
 /** buildParseLine の戻り値。parseLine 本体に加え、この読み取りウィンドウ終了時点での最新モデル名を取得できる。 */
 interface ParseLineHandle {
-  parseLine: (line: string) => TranscriptEntry | null;
+  parseLine: (line: string, lineStart: number) => TranscriptEntry | null;
   /** このウィンドウ内で観測した turn_context.payload.model の最新値（seedModel 由来も含む）。1件も無ければ undefined。 */
   getCurrentModel: () => string | undefined;
 }
@@ -363,9 +363,9 @@ interface ParseLineHandle {
  * 1行 → TranscriptEntry のパーサを作る。call_id を持つ function_call/function_call_output・
  * custom_tool_call/custom_tool_call_output は、それを uuid のベースに使う（呼び出しと結果の
  * 対応が視覚的にも安定する）。呼び出しと結果は同じ call_id を共有するため normalizeResponseItem
- * 側で `:call`/`:output` サフィックスを付けて一意化する。id を持たない message/reasoning は、
- * この読み取りウィンドウ内の行インデックスから安定生成する（windowKey は offset 単位で一意なため、
- * ウィンドウをまたいだ衝突はない）。
+ * 側で `:call`/`:output` サフィックスを付けて一意化する。id を持たない message/reasoning 等は、
+ * 記録の行のファイル内開始バイト位置（jsonlWindowReader が渡す lineStart）から作る — 初回読み・
+ * 増分読み・後方ページングのどこで読んでも同じ行は同じ ID になる。
  *
  * turn_context.payload.model（実データで確認、Issue #338 followup）: そのターン以降の assistant
  * エントリ（message role=assistant・reasoning）へ付与するモデル名。turn_context 自体はエントリ化
@@ -376,12 +376,9 @@ interface ParseLineHandle {
  * 後方ページング（readSessionBefore）は seedModel を渡さない — 直前の turn_context が本当に窓外の
  * ケースは model 無しのままでよい（フォールバック合成はしない）。
  */
-function buildParseLine(windowKey: string, seedModel?: string): ParseLineHandle {
-  let index = 0;
+function buildParseLine(seedModel?: string): ParseLineHandle {
   let currentModel: string | undefined = seedModel;
-  const parseLine = (line: string): TranscriptEntry | null => {
-    const currentIndex = index;
-    index += 1;
+  const parseLine = (line: string, lineStart: number): TranscriptEntry | null => {
     if (!line) return null;
     let record: unknown;
     try {
@@ -390,7 +387,8 @@ function buildParseLine(windowKey: string, seedModel?: string): ParseLineHandle 
       return null;
     }
     if (!isRecord(record)) return null;
-    const fallbackUuid = `${windowKey}-${currentIndex}`;
+    // Stable across reads: the record's first byte in the session file does not depend on which window read it.
+    const fallbackUuid = `line-${lineStart}`;
 
     if (record.type === 'turn_context') {
       const payload = record.payload;
@@ -549,10 +547,9 @@ export class CodexTranscriptSource implements TranscriptReader {
 
     try {
       const size = fs.fstatSync(fd).size;
-      const windowKey = offset === undefined ? 'i' : String(offset);
       // 増分読み（offset 指定）のみキャッシュから seed する。初回読みは新規表示扱いで seed しない。
       const seedModel = offset !== undefined ? this.lastKnownModel.get(sessionId)?.model : undefined;
-      const { parseLine, getCurrentModel } = buildParseLine(windowKey, seedModel);
+      const { parseLine, getCurrentModel } = buildParseLine(seedModel);
       const result = offset === undefined
         ? readInitialWindow(fd, size, this.initialReadMaxBytes, parseLine, TAIL_ENTRY_LIMIT)
         : readIncrementalWindow(fd, size, offset, this.incrementalReadMaxBytes, parseLine);
@@ -586,7 +583,7 @@ export class CodexTranscriptSource implements TranscriptReader {
       const size = fs.fstatSync(fd).size;
       // 後方ページングは lastKnownModel を seed も更新もしない（過去分の読み直しであり、直前の
       // turn_context が窓外なら model 無し表示のままでよい。フォールバック合成はしない）。
-      const { parseLine } = buildParseLine(`b${before}`);
+      const { parseLine } = buildParseLine();
       return readBeforeWindow(fd, size, before, this.incrementalReadMaxBytes, parseLine, budget);
     } finally {
       fs.closeSync(fd);
@@ -608,7 +605,7 @@ export class CodexTranscriptSource implements TranscriptReader {
       const fd = fs.openSync(file, 'r');
       try {
         const size = fs.fstatSync(fd).size;
-        const { parseLine } = buildParseLine('tail');
+        const { parseLine } = buildParseLine();
         return scanSessionTailState(fd, size, parseLine);
       } finally {
         fs.closeSync(fd);

@@ -826,6 +826,59 @@ describe('ClaudeTranscriptSource', () => {
       expect(result!.entries[0].commandName).toBe('/foo bar baz');
     });
 
+    it('accepts a skill command record whose command-message comes before command-name, as written in practice', () => {
+      writeSession(dir, 'proj-a', SID_A, [
+        {
+          type: 'user',
+          uuid: 'skill1',
+          timestamp: '2026-01-01T00:00:00Z',
+          message: {
+            content: '<command-message>azt-issue</command-message>\n<command-name>/azt-issue</command-name>\n<command-args>881</command-args>',
+          },
+        },
+        {
+          type: 'user',
+          uuid: 'out1',
+          message: { content: '<local-command-stdout>issue #881 opened</local-command-stdout>' },
+        },
+      ]);
+      const result = service.readSession(SID_A);
+      expect(result!.entries).toHaveLength(1);
+      expect(result!.entries[0]).toMatchObject({
+        uuid: 'skill1',
+        type: 'command',
+        commandName: '/azt-issue 881',
+        blocks: [{ kind: 'text', text: 'issue #881 opened' }],
+      });
+    });
+
+    it('accepts the command-message-first order without args', () => {
+      writeSession(dir, 'proj-a', SID_A, [
+        {
+          type: 'user',
+          uuid: 'skill2',
+          message: { content: '<command-message>azt-sidekick</command-message>\n<command-name>/azt-sidekick</command-name>\n<command-args></command-args>' },
+        },
+      ]);
+      const result = service.readSession(SID_A);
+      expect(result!.entries).toHaveLength(1);
+      expect(result!.entries[0]).toMatchObject({ uuid: 'skill2', type: 'command', commandName: '/azt-sidekick' });
+    });
+
+    it('still rejects a command-message-first record followed by trailing text', () => {
+      writeSession(dir, 'proj-a', SID_A, [
+        {
+          type: 'user',
+          uuid: 'u1',
+          message: {
+            content: '<command-message>azt-issue</command-message>\n<command-name>/azt-issue</command-name>\n<command-args></command-args> please explain',
+          },
+        },
+      ]);
+      const result = service.readSession(SID_A);
+      expect(result!.entries[0]).toMatchObject({ uuid: 'u1', type: 'user' });
+    });
+
     it('renders a standalone stdout record (no preceding command-name) as a command entry without commandName', () => {
       writeSession(dir, 'proj-a', SID_A, [
         { type: 'user', uuid: 'out1', message: { content: '<local-command-stdout>some output</local-command-stdout>' } },

@@ -301,6 +301,31 @@ describe('CodexTranscriptSource', () => {
       expect(new Set(uuids).size).toBe(2);
     });
 
+    it('gives the same uuid to the same record in an initial read, an incremental read and an older page', () => {
+      const file = writeSession(dir, SID_A, [
+        SESSION_META(SID_A, '/home/user/proj-a'),
+        USER_MESSAGE('first'),
+        ASSISTANT_MESSAGE('second'),
+      ]);
+      const initial = source.readSession(SID_A)!;
+      expect(initial.entries).toHaveLength(2);
+
+      fs.appendFileSync(file, JSON.stringify(USER_MESSAGE('third')) + '\n');
+      const incremental = source.readSession(SID_A, initial.nextOffset)!;
+      expect(incremental.entries).toHaveLength(1);
+
+      const size = fs.statSync(file).size;
+      const older = source.readSessionBefore(SID_A, size)!;
+      const byText = (entries: readonly { uuid: string; blocks: { kind: string; text?: string }[] }[]) =>
+        Object.fromEntries(entries.map((entry) => [entry.blocks[0]?.text, entry.uuid]));
+      const page = byText(older.entries);
+      const first = byText(initial.entries);
+      expect(page.first).toBe(first.first);
+      expect(page.second).toBe(first.second);
+      expect(page.third).toBe(incremental.entries[0].uuid);
+      expect(new Set(Object.values(page)).size).toBe(3);
+    });
+
     it('supports incremental reads via offset', () => {
       writeSession(dir, SID_A, [SESSION_META(SID_A, '/home/user/proj-a'), USER_MESSAGE('first')]);
       const first = source.readSession(SID_A);
