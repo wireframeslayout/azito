@@ -80,7 +80,7 @@ import { handleTerminalConnection } from '../modules/tmux/ws/terminalHandler';
 import { handleTaskLogStream } from '../modules/tasks/ws/taskLogHandler';
 import { handleNotificationStream } from '../modules/notifications/ws/notificationHandler';
 import browserRoutes from '../modules/browser/routes';
-import devtoolsRoutes, { handleDevtoolsRelay } from '../modules/browser/devtools';
+import { handleDevtoolsRelay } from '../modules/browser/devtools';
 import { handleBrowserConnection } from '../modules/browser/ws/browserHandler';
 import { proxyBrowserToAgent } from '../modules/servers/transport/AgentBrowserProxy';
 import { handleSupervisorConnection } from '../modules/supervisors/ws/supervisorSocketHandler';
@@ -763,7 +763,6 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
       notificationBus.emit({ type: 'browser:opened', payload });
     },
   });
-  await app.register(devtoolsRoutes, { serverRepo, browserSessionManager });
 
   // ─── WebSocket ───
 

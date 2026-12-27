@@ -21,13 +21,9 @@ export default defineConfig({
     port: 5173,
     allowedHosts: ['localhost', '127.0.0.1', '.ts.net', ...extraHosts],
     proxy: {
-      // changeOrigin:true rewrites the Host header to the target
-      // (localhost:3001), so the server can't recover the client's actual
-      // host from `request.headers.host` alone (e.g. for the /api/browser/devtools
-      // redirect's `ws=` param). xfwd:true adds X-Forwarded-Host/-Proto/-For
-      // so the server can use those instead. See devtools.ts.
+      // changeOrigin:true rewrites the Host header to the target; xfwd:true adds X-Forwarded-Host/-Proto/-For so that the
+      // server can still tell what the client used.
       '/api': { target: 'http://localhost:3001', changeOrigin: true, xfwd: true },
-      '/devtools-fe': { target: 'http://localhost:3001', changeOrigin: true, xfwd: true },
       '/ws': {
         target: 'ws://localhost:3001',
         ws: true,
