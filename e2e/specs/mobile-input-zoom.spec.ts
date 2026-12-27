@@ -26,18 +26,16 @@ test('no field makes a phone zoom in when it takes the focus', async ({ app, har
   await harness.api(`/projects/${project}/servers/local`, { method: 'PUT', body: JSON.stringify({ working_directory: dir }) });
 
   const fieldsShown = async (what: string) => {
-    await expect(async () => expect((await measure(app)).count, what).toBeGreaterThan(0)).toPass();
+    await expect(async () => expect((await measure(app)).count, what).toBeGreaterThan(0)).toPass({ timeout: 15_000 });
     const { small, wide } = await measure(app);
     expect(small, what).toEqual([]);
     expect(wide, what).toBeLessThanOrEqual(app.viewportSize()!.width);
   };
 
-  for (const section of ['appearance', 'keyboard', 'providers', 'storage', 'resources', 'devices', 'wiki', 'security', 'system']) {
+  // The sections that have fields; the others would measure nothing.
+  for (const section of ['appearance', 'storage', 'resources', 'wiki']) {
     await app.goto(`${harness.baseUrl}/settings/${section}`);
-    await app.waitForTimeout(500);
-    const { small, wide } = await measure(app);
-    expect(small, section).toEqual([]);
-    expect(wide, section).toBeLessThanOrEqual(390);
+    await fieldsShown(section);
   }
 
   await app.goto(`${harness.baseUrl}/projects/new`);
