@@ -48,3 +48,16 @@ test('the last row of a terminal stays above the keys, and the keys above the ke
   expect(await edges(app, '.xterm-screen')).toEqual(closed);
   await harness.deleteWindow(id);
 });
+
+test('a field in the lower half of a long form is still seen with the keyboard open', async ({ app, harness }) => {
+  await app.goto(`${harness.baseUrl}/settings/storage`);
+  const field = app.getByRole('textbox').last().or(app.getByRole('spinbutton').last()).last();
+  await field.focus();
+  expect((await field.boundingBox())!.y).toBeGreaterThan(ABOVE_KEYBOARD);
+  await keyboard(app, true);
+  await expect(async () => {
+    const box = (await field.boundingBox())!;
+    expect(box.y).toBeGreaterThan(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(ABOVE_KEYBOARD);
+  }).toPass({ timeout: 5_000 });
+});

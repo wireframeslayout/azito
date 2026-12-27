@@ -69,4 +69,27 @@ describe('followSoftKeyboard', () => {
     show(376, 338);
     expect(window.scrollTo).not.toHaveBeenCalled();
   });
+
+  it('brings a field of a scrolling form back into view, and then the page back', () => {
+    vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => { run(0); return 0; });
+    const field = document.body.appendChild(document.createElement('input'));
+    let bottom = 256;
+    vi.spyOn(field, 'getBoundingClientRect').mockImplementation(() => ({ bottom }) as DOMRect);
+    field.scrollIntoView = vi.fn(() => { bottom = 0; });
+    field.focus();
+    show(376, 338);
+    expect(field.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+    expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
+  });
+
+  it('leaves the cursor of a terminal to the terminal', () => {
+    vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => { run(0); return 0; });
+    const terminal = document.body.appendChild(document.createElement('div'));
+    terminal.className = 'xterm';
+    const field = terminal.appendChild(document.createElement('textarea'));
+    field.scrollIntoView = vi.fn();
+    field.focus();
+    show(376, 0);
+    expect(field.scrollIntoView).not.toHaveBeenCalled();
+  });
 });

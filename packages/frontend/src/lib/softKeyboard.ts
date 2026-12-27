@@ -50,6 +50,14 @@ export function followSoftKeyboard(): () => void {
       else page.style.removeProperty('--app-height');
       page.toggleAttribute('data-keyboard-open', height !== null);
       for (const listener of listeners) listener();
+      // Once the smaller layout is in place.
+      if (fits) {
+        requestAnimationFrame(() => {
+          revealField();
+          // The field may have been what kept the page moved up.
+          if (current === height) movePageBack(height, viewport.scale);
+        });
+      }
     }
     if (fits) movePageBack(height, viewport.scale);
   };
@@ -67,6 +75,15 @@ export function followSoftKeyboard(): () => void {
     page.style.removeProperty('--app-height');
     page.removeAttribute('data-keyboard-open');
   };
+}
+
+/**
+ * A field in the lower half of a scrolling form is cut off when the app gets shorter: the browser brought it into view for the height
+ * there was before. A terminal and an editor keep their own cursor in view.
+ */
+function revealField(): void {
+  const field = document.activeElement;
+  if (field?.matches('input, textarea, select') && !field.closest('.xterm')) field.scrollIntoView({ block: 'nearest' });
 }
 
 /** Undoes iOS's move of the page, unless the field being written in (in a dialog, say) would then be behind the keyboard. */
