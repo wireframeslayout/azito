@@ -78,6 +78,7 @@ import { GitProviderService } from '../modules/git/providers/GitProviderService'
 import { WorktreeServiceFactory } from '../modules/git/WorktreeServiceFactory';
 import { MinioStorageClient } from '../modules/files/storage/MinioStorageClient';
 import { getVapidKeys, type VapidKeys } from '../modules/notifications/push/VapidKeyManager';
+import { resolveVapidSubject } from '../modules/notifications/push/vapidSubject';
 import { PushNotificationService } from '../modules/notifications/push/PushNotificationService';
 import { AgentBundler } from '../modules/servers/agent-deploy/AgentBundler';
 import { AgentInstaller } from '../modules/servers/agent-deploy/AgentInstaller';
@@ -493,8 +494,7 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
 
 function buildPushNotificationModule(pushSubRepo: SqlitePushSubscriptionRepository): PushNotificationModule {
   const vapidKeys = getVapidKeys();
-  const vapidSubject = process.env.AZITO_VAPID_SUBJECT ?? 'mailto:admin@example.com';
-  const pushService = new PushNotificationService(vapidKeys, vapidSubject, pushSubRepo);
+  const pushService = new PushNotificationService(vapidKeys, resolveVapidSubject(process.env.AZITO_VAPID_SUBJECT), pushSubRepo);
   return { vapidKeys, pushService };
 }
 

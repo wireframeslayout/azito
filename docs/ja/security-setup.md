@@ -46,7 +46,7 @@
 | `AZITO_WEBHOOK_TOKEN` | 任意 | `$AZITO_DATA_DIR/webhook-token` を自動生成・永続化 | hook / agent-signal / supervisor 用の共有トークン。env -> ファイル -> 自動生成の順で解決 |
 | `AZITO_MASTER_KEY` | 任意 | `$AZITO_DATA_DIR/master.key` を自動生成 | DB の秘密カラム暗号化キー（hex 64文字）。環境変数を優先 |
 | `AZITO_SIDEKICKS_DIR` | 任意 | `$AZITO_DATA_DIR/sidekicks` | ユーザー層 Sidekick パッケージの格納先。`AZITO_DATA_DIR` 設定時はその配下の `sidekicks/` がデフォルト |
-| `AZITO_VAPID_SUBJECT` | 任意 | `mailto:admin@example.com` | プッシュ通知の VAPID subject |
+| `AZITO_VAPID_SUBJECT` | 任意 | `mailto:admin@example.com` | プッシュ通知の送信元の連絡先。`mailto:` のメールアドレスか `https:` の URL（`mailto:` は省ける）。形が正しくないと、iPhone・iPad・Mac の Safari に通知が届かない |
 | `AZITO_PUBLIC_URL` | 任意 | なし | supervisor・リモート Agent がハブへ到達するための URL。`tailscale serve` 利用時は `https://<MagicDNS>` を設定 |
 | `AZITO_MUX_RUNTIME` | 任意 | `system` | サーバーの tmux 実行系統（`system` / `managed`） |
 | `AZITO_UNIT_TYPES_DIR` | 任意 | `data/unit-types` | ユーザー層 UnitType TOML 定義の読み込みディレクトリ（ビルトイン層 `harness/unit-types/` は常に読まれる） |
