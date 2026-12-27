@@ -3,6 +3,9 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import { router } from './router';
+import { followSoftKeyboard } from './lib/softKeyboard';
+
+followSoftKeyboard();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
