@@ -99,6 +99,67 @@
 4. 発言と中断は受け付けた順に送る。前のものの扱いが決まるまで、新しい発言は送らない。中断は対象の発言とランナーに結び付け、届くか失効する（あとで別の発言を止めない）
 5. 渡せたか分からないときは送り直さず、`broken`（途切れ）にして、利用者が選ぶまで次の発言を受けない
 
+## 会話どうしの連絡
+
+ヘッドレスの会話の agent 同士が、会話の番号（`W-n`）で連絡を送り合う。連絡は別の会話の agent が書いたもので、利用者の発言でも許可でもない。`message_read` は固定の `notice` を返し、知らせの本文にもそう書く。
+
+台帳は `conversation_messages`。1 件は `id`・`threadId`（交換の最初のメッセージ）・`replyTo`・送り主と届け先の正規の番号（`fromNumber` / `toNumber`）・送った時点の送り主の名前（`fromName`。名前が無ければ `W-n`）・本文・知らせの command ID（`noticeId`）・状態（`state`）・理由（`reason`）・時刻を持つ。連絡の設定は会話（`sessions.messaging_enabled`）と端末のウィンドウ（`windows.messaging_enabled`）に別々に持ち、既定は無効。両方が有効なときだけ送れる。
+
+### 番号
+
+- 番号は `W-<1 以上の整数>`（`^W-[1-9][0-9]*$`）。`sessions.number` を先に引き、無ければ `windows.id` を見る（番号は `windows` の AUTOINCREMENT を `sessions` と共有する）
+- `sessions.window_id = windows.id` のウィンドウ（CLI で開いた会話）は、その会話の正規の番号（`sessions.number`）に寄せる。ほかのウィンドウは端末ターゲット
+- アーカイブ済みの会話は `conversation_not_found`
+- `message_peers` が返す `number` は `W-n` で、そのまま `message_send` の `to` に渡せる。`message_send` は `^W-[1-9][0-9]*$` の形だけを受け付ける
+
+### MCP の 4 つの道具
+
+送り主と読み手は鍵の会話（`access.sessionId`）で決まり、引数では受け取らない。チャットと CLI のウィンドウの `claude` に、ほかのハブの道具（`wiki_*`）と同じ MCP の鍵で渡す。
+
+| 道具 | 引数 | すること |
+|---|---|---|
+| `message_peers` | なし | 連絡を受け付けるほかの会話（両方有効）を `number`・`name`・`project`・`activity` で返す |
+| `message_send` | `to`・`text`・任意の `id`（UUID） | 台帳に `pending` で書く。本文は 1〜64,000 文字。自分自身へは `to_self` |
+| `message_read` | `id` | この会話に届いた連絡を読む。`from`・`sentAt`・`replyTo`・固定の `notice`・`text` を返す |
+| `message_reply` | `id`・`text`・任意の `id`（UUID） | 届いた連絡へ、同じ交換（`threadId`）のまま送り主に返す |
+
+- 送る・返すの `id` は冪等。同じ `id`・同じ内容なら既存の `{ id, state }` を返し、別の内容なら 409 `id_reused`
+- 引数の形が違えば（`to` が `W-n` でない、本文が 1〜64,000 文字の外、`id` が UUID でないなど）`invalid_input`
+- 相手がアーカイブ済み・無いときは `conversation_not_found`、どちらかの会話が無効なら 409 `messaging_off`、別の内容に同じ `id` を使えば 409 `id_reused`。届いた連絡を読めるのは受け取った会話だけで、ほかは `message_not_found`
+- `message_read` は、知らせを届けた（`notified`）連絡を初めて読んだときに `read` にする
+
+### 配達
+
+1. `message_send` / `message_reply` は台帳に `pending` で書くだけで、配達は dispatcher が行う
+2. dispatcher は受け取る会話ごとに古い順に連絡を取り出し、知らせの固定文（送り主の `W-n` とメッセージの `id` だけで、本文は入れない）を、その会話の `SessionService.send` へ `kind: 'notice'`、command ID に `noticeId` で渡す。利用者の発言と同じ記録・受領の経路なので、ハブが途中で落ちても同じ知らせを 2 度渡さない
+3. 起動のきっかけは、会話が変わった知らせ（`SessionEvents`。ただしその会話宛ての `pending` があるときだけ）と、30 秒ごとの確認。`later` を返した相手には少なくとも 5 秒空けてから次を試し、その間の変化はまとめて次の 1 回で見る（落とさない）
+4. 相手が回の途中でも、発言と同じ経路で受け付ける。今は受け付けない事情（`earlier_pending`・`open_elsewhere`・`trust_required` など）は `later`、もう届かない事情は `failed`
+
+| 状態 | 意味 |
+|---|---|
+| `pending` | 台帳に書いたが、まだ受け側に渡していない。`reason` に最後の `later` の理由を持つ |
+| `notified` | 受け側に知らせの回として記録し、`claude` に渡した |
+| `read` | 受け側が `message_read` で読んだ |
+| `failed` | 再試行しても届かない。`reason`: `archived`・`messaging_off`・`conversation_not_found`・発言の失敗の理由 |
+
+端末のウィンドウへの配達はまだ無く、`later`（`terminal_not_supported`）のまま台帳に残る。
+
+### 画面と記録
+
+- 知らせの回は `GET /api/sessions/:id` の `turns` で `kind: 'notice'`（利用者の発言は `typed`）。会話の名前は `typed` の発言でだけ決める（知らせは名前を付けず、知らせのあとの最初の `typed` の発言が付ける）
+- 画面では、ユーザーの発言の吹き出しにしない。チャットの未配送・待ちの一覧（`pendingMessages` / `waitingTurns`）にも利用者の発言として数えない
+- トランスクリプトでは、ハブが `type: 'user'` かつ `uuid` のあるエントリだけを見て、`uuid` が連絡の `noticeId` なら system の `peer_message` に変える。画面では開いた状態の「別のセッションからの連絡」の行（`InsertedRow`）になる
+- ハブのログに本文と会話の名前は書かない。ID と番号だけを書く
+
+### API
+
+どちらも operator だけ（`messages.manage`。task token では呼べない）。
+
+- `GET /api/messages?number=W-41`: その番号の会話が送った・受け取った連絡を新しい順に最大 100 件（本文・状態・理由・時刻を含む）
+- `PUT /api/messages/enabled` に `{ number, enabled }`: 連絡の設定を変える。有効にすると届け待ちの配達を促す
+
+スコープ外: 設定・状態の画面、端末のウィンドウへの配達、別のハブの会話との連絡。
+
 ## ランナー
 
 - 1 つの会話に 1 つ: ランナーは起動から終わりまで `conversation.lock` を排他で持つ（落ちれば OS が外す）。ハブは、この鍵、起動中のランナー、記録したプロセス、会話の ID を開いた claude のどれかがある間は、次を起動せず、ファイルを消さない。
