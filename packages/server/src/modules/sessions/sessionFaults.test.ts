@@ -129,6 +129,24 @@ describe('the runner is killed', () => {
     expect(deliveries(fixture, id)).toBeLessThanOrEqual(atMost);
   });
 
+  it('keeps a continued notice a notice, and still names the chat from the first typed message after it', async () => {
+    fs.writeFileSync(path.join(fixture.root, 'crash-runner'), 'accepted');
+    const noticeId = randomUUID();
+    await hub.sessions.service.send(session, { id: noticeId, text: 'This is a notice from another conversation', kind: 'notice' });
+    await until(() => !['accepted', 'running'].includes(state()!), 'the notice turn');
+    expect(turns().at(-1)).toMatchObject({ commandId: noticeId, kind: 'notice', state: 'broken' });
+    expect(hub.sessions.service.detail(session).session.title).toBeNull();
+    const next = randomUUID();
+    const continued = await hub.sessions.service.resolve(session, turns()[0].id, { action: 'continue', id: next });
+    expect(continued.turn).toMatchObject({ commandId: next, kind: 'notice' });
+    await until(() => state() === 'completed', 'the notice continuation');
+    expect(turns().at(-1)).toMatchObject({ commandId: next, kind: 'notice' });
+    expect(hub.sessions.service.detail(session).session.title).toBeNull();
+    await hub.sessions.service.send(session, { id: randomUUID(), text: 'fix the login\nplease', kind: 'typed' });
+    expect(hub.sessions.service.detail(session).session.title).toBe('fix the login');
+    await until(() => state() === 'completed', 'the typed turn');
+  });
+
   it('a broken turn is continued with a new message that carries the old one, or ended', async () => {
     await sendWithRunnerDyingAt('accepted');
     const next = randomUUID();

@@ -744,7 +744,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     windowInputService: new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportFactory),
     windowRepo,
     interactionMonitor,
-    isNotice: (commandId) => wiring.messages.repo.isNotice(commandId),
+    isNotice: (commandId) => wiring.sessions.service.isNoticeTurn(commandId),
   });
   await app.register(systemRoutes, { systemUpdateService, channelResolver, misaoService: wiring.misaoService });
   await app.register(generationRoutes, { gate: confirmationGate, cliWrapper: wiring.cliWrapperState });

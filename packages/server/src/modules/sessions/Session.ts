@@ -69,6 +69,8 @@ export interface SessionTurn {
   id: number;
   sessionId: number;
   commandId: string;
+  /** `typed`: a message a person sent. `notice`: a notice delivered from another conversation. */
+  kind: TurnKind;
   state: TurnState;
   reason: string | null;
   /** What the user chose for a broken turn. */
@@ -79,9 +81,6 @@ export interface SessionTurn {
   startedAt: string | null;
   endedAt: string | null;
 }
-
-/** A turn as the API shows it: a user's message (`typed`) or a notice delivered from another conversation (`notice`). */
-export type SessionTurnView = SessionTurn & { kind: TurnKind };
 
 /** `expired`: an interrupt that will not be delivered. */
 export type CommandState = 'recorded' | 'sent' | 'received' | 'expired';

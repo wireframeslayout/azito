@@ -117,7 +117,7 @@ describe('a conversation', () => {
   it('does not name a conversation from a notice, and names it from the first typed message after it', async () => {
     const noticeId = randomUUID();
     hub.close();
-    hub = await startHarness(fixture, { isNotice: (id) => id === noticeId });
+    hub = await startHarness(fixture);
     await service().trust(1, 'local', fixture.project);
     const chat = await create();
     const notice = await service().send(chat.id, { id: noticeId, text: 'This is a notice from another conversation', kind: 'notice' });
@@ -135,7 +135,7 @@ describe('a conversation', () => {
   it('refuses the same message ID when it is sent as the other kind', async () => {
     const noticeId = randomUUID();
     hub.close();
-    hub = await startHarness(fixture, { isNotice: (id) => id === noticeId });
+    hub = await startHarness(fixture);
     await service().trust(1, 'local', fixture.project);
     const chat = await create();
     await service().send(chat.id, { id: noticeId, text: 'same text', kind: 'notice' });

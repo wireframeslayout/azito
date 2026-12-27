@@ -89,8 +89,6 @@ export interface SessionsDeps {
   /** The CLI's session starts still being placed (`CliConversationHooks`); `settle` is false when one stays unplaced. */
   cliStarts: { settle(serverName: string): Promise<boolean> };
   taskBelongsTo(taskId: number, projectId: number): boolean;
-  /** Whether a command ID is the notice of a message from another conversation. */
-  isNotice(commandId: string): boolean;
   notify(sessionId: number): void;
   tools: ConversationTools;
   claudeEnv(server: ServerConfig): Record<string, string>;
@@ -209,7 +207,6 @@ export function createSessions(deps: SessionsDeps): Sessions {
   };
   const service = new SessionService({
     sessions, turns, requests, runners, delivery, host, locations, tools: deps.tools, configDir: deps.configDir, taskBelongsTo: deps.taskBelongsTo, changed,
-    isNotice: deps.isNotice,
     isUnreachable: (id) => reconnections.isUnreachable(id),
   });
   // What is being picked up now: waited for before the hub closes its database.
