@@ -203,4 +203,4 @@ This project is licensed under the GNU Affero General Public License v3.0 (AGPL-
 
 Copyright (c) 2026 Junzo Matsunoo (wireframeslayout)
 
-Contributions require signing the Contributor License Agreement. See [CONTRIBUTING.md](./CONTRIBUTING.md) and [CLA.md](./CLA.md) for details.
+Bug reports and suggestions are welcome as issues. AZITO does not accept pull requests from outside. See [CONTRIBUTING.md](./CONTRIBUTING.md).
