@@ -53,9 +53,11 @@ export function followSoftKeyboard(): () => void {
       // Once the smaller layout is in place.
       if (fits) {
         requestAnimationFrame(() => {
+          // The keyboard moves in steps: only the last one counts.
+          if (current !== height) return;
           revealField();
           // The field may have been what kept the page moved up.
-          if (current === height) movePageBack(height, viewport.scale);
+          movePageBack(height, viewport.scale);
         });
       }
     }
