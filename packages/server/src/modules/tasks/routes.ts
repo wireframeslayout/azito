@@ -1087,7 +1087,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       // therefore reaches other connected clients as a `task:status` WS
       // event / push notification instead of leaving them stuck showing
       // `waiting_input` forever.
-      executeTaskUseCase.followUp(answerUnitId, id, followUpComment).catch((err: unknown) => {
+      executeTaskUseCase.followUp(answerUnitId, id, followUpComment, { answersQuestion: true }).catch((err: unknown) => {
         failAsyncTaskOperation({ taskRepo, logRepo, events: executeTaskUseCase.events, log: request.log }, run, answerUnitId, 'answer_followup', err, 'answer follow-up failed');
       });
 
