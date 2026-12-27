@@ -36,11 +36,12 @@ export interface PushSendResult {
 
 export class PushNotificationService {
   constructor(
-    private vapidKeys: { publicKey: string; privateKey: string },
-    private email: string,
+    vapidKeys: { publicKey: string; privateKey: string },
+    /** A `mailto:` or `https:` URL (see `resolveVapidSubject`). */
+    subject: string,
     private subscriptionStore?: SubscriptionPruner,
   ) {
-    webpush.setVapidDetails(`mailto:${email}`, vapidKeys.publicKey, vapidKeys.privateKey);
+    webpush.setVapidDetails(subject, vapidKeys.publicKey, vapidKeys.privateKey);
   }
 
   async sendToAll(
