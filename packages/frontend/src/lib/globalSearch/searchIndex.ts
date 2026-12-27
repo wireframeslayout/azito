@@ -7,6 +7,8 @@ export type SearchKind = 'window' | 'task' | 'project' | 'chat';
 export interface SearchItem {
   kind: SearchKind;
   id: number;
+  /** A chat's W-number. */
+  number?: number;
   title: string;
   projectId: number;
   projectName: string;
@@ -22,8 +24,10 @@ export interface SearchItem {
 /** A headless conversation, as far as search needs it. */
 export interface SearchChat {
   id: number;
+  number: number;
   projectId: number;
-  title: string | null;
+  /** The name shown: its title, or "Chat W-n" while it has none. */
+  title: string;
   activity: string;
 }
 
@@ -64,9 +68,10 @@ export function buildSearchIndex(projects: ProjectListItem[], tasks: Task[], tas
   for (const chat of chats) {
     const project = projectById.get(chat.projectId);
     if (!project) continue;
-    const title = chat.title ?? `#${chat.id}`;
-    items.push({ kind: 'chat', id: chat.id, title, projectId: project.id, projectName: project.name,
-      fields: [title, project.name].map(normalizeSearch), identifiers: [], recent: 0, active: chat.activity !== 'idle' });
+    const numbers = [formatWindowId(chat.number), `w${chat.number}`, String(chat.number)];
+    items.push({ kind: 'chat', id: chat.id, number: chat.number, title: chat.title, projectId: project.id, projectName: project.name,
+      fields: [chat.title, project.name, ...numbers].map(normalizeSearch),
+      identifiers: numbers.map(normalizeSearch), recent: 0, active: chat.activity !== 'idle' });
   }
   return items;
 }
