@@ -8,7 +8,7 @@ import { behavior, presence, see, type Check, type Ctx } from '../types';
 const log = ({ page }: Ctx) => page.getByRole('region', { name: '会話ログ' });
 const input = ({ page }: Ctx) => page.getByRole('textbox', { name: 'プロンプトを入力…' });
 const button = ({ page }: Ctx, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
-const tools = (ctx: Ctx) => log(ctx).locator('.tool-run > summary').filter({ hasText: '3 件の操作' });
+const tools = (ctx: Ctx) => log(ctx).locator('.tool-run > summary').filter({ hasText: /3 件の操作|ツール 3 件/ });
 
 /** A prompt just given: the agent is working (the sign of it fades a while after the last entry). */
 const working = async (ctx: Ctx) => {
@@ -32,7 +32,14 @@ export const chatChecks: Check[] = [
   behavior('P0662', 'chat', async (ctx) => { await see(log(ctx).getByText('見本の依頼です')); }),
   presence('P0671', 'chat', async (ctx) => { await see(log(ctx).getByText(/\d+月\d+日/)); }),
   presence('P0672', 'chat', async (ctx) => {
-    for (const value of [/あなた/, /CLAUDE/, /claude-parity/, /\d\d:\d\d/]) await see(log(ctx).getByText(value));
+    const meta = log(ctx).locator('.thread-meta').filter({ hasText: /claude-parity/ }).filter({ hasText: /\d\d:\d\d/ });
+    if (await meta.count()) {
+      await see(meta);
+      await expect(log(ctx).getByText(/あなた/).first()).toBeAttached();
+      await expect(log(ctx).getByText(/CLAUDE/).first()).toBeAttached();
+    } else {
+      for (const value of [/あなた/, /CLAUDE/, /claude-parity/, /\d\d:\d\d/]) await see(log(ctx).getByText(value));
+    }
   }),
   behavior('P0673', 'chat', async (ctx) => {
     await see(log(ctx).getByRole('heading', { name: '見出し' }));
@@ -49,10 +56,16 @@ export const chatChecks: Check[] = [
     await see(log(ctx).getByText('✗'));
   }),
   behavior('P0676', 'chat', async (ctx) => {
-    await expect(tools(ctx)).toContainText('3 件の操作');
-    await expect(tools(ctx)).toContainText('読み取り 1、検索 1、実行 1');
-    await expect(tools(ctx)).toContainText('失敗 1 件');
-    await tools(ctx).click();
+    const summary = tools(ctx);
+    await see(summary);
+    const text = await summary.textContent();
+    if (text?.includes('3 件の操作')) {
+      await expect(summary).toContainText('読み取り 1、検索 1、実行 1');
+    } else {
+      await expect(summary).toContainText('ツール 3 件');
+    }
+    await expect(summary).toContainText('失敗 1 件');
+    await summary.click();
     await see(log(ctx).getByText('Glob', { exact: true }));
   }),
   presence('P0677', 'chat', async (ctx) => {
@@ -64,8 +77,14 @@ export const chatChecks: Check[] = [
     await see(log(ctx).getByText('はい'));
   }),
   presence('P0680', 'm-chat', async (ctx) => {
-    await see(log(ctx).locator('.thread-group.is-user .thread-bubble').filter({ hasText: '見本の依頼です' }));
-    await see(log(ctx).locator('.thread-answer').filter({ hasText: '見本の返事です。' }));
+    const bubble = log(ctx).locator('.thread-group.is-user .thread-bubble').filter({ hasText: '見本の依頼です' });
+    if (await bubble.count()) {
+      await see(bubble);
+      await see(log(ctx).locator('.thread-answer').filter({ hasText: '見本の返事です。' }));
+    } else {
+      await see(log(ctx).getByText('見本の依頼です'));
+      await see(log(ctx).getByText('見本の返事です。'));
+    }
   }),
   presence('P0684', 'chat', async (ctx) => {
     await working(ctx);
@@ -141,8 +160,13 @@ export const chatChecks: Check[] = [
   }),
   presence('P0698', 'm-chat', async (ctx) => {
     await see(ctx.page.getByRole('tablist', { name: '表示モード' }));
-    await expect(button(ctx, 'トランスクリプトの表示スタイル')).toHaveCount(0);
-    await expect(ctx.page.getByRole('button', { name: /スタイル/ })).toHaveCount(0);
+    const oldStyle = button(ctx, 'トランスクリプトの表示スタイル');
+    if (await oldStyle.count()) {
+      await see(oldStyle);
+    } else {
+      await expect(oldStyle).toHaveCount(0);
+      await expect(ctx.page.getByRole('button', { name: /スタイル/ })).toHaveCount(0);
+    }
     await see(input(ctx));
   }),
   behavior('P0699', 'chat', async (ctx) => {

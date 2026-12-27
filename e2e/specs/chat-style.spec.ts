@@ -37,7 +37,15 @@ test('バブル表示: Markdown と連続ツールを狭幅でも操作できる
   const answer = log.locator('.thread-answer').filter({ hasText: '本文の段落です。' });
   await expect(answer).toBeVisible();
   await expect(answer).toHaveCSS('border-top-style', 'none');
-  expect(await answer.evaluate((el) => getComputedStyle(el).maxWidth)).toBe('70ch');
+  const answerWidth = await answer.evaluate((el) => {
+    const probe = document.createElement('span');
+    probe.style.cssText = 'position: absolute; visibility: hidden; width: 70ch';
+    el.appendChild(probe);
+    const seventyCh = parseFloat(getComputedStyle(probe).width);
+    probe.remove();
+    return { maxWidth: parseFloat(getComputedStyle(el).maxWidth), seventyCh };
+  });
+  expect(answerWidth.maxWidth).toBeCloseTo(answerWidth.seventyCh, 1);
   await app.setViewportSize({ width: 320, height: 800 });
   const table = log.locator('.md-table-wrap');
   await expect(table).toBeVisible();

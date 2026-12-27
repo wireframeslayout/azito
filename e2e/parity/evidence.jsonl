@@ -40,25 +40,25 @@
 {"id":"P0040","marks":[{"kind":"same_code","at":"packages/frontend/src/components/statusbar/ResourceDropdown.tsx"}]}
 {"id":"P0041","marks":[{"kind":"same_code","at":"packages/frontend/src/components/statusbar/HealthDot.tsx packages/frontend/src/components/statusbar/HealthDot.tsx"}]}
 {"id":"P0042","marks":[{"kind":"same_code","at":"packages/frontend/src/components/statusbar/StatusBarItem.tsx"}]}
-{"id":"P0043","marks":[{"kind":"read","at":"見出しのペイン名の表示条件（PC のみ、aria-live）は差分なし。 f82990d0 で読み直し: 増えたのは、再作成で一部の分割を戻せなかった時の知らせだけ。","commit":"7fe3af988"}]}
-{"id":"P0044","marks":[{"kind":"read","at":"isTaskOwnedPane と TaskOwnedPaneBadge は差分なし。 f82990d0 で読み直し: 増えたのは、再作成で一部の分割を戻せなかった時の知らせだけ。","commit":"7fe3af988"}]}
-{"id":"P0045","marks":[{"kind":"test","at":"e2e/specs/mobile-window-view.spec.ts › mobile agent defaults to chat and an explicit terminal choice survives resize and reload","commit":"7fe3af988"},{"kind":"screen","at":"chat-window","label":"端末"},{"kind":"screen","at":"chat-window","label":"チャット"}]}
-{"id":"P0046","marks":[{"kind":"read","at":"StyleSwitcher の表示条件は差分なし。 f82990d0 で読み直し: 増えたのは、再作成で一部の分割を戻せなかった時の知らせだけ。","commit":"7fe3af988"}]}
-{"id":"P0047","marks":[{"kind":"test","at":"packages/frontend/src/components/WindowStatusDropdown.parity-2.test.tsx › P0047: ウィンドウの状態のドロップダウンから、結びついたタスクを開く","commit":"7fe3af988"}]}
-{"id":"P0048","marks":[{"kind":"read","at":"分割ボタンと showSplit の条件は差分なし（出す条件は shouldShowSplitButton.test にあるが押下は未試験）。 f82990d0 で読み直し: 増えたのは、再作成で一部の分割を戻せなかった時の知らせだけ。","commit":"7fe3af988"},{"kind":"route","at":"POST /api/windows/:id/panes","commit":"7fe3af988"},{"kind":"screen","at":"chat-window","label":"水平分割"},{"kind":"screen","at":"chat-window","label":"垂直分割"}]}
-{"id":"P0049","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0049: ウィンドウの場所が分かるまで「接続中…」を出し、分かるまで接続しない","commit":"7fe3af988"}]}
-{"id":"P0050","marks":[{"kind":"read","at":"画面とボタンは同じだが出る条件が一部違う。前: 初回に WS が10秒応答しないと「接続できません」。後: その前段の /ws-ticket が10秒返らない場合は再接続の扱い（XTermView.tsx:349-372）になり、以後は「接続できません」でなく再試行のあと「切断されました」になる。WS 作成後の10秒打ち切りは同じ。閲覧のみ端末には権限の文が端末内に出る。 f82990d0 で読み直し: 増えたのは、再作成で一部の分割を戻せなかった時の知らせだけ。","commit":"7fe3af988","verdict":"differs"},{"kind":"screen","at":"task-tab-context","label":"タブを閉じる"}]}
-{"id":"P0051","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0051: 再接続を使い切ったら「切断されました」と 再接続 / タブを閉じる を出す","commit":"7fe3af988"},{"kind":"screen","at":"task-tab-context","label":"タブを閉じる"}]}
-{"id":"P0052","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0052: 眠っているウィンドウは「復帰」で respawn し、タブを閉じるもできる","commit":"7fe3af988"},{"kind":"screen","at":"task-tab-context","label":"タブを閉じる"}]}
-{"id":"P0053","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0053: 消えたウィンドウは「再起動」で respawn し、未登録の窓はその旨を出す","commit":"7fe3af988"},{"kind":"screen","at":"task-tab-context","label":"タブを閉じる"}]}
-{"id":"P0054","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0054: 資源が足りないと警告を出し、「それでも再作成」で force を付けて送り直す","commit":"7fe3af988"}]}
-{"id":"P0055","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0055: 消えた表示は、後から窓の一覧に現れたら自動で戻して接続する","commit":"7fe3af988"}]}
-{"id":"P0056","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0056: %s は画面中央の案内で知らせる","commit":"7fe3af988"}]}
-{"id":"P0057","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0057: 止まったペインの案内の「会話を再開」で respawn する","commit":"7fe3af988"}]}
+{"id":"P0043","marks":[{"kind":"read","at":"読み直し(7fe3af98→461eaa92): TerminalContainer の差分は、表示スタイルの切り替え（StyleSwitcher と useTranscriptStyle）を削除したことだけ。見出しのペイン名（PC のみ、読み上げにも通知）と aria-live の行は差分に無い。","commit":"461eaa927"}]}
+{"id":"P0044","marks":[{"kind":"read","at":"読み直し(7fe3af98→461eaa92): TerminalContainer の差分は表示スタイルの切り替えの削除のみ。isTaskOwnedPane と TaskOwnedPaneBadge の行は差分に無い。","commit":"461eaa927"}]}
+{"id":"P0045","marks":[{"kind":"test","at":"e2e/specs/mobile-window-view.spec.ts › mobile agent defaults to chat and an explicit terminal choice survives resize and reload","commit":"461eaa927"},{"kind":"screen","at":"chat-window","label":"端末"},{"kind":"screen","at":"chat-window","label":"チャット"}]}
+{"id":"P0046","marks":[{"kind":"read","at":"読み直し(7fe3af98→461eaa92): 表示スタイルの切り替えは #881 で廃止した。StyleSwitcher と useTranscriptStyle を削除し、会話はバブル表示に一本化している。端末／チャットの切替は残る。","commit":"461eaa927"}],"unchecked":"not_written"}
+{"id":"P0047","marks":[{"kind":"test","at":"packages/frontend/src/components/WindowStatusDropdown.parity-2.test.tsx › P0047: ウィンドウの状態のドロップダウンから、結びついたタスクを開く","commit":"461eaa927"}]}
+{"id":"P0048","marks":[{"kind":"read","at":"読み直し(7fe3af98→461eaa92): TerminalContainer の差分は表示スタイルの切り替えの削除のみ。分割ボタン、showSplit の条件、POST /api/windows/:id/panes の呼び出しは差分に無い。","commit":"461eaa927"},{"kind":"route","at":"POST /api/windows/:id/panes","commit":"461eaa927"},{"kind":"screen","at":"chat-window","label":"水平分割"},{"kind":"screen","at":"chat-window","label":"垂直分割"}]}
+{"id":"P0049","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0049: ウィンドウの場所が分かるまで「接続中…」を出し、分かるまで接続しない","commit":"461eaa927"}]}
+{"id":"P0050","marks":[{"kind":"read","at":"読み直し(7fe3af98→461eaa92): TerminalContainer の差分は表示スタイルの切り替えの削除のみ。接続失敗時の条件と画面（前の版との違いは従来の /ws-ticket の扱いによるもの）は変わらない。","commit":"461eaa927","verdict":"differs"},{"kind":"screen","at":"task-tab-context","label":"タブを閉じる"}]}
+{"id":"P0051","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0051: 再接続を使い切ったら「切断されました」と 再接続 / タブを閉じる を出す","commit":"461eaa927"},{"kind":"screen","at":"task-tab-context","label":"タブを閉じる"}]}
+{"id":"P0052","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0052: 眠っているウィンドウは「復帰」で respawn し、タブを閉じるもできる","commit":"461eaa927"},{"kind":"screen","at":"task-tab-context","label":"タブを閉じる"}]}
+{"id":"P0053","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0053: 消えたウィンドウは「再起動」で respawn し、未登録の窓はその旨を出す","commit":"461eaa927"},{"kind":"screen","at":"task-tab-context","label":"タブを閉じる"}]}
+{"id":"P0054","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0054: 資源が足りないと警告を出し、「それでも再作成」で force を付けて送り直す","commit":"461eaa927"}]}
+{"id":"P0055","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0055: 消えた表示は、後から窓の一覧に現れたら自動で戻して接続する","commit":"461eaa927"}]}
+{"id":"P0056","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0056: %s は画面中央の案内で知らせる","commit":"461eaa927"}]}
+{"id":"P0057","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0057: 止まったペインの案内の「会話を再開」で respawn する","commit":"461eaa927"}]}
 {"id":"P0058","marks":[{"kind":"same_code","at":"packages/frontend/src/components/terminal/PaneUnavailableNotice.tsx packages/frontend/src/components/terminal/PaneUnavailableNotice.tsx"}]}
 {"id":"P0059","marks":[{"kind":"same_code","at":"packages/frontend/src/components/terminal/PaneUnavailableNotice.tsx packages/frontend/src/components/terminal/PaneUnavailableNotice.tsx"}]}
 {"id":"P0060","marks":[{"kind":"same_code","at":"packages/frontend/src/components/terminal/PaneUnavailableNotice.tsx packages/frontend/src/components/terminal/PaneUnavailableNotice.tsx"},{"kind":"screen","at":"object-context","label":"ウィンドウを削除"}]}
-{"id":"P0061","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0061: 閉じたペインの案内で「最初のペインを開く」「タブを閉じる」を選べる","commit":"7fe3af988"}]}
+{"id":"P0061","marks":[{"kind":"test","at":"packages/frontend/src/components/TerminalContainer.parity-2.test.tsx › P0061: 閉じたペインの案内で「最初のペインを開く」「タブを閉じる」を選べる","commit":"461eaa927"}]}
 {"id":"P0062","marks":[{"kind":"test","at":"packages/frontend/src/components/settingsForms.parity-3.test.tsx › P0062 P0063: エージェントを選ぶとモデルを選べ、選んだものの起動コマンドで開く","commit":"ae6670e59"},{"kind":"screen","at":"add-window","label":"コーディングエージェント"},{"kind":"screen","at":"add-window","label":"なし（シェルのみ）"}]}
 {"id":"P0063","marks":[{"kind":"test","at":"packages/frontend/src/components/settingsForms.parity-3.test.tsx › P0062 P0063: エージェントを選ぶとモデルを選べ、選んだものの起動コマンドで開く","commit":"ae6670e59"}]}
 {"id":"P0064","marks":[{"kind":"test","at":"packages/frontend/src/components/settingsForms.parity-3.test.tsx › P0064: 任意のコマンドを入力して開く","commit":"ae6670e59"},{"kind":"screen","at":"add-window","label":"カスタムコマンド"}]}
@@ -660,50 +660,50 @@
 {"id":"P0660","marks":[{"kind":"test","at":"packages/frontend/src/components/settings/sections/NotificationsSection.test.tsx › プッシュに関係のない「ブラウザ自動オープン」の設定は出す","commit":"ae6670e59"}]}
 {"id":"P0661","marks":[{"kind":"test","at":"packages/frontend/src/components/PushReconciler.parity-1.test.tsx › P0661: 許可済みで購読した端末は、鍵が変わっていても起動時に購読し直す","commit":"ae6670e59"}]}
 {"id":"P0662","marks":[{"kind":"behavior","at":"chat"}]}
-{"id":"P0663","marks":[{"kind":"presence","at":"m-task"},{"kind":"test","at":"packages/frontend/src/components/transcript/chat.parity-2.test.tsx › P0663: 会話がまだ無くても入力欄を出し、送ったら自動で会話に切り替わる","commit":"ae6670e59"}]}
-{"id":"P0664","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/chat.parity-2.test.tsx › P0664: 会話を見つけられないときは理由を出し、場所が分からなければ「再試行」「端末で開く」を出す","commit":"ae6670e59"}],"unchecked":"not_written"}
-{"id":"P0665","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/chat.parity-2.test.tsx › P0665: %s でも入力欄から送れる","commit":"ae6670e59"}],"unchecked":"remote_server"}
+{"id":"P0663","marks":[{"kind":"presence","at":"m-task"},{"kind":"test","at":"packages/frontend/src/components/transcript/chat.parity-2.test.tsx › P0663: 会話がまだ無くても入力欄を出し、送ったら自動で会話に切り替わる","commit":"461eaa927"}]}
+{"id":"P0664","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/chat.parity-2.test.tsx › P0664: 会話を見つけられないときは理由を出し、場所が分からなければ「再試行」「端末で開く」を出す","commit":"461eaa927"}],"unchecked":"not_written"}
+{"id":"P0665","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/chat.parity-2.test.tsx › P0665: %s でも入力欄から送れる","commit":"461eaa927"}],"unchecked":"remote_server"}
 {"id":"P0666","marks":[{"kind":"behavior","at":"chat"}]}
-{"id":"P0667","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/scrollFollow.test.ts › is near just inside the threshold and not near at the threshold","commit":"ae6670e59"}],"unchecked":"not_written"}
-{"id":"P0668","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/chat.parity-2.test.tsx › P0668: 読み返し中に届くと「新着 N 件」を出し、押すと最新へ飛ぶ","commit":"ae6670e59"}],"unchecked":"not_written"}
-{"id":"P0669","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/ConversationView.test.tsx › reads older entries when the top comes into view","commit":"ae6670e59"}],"unchecked":"not_written"}
-{"id":"P0670","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/ConversationView.test.tsx › offers a retry after a failed load, and says when the conversation is gone","commit":"ae6670e59"}],"unchecked":"environment"}
-{"id":"P0671","marks":[{"kind":"presence","at":"chat"},{"kind":"test","at":"packages/frontend/src/components/transcript/chat.parity-2.test.tsx › P0671: 日付が変わる所に日付の区切りを出す","commit":"ae6670e59"}]}
-{"id":"P0672","marks":[{"kind":"presence","at":"chat"},{"kind":"read","at":"groupEntries の差分は、人が書いていない文（ほかのセッションの連絡・圧縮の要約・自動で入った文）を 1 件ずつ別の行（InsertedRow）にすることだけ。人の発言・エージェント・ツールのまとめ方と、GroupHeading / FlowEntry（差分なし）の発言者・モデル名・時刻は同じ。前はその文も「あなた」の発言として出ていた（687e560a の意図した直し）。InsertedRow.test と GroupHeading.dom.test を流して確認。","commit":"ce9ad1bf3"}]}
+{"id":"P0667","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/scrollFollow.test.ts › is near just inside the threshold and not near at the threshold","commit":"461eaa927"}],"unchecked":"not_written"}
+{"id":"P0668","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/chat.parity-2.test.tsx › P0668: 読み返し中に届くと「新着 N 件」を出し、押すと最新へ飛ぶ","commit":"461eaa927"}],"unchecked":"not_written"}
+{"id":"P0669","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/ConversationView.test.tsx › reads older entries when the top comes into view","commit":"461eaa927"}],"unchecked":"not_written"}
+{"id":"P0670","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/ConversationView.test.tsx › offers a retry after a failed load, and says when the conversation is gone","commit":"461eaa927"}],"unchecked":"environment"}
+{"id":"P0671","marks":[{"kind":"presence","at":"chat"},{"kind":"test","at":"packages/frontend/src/components/transcript/chat.parity-2.test.tsx › P0671: 日付が変わる所に日付の区切りを出す","commit":"461eaa927"}]}
+{"id":"P0672","marks":[{"kind":"presence","at":"chat"},{"kind":"read","at":"読み直し(ce9ad1bf→461eaa92): 発言者は見出しに描画せず読み上げ用の文（sr-only）にし、時刻とモデル名をまとまりの終わりに 1 回だけ出す形へ変えた（ツールのまとまりにも出す）。GroupHeading と FlowEntry を削除し、全画面をバブル表示に一本化した。","commit":"461eaa927","verdict":"differs"}]}
 {"id":"P0673","marks":[{"kind":"behavior","at":"chat"},{"kind":"same_code","at":"packages/frontend/src/components/transcript/styles/BlockList.tsx packages/frontend/src/components/transcript/styles/BlockList.tsx"}]}
 {"id":"P0674","marks":[{"kind":"behavior","at":"chat"},{"kind":"same_code","at":"packages/frontend/src/components/transcript/styles/ThinkingChip.tsx"}]}
 {"id":"P0675","marks":[{"kind":"behavior","at":"chat"},{"kind":"same_code","at":"packages/frontend/src/components/transcript/styles/BlockList.tsx packages/frontend/src/components/transcript/CollapsibleBlock.tsx"}]}
-{"id":"P0676","marks":[{"kind":"behavior","at":"chat"},{"kind":"same_code","at":"packages/frontend/src/components/transcript/ToolRunGroup.tsx packages/frontend/src/components/transcript/groupToolBlocks.ts"}]}
+{"id":"P0676","marks":[{"kind":"behavior","at":"chat"}]}
 {"id":"P0677","marks":[{"kind":"presence","at":"chat"},{"kind":"same_code","at":"packages/frontend/src/components/transcript/styles/InterruptedRow.tsx packages/frontend/src/components/transcript/styles/CommandRow.tsx packages/frontend/src/components/transcript/styles/SystemOtherChip.tsx packages/frontend/src/components/transcript/styles/SystemEntryText.tsx"}]}
-{"id":"P0678","marks":[{"kind":"presence","at":"chat"},{"kind":"same_code","at":"packages/frontend/src/components/transcript/styles/InteractionCard.tsx packages/frontend/src/components/transcript/styles/InteractionCard.tsx packages/frontend/src/components/transcript/styles/InteractionCard.tsx"}]}
-{"id":"P0679","marks":[{"kind":"behavior","at":"m-chat"},{"kind":"screen","at":"chat-window","label":"トランスクリプトの表示スタイル"}]}
-{"id":"P0680","marks":[{"kind":"presence","at":"m-chat"},{"kind":"read","at":"BubbleEntry の差分は thread の分岐だけ。窓のチャットは TranscriptLog に thread を渡さないので、自分は右の色面・相手は左のカードのまま。thread はヘッドレスの新しいチャットだけ。","commit":"ce9ad1bf3"}]}
-{"id":"P0681","marks":[{"kind":"presence","at":"m-chat"},{"kind":"same_code","at":"packages/frontend/src/components/transcript/styles/RailEntry.tsx packages/frontend/src/components/transcript/styles/RailEntry.tsx"}]}
-{"id":"P0682","marks":[{"kind":"presence","at":"m-chat"},{"kind":"same_code","at":"packages/frontend/src/components/transcript/styles/TuiEntry.tsx packages/frontend/src/components/transcript/styles/TuiEntry.tsx"}]}
-{"id":"P0683","marks":[{"kind":"behavior","at":"m-chat"},{"kind":"same_code","at":"packages/frontend/src/components/transcript/styles/TuiEntry.tsx"}]}
-{"id":"P0684","marks":[{"kind":"presence","at":"chat"},{"kind":"test","at":"packages/frontend/src/components/transcript/liveStatus.test.ts › returns null when the last entry is older than 90 seconds","commit":"ce9ad1bf3"}]}
+{"id":"P0678","marks":[{"kind":"presence","at":"chat"}]}
+{"id":"P0679","marks":[],"unchecked":"not_written"}
+{"id":"P0680","marks":[{"kind":"presence","at":"m-chat"},{"kind":"read","at":"読み直し(ce9ad1bf→461eaa92): 全画面をバブル表示に一本化した。自分は右寄せの色面のバブル（.thread-bubble）、相手は左寄せの枠なしの本文（.thread-answer）になった。BubbleEntry の thread 分岐と幅指定、GroupHeading / FlowEntry / RailEntry / TuiEntry を削除した。","commit":"461eaa927","verdict":"differs"}]}
+{"id":"P0681","marks":[],"unchecked":"not_written"}
+{"id":"P0682","marks":[],"unchecked":"not_written"}
+{"id":"P0683","marks":[],"unchecked":"not_written"}
+{"id":"P0684","marks":[{"kind":"presence","at":"chat"},{"kind":"test","at":"packages/frontend/src/components/transcript/liveStatus.test.ts › returns null when the last entry is older than 90 seconds","commit":"461eaa927"}]}
 {"id":"P0685","marks":[{"kind":"behavior","at":"chat"},{"kind":"screen","at":"task-running","label":"停止"}]}
 {"id":"P0686","marks":[{"kind":"behavior","at":"chat"},{"kind":"screen","at":"task-running","label":"停止"}]}
 {"id":"P0687","marks":[{"kind":"behavior","at":"chat"}]}
 {"id":"P0688","marks":[{"kind":"behavior","at":"chat"}]}
 {"id":"P0689","marks":[{"kind":"behavior","at":"chat"}]}
-{"id":"P0690","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/promptBar.parity-3.test.tsx › P0690: エージェントが起動していないかもしれないときは注意を出し、送信はできる","commit":"ae6670e59"}],"unchecked":"data"}
-{"id":"P0691","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/promptBar.parity-3.test.tsx › P0691: コマンドの結果がチャットに出ないエージェントでは「/」始まりの間だけ端末を勧める","commit":"ae6670e59"}],"unchecked":"data"}
+{"id":"P0690","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/promptBar.parity-3.test.tsx › P0690: エージェントが起動していないかもしれないときは注意を出し、送信はできる","commit":"461eaa927"}],"unchecked":"data"}
+{"id":"P0691","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/promptBar.parity-3.test.tsx › P0691: コマンドの結果がチャットに出ないエージェントでは「/」始まりの間だけ端末を勧める","commit":"461eaa927"}],"unchecked":"data"}
 {"id":"P0692","marks":[{"kind":"behavior","at":"chat"}]}
 {"id":"P0693","marks":[{"kind":"behavior","at":"chat"}]}
 {"id":"P0694","marks":[{"kind":"behavior","at":"chat"}]}
 {"id":"P0695","marks":[{"kind":"behavior","at":"chat"}]}
-{"id":"P0696","marks":[{"kind":"presence","at":"chat"},{"kind":"test","at":"packages/frontend/src/components/transcript/promptBar.parity-3.test.tsx › P0696: 選択式のコマンドは2段目で値を選ぶとそのまま送り、Esc で1段戻る","commit":"ae6670e59"}]}
-{"id":"P0697","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/promptBar.parity-3.test.tsx › P0697: サブエージェントの会話は入力欄を押せなくして理由を出す","commit":"ae6670e59"}],"unchecked":"data"}
-{"id":"P0698","marks":[{"kind":"presence","at":"m-chat"},{"kind":"test","at":"packages/frontend/src/components/transcript/promptBar.parity-3.test.tsx › P0698: 入力欄の端末／チャット切り替えと表示スタイルを押せる","commit":"ae6670e59"}]}
+{"id":"P0696","marks":[{"kind":"presence","at":"chat"},{"kind":"test","at":"packages/frontend/src/components/transcript/promptBar.parity-3.test.tsx › P0696: 選択式のコマンドは2段目で値を選ぶとそのまま送り、Esc で1段戻る","commit":"461eaa927"}]}
+{"id":"P0697","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/promptBar.parity-3.test.tsx › P0697: サブエージェントの会話は入力欄を押せなくして理由を出す","commit":"461eaa927"}],"unchecked":"data"}
+{"id":"P0698","marks":[{"kind":"presence","at":"m-chat"},{"kind":"read","at":"読み直し(ae6670e5→461eaa92): 入力欄の端末／チャット切替（viewMode / onChangeViewMode）は残り、表示スタイルの切替（StyleSwitcher）は #881 で廃止した。試験を「切替は押せるがスタイルのボタンは無い」に合わせて更新。","commit":"461eaa927","verdict":"differs"}]}
 {"id":"P0699","marks":[{"kind":"behavior","at":"chat"}]}
-{"id":"P0700","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/PromptInputBar.attach.test.tsx › takes a paste that carries files, and leaves a text paste alone","commit":"ae6670e59"}],"unchecked":"not_written"}
-{"id":"P0701","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/PromptInputBar.attach.test.tsx › takes dropped files without letting the drop reach a surrounding drop zone","commit":"ae6670e59"}],"unchecked":"not_written"}
+{"id":"P0700","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/PromptInputBar.attach.test.tsx › takes a paste that carries files, and leaves a text paste alone","commit":"461eaa927"}],"unchecked":"not_written"}
+{"id":"P0701","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/PromptInputBar.attach.test.tsx › takes dropped files without letting the drop reach a surrounding drop zone","commit":"461eaa927"}],"unchecked":"not_written"}
 {"id":"P0702","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/PromptInputBar.attach.test.tsx › reports a file that was too large with the limit, and keeps the files that went through","commit":"ae6670e59"}],"unchecked":"environment"}
-{"id":"P0703","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/PromptInputBar.attach.test.tsx › does not put the path into the input of another conversation the bar moved to","commit":"ce9ad1bf3"}],"unchecked":"not_written"}
-{"id":"P0704","marks":[{"kind":"read","at":"差分は一覧取得が同じURLの型つき呼び出しになっただけで、切替・更新・失敗の扱いは無変更。","commit":"ae6670e59"},{"kind":"screen","at":"unit-new","label":"サブエージェント"}],"unchecked":"data"}
-{"id":"P0705","marks":[{"kind":"read","at":"差分は一覧取得が同じURLの型つき呼び出しになっただけで、切替・更新・失敗の扱いは無変更。","commit":"ae6670e59"},{"kind":"screen","at":"server-windows","label":"再試行"}],"unchecked":"data"}
-{"id":"P0706","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/PendingQuestionCard.test.tsx › lists every question as its own group with its header, text and options","commit":"ae6670e59"}]}
+{"id":"P0703","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/PromptInputBar.attach.test.tsx › does not put the path into the input of another conversation the bar moved to","commit":"461eaa927"}],"unchecked":"not_written"}
+{"id":"P0704","marks":[{"kind":"read","at":"読み直し(ae6670e5→461eaa92): SubagentChat の差分は、仮の発言を保つ WindowEchoController を任意で受け取り ConversationView に渡すことだけ。一覧取得・切替・更新・失敗の扱いは差分に無い。","commit":"461eaa927"},{"kind":"screen","at":"unit-new","label":"サブエージェント"}],"unchecked":"data"}
+{"id":"P0705","marks":[{"kind":"read","at":"読み直し(ae6670e5→461eaa92): SubagentChat の差分は、仮の発言を保つ WindowEchoController を任意で受け取り ConversationView に渡すことだけ。一覧取得・切替・更新・失敗の扱いは差分に無い。","commit":"461eaa927"},{"kind":"screen","at":"server-windows","label":"再試行"}],"unchecked":"data"}
+{"id":"P0706","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/PendingQuestionCard.test.tsx › lists every question as its own group with its header, text and options","commit":"461eaa927"}]}
 {"id":"P0707","marks":[{"kind":"same_code","at":"packages/frontend/src/components/transcript/InteractionAnswerCard.tsx packages/frontend/src/components/transcript/InteractionAnswerCard.tsx"}]}
 {"id":"P0708","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/InteractionAnswerCard.test.tsx › can be sent once every question has a choice, and sends the numbers of all of them","commit":"ae6670e59"}]}
 {"id":"P0709","marks":[{"kind":"same_code","at":"packages/frontend/src/components/transcript/OptionList.tsx packages/frontend/src/components/transcript/OptionList.tsx"}]}
@@ -712,10 +712,10 @@
 {"id":"P0712","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/InteractionAnswerCard.test.tsx › after the wait without the screen moving on, asks to check the terminal","commit":"ae6670e59"}]}
 {"id":"P0713","marks":[{"kind":"same_code","at":"packages/frontend/src/components/transcript/InteractionAnswerCard.tsx packages/frontend/src/components/transcript/InteractionAnswerCard.tsx"}]}
 {"id":"P0714","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/InteractionAnswerCard.test.tsx › lets the answer be chosen again and sent again after a 503 (nothing was sent), with its own reason","commit":"ae6670e59"}]}
-{"id":"P0715","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/InteractionAnswerCard.test.tsx › replaces the card with what the server read again when the terminal changed (409 question_screen_changed: nothing was sent), clears the choice, says so, and sends the new fingerprint with the next choice","commit":"ae6670e59"}]}
+{"id":"P0715","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/InteractionAnswerCard.test.tsx › replaces the card with what the server read again when the terminal changed (409 question_screen_changed: nothing was sent), clears the choice, says so, and sends the new fingerprint with the next choice","commit":"461eaa927"}]}
 {"id":"P0716","marks":[{"kind":"same_code","at":"packages/frontend/src/components/transcript/PendingQuestionTerminalCard.tsx packages/frontend/src/components/transcript/PendingQuestionTerminalCard.tsx"}]}
-{"id":"P0717","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/chat.parity-2.test.tsx › P0717: 質問の内容が取れないときは、待っていることと理由と「端末を開く」を出す","commit":"ae6670e59"}]}
-{"id":"P0718","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/InteractionAnswerCard.test.tsx › leaves out the terminal button when the view cannot switch","commit":"ae6670e59"}]}
+{"id":"P0717","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/chat.parity-2.test.tsx › P0717: 質問の内容が取れないときは、待っていることと理由と「端末を開く」を出す","commit":"461eaa927"}]}
+{"id":"P0718","marks":[{"kind":"test","at":"packages/frontend/src/components/transcript/InteractionAnswerCard.test.tsx › leaves out the terminal button when the view cannot switch","commit":"461eaa927"}]}
 {"id":"P0719","marks":[{"kind":"test","at":"packages/frontend/src/api/ticketTimeout.test.tsx › is retried by %s, and ended when it is left","commit":"ae6670e59"}]}
 {"id":"P0720","marks":[{"kind":"same_code","at":"packages/frontend/src/components/BrowserDialog.tsx packages/frontend/src/components/BrowserDialog.tsx"}]}
 {"id":"P0721","marks":[{"kind":"test","at":"e2e/specs/smoke.spec.ts › ログイン → プロジェクト作成 → ウィンドウ登録 → オブジェクト一覧","commit":"ae6670e59"}]}
