@@ -25,7 +25,7 @@ export function agentSessionsPath(agentType: string): string {
   return `${AGENT_TRANSCRIPT_API_PREFIX}/${encodeURIComponent(agentType)}/sessions`;
 }
 
-export function agentSessionPath(agentType: string, sessionId: string, leaf: 'meta' | 'entries' | 'tail' | 'exists' | 'media'): string {
+export function agentSessionPath(agentType: string, sessionId: string, leaf: 'meta' | 'entries' | 'tail' | 'exists' | 'media' | 'background'): string {
   return `${agentSessionsPath(agentType)}/${encodeURIComponent(sessionId)}/${leaf}`;
 }
 
@@ -163,6 +163,11 @@ export function parseAskUserQuestionTail(raw: unknown): AskUserQuestionTail | nu
   const legacy = legacyAskUserQuestionTailSchema.safeParse(raw);
   return legacy.success ? { answeredIds: legacy.data.answeredIds, unanswered: null, truncated: true } : null;
 }
+
+export const backgroundTasksSchema = z.object({
+  running: z.array(z.string().max(200)),
+  unidentified: z.boolean(),
+});
 
 export const sessionTailStateSchema = z.object({
   state: z.enum(['in_progress', 'terminal_interrupted', 'terminal_local', 'terminal_final', 'unknown']),

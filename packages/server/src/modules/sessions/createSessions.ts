@@ -92,7 +92,7 @@ export interface SessionsDeps {
   worktreeServiceFactory: WorktreeServiceFactory;
   resourceGuard: ResourceGuard;
   transcriptSourceProvider: TranscriptSourceProvider;
-  windows: Pick<IWindowRepository, 'findAll' | 'findById' | 'findClaudeReport'>;
+  windows: Pick<IWindowRepository, 'findAll' | 'findById' | 'findByServer' | 'findClaudeReports'>;
   /** A question the hub knows to be waiting in a terminal window. */
   hasPendingQuestion(windowId: number): boolean;
   /** The CLI's session starts still being placed (`CliConversationHooks`); `settle` is false when one stays unplaced. */

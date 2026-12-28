@@ -98,9 +98,9 @@ const sessionRoutes: FastifyPluginCallback<SessionRouteOptions> = (fastify, { se
   )), options);
 
   registerRoute(fastify, 'POST /api/windows/:id/session', async (request, reply) => answer(reply, async () => {
-    const { projectId, permissionMode, end, endSeen, conversation, seen } = request.body;
+    const { projectId, permissionMode, end, endSeen, conversation, seen, draft } = request.body;
     const id = await adoption.move(Number(request.params.id), {
-      projectId, permissionMode, end: end ?? false, endSeen: endSeen ?? null, conversation: conversation ?? null, seen: seen ?? null,
+      projectId, permissionMode, draft: draft ?? null, end: end ?? false, endSeen: endSeen ?? null, conversation: conversation ?? null, seen: seen ?? null,
     });
     void reply.status(201);
     return sessionService.detail(id).session;

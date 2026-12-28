@@ -62,11 +62,14 @@ export function seenToken(harnessSessionId: string, configDir: string | null): s
 /** A start time read twice may differ by this much for the same process (a clock that is corrected moves it); as for a runner's. */
 const START_SLACK_MS = 5000;
 
-const aboutOf = (session: Session, window: TerminalWindow): string =>
+/** What of a conversation an agreement to end is about. */
+type EndedSession = Pick<Session, 'generation' | 'cliSessionId' | 'cliConfigDir'>;
+
+const aboutOf = (session: EndedSession, window: TerminalWindow): string =>
   createHash('sha256').update(JSON.stringify([session.generation, window.windowId, session.cliSessionId, session.cliConfigDir])).digest('hex').slice(0, 32);
 
 /** What an agreement to end is about: the turn of ownership, the conversation, and each `claude` that would be ended. */
-function runningToken(session: Session, window: TerminalWindow): string {
+function runningToken(session: EndedSession, window: TerminalWindow): string {
   return [aboutOf(session, window), ...window.claudes.map(({ pid, startMs }) => `${pid}-${startMs}`)].join('.');
 }
 
@@ -74,11 +77,23 @@ function runningToken(session: Session, window: TerminalWindow): string {
  * Whether every `claude` there now is one of those agreed to (one that has ended since does no harm). What else runs in the
  * window comes and goes, and is never ended: it is not part of this.
  */
-function wasAgreed(token: string | null, session: Session, window: TerminalWindow): boolean {
+function wasAgreed(token: string | null, session: EndedSession, window: TerminalWindow): boolean {
   const [about, ...shown] = (token ?? '').split('.');
   const agreed = shown.map((one) => one.split('-').map(Number));
   return about === aboutOf(session, window)
     && window.claudes.every(({ pid, startMs }) => agreed.some(([p, start]) => p === pid && Math.abs(start - startMs) <= START_SLACK_MS));
+}
+
+/** What stops ending the conversation's `claude` in this window: another one there, or no agreement to what runs. */
+export function assertMayEnd(session: EndedSession, window: TerminalWindow, back: Pick<BackToChat, 'end' | 'endSeen'>): void {
+  const details = { windowId: window.windowId, processes: window.others, running: runningToken(session, window) };
+  if (window.otherClaude) {
+    throw new SessionError(409, 'terminal_occupied', 'Another claude runs in the CLI window: end it there first', details);
+  }
+  const agreed = back.end && wasAgreed(back.endSeen, session, window);
+  if (!agreed && (window.claudes.length > 0 || window.others.length > 0)) {
+    throw new SessionError(409, 'terminal_running', 'Something is still running in the CLI window: end it, or go back with `end` and this `running`', details);
+  }
 }
 
 const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -287,14 +302,7 @@ export class SessionHandoff {
   private async leaveWindow(server: ServerConfig, session: Session, back: BackToChat): Promise<void> {
     const window = await this.deps.terminal.find(server, session.windowId!, this.idsOf(session));
     if (!window) return;
-    const details = { windowId: window.windowId, processes: window.others, running: runningToken(session, window) };
-    if (window.otherClaude) {
-      throw new SessionError(409, 'terminal_occupied', 'Another claude runs in the CLI window: end it there first', details);
-    }
-    const agreed = back.end && wasAgreed(back.endSeen, session, window);
-    if (!agreed && (window.claudes.length > 0 || window.others.length > 0)) {
-      throw new SessionError(409, 'terminal_running', 'Something is still running in the CLI window: end it, or go back with `end` and this `running`', details);
-    }
+    assertMayEnd(session, window, back);
     if (window.claudes.length > 0) {
       back.ending?.();
       await this.deps.terminal.end(server, window.claudes, this.idsOf(session));

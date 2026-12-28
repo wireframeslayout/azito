@@ -43,7 +43,10 @@ it('says what happens and what is typed, ends claude without asking again, and o
 
   await press('move.confirm');
 
-  expect(posts).toEqual([{ projectId: 1, permissionMode: 'bypassPermissions' }, { projectId: 1, permissionMode: 'bypassPermissions', end: true, endSeen: 'token' }]);
+  expect(posts).toEqual([
+    { projectId: 1, permissionMode: 'bypassPermissions', draft: 'f' },
+    { projectId: 1, permissionMode: 'bypassPermissions', draft: 'f', end: true, endSeen: 'token' },
+  ]);
   expect(confirm).not.toHaveBeenCalled();
   expect(given.onMoved).toHaveBeenCalled();
   expect(openChat).toHaveBeenCalledWith(1, 3, 'mine');
@@ -75,7 +78,7 @@ it('opens the chat that a refusal left or that has the conversation', async () =
 it('does not ask again once told so', async () => {
   localStorage.setItem('azito.moveToChat.skipConfirm', 'true');
   localStorage.setItem('azito.moveToChat.permissionMode', 'default');
-  hub(null, answer(201, SESSION));
+  hub({ refusal: null, draft: null, conversation: null }, answer(201, SESSION));
   const given = props();
   render(<MoveToChatDialog {...given} />, { wrapper: HotkeyProvider });
   await act(async () => {});
@@ -93,4 +96,33 @@ it('asks which conversation the chat goes on with when the CLI may have moved on
   await press('cli.keepChat');
 
   expect(posts.at(-1)).toMatchObject({ conversation: 'chat', seen: 's' });
+});
+
+it('asks all the same where something is typed, and says which conversation it is', async () => {
+  localStorage.setItem('azito.moveToChat.skipConfirm', 'true');
+  hub({ refusal: null, draft: { text: 'half a sentence', truncated: false, fingerprint: 'f' }, conversation: { title: null, lastMessage: 'fix the test' } });
+  render(<MoveToChatDialog {...props()} />, { wrapper: HotkeyProvider });
+  await act(async () => {});
+
+  expect(screen.getByText('half a sentence')).toBeTruthy();
+  expect(screen.getByText('fix the test')).toBeTruthy();
+  expect(posts).toEqual([]);
+});
+
+it('shows what is typed again when it changed, and keeps showing it after a choice is put off', async () => {
+  let text = 'one';
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+    if (init?.method !== 'POST') return answer(200, { refusal: null, draft: { text, truncated: false, fingerprint: text }, conversation: null });
+    if (text === 'one') { text = 'two'; return answer(409, { error: 'x', code: 'draft_changed' }); }
+    return answer(409, { error: 'x', code: 'conversation_unknown', seen: 's' });
+  }));
+  render(<MoveToChatDialog {...props()} />, { wrapper: HotkeyProvider });
+  await act(async () => {});
+
+  await press('move.confirm');
+  expect(screen.getByText('two')).toBeTruthy();
+  await press('move.confirm');
+  await press('actions.cancel');
+
+  expect(screen.getByText('two')).toBeTruthy();
 });

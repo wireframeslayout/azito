@@ -121,6 +121,7 @@ button.chat-new-chip:focus-visible, .chat-new-choice:focus-within { outline: 2px
 
 /* Moving a terminal window's conversation into a chat. */
 .chat-move { display: flex; flex-direction: column; gap: var(--space-3); overflow-wrap: anywhere; }
+.chat-move-conversation { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--input-bg); }
 .chat-move-steps { margin: 0; padding-left: var(--space-4); display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--font-base); line-height: 1.6; }
 .chat-move .chat-field { margin: 0; }
 .chat-move-skip { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--font-sm); color: var(--text-dim); cursor: pointer; }

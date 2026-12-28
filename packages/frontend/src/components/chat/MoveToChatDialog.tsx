@@ -6,13 +6,13 @@ import { Button, Notice, VisibleText } from '../ui';
 import { ConversationChoice } from './ConversationChoice';
 import PermissionModeField from './PermissionModeField';
 import { sessionErrorText, type SessionRefusal } from './sessionErrors';
-import { useMoveToChat, type MoveTarget } from './useMoveToChat';
+import { useMoveToChat, type MoveSeen, type MoveTarget } from './useMoveToChat';
 import './chat.css';
 
 /** The refusals that have their own wording here: what to do next differs from sending a message or going back. */
 const MOVE_CODES: ReadonlySet<string> = new Set([
-  'background_running', 'busy', 'config_dir_unknown', 'config_dir_unsupported', 'conversation_missing', 'conversation_taken', 'conversation_unidentified',
-  'input_unreadable', 'multiple_claude', 'record_unreadable', 'screen_unavailable', 'terminal_occupied', 'trust_required', 'waiting_input',
+  'background_running', 'background_unknown', 'busy', 'config_dir_unknown', 'config_dir_unsupported', 'conversation_missing', 'conversation_taken', 'conversation_unidentified',
+  'input_unreadable', 'multiple_claude', 'open_in_another_window', 'other_window_unreadable', 'record_unreadable', 'screen_unavailable', 'terminal_occupied', 'trust_required', 'waiting_input',
   'window_gone', 'window_sleeping', 'window_unreadable',
 ]);
 
@@ -73,16 +73,17 @@ export default function MoveToChatDialog({ target, onClose, onLookOnly, onMoved 
       {stage.kind === 'checking' && <p className="chat-hint" role="status">{t('move.checking')}</p>}
       {(stage.kind === 'confirm' || stage.kind === 'moving') && (
         <div className="chat-move">
+          {stage.kind === 'confirm' && <Conversation shown={stage.shown} />}
           <ul className="chat-move-steps">
             <li>{t('move.ends')}</li>
             <li>{t('move.closes')}</li>
             <li>{t('move.back')}</li>
             <li>{t('move.schedules')}</li>
           </ul>
-          {stage.kind === 'confirm' && stage.draft !== null && (
+          {stage.kind === 'confirm' && stage.shown.draft && (
             <Notice tone="warning">
               {t('move.draft')}
-              <div className="chat-request-path"><VisibleText text={stage.draft} /></div>
+              <div className="chat-request-path"><VisibleText text={`${stage.shown.draft.text}${stage.shown.draft.truncated ? '…' : ''}`} /></div>
             </Notice>
           )}
           <PermissionModeField value={move.permissionMode} onChange={move.setPermissionMode} />
@@ -97,10 +98,23 @@ export default function MoveToChatDialog({ target, onClose, onLookOnly, onMoved 
   );
 }
 
+/** Which conversation is moved: its title, or else what was last said in it. */
+function Conversation({ shown }: { shown: MoveSeen }) {
+  const { t } = useTranslation('chat');
+  const named = shown.conversation?.title ?? shown.conversation?.lastMessage;
+  if (!named) return null;
+  return (
+    <div className="chat-move-conversation">
+      <span className="chat-field-label">{t('move.conversation')}</span>
+      <div><VisibleText text={named} /></div>
+    </div>
+  );
+}
+
 function Refusal({ refusal }: { refusal: SessionRefusal }) {
   const { t } = useTranslation('chat');
   const text = refusal.code && MOVE_CODES.has(refusal.code)
-    ? t(`move.refusals.${refusal.code}`, { path: refusal.path })
+    ? t(`move.refusals.${refusal.code}`, { path: refusal.path, window: refusal.window })
     : sessionErrorText(t, refusal);
   return (
     <Notice tone="danger" role="alert">

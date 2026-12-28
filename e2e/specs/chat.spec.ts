@@ -355,10 +355,11 @@ test('moves a conversation a user started in a terminal window into a chat by pr
   await harness.tmux(['send-keys', '-t', 'e2e-user:mine', `claude --resume ${conversation}`, 'Enter']);
   await expect.poll(async () => (await harness.tmux(['capture-pane', '-p', '-t', 'e2e-user:mine'])).stdout).toContain('fake claude CLI');
   await harness.api(`/projects/${projectId}/windows`, { method: 'POST', body: JSON.stringify({ server_name: 'local', tmux_target: 'e2e-user:mine', label: '移す窓', window_type: 'agent', worker_type: 'claude' }) });
+  const paneId = (await harness.tmux(['display-message', '-p', '-t', 'e2e-user:mine', '#{pane_id}'])).stdout.trim();
   const hook = await fetch(`${harness.baseUrl}/api/webhooks/agent-activity`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${harness.webhookToken}` },
-    body: JSON.stringify({ serverName: 'local', sessionName: 'e2e-user', windowName: 'mine', windowIndex: 0, paneIndex: 0, event: 'session', sessionId: conversation, claudeConfigDir: harness.claudeConfigDir }),
+    body: JSON.stringify({ serverName: 'local', sessionName: 'e2e-user', windowName: 'mine', windowIndex: 0, paneIndex: 0, muxPaneRef: paneId, event: 'session', sessionId: conversation, claudeConfigDir: harness.claudeConfigDir }),
   });
   expect(hook.ok).toBe(true);
 

@@ -134,6 +134,7 @@ function fakeTranscripts(fixture: Fixture) {
     sessionExists: async (id: string) => fs.existsSync(fileOf(id)),
     getSessionCwd: async (id: string) => records.getSessionCwd(id),
     getSessionTailState: async (id: string) => records.getSessionTailState(id),
+    runningBackground: async (id: string, since: number) => records.runningBackground(id, since),
     getSessionMtimeMs: async (id: string) => statOf(id)?.mtimeMs ?? null,
     getSessionCreatedMs: async (id: string) => statOf(id)?.birthtimeMs ?? null,
     listSessions: async () => fs.readdirSync(fixture.fakeStore).filter((name) => name.endsWith('.jsonl'))

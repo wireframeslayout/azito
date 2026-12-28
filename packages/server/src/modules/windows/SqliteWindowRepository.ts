@@ -331,12 +331,17 @@ export class SqliteWindowRepository implements IWindowRepository {
   }
 
   recordClaudeReport(windowId: number, report: ClaudeReport): void {
-    this.db.prepare('UPDATE windows SET claude_reported_session = ? WHERE id = ?').run(JSON.stringify(report), windowId);
+    this.db.transaction(() => {
+      const reports = this.findClaudeReports(windowId);
+      if (reports.some((other) => other.pane === report.pane && other.atMs > report.atMs)) return;
+      const rest = reports.filter((other) => other.pane !== report.pane);
+      this.db.prepare('UPDATE windows SET claude_reported_session = ? WHERE id = ?').run(JSON.stringify([...rest, report]), windowId);
+    })();
   }
 
-  findClaudeReport(windowId: number): ClaudeReport | null {
+  findClaudeReports(windowId: number): ClaudeReport[] {
     const row = this.db.prepare('SELECT claude_reported_session FROM windows WHERE id = ?').get(windowId) as { claude_reported_session: string | null } | undefined;
-    return row?.claude_reported_session ? JSON.parse(row.claude_reported_session) as ClaudeReport : null;
+    return row?.claude_reported_session ? JSON.parse(row.claude_reported_session) as ClaudeReport[] : [];
   }
 
   remove(id: number): void {

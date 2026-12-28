@@ -34,8 +34,12 @@ export interface Window {
 
 /** What a SessionStart hook said of a Claude Code in the window: the only record of both that is not a guess. */
 export interface ClaudeReport {
+  /** The mux's handle of the pane it ran in. */
+  pane: string;
   sessionId: string;
   configDir: string;
+  /** When the hook ran (epoch ms). */
+  atMs: number;
 }
 
 export interface PaneLayout {
@@ -158,8 +162,10 @@ export interface IWindowRepository {
   >>): void;
   updateAgentSessionIdByWindow(serverName: string, tmuxTarget: string, sessionId: string): void;
   updateClaudeSessionByPane(serverName: string, tmuxTarget: string, paneOrdinal: number | null, sessionId: string, configDir: string, configDirExplicit: boolean): void;
+  /** Kept for its pane; one older than what is there is dropped. */
   recordClaudeReport(windowId: number, report: ClaudeReport): void;
-  findClaudeReport(windowId: number): ClaudeReport | null;
+  /** The latest of each pane. */
+  findClaudeReports(windowId: number): ClaudeReport[];
   remove(id: number): void;
   removeByServerAndTarget(serverName: string, tmuxTarget: string): number;
   updatePaneLayout(id: number, layout: PaneLayout): void;

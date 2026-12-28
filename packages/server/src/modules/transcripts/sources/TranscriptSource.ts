@@ -248,6 +248,16 @@ export interface TranscriptReader {
    * lastEntryTimestampMs を使うこと（null の場合のみ mtime にフォールバックする）。
    */
   getSessionTailState(sessionId: string, heldToolUseId?: string): Promise<SessionTailState>;
+  /** Claude only. Started at `since` (epoch ms) or later; null when the conversation is not there. */
+  runningBackground?(sessionId: string, since: number): BackgroundTasks | null;
+}
+
+/** What a `claude` started in the background and may still be running. */
+export interface BackgroundTasks {
+  /** By description, matched by the IDs the record gives. */
+  running: string[];
+  /** Something was started whose ID the record does not give: whether it ended cannot be told. */
+  unidentified: boolean;
 }
 
 export type TailState = 'in_progress' | 'terminal_interrupted' | 'terminal_local' | 'terminal_final' | 'unknown';
@@ -307,6 +317,8 @@ export interface TranscriptSource {
   getSessionMtimeMs(sessionId: string): Promise<number | null>;
   getSessionCreatedMs(sessionId: string): Promise<number | null>;
   getSessionTailState(sessionId: string, heldToolUseId?: string): Promise<SessionTailState>;
+  /** {@link TranscriptReader.runningBackground}。エージェントが古くて分からないときは例外。 */
+  runningBackground?(sessionId: string, since: number): Promise<BackgroundTasks | null>;
 }
 
 /** What the hub asks about headless conversations: reading one, and looking for what a CLI did in its folder. */

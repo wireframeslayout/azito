@@ -78,6 +78,9 @@ function toSession(row: SessionRow): Session {
   };
 }
 
+/** The turn of ownership a new row is in (the column's default). */
+export const FIRST_GENERATION = 1;
+
 export class SqliteSessionRepository {
   constructor(private readonly db: SqliteDatabase) {}
 

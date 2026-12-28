@@ -25,9 +25,15 @@ export interface MoveTarget {
   serverName: string;
 }
 
+/** What a preview says of the window: what is typed there, and which conversation it is. */
+export interface MoveSeen {
+  draft: { text: string; truncated: boolean; fingerprint: string } | null;
+  conversation: { title: string | null; lastMessage: string | null } | null;
+}
+
 export type MoveStage =
   | { kind: 'checking' }
-  | { kind: 'confirm'; draft: string | null }
+  | { kind: 'confirm'; shown: MoveSeen }
   | { kind: 'moving' }
   /** `sessionId`: a chat has the conversation and can be opened. */
   | { kind: 'refused'; refusal: SessionRefusal };
@@ -42,6 +48,9 @@ export function useMoveToChat({ windowId, projectId, serverName }: MoveTarget, o
   const [choosing, setChoosing] = useState<{ seen: string | null; canTakeCli: boolean; oldHarness: boolean } | null>(null);
   const running = useRef(false);
   const seen = useRef<string | null>(null);
+  /** The preview last read: the input it showed is the only one the move may lose. */
+  const shown = useRef<MoveSeen>({ draft: null, conversation: null });
+  const confirmAgain = () => setStage({ kind: 'confirm', shown: shown.current });
   const params = { id: String(windowId) };
 
   const failed = (error: unknown) => setStage({ kind: 'refused', refusal: { error: error instanceof Error ? error.message : String(error) } });
@@ -51,10 +60,15 @@ export function useMoveToChat({ windowId, projectId, serverName }: MoveTarget, o
     setStage({ kind: 'moving' });
     const { status, body } = await callApiWithStatus('POST /api/windows/:id/session', {
       params,
-      body: { projectId, permissionMode, ...(endSeen !== undefined && { end: true, endSeen }), ...(conversation && { conversation, seen: seen.current }) },
+      body: {
+        projectId, permissionMode, ...(shown.current.draft && { draft: shown.current.draft.fingerprint }),
+        ...(endSeen !== undefined && { end: true, endSeen }), ...(conversation && { conversation, seen: seen.current }),
+      },
     });
     if (status === 201) return onMoved(body as ChatSession);
     const refusal = refusalOf(body) ?? { error: `HTTP ${status}` };
+    // What is typed there changed since it was shown: it is shown again, whatever was said about asking.
+    if (refusal.code === 'draft_changed') return preview(true);
     // A chat has the conversation now: there is nothing more to try here.
     if (refusal.sessionId !== undefined) return setStage({ kind: 'refused', refusal });
     if (refusal.code === 'conversation_changed' || refusal.code === 'conversation_unknown') {
@@ -66,7 +80,7 @@ export function useMoveToChat({ windowId, projectId, serverName }: MoveTarget, o
     // Ending claude is what was asked for; anything else in the window is named first (it is not ended).
     if (refusal.processes?.length && !await confirm({
       title: t('move.endTitle'), message: `${t('move.endMessage')}\n${refusal.processes.join('\n')}`, confirmLabel: t('move.confirm'), danger: true,
-    })) return setStage({ kind: 'confirm', draft: null });
+    })) return confirmAgain();
     await post(conversation, refusal.running);
   };
 
@@ -82,15 +96,19 @@ export function useMoveToChat({ windowId, projectId, serverName }: MoveTarget, o
     running.current = false;
   };
 
-  const check = async () => {
-    if (readStored(SKIP_KEY) === 'true') return post();
+  /** Reads what is there and asks; told not to ask, it moves at once unless something would be lost. */
+  const preview = async (ask: boolean): Promise<void> => {
     setStage({ kind: 'checking' });
     const { status, body } = await callApiWithStatus('GET /api/windows/:id/session', { params, query: { projectId: String(projectId) } });
     if (status !== 200) return setStage({ kind: 'refused', refusal: refusalOf(body) ?? { error: `HTTP ${status}` } });
-    const preview = body as { refusal: SessionRefusal | null; draft: { text: string; truncated: boolean } | null };
-    if (preview.refusal) return setStage({ kind: 'refused', refusal: preview.refusal });
-    setStage({ kind: 'confirm', draft: preview.draft ? preview.draft.text + (preview.draft.truncated ? '…' : '') : null });
+    const read = body as MoveSeen & { refusal: SessionRefusal | null };
+    if (read.refusal) return setStage({ kind: 'refused', refusal: read.refusal });
+    shown.current = { draft: read.draft, conversation: read.conversation };
+    if (!ask && !read.draft) return post();
+    confirmAgain();
   };
+
+  const check = () => preview(readStored(SKIP_KEY) !== 'true');
 
   return {
     serverName,
@@ -112,6 +130,6 @@ export function useMoveToChat({ windowId, projectId, serverName }: MoveTarget, o
       await check();
     }),
     choose: (conversation: 'terminal' | 'chat') => { setChoosing(null); return once(() => post(conversation)); },
-    cancelChoice: () => { setChoosing(null); setStage({ kind: 'confirm', draft: null }); },
+    cancelChoice: () => { setChoosing(null); confirmAgain(); },
   };
 }

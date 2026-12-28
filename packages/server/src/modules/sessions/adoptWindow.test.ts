@@ -60,7 +60,7 @@ async function userWindow(args: string | null, { report = true, before = '' } = 
     workerModel: null, agentSessionId: conversation, launchCommand: null, workingDirectory: fixture.project, paneLayout: null, sleeping: false,
   });
   windows().update(windowId, { labelSource: 'user' });
-  if (report) windows().recordClaudeReport(windowId, { sessionId: conversation, configDir: claudeDir() });
+  if (report) windows().recordClaudeReport(windowId, { pane: name, sessionId: conversation, configDir: claudeDir(), atMs: Date.now() });
   if (before) terminal.type(name, before);
   if (args !== null) {
     const started = terminal.starts().length;
@@ -70,7 +70,7 @@ async function userWindow(args: string | null, { report = true, before = '' } = 
   return windowId;
 }
 
-const request: MoveRequest = { projectId: 1, permissionMode: 'bypassPermissions', end: false, endSeen: null, conversation: null, seen: null };
+const request: MoveRequest = { projectId: 1, permissionMode: 'bypassPermissions', end: false, endSeen: null, conversation: null, seen: null, draft: null };
 const move = (windowId: number, over: Partial<MoveRequest> = {}) => adoption().move(windowId, { ...request, ...over });
 /** As the screen does it: ends what the refusal listed. */
 async function moveAgreeing(windowId: number): Promise<number> {
@@ -83,7 +83,7 @@ async function moveAgreeing(windowId: number): Promise<number> {
 describe('moving a terminal window\'s conversation into a chat', () => {
   it('ends its claude, closes the window and goes on in the chat', async () => {
     const windowId = await userWindow(`--resume ${conversation}`);
-    expect(await adoption().preview(windowId, 1)).toEqual({ refusal: null, draft: null });
+    expect(await adoption().preview(windowId, 1)).toMatchObject({ refusal: null, draft: null });
     expect(rows()).toEqual([]);
 
     const id = await moveAgreeing(windowId);
@@ -129,11 +129,35 @@ describe('moving a terminal window\'s conversation into a chat', () => {
     expect(rows()[0].schedulesUnknown).toBe(false);
   });
 
-  it('tells what is typed and not sent', async () => {
+  it('tells what is typed and not sent, and loses only what was shown', async () => {
     const windowId = await userWindow(`--resume ${conversation}`);
     terminal.screen = IDLE_SCREEN.replace('> ', '> half a sentence');
 
-    expect((await adoption().preview(windowId, 1)).draft).toMatchObject({ text: 'half a sentence' });
+    const seen = await adoption().preview(windowId, 1);
+
+    expect(seen).toMatchObject({ draft: { text: 'half a sentence' }, conversation: { title: 'mine', lastMessage: 'hello' } });
+    await expect(move(windowId)).rejects.toMatchObject({ code: 'draft_changed' });
+    await expect(move(windowId, { draft: seen.draft!.fingerprint })).rejects.toMatchObject({ code: 'terminal_running' });
+    expect(rows()).toEqual([]);
+  });
+
+  it('uses up no number when it asks for the agreement to end claude', async () => {
+    const windowId = await userWindow(`--resume ${conversation}`);
+    const lastNumber = () => (hub.db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'windows'").get() as { seq: number }).seq;
+    const before = lastNumber();
+
+    await expect(move(windowId)).rejects.toMatchObject({ code: 'terminal_running' });
+
+    expect(lastNumber()).toBe(before);
+  });
+
+  it('is refused while another window that names the conversation runs a claude', async () => {
+    const other = await userWindow(`--resume ${conversation}`);
+    const windowId = await userWindow(null);
+
+    await expect(move(windowId)).rejects.toMatchObject({ code: 'open_in_another_window', details: { window: expect.stringContaining('mine') } });
+    expect(windows().findById(other)).toBeDefined();
+    expect(rows()).toEqual([]);
   });
 
   it('answers one of two requests at once', async () => {
@@ -184,7 +208,10 @@ describe('moving a terminal window\'s conversation into a chat', () => {
       const windowId = await userWindow(`--resume ${conversation}`);
       writeRecord(conversation, [{ type: 'assistant', uuid: randomUUID(), timestamp: new Date().toISOString(), message: { role: 'assistant', stop_reason: 'end_turn', content: [
         { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'npm test', run_in_background: true } }, { type: 'text', text: 'started' },
-      ] } }]);
+      ] } }, {
+        type: 'user', uuid: randomUUID(), timestamp: new Date().toISOString(), toolUseResult: { backgroundTaskId: 'b1' },
+        message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'Command running in background with ID: b1.' }] },
+      }, { type: 'assistant', uuid: randomUUID(), timestamp: new Date().toISOString(), message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }] } }]);
       return windowId;
     }],
     ['the record is not there', 'conversation_missing', async () => {

@@ -72,6 +72,7 @@ describe('AgentTranscriptSource', () => {
     await expect(source.getSessionCwd(SID)).rejects.toBeInstanceOf(TranscriptAgentOutdatedError);
     await expect(source.listSessions()).rejects.toBeInstanceOf(TranscriptAgentOutdatedError);
     await expect(source.listSubagents(SID)).rejects.toBeInstanceOf(TranscriptAgentOutdatedError);
+    await expect(source.runningBackground(SID, 0)).rejects.toBeInstanceOf(TranscriptAgentOutdatedError);
     await expect(source.readSubagent(SID, 'a123')).rejects.toBeInstanceOf(TranscriptAgentOutdatedError);
   });
 

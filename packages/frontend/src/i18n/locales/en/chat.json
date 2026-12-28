@@ -296,7 +296,7 @@
     "closes": "The window is closed when nothing else runs in it.",
     "back": "\"Open in CLI\" brings it back to a terminal.",
     "schedules": "Schedules start running after your first message in the chat.",
-    "draft": "Text typed into the terminal has not been sent. It is lost by moving.",
+    "draft": "There is text in the terminal's input. If you typed it and have not sent it, moving loses it.",
     "skipNext": "Don't ask again",
     "confirm": "Move",
     "lookOnly": "Only change the view",
@@ -321,7 +321,11 @@
       "waiting_input": "A question or permission request is waiting in the terminal. Answer it there, then move again.",
       "window_gone": "The window is not there. Refresh the list.",
       "window_sleeping": "The window is asleep. Wake it, then move again.",
-      "window_unreadable": "What runs in the window cannot be told. Wait a moment, then move again."
-    }
+      "window_unreadable": "What runs in the window cannot be told. Wait a moment, then move again.",
+      "background_unknown": "Whether what was started in the background has ended cannot be told. End Claude Code in the terminal, then move again.",
+      "open_in_another_window": "{{window}} may have this conversation open too. End the Claude Code there, then move again.",
+      "other_window_unreadable": "What runs in {{window}} cannot be told. Wait a moment, then move again."
+    },
+    "conversation": "Conversation to move"
   }
 }

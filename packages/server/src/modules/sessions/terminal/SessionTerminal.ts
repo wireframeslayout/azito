@@ -171,10 +171,11 @@ export class SessionTerminal implements ISessionTerminal {
     const found = claudesInWindow(this.platform(server), processes, pids);
     const driver = this.driver(server);
     const claudes = await Promise.all(found.claudes.map(async ({ panePid, ...claude }) => {
-      const screen = await driver.captureScreen(server, panes.find((pane) => pane.pid === panePid)!.handle);
-      return { ...claude, screen: screen.code === 0 ? screen.stdout : null };
+      const { handle } = panes.find((pane) => pane.pid === panePid)!;
+      const screen = await driver.captureScreen(server, handle);
+      return { ...claude, pane: handle, screen: screen.code === 0 ? screen.stdout : null };
     }));
-    return { claudes, otherClaude: found.otherClaude };
+    return { panes: panes.map((pane) => pane.handle), claudes, otherClaude: found.otherClaude };
   }
 
   /** The panes that still run something, with the process each was started with; null when the window is gone. */

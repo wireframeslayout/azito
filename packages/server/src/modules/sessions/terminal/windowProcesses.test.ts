@@ -42,7 +42,7 @@ describe('the Claude Codes of a window', () => {
     const shell = '/bin/bash -c source /home/u/.claude/shell-snapshots/snapshot-bash-1.sh && eval npm test';
     const found = inWindow([2, 1, `claude --resume ${ID}`], [3, 2, shell], [4, 3, 'claude -p hi'], [5, 2, 'node mcp-server.js']);
 
-    expect(found).toEqual({ claudes: [{ startMs: 1002, ids: [ID], panePid: 1, shells: [shell] }], otherClaude: false });
+    expect(found).toEqual({ claudes: [{ startMs: 1002, ids: [ID], panePid: 1, shells: ['bash'] }], otherClaude: false });
   });
 
   it('name no conversation when typed without one, and tell of another claude that cannot be told apart', () => {

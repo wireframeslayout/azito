@@ -169,7 +169,7 @@ function makeOpts(taskOverrides?: Partial<Task>): WithTaskKeyedRepo<TasksRouteOp
       removeByServerAndTarget: vi.fn(() => 0),
       updatePaneLayout: vi.fn(),
       recordClaudeReport: vi.fn(),
-      findClaudeReport: vi.fn(() => null),
+      findClaudeReports: vi.fn(() => []),
       now: vi.fn(() => '2026-01-01 00:00:00'),
     },
     respawnService: {

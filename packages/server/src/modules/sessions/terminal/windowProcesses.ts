@@ -32,7 +32,6 @@ function below(processes: ProcessEntry[], roots: ReadonlySet<number>): Set<numbe
 
 /** A shell Claude Code's Bash tool runs a command in: it sources the snapshot of the user's shell first. */
 const TOOL_SHELL = /shell-snapshots[\\/]/;
-const SHOWN_COMMAND_LIMIT = 200;
 
 export interface FoundClaude {
   startMs: number | null;
@@ -40,7 +39,7 @@ export interface FoundClaude {
   ids: string[];
   /** The process of the pane it runs in. */
   panePid: number;
-  /** The commands of the Bash tool still running below it, as their command lines say. */
+  /** The programs of the Bash tool still running below it; never their arguments, which may hold secrets. */
   shells: string[];
 }
 
@@ -62,7 +61,7 @@ export function claudesInWindow(platform: NodeJS.Platform, processes: ProcessEnt
       claudes.push({
         startMs: claude.startMs, ids: openedConversations(argvOf(claude)), panePid,
         shells: [...below(processes, new Set([claude.pid]))].map((pid) => byPid.get(pid)!)
-          .filter((p) => TOOL_SHELL.test(p.commandLine)).map((p) => p.commandLine.slice(0, SHOWN_COMMAND_LIMIT)),
+          .filter((p) => TOOL_SHELL.test(p.commandLine)).map((p) => programFileName(argvOf(p)[0])),
       });
     }
     otherClaude ||= tree.some((p) => !inside.has(p.pid) && !starters.has(p.pid) && isClaudeCommand(argvOf(p)));

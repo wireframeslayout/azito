@@ -66,6 +66,19 @@ esac
 CONFIG_FIELD=",\"claudeConfigDir\":$(json_string "$CONFIG_DIR")"
 if [[ -n "${CLAUDE_CONFIG_DIR:-}" ]]; then CONFIG_FIELD+=',"claudeConfigDirExplicit":true'; else CONFIG_FIELD+=',"claudeConfigDirExplicit":false'; fi
 SESSION_FIELD+="$CONFIG_FIELD"
+# A claude started by another one (`claude -p` from its Bash tool) is not the conversation of the pane: two of them
+# among the processes above this hook say it is such a one. Only the program (or node's script) is looked at.
+CLAUDES=0
+ANCESTOR="$PPID"
+while [[ "$ANCESTOR" =~ ^[0-9]+$ ]] && ((ANCESTOR > 1)); do
+  read -r PROGRAM SCRIPT _ <<< "$(ps -o command= -p "$ANCESTOR" 2>/dev/null || true)" || true
+  if [[ "${PROGRAM##*/}" == node ]]; then PROGRAM="$SCRIPT"; fi
+  if [[ "${PROGRAM##*/}" == claude || "$PROGRAM" == */@anthropic-ai/claude-code/* || "$PROGRAM" == */claude/versions/* ]]; then
+    CLAUDES=$((CLAUDES + 1))
+  fi
+  ANCESTOR="$(ps -o ppid= -p "$ANCESTOR" 2>/dev/null | tr -d ' ' || true)"
+done
+if ((CLAUDES > 1)); then SESSION_FIELD+=',"claudeNested":true'; fi
 # GNU date provides nanoseconds; BSD date emits a literal N and falls back to seconds.
 HOOK_TIME="$(date +%s%N)"
 if [[ ! "$HOOK_TIME" =~ ^[0-9]+$ ]]; then

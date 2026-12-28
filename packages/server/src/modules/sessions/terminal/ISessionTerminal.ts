@@ -15,16 +15,20 @@ export interface TerminalWindow {
 
 /** What is known of a Claude Code of a window before anything is done with it. */
 export interface InspectedClaude {
+  /** The pane it runs in. */
+  pane: string;
   startMs: number | null;
   /** The conversations its command line names. */
   ids: string[];
   /** The screen of the pane it runs in; null when it cannot be read. */
   screen: string | null;
-  /** The commands of its Bash tool that are still running. */
+  /** The programs of its Bash tool that are still running. */
   shells: string[];
 }
 
 export interface WindowInspection {
+  /** The panes that still run something. */
+  panes: string[];
   claudes: InspectedClaude[];
   /** Something else there names Claude Code: it may have a conversation without saying which. */
   otherClaude: boolean;

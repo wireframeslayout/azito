@@ -46,3 +46,18 @@ describe('hook command line', () => {
     expect(() => hookCommand('C:\\x\\azito-hook.mjs', 'session', '', 'a;b')).toThrow('--prefix');
   });
 });
+
+describe('whether the claude of a hook was started by another one', () => {
+  const nested = async (processes: string[]) => (await load('hooks', 'azito-hook.mjs')).isNestedClaude('linux', 30, async () => processes.join('\n'));
+  const own = [' 10 1 -bash', ' 20 10 claude --resume x'];
+
+  it('is not with one above the hook, whatever a shell there mentions', async () => {
+    expect(await nested([...own, ' 30 20 sh -c bash /h/azito-session.sh # claude'])).toBe(false);
+  });
+
+  it('is with two', async () => {
+    expect(await nested([
+      ...own, ' 40 20 bash -c claude -p hi', ' 50 40 node /u/node_modules/@anthropic-ai/claude-code/cli.js -p hi', ' 30 50 sh -c bash /h/azito-session.sh',
+    ])).toBe(true);
+  });
+});

@@ -30,6 +30,8 @@ export interface SessionRefusal {
   seen?: string | null;
   /** The CLI window that is still there (`terminal_failed`). */
   windowId?: number;
+  /** The other window that has the conversation open (`open_in_another_window`). */
+  window?: string;
   /** The conversation a fork request already made (`id_reused`). */
   sessionId?: number;
   /** The server's limit when it refused because too many chats are running (`too_many_conversations`). */
