@@ -19,6 +19,7 @@ import { ClaudeSocketWaker } from '../modules/messages/ClaudeSocketWaker';
 import { CodexQueueWaker } from '../modules/messages/CodexQueueWaker';
 import { createCodexWindowProbe } from '../modules/messages/CodexWindowProbe';
 import { TerminalCarrier } from '../modules/messages/TerminalCarrier';
+import { createReferenceComposer, type ComposeReferences } from '../modules/messages/conversationReferences';
 import { Conversations } from '../modules/messages/Conversations';
 import { MessageDispatcher } from '../modules/messages/MessageDispatcher';
 import { NoticeRouter } from '../modules/messages/NoticeRouter';
@@ -368,6 +369,7 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   mcp: McpModule;
   /** Messages between conversations: the routes, MCP tools and the dispatcher share them. */
   messages: MessagesModule;
+  composeReferences: ComposeReferences;
   /** GIT_ASKPASS launcher and the empty hooks directory for the git commands that run on the hub's own machine. */
   hubGitSupport: HubGitSupport;
 }
@@ -1029,6 +1031,14 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     listSessions: () => sessions.service.list({ archived: false }),
   });
 
+  // What the `@W-` references of a message name. The closures are called only once what they read is made.
+  const composeReferences = createReferenceComposer({
+    conversations: messageConversations,
+    isWindowSleeping: (windowId) => repos.windowRepo.findById(windowId)?.sleeping === true,
+    isWindowWorking: (windowId) => agentActivityMonitor.snapshot().some((entry) => entry.windowId === windowId),
+    chatActivity: (sessionId) => sessions.service.activityOf(sessionId),
+  });
+
   const mcp = createMcpModule({
     db,
     wiki,
@@ -1109,6 +1119,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     resourceGuard,
     transcriptSourceProvider: appServices.transcriptSourceProvider,
     taskBelongsTo: (taskId, projectId) => repos.taskRepo.findById(taskId)?.projectId === projectId,
+    composeReferences: (text, sessionId) => composeReferences(text, { sessionId }),
     notify: (sessionId) => infra.notificationBus.emit({ type: 'agent-session:updated', payload: { sessionId } }),
     tools: mcp.tools,
     waiting: (event) => infra.notificationBus.emit({ type: 'agent-session:waiting', payload: event }),
@@ -1172,6 +1183,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   return {
     wiki,
     mcp,
+    composeReferences,
     messages: { service: messageService, dispatcher: messageDispatcherInstance, repo: messageRepo, conversations: messageConversations },
     uiToken,
     confirmationGate,

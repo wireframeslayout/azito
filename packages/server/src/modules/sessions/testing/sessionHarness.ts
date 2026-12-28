@@ -70,6 +70,7 @@ export function openDb(fixture: Fixture): ReturnType<typeof openDatabase> {
 }
 
 export interface HarnessOptions {
+  composeReferences?: SessionsDeps['composeReferences'];
   timing?: Partial<RunnerTiming>;
   /** Start runners that end themselves at the point named in the fixture's `crash-runner` file. */
   crashableRunner?: boolean;
@@ -178,6 +179,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     windows: new SqliteWindowRepository(db),
     cliStarts: options.cliStarts?.(db) ?? { settle: async () => true },
     taskBelongsTo: () => false,
+    composeReferences: options.composeReferences ?? ((text) => ({ text })),
     notify: () => {},
     tools: options.tools?.(db) ?? NO_TOOLS,
     claudeEnv: options.claudeEnv ?? (() => ({})),
