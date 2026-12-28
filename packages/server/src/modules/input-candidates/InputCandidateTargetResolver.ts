@@ -4,6 +4,7 @@ import type { IProjectServerRepository } from '../projects/ProjectServer';
 import type { Session } from '../sessions/Session';
 import { SessionError } from '../sessions/Session';
 import type { StartLocationPolicy } from '../sessions/StartLocationPolicy';
+import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
 import { GitNotFoundError } from '../../shared/exec/commandSpec';
 import { explicitConfigDirForSession } from '../transcripts/windowConfigDir';
 import type { InputCatalogTarget, InputSurface } from '../agents/InputCatalog';
@@ -24,6 +25,13 @@ export interface InputCandidateTargetResolverDeps {
 export type InputCandidateTargetResolution =
   | { available: true; harness: string; target: InputCatalogTarget }
   | { available: false; harness: string | null; reason: string };
+
+function folderFailureReason(err: unknown): string {
+  if (err instanceof SessionError) return err.code;
+  if (err instanceof AgentUnreachableError) return 'unreachable';
+  if (err instanceof GitNotFoundError) return 'git_not_found';
+  return 'folder_check_failed';
+}
 
 /** Turns a conversation or a window into the server, folder and config folder the harness is asked from. */
 export class InputCandidateTargetResolver {
@@ -64,7 +72,7 @@ export class InputCandidateTargetResolver {
     try {
       location = await this.deps.locations.resolve(projectId, serverName, requested);
     } catch (err) {
-      const reason = err instanceof GitNotFoundError ? 'git_not_found' : 'folder_check_failed';
+      const reason = folderFailureReason(err);
       // Only the reason: the error's own words can carry host paths.
       console.warn(`[input-candidates] folder check failed: ${reason}`);
       return { available: false, harness, reason };

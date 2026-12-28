@@ -88,27 +88,27 @@ describe('InputCandidateTargetResolver.resolveSession', () => {
     expect(await instance.resolveSession(1)).toEqual({ available: false, harness: 'claude', reason: 'trust_required' });
   });
 
-  it('returns folder_check_failed for a folder check failure and logs only the reason', async () => {
+  it('keeps the SessionError code as the reason and logs only that', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
       const resolve = vi.fn(async () => { throw new SessionError(409, 'outside_project', 'secret /home/u'); });
       const { instance } = resolver({ session: session(), resolve });
-      expect(await instance.resolveSession(1)).toEqual({ available: false, harness: 'claude', reason: 'folder_check_failed' });
+      expect(await instance.resolveSession(1)).toEqual({ available: false, harness: 'claude', reason: 'outside_project' });
       expect(warn).toHaveBeenCalledTimes(1);
-      expect(String(warn.mock.calls[0][0])).toContain('folder_check_failed');
+      expect(String(warn.mock.calls[0][0])).toContain('outside_project');
       expect(String(warn.mock.calls[0][0])).not.toContain('secret');
     } finally {
       warn.mockRestore();
     }
   });
 
-  it('returns folder_check_failed for an unreachable agent and for an unexpected error too', async () => {
+  it('returns unreachable for an unreachable agent and folder_check_failed for an unexpected error', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
-      for (const error of [new AgentUnreachableError('remote', 'refused'), new Error('boom')]) {
+      for (const [error, reason] of [[new AgentUnreachableError('remote', 'refused'), 'unreachable'], [new Error('boom'), 'folder_check_failed']] as const) {
         const resolve = vi.fn(async () => { throw error; });
         const { instance } = resolver({ session: session(), resolve });
-        expect(await instance.resolveSession(1)).toEqual({ available: false, harness: 'claude', reason: 'folder_check_failed' });
+        expect(await instance.resolveSession(1)).toEqual({ available: false, harness: 'claude', reason });
       }
     } finally {
       warn.mockRestore();
