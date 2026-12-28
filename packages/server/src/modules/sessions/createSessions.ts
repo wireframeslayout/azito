@@ -68,8 +68,8 @@ export interface SessionsDeps {
   cgroup: CgroupProbe | null;
   timing: RunnerTiming;
   reconcileIntervalMs: number;
-  /** How many conversations may have a process at once. */
-  maxRunners: number;
+  /** How many chats may run at once on a server; null = unlimited. */
+  maxChatsOf(serverName: string): number | null;
   /** Where an agent server reaches the hub; null when the hub has no address another machine could use. */
   publicHubEndpoint: HubEndpoint | null;
   /** The lock the routes that remove or change a server take, by the server's name. */
@@ -171,7 +171,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     claudeFolder,
   }));
   const runners = new SessionRunners({
-    host, sessions, turns, locations, resourceGuard: gate.object(deps.resourceGuard), storedOnMachine, requests, tools: deps.tools, claudeEnv: deps.claudeEnv, maxRunners: deps.maxRunners, warn: deps.warn, blocked: deps.blocked,
+    host, sessions, turns, locations, resourceGuard: gate.object(deps.resourceGuard), storedOnMachine, requests, tools: deps.tools, claudeEnv: deps.claudeEnv, maxChatsOf: deps.maxChatsOf, warn: deps.warn, blocked: deps.blocked,
     machineOf,
     underServerLock: gate.call((server, work) => deps.serverLock.withLock(server.name, async () => {
       if (stopped) throw new HubStoppingError();
@@ -249,6 +249,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     },
     resume: (id) => void reconcile(id),
     ifFree: (id, work) => delivery.ifFree(id, work),
+    isFree: (id) => delivery.isFree(id),
   });
   const servers = new ServerConversations({
     sessions, turns, requests, ifFree: (id, work) => delivery.ifFree(id, work), hostOf: (server) => agentHostOf(agentHosts, server),
