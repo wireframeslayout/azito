@@ -42,6 +42,7 @@ function makeLaunchCtx(tmux: any) {
     workerExecutionMode: 'tmux-pipe' as const,
     dialect: posixDialect,
     startedAsProgram: false,
+    asksShellFirst: false,
   };
 }
 
@@ -100,6 +101,21 @@ describe('TuiWorkerRuntime.launch — waitForTuiReady', () => {
     const ctx = { ...makeLaunchCtx(tmux), agentKind: 'codex' as const, effectiveLaunchCommand: 'codex --dangerously-bypass-approvals-and-sandbox' };
     await expect(runtime.launch(ctx)).rejects.toMatchObject({ name: 'TuiNotReadyError', reason: 'worker_exited_to_shell' });
   }, 15_000);
+
+  it('waits for a launch that asks the shell first (a slow `codex --help`) while the pane is still at the shell', async () => {
+    const atShell = 'user@host:~/wt$ ';
+    const { runtime, tmux } = makeRuntime([atShell, atShell, atShell, '› Ask Codex to do anything\n  ? for shortcuts                100% context left'], 'bash');
+    const ctx = { ...makeLaunchCtx(tmux), asksShellFirst: true, agentKind: 'codex' as const, effectiveLaunchCommand: 'codex' };
+    await expect(runtime.launch(ctx)).resolves.toBeDefined();
+  }, 15_000);
+
+  it('still stops with worker_exited_to_shell when a launch that asks the shell first stays at it for 10 seconds', async () => {
+    const { runtime, tmux } = makeRuntime(['user@host:~/wt$ '], 'bash');
+    const ctx = { ...makeLaunchCtx(tmux), asksShellFirst: true, agentKind: 'codex' as const, effectiveLaunchCommand: 'codex' };
+    const started = Date.now();
+    await expect(runtime.launch(ctx)).rejects.toMatchObject({ reason: 'worker_exited_to_shell' });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(10_000);
+  }, 25_000);
 
   it('does NOT poll or throw for generic worker', async () => {
     const { runtime, tmux } = makeRuntime([]);
