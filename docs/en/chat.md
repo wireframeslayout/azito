@@ -188,6 +188,18 @@ A chat on an agent server opens in a window on that server. The wiki tools work 
 3. To come back, choose **Back to chat** in the chat or in the CLI window. If something is running there, you are asked first. Only the Claude of this conversation (and what it started) is ended; anything else running in the window is left running and the window stays open.
 4. If the conversation changed in the CLI (`/clear` and so on), choose which one to continue. If it is not known which conversation the CLI is in (the harness on that machine is old or missing), you can only go back with this chat's own; what was done in another conversation is not carried over.
 
+## Move a conversation started in a terminal into a chat
+
+On a Claude Code window (not a task's window, not an isolated server), pressing "Chat" in the Terminal / Chat switch moves the conversation into a chat without a terminal. On any other window (Codex and so on) it only changes the view, as before. Opening a window whose remembered view is Chat, reloading, or opening it on a phone never moves it. That view offers "Move to a chat without a terminal".
+
+- You are asked first. The permission mode starts at the one you chose last. With "Don't ask again" later moves start at once (you are still asked when something other than Claude Code runs in the window).
+- Moving ends Claude Code in the terminal. The window is closed when nothing else runs in it. Text typed and not sent is lost (the dialog tells you). "Open in CLI" brings the conversation back to a terminal.
+- Schedules (`CronCreate`) start running after your first message in the chat.
+- The conversation's ID and location are the ones Claude Code's hook reported. A server without the harness, or a Claude Code not restarted since it was installed, cannot be moved. One whose command line has no conversation ID (typed as just `claude`, or after `/clear` or `/resume`) has to be ended in the terminal first.
+- It is not moved while it is answering, waiting on a question or running background work, when the window has more than one Claude Code, or when the folder is not registered or trusted. You see why and what to do, and nothing is ended.
+- When a move fails after Claude Code was ended, a chat that is "in use in the CLI" remains. Go on with its "Back to chat".
+- On an agent server a conversation kept in another configuration folder (`CLAUDE_CONFIG_DIR`) cannot be moved.
+
 ## Restarting or updating the hub
 
 - A chat's process runs apart from the hub, so work goes on through a restart or an update. Reload the page to read on.

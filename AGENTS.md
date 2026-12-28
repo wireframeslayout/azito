@@ -456,6 +456,8 @@ packages/
 - A message is recorded before it is sent and handed to `claude` at most once; when that cannot be told the turn is `broken` and is never re-sent by itself. The conversation text is not stored (the harness transcript is the record). Docs: `docs/{ja,en}/sessions.md`.
 - `claude` of a chat is given what a window the user opens is (`AZITO_URL`, `AZITO_PREFIX`, `uiTokenEnvForServer`; `SessionsDeps.claudeEnv` -> `LaunchRequest.env` -> the spec), never the webhook token or the hub's own environment (`runnerEnv.ts`).
 
+- A terminal window's conversation is moved into a chat by `AdoptWindow` (`GET/POST /api/windows/:id/session`, `modules/sessions/`): everything is checked first, then it is written down as a conversation the CLI has and taken back by `SessionHandoff.toChat`; the row is removed only when nothing was ended. ID and folder come from the SessionStart hook (`windows.claude_reported_session`, migration 115) or the command line, never from a guess; `movableToChat` on a project's windows says which ones "chat" moves. `terminal/cliBusy.ts` judges the screen, the record and the Bash tool's shells.
+
 ### Chat mode conversation logs (Issue #361)
 - `modules/transcripts/`: `TranscriptReader` (sync; Claude/Codex JSONL parsing, runs on the machine that owns the files) is
   wrapped for the hub as the async `TranscriptSource`: `LocalTranscriptSource` (hub's own `~/.claude`/Codex dir) or
@@ -755,7 +757,7 @@ existing tmux specs and `fixtures/test.ts` are unaffected. Docs: `docs/{ja,en}/m
 1. Create `packages/server/src/shared/db/migrations/NNN_description.ts`
 2. Import in `Database.ts` and add to `migrations` array
 3. Export: `version`, `description`, `up(db)` function
-4. 084〜088 は v0.13.0 の RC（開発ブランチ）を入れた DB に別の意味で適用済みのため使わない（089 は使用済み）。102 と 103 は別のタスクが使用済み。番号は `migrations/` にある一番大きい番号の次にする（いまは 105。空いている 097 は使わない）。ファイルを見て確かめる
+4. 084〜088 は v0.13.0 の RC（開発ブランチ）を入れた DB に別の意味で適用済みのため使わない（089 は使用済み）。102 と 103 は別のタスクが使用済み。番号は `migrations/` にある一番大きい番号の次にする（いまは 115。空いている 097 は使わない）。ファイルを見て確かめる
 
 ### E2E Test Task (State Machine Flow)
 ```bash
