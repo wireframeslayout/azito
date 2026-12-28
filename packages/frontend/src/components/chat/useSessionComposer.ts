@@ -87,9 +87,9 @@ export function useSessionComposer(detail: SessionDetail, onSent: () => void) {
   };
 
   /** Rejects when the search could not be made, which is not the same as finding nothing. */
-  const searchFiles = async (query: string): Promise<string[]> => {
+  const searchFiles = async (query: string, signal: AbortSignal): Promise<string[]> => {
     if (query.length > MAX_FILE_QUERY_LENGTH) return [];
-    const { status, body } = await callApiWithStatus('GET /api/sessions/:id/files', { params, query: { q: query } });
+    const { status, body } = await callApiWithStatus('GET /api/sessions/:id/files', { params, query: { q: query } }, { signal });
     if (status !== 200) throw new Error(`HTTP ${status}`);
     const { files } = body as { files: string[] };
     return toHostFilePaths(pathApi, files);

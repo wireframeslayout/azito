@@ -34,7 +34,7 @@ function describe(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-function assertValidInputs(fileOps: IFileOps, inputs: string[], label: string): void {
+function assertValidInputs(fileOps: Pick<IFileOps, 'platform'>, inputs: string[], label: string): void {
   for (const input of inputs) {
     const reason = invalidHostPathReason(fileOps.platform, input);
     if (reason !== null) throw cannotVerify(label, `invalid path: ${reason}`);
@@ -51,7 +51,7 @@ function assertValidInputs(fileOps: IFileOps, inputs: string[], label: string): 
  * whatever follows (worktree creation, `cd`, persistence): checking one path and using another would leave a window for a
  * link swapped in between (Issue #27 review finding 2).
  */
-export async function assertPathContained(fileOps: IFileOps, { target, allowedRoot }: PathContainmentPair, label: string): Promise<string> {
+export async function assertPathContained(fileOps: Pick<IFileOps, 'platform' | 'realpath'>, { target, allowedRoot }: PathContainmentPair, label: string): Promise<string> {
   assertValidInputs(fileOps, [target, allowedRoot], label);
   let resolvedTarget: string;
   let resolvedRoot: string;

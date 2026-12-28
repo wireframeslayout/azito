@@ -55,9 +55,9 @@ export default function PromptInputBar({ windowId, serverName, paneId, agentDete
   const pathApi = useServerPath(serverName);
 
   /** A window whose folder cannot be checked (409) has no files to offer: the `@` stays a plain character. */
-  const searchFiles = async (query: string): Promise<string[]> => {
+  const searchFiles = async (query: string, signal: AbortSignal): Promise<string[]> => {
     if (query.length > MAX_FILE_QUERY_LENGTH) return [];
-    const { status, body } = await callApiWithStatus('GET /api/windows/:id/files', { params: { id: String(windowId) }, query: { q: query } });
+    const { status, body } = await callApiWithStatus('GET /api/windows/:id/files', { params: { id: String(windowId) }, query: { q: query } }, { signal });
     if (status === 409) return [];
     if (status !== 200) throw new Error(`HTTP ${status}`);
     return toHostFilePaths(pathApi, (body as { files: string[] }).files);

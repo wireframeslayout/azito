@@ -48,7 +48,7 @@ export interface ChatComposerProps {
   /** What the suggestions are fetched for: the conversation or the window. */
   inputTarget?: InputCandidatesTarget;
   /** Finds files of the conversation's folder for `@…`. Not set: `@` is ordinary text. */
-  searchFiles?: (query: string) => Promise<string[]>;
+  searchFiles?: (query: string, signal: AbortSignal) => Promise<string[]>;
   /** With `submit`: why a message that nobody waited for was given back to this input. */
   refusal?: string | null;
   /** Under the input: where this conversation runs and how. */
