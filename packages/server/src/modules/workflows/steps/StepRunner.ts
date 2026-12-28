@@ -10,7 +10,7 @@ import { runStatus } from './runStatus';
 import { SqliteRunStepRepository, type StepRowChange } from './SqliteRunStepRepository';
 import { SqliteStepsRunStore } from './SqliteStepsRunStore';
 import type { StepRow } from './StepRow';
-import type { StepEnd, StepRuntime, StepStart } from './StepRuntime';
+import { REQUEST_QUESTION_PREFIX, type StepEnd, type StepRuntime, type StepStart } from './StepRuntime';
 
 export type ConfirmDecision = { type: 'approve' } | { type: 'reject'; comment: string };
 
@@ -83,6 +83,9 @@ export class StepRunner {
   }
 
   async answer(stepRowId: number, questionId: string, answer: string): Promise<void> {
+    if (questionId.startsWith(REQUEST_QUESTION_PREFIX)) {
+      throw new StepRequestOutdatedError('answer_in_conversation', 'This request is answered in the conversation of the step');
+    }
     const run = this.runOfRow(stepRowId);
     await this.turn(run, () => {
       const pending = this.store.questions(run).find((question) => question.stepRowId === stepRowId);
@@ -109,6 +112,18 @@ export class StepRunner {
       });
     }
     await this.afterHandover(run, stepRowId, failure);
+  }
+
+  /** A question that no longer waits for the run (it was answered where it was asked): the step goes on. */
+  async withdrawQuestion(stepRowId: number, questionId: string): Promise<void> {
+    const run = this.runOfRow(stepRowId);
+    await this.turn(run, () => {
+      const pending = this.store.questions(run).some((question) => question.stepRowId === stepRowId && question.questionId === questionId);
+      if (!pending || !this.store.isActive(run)) return [];
+      this.dropQuestion(run, stepRowId);
+      this.publishStatus(run);
+      return [];
+    });
   }
 
   /** A run a later one has replaced, or that is no longer going on, only has its partners called off. */

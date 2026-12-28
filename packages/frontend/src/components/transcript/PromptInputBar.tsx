@@ -5,7 +5,7 @@ import { MAX_FILE_QUERY_LENGTH, toHostFilePaths } from '../../lib/chatFileSearch
 import { uploadWindowAttachment } from '../../lib/windowAttachment';
 import { outcomeOf } from '../../lib/requestOutcome';
 import type { WindowViewMode } from '../../lib/windowViewMode';
-import ChatComposer from './ChatComposer';
+import ChatComposer, { type SendRefusal } from './ChatComposer';
 import { isErrorResponse } from './transcriptFormat';
 import type { TranscriptErrorResponse } from './transcriptTypes';
 
@@ -40,8 +40,11 @@ interface PromptInputBarProps {
   onSent: () => void;
   /** Where the record ends when the send starts (without entries loaded older at the front). */
   recordOffset?: () => number;
-  /** The pane accepted the text: `afterOffset` is the record position where it can appear. */
-  onAccepted?: (text: string, afterOffset: number) => void;
+  /**
+   * The pane accepted the text: `afterOffset` is the record position where it can appear. `addedToInput`: it was sent over
+   * text the input already showed, which the record may have in front of it.
+   */
+  onAccepted?: (text: string, afterOffset: number, addedToInput: boolean) => void;
   viewMode?: WindowViewMode;
   onChangeViewMode?: (mode: WindowViewMode) => void;
 }
@@ -63,22 +66,29 @@ export default function PromptInputBar({ windowId, serverName, paneId, agentDete
     return toHostFilePaths(pathApi, (body as { files: string[] }).files);
   };
 
-  const send = async (text: string): Promise<string | null> => {
+  const send = async (text: string, overInput?: string): Promise<SendRefusal | null> => {
     const afterOffset = recordOffset ? recordOffset() : null;
-    const outcome = await outcomeOf(callApiWithStatus('POST /api/transcripts/window-input', { body: { windowId, paneId, text } }) as Promise<unknown> as Promise<{ status: number; body: { ok: true } | TranscriptErrorResponse }>);
+    const outcome = await outcomeOf(callApiWithStatus('POST /api/transcripts/window-input', { body: { windowId, paneId, text, overInput } }) as Promise<unknown> as Promise<{ status: number; body: { ok: true } | TranscriptErrorResponse }>);
     if (outcome.kind === 'ok') {
-      if (onAccepted && afterOffset !== null) onAccepted(text, afterOffset);
+      if (onAccepted && afterOffset !== null) onAccepted(text, afterOffset, overInput !== undefined);
       return null;
     }
-    if (outcome.kind === 'unknown') return t('promptBar.outcomeUnknown');
-    if (!isErrorResponse(outcome.body)) return t('promptBar.sendError');
-    return outcome.body.code ? t(`promptBar.reject.${outcome.body.code}`, { defaultValue: outcome.body.error }) : outcome.body.error;
+    if (outcome.kind === 'unknown') return { message: t('promptBar.outcomeUnknown') };
+    if (!isErrorResponse(outcome.body)) return { message: t('promptBar.sendError') };
+    const { code, error, numbers, input } = outcome.body;
+    if (!code) return { message: error };
+    return {
+      message: t(`promptBar.reject.${code}`, { defaultValue: error, numbers: numbers?.join(', ') }),
+      input: code === 'input_not_empty' ? input : undefined,
+    };
   };
 
   return (
     <ChatComposer
       {...composer}
+      self={{ windowId }}
       send={send}
+      sendTarget={paneId}
       upload={(file) => uploadWindowAttachment(windowId, file)}
       inputTarget={agentType ? { windowId } : undefined}
       searchFiles={agentType ? searchFiles : undefined}

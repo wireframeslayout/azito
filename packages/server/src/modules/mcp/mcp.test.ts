@@ -24,6 +24,8 @@ import type { WikiAccess } from '../wiki/wikiTypes';
 import { createMcpModule, type McpModule } from './createMcpModule';
 import mcpRoutes from './routes';
 import { READ_CHUNK_CHARS } from './wikiTools';
+import { StepReports } from '../workflows/steps/runtime/StepReports';
+import { SqliteStepSessionRepository } from '../workflows/steps/runtime/SqliteStepSessionRepository';
 
 // Real runner processes: slow on a loaded machine.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -73,7 +75,7 @@ beforeEach(async () => {
     listSessions: () => sessions.service.list({ archived: false }),
   });
   mcp = createMcpModule({
-    db, wiki, messages, serverRepo: new SqliteServerRepository(db, null), hubAddress: () => ({ url: 'http://127.0.0.1:1', host: '127.0.0.1' }),
+    db, wiki, messages, steps: new StepReports(new SqliteStepSessionRepository(db)), serverRepo: new SqliteServerRepository(db, null), hubAddress: () => ({ url: 'http://127.0.0.1:1', host: '127.0.0.1' }),
     holdsRunner: (id) => sessions.holdsRunner(id), warn,
     isOpening: () => false,
   });
@@ -426,5 +428,31 @@ describe('where the key is not', () => {
       .filter((file) => fs.statSync(file).isFile());
     expect(files.length).toBeGreaterThan(3);
     expect(files.filter((file) => fs.readFileSync(file).includes(secret))).toEqual([]);
+  });
+});
+
+describe('step_report', () => {
+  const listed = async (key: string): Promise<string[]> => (
+    (await post(key, rpc('tools/list'))).json() as { result: { tools: Array<{ name: string }> } }
+  ).result.tools.map((each) => each.name);
+
+  /** A step of a `steps` run that this conversation carries out now. */
+  function giveStep(sessionId: number): void {
+    const taskId = Number(db.prepare("INSERT INTO tasks (project_id, title) VALUES (1, 't')").run().lastInsertRowid);
+    const runId = Number(db.prepare("INSERT INTO runs (task_id, number, status, engine) VALUES (?, 1, 'running', 'steps')").run(taskId).lastInsertRowid);
+    db.prepare("INSERT INTO run_steps (run_id, step_id, attempt, lane, state, session_id, command_id, report_code) VALUES (?, 'a', 1, 0, 'running', ?, ?, 'k')")
+      .run(runId, sessionId, (db.prepare('SELECT command_id AS id FROM session_turns WHERE session_id = ?').get(sessionId) as { id: string }).id);
+  }
+
+  it('is shown to, and taken from, only a conversation with a step running', async () => {
+    const { id, key } = await running();
+    expect(await listed(key)).not.toContain('step_report');
+    expect(await tool(key, 'step_report', { code: 'k', outcome: 'done', summary: 's' })).toMatchObject({ isError: true, text: expect.stringContaining('step_not_running') });
+
+    giveStep(id);
+    expect(await listed(key)).toContain('step_report');
+    expect((await tool(key, 'step_report', { code: 'k', outcome: 'done', summary: 'x'.repeat(4001) })).text).toContain('summary is 4001 characters');
+    expect((await tool(key, 'step_report', { code: 'k', outcome: 'done', summary: 'did it' })).isError).toBeUndefined();
+    expect(db.prepare('SELECT report_turn = command_id AS taken FROM run_steps').get()).toEqual({ taken: 1 });
   });
 });

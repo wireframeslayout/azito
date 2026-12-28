@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto';
 import { readQuestionPicker } from './pickerReader';
 import type { PickerScreen } from '../notifications/pickerScreen';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it, expect, vi } from 'vitest';
-import { asPaneHandle, type MuxPaneInfo } from '@azito/shared';
+import { appendReferenceBlock, asPaneHandle, type MuxPaneInfo } from '@azito/shared';
 import { WindowInputService } from './WindowInputService';
 import type { IWindowRepository, Window } from '../windows/Window';
 import type { IMuxClient } from '../tmux/IMuxClient';
@@ -113,27 +114,61 @@ function buildDeps(opts: {
 
 describe('WindowInputService', () => {
   describe('sendInput', () => {
+    const draftScreen = '──────────────\n❯ draft\n──────────────\nbypass permissions on';
+
+    it('types the message and Enter over the input the person saw', async () => {
+      const { windowRepo, muxDriverRegistry, serverRepo, calls, wait } = buildDeps({ screen: draftScreen });
+      const service = new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub, wait);
+      expect(await service.sendInput(42, asPaneHandle('%1'), 'hello', createHash('sha256').update('draft').digest('hex'))).toBe('ok');
+      expect(calls.sendTextToHandle).toEqual([[LOCAL_SERVER, '%1', 'hello']]);
+      expect(calls.sendKeysToHandle).toEqual([[LOCAL_SERVER, '%1', ['Enter']]]);
+    });
+
+    it.each([null, 'f'.repeat(64)])('types nothing over an input the person did not see (%s)', async (overInput) => {
+      const { windowRepo, muxDriverRegistry, serverRepo, calls } = buildDeps({ screen: draftScreen });
+      const result = await new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub).sendInput(42, asPaneHandle('%1'), 'hello', overInput);
+      expect(result).toMatchObject({ code: 'input_not_empty', input: { text: 'draft' } });
+      expect(calls.sendTextToHandle).toEqual([]);
+      expect(calls.sendKeysToHandle).toEqual([]);
+    });
+
     it('uses paste before Enter for multiline input', async () => {
       const { windowRepo, muxDriverRegistry, serverRepo } = buildDeps();
       const driver = muxDriverRegistry.resolve(LOCAL_SERVER);
       driver.pasteTextToHandle = vi.fn(async () => {});
       driver.sendKeysToHandle = vi.fn(async () => {});
-      expect(await new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub).sendInput(42, asPaneHandle('%1'), 'one\ntwo')).toBe('ok');
+      expect(await new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub).sendInput(42, asPaneHandle('%1'), 'one\ntwo', null)).toBe('ok');
       expect(driver.pasteTextToHandle).toHaveBeenCalledWith(LOCAL_SERVER, '%1', 'one\ntwo');
       expect(driver.sendKeysToHandle).toHaveBeenCalledWith(LOCAL_SERVER, '%1', ['Enter']);
+    });
+
+    it.each([
+      ['claude', CLAUDE_SCREEN], ['codex', CODEX_SCREEN],
+    ])('types a message with its block of references as one paste for %s, and one without as before', async (workerType, screen) => {
+      const { windowRepo, muxDriverRegistry, serverRepo, wait } = buildDeps({ findById: () => buildWindow({ workerType }), screen });
+      const driver = muxDriverRegistry.resolve(LOCAL_SERVER);
+      driver.pasteTextToHandle = vi.fn(async () => {});
+      driver.sendTextToHandle = vi.fn(async () => {});
+      const service = new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub, wait);
+      const composed = appendReferenceBlock('tell @W-7', [{ number: 'W-7', kind: 'chat', name: 'x', project: 'p', server: 'local', state: 'idle' }]);
+      expect(await service.sendInput(42, asPaneHandle('%1'), composed, null)).toBe('ok');
+      expect(vi.mocked(driver.pasteTextToHandle).mock.calls).toEqual([[LOCAL_SERVER, '%1', composed]]);
+      expect(driver.sendTextToHandle).not.toHaveBeenCalled();
+      expect(await service.sendInput(42, asPaneHandle('%1'), 'plain', null)).toBe('ok');
+      expect(vi.mocked(driver.sendTextToHandle).mock.calls).toEqual([[LOCAL_SERVER, '%1', 'plain']]);
     });
 
     it('pastes a tab instead of typing it as a key', async () => {
       const { windowRepo, muxDriverRegistry, serverRepo } = buildDeps();
       const driver = muxDriverRegistry.resolve(LOCAL_SERVER);
       driver.pasteTextToHandle = vi.fn(async () => {});
-      expect(await new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub).sendInput(42, asPaneHandle('%1'), 'a\tb')).toBe('ok');
+      expect(await new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub).sendInput(42, asPaneHandle('%1'), 'a\tb', null)).toBe('ok');
       expect(driver.pasteTextToHandle).toHaveBeenCalledWith(LOCAL_SERVER, '%1', 'a\tb');
     });
 
     it.each([[{ foreground: 'bash' }, 'worker_exited_to_shell'], [{ screen: 'Do you trust this folder?' }, 'trust_dialog']])('does not send into a shell or dialog', async (opts, code) => {
       const { windowRepo, muxDriverRegistry, serverRepo, calls } = buildDeps(opts);
-      const result = await new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub).sendInput(42, asPaneHandle('%1'), 'hello');
+      const result = await new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub).sendInput(42, asPaneHandle('%1'), 'hello', null);
       expect(result).toEqual(expect.objectContaining({ code }));
       expect(calls.sendTextToHandle).toEqual([]);
       expect(calls.sendKeysToHandle).toEqual([]);
@@ -148,7 +183,7 @@ describe('WindowInputService', () => {
       const root = { pid: 100, ppid: 1, startMs: 1, executable: null, commandLine: 'node', rssBytes: null };
       const child = { ...root, pid: 101, ppid: 100, startMs: 2, commandLine: kind };
       const transport = { getTransport: () => ({ listProcesses: async () => [root, child] }) } as unknown as import('../servers/transport/TransportFactory').TransportFactory;
-      expect(await new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transport, wait).sendInput(42, asPaneHandle('%1'), 'hello')).toBe('ok');
+      expect(await new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transport, wait).sendInput(42, asPaneHandle('%1'), 'hello', null)).toBe('ok');
       expect(calls.sendKeysToHandle).toEqual([[LOCAL_SERVER, '%1', ['Enter']]]);
       if (kind === 'codex') expect(calls.wait).toContain(200);
     });
@@ -158,7 +193,7 @@ describe('WindowInputService', () => {
       const driver = muxDriverRegistry.resolve(LOCAL_SERVER);
       driver.panePidByHandle = vi.fn().mockResolvedValue(100);
       const transport = { getTransport: () => ({ listProcesses: async () => [] }) } as unknown as import('../servers/transport/TransportFactory').TransportFactory;
-      expect(await new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transport, wait).sendInput(42, asPaneHandle('%1'), 'hello')).toMatchObject({ code: 'unsupported_worker' });
+      expect(await new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transport, wait).sendInput(42, asPaneHandle('%1'), 'hello', null)).toMatchObject({ code: 'unsupported_worker' });
       expect(calls.sendTextToHandle).toEqual([]);
       expect(calls.sendKeysToHandle).toEqual([]);
     });
@@ -166,21 +201,21 @@ describe('WindowInputService', () => {
     it('returns window_not_found when the window does not exist', async () => {
       const { windowRepo, muxDriverRegistry, serverRepo } = buildDeps({ findById: () => undefined });
       const service = new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub);
-      const result = await service.sendInput(42, asPaneHandle('%1'), 'hello');
+      const result = await service.sendInput(42, asPaneHandle('%1'), 'hello', null);
       expect(result).toBe('window_not_found');
     });
 
     it('returns window_not_found when the window\'s server no longer exists', async () => {
       const { windowRepo, muxDriverRegistry, serverRepo } = buildDeps({ servers: [] });
       const service = new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub);
-      const result = await service.sendInput(42, asPaneHandle('%1'), 'hello');
+      const result = await service.sendInput(42, asPaneHandle('%1'), 'hello', null);
       expect(result).toBe('window_not_found');
     });
 
     it('returns pane_not_found when the pane no longer exists', async () => {
       const { windowRepo, muxDriverRegistry, serverRepo } = buildDeps({ listAllPanes: async () => [] });
       const service = new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub);
-      const result = await service.sendInput(42, asPaneHandle('%1'), 'hello');
+      const result = await service.sendInput(42, asPaneHandle('%1'), 'hello', null);
       expect(result).toBe('pane_not_found');
     });
 
@@ -190,14 +225,14 @@ describe('WindowInputService', () => {
         listAllPanes: async () => [buildPane({ paneId: '%1', sessionName: 'other', windowIndex: 0 })],
       });
       const service = new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub);
-      const result = await service.sendInput(42, asPaneHandle('%1'), 'hello');
+      const result = await service.sendInput(42, asPaneHandle('%1'), 'hello', null);
       expect(result).toBe('pane_not_found');
     });
 
     it('sends literal text followed by Enter and returns ok', async () => {
       const { windowRepo, muxDriverRegistry, serverRepo, calls, wait } = buildDeps();
       const service = new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub, wait);
-      const result = await service.sendInput(42, asPaneHandle('%1'), 'echo hello');
+      const result = await service.sendInput(42, asPaneHandle('%1'), 'echo hello', null);
       expect(result).toBe('ok');
       expect(calls.sendTextToHandle).toEqual([[LOCAL_SERVER, '%1', 'echo hello']]);
       expect(calls.sendKeysToHandle).toEqual([[LOCAL_SERVER, '%1', ['Enter']]]);
@@ -206,7 +241,7 @@ describe('WindowInputService', () => {
     it('does not wait before Enter for workerType "claude" (no submitDelayMs)', async () => {
       const { windowRepo, muxDriverRegistry, serverRepo, calls, wait } = buildDeps({ findById: () => buildWindow({ workerType: 'claude' }) });
       const service = new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub, wait);
-      await service.sendInput(42, asPaneHandle('%1'), 'echo hello');
+      await service.sendInput(42, asPaneHandle('%1'), 'echo hello', null);
       expect(calls.wait).toEqual([]);
     });
 
@@ -226,7 +261,7 @@ describe('WindowInputService', () => {
       const registry = { resolve: () => driver, resolveKind: () => driver } as unknown as MuxDriverRegistry;
       const wait = async (ms: number) => { order.push(`wait:${ms}`); };
       const service = new WindowInputService(windowRepo, registry, serverRepo, transportStub, wait);
-      const result = await service.sendInput(42, asPaneHandle('%1'), 'reply with OK only');
+      const result = await service.sendInput(42, asPaneHandle('%1'), 'reply with OK only', null);
       expect(result).toBe('ok');
       expect(order).toEqual(['sendTextToHandle', 'wait:200', 'sendKeysToHandle']);
     });
@@ -247,7 +282,7 @@ describe('WindowInputService', () => {
       const registry = { resolve: () => driver, resolveKind: () => driver } as unknown as MuxDriverRegistry;
       const wait = async (ms: number) => { order.push(`wait:${ms}`); };
       const service = new WindowInputService(windowRepo, registry, serverRepo, transportStub, wait);
-      const result = await service.sendInput(42, asPaneHandle('%1'), 'echo hello');
+      const result = await service.sendInput(42, asPaneHandle('%1'), 'echo hello', null);
       expect(result).toBe('ok');
       expect(order).toEqual(['cancelPaneModeByHandle', 'wait:100', 'sendTextToHandle', 'sendKeysToHandle']);
     });
@@ -255,7 +290,7 @@ describe('WindowInputService', () => {
     it('does not cancel copy-mode when the pane is not in_mode', async () => {
       const { windowRepo, muxDriverRegistry, serverRepo, calls } = buildDeps({ isPaneInModeByHandle: async () => false });
       const service = new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub);
-      const result = await service.sendInput(42, asPaneHandle('%1'), 'echo hello');
+      const result = await service.sendInput(42, asPaneHandle('%1'), 'echo hello', null);
       expect(result).toBe('ok');
       expect(calls.cancelPaneModeByHandle).toEqual([]);
     });
@@ -264,7 +299,7 @@ describe('WindowInputService', () => {
       const isPaneInModeByHandle = vi.fn(async () => true);
       const { windowRepo, muxDriverRegistry, serverRepo, calls } = buildDeps({ isPaneInModeByHandle, copyMode: false });
       const service = new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportStub);
-      const result = await service.sendInput(42, asPaneHandle('%1'), 'echo hello');
+      const result = await service.sendInput(42, asPaneHandle('%1'), 'echo hello', null);
       expect(result).toBe('ok');
       expect(isPaneInModeByHandle).not.toHaveBeenCalled();
       expect(calls.cancelPaneModeByHandle).toEqual([]);
@@ -408,7 +443,7 @@ describe('WindowInputService on a server holding tmux and misao windows (#311)',
   it('sends to a misao pane on a tmux-default server without asking misao about copy-mode', async () => {
     const { registry, misao, sent } = mixedRegistry();
     const service = new WindowInputService(misaoWindowRepo, registry, serversOf('tmux'), transportStub, noWait);
-    expect(await service.sendInput(42, MISAO_PANE, 'hi')).toBe('ok');
+    expect(await service.sendInput(42, MISAO_PANE, 'hi', null)).toBe('ok');
     expect(misao.isPaneInModeByHandle).not.toHaveBeenCalled();
     expect(sent).toEqual([[`misao:${MISAO_PANE}`, 'hi'], [`misao:${MISAO_PANE}`, ['Enter']]]);
   });
@@ -416,7 +451,7 @@ describe('WindowInputService on a server holding tmux and misao windows (#311)',
   it('leaves copy-mode of a tmux pane on a misao-default server before sending', async () => {
     const { registry, tmux, sent } = mixedRegistry();
     const service = new WindowInputService(tmuxWindowRepo, registry, serversOf('misao'), transportStub, noWait);
-    expect(await service.sendInput(42, asPaneHandle('%1'), 'hi')).toBe('ok');
+    expect(await service.sendInput(42, asPaneHandle('%1'), 'hi', null)).toBe('ok');
     expect(tmux.cancelPaneModeByHandle).toHaveBeenCalledTimes(1);
     expect(sent[0]).toEqual(['tmux:cancel', null]);
   });
@@ -424,7 +459,7 @@ describe('WindowInputService on a server holding tmux and misao windows (#311)',
   it('refuses a misao pane of a same-named workspace for a tmux window (no input into another window)', async () => {
     const { registry, sent } = mixedRegistry();
     const service = new WindowInputService(tmuxWindowRepo, registry, serversOf('tmux'), transportStub, noWait);
-    expect(await service.sendInput(42, MISAO_PANE, 'rm -rf')).toBe('pane_not_found');
+    expect(await service.sendInput(42, MISAO_PANE, 'rm -rf', null)).toBe('pane_not_found');
     expect(await service.sendSignal(42, MISAO_PANE, 'interrupt')).toBe('pane_not_found');
     expect(sent).toEqual([]);
   });

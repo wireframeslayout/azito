@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { referencedNumbers, referenceSpans } from '@azito/shared';
+import { useConversationDirectory } from '../../hooks/useConversationDirectory';
+import { suggestConversations, type ReferenceSender } from '../../lib/conversationDirectory';
+import { ReferenceRow } from './ReferenceRow';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../ui/Icon';
@@ -13,10 +17,13 @@ import {
 import { textWithoutWord } from './suggestWords';
 import type { Submitted } from '../../lib/chatOutbox';
 import { loadHistory, pushHistory } from './inputHistory';
+import { InputBlockedNotice } from './InputBlockedNotice';
+import { useBlockedSend, type BlockedSend } from './useBlockedSend';
+import type { VisibleInput } from './transcriptTypes';
 import { HistoryPopover } from './HistoryPopover';
 import InputSuggest, { inputSuggestListId, inputSuggestOptionId } from './InputSuggest';
 import { useInputCandidates, type InputCandidatesTarget } from './useInputCandidates';
-import { useInputSuggest } from './useInputSuggest';
+import { MAX_CONVERSATION_ROWS, useInputSuggest, type ComposerAction } from './useInputSuggest';
 import type { TextReplacement } from './suggestWords';
 import { AttachmentStatus } from './AttachmentStatus';
 import { useFileDropTarget } from '../../hooks/useFileDropTarget';
@@ -29,6 +36,12 @@ const THREAD_BUTTON_SIZE = 32;
 const TEXTAREA_MAX_HEIGHT = 120;
 const RESTORED_HINT_MS = 1500;
 
+/** Why a message was not taken. `input`: what the agent's input shows, when the message can be sent over it. */
+export interface SendRefusal {
+  message: string;
+  input?: VisibleInput;
+}
+
 export interface ChatComposerProps {
   /** Set: nothing can be typed or sent, and this says why. */
   readOnlyReason?: string;
@@ -36,8 +49,17 @@ export interface ChatComposerProps {
   readOnlyActions?: ReactNode;
   /** Which text this input shows and writes; inputs with the same key show the same one (`composerDraftStore`). */
   draftKey: string;
-  /** Sends one message: null when it was taken, otherwise why not (the text then stays). Not used where `submit` is set. */
-  send?: (text: string) => Promise<string | null>;
+  /** The conversation this input writes in. Set: `@` also offers chats and windows. */
+  self?: ReferenceSender;
+  /** AZITO's own operations offered beside the agent's commands. */
+  actions?: readonly ComposerAction[];
+  /**
+   * Sends one message: null when it was taken, otherwise why not (the text then stays). Not used where `submit` is set.
+   * `overInput` is the fingerprint of the refusal's `input`, given only when the person chose to send anyway.
+   */
+  send?: (text: string, overInput?: string) => Promise<SendRefusal | null>;
+  /** Where `send` sends to. A refusal is not offered to be sent again once this differs. */
+  sendTarget?: string;
   /**
    * Takes a message off the input at once, to be shown as being sent; the next one can be written and sent meanwhile. Set
    * instead of `send` where the view shows what is on its way.
@@ -77,7 +99,7 @@ export interface ChatComposerProps {
  * 送信内容自体は会話の記録の読み取りで反映される。記録に現れる前の表示は、`submit` を渡す画面の側が持つ。
  * textarea＋履歴🕘＋送信↑ の1行構成（SP実機の高さ節約のため）。
  */
-export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey, send, submit, refusal, upload, inputTarget, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
+export default function ChatComposer({ actions, readOnlyReason, readOnlyActions, draftKey, self, send, sendTarget, submit, refusal, upload, inputTarget, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
   const { t } = useTranslation('transcript');
   const [historyOpen, setHistoryOpen] = useState(false);
   const draft = useComposerDraft(draftKey);
@@ -97,6 +119,8 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     setCursor({ caret: nextCaret, text: next });
     writeDraft(draftKey, next, replaced);
   };
+  const writeRef = useRef(write);
+  writeRef.current = write;
   /** What was selected just before an edit of the input. */
   const replacedRef = useRef<{ start: number; end: number } | undefined>(undefined);
 
@@ -151,9 +175,25 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     el.setSelectionRange(el.value.length, el.value.length);
     // The browser's own event, which every kind of edit sends before changing the text.
     const noteReplaced = () => { replacedRef.current = { start: el.selectionStart, end: el.selectionEnd }; };
+    // Backspace right behind a reference takes the whole of it. During a conversion it is the IME's.
+    const deleteReference = (event: InputEvent) => {
+      if (event.inputType !== 'deleteContentBackward' || event.isComposing || composingRef.current !== null) return;
+      if (el.selectionStart !== el.selectionEnd) return;
+      const span = referenceSpans(el.value).find((s) => s.end === el.selectionStart);
+      if (!span) return;
+      event.preventDefault();
+      replacedRef.current = { start: span.start, end: span.end };
+      el.setSelectionRange(span.start, span.end);
+      // The browser's own delete keeps Ctrl+Z working; where it cannot be used the text is written here.
+      if (document.execCommand?.('delete')) return;
+      flushSync(() => writeRef.current(el.value.slice(0, span.start) + el.value.slice(span.end), span.start, span));
+      el.setSelectionRange(span.start, span.start);
+    };
     el.addEventListener('beforeinput', noteReplaced);
+    el.addEventListener('beforeinput', deleteReference);
     return () => {
       el.removeEventListener('beforeinput', noteReplaced);
+      el.removeEventListener('beforeinput', deleteReference);
       // Drawn away while converting: no end of the conversion will come.
       if (composingRef.current !== null) endComposing(composingRef.current);
     };
@@ -194,26 +234,71 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     setSendError(draftKey, error);
   };
 
+  /** AZITO の操作: claude には送らない。できたら入力欄には `rest` だけが残り、できなければ理由を出して文は残る。 */
+  const runAction = (action: ComposerAction, argument: string, rest: string) => {
+    const refused = action.run(argument);
+    setSendError(draftKey, refused);
+    if (refused !== null) return;
+    suggestions.stayClosedFor(rest);
+    replaceAll(rest);
+    setHistoryIndex(-1);
+    saveNow(draftKey);
+  };
+
   // 送る文は置き場が決める（`option` は候補の選択肢: その文だけを送る）。描画のときの `text` は送らない。
   const sendText = async (option?: ChosenOption) => {
     if (readOnlyReason) return;
+    // By the first word, whatever follows it: that is AZITO's own operation, never a message to the agent.
+    const [, word, argument = ''] = (option ? null : /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(getDraft(draftKey).text.trim())) ?? [];
+    const action = actions?.find((candidate) => candidate.name === word);
+    if (action) {
+      runAction(action, argument, '');
+      return;
+    }
     if (submit) {
       const taken = takeForSubmit(draftKey, option);
       if (taken !== null) void detached(taken, submit);
       return;
     }
 
+    await dispatch(option);
+  };
+
+  /** Sends what the store gives and waits for the answer. `resend`: the refusal the person chose to send anyway. */
+  const dispatch = async (option?: ChosenOption, resend?: BlockedSend) => {
     const started = beginSend(draftKey, option);
     if (!started) return;
+    // Something that waited went in just now: what would be sent is not the message that was refused.
+    if (resend && started.text !== resend.value) {
+      started.settle(t('promptBar.reject.input_not_empty'));
+      blocked.setBlocked(null);
+      return;
+    }
+    const written = getDraft(draftKey).text;
+    // The notice stays, with its button busy, over the send it started itself.
+    if (resend) {
+      blocked.focusAfterSend();
+      blocked.setBlocked({ ...resend, revision: getDraft(draftKey).revision });
+    } else {
+      blocked.setBlocked(null);
+    }
     setSendingKey(draftKey);
-    let refusal: string | null;
+    let refusal: SendRefusal | null;
     try {
-      refusal = await send!(started.text);
+      refusal = await (resend ? send!(started.text, resend.input.fingerprint) : send!(started.text));
     } catch (err) {
-      refusal = err instanceof Error ? err.message : t('promptBar.sendError');
+      refusal = { message: err instanceof Error ? err.message : t('promptBar.sendError') };
     }
     setSendingKey(null);
-    started.settle(refusal);
+    started.settle(refusal === null ? null : refusal.message);
+    // An answer that arrives under another conversation leaves that one's notice alone.
+    if (keyRef.current === draftKey) {
+      const after = getDraft(draftKey);
+      // Not offered when the text changed during the send: only the reason is shown.
+      blocked.setBlocked(refusal?.input && after.text === written
+        ? { value: started.text, option, draft: written, revision: after.revision, target: sendTarget, draftKey, input: refusal.input, changed: resend !== undefined }
+        : null);
+    }
     if (refusal !== null) return;
     setHistoryIndex(-1);
     pushHistory(started.text);
@@ -223,6 +308,10 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
   const handleSend = () => sendText();
 
   const busy = sending || draft.sending;
+  const blocked = useBlockedSend({ draft: text, revision: draft.revision, target: sendTarget, draftKey, readOnly: !!readOnlyReason, busy, inputRef });
+  const shownBlocked = blocked.shown;
+  // The notice says why, so the line is not shown with it.
+  const errorText = shownBlocked ? null : draft.sendError ?? refusal;
   const suggestId = useId();
   const suggestTargetKey = `${inputTarget ? ('sessionId' in inputTarget ? `session:${inputTarget.sessionId}` : `window:${inputTarget.windowId}`) : 'none'}:${draftKey}`;
   const replaceSuggestText = (next: TextReplacement): void => {
@@ -236,6 +325,29 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
       el.setSelectionRange(next.caret, next.caret);
     }
   };
+  // ─── 相手（`@W-41`）───
+  const directory = useConversationDirectory();
+  const references = directory && self ? { directory, self } : null;
+  const isNaming = references !== null && text.includes('@');
+  useEffect(() => {
+    if (isNaming) return directory?.readTitles();
+  }, [isNaming]);
+  const findConversations = references ? (query: string) => suggestConversations(references.directory.entries, query, references.self, MAX_CONVERSATION_ROWS)
+    .map((entry) => ({
+      number: entry.number,
+      name: entry.name,
+      isNumbered: entry.item.untitled === true,
+      description: [t(`references.kinds.${entry.kind}`), entry.projectName, entry.serverName, t(`references.states.${entry.state}`)].join(' · '),
+    })) : undefined;
+  const removeReference = (number: number) => {
+    let next = text;
+    for (const span of referenceSpans(text).filter((s) => s.number === number).reverse()) {
+      next = next.slice(0, span.start) + next.slice(span.end).replace(/^ /, '');
+    }
+    write(next);
+    inputRef.current?.focus();
+  };
+
   const suggestions = useInputSuggest({
     text,
     caret,
@@ -244,6 +356,9 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     candidates: inputCandidates.candidates,
     status: inputCandidates.status,
     searchFiles,
+    findConversations,
+    actions,
+    onRunAction: runAction,
     onReplaceText: replaceSuggestText,
     onSendOption: (value, word) => {
       // Nothing can be sent while a send has no answer: what is written stays as it is.
@@ -460,7 +575,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
           aria-autocomplete="list"
           aria-expanded={suggestions.open}
           aria-controls={suggestions.open && suggestions.rows.length > 0 ? inputSuggestListId(suggestId) : undefined}
-          aria-activedescendant={suggestions.open && suggestions.rows.length > 0 ? inputSuggestOptionId(suggestId, suggestions.highlight) : undefined}
+          aria-activedescendant={suggestions.open && suggestions.highlight >= 0 ? inputSuggestOptionId(suggestId, suggestions.highlight) : undefined}
           className="thread-textarea"
         />
 
@@ -494,10 +609,24 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
         </button>
       </div>
 
+      {references && !readOnlyReason && (
+        <ReferenceRow numbers={referencedNumbers(text)} directory={references.directory} onRemove={removeReference} disabled={busy} />
+      )}
+
       <AttachmentStatus progress={attachments.progress} failures={attachments.failures} onDismissFailures={attachments.dismissFailures} />
 
-      {(draft.sendError ?? refusal) && (
-        <div role="alert" style={{ marginTop: 6, fontSize: 'var(--font-xs)', color: 'var(--danger)' }}>{draft.sendError ?? refusal}</div>
+      {shownBlocked && (
+        <InputBlockedNotice
+          text={shownBlocked.input.text}
+          truncated={shownBlocked.input.truncated}
+          changed={shownBlocked.changed}
+          sending={busy}
+          onSendAnyway={() => { void dispatch(shownBlocked.option, shownBlocked); }}
+        />
+      )}
+
+      {errorText && (
+        <div role="alert" style={{ marginTop: 6, fontSize: 'var(--font-xs)', color: 'var(--danger)' }}>{errorText}</div>
       )}
       {footer}
     </div>

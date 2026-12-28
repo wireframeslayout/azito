@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { stripReferenceBlock } from '@azito/shared';
 import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../api/contractClient';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -16,6 +17,8 @@ import { useSubagents } from '../transcript/useSubagents';
 import { useSubagentView } from '../transcript/useSubagentView';
 import type { TranscriptSource } from '../transcript/useTranscriptFeed';
 import { ConversationChoice } from './ConversationChoice';
+import { giveBack } from '../transcript/composerDraftStore';
+import ForkDialog from './ForkDialog';
 import HandoffRefusal from './HandoffRefusal';
 import SessionActivity from './SessionActivity';
 import SessionHeader from './SessionHeader';
@@ -23,6 +26,8 @@ import SessionSettingsDialog from './SessionSettingsDialog';
 import SessionStatusLine from './SessionStatusLine';
 import { sessionErrorText } from './sessionErrors';
 import type { SessionDetail } from './sessionTypes';
+import { useFork } from './useFork';
+import { useForkView } from './useForkView';
 import { useHandoff } from './useHandoff';
 import { useSessionComposer } from './useSessionComposer';
 import { useSessionControls } from './useSessionControls';
@@ -42,9 +47,11 @@ interface ChatSessionViewProps {
   sessionId: number;
   /** The conversation has a name now, or another one: its tab is named after it. */
   onTitle: (title: string) => void;
+  /** Opens another conversation: the source of a fork, or one forked from this one. */
+  onOpenSession: (sessionId: number, title: string | null) => void;
 }
 
-export default function ChatSessionView({ sessionId, onTitle }: ChatSessionViewProps) {
+export default function ChatSessionView({ sessionId, onTitle, onOpenSession }: ChatSessionViewProps) {
   const { t } = useTranslation('chat');
   const detail = useSessionDetail(sessionId);
   const tabTitle = detail.data ? detail.data.session.title ?? t('untitled', { number: detail.data.session.number }) : null;
@@ -52,7 +59,7 @@ export default function ChatSessionView({ sessionId, onTitle }: ChatSessionViewP
     if (tabTitle !== null) onTitle(tabTitle);
     // The callback is made anew at every render; the name is what changes.
   }, [tabTitle]);
-  if (detail.data) return <Conversation detail={detail.data} refresh={detail.refresh} />;
+  if (detail.data) return <Conversation detail={detail.data} refresh={detail.refresh} onOpen={onOpenSession} />;
   if (detail.loading) {
     return (
       <ChatSurface
@@ -76,13 +83,13 @@ export default function ChatSessionView({ sessionId, onTitle }: ChatSessionViewP
 }
 
 function pendingText(entry: TranscriptEntry): string {
-  return entry.blocks
+  return stripReferenceBlock(entry.blocks
     .filter((block): block is Extract<TranscriptEntry['blocks'][number], { kind: 'text' }> => block.kind === 'text')
     .map((block) => block.text)
-    .join('\n');
+    .join('\n'));
 }
 
-function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () => void }) {
+function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refresh: () => void; onOpen: ChatSessionViewProps['onOpenSession'] }) {
   const { t } = useTranslation('chat');
   const { t: tTranscript } = useTranslation('transcript');
   const { session } = detail;
@@ -108,7 +115,27 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
   const inCli = capabilities.handoff === 'to_chat';
   const contextHistory = useMemo(() => deriveContextHistory(feed.entries), [feed.entries]);
   const pending = usePendingMessages(session.id, detail.turns, feed.entries, feed.readNow);
-  const entries = withoutWaiting(feed.entries, earlier === null ? waitingTurns(detail.turns) : []);
+  const draftKey = `session-${session.id}`;
+  const fork = useFork(session.id);
+  const forkView = useForkView({
+    detail,
+    shown,
+    entries: feed.entries,
+    logRef,
+    allowFork: capabilities.fork && !inCli && !session.archivedAt && !session.problem && earlier === null,
+    onFork: fork.open,
+    onOpen,
+  });
+  const entries = withoutWaiting(forkView.entries, earlier === null ? waitingTurns(detail.turns) : []);
+  const actions = capabilities.fork ? [{
+    name: 'fork',
+    description: t('fork.command'),
+    run: (name: string) => {
+      if (forkView.lastReply === null) return t('fork.noReply');
+      fork.open(forkView.lastReply, name);
+      return null;
+    },
+  }] : undefined;
   const provisional: readonly ProvisionalMessage[] = earlier === null
     ? pending.entries.map((entry) => ({
       key: entry.uuid,
@@ -188,6 +215,8 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
           ref: logRef,
           entries,
           loading: feed.loading && entries.length === 0 && provisional.length === 0,
+          fork: forkView.fork,
+          replyActions: forkView.replyActions,
           notFound: feed.notFound,
           notFoundTitle: missing ? t('transcriptMissing.title') : undefined,
           notFoundDescription: missing ? t('transcriptMissing.description') : undefined,
@@ -212,7 +241,9 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
                 <Button size="sm" variant="primary" onClick={() => void handoff.backToChat()} loading={handoff.busy}>{t('cli.back')}</Button>
               </>
             ) : undefined}
-            draftKey={`session-${session.id}`}
+            draftKey={draftKey}
+            actions={actions}
+            self={{ sessionId: session.id }}
             submit={composer.submit}
             refusal={composer.refusal}
             upload={composer.upload}
@@ -225,6 +256,21 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
           />
         )}
       >
+        {fork.target && (
+          <ForkDialog
+            session={session}
+            name={fork.target.name}
+            sending={fork.sending}
+            submit={fork.submit}
+            onClose={() => {
+              // What was written to ask for this goes back into the input, in front of what was written since.
+              if (fork.target?.name) giveBack(draftKey, `/fork ${fork.target.name}`);
+              fork.close();
+            }}
+            onForked={(made) => { fork.close(); refresh(); onOpen(made.id, made.title); }}
+            onOpenMade={(made) => { fork.close(); refresh(); onOpen(made, null); }}
+          />
+        )}
         {settingsOpen && <SessionSettingsDialog session={session} onClose={() => setSettingsOpen(false)} onSaved={() => { setSettingsOpen(false); refresh(); }} />}
       </ChatSurface>
     </SubagentLinkContext>

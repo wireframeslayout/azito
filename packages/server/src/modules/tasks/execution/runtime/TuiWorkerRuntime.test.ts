@@ -352,6 +352,22 @@ describe('TuiWorkerRuntime.sendPrompt — the worker has to be at an empty input
     expect(h.workerInput.typePrompt).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['model', 'input_not_empty'], ['permissions', 'input_not_empty'], ['approve', 'not_ready'],
+  ])('refuses the Codex %s screen under a leftover footer, nothing typed', async (name, reason) => {
+    const h = sendHarness('codex', { idle: `? for shortcuts\n${fixture(`codex-0.164-linux-${name}.ansi`)}` });
+    expect(await h.send()).toMatchObject({ name: 'TuiNotReadyError', reason });
+    expect(h.promptFiles.stage).not.toHaveBeenCalled();
+    expect(h.workerInput.typePrompt).not.toHaveBeenCalled();
+  });
+
+  it.each(['esc latest                    ⚠ 1 warning · f2 to view', 'New activity · esc latest'])('sends while the Codex history is scrolled up (footer "%s")', async (footer) => {
+    const h = sendHarness('codex', { typed: `• an earlier answer\n\n› ${LINE}\n\n  ${footer}` });
+    expect(await h.send()).toBeNull();
+    expect(h.workerInput.typePrompt).toHaveBeenCalledTimes(1);
+    expect(h.workerInput.submitPrompt).toHaveBeenCalled();
+  });
+
   it('stops after the ready grace when a busy Codex input is unreadable', async () => {
     const h = sendHarness('codex', { idle: `• Working (3s • esc to interrupt)
 

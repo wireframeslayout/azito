@@ -1,3 +1,4 @@
+import { appendReferenceBlock } from '@azito/shared';
 import { describe, expect, it } from 'vitest';
 import type { TranscriptEntry, TranscriptEntryType } from './transcriptTypes';
 import { ECHO_QUIET_MS, isEchoQuiet, nextEchoQuietAt, normalizeEchoText, reconcileEchoes, type AcceptedEcho } from './windowEcho';
@@ -14,6 +15,7 @@ const echo = (localId: string, text: string, afterOffset = 0, acceptedAt = 1_000
   text,
   afterOffset,
   acceptedAt,
+  addedToInput: false,
 });
 
 describe('windowEcho', () => {
@@ -123,5 +125,58 @@ describe('windowEcho', () => {
     const once = reconcileEchoes([echo('e1', 'same', 0, 1_000), echo('e2', 'same', 0, 20_000)], [entry('user', 'same')], 0, now);
     expect(once.map((e) => e.localId)).toEqual(['e2']);
     expect(reconcileEchoes(once, [entry('user', 'same')], 0, now)).toBe(once);
+  });
+});
+
+describe('the echo of a message with references', () => {
+  it('matches the recorded form, with or without the block the hub added', () => {
+    const composed = appendReferenceBlock('tell @W-7', [{ number: 'W-7', kind: 'chat', name: 'x', project: 'p', server: 'local', state: 'idle' }]);
+    expect(normalizeEchoText(composed)).toBe(normalizeEchoText('tell @W-7'));
+    expect(normalizeEchoText(composed.replace(/\n/g, '\r\n'))).toBe('tell @W-7');
+  });
+});
+
+describe('the echo of a message sent over text in the input', () => {
+  const over = (text: string): AcceptedEcho => ({ ...echo('e1', text), addedToInput: true });
+
+  it('takes a recorded message that ends with it, with or without the block the hub added', () => {
+    const composed = appendReferenceBlock('half a draft tell @W-7', [{ number: 'W-7', kind: 'chat', name: 'x', project: 'p', server: 'local', state: 'idle' }]);
+    expect(reconcileEchoes([over('tell @W-7')], [entry('user', composed)], 0, 1_000)).toEqual([]);
+    expect(reconcileEchoes([over('hello')], [entry('user', 'hello')], 0, 1_000)).toEqual([]);
+  });
+
+  it('keeps one whose text only starts or sits inside a recorded message', () => {
+    const echoes = [over('hello')];
+    expect(reconcileEchoes(echoes, [entry('user', 'hello there'), entry('user', 'say hello now')], 0, 1_000)).toBe(echoes);
+  });
+
+  it('leaves an ordinary send matched only by the whole message', () => {
+    const echoes = [echo('e1', 'hello')];
+    expect(reconcileEchoes(echoes, [entry('user', 'half a draft hello')], 0, 1_000)).toBe(echoes);
+  });
+});
+
+describe('echoes matched by their end and by the whole message', () => {
+  const over = (localId: string, text: string): AcceptedEcho => ({ ...echo(localId, text), addedToInput: true });
+
+  it('gives a later message to its own ordinary echo, not to the earlier one that ends the same', () => {
+    const echoes = [over('e1', 'hello'), echo('e2', 'say hello')];
+    const once = reconcileEchoes(echoes, [entry('user', 'say hello')], 0, 1_000);
+    expect(once.map((e) => e.localId)).toEqual(['e1']);
+    // The record the other one took is still not this one's on the next call.
+    expect(reconcileEchoes(once, [entry('user', 'say hello')], 0, 1_000)).toBe(once);
+    expect(reconcileEchoes(once, [entry('user', 'say hello'), entry('user', 'draft hello')], 0, 1_000)).toEqual([]);
+  });
+
+  it('drops a quiet one that is never recorded once a later ordinary send is', () => {
+    const entries = [entry('user', 'next')];
+    const once = reconcileEchoes([over('e1', '/model opus'), echo('e2', 'next')], entries, 0, 1_000);
+    expect(once.map((e) => e.localId)).toEqual(['e1']);
+    expect(reconcileEchoes(once, entries, 0, 1_000 + ECHO_QUIET_MS)).toEqual([]);
+  });
+
+  it('takes both when each has its record', () => {
+    const echoes = [over('e1', 'hello'), echo('e2', 'say hello')];
+    expect(reconcileEchoes(echoes, [entry('user', 'draft hello'), entry('user', 'say hello')], 0, 1_000)).toEqual([]);
   });
 });

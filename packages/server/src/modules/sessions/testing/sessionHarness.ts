@@ -17,6 +17,8 @@ import { SqliteProjectServerRepository } from '../../projects/SqliteProjectServe
 import { WorktreeServiceFactory } from '../../git/WorktreeServiceFactory';
 import type { ResourceGuard } from '../../servers/resources/ResourceGuard';
 import type { TranscriptSourceProvider } from '../../transcripts/sources/TranscriptSourceProvider';
+import { ClaudeTranscriptSource } from '../../transcripts/sources/ClaudeTranscriptSource';
+import { LocalTranscriptSource } from '../../transcripts/sources/LocalTranscriptSource';
 import { createSessions, type Sessions, type SessionsDeps } from '../createSessions';
 import { startTestAgent, type TestAgent } from './agentServer';
 import type { ConversationTools } from '../ConversationTools';
@@ -70,6 +72,7 @@ export function openDb(fixture: Fixture): ReturnType<typeof openDatabase> {
 }
 
 export interface HarnessOptions {
+  composeReferences?: SessionsDeps['composeReferences'];
   timing?: Partial<RunnerTiming>;
   /** Start runners that end themselves at the point named in the fixture's `crash-runner` file. */
   crashableRunner?: boolean;
@@ -83,7 +86,7 @@ export interface HarnessOptions {
   /** The hub as a systemd service; not set: not in one (the tests never depend on where they run). */
   cgroup?: CgroupProbe;
   /** Runs while a start is checking the machine's resources. */
-  duringStartCheck?: () => void;
+  duringStartCheck?: () => void | Promise<void>;
   /** The lock a server is removed or changed under; the test takes it to stand in for those routes. */
   serverLock?: KeyedMutex;
   mutex?: KeyedMutex;
@@ -99,6 +102,7 @@ export interface HarnessOptions {
   lookingIn?: (configDir: string | null) => void;
   /** What holds runs back (an upgrade not confirmed yet). */
   blocked?: () => BlockedReason | null;
+  taskBelongsTo?: (taskId: number, projectId: number) => boolean;
 }
 
 export function runnerCommandOf(crashable: boolean): string[] {
@@ -122,8 +126,12 @@ const NO_TERMINAL: ISessionTerminal = { open: unused, locate: unused, exists: un
 function fakeTranscripts(fixture: Fixture) {
   const fileOf = (id: string) => path.join(fixture.fakeStore, `${id}.jsonl`);
   const statOf = (id: string) => (fs.existsSync(fileOf(id)) ? fs.statSync(fileOf(id)) : null);
+  // The fake's store is a folder of the fixture: read as one project's.
+  const records = new LocalTranscriptSource(new ClaudeTranscriptSource(fixture.root));
   return {
     agentType: 'claude',
+    readSession: (id: string, offset?: number) => records.readSession(id, offset),
+    readSessionBefore: (id: string, before: number) => records.readSessionBefore(id, before),
     sessionExists: async (id: string) => fs.existsSync(fileOf(id)),
     getSessionMtimeMs: async (id: string) => statOf(id)?.mtimeMs ?? null,
     getSessionCreatedMs: async (id: string) => statOf(id)?.birthtimeMs ?? null,
@@ -149,7 +157,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     claudeCommand: [process.execPath, fixture.fakeClaude],
     mutex: options.mutex ?? new KeyedMutex(),
     terminal: (gate) => options.terminal?.(db, gate) ?? NO_TERMINAL,
-    timing: { idleMs: 60_000, hublessMs: 60_000, maxOutputBytes: 1024 * 1024, ...options.timing },
+    timing: { idleMs: 60_000, hublessMs: 60_000, hublessWorkMs: 120_000, maxOutputBytes: 1024 * 1024, ...options.timing },
     reconcileIntervalMs: 200,
     maxChatsOf: options.maxChatsOf ?? (() => options.maxRunners ?? 8),
     harnessPrefix: '',
@@ -161,7 +169,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     projectServerRepo: new SqliteProjectServerRepository(db),
     transportFactory: new TransportFactory('http://localhost:0', hostEnv, TaskTempFiles.fromHostEnv(hostEnv), null as never),
     worktreeServiceFactory: new WorktreeServiceFactory(),
-    resourceGuard: { check: async () => { options.duringStartCheck?.(); return { ok: true, skipped: null }; } } as unknown as ResourceGuard,
+    resourceGuard: { check: async () => { await options.duringStartCheck?.(); return { ok: true, skipped: null }; } } as unknown as ResourceGuard,
     transcriptSourceProvider: {
       forServer: () => [fakeTranscripts(fixture)],
       forConversation: (_server: unknown, configDir: string | null) => {
@@ -177,7 +185,8 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     } as unknown as TranscriptSourceProvider,
     windows: new SqliteWindowRepository(db),
     cliStarts: options.cliStarts?.(db) ?? { settle: async () => true },
-    taskBelongsTo: () => false,
+    taskBelongsTo: options.taskBelongsTo ?? (() => false),
+    composeReferences: options.composeReferences ?? ((text) => ({ text })),
     notify: () => {},
     tools: options.tools?.(db) ?? NO_TOOLS,
     claudeEnv: options.claudeEnv ?? (() => ({})),

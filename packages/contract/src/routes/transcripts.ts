@@ -31,6 +31,8 @@ const entrySchema = z.object({
   peerName: z.string().optional(),
   /** The API message an assistant line belongs to (`type: 'assistant'`). */
   messageId: z.string().optional(),
+  /** The text a turn ended with: a conversation can be forked from here. */
+  turnEnd: z.literal(true).optional(),
 });
 
 /** A question that is open now, as the chat card shows it. */
@@ -96,6 +98,11 @@ const notFound = { 404: apiErrorSchema };
 /** The host the conversation is on: not reachable (503), too old (501), or answering nonsense (502). */
 const host = { 501: apiErrorSchema, 502: apiErrorSchema, 503: apiErrorSchema };
 const inputErrors = { 400: apiErrorSchema, ...notFound, 409: apiErrorSchema };
+/** `numbers`: the `@W-` references of the message that stopped it. */
+const windowInputRefusal = apiErrorSchema.extend({ code: z.string().optional(), numbers: z.array(z.string()).optional() });
+
+/** What the agent's input shows, when that is why nothing was typed. */
+const visibleInputSchema = z.object({ text: z.string(), truncated: z.boolean(), fingerprint: z.string() });
 
 export const transcriptRouteContract = {
   'GET /api/transcripts': {
@@ -133,9 +140,9 @@ export const transcriptRouteContract = {
   },
   'POST /api/transcripts/window-input': {
     summary: "Type a message into the window's agent.",
-    body: z.object({ windowId: z.number(), ...input }),
+    body: z.object({ windowId: z.number(), ...input, overInput: z.string().regex(/^[0-9a-f]{64}$/).optional() }),
     response: okSchema,
-    errors: inputErrors,
+    errors: { ...inputErrors, 400: windowInputRefusal, 409: windowInputRefusal.extend({ input: visibleInputSchema.optional() }) },
   },
   'POST /api/transcripts/window-signal': {
     summary: 'Interrupt the agent, send it a control key, or answer its question.',

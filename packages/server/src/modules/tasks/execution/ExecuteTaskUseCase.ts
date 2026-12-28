@@ -301,7 +301,8 @@ export class ExecuteTaskUseCase {
       worktreeServiceFactory: this.worktreeServiceFactory,
       hubGitIdentity: this.hubGitIdentity,
       localHomes: this.localHomes,
-      appendLog: (run, unitId, type, content) => this.appendLog(run, unitId, type, content),
+      // A task's own run is always a Unit's.
+      appendLog: (run, unitId, type, content) => this.appendLog(run, unitId!, type, content),
     };
   }
 

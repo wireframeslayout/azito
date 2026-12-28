@@ -13,6 +13,7 @@ GET /api/phase-prompts/:phase classes=task operation=phase-prompts.render condit
 GET /api/sessions preHandler=1
 GET /api/sessions/:id preHandler=1
 GET /api/sessions/:id/files preHandler=1
+GET /api/sessions/:id/fork-preview preHandler=1
 GET /api/sessions/:id/subagents preHandler=1
 GET /api/sessions/:id/subagents/:agentId/entries preHandler=1
 GET /api/sessions/:id/transcript preHandler=1
@@ -58,6 +59,7 @@ POST /api/sessions/:id/attachments preHandler=1
 POST /api/sessions/:id/background/stop preHandler=1
 POST /api/sessions/:id/chat preHandler=1
 POST /api/sessions/:id/confirm-stopped preHandler=1
+POST /api/sessions/:id/forks preHandler=1
 POST /api/sessions/:id/interrupt preHandler=1
 POST /api/sessions/:id/requests/:requestId/answer preHandler=1
 POST /api/sessions/:id/terminal preHandler=1
