@@ -41,10 +41,30 @@ describe('Claude subagents', () => {
     fs.writeFileSync(path.join(dir, 'agent-a123.meta.json'), JSON.stringify({ name: 'worker', agentType: 'Explore', description: 'Investigate', finished: true }));
     fs.writeFileSync(path.join(dir, 'agent-b456.meta.json'), '{bad');
     fs.writeFileSync(path.join(dir, 'agent-a123.jsonl'), `${JSON.stringify({ uuid: 'one', type: 'assistant', isSidechain: true, message: { role: 'assistant', content: [{ type: 'text', text: 'Hello' }] } })}\n`);
-    expect(source.listSubagents(session)).toEqual([{ id: 'a123', name: 'worker', description: 'Investigate', agentType: 'Explore', model: null, status: 'finished' }]);
+    expect(source.listSubagents(session)).toEqual([{ id: 'a123', name: 'worker', description: 'Investigate', agentType: 'Explore', model: null, status: 'finished', toolUseId: null, startedAtMs: expect.any(Number) }]);
     const first = source.readSubagent(session, 'a123');
     expect(first?.entries[0]?.blocks).toEqual([{ kind: 'text', text: 'Hello' }]);
     expect(first && 'nextOffset' in first && source.readSubagent(session, 'a123', first.nextOffset)?.entries).toEqual([]);
+  });
+
+  it('gives the call that started a subagent and when it began, and null where neither is recorded', () => {
+    const { source, dir } = fixture();
+    fs.writeFileSync(path.join(dir, 'agent-a.meta.json'), JSON.stringify({ agentType: 'Task', description: 'First', toolUseId: 'toolu_1' }));
+    fs.writeFileSync(path.join(dir, 'agent-a.jsonl'), '');
+    fs.writeFileSync(path.join(dir, 'agent-b.meta.json'), JSON.stringify({ agentType: 'Task', description: 'No file' }));
+    const [first, second] = source.listSubagents(session)!;
+    expect(first).toMatchObject({ toolUseId: 'toolu_1', startedAtMs: fs.statSync(path.join(dir, 'agent-a.jsonl')).birthtimeMs });
+    expect(second).toMatchObject({ toolUseId: null, startedAtMs: null });
+  });
+
+  it('names the call only on the tool that starts a subagent', () => {
+    const { source, dir } = fixture();
+    const content = [{ type: 'tool_use', id: 'toolu_agent', name: 'Agent', input: {} }, { type: 'tool_use', id: 'toolu_bash', name: 'Bash', input: {} }];
+    fs.writeFileSync(path.join(dir, 'agent-a.jsonl'), `${JSON.stringify({ uuid: 'one', type: 'assistant', isSidechain: true, message: { role: 'assistant', content } })}\n`);
+    expect(source.readSubagent(session, 'a')?.entries[0]?.blocks).toEqual([
+      { kind: 'tool_use', name: 'Agent', input: '{}', truncated: false, toolUseId: 'toolu_agent' },
+      { kind: 'tool_use', name: 'Bash', input: '{}', truncated: false },
+    ]);
   });
 
   it('orders names deterministically, uses the description, and skips oversized metadata', () => {

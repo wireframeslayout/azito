@@ -542,6 +542,22 @@ function readFirstLineTimestampMs(file: string): number | null {
   return Number.isNaN(ms) ? null : ms;
 }
 
+/** ファイルの作成時刻。ファイルシステムが持たないときは 1 行目の timestamp。どちらも無ければ null。 */
+function createdMsOf(file: string, stat: fs.Stats): number | null {
+  return stat.birthtimeMs > 0 ? stat.birthtimeMs : readFirstLineTimestampMs(file);
+}
+
+function subagentStartedAtMs(file: string): number | null {
+  let stat: fs.Stats;
+  try {
+    stat = fs.lstatSync(file);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+  return stat.isFile() ? createdMsOf(file, stat) : null;
+}
+
 /** tool_result の content（文字列 or ブロック配列）を表示用テキストに変換する。 */
 function stringifyToolResultContent(content: unknown): string {
   if (typeof content === 'string') return content;
@@ -573,6 +589,9 @@ function normalizeEntryType(rawType: unknown, blocks: TranscriptBlock[]): Transc
   return 'other';
 }
 
+/** サブエージェントを起動するツール（`Task` は 2.1 より前の名前）。 */
+const SUBAGENT_TOOL_NAMES: ReadonlySet<string> = new Set(['Agent', 'Task']);
+
 /** message.content の各ブロックを TranscriptBlock に変換する。未知の type はスキップする。 */
 function normalizeBlocks(content: unknown): TranscriptBlock[] {
   if (typeof content === 'string') {
@@ -596,7 +615,8 @@ function normalizeBlocks(content: unknown): TranscriptBlock[] {
         if (typeof raw.name === 'string') {
           const serialized = JSON.stringify(raw.input ?? {});
           const { text, truncated } = truncateText(serialized, TOOL_USE_INPUT_LIMIT);
-          blocks.push({ kind: 'tool_use', name: raw.name, input: text, truncated });
+          const toolUseId = SUBAGENT_TOOL_NAMES.has(raw.name) && typeof raw.id === 'string' ? raw.id : undefined;
+          blocks.push({ kind: 'tool_use', name: raw.name, input: text, truncated, ...(toolUseId === undefined ? {} : { toolUseId }) });
         }
         break;
       }
@@ -918,8 +938,10 @@ export class ClaudeTranscriptSource implements TranscriptReader {
       if (value.name !== undefined && typeof value.name !== 'string') continue;
       if (value.model !== undefined && typeof value.model !== 'string') continue;
       if (value.finished !== undefined && typeof value.finished !== 'boolean') continue;
+      if (value.toolUseId !== undefined && typeof value.toolUseId !== 'string') continue;
       result.push({ id: match[1], name: typeof value.name === 'string' ? value.name : value.description, description: value.description, agentType: value.agentType,
-        model: typeof value.model === 'string' ? value.model : null, status: value.finished === true ? 'finished' : 'unknown' });
+        model: typeof value.model === 'string' ? value.model : null, status: value.finished === true ? 'finished' : 'unknown',
+        toolUseId: typeof value.toolUseId === 'string' ? value.toolUseId : null, startedAtMs: subagentStartedAtMs(path.join(dir, `agent-${match[1]}.jsonl`)) });
     }
     return result;
   }
@@ -1080,8 +1102,7 @@ export class ClaudeTranscriptSource implements TranscriptReader {
     } catch {
       return null;
     }
-    if (stat.birthtimeMs > 0) return stat.birthtimeMs;
-    return readFirstLineTimestampMs(file);
+    return createdMsOf(file, stat);
   }
 
   readSession(sessionId: string, offset?: number): ReadSessionResult | null {
