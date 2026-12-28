@@ -1,27 +1,21 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { takeAttachmentPaths, type AttachmentSpan } from '@azito/shared';
+import {
+  attachmentMediaId, attachmentNameOf, imageTypeByName, SHOWN_IMAGE_TYPES, takeAttachmentPaths, type AttachmentSpan,
+} from '@azito/shared';
 import { pathRulesOf } from '../../../shared/os/hostEnv';
 import { attachmentRoot } from '../../windows/windowAttachmentPath';
 import type { TranscriptBlock, TranscriptEntry } from '../sources/TranscriptSource';
-import { attachmentMediaId, parseMediaId } from './mediaId';
+import { parseMediaId } from './mediaId';
 import { MAX_MEDIA_BYTES, MediaTooLargeError } from './mediaLimits';
-import { SHOWN_IMAGE_TYPES, SNIFF_BYTES, sniffMediaType } from './sniffMediaType';
+import { SNIFF_BYTES, sniffMediaType } from './sniffMediaType';
 
 type MediaBlock = Extract<TranscriptBlock, { kind: 'media' }>;
 
-/** By its name, what a file that is gone or cannot be shown was meant to be. */
-const IMAGE_NAMES: Record<string, string> = {
-  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml',
-  bmp: 'image/bmp', ico: 'image/x-icon', avif: 'image/avif', heic: 'image/heic', tif: 'image/tiff', tiff: 'image/tiff',
-};
 const ACTIVE_NAMES: ReadonlySet<string> = new Set(['html', 'htm', 'xhtml']);
-const STORED_PREFIX = /^\d+_[0-9a-f]{8}_/;
 /** What filesystems take for one name. A stored attachment's is far shorter. */
 const MAX_FILE_NAME_BYTES = 255;
-
-export const displayNameOf = (storedName: string): string => storedName.replace(STORED_PREFIX, '');
 
 /** A failure of a file operation (it carries the system's `code`), as opposed to a fault of the program. */
 function isFileError(err: unknown): err is NodeJS.ErrnoException {
@@ -90,11 +84,12 @@ function readStart(fd: number, length: number): Buffer {
  * How one attachment stands in a message; null when its path is to stay as text. Whatever its file does (no permission,
  * a loop of links, gone while it is looked at) stays with this attachment: the rest of the conversation is read.
  */
-function attachmentBlock(root: string, { folder, name: storedName }: AttachmentSpan): MediaBlock | null {
-  const name = displayNameOf(storedName);
+function attachmentBlock(root: string, { folder, name: storedName, path: written }: AttachmentSpan): MediaBlock | null {
+  const name = attachmentNameOf(storedName);
   const extension = name.split('.').pop()!.toLowerCase();
-  const byName = IMAGE_NAMES[extension];
-  const base = { kind: 'media' as const, mediaId: attachmentMediaId(folder, storedName), name };
+  const byName = imageTypeByName(name);
+  // `path`: as the message had it, so that it can be written into an input again.
+  const base = { kind: 'media' as const, mediaId: attachmentMediaId(folder, storedName), name, path: written };
   const absent = (state: 'expired' | 'unreadable'): MediaBlock => (
     { ...base, mediaType: byName ?? 'application/octet-stream', size: null, state }
   );

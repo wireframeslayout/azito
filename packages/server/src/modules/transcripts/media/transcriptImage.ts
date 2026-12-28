@@ -1,8 +1,9 @@
+import { SHOWN_IMAGE_TYPES } from '@azito/shared';
 import { isRecord } from '../sources/entryHelpers';
 import { readChunk } from '../sources/jsonlWindowReader';
 import type { TranscriptBlock } from '../sources/TranscriptSource';
 import { MediaTooLargeError, MAX_MEDIA_BYTES } from './mediaLimits';
-import { SHOWN_IMAGE_TYPES, SNIFF_BYTES, sniffMediaType } from './sniffMediaType';
+import { SNIFF_BYTES, sniffMediaType } from './sniffMediaType';
 
 /** The longest record line an image is read from: its base64 and what stands beside it. */
 const MAX_LINE_BYTES = 48 * 1024 * 1024;

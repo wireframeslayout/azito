@@ -30,10 +30,6 @@ export function parseMediaId(mediaId: string): MediaRef | null {
   };
 }
 
-export function attachmentMediaId(folder: string, name: string): string {
-  return `att:${folder}/${name}`;
-}
-
 /** The part of an image's ID that the whole conversation (or subagent) shares. */
 export interface ImageLine {
   conversation: string;
