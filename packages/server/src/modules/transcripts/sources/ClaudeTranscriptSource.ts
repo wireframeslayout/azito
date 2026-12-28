@@ -436,7 +436,10 @@ function isSessionFile(file: string): boolean {
 /** The entries of `projects` that may be a project's folder: a folder, or a link to one. */
 const projectFolders = (projects: fs.Dirent[]): fs.Dirent[] => projects.filter((entry) => !entry.isFile());
 
-/** Every conversation file, each folder once however many names lead to it. One that cannot be looked at is left out. */
+/**
+ * Every conversation's file, one per ID: of copies, the one `lookForSessionFile` takes (the first folder that has it). A
+ * folder is read once however many names lead to it; what cannot be looked at is left out, as is a name that is no ID.
+ */
 function listSessionFiles(projectsDir: string): { file: string; projectDir: string }[] {
   let projects: fs.Dirent[];
   try {
@@ -446,6 +449,7 @@ function listSessionFiles(projectsDir: string): { file: string; projectDir: stri
   }
 
   const listed = new Set<string>();
+  const ids = new Set<string>();
   const results: { file: string; projectDir: string }[] = [];
   for (const project of projectFolders(projects)) {
     const projectPath = path.join(projectsDir, project.name);
@@ -459,10 +463,13 @@ function listSessionFiles(projectsDir: string): { file: string; projectDir: stri
       continue;
     }
     for (const name of names) {
-      if (!name.endsWith('.jsonl')) continue;
+      const id = name.slice(0, -'.jsonl'.length);
+      if (!name.endsWith('.jsonl') || !SESSION_ID_PATTERN.test(id) || ids.has(id)) continue;
       const file = path.join(projectPath, name);
       try {
-        if (isSessionFile(file)) results.push({ file, projectDir: project.name });
+        if (!isSessionFile(file)) continue;
+        ids.add(id);
+        results.push({ file, projectDir: project.name });
       } catch {
         continue;
       }
@@ -940,7 +947,8 @@ export class ClaudeTranscriptSource implements TranscriptReader {
       if (!this.sessionExists(sessionId)) return null;
       throw new Error('Unable to locate session');
     }
-    const parentDir = path.join(path.dirname(parent), sessionId);
+    // Beside the record itself: the file found may be a link into another folder.
+    const parentDir = path.join(path.dirname(fs.realpathSync(parent)), sessionId);
     const subagentsDir = path.join(parentDir, 'subagents');
     for (const dir of [parentDir, subagentsDir]) {
       try {

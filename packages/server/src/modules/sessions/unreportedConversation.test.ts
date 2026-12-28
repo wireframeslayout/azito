@@ -121,6 +121,12 @@ describe.skipIf(process.platform === 'win32')('unreportedConversation, over the 
     await expect(look({ folder, server })).resolves.toBe(true);
   });
 
+  it.each(['named', 'default'] as const)('is not stopped by a file that is not a conversation\'s (%s folder)', async (folder) => {
+    write(folder, recorded, before());
+    write(folder, 'notes', new Date(), '/elsewhere');
+    await expect(look({ folder })).resolves.toBe(false);
+  });
+
   it('asks the agent for the list once, not once more for each candidate', async () => {
     // The recorded one was written after all of them were begun: each is looked at, and none is newer.
     write('named', recorded, new Date(Date.now() + 60_000));
