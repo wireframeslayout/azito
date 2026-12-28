@@ -69,7 +69,9 @@ const flag = (name: string): string => path.join(fixture.root, name);
 const release = (name: string): void => fs.writeFileSync(flag(name), '');
 
 /** A run whose steps each have a skill of their own; `bodies` are what the fake claude is told to do. */
-function makeRun(steps: SnapshotStep[], bodies: Record<string, string>, permissionMode: 'bypassPermissions' | 'default' = 'bypassPermissions'): RunRef {
+function makeRun(
+  steps: SnapshotStep[], bodies: Record<string, string>, permissionMode: 'bypassPermissions' | 'default' = 'bypassPermissions', workBranch = 'task/steps',
+): RunRef {
   const profile = { harness: 'claude' as const, model: null, effort: null, permissionMode, extraArgs: [], id: 1, rev: 1 };
   /** `deep` differs in a setting that needs claude to be started again. */
   const profileOf = (name: string) => (name === 'deep' ? { ...profile, effort: 'high' as const } : profile);
@@ -85,7 +87,7 @@ function makeRun(steps: SnapshotStep[], bodies: Record<string, string>, permissi
         name: 'local', workingDirectory: fixture.project, branch: 'main', type: 'local', host: null, agentPort: null, sshHost: null,
         isolationIntent: false, distributeCode: false, distributionRepositoryId: null,
       },
-      branches: { base: 'main', target: '', work: 'task/steps' },
+      branches: { base: 'main', target: '', work: workBranch },
       task: { title: 't', description: '', workingDirectory: null, skipPr: false, selfReviewMaxAttempts: null },
       project: { sidekickPrompt: null },
       repository: null,
@@ -731,15 +733,91 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     const recordedPath = (run: RunRef): string | null =>
       (harness.db.prepare('SELECT worktree_path AS p FROM runs WHERE id = ?').get(run.runId) as { p: string | null }).p;
 
-    it('makes the worktree again where a stop of the hub left it half made', async () => {
+    /** As the hub leaves a run when it stops between writing down where the worktree goes and writing down that it is made. */
+    const writeClaim = (run: RunRef, branch = 'task/steps'): void => {
+      harness.db.prepare('UPDATE runs SET worktree_path = ?, worktree_planned_branch = ? WHERE id = ?').run(plannedWorktree(run), branch, run.runId);
+    };
+    const madeBranch = (run: RunRef): string | null =>
+      (harness.db.prepare('SELECT worktree_branch AS b FROM runs WHERE id = ?').get(run.runId) as { b: string | null }).b;
+    const branchOf = (dir: string): string => execFileSync('git', ['-C', dir, 'branch', '--show-current'], { encoding: 'utf8' }).trim();
+    const uncommitted = (run: RunRef): string => path.join(plannedWorktree(run), 'not-committed.txt');
+
+    async function claimedRun(workBranch?: string): Promise<RunRef> {
       await start();
-      const run = makeRun([step('a')], { a: `hold:${flag('a')}` });
-      // What is there once git has made it and the hub has written down only where.
-      git('worktree', 'add', '-b', 'task/steps', plannedWorktree(run), 'main');
-      harness.db.prepare('UPDATE runs SET worktree_path = ? WHERE id = ?').run(plannedWorktree(run), run.runId);
+      return makeRun([step('a')], { a: `hold:${flag('a')}` }, 'bypassPermissions', workBranch);
+    }
+
+    it('makes the worktree when nothing is at the place written down', async () => {
+      const run = await claimedRun();
+      writeClaim(run);
       await execution.runner.begin(run);
       await handedOver('a');
-      expect(recordedPath(run)).toBe(plannedWorktree(run));
+      expect(branchOf(plannedWorktree(run))).toBe('task/steps');
+      expect(madeBranch(run)).toBe('task/steps');
+    });
+
+    it('makes it on the branch name written down with the place', async () => {
+      const run = await claimedRun('');
+      const branch = `task/g2-${run.taskId}-written-before`;
+      writeClaim(run, branch);
+      await execution.runner.begin(run);
+      await handedOver('a');
+      expect(branchOf(plannedWorktree(run))).toBe(branch);
+    });
+
+    it('goes on in the worktree a stop left unrecorded, with what was not committed in it', async () => {
+      const run = await claimedRun();
+      git('worktree', 'add', '-b', 'task/steps', plannedWorktree(run), 'main');
+      fs.writeFileSync(uncommitted(run), 'kept');
+      writeClaim(run);
+      await execution.runner.begin(run);
+      await handedOver('a');
+      expect(fs.readFileSync(uncommitted(run), 'utf8')).toBe('kept');
+      expect(madeBranch(run)).toBe('task/steps');
+    });
+
+    it('makes again a worktree git was still making, which holds no file', async () => {
+      const run = await claimedRun();
+      // What is there when git is cut off before it checks anything out: registered, locked, and only its own pointer.
+      git('worktree', 'add', '--no-checkout', '--lock', '-b', 'task/steps', plannedWorktree(run), 'main');
+      writeClaim(run);
+      await execution.runner.begin(run);
+      await handedOver('a');
+      expect(madeBranch(run)).toBe('task/steps');
+    });
+
+    it.each([
+      ['a worktree on another branch, made there meanwhile', (dir: string) => git('worktree', 'add', '-b', 'someone-else', dir, 'main')],
+      ['a repository of its own', (dir: string) => execFileSync('git', ['init', '-q', '-b', 'task/steps', dir])],
+      ['a folder git does not know', (dir: string) => fs.mkdirSync(dir, { recursive: true })],
+      ['a worktree git was still making, with a file in it',
+        (dir: string) => git('worktree', 'add', '--no-checkout', '--lock', '-b', 'task/steps', dir, 'main')],
+    ])('leaves alone %s, and puts the row to a person', async (_name, make) => {
+      const run = await claimedRun();
+      make(plannedWorktree(run));
+      fs.writeFileSync(uncommitted(run), 'kept');
+      writeClaim(run);
+      await execution.runner.begin(run);
+      expect(rowOf('a')!.state).toBe('confirm');
+      expect(rowOf('a')!.reason).toContain('start_failed: worktree_not_taken: ');
+      expect(fs.readFileSync(uncommitted(run), 'utf8')).toBe('kept');
+      // Not called this run's any more: nothing that clears up the run removes it.
+      expect(recordedPath(run)).toBeNull();
+    });
+
+    it('drops the wait for a place from a row whose message the conversation has', async () => {
+      await start();
+      const run = makeRun([step('a')], { a: `hold:${flag('a')}` });
+      await execution.runner.begin(run);
+      const a = await handedOver('a');
+      execution.close();
+      // As a hub leaves it that stops between the conversation taking the message and the wait being cleared.
+      harness.db.prepare("UPDATE run_steps SET reason = 'waiting_for_place', command_text = 'x' WHERE id = ?").run(a.id);
+      await restartHub();
+      await recover();
+      await until(() => rowOf('a')!.reason === null, 'the wait to be over');
+      expect(commandText(a.id)).toBeNull();
+      expect(deliveries(fixture, a.commandId!)).toBe(1);
     });
 
     it('does not take a folder that was there before anything was written down', async () => {

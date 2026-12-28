@@ -541,6 +541,17 @@ describe('StepRunner', () => {
     expect(runRow(run).status).toBe('running');
   });
 
+  it('keeps no message on a row that no longer runs', async () => {
+    const run = makeRun([step('a', [], { profiles: ['p1', 'p2'] })]);
+    await runner.begin(run);
+    const texts = () => (db.prepare('SELECT command_text AS t FROM run_steps ORDER BY id').all() as Array<{ t: string | null }>).map((r) => r.t);
+    for (const lane of [0, 1]) db.prepare("UPDATE run_steps SET command_text = 'x' WHERE id = ?").run(idOf('a', lane));
+    await runner.onEnd(idOf('a', 0), done);
+    expect(texts()).toEqual([null, 'x']);
+    await runner.stop(run);
+    expect(texts()).toEqual([null, null]);
+  });
+
   it('refuses a legacy run and writes nothing', async () => {
     const run = makeRun([step('a')], 'legacy');
     const before = runRow(run);

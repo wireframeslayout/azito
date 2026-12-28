@@ -103,6 +103,7 @@ export class SessionStepRuntime implements StepRuntime {
       await this.deps.sender.send({ run: row.run, rowId: stepRowId, sessionId, commandId: row.commandId!, text: row.commandText! });
     } else {
       this.deps.rows.clearRecordedText(row.run, stepRowId);
+      this.deps.rows.setWaitingForPlace(row.run, stepRowId, false);
     }
     this.deps.watcher.watch(stepRowId, sessionId);
   }

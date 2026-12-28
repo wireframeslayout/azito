@@ -8,6 +8,7 @@ import { assertSafeBranch, assertNotOptionLike, assertGitPathArg } from './asser
 import { resolveGitPath } from './gitPath';
 import { parseWorktreePorcelain } from './parseWorktreePorcelain';
 import { combinedOutput, runGit } from './runGit';
+import { takeUpPlannedPlace, type PlannedPlace } from './plannedWorktree';
 
 export class RemoteWorktreeService implements IWorktreeService {
   constructor(private transport: IServerTransport) {}
@@ -107,6 +108,14 @@ export class RemoteWorktreeService implements IWorktreeService {
   async plannedPath(workingDir: string, taskId: number): Promise<string> {
     const api = hostPathFor(this.transport.files().platform);
     return api.join(this.worktreesDir(await this.realDirectory(workingDir)), taskResourceName(taskId));
+  }
+
+  async takeUpPlanned(workingDir: string, worktreePath: string, branch: string): Promise<PlannedPlace> {
+    const platform = this.transport.files().platform;
+    assertGitPathArg(platform, worktreePath, 'worktreePath');
+    assertSafeBranch(branch, 'branch');
+    const dir = await this.realDirectory(workingDir);
+    return takeUpPlannedPlace(this.transport, { dir, path: worktreePath, branch, entries: await this.list(dir) });
   }
 
   private worktreesDir(realWorkingDir: string): string {
