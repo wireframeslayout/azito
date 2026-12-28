@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../ui/Icon';
@@ -10,16 +10,15 @@ import { appendToDraft, clearDraft, createDebouncedDraftSaver, loadDraft, change
 import { TEXT_SEPARATOR, type Submitted } from '../../lib/chatOutbox';
 import { loadHistory, pushHistory } from './inputHistory';
 import { HistoryPopover } from './HistoryPopover';
-import { CommandPalette, type CommandPaletteStage } from './CommandPalette';
-import FileMentionPalette from './FileMentionPalette';
-import { useFileMention } from './useFileMention';
-import { completeMention } from '../../lib/fileMention';
+import InputSuggest, { inputSuggestOptionId, inputSuggestPopoverId } from './InputSuggest';
+import { useInputCandidates, type InputCandidatesTarget } from './useInputCandidates';
+import { useInputSuggest } from './useInputSuggest';
+import type { TextReplacement } from './inputSuggest';
 import { AttachmentStatus } from './AttachmentStatus';
 import { useFileDropTarget } from '../../hooks/useFileDropTarget';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useAttachments } from '../../hooks/useAttachments';
 import { appendPaths, insertAtSelection } from '../../lib/windowAttachment';
-import { extractCommandQuery, filterChatCommands, expandCommandOutput, textCommandInsertion, type ChatCommand } from './chatCommands';
 import { isImeKey } from '../../lib/ime';
 
 const THREAD_BUTTON_SIZE = 32;
@@ -43,8 +42,8 @@ export interface ChatComposerProps {
   submit?: (text: string) => Promise<Submitted>;
   /** Stores an attached file where the agent can read it. */
   upload: (file: File) => Promise<{ path: string }>;
-  /** The `/` commands offered. Empty: no palette. */
-  commands: ChatCommand[];
+  /** What the suggestions are fetched for: the conversation or the window. */
+  inputTarget?: InputCandidatesTarget;
   /** Finds files of the conversation's folder for `@…`. Not set: `@` is ordinary text. */
   searchFiles?: (query: string) => Promise<string[]>;
   /** With `submit`: why a message that nobody waited for was given back to this input. */
@@ -75,7 +74,7 @@ export interface ChatComposerProps {
  * 送信内容自体は会話の記録の読み取りで反映される。記録に現れる前の表示は、`submit` を渡す画面の側が持つ。
  * textarea＋履歴🕘＋送信↑ の1行構成（SP実機の高さ節約のため）。
  */
-export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey, send, submit, refusal, upload, commands: availableCommands, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
+export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey, send, submit, refusal, upload, inputTarget, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
   const { t } = useTranslation('transcript');
   const [historyOpen, setHistoryOpen] = useState(false);
   // The draft from the start: a value that is not yet the draft must never be saved over it (StrictMode saves at once).
@@ -154,55 +153,13 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     void attachments.attach(files);
   };
 
-  // ─── 設定駆動コマンドパレット（Issue #338 フェーズC）───
-  const [activeCommand, setActiveCommand] = useState<ChatCommand | null>(null); // select型: 第2段（options）へ進んだコマンド
-  const [paletteDismissed, setPaletteDismissed] = useState(false); // Esc/外側タップで閉じた状態（同じクエリの間は再表示しない）
-  const [highlightIndex, setHighlightIndex] = useState(0);
+  // ─── 入力の候補（`/`・`$`・`@`）───
   const [caret, setCaret] = useState(0);
-  const files = useFileMention(text, caret, searchFiles);
-  const selectFile = (path: string) => {
-    if (!files.mention) return;
-    const completed = completeMention(text, files.mention, path);
-    flushSync(() => { setText(completed.text); setCaret(completed.caret); });
-    textareaRef.current?.focus();
-    textareaRef.current?.setSelectionRange(completed.caret, completed.caret);
-  };
+  const inputCandidates = useInputCandidates(inputTarget);
 
-  const commandQuery = extractCommandQuery(text);
-  const paletteCommands = commandQuery !== null ? filterChatCommands(availableCommands, commandQuery) : [];
-  const paletteStage: CommandPaletteStage | 'closed' =
-    commandQuery === null ? 'closed'
-    : activeCommand ? 'options'
-    : paletteDismissed || paletteCommands.length === 0 ? 'closed'
-    : 'commands';
-
-  const dismissPalette = useCallback(() => {
-    if (activeCommand) {
-      // options 段からは1段階戻る（コマンド一覧へ）。
-      setActiveCommand(null);
-      setHighlightIndex(0);
-    } else {
-      setPaletteDismissed(true);
-    }
-  }, [activeCommand]);
-
-  const selectCommand = useCallback((command: ChatCommand) => {
-    if (command.type === 'select') {
-      setActiveCommand(command);
-      setHighlightIndex(0);
-      return;
-    }
-    setText(textCommandInsertion(command));
-    setHistoryIndex(-1);
-    textareaRef.current?.focus();
-  }, []);
-
-  // セッション切り替え時は前セッションの送信エラー表示を持ち越さない。パレットの開閉状態も引き継がない。
+  // セッション切り替え時は前セッションの送信エラー表示を持ち越さない。
   useEffect(() => {
     setSendError(null);
-    setActiveCommand(null);
-    setPaletteDismissed(false);
-    setHighlightIndex(0);
   }, [draftKey]);
 
   // セッション切り替え時に下書きを復元する（F2）。復元があった場合のみ短時間ヒントを出す。
@@ -277,9 +234,6 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     setText('');
     setHistoryIndex(-1);
     setSendError(null);
-    setActiveCommand(null);
-    setPaletteDismissed(false);
-    setHighlightIndex(0);
     // At once, not when the input is drawn again: a reload right now must not bring the sent text back as a draft.
     draftSaverRef.current.schedule(draftKey, '');
     draftSaverRef.current.flush();
@@ -323,9 +277,6 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
       setHistoryIndex(-1);
       clearDraft(draftKey);
       pushHistory(trimmed);
-      setActiveCommand(null);
-      setPaletteDismissed(false);
-      setHighlightIndex(0);
       sent = true;
       onSent();
     } catch (err) {
@@ -339,10 +290,32 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
 
   const handleSend = useCallback(() => sendText(text), [sendText, text]);
 
-  const selectOption = useCallback((value: string) => {
-    if (!activeCommand) return;
-    sendText(expandCommandOutput(activeCommand, value));
-  }, [activeCommand, sendText]);
+  const suggestId = useId();
+  const suggestTargetKey = `${inputTarget ? ('sessionId' in inputTarget ? `session:${inputTarget.sessionId}` : `window:${inputTarget.windowId}`) : 'none'}:${draftKey}`;
+  const replaceSuggestText = (next: TextReplacement): void => {
+    flushSync(() => {
+      setText(next.text);
+      setCaret(next.caret);
+      setHistoryIndex(-1);
+    });
+    const el = textareaRef.current;
+    if (el) {
+      el.focus();
+      el.setSelectionRange(next.caret, next.caret);
+    }
+  };
+  const suggestions = useInputSuggest({
+    text,
+    caret,
+    targetKey: suggestTargetKey,
+    enabled: !readOnlyReason && !sending,
+    candidates: inputCandidates.candidates,
+    status: inputCandidates.status,
+    searchFiles,
+    onReplaceText: replaceSuggestText,
+    onSendOption: (value) => { void sendText(value); },
+    reload: () => { inputCandidates.reload(); textareaRef.current?.focus(); },
+  });
 
   // 履歴の優先順位（Issue #69 仕様調整4）: 会話トランスクリプトの user 発話（contextHistory）を
   // 主ソースとし、それが0件のとき（セッション未確立の pane-only モード等）のみ localStorage の
@@ -368,44 +341,8 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
       return;
     }
 
-    if (files.mention) {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); files.move(e.key === 'ArrowDown' ? 1 : -1); return; }
-      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); selectFile(files.files[files.highlight]); return; }
-      if (e.key === 'Escape') { e.preventDefault(); files.dismiss(); return; }
-    }
-
-    // コマンドパレット表示中は ↑↓/Enter/Esc をパレット操作に割り当てる（既存の送信 Enter・履歴
-    // ナビゲーションと衝突しないよう、パレットが閉じているときのみ以降の既存ロジックに委譲する）。
-    if (paletteStage !== 'closed') {
-      const list = paletteStage === 'commands' ? paletteCommands : (activeCommand?.options ?? []);
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        setHighlightIndex((i) => Math.min(i + 1, Math.max(list.length - 1, 0)));
-        return;
-      }
-      if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        setHighlightIndex((i) => Math.max(i - 1, 0));
-        return;
-      }
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        const boundedIndex = Math.min(highlightIndex, list.length - 1);
-        if (paletteStage === 'commands') {
-          const command = paletteCommands[boundedIndex];
-          if (command) selectCommand(command);
-        } else {
-          const option = activeCommand?.options?.[boundedIndex];
-          if (option) selectOption(option.value);
-        }
-        return;
-      }
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        dismissPalette();
-        return;
-      }
-    }
+    // 候補が開いているときだけ ↑↓/Enter/Tab/Esc を候補の操作に使う。閉じているときは履歴や既定の動きに任せる。
+    if (suggestions.onKeyDown(e)) return;
 
     if (e.key === 'ArrowUp' && (text.length === 0 || historyIndex !== -1)) {
       const history = activeHistory();
@@ -434,9 +371,8 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
   const canSend = text.trim().length > 0 && !sending && !readOnlyReason;
   // 「/」誘導ヒント（実装C、Issue #338 followup）: 送信はブロックしない非ブロッキング注記。
   // slashCommandsUnseen（例: codex）のときのみ、入力が「/」で始まる間だけ表示する。
-  // 定義済みコマンドパレットが表示されている間はパレットを優先し、ヒントは出さない
-  // （フェーズC: 「定義に一致しない/入力の挙動は従来どおり」＝パレット非表示時のみヒントの出番）。
-  const showSlashCommandHint = slashCommandsUnseen === true && text.trimStart().startsWith('/') && paletteStage === 'closed';
+  // 候補が表示されている間は候補を優先し、ヒントは出さない。
+  const showSlashCommandHint = slashCommandsUnseen === true && text.trimStart().startsWith('/') && !suggestions.open;
 
   return (
     <div className="thread-composer" {...dropTarget.handlers}>
@@ -464,30 +400,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
           {t('promptBar.attach.dropHint')}
         </div>
       )}
-      {/* 設定駆動コマンドパレット（Issue #338 フェーズC）。「/」入力かつ定義済みコマンドに前方一致
-          するとき、入力欄上部にポップオーバー表示する（浮遊UIのため --bg-elevated 必須）。 */}
-      {!readOnlyReason && paletteStage !== 'closed' && (
-        <CommandPalette
-          stage={paletteStage}
-          commands={paletteCommands}
-          activeCommand={activeCommand ?? undefined}
-          activeValue={
-            paletteStage === 'commands'
-              ? paletteCommands[Math.min(highlightIndex, paletteCommands.length - 1)]?.name
-              : activeCommand?.options?.[Math.min(highlightIndex, (activeCommand.options?.length ?? 1) - 1)]?.value
-          }
-          onSelectCommand={selectCommand}
-          onSelectOption={selectOption}
-          onDismiss={dismissPalette}
-        />
-      )}
-
-      {!readOnlyReason && files.failed && (
-        <div role="alert" style={{ marginBottom: 6, fontSize: 'var(--font-xs)', color: 'var(--danger)' }}>{t('promptBar.fileSearchFailed')}</div>
-      )}
-      {!readOnlyReason && files.mention && (
-        <FileMentionPalette files={files.files} highlight={files.highlight} onSelect={selectFile} onDismiss={files.dismiss} />
-      )}
+      <InputSuggest idPrefix={suggestId} view={suggestions} />
 
       {/* 復元注記はレイアウト幅に影響させないよう、バー上に絶対配置の1.5秒オーバーレイとして表示する（F2/SP狭幅対策）。 */}
       {!readOnlyReason && showRestoredHint && (
@@ -588,11 +501,6 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
             setText(e.target.value);
             setCaret(e.target.selectionStart);
             setHistoryIndex(-1);
-            // 再入力したらパレットの明示的な閉じ状態・ハイライト位置をリセットする（フィルタ結果が
-            // 変わるたびに毎回追従させる。commands 段でのみ意味を持つ操作だが options 段では
-            // text をユーザーが編集すること自体が想定外なので副作用は無害）。
-            setPaletteDismissed(false);
-            setHighlightIndex(0);
           }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onKeyDown={handleKeyDown}
@@ -601,6 +509,11 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
           disabled={sending || !!readOnlyReason}
           placeholder={t(isMobile ? 'promptBar.threadPlaceholderShort' : 'promptBar.threadPlaceholder')}
           aria-label={t('promptBar.placeholder')}
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={suggestions.open}
+          aria-controls={suggestions.open ? inputSuggestPopoverId(suggestId) : undefined}
+          aria-activedescendant={suggestions.open && suggestions.rows.length > 0 ? inputSuggestOptionId(suggestId, suggestions.highlight) : undefined}
           className="thread-textarea"
         />
 

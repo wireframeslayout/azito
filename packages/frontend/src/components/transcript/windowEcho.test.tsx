@@ -45,7 +45,7 @@ beforeEach(() => {
   inputAnswer = async () => ({ status: 200, body: { ok: true } });
   localStorage.clear();
   vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
-    if (url.includes('/api/chat-commands')) return new Response(JSON.stringify({ commands: [] }), { status: 200 });
+    if (url.includes('/api/input-candidates')) return new Response(JSON.stringify({ candidates: [], state: 'ready' }), { status: 200 });
     if (url.includes('/api/transcripts/window-input')) {
       const body = JSON.parse(String(options?.body));
       inputCalls.push(body);
@@ -84,7 +84,7 @@ afterEach(() => {
 });
 
 const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
-const box = () => screen.getByRole('textbox') as HTMLTextAreaElement;
+const box = () => screen.getByRole('combobox') as HTMLTextAreaElement;
 const userBubbles = (text: string) => screen.queryAllByText(text)
   .filter((node) => node.closest('.thread-group.is-user') !== null).length;
 const show = async (more: Partial<React.ComponentProps<typeof ConversationView>> = {}) => {
