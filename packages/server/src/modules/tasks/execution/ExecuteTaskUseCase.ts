@@ -67,7 +67,7 @@ import { assertLaunchValuesHold, LaunchValuesGoneError, launchProjectServers, ty
 import { resolveExecutionManifest, hashExecutionManifest } from './ExecutionManifest';
 import { buildExecutionSnapshot, freezeSidekicks } from './ExecutionSnapshot';
 import { RunReplacedError } from '../../../shared/runReplaced';
-import { TuiWorkerRuntime, TuiNotReadyError, workerNotReadyReason } from './runtime/TuiWorkerRuntime';
+import { TuiWorkerRuntime, TuiNotReadyError, workerNotReadyReason, workerPromptSubmissionOf } from './runtime/TuiWorkerRuntime';
 import { PromptFileDelivery } from './PromptFileDelivery';
 import { tuiAgentKindOfWorkerType } from './runtime/workerScreen';
 import { prepareClaudeLaunch } from '../../agents/claude/prepareClaudeLaunch';
@@ -132,12 +132,17 @@ export interface StartExpectation {
 export interface FollowUpOptions extends StartCallbacks {
   phaseNames?: string[];
   answersQuestion?: boolean;
+  /** The answer's text is already in this run's log (a held answer dispatched again after its approval). */
+  answerRecorded?: boolean;
 }
 
-/** An answer on its way to the worker: until sendPrompt succeeds, a failure puts the waiting question back. */
+/** An answer on its way to the worker: until it is certainly with the worker, a failure puts the waiting question back. */
 interface AnswerAttempt {
   run: RunRef | null;
   pendingQuestions: string | null;
+  logged: boolean;
+  /** How many answers had been submitted when this call was made: another one since means this answer is stale. */
+  answersMark: number;
   delivered: boolean;
   restored: boolean;
 }
@@ -175,17 +180,26 @@ export class ExecuteTaskUseCase {
   /**
    * An answer that failed before it reached the worker left the question unanswered:
    * put it and waiting_input back so the same answer can be sent again. Returns the run it restored.
+   * When the in-lock gate stopped it again, the pending approval stays; its prior status is the waiting
+   * input and it carries no phase list, so approving it again still counts as the answer.
    */
   private restoreUnsentAnswer(attempt: AnswerAttempt | null, unitId: number, err: unknown): RunRef | null {
     if (!attempt?.run || attempt.delivered || attempt.restored) return null;
     if (
-      err instanceof ExecutionGatePendingApprovalError ||
       err instanceof OutdatedStartError ||
       err instanceof RunReplacedError ||
       err instanceof TaskNotFoundError
     ) return null;
     if (this.taskRepo.isReplaced(attempt.run)) return null;
     attempt.restored = true;
+    if (err instanceof ExecutionGatePendingApprovalError) {
+      this.taskRepo.updateRun(attempt.run, {
+        pendingQuestions: attempt.pendingQuestions,
+        pendingOperationPriorStatus: 'waiting_input',
+        pendingFollowUpPhases: null,
+      });
+      return attempt.run;
+    }
     this.taskRepo.updateRun(attempt.run, { pendingQuestions: attempt.pendingQuestions });
     this.taskRepo.updateStatus(attempt.run, 'waiting_input');
     this.appendLog(attempt.run, unitId, 'status_change', {
@@ -1756,14 +1770,25 @@ export class ExecuteTaskUseCase {
 
   /** `answersQuestion`: the comment answers what the agent asked, so the same run goes on (its count of self-reviews is kept). */
   async followUp(unitId: number, taskId: number, comment: string, opts?: FollowUpOptions): Promise<void> {
-    return this.threadGate.withActive(taskId, () => this.followUpLocked(unitId, taskId, comment, opts));
+    const answersMark = opts?.answersQuestion ? this.countAnswersSubmitted(taskId) : 0;
+    return this.threadGate.withActive(taskId, () => this.followUpLocked(unitId, taskId, comment, opts, answersMark));
   }
 
-  private followUpLocked(unitId: number, taskId: number, comment: string, opts?: FollowUpOptions): Promise<void> {
-    // An approved answer (no onStarted) must not lose the waiting question if it cannot start; a caller that was told it
-    // started (the /answer route's onStarted) keeps the existing failure contract for what happens after that.
-    const attempt: AnswerAttempt | null = opts?.answersQuestion && !opts.onStarted
-      ? { run: null, pendingQuestions: null, delivered: false, restored: false }
+  private countAnswersSubmitted(taskId: number): number {
+    return this.logRepo.findByTask(taskId).filter((entry) => {
+      if (entry.type !== 'status_change') return false;
+      try {
+        return (JSON.parse(entry.content) as { status?: unknown }).status === 'answers_submitted';
+      } catch {
+        return false;
+      }
+    }).length;
+  }
+
+  private followUpLocked(unitId: number, taskId: number, comment: string, opts: FollowUpOptions | undefined, answersMark: number): Promise<void> {
+    // An answer must not lose the waiting question if it cannot start, whether it was approved or sent to /answer.
+    const attempt: AnswerAttempt | null = opts?.answersQuestion
+      ? { run: null, pendingQuestions: null, logged: Boolean(opts.answerRecorded), answersMark, delivered: false, restored: false }
       : null;
     const result = this.followUpLockedAttempt(unitId, taskId, comment, opts, attempt);
     result.catch((err: unknown) => {
@@ -1780,26 +1805,28 @@ export class ExecuteTaskUseCase {
     opts: FollowUpOptions | undefined,
     attempt: AnswerAttempt | null,
   ): Promise<void> {
-    const unitForRun = this.unitRepo.findById(unitId);
-    if (!unitForRun) throw new Error('Unit not found');
-
     const task = this.taskRepo.findById(taskId);
     if (!task) throw new TaskNotFoundError();
     // A follow-up continues the run whose worker is there; everything below is written there, whatever starts meanwhile.
-    let run: RunRef;
-    if (opts?.expected) {
-      this.assertExpectedStart(opts.expected, task);
-      run = opts.expected.run;
-    } else {
-      run = this.taskRepo.continueRun(taskId);
-    }
-    // A successor waiting for an approval is what the task shows; the earlier worker is not put to work beside it.
-    if (!opts?.expected && task.status === 'pending_approval' && this.taskRepo.currentRun(taskId).runId !== run.runId) {
-      throw new Error('実行の承認を待っています。承認するか却下してから、続きを指示してください');
-    }
+    const run: RunRef = opts?.expected ? opts.expected.run : this.taskRepo.continueRun(taskId);
     if (attempt) {
       attempt.run = run;
       attempt.pendingQuestions = task.pendingQuestions;
+      // Written as soon as the run is fixed, before any check below can refuse: the answer text is never lost.
+      if (!attempt.logged) {
+        this.appendLog(run, unitId, 'user_comment', { text: comment });
+        attempt.logged = true;
+      }
+    }
+    if (attempt && this.countAnswersSubmitted(taskId) !== attempt.answersMark) {
+      throw new OutdatedStartError(taskId, 'another answer was already submitted');
+    }
+    if (opts?.expected) this.assertExpectedStart(opts.expected, task);
+    const unitForRun = this.unitRepo.findById(unitId);
+    if (!unitForRun) throw new Error('Unit not found');
+    // A successor waiting for an approval is what the task shows; the earlier worker is not put to work beside it.
+    if (!opts?.expected && task.status === 'pending_approval' && this.taskRepo.currentRun(taskId).runId !== run.runId) {
+      throw new Error('実行の承認を待っています。承認するか却下してから、続きを指示してください');
     }
 
     const { serverName, muxWorkspace, unit } = this.resolveExecutionEnv(task, unitId, () => run, {
@@ -1839,8 +1866,6 @@ export class ExecuteTaskUseCase {
     // and body is re-saved automatically.
     this.enforceExecutionGate(task, unitId, { operation: 'follow_up', run }, fuBaseBranch, comment, opts?.phaseNames);
 
-    // The answer text is kept before transition clears the question; if this cannot start, the question comes back.
-    if (opts?.answersQuestion) this.appendLog(run, unitId, 'user_comment', { text: comment });
     opts?.transition?.(task, run);
     this.taskRepo.updateStatus(run, 'in_progress');
     // What a person asks for next is reviewed anew; an answer to the agent's question goes on with what was used up.
@@ -2204,9 +2229,11 @@ export class ExecuteTaskUseCase {
           const notReady = workerNotReadyReason(launchErr);
           this.appendLog(run, unitId, 'command', { type: 'worker_launch_failed', message: (launchErr as Error).message, ...(notReady ? { reason: notReady } : {}) });
           // Announced as a status_change like the first run's: the notification of a failed task follows that entry, and the caller of a
-          // follow-up (answer, plan approval) only turns the thrown error into its own failure.
-          if (notReady) this.logWorkerNotReady(run, unitId, launchErr);
-          this.taskRepo.updateStatus(run, 'failed');
+          // follow-up (answer, plan approval) only turns the thrown error into its own failure. An answer goes back to waiting instead.
+          if (!attempt) {
+            if (notReady) this.logWorkerNotReady(run, unitId, launchErr);
+            this.taskRepo.updateStatus(run, 'failed');
+          }
           if (tokenId) {
             try {
               await rollbackWindowReference(
@@ -2333,7 +2360,8 @@ export class ExecuteTaskUseCase {
       } catch (err: unknown) {
         followUpStream.stop();
         followUpSignalStream.stop();
-        if (this.restoreUnsentAnswer(attempt, unitId, err)) return;
+        // Only a prompt that certainly was not submitted goes back to waiting; once Enter was tried it may be with the worker.
+        if (workerPromptSubmissionOf(err) === 'no' && this.restoreUnsentAnswer(attempt, unitId, err)) return;
         const notReady = workerNotReadyReason(err);
         this.appendLog(run, unitId, 'status_change', {
           status: notReady ? 'worker_not_ready' : 'send_error',
@@ -2522,8 +2550,10 @@ export class ExecuteTaskUseCase {
     this.enforceExecutionGate(taskAtStart, unitId, { operation: opts?.expected ? 'resume_await_plan_review' : 'resume', run }, rsmBaseBranch);
 
     if (opts?.expected) {
-      opts.transition?.(taskAtStart, run);
-      opts.onStarted?.(taskAtStart, run);
+      // Checked again just before the transition: a rejection that landed while the base branch was detected must not be overwritten.
+      const current = this.assertExpectedStart(opts.expected, this.taskRepo.findByRun(run));
+      opts.transition?.(current, run);
+      opts.onStarted?.(current, run);
     }
 
     // Read after the transition: it may have changed the status, currentPhase or plan.

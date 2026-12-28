@@ -287,7 +287,8 @@ describe('POST /api/tasks/:id/answer — untrusted-input execution gate (Issue #
     expect(task.pendingQuestions).toBe(originalTask.pendingQuestions);
     expect(opts.taskRepo.updateStatus).not.toHaveBeenCalledWith(1, 'failed');
     expect(opts.logRepo.append).not.toHaveBeenCalledWith(1, 20, 'command', expect.objectContaining({ type: 'approved_operation_failed' }));
-    expect(opts.logRepo.append).toHaveBeenCalledWith(1, 20, 'user_comment', expect.objectContaining({ text: expect.stringContaining('Option A') }));
+    // The use case records the answer text itself as soon as it fixes the run; the route does not write it a second time.
+    expect(opts.logRepo.append).not.toHaveBeenCalledWith(1, 20, 'user_comment', expect.anything());
   });
 
   it('returns 409 with the thread error code when follow-up start finds the thread archived', async () => {

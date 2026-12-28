@@ -1151,8 +1151,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
           return reply.status(404).send({ error: 'Task not found' });
         }
         if (replyToExecutionGateError(err, reply)) return reply;
-        // The answer did not start the worker: keep it in the run's log and leave the question and status as they were, so it can be sent again.
-        appendLogAndEmit(logRepo, executeTaskUseCase.events, run, answerUnitId, 'user_comment', { text: followUpComment });
+        // The answer did not start the worker: followUp() already recorded its text once, before any check could refuse.
         throw err;
       }
 

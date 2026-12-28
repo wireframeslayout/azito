@@ -646,6 +646,8 @@ export async function decideExecutionApproval(
           const options: FollowUpOptions = { phaseNames: phases };
           if (answersQuestion) {
             options.answersQuestion = true;
+            // The held follow-up wrote its answer text before the gate stopped it; dispatching it again must not write it twice.
+            options.answerRecorded = true;
             options.transition = (_task, currentRun) => {
               taskRepo.updateRun(currentRun, { pendingQuestions: null });
               if (unitId !== null) appendLogAndEmit(logRepo, executeTaskUseCase.events, currentRun, unitId, 'status_change', { status: 'answers_submitted' });

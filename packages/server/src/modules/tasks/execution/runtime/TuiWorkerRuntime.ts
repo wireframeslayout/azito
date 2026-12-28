@@ -78,6 +78,25 @@ export function workerNotReadyReason(err: unknown): string | null {
   return null;
 }
 
+/** Whether a prompt that failed to be sent is certainly still with the person (`no`) or may have reached the worker (`maybe`). */
+export type WorkerPromptSubmission = 'no' | 'maybe';
+
+/** What sendPrompt() recorded on the error it threw; an unmarked error is taken as `maybe`. */
+export function workerPromptSubmissionOf(err: unknown): WorkerPromptSubmission {
+  if (typeof err !== 'object' || err === null) return 'maybe';
+  const marked = (err as { azitoPromptSubmission?: unknown }).azitoPromptSubmission;
+  return marked === 'no' ? 'no' : 'maybe';
+}
+
+/** Attaches the submission state once: the first, more specific mark (e.g. cleared `prompt_not_submitted`) is kept. */
+export function markWorkerPromptSubmission<T extends Error>(err: T, submitted: WorkerPromptSubmission): T {
+  const marked = (err as { azitoPromptSubmission?: unknown }).azitoPromptSubmission;
+  if (marked !== 'no' && marked !== 'maybe') {
+    Object.defineProperty(err, 'azitoPromptSubmission', { value: submitted, configurable: true });
+  }
+  return err;
+}
+
 /** How long the agent wants between its text and the Enter that submits it (its transcript profile; the chat's input waits the same). */
 function submitDelayMsOf(kind: TuiAgentKind | null): number {
   if (kind === null) return 0;
@@ -192,34 +211,46 @@ export class TuiWorkerRuntime implements IWorkerRuntime {
    * the line and Enter are sent together, and a key that did not arrive shows as the wait for completion running out.
    */
   async sendPrompt(ctx: WorkerContext, prompt: string): Promise<void> {
-    const kind = ctx.agentKind;
-    const logCtx = { run: ctx.run, unitId: ctx.unitId };
-    if (kind === null) {
-      const instruction = await this.promptFiles.stage(ctx.server, ctx.run, ctx.unitId, prompt);
-      await this.workerInput.sendPrompt(ctx.server, ctx.handle, instruction, logCtx, ctx.supervisorTarget);
-      return;
-    }
-    // One budget for all the waiting for a turn to end, before and after the file is written.
-    const turnWait: TurnWait = { since: null, above: null, stableSince: 0, turnSeen: false };
-    let instruction: string | null = null;
-    for (;;) {
-      await this.awaitEmptyInput(ctx, kind, turnWait);
-      instruction ??= await this.promptFiles.stage(ctx.server, ctx.run, ctx.unitId, prompt);
-      // A turn that starts while the file is written is waited for as well, not a reason to stop at once.
-      if (await this.inputStillFreeNow(ctx, kind)) break;
-    }
+    let submission: WorkerPromptSubmission = 'no';
     try {
-      await this.workerInput.typePrompt(ctx.server, ctx.handle, instruction, logCtx, ctx.supervisorTarget);
-      await this.awaitLineDrawn(ctx, kind, instruction);
-      const submitDelayMs = submitDelayMsOf(kind);
-      if (submitDelayMs > 0) await sleep(submitDelayMs);
-      await this.workerInput.submitPrompt(ctx.server, ctx.handle, logCtx, ctx.supervisorTarget);
-      await this.confirmSubmitted(ctx, kind, instruction);
+      const kind = ctx.agentKind;
+      const logCtx = { run: ctx.run, unitId: ctx.unitId };
+      if (kind === null) {
+        const instruction = await this.promptFiles.stage(ctx.server, ctx.run, ctx.unitId, prompt);
+        // Text and Enter go together, so a failure from here on may have submitted the line.
+        submission = 'maybe';
+        await this.workerInput.sendPrompt(ctx.server, ctx.handle, instruction, logCtx, ctx.supervisorTarget);
+        return;
+      }
+      // One budget for all the waiting for a turn to end, before and after the file is written.
+      const turnWait: TurnWait = { since: null, above: null, stableSince: 0, turnSeen: false };
+      let instruction: string | null = null;
+      for (;;) {
+        await this.awaitEmptyInput(ctx, kind, turnWait);
+        instruction ??= await this.promptFiles.stage(ctx.server, ctx.run, ctx.unitId, prompt);
+        // A turn that starts while the file is written is waited for as well, not a reason to stop at once.
+        if (await this.inputStillFreeNow(ctx, kind)) break;
+      }
+      try {
+        await this.workerInput.typePrompt(ctx.server, ctx.handle, instruction, logCtx, ctx.supervisorTarget);
+        await this.awaitLineDrawn(ctx, kind, instruction);
+        const submitDelayMs = submitDelayMsOf(kind);
+        if (submitDelayMs > 0) await sleep(submitDelayMs);
+        // Once the Enter is attempted the prompt may have been taken, whatever the next look at the screen says.
+        submission = 'maybe';
+        await this.workerInput.submitPrompt(ctx.server, ctx.handle, logCtx, ctx.supervisorTarget);
+        await this.confirmSubmitted(ctx, kind, instruction);
+      } catch (err) {
+        // A stop the checks above raised has taken care of the input itself; any other error (a screen that could not be read once, a key
+        // that did not go) may leave the line in the input, where the next Enter would submit what the task was stopped for.
+        if (err instanceof TuiNotReadyError || err instanceof WorkerNotRunningError) throw err;
+        throw await this.errorAfterTyping(ctx, kind, instruction, err);
+      }
     } catch (err) {
-      // A stop the checks above raised has taken care of the input itself; any other error (a screen that could not be read once, a key
-      // that did not go) may leave the line in the input, where the next Enter would submit what the task was stopped for.
-      if (err instanceof TuiNotReadyError || err instanceof WorkerNotRunningError) throw err;
-      throw await this.errorAfterTyping(ctx, kind, instruction, err);
+      if (err instanceof Error) {
+        markWorkerPromptSubmission(err, err instanceof WorkerNotRunningError ? 'no' : submission);
+      }
+      throw err;
     }
   }
 
@@ -318,7 +349,9 @@ export class TuiWorkerRuntime implements IWorkerRuntime {
       if (box.state === 'unknown') throw await this.stoppedWithInputCleared(ctx, kind, instruction, 'input_state_unknown');
       if (resendEnter) await this.workerInput.submitPrompt(ctx.server, ctx.handle, { run: ctx.run, unitId: ctx.unitId }, ctx.supervisorTarget);
     }
-    throw await this.stoppedWithInputCleared(ctx, kind, instruction, 'prompt_not_submitted');
+    const notSubmitted = await this.stoppedWithInputCleared(ctx, kind, instruction, 'prompt_not_submitted');
+    if (!notSubmitted.inputLeft) markWorkerPromptSubmission(notSubmitted, 'no');
+    throw notSubmitted;
   }
 
   private async captureScreenOrNull(ctx: WorkerContext): Promise<string | null> {

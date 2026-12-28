@@ -24,6 +24,8 @@ import { ExecuteTaskUseCase, type FollowUpOptions } from './ExecuteTaskUseCase';
 import { OutdatedStartError } from './OutdatedStartError';
 import { ExecutionGatePendingApprovalError } from './ExecutionGate';
 import { RunReplacedError } from '../../../shared/runReplaced';
+import { TuiWorkerRuntime, markWorkerPromptSubmission } from './runtime/TuiWorkerRuntime';
+import { createFakeWorkerPane } from './runtime/fakeWorkerScreen';
 
 const PREP_RELEASED = 'prep released before start';
 const LEGACY_SESSION = '11111111-1111-1111-1111-111111111111';
@@ -53,6 +55,11 @@ interface World {
   stopByTaskId: ReturnType<typeof vi.fn>;
   server: Record<string, unknown>;
   openWindow: ReturnType<typeof vi.fn>;
+  listWorkspaces: ReturnType<typeof vi.fn>;
+  muxDriver: {
+    captureScreen: ReturnType<typeof vi.fn>;
+    paneCommandByHandle: ReturnType<typeof vi.fn>;
+  };
   setServerMissing: (name: string | null) => void;
   setDefaultUnitId: (unitId: number | null) => void;
   setClosePause: (pause: ClosePause) => void;
@@ -146,13 +153,17 @@ function buildWorld(): World {
   }));
   const resolvePane = vi.fn(async () => 'sess:1.1');
   const sendKeysToHandle = vi.fn(async () => {});
-  const listWorkspaces = vi.fn(async () => [{ name: 'azito', kind: 'tmux' as const }]);
+  const listWorkspaces = vi.fn(async (): Promise<Array<{ name: string; kind: 'tmux'; windows?: Array<{ name: string }> }>> => [{ name: 'azito', kind: 'tmux' }]);
   const prepareWorkspace = vi.fn(async () => {});
+  const captureScreen = vi.fn(async () => ({ stdout: '', stderr: '', code: 0 }));
+  const paneCommandByHandle = vi.fn(async (): Promise<string | null> => 'fakeagent');
+  const muxDriver = {
+    closeWindow, closePane: vi.fn(), listPanesByRef: vi.fn(async () => []),
+    openWindow, resolvePane, sendKeysToHandle, listWorkspaces, prepareWorkspace, supportsPaneLabels: false,
+    captureScreen, paneCommandByHandle,
+  };
   const muxDriverRegistry = {
-    resolve: vi.fn(() => ({
-      closeWindow, closePane: vi.fn(), listPanesByRef: vi.fn(async () => []),
-      openWindow, resolvePane, sendKeysToHandle, listWorkspaces, prepareWorkspace, supportsPaneLabels: false,
-    })),
+    resolve: vi.fn(() => muxDriver),
     supportedKinds: vi.fn(() => ['tmux']),
   };
   let missingServerName: string | null = null;
@@ -380,7 +391,7 @@ function buildWorld(): World {
       unitTypeLoader,
       muxDriverRegistry,
     }) as unknown as UnitsRouteOptions,
-    transport, closeCalls, stopByTaskId, server, openWindow,
+    transport, closeCalls, stopByTaskId, server, openWindow, listWorkspaces, muxDriver,
     setServerMissing: (name) => { missingServerName = name; },
     setDefaultUnitId: (unitId) => { project.defaultUnitId = unitId; },
     setClosePause: (pause) => { closePause = pause; },
@@ -612,7 +623,7 @@ it('starts and records only one of two answers that waited together on the threa
   expect(firstOutcome).toBeInstanceOf(Error);
   expect(order).toEqual(['first:transition', 'first:started']);
   expect(answersSubmitted(id)).toBe(1);
-  expect(world.taskRepo.findById(id)?.status).toBe('in_progress');
+  expect(world.taskRepo.findById(id)?.status).toBe('waiting_input');
 });
 
 it('answers one of two concurrent HTTP answers and rejects the other as answer_outdated', async () => {
@@ -624,6 +635,7 @@ it('answers one of two concurrent HTTP answers and rejects the other as answer_o
   let release!: () => void;
   const holding = world.gate.withActive(id, () => new Promise<void>((r) => { release = r; }));
   await microtasks();
+  stubFollowUpRuntime(async () => {});
 
   const payload = { answers: [{ index: 0, value: 'Option A' }] };
   const first = app.inject({ method: 'POST', url: `/api/tasks/${id}/answer`, payload });
@@ -870,7 +882,9 @@ it('refuses an answer as outdated when the questions changed while it waited, an
   expect(task.status).toBe('waiting_input');
   expect(task.pendingQuestions).toBe(changedQuestions);
   expect(answersSubmitted(id)).toBe(0);
-  expect(world.logRepo.findByTask(id).filter((entry) => entry.type === 'user_comment')).toEqual([]);
+  const comments = world.logRepo.findByTask(id).filter((entry) => entry.type === 'user_comment');
+  expect(comments).toHaveLength(1);
+  expect(comments[0].content).toContain('Option A');
   await app.close();
 });
 
@@ -1170,6 +1184,7 @@ it('after an approved answer fails to create its window, the questions and answe
   expect(world.taskRepo.findById(id)).toMatchObject({ pendingOperation: 'follow_up', pendingFollowUpPhases: null });
 
   const followUp = spyFollowUp();
+  world.listWorkspaces.mockImplementation(async () => [{ name: 'azito', kind: 'tmux', windows: [] }]);
   world.openWindow.mockRejectedValueOnce(new Error('window boom'));
   const approval = await app.inject({ method: 'GET', url: `/api/tasks/${id}/execution-approval` });
   const fingerprint = approval.json().fingerprint as string;
@@ -1177,12 +1192,14 @@ it('after an approved answer fails to create its window, the questions and answe
   expect(approved.statusCode).toBe(200);
   await waitFor(() => logsContaining(id, 'approved_operation_failed') >= 1);
 
+  expect(world.openWindow).toHaveBeenCalledTimes(1);
   let task = world.taskRepo.findById(id)!;
   expect(task.status).toBe('waiting_input');
   expect(task.pendingQuestions).toBe(questions);
   expect(task.pendingOperation).toBeNull();
   expect(logsContaining(id, 'answer_not_sent')).toBeGreaterThanOrEqual(1);
-  expect(world.logRepo.findByTask(id).some((entry) => entry.type === 'user_comment' && entry.content.includes('Option A'))).toBe(true);
+  const comments = world.logRepo.findByTask(id).filter((entry) => entry.type === 'user_comment' && entry.content.includes('Option A'));
+  expect(comments).toHaveLength(1);
 
   const again = await app.inject({ method: 'POST', url: `/api/tasks/${id}/answer`, payload: { answers: [{ index: 0, value: 'Option A' }] } });
   expect(again.statusCode).toBe(200);
@@ -1292,8 +1309,12 @@ it('when the Unit assignment disappears while an answer waits, the task stays wa
   expect(task.pendingOperation).toBeNull();
   expect(logsContaining(id, 'env_resolution_failed')).toBeGreaterThanOrEqual(1);
   expect(answersSubmitted(id)).toBe(0);
+  expect(logsContaining(id, 'answer_not_sent')).toBeGreaterThanOrEqual(1);
+  expect(world.logRepo.findByTask(id).filter((entry) => entry.type === 'user_comment')).toHaveLength(1);
 
   world.setDefaultUnitId(10);
+  const sent: string[] = [];
+  stubFollowUpRuntime(async (_ctx, prompt) => { sent.push(prompt); });
   const retried = await app.inject({ method: 'POST', url: `/api/tasks/${id}/answer`, payload: { answers: [{ index: 0, value: 'Option A' }] } });
   expect(retried.statusCode).toBe(200);
   task = world.taskRepo.findById(id)!;
@@ -1302,5 +1323,302 @@ it('when the Unit assignment disappears while an answer waits, the task stays wa
   await waitFor(() => followUp.afterTransition.length >= 1);
   expect(followUp.afterTransition.at(-1)).toMatchObject({ pendingQuestions: null });
   await followUp.settle();
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toContain('Option A');
   await app.close();
 });
+
+type Any = any;
+function uc(): Any { return world.executeUseCase as Any; }
+function answerComments(id: number) {
+  return world.logRepo.findByTask(id).filter((entry) => entry.type === 'user_comment');
+}
+async function appWithRoutes(): Promise<Any> {
+  const app = Fastify();
+  await app.register(tasksRoutes, world.routeOptions());
+  await app.register(unitsRoutes, world.unitsRouteOptions());
+  await app.ready();
+  return app;
+}
+async function heldPendingAnswer(app: Any, id: number): Promise<void> {
+  let release!: () => void;
+  const holding = world.gate.withActive(id, () => new Promise<void>((r) => { release = r; }));
+  await microtasks();
+  const answering = app.inject({ method: 'POST', url: `/api/tasks/${id}/answer`, payload: { answers: [{ index: 0, value: 'Option A' }] } });
+  await waitForDegradedLogs(id, 1);
+  world.taskRepo.update(id, { inputTrust: 'untrusted', source: 'github' });
+  release();
+  await holding;
+  const res = await answering;
+  expect(res.statusCode).toBe(409);
+  expect(res.json()).toMatchObject({ error: 'execution_pending_approval' });
+  expect(world.taskRepo.findById(id)).toMatchObject({
+    status: 'pending_approval', pendingOperation: 'follow_up', pendingOperationPriorStatus: 'waiting_input', pendingFollowUpPhases: null,
+  });
+}
+async function approveExecution(app: Any, id: number): Promise<void> {
+  const approval = await app.inject({ method: 'GET', url: `/api/tasks/${id}/execution-approval` });
+  expect(approval.statusCode).toBe(200);
+  const approved = await app.inject({
+    method: 'POST', url: `/api/tasks/${id}/approve-execution`, payload: { approved: true, fingerprint: approval.json().fingerprint },
+  });
+  expect(approved.statusCode).toBe(200);
+}
+function stubFollowUpRuntime(
+  sendPrompt: (ctx: Any, prompt: string) => Promise<void>,
+  windows: string[] = [],
+): { sendPrompt: ReturnType<typeof vi.fn> } {
+  const stream = { stop: vi.fn(), getFilePath: () => '/tmp/azito-follow-up-signal' };
+  world.listWorkspaces.mockImplementation(async () => [{ name: 'azito', kind: 'tmux', windows: windows.map((name) => ({ name })) }]);
+  uc().workerWaiter = {
+    startPaneStream: () => stream,
+    streamFailure: () => null,
+    waitForWorker: () => new Promise(() => {}),
+  };
+  uc().resolveFollowUpDirectory = async () => null;
+  const runtime = {
+    resume: async () => 'claude --resume x',
+    buildFollowUpEnvelope: (c: Any) => ({ signalStream: stream, markerizedPrompt: c.prompt, httpSignalTurn: null }),
+    sendPrompt: vi.fn(sendPrompt),
+  };
+  uc().runtimeRegistry = { get: () => runtime };
+  return { sendPrompt: runtime.sendPrompt };
+}
+
+it('approved answer refused by the input policy: the question and waiting_input stay, the answer is recorded once and nothing is sent', async () => {
+  const id = world.createTask('t');
+  const run = questionRun(id);
+  const questions = world.taskRepo.findById(id)!.pendingQuestions;
+  const app = await appWithRoutes();
+  await heldPendingAnswer(app, id);
+  uc().projectServerRepo.find(1, 'srv').inputPolicy = 'deny';
+  await approveExecution(app, id);
+  await waitFor(() => logsContaining(id, 'approved_operation_failed') >= 1);
+
+  const task = world.taskRepo.findById(id)!;
+  expect(task.status).toBe('waiting_input');
+  expect(task.pendingQuestions).toBe(questions);
+  expect(task.pendingOperation).toBeNull();
+  expect(world.taskRepo.currentRun(id).runId).toBe(run.runId);
+  expect(answerComments(id)).toHaveLength(1);
+  expect(logsContaining(id, 'answer_not_sent')).toBeGreaterThanOrEqual(1);
+  expect(answersSubmitted(id)).toBe(0);
+  expect(world.openWindow).not.toHaveBeenCalled();
+  expect(world.muxDriver.captureScreen).not.toHaveBeenCalled();
+  await app.close();
+});
+
+it('an answer blocked again inside the lock goes back to pending_approval with waiting_input prior status and no phase list', async () => {
+  const id = world.createTask('t');
+  questionRun(id);
+  const questions = world.taskRepo.findById(id)!.pendingQuestions;
+  const app = await appWithRoutes();
+  await heldPendingAnswer(app, id);
+
+  const sent: string[] = [];
+  const runtime = stubFollowUpRuntime(async (_ctx, prompt) => { sent.push(prompt); });
+  let edited = false;
+  world.listWorkspaces.mockImplementation(async () => {
+    if (!edited) {
+      edited = true;
+      world.taskRepo.update(id, { description: 'changed while the approved answer had the lock' });
+    }
+    return [{ name: 'azito', kind: 'tmux', windows: [] }];
+  });
+  await approveExecution(app, id);
+  await waitFor(() => logsContaining(id, 'execution_gate_blocked') >= 1);
+
+  let task = world.taskRepo.findById(id)!;
+  expect(task.status).toBe('pending_approval');
+  expect(task.pendingOperation).toBe('follow_up');
+  expect(task.pendingOperationPriorStatus).toBe('waiting_input');
+  expect(task.pendingFollowUpPhases).toBeNull();
+  expect(task.pendingQuestions).toBe(questions);
+  expect(answerComments(id)).toHaveLength(1);
+  expect(runtime.sendPrompt).not.toHaveBeenCalled();
+  expect(sent).toEqual([]);
+
+  // The next approval still counts as an answer and sends it once, without writing the answer text a second time.
+  world.listWorkspaces.mockImplementation(async () => [{ name: 'azito', kind: 'tmux', windows: [] }]);
+  await approveExecution(app, id);
+  await waitFor(() => sent.length === 1);
+  task = world.taskRepo.findById(id)!;
+  expect(task.pendingQuestions).toBeNull();
+  expect(sent[0]).toContain('Option A');
+  expect(answerComments(id)).toHaveLength(1);
+  expect(runtime.sendPrompt).toHaveBeenCalledTimes(1);
+  await app.close();
+});
+
+it('an approved answer that fails to create its window: the question and waiting_input return, the answer is recorded once and no prompt is sent', async () => {
+  const id = world.createTask('t');
+  questionRun(id);
+  const questions = world.taskRepo.findById(id)!.pendingQuestions;
+  const app = await appWithRoutes();
+  await heldPendingAnswer(app, id);
+
+  const runtime = stubFollowUpRuntime(async () => {});
+  world.openWindow.mockRejectedValueOnce(new Error('window boom'));
+  await approveExecution(app, id);
+  await waitFor(() => logsContaining(id, 'approved_operation_failed') >= 1);
+
+  expect(world.openWindow).toHaveBeenCalledTimes(1);
+  const task = world.taskRepo.findById(id)!;
+  expect(task.status).toBe('waiting_input');
+  expect(task.pendingQuestions).toBe(questions);
+  expect(task.pendingOperation).toBeNull();
+  expect(answerComments(id)).toHaveLength(1);
+  expect(logsContaining(id, 'answer_not_sent')).toBeGreaterThanOrEqual(1);
+  expect(runtime.sendPrompt).not.toHaveBeenCalled();
+  await app.close();
+});
+
+it('an approved answer stopped by sendPrompt before Enter goes back to waiting_input and is not sent twice', async () => {
+  const id = world.createTask('t');
+  questionRun(id);
+  const questions = world.taskRepo.findById(id)!.pendingQuestions;
+  const app = await appWithRoutes();
+  await heldPendingAnswer(app, id);
+
+  const sent: string[] = [];
+  const runtime = stubFollowUpRuntime(async (_ctx, prompt) => {
+    sent.push(prompt);
+    throw markWorkerPromptSubmission(new Error('input is not ready'), 'no');
+  });
+  await approveExecution(app, id);
+  await waitFor(() => logsContaining(id, 'answer_not_sent') >= 1);
+
+  const task = world.taskRepo.findById(id)!;
+  expect(task.status).toBe('waiting_input');
+  expect(task.pendingQuestions).toBe(questions);
+  expect(task.pendingOperation).toBeNull();
+  expect(answerComments(id)).toHaveLength(1);
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toContain('Option A');
+  expect(runtime.sendPrompt).toHaveBeenCalledTimes(1);
+  await app.close();
+});
+
+async function runWithFakeTimers<T>(work: () => Promise<T>): Promise<T> {
+  vi.useFakeTimers();
+  try {
+    const settled = work().then((value) => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error }));
+    await vi.advanceTimersByTimeAsync(120_000);
+    const outcome = await settled;
+    if (outcome.ok) return outcome.value;
+    throw outcome.error;
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
+function realTuiFollowUpRuntime(mode: 'capture_fails_after_enter' | 'input_unreadable_after_enter') {
+  const pane = createFakeWorkerPane({});
+  const typedInstruction = 'AZITO prompt file. Read the file named at the end of this line and carry out every instruction in it exactly: /tmp/azito-prompt-1-ab.md';
+  const stream = { stop: vi.fn(), getFilePath: () => '/tmp/azito-follow-up-signal' };
+  const state = { submitted: false, captureFailed: false };
+  world.muxDriver.paneCommandByHandle.mockImplementation(async () => 'fakeagent');
+  world.muxDriver.captureScreen.mockImplementation(async () => {
+    if (mode === 'capture_fails_after_enter' && state.submitted && !state.captureFailed) {
+      state.captureFailed = true;
+      throw new Error('capture-pane failed');
+    }
+    const stdout = mode === 'input_unreadable_after_enter' && state.submitted
+      ? 'Do you want to proceed? 1. Yes 2. No'
+      : pane.screen();
+    return { stdout, stderr: '', code: 0 };
+  });
+  const workerInput = {
+    sendPrompt: vi.fn(async () => {}),
+    typePrompt: vi.fn(async (_server: unknown, _handle: unknown, text: string) => { pane.sendKeys([text]); }),
+    submitPrompt: vi.fn(async () => { state.submitted = true; pane.sendKeys(['Enter']); }),
+    clearInputLine: vi.fn(async () => { pane.clear(); }),
+  };
+  const promptFiles = { stage: vi.fn(async () => typedInstruction) };
+  const runtime = new TuiWorkerRuntime(workerInput as never, {} as never, {} as never, {} as never, '', promptFiles as never);
+  vi.spyOn(runtime, 'buildFollowUpEnvelope').mockReturnValue({
+    signalStream: stream as never, markerizedPrompt: 'the prompt', httpSignalTurn: null,
+  });
+  const originalSendPrompt = runtime.sendPrompt.bind(runtime);
+  let calledResolve!: () => void;
+  let finishedResolve!: () => void;
+  const called = new Promise<void>((r) => { calledResolve = r; });
+  const finished = new Promise<void>((r) => { finishedResolve = r; });
+  vi.spyOn(runtime, 'sendPrompt').mockImplementation(async (ctx, prompt) => {
+    calledResolve();
+    try {
+      return await runWithFakeTimers(() => originalSendPrompt(ctx, prompt));
+    } finally {
+      finishedResolve();
+    }
+  });
+  uc().workerWaiter = {
+    startPaneStream: () => stream,
+    streamFailure: () => null,
+    waitForWorker: () => new Promise(() => {}),
+  };
+  uc().runtimeRegistry = { get: () => runtime };
+  return { runtime, called, finished, workerInput, promptFiles, pane, typedInstruction };
+}
+
+it('an answer whose Enter was sent and then failed to read the screen is not restored, is recorded once and reaches the worker once', async () => {
+  const id = world.createTask('t');
+  questionRun(id);
+  addPrimaryWindowForFollowUp(id);
+  (uc().unitRepo.findById(10) as Any).workerType = 'claude';
+  const app = await appWithRoutes();
+  await heldPendingAnswer(app, id);
+
+  const h = realTuiFollowUpRuntime('capture_fails_after_enter');
+  await approveExecution(app, id);
+  await h.called;
+  await h.finished;
+  await waitFor(() => logsContaining(id, 'send_error') >= 1);
+
+  const task = world.taskRepo.findById(id)!;
+  expect(task.status).toBe('failed');
+  expect(task.pendingQuestions).toBeNull();
+  expect(answerComments(id)).toHaveLength(1);
+  expect(h.runtime.sendPrompt).toHaveBeenCalledTimes(1);
+  expect(h.workerInput.typePrompt).toHaveBeenCalledTimes(1);
+  expect(h.workerInput.submitPrompt).toHaveBeenCalledTimes(1);
+  expect(h.promptFiles.stage).toHaveBeenCalledTimes(1);
+  expect(h.pane.submitted).toEqual([h.typedInstruction]);
+  expect(logsContaining(id, 'answer_not_sent')).toBe(0);
+  await app.close();
+});
+
+it('an answer whose input cannot be read after Enter is not restored, is recorded once and reaches the worker once', async () => {
+  const id = world.createTask('t');
+  questionRun(id);
+  addPrimaryWindowForFollowUp(id);
+  (uc().unitRepo.findById(10) as Any).workerType = 'claude';
+  const app = await appWithRoutes();
+  await heldPendingAnswer(app, id);
+
+  const h = realTuiFollowUpRuntime('input_unreadable_after_enter');
+  await approveExecution(app, id);
+  await h.called;
+  await h.finished;
+  await waitFor(() => logsContaining(id, 'worker_not_ready') >= 1);
+
+  const task = world.taskRepo.findById(id)!;
+  expect(task.status).toBe('failed');
+  expect(task.pendingQuestions).toBeNull();
+  expect(answerComments(id)).toHaveLength(1);
+  expect(h.runtime.sendPrompt).toHaveBeenCalledTimes(1);
+  expect(h.workerInput.typePrompt).toHaveBeenCalledTimes(1);
+  expect(h.workerInput.submitPrompt).toHaveBeenCalledTimes(1);
+  expect(h.promptFiles.stage).toHaveBeenCalledTimes(1);
+  expect(h.pane.submitted).toEqual([h.typedInstruction]);
+  expect(logsContaining(id, 'answer_not_sent')).toBe(0);
+  await app.close();
+});
+
+function addPrimaryWindowForFollowUp(id: number): void {
+  const windowName = `w${id}`;
+  world.addPrimaryWindow(id, windowName);
+  world.listWorkspaces.mockImplementation(async () => [{
+    name: 'azito', kind: 'tmux', windows: [{ name: windowName }],
+  }]);
+}
