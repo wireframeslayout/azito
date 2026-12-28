@@ -290,7 +290,8 @@ function buildUseCase(opts: {
     findById: vi.fn(() => opts.task),
     create: vi.fn(() => 1),
     update: vi.fn(),
-    updateStatus: vi.fn(),
+    // A follow-up takes the task and reads back later whether it is still its own (the real table keeps the status per run).
+    updateStatus: vi.fn((_taskId: number, status: Task['status']) => { if (status === 'in_progress') opts.task.status = status; }),
     updateCurrentPhase: vi.fn(),
     touch: vi.fn(),
     delete: vi.fn(),
@@ -1766,7 +1767,8 @@ describe('ExecuteTaskUseCase.followUp http-signal execution mode (Issue: AZITOç›
       findById: vi.fn(() => task),
       create: vi.fn(() => 1),
       update: vi.fn(),
-      updateStatus: vi.fn(),
+      // A follow-up takes the task and reads back later whether it is still its own (the real table keeps the status per run).
+      updateStatus: vi.fn((_taskId: number, status: Task['status']) => { if (status === 'in_progress') task.status = status; }),
       updateCurrentPhase: vi.fn(),
       touch: vi.fn(),
       delete: vi.fn(),
