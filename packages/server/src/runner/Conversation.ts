@@ -94,6 +94,12 @@ export class Conversation {
     if (requestId && this.draining) void this.refuse(requestId);
   }
 
+  /** Asks `claude` to name the conversation from `text`. Best effort: it is not work, and writing is not waited for. */
+  title(requestId: string, text: string): void {
+    if (!this.claude?.takesInput) return;
+    void this.claude.write(titleRequestLine(requestId, text)).catch(() => undefined);
+  }
+
   /** Records something the runner saw, for the hub. */
   note(data: Record<string, unknown>): void {
     this.emit('runner', data);
@@ -207,6 +213,16 @@ export class Conversation {
     const record = this.output.append(source, data);
     if (record) this.listener?.record(record);
   }
+}
+
+const TITLE_DESCRIPTION_LIMIT = 2000;
+
+function titleRequestLine(requestId: string, text: string): Record<string, unknown> {
+  return {
+    type: 'control_request',
+    request_id: `title:${requestId}`,
+    request: { subtype: 'generate_session_title', description: [...text].slice(0, TITLE_DESCRIPTION_LIMIT).join(''), persist: false },
+  };
 }
 
 function claudeLine(command: RunnerCommand): Record<string, unknown> {
