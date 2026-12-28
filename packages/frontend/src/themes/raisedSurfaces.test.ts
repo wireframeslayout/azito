@@ -38,6 +38,8 @@ const EXCEPTIONS: Record<string, string> = {
   'styles/global.css .menu-item:focus:not(.row-selected)': 'only inside .context-menu / .bottom-sheet, both .floating-surface',
   'styles/global.css .bottom-sheet': 'BottomSheet puts .floating-surface on it',
   'styles/global.css .storage-drop-hint': 'StorageBrowser puts .floating-surface on it',
+  'styles/global.css .input-suggest': 'InputSuggest puts .floating-surface on it',
+  'styles/global.css .input-suggest .option-match': 'sets color: var(--text), a mark with no dim text',
   'styles/global.css .drag-ghost': 'a name in var(--text), no dim text',
   'styles/global.css .tree-drop-hint': 'sets color: var(--text), no dim text',
   'styles/global.css .breadcrumb-crumb.is-drop-target': 'sets color: var(--text) on a single label',

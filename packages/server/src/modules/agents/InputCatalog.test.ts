@@ -85,8 +85,23 @@ describe('normalizeInputCandidate', () => {
       ],
     }))!;
     expect(candidate.options).toEqual([
-      { value: 'a', label: 'Alpha', description: 'first' },
-      { value: 'c', label: 'Charlie' },
+      { value: 'a', label: 'Alpha', description: 'first', insert: '/review a' },
+      { value: 'c', label: 'Charlie', insert: '/review c' },
+    ]);
+  });
+
+  it('keeps an option insert exactly as given, even with newlines, and leaves out one over 4000 characters', () => {
+    const candidate = normalizeInputCandidate(raw({
+      name: 'deploy',
+      options: [
+        { value: 'a', label: 'Alpha', insert: '  /deploy\n  --now  ' },
+        { value: 'b', label: 'Beta', insert: 'x'.repeat(4001) },
+        { value: 'c', label: 'Charlie', insert: 'y'.repeat(4000) },
+      ],
+    }))!;
+    expect(candidate.options).toEqual([
+      { value: 'a', label: 'Alpha', insert: '  /deploy\n  --now  ' },
+      { value: 'c', label: 'Charlie', insert: 'y'.repeat(4000) },
     ]);
   });
 });
@@ -148,11 +163,11 @@ const candidateList: InputCandidate[] = [
 describe('applyInputCatalogOverlay', () => {
   it('overrides description and options of an existing / candidate', () => {
     const result = applyInputCatalogOverlay(candidateList, [
-      overlay('review', { description: 'from definitions', options: [{ value: 'full', label: 'Full' }] }),
+      overlay('review', { description: 'from definitions', options: [{ value: 'full', label: 'Full', insert: '/review full' }] }),
     ], false);
     expect(result[0]).toEqual({
       trigger: '/', kind: 'command', name: 'review', insert: '/review ',
-      description: 'from definitions', options: [{ value: 'full', label: 'Full' }],
+      description: 'from definitions', options: [{ value: 'full', label: 'Full', insert: '/review full' }],
     });
     expect(result[1]).toEqual(candidateList[1]);
   });
@@ -164,10 +179,10 @@ describe('applyInputCatalogOverlay', () => {
   });
 
   it('adds a missing definition only when the harness has no / list (Codex), never when it has one (Claude)', () => {
-    const appended = applyInputCatalogOverlay(candidateList, [overlay('ship', { description: 'ship it', options: [{ value: 'x', label: 'X' }] })], true);
+    const appended = applyInputCatalogOverlay(candidateList, [overlay('ship', { description: 'ship it', options: [{ value: 'x', label: 'X', insert: '/ship x' }] })], true);
     expect(appended.at(-1)).toEqual({
       trigger: '/', kind: 'command', name: 'ship', insert: '/ship ',
-      description: 'ship it', options: [{ value: 'x', label: 'X' }],
+      description: 'ship it', options: [{ value: 'x', label: 'X', insert: '/ship x' }],
     });
     expect(applyInputCatalogOverlay(candidateList, [overlay('ship')], false)).toHaveLength(2);
   });

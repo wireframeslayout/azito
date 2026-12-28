@@ -71,7 +71,7 @@ beforeEach(async () => {
   state.detailMode = 'ready';
   resolveAnswer = () => ({ status: 200, body: { resolved: false, reason: 'no_recent_session', paneId: '%1', agentDetected: true } });
   vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
-    if (url.includes('chat-commands')) return new Response(JSON.stringify({ commands: [] }), { status: 200 });
+    if (url.includes('input-candidates')) return new Response(JSON.stringify({ candidates: [], state: 'ready' }), { status: 200 });
     if (url.includes('resolve-window')) {
       const { status, body } = resolveAnswer(url);
       return new Response(JSON.stringify(body), { status });
@@ -152,7 +152,7 @@ describe('the same conversation drawn by both entry points', () => {
   it('draws an empty conversation with the same empty-state structure in both entry points', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(url.includes('resolve-window')
       ? { resolved: false, reason: 'no_recent_session', paneId: '%1', agentDetected: true }
-      : url.includes('chat-commands') ? { commands: [] } : page([])), { status: 200 })));
+      : url.includes('input-candidates') ? { candidates: [], state: 'ready' } : page([])), { status: 200 })));
     const panel = render(<WindowChatPanel windowId={5} onOpenTerminal={() => {}} />);
     await waitFor(() => expect(panel.container.querySelector('.transcript-column h3')).not.toBeNull());
     const terminalHeadingStyle = panel.container.querySelector('.transcript-column h3')!.getAttribute('style');
