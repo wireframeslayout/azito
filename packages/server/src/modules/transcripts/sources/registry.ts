@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { ClaudeTranscriptSource } from './ClaudeTranscriptSource';
 import { CodexTranscriptSource } from './CodexTranscriptSource';
 import { LocalTranscriptSource } from './LocalTranscriptSource';
@@ -11,6 +12,19 @@ export const claudeTranscriptReader = new ClaudeTranscriptSource();
 export const codexTranscriptReader = new CodexTranscriptSource();
 
 export const TRANSCRIPT_READERS: TranscriptReader[] = [claudeTranscriptReader, codexTranscriptReader];
+
+/** Readers of Claude Code conversations in named configuration folders, one per folder. */
+export function claudeReadersByFolder(): (configDir: string) => TranscriptReader {
+  const readers = new Map<string, TranscriptReader>();
+  return (configDir) => {
+    let reader = readers.get(configDir);
+    if (!reader) {
+      reader = new ClaudeTranscriptSource(path.join(configDir, 'projects'));
+      readers.set(configDir, reader);
+    }
+    return reader;
+  };
+}
 
 export const claudeTranscriptSource: TranscriptSource = new LocalTranscriptSource(claudeTranscriptReader);
 

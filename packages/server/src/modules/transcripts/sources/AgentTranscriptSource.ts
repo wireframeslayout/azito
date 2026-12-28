@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import type {
+  ConversationSource,
   ListSessionsOptions,
   ReadSessionBeforeResult,
   ReadSessionResult,
@@ -10,6 +11,8 @@ import type {
 } from './TranscriptSource';
 import {
   AGENT_SESSION_NOT_FOUND,
+  AGENT_TRANSCRIPT_UNREADABLE,
+  agentFolderSessionPath,
   agentSessionPath,
   agentSessionsPath,
   agentSessionExistsSchema,
@@ -44,6 +47,14 @@ export class TranscriptAgentBadResponseError extends Error {
   }
 }
 
+/** The agent may not read the files of the conversation. */
+export class TranscriptUnreadableError extends Error {
+  constructor(readonly serverName: string) {
+    super(`Agent server "${serverName}" may not read the conversation files`);
+    this.name = 'TranscriptUnreadableError';
+  }
+}
+
 /** 同一セッションに対する meta の連続取得（cwd → mtime → created）を1往復にまとめる短い有効期間。 */
 const META_TTL_MS = 1500;
 
@@ -53,8 +64,8 @@ function failureReason(body: unknown): string {
   return typeof message === 'string' && message !== '' ? `: ${message.slice(0, 300)}` : '';
 }
 
-function isSessionNotFound(body: unknown): boolean {
-  return typeof body === 'object' && body !== null && (body as { error?: unknown }).error === AGENT_SESSION_NOT_FOUND;
+function hasError(body: unknown, error: string): boolean {
+  return typeof body === 'object' && body !== null && (body as { error?: unknown }).error === error;
 }
 
 /**
@@ -108,6 +119,16 @@ export class AgentTranscriptSource implements TranscriptSource {
 
   readSessionBefore(sessionId: string, before: number): Promise<ReadSessionBeforeResult | null> {
     return this.fetchOrNull(`${agentSessionPath(this.agentType, sessionId, 'entries')}?before=${before}`, readSessionBeforeResultSchema);
+  }
+
+  /** The same reads, of a conversation kept in a named configuration folder (Claude Code only). */
+  inFolder(configDir: string): ConversationSource {
+    const entries = (sessionId: string) => agentFolderSessionPath(sessionId, 'entries-in', configDir);
+    return {
+      readSession: (sessionId, offset) => this.fetchOrNull(offset === undefined ? entries(sessionId) : `${entries(sessionId)}&offset=${offset}`, readSessionResultSchema),
+      readSessionBefore: (sessionId, before) => this.fetchOrNull(`${entries(sessionId)}&before=${before}`, readSessionBeforeResultSchema),
+      sessionExists: async (sessionId) => (await this.fetchOrNull(agentFolderSessionPath(sessionId, 'exists-in', configDir), agentSessionExistsSchema)) !== null,
+    };
   }
 
   async getSessionCwd(sessionId: string): Promise<{ cwd: string | null } | null> {
@@ -172,9 +193,10 @@ export class AgentTranscriptSource implements TranscriptSource {
   private async fetchOrNull<S extends z.ZodType>(path: string, schema: S): Promise<z.infer<S> | null> {
     const { status, body } = await this.client.getJson(path);
     if (status === 404) {
-      if (isSessionNotFound(body)) return null;
+      if (hasError(body, AGENT_SESSION_NOT_FOUND)) return null;
       throw new TranscriptAgentOutdatedError(this.serverName);
     }
+    if (status === 403 && hasError(body, AGENT_TRANSCRIPT_UNREADABLE)) throw new TranscriptUnreadableError(this.serverName);
     if (status < 200 || status >= 300) throw new Error(`Agent ${path} failed (${status})${failureReason(body)}`);
     return this.parse(path, schema, body);
   }

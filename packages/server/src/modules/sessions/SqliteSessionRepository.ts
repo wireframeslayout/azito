@@ -242,9 +242,9 @@ export class SqliteSessionRepository {
     `).get({ id: harnessSessionId }) !== undefined;
   }
 
-  conversations(id: number): { harnessSessionId: string; endedAt: string }[] {
-    return this.db.prepare('SELECT harness_session_id AS harnessSessionId, ended_at AS endedAt FROM session_conversations WHERE session_id = ? ORDER BY rowid')
-      .all(id) as { harnessSessionId: string; endedAt: string }[];
+  conversations(id: number): { harnessSessionId: string; configDir: string | null; endedAt: string }[] {
+    return this.db.prepare('SELECT harness_session_id AS harnessSessionId, config_dir AS configDir, ended_at AS endedAt FROM session_conversations WHERE session_id = ? ORDER BY rowid')
+      .all(id) as { harnessSessionId: string; configDir: string | null; endedAt: string }[];
   }
 
   /** The number of the next runner of this conversation, saved before it is started. */

@@ -290,3 +290,6 @@ export interface TranscriptSource {
   getSessionCreatedMs(sessionId: string): Promise<number | null>;
   getSessionTailState(sessionId: string, heldToolUseId?: string): Promise<SessionTailState>;
 }
+
+/** What reading one conversation takes. */
+export type ConversationSource = Pick<TranscriptSource, 'readSession' | 'readSessionBefore' | 'sessionExists'>;

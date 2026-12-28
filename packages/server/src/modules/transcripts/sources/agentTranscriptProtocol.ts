@@ -29,6 +29,17 @@ export function agentSessionPath(agentType: string, sessionId: string, leaf: 'me
   return `${agentSessionsPath(agentType)}/${encodeURIComponent(sessionId)}/${leaf}`;
 }
 
+/**
+ * A Claude Code conversation kept in a named configuration folder of the agent's host. A route of its own, so that an agent
+ * that does not know it answers 404 instead of reading its default folder.
+ */
+export function agentFolderSessionPath(sessionId: string, leaf: 'entries-in' | 'exists-in', configDir: string): string {
+  return `${agentSessionsPath('claude')}/${encodeURIComponent(sessionId)}/${leaf}?configDir=${encodeURIComponent(configDir)}`;
+}
+
+/** 403 body's error: the files are there but the agent may not read them. */
+export const AGENT_TRANSCRIPT_UNREADABLE = 'transcript_unreadable';
+
 /** 指定セッションが存在しないときの 404 本文の error。経路自体が無い（古いエージェント）404 と見分けるための印。 */
 export const AGENT_SESSION_NOT_FOUND = 'session_not_found';
 

@@ -8,6 +8,7 @@ import { agentAuthHook } from './authHook';
 import { createTokenVerifier } from '../modules/servers/auth/tokenAuth';
 import { ClaudeTranscriptSource } from '../modules/transcripts/sources/ClaudeTranscriptSource';
 import { CodexTranscriptSource } from '../modules/transcripts/sources/CodexTranscriptSource';
+import { claudeReadersByFolder } from '../modules/transcripts/sources/registry';
 
 const TOKEN = 'agent-test-token';
 const AUTH = { authorization: `Bearer ${TOKEN}` };
@@ -37,6 +38,8 @@ describe('agent transcript routes', () => {
     app.addHook('onRequest', agentAuthHook(createTokenVerifier(TOKEN)));
     await app.register(transcriptRoutes, {
       readers: [new ClaudeTranscriptSource(projects), new CodexTranscriptSource(path.join(root, 'codex', 'sessions'))],
+      platform: 'linux',
+      claudeReaderIn: claudeReadersByFolder(),
     });
     await app.ready();
   });
@@ -44,6 +47,57 @@ describe('agent transcript routes', () => {
   afterEach(async () => {
     await app.close();
     fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  describe('a conversation in a named configuration folder', () => {
+    const other = () => path.join(root, 'other-claude');
+    const url = (leaf: 'entries-in' | 'exists-in', configDir = other(), id = SID, extra = '') => (
+      `/api/transcripts/claude/sessions/${id}/${leaf}?configDir=${encodeURIComponent(configDir)}${extra}`
+    );
+    const get = (target: string, headers: Record<string, string> = AUTH) => app.inject({ method: 'GET', url: target, headers });
+    const write = (text: string) => {
+      fs.mkdirSync(path.join(other(), 'projects', 'p'), { recursive: true });
+      fs.writeFileSync(path.join(other(), 'projects', 'p', `${SID}.jsonl`), userLine('o1', text));
+    };
+
+    it.skipIf(process.platform === 'win32')('is read from that folder, forwards and backwards', async () => {
+      write('from the other folder');
+      expect((await get(url('exists-in'))).json()).toEqual({ exists: true });
+      const read = (await get(url('entries-in'))).json();
+      expect(read.entries[0].blocks).toEqual([{ kind: 'text', text: 'from the other folder' }]);
+      expect((await get(url('entries-in', other(), SID, `&offset=${read.nextOffset}`))).json().entries).toEqual([]);
+      expect((await get(url('entries-in', other(), SID, `&before=${read.nextOffset}`))).json().entries).toHaveLength(1);
+    });
+
+    it.skipIf(process.platform === 'win32')('answers session_not_found for no folder and no file', async () => {
+      for (const leaf of ['entries-in', 'exists-in'] as const) {
+        const noFolder = await get(url(leaf, path.join(root, 'nowhere')));
+        expect([noFolder.statusCode, noFolder.json()]).toEqual([404, { error: 'session_not_found' }]);
+        fs.mkdirSync(other(), { recursive: true });
+        const noFile = await get(url(leaf));
+        expect([noFile.statusCode, noFile.json()]).toEqual([404, { error: 'session_not_found' }]);
+      }
+    });
+
+    it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('says that the files may not be read, which is not "not there"', async () => {
+      write('x');
+      const projects = path.join(other(), 'projects');
+      const file = path.join(projects, 'p', `${SID}.jsonl`);
+      for (const [target, mode, leaf] of [[projects, 0o000, 'exists-in'], [projects, 0o000, 'entries-in'], [file, 0o000, 'entries-in']] as const) {
+        const before = fs.statSync(target).mode;
+        fs.chmodSync(target, mode);
+        try {
+          const response = await get(url(leaf));
+          expect([response.statusCode, response.json()]).toEqual([403, { error: 'transcript_unreadable' }]);
+        } finally { fs.chmodSync(target, before); }
+      }
+    });
+
+    it('refuses a folder that is not an absolute path, an id that is not one, and a caller without the token', async () => {
+      for (const dir of ['relative/dir', '~/claude', '']) expect((await get(url('entries-in', dir))).statusCode).toBe(400);
+      expect((await get(url('entries-in', other(), 'not-an-id'))).statusCode).toBe(400);
+      expect((await get(url('entries-in'), {})).statusCode).toBe(401);
+    });
   });
 
   describe('exists (#542)', () => {
@@ -206,7 +260,7 @@ describe('agent-side directory resolution', () => {
     process.env.CLAUDE_CONFIG_DIR = path.join(home, 'cfg');
 
     const app = Fastify();
-    await app.register(transcriptRoutes, { readers: [new ClaudeTranscriptSource()] });
+    await app.register(transcriptRoutes, { readers: [new ClaudeTranscriptSource()], platform: 'linux', claudeReaderIn: claudeReadersByFolder() });
     const res = await app.inject({ method: 'GET', url: '/api/transcripts/claude/sessions' });
     expect((res.json() as { sessions: { sessionId: string }[] }).sessions.map((s) => s.sessionId)).toEqual([SID]);
     await app.close();
@@ -236,7 +290,7 @@ describe('agent read budgets', () => {
 
   async function appWith(reader: ClaudeTranscriptSource | CodexTranscriptSource): Promise<FastifyInstance> {
     const app = Fastify();
-    await app.register(transcriptRoutes, { readers: [reader] });
+    await app.register(transcriptRoutes, { readers: [reader], platform: 'linux', claudeReaderIn: claudeReadersByFolder() });
     return app;
   }
 

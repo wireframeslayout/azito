@@ -66,6 +66,7 @@ export const routeAccess = {
   'POST /api/sessions': operatorAlways,
   'POST /api/sessions/trust': operatorAlways,
   'GET /api/sessions/:id': operatorAlways,
+  'GET /api/sessions/:id/transcript': operatorAlways,
   'PATCH /api/sessions/:id': operatorAlways,
   'POST /api/sessions/:id/turns': operatorAlways,
   'POST /api/sessions/:id/terminal': operatorAlways,

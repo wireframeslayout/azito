@@ -1,19 +1,27 @@
-import type { FastifyPluginCallback } from 'fastify';
+import fs from 'node:fs';
+import type { FastifyPluginCallback, FastifyReply } from 'fastify';
 import type { TranscriptReader } from '../modules/transcripts/sources/TranscriptSource';
 import { toolUseIdSchema } from '../modules/notifications/interactionContent';
 import {
   AGENT_LIST_MAX_LIMIT,
   AGENT_SESSION_NOT_FOUND,
   AGENT_TRANSCRIPT_API_PREFIX,
+  AGENT_TRANSCRIPT_UNREADABLE,
   sessionIdSchema,
   subagentIdSchema,
   type AgentSessionMeta,
   type AgentSessionsResponse,
 } from '../modules/transcripts/sources/agentTranscriptProtocol';
+import type { HostPlatform } from '../shared/os/hostEnv';
+import { invalidWorkingDirectoryReason, isHomeRelativePath } from '../shared/os/hostPath';
 
 export interface AgentTranscriptRoutesOptions {
   /** このエージェントのマシン上の会話ログを読む reader 群（HOME / CLAUDE_CONFIG_DIR はこのプロセスの環境で解決される）。 */
   readers: TranscriptReader[];
+  /** This host's OS: what makes a configuration folder the hub names an absolute path. */
+  platform: HostPlatform;
+  /** The Claude Code reader of a configuration folder the hub names (`entries-in`, `exists-in`). */
+  claudeReaderIn(configDir: string): TranscriptReader;
 }
 
 /**
@@ -32,11 +40,31 @@ function parseNonNegativeInt(raw: string | undefined): number | undefined | 'inv
   return value;
 }
 
+type PagingQuery = { offset?: string; before?: string };
+
+function readEntries(reader: TranscriptReader, sessionId: string, { offset: offsetRaw, before: beforeRaw }: PagingQuery, reply: FastifyReply, missing: () => FastifyReply) {
+  if (offsetRaw !== undefined && beforeRaw !== undefined) {
+    return reply.status(400).send({ error: 'Cannot specify both offset and before' });
+  }
+  if (beforeRaw !== undefined) {
+    const before = parseNonNegativeInt(beforeRaw);
+    if (before === 'invalid' || before === undefined) return reply.status(400).send({ error: 'Invalid before' });
+    return reader.readSessionBefore(sessionId, before, BEFORE_READ_BUDGET) ?? missing();
+  }
+  const offset = parseNonNegativeInt(offsetRaw);
+  if (offset === 'invalid') return reply.status(400).send({ error: 'Invalid offset' });
+  return reader.readSession(sessionId, offset) ?? missing();
+}
+
+const unreadable = (reply: FastifyReply) => reply.status(403).send({ error: AGENT_TRANSCRIPT_UNREADABLE });
+const notFound = (reply: FastifyReply) => reply.status(404).send({ error: AGENT_SESSION_NOT_FOUND });
+
 /**
  * ハブ向けの会話ログ読み取り API。エージェントのトークン認証（main.ts の onRequest フック）の配下に
  * 登録すること。reader が agentType ごとに決まった場所（`~/.claude/projects` / Codex のセッション
  * ディレクトリ）だけを走査し、sessionId は reader が UUID 形式を検証してから探索するため、リクエストで
- * ファイルパスを指定する手段は無い。読み取りは offset / before による範囲指定で、reader の1回あたりの
+ * ファイルパスを指定する手段は無い。例外は `entries-in` / `exists-in` で、ハブが台帳の設定フォルダー（絶対パス）を指定する。
+ * その場合も読めるのは `<configDir>/projects/<フォルダー>/<UUID>.jsonl` だけ。読み取りは offset / before による範囲指定で、reader の1回あたりの
  * 上限（5MB）を超えて返さない — 大きな JSONL を毎回全部送らない。
  */
 const transcriptRoutes: FastifyPluginCallback<AgentTranscriptRoutesOptions> = (fastify, opts, done) => {
@@ -93,29 +121,47 @@ const transcriptRoutes: FastifyPluginCallback<AgentTranscriptRoutesOptions> = (f
     return body;
   });
 
-  fastify.get<{ Params: { agent: string; id: string }; Querystring: { offset?: string; before?: string } }>(
-    `${prefix}/:id/entries`,
-    async (request, reply) => {
-      const reader = findReader(request.params.agent);
-      if (!reader) return reply.status(404).send({ error: 'unknown_agent' });
-      const { offset: offsetRaw, before: beforeRaw } = request.query;
-      if (offsetRaw !== undefined && beforeRaw !== undefined) {
-        return reply.status(400).send({ error: 'Cannot specify both offset and before' });
-      }
-      if (beforeRaw !== undefined) {
-        const before = parseNonNegativeInt(beforeRaw);
-        if (before === 'invalid' || before === undefined) return reply.status(400).send({ error: 'Invalid before' });
-        const result = reader.readSessionBefore(request.params.id, before, BEFORE_READ_BUDGET);
-        if (!result) return reply.status(404).send({ error: AGENT_SESSION_NOT_FOUND });
-        return result;
-      }
-      const offset = parseNonNegativeInt(offsetRaw);
-      if (offset === 'invalid') return reply.status(400).send({ error: 'Invalid offset' });
-      const result = reader.readSession(request.params.id, offset);
-      if (!result) return reply.status(404).send({ error: AGENT_SESSION_NOT_FOUND });
-      return result;
-    },
-  );
+  fastify.get<{ Params: { agent: string; id: string }; Querystring: PagingQuery }>(`${prefix}/:id/entries`, async (request, reply) => {
+    const reader = findReader(request.params.agent);
+    if (!reader) return reply.status(404).send({ error: 'unknown_agent' });
+    return readEntries(reader, request.params.id, request.query, reply, () => notFound(reply));
+  });
+
+  /** The reader of the named folder when the conversation has a file there; otherwise the refusal is sent. */
+  function readerInFolder(sessionId: string, configDir: string | undefined, reply: FastifyReply): TranscriptReader | null {
+    if (!sessionIdSchema.safeParse(sessionId).success) { reply.status(400).send({ error: 'invalid_session_id' }); return null; }
+    if (configDir === undefined || invalidWorkingDirectoryReason(opts.platform, configDir) || isHomeRelativePath(opts.platform, configDir)) {
+      reply.status(400).send({ error: 'invalid_config_dir' });
+      return null;
+    }
+    const reader = opts.claudeReaderIn(configDir);
+    try {
+      fs.statSync(configDir);
+      if (reader.sessionExists!(sessionId)) return reader;
+      notFound(reply);
+    } catch (err) {
+      const { code } = err as NodeJS.ErrnoException;
+      if (code === 'ENOENT') notFound(reply);
+      else if (code === 'EACCES' || code === 'EPERM') unreadable(reply);
+      else reply.status(500).send({ error: 'exists_failed', message: err instanceof Error ? err.message : String(err) });
+    }
+    return null;
+  }
+
+  const folderSession = `${AGENT_TRANSCRIPT_API_PREFIX}/claude/sessions/:id`;
+
+  fastify.get<{ Params: { id: string }; Querystring: { configDir?: string } }>(`${folderSession}/exists-in`, async (request, reply) => {
+    if (!readerInFolder(request.params.id, request.query.configDir, reply)) return reply;
+    const body: { exists: true } = { exists: true };
+    return body;
+  });
+
+  fastify.get<{ Params: { id: string }; Querystring: PagingQuery & { configDir?: string } }>(`${folderSession}/entries-in`, async (request, reply) => {
+    const reader = readerInFolder(request.params.id, request.query.configDir, reply);
+    if (!reader) return reply;
+    // The file is there (just checked): one that cannot be opened or listed is unreadable, not missing.
+    return readEntries(reader, request.params.id, request.query, reply, () => unreadable(reply));
+  });
 
   fastify.get<{ Params: { agent: string; id: string }; Querystring: { held?: string } }>(`${prefix}/:id/tail`, async (request, reply) => {
     const reader = findReader(request.params.agent);

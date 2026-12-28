@@ -55,8 +55,8 @@ const pendingQuestionSchema = z.object({
   terminalOnlyReason: z.enum(['not_ask_user_question', 'multiple_questions', 'multi_select', 'preview', 'option_count', 'pane_unknown', 'screen_unreadable', 'cursor_on_free_input']).optional(),
 });
 
-const olderSchema = z.object({ entries: z.array(entrySchema), prevOffset: z.number(), hasOlder: z.boolean() });
-const readSchema = z.object({
+export const olderSchema = z.object({ entries: z.array(entrySchema), prevOffset: z.number(), hasOlder: z.boolean() });
+export const readSchema = z.object({
   entries: z.array(entrySchema), nextOffset: z.number(), truncated: z.boolean(), startOffset: z.number(), hasOlder: z.boolean(),
 });
 /** With `before`: the older entries. Otherwise from `offset`, and with `windowId` also what the window is asking. */

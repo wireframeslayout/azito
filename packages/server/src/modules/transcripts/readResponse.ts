@@ -1,6 +1,6 @@
 import type { FastifyReply } from 'fastify';
 import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
-import { TranscriptAgentBadResponseError, TranscriptAgentOutdatedError } from './sources/AgentTranscriptSource';
+import { TranscriptAgentBadResponseError, TranscriptAgentOutdatedError, TranscriptUnreadableError } from './sources/AgentTranscriptSource';
 import type { ReadSessionBeforeResult, ReadSessionResult, TranscriptEntry } from './sources/TranscriptSource';
 
 /**
@@ -11,6 +11,7 @@ export function replyHostReadError(err: unknown, reply: FastifyReply): FastifyRe
   if (err instanceof AgentUnreachableError) return reply.status(503).send({ error: 'agent_unreachable' });
   if (err instanceof TranscriptAgentOutdatedError) return reply.status(501).send({ error: 'agent_outdated' });
   if (err instanceof TranscriptAgentBadResponseError) return reply.status(502).send({ error: 'agent_bad_response' });
+  if (err instanceof TranscriptUnreadableError) return reply.status(502).send({ error: 'transcript_unreadable' });
   throw err;
 }
 
