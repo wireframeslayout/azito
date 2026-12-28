@@ -185,6 +185,22 @@ describe('azito-message.mjs', () => {
     expect(received).toEqual([]);
   });
 
+  it('shows a safe refusal code but never the message body or token', async () => {
+    responder = () => ({ status: 409, body: { error: `secret ${TOKEN}`, code: 'messaging_off' } });
+    const refused = await run(['send', '--to', 'W-41', '--stdin'], {}, 'body-secret');
+    expect(refused.code).toBe(1);
+    expect(refused.stdout).toBe('');
+    expect(refused.stderr).toContain('HTTP 409, messaging_off');
+    expect(refused.stderr).not.toContain(TOKEN);
+    expect(refused.stderr).not.toContain('body-secret');
+  });
+
+  it('sends the server name from AZITO_SERVER_NAME unchanged, including Japanese and spaces', async () => {
+    const ran = await run(['peers'], { AZITO_SERVER_NAME: '開発 サーバー 1' });
+    expect(ran.code).toBe(0);
+    expect(received[0].query.server).toBe('開発 サーバー 1');
+  });
+
   it('does not print the token or the text when the hub refuses or is unreachable', async () => {
     responder = () => ({ status: 409, body: { error: `secret ${TOKEN}`, code: `leak ${TOKEN} body-secret` } });
     const refused = await run(['send', '--to', 'W-41', '--stdin'], {}, 'body-secret');

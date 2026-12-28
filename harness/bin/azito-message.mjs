@@ -126,7 +126,16 @@ async function requestJson(config, pathname, { method = 'GET', body } = {}, fetc
     const reason = err?.name === 'TimeoutError' ? 'timeout' : (err?.cause?.code ?? err?.name ?? 'network_error');
     throw new CliError(`azito-message: the hub could not be reached (${reason})`, 1);
   }
-  if (!res.ok) throw new CliError(`azito-message: the hub refused the request (HTTP ${res.status})`, 1);
+  if (!res.ok) {
+    let code = '';
+    try {
+      const body = await res.json();
+      if (body !== null && typeof body === 'object' && typeof body.code === 'string' && /^[a-z_]+$/.test(body.code)) code = body.code;
+    } catch {
+      // A refusal body is optional and never shown (it may quote anything).
+    }
+    throw new CliError(`azito-message: the hub refused the request (HTTP ${res.status}${code ? `, ${code}` : ''})`, 1);
+  }
   let data;
   try {
     data = await res.json();

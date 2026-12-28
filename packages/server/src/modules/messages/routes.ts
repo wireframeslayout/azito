@@ -13,6 +13,8 @@ export interface MessageRouteOptions {
   messages: MessageService;
   paneHandleResolver: Pick<PaneHandleResolver, 'resolveWindowByPaneHandle'>;
   auditLogService: Pick<AuditLogService, 'record'>;
+  /** The server's name through the alias table, as the hooks resolve it. */
+  resolveServerName(serverName: string): string;
 }
 
 async function answer<T>(reply: FastifyReply, work: () => T | Promise<T>): Promise<T | FastifyReply> {
@@ -40,7 +42,7 @@ function auditSent(auditLogService: Pick<AuditLogService, 'record'>, principal: 
   });
 }
 
-const messagesRoutes: FastifyPluginCallback<MessageRouteOptions> = (fastify, { messages, paneHandleResolver, auditLogService }, done) => {
+const messagesRoutes: FastifyPluginCallback<MessageRouteOptions> = (fastify, { messages, paneHandleResolver, auditLogService, resolveServerName }, done) => {
   const options = { preHandler: requireOperator('messages.manage') };
 
   registerRoute(fastify, 'GET /api/messages', async (request, reply) => answer(reply, () => messages.list(request.query.number)), options);
@@ -48,8 +50,11 @@ const messagesRoutes: FastifyPluginCallback<MessageRouteOptions> = (fastify, { m
     answer(reply, () => messages.setEnabled(request.body.number, request.body.enabled))
   ), options);
   registerRoute(fastify, 'GET /api/messages/whoami', async (request, reply) => answer(reply, async () => {
-    const resolved = await paneHandleResolver.resolveWindowByPaneHandle(request.query.server, asPaneHandle(request.query.pane));
+    const serverName = resolveServerName(request.query.server);
+    const resolved = await paneHandleResolver.resolveWindowByPaneHandle(serverName, asPaneHandle(request.query.pane));
     if (!resolved) throw new MessageError(404, 'conversation_not_found', 'No conversation at this pane');
+    // Only the first pane of a window carries the window's number; a split pane is not a conversation of its own.
+    if (resolved.ordinal !== 1) throw new MessageError(404, 'pane_has_no_number', '分けたペインからは使えません');
     return messages.whoami(resolved.windowId);
   }), options);
   registerRoute(fastify, 'GET /api/messages/peers', async (request, reply) => (

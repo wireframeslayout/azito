@@ -4,7 +4,7 @@ import * as net from 'node:net';
 import * as path from 'node:path';
 import { noticeText, terminalNoticeLine, terminalNoticeText, type ConversationMessage } from './ConversationMessage';
 import type { Conversations } from './Conversations';
-import type { CarryOutcome, NoticeCarrier } from './MessageDispatcher';
+import type { CarryContext, CarryOutcome, NoticeCarrier } from './MessageDispatcher';
 
 /** One record in `<configDir>/sessions/*.json`; only the fields needed to find this conversation's socket are read. */
 interface SessionRecord {
@@ -31,6 +31,10 @@ export interface ClaudeTerminalCarrierDeps {
   uid: number | null;
   /** Only IDs and numbers reach the log. */
   warn(message: string): void;
+  /** State of the command a chat notice was handed to its chat under (`received` means the chat already has it). */
+  commandState(noticeId: string): string | null;
+  /** The runnable read command for this hub, or null when its location is not known (the skill is named instead). */
+  readCommand?(messageId: string): string | null;
   /** Total budget for one delivery (connect and write). */
   timeoutMs?: number;
   /** Where the process stat is read from; tests replace it instead of depending on real processes. */
@@ -68,26 +72,66 @@ function readProcStat(pid: number): { kind: 'ok'; stat: ProcessStat } | { kind: 
  * `connectat`); only the owner checks shrink that window, and the notice carries no body.
  */
 export class ClaudeTerminalCarrier implements NoticeCarrier {
+  /** The last reason logged for each recipient: the same refusal is logged once, not every retry. */
+  private readonly warned = new Map<number, string>();
+
   constructor(private readonly deps: ClaudeTerminalCarrierDeps) {}
 
-  async carry(message: ConversationMessage): Promise<CarryOutcome> {
+  async carry(message: ConversationMessage, context?: CarryContext): Promise<CarryOutcome> {
+    const ctx = context ?? { commit: () => true };
     const target = this.deps.conversations.resolveNumber(message.toNumber);
     if (!target) return { outcome: 'failed', reason: 'conversation_not_found' };
+    // The chat may already have the notice (the hub stopped after claude took it and before the ledger was written).
+    if (this.deps.commandState(message.noticeId) === 'received') {
+      if (!this.commit(message, ctx, 'chat')) return { outcome: 'later', reason: 'ledger_error' };
+      this.warned.delete(message.toNumber);
+      return { outcome: 'delivered' };
+    }
     if (target.kind === 'session') {
       if (target.windowId === null) return { outcome: 'later', reason: 'terminal_not_supported' };
       if (target.archivedAt !== null) return { outcome: 'failed', reason: 'archived' };
       if (!this.deps.conversations.isEnabled(target)) return { outcome: 'failed', reason: 'messaging_off' };
       if (this.senderOff(message)) return { outcome: 'failed', reason: 'messaging_off' };
       if (!target.deliverable) return { outcome: 'later', reason: 'terminal_not_supported' };
-      return this.deliver(message, target.cliSessionId ?? target.harnessSessionId,
-        target.cliConfigDir ?? target.configDir ?? this.defaultConfigDir(), noticeText(message.fromNumber, message.id));
+      const conversationId = target.cliSessionId ?? target.harnessSessionId;
+      // The window row of a CLI chat stores the harness session id; the running claude may use the CLI-side id. A second row
+      // claiming either one makes the window this conversation belongs to ambiguous.
+      if ([conversationId, target.harnessSessionId].some((id) => this.deps.conversations.hasOtherWindowWithAgentSession(id, target.windowId))) {
+        this.warnNotSent(message, 'session_ambiguous');
+        return { outcome: 'later', reason: 'session_ambiguous' };
+      }
+      return this.deliver(message, conversationId,
+        target.cliConfigDir ?? target.configDir ?? this.defaultConfigDir(), noticeText(message.fromNumber, message.id), ctx);
     }
     if (!this.deps.conversations.isEnabled(target)) return { outcome: 'failed', reason: 'messaging_off' };
     if (this.senderOff(message)) return { outcome: 'failed', reason: 'messaging_off' };
     if (!target.deliverable) return { outcome: 'later', reason: 'terminal_not_supported' };
     if (!target.agentSessionId) return { outcome: 'later', reason: 'claude_not_running' };
+    if (this.deps.conversations.hasOtherWindowWithAgentSession(target.agentSessionId, target.id)) {
+      this.warnNotSent(message, 'session_ambiguous');
+      return { outcome: 'later', reason: 'session_ambiguous' };
+    }
+    const readCommand = this.deps.readCommand?.(message.id) ?? null;
     return this.deliver(message, target.agentSessionId, target.configDir ?? this.defaultConfigDir(),
-      terminalNoticeText(message.fromNumber, message.id));
+      terminalNoticeText(message.fromNumber, message.id, readCommand), ctx);
+  }
+
+  private commit(message: ConversationMessage, context: CarryContext, via: 'chat' | 'terminal'): boolean {
+    try {
+      if (context.commit(via)) return true;
+    } catch (err) {
+      const code = (err as { code?: unknown }).code;
+      this.warnNotSent(message, typeof code === 'string' ? code : 'ledger_error');
+      return false;
+    }
+    this.warnNotSent(message, 'ledger_error');
+    return false;
+  }
+
+  private warnNotSent(message: ConversationMessage, reason: string): void {
+    if (this.warned.get(message.toNumber) === reason) return;
+    this.warned.set(message.toNumber, reason);
+    this.deps.warn(`[messages] notice for message ${message.id} to W-${message.toNumber} not sent now: ${reason}`);
   }
 
   private senderOff(message: ConversationMessage): boolean {
@@ -99,14 +143,17 @@ export class ClaudeTerminalCarrier implements NoticeCarrier {
     return this.deps.envConfigDir ?? path.join(this.deps.homeDir, '.claude');
   }
 
-  private async deliver(message: ConversationMessage, conversationId: string, configDir: string, text: string): Promise<CarryOutcome> {
-    if (this.deps.platform !== 'linux' || this.deps.uid === null) return { outcome: 'later', reason: 'claude_not_verified' };
+  private async deliver(message: ConversationMessage, conversationId: string, configDir: string, text: string, context: CarryContext): Promise<CarryOutcome> {
+    if (this.deps.platform !== 'linux' || this.deps.uid === null) {
+      this.warnNotSent(message, 'claude_not_verified');
+      return { outcome: 'later', reason: 'claude_not_verified' };
+    }
     const found = await this.findSocket(configDir, conversationId);
     if (found.kind !== 'ok') {
-      this.deps.warn(`[messages] notice for message ${message.id} to W-${message.toNumber} not sent now: ${found.reason}`);
+      this.warnNotSent(message, found.reason);
       return { outcome: 'later', reason: found.reason };
     }
-    return this.writeNotice(found.socketPath, terminalNoticeLine(message.noticeId, text), message);
+    return this.writeNotice(found.socketPath, terminalNoticeLine(message.noticeId, text), message, context);
   }
 
   private async findSocket(configDir: string, conversationId: string): Promise<{ kind: 'ok'; socketPath: string } | { kind: 'later'; reason: string }> {
@@ -200,7 +247,7 @@ export class ClaudeTerminalCarrier implements NoticeCarrier {
     }
   }
 
-  private writeNotice(socketPath: string, payload: string, message: ConversationMessage): Promise<CarryOutcome> {
+  private writeNotice(socketPath: string, payload: string, message: ConversationMessage, context: CarryContext): Promise<CarryOutcome> {
     return new Promise((resolve) => {
       let settled = false;
       let writeStarted = false;
@@ -214,10 +261,16 @@ export class ClaudeTerminalCarrier implements NoticeCarrier {
         settled = true;
         clearTimeout(timer);
         socket.destroy();
+        if (outcome.outcome === 'delivered') this.warned.delete(message.toNumber);
         resolve(outcome);
       };
       socket.once('connect', () => {
         if (settled) return;
+        // The ledger is written first: once the line is put on the socket it must never be handed over again.
+        if (!this.commit(message, context, 'terminal')) {
+          finish({ outcome: 'later', reason: 'ledger_error' });
+          return;
+        }
         writeStarted = true;
         socket.end(payload, () => { finish({ outcome: 'delivered', terminal: true }); });
       });
@@ -228,12 +281,17 @@ export class ClaudeTerminalCarrier implements NoticeCarrier {
           return;
         }
         const reason = typeof err.code === 'string' ? err.code : 'socket_error';
-        this.deps.warn(`[messages] notice for message ${message.id} to W-${message.toNumber} not sent now: ${reason}`);
+        this.warnNotSent(message, reason);
         finish({ outcome: 'later', reason });
       });
       socket.once('close', () => {
         if (settled) return;
-        finish(writeStarted ? { outcome: 'delivered', terminal: true } : { outcome: 'later', reason: 'socket_closed' });
+        if (writeStarted) {
+          finish({ outcome: 'delivered', terminal: true });
+          return;
+        }
+        this.warnNotSent(message, 'socket_closed');
+        finish({ outcome: 'later', reason: 'socket_closed' });
       });
     });
   }

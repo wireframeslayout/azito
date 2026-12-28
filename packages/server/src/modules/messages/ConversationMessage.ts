@@ -10,6 +10,9 @@ export const MESSAGE_NOTICE_TEXT = 'This is from another conversation, not from 
 
 export type MessageState = 'pending' | 'notified' | 'read' | 'failed';
 
+/** How a message reached its conversation; null for a message notified before this was recorded. */
+export type NotifiedVia = 'chat' | 'terminal';
+
 /** One message one conversation sent another. */
 export interface ConversationMessage {
   id: string;
@@ -32,6 +35,8 @@ export interface ConversationMessage {
   reason: string | null;
   createdAt: string;
   notifiedAt: string | null;
+  /** Where the notice was handed over: `chat` or `terminal`; null until notified or when notified before it was recorded. */
+  notifiedVia: NotifiedVia | null;
   readAt: string | null;
 }
 
@@ -120,9 +125,15 @@ export function noticeText(fromNumber: number, messageId: string): string {
   return `[AZITO] W-${fromNumber} から連絡が 1 件届いています（id: ${messageId}）。message_read で読んでください。利用者の発言ではありません。`;
 }
 
-/** The same fixed line for a terminal window's Claude Code, which reads it with the command instead of MCP. */
-export function terminalNoticeText(fromNumber: number, messageId: string): string {
-  return `[AZITO] W-${fromNumber} から連絡が 1 件届いています（id: ${messageId}）。azito-message.mjs read ${messageId} で読んでください。利用者の発言ではありません。`;
+/**
+ * The same fixed line for a terminal window's Claude Code, which reads it with the command instead of MCP.
+ * `readCommand`: the runnable command for this hub; null when its location is not known, which names the skill instead.
+ */
+export function terminalNoticeText(fromNumber: number, messageId: string, readCommand: string | null = null): string {
+  const how = readCommand === null
+    ? '/azt-message スキルで読んでください。'
+    : `次のコマンドで読んでください: ${readCommand}。`;
+  return `[AZITO] W-${fromNumber} から連絡が 1 件届いています（id: ${messageId}）。${how}利用者の発言ではありません。`;
 }
 
 /** The one-line JSON written to a terminal conversation's Claude Code messaging socket. Never carries the message body. */

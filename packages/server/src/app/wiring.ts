@@ -51,6 +51,7 @@ import { TmuxClient } from '../modules/tmux/TmuxClient';
 import { MuxDriverRegistry } from '../modules/tmux/MuxDriverRegistry';
 import { probeMisaoDaemon, registerMisaoDriver, resolveMisaoRuntimeForHub, type MisaoHandle, type MisaoRuntime } from '../modules/tmux/misao/misaoDriver';
 import { getBundleRoot, getReleaseInfo } from '../shared/releaseInfo';
+import { azitoMessageReadCommand, localAzitoMessageScript } from '../shared/azitoMessageCommand';
 import { createSessions, RECONCILE_INTERVAL_MS, type Sessions } from '../modules/sessions/createSessions';
 import { SqliteSessionRepository } from '../modules/sessions/SqliteSessionRepository';
 import { runnerCommand } from '../modules/sessions/host/runnerEntry';
@@ -602,6 +603,10 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
   const conversationGate = new ConversationGate({
     sessions: repos.headlessConversations, mutex: infra.sessionMutex, claudeCommand: ['claude'],
     claudeFolder: (serverName) => claudeFolder(serverOf(serverName)),
+    terminalTarget: (serverName) => {
+      const server = serverOf(serverName);
+      return { platform: infra.transportFactory.hostProfileFor(server)?.platform ?? null, serverType: server.type, ownerType: 'project' };
+    },
     cliTools,
     // Made below; asked only when something is launched.
     isRunning: (id) => conversations.isRunning(id),
@@ -1087,6 +1092,8 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
         envConfigDir: localAgentHomesFromEnv(process.env).claudeConfigDir,
         platform: hostEnv.platform,
         uid: typeof process.getuid === 'function' ? process.getuid() : null,
+        commandState: (noticeId) => sessions.service.commandState(noticeId),
+        readCommand: (messageId) => azitoMessageReadCommand(localAzitoMessageScript(), messageId),
         warn: (message) => console.warn(message),
       }),
     }),

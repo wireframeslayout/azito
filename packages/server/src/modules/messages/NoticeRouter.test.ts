@@ -7,7 +7,7 @@ import { NoticeRouter } from './NoticeRouter';
 const message = (toNumber: number): ConversationMessage => ({
   id: '00000000-0000-0000-0000-000000000001', threadId: '00000000-0000-0000-0000-000000000001', replyTo: null,
   fromNumber: 1, toNumber, requestedToNumber: toNumber, fromName: 'W-1', body: 'x', noticeId: '00000000-0000-0000-0000-000000000002',
-  state: 'pending', reason: null, createdAt: '2026-01-01 00:00:00', notifiedAt: null, readAt: null,
+  state: 'pending', reason: null, createdAt: '2026-01-01 00:00:00', notifiedAt: null, notifiedVia: null, readAt: null,
 });
 
 function routerFor(target: ConversationTarget | null): { router: NoticeRouter; calls: string[] } {

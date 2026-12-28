@@ -1,6 +1,6 @@
 import type { ConversationMessage } from './ConversationMessage';
 import type { Conversations } from './Conversations';
-import type { CarryOutcome, NoticeCarrier } from './MessageDispatcher';
+import type { CarryContext, CarryOutcome, NoticeCarrier } from './MessageDispatcher';
 
 export interface NoticeRouterDeps {
   conversations: Conversations;
@@ -16,9 +16,9 @@ export interface NoticeRouterDeps {
 export class NoticeRouter implements NoticeCarrier {
   constructor(private readonly deps: NoticeRouterDeps) {}
 
-  carry(message: ConversationMessage): Promise<CarryOutcome> {
+  carry(message: ConversationMessage, context?: CarryContext): Promise<CarryOutcome> {
     const target = this.deps.conversations.resolveNumber(message.toNumber);
     const toTerminal = target !== null && (target.kind === 'window' || target.windowId !== null);
-    return (toTerminal ? this.deps.terminal : this.deps.chat).carry(message);
+    return (toTerminal ? this.deps.terminal : this.deps.chat).carry(message, context);
   }
 }

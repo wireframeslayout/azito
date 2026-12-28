@@ -15,7 +15,8 @@ let db: SqliteDatabase;
 let service: MessageService;
 let app: FastifyInstance;
 let entries: AuditLogEntry[];
-let resolvePane: (server: string, pane: string) => { windowId: number } | null;
+let resolvePane: (server: string, pane: string) => { windowId: number; ordinal: number } | null;
+let resolveServerName: (name: string) => string;
 let activity: Map<number, string>;
 
 function makeSession(projectId = 1, title: string | null = null): { id: number; number: number } {
@@ -50,6 +51,7 @@ beforeEach(async () => {
     repo, conversations, nudge: () => {}, listSessions: () => [...activity.keys()].map((id) => ({ id, activity: activity.get(id)! } as SessionView)),
   });
   resolvePane = () => null;
+  resolveServerName = (name: string) => name;
   app = Fastify();
   app.addHook('onRequest', async (request) => {
     request.principal = request.headers['x-test-task'] === '1' ? { class: 'task', id: 1 } : { class: 'operator' };
@@ -57,6 +59,7 @@ beforeEach(async () => {
   await app.register(messagesRoutes, {
     messages: service,
     paneHandleResolver: { resolveWindowByPaneHandle: async (server: string, pane: string) => resolvePane(server, pane) as never },
+    resolveServerName: (name: string) => resolveServerName(name),
     auditLogService: { record: (entry: AuditLogEntry) => { entries.push(entry); } },
   });
   await app.ready();
@@ -70,13 +73,35 @@ afterEach(async () => {
 describe('messages routes', () => {
   it('whoami resolves a pane to its window and refuses an unknown pane', async () => {
     makeWindow(50);
-    resolvePane = (server, pane) => (server === 'local' && pane === '1' ? { windowId: 50 } : null);
+    resolvePane = (server, pane) => (server === 'local' && pane === '1' ? { windowId: 50, ordinal: 1 } : null);
     const ok = await app.inject({ method: 'GET', url: '/api/messages/whoami?server=local&pane=1' });
     expect(ok.statusCode).toBe(200);
     expect(ok.json()).toEqual({ number: 'W-50', kind: 'terminal', name: 'Term 50', project: 'p', enabled: true });
     const missing = await app.inject({ method: 'GET', url: '/api/messages/whoami?server=local&pane=2' });
     expect(missing.statusCode).toBe(404);
     expect(missing.json()).toMatchObject({ code: 'conversation_not_found' });
+  });
+
+  it('whoami refuses a split pane, which has no number of its own', async () => {
+    makeWindow(50);
+    resolvePane = (server, pane) => (server === 'local' && pane === '2' ? { windowId: 50, ordinal: 2 } : null);
+    const split = await app.inject({ method: 'GET', url: '/api/messages/whoami?server=local&pane=2' });
+    expect(split.statusCode).toBe(404);
+    expect(split.json()).toMatchObject({ code: 'pane_has_no_number', error: '分けたペインからは使えません' });
+  });
+
+  it('whoami resolves a server alias before looking up the pane', async () => {
+    makeWindow(50);
+    resolveServerName = (name) => (name === 'old-local' ? 'local' : name);
+    const seen: string[] = [];
+    resolvePane = (server, pane) => {
+      seen.push(server);
+      return server === 'local' && pane === '1' ? { windowId: 50, ordinal: 1 } : null;
+    };
+    const res = await app.inject({ method: 'GET', url: '/api/messages/whoami?server=old-local&pane=1' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ number: 'W-50' });
+    expect(seen).toEqual(['local']);
   });
 
   it('whoami requires server and pane and an operator', async () => {

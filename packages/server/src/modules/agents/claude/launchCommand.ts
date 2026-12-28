@@ -1,6 +1,6 @@
 import { shellQuote } from '../../../shared/shellQuote';
 import type { LaunchOptions } from '../AgentProvider';
-import { extraArgValues, flag, raw, value, type LaunchArg, type ProgramLaunch } from '../WorkerLaunch';
+import { extraArgValues, flag, raw, splitCommandLine, value, type LaunchArg, type ProgramLaunch } from '../WorkerLaunch';
 import { CLAUDE_LAUNCH_ENV } from './suggestionEnv';
 
 /**
@@ -26,9 +26,26 @@ export function claudeMessagingArgs(): LaunchArg[] {
   return [flag('--settings'), value(CLAUDE_MESSAGING_SETTINGS)];
 }
 
-/** Whether a command line or an extra-arguments string already names `--settings` (as `--settings x` or `--settings=x`). */
+/** Whether an argument already is `--settings` (with its value as the next word) or `--settings=...`. */
+export function hasClaudeSettingsArg(args: readonly string[]): boolean {
+  return args.some((word) => word === '--settings' || word.startsWith('--settings='));
+}
+
+/**
+ * Whether a command line or an extra-arguments string already names `--settings` (as `--settings x` or `--settings=x`).
+ * Words are split the same way `splitCommandLine` does, so a quoted `'--settings'` is seen too. A string that cannot be
+ * split is treated as already carrying one: adding another option to a line whose words are unclear is not safe.
+ */
 export function hasClaudeSettingsOption(text: string | null | undefined): boolean {
-  return /(?:^|\s)--settings(?:=|\s|$)/.test(text?.trim() ?? '');
+  const trimmed = text?.trim() ?? '';
+  if (trimmed === '') return false;
+  let words: string[];
+  try {
+    words = splitCommandLine(trimmed);
+  } catch {
+    return true;
+  }
+  return hasClaudeSettingsArg(words);
 }
 
 /** The messaging arguments for a launch that already carries `existingArgs`, or none when off or when it has `--settings`. */

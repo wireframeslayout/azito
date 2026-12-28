@@ -278,3 +278,25 @@ describe('TmuxClient AZITO_PREFIX injection (#528)', () => {
     expect(envValue(calls[0], 'AZITO_PREFIX')).toBe('');
   });
 });
+
+describe('TmuxClient AZITO_SERVER_NAME injection', () => {
+  it('gives every pane the server name exactly as written, including Japanese and spaces', async () => {
+    const named: ServerConfig = { ...srv, name: '開発 サーバー 1' };
+    const calls: string[][] = [];
+    const client = makeClient(async (args) => { calls.push(args); return { stdout: '', stderr: '', code: 0 }; });
+    await client.createSession(named, 'test-session', { windowName: 'win' });
+    expect(envValue(calls[0], 'AZITO_SERVER_NAME')).toBe('開発 サーバー 1');
+    const windowCalls: string[][] = [];
+    const second = makeClient(async (args) => { windowCalls.push(args); return { stdout: '', stderr: '', code: 0 }; });
+    await second.createWindow(named, 'test-session', 'win');
+    expect(envValue(windowCalls[0], 'AZITO_SERVER_NAME')).toBe('開発 サーバー 1');
+  });
+
+  it('keeps the server name on a remote server and on an isolated server', async () => {
+    const isolated: ServerConfig = { ...remoteSrv, name: 'remote 1', isolationIntent: true };
+    const calls: string[][] = [];
+    const client = makeClient(async (args) => { calls.push(args); return { stdout: '', stderr: '', code: 0 }; });
+    await client.createSession(isolated, 'test-session', { windowName: 'win' });
+    expect(envValue(calls[0], 'AZITO_SERVER_NAME')).toBe('remote 1');
+  });
+});

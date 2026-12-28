@@ -1,4 +1,4 @@
-import type { ConversationMessage } from './ConversationMessage';
+import type { ConversationMessage, NotifiedVia } from './ConversationMessage';
 import type { Conversations } from './Conversations';
 import type { SqliteMessageRepository } from './SqliteMessageRepository';
 
@@ -11,8 +11,14 @@ export type CarryOutcome =
   /** It will not become possible by trying again. */
   | { outcome: 'failed'; reason: string };
 
+/** The ledger write a carrier makes before putting a notice where its conversation will see it. */
+export interface CarryContext {
+  /** Records `notified` and how it was handed over; false when that could not be recorded (nothing may be written then). */
+  commit(via: NotifiedVia): boolean;
+}
+
 export interface NoticeCarrier {
-  carry(message: ConversationMessage): Promise<CarryOutcome>;
+  carry(message: ConversationMessage, context?: CarryContext): Promise<CarryOutcome>;
 }
 
 /** The SQLite `datetime('now')` form (UTC, `YYYY-MM-DD HH:MM:SS`) as epoch milliseconds; null when unreadable. */
@@ -200,12 +206,32 @@ export class MessageDispatcher {
         if (this.stopped) return;
         // It may have been read (or otherwise settled) since the ledger was looked at.
         if (this.deps.repo.findById(message.id)?.state !== 'pending') continue;
-        const outcome = await this.carry(message, number);
+        let committed = false;
+        const context: CarryContext = {
+          commit: (via) => {
+            if (committed) return true;
+            try {
+              const changed = this.deps.repo.markNotified(message.id, via);
+              if (changed === true) {
+                committed = true;
+                this.rescheduleUnread();
+              }
+              return changed === true;
+            } catch (err) {
+              this.warnDispatchError(err);
+              return false;
+            }
+          },
+        };
+        const outcome = await this.carry(message, number, context);
         if (outcome.outcome === 'delivered') {
-          this.deps.repo.markNotified(message.id);
+          if (!committed) {
+            this.deps.repo.markNotified(message.id, 'chat');
+          }
           this.rescheduleUnread();
           continue;
         }
+        if (committed) continue;
         if (outcome.outcome === 'failed') {
           this.deps.repo.markFailed(message.id, outcome.reason);
           continue;
@@ -219,9 +245,9 @@ export class MessageDispatcher {
     }
   }
 
-  private async carry(message: ConversationMessage, number: number): Promise<CarryOutcome> {
+  private async carry(message: ConversationMessage, number: number, context: CarryContext): Promise<CarryOutcome> {
     try {
-      return await this.deps.carrier.carry(message);
+      return await this.deps.carrier.carry(message, context);
     } catch (err) {
       const reason = typeof (err as { code?: unknown }).code === 'string' ? (err as { code: string }).code : 'error';
       this.deps.warn(`[messages] delivery of message ${message.id} to W-${number} failed: ${reason}`);
@@ -230,9 +256,10 @@ export class MessageDispatcher {
   }
 
   /**
-   * Marks terminal-bound notified messages unread in the terminal after 60 s (state stays `notified`; never sent
-   * again) and keeps one unref'd timer for the next due time. The time read is the DB's `notified_at`, so a hub
-   * restart continues where the previous run left off, and nothing is lost when the timer is gone.
+   * Marks terminal-notified messages unread in the terminal after 60 s (state stays `notified`; never sent again) and
+   * keeps one unref'd timer for the next due time. Only rows the ledger says were handed to a terminal (`notified_via =
+   * 'terminal'`) are watched — a chat's are not, and the watch does not depend on the window still existing. The time
+   * read is the DB's `notified_at`, so a hub restart continues where the previous run left off.
    */
   private rescheduleUnread(): void {
     if (this.stopped) return;
@@ -251,9 +278,6 @@ export class MessageDispatcher {
     }
     let earliest: number | null = null;
     for (const row of rows) {
-      const target = this.deps.conversations.resolveNumber(row.toNumber);
-      const isTerminal = target !== null && (target.kind === 'window' || target.windowId !== null);
-      if (!isTerminal) continue;
       const notifiedAt = row.notifiedAt === null ? null : parseDbTime(row.notifiedAt);
       if (notifiedAt === null) continue;
       const due = notifiedAt + UNREAD_IN_TERMINAL_MS;

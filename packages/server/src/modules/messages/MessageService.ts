@@ -87,9 +87,12 @@ export class MessageService {
   /** Turns messaging on or off for a numbered chat or terminal window. */
   setEnabled(numberText: string, enabled: boolean): { number: string; enabled: boolean; restartNeeded: boolean } {
     const target = this.requireNumberTarget(numberText);
+    const wasEnabled = this.deps.conversations.isEnabled(target);
     this.deps.conversations.setEnabled(target, enabled);
     if (enabled) this.deps.nudge();
-    return { number: formatNumber(target.number), enabled, restartNeeded: enabled };
+    // Only a terminal window or a chat opened in the CLI needs its running `claude` started again to read the setting.
+    const isTerminalConversation = target.kind === 'window' || target.windowId !== null;
+    return { number: formatNumber(target.number), enabled, restartNeeded: enabled && !wasEnabled && isTerminalConversation };
   }
 
   /** The conversation at a window (a pane's window), as `whoami` names it. A CLI window maps to its chat. */

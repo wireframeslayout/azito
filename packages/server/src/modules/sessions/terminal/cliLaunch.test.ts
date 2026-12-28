@@ -3,10 +3,11 @@
 import { describe, expect, it } from 'vitest';
 import { buildClaudeEnv } from '../host/runnerEnv';
 import type { Session } from '../Session';
-import { buildCliLaunch } from './cliLaunch';
+import { buildCliLaunch, type CliLaunchTarget } from './cliLaunch';
 
 const session = { harnessSessionId: 'h', configDir: null, permissionMode: 'default', model: null, effort: null, messagingEnabled: false } as Session;
-const launch = (folder: { named: string | null; inherited: string | null; asProgram: boolean }) => buildCliLaunch(session, true, ['claude'], null, folder);
+const localLinux: CliLaunchTarget = { platform: 'linux', serverType: 'local', ownerType: 'project' };
+const launch = (folder: { named: string | null; inherited: string | null; asProgram: boolean }, target: CliLaunchTarget = localLinux) => buildCliLaunch(session, true, ['claude'], null, folder, target);
 
 describe('the configuration folder of a CLI', () => {
   it('is left unnamed, and taken from the shell, when nobody names one', () => {
@@ -34,7 +35,7 @@ describe('the configuration folder of a CLI', () => {
   it('adds the messaging setting only when the conversation accepts notices', () => {
     const off = launch({ named: null, inherited: null, asProgram: false });
     expect(off.args.some((arg) => arg.text === '--settings')).toBe(false);
-    const on = buildCliLaunch({ ...session, messagingEnabled: true }, true, ['claude'], null, { named: null, inherited: null, asProgram: false });
+    const on = buildCliLaunch({ ...session, messagingEnabled: true }, true, ['claude'], null, { named: null, inherited: null, asProgram: false }, localLinux);
     expect(on.args.slice(-2)).toEqual([
       { text: '--settings', kind: 'flag' },
       { text: '{"crossSessionInbound":"accept"}', kind: 'value' },
@@ -42,8 +43,27 @@ describe('the configuration folder of a CLI', () => {
   });
 
   it.each(['--settings /tmp/s.json', '--settings=/tmp/s.json'])('does not add another --settings when the command already has one (%s)', (command) => {
-    const on = buildCliLaunch({ ...session, messagingEnabled: true }, true, ['claude', ...command.split(' ')], null, { named: null, inherited: null, asProgram: false });
+    const on = buildCliLaunch({ ...session, messagingEnabled: true }, true, ['claude', ...command.split(' ')], null, { named: null, inherited: null, asProgram: false }, localLinux);
     expect(on.args.filter((arg) => arg.text === '--settings' || arg.text.startsWith('--settings='))).toHaveLength(1);
     expect(on.args.some((arg) => arg.text.includes('crossSessionInbound'))).toBe(false);
+  });
+
+  it.each([
+    ['Windows', { platform: 'win32', serverType: 'local', ownerType: 'project' }],
+    ['macOS', { platform: 'darwin', serverType: 'local', ownerType: 'project' }],
+    ['an agent server', { platform: 'linux', serverType: 'agent', ownerType: 'project' }],
+    ['a task window', { platform: 'linux', serverType: 'local', ownerType: 'task' }],
+  ] as [string, CliLaunchTarget][])('does not add the messaging setting on %s', (_label, target) => {
+    const made = buildCliLaunch({ ...session, messagingEnabled: true }, true, ['claude'], null, { named: null, inherited: null, asProgram: false }, target);
+    expect(made.args.some((arg) => arg.text === '--settings' || arg.text.startsWith('--settings='))).toBe(false);
+    expect(made.args.some((arg) => arg.text.includes('crossSessionInbound'))).toBe(false);
+  });
+
+  it('sees an argument array element named --settings directly', () => {
+    for (const command of [['claude', '--settings', '/tmp/s.json'], ['claude', '--settings=/tmp/s.json']]) {
+      const made = buildCliLaunch({ ...session, messagingEnabled: true }, true, command, null, { named: null, inherited: null, asProgram: false }, localLinux);
+      expect(made.args.filter((arg) => arg.text === '--settings' || arg.text.startsWith('--settings='))).toHaveLength(1);
+      expect(made.args.some((arg) => arg.text.includes('crossSessionInbound'))).toBe(false);
+    }
   });
 });

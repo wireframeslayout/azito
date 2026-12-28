@@ -25,18 +25,21 @@ function message(overrides: Partial<ConversationMessage> = {}): ConversationMess
   return {
     id, threadId: id, replyTo: null, fromNumber: 999, toNumber: 50, requestedToNumber: 50, fromName: 'W-999',
     body: 'private body', noticeId: randomUUID(), state: 'pending', reason: null, createdAt: new Date().toISOString(),
-    notifiedAt: null, readAt: null, ...overrides,
+    notifiedAt: null, notifiedVia: null, readAt: null, ...overrides,
   };
 }
 
-function makeWindow(options: { id?: number; workerType?: string; enabled?: boolean; server?: string; sessionId?: string | null; configDir?: string | null } = {}): number {
+function makeWindow(options: { id?: number; workerType?: string; enabled?: boolean; server?: string; sessionId?: string | null; configDir?: string | null; ownerType?: string } = {}): number {
   const id = options.id ?? 50;
+  const taskId = options.ownerType === 'task'
+    ? Number(db.prepare("INSERT INTO tasks (project_id, title) VALUES (1, 't')").run().lastInsertRowid)
+    : null;
   db.prepare(`
-    INSERT INTO windows (id, owner_type, project_id, server_name, tmux_target, label, window_type, worker_type,
+    INSERT INTO windows (id, owner_type, project_id, task_id, server_name, tmux_target, label, window_type, worker_type,
                          messaging_enabled, agent_session_id, claude_config_dir)
-    VALUES (?, 'project', 1, ?, ?, 'Term', 'agent', ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, 'Term', 'agent', ?, ?, ?, ?)
   `).run(
-    id, options.server ?? 'local', `m:${id}`, options.workerType ?? 'claude',
+    id, options.ownerType ?? 'project', taskId === null ? 1 : null, taskId, options.server ?? 'local', `m:${id}`, options.workerType ?? 'claude',
     options.enabled === false ? 0 : 1, options.sessionId === undefined ? 'session-window' : options.sessionId,
     options.configDir === undefined ? configDir : options.configDir,
   );
@@ -93,6 +96,7 @@ function carrier(options: Partial<ConstructorParameters<typeof ClaudeTerminalCar
     platform: 'linux',
     uid: process.getuid?.() ?? null,
     warn: (m) => warnings.push(m),
+    commandState: () => null,
     timeoutMs: 200,
     readProcessStat: (pid) => stats.get(pid) ?? { kind: 'missing' },
     ...options,
@@ -233,6 +237,133 @@ describe('ClaudeTerminalCarrier candidates', () => {
   });
 });
 
+describe('ClaudeTerminalCarrier delivery ledger and terminal rules', () => {
+  it('records the ledger before writing, and writes nothing when the record fails', async () => {
+    makeWindow();
+    const { socketPath } = await listen(123);
+    register(123, { messagingSocketPath: socketPath });
+    const order: string[] = [];
+    const failed = fakeSocket(() => order.push('end'));
+    let key = 0;
+    const c = carrier({ connect: () => failed as unknown as net.Socket });
+    const m = message();
+    const outcome = c.carry(m, { commit: (via) => { order.push(`commit:${via}`); return false; } });
+    await waitFor(() => failed.listenerCount('error') > 0);
+    failed.emit('connect');
+    expect(await outcome).toEqual({ outcome: 'later', reason: 'ledger_error' });
+    expect(order).toEqual(['commit:terminal']);
+
+    const ok = fakeSocket(() => order.push('end'));
+    const committing = carrier({ connect: () => ok as unknown as net.Socket });
+    const second = committing.carry(message(), { commit: (via) => { order.push(`commit:${via}`); return true; } });
+    await waitFor(() => ok.listenerCount('error') > 0);
+    ok.emit('connect');
+    expect(order).toEqual(['commit:terminal', 'commit:terminal', 'end']);
+    expect(ok.ended).toHaveLength(1);
+    ok.emit('error', Object.assign(new Error('reset'), { code: 'ECONNRESET' }));
+    expect(await second).toEqual({ outcome: 'delivered', terminal: true });
+  });
+
+  it('treats a throwing ledger commit as failed and does not write', async () => {
+    makeWindow();
+    const { socketPath } = await listen(124);
+    register(124, { messagingSocketPath: socketPath });
+    const fake = fakeSocket();
+    const c = carrier({ connect: () => fake as unknown as net.Socket });
+    const outcome = c.carry(message(), { commit: () => { throw Object.assign(new Error('busy'), { code: 'SQLITE_BUSY' }); } });
+    await waitFor(() => fake.listenerCount('error') > 0);
+    fake.emit('connect');
+    expect(await outcome).toEqual({ outcome: 'later', reason: 'ledger_error' });
+    expect(fake.ended).toEqual([]);
+    expect(fake.destroyed).toBe(true);
+  });
+
+  it('does not connect or write when the chat already received the notice, and records it as chat', async () => {
+    makeWindow();
+    let connects = 0;
+    const commits: string[] = [];
+    const m = message();
+    const c = carrier({ commandState: () => 'received', connect: () => { connects++; throw new Error('must not connect'); } });
+    expect(await c.carry(m, { commit: (via) => { commits.push(via); return true; } })).toEqual({ outcome: 'delivered' });
+    expect(commits).toEqual(['chat']);
+    expect(connects).toBe(0);
+    expect(await c.carry(message(), { commit: () => false })).toEqual({ outcome: 'later', reason: 'ledger_error' });
+  });
+
+  it('answers later session_ambiguous when another window row has the same Claude conversation', async () => {
+    makeWindow({ id: 50, sessionId: 'dup-session' });
+    makeWindow({ id: 51, sessionId: 'dup-session' });
+    const { socketPath, received } = await listen(120);
+    register(120, { sessionId: 'dup-session', messagingSocketPath: socketPath });
+    expect(await carrier().carry(message({ toNumber: 50 }))).toEqual({ outcome: 'later', reason: 'session_ambiguous' });
+    expect(received).toEqual([]);
+  });
+
+  it('answers later session_ambiguous for a CLI chat when another window row has its conversation', async () => {
+    const sessions = new SqliteSessionRepository(db);
+    const session = sessions.create({
+      projectId: 1, serverName: 'local', taskId: null, harnessSessionId: 'harness-id', cwd: '/tmp',
+      configDir: null, model: null, effort: null, permissionMode: 'default',
+    });
+    makeWindow({ id: 77, sessionId: null });
+    db.prepare('UPDATE sessions SET window_id = ?, cli_session_id = ?, cli_config_dir = ?, messaging_enabled = 1 WHERE id = ?')
+      .run(77, 'dup-cli', configDir, session.id);
+    makeWindow({ id: 78, sessionId: 'dup-cli' });
+    const { socketPath, received } = await listen(121);
+    register(121, { sessionId: 'dup-cli', messagingSocketPath: socketPath });
+    expect(await carrier().carry(message({ toNumber: session.number }))).toEqual({ outcome: 'later', reason: 'session_ambiguous' });
+    expect(received).toEqual([]);
+  });
+
+  it('also refuses a CLI chat when another window row has the harness session of its window', async () => {
+    const sessions = new SqliteSessionRepository(db);
+    const session = sessions.create({
+      projectId: 1, serverName: 'local', taskId: null, harnessSessionId: 'harness-dup', cwd: '/tmp',
+      configDir: null, model: null, effort: null, permissionMode: 'default',
+    });
+    makeWindow({ id: 79, sessionId: null });
+    db.prepare('UPDATE sessions SET window_id = ?, cli_session_id = ?, cli_config_dir = ?, messaging_enabled = 1 WHERE id = ?')
+      .run(79, 'cli-other', configDir, session.id);
+    makeWindow({ id: 80, sessionId: 'harness-dup' });
+    const { socketPath, received } = await listen(125);
+    register(125, { sessionId: 'cli-other', messagingSocketPath: socketPath });
+    expect(await carrier().carry(message({ toNumber: session.number }))).toEqual({ outcome: 'later', reason: 'session_ambiguous' });
+    expect(received).toEqual([]);
+  });
+
+  it('puts a runnable read command into the terminal notice, and names the skill when none is known', async () => {
+    makeWindow();
+    const { socketPath, received } = await listen(122);
+    register(122, { messagingSocketPath: socketPath });
+    const m = message();
+    const command = `node "/hub/harness/bin/azito-message.mjs" read ${m.id}`;
+    expect(await carrier({ readCommand: (id) => `node "/hub/harness/bin/azito-message.mjs" read ${id}` }).carry(m))
+      .toEqual({ outcome: 'delivered', terminal: true });
+    await waitFor(() => received.length === 1);
+    expect(JSON.parse(received[0]).message.content).toBe(terminalNoticeText(999, m.id, command));
+
+    received.length = 0;
+    const second = message();
+    expect(await carrier({ readCommand: () => null }).carry(second)).toEqual({ outcome: 'delivered', terminal: true });
+    await waitFor(() => received.length === 1);
+    expect(JSON.parse(received[0]).message.content).toBe(terminalNoticeText(999, second.id));
+    expect(JSON.parse(received[0]).message.content).toContain('/azt-message');
+    expect(JSON.parse(received[0]).message.content).not.toContain('azito-message.mjs');
+  });
+
+  it('warns once per recipient and reason, and again only when the reason changes', async () => {
+    makeWindow({ id: 66, sessionId: 'session-window', configDir: path.join(temp, 'missing') });
+    const c = carrier();
+    expect(await c.carry(message({ toNumber: 66 }))).toEqual({ outcome: 'later', reason: 'claude_not_running' });
+    expect(await c.carry(message({ toNumber: 66 }))).toEqual({ outcome: 'later', reason: 'claude_not_running' });
+    expect(warnings).toHaveLength(1);
+    makeWindow({ id: 67, sessionId: 'session-window' });
+    expect(await c.carry(message({ toNumber: 66 }))).toEqual({ outcome: 'later', reason: 'session_ambiguous' });
+    expect(await c.carry(message({ toNumber: 66 }))).toEqual({ outcome: 'later', reason: 'session_ambiguous' });
+    expect(warnings).toHaveLength(2);
+  });
+});
+
 describe('ClaudeTerminalCarrier targets', () => {
   it('answers later terminal_not_supported for non-claude, remote, Windows and headless targets', async () => {
     makeWindow({ id: 60, workerType: 'codex' });
@@ -242,6 +373,11 @@ describe('ClaudeTerminalCarrier targets', () => {
     expect(await carrier().carry(message({ toNumber: 60 }))).toEqual({ outcome: 'later', reason: 'terminal_not_supported' });
     expect(await carrier().carry(message({ toNumber: 61 }))).toEqual({ outcome: 'later', reason: 'terminal_not_supported' });
     expect(await carrier({ conversations: new Conversations(db, 'win32') }).carry(message({ toNumber: 50 }))).toEqual({ outcome: 'later', reason: 'terminal_not_supported' });
+  });
+
+  it('answers later terminal_not_supported for a task window', async () => {
+    makeWindow({ id: 68, ownerType: 'task' });
+    expect(await carrier().carry(message({ toNumber: 68 }))).toEqual({ outcome: 'later', reason: 'terminal_not_supported' });
   });
 
   it('answers failed for a missing conversation, a disabled window, and a disabled sender', async () => {
@@ -309,9 +445,11 @@ describe('ClaudeTerminalCarrier write failures', () => {
   });
 });
 
-function fakeSocket(): EventEmitter & { end: (data: string, cb: () => void) => void; destroy: () => void } {
-  const fake = new EventEmitter() as EventEmitter & { end: (data: string, cb: () => void) => void; destroy: () => void };
-  fake.end = () => {};
-  fake.destroy = () => {};
+function fakeSocket(onEnd?: (data: string) => void): EventEmitter & { end: (data: string, cb: () => void) => void; destroy: () => void; ended: string[]; destroyed: boolean } {
+  const fake = new EventEmitter() as EventEmitter & { end: (data: string, cb: () => void) => void; destroy: () => void; ended: string[]; destroyed: boolean };
+  fake.ended = [];
+  fake.destroyed = false;
+  fake.end = (data: string) => { fake.ended.push(data); onEnd?.(data); };
+  fake.destroy = () => { fake.destroyed = true; };
   return fake;
 }

@@ -34,5 +34,7 @@ describe('withClaudeMessagingSettings', () => {
     expect(withClaudeMessagingSettings('claude', false)).toBe('claude');
     expect(withClaudeMessagingSettings('claude --settings /tmp/s.json', true)).toBe('claude --settings /tmp/s.json');
     expect(withClaudeMessagingSettings('claude --settings=/tmp/s.json', true)).toBe('claude --settings=/tmp/s.json');
+    expect(withClaudeMessagingSettings("claude '--settings' /tmp/s.json", true)).toBe("claude '--settings' /tmp/s.json");
+    expect(withClaudeMessagingSettings('claude "--settings" /tmp/s.json', true)).toBe('claude "--settings" /tmp/s.json');
   });
 });

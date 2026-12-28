@@ -392,19 +392,24 @@ describe('POST /api/windows/:id/launch-agent — MCP blocking', () => {
 });
 
 describe('POST /api/windows/:id/launch-agent — messaging settings', () => {
-  async function appFor(win: Window, strategy: ISessionStrategy = claudeStrategy()) {
+  async function appFor(win: Window, strategy: ISessionStrategy = claudeStrategy(), options: { platform?: NodeJS.Platform | null; serverType?: 'local' | 'agent' } = {}) {
     const sendKeys = vi.fn().mockResolvedValue(undefined);
     const windowRepo: Partial<IWindowRepository> = { findById: (id: number) => (id === win.id ? win : undefined), updateAgentSessionIdByWindow: vi.fn() };
-    const server = makeServer();
+    const server = options.serverType === 'agent' ? makeServer({ type: 'agent' }) : makeServer();
     const mux = { sendKeysToHandle: sendKeys, resolvePane: vi.fn().mockResolvedValue('%0') };
     const instance = Fastify();
+    instance.setErrorHandler((err, _request, reply) => {
+      const mapped = mapAppError(err);
+      if (!mapped) throw err;
+      return reply.status(mapped.status).send(mapped.body);
+    });
     await instance.register(windowsRoutes, {
       harnessPrefix: '',
       windowRepo: windowRepo as IWindowRepository,
       projectRepo: {} as IProjectRepository,
       taskRepo: { findById: () => null } as unknown as ITaskRepository,
       tmux: mux as unknown as TmuxClient,
-      transportFactory: { hostProfileFor: () => null } as unknown as WindowsRouteOptions['transportFactory'],
+      transportFactory: { hostProfileFor: () => (options.platform === undefined ? { platform: 'linux', arch: 'x64' } : options.platform === null ? null : { platform: options.platform, arch: 'x64' }) } as unknown as WindowsRouteOptions['transportFactory'],
       muxDriverRegistry: { resolve: () => mux } as any,
       serverRepo: { findByName: (name: string) => (name === server.name ? server : null) } as IServerRepository,
       respawnService: { isTaskExecutionAllowed: vi.fn(() => false) } as unknown as WindowRespawnService,
@@ -448,5 +453,47 @@ describe('POST /api/windows/:id/launch-agent — messaging settings', () => {
     const res = await instance.inject({ method: 'POST', url: '/api/windows/1/launch-agent', payload: { command: 'my-tool --x' } });
     expect(res.statusCode).toBe(200);
     expect(sent()).not.toContain('--settings');
+  });
+
+  it.each([
+    ['macOS', { platform: 'darwin' as NodeJS.Platform }],
+    ['an agent server', { serverType: 'agent' as const }],
+  ])('does not add the setting on %s', async (_label, options) => {
+    const { instance, sent } = await appFor(makeWindow({ messagingEnabled: true }), claudeStrategy(), options);
+    const res = await instance.inject({ method: 'POST', url: '/api/windows/1/launch-agent', payload: { command: "claude --model 'opus'" } });
+    expect(res.statusCode).toBe(200);
+    expect(sent()).not.toContain('--settings');
+    expect(sent()).not.toContain('crossSessionInbound');
+  });
+
+  it('does not add the setting to a task window', async () => {
+    const { instance, sent } = await appFor(makeWindow({ messagingEnabled: true, ownerType: 'task' }));
+    const res = await instance.inject({ method: 'POST', url: '/api/windows/1/launch-agent', payload: { command: "claude --model 'opus'" } });
+    expect(res.statusCode).toBe(200);
+    expect(sent()).not.toContain('--settings');
+  });
+
+  it('is still refused on a Windows host, and sends nothing', async () => {
+    const { instance, sent } = await appFor(makeWindow({ messagingEnabled: true }), claudeStrategy(), { platform: 'win32' });
+    const res = await instance.inject({ method: 'POST', url: '/api/windows/1/launch-agent', payload: { command: "claude --model 'opus'" } });
+    expect(res.statusCode).toBe(501);
+    expect(res.json()).toMatchObject({ code: 'unsupported_os' });
+    expect(sent).not.toContain('--settings');
+  });
+
+  it('sees a quoted --settings and does not add another', async () => {
+    const { instance, sent } = await appFor(makeWindow({ messagingEnabled: true }));
+    const res = await instance.inject({ method: 'POST', url: '/api/windows/1/launch-agent', payload: { command: "claude '--settings' /tmp/x.json" } });
+    expect(res.statusCode).toBe(200);
+    expect(sent().match(/--settings/g)).toHaveLength(1);
+    expect(sent()).not.toContain('crossSessionInbound');
+  });
+
+  it('does not add the setting when the command line cannot be split', async () => {
+    const { instance, sent } = await appFor(makeWindow({ messagingEnabled: true }));
+    const res = await instance.inject({ method: 'POST', url: '/api/windows/1/launch-agent', payload: { command: 'claude "--settings" /tmp/x.json' } });
+    expect(res.statusCode).toBe(200);
+    expect(sent().match(/--settings/g)).toHaveLength(1);
+    expect(sent()).not.toContain('crossSessionInbound');
   });
 });

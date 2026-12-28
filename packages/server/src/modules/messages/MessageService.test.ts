@@ -139,7 +139,7 @@ describe('send', () => {
     enable(a.id, b.id);
     const id = randomUUID();
     expect(service.send(a.id, { id, to: `W-${b.number}`, text: 'first' })).toEqual({ id, state: 'pending' });
-    repo.markNotified(id);
+    repo.markNotified(id, 'chat');
     expect(service.send(a.id, { id, to: `W-${b.number}`, text: 'first' })).toEqual({ id, state: 'notified' });
     expect(errorOf(() => service.send(a.id, { id, to: `W-${b.number}`, text: 'second' }))).toMatchObject({ status: 409, code: 'id_reused' });
     expect((db.prepare('SELECT COUNT(*) AS n FROM conversation_messages').get() as { n: number }).n).toBe(1);
@@ -152,7 +152,7 @@ describe('send', () => {
     enable(a.id, b.id);
     const sendId = randomUUID();
     expect(service.send(a.id, { id: sendId, to: `W-${b.number}`, text: 'first' })).toEqual({ id: sendId, state: 'pending' });
-    repo.markNotified(sendId);
+    repo.markNotified(sendId, 'chat');
     db.prepare('UPDATE sessions SET messaging_enabled = 0 WHERE id = ?').run(b.id);
     expect(service.send(a.id, { id: sendId, to: `W-${b.number}`, text: 'first' })).toEqual({ id: sendId, state: 'notified' });
     expect(errorOf(() => service.send(a.id, { id: sendId, to: `W-${b.number}`, text: 'other' }))).toMatchObject({ status: 409, code: 'id_reused' });
@@ -172,7 +172,7 @@ describe('send', () => {
       requestedToNumber: c.number, fromName: 'Beta', body: 'question', noticeId: randomUUID(), state: 'notified', reason: null,
     });
     expect(service.reply(c.id, incoming.id, { id: replyId, text: 'answer' })).toEqual({ id: replyId, state: 'pending' });
-    repo.markNotified(replyId);
+    repo.markNotified(replyId, 'chat');
     db.prepare('UPDATE sessions SET messaging_enabled = 0 WHERE id = ?').run(b.id);
     expect(service.reply(c.id, incoming.id, { id: replyId, text: 'answer' })).toEqual({ id: replyId, state: 'notified' });
     expect(errorOf(() => service.reply(c.id, incoming.id, { id: replyId, text: 'other' }))).toMatchObject({ status: 409, code: 'id_reused' });
@@ -195,7 +195,7 @@ describe('read and reply', () => {
     expect(repo.findById(sent.id)).toMatchObject({ state: 'read', reason: null, readAt: expect.any(String) });
     expect(errorOf(() => service.read(c.id, sent.id))).toMatchObject({ status: 404, code: 'message_not_found' });
     expect(errorOf(() => service.read(a.id, sent.id))).toMatchObject({ status: 404, code: 'message_not_found' });
-    repo.markNotified(sent.id);
+    repo.markNotified(sent.id, 'chat');
     repo.markFailed(sent.id, 'late');
     expect(repo.findById(sent.id)).toMatchObject({ state: 'read', reason: null });
     service.read(b.id, sent.id);
@@ -267,11 +267,26 @@ describe('numbers, windows and the operator view', () => {
     expect((db.prepare('SELECT messaging_enabled AS enabled FROM windows WHERE id = 50').get() as { enabled: number }).enabled).toBe(1);
   });
 
+  it('needs a restart only when the setting turns from off to on for a terminal window or a chat opened in the CLI', () => {
+    const chat = makeSession(1, 'Alpha');
+    const headless = makeSession(1, 'Headless');
+    enable(headless.id);
+    makeWindow(95, { label: 'Term' });
+    db.prepare('UPDATE windows SET messaging_enabled = 0 WHERE id = 95').run();
+    makeWindow(96);
+    db.prepare('UPDATE sessions SET window_id = 96 WHERE id = ?').run(chat.id);
+    expect(service.setEnabled(`W-${chat.number}`, true)).toEqual({ number: formatNumber(chat.number), enabled: true, restartNeeded: true });
+    expect(service.setEnabled(`W-${chat.number}`, true)).toEqual({ number: formatNumber(chat.number), enabled: true, restartNeeded: false });
+    expect(service.setEnabled('W-95', true)).toEqual({ number: 'W-95', enabled: true, restartNeeded: true });
+    expect(service.setEnabled('W-95', true)).toEqual({ number: 'W-95', enabled: true, restartNeeded: false });
+    expect(service.setEnabled(`W-${headless.number}`, true)).toEqual({ number: formatNumber(headless.number), enabled: true, restartNeeded: false });
+  });
+
   it('lists newest first and updates the setting, nudging only when it is turned on', () => {
     const a = makeSession(1, 'Alpha');
     const b = makeSession(2, 'Beta');
     const number = formatNumber(a.number);
-    expect(service.setEnabled(number, true)).toEqual({ number, enabled: true, restartNeeded: true });
+    expect(service.setEnabled(number, true)).toEqual({ number, enabled: true, restartNeeded: false });
     expect(nudges).toBe(1);
     service.setEnabled(`W-${b.number}`, true);
     nudges = 0;
@@ -289,13 +304,17 @@ describe('numbers, windows and the operator view', () => {
 
 
 function makeWindow(id: number, options: {
-  serverName?: string; workerType?: string | null; enabled?: boolean; label?: string | null; projectId?: number;
+  serverName?: string; workerType?: string | null; enabled?: boolean; label?: string | null; projectId?: number; ownerType?: string;
 } = {}): void {
+  const projectId = options.projectId ?? 1;
+  const taskId = options.ownerType === 'task'
+    ? Number(db.prepare("INSERT INTO tasks (project_id, title) VALUES (?, 't')").run(projectId).lastInsertRowid)
+    : null;
   db.prepare(`
-    INSERT INTO windows (id, owner_type, project_id, server_name, tmux_target, label, window_type, worker_type, messaging_enabled)
-    VALUES (?, 'project', ?, ?, ?, ?, 'agent', ?, ?)
+    INSERT INTO windows (id, owner_type, project_id, task_id, server_name, tmux_target, label, window_type, worker_type, messaging_enabled)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 'agent', ?, ?)
   `).run(
-    id, options.projectId ?? 1, options.serverName ?? 'local', `m:${id}`, options.label ?? null,
+    id, options.ownerType ?? 'project', taskId === null ? projectId : null, taskId, options.serverName ?? 'local', `m:${id}`, options.label ?? null,
     options.workerType === undefined ? 'claude' : options.workerType, options.enabled === false ? 0 : 1,
   );
 }
@@ -323,6 +342,18 @@ describe('terminal windows as peers and senders', () => {
       { number: 'W-64', kind: 'terminal', name: 'W-64', project: 'q', activity: null },
     ]);
     expect(windowsService.peers(a.id)).toEqual([]);
+    // macOS has no /proc for the start-time check, so no terminal window is deliverable either.
+    const macService = new MessageService({
+      repo, conversations: new Conversations(db, 'darwin'), nudge: () => {}, listSessions: () => [view(a.id)],
+    });
+    expect(macService.peers(a.id)).toEqual([]);
+  });
+
+  it('leaves task windows out of peers even when they are on', () => {
+    const a = makeSession(1, 'Alpha');
+    enable(a.id);
+    makeWindow(65, { ownerType: 'task', label: 'Task window' });
+    expect(service.peers(a.id)).toEqual([]);
   });
 
   it('lists a chat opened in the CLI once as a chat, not again as its window', () => {

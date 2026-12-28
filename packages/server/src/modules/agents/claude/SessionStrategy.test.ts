@@ -182,10 +182,22 @@ describe('ClaudeSessionStrategy', () => {
     expect(argv).toEqual(['claude', 'attach', '71f25140']);
   });
 
-  it('adds the messaging setting to a respawned conversation when messaging is on for the window', () => {
-    const on = renderLaunchLine(strategy.buildRespawnLaunch(SESSION_ID, null, null, true, true), posixDialect);
+  it('adds the messaging setting to a respawned conversation when messaging is on for the window and its host accepts notices', () => {
+    const target = { platform: 'linux' as NodeJS.Platform, serverType: 'local', ownerType: 'project' };
+    const on = renderLaunchLine(strategy.buildRespawnLaunch(SESSION_ID, null, null, true, true, 'resume', null, target), posixDialect);
     expect(on).toContain(`--settings '{"crossSessionInbound":"accept"}'`);
-    const off = renderLaunchLine(strategy.buildRespawnLaunch(SESSION_ID, null, null, true, false), posixDialect);
+    const off = renderLaunchLine(strategy.buildRespawnLaunch(SESSION_ID, null, null, true, false, 'resume', null, target), posixDialect);
     expect(off).not.toContain('--settings');
+  });
+
+  it.each([
+    ['no target', null],
+    ['Windows', { platform: 'win32' as NodeJS.Platform, serverType: 'local', ownerType: 'project' }],
+    ['macOS', { platform: 'darwin' as NodeJS.Platform, serverType: 'local', ownerType: 'project' }],
+    ['an agent server', { platform: 'linux' as NodeJS.Platform, serverType: 'agent', ownerType: 'project' }],
+    ['a task window', { platform: 'linux' as NodeJS.Platform, serverType: 'local', ownerType: 'task' }],
+  ])('does not add the messaging setting on %s', (_label, target) => {
+    const cmd = renderLaunchLine(strategy.buildRespawnLaunch(SESSION_ID, null, null, true, true, 'resume', null, target), posixDialect);
+    expect(cmd).not.toContain('--settings');
   });
 });

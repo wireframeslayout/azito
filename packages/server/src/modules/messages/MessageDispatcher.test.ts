@@ -26,7 +26,7 @@ function message(overrides: Partial<ConversationMessage> = {}): ConversationMess
   const id = overrides.id ?? randomUUID();
   return {
     id, threadId: id, replyTo: null, fromNumber: 1, toNumber: 2, requestedToNumber: 2, fromName: 'W-1', body: 'the body', noticeId: randomUUID(),
-    state: 'pending', reason: null, createdAt: '2026-01-01 00:00:00', notifiedAt: null, readAt: null, ...overrides,
+    state: 'pending', reason: null, createdAt: '2026-01-01 00:00:00', notifiedAt: null, notifiedVia: null, readAt: null, ...overrides,
   };
 }
 
@@ -421,10 +421,10 @@ describe('MessageDispatcher', () => {
       VALUES (50, 'project', 1, 'local', 'm:50', 'Term', 'agent', 'claude', 1)`).run();
     const a = makeSession();
     const calls: string[] = [];
-    const d = dispatcher({ carry: async (m) => { calls.push(m.id); return { outcome: 'delivered', terminal: true }; } });
+    const d = dispatcher({ carry: async (m, context) => { calls.push(m.id); context?.commit('terminal'); return { outcome: 'delivered', terminal: true }; } });
     const sent = messages.send(a.id, { to: 'W-50', text: 'for the terminal' });
     await d.kick();
-    expect(repo.findById(sent.id)).toMatchObject({ state: 'notified', reason: null });
+    expect(repo.findById(sent.id)).toMatchObject({ state: 'notified', notifiedVia: 'terminal', reason: null });
     const at = parseDbTime(repo.findById(sent.id)!.notifiedAt!)!;
     clock = at + UNREAD_IN_TERMINAL_MS - 1;
     await d.kick();
@@ -447,10 +447,100 @@ describe('MessageDispatcher', () => {
     const d = dispatcher({ carry: async () => ({ outcome: 'delivered' }) });
     const sent = messages.send(a.id, { to: `W-${b.number}`, text: 'for a chat' });
     await d.kick();
+    expect(repo.findById(sent.id)).toMatchObject({ state: 'notified', notifiedVia: 'chat' });
     const at = parseDbTime(repo.findById(sent.id)!.notifiedAt!)!;
     clock = at + UNREAD_IN_TERMINAL_MS + 1_000;
     await d.kick();
     expect(repo.findById(sent.id)).toMatchObject({ state: 'notified', reason: null });
+    d.stop();
+  });
+
+  it('does not watch a message recorded as reaching a chat, even when its number names a terminal window', async () => {
+    db.prepare(`INSERT INTO windows (id, owner_type, project_id, server_name, tmux_target, label, window_type, worker_type, messaging_enabled)
+      VALUES (53, 'project', 1, 'local', 'm:53', 'Term', 'agent', 'claude', 1)`).run();
+    const a = makeSession();
+    const d = dispatcher({ carry: async (_m, context) => { context?.commit('chat'); return { outcome: 'delivered' }; } });
+    const sent = messages.send(a.id, { to: 'W-53', text: 'through the chat' });
+    await d.kick();
+    expect(repo.findById(sent.id)).toMatchObject({ state: 'notified', notifiedVia: 'chat' });
+    clock = parseDbTime(repo.findById(sent.id)!.notifiedAt!)! + UNREAD_IN_TERMINAL_MS + 1_000;
+    await d.kick();
+    expect(repo.findById(sent.id)).toMatchObject({ state: 'notified', reason: null });
+    d.stop();
+  });
+
+  it('keeps a message committed to the terminal and never sends it again after a restart', async () => {
+    db.prepare(`INSERT INTO windows (id, owner_type, project_id, server_name, tmux_target, label, window_type, worker_type, messaging_enabled)
+      VALUES (50, 'project', 1, 'local', 'm:50', 'Term', 'agent', 'claude', 1)`).run();
+    const a = makeSession();
+    const calls: string[] = [];
+    const d1 = dispatcher({ carry: async (m, context) => {
+      calls.push(m.id);
+      expect(context?.commit('terminal')).toBe(true);
+      return later('socket_error');
+    } });
+    const sent = messages.send(a.id, { to: 'W-50', text: 'once' });
+    await d1.kick();
+    expect(repo.findById(sent.id)).toMatchObject({ state: 'notified', notifiedVia: 'terminal', reason: null });
+    expect(repo.pending()).toEqual([]);
+    const d2 = dispatcher({ carry: async (m) => { calls.push(m.id); return { outcome: 'delivered', terminal: true }; } });
+    await d2.kick();
+    expect(calls).toEqual([sent.id]);
+    clock = parseDbTime(repo.findById(sent.id)!.notifiedAt!)! + UNREAD_IN_TERMINAL_MS;
+    await d2.kick();
+    expect(repo.findById(sent.id)).toMatchObject({ state: 'notified', reason: 'unread_in_terminal' });
+    expect(calls).toEqual([sent.id]);
+    d1.stop();
+    d2.stop();
+  });
+
+  it('keeps the 60 s watch when a CLI chat goes back to a headless chat, and sends the notice only once', async () => {
+    db.prepare(`INSERT INTO windows (id, owner_type, project_id, server_name, tmux_target, label, window_type, worker_type, messaging_enabled)
+      VALUES (51, 'project', 1, 'local', 'm:51', 'CLI', 'agent', 'claude', 1)`).run();
+    const a = makeSession();
+    const b = makeSession(2);
+    db.prepare('UPDATE sessions SET window_id = 51, messaging_enabled = 1 WHERE id = ?').run(b.id);
+    const calls: string[] = [];
+    const d = dispatcher({ carry: async (m, context) => {
+      calls.push(m.id);
+      context?.commit('terminal');
+      return { outcome: 'delivered', terminal: true };
+    } });
+    const sent = messages.send(a.id, { to: `W-${b.number}`, text: 'for the CLI' });
+    await d.kick();
+    expect(repo.findById(sent.id)).toMatchObject({ state: 'notified', notifiedVia: 'terminal', reason: null });
+    // Within the 60 seconds the conversation returns to the hub chat: its CLI window is gone.
+    db.prepare('UPDATE sessions SET window_id = NULL WHERE id = ?').run(b.id);
+    db.prepare('DELETE FROM windows WHERE id = 51').run();
+    const at = parseDbTime(repo.findById(sent.id)!.notifiedAt!)!;
+    clock = at + UNREAD_IN_TERMINAL_MS - 1;
+    await d.kick();
+    expect(repo.findById(sent.id)).toMatchObject({ state: 'notified', reason: null });
+    clock = at + UNREAD_IN_TERMINAL_MS;
+    await d.kick();
+    expect(repo.findById(sent.id)).toMatchObject({ state: 'notified', reason: 'unread_in_terminal' });
+    expect(calls).toEqual([sent.id]);
+    d.stop();
+  });
+
+  it('keeps the 60 s watch when the terminal window row is deleted before the time is up', async () => {
+    db.prepare(`INSERT INTO windows (id, owner_type, project_id, server_name, tmux_target, label, window_type, worker_type, messaging_enabled)
+      VALUES (52, 'project', 1, 'local', 'm:52', 'Term', 'agent', 'claude', 1)`).run();
+    const a = makeSession();
+    const calls: string[] = [];
+    const d = dispatcher({ carry: async (m, context) => {
+      calls.push(m.id);
+      context?.commit('terminal');
+      return { outcome: 'delivered', terminal: true };
+    } });
+    const sent = messages.send(a.id, { to: 'W-52', text: 'for the window' });
+    await d.kick();
+    expect(repo.findById(sent.id)).toMatchObject({ state: 'notified', notifiedVia: 'terminal', reason: null });
+    db.prepare('DELETE FROM windows WHERE id = 52').run();
+    clock = parseDbTime(repo.findById(sent.id)!.notifiedAt!)! + UNREAD_IN_TERMINAL_MS;
+    await d.kick();
+    expect(repo.findById(sent.id)).toMatchObject({ state: 'notified', reason: 'unread_in_terminal' });
+    expect(calls).toEqual([sent.id]);
     d.stop();
   });
 
@@ -467,7 +557,7 @@ describe('MessageDispatcher', () => {
           id, threadId: id, replyTo: null, fromNumber: a.number, toNumber: 50, requestedToNumber: 50, fromName: 'W-1',
           body: 'x', noticeId: randomUUID(), state: 'notified', reason: null,
         });
-        db.prepare('UPDATE conversation_messages SET notified_at = ? WHERE id = ?').run(notifiedAt, id);
+        db.prepare("UPDATE conversation_messages SET notified_at = ?, notified_via = 'terminal' WHERE id = ?").run(notifiedAt, id);
         return id;
       };
       const first = insertNotified('2026-01-01 00:00:00');
@@ -738,6 +828,7 @@ describe.skipIf(process.platform === 'win32')('delivery through sessions (hub re
       // The hub stops here: claude has the notice, the ledger still says pending.
       hub!.close();
       hub = null;
+      return false;
     });
     const carrier = new ChatNoticeCarrier({ conversations, sessions: () => hub!.sessions.service, warn: () => {} });
     const d = new MessageDispatcher({ repo, conversations, carrier, warn: () => {} });

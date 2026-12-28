@@ -1,5 +1,5 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
-import type { ConversationMessage, MessageState } from './ConversationMessage';
+import type { ConversationMessage, MessageState, NotifiedVia } from './ConversationMessage';
 
 interface MessageRow {
   id: string;
@@ -15,6 +15,7 @@ interface MessageRow {
   reason: string | null;
   created_at: string;
   notified_at: string | null;
+  notified_via: string | null;
   read_at: string | null;
 }
 
@@ -22,7 +23,7 @@ function toMessage(row: MessageRow): ConversationMessage {
   return {
     id: row.id, threadId: row.thread_id, replyTo: row.reply_to, fromNumber: row.from_number, toNumber: row.to_number,
     requestedToNumber: row.requested_to_number, fromName: row.from_name, body: row.body, noticeId: row.notice_id, state: row.state, reason: row.reason,
-    createdAt: row.created_at, notifiedAt: row.notified_at, readAt: row.read_at,
+    createdAt: row.created_at, notifiedAt: row.notified_at, notifiedVia: row.notified_via as NotifiedVia | null, readAt: row.read_at,
   };
 }
 
@@ -30,7 +31,7 @@ function toMessage(row: MessageRow): ConversationMessage {
 export class SqliteMessageRepository {
   constructor(private readonly db: SqliteDatabase) {}
 
-  insert(message: Omit<ConversationMessage, 'createdAt' | 'notifiedAt' | 'readAt'>): ConversationMessage {
+  insert(message: Omit<ConversationMessage, 'createdAt' | 'notifiedAt' | 'notifiedVia' | 'readAt'>): ConversationMessage {
     this.db.prepare(`
       INSERT INTO conversation_messages (id, thread_id, reply_to, from_number, to_number, requested_to_number, from_name, body, notice_id, state, reason)
       VALUES (@id, @threadId, @replyTo, @fromNumber, @toNumber, @requestedToNumber, @fromName, @body, @noticeId, @state, @reason)
@@ -52,8 +53,12 @@ export class SqliteMessageRepository {
     return this.db.prepare("SELECT 1 FROM conversation_messages WHERE to_number = ? AND state = 'pending' LIMIT 1").get(number) !== undefined;
   }
 
-  markNotified(id: string): void {
-    this.db.prepare("UPDATE conversation_messages SET state = 'notified', notified_at = datetime('now'), reason = NULL WHERE id = ? AND state = 'pending'").run(id);
+  /** Records that the notice was handed over; false when the row was no longer pending (or could not be written). */
+  markNotified(id: string, via: NotifiedVia): boolean {
+    const result = this.db.prepare(
+      "UPDATE conversation_messages SET state = 'notified', notified_at = datetime('now'), notified_via = ?, reason = NULL WHERE id = ? AND state = 'pending'",
+    ).run(via, id);
+    return result.changes > 0;
   }
 
   setReason(id: string, reason: string): void {
@@ -68,9 +73,11 @@ export class SqliteMessageRepository {
     this.db.prepare("UPDATE conversation_messages SET state = 'read', reason = NULL, read_at = datetime('now') WHERE id = ? AND state IN ('pending', 'notified', 'failed')").run(id);
   }
 
-  /** Notified messages that still carry no reason, oldest first (the unread watch looks at these). */
+  /** Terminal-notified messages that still carry no reason, oldest first (the unread watch looks at these). */
   notifiedUnread(): ConversationMessage[] {
-    return (this.db.prepare("SELECT * FROM conversation_messages WHERE state = 'notified' AND reason IS NULL ORDER BY notified_at, rowid").all() as MessageRow[]).map(toMessage);
+    return (this.db.prepare(
+      "SELECT * FROM conversation_messages WHERE state = 'notified' AND notified_via = 'terminal' AND reason IS NULL ORDER BY notified_at, rowid",
+    ).all() as MessageRow[]).map(toMessage);
   }
 
   /** Marks a still-notified message unread for 60 s in the terminal; never touches a read, failed or already explained row. */

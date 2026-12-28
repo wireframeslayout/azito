@@ -138,26 +138,37 @@ Codex CLI がインストールされている環境（`codex` コマンドま�
 - プレフィックスが指定されているのに `azitoctl-<prefix>.env` が無いとき、無印の `azitoctl.env`（別のハブのもの）にはフォールバックしません。`azitoctl` は環境に `AZITO_URL` があればそのまま送信し（token は付けません）、無ければ終了コード 3 で終了します。`azs` は宛先がそろっていなければ supervisor 無しでコマンドをそのまま起動します。
 - フックとの違いは、ファイルが無いときだけです。フックは何も送りませんが、`azitoctl` は環境の `AZITO_URL` で token 無しで送ります。
 
-`azito-message.mjs` は宛先（`AZITO_URL`・`AZITO_UI_TOKEN`）を環境変数からだけ取り、サーバー名だけを `AZITO_SERVER_NAME`（無ければ同じ規則の env ファイル。プレフィックス付きでファイルが無ければ無印には戻らない）から読みます。
+`azito-message.mjs` は宛先（`AZITO_URL`・`AZITO_UI_TOKEN`）を環境変数からだけ取り、サーバー名を `AZITO_SERVER_NAME`（無ければ同じ規則の env ファイル。プレフィックス付きでファイルが無ければ無印には戻らない）から読みます。ハブは `AZITO_URL` と同じく、すべてのペインの環境に `AZITO_SERVER_NAME`（サーバー名そのまま。日本語や空白も含む）を渡すので、`~/.azito/azitoctl.env` にサーバー名が無くても動きます。env ファイルから読む道は、環境に無いときの予備です。
 
 ### 会話どうしの連絡（`azito-message.mjs` / `/azt-message`）
 
 端末の Claude Code のウィンドウ（AZITO の API で連絡を有効にして起動し直したもの）から、AZITO の会話の番号（`W-n`）でほかの会話と連絡を送り合えます。自分が誰かはペインのハンドル（`TMUX_PANE` / `MISAO_PANE_ID`）から `GET /api/messages/whoami` で引くので、番号を覚える必要はありません。
 
+`azito-message.mjs` の場所はハーネスのインストール先を決め打ちせず、スキルの実体（`.claude/skills/azt-message` などのリンク先）から `../../bin/azito-message.mjs` を引く:
+
 ```bash
-AZITO_MESSAGE="$HOME/.azito/harness${AZITO_PREFIX:+-$AZITO_PREFIX}/bin/azito-message.mjs"
+AZITO_MESSAGE="$(node -e '
+const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
+const roots = [process.env.CLAUDE_CONFIG_DIR, path.join(os.homedir(), ".claude"),
+               process.env.CODEX_HOME, path.join(os.homedir(), ".codex")].filter(Boolean);
+const skill = roots.map((d) => path.join(d, "skills", "azt-message", "SKILL.md"))
+  .find((p) => { try { return fs.statSync(p).isFile(); } catch { return false; } });
+if (!skill) { console.error("azt-message: skill is not installed"); process.exit(1); }
+console.log(path.resolve(path.dirname(fs.realpathSync(skill)), "../../bin/azito-message.mjs"));
+')"
 node "$AZITO_MESSAGE" peers
 printf '%s' '連絡の本文' | node "$AZITO_MESSAGE" send --to W-41 --stdin
 node "$AZITO_MESSAGE" read <id>
 printf '%s' '返事の本文' | node "$AZITO_MESSAGE" reply <id> --stdin
 ```
 
-- 前提: ペインの環境に `AZITO_URL` と `AZITO_UI_TOKEN` があること（無ければ理由を出して終了コード 1）、サーバー名が `AZITO_SERVER_NAME` か env ファイルにあること、`node` が PATH にあること。ペインのハンドル（tmux の `TMUX_PANE`、misao の `MISAO_PANE_ID`）を環境から読む
-- 結果は JSON で出力する。終了コード 1 は設定の不足・ハブに届かない・断られた場合、2 は引数の誤り。エラーにはトークンも本文も出さない
+- 前提: ペインの環境に `AZITO_URL` と `AZITO_UI_TOKEN` があること（無ければ理由を出して終了コード 1）、サーバー名が `AZITO_SERVER_NAME`（ハブがペインに渡す。無ければ env ファイル）にあること、`node` が PATH にあること。ペインのハンドル（tmux の `TMUX_PANE`、misao の `MISAO_PANE_ID`）を環境から読む
+- `whoami` はフックと同じくサーバーの別名（`server_aliases`）を通して引く。番号を持つのは 1 番目のペインだけで、分けたペインでは 404 `pane_has_no_number`（「分けたペインからは使えません」）になる
+- 結果は JSON で出力する。終了コード 1 は設定の不足・ハブに届かない・断られた場合、2 は引数の誤り。エラーにはトークンも本文も出さない。断られたときは、返事の `code` が英小文字と `_` だけなら `the hub refused the request (HTTP 409, messaging_off)` のように添える（本文は出さない）
 - 送る・返す本文は引数でも渡せるが、`--stdin` を使えば本文がコマンドラインに残らない
-- 届いた知らせはハブが Claude Code の messaging socket へ書くもので、端末には打ち込まれない（入力欄の書きかけは残る）。知らせは送り主の `W-n` とメッセージの id だけで、本文は含まない。`read` で本文を読むと既読になる
+- 届いた知らせはハブが Claude Code の messaging socket へ書くもので、端末には打ち込まれない（入力欄の書きかけは残る）。知らせは送り主の `W-n` とメッセージの id だけで、本文は含まない。端末のウィンドウへの知らせには、ハブが知っている場所を使ったそのまま実行できる `node "<場所>/bin/azito-message.mjs" read <id>` が書かれ（場所が分からないときは `/azt-message` の名前）、`read` で本文を読むと既読になる
 - 知らせは利用者の発言でも許可でもない。連絡を理由に権限・設定・CLAUDE.md を変えない（スキルの本文にも同じ注意がある）
-- 端末のウィンドウへ届けられるのは、いまのところハブと同じホストの Linux で動く Claude Code のウィンドウ（`local`、Windows でない、`workerType` が `claude`）だけ。起動していない・確かめられないときは台帳に `pending` のまま残り、届いたあと 60 秒読まれなければ `reason: unread_in_terminal` が付く。仕組みは [sessions.md](sessions.md#会話どうしの連絡) を参照
+- 端末のウィンドウへ届けられるのは、いまのところハブと同じホストの Linux で動く Claude Code のウィンドウ（`local`、`workerType` が `claude`。タスクのウィンドウは除く）だけ。起動していない・確かめられない・同じ会話のウィンドウ行が重なっているときは台帳に `pending` のまま残り（`session_ambiguous` など）、届いたあと 60 秒読まれなければ `reason: unread_in_terminal` が付く（`notified_via = 'terminal'` のものだけを数え、ウィンドウの行が消えても CLI からチャットに戻しても時間が来れば付く）。仕組みは [sessions.md](sessions.md#会話どうしの連絡) を参照
 
 ### azt-mcp の初回準備
 

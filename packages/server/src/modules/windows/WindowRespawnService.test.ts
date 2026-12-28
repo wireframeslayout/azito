@@ -512,13 +512,15 @@ describe('WindowRespawnService.respawn — supervisor wrap', () => {
     expect(clearExitMarker).not.toHaveBeenCalled();
   });
 
-  it('passes the window messaging setting to the respawn launch', async () => {
-    const on = buildService({ window: makeWindow({ messagingEnabled: true }) });
+  it('passes the window messaging setting and its host and owner to the respawn launch', async () => {
+    const linuxFactory = { getTransport: vi.fn(() => ({})), getFileOps: vi.fn(() => hostFiles), hostProfileFor: vi.fn(() => ({ platform: 'linux', arch: 'x64' })) } as unknown as Pick<TransportFactory, 'getTransport' | 'getFileOps' | 'hostProfileFor'>;
+    const on = buildService({ window: makeWindow({ messagingEnabled: true }), transportFactory: linuxFactory });
     await on.service.respawn(1, makeServer());
     const onBuild = on.sessionStrategyFactory.create.mock.results[0].value.buildRespawnLaunch as ReturnType<typeof vi.fn>;
     expect(onBuild.mock.calls[0][4]).toBe(true);
+    expect(onBuild.mock.calls[0][7]).toEqual({ platform: 'linux', serverType: 'local', ownerType: 'task' });
 
-    const off = buildService({ window: makeWindow({ messagingEnabled: false }) });
+    const off = buildService({ window: makeWindow({ messagingEnabled: false }), transportFactory: linuxFactory });
     await off.service.respawn(1, makeServer());
     const offBuild = off.sessionStrategyFactory.create.mock.results[0].value.buildRespawnLaunch as ReturnType<typeof vi.fn>;
     expect(offBuild.mock.calls[0][4]).toBe(false);

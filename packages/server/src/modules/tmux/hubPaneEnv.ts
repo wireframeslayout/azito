@@ -35,9 +35,15 @@ export function hubUrlForServer(config: HubPaneEnvConfig, server: Pick<ServerCon
  * Driver-independent so that tmux (`-e`) and misao (`env` / `ephemeralEnv`) follow exactly the same rule.
  * A misao pane does not get the hub's env (only what is passed here), but it does inherit the misao daemon's own env.
  */
-export function hubPaneEnv(config: HubPaneEnvConfig, server: Pick<ServerConfig, 'type' | 'isolationIntent'>): Record<string, string> {
+export function hubPaneEnv(config: HubPaneEnvConfig, server: Pick<ServerConfig, 'name' | 'type' | 'isolationIntent'>): Record<string, string> {
   // AZITO_PREFIX is passed even when empty: an empty value overrides one inherited from the tmux session / the misao daemon.
-  const env: Record<string, string> = { AZITO_URL: hubUrlForServer(config, server), AZITO_PREFIX: config.harnessPrefix };
+  const env: Record<string, string> = {
+    AZITO_URL: hubUrlForServer(config, server),
+    AZITO_PREFIX: config.harnessPrefix,
+    // The CLI tools (`azito-message.mjs`, `azitoctl`) read the server from the environment first, so a pane works without
+    // a server-name entry in `~/.azito/azitoctl[-<prefix>].env`; names with spaces or non-ASCII reach them unchanged.
+    AZITO_SERVER_NAME: server.name,
+  };
   if (!server.isolationIntent) env.AZITO_WEBHOOK_TOKEN = config.webhookToken;
   return env;
 }
@@ -49,7 +55,7 @@ export function hubPaneEnv(config: HubPaneEnvConfig, server: Pick<ServerConfig, 
  */
 export function composePaneEnv(
   config: HubPaneEnvConfig,
-  server: Pick<ServerConfig, 'type' | 'isolationIntent'>,
+  server: Pick<ServerConfig, 'name' | 'type' | 'isolationIntent'>,
   extra: Record<string, string> | undefined,
 ): Record<string, string> {
   return withIsolationMask(server, { ...hubPaneEnv(config, server), ...extra });
