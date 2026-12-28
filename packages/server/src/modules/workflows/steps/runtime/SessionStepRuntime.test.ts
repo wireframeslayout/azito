@@ -252,6 +252,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     await expect(execution.runner.answer(a.id, question.questionId, 'yes')).rejects.toMatchObject({ code: 'answer_in_conversation' });
     const [request] = harness.sessions.service.detail(a.sessionId!).requests;
     await harness.sessions.service.answer(a.sessionId!, request.id, { action: 'allow', scope: 'once' });
+    await until(() => runStatus(run) === 'running', 'the question to be taken back');
     // Answered, and no report after it: asked once more, then left to a person.
     await stateIs('a', 'confirm');
     expect(runStatus(run)).toBe('phase_review');

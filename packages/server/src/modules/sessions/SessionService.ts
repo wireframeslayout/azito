@@ -141,9 +141,13 @@ export class SessionService {
   async halt(id: number, graceMs: number): Promise<void> {
     const session = this.deps.sessions.find(id);
     if (!session || session.archivedAt || session.owner !== 'chat') return;
+    // A message on its way has no turn to be seen yet: what is at this conversation now is let finish first.
+    await this.deps.delivery.exclusive(id, async () => {});
     const deadline = Date.now() + graceMs;
+    // What a lost runner was doing may still be going on: only stopping it finds out.
+    const atWork = (): boolean => this.isBusy(id) || this.deps.runners.hasLostWork(id);
     let askedAt = 0;
-    while (this.isBusy(id) && Date.now() < deadline) {
+    while (atWork() && Date.now() < deadline) {
       // A turn of its own may begin after the one that was stopped: asked again, not at every look.
       if (Date.now() - askedAt >= HALT_ASK_AGAIN_MS) {
         askedAt = Date.now();
@@ -152,7 +156,7 @@ export class SessionService {
       }
       await new Promise((resolve) => setTimeout(resolve, HALT_LOOK_MS));
     }
-    if (!this.isBusy(id) && !isScheduled(this.deps.runners.work(id))) return;
+    if (!atWork() && !isScheduled(this.deps.runners.work(id))) return;
     await this.deps.delivery.exclusive(id, async () => {
       await this.deps.runners.retire(id);
       await this.deps.runners.assertNoOtherProcess(id);

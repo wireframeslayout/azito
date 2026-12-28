@@ -207,7 +207,7 @@ function makeRun(db: SqliteDatabase, folder: string) {
   db.prepare("INSERT INTO run_snapshots (run_id, kind, content, fingerprint) VALUES (?, 'execution', ?, ?)")
     .run(run.runId, JSON.stringify(built.snapshot), hashRunSnapshot(built.snapshot));
   db.prepare("UPDATE runs SET engine = 'steps' WHERE id = ?").run(run.runId);
-  return run;
+  return { run, projectId };
 }
 
 interface StepRecord {
@@ -250,9 +250,9 @@ async function main(): Promise<void> {
   const claudeEnv = options['env-file'] ? readEnvFile(options['env-file']) : {};
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'azito-try-steps-'));
   const db = openDatabase(path.join(dataDir, 'data.db'), { secretFileGuard: createSecretFileGuard(process.platform, process.env) });
-  const run = makeRun(db, folder);
+  const { run, projectId } = makeRun(db, folder);
   const hub = await startHub(db, dataDir, claudeEnv);
-  await hub.sessions.service.trust(1, 'local', folder);
+  await hub.sessions.service.trust(projectId, 'local', folder);
   const rows = (): StepRecord[] => db.prepare(`SELECT id, step_id AS stepId, lane, attempt, state, reason, note, summary,
     asked_again AS askedAgain, session_id AS sessionId, command_id AS commandId FROM run_steps ORDER BY id`).all() as StepRecord[];
   const gaps = measureOwnTurns(hub.sessions, rows);
