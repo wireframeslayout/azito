@@ -16,11 +16,10 @@ vi.mock('./useSessions', () => ({ useSessionDetail: () => ({ data: { session: se
 vi.mock('./useSessionStream', () => ({ useSessionStream: () => ({}) }));
 vi.mock('./useSessionComposer', () => ({ useSessionComposer: () => ({}) }));
 vi.mock('./useSessionControls', () => ({ useSessionControls: () => ({}) }));
-vi.mock('./useHandoff', () => ({ useHandoff: () => ({ openCli: vi.fn(), refusal: null, choosing: null }) }));
+vi.mock('../../hooks/useCrossProjectNavigation', () => ({ useCrossProjectNavigation: () => ({ openTerminal: vi.fn() }) }));
 vi.mock('./usePendingMessages', () => ({ usePendingMessages: () => ({ entries: [], sending: false }) }));
 vi.mock('./SessionActivity', () => ({ default: () => null }));
 vi.mock('./SessionStatusLine', () => ({ default: () => null }));
-vi.mock('./HandoffRefusal', () => ({ default: () => null }));
 vi.mock('./ConversationChoice', () => ({ ConversationChoice: () => null }));
 vi.mock('../transcript/ChatComposer', () => ({ default: ({ readOnlyReason }: { readOnlyReason?: string }) => <p>{readOnlyReason}</p> }));
 
@@ -28,9 +27,12 @@ const t = (key: string, values?: Record<string, unknown>) => i18n.t(`transcript:
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(url.endsWith('/subagents')
-    ? { sessionId: 'h', subagents: [{ id: 'a1', name: 'worker', description: 'task', agentType: 'Explore', model: null, status: 'unknown', toolUseId: null, startedAtMs: 1 }] }
-    : { entries: [], nextOffset: 0, truncated: false, startOffset: 0, hasOlder: false }))));
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/terminal')) return new Response(JSON.stringify({ error: 'the CLI cannot be opened now' }), { status: 409 });
+    return new Response(JSON.stringify(url.endsWith('/subagents')
+      ? { sessionId: 'h', subagents: [{ id: 'a1', name: 'worker', description: 'task', agentType: 'Explore', model: null, status: 'unknown', toolUseId: null, startedAtMs: 1 }] }
+      : { entries: [], nextOffset: 0, truncated: false, startOffset: 0, hasOlder: false }));
+  }));
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
   window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as unknown as typeof window.matchMedia;
@@ -56,4 +58,18 @@ it("offers the same list, says when the covered parent waits for an answer, and 
   fireEvent.click(screen.getByRole('button', { name: t('subagents.waiting') }));
   expect(screen.queryByText(t('subagents.readOnly'))).toBeNull();
   expect(seen.watched).not.toHaveClass('is-covered');
+});
+
+it('shows why opening in the CLI was refused while a subagent is read', async () => {
+  render(<ChatSessionView sessionId={1} onTitle={() => {}} />, { wrapper: HotkeyProvider });
+  await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+  fireEvent.click(screen.getByRole('button', { name: t('subagents.button', { count: 1 }) }));
+  fireEvent.click(screen.getByRole('button', { name: /worker/ }));
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: i18n.t('chat:cli.open') as string })); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+
+  const refusal = screen.getByRole('alert');
+  expect(refusal).toHaveTextContent('the CLI cannot be opened now');
+  expect(refusal.closest('[inert]')).toBeNull();
+  expect(screen.getByText(t('subagents.readOnly'))).toBeInTheDocument();
 });

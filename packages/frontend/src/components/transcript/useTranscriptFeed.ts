@@ -204,7 +204,8 @@ export function useTranscriptFeed(source: TranscriptSource, view: RefObject<Tran
       const myGeneration = conversation;
       try {
         const { status, body } = await source.read<ReadSessionResult | TranscriptErrorResponse>(`offset=${nextOffsetRef.current}`);
-        if (generationRef.current !== myGeneration) return false;
+        // Stopped meanwhile: what comes next asks from the same place again, so this answer is not taken.
+        if (stopped || generationRef.current !== myGeneration) return false;
         if (status === 409 && source.onConflict) { source.onConflict(); return false; }
         if (status === 404) {
           setNotFound(true);

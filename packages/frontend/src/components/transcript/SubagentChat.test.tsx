@@ -8,6 +8,10 @@ import type { Subagent } from './subagents';
 
 const mobile = vi.hoisted(() => ({ value: false }));
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => mobile.value }));
+const notified = vi.hoisted(() => ({ subagents: (_: { windowId: number; sessionId: string }) => {} }));
+vi.mock('../../hooks/useNotificationChannel', () => ({
+  useNotificationChannel: (handlers: { onSubagentsUpdated?: typeof notified.subagents }) => { if (handlers.onSubagentsUpdated) notified.subagents = handlers.onSubagentsUpdated; },
+}));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 
 const t = (key: string, values?: Record<string, unknown>) => i18n.t(`transcript:${key}`, values) as string;
@@ -19,24 +23,35 @@ const many = (count: number) => Array.from({ length: count }, (_, i) => agent(i 
 
 let list: Subagent[] | 'error';
 let parentEntries: unknown[];
+let later: unknown[];
 let read: string[];
+/** Set: the next answer to a URL it matches waits until it is released. */
+let hold: { matches: (url: string) => boolean; release?: () => void } | null;
 
 beforeEach(() => {
   vi.useFakeTimers();
   mobile.value = false;
   list = [];
   parentEntries = [];
+  later = [];
   read = [];
+  hold = null;
   localStorage.clear();
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     read.push(url);
+    if (hold?.matches(url) && !hold.release) {
+      const held = hold;
+      await new Promise<void>((resolve) => { held.release = resolve; });
+    }
     if (url.includes('input-candidates')) return new Response(JSON.stringify({ candidates: [], state: 'ready' }));
     if (url.includes('/subagents?')) {
       if (list === 'error') return new Response(JSON.stringify({ error: 'agent_unreachable' }), { status: 503 });
       return new Response(JSON.stringify({ sessionId: 's', subagents: list }));
     }
-    const entries = url.includes('/subagents/') || url.includes('offset=') ? [] : parentEntries;
-    return new Response(JSON.stringify({ entries, nextOffset: 7, truncated: false, startOffset: 0, hasOlder: false }));
+    // The parent has one more entry after its first page.
+    const more = url.startsWith('/api/transcripts/claude/') && url.includes('offset=7');
+    const entries = more ? later : url.includes('/subagents/') || url.includes('offset=') ? [] : parentEntries;
+    return new Response(JSON.stringify({ entries, nextOffset: more ? 9 : url.includes('offset=9') ? 9 : 7, truncated: false, startOffset: 0, hasOlder: false }));
   }));
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
@@ -197,5 +212,47 @@ describe("a chat's subagents", () => {
     expect(buttons).toHaveLength(1);
     fireEvent.click(buttons[0]);
     expect(screen.getByRole('heading', { name: 'agent 1' })).toBeInTheDocument();
+  });
+
+  it('takes an entry once when the parent is covered and shown again while its read is on the way', async () => {
+    list = many(1);
+    later = [{ uuid: 'u2', type: 'user', timestamp: null, blocks: [{ kind: 'text', text: 'said once' }] }];
+    await open();
+    hold = { matches: (url) => url.startsWith('/api/transcripts/claude/') && url.includes('offset=7') };
+    await pass(2000);
+    pick('agent 1');
+    await pass(10);
+    fireEvent.click(screen.getByRole('button', { name: t('subagents.parent') }));
+    await pass(10);
+    await act(async () => { hold!.release!(); });
+    await pass(2000);
+    expect(screen.getAllByText('said once')).toHaveLength(1);
+  });
+
+  it('keeps the focus on the row of a subagent that finishes', async () => {
+    list = [agent(1), agent(2, { status: 'unknown' }), agent(3, { status: 'unknown' })];
+    await open();
+    openList();
+    const row = screen.getByRole('button', { name: /^agent 2 ?task/ });
+    act(() => row.focus());
+    list = [agent(1), agent(2), agent(3, { status: 'unknown' })];
+    await pass(5000);
+    expect(rows()).toEqual(['agent 3', 'agent 2', 'agent 1']);
+    expect(document.activeElement).toBe(row);
+  });
+
+  it('waits for a list slower than its clock, and reads once more for what was asked meanwhile', async () => {
+    const lists = () => read.filter((url) => url.includes('/subagents?')).length;
+    list = many(1);
+    hold = { matches: (url) => url.includes('/subagents?') };
+    await open();
+    await pass(12_000);
+    expect(lists()).toBe(1);
+    act(() => { notified.subagents({ windowId: 5, sessionId: 's' }); notified.subagents({ windowId: 5, sessionId: 's' }); });
+    expect(lists()).toBe(1);
+    await act(async () => { hold!.release!(); });
+    await pass(10);
+    expect(heading()).toHaveTextContent(t('subagents.button', { count: 1 }));
+    expect(lists()).toBe(2);
   });
 });

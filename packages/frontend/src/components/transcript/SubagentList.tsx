@@ -43,22 +43,23 @@ export default function SubagentList({ agents, selected, onSelect, error, onRetr
         {agents.length > 0 && shown.length === 0 && <p className="subagent-list-empty">{t('subagents.noMatch')}</p>}
       </div>
       <div className="subagent-list-rows">
-        {groupSubagents(shown).map((group) => (
-          <section key={group.status}>
-            <h3 className="subagent-group">{t(`subagents.groups.${group.status}`)}</h3>
-            <ul>
-              {group.agents.map((agent) => (
-                <li key={agent.id}>
-                  <button type="button" className={`subagent-row row-hover${agent.id === selected ? ' row-selected' : ''}`} aria-current={agent.id === selected ? 'true' : undefined} onClick={() => onSelect(agent.id)}>
-                    <span className="subagent-row-name">{agent.name}</span>
-                    {agent.description !== agent.name && <span className="subagent-row-description">{agent.description}</span>}
-                    <span className="subagent-row-meta">{[agent.agentType, agent.model].filter(Boolean).join(' · ')}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
+        {/* One list: a row whose subagent finishes moves to the other group as the same element, and keeps the focus. */}
+        <ul>
+          {groupSubagents(shown).flatMap((group) => [
+            <li key={`group:${group.status}`}>
+              <h3 className="subagent-group">{t(`subagents.groups.${group.status}`)}</h3>
+            </li>,
+            ...group.agents.map((agent) => (
+              <li key={agent.id}>
+                <button type="button" className={`subagent-row row-hover${agent.id === selected ? ' row-selected' : ''}`} aria-current={agent.id === selected ? 'true' : undefined} onClick={() => onSelect(agent.id)}>
+                  <span className="subagent-row-name">{agent.name}</span>
+                  {agent.description !== agent.name && <span className="subagent-row-description">{agent.description}</span>}
+                  <span className="subagent-row-meta">{[agent.agentType, agent.model].filter(Boolean).join(' · ')}</span>
+                </button>
+              </li>
+            )),
+          ])}
+        </ul>
       </div>
     </div>
   );

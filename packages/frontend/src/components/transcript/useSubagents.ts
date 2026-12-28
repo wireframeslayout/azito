@@ -33,44 +33,62 @@ const NONE: Subagent[] = [];
 export function useSubagents({ fetchList, sessionId, enabled, onParentChanged }: Options): Subagents {
   const [list, setList] = useState<{ sessionId: string; agents: Subagent[]; error: SubagentListError | null }>({ sessionId, agents: NONE, error: null });
   const [selectedId, select] = useState<string | null>(null);
-  const sequence = useRef(0);
+  const readAgain = useRef<() => void>(() => {});
   const parentChanged = useRef(onParentChanged);
   parentChanged.current = onParentChanged;
 
-  const refresh = useCallback(() => {
+  useEffect(() => {
+    select(null);
     if (!enabled) return;
-    const current = ++sequence.current;
+    let reading = false;
+    let asked = false;
+    let stopped = false;
     // A list that could not be read leaves the last one, and the child being looked at, as they are.
     const failed = (reason: HostUnavailableReason | null) => setList((previous) => ({
       sessionId,
       agents: previous.sessionId === sessionId ? previous.agents : NONE,
       error: { reason },
     }));
-    fetchList()
-      .then(({ status, body }) => {
-        if (current !== sequence.current) return;
-        if (status !== 200 || 'error' in body) { failed('error' in body ? hostUnavailableReason(body.error) : null); return; }
-        if (body.sessionId !== sessionId) { parentChanged.current(); return; }
-        // The same list keeps its identity, so that nothing is drawn again for it.
-        setList((previous) => (previous.sessionId === sessionId && previous.error === null && JSON.stringify(previous.agents) === JSON.stringify(body.subagents)
-          ? previous : { sessionId, agents: body.subagents, error: null }));
-        select((id) => (body.subagents.some((agent) => agent.id === id) ? id : null));
-      })
-      .catch(() => { if (current === sequence.current) failed(null); });
-  }, [fetchList, sessionId, enabled]);
-
-  useEffect(() => {
-    select(null);
-    refresh();
-    const readIfVisible = () => { if (document.visibilityState === 'visible') refresh(); };
+    const take = ({ status, body }: Awaited<ReturnType<typeof fetchList>>) => {
+      if (status !== 200 || 'error' in body) { failed('error' in body ? hostUnavailableReason(body.error) : null); return; }
+      if (body.sessionId !== sessionId) { parentChanged.current(); return; }
+      // The same list keeps its identity, so that nothing is drawn again for it.
+      setList((previous) => (previous.sessionId === sessionId && previous.error === null && JSON.stringify(previous.agents) === JSON.stringify(body.subagents)
+        ? previous : { sessionId, agents: body.subagents, error: null }));
+      select((id) => (body.subagents.some((agent) => agent.id === id) ? id : null));
+    };
+    const read = async (): Promise<void> => {
+      reading = true;
+      try {
+        const answer = await fetchList();
+        if (!stopped) take(answer);
+      } catch {
+        if (!stopped) failed(null);
+      }
+      reading = false;
+      if (asked && !stopped) {
+        asked = false;
+        void read();
+      }
+    };
+    // One read at a time, however slow: the clock skips its turn, and what was asked for meanwhile is read once after.
+    const readIfVisible = () => { if (!reading && document.visibilityState === 'visible') void read(); };
+    readAgain.current = () => {
+      if (reading) asked = true;
+      else void read();
+    };
+    void read();
     const timer = setInterval(readIfVisible, REFRESH_MS);
     document.addEventListener('visibilitychange', readIfVisible);
     return () => {
-      sequence.current++;
+      stopped = true;
+      readAgain.current = () => {};
       clearInterval(timer);
       document.removeEventListener('visibilitychange', readIfVisible);
     };
-  }, [refresh]);
+  }, [fetchList, sessionId, enabled]);
+
+  const refresh = useCallback(() => readAgain.current(), []);
 
   const own = enabled && list.sessionId === sessionId;
   const agents = own ? list.agents : NONE;
