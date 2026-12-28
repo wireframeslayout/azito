@@ -75,6 +75,8 @@ export interface LiveRunner {
   launchSignature: string;
   closed: Promise<void>;
   instance: number;
+  /** What the runner said it can be asked to do (`welcome.features`). */
+  features: string[];
   work: RunnerWork;
   lastUsedAt: number;
   /** What `claude` left on stderr when it ended; null while it has not. */
@@ -105,6 +107,11 @@ const NO_EVENTS: RunnerEvents = { changed: () => {}, partial: () => {}, lost: ()
 
 const ref = (session: Session): RunnerDirRef => ({ sessionId: session.id, sessionGeneration: session.generation });
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** What a runner said it can do comes from another process: only a list of strings counts, anything else is none. */
+function featuresOf(value: unknown): string[] {
+  return Array.isArray(value) && value.every((item): item is string => typeof item === 'string') ? value : [];
+}
 
 /**
  * The hub's connections to the session runners. A runner is started in one place only (`start`), so that every condition
@@ -510,7 +517,7 @@ export class SessionRunners {
     // It may end together with the runner's answer, before it is anyone's: there is no one to be told then.
     if (ended) throw new RunnerUnreachableError('The connection to the session runner ended as it was made');
     const lastUsedAt = Date.parse(`${session.updatedAt.replace(' ', 'T')}Z`);
-    runner = { link, closed, instance, lastUsedAt, work: earlyWork ?? welcome.work, launchSignature: welcome.launchSignature, claudeExit: null };
+    runner = { link, closed, instance, lastUsedAt, features: featuresOf(welcome.features), work: earlyWork ?? welcome.work, launchSignature: welcome.launchSignature, claudeExit: null };
     this.live.set(session.id, runner);
     this.slots.occupy(session.id);
     this.deps.tools.runnerAlive(session.id, session.generation, instance);

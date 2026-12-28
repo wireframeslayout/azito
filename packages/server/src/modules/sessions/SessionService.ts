@@ -3,7 +3,7 @@ import type { ResourceUnavailable } from '../servers/resources/ResourceGuard';
 import type { ServerConfig } from '../servers/Server';
 import type { Answer, RequestView } from './requests/PendingRequest';
 import type { SessionRequests } from './requests/SessionRequests';
-import type { RunnerWork } from '../../shared/sessionRunner/protocol';
+import { RUNNER_FEATURE_TITLE, type RunnerWork } from '../../shared/sessionRunner/protocol';
 import { launchSignature } from './claudeArgs';
 import type { ConversationTools } from './ConversationTools';
 import { titleFromMessage } from './conversationTitle';
@@ -18,12 +18,14 @@ import type { StartLocationPolicy } from './StartLocationPolicy';
 import type { LaunchId } from './host/RunnerDirectory';
 
 const TURNS_SHOWN = 100;
+/** The first messages a generated title is asked for: greetings may get none, so the next message tries again. */
+const TITLE_ASKS_UP_TO = 3;
 
 /** `waiting`: a question or permission request is for the user. `background`: only background tasks of the agent run. */
 /** `unreachable`: a runner may be working on a server the hub cannot reach just now. */
 export type SessionActivity = 'idle' | 'running' | 'waiting' | 'background' | 'needs_resolution' | 'unreachable';
 
-export interface SessionView extends Omit<Session, 'cliConfigDir' | 'cliWindow' | 'cliOpened' | 'seenConversations' | 'windowState'> {
+export interface SessionView extends Omit<Session, 'cliConfigDir' | 'cliWindow' | 'cliOpened' | 'seenConversations' | 'windowState' | 'titleSource'> {
   activity: SessionActivity;
   applied: AppliedSettings | null;
   /** The state of the latest message, for a list to show what went wrong. Null before the first one. */
@@ -161,6 +163,7 @@ export class SessionService {
       }
       this.record(session, message.id, message.text, message.kind);
       await this.deps.delivery.deliver(session, message.id);
+      this.askForTitle(sessionId, message);
       return { turn: this.deps.turns.turnOfCommand(message.id)!, duplicate: false, resourceCheckSkipped: skipped };
     });
   }
@@ -291,6 +294,24 @@ export class SessionService {
     return this.deps.runners.locate(this.requireOpen(id));
   }
 
+  /**
+   * Asks the runner for a title after the message reached `claude`; never waits and never fails the send. A message that
+   * is delivered later (the runner could not be reached just now) asks for none: the next message does.
+   */
+  private askForTitle(sessionId: number, message: { id: string; text: string; kind: TurnKind }): void {
+    if (message.kind !== 'typed') return;
+    if (this.deps.turns.command(message.id)?.state !== 'received') return;
+    if (this.deps.turns.countTypedTurns(sessionId) > TITLE_ASKS_UP_TO) return;
+    if (this.deps.sessions.find(sessionId)?.titleSource !== 'first_message') return;
+    const runner = this.deps.runners.get(sessionId);
+    if (!runner || !runner.features.includes(RUNNER_FEATURE_TITLE)) return;
+    try {
+      runner.link.title(randomUUID(), message.text);
+    } catch {
+      // The connection went away just then: the name stays as it is, and the message was delivered all the same.
+    }
+  }
+
   private record(session: Session, id: string, text: string, kind: TurnKind): void {
     // A notice never names a conversation; the first message the user writes names it, even when a notice came first.
     if (kind === 'typed' && !this.deps.turns.hasTypedTurn(session.id)) {
@@ -373,7 +394,7 @@ export class SessionService {
       : this.deps.requests.isWaitingForUser(session.id) ? 'waiting'
       : selfTurn !== null || this.deps.turns.unfinished(session.id).length > 0 ? 'running'
         : background.length > 0 ? 'background' : 'idle';
-    const { cliConfigDir: _dir, cliWindow: _window, cliOpened: _opened, seenConversations: _seen, windowState: _windowState, ...shown } = session;
+    const { cliConfigDir: _dir, cliWindow: _window, cliOpened: _opened, seenConversations: _seen, windowState: _windowState, titleSource: _titleSource, ...shown } = session;
         const runner = this.deps.runners.get(session.id);
     const applied = runner ? appliedSettings(runner.launchSignature) : null;
     const latest = this.deps.turns.latest(session.id);

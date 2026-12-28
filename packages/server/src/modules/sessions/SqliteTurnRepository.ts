@@ -125,6 +125,12 @@ export class SqliteTurnRepository {
     return this.db.prepare("SELECT 1 FROM session_turns WHERE session_id = ? AND turn_kind = 'typed' LIMIT 1").get(sessionId) !== undefined;
   }
 
+  /** How many messages a person typed in the conversation. */
+  countTypedTurns(sessionId: number): number {
+    const row = this.db.prepare("SELECT COUNT(*) AS count FROM session_turns WHERE session_id = ? AND turn_kind = 'typed'").get(sessionId) as { count: number };
+    return row.count;
+  }
+
   /** The latest `limit` turns, oldest first. */
   recent(sessionId: number, limit: number): SessionTurn[] {
     const rows = this.db.prepare('SELECT * FROM session_turns WHERE session_id = ? ORDER BY id DESC LIMIT ?').all(sessionId, limit) as TurnRow[];

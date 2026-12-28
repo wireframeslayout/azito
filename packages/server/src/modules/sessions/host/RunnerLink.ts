@@ -110,6 +110,11 @@ export class RunnerLink {
     this.send({ type: 'respond', requestId, response });
   }
 
+  /** Asks for a title: best effort, and gone with the connection if it does not arrive. */
+  title(requestId: string, text: string): void {
+    this.send({ type: 'title', requestId, text });
+  }
+
   ack(seq: number): void {
     this.send({ type: 'ack', seq });
   }
