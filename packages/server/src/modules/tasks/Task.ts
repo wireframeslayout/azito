@@ -356,6 +356,8 @@ export interface ITaskRepository {
   update(id: number, data: TaskRequestUpdate): void;
   updateRun(run: RunRef, data: TaskRunUpdate): void;
   updateStatus(run: RunRef, status: TaskStatus): void;
+  /** Updates the latest run's status when there is one; does not create a run. */
+  updateLatestRunStatus(taskId: number, status: TaskStatus): boolean;
   updateCurrentPhase(run: RunRef, phase: string | null): void;
   touch(run: RunRef): void;
   delete(id: number): void;

@@ -166,6 +166,8 @@ export class SqliteTaskRepository implements ITaskRepository {
   private recordExecutionGateBlockStmt;
   private preApproveExecutionStmt;
   private updateStatusStmt;
+  private setArchivedAtStmt;
+  private clearArchivedAtStmt;
   private updateCurrentPhaseStmt;
   private touchStmt;
   private deleteStmt;
@@ -228,6 +230,8 @@ export class SqliteTaskRepository implements ITaskRepository {
       "UPDATE runs SET execution_approved_fingerprint_hash = ? WHERE id = ? AND status = 'open' AND pending_operation IS NULL AND (SELECT input_trust FROM tasks WHERE tasks.id = runs.task_id) = 'untrusted'",
     );
     this.updateStatusStmt = db.prepare('UPDATE runs SET status = ? WHERE id = ?');
+    this.setArchivedAtStmt = db.prepare("UPDATE tasks SET archived_at = COALESCE(archived_at, datetime('now')) WHERE id = ?");
+    this.clearArchivedAtStmt = db.prepare('UPDATE tasks SET archived_at = NULL, archived_with_parent = 0 WHERE id = ?');
     this.updateCurrentPhaseStmt = db.prepare('UPDATE runs SET current_phase = ? WHERE id = ?');
     this.touchStmt = db.prepare("UPDATE tasks SET updated_at = datetime('now') WHERE id = ?");
     this.deleteStmt = db.prepare('DELETE FROM tasks WHERE id = ?');
@@ -432,7 +436,10 @@ export class SqliteTaskRepository implements ITaskRepository {
       if (columns.length > 0) this.db.prepare(`UPDATE runs SET ${columns.join(', ')} WHERE id = ?`).run(...values, run.runId);
       if (!isCurrent) return;
       this.touchStmt.run(run.taskId);
-      if (data.status) this.revokeIfTokenRevokingStatus(run.taskId, data.status);
+      if (data.status) {
+        this.syncArchivedAt(run.taskId, data.status);
+        this.revokeIfTokenRevokingStatus(run.taskId, data.status);
+      }
     })();
   }
 
@@ -448,7 +455,10 @@ export class SqliteTaskRepository implements ITaskRepository {
       }
       if (apply() === 0) return false;
       this.touchStmt.run(run.taskId);
-      if (status) this.revokeIfTokenRevokingStatus(run.taskId, status);
+      if (status) {
+        this.syncArchivedAt(run.taskId, status);
+        this.revokeIfTokenRevokingStatus(run.taskId, status);
+      }
       return true;
     })();
   }
@@ -494,7 +504,7 @@ export class SqliteTaskRepository implements ITaskRepository {
       run.runId,
       fields.priorStatus,
       fields.manifestHash,
-    ).changes);
+    ).changes, 'pending_approval');
   }
 
   preApproveExecution(run: RunRef, fingerprintHash: string): boolean {
@@ -503,6 +513,28 @@ export class SqliteTaskRepository implements ITaskRepository {
 
   updateStatus(run: RunRef, status: TaskStatus): void {
     this.writeState(run, `status ${status}`, () => this.updateStatusStmt.run(status, run.runId).changes, status);
+  }
+
+  /**
+   * Updates the status of the task's latest run, without creating a run: a thread that has never run has nothing to
+   * reopen. Keeps `tasks.archived_at` and the revocation of task tokens in the same transaction as the status write.
+   */
+  updateLatestRunStatus(taskId: number, status: TaskStatus): boolean {
+    return this.db.transaction((): boolean => {
+      const latest = this.runs.latest(taskId);
+      if (!latest) return false;
+      if (this.updateStatusStmt.run(status, latest.id).changes === 0) return false;
+      this.touchStmt.run(taskId);
+      this.syncArchivedAt(taskId, status);
+      this.revokeIfTokenRevokingStatus(taskId, status);
+      return true;
+    })();
+  }
+
+  /** Rule: a task's `archived_at` says whether it is archived; it follows every successful write of its latest run's status. */
+  private syncArchivedAt(taskId: number, status: TaskStatus): void {
+    if (status === 'archived') this.setArchivedAtStmt.run(taskId);
+    else this.clearArchivedAtStmt.run(taskId);
   }
 
   /**
