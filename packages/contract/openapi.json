@@ -26488,6 +26488,9 @@
                           ]
                         }
                       },
+                      "schedulesUnknown": {
+                        "type": "boolean"
+                      },
                       "applied": {
                         "anyOf": [
                           {
@@ -26593,6 +26596,7 @@
                       "activity",
                       "background",
                       "schedules",
+                      "schedulesUnknown",
                       "applied",
                       "lastTurn",
                       "lastTurnId",
@@ -26709,6 +26713,12 @@
                               }
                             },
                             "processes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "schedules": {
                               "type": "array",
                               "items": {
                                 "type": "string"
@@ -26883,6 +26893,12 @@
                         "type": "string"
                       }
                     },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "seen": {
                       "type": [
                         "string",
@@ -27034,6 +27050,12 @@
                             "type": "string"
                           }
                         },
+                        "schedules": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
                         "seen": {
                           "type": [
                             "string",
@@ -27160,6 +27182,12 @@
                       }
                     },
                     "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "schedules": {
                       "type": "array",
                       "items": {
                         "type": "string"
@@ -27576,6 +27604,9 @@
                         ]
                       }
                     },
+                    "schedulesUnknown": {
+                      "type": "boolean"
+                    },
                     "applied": {
                       "anyOf": [
                         {
@@ -27681,6 +27712,7 @@
                     "activity",
                     "background",
                     "schedules",
+                    "schedulesUnknown",
                     "applied",
                     "lastTurn",
                     "lastTurnId",
@@ -27796,6 +27828,12 @@
                               }
                             },
                             "processes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "schedules": {
                               "type": "array",
                               "items": {
                                 "type": "string"
@@ -27970,6 +28008,12 @@
                         "type": "string"
                       }
                     },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "seen": {
                       "type": [
                         "string",
@@ -28121,6 +28165,12 @@
                             "type": "string"
                           }
                         },
+                        "schedules": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
                         "seen": {
                           "type": [
                             "string",
@@ -28247,6 +28297,12 @@
                       }
                     },
                     "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "schedules": {
                       "type": "array",
                       "items": {
                         "type": "string"
@@ -28622,6 +28678,9 @@
                             ]
                           }
                         },
+                        "schedulesUnknown": {
+                          "type": "boolean"
+                        },
                         "applied": {
                           "anyOf": [
                             {
@@ -28727,6 +28786,7 @@
                         "activity",
                         "background",
                         "schedules",
+                        "schedulesUnknown",
                         "applied",
                         "lastTurn",
                         "lastTurnId",
@@ -29325,6 +29385,12 @@
                                 "type": "string"
                               }
                             },
+                            "schedules": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
                             "seen": {
                               "type": [
                                 "string",
@@ -29494,6 +29560,12 @@
                         "type": "string"
                       }
                     },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "seen": {
                       "type": [
                         "string",
@@ -29645,6 +29717,12 @@
                             "type": "string"
                           }
                         },
+                        "schedules": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
                         "seen": {
                           "type": [
                             "string",
@@ -29771,6 +29849,12 @@
                       }
                     },
                     "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "schedules": {
                       "type": "array",
                       "items": {
                         "type": "string"
@@ -30199,6 +30283,9 @@
                         ]
                       }
                     },
+                    "schedulesUnknown": {
+                      "type": "boolean"
+                    },
                     "applied": {
                       "anyOf": [
                         {
@@ -30304,6 +30391,7 @@
                     "activity",
                     "background",
                     "schedules",
+                    "schedulesUnknown",
                     "applied",
                     "lastTurn",
                     "lastTurnId",
@@ -30419,6 +30507,12 @@
                               }
                             },
                             "processes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "schedules": {
                               "type": "array",
                               "items": {
                                 "type": "string"
@@ -30593,6 +30687,12 @@
                         "type": "string"
                       }
                     },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "seen": {
                       "type": [
                         "string",
@@ -30744,6 +30844,12 @@
                             "type": "string"
                           }
                         },
+                        "schedules": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
                         "seen": {
                           "type": [
                             "string",
@@ -30870,6 +30976,12 @@
                       }
                     },
                     "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "schedules": {
                       "type": "array",
                       "items": {
                         "type": "string"
@@ -31301,6 +31413,12 @@
                                 "type": "string"
                               }
                             },
+                            "schedules": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
                             "seen": {
                               "type": [
                                 "string",
@@ -31470,6 +31588,12 @@
                         "type": "string"
                       }
                     },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "seen": {
                       "type": [
                         "string",
@@ -31621,6 +31745,12 @@
                             "type": "string"
                           }
                         },
+                        "schedules": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
                         "seen": {
                           "type": [
                             "string",
@@ -31747,6 +31877,12 @@
                       }
                     },
                     "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "schedules": {
                       "type": "array",
                       "items": {
                         "type": "string"
@@ -32043,6 +32179,12 @@
                                 "type": "string"
                               }
                             },
+                            "schedules": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
                             "seen": {
                               "type": [
                                 "string",
@@ -32212,6 +32354,12 @@
                         "type": "string"
                       }
                     },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "seen": {
                       "type": [
                         "string",
@@ -32358,6 +32506,12 @@
                           }
                         },
                         "processes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "schedules": {
                           "type": "array",
                           "items": {
                             "type": "string"
@@ -33256,6 +33410,12 @@
                                 "type": "string"
                               }
                             },
+                            "schedules": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
                             "seen": {
                               "type": [
                                 "string",
@@ -33425,6 +33585,12 @@
                         "type": "string"
                       }
                     },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "seen": {
                       "type": [
                         "string",
@@ -33571,6 +33737,12 @@
                           }
                         },
                         "processes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "schedules": {
                           "type": "array",
                           "items": {
                             "type": "string"
@@ -34470,6 +34642,12 @@
                                 "type": "string"
                               }
                             },
+                            "schedules": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
                             "seen": {
                               "type": [
                                 "string",
@@ -34639,6 +34817,12 @@
                         "type": "string"
                       }
                     },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "seen": {
                       "type": [
                         "string",
@@ -34785,6 +34969,12 @@
                           }
                         },
                         "processes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "schedules": {
                           "type": "array",
                           "items": {
                             "type": "string"
@@ -59257,7 +59447,7 @@
     },
     "/api/sessions/{id}/archive": {
       "post": {
-        "summary": "Archive an idle conversation and end its process.",
+        "summary": "Archive an idle conversation and end its process. Refused without `endSchedules` while something is scheduled (`schedules_active`).",
         "parameters": [
           {
             "name": "id",
@@ -59269,6 +59459,21 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "endSchedules": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -59395,6 +59600,12 @@
                               }
                             },
                             "processes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "schedules": {
                               "type": "array",
                               "items": {
                                 "type": "string"
@@ -59569,6 +59780,12 @@
                         "type": "string"
                       }
                     },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "seen": {
                       "type": [
                         "string",
@@ -59720,6 +59937,12 @@
                             "type": "string"
                           }
                         },
+                        "schedules": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
                         "seen": {
                           "type": [
                             "string",
@@ -59846,6 +60069,12 @@
                       }
                     },
                     "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "schedules": {
                       "type": "array",
                       "items": {
                         "type": "string"
@@ -60334,6 +60563,12 @@
                                 "type": "string"
                               }
                             },
+                            "schedules": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
                             "seen": {
                               "type": [
                                 "string",
@@ -60503,6 +60738,12 @@
                         "type": "string"
                       }
                     },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "seen": {
                       "type": [
                         "string",
@@ -60654,6 +60895,12 @@
                             "type": "string"
                           }
                         },
+                        "schedules": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
                         "seen": {
                           "type": [
                             "string",
@@ -60780,6 +61027,12 @@
                       }
                     },
                     "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "schedules": {
                       "type": "array",
                       "items": {
                         "type": "string"
@@ -61189,6 +61442,9 @@
                         ]
                       }
                     },
+                    "schedulesUnknown": {
+                      "type": "boolean"
+                    },
                     "applied": {
                       "anyOf": [
                         {
@@ -61294,6 +61550,7 @@
                     "activity",
                     "background",
                     "schedules",
+                    "schedulesUnknown",
                     "applied",
                     "lastTurn",
                     "lastTurnId",
@@ -61409,6 +61666,12 @@
                               }
                             },
                             "processes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "schedules": {
                               "type": "array",
                               "items": {
                                 "type": "string"
@@ -61583,6 +61846,12 @@
                         "type": "string"
                       }
                     },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "seen": {
                       "type": [
                         "string",
@@ -61734,6 +62003,12 @@
                             "type": "string"
                           }
                         },
+                        "schedules": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
                         "seen": {
                           "type": [
                             "string",
@@ -61860,6 +62135,12 @@
                       }
                     },
                     "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "schedules": {
                       "type": "array",
                       "items": {
                         "type": "string"
@@ -62140,6 +62421,12 @@
                                 "type": "string"
                               }
                             },
+                            "schedules": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
                             "seen": {
                               "type": [
                                 "string",
@@ -62309,6 +62596,12 @@
                         "type": "string"
                       }
                     },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "seen": {
                       "type": [
                         "string",
@@ -62460,6 +62753,12 @@
                             "type": "string"
                           }
                         },
+                        "schedules": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
                         "seen": {
                           "type": [
                             "string",
@@ -62586,6 +62885,12 @@
                       }
                     },
                     "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "schedules": {
                       "type": "array",
                       "items": {
                         "type": "string"
@@ -62993,6 +63298,9 @@
                         ]
                       }
                     },
+                    "schedulesUnknown": {
+                      "type": "boolean"
+                    },
                     "applied": {
                       "anyOf": [
                         {
@@ -63098,6 +63406,7 @@
                     "activity",
                     "background",
                     "schedules",
+                    "schedulesUnknown",
                     "applied",
                     "lastTurn",
                     "lastTurnId",
@@ -63213,6 +63522,12 @@
                               }
                             },
                             "processes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "schedules": {
                               "type": "array",
                               "items": {
                                 "type": "string"
@@ -63387,6 +63702,12 @@
                         "type": "string"
                       }
                     },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "seen": {
                       "type": [
                         "string",
@@ -63538,6 +63859,12 @@
                             "type": "string"
                           }
                         },
+                        "schedules": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
                         "seen": {
                           "type": [
                             "string",
@@ -63664,6 +63991,12 @@
                       }
                     },
                     "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "schedules": {
                       "type": "array",
                       "items": {
                         "type": "string"
@@ -63904,6 +64237,12 @@
                                 "type": "string"
                               }
                             },
+                            "schedules": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
                             "seen": {
                               "type": [
                                 "string",
@@ -64073,6 +64412,12 @@
                         "type": "string"
                       }
                     },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "seen": {
                       "type": [
                         "string",
@@ -64224,6 +64569,12 @@
                             "type": "string"
                           }
                         },
+                        "schedules": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
                         "seen": {
                           "type": [
                             "string",
@@ -64350,6 +64701,12 @@
                       }
                     },
                     "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "schedules": {
                       "type": "array",
                       "items": {
                         "type": "string"
@@ -64824,6 +65181,12 @@
                                 "type": "string"
                               }
                             },
+                            "schedules": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
                             "seen": {
                               "type": [
                                 "string",
@@ -64993,6 +65356,12 @@
                         "type": "string"
                       }
                     },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "seen": {
                       "type": [
                         "string",
@@ -65144,6 +65513,12 @@
                             "type": "string"
                           }
                         },
+                        "schedules": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
                         "seen": {
                           "type": [
                             "string",
@@ -65275,6 +65650,12 @@
                         "type": "string"
                       }
                     },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "seen": {
                       "type": [
                         "string",
@@ -65368,7 +65749,7 @@
     },
     "/api/sessions/{id}/terminal": {
       "post": {
-        "summary": "Open the conversation in a CLI window (`claude --resume`). The chat cannot write to it until it is taken back. Refused while something of the chat is running or waiting (`busy`, `waiting_input`, `background_running`, `earlier_pending`).",
+        "summary": "Open the conversation in a CLI window (`claude --resume`). The chat cannot write to it until it is taken back. Refused while something of the chat is running or waiting (`busy`, `waiting_input`, `background_running`, `earlier_pending`), and without `endSchedules` while something is scheduled (`schedules_active`).",
         "parameters": [
           {
             "name": "id",
@@ -65380,6 +65761,21 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "endSchedules": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -65510,6 +65906,12 @@
                                 "type": "string"
                               }
                             },
+                            "schedules": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
                             "seen": {
                               "type": [
                                 "string",
@@ -65679,6 +66081,12 @@
                         "type": "string"
                       }
                     },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "seen": {
                       "type": [
                         "string",
@@ -65830,6 +66238,12 @@
                             "type": "string"
                           }
                         },
+                        "schedules": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
                         "seen": {
                           "type": [
                             "string",
@@ -65956,6 +66370,12 @@
                       }
                     },
                     "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "schedules": {
                       "type": "array",
                       "items": {
                         "type": "string"
@@ -66510,6 +66930,12 @@
                                 "type": "string"
                               }
                             },
+                            "schedules": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
                             "seen": {
                               "type": [
                                 "string",
@@ -66679,6 +67105,12 @@
                         "type": "string"
                       }
                     },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "seen": {
                       "type": [
                         "string",
@@ -66830,6 +67262,12 @@
                             "type": "string"
                           }
                         },
+                        "schedules": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
                         "seen": {
                           "type": [
                             "string",
@@ -66956,6 +67394,12 @@
                       }
                     },
                     "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "schedules": {
                       "type": "array",
                       "items": {
                         "type": "string"
@@ -67512,6 +67956,12 @@
                                 "type": "string"
                               }
                             },
+                            "schedules": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
                             "seen": {
                               "type": [
                                 "string",
@@ -67681,6 +68131,12 @@
                         "type": "string"
                       }
                     },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "seen": {
                       "type": [
                         "string",
@@ -67832,6 +68288,12 @@
                             "type": "string"
                           }
                         },
+                        "schedules": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
                         "seen": {
                           "type": [
                             "string",
@@ -67958,6 +68420,12 @@
                       }
                     },
                     "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "schedules": {
                       "type": "array",
                       "items": {
                         "type": "string"
@@ -68220,6 +68688,12 @@
                                 "type": "string"
                               }
                             },
+                            "schedules": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
                             "seen": {
                               "type": [
                                 "string",
@@ -68389,6 +68863,12 @@
                         "type": "string"
                       }
                     },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "seen": {
                       "type": [
                         "string",
@@ -68540,6 +69020,12 @@
                             "type": "string"
                           }
                         },
+                        "schedules": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
                         "seen": {
                           "type": [
                             "string",
@@ -68666,6 +69152,12 @@
                       }
                     },
                     "processes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "schedules": {
                       "type": "array",
                       "items": {
                         "type": "string"

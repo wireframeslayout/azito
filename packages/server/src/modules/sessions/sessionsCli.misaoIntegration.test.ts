@@ -220,7 +220,7 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('a conversation on an agent server an
   });
 
   it('opens the CLI in a window of the agent, with the tools\' file written there', async () => {
-    const { windowId } = await sessions.handoff.toTerminal(session);
+    const { windowId } = await sessions.handoff.toTerminal(session, false);
     await until(() => starts().length === 1, `the CLI (${warnings.join(' / ')})`, 20_000).catch(async (err) => {
       const window = new SqliteWindowRepository(db).findById(windowId)!;
       const driver = registry.resolve(serverRow());
@@ -261,7 +261,7 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('a conversation on an agent server an
     await vi.waitFor(async () => expect(await windowThere(windowId)).toBe(false), { timeout: 30_000, interval: 300 });
     expect(keys.authenticate(key.subjectId, key.secret)).toBeNull();
 
-    const again = await sessions.handoff.toTerminal(session);
+    const again = await sessions.handoff.toTerminal(session, false);
     await until(() => starts().filter((s) => s.pid !== first.pid && isAlive(s.pid)).length === 1, 'the CLI again', 60_000);
     expect(view()).toMatchObject({ owner: 'cli', windowId: again.windowId });
   });
@@ -282,7 +282,7 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('a conversation on an agent server an
       return answer;
     }) as never);
     try {
-      await expect(sessions.handoff.toTerminal(session)).rejects.toMatchObject({ code: 'terminal_failed' });
+      await expect(sessions.handoff.toTerminal(session, false)).rejects.toMatchObject({ code: 'terminal_failed' });
     } finally {
       lost.mockRestore();
     }

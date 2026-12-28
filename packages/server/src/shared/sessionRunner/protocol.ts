@@ -30,6 +30,8 @@ export interface RunnerSpec {
   env: Record<string, string>;
   /** What the settings of this start were; the hub compares it with the conversation's current ones. */
   launchSignature: string;
+  /** There may be schedules that no file of a runner says (a CLI made them): the list starts as not known. */
+  schedulesUnknown: boolean;
   idleMs: number;
   hublessMs: number;
   /** With no hub, how long background work and schedules are kept going. */
@@ -91,8 +93,13 @@ export interface RunnerSchedule {
 
 export const NO_WORK: RunnerWork = { selfTurn: null, background: [], schedules: [], schedulesUnknown: false };
 
-export function hasSchedules(work: RunnerWork): boolean {
+export function hasSchedules(work: Pick<RunnerWork, 'schedules' | 'schedulesUnknown'>): boolean {
   return work.schedules.length > 0 || work.schedulesUnknown;
+}
+
+/** What each does, to name them to a person. */
+export function scheduleNames(schedules: readonly RunnerSchedule[]): string[] {
+  return schedules.map((schedule) => schedule.description || schedule.id);
 }
 
 /**
