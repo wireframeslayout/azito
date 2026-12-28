@@ -85,8 +85,8 @@ export class FileSearchService {
   constructor(private readonly transportFactory: TransportFactory) {}
 
   /** Only the file names that match, without reading any file. */
-  async searchNames(server: ServerConfig, query: string, root: string): Promise<string[]> {
-    const found = await this.searchByName(server, { query, root, caseSensitive: false, wholeWord: false, regex: false });
+  async searchNames(server: ServerConfig, query: string, root: string, signal: AbortSignal): Promise<string[]> {
+    const found = await this.searchByName(server, { query, root, caseSensitive: false, wholeWord: false, regex: false }, signal);
     return found.paths.slice(0, MAX_RESULTS);
   }
 
@@ -163,7 +163,7 @@ export class FileSearchService {
    * File names are found by one walk on the host (`IFileOps.walk`) and matched here (see `searchFileNames`). A tree that could not
    * be seen whole in the time allowed is reported as `truncated`, and what was found is still returned.
    */
-  private async searchByName(server: ServerConfig, opts: SearchOptions): Promise<NameSearchResult> {
+  private async searchByName(server: ServerConfig, opts: SearchOptions, signal?: AbortSignal): Promise<NameSearchResult> {
     return searchFileNames(this.transportFactory.getTransport(server).files(), {
       root: opts.root,
       query: opts.query,
@@ -171,7 +171,7 @@ export class FileSearchService {
       regex: opts.regex,
       include: this.splitGlobPatterns(opts.include),
       excludeNames: [...EXCLUDED_DIRS, ...this.splitGlobPatterns(opts.excludeExtra)],
-    }, { maxResults: MAX_RESULTS, budgetMs: SEARCH_TIMEOUT_MS });
+    }, { maxResults: MAX_RESULTS, budgetMs: SEARCH_TIMEOUT_MS, signal });
   }
 
   private async searchContent(server: ServerConfig, opts: SearchOptions, engine: SearchEngine): Promise<{ hits: SearchHit[]; truncated: boolean }> {

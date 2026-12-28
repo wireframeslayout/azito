@@ -15,7 +15,10 @@ import { createWikiModule, type WikiModule } from '../modules/wiki/createWikiMod
 import { createMcpModule, type McpModule } from '../modules/mcp/createMcpModule';
 import { ChatNoticeCarrier } from '../modules/messages/ChatNoticeCarrier';
 import { chatNoticeOutcome } from '../modules/messages/chatNoticeOutcome';
-import { ClaudeTerminalCarrier } from '../modules/messages/ClaudeTerminalCarrier';
+import { ClaudeSocketWaker } from '../modules/messages/ClaudeSocketWaker';
+import { CodexQueueWaker } from '../modules/messages/CodexQueueWaker';
+import { createCodexWindowProbe } from '../modules/messages/CodexWindowProbe';
+import { TerminalCarrier } from '../modules/messages/TerminalCarrier';
 import { Conversations } from '../modules/messages/Conversations';
 import { MessageDispatcher } from '../modules/messages/MessageDispatcher';
 import { NoticeRouter } from '../modules/messages/NoticeRouter';
@@ -170,6 +173,7 @@ import { SessionCaptureService } from '../modules/windows/SessionCaptureService'
 import { WindowActivityStatusService } from '../modules/windows/WindowActivityStatusService';
 import { WindowSessionResolver } from '../modules/transcripts/WindowSessionResolver';
 import { TRANSCRIPT_SOURCES } from '../modules/transcripts/sources/registry';
+import { CodexTranscriptSource } from '../modules/transcripts/sources/CodexTranscriptSource';
 import { TranscriptConversationProbe } from '../modules/transcripts/TranscriptConversationProbe';
 import { DaemonSessionChecker } from '../modules/agents/claude/DaemonSessionChecker';
 import { HostTranscriptSourceProvider, type TranscriptSourceProvider } from '../modules/transcripts/sources/TranscriptSourceProvider';
@@ -1015,7 +1019,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   });
 
   const messageRepo = new SqliteMessageRepository(db);
-  const messageConversations = new Conversations(db, hostEnv.platform);
+  const messageConversations = new Conversations(db, hostEnv.platform, repos.windowRepo);
   // Made after the conversations are built; the closures are called only once they are.
   let messageDispatcher: MessageDispatcher | null = null;
   const messageService = new MessageService({
@@ -1120,12 +1124,32 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
         sessions: () => sessions.service,
         warn: (message) => console.warn(message),
       }),
-      terminal: new ClaudeTerminalCarrier({
+      terminal: new TerminalCarrier({
         conversations: messageConversations,
-        homeDir: hostEnv.homeDir,
-        envConfigDir: localAgentHomesFromEnv(process.env).claudeConfigDir,
-        platform: hostEnv.platform,
-        uid: typeof process.getuid === 'function' ? process.getuid() : null,
+        wakers: {
+          claude_socket: new ClaudeSocketWaker({
+            homeDir: hostEnv.homeDir,
+            envConfigDir: localAgentHomesFromEnv(process.env).claudeConfigDir,
+            platform: hostEnv.platform,
+            uid: typeof process.getuid === 'function' ? process.getuid() : null,
+          }),
+          codex_queue: new CodexQueueWaker({
+            codexHome: localAgentHomesFromEnv(process.env).codexHome,
+            env: process.env,
+            transcriptSource: new CodexTranscriptSource(path.join(
+              localAgentHomesFromEnv(process.env).codexHome ?? path.join(hostEnv.homeDir, '.codex'), 'sessions',
+            )),
+            inspectWindow: createCodexWindowProbe({
+              platform: hostEnv.platform,
+              findWindow: (windowId) => repos.windowRepo.findById(windowId),
+              findServer: (serverName) => repos.serverRepo.findByName(serverName),
+              mux: { resolve: (server) => infra.muxDriverRegistry.resolve(server) },
+              listProcesses: (server) => infra.transportFactory.getTransport(server).listProcesses(),
+            }),
+            run: (spec) => runCommandSpec(spec, { ...runHostOf(hostEnv), isolatedEnv: true }),
+            warn: (message) => console.warn(message),
+          }),
+        },
         chatOutcome: (noticeId) => {
           const turn = sessions.service.turnOfCommand(noticeId);
           return turn === null ? null : chatNoticeOutcome(turn, sessions.service.commandState(noticeId));

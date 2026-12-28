@@ -15,7 +15,7 @@ exports[`transcript routes > answer as recorded 1`] = `
   "GET /api/transcripts/resolve-window  -> 400 application/json; charset=utf-8
 {"error":"Invalid windowId"}",
   "GET /api/transcripts/windows/1/subagents  -> 200 application/json; charset=utf-8
-{"sessionId":"11111111-1111-1111-1111-111111111111","subagents":[{"id":"a1","name":"n","description":"d","agentType":"t","model":null,"status":"finished"}]}",
+{"sessionId":"11111111-1111-1111-1111-111111111111","subagents":[{"id":"a1","name":"n","description":"d","agentType":"t","model":null,"status":"finished","toolUseId":null,"startedAtMs":null}]}",
   "GET /api/transcripts/windows/1/subagents?sessionId=zz  -> 400 application/json; charset=utf-8
 {"error":"invalid_id"}",
   "GET /api/transcripts/windows/2/subagents  -> 409 application/json; charset=utf-8

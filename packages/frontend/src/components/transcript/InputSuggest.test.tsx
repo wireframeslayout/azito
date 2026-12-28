@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // One suggestion popover for `/`, `$` and `@`, through the real composer and the real fetch hook.
 import { StrictMode } from 'react';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ChatComposer, { type ChatComposerProps } from './ChatComposer';
 import PromptInputBar from './PromptInputBar';
@@ -414,7 +414,7 @@ describe('InputSuggest: @, files, focus and switching', () => {
     await act(async () => { vi.advanceTimersByTime(149); });
     expect(searchFiles).not.toHaveBeenCalled();
     await act(async () => { vi.advanceTimersByTime(1); await Promise.resolve(); });
-    expect(searchFiles).toHaveBeenCalledWith('a');
+    expect(searchFiles).toHaveBeenCalledWith('a', expect.any(AbortSignal));
     await flush();
     const shown = labels();
     expect(shown?.[0]).toBe('@agent');
@@ -428,6 +428,24 @@ describe('InputSuggest: @, files, focus and switching', () => {
     const firstFile = screen.getAllByRole('option').find((option) => option.textContent?.includes('a/file-0.ts'))!;
     fireEvent.click(firstFile);
     expect(box().value).toBe('@a/file-0.ts ');
+  });
+
+  it.each([
+    ['the next character', () => type('@ab')],
+    ['Escape', () => fireEvent.keyDown(box(), { key: 'Escape' })],
+    ['leaving the screen', () => cleanup()],
+  ])('gives up the file search under way on %s', async (_name, leave) => {
+    vi.useFakeTimers();
+    const signals: AbortSignal[] = [];
+    const searchFiles = vi.fn((_query: string, signal: AbortSignal) => { signals.push(signal); return new Promise<string[]>(() => {}); });
+    renderComposer({ searchFiles });
+    await flush();
+    type('@a');
+    await act(async () => { vi.advanceTimersByTime(150); });
+    expect(signals).toHaveLength(1);
+    expect(signals[0].aborted).toBe(false);
+    await act(async () => { leave(); });
+    expect(signals[0].aborted).toBe(true);
   });
 
   it('reports a failed file search and still offers the matching agents', async () => {

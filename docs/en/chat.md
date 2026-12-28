@@ -66,7 +66,7 @@ After the UI token is changed, a running conversation keeps the old one until it
 Type `/`, `$` or `@` in the input to see suggestions from the harness. They are loaded once when a conversation opens, and again only with **Try again**.
 
 - `/` at the start of the text lists the harness's commands, skills and plugin commands. A skill is inserted as `$name `. `$` at the start of a word lists the same skills.
-- `@` at the start of a word lists agents. Typing on also searches the files of the working folder (from 1 character, up to 30). In the Chat view of a terminal window, these are the files of the working folder recorded for the window (the project folder of that server when none is recorded); a `cd` in the pane is not followed. In a window whose folder cannot be checked to be inside the project folder or one of its worktrees, no files are listed and `@` is a plain character.
+- `@` at the start of a word lists agents. Typing on also searches the files of the working folder (from 1 character, up to 30). In the Chat view of a terminal window, these are the files of the working folder recorded for the window (the project folder of that server when none is recorded); a `cd` in the pane is not followed. Typing the next character, closing the suggestions or leaving the screen gives the previous search up. A checked folder is remembered for 5 seconds (a folder that was swapped or removed is still noticed at every search). In a window whose folder cannot be checked to be inside the project folder or one of its worktrees, no files are listed and `@` is a plain character.
 - Choose with ↑↓ and confirm with Enter or Tab; Esc closes the list. With no rows, Enter, Tab and ↑↓ do what they normally do (newline, prompt history and so on). Keys for an IME while composing are left alone. Choosing replaces only the word being typed with the text to send; the words around it stay.
 - A command with choices (`/model`, for example) opens a second stage. Choosing a choice sends only its text (`/model opus`, for example) at once; anything else you wrote stays in the input. Esc goes back one stage.
 - While loading, **Loading suggestions…** is shown. When the harness could not be read, **Could not get suggestions from the harness** and **Try again** are shown, together with any candidates from the definition file (`chat-commands.json`). For an `@` with nothing to offer, this notice is not shown either. When there is nothing to offer, no suggestions box is shown.
@@ -119,6 +119,18 @@ A chat in which Claude has scheduled work for a time or an interval (a periodic 
 - When you see **The previous message was cut off.**, choose **Continue** or **End**. No new message is sent until you do.
 - `/clear` starts a new conversation. Earlier ones can be read from the list at the top (read only).
 - Put away a finished chat with **Chat actions → Archive**. An archived chat takes no more messages. A chat in use in the CLI cannot be archived.
+
+## Subagents
+
+When a conversation uses subagents, its heading (for a window's chat, the toolbar above it) shows a "Subagents 12" button. The list opens under the button, or as a sheet from the bottom on a phone. With none, there is no button.
+
+- The list shows those not seen to have ended first, then the finished ones, each newest first. From 8 on, it can be narrowed by name, type or task
+- Press a row, or "Open this subagent" under the call that started it, to read that conversation (view only). The button under a call appears where Claude Code records which call started the subagent
+- The row at the top goes back to the parent conversation or to the previous or next subagent. The parent is where you left it
+- In a headless chat, if the parent starts waiting for an answer or a permission while you read a subagent, "The parent conversation is waiting for your answer" appears; press it to go back
+- In a window's chat the parent is not read while you read a subagent: its question appears when you go back
+- A headless chat that shows an earlier conversation has no list
+- If the list cannot be read, the button is marked, and the list says why and offers "Retry"
 
 ## Open in CLI, and back to chat
 

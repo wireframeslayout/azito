@@ -11,6 +11,8 @@ GET /api/phase-prompts/:phase classes=task operation=phase-prompts.render condit
 GET /api/sessions preHandler=1
 GET /api/sessions/:id preHandler=1
 GET /api/sessions/:id/files preHandler=1
+GET /api/sessions/:id/subagents preHandler=1
+GET /api/sessions/:id/subagents/:agentId/entries preHandler=1
 GET /api/sessions/start-folders preHandler=1
 GET /api/sidekicks classes=task operation=sidekicks.list
 GET /api/sidekicks/:name classes=task operation=sidekicks.render condition

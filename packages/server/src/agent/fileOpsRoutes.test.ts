@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -61,5 +61,28 @@ describe('agent POST /api/fileops', () => {
   it('refuses a path with a NUL byte through the same checks the hub\'s own files get', async () => {
     const res = await post({ op: 'stat', path: `${dir}\0x` });
     expect(res.json()).toMatchObject({ ok: false, code: 'INVALID_PATH' });
+  });
+
+  it('stops a walk when the hub closes the connection', async () => {
+    const ops = new LocalFileOps(localFileOpsHost({ platform: process.platform, homeDir: dir }));
+    let walking!: (signal: AbortSignal) => void;
+    const walkStarted = new Promise<AbortSignal>((resolve) => { walking = resolve; });
+    vi.spyOn(ops, 'walk').mockImplementation((_root, { signal }) => new Promise((_resolve, reject) => {
+      signal!.addEventListener('abort', () => reject(signal!.reason));
+      walking(signal!);
+    }));
+    const listening = Fastify();
+    await listening.register(fileOpsRoutes, { ops });
+    const address = await listening.listen({ port: 0, host: '127.0.0.1' });
+    const hub = new AbortController();
+    const answer = fetch(`${address}/api/fileops`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, signal: hub.signal,
+      body: JSON.stringify({ op: 'walk', path: dir, excludeNames: [], maxEntries: 10, timeBudgetMs: 5000 }),
+    });
+    const signal = await walkStarted;
+    hub.abort();
+    await expect(answer).rejects.toMatchObject({ name: 'AbortError' });
+    await vi.waitFor(() => expect(signal.aborted).toBe(true));
+    await listening.close();
   });
 });

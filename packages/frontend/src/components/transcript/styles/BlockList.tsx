@@ -1,6 +1,8 @@
+import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
 import MarkdownRenderer from '../../MarkdownRenderer';
 import { CollapsibleBlock } from '../CollapsibleBlock';
+import { SubagentOpenButton } from '../subagentLink';
 import type { TranscriptBlock } from '../transcriptTypes';
 import { ThinkingChip } from './ThinkingChip';
 
@@ -32,15 +34,17 @@ export function BlockList({ blocks, markdownText, thinkingSeconds }: {
             return <ThinkingChip key={i} text={block.text} seconds={thinkingSeconds} />;
           case 'tool_use':
             return (
-              <CollapsibleBlock
-                key={i}
-                icon="terminal"
-                label={t('conversation.toolChip', { name: block.name })}
-                expandedLabel={t('conversation.toolUse', { name: block.name })}
-                truncatedNote={block.truncated ? t('conversation.blockTruncated') : undefined}
-              >
-                {block.input}
-              </CollapsibleBlock>
+              <Fragment key={i}>
+                <CollapsibleBlock
+                  icon="terminal"
+                  label={t('conversation.toolChip', { name: block.name })}
+                  expandedLabel={t('conversation.toolUse', { name: block.name })}
+                  truncatedNote={block.truncated ? t('conversation.blockTruncated') : undefined}
+                >
+                  {block.input}
+                </CollapsibleBlock>
+                {block.toolUseId !== undefined && <SubagentOpenButton toolUseId={block.toolUseId} />}
+              </Fragment>
             );
           case 'tool_result':
             return (

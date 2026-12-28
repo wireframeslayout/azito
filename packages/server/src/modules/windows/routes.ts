@@ -31,7 +31,7 @@ import { replyToExecutionGateError } from '../tasks/execution/ExecutionGate';
 import { shouldBlockMcp, ensureMcpBlockByCommand } from '../agents/shouldBlockMcp';
 import { CLAUDE_LAUNCH_ENV, isClaudeCommand } from '../agents/claude/suggestionEnv';
 import { withClaudeMessagingSettings } from '../agents/claude/launchCommand';
-import { isTerminalDeliverable } from '../../shared/terminalMessaging';
+import { wakePathOf } from '../../shared/terminalMessaging';
 import { DuplicateAgentSessionError } from './DuplicateAgentSessionError';
 import { isSameWindowTarget, isValidModelId } from '@azito/shared';
 import { muxRefFromTmuxTarget, parseMuxRef, type MuxRef, type PaneOrdinal, type MuxDriverKind } from '@azito/shared';
@@ -514,11 +514,11 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
         // A conversation opened in the window accepts notices from other conversations when messaging is on here and
         // the window can actually receive them (Claude Code on the hub's Linux machine, never a task window).
         if (!held && isClaudeCommand(command)) {
-          const deliverable = isTerminalDeliverable({
+          const wakesBySocket = wakePathOf({
             platform: opts.transportFactory.hostProfileFor(srv)?.platform ?? null,
             serverType: srv.type, workerType: win.workerType, ownerType: win.ownerType,
-          });
-          if (deliverable) effectiveCommand = withClaudeMessagingSettings(effectiveCommand, win.messagingEnabled === true);
+          }) === 'claude_socket';
+          if (wakesBySocket) effectiveCommand = withClaudeMessagingSettings(effectiveCommand, win.messagingEnabled === true);
         }
 
         // MCP flag injection last (just before supervisor wrapping) so it

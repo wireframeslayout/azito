@@ -90,8 +90,10 @@ import { handleTaskLogStream } from '../modules/tasks/ws/taskLogHandler';
 import { handleNotificationStream } from '../modules/notifications/ws/notificationHandler';
 import sessionRoutes from '../modules/sessions/routes';
 import sessionBrowseRoutes from '../modules/sessions/browseRoutes';
+import subagentRoutes from '../modules/sessions/subagentRoutes';
 import { StartFolders } from '../modules/sessions/StartFolders';
 import { StartLocationPolicy } from '../modules/sessions/StartLocationPolicy';
+import { RememberedLocations } from '../modules/sessions/RememberedLocations';
 import mcpRoutes from '../modules/mcp/routes';
 import messagesRoutes from '../modules/messages/routes';
 import { handleSessionStream } from '../modules/sessions/ws/sessionStreamHandler';
@@ -643,7 +645,8 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(windowAttachmentRoutes, {
     attachmentService: new WindowAttachmentService(windowRepo, serverRepo, transportFactory, wiring.headlessConversations),
   });
-  await app.register(windowFileRoutes, { windowRepo, folders: wiring.windowFolderDeps, searchService: fileSearchService });
+  const searchLocations = new RememberedLocations(new StartLocationPolicy({ serverRepo, projectServerRepo, transportFactory, worktreeServiceFactory }));
+  await app.register(windowFileRoutes, { windowRepo, folders: { ...wiring.windowFolderDeps, locations: searchLocations }, searchService: fileSearchService });
   await app.register(wikiRoutes, { wiki: wiring.wiki });
   // Settles what the last run left unfinished; not awaited, so that the wiki never delays the start. It does not throw.
   void wiring.wiki.init();
@@ -720,6 +723,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     scopedAuthEnabled,
   });
   await app.register(sessionRoutes, { sessionService: wiring.sessions.service, handoff: wiring.sessions.handoff });
+  await app.register(subagentRoutes, { sessionService: wiring.sessions.service, serverRepo, sourceProvider: transcriptSourceProvider });
   await app.register(sessionBrowseRoutes, {
     sessionService: wiring.sessions.service,
     searchService: fileSearchService,

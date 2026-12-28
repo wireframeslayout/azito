@@ -21,6 +21,8 @@ export interface NameSearchLimits {
   maxResults: number;
   /** Everything (the walk on the host and the matching) has to be done within this time. */
   budgetMs: number;
+  /** Nobody waits for the answer any more: the walk and the matching stop with the signal's reason. */
+  signal?: AbortSignal;
 }
 
 export interface NameSearchResult {
@@ -56,7 +58,7 @@ function yieldToEventLoop(): Promise<void> {
  * (one pass), and a level is sorted only when it is reached, so a search that finds its `limit` among the shallow files never sorts
  * the deep ones. Between chunks the event loop runs and the deadline is checked: past it, what was kept so far is returned.
  */
-async function filterInOrder(entries: WalkEntry[], keep: (entry: WalkEntry) => boolean, limit: number, deadlineAtMs: number): Promise<{ kept: WalkEntry[]; timedOut: boolean }> {
+async function filterInOrder(entries: WalkEntry[], keep: (entry: WalkEntry) => boolean, limit: number, deadlineAtMs: number, signal: AbortSignal | undefined): Promise<{ kept: WalkEntry[]; timedOut: boolean }> {
   const levels: WalkEntry[][] = [];
   for (const entry of entries) (levels[depthOf(entry.path)] ??= []).push(entry);
   const kept: WalkEntry[] = [];
@@ -71,6 +73,7 @@ async function filterInOrder(entries: WalkEntry[], keep: (entry: WalkEntry) => b
         if (kept.length >= limit) return { kept, timedOut: false };
       }
       await yieldToEventLoop();
+      signal?.throwIfAborted();
     }
   }
   return { kept, timedOut: false };
@@ -85,12 +88,14 @@ async function filterInOrder(entries: WalkEntry[], keep: (entry: WalkEntry) => b
  */
 export async function searchFileNames(files: IFileOps, search: NameSearchQuery, limits: NameSearchLimits): Promise<NameSearchResult> {
   const deadline = Date.now() + limits.budgetMs;
+  limits.signal?.throwIfAborted();
   let walked;
   try {
     walked = await raceDeadline(files.walk(search.root, {
       excludeNames: search.excludeNames,
       maxEntries: NAME_SEARCH_MAX_FILES,
       timeBudgetMs: Math.max(1, limits.budgetMs - WALK_RESERVE_MS),
+      signal: limits.signal,
     }), deadline, 'The file name walk');
   } catch (err) {
     if (err instanceof DeadlineExceededError) return { paths: [], truncated: true };
@@ -105,11 +110,11 @@ export async function searchFileNames(files: IFileOps, search: NameSearchQuery, 
 
   if (!search.regex) {
     const contains = compileGlob(`*${search.query}*`, search.caseSensitive);
-    const { kept, timedOut } = await filterInOrder(walked.entries, (entry) => included(entry) && contains(nameOf(entry)), limits.maxResults, deadline);
+    const { kept, timedOut } = await filterInOrder(walked.entries, (entry) => included(entry) && contains(nameOf(entry)), limits.maxResults, deadline, limits.signal);
     return { paths: kept.map((entry) => entry.path), truncated: walked.truncated || timedOut };
   }
 
-  const { kept: candidates, timedOut: listingTimedOut } = await filterInOrder(walked.entries, included, Infinity, deadline);
+  const { kept: candidates, timedOut: listingTimedOut } = await filterInOrder(walked.entries, included, Infinity, deadline, limits.signal);
   if (listingTimedOut) return { paths: [], truncated: true };
   const found = await matchWithRegex({
     pattern: `^(?:${search.query})$`,
