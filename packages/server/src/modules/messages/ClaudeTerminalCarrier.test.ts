@@ -124,7 +124,10 @@ afterEach(async () => {
   db.close();
 });
 
-describe('ClaudeTerminalCarrier delivery', () => {
+/** These open the UNIX socket Claude Code listens on. On Windows the carrier refuses before it looks for one (`targets` below). */
+const describeWithSockets = describe.skipIf(process.platform === 'win32');
+
+describeWithSockets('ClaudeTerminalCarrier delivery', () => {
   it('writes one JSON line with the terminal notice and never the body, then returns delivered', async () => {
     makeWindow();
     const { socketPath, received } = await listen(101);
@@ -165,7 +168,7 @@ describe('ClaudeTerminalCarrier delivery', () => {
   });
 });
 
-describe('ClaudeTerminalCarrier candidates', () => {
+describeWithSockets('ClaudeTerminalCarrier candidates', () => {
   it('does not guess another conversation in the same folder; a different port or missing record stays claude_not_running', async () => {
     makeWindow();
     const { socketPath } = await listen(103);
@@ -237,7 +240,7 @@ describe('ClaudeTerminalCarrier candidates', () => {
   });
 });
 
-describe('ClaudeTerminalCarrier delivery ledger and terminal rules', () => {
+describeWithSockets('ClaudeTerminalCarrier delivery ledger and terminal rules', () => {
   it('records the ledger before writing, and writes nothing when the record fails', async () => {
     makeWindow();
     const { socketPath } = await listen(123);
@@ -401,7 +404,7 @@ describe('ClaudeTerminalCarrier targets', () => {
     expect(await carrier().carry(message({ toNumber: 63, fromNumber: sender.number }))).toEqual({ outcome: 'failed', reason: 'messaging_off' });
   });
 
-  it('answers claude_not_running when the window has no recorded conversation or the sessions folder is missing', async () => {
+  it.skipIf(process.platform === 'win32')('answers claude_not_running when the window has no recorded conversation or the sessions folder is missing', async () => {
     makeWindow({ id: 64, sessionId: null });
     expect(await carrier().carry(message({ toNumber: 64 }))).toEqual({ outcome: 'later', reason: 'claude_not_running' });
     makeWindow({ id: 65, configDir: path.join(temp, 'missing') });
@@ -409,7 +412,7 @@ describe('ClaudeTerminalCarrier targets', () => {
   });
 });
 
-describe('ClaudeTerminalCarrier write failures', () => {
+describeWithSockets('ClaudeTerminalCarrier write failures', () => {
   it('returns later with the error code when connecting fails, and delivered once writing has started', async () => {
     makeWindow();
     const { socketPath } = await listen(110);

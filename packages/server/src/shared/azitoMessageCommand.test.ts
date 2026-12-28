@@ -1,3 +1,4 @@
+import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { azitoMessageReadCommand, localAzitoMessageScript } from './azitoMessageCommand';
 
@@ -25,6 +26,6 @@ describe('azitoMessageReadCommand', () => {
   });
 
   it('locates the hub\'s own copy of the script', () => {
-    expect(localAzitoMessageScript().endsWith('/harness/bin/azito-message.mjs')).toBe(true);
+    expect(localAzitoMessageScript().endsWith(path.join('harness', 'bin', 'azito-message.mjs'))).toBe(true);
   });
 });
