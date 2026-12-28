@@ -5,6 +5,7 @@ import WindowChatPanel from './WindowChatPanel';
 import { HotkeyProvider } from '../../hooks/useHotkeys';
 import { formatDateSeparator } from './transcriptFormat';
 
+vi.mock('../../hooks/useServerPath', () => ({ useServerPath: () => null }));
 vi.mock('react-i18next', async (importOriginal) => {
   const t = (key: string, options?: { count?: number }) => (options?.count === undefined ? key : `${key} ${options.count}`);
   const i18n = { language: 'ja' };
@@ -38,7 +39,7 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const show = async (node: React.ReactElement) => { const view = render(<HotkeyProvider>{node}</HotkeyProvider>); await pass(50); return view; };
-const conversation = (more: object = {}) => <ConversationView windowId={5} sessionId="s1" agentType="claude" paneId="%1" agentDetected {...more} />;
+const conversation = (more: object = {}) => <ConversationView windowId={5} serverName="srv" sessionId="s1" agentType="claude" paneId="%1" agentDetected {...more} />;
 
 it('P0668: 読み返し中に届くと「新着 N 件」を出し、押すと最新へ飛ぶ', async () => {
   answer = (url) => (url.includes('offset=') ? page([]) : page([entry('a', 'first')]));
@@ -74,7 +75,7 @@ it('P0717: 質問の内容が取れないときは、待っていることと理
   expect(onChangeViewMode).toHaveBeenCalledWith('terminal');
 });
 
-const panel = () => <WindowChatPanel windowId={5} onOpenTerminal={onOpenTerminal} />;
+const panel = () => <WindowChatPanel windowId={5} serverName="srv" onOpenTerminal={onOpenTerminal} />;
 const onOpenTerminal = vi.fn();
 
 it('P0663: 会話がまだ無くても入力欄を出し、送ったら自動で会話に切り替わる', async () => {

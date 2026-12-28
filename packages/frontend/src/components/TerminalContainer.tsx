@@ -392,6 +392,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
         {viewMode === 'chat' && windowId !== null ? (
           <WindowChatPanel
             windowId={windowId}
+            serverName={serverName}
             viewMode={isMobile ? viewMode : undefined}
             onChangeViewMode={isMobile ? changeViewMode : undefined}
             onOpenTerminal={() => changeViewMode('terminal')}
