@@ -119,9 +119,9 @@ export class RunnerLink {
     this.send({ type: 'ack', seq });
   }
 
-  /** `ifIdle`: the runner ignores it while a turn, a request or a background task is open. */
-  shutdown(ifIdle = false): void {
-    this.send({ type: 'shutdown', ...(ifIdle ? { ifIdle } : {}) });
+  /** `ifIdle`: the runner ignores it while a turn, a request or a background task is open; `keepSchedules`: while anything is scheduled. */
+  shutdown(ifIdle = false, keepSchedules = false): void {
+    this.send({ type: 'shutdown', ...(ifIdle ? { ifIdle } : {}), ...(keepSchedules ? { keepSchedules } : {}) });
   }
 
   close(): void {

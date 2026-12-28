@@ -31,6 +31,8 @@ export interface RunnerSpec {
   launchSignature: string;
   idleMs: number;
   hublessMs: number;
+  /** With no hub, how long background work and schedules are kept going. */
+  hublessWorkMs: number;
   maxOutputBytes: number;
   /** Records are numbered after this one at least. */
   outputFrom: number;
@@ -65,9 +67,32 @@ export interface RunnerWork {
   /** The ID of the turn it started by itself (a background task finished) and is in; null when it is in none. */
   selfTurn: string | null;
   background: { id: string; description: string }[];
+  /** What it will do later: it does not end unasked, but it may be started again (a resume brings most of them back). */
+  schedules: RunnerSchedule[];
+  /** The list of schedules could not be read: there may be some. */
+  schedulesUnknown: boolean;
 }
 
-export const NO_WORK: RunnerWork = { selfTurn: null, background: [] };
+export interface RunnerSchedule {
+  id: string;
+  /** What it does, cut to 200 characters. */
+  description: string;
+  /** '' for a wakeup, which has only a time. */
+  humanSchedule: string;
+  recurring: boolean;
+  /** Epoch ms; null when `claude` did not say. */
+  nextFireAt: number | null;
+  /** Epoch ms after which it no longer counts. */
+  expiresAt: number | null;
+  /** False: a `claude` started again does not have it. */
+  survivesRestart: boolean;
+}
+
+export const NO_WORK: RunnerWork = { selfTurn: null, background: [], schedules: [], schedulesUnknown: false };
+
+export function hasSchedules(work: RunnerWork): boolean {
+  return work.schedules.length > 0 || work.schedulesUnknown;
+}
 
 /**
  * `delivered`: written to `claude` (now or earlier). `unknown`: the runner wrote the ID down and cannot say whether `claude`
@@ -90,8 +115,8 @@ export type HubMessage =
   | { type: 'ack'; seq: number }
   /** Best effort: asks for a title of the conversation from the start of `text`. Never kept or sent again. */
   | { type: 'title'; requestId: string; text: string }
-  /** `ifIdle`: ignored while a turn, a request or a background task is open. */
-  | { type: 'shutdown'; ifIdle?: boolean };
+  /** `ifIdle`: ignored while a turn, a request or a background task is open. `keepSchedules`: also while anything is scheduled. */
+  | { type: 'shutdown'; ifIdle?: boolean; keepSchedules?: boolean };
 
 export type RunnerMessage =
   | { type: 'challenge'; nonce: string; mac: string }

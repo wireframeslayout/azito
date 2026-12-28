@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { backgroundTasksOf, controlErrorLine, controlResponseLine, denyResponse, isTitleAnswer, isToolRequest, readClaudeEvent, requestIdOf, type ClaudeEvent } from '../shared/sessionRunner/records';
-import type { OutputRecord, ReceiptOutcome, RunnerCommand, RunnerWork } from '../shared/sessionRunner/protocol';
+import { hasSchedules, type OutputRecord, type ReceiptOutcome, type RunnerCommand, type RunnerWork } from '../shared/sessionRunner/protocol';
+import type { ScheduleState, ScheduleTracker } from '../shared/sessionRunner/scheduleTracker';
 import type { CommandLedger } from './CommandLedger';
 import type { OutputLog } from './OutputLog';
 import type { ClaudeExit, ClaudeProcess } from './ClaudeProcess';
@@ -26,7 +27,7 @@ export interface ConversationListener {
   work(work: RunnerWork): void;
 }
 
-/** What one `claude` is doing: unfinished messages, unanswered requests, turns of its own and background tasks. */
+/** What one `claude` is doing: unfinished messages, unanswered requests, turns of its own, background tasks and schedules. */
 export class Conversation {
   private readonly openCommands = new Set<string>();
   /** The messages the turn being worked on has taken. None during a turn of its own. */
@@ -47,6 +48,8 @@ export class Conversation {
   constructor(
     private readonly ledger: CommandLedger,
     private readonly output: OutputLog,
+    private readonly schedules: ScheduleTracker,
+    private readonly saveSchedules: (state: ScheduleState) => void,
     private readonly steps: CommandSteps = {},
   ) {}
 
@@ -69,7 +72,28 @@ export class Conversation {
   }
 
   get work(): RunnerWork {
-    return { selfTurn: this.selfTurn, background: this.background };
+    const { schedules, unknown } = this.schedules.state;
+    return { selfTurn: this.selfTurn, background: this.background, schedules, schedulesUnknown: unknown };
+  }
+
+  get hasSchedules(): boolean {
+    return hasSchedules(this.work);
+  }
+
+  /**
+   * What keeps it from ending by itself when it is in no turn. A list of schedules that is not known counts for
+   * `unknownMs` after the last thing that happened. `now`: by `performance.now()`.
+   */
+  hasWork(now: number, unknownMs: number): boolean {
+    const { schedules, unknown } = this.schedules.state;
+    return this.background.length > 0 || schedules.length > 0 || (unknown && now - this.lastActivity < unknownMs);
+  }
+
+  /** Time has passed. `now`: epoch ms. */
+  expireSchedules(now: number): void {
+    const before = JSON.stringify(this.work);
+    this.changeSchedules(() => this.schedules.expire(now));
+    if (JSON.stringify(this.work) !== before) this.listener?.work(this.work);
   }
 
   get requests(): Record<string, unknown>[] {
@@ -85,6 +109,7 @@ export class Conversation {
       return;
     }
     const before = JSON.stringify(this.work);
+    this.changeSchedules(() => this.schedules.read(data, Date.now()));
     this.track(data, readClaudeEvent(data));
     const requestId = requestIdOf(data);
     if (requestId && !isToolRequest(data)) return void this.claude?.write(controlErrorLine(requestId)).catch(() => undefined);
@@ -114,6 +139,8 @@ export class Conversation {
     this.started.clear();
     this.selfTurn = null;
     this.background = [];
+    // Not saved: a later runner reads what was scheduled when it ended.
+    this.schedules.clear();
     this.emit('runner', { type: 'claude_exit', ...exit, ...(cut.length > 0 ? { background: cut } : {}) });
     this.listener?.work(this.work);
   }
@@ -205,9 +232,18 @@ export class Conversation {
       if (data.type === 'command_lifecycle') this.started.delete(id);
     }
     // A turn that begins with no message of ours is one the agent started by itself.
-    if (data.type === 'system' && data.subtype === 'init' && this.started.size === 0) this.selfTurn = `self-${randomUUID()}`;
+    if (data.type === 'system' && data.subtype === 'init' && this.started.size === 0) {
+      this.selfTurn = `self-${randomUUID()}`;
+      this.changeSchedules(() => this.schedules.selfTurnStarted(Date.now()));
+    }
     if (data.type === 'result') this.selfTurn = null;
     this.background = backgroundTasksOf(data) ?? this.background;
+  }
+
+  private changeSchedules(change: () => void): void {
+    const before = JSON.stringify(this.schedules.state);
+    change();
+    if (JSON.stringify(this.schedules.state) !== before) this.saveSchedules(this.schedules.state);
   }
 
   private emit(source: OutputRecord['source'], data: Record<string, unknown>): void {

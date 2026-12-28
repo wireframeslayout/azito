@@ -64,6 +64,12 @@ export type TurnNotice =
   | { kind: 'conversation_reset'; previousSessionId: string }
   /** Background tasks that were still running when `claude` ended. */
   | { kind: 'background_ended'; tasks: string[] }
+  /** What `claude` had scheduled and will not run: the process that held it ended. */
+  | { kind: 'schedules_lost'; descriptions: string[] }
+  /** The list of schedules could not be read; there may be some. */
+  | { kind: 'schedules_unreadable' }
+  /** A question or permission request was refused because no hub was connected. */
+  | { kind: 'request_refused'; reason: 'no_hub' }
   /** Processes that may have been left running and were not ended, because nothing says they are claude's. */
   | { kind: 'processes_maybe_left'; pids: number[] }
   /** The agent was started for this message without the hub's tools (the wiki). */

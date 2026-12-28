@@ -12,7 +12,7 @@ export interface HubServerDeps {
   output: OutputLog;
   /** False once a later runner was started for this conversation: no command is taken any more. */
   isCurrent(): boolean;
-  shutdown(ifIdle: boolean): void;
+  shutdown(ifIdle: boolean, keepSchedules: boolean): void;
   /** A point where the fault tests end the runner. */
   beforeReceipt?(): void;
 }
@@ -79,7 +79,7 @@ export class HubConnections {
   private handle(socket: net.Socket, message: HubMessage): void {
     const { conversation, output } = this.deps;
     if (message.type === 'ack') output.ack(message.seq);
-    else if (message.type === 'shutdown') this.deps.shutdown(message.ifIdle === true);
+    else if (message.type === 'shutdown') this.deps.shutdown(message.ifIdle === true, message.keepSchedules === true);
     else if (message.type === 'respond') void conversation.respond(message.requestId, message.response);
     else if (message.type === 'title') conversation.title(message.requestId, message.text);
     else if (message.type === 'command') {

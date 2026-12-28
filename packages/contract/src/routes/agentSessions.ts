@@ -44,6 +44,17 @@ const sessionSchema = z.object({
   /** `waiting`: a question or permission request is for the user. `background`: only background tasks of the agent run. */
   activity: z.enum(['idle', 'running', 'waiting', 'background', 'needs_resolution', 'unreachable']),
   background: z.array(z.object({ id: z.string(), description: z.string() })),
+  /** What the agent will do later (`CronCreate`, `ScheduleWakeup`). `survivesRestart: false`: lost when the process is started again. */
+  schedules: z.array(z.object({
+    id: z.string(),
+    description: z.string(),
+    humanSchedule: z.string(),
+    recurring: z.boolean(),
+    /** Epoch ms; null when not known. */
+    nextFireAt: z.number().nullable(),
+    expiresAt: z.number().nullable(),
+    survivesRestart: z.boolean(),
+  })),
   /** What the running agent process was started with; null when none is known to run. */
   applied: z.object({ model: z.string().nullable(), effort: effort.nullable(), permissionMode }).nullable(),
   lastTurn: z.enum(['accepted', 'running', 'completed', 'interrupted', 'broken', 'failed']).nullable(),
@@ -67,6 +78,11 @@ const turnSchema = z.object({
     /** From this turn on it is a new conversation (`/clear`). */
     z.object({ kind: z.literal('conversation_reset'), previousSessionId: z.string() }),
     z.object({ kind: z.literal('background_ended'), tasks: z.array(z.string()) }),
+    /** Schedules that ended with the process that held them. */
+    z.object({ kind: z.literal('schedules_lost'), descriptions: z.array(z.string()) }),
+    z.object({ kind: z.literal('schedules_unreadable') }),
+    /** A question or permission request was refused while no hub was connected. */
+    z.object({ kind: z.literal('request_refused'), reason: z.literal('no_hub') }),
     /** Processes that may have been left running; they are not ended, since nothing says they are the agent's. */
     z.object({ kind: z.literal('processes_maybe_left'), pids: z.array(z.number()) }),
     /** The agent was started for this message without the hub's tools (the wiki). */
@@ -119,13 +135,15 @@ const sentSchema = z.object({
 /** One start of the agent process. */
 const launchSchema = z.object({ generation: z.number().int().nonnegative(), instance: z.number().int().nonnegative() });
 
-/** `code` says why; `path` is the folder to trust (`trust_required`), `launches` what to confirm, `reason` why a request expired; `limit` / `serverName` are the limit that refused a start (`too_many_conversations`) and the server it belongs to. */
+/** `code` says why; `path` is the folder to trust (`trust_required`), `launches` what to confirm, `reason` why a request expired; `limit` / `serverName` / `scheduled` are the limit that refused a start (`too_many_conversations`), the server it belongs to and the conversations kept for their schedules. */
 const refusalSchema = apiErrorSchema.extend({ path: z.string().optional(), launches: z.array(launchSchema).optional(), reason: z.string().nullable().optional(),
   windowId: z.number().optional(), harnessSessionId: z.string().optional(), tasks: z.array(z.string()).optional(),
   processes: z.array(z.string()).optional(),
   /** `conversation_changed` / `conversation_unknown`: what to give back with the choice. */
   seen: z.string().nullable().optional(),
   limit: z.number().int().optional(), serverName: z.string().optional(),
+  /** `too_many_conversations`: those on that server that keep their place because something is scheduled. */
+  scheduled: z.array(z.object({ id: z.number(), number: z.number().int(), title: z.string().nullable() })).optional(),
 });
 const resourcesSchema = z.object({ error: z.literal('insufficient_resources'), resources: z.record(z.string(), z.unknown()) });
 

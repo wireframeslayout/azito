@@ -1,4 +1,4 @@
-import { NO_WORK, type OutputRecord, type RunnerWork } from '../../shared/sessionRunner/protocol';
+import { NO_WORK, hasSchedules, type OutputRecord, type RunnerWork } from '../../shared/sessionRunner/protocol';
 import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
 import { HubStoppingError } from './stopGate';
 import type { RunnerDirRef } from '../../shared/sessionRunner/sessionFiles';
@@ -12,7 +12,7 @@ import { applyRunnerRecord } from './applyRunnerRecord';
 import { buildClaudeArgs, launchSignature } from './claudeArgs';
 import type { ConversationTools, ToolsGrant } from './ConversationTools';
 import type { RemoteHub, ToolsUnavailableReason } from './remoteTools';
-import { RunnerSlots } from './RunnerSlots';
+import { RunnerSlots, type ScheduledConversation } from './RunnerSlots';
 import type { SessionRequests } from './requests/SessionRequests';
 import { resumesConversation } from './startMode';
 import { SessionError, type Session } from './Session';
@@ -115,6 +115,11 @@ function featuresOf(value: unknown): string[] {
   return Array.isArray(value) && value.every((item): item is string => typeof item === 'string') ? value : [];
 }
 
+/** A runner from before schedules says nothing of them: it has none the hub can know of. */
+function workOf(work: RunnerWork): RunnerWork {
+  return { ...work, schedules: work.schedules ?? [], schedulesUnknown: work.schedulesUnknown ?? false };
+}
+
 /**
  * The hub's connections to the session runners. A runner is started in one place only (`start`), so that every condition
  * on starting an agent is checked there. The caller serializes the calls for one conversation.
@@ -141,6 +146,7 @@ export class SessionRunners {
       existing: (id) => this.existing(deps.machineOf(id)),
       endIdle: (id) => this.endIdle(id),
       idleCandidates: (id) => this.idleCandidates(id),
+      scheduled: (id) => this.scheduled(id),
     });
   }
 
@@ -194,7 +200,7 @@ export class SessionRunners {
     const machine = this.deps.machineOf(wanted);
     for (const id of oldestFirst) {
       if (id === wanted || this.deps.machineOf(id) !== machine || !this.isIdle(id)) continue;
-      const ended = await this.events.ifFree(id, async () => this.isIdle(id) && this.endRunner(id, true));
+      const ended = await this.events.ifFree(id, async () => this.isIdle(id) && this.endRunner(id, true, true));
       if (ended) return true;
     }
     return false;
@@ -202,7 +208,7 @@ export class SessionRunners {
 
   private isIdle(sessionId: number): boolean {
     const runner = this.live.get(sessionId);
-    if (!runner || runner.work.selfTurn !== null || runner.work.background.length > 0) return false;
+    if (!runner || runner.work.selfTurn !== null || runner.work.background.length > 0 || hasSchedules(runner.work)) return false;
     if (this.deps.requests.hasWaiting(sessionId)) return false;
     return this.deps.turns.unfinished(sessionId).length === 0 && this.deps.turns.undelivered(sessionId).length === 0;
   }
@@ -215,6 +221,16 @@ export class SessionRunners {
       if (id !== wanted && this.deps.machineOf(id) === machine && this.events.isFree(id) && this.isIdle(id)) count++;
     }
     return count;
+  }
+
+  /** The conversations on `wanted`'s machine that keep their place because something is scheduled. */
+  private scheduled(wanted: number): ScheduledConversation[] {
+    const machine = this.deps.machineOf(wanted);
+    return [...this.live].flatMap(([id, runner]) => {
+      if (id === wanted || this.deps.machineOf(id) !== machine || !hasSchedules(runner.work)) return [];
+      const session = this.deps.sessions.find(id);
+      return session ? [{ id, number: session.number, title: session.title }] : [];
+    });
   }
 
   listen(events: RunnerEvents): void {
@@ -253,8 +269,9 @@ export class SessionRunners {
 
   /** Whether the runner's `claude` is what a start would make now: the same settings, and no rule of an earlier conversation. */
   isCurrent(runner: LiveRunner, session: Session): boolean {
-    return runner.launchSignature === launchSignature(session)
-      && !this.deps.requests.holdsEarlierRules(session.id, launchOf(session, runner.instance));
+    if (this.deps.requests.holdsEarlierRules(session.id, launchOf(session, runner.instance))) return false;
+    // Changed settings wait for what a new start would not have: the message goes with the current ones until then.
+    return runner.launchSignature === launchSignature(session) || runner.work.schedules.some((schedule) => !schedule.survivesRestart);
   }
 
   /**
@@ -324,10 +341,10 @@ export class SessionRunners {
     }
   }
 
-  private async endRunner(sessionId: number, ifIdle: boolean): Promise<boolean> {
+  private async endRunner(sessionId: number, ifIdle: boolean, keepSchedules = false): Promise<boolean> {
     const runner = this.live.get(sessionId);
     if (!runner) return false;
-    runner.link.shutdown(ifIdle);
+    runner.link.shutdown(ifIdle, keepSchedules);
     let timer: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([runner.closed, new Promise<void>((resolve) => { timer = setTimeout(resolve, RETIRE_TIMEOUT_MS); })]);
     clearTimeout(timer);
@@ -507,7 +524,7 @@ export class SessionRunners {
           earlyWork = work;
           return;
         }
-        runner.work = work;
+        runner.work = workOf(work);
         runner.lastUsedAt = Date.now();
         this.events.changed(session.id);
         this.resumeDeferred(session.id);
@@ -530,7 +547,7 @@ export class SessionRunners {
     // It may end together with the runner's answer, before it is anyone's: there is no one to be told then.
     if (ended) throw new RunnerUnreachableError('The connection to the session runner ended as it was made');
     const lastUsedAt = Date.parse(`${session.updatedAt.replace(' ', 'T')}Z`);
-    runner = { link, closed, instance, lastUsedAt, features: featuresOf(welcome.features), work: earlyWork ?? welcome.work, launchSignature: welcome.launchSignature, claudeExit: null };
+    runner = { link, closed, instance, lastUsedAt, features: featuresOf(welcome.features), work: workOf(earlyWork ?? welcome.work), launchSignature: welcome.launchSignature, claudeExit: null };
     this.live.set(session.id, runner);
     this.slots.occupy(session.id);
     this.deps.tools.runnerAlive(session.id, session.generation, instance);

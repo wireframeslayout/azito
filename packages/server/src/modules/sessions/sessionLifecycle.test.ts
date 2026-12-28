@@ -207,7 +207,7 @@ describe('a runner that is starting late', () => {
     const spec = {
       protocol: 1, sessionId: session, dbGeneration: 2, sessionGeneration: 1, instance: 2, endpoint: path.join(fixture.root, 's.sock'),
       cwd: fixture.project, command: [process.execPath, fixture.fakeClaude], args: ['--session-id', randomUUID()], env: {},
-      launchSignature: '', idleMs: 1000, hublessMs: 1000, maxOutputBytes: 1000, outputFrom: 0, windowsTask: null,
+      launchSignature: '', idleMs: 1000, hublessMs: 1000, hublessWorkMs: 1000, maxOutputBytes: 1000, outputFrom: 0, windowsTask: null,
     };
     fs.writeFileSync(path.join(dir, 'spec-2.json'), JSON.stringify(spec));
     fs.writeFileSync(path.join(dir, 'instance'), '2');
@@ -441,8 +441,8 @@ describe('work that goes on after a turn', () => {
     await until(() => activity() === 'idle', 'idle');
   });
 
-  it('is ended when no hub has been there for long, and says so on the last turn', async () => {
-    await restartWith({ timing: { hublessMs: 300 } });
+  it('is ended when no hub has been there for the time work is kept, and says so on the last turn', async () => {
+    await restartWith({ timing: { hublessMs: 2000, hublessWorkMs: 3000 } });
     await send(`bg:${file('never')}`);
     await finished();
     const runner = runnerRecord(fixture, session).pid;
@@ -452,6 +452,118 @@ describe('work that goes on after a turn', () => {
     await until(() => turns()[0].notices.length > 0, 'the notice');
     // (On an agent server the turn also says it was started without the hub's tools: the harness names no hub address.)
     expect(turns()[0].notices).toContainEqual(expect.objectContaining({ kind: 'background_ended', tasks: ['task bg1'] }));
+  });
+});
+
+describe('a conversation with something scheduled', () => {
+  const schedules = (id = session) => detail(id).session.schedules;
+  const scheduledFile = () => path.join(fixture.dataDir, 'sessions', `g2-${session}`, 'schedules.json');
+  const fired = () => fakeLog(fixture).filter((entry) => entry.fired).length;
+  const say = async (text: string) => {
+    await send(text);
+    await finished();
+  };
+
+  it('is not ended while idle, and is once the schedule is gone', async () => {
+    await restartWith({ timing: { idleMs: 300 } });
+    await say('cron:3600000');
+    await pause(1200);
+    expect(liveClaudes(fixture)).toHaveLength(1);
+    expect(schedules()).toMatchObject([{ recurring: true, survivesRestart: true, description: 'job 3600000' }]);
+    expect(activity()).toBe('idle');
+    await say('cron-delete');
+    await until(() => liveClaudes(fixture).length === 0, 'the idle runner to end');
+  });
+
+  it('counts a one-shot only until it has fired', async () => {
+    await restartWith({ timing: { idleMs: 300 } });
+    await say('cron-once:1000');
+    await until(() => fired() === 1, 'the one-shot to fire');
+    await until(() => liveClaudes(fixture).length === 0, 'the idle runner to end');
+  });
+
+  it('is started again for changed settings, and still counts what a resume brings back', async () => {
+    await restartWith({ timing: { idleMs: 300 } });
+    await say('cron:3600000');
+    await service().update(session, { model: 'sonnet' });
+    expect(liveClaudes(fixture)).toHaveLength(1);
+    expect(starts()).toHaveLength(1);
+    await say('again');
+    expect(starts()).toHaveLength(2);
+    await pause(1200);
+    expect(liveClaudes(fixture)).toHaveLength(1);
+    expect(schedules()).toHaveLength(1);
+  });
+
+  it('is not started again while it has a wakeup, and takes the message as it is', async () => {
+    await say('wakeup:2500');
+    await service().update(session, { model: 'sonnet' });
+    await say('again');
+    expect(starts()).toHaveLength(1);
+    await until(() => fired() === 1 && schedules().length === 0, 'the wakeup to fire');
+    await until(() => activity() === 'idle', 'idle');
+    await say('after');
+    expect(starts()).toHaveLength(2);
+  });
+
+  it('loses what was made before /clear when it is started again, and says so', async () => {
+    await say('cron:3600000');
+    await say('/clear');
+    expect(schedules()).toMatchObject([{ survivesRestart: false }]);
+    await say('cron-list');
+    expect(schedules()).toMatchObject([{ survivesRestart: false }]);
+    process.kill(runnerRecord(fixture, session).claudePid, 'SIGKILL');
+    await until(() => liveClaudes(fixture).length === 0 && !isAlive(runnerRecord(fixture, session).pid), 'the runner to end');
+    await say('again');
+    expect(schedules()).toEqual([]);
+    expect(turns().at(-1)!.notices).toContainEqual({ kind: 'schedules_lost', descriptions: ['job 3600000'] });
+  });
+
+  it.runIf(!ON_AGENT)('is not taken to have none when its list cannot be read', async () => {
+    await restartWith({ timing: { idleMs: 300 } });
+    await say('cron:3600000');
+    process.kill(runnerRecord(fixture, session).claudePid, 'SIGKILL');
+    await until(() => !isAlive(runnerRecord(fixture, session).pid), 'the runner to end');
+    fs.writeFileSync(scheduledFile(), 'not json');
+    await say('again');
+    await pause(1200);
+    expect(liveClaudes(fixture)).toHaveLength(1);
+    expect(turns().at(-1)!.notices).toContainEqual({ kind: 'schedules_unreadable' });
+    expect(fs.readFileSync(scheduledFile(), 'utf8')).toBe('not json');
+    await say('cron-list');
+    expect(schedules()).toHaveLength(1);
+  });
+
+  it('keeps going with no hub, and says afterwards what was refused then', async () => {
+    await restartWith({ timing: { idleMs: 300, hublessMs: 2000, hublessWorkMs: 60_000 } });
+    await say('cron-question:3000');
+    const runner = runnerRecord(fixture, session).pid;
+    hub.close();
+    await until(() => fakeLog(fixture).some((entry) => entry.response), 'the refusal');
+    hub = await startHarness(fixture, { timing: { idleMs: 300 } });
+    await until(() => turns()[0].notices.some((notice) => notice.kind === 'request_refused'), 'the notice');
+    await until(() => !isAlive(runner), 'the runner to end once nothing is scheduled');
+  });
+
+  it('is ended when no hub has been there for the time work is kept', async () => {
+    await restartWith({ timing: { hublessMs: 2000, hublessWorkMs: 5000 } });
+    await say('cron:3600000');
+    const runner = runnerRecord(fixture, session).pid;
+    hub.close();
+    await pause(3000);
+    expect(isAlive(runner)).toBe(true);
+    await until(() => liveClaudes(fixture).length === 0 && !isAlive(runner), 'claude and its runner to end');
+    hub = await startHarness(fixture);
+  });
+
+  it('is not ended to make room, and the refusal names it', async () => {
+    await restartWith({ maxRunners: 1 });
+    await say('cron:3600000');
+    const second = await newConversation(hub.sessions, fixture);
+    await expect(send('two', second)).rejects.toMatchObject({
+      code: 'too_many_conversations', details: { scheduled: [{ id: session, number: detail().session.number }] },
+    });
+    expect(liveClaudes(fixture)).toHaveLength(1);
   });
 });
 
