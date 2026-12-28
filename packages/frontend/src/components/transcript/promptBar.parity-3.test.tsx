@@ -13,7 +13,7 @@ vi.mock('./useChatCommands', () => ({
   useChatCommands: () => [{ name: 'model', description: 'm', agentTypes: ['claude'], type: 'select', options: [{ value: 'opus', label: 'Opus' }], output: '/model ${value}' }],
 }));
 vi.mock('./useTranscriptFeed', () => ({
-  useTranscriptFeed: () => ({ entries: [], loading: false, notFound: false, error: null, pendingInteraction: false, pendingQuestion: null, pendingContentIssue: null, older: { load: vi.fn(), loading: false, hasOlder: false, error: null }, retry: vi.fn(), setPendingQuestion: vi.fn() }),
+  useTranscriptFeed: () => ({ entries: [], prepended: 0, loading: false, notFound: false, error: null, pendingInteraction: false, pendingQuestion: null, pendingContentIssue: null, readNow: vi.fn(async () => true), older: { load: vi.fn(), loading: false, hasOlder: false, error: null }, retry: vi.fn(), setPendingQuestion: vi.fn() }),
 }));
 
 beforeEach(() => {

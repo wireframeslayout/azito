@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { readConversation, readSubagent } from './readTranscript';
 import { hostUnavailableReason } from './hostUnavailable';
@@ -16,6 +16,7 @@ import type { WindowViewMode } from '../../lib/windowViewMode';
 import type { PendingQuestion } from './transcriptTypes';
 import type { TranscriptLogHandle } from './TranscriptLog';
 import { useTranscriptFeed, type TranscriptSource } from './useTranscriptFeed';
+import { useWindowEchoes } from './useWindowEchoes';
 import { terminalCapabilities } from './chatCapabilities';
 import ChatSurface from './ChatSurface';
 
@@ -59,9 +60,22 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
   // 消えて、作り直されたカードがもう一度選べる状態に戻る。送信を始めた時点からここで持つ。
   const setQuestionRef = useRef<(question: PendingQuestion) => void>(() => {});
   const { submission, submit: submitAnswer, reset: resetSubmission } = useAnswerSubmission(windowId, paneId, (question) => setQuestionRef.current(question));
-  const feed = useTranscriptFeed(source, logRef, resetSubmission);
+  const resetEchoesRef = useRef<() => void>(() => {});
+  const resetConversation = useCallback(() => {
+    resetSubmission();
+    resetEchoesRef.current();
+  }, [resetSubmission]);
+  const feed = useTranscriptFeed(source, logRef, resetConversation);
   setQuestionRef.current = feed.setPendingQuestion;
-  const { entries, loading, notFound, error, pendingInteraction, pendingQuestion, pendingContentIssue } = feed;
+  const { entries, prepended, loading, notFound, error, pendingInteraction, pendingQuestion, pendingContentIssue, readNow } = feed;
+  const echoes = useWindowEchoes({
+    entries,
+    prepended,
+    conversationKey: `${windowId}:${agentType}:${sessionId}:${subagentId ?? 'parent'}`,
+    enabled: !subagentId,
+    readNow,
+  });
+  resetEchoesRef.current = echoes.reset;
   // assistant 見出しラベル: サーバー側 IAgentProvider の displayName と重複定義しないよう、
   // フロント側では agentType.toUpperCase() のみで十分（claude→CLAUDE, codex→CODEX）。
   const agentLabel = agentType.toUpperCase();
@@ -91,6 +105,7 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
       log={{
         ref: logRef,
         entries,
+        provisional: echoes.provisional,
         loading,
         notFound,
         error,
@@ -144,6 +159,8 @@ export default function ConversationView({ windowId, sessionId, agentType, paneI
           slashCommandsVisibleInLog={slashCommandsVisibleInLog}
           agentType={agentType}
           contextHistory={contextHistory}
+          recordOffset={echoes.recordOffset}
+          onAccepted={echoes.onAccepted}
           onSent={() => requestAnimationFrame(() => logRef.current?.scrollToBottom('smooth'))}
           viewMode={viewMode}
           onChangeViewMode={onChangeViewMode}
