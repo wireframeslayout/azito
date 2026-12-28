@@ -20,7 +20,7 @@ function scripted(outcomes: Record<string, 'fail' | 'no_report'> = {}, rejected:
 
 function row(rows: readonly StepRow[], data: Pick<StepRow, 'stepId' | 'attempt' | 'lane' | 'state' | 'reason' | 'causedBy'>): StepRow {
   const id = rows.length + 1;
-  return { id, runId: 1, profile: 'p1', summary: null, comment: null, endedAt: null, ...data };
+  return { id, runId: 1, profile: 'p1', summary: null, comment: null, endedAt: null, answeredQuestionId: null, ...data };
 }
 
 function apply(rows: StepRow[], actions: StepAction[]): StepRow[] {
@@ -51,6 +51,41 @@ const decide = (steps: SnapshotStep[], rows: StepRow[]): StepRow[] => apply(rows
 
 interface Event { name: string; next: StepRow[] }
 
+// What follows is worked out from the rows alone, without `stepProgress`, to check it from outside.
+function newestOf(rows: StepRow[], stepId: string): StepRow[] {
+  const own = rows.filter((r) => r.stepId === stepId);
+  const attempt = Math.max(0, ...own.map((r) => r.attempt));
+  return own.filter((r) => r.attempt === attempt);
+}
+
+/** A step is over when its newest rows are all done and younger than those of everything it waits for, itself over. */
+function isOver(steps: SnapshotStep[], rows: StepRow[], stepId: string): boolean {
+  const own = newestOf(rows, stepId);
+  return own.length > 0 && own.every((r) => r.state === 'done') && steps.find((s) => s.id === stepId)!.after.every(
+    (dep) => isOver(steps, rows, dep) && newestOf(rows, dep).every((d) => own.every((r) => r.id > d.id)),
+  );
+}
+
+/** `decide`, checking that nothing starts before what it waits for is over and no step goes back more often than allowed. */
+function checked(steps: SnapshotStep[], rows: StepRow[]): StepRow[] {
+  const next = decide(steps, rows);
+  const before = next.slice(0, rows.length);
+  for (const added of next.slice(rows.length)) {
+    for (const dep of steps.find((s) => s.id === added.stepId)!.after) {
+      expect(isOver(steps, before, dep), `${added.stepId} started before ${dep} was over`).toBe(true);
+    }
+  }
+  for (const s of steps) {
+    const own = next.filter((r) => r.stepId === s.id);
+    const attempts = [...new Set(own.map((r) => r.attempt))].map((a) => own.filter((r) => r.attempt === a));
+    const wentBack = attempts.filter((lanes) => lanes.some((r) => r.state === 'failed')
+      && !lanes.some((r) => r.state === 'running' || r.state === 'cancelled'));
+    const limit = s.onFail === undefined ? 0 : (s.maxRetries ?? 0);
+    expect(wentBack.length, `${s.id} went back more than ${limit} times`).toBeLessThanOrEqual(limit);
+  }
+  return next;
+}
+
 /** Everything that can happen next: a partner returns, or a person decides on an attempt whose partners all returned. */
 function events(steps: SnapshotStep[], rows: StepRow[], script: Script): Event[] {
   const ends = rows.filter((r) => r.state === 'running').map((running): Event => {
@@ -58,7 +93,7 @@ function events(steps: SnapshotStep[], rows: StepRow[], script: Script): Event[]
     const confirm = steps.find((s) => s.id === running.stepId)!.confirm;
     const state: StepState = outcome === 'fail' ? 'failed' : outcome === 'no_report' || confirm ? 'confirm' : 'done';
     const ended = rows.map((r) => (r.id === running.id ? { ...r, state, reason: outcome === 'ok' ? null : outcome } : r));
-    return { name: `${running.stepId}#${running.attempt}.${running.lane}:${outcome}`, next: decide(steps, ended) };
+    return { name: `${running.stepId}#${running.attempt}.${running.lane}:${outcome}`, next: checked(steps, ended) };
   });
   const attempts = new Set(rows.filter((r) => r.state === 'confirm').map((r) => `${r.stepId}#${r.attempt}`));
   const decisions = [...attempts]
@@ -68,7 +103,7 @@ function events(steps: SnapshotStep[], rows: StepRow[], script: Script): Event[]
       const decision = script.decision(stepId, Number(attempt));
       const state: StepState = decision === 'approve' ? 'done' : 'cancelled';
       const decided = rows.map((r) => (`${r.stepId}#${r.attempt}` === key && r.state === 'confirm' ? { ...r, state } : r));
-      return { name: `${key}:${decision}`, next: decide(steps, decided) };
+      return { name: `${key}:${decision}`, next: checked(steps, decided) };
     });
   return [...ends, ...decisions];
 }
@@ -99,7 +134,7 @@ function everyOrder(steps: SnapshotStep[], script: Script = scripted()): StepRow
     }
     for (const event of next) visit(event.next, [...order, event.name]);
   };
-  visit(decide(steps, []), []);
+  visit(checked(steps, []), []);
   return first!.rows;
 }
 
@@ -181,6 +216,12 @@ describe('decideNext', () => {
     ]);
   });
 
+  it('confirms every reason of a step together once no retry is left', () => {
+    const steps = [step('a', [], { profiles: ['p1', 'p2'] })];
+    const rows = everyOrder(steps, scripted({ 'a#1.0': 'fail', 'a#1.1': 'no_report' }));
+    expect(rows.map((r) => r.reason)).toEqual(['max_retries: fail', 'no_report']);
+  });
+
   it('has no retry for a failure without on_fail', () => {
     const steps = [step('a', [], { profiles: ['p1', 'p2'], confirm: true })];
     const rows = everyOrder(steps, scripted({ 'a#1.1': 'fail' }));
@@ -216,7 +257,9 @@ describe('decideNext', () => {
         steps.push(step(String(i), after, {
           confirm: random(4) === 0,
           profiles: random(4) === 0 ? ['p1', 'p2'] : ['p1'],
-          ...(goesBack && { onFail: reached[random(reached.length)], maxRetries: 1 + random(2) }),
+          ...(random(8) === 0 && { kind: 'evaluate' }),
+          // No maxRetries with onFail is a limit of 0.
+          ...(goesBack && { onFail: reached[random(reached.length)], maxRetries: [undefined, 1, 2][random(3)] }),
         }));
       }
       const outcomes: Record<string, 'fail' | 'no_report'> = {};

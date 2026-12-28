@@ -2,7 +2,7 @@ import type { SqliteDatabase } from '../../../shared/db/Database';
 import type { StepRow, StepState } from './StepRow';
 
 const COLUMNS = `id, run_id AS runId, step_id AS stepId, attempt, lane, state, profile, reason, summary, comment,
-  caused_by AS causedBy, ended_at AS endedAt`;
+  caused_by AS causedBy, ended_at AS endedAt, answered_question_id AS answeredQuestionId`;
 
 export interface NewStepRow {
   runId: number;
@@ -20,11 +20,17 @@ export interface StepRowChange {
   state?: StepState;
   reason?: string | null;
   summary?: string | null;
-  /** Marks now as the time the partner returned. */
+  answeredQuestionId?: string;
+  /** The question and answer being handed over (JSON); cleared by `markDelivered`. */
+  deliveringAnswer?: string;
+  /** Marks now as the time the partner's result arrived. */
   ended?: true;
 }
 
-const CHANGE_COLUMNS = ['state', 'reason', 'summary'] as const;
+const CHANGE_COLUMNS = [
+  ['state', 'state'], ['reason', 'reason'], ['summary', 'summary'],
+  ['answeredQuestionId', 'answered_question_id'], ['deliveringAnswer', 'delivering_answer'],
+] as const;
 
 /** `run_steps`. Writes are made inside the transaction of `writeStepsRun`. */
 export class SqliteRunStepRepository {
@@ -48,9 +54,14 @@ export class SqliteRunStepRepository {
   }
 
   update(id: number, change: StepRowChange): void {
-    const columns = CHANGE_COLUMNS.filter((column) => change[column] !== undefined);
-    const sets: string[] = columns.map((column) => `${column} = ?`);
+    const changed = CHANGE_COLUMNS.filter(([field]) => change[field] !== undefined);
+    const sets: string[] = changed.map(([, column]) => `${column} = ?`);
     if (change.ended) sets.push("ended_at = datetime('now')");
-    this.db.prepare(`UPDATE run_steps SET ${sets.join(', ')} WHERE id = ?`).run(...columns.map((column) => change[column]), id);
+    this.db.prepare(`UPDATE run_steps SET ${sets.join(', ')} WHERE id = ?`).run(...changed.map(([field]) => change[field]), id);
+  }
+
+  /** The answer to `questionId` was handed over; one given to a later question stays on record. */
+  markDelivered(id: number, questionId: string): void {
+    this.db.prepare('UPDATE run_steps SET delivering_answer = NULL WHERE id = ? AND answered_question_id = ?').run(id, questionId);
   }
 }

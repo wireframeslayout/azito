@@ -48,12 +48,16 @@ export interface StepRuntime {
    */
   start(step: StepStart): Promise<void>;
   /** A rejection's message is recorded, under the same rule as `start`. */
-  answer(stepRowId: number, answer: string): Promise<void>;
-  /** May be called more than once for a row, also for one that was never started. */
+  answer(stepRowId: number, questionId: string, answer: string): Promise<void>;
+  /**
+   * May be called more than once for a row, also for one that was never started or is gone. A rejection's message may be
+   * recorded, under the same rule as `start`.
+   */
   cancel(stepRowId: number): Promise<void>;
 }
 
 export type StepEnd =
   | { outcome: 'done' | 'failed'; summary: string | null; reason: string | null }
-  | { outcome: 'question'; question: string }
+  /** `questionId` tells one question of a row from the next; hearing of the same one again keeps it. */
+  | { outcome: 'question'; questionId: string; question: string }
   | { outcome: 'no_report' | 'error'; reason: string };

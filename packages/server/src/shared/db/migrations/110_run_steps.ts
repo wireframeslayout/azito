@@ -19,6 +19,8 @@ export function up(db: Database.Database): void {
       caused_by INTEGER REFERENCES run_steps(id) ON DELETE SET NULL,
       session_id INTEGER REFERENCES sessions(id) ON DELETE SET NULL,
       command_id TEXT,
+      answered_question_id TEXT,
+      delivering_answer TEXT,
       started_at TEXT,
       ended_at TEXT,
       UNIQUE (run_id, step_id, attempt, lane)

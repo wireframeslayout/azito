@@ -9,6 +9,7 @@ import { RunEngineUnsupportedError } from '../../runs/runEngine';
 import { hashRunSnapshot } from '../snapshot/fingerprint';
 import type { SnapshotStep, WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
 import { StepRequestOutdatedError } from './errors';
+import { SqliteRunStepRepository } from './SqliteRunStepRepository';
 import { StepRunner } from './StepRunner';
 import { FakeStepRuntime } from './testing/fakeStepRuntime';
 import { step } from './testing/snapshotSteps';
@@ -16,6 +17,7 @@ import { step } from './testing/snapshotSteps';
 const profile = { harness: 'claude' as const, model: null, effort: null, permissionMode: 'bypassPermissions' as const, extraArgs: [], id: 1, rev: 1 };
 const done = { outcome: 'done' as const, summary: 'ok', reason: null };
 const failed = { outcome: 'failed' as const, summary: null, reason: 'broke' };
+const question = (questionId: string, text = 'Which?') => ({ outcome: 'question' as const, questionId, question: text });
 
 function snapshotOf(steps: SnapshotStep[]): WorkflowRunSnapshot {
   const used = [...new Set(steps.flatMap((s) => s.profiles))];
@@ -62,6 +64,23 @@ const rows = () => db.prepare(
 ).all() as Array<{ at: string; state: string; reason: string | null; summary: string | null; comment: string | null; causedBy: number | null }>;
 
 const states = () => rows().map((r) => `${r.at}:${r.state}`);
+
+/** The rows of a step's attempt that wait for a person now: what a screen would have shown. */
+const shown = (stepId: string, attempt: number) => ({
+  stepId,
+  attempt,
+  rowIds: (db.prepare("SELECT id FROM run_steps WHERE step_id = ? AND attempt = ? AND state = 'confirm' ORDER BY id")
+    .all(stepId, attempt) as Array<{ id: number }>).map((r) => r.id),
+});
+
+const delivering = (id: number) => (db.prepare('SELECT delivering_answer AS d FROM run_steps WHERE id = ?').get(id) as { d: string | null }).d;
+
+/** A promise a test settles by hand. */
+function gate(): { wait: Promise<void>; open: () => void } {
+  let open!: () => void;
+  const wait = new Promise<void>((resolve) => { open = resolve; });
+  return { wait, open };
+}
 
 /** The row id of the newest request of a step's partner. */
 const idOf = (stepId: string, lane = 0): number =>
@@ -133,7 +152,7 @@ describe('StepRunner', () => {
     expect(runRow(run).status).toBe('phase_review');
     expect(runRow(run).startedAt).not.toBeNull();
 
-    await runner.confirm(run, { stepId: 'a', attempt: 1 }, { type: 'approve' });
+    await runner.confirm(run, shown('a', 1), { type: 'approve' });
     expect(runtime.asked()).toEqual(['a#1.0', 'b#1.0']);
     expect(rows()[0]).toMatchObject({ state: 'done', reason: 'start_failed: no terminal' });
     expect(runtime.starts[1].previous[0].approvedDespite).toBe('start_failed: no terminal');
@@ -152,7 +171,7 @@ describe('StepRunner', () => {
     await runner.begin(run);
     expect(runtime.starts).toEqual([]);
     expect(rows()[0]).toMatchObject({ state: 'confirm', reason: 'unknown_step_kind' });
-    await runner.confirm(run, { stepId: 'a', attempt: 1 }, { type: 'approve' });
+    await runner.confirm(run, shown('a', 1), { type: 'approve' });
     expect(runRow(run).status).toBe('review');
   });
 
@@ -161,7 +180,8 @@ describe('StepRunner', () => {
     await runner.begin(run);
     await runner.onEnd(idOf('a'), done);
     expect(runRow(run).status).toBe('phase_review');
-    const approve = () => runner.confirm(run, { stepId: 'a', attempt: 1 }, { type: 'approve' });
+    const screen = shown('a', 1);
+    const approve = () => runner.confirm(run, screen, { type: 'approve' });
     await approve();
     const second = await approve().catch((err: unknown) => err);
     expect(mapAppError(second)).toMatchObject({ status: 409, body: { code: 'confirm_outdated' } });
@@ -172,10 +192,10 @@ describe('StepRunner', () => {
     const run = makeRun([step('a', [], { confirm: true })]);
     await runner.begin(run);
     await runner.onEnd(idOf('a'), done);
-    await runner.confirm(run, { stepId: 'a', attempt: 1 }, { type: 'reject', comment: 'shorter' });
+    await runner.confirm(run, shown('a', 1), { type: 'reject', comment: 'shorter' });
     expect(runtime.starts[1]).toMatchObject({ attempt: 2, comment: 'shorter' });
     expect(rows().map((r) => [r.at, r.state, r.comment])).toEqual([['a#1.0', 'cancelled', null], ['a#2.0', 'running', 'shorter']]);
-    await expect(runner.confirm(run, { stepId: 'a', attempt: 1 }, { type: 'approve' })).rejects.toBeInstanceOf(StepRequestOutdatedError);
+    await expect(runner.confirm(run, shown('a', 1), { type: 'approve' })).rejects.toBeInstanceOf(StepRequestOutdatedError);
   });
 
   it('asks a person again when a step sent back after its last retry fails once more', async () => {
@@ -187,7 +207,7 @@ describe('StepRunner', () => {
     await runner.onEnd(idOf('b'), failed);
     expect(runRow(run).status).toBe('phase_review');
 
-    await runner.confirm(run, { stepId: 'b', attempt: 2 }, { type: 'reject', comment: 'once more' });
+    await runner.confirm(run, shown('b', 2), { type: 'reject', comment: 'once more' });
     await runner.onEnd(idOf('b'), failed);
     expect(rows().at(-1)).toMatchObject({ at: 'b#3.0', state: 'confirm', reason: 'max_retries: broke' });
     expect(runtime.asked()).toEqual(['a#1.0', 'b#1.0', 'a#2.0', 'b#2.0', 'b#3.0']);
@@ -204,7 +224,7 @@ describe('StepRunner', () => {
     expect(states()).toEqual(['a#1.0:done', 'b#1.0:confirm', 'c#1.0:failed']);
     expect(runRow(run).status).toBe('phase_review');
 
-    await runner.confirm(run, { stepId: 'b', attempt: 1 }, { type: 'approve' });
+    await runner.confirm(run, shown('b', 1), { type: 'approve' });
     expect(runtime.asked().at(-1)).toBe('a#2.0');
     expect(runtime.starts.at(-1)!.retry).toEqual([{ stepId: 'c', lane: 0, reason: 'broke' }]);
     expect(rows().at(-1)).toMatchObject({ at: 'a#2.0', causedBy: idOf('c'), comment: null });
@@ -225,23 +245,23 @@ describe('StepRunner', () => {
     const run = makeRun([step('a'), step('b')]);
     await runner.begin(run);
     const asking = idOf('a');
-    await runner.onEnd(asking, { outcome: 'question', question: 'Which?' });
+    await runner.onEnd(asking, question('q1'));
     expect(runRow(run).status).toBe('waiting_input');
-    expect(JSON.parse(runRow(run).questions!)).toEqual([{ stepRowId: asking, text: 'Which?', type: 'text' }]);
+    expect(JSON.parse(runRow(run).questions!)).toEqual([{ stepRowId: asking, questionId: 'q1', text: 'Which?', type: 'text' }]);
 
-    await runner.answer(asking, 'the first');
-    expect(runtime.answers).toEqual([[asking, 'the first']]);
+    await runner.answer(asking, 'q1', 'the first');
+    expect(runtime.answers).toEqual([[asking, 'q1', 'the first']]);
     expect(runRow(run)).toMatchObject({ status: 'running', questions: null });
     expect(states()).toEqual(['a#1.0:running', 'b#1.0:running']);
-    await expect(runner.answer(asking, 'again')).rejects.toMatchObject({ code: 'answer_outdated' });
+    await expect(runner.answer(asking, 'q1', 'again')).rejects.toMatchObject({ code: 'answer_outdated' });
   });
 
   it('leaves an answer that could not be handed over to a person', async () => {
     const run = makeRun([step('a')]);
     await runner.begin(run);
-    await runner.onEnd(idOf('a'), { outcome: 'question', question: 'Which?' });
+    await runner.onEnd(idOf('a'), question('q1'));
     runtime.failAnswer = new Error('closed');
-    await runner.answer(idOf('a'), 'x');
+    await runner.answer(idOf('a'), 'q1', 'x');
     expect(rows()[0]).toMatchObject({ state: 'confirm', reason: 'answer_failed: closed' });
     // The partner may still be waiting: it must not go on beside a later attempt.
     expect(runtime.cancels).toEqual([idOf('a')]);
@@ -257,7 +277,7 @@ describe('StepRunner', () => {
     expect(states()).toEqual(['a#1.0:cancelled', 'c#1.0:cancelled']);
     expect(runRow(run).status).toBe('failed');
     expect(runtime.cancels).toEqual([idOf('a')]);
-    await expect(runner.confirm(run, { stepId: 'c', attempt: 1 }, { type: 'approve' })).rejects.toMatchObject({ code: 'confirm_outdated' });
+    await expect(runner.confirm(run, shown('c', 1), { type: 'approve' })).rejects.toMatchObject({ code: 'confirm_outdated' });
 
     await runner.onEnd(idOf('a'), done);
     await runner.onEnd(idOf('a'), failed);
@@ -290,7 +310,7 @@ describe('StepRunner', () => {
     await runner.onEnd(idOf('a'), done);
     expect(rows()[0]).toMatchObject({ state: 'confirm', reason: 'snapshot_mismatch', summary: 'ok' });
     expect(runRow(run).status).toBe('phase_review');
-    await expect(runner.confirm(run, { stepId: 'a', attempt: 1 }, { type: 'approve' })).rejects.toMatchObject({ code: 'snapshot_mismatch' });
+    await expect(runner.confirm(run, shown('a', 1), { type: 'approve' })).rejects.toMatchObject({ code: 'snapshot_mismatch' });
     expect(runtime.asked()).toEqual(['a#1.0']);
   });
 
@@ -307,12 +327,174 @@ describe('StepRunner', () => {
     expect(runtime.asked()).toEqual(['a#1.0', 'b#1.0']);
   });
 
+  it('puts every reason of a step before a person at once, so a second press approves nothing', async () => {
+    const run = makeRun([step('a', [], { profiles: ['p1', 'p2'] }), step('b', ['a'])]);
+    await runner.begin(run);
+    await runner.onEnd(idOf('a', 0), failed);
+    await runner.onEnd(idOf('a', 1), { outcome: 'no_report', reason: 'gone' });
+    expect(rows().map((r) => [r.state, r.reason])).toEqual([['confirm', 'max_retries: broke'], ['confirm', 'no_report: gone']]);
+
+    const screen = shown('a', 1);
+    await runner.confirm(run, screen, { type: 'approve' });
+    await expect(runner.confirm(run, screen, { type: 'approve' })).rejects.toMatchObject({ code: 'confirm_outdated' });
+    expect(runtime.asked()).toEqual(['a#1.0', 'a#1.1', 'b#1.0']);
+  });
+
+  it('refuses a confirmation for other rows than those waiting', async () => {
+    const run = makeRun([step('a', [], { profiles: ['p1', 'p2'], confirm: true })]);
+    await runner.begin(run);
+    await runner.onEnd(idOf('a', 0), done);
+    await runner.onEnd(idOf('a', 1), done);
+    const screen = shown('a', 1);
+    await expect(runner.confirm(run, { ...screen, rowIds: screen.rowIds.slice(0, 1) }, { type: 'approve' }))
+      .rejects.toMatchObject({ code: 'confirm_outdated' });
+    expect(states()).toEqual(['a#1.0:confirm', 'a#1.1:confirm']);
+  });
+
+  it.each(['resolves', 'rejects'])('cancels a request stopped while being handed over, when start %s', async (how) => {
+    const run = makeRun([step('a')]);
+    runtime.onStart = () => runner.stop(run);
+    if (how === 'rejects') runtime.failStart = () => new Error('late failure');
+    await runner.begin(run);
+    expect(runtime.cancels).toEqual([idOf('a'), idOf('a')]);
+    expect(states()).toEqual(['a#1.0:cancelled']);
+  });
+
+  it('cancels a request whose task was deleted while it was being handed over', async () => {
+    const run = makeRun([step('a')]);
+    runtime.onStart = async () => { db.prepare('DELETE FROM tasks WHERE id = ?').run(run.taskId); };
+    runtime.failStart = () => new Error('gone');
+    await runner.begin(run);
+    expect(runtime.cancels).toEqual([idOf('a')]);
+  });
+
+  it('keeps an end that arrives before start has resolved, whatever start then does', async () => {
+    const run = makeRun([step('a'), step('b', ['a'])]);
+    runtime.onStart = async (s) => { if (s.stepId === 'a') await runner.onEnd(s.stepRowId, done); };
+    runtime.failStart = (s) => (s.stepId === 'a' ? new Error('timeout') : null);
+    await runner.begin(run);
+    expect(states()).toEqual(['a#1.0:done', 'b#1.0:running']);
+    expect(runtime.cancels).toEqual([]);
+  });
+
+  it('drops a question it has already had answered, and an answer meant for an earlier one', async () => {
+    const run = makeRun([step('a')]);
+    await runner.begin(run);
+    const id = idOf('a');
+    await runner.onEnd(id, question('q1'));
+    await runner.answer(id, 'q1', 'yes');
+    await runner.onEnd(id, question('q1'));
+    expect(runRow(run)).toMatchObject({ status: 'running', questions: null });
+
+    await runner.onEnd(id, question('q2', 'Sure?'));
+    await expect(runner.answer(id, 'q1', 'yes')).rejects.toMatchObject({ code: 'answer_outdated' });
+    expect(runtime.answers).toEqual([[id, 'q1', 'yes']]);
+    expect(runRow(run).status).toBe('waiting_input');
+  });
+
+  it('cancels before it asks a person, and says so when the cancel fails', async () => {
+    const run = makeRun([step('a')]);
+    runtime.failStart = () => new Error('no terminal');
+    const seen: string[] = [];
+    runtime.onCancel = async () => { seen.push(...states()); };
+    runtime.failCancel = new Error('unreachable');
+    await runner.begin(run);
+    expect(seen).toEqual(['a#1.0:running']);
+    expect(rows()[0]).toMatchObject({ state: 'confirm', reason: 'start_failed: no terminal; cancel_failed: unreachable' });
+  });
+
+  it('takes the end that arrives while a request is being given up', async () => {
+    const run = makeRun([step('a'), step('b', ['a'])]);
+    runtime.failStart = (s) => (s.stepId === 'a' ? new Error('timeout') : null);
+    runtime.onCancel = (id) => runner.onEnd(id, done);
+    await runner.begin(run);
+    expect(states()).toEqual(['a#1.0:done', 'b#1.0:running']);
+    expect(rows()[0].reason).toBeNull();
+  });
+
+  it('adds a result that arrives after giving up and sending back, without changing any state', async () => {
+    const run = makeRun([step('a')]);
+    await runner.begin(run);
+    await runner.onEnd(idOf('a'), { outcome: 'no_report', reason: 'gone' });
+    const first = idOf('a');
+    await runner.confirm(run, shown('a', 1), { type: 'reject', comment: 'again' });
+    await runner.onEnd(first, done);
+    await runner.onEnd(first, done);
+    expect(rows()[0]).toMatchObject({ state: 'cancelled', reason: 'no_report: gone; done', summary: 'ok' });
+    expect(states()).toEqual(['a#1.0:cancelled', 'a#2.0:running']);
+
+    runtime.failAnswer = new Error('closed');
+    const second = idOf('a');
+    await runner.onEnd(second, question('q1'));
+    await runner.answer(second, 'q1', 'x');
+    await runner.onEnd(second, failed);
+    expect(rows()[1]).toMatchObject({ state: 'confirm', reason: 'answer_failed: closed; failed: broke' });
+    expect(runtime.asked()).toEqual(['a#1.0', 'a#2.0']);
+  });
+
+  it('adds a repeated report that came with no result only once', async () => {
+    const run = makeRun([step('a')]);
+    await runner.begin(run);
+    const id = idOf('a');
+    const report = { outcome: 'error' as const, reason: 'lost; retrying' };
+    await runner.onEnd(id, report);
+    await runner.onEnd(id, report);
+    expect(rows()[0].reason).toBe('error: lost; retrying');
+  });
+
+  it('keeps the question and answer until the answer has been handed over', async () => {
+    const run = makeRun([step('a')]);
+    await runner.begin(run);
+    const id = idOf('a');
+    await runner.onEnd(id, question('q1'));
+    const handover = gate();
+    runtime.onAnswer = () => handover.wait;
+    const answering = runner.answer(id, 'q1', 'yes');
+    await vi.waitFor(() => expect(delivering(id)).not.toBeNull());
+    expect(JSON.parse(delivering(id)!)).toEqual({ question: 'Which?', answer: 'yes' });
+    handover.open();
+    await answering;
+    expect(delivering(id)).toBeNull();
+  });
+
+  it('asks nothing again after the hub went away before asking', async () => {
+    const run = makeRun([step('a')]);
+    vi.spyOn(SqliteRunStepRepository.prototype, 'get').mockImplementationOnce(() => { throw new Error('hub down'); });
+    await expect(runner.begin(run)).rejects.toThrow('hub down');
+    await new StepRunner(db, runtime).begin(run);
+    expect(runtime.starts).toEqual([]);
+    expect(states()).toEqual(['a#1.0:running']);
+  });
+
+  it('stays running for a snapshot that does not match while something still works, and keeps the reason', async () => {
+    const run = makeRun([step('a'), step('b')]);
+    await runner.begin(run);
+    db.prepare("INSERT INTO run_snapshots (run_id, kind, content, fingerprint) VALUES (?, 'execution', '{}', 'x')").run(run.runId);
+    const held = () => db.prepare('SELECT status, current_phase AS held FROM runs WHERE id = ?').get(run.runId);
+    await runner.onEnd(idOf('a'), done);
+    expect(held()).toEqual({ status: 'running', held: 'snapshot_mismatch' });
+    await runner.onEnd(idOf('b'), question('q1'));
+    expect(held()).toMatchObject({ status: 'waiting_input' });
+    await runner.onEnd(idOf('b'), done);
+    expect(held()).toEqual({ status: 'phase_review', held: 'snapshot_mismatch' });
+  });
+
+  it('calls off the partners of a replaced run on stop, without writing its state', async () => {
+    const run = makeRun([step('a')]);
+    await runner.begin(run);
+    db.prepare("INSERT INTO runs (task_id, number, status, started_at) VALUES (?, 2, 'review', datetime('now'))").run(run.taskId);
+    await runner.stop(run);
+    expect(states()).toEqual(['a#1.0:cancelled']);
+    expect(runtime.cancels).toEqual([idOf('a')]);
+    expect(runRow(run).status).toBe('running');
+  });
+
   it('refuses a legacy run and writes nothing', async () => {
     const run = makeRun([step('a')], 'legacy');
     const before = runRow(run);
     await expect(runner.begin(run)).rejects.toBeInstanceOf(RunEngineUnsupportedError);
     await expect(runner.stop(run)).rejects.toBeInstanceOf(RunEngineUnsupportedError);
-    await expect(runner.confirm(run, { stepId: 'a', attempt: 1 }, { type: 'approve' })).rejects.toBeInstanceOf(RunEngineUnsupportedError);
+    await expect(runner.confirm(run, shown('a', 1), { type: 'approve' })).rejects.toBeInstanceOf(RunEngineUnsupportedError);
     expect(rows()).toEqual([]);
     expect(runRow(run)).toEqual(before);
     expect(runtime.starts).toEqual([]);

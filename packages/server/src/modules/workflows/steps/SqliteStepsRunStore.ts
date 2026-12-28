@@ -9,6 +9,7 @@ import type { WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
 /** A question a running row waits to have answered, in the form `runs.pending_questions` is read in. */
 export interface StepQuestion {
   stepRowId: number;
+  questionId: string;
   text: string;
   type: 'text';
 }
@@ -41,6 +42,11 @@ export class SqliteStepsRunStore {
     writeStepsRun(this.db, run, () => this.db.prepare(
       "UPDATE runs SET status = ?, started_at = COALESCE(started_at, datetime('now')) WHERE id = ?",
     ).run(status, run.runId));
+  }
+
+  /** Why the run cannot be moved on, or null. Kept in `current_phase`, which a `steps` run uses for nothing else. */
+  setHold(run: RunRef, reason: 'snapshot_mismatch' | null): void {
+    writeStepsRun(this.db, run, () => this.db.prepare('UPDATE runs SET current_phase = ? WHERE id = ?').run(reason, run.runId));
   }
 
   questions(run: RunRef): StepQuestion[] {

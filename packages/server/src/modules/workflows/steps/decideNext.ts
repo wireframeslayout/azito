@@ -55,7 +55,7 @@ function rewind(
 function settleFailures({ status, rows }: StepProgress): StepAction[] {
   if (status !== 'failed' && status !== 'exhausted') return [];
   return rows.flatMap((row): StepAction[] => {
-    if (row.state === 'confirm') return [{ type: 'settle', rowId: row.id }];
+    if (row.state === 'confirm' && row.reason === null) return [{ type: 'settle', rowId: row.id }];
     if (row.state === 'failed' && status === 'exhausted') {
       return [{ type: 'confirm', rowId: row.id, reason: row.reason === null ? 'max_retries' : `max_retries: ${row.reason}` }];
     }

@@ -38,12 +38,12 @@ function statusOfAttempt(step: SnapshotStep, all: readonly StepRow[], rows: read
   if (rows.some((row) => row.state === 'running')) return 'running';
   // Sent back by a person (a stopped run is not decided on).
   if (rows.some((row) => row.state === 'cancelled')) return 'ready';
-  // A confirm row with a reason is a problem a person has to look at before the failure of another lane is handled.
+  const failed = rows.some((row) => row.state === 'failed');
+  // A failure with no retry left is put to a person at once, together with whatever else waits: one confirmation shows all.
+  if (failed && !(step.onFail !== undefined && retriesUsed(all, rows[0].attempt) < (step.maxRetries ?? 0))) return 'exhausted';
+  // A confirm row with a reason is a problem a person has to look at before the run goes back for another lane.
   if (rows.some((row) => row.state === 'confirm' && row.reason !== null)) return 'waiting';
-  if (rows.some((row) => row.state === 'failed')) {
-    const retryLeft = step.onFail !== undefined && retriesUsed(all, rows[0].attempt) < (step.maxRetries ?? 0);
-    return retryLeft ? 'failed' : 'exhausted';
-  }
+  if (failed) return 'failed';
   return rows.some((row) => row.state === 'confirm') ? 'waiting' : 'complete';
 }
 

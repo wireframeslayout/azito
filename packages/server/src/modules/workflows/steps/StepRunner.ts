@@ -25,6 +25,11 @@ function changeFor(end: FinalEnd, row: StepRow, snapshot: WorkflowRunSnapshot | 
   return { state: step.confirm ? 'confirm' : 'done', summary };
 }
 
+/** An end that is the partner's own result, not a report that none came. */
+function isResult(end: StepEnd): boolean {
+  return end.outcome === 'done' || end.outcome === 'failed';
+}
+
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -53,7 +58,12 @@ export class StepRunner {
     await this.turn(run, () => this.recordEnd(run, stepRowId, end));
   }
 
-  async confirm(run: RunRef, target: { stepId: string; attempt: number }, decision: ConfirmDecision): Promise<void> {
+  /** `rowIds` are the rows the person was shown: the decision is for exactly those. */
+  async confirm(
+    run: RunRef,
+    target: { stepId: string; attempt: number; rowIds: readonly number[] },
+    decision: ConfirmDecision,
+  ): Promise<void> {
     await this.turn(run, () => {
       const outdated = new StepRequestOutdatedError('confirm_outdated', `Step "${target.stepId}" no longer waits for this confirmation`);
       if (!this.store.isActive(run)) throw outdated;
@@ -64,43 +74,56 @@ export class StepRunner {
       const attempt = own.filter((row) => row.attempt === target.attempt);
       const waiting = attempt.filter((row) => row.state === 'confirm');
       const superseded = own.some((row) => row.attempt > target.attempt);
-      if (superseded || waiting.length === 0 || attempt.some((row) => row.state === 'running')) throw outdated;
+      const asShown = waiting.length === target.rowIds.length && waiting.every((row) => target.rowIds.includes(row.id));
+      if (superseded || waiting.length === 0 || !asShown || attempt.some((row) => row.state === 'running')) throw outdated;
       // An approved row keeps its reason: it says the run went on although the step did not succeed.
       for (const row of waiting) this.rows.update(row.id, { state: decision.type === 'approve' ? 'done' : 'cancelled' });
       return this.advance(run, decision.type === 'reject' ? { stepId: target.stepId, comment: decision.comment } : undefined);
     });
   }
 
-  async answer(stepRowId: number, answer: string): Promise<void> {
+  async answer(stepRowId: number, questionId: string, answer: string): Promise<void> {
     const run = this.runOfRow(stepRowId);
     await this.turn(run, () => {
-      const asked = this.store.questions(run).some((question) => question.stepRowId === stepRowId);
-      if (!asked || !this.store.isActive(run) || this.rows.get(stepRowId)?.state !== 'running') {
-        throw new StepRequestOutdatedError('answer_outdated', `Step row ${stepRowId} no longer waits for an answer`);
+      const pending = this.store.questions(run).find((question) => question.stepRowId === stepRowId);
+      if (pending?.questionId !== questionId || !this.store.isActive(run) || this.rows.get(stepRowId)?.state !== 'running') {
+        throw new StepRequestOutdatedError('answer_outdated', `Step row ${stepRowId} no longer waits for this answer`);
       }
+      // Kept until it is handed over: a hub that goes away in between leaves what was to be said.
+      const deliveringAnswer = JSON.stringify({ question: pending.text, answer });
+      this.rows.update(stepRowId, { answeredQuestionId: questionId, deliveringAnswer });
       this.dropQuestion(run, stepRowId);
       this.publishStatus(run);
       return [];
     });
     try {
-      await this.runtime.answer(stepRowId, answer);
+      await this.runtime.answer(stepRowId, questionId, answer);
     } catch (err) {
       await this.giveUp(run, stepRowId, `answer_failed: ${messageOf(err)}`);
+      return;
     }
+    if (!this.rows.get(stepRowId)) return;
+    await this.turn(run, () => {
+      this.rows.markDelivered(stepRowId, questionId);
+      return [];
+    });
   }
 
+  /** A run a later one has replaced, or that is no longer going on, only has its partners called off. */
   async stop(run: RunRef): Promise<void> {
     const asked: number[] = [];
     await this.turn(run, () => {
-      if (!this.store.isActive(run)) return [];
+      const active = this.store.isActive(run);
       for (const row of this.rows.list(run.runId)) {
-        if (row.state !== 'running' && row.state !== 'confirm') continue;
+        if (row.state !== 'running' && !(active && row.state === 'confirm')) continue;
         const reason = row.reason === null ? 'stopped_by_user' : `stopped_by_user; ${row.reason}`;
         this.rows.update(row.id, { state: 'cancelled', reason });
         if (row.state === 'running') asked.push(row.id);
       }
-      this.store.setQuestions(run, []);
-      this.store.setStatus(run, 'failed');
+      if (active) {
+        this.store.setQuestions(run, []);
+        this.store.setStatus(run, 'failed');
+      }
       return [];
     });
     await Promise.all(asked.map((id) => this.cancel(id)));
@@ -121,47 +144,58 @@ export class StepRunner {
   private advance(run: RunRef, sendBack?: SendBack): StepStart[] {
     if (!this.store.isActive(run)) return [];
     const snapshot = this.store.snapshot(run);
+    this.store.setHold(run, snapshot ? null : 'snapshot_mismatch');
     if (!snapshot) {
       console.warn(`[steps] run ${run.runId} (task ${run.taskId}) is not moved on: snapshot_mismatch`);
-      this.store.setStatus(run, 'phase_review');
+      this.publishStatus(run, 'phase_review');
       return [];
     }
     const actions = decideNext(snapshot.steps, this.rows.list(run.runId));
     const { starts, finished } = applyDecision(this.rows, run, snapshot, actions, sendBack);
-    this.publishStatus(run, finished);
+    this.publishStatus(run, finished ? 'review' : null);
     return starts;
   }
 
-  private publishStatus(run: RunRef, finished = false): void {
+  private publishStatus(run: RunRef, idle: 'review' | 'phase_review' | null = null): void {
     const hasQuestion = this.store.questions(run).length > 0;
-    this.store.setStatus(run, runStatus(this.rows.list(run.runId), hasQuestion, finished));
+    this.store.setStatus(run, runStatus(this.rows.list(run.runId), hasQuestion, idle));
   }
 
   private recordEnd(run: RunRef, stepRowId: number, end: StepEnd): StepStart[] {
     const row = this.rows.get(stepRowId);
-    if (row?.state === 'cancelled') this.recordLateEnd(row, end);
-    if (row?.state !== 'running') return [];
+    if (!row) return [];
+    if (row.state !== 'running') {
+      this.recordLateEnd(row, end);
+      return [];
+    }
     if (end.outcome === 'question') {
-      this.recordQuestion(run, stepRowId, end.question);
+      if (end.questionId !== row.answeredQuestionId) this.recordQuestion(run, stepRowId, end.questionId, end.question);
       return [];
     }
     this.dropQuestion(run, stepRowId);
-    this.rows.update(stepRowId, { ...changeFor(end, row, this.store.snapshot(run)), ended: true });
+    const change = changeFor(end, row, this.store.snapshot(run));
+    this.rows.update(stepRowId, { ...change, ...(isResult(end) && { ended: true }) });
     return this.advance(run);
   }
 
-  /** The end of a request a person has stopped: kept on its row, and nothing follows from it. */
+  /**
+   * What arrives for a row that no longer waits for it (stopped, given up or sent back before a result came): added to the
+   * row for a person to see, and nothing follows from it.
+   */
   private recordLateEnd(row: StepRow, end: StepEnd): void {
     if (row.endedAt !== null || end.outcome === 'question') return;
     const result = end.reason === null ? end.outcome : `${end.outcome}: ${end.reason}`;
+    // Heard of before. The result's own text may hold the separator, so it is looked for whole.
+    if (row.reason !== null && `; ${row.reason};`.includes(`; ${result};`)) return;
+    const reason = row.reason === null ? result : `${row.reason}; ${result}`;
     const summary = 'summary' in end ? end.summary : undefined;
-    this.rows.update(row.id, { reason: `${row.reason}; ${result}`, summary, ended: true });
+    this.rows.update(row.id, { reason, summary, ...(isResult(end) && { ended: true }) });
   }
 
-  private recordQuestion(run: RunRef, stepRowId: number, text: string): void {
+  private recordQuestion(run: RunRef, stepRowId: number, questionId: string, text: string): void {
     if (!this.store.isActive(run)) return;
     const others = this.store.questions(run).filter((question) => question.stepRowId !== stepRowId);
-    this.store.setQuestions(run, [...others, { stepRowId, text, type: 'text' }]);
+    this.store.setQuestions(run, [...others, { stepRowId, questionId, text, type: 'text' }]);
     this.publishStatus(run);
   }
 
@@ -172,34 +206,45 @@ export class StepRunner {
   private async request(run: RunRef, start: StepStart): Promise<void> {
     // Nothing is awaited between this look and the call: a row stopped before it is not asked.
     if (this.rows.get(start.stepRowId)?.state !== 'running') return;
+    let failure: string | null = null;
     try {
       await this.runtime.start(start);
     } catch (err) {
-      await this.giveUp(run, start.stepRowId, `start_failed: ${messageOf(err)}`);
-      return;
+      failure = `start_failed: ${messageOf(err)}`;
     }
-    // Stopped while it was being handed over: the cancel may have come before the partner knew the request.
-    if (this.rows.get(start.stepRowId)?.state === 'cancelled') await this.cancel(start.stepRowId);
+    const row = this.rows.get(start.stepRowId);
+    // Stopped, or gone with its task, while it was being handed over: an earlier cancel may have come before the partner
+    // knew the request, and a failed handover may have left something running.
+    if (!row || row.state === 'cancelled') await this.cancel(start.stepRowId);
+    else if (failure !== null) await this.giveUp(run, start.stepRowId, failure);
   }
 
-  /** A request or an answer could not be handed over: a person decides, and whatever the partner began is cancelled. */
+  /**
+   * A request or an answer could not be handed over: what the partner began is cancelled first, then a person decides, so
+   * that a step sent back never runs beside the partner before it.
+   */
   private async giveUp(run: RunRef, stepRowId: number, reason: string): Promise<void> {
-    let givenUp = false;
+    if (this.rows.get(stepRowId)?.state !== 'running') return;
+    const cancelFailure = await this.cancel(stepRowId);
+    // Ended, stopped or gone while it was being cancelled.
+    if (this.rows.get(stepRowId)?.state !== 'running') return;
     await this.turn(run, () => {
       if (this.rows.get(stepRowId)?.state !== 'running') return [];
       this.dropQuestion(run, stepRowId);
-      this.rows.update(stepRowId, { state: 'confirm', reason, ended: true });
-      givenUp = true;
+      const full = cancelFailure === null ? reason : `${reason}; cancel_failed: ${cancelFailure}`;
+      this.rows.update(stepRowId, { state: 'confirm', reason: full });
       return this.advance(run);
     });
-    if (givenUp) await this.cancel(stepRowId);
   }
 
-  private async cancel(stepRowId: number): Promise<void> {
+  /** The message of a failed cancel, or null. */
+  private async cancel(stepRowId: number): Promise<string | null> {
     try {
       await this.runtime.cancel(stepRowId);
+      return null;
     } catch (err) {
       console.warn(`[steps] step row ${stepRowId} could not be cancelled: ${messageOf(err)}`);
+      return messageOf(err);
     }
   }
 }

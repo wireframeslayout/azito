@@ -16,8 +16,10 @@ export interface StepRow {
   summary: string | null;
   comment: string | null;
   causedBy: number | null;
-  /** When the partner returned. Empty on a cancelled row whose partner has not been heard from. */
+  /** When the partner's result (done or failed) arrived. Empty on a row that left `running` without one: it may still come. */
   endedAt: string | null;
+  /** The last question of this row that was answered: hearing of it again changes nothing. */
+  answeredQuestionId: string | null;
 }
 
 export type StepAction =
