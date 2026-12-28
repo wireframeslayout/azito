@@ -25,7 +25,7 @@ export function noDaemonWordIndex(words: readonly string[]): number | null {
  * Asked of the pane's own shell right before the launch, so that it is the codex that is about to run (its PATH, function,
  * alias or wrapper), with nothing to remember or to look at again after an update. The flag itself is passed, not looked for
  * in the help: codex exits with 2 both for a flag it does not know and for one given twice (a user's alias that adds it
- * already), and prints nothing then, leaving the launch as it was.
+ * already, before the arguments), and prints nothing then, leaving the launch as it was.
  */
 export function noDaemonShellWord(program: string): string {
   return `$(${program} ${CODEX_NO_DAEMON_FLAG} --help </dev/null >/dev/null 2>&1 && echo ${CODEX_NO_DAEMON_FLAG})`;

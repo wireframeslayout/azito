@@ -54,10 +54,10 @@ describe.skipIf(process.platform === 'win32')('the launch line in a real shell',
   let dir = '';
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  /** A codex that, like the real one, exits with 2 for `--no-daemon` given twice. `parse` runs before anything else. */
+  /** A codex that, like the real one, reads from the left: 2 for a second `--no-daemon`, 0 at `--help`. `parse` runs before anything else. */
   function fakeCodex(parse: string): string {
     dir = mkdtempSync(path.join(tmpdir(), 'azito-nodaemon-'));
-    writeFileSync(path.join(dir, 'codex'), `#!/bin/sh\n${parse}\nn=0; for a in "$@"; do [ "$a" = --no-daemon ] && n=$((n+1)); done; [ $n -gt 1 ] && exit 2\nfor a in "$@"; do [ "$a" = --help ] && exit 0; done\nfor a in "$@"; do echo "$a"; done\n`);
+    writeFileSync(path.join(dir, 'codex'), `#!/bin/sh\n${parse}\nn=0; for a in "$@"; do case "$a" in --help) exit 0;; --no-daemon) n=$((n+1)); [ $n -gt 1 ] && exit 2;; esac; done\nfor a in "$@"; do echo "$a"; done\n`);
     chmodSync(path.join(dir, 'codex'), 0o755);
     return `${dir}:${process.env.PATH}`;
   }
@@ -66,7 +66,7 @@ describe.skipIf(process.platform === 'win32')('the launch line in a real shell',
 
   function run(launch: WorkerLaunch, parse = ':'): string[] {
     const PATH = fakeCodex(parse);
-    return argvOf(execFileSync('bash', ['-o', 'pipefail', '-c', renderLaunchLine(launch, posixDialect)], { env: { PATH }, encoding: 'utf8' }));
+    return argvOf(execFileSync('bash', ['--norc', '-o', 'pipefail', '-c', renderLaunchLine(launch, posixDialect)], { env: { PATH, HOME: dir }, encoding: 'utf8' }));
   }
 
   it('adds the flag for a codex that takes it', () => {
