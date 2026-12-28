@@ -383,4 +383,7 @@ export const routeAccess = {
   'POST /api/wiki/operations/:id/revert': operatorAlways,
   'GET /api/wiki/settings': operatorAlways,
   'PUT /api/wiki/settings': operatorAlways,
+  // workflows
+  'GET /api/workflows': operatorAlways,
+  'GET /api/workflows/:name': operatorAlways,
 } as const satisfies Record<AccessKey, RouteAccess>;

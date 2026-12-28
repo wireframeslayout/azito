@@ -14,6 +14,7 @@ import type { SupervisorEntry } from '../modules/supervisors/SupervisorRegistry'
 import type { UpdateProgressResponse, UpdateStatusResponse, VersionEntry } from '../modules/system/SystemUpdateService';
 import type { ExecutionLog } from '../modules/tasks/ExecutionLog';
 import type { Unit } from '../modules/units/Unit';
+import type { WorkflowList } from '../modules/workflows/WorkflowLoader';
 import type { Task } from '../modules/tasks/Task';
 import type { Window } from '../modules/windows/Window';
 import type { SessionSummary, SubagentSummary, TranscriptEntry } from '../modules/transcripts/sources/TranscriptSource';
@@ -95,6 +96,7 @@ describe('contract types against the domain types', () => {
     expectTypeOf<Keys<RouteResponse<'GET /api/units/:id/logs'>>>().toEqualTypeOf<Keys<ExecutionLog[]>>();
     expectTypeOf<Keys<RouteResponse<'GET /api/audit-log'>>>().toEqualTypeOf<Keys<AuditLogRow[]>>();
     expectTypeOf<Keys<RouteResponse<'GET /api/supervisors'>>>().toEqualTypeOf<Keys<SupervisorEntry[]>>();
+    expectTypeOf<RouteResponse<'GET /api/workflows'>>().toEqualTypeOf<WorkflowList>();
     expectTypeOf<Keys<RouteResponse<'GET /api/operations'>>>().toEqualTypeOf<Keys<RunningOperation[]>>();
     expectTypeOf<Keys<RouteResponse<'GET /api/agent-activity'>>>().toEqualTypeOf<Keys<AgentActivityEntry[]>>();
     expectTypeOf<Keys<RouteResponse<'GET /api/debug/activity'>>>().toEqualTypeOf<Keys<ActivityDiagnosticRow[]>>();
