@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../ui/Icon';
@@ -79,6 +79,8 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draft, s
   const { key: draftKey, text, caret, setCaret, write } = draft;
   const [historyIndex, setHistoryIndex] = useState(-1); // -1 = 履歴を辿っていない
   const [sending, setSending] = useState(false);
+  /** What was selected just before an edit of the input. */
+  const replacedRef = useRef<{ start: number; end: number } | undefined>(undefined);
 
   // ─── ファイル添付: ホストの利用者のホーム（~/.azito/attachments）へ置き、その絶対パスをカーソル位置へ差し込む ───
   const isMobile = useIsMobile();
@@ -107,6 +109,10 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draft, s
     el.setSelectionRange(el.value.length, el.value.length);
     // A remounted input opens no suggestions for text it did not see being written.
     setCaret(0);
+    // The browser's own event, which every kind of edit sends before changing the text.
+    const noteReplaced = () => { replacedRef.current = { start: el.selectionStart, end: el.selectionEnd }; };
+    el.addEventListener('beforeinput', noteReplaced);
+    return () => el.removeEventListener('beforeinput', noteReplaced);
   }, []);
   useEffect(() => setHistoryIndex(-1), [draftKey]);
 
@@ -218,11 +224,14 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draft, s
 
   const insertFromHistory = (value: string) => {
     suggestions.stayClosedFor(value);
-    write(value);
+    replaceAll(value);
     setHistoryIndex(-1);
     setHistoryOpen(false);
     draft.inputRef.current?.focus();
   };
+
+  /** Puts another text in place of all that is written. */
+  const replaceAll = (next: string) => write(next, next.length, { start: 0, end: text.length });
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     // IME変換中のキー（確定、矢印での候補選択）は変換の操作: 送信・履歴・パレットの対象外とする。
@@ -245,7 +254,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draft, s
       setHistoryIndex(nextIndex);
       const next = history[nextIndex];
       suggestions.stayClosedFor(next);
-      write(next);
+      replaceAll(next);
       return;
     }
     if (e.key === 'ArrowDown' && historyIndex !== -1) {
@@ -253,14 +262,14 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draft, s
       const nextIndex = historyIndex - 1;
       if (nextIndex < 0) {
         setHistoryIndex(-1);
-        write('');
+        replaceAll('');
         return;
       }
       const history = activeHistory();
       setHistoryIndex(nextIndex);
       const next = history[nextIndex] ?? '';
       suggestions.stayClosedFor(next);
-      write(next);
+      replaceAll(next);
     }
   };
 
@@ -394,7 +403,8 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draft, s
           ref={draft.inputRef}
           value={text}
           onChange={(e) => {
-            write(e.target.value, e.target.selectionStart);
+            write(e.target.value, e.target.selectionStart, replacedRef.current);
+            replacedRef.current = undefined;
             setHistoryIndex(-1);
           }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}

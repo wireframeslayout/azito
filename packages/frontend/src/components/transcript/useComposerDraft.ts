@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { appendPaths, insertAtSelection } from '../../lib/windowAttachment';
-import { appendToDraft, changeDraft, clearDraft, createDebouncedDraftSaver, loadDraft, saveDraft, subscribeToDraftAppends, subscribeToDraftChanges } from './transcriptDrafts';
+import { clearDraft, createDebouncedDraftSaver, loadDraft, saveDraft, subscribeToDraftChanges } from './transcriptDrafts';
+import { deliverPaths, finishSend, joinDrafts, leaveDrafts, noteBackup, startSend, type DraftHolder, type Send } from './draftHolders';
+import { followSpan, withoutSpan, type Span } from './sentSpan';
 
 const DRAFT_SAVE_DEBOUNCE_MS = 300;
 
@@ -15,8 +17,11 @@ export interface ComposerDraft {
   text: string;
   caret: number;
   setCaret: (caret: number) => void;
-  /** Replaces the text; the cursor is at its end unless said otherwise. */
-  write: (text: string, caret?: number) => void;
+  /**
+   * Replaces the text; the cursor is at its end unless said otherwise. `replaced` is what was selected when the edit was
+   * made: without it, typing over the whole sent text cannot be told from writing after it.
+   */
+  write: (text: string, caret?: number, replaced?: Span) => void;
   /** Writes the backup now instead of after the pause in typing. */
   save: () => void;
   /** The input that is drawn now: where an attached path is put. */
@@ -38,22 +43,8 @@ export interface ComposerDraft {
   dismissRestored: () => void;
 }
 
-/** Whether whitespace stands between `before` and `after` where they meet. */
-const isApart = (before: string, after: string): boolean => /\s$/.test(before) || /^\s/.test(after);
-
-/** What is left once `sent` has been taken: `rest` in its place, and whatever was written before or after it. */
-function withoutSent(current: string, sent: string, rest: string): string {
-  if (current === sent) return rest;
-  const after = current.slice(sent.length);
-  if (current.startsWith(sent) && isApart(sent, after)) return rest ? `${rest}${after}` : after.trimStart();
-  const before = current.slice(0, -sent.length);
-  if (current.endsWith(sent) && isApart(before, sent)) return rest ? `${before}${rest}` : before.trimEnd();
-  // The sent text itself was changed: it cannot be told apart from what is new.
-  return current;
-}
-
 export function useComposerDraft(key: string): ComposerDraft {
-  // The backup is read once, when the owner appears (and when it is given another conversation).
+  // The backup is read when the owner appears (and when it is given another conversation).
   const [initial] = useState(() => loadDraft(key));
   const [draft, setDraft] = useState({ key, text: initial, caret: 0 });
   const [restored, setRestored] = useState(initial !== '');
@@ -64,13 +55,22 @@ export function useComposerDraft(key: string): ComposerDraft {
   const sendingRef = useRef(false);
   const mountedRef = useRef(true);
   const queuedPathsRef = useRef<{ key: string; path: string }[]>([]);
+  const editedRef = useRef(false);
+  const holderRef = useRef<DraftHolder | null>(null);
+  /** This owner's uploads: an input that takes its text over gets the ones that end after it is gone. */
+  const [line] = useState(() => ({}));
   const inputRef = useRef<HTMLTextAreaElement>(null);
   /** What this owner last read from or wrote to each backup: only that may be removed by it. */
   const knownRef = useRef(new Map([[key, initial]]));
   const [saver] = useState(() => createDebouncedDraftSaver(DRAFT_SAVE_DEBOUNCE_MS, (savedKey, text) => {
     if (text === knownRef.current.get(savedKey)) return;
-    if (text !== '') saveDraft(savedKey, text);
-    else if (loadDraft(savedKey) === knownRef.current.get(savedKey)) clearDraft(savedKey);
+    // Another input's backup is not removed by this one being empty.
+    const removesOthers = text === '' && loadDraft(savedKey) !== knownRef.current.get(savedKey);
+    if (!removesOthers) {
+      // A backup that could not be written stays known by what it still holds, so that it can be removed later.
+      if (!(text === '' ? clearDraft(savedKey) : saveDraft(savedKey, text))) return;
+      noteBackup(savedKey, text, holderRef.current?.marks ?? new Map());
+    }
     knownRef.current.set(savedKey, text);
   }));
 
@@ -78,6 +78,7 @@ export function useComposerDraft(key: string): ComposerDraft {
   if (draft.key !== key) {
     const stored = loadDraft(key);
     knownRef.current.set(key, stored);
+    editedRef.current = false;
     textRef.current = stored;
     keyRef.current = key;
     setDraft({ key, text: stored, caret: stored.length });
@@ -85,7 +86,14 @@ export function useComposerDraft(key: string): ComposerDraft {
     setError(null);
   }
 
-  const write = (text: string, caret = text.length) => {
+  const write = (text: string, caret = text.length, replaced?: Span) => {
+    const marks = holderRef.current?.marks;
+    for (const [send, span] of marks ?? []) {
+      const followed = followSpan(span, textRef.current, text, replaced);
+      if (followed) marks?.set(send, followed);
+      else marks?.delete(send);
+    }
+    editedRef.current = true;
     textRef.current = text;
     setDraft({ key: keyRef.current, text, caret });
     saver.schedule(keyRef.current, text);
@@ -100,7 +108,7 @@ export function useComposerDraft(key: string): ComposerDraft {
 
   const insertPath = (path: string) => {
     if (!holds(key)) {
-      appendToDraft(key, [path]);
+      deliverPaths(key, line, [path]);
       return;
     }
     if (sendingRef.current) {
@@ -112,45 +120,71 @@ export function useComposerDraft(key: string): ComposerDraft {
       change((current) => appendPaths(current, [path]));
       return;
     }
-    const inserted = insertAtSelection(textRef.current, el.selectionStart, el.selectionEnd, path);
+    const selected = { start: el.selectionStart, end: el.selectionEnd };
+    const inserted = insertAtSelection(textRef.current, selected.start, selected.end, path);
     // At once: the path of the next file must not be put into the text from before this one.
-    flushSync(() => write(inserted.text, inserted.caret));
+    flushSync(() => write(inserted.text, inserted.caret, selected));
     el.focus();
     el.setSelectionRange(inserted.caret, inserted.caret);
   };
 
   const beginSend = (rest: string) => {
-    const sent = textRef.current;
+    const send: Send = { sent: textRef.current, rest };
+    saver.flush();
+    if (holderRef.current) startSend(key, holderRef.current, send);
     sendingRef.current = true;
     setInFlight(true);
     setError(null);
     return (refusal: string | null) => {
       sendingRef.current = false;
       setInFlight(false);
-      const queued = queuedPathsRef.current.splice(0);
-      if (refusal === null) {
-        const take = (current: string) => withoutSent(current, sent, rest);
-        if (holds(key)) change(take);
-        else changeDraft(key, take);
-      } else if (holds(key)) {
-        setError(refusal);
-      }
+      finishSend(key, send, refusal === null);
+      if (refusal !== null && holds(key)) setError(refusal);
       // The paths that ended during the send follow what is left.
-      for (const { key: startedKey, path } of queued) {
+      for (const { key: startedKey, path } of queuedPathsRef.current.splice(0)) {
         if (holds(startedKey)) change((current) => appendPaths(current, [path]));
-        else appendToDraft(startedKey, [path]);
+        else deliverPaths(startedKey, line, [path]);
       }
       saver.flush();
     };
   };
 
-  useEffect(() => {
+  // After the cleanup of an owner drawn away in the same render, which writes what it had not written yet: what is read
+  // here includes it, and what is written here on the way out is there for the next one.
+  useLayoutEffect(() => {
     mountedRef.current = true;
-    return () => { mountedRef.current = false; };
-  }, []);
-
-  // Leaving, or another conversation: what waits for the pause in typing is written now.
-  useEffect(() => () => saver.flush(), [key, saver]);
+    const stored = loadDraft(key);
+    if (!editedRef.current && stored !== textRef.current) {
+      knownRef.current.set(key, stored);
+      textRef.current = stored;
+      setDraft({ key, text: stored, caret: stored.length });
+      setRestored(stored !== '');
+    }
+    const holder: DraftHolder = {
+      lines: new Set([line]),
+      marks: new Map(),
+      // What this owner last had under `key`: by the time it leaves, it may hold another conversation's text.
+      text: () => (keyRef.current === key ? textRef.current : knownRef.current.get(key)!),
+      isUntouched: () => !editedRef.current,
+      takeSent: (send) => {
+        const span = holder.marks.get(send)!;
+        holder.marks.delete(send);
+        change((current) => withoutSpan(current, span, send.rest));
+        saver.flush();
+      },
+      addPaths: (paths) => {
+        if (sendingRef.current) queuedPathsRef.current.push(...paths.map((path) => ({ key, path })));
+        else change((current) => appendPaths(current, paths));
+      },
+    };
+    holderRef.current = holder;
+    joinDrafts(key, holder);
+    return () => {
+      saver.flush();
+      mountedRef.current = false;
+      leaveDrafts(key, holder);
+    };
+  }, [key, line, saver]);
 
   // Also before a reload or a closed tab; a phone may not send pagehide, so when the page is hidden too.
   useEffect(() => {
@@ -163,14 +197,7 @@ export function useComposerDraft(key: string): ComposerDraft {
     };
   }, [saver]);
 
-  // Uploads and failed sends whose own owner is gone reach the input that is here now.
-  useEffect(() => subscribeToDraftAppends(key, (paths) => {
-    if (sendingRef.current) {
-      for (const path of paths) queuedPathsRef.current.push({ key, path });
-      return;
-    }
-    change((current) => appendPaths(current, paths));
-  }), [key]);
+  // A failed send of a headless chat whose input is gone comes back to the input that is here now.
   useEffect(() => subscribeToDraftChanges(key, change), [key]);
 
   return {

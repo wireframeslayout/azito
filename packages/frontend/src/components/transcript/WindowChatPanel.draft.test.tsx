@@ -299,3 +299,140 @@ describe('two inputs of one window before its conversation', () => {
     expect(written.box().value).toBe('of the written one');
   });
 });
+
+describe('what is sent is told from what is written by where it stands', () => {
+  it.each([
+    ['確認', '確認 してください'],
+    ['ok', 'it looks ok'],
+  ])('keeps all of %j rewritten as %j before the answer', async (sent, rewritten) => {
+    conversation = 'a';
+    const answer = deferred<Answer>();
+    inputAnswer = () => answer.promise;
+    const panel = await open();
+    panel.type(sent);
+    await panel.send();
+    await panel.subagent();
+    await panel.parent();
+    // Everything selected, then typed over.
+    panel.box().setSelectionRange(0, sent.length);
+    fireEvent(panel.box(), new InputEvent('beforeinput', { bubbles: true }));
+    panel.type(rewritten);
+    await answer.settle(ok);
+    expect(panel.box().value).toBe(rewritten);
+    expect(loadDraft('window-5')).toBe(rewritten);
+  });
+
+  it('takes the sent part out of what was written in front of it', async () => {
+    conversation = 'a';
+    const answer = deferred<Answer>();
+    inputAnswer = () => answer.promise;
+    const panel = await open();
+    panel.type('ok');
+    await panel.send();
+    await panel.subagent();
+    await panel.parent();
+    panel.box().setSelectionRange(0, 0);
+    fireEvent(panel.box(), new InputEvent('beforeinput', { bubbles: true }));
+    panel.type('and then ok');
+    await answer.settle(ok);
+    expect(panel.box().value).toBe('and then');
+  });
+});
+
+describe('two places showing one window', () => {
+  /** One panel drawn in one of two places: the other is drawn away in the same render. */
+  async function movable() {
+    const panel = <WindowChatPanel windowId={5} onOpenTerminal={() => {}} />;
+    const element = (place: 'left' | 'right') => (
+      <StrictMode>
+        <div>{place === 'left' && panel}</div>
+        <section>{place === 'right' && panel}</section>
+      </StrictMode>
+    );
+    const view = render(element('left'), { container: document.body.appendChild(document.createElement('div')) });
+    await pass();
+    const box = () => view.container.querySelector('textarea') as HTMLTextAreaElement;
+    return {
+      box,
+      type: (value: string) => fireEvent.change(box(), { target: { value } }),
+      send: async () => { fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true }); await pass(); },
+      move: async () => { view.rerender(element('right')); await pass(); },
+    };
+  }
+
+  it('keeps the last keystrokes of a panel that moves to another place', async () => {
+    const panel = await movable();
+    panel.type('first');
+    await pass(400);
+    panel.type('first and last');
+    await panel.move();
+    expect(panel.box().value).toBe('first and last');
+  });
+
+  it('takes a sent text out of the panel it moved to before the answer', async () => {
+    const answer = deferred<Answer>();
+    inputAnswer = () => answer.promise;
+    const panel = await movable();
+    panel.type('send me');
+    await panel.send();
+    await panel.move();
+    await answer.settle(ok);
+    expect(panel.box().value).toBe('');
+    await pass(400);
+    expect(loadDraft('window-5')).toBe('');
+  });
+
+  it('does not keep a sent text in the backup when the sending input is closed and another stays open', async () => {
+    const answer = deferred<Answer>();
+    inputAnswer = () => answer.promise;
+    const sending = await open();
+    const other = await open();
+    sending.type('send me');
+    await sending.send();
+    await sending.close();
+    await answer.settle(ok);
+    expect(loadDraft('window-5')).toBe('');
+    await other.close();
+    expect((await open()).box().value).toBe('');
+  });
+
+  it('does not give the path of a closed input\'s upload to an input with its own text', async () => {
+    const upload = deferred<Answer>();
+    uploadAnswer = () => upload.promise;
+    const other = await open();
+    const uploading = await open();
+    uploading.type('of the closed one');
+    await uploading.paste();
+    await uploading.close();
+    other.type('of the other');
+    await upload.settle(stored);
+    expect(other.box().value).toBe('of the other');
+  });
+
+  it('adds that path to the backup of the closed input, not over it', async () => {
+    const upload = deferred<Answer>();
+    uploadAnswer = () => upload.promise;
+    const other = await open();
+    const uploading = await open();
+    uploading.type('of the closed one');
+    await uploading.paste();
+    await uploading.close();
+    await upload.settle(stored);
+    expect(other.box().value).toBe('');
+    await other.close();
+    expect((await open()).box().value).toBe('of the closed one /p/shot.png');
+  });
+
+  it('removes the sent text from the backup even where the later text could not be written', async () => {
+    const panel = await open();
+    panel.type('abc');
+    await pass(400);
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+    panel.type('abcd');
+    await pass(400);
+    await panel.send();
+    full.mockRestore();
+    expect(panel.box().value).toBe('');
+    expect(loadDraft('window-5')).toBe('');
+  });
+});

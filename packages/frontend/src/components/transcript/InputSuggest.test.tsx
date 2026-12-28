@@ -525,7 +525,7 @@ describe('InputSuggest: @, files, focus and switching', () => {
     apiWithStatus.mockResolvedValue(ready([]));
     const bar = (extra: Partial<React.ComponentProps<typeof PromptInputBar>> = {}) => (
       <StrictMode>
-        <PromptInputBar windowId={5} paneId="%1" draftKey="w" agentDetected contextHistory={[]} onSent={() => {}} {...extra} />
+        <PromptInputBar windowId={5} paneId="%1" agentDetected contextHistory={[]} onSent={() => {}} {...extra} />
       </StrictMode>
     );
     const view = render(bar());

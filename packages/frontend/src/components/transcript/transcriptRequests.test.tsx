@@ -61,7 +61,7 @@ it('asks which conversation a window is in', async () => {
 
 it('types a message into the window', async () => {
   answer = () => ({ ok: true });
-  render(<PromptInputBar windowId={5} paneId="%1" draftKey="k" agentDetected contextHistory={[]} onSent={() => {}} />);
+  render(<PromptInputBar windowId={5} paneId="%1" agentDetected contextHistory={[]} onSent={() => {}} />);
   const box = screen.getByRole('combobox');
   fireEvent.change(box, { target: { value: 'hello' } });
   await act(async () => { fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true }); });

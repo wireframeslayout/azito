@@ -33,7 +33,7 @@ beforeEach(() => {
 });
 
 const bar = (props: Partial<React.ComponentProps<typeof PromptInputBar>> = {}) =>
-  render(<PromptInputBar windowId={5} paneId="%1" draftKey="k" agentDetected contextHistory={[]} onSent={vi.fn()} {...props} />);
+  render(<PromptInputBar windowId={5} paneId="%1" agentDetected contextHistory={[]} onSent={vi.fn()} {...props} />);
 const box = () => screen.getByRole('combobox') as HTMLTextAreaElement;
 
 describe('chat input', () => {
