@@ -63,7 +63,9 @@ function withOpened<T>({ file, dev, ino }: Located, read: (fd: number, size: num
   const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
   try {
     const opened = fs.fstatSync(fd, { bigint: true });
-    return opened.isFile() && opened.dev === dev && opened.ino === ino ? read(fd, Number(opened.size)) : null;
+    // Node 24.0 and 24.1 on Windows give the whole volume number for a path and its lower 32 bits for an open file.
+    const sameVolume = BigInt.asUintN(32, opened.dev) === BigInt.asUintN(32, dev);
+    return opened.isFile() && sameVolume && opened.ino === ino ? read(fd, Number(opened.size)) : null;
   } finally {
     fs.closeSync(fd);
   }
