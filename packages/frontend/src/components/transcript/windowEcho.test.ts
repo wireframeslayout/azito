@@ -168,6 +168,13 @@ describe('echoes matched by their end and by the whole message', () => {
     expect(reconcileEchoes(once, [entry('user', 'say hello'), entry('user', 'draft hello')], 0, 1_000)).toEqual([]);
   });
 
+  it('drops a quiet one that is never recorded once a later ordinary send is', () => {
+    const entries = [entry('user', 'next')];
+    const once = reconcileEchoes([over('e1', '/model opus'), echo('e2', 'next')], entries, 0, 1_000);
+    expect(once.map((e) => e.localId)).toEqual(['e1']);
+    expect(reconcileEchoes(once, entries, 0, 1_000 + ECHO_QUIET_MS)).toEqual([]);
+  });
+
   it('takes both when each has its record', () => {
     const echoes = [over('e1', 'hello'), echo('e2', 'say hello')];
     expect(reconcileEchoes(echoes, [entry('user', 'draft hello'), entry('user', 'say hello')], 0, 1_000)).toEqual([]);

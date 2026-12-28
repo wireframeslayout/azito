@@ -19,6 +19,8 @@ export interface AcceptedEcho {
   acceptedAt: number;
   /** Sent over text the pane's input already showed: the recorded message may only end with `text`. */
   addedToInput: boolean;
+  /** Records before it were taken by other echoes: not looked at, though they still count as later messages. */
+  matchFrom?: number;
 }
 
 export function normalizeEchoText(text: string): string {
@@ -95,7 +97,7 @@ export function reconcileEchoes(
 
   const whole = matchWholeMessages(echoes, sent);
   const wholePositions = new Set(whole.values());
-  // The record of a whole match is gone from the echoes on the next call: none that stays may still look at it.
+  // The echo of a whole match is gone on the next call: none that stays may still look at its record.
   const pastWhole = Math.max(-Infinity, ...[...wholePositions].map((position) => position + 1));
   const next: AcceptedEcho[] = [];
   let changed = false;
@@ -105,7 +107,7 @@ export function reconcileEchoes(
     const from = Math.max(echo.afterOffset, takenUpTo);
     const target = normalizeEchoText(echo.text);
     const position = echo.addedToInput
-      ? sent.find((message) => message.position >= from && !wholePositions.has(message.position) && message.text.endsWith(target))?.position
+      ? sent.find((message) => message.position >= Math.max(from, echo.matchFrom ?? from) && !wholePositions.has(message.position) && message.text.endsWith(target))?.position
       : whole.get(echo);
     if (position !== undefined) {
       takenUpTo = Math.max(takenUpTo, position + 1);
@@ -116,13 +118,13 @@ export function reconcileEchoes(
       changed = true;
       continue;
     }
-    const afterOffset = echo.addedToInput ? Math.max(from, pastWhole) : from;
-    if (afterOffset === echo.afterOffset) {
+    const matchFrom = echo.addedToInput && pastWhole > (echo.matchFrom ?? from) ? pastWhole : echo.matchFrom;
+    if (from === echo.afterOffset && matchFrom === echo.matchFrom) {
       next.push(echo);
       continue;
     }
     changed = true;
-    next.push({ ...echo, afterOffset });
+    next.push({ ...echo, afterOffset: from, matchFrom });
   }
 
   return changed ? next : echoes;
