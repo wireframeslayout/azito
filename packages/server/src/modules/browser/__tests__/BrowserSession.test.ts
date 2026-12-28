@@ -49,6 +49,7 @@ vi.mock('../BrowserSession', () => {
       return () => { this.emitter.off('group-tabs-changed', listener); };
     });
     listGroupTabs = vi.fn((groupId: string) => this.tabsByGroup.get(groupId) ?? []);
+    notifyGroupTabsChanged = vi.fn((groupId: string) => { this.emitter.emit('group-tabs-changed', groupId); });
     getPage = vi.fn((groupId: string, tabId: string) => this.pagesByKey.get(`${groupId}/${tabId}`));
     closePage = vi.fn(async (groupId: string, tabId: string) => {
       const key = `${groupId}/${tabId}`;
@@ -694,6 +695,98 @@ describe('BrowserSessionManager', () => {
       expect(manager.getSnapshot('test-server', 'g1')).toEqual([
         { tabId: 't1', url: 'https://moved.test/' },
       ]);
+    });
+
+    /** Saves t1..tN at https://<tabId>.test/ and drops the live tabs, as a TTL expiry does. */
+    async function saveAndExpire(tabIds: string[]) {
+      const session = await manager.getOrCreate('test-server');
+      for (const tabId of tabIds) {
+        await session.getOrCreatePage('g1', tabId);
+        asMock(session).setTabUrl('g1', tabId, `https://${tabId}.test/`);
+      }
+      const expire = () => {
+        asMock(session).tabsByGroup.delete('g1');
+        asMock(session).pagesByKey.clear();
+        asMock(session).emitter.emit('group-tabs-changed', 'g1');
+      };
+      expire();
+      return { session, expire };
+    }
+
+    function failCreationOf(session: unknown, failingTabId: string): void {
+      const original = asMock(session).getOrCreatePage.getMockImplementation() as
+        (groupId: string, tabId: string) => Promise<unknown>;
+      asMock(session).getOrCreatePage.mockImplementation((groupId: string, tabId: string) => (
+        tabId === failingTabId ? Promise.reject(new Error('creation failed')) : original(groupId, tabId)
+      ));
+    }
+
+    function navigatePage(session: unknown, tabId: string, url: string): void {
+      const page = mockPage(session, 'g1', tabId);
+      page.lastUrl = url;
+      asMock(session).setTabUrl('g1', tabId, url);
+    }
+
+    it('never saves the error page URL over a saved URL', async () => {
+      const { session } = await saveAndExpire(['t1']);
+      await manager.restoreGroupIfEmpty(session, 'test-server', 'g1').waitForCreation();
+      await flushMicrotasks();
+
+      // Chromium's error page is not counted as a navigation.
+      navigatePage(session, 't1', 'chrome-error://chromewebdata/');
+
+      expect(manager.getSnapshot('test-server', 'g1')).toEqual([{ tabId: 't1', url: 'https://t1.test/' }]);
+    });
+
+    it('keeps every saved tab when the live ones expire beside a failed creation', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const { session, expire } = await saveAndExpire(['t1', 't2']);
+      failCreationOf(session, 't2');
+      await manager.restoreGroupIfEmpty(session, 'test-server', 'g1').waitForCreation();
+      await flushMicrotasks();
+
+      expire();
+
+      expect(manager.getSnapshot('test-server', 'g1')).toEqual([
+        { tabId: 't1', url: 'https://t1.test/' },
+        { tabId: 't2', url: 'https://t2.test/' },
+      ]);
+      warn.mockRestore();
+    });
+
+    it('announces the new list when a tab whose creation failed is closed', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const { session } = await saveAndExpire(['t1', 't2']);
+      failCreationOf(session, 't2');
+      await manager.restoreGroupIfEmpty(session, 'test-server', 'g1').waitForCreation();
+      await flushMicrotasks();
+      const lists: string[][] = [];
+      session.onGroupTabsChanged(() => {
+        lists.push(manager.listGroupTabs(session, 'test-server', 'g1').map((t) => t.tabId));
+      });
+
+      manager.noteTabClosed('test-server', 'g1', 't2');
+
+      expect(lists).toEqual([['t1']]);
+      warn.mockRestore();
+    });
+
+    it('saves where a tab went while its restore is still loading', async () => {
+      const { session } = await saveAndExpire(['t1']);
+      const original = asMock(session).getOrCreatePage.getMockImplementation() as
+        (groupId: string, tabId: string) => Promise<{ navigate: ReturnType<typeof vi.fn> }>;
+      asMock(session).getOrCreatePage.mockImplementation(async (groupId: string, tabId: string) => {
+        const page = await original(groupId, tabId);
+        page.navigate.mockImplementation(() => new Promise<boolean>(() => {}));
+        return page;
+      });
+      await manager.restoreGroupIfEmpty(session, 'test-server', 'g1').waitForCreation();
+      await flushMicrotasks();
+
+      mockPage(session, 'g1', 't1').navigationCount++;
+      navigatePage(session, 't1', 'https://clicked.test/');
+
+      expect(manager.getSnapshot('test-server', 'g1')).toEqual([{ tabId: 't1', url: 'https://clicked.test/' }]);
     });
   });
 });

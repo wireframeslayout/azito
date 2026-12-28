@@ -1,5 +1,5 @@
 import { BrowserSession, type BrowserSessionOptions } from './BrowserSession';
-import type { BrowserPage } from './BrowserPage';
+import { isErrorPageUrl, type BrowserPage } from './BrowserPage';
 import type { SqliteBrowserSnapshotRepository, BrowserTabSnapshot } from './SqliteBrowserSnapshotRepository';
 import type { SqliteBrowserGroupRepository } from './SqliteBrowserGroupRepository';
 
@@ -15,8 +15,8 @@ interface RestoreTab {
   url: string | null;
   state: RestoreTabState;
   failure?: RestoreFailureKind;
-  failedUrl?: string | null;
-  failedNavigationCount?: number;
+  /** page.navigationCount when the restore's goto started. */
+  navigationBase?: number;
 }
 
 interface RestorePlan {
@@ -165,7 +165,8 @@ export class BrowserSessionManager {
     // While a restore is still creating its tabs, live tabs are only part of the saved list.
     if (plan?.creating) return;
     const ordered = this.listGroupTabs(session, serverName, groupId);
-    if (ordered.length === 0) {
+    // Listed entries of failed creations are not tabs: only live pages count.
+    if (session.listGroupTabs(groupId).length === 0) {
       if (plan && this.isPlanCurrent(plan) && this.isRestoreComplete(plan)) {
         this.restores.delete(key);
       }
@@ -183,7 +184,10 @@ export class BrowserSessionManager {
       this.browserGroupRepo?.remove(serverName, groupId);
       return;
     }
-    const saved = this.applyRestoreUrls(session, session.listGroupTabs(groupId), plan, ordered);
+    const saved = this.keepUrlsOverErrorPages(
+      key,
+      this.applyRestoreUrls(session, session.listGroupTabs(groupId), plan, ordered),
+    );
     if (saved.length === 0) {
       this.browserGroupRepo?.remove(serverName, groupId);
       return;
@@ -195,9 +199,17 @@ export class BrowserSessionManager {
     }
   }
 
-  // Saved URLs follow the restore table state: pending/navigating keep the
-  // table URL, a successful goto uses the current URL, and a failure keeps
-  // the table URL until that tab next navigates. Closed tabs are not written.
+  // A tab showing Chromium's error page keeps the URL it was last saved with.
+  private keepUrlsOverErrorPages(key: string, tabs: BrowserTabSnapshot[]): BrowserTabSnapshot[] {
+    const previous = new Map((this.snapshots.get(key) ?? []).map((tab) => [tab.tabId, tab.url]));
+    return tabs.map((tab) => (
+      isErrorPageUrl(tab.url) ? { tabId: tab.tabId, url: previous.get(tab.tabId) ?? null } : tab
+    ));
+  }
+
+  // Saved URLs follow the restore table state: a successful goto uses the
+  // current URL; pending, navigating and failed tabs keep the table URL until
+  // the page is seen at another one. Closed tabs are not written.
   private applyRestoreUrls(
     session: BrowserSession,
     liveTabs: { tabId: string; url: string | null; loading: boolean; title: string | null }[],
@@ -214,7 +226,7 @@ export class BrowserSessionManager {
         if (liveTab) result.push({ tabId: tab.tabId, url: liveTab.url });
         continue;
       }
-      if (entry.state === 'pending' || entry.state === 'navigating') {
+      if (entry.state === 'pending') {
         result.push({ tabId: tab.tabId, url: entry.url });
         continue;
       }
@@ -223,15 +235,12 @@ export class BrowserSessionManager {
         continue;
       }
       if (!liveTab) {
-        if (entry.failure === 'creation') result.push({ tabId: tab.tabId, url: entry.url });
+        if (entry.state === 'navigating' || entry.failure === 'creation') result.push({ tabId: tab.tabId, url: entry.url });
         continue;
       }
       const currentUrl = this.currentTabUrl(session, plan!.groupId, tab.tabId, liveTab.url);
-      if (this.hasTabMovedSinceFailure(session, plan!.groupId, tab.tabId, currentUrl, entry)) {
-        entry.state = 'done';
-        entry.failure = undefined;
-        entry.failedUrl = undefined;
-        entry.failedNavigationCount = undefined;
+      if (this.hasTabMovedAway(session, plan!.groupId, tab.tabId, currentUrl, entry)) {
+        this.markRestoreDone(entry);
         result.push({ tabId: tab.tabId, url: currentUrl });
       } else {
         result.push({ tabId: tab.tabId, url: entry.url });
@@ -250,20 +259,26 @@ export class BrowserSessionManager {
     return session.getPage(groupId, tabId)?.lastUrl ?? null;
   }
 
-  private hasTabMovedSinceFailure(
+  // Whether a navigating or failed tab has since gone somewhere else than the URL being restored.
+  private hasTabMovedAway(
     session: BrowserSession,
     groupId: string,
     tabId: string,
     currentUrl: string | null,
     entry: RestoreTab,
   ): boolean {
+    if (isErrorPageUrl(currentUrl)) return false;
+    // A failed creation never started a goto: any real page on the tab counts.
+    if (entry.failure === 'creation') return !isBlankPageUrl(currentUrl);
     const page = session.getPage(groupId, tabId);
-    if (page && entry.failedNavigationCount !== undefined && page.navigationCount > entry.failedNavigationCount) {
-      return true;
-    }
-    if (entry.failedUrl !== undefined && currentUrl !== entry.failedUrl) return true;
-    if (entry.failure === 'creation' && !isBlankPageUrl(currentUrl)) return true;
-    return false;
+    return page !== undefined && entry.navigationBase !== undefined
+      && page.navigationCount > entry.navigationBase && currentUrl !== entry.url;
+  }
+
+  private markRestoreDone(entry: RestoreTab): void {
+    entry.state = 'done';
+    entry.failure = undefined;
+    entry.navigationBase = undefined;
   }
 
   private isRestoreComplete(plan: RestorePlan): boolean {
@@ -436,8 +451,7 @@ export class BrowserSessionManager {
     if (entry && entry.state !== 'done') {
       entry.state = 'failed';
       entry.failure = 'creation';
-      entry.failedUrl = undefined;
-      entry.failedNavigationCount = undefined;
+      entry.navigationBase = undefined;
     }
     if (!this.isPlanCurrent(plan)) {
       this.clearSuppressedRestoreTab(plan.key, tabId);
@@ -466,19 +480,15 @@ export class BrowserSessionManager {
         return;
       }
       entry.state = 'navigating';
+      entry.navigationBase = page.navigationCount;
       const ok = await page.navigate(entry.url).catch(() => false);
       const after = plan.tabs.get(tabId);
       if (!after || after.state !== 'navigating' || !this.isPlanCurrent(plan)) return;
       if (ok) {
-        after.state = 'done';
-        after.failure = undefined;
-        after.failedUrl = undefined;
-        after.failedNavigationCount = undefined;
+        this.markRestoreDone(after);
       } else {
         after.state = 'failed';
         after.failure = 'navigation';
-        after.failedUrl = page.lastUrl;
-        after.failedNavigationCount = page.navigationCount;
       }
       this.refreshGroupSnapshot(session, plan.serverName, plan.groupId);
     } finally {
@@ -510,10 +520,7 @@ export class BrowserSessionManager {
     const plan = this.restores.get(key);
     const entry = plan?.tabs.get(tabId);
     if (!plan || !entry) return;
-    entry.state = 'done';
-    entry.failure = undefined;
-    entry.failedUrl = undefined;
-    entry.failedNavigationCount = undefined;
+    this.markRestoreDone(entry);
     if (this.isPlanCurrent(plan) && this.isRestoreComplete(plan)) {
       const session = this.sessions.get(serverName);
       if (session) {
@@ -527,15 +534,19 @@ export class BrowserSessionManager {
   noteTabClosed(serverName: string, groupId: string, tabId: string): void {
     const key = snapshotKey(serverName, groupId);
     const plan = this.restores.get(key);
+    let leftTable = false;
     if (plan) {
       const pending = plan.pendingCreations.has(tabId);
-      plan.tabs.delete(tabId);
+      leftTable = plan.tabs.delete(tabId);
       if (pending) this.suppressRestoreTab(key, tabId);
       if (this.isPlanCurrent(plan) && this.isRestoreComplete(plan)) {
         this.restores.delete(key);
       }
     }
     this.removeTabFromSnapshot(serverName, groupId, tabId);
+    // A listed tab without a page (not created, or creation failed) has no close event of its own.
+    const session = this.sessions.get(serverName);
+    if (leftTable && session && !session.getPage(groupId, tabId)) session.notifyGroupTabsChanged(groupId);
   }
 
   private removeTabFromSnapshot(serverName: string, groupId: string, tabId: string): void {

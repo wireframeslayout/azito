@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { EventEmitter } from 'node:events';
 import { BrowserPage } from '../BrowserPage';
 
 // dispatchInput requires a live CDP session; we inject a fake `page` + `cdp`
@@ -990,5 +991,68 @@ describe('BrowserPage auth handling', () => {
     page.respondToAuth('user', 'pass');
 
     await vi.waitFor(() => expect(dismissedListener).toHaveBeenCalled());
+  });
+});
+
+// Runs the real start() so that the listeners under test are the registered ones.
+async function startPageWithFakes() {
+  const mainFrame = { url: () => 'about:blank' };
+  const handlers = new Map<string, (arg: unknown) => unknown>();
+  const cdp = Object.assign(new EventEmitter(), {
+    send: vi.fn(async (_method: string) => ({})),
+    detach: vi.fn(async () => {}),
+  });
+  const rawPage = {
+    url: () => 'about:blank',
+    mainFrame: () => mainFrame,
+    on: (event: string, handler: (arg: unknown) => unknown) => { handlers.set(event, handler); },
+    context: () => ({ newCDPSession: async () => cdp }),
+    close: vi.fn(async () => {}),
+  };
+  const page = new BrowserPage(rawPage as never);
+  await page.start();
+  return { page, cdp, handlers, mainFrame };
+}
+
+describe('BrowserPage events that arrive around close()', () => {
+  it('ignores a screencast frame that arrives while stopScreencast is pending', async () => {
+    const { page, cdp } = await startPageWithFakes();
+    let stopped!: () => void;
+    cdp.send.mockImplementation((method: string) => (
+      method === 'Page.stopScreencast' ? new Promise<object>((r) => { stopped = () => r({}); }) : Promise.resolve({})
+    ));
+    const closing = page.close();
+
+    expect(() => cdp.emit('Page.screencastFrame', {
+      data: '', metadata: { deviceWidth: 1, deviceHeight: 1 }, sessionId: 1,
+    })).not.toThrow();
+    expect(page.lastFrame).toBeNull();
+
+    stopped();
+    await closing;
+  });
+
+  it('does not reject when a dialog can no longer be answered', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { handlers } = await startPageWithFakes();
+
+    await expect(handlers.get('dialog')!({
+      type: () => 'alert',
+      message: () => '',
+      defaultValue: () => '',
+      accept: async () => { throw new Error('Target closed'); },
+    })).resolves.toBeUndefined();
+    warn.mockRestore();
+  });
+});
+
+describe('BrowserPage.navigationCount', () => {
+  it('does not count the move to Chromium\'s error page', async () => {
+    const { page, handlers, mainFrame } = await startPageWithFakes();
+    mainFrame.url = () => 'chrome-error://chromewebdata/';
+
+    handlers.get('framenavigated')!(mainFrame);
+
+    expect(page.navigationCount).toBe(0);
   });
 });

@@ -26,6 +26,11 @@ function isAllowedUrl(raw: string): boolean {
   }
 }
 
+/** Chromium's own error page, shown when a site cannot be reached. It is not a place the tab moved to. */
+export function isErrorPageUrl(url: string | null): boolean {
+  return url?.startsWith('chrome-error:') ?? false;
+}
+
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
@@ -76,6 +81,7 @@ export class BrowserPage {
   private _pendingFileChooser: FileChooserInfo | null = null;
   private _pendingAuth: BrowserAuthInfo | null = null;
   private _navigationCount = 0;
+  private cdpDetachers: Array<() => void> = [];
 
   constructor(private page: Page) {}
 
@@ -111,7 +117,7 @@ export class BrowserPage {
       if (frame !== page.mainFrame()) return;
       const url = frame.url();
       this._lastUrl = url;
-      this._navigationCount++;
+      if (!isErrorPageUrl(url)) this._navigationCount++;
       this.emitter.emit('url', url);
       this.refreshTitle().catch(() => {});
     });
@@ -164,11 +170,9 @@ export class BrowserPage {
 
       this.emitter.emit('dialog-dismissed');
 
-      if (response.accept) {
-        await dialog.accept(response.text);
-      } else {
-        await dialog.dismiss();
-      }
+      // The page may have been closed while the answer was awaited.
+      await (response.accept ? dialog.accept(response.text) : dialog.dismiss())
+        .catch((err) => console.warn('[browser] could not answer a dialog:', err));
     });
 
     page.on('filechooser', async (chooser) => {
@@ -214,28 +218,32 @@ export class BrowserPage {
       this.emitter.emit('filechooser-dismissed');
 
       try {
-        chooser.setFiles(response.files.map(f => ({
+        await chooser.setFiles(response.files.map(f => ({
           name: f.name,
           mimeType: f.mimeType,
           buffer: Buffer.from(f.base64, 'base64'),
         })));
       } catch {
-        chooser.setFiles([]);
+        // The page may have been closed while the answer was awaited.
+        await chooser.setFiles([])
+          .catch((err) => console.warn('[browser] could not answer a file chooser:', err));
       }
     });
 
     this.cdp = await page.context().newCDPSession(page);
     const cdp = this.cdp;
 
-    cdp.on('Fetch.requestPaused', (params: { requestId: string }) => {
+    // Each listener is paired with its removal so close() can detach them all.
+    const onRequestPaused = (params: { requestId: string }): void => {
       cdp.send('Fetch.continueRequest', { requestId: params.requestId }).catch(() => {});
-    });
-    cdp.on('Fetch.authRequired', (params: {
-      requestId: string;
-      authChallenge: { origin?: string };
-    }) => {
+    };
+    cdp.on('Fetch.requestPaused', onRequestPaused);
+    this.cdpDetachers.push(() => cdp.off('Fetch.requestPaused', onRequestPaused));
+    const onAuthRequired = (params: { requestId: string; authChallenge: { origin?: string } }): void => {
       this.handleAuthRequired(cdp, params);
-    });
+    };
+    cdp.on('Fetch.authRequired', onAuthRequired);
+    this.cdpDetachers.push(() => cdp.off('Fetch.authRequired', onAuthRequired));
     await cdp.send('Fetch.enable', { handleAuthRequests: true, patterns: [{ urlPattern: '*' }] });
 
     try {
@@ -283,21 +291,25 @@ export class BrowserPage {
       this._mainFrameId = null;
     }
 
-    this.cdp.on('Page.frameStartedLoading', (params: { frameId: string }) => {
+    const onFrameStartedLoading = (params: { frameId: string }): void => {
       if (params.frameId !== this._mainFrameId) return;
       this._loading = true;
       this.emitter.emit('loading', true);
-    });
+    };
+    cdp.on('Page.frameStartedLoading', onFrameStartedLoading);
+    this.cdpDetachers.push(() => cdp.off('Page.frameStartedLoading', onFrameStartedLoading));
 
-    this.cdp.on('Page.frameStoppedLoading', (params: { frameId: string }) => {
+    const onFrameStoppedLoading = (params: { frameId: string }): void => {
       if (params.frameId !== this._mainFrameId) return;
       this._loading = false;
       this.emitter.emit('loading', false);
       this.refreshTitle().catch(() => {});
-    });
+    };
+    cdp.on('Page.frameStoppedLoading', onFrameStoppedLoading);
+    this.cdpDetachers.push(() => cdp.off('Page.frameStoppedLoading', onFrameStoppedLoading));
 
-    this.cdp.on('Page.screencastFrame', (params: { data: string; metadata: { deviceWidth: number; deviceHeight: number }; sessionId: number }) => {
-      this.cdp!.send('Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => {});
+    const onScreencastFrame = (params: { data: string; metadata: { deviceWidth: number; deviceHeight: number }; sessionId: number }): void => {
+      cdp.send('Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => {});
       const frame: BrowserFrame = {
         type: 'frame',
         data: params.data,
@@ -306,7 +318,9 @@ export class BrowserPage {
       };
       this._lastFrame = frame;
       this.emitter.emit('frame', frame);
-    });
+    };
+    cdp.on('Page.screencastFrame', onScreencastFrame);
+    this.cdpDetachers.push(() => cdp.off('Page.screencastFrame', onScreencastFrame));
 
     await this.cdp.send('Page.startScreencast', {
       format: 'jpeg',
@@ -334,11 +348,13 @@ export class BrowserPage {
     } catch {
       // fall back to navigation/load-stop-triggered refreshTitle() only
     }
-    this.cdp.on('Target.targetInfoChanged', (params: { targetInfo?: { targetId?: string; title?: string } }) => {
+    const onTargetInfoChanged = (params: { targetInfo?: { targetId?: string; title?: string } }): void => {
       const info = params?.targetInfo;
       if (!info || info.targetId !== this._targetId) return;
       this.applyTitle(info.title ?? null);
-    });
+    };
+    cdp.on('Target.targetInfoChanged', onTargetInfoChanged);
+    this.cdpDetachers.push(() => cdp.off('Target.targetInfoChanged', onTargetInfoChanged));
 
     await this.refreshTitle();
   }
@@ -453,6 +469,7 @@ export class BrowserPage {
     this._pendingFileChooser = null;
     this._pendingAuth = null;
     this.emitter.removeAllListeners();
+    for (const detach of this.cdpDetachers.splice(0)) detach();
 
     if (this.cdp) {
       const cdp = this.cdp;

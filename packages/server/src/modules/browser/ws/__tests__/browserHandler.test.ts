@@ -1026,3 +1026,40 @@ describe('handleBrowserConnection — restore scenarios', () => {
     expect(wsT3.sent.map((s) => JSON.parse(s))).toEqual([{ type: 'tabs', tabs: restored }]);
   });
 });
+
+describe('handleBrowserConnection — the last tab closed while its restore is awaited', () => {
+  it('creates a new page instead of sending an empty list', async () => {
+    const page = makeFakePage();
+    const session = makeFakeSession(page);
+    const creation = deferred<void>();
+    const tabs = new Set(['tab-a']);
+    const manager = {
+      listGroupTabs: vi.fn(() => []),
+      getOrCreate: vi.fn(async () => session),
+      restoreGroupIfEmpty: vi.fn(() => ({
+        hasTab: (tabId: string) => tabs.has(tabId),
+        waitForTab: () => creation.promise,
+        waitForCreation: () => creation.promise,
+      })),
+      noteUserNavigation: vi.fn(),
+      noteTabClosed: vi.fn(),
+      checkIdle: vi.fn(),
+    };
+    const ws = new FakeWebSocket();
+
+    handleBrowserConnection(
+      ws as unknown as WebSocket,
+      manager as unknown as BrowserSessionManager,
+      'test-server',
+      'group-a',
+      'tab-a',
+    );
+    await new Promise((r) => setTimeout(r, 0));
+    tabs.delete('tab-a');
+    creation.resolve();
+
+    await vi.waitFor(() => {
+      expect(session.getOrCreatePage).toHaveBeenCalledWith('group-a', 'tab-a');
+    });
+  });
+});
