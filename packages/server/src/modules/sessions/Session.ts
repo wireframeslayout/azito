@@ -46,6 +46,8 @@ export interface Session {
   titleSource: TitleSource | null;
   /** Why the conversation was stopped for good; null normally. */
   problem: 'conversation_conflict' | null;
+  /** Whether its Claude Code accepts notices from other conversations. */
+  messagingEnabled: boolean;
   createdAt: string;
   updatedAt: string;
   archivedAt: string | null;

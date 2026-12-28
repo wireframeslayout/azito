@@ -14,8 +14,11 @@ import { getDistributionInfo } from '../shared/distributionInfo';
 import { createWikiModule, type WikiModule } from '../modules/wiki/createWikiModule';
 import { createMcpModule, type McpModule } from '../modules/mcp/createMcpModule';
 import { ChatNoticeCarrier } from '../modules/messages/ChatNoticeCarrier';
+import { chatNoticeOutcome } from '../modules/messages/chatNoticeOutcome';
+import { ClaudeTerminalCarrier } from '../modules/messages/ClaudeTerminalCarrier';
 import { Conversations } from '../modules/messages/Conversations';
 import { MessageDispatcher } from '../modules/messages/MessageDispatcher';
+import { NoticeRouter } from '../modules/messages/NoticeRouter';
 import { MessageService } from '../modules/messages/MessageService';
 import { SqliteMessageRepository } from '../modules/messages/SqliteMessageRepository';
 import { ownHubUrl } from '../modules/mcp/hubAddress';
@@ -49,6 +52,7 @@ import { TmuxClient } from '../modules/tmux/TmuxClient';
 import { MuxDriverRegistry } from '../modules/tmux/MuxDriverRegistry';
 import { probeMisaoDaemon, registerMisaoDriver, resolveMisaoRuntimeForHub, type MisaoHandle, type MisaoRuntime } from '../modules/tmux/misao/misaoDriver';
 import { getBundleRoot, getReleaseInfo } from '../shared/releaseInfo';
+import { azitoMessageReadCommand, localAzitoMessageScript } from '../shared/azitoMessageCommand';
 import { createSessions, RECONCILE_INTERVAL_MS, type Sessions } from '../modules/sessions/createSessions';
 import { SqliteSessionRepository } from '../modules/sessions/SqliteSessionRepository';
 import { runnerCommand } from '../modules/sessions/host/runnerEntry';
@@ -608,6 +612,10 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
   const conversationGate = new ConversationGate({
     sessions: repos.headlessConversations, mutex: infra.sessionMutex, claudeCommand: ['claude'],
     claudeFolder: (serverName) => claudeFolder(serverOf(serverName)),
+    terminalTarget: (serverName) => {
+      const server = serverOf(serverName);
+      return { platform: infra.transportFactory.hostProfileFor(server)?.platform ?? null, serverType: server.type, ownerType: 'project' };
+    },
     cliTools,
     // Made below; asked only when something is launched.
     isRunning: (id) => conversations.isRunning(id),
@@ -1000,7 +1008,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   });
 
   const messageRepo = new SqliteMessageRepository(db);
-  const messageConversations = new Conversations(db);
+  const messageConversations = new Conversations(db, hostEnv.platform);
   // Made after the conversations are built; the closures are called only once they are.
   let messageDispatcher: MessageDispatcher | null = null;
   const messageService = new MessageService({
@@ -1098,10 +1106,26 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const messageDispatcherInstance = new MessageDispatcher({
     repo: messageRepo,
     conversations: messageConversations,
-    carrier: new ChatNoticeCarrier({
+    carrier: new NoticeRouter({
       conversations: messageConversations,
-      sessions: () => sessions.service,
-      warn: (message) => console.warn(message),
+      chat: new ChatNoticeCarrier({
+        conversations: messageConversations,
+        sessions: () => sessions.service,
+        warn: (message) => console.warn(message),
+      }),
+      terminal: new ClaudeTerminalCarrier({
+        conversations: messageConversations,
+        homeDir: hostEnv.homeDir,
+        envConfigDir: localAgentHomesFromEnv(process.env).claudeConfigDir,
+        platform: hostEnv.platform,
+        uid: typeof process.getuid === 'function' ? process.getuid() : null,
+        chatOutcome: (noticeId) => {
+          const turn = sessions.service.turnOfCommand(noticeId);
+          return turn === null ? null : chatNoticeOutcome(turn, sessions.service.commandState(noticeId));
+        },
+        readCommand: (messageId) => azitoMessageReadCommand(process.execPath, localAzitoMessageScript(), messageId),
+        warn: (message) => console.warn(message),
+      }),
     }),
     warn: (message) => console.warn(message),
     isBlocked: () => confirmationGate.blockedReason() !== null,

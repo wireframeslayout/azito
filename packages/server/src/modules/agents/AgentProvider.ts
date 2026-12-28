@@ -30,6 +30,8 @@ export interface LaunchOptions {
   extraArgs?: string | null;
   /** When false, omit MCP blocking flags. Default true (fail-closed). */
   blockMcp?: boolean;
+  /** Whether Claude Code is started to accept notices from other conversations. */
+  messagingEnabled?: boolean;
 }
 
 // ─── Session strategy injection ───

@@ -321,7 +321,7 @@ if [[ -f "$SESSION_HOOK_SCRIPT" ]]; then
   chmod +x "$SESSION_HOOK_SCRIPT"
 fi
 
-# tar 展開等で実行権が落ちるケースに備え、azitoctl / azs の実行権を明示的に保証する
+# tar 展開等で実行権が落ちるケースに備え、azitoctl / azs / azito-message.mjs の実行権を明示的に保証する
 AZITOCTL_SCRIPT="$HARNESS_DIR/bin/azitoctl"
 if [[ -f "$AZITOCTL_SCRIPT" ]]; then
   chmod +x "$AZITOCTL_SCRIPT"
@@ -329,6 +329,10 @@ fi
 AZS_SCRIPT="$HARNESS_DIR/bin/azs"
 if [[ -f "$AZS_SCRIPT" ]]; then
   chmod +x "$AZS_SCRIPT"
+fi
+AZITO_MESSAGE_SCRIPT="$HARNESS_DIR/bin/azito-message.mjs"
+if [[ -f "$AZITO_MESSAGE_SCRIPT" ]]; then
+  chmod +x "$AZITO_MESSAGE_SCRIPT"
 fi
 
 # ── azitoctl.env (agent-signal / azs 用の永続設定) ──
