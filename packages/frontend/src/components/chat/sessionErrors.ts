@@ -7,6 +7,7 @@ const WORDED_CODES: ReadonlySet<string> = new Set([
   'settings_pending', 'start_failed', 'too_many_conversations', 'trust_required', 'unconfirmed_processes', 'unsupported_server', 'terminal_failed', 'app_control_blocked', 'owned_by_terminal', 'open_elsewhere', 'conversation_taken', 'terminal_occupied', 'terminal_running',
   'conversation_unknown', 'conversation_missing', 'config_dir_differs',
   'waiting_input',
+  'reply_not_found', 'not_a_finished_reply', 'fork_not_started', 'fork_source_missing', 'fork_point_missing',
 ]);
 
 export interface SessionRefusal {

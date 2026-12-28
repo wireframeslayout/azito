@@ -191,5 +191,13 @@
       "finished": "完了",
       "unknown": "不明"
     }
+  },
+  "fork": {
+    "fromHere": "ここからフォーク",
+    "fromThisReply_one": "ここから分かれた会話 {{count}}",
+    "fromThisReply_other": "ここから分かれた会話 {{count}}",
+    "sheetTitle": "この返事",
+    "showInherited": "引き継いだ会話を表示",
+    "hideInherited": "引き継いだ会話をたたむ"
   }
 }

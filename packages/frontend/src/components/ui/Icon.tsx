@@ -155,6 +155,7 @@ const ICONS = {
   operations: Activity,
   sidekicks: SidekickBot,
   'git-commit': GitCommitHorizontal,
+  fork: GitBranch,
   lock: Lock,
   transcript: MessagesSquare,
   'scroll-to-bottom': ArrowDownToLine,

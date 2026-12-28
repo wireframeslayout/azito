@@ -191,5 +191,13 @@
       "finished": "Finished",
       "unknown": "Unknown"
     }
+  },
+  "fork": {
+    "fromHere": "Fork from here",
+    "fromThisReply_one": "{{count}} conversation forked here",
+    "fromThisReply_other": "{{count}} conversations forked here",
+    "sheetTitle": "This reply",
+    "showInherited": "Show what was taken over",
+    "hideInherited": "Hide what was taken over"
   }
 }

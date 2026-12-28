@@ -6,6 +6,7 @@ import { DateDivider } from './DateDivider';
 import { groupEntries, isInserted, type EntryGroup } from './groupEntries';
 import { nextNearBottom } from './scrollFollow';
 import BubbleEntry from './styles/BubbleEntry';
+import ReplyActions, { type ReplyActionsModel } from './ReplyActions';
 import { InsertedRow } from './styles/InsertedRow';
 import SendingBubble, { type ProvisionalMessage } from './SendingBubble';
 import { dateKeyOf, formatDateSeparator } from './transcriptFormat';
@@ -23,6 +24,14 @@ export const NO_OLDER_ENTRIES: OlderEntries = {
 };
 
 const NO_PROVISIONAL: readonly ProvisionalMessage[] = [];
+
+/** What a forked conversation took over: folded above the line that says where it was forked from. */
+export interface TranscriptFork {
+  inherited: TranscriptEntry[];
+  divider: ReactNode;
+  /** How to read what came before, where that is not read from the conversation itself. */
+  older?: OlderEntries;
+}
 
 export interface TranscriptLogHandle extends TranscriptViewHandle {
   scrollToBottom: (behavior: ScrollBehavior) => void;
@@ -57,6 +66,10 @@ export interface TranscriptLogProps {
   followFooter?: readonly boolean[];
   /** Shown under "nothing yet": what is already going on before the first entry is written. */
   emptyState?: ReactNode;
+  /** `entries` are then what came after the fork. */
+  fork?: TranscriptFork;
+  /** What can be done from a reply that ended a turn. Must keep its identity while it answers the same. */
+  replyActions?: (uuid: string) => ReplyActionsModel;
 }
 
 /** The entries of a conversation, scrolled like a chat: it follows the end while the person is there, and holds still while they read. */
@@ -83,6 +96,8 @@ export default function TranscriptLog({
   footer,
   followFooter,
   emptyState,
+  fork,
+  replyActions,
 }: TranscriptLogProps) {
   const { t, i18n } = useTranslation('transcript');
   const [newCount, setNewCount] = useState(0);
@@ -94,10 +109,14 @@ export default function TranscriptLog({
   const lastScrollTopRef = useRef(0);
   // 上方向ページングでの prepend 直前のスクロール位置。反映後の useLayoutEffect でアンカー補正する。
   const pendingAnchorRef = useRef<{ prevScrollHeight: number; prevScrollTop: number } | null>(null);
-  const { load: loadOlder, retryVersion } = older;
+  const [showInherited, setShowInherited] = useState(false);
+  // While what was taken over is folded, everything older is part of it: nothing is read for what is not shown.
+  const paging = !fork ? older : showInherited ? fork.older ?? older : NO_OLDER_ENTRIES;
+  const inherited = fork?.inherited;
+  const { load: loadOlder, retryVersion } = paging;
   // Read through a ref so that the effects below do not restart at every render.
-  const olderRef = useRef(older);
-  olderRef.current = older;
+  const olderRef = useRef(paging);
+  olderRef.current = paging;
 
   const scrollToBottom = useCallback((behavior: ScrollBehavior) => {
     const el = containerRef.current;
@@ -179,7 +198,7 @@ export default function TranscriptLog({
     if (!container) return;
     const newScrollHeight = container.scrollHeight;
     container.scrollTop = anchor.prevScrollTop + (newScrollHeight - anchor.prevScrollHeight);
-  }, [entries]);
+  }, [entries, inherited]);
 
   // 連続読み込み（Minor #3）: IntersectionObserver は isIntersecting の遷移（enter/exit）でしか
   // 発火しないため、prepend 後もセンチネルが可視のままだと再発火しない（例: ビューポートが広く
@@ -200,7 +219,7 @@ export default function TranscriptLog({
       if (isVisible) void loadOlder();
     });
     return () => cancelAnimationFrame(raf);
-  }, [entries, retryVersion, loading, notFound, error, loadOlder]);
+  }, [entries, inherited, retryVersion, loading, notFound, error, loadOlder]);
 
   // コンテンツ高さが後から確定・変化しても（content-visibility の実高さ置換など）最下部粘着中なら追従する。
   const hasEntries = entries.length > 0 || provisional.length > 0;
@@ -229,21 +248,19 @@ export default function TranscriptLog({
 
   // Kept while the entries are the same: a footer that grows many times a second would otherwise draw hundreds of entries each
   // time (measured: seconds of blocked main thread while an answer streams).
-  const days = useMemo(() => groupByDay(entries, i18n.language).map((day) => (
-    <div key={day.key}>
-      {day.dateLabel && <DateDivider label={day.dateLabel} />}
-      {day.items.map(({ group, prevTimestamp }) => (
-        <div key={group.entries[0].uuid} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 200px' }}>
-          {isInserted(group.entries[0])
-            ? <InsertedRow entry={group.entries[0]} />
-            : <BubbleEntry group={group} prevTimestamp={prevTimestamp} agentLabel={agentLabel} />}
-        </div>
-      ))}
-    </div>
-  )), [entries, i18n.language, agentLabel]);
+  const days = useMemo(() => renderDays(entries, i18n.language, agentLabel, replyActions), [entries, i18n.language, agentLabel, replyActions]);
+  const inheritedDays = useMemo(
+    () => (showInherited && inherited ? renderDays(inherited, i18n.language, agentLabel, replyActions) : null),
+    [showInherited, inherited, i18n.language, agentLabel, replyActions],
+  );
+  const toggleInherited = () => {
+    // The person is reading here: what is unfolded must not throw them to the end.
+    nearBottomRef.current = false;
+    setShowInherited((shown) => !shown);
+  };
 
   const retryAction = errorAction ?? (onRetry ? <Button size="sm" onClick={onRetry}>{t('windowChat.retry')}</Button> : undefined);
-  const showEmpty = entries.length === 0 && provisional.length === 0;
+  const showEmpty = entries.length === 0 && provisional.length === 0 && !fork;
 
   return (
     <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
@@ -295,12 +312,22 @@ export default function TranscriptLog({
           ) : (
             <div ref={contentRef}>
               <div ref={sentinelRef} style={{ minHeight: 1 }}>
-                {older.loadingOlder && (
+                {paging.loadingOlder && (
                   <div style={{ textAlign: 'center', fontSize: 'var(--font-xs)', color: 'var(--text-dim)', padding: '8px 0 12px' }}>
                     {t('conversation.loadingOlder')}
                   </div>
                 )}
               </div>
+              {fork && fork.inherited.length > 0 && (
+                <div className="fork-inherited-toggle">
+                  <Button type="button" variant="ghost" size="sm" aria-expanded={showInherited} onClick={toggleInherited}>
+                    <Icon name={showInherited ? 'chevron-down' : 'chevron-right'} size={14} />
+                    {t(showInherited ? 'fork.hideInherited' : 'fork.showInherited')}
+                  </Button>
+                </div>
+              )}
+              {inheritedDays}
+              {fork?.divider}
               {days}
               {provisional.map((message) => (
                 <div key={message.key} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 200px' }}>
@@ -342,6 +369,25 @@ export default function TranscriptLog({
       )}
     </div>
   );
+}
+
+function renderDays(entries: TranscriptEntry[], language: string, agentLabel: string, replyActions: TranscriptLogProps['replyActions']): ReactNode {
+  return groupByDay(entries, language).map((day) => (
+    <div key={day.key}>
+      {day.dateLabel && <DateDivider label={day.dateLabel} />}
+      {day.items.map(({ group, prevTimestamp }) => {
+        const reply = replyActions && group.entries.find((entry) => entry.turnEnd);
+        const body = isInserted(group.entries[0])
+          ? <InsertedRow entry={group.entries[0]} />
+          : <BubbleEntry group={group} prevTimestamp={prevTimestamp} agentLabel={agentLabel} />;
+        return (
+          <div key={group.entries[0].uuid} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 200px' }}>
+            {reply ? <ReplyActions {...replyActions(reply.uuid)}>{body}</ReplyActions> : body}
+          </div>
+        );
+      })}
+    </div>
+  ));
 }
 
 interface DayContainer {

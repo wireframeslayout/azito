@@ -83,3 +83,23 @@
   .transcript-thread { padding: var(--space-4); }
   .thread-composer { padding: var(--space-2) var(--space-4); }
 }
+
+/* Under a reply: what can be done from it. The reply's own space follows these, not the other way round. */
+.reply-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: calc(var(--space-1) - var(--space-6)) 0 var(--space-6); }
+.reply-actions .btn { display: inline-flex; align-items: center; gap: var(--space-1); }
+/* On a phone a long press offers it; a keyboard and a screen reader still reach the button. */
+.reply-actions .reply-fork.is-by-press:not(:focus-visible) { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.reply-forks { display: flex; flex-direction: column; flex-basis: 100%; margin: 0; padding: 0; list-style: none; }
+.reply-forks .reply-fork-link { max-width: 100%; }
+.reply-fork-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.reply-fork-note { flex-shrink: 0; color: var(--text-dim); }
+
+.fork-inherited-toggle { display: flex; justify-content: center; margin-bottom: var(--space-3); }
+.fork-inherited-toggle .btn { display: inline-flex; align-items: center; gap: var(--space-1); }
+.fork-divider { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); margin: 0 0 var(--space-6); text-align: center; font-size: var(--font-xs); color: var(--text-dim); }
+.fork-divider-line { display: flex; align-items: center; justify-content: center; gap: var(--space-2); align-self: stretch; }
+.fork-divider-line::before, .fork-divider-line::after { content: ''; flex: 1; min-width: var(--space-4); height: 1px; background: var(--border); }
+.fork-divider-label { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 768px) {
+  .reply-actions .btn:not(.is-by-press), .fork-inherited-toggle .btn, .fork-divider .btn { min-height: var(--touch-target); }
+}

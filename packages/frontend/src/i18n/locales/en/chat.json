@@ -101,7 +101,8 @@
     "processesMaybeLeft": "Processes may have been left running (pid: {{pids}})"
   },
   "problem": {
-    "conversation_conflict": "Stopped: this conversation collided with another one. Start a new chat."
+    "conversation_conflict": "Stopped: this conversation collided with another one. Start a new chat.",
+    "fork_point_missing": "The conversation was not forked from the chosen reply, so it was stopped. Start a new chat."
   },
   "errors": {
     "insufficient_resources": "Not enough free resources on the server to start.",
@@ -148,7 +149,12 @@
     "conversation_held_cli": "This conversation is in use in the CLI.",
     "terminal_occupied": "Another claude runs in the CLI window. Show the CLI, end it, then go back.",
     "terminal_running": "Something is still running in the CLI.",
-    "conversation_unknown": "The CLI’s conversation is not known. Go back with “This chat’s”."
+    "conversation_unknown": "The CLI’s conversation is not known. Go back with “This chat’s”.",
+    "reply_not_found": "That reply is not part of this conversation.",
+    "not_a_finished_reply": "Only a finished reply can be forked from.",
+    "fork_not_started": "This fork has not taken over the conversation yet. Send a message first.",
+    "fork_source_missing": "The record of the original conversation was not found, so it was not started.",
+    "fork_point_missing": "The conversation was not forked from the chosen reply, so it was stopped."
   },
   "firstMessage": "First message",
   "firstMessagePlaceholder": "You can also start without one",
@@ -209,5 +215,28 @@
     "openSetup": "Open server setup",
     "unknownMessage": "Which conversation the CLI is in is not known. If you changed it there, that one is not carried into the chat."
   },
-  "openChat": "Open the chat"
+  "openChat": "Open the chat",
+  "fork": {
+    "title": "Fork the conversation",
+    "defaultName": "{{name}} (fork)",
+    "sameFolder": "Same folder ({{folder}})",
+    "sharedFiles": "The files are shared. Changes made at the same time mix.",
+    "mayDiffer": "The conversation and the files may not match. Uncommitted changes are not copied.",
+    "uncommitted_one": "The original folder has {{count}} uncommitted change.",
+    "uncommitted_other": "The original folder has {{count}} uncommitted changes.",
+    "uncommittedUnknown": "The uncommitted changes of the original folder could not be counted.",
+    "loadingFolders": "Reading the list of worktrees…",
+    "noWorktrees": "There is no other worktree to choose.",
+    "foldersFailed": "The worktrees could not be listed: {{reason}}",
+    "folderGone": "The chosen worktree can no longer be used. The same folder is selected again.",
+    "submit": "Fork",
+    "command": "Fork the conversation from the last reply",
+    "noReply": "There is no finished reply to fork from yet.",
+    "from": "Forked from “{{name}}”",
+    "fromReply": "From a reply of “{{name}}”",
+    "sourceArchived": "The original conversation is archived.",
+    "sourceDeleted": "The original conversation has been deleted.",
+    "historyFailed": "What was taken over could not be read.",
+    "openSource": "Open the original"
+  }
 }
