@@ -101,6 +101,9 @@ const inputErrors = { 400: apiErrorSchema, ...notFound, 409: apiErrorSchema };
 /** `numbers`: the `@W-` references of the message that stopped it. */
 const windowInputRefusal = apiErrorSchema.extend({ code: z.string().optional(), numbers: z.array(z.string()).optional() });
 
+/** What the agent's input shows, when that is why nothing was typed. */
+const visibleInputSchema = z.object({ text: z.string(), truncated: z.boolean(), fingerprint: z.string() });
+
 export const transcriptRouteContract = {
   'GET /api/transcripts': {
     summary: "The conversations on the hub's machine, newest first.",
@@ -137,9 +140,9 @@ export const transcriptRouteContract = {
   },
   'POST /api/transcripts/window-input': {
     summary: "Type a message into the window's agent.",
-    body: z.object({ windowId: z.number(), ...input }),
+    body: z.object({ windowId: z.number(), ...input, overInput: z.string().regex(/^[0-9a-f]{64}$/).optional() }),
     response: okSchema,
-    errors: { ...inputErrors, 400: windowInputRefusal, 409: windowInputRefusal },
+    errors: { ...inputErrors, 400: windowInputRefusal, 409: windowInputRefusal.extend({ input: visibleInputSchema.optional() }) },
   },
   'POST /api/transcripts/window-signal': {
     summary: 'Interrupt the agent, send it a control key, or answer its question.',

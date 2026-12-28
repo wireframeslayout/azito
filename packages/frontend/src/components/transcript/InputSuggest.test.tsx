@@ -250,7 +250,7 @@ describe('InputSuggest: candidates, states and keyboard', () => {
   it('keeps everything written when the option is refused', async () => {
     const model = command('model', { options: [{ value: 'opus', label: 'Opus', insert: '/model opus' }] });
     apiWithStatus.mockResolvedValue(ready([model]));
-    renderComposer({ send: vi.fn(async () => 'refused') });
+    renderComposer({ send: vi.fn(async () => ({ message: 'refused' })) });
     await flush();
     type('/model 書いた文', 6);
     fireEvent.keyDown(box(), { key: 'Enter' });
@@ -539,8 +539,8 @@ describe('InputSuggest: @, files, focus and switching', () => {
   });
 
   it('is hidden while sending and when read-only', async () => {
-    let finish!: (value: string | null) => void;
-    const send = vi.fn(() => new Promise<string | null>((resolve) => { finish = resolve; }));
+    let finish!: (value: null) => void;
+    const send = vi.fn(() => new Promise<null>((resolve) => { finish = resolve; }));
     apiWithStatus.mockResolvedValue(ready([command('build')]));
     const view = renderComposer({ send });
     await flush();

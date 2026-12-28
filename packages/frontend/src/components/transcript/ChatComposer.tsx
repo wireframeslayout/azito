@@ -17,6 +17,9 @@ import {
 import { textWithoutWord } from './suggestWords';
 import type { Submitted } from '../../lib/chatOutbox';
 import { loadHistory, pushHistory } from './inputHistory';
+import { InputBlockedNotice } from './InputBlockedNotice';
+import { useBlockedSend, type BlockedSend } from './useBlockedSend';
+import type { VisibleInput } from './transcriptTypes';
 import { HistoryPopover } from './HistoryPopover';
 import InputSuggest, { inputSuggestListId, inputSuggestOptionId } from './InputSuggest';
 import { useInputCandidates, type InputCandidatesTarget } from './useInputCandidates';
@@ -33,6 +36,12 @@ const THREAD_BUTTON_SIZE = 32;
 const TEXTAREA_MAX_HEIGHT = 120;
 const RESTORED_HINT_MS = 1500;
 
+/** Why a message was not taken. `input`: what the agent's input shows, when the message can be sent over it. */
+export interface SendRefusal {
+  message: string;
+  input?: VisibleInput;
+}
+
 export interface ChatComposerProps {
   /** Set: nothing can be typed or sent, and this says why. */
   readOnlyReason?: string;
@@ -44,8 +53,13 @@ export interface ChatComposerProps {
   self?: ReferenceSender;
   /** AZITO's own operations offered beside the agent's commands. */
   actions?: readonly ComposerAction[];
-  /** Sends one message: null when it was taken, otherwise why not (the text then stays). Not used where `submit` is set. */
-  send?: (text: string) => Promise<string | null>;
+  /**
+   * Sends one message: null when it was taken, otherwise why not (the text then stays). Not used where `submit` is set.
+   * `overInput` is the fingerprint of the refusal's `input`, given only when the person chose to send anyway.
+   */
+  send?: (text: string, overInput?: string) => Promise<SendRefusal | null>;
+  /** Where `send` sends to. A refusal is not offered to be sent again once this differs. */
+  sendTarget?: string;
   /**
    * Takes a message off the input at once, to be shown as being sent; the next one can be written and sent meanwhile. Set
    * instead of `send` where the view shows what is on its way.
@@ -85,7 +99,7 @@ export interface ChatComposerProps {
  * 送信内容自体は会話の記録の読み取りで反映される。記録に現れる前の表示は、`submit` を渡す画面の側が持つ。
  * textarea＋履歴🕘＋送信↑ の1行構成（SP実機の高さ節約のため）。
  */
-export default function ChatComposer({ actions, readOnlyReason, readOnlyActions, draftKey, self, send, submit, refusal, upload, inputTarget, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
+export default function ChatComposer({ actions, readOnlyReason, readOnlyActions, draftKey, self, send, sendTarget, submit, refusal, upload, inputTarget, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
   const { t } = useTranslation('transcript');
   const [historyOpen, setHistoryOpen] = useState(false);
   const draft = useComposerDraft(draftKey);
@@ -247,17 +261,35 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
       return;
     }
 
+    await dispatch(option);
+  };
+
+  /** Sends what the store gives and waits for the answer. `resend`: the refusal the person chose to send anyway. */
+  const dispatch = async (option?: ChosenOption, resend?: BlockedSend) => {
     const started = beginSend(draftKey, option);
     if (!started) return;
+    // Something that waited went in just now: what would be sent is not the message that was refused.
+    if (resend && started.text !== resend.value) {
+      started.settle(t('promptBar.reject.input_not_empty'));
+      blocked.setBlocked(null);
+      return;
+    }
+    if (resend) blocked.focusAfterSend();
+    else blocked.setBlocked(null);
+    const written = getDraft(draftKey).text;
     setSendingKey(draftKey);
-    let refusal: string | null;
+    let refusal: SendRefusal | null;
     try {
-      refusal = await send!(started.text);
+      refusal = await (resend ? send!(started.text, resend.input.fingerprint) : send!(started.text));
     } catch (err) {
-      refusal = err instanceof Error ? err.message : t('promptBar.sendError');
+      refusal = { message: err instanceof Error ? err.message : t('promptBar.sendError') };
     }
     setSendingKey(null);
-    started.settle(refusal);
+    started.settle(refusal === null ? null : refusal.message);
+    // Not offered when the text changed during the send: only the reason is shown.
+    blocked.setBlocked(refusal?.input && getDraft(draftKey).text === written
+      ? { value: started.text, option, draft: written, target: sendTarget, draftKey, input: refusal.input, changed: resend !== undefined }
+      : null);
     if (refusal !== null) return;
     setHistoryIndex(-1);
     pushHistory(started.text);
@@ -267,6 +299,10 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
   const handleSend = () => sendText();
 
   const busy = sending || draft.sending;
+  const blocked = useBlockedSend({ draft: text, target: sendTarget, draftKey, readOnly: !!readOnlyReason, busy, inputRef });
+  const shownBlocked = blocked.shown;
+  // The notice says why, so the line is not shown with it.
+  const errorText = shownBlocked ? null : draft.sendError ?? refusal;
   const suggestId = useId();
   const suggestTargetKey = `${inputTarget ? ('sessionId' in inputTarget ? `session:${inputTarget.sessionId}` : `window:${inputTarget.windowId}`) : 'none'}:${draftKey}`;
   const replaceSuggestText = (next: TextReplacement): void => {
@@ -570,8 +606,18 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
 
       <AttachmentStatus progress={attachments.progress} failures={attachments.failures} onDismissFailures={attachments.dismissFailures} />
 
-      {(draft.sendError ?? refusal) && (
-        <div role="alert" style={{ marginTop: 6, fontSize: 'var(--font-xs)', color: 'var(--danger)' }}>{draft.sendError ?? refusal}</div>
+      {shownBlocked && (
+        <InputBlockedNotice
+          text={shownBlocked.input.text}
+          truncated={shownBlocked.input.truncated}
+          changed={shownBlocked.changed}
+          sending={busy}
+          onSendAnyway={() => { void dispatch(shownBlocked.option, shownBlocked); }}
+        />
+      )}
+
+      {errorText && (
+        <div role="alert" style={{ marginTop: 6, fontSize: 'var(--font-xs)', color: 'var(--danger)' }}>{errorText}</div>
       )}
       {footer}
     </div>

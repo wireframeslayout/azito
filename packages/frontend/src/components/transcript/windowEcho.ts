@@ -17,6 +17,8 @@ export interface AcceptedEcho {
   afterOffset: number;
   /** Epoch ms when the pane accepted it. */
   acceptedAt: number;
+  /** Sent over text the pane's input already showed: the recorded message may only end with `text`. */
+  addedToInput: boolean;
 }
 
 export function normalizeEchoText(text: string): string {
@@ -76,7 +78,8 @@ export function reconcileEchoes(
   for (const echo of echoes) {
     const from = Math.max(echo.afterOffset, takenUpTo);
     const target = normalizeEchoText(echo.text);
-    const match = sent.find((message) => message.position >= from && message.text === target);
+    const match = sent.find((message) => message.position >= from
+      && (echo.addedToInput ? message.text.endsWith(target) : message.text === target));
     if (match) {
       takenUpTo = match.position + 1;
       changed = true;
