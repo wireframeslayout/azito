@@ -72,6 +72,7 @@ beforeEach(() => {
   mocks.opens.length = 0;
   vi.useFakeTimers();
   document.body.style.visibility = '';
+  document.body.className = '';
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
   Object.defineProperty(HTMLElement.prototype, 'checkVisibility', {
     configurable: true,
@@ -342,6 +343,20 @@ describe('共有ブラウザのつなぎ直し', () => {
       await Promise.resolve();
       await Promise.resolve();
     });
+    expect(mocks.opens).toHaveLength(2);
+  });
+
+  it('見えている間に関係ない属性が変わっても、待ち時間を飛ばさず予定どおり試す', async () => {
+    const socket = openFirst();
+    drop(socket);
+    advance(400);
+    await act(async () => {
+      document.body.className = 'layout-changed';
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mocks.opens).toHaveLength(1);
+    advance(600);
     expect(mocks.opens).toHaveLength(2);
   });
 

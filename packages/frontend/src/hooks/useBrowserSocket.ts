@@ -101,6 +101,7 @@ export function useBrowserSocket({
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let stopped = false;
     let stalePicture = false;
+    let waitingHidden = false;
     let endWatch: (() => void) | null = null;
 
     function isShown(): boolean {
@@ -126,7 +127,12 @@ export function useBrowserSocket({
       if (endWatch !== null || disposed) return;
       const onShownChanged = (): void => {
         if (disposed || !retryPending) return;
-        if (isShown()) resumeNow();
+        const shown = isShown();
+        // Only a change of visibility matters: an unrelated attribute change
+        // while waiting on screen must not skip the remaining delay.
+        if (shown === !waitingHidden) return;
+        waitingHidden = !shown;
+        if (shown) resumeNow();
         else clearRetryTimer();
       };
       document.addEventListener('visibilitychange', onShownChanged);
@@ -170,10 +176,13 @@ export function useBrowserSocket({
       clearWatch();
       const id = ++attemptId;
       cancelOpening?.();
-      cancelOpening = openSocket(
+      cancelOpening = null;
+      let answered = false;
+      const cancel = openSocket(
         { mode: 'browser', server: serverName, group: groupId, page: pageId },
         {
           onSocket: (opened) => {
+            answered = true;
             if (disposed || id !== attemptId) {
               opened.close();
               return;
@@ -182,6 +191,7 @@ export function useBrowserSocket({
             attach(opened, id);
           },
           onFailure: (refused) => {
+            answered = true;
             if (disposed || id !== attemptId) return;
             cancelOpening = null;
             attemptActive = false;
@@ -191,6 +201,8 @@ export function useBrowserSocket({
           },
         },
       );
+      // openSocket answers asynchronously; keep the cancel handle only while it has not answered.
+      if (!answered) cancelOpening = cancel;
     }
 
     function attach(nextSocket: WebSocket, id: number): void {
@@ -260,8 +272,10 @@ export function useBrowserSocket({
       retryDelayMs = decision.delayMs;
       setConnectionState('disconnected');
       markStale();
+      const shown = isShown();
+      waitingHidden = !shown;
       startWatch();
-      if (isShown()) {
+      if (shown) {
         retryTimer = setTimeout(() => {
           retryTimer = null;
           resumeNow();
