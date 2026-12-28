@@ -178,9 +178,17 @@ export interface ReadSessionBeforeResult {
   hasOlder: boolean;
 }
 
+/** What a send refused over the agent's input shows of it (server: `chatInputGuard.ts`). */
+export interface VisibleInput {
+  text: string;
+  truncated: boolean;
+  fingerprint: string;
+}
+
 export interface TranscriptErrorResponse {
   error: string;
   code?: string;
+  input?: VisibleInput;
 }
 
 /**

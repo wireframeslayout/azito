@@ -110,7 +110,14 @@
       "codex_update_prompt": "Resolve the Codex update dialog before sending.",
       "codex_trust_prompt": "Resolve the Codex folder trust dialog before sending.",
       "not_ready": "The agent is not ready for input.",
-      "input_not_empty": "The input may contain a suggestion or a draft. Check it in the terminal and clear or submit it before trying again."
+      "input_not_empty": "The input may contain a suggestion or a draft. Check it in the terminal and clear or submit it before trying again.",
+      "input_unreadable": "Cannot read the agent's input. Check it in the terminal."
+    },
+    "blocked": {
+      "title": "Not sent: the agent's input shows some text.",
+      "changed": "Not sent: the agent's input has changed. Check what it shows now.",
+      "hint": "If it is a suggestion, you can send anyway. If it is a draft, your message is added to it and both are sent.",
+      "sendAnyway": "Send anyway"
     },
     "sendError": "Failed to send",
     "retry": "Retry",

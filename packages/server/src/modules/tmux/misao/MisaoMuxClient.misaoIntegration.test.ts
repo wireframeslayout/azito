@@ -237,10 +237,10 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('MisaoMuxClient against a real misao 
     );
     const otherPane = await client.resolvePane(server, ref2, 1);
 
-    expect(await service.sendInput(7, firstPane, 'echo azito-input-ok')).toEqual(expect.objectContaining({ code: 'worker_exited_to_shell' }));
+    expect(await service.sendInput(7, firstPane, 'echo azito-input-ok', null)).toEqual(expect.objectContaining({ code: 'worker_exited_to_shell' }));
     expect((await client.captureScreen(server, firstPane)).stdout).not.toContain('azito-input-ok');
     expect(await service.resolvePaneIndex(7, firstPane)).toBe(1);
-    expect(await service.sendInput(7, otherPane, 'echo must-not-arrive')).toBe('pane_not_found');
+    expect(await service.sendInput(7, otherPane, 'echo must-not-arrive', null)).toBe('pane_not_found');
     expect(await service.resolvePaneIndex(7, otherPane)).toBe('pane_not_found');
     expect(await service.sendSignal(7, firstPane, 'key', 'Escape')).toBe('ok');
     expect((await client.captureScreen(server, otherPane)).stdout).not.toContain('must-not-arrive');

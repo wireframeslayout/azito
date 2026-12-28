@@ -830,9 +830,9 @@ describe('MisaoMuxClient behind WindowInputService', () => {
       async () => {},
     );
 
-    expect(await service.sendInput(5, handle(pane), 'hello')).toBe('ok');
+    expect(await service.sendInput(5, handle(pane), 'hello', null)).toBe('ok');
     expect(daemon.writes()).toEqual(['hello', '\r']);
-    expect(await service.sendInput(5, handle(otherPane), 'nope')).toBe('pane_not_found');
+    expect(await service.sendInput(5, handle(otherPane), 'nope', null)).toBe('pane_not_found');
     expect(await service.resolvePaneIndex(5, pane.paneId)).toBe(1);
     expect(await service.resolvePaneIndex(5, otherPane.paneId)).toBe('pane_not_found');
     expect(isPaneInMode).not.toHaveBeenCalled();

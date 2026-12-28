@@ -13,7 +13,8 @@ import { HistoryPopover } from './HistoryPopover';
 import { StyleSwitcher } from './StyleSwitcher';
 import { useTranscriptStyle } from './transcriptStyle';
 import { isErrorResponse } from './transcriptFormat';
-import type { TranscriptErrorResponse } from './transcriptTypes';
+import type { TranscriptErrorResponse, VisibleInput } from './transcriptTypes';
+import { InputBlockedNotice } from './InputBlockedNotice';
 import { CommandPalette, type CommandPaletteStage } from './CommandPalette';
 import { AttachmentStatus } from './AttachmentStatus';
 import { useChatCommands } from './useChatCommands';
@@ -28,6 +29,18 @@ const TEXTAREA_MIN_HEIGHT = 38;
 const TEXTAREA_MAX_HEIGHT = 120;
 const DRAFT_SAVE_DEBOUNCE_MS = 300;
 const RESTORED_HINT_MS = 1500;
+
+/** A send refused over text in the agent's input: what was to be sent, where from, and what was seen there. */
+interface BlockedSend {
+  value: string;
+  draft: string;
+  paneId: string;
+  draftKey: string;
+  input: VisibleInput;
+  changed: boolean;
+  /** False when the bar's text changed during the send: only the reason is shown, the message has to be sent again. */
+  canSendAnyway: boolean;
+}
 
 interface PromptInputBarProps {
   readOnlyReason?: string;
@@ -83,6 +96,8 @@ export default function PromptInputBar({ readOnlyReason, windowId, paneId, draft
   const [historyIndex, setHistoryIndex] = useState(-1); // -1 = 履歴を辿っていない
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [blocked, setBlocked] = useState<BlockedSend | null>(null);
+  const focusAfterSendRef = useRef(false);
   const [showRestoredHint, setShowRestoredHint] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const draftSaverRef = useRef(createDebouncedDraftSaver(DRAFT_SAVE_DEBOUNCE_MS));
@@ -228,6 +243,13 @@ export default function PromptInputBar({ readOnlyReason, windowId, paneId, draft
     el.style.height = Math.min(el.scrollHeight, TEXTAREA_MAX_HEIGHT) + 'px';
   }, [text]);
 
+  // 「それでも送信」のボタンは結果で消えることがあるので、入力欄が使えるようになったところでフォーカスを戻す。
+  useEffect(() => {
+    if (sending || !focusAfterSendRef.current) return;
+    focusAfterSendRef.current = false;
+    textareaRef.current?.focus();
+  }, [sending]);
+
   // 送信中に届いたパスを、送信の結果が出たところで入力欄へ渡す。成功なら送った文は消えているので空の入力欄へ、失敗なら残っている文の末尾へ。
   // 送信中に会話が切り替わっていた分は、始めた会話の下書きへ入れる。
   const releaseQueuedPaths = useCallback((sent: boolean) => {
@@ -247,19 +269,31 @@ export default function PromptInputBar({ readOnlyReason, windowId, paneId, draft
 
   // value を明示指定できる送信本体（コマンドパレットの option 選択時は textarea の内容ではなく
   // 展開済みの output テキストを直接送るため、text state 経由にしない）。
-  const sendText = useCallback(async (value: string) => {
+  // overInput は「それでも送信」だけが渡す: 利用者が見たエージェントの入力欄の指紋。
+  const sendText = useCallback(async (value: string, overInput: string | null) => {
     const trimmed = value.trim();
     if (!trimmed || sending || readOnlyReason) return;
 
     setSending(true);
     sendingRef.current = true;
     setSendError(null);
+    if (overInput === null) setBlocked(null);
     let sent = false;
     try {
       const { status, body } = await apiWithStatus<{ ok: true } | TranscriptErrorResponse>(
         '/transcripts/window-input',
-        { method: 'POST', body: JSON.stringify({ windowId, paneId, text: trimmed }) },
+        { method: 'POST', body: JSON.stringify({ windowId, paneId, text: trimmed, ...(overInput === null ? {} : { overInput }) }) },
       );
+      if (status === 409 && isErrorResponse(body) && body.code === 'input_not_empty' && body.input) {
+        // 送信中に終わった添付のパスは、このあと入力欄の末尾へ足される。
+        const latePaths = queuedPathsRef.current.filter((q) => q.draftKey === draftKey).map((q) => q.path);
+        setBlocked({
+          value: trimmed, draft: appendPaths(text, latePaths), paneId, draftKey, input: body.input,
+          changed: overInput !== null, canSendAnyway: latePaths.length === 0,
+        });
+        return;
+      }
+      setBlocked(null);
       if (status !== 200 || isErrorResponse(body)) {
         setSendError(isErrorResponse(body) ? (body.code ? t(`promptBar.reject.${body.code}`, { defaultValue: body.error }) : body.error) : t('promptBar.sendError'));
         return;
@@ -274,19 +308,30 @@ export default function PromptInputBar({ readOnlyReason, windowId, paneId, draft
       sent = true;
       onSent();
     } catch (err) {
+      setBlocked(null);
       setSendError(err instanceof Error ? err.message : t('promptBar.sendError'));
     } finally {
       sendingRef.current = false;
       setSending(false);
       releaseQueuedPaths(sent);
     }
-  }, [sending, readOnlyReason, windowId, paneId, draftKey, onSent, releaseQueuedPaths, t]);
+  }, [sending, readOnlyReason, windowId, paneId, draftKey, text, onSent, releaseQueuedPaths, t]);
 
-  const handleSend = useCallback(() => sendText(text), [sendText, text]);
+  const handleSend = useCallback(() => sendText(text, null), [sendText, text]);
+
+  // 添付のパスは onChange を通らずに入力欄を変えるので、表示するかは描画のたびに比べて決める。
+  const shownBlocked = !readOnlyReason && blocked !== null && blocked.draft === text && blocked.paneId === paneId && blocked.draftKey === draftKey
+    ? blocked
+    : null;
+  const sendAnyway = (target: BlockedSend) => {
+    focusAfterSendRef.current = true;
+    void sendText(target.value, target.input.fingerprint);
+  };
+  const errorText = sendError ?? (shownBlocked && !shownBlocked.canSendAnyway ? t('promptBar.reject.input_not_empty') : null);
 
   const selectOption = useCallback((value: string) => {
     if (!activeCommand) return;
-    sendText(expandCommandOutput(activeCommand, value));
+    sendText(expandCommandOutput(activeCommand, value), null);
   }, [activeCommand, sendText]);
 
   // 履歴の優先順位（Issue #69 仕様調整4）: 会話トランスクリプトの user 発話（contextHistory）を
@@ -619,8 +664,18 @@ export default function PromptInputBar({ readOnlyReason, windowId, paneId, draft
 
       <AttachmentStatus progress={attachments.progress} failures={attachments.failures} onDismissFailures={attachments.dismissFailures} />
 
-      {sendError && (
-        <div role="alert" style={{ marginTop: 6, fontSize: 'var(--font-xs)', color: 'var(--danger)' }}>{sendError}</div>
+      {shownBlocked?.canSendAnyway && (
+        <InputBlockedNotice
+          text={shownBlocked.input.text}
+          truncated={shownBlocked.input.truncated}
+          changed={shownBlocked.changed}
+          sending={sending}
+          onSendAnyway={() => sendAnyway(shownBlocked)}
+        />
+      )}
+
+      {errorText && (
+        <div role="alert" style={{ marginTop: 6, fontSize: 'var(--font-xs)', color: 'var(--danger)' }}>{errorText}</div>
       )}
     </div>
   );
