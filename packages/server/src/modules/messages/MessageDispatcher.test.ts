@@ -462,6 +462,26 @@ describe('MessageDispatcher', () => {
     }
   });
 
+  it.each([
+    ['is gone', 'DELETE FROM windows WHERE id = 60'],
+    ['was switched off', 'UPDATE windows SET messaging_enabled = 0 WHERE id = 60'],
+  ])('gives every waiting message its reason at once, and fails them when the window %s', async (_name, change) => {
+    db.prepare(`INSERT INTO windows (id, owner_type, project_id, server_name, tmux_target, label, window_type, worker_type, messaging_enabled)
+      VALUES (60, 'project', 1, 'local', 'm:60', 'Generic', 'agent', 'generic', 1)`).run();
+    const a = makeSession();
+    const d = new MessageDispatcher({
+      repo, conversations,
+      carrier: { carry: async (m) => (conversations.resolveNumber(m.toNumber)?.enabled ? later('no_wake_path') : { outcome: 'failed', reason: 'unreachable' }) },
+      warn: (m) => warnings.push(m), now: () => Date.now(), intervalMs: 60_000,
+    });
+    const sent = ['one', 'two', 'three'].map((text) => messages.send(a.id, { to: 'W-60', text }).id);
+    await d.kick();
+    expect(sent.map((id) => repo.findById(id)?.reason)).toEqual(['no_wake_path', 'no_wake_path', 'no_wake_path']);
+    db.prepare(change).run();
+    await d.kick();
+    expect(sent.map((id) => repo.findById(id)?.state)).toEqual(['failed', 'failed', 'failed']);
+  });
+
   it('settles a message waiting on a claude window into no_wake_path when the window becomes generic, and stops trying', async () => {
     vi.useFakeTimers();
     try {

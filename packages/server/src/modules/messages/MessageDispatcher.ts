@@ -240,7 +240,12 @@ export class MessageDispatcher {
           continue;
         }
         this.deps.repo.setReason(message.id, outcome.reason);
-        if (outcome.reason === 'terminal_not_supported' || outcome.reason === 'no_wake_path') this.retryAfter.delete(number);
+        if (outcome.reason === 'no_wake_path') {
+          // Nothing is tried for the rest of them either: each gets its reason now.
+          this.retryAfter.delete(number);
+          continue;
+        }
+        if (outcome.reason === 'terminal_not_supported') this.retryAfter.delete(number);
         else this.retryAfter.set(number, this.now() + this.retryMs);
         return;
       }
@@ -248,13 +253,16 @@ export class MessageDispatcher {
     }
   }
 
-  /** A message that waits for its agent to read it is tried again only once the window has a wake path (its harness changed). */
+  /**
+   * A message that waits for its agent to read it is tried again only once the window has a wake path (its harness changed),
+   * or when nobody can read it any more: the attempt then fails it with the reason.
+   */
   private mayDeliver(message: ConversationMessage, cache: Map<number, boolean>): boolean {
     if (message.reason !== 'no_wake_path') return true;
     const cached = cache.get(message.toNumber);
     if (cached !== undefined) return cached;
     const target = this.deps.conversations.resolveNumber(message.toNumber);
-    const deliverable = target !== null && target.wakePath !== null;
+    const deliverable = target === null || !target.enabled || target.wakePath !== null;
     cache.set(message.toNumber, deliverable);
     return deliverable;
   }
