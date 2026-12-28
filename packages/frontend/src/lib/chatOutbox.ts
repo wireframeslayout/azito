@@ -5,7 +5,8 @@
  * the browser has no locks (a page over plain http), tabs may send the same one at once, which the ID makes harmless. The hub accepts an ID once, so a message whose outcome is
  * not known stays here and goes out again under the same ID: it is never turned back into text of the input, which would
  * lose the ID and make a second message of it. Only a message the hub refused at its first sending, and those behind it that
- * were never sent, go back to the input.
+ * were never sent, go back to the input; so does one refused later in a way that says the hub has no record of its ID
+ * (`unrecorded`).
  */
 import { randomUuid } from './uuid';
 

@@ -84,7 +84,7 @@ Type `/`, `$` or `@` in the input to see suggestions from the harness. They are 
 - Backspace right behind a number removes the whole of it (one letter at a time while an IME is converting); Ctrl+Z brings it back.
 - Who the message names is listed under the input; × takes that number out of the text.
 - `@W-41` inside code (`` ` `` or ``` blocks) or inside a word (`a@W-41`, `@W-41x`) names nothing.
-- On sending, the hub looks up each number and gives the agent the name, project, server and state as data after your message; the conversation does not show it. When a number names nothing, or there are more than 10, the message is not sent: the reason is shown and the text stays in the input.
+- On sending, the hub looks up each number and gives the agent the name, project, server and state as data after your message; the conversation does not show it. The name given is the chat's title or the name of the window (the screen may show the terminal's title instead; the number is the same). When a number names nothing, or there are more than 10, the message is not sent: the reason is shown and the text stays in the input.
 - A sent `@W-41` is drawn with the current name and opens it when pressed; one that is gone says **Not found**.
 - Reaching the other side is the agent's work (the `azt-message` skill): naming it sends nothing by itself.
 

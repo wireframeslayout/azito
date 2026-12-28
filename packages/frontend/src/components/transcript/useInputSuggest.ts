@@ -151,6 +151,8 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
   const [activeCandidate, setActiveCandidate] = useState<InputCandidate | null>(null);
   /** The value of the highlighted row: rows that arrive or change order leave the highlight on the same one. */
   const [selected, setSelected] = useState<string | null>(null);
+  /** `selected` was gone to with the arrows: when that row is gone, no other one takes its place. */
+  const [moved, setMoved] = useState(false);
   const [dismissed, setDismissed] = useState<Dismissed | null>(null);
   const [seen, setSeen] = useState<SeenInput>({ targetKey, text, triggerKey });
   // The text of a new target can arrive in a render after the target itself (the draft loads during render). Until
@@ -283,8 +285,10 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
   // A number written out in full names that conversation: without a row for it, none is highlighted to begin with.
   const written = enabledTrigger?.trigger === '@' ? /^W-([0-9]+)$/i.exec(enabledTrigger.query)?.[1] : undefined;
   const first = written === undefined ? rows[0] : rows.find((row) => row.action.kind === 'conversation' && row.action.number === Number(written));
-  const active = rows.some((row) => row.value === selected) ? selected : first?.value ?? null;
+  const isMoved = moved && selected !== null;
+  const active = isMoved || rows.some((row) => row.value === selected) ? selected : first?.value ?? null;
   if (active !== selected) setSelected(active);
+  if (moved && selected === null) setMoved(false);
   /** -1: no row is highlighted. */
   const activeIndex = rows.findIndex((row) => row.value === active);
 
@@ -346,11 +350,13 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       setSelected(rows[Math.min(activeIndex + 1, rows.length - 1)].value);
+      setMoved(true);
       return true;
     }
     if (event.key === 'ArrowUp') {
       event.preventDefault();
       setSelected(rows[activeIndex < 0 ? rows.length - 1 : Math.max(activeIndex - 1, 0)].value);
+      setMoved(true);
       return true;
     }
     if (activeIndex >= 0 && (event.key === 'Enter' || (event.key === 'Tab' && !event.shiftKey))) {
@@ -367,7 +373,7 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
     ...(optionTitle ? { optionTitle } : {}),
     rows,
     highlight: activeIndex,
-    ...(active !== null ? { activeValue: active } : {}),
+    ...(activeIndex >= 0 ? { activeValue: rows[activeIndex].value } : {}),
     notice,
     fileSearchFailed,
     onSelect: selectRow,

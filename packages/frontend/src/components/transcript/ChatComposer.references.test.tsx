@@ -24,7 +24,7 @@ const entry = (number: number, name: string): DirectoryEntry => ({
 });
 
 function directory(entries: DirectoryEntry[] = [entry(41, 'api'), entry(42, 'api')], loaded = true): ConversationDirectory {
-  return { entries, loaded, find: (number) => findByNumber(entries, number), open: vi.fn(), lookFor: vi.fn(), readTitles: vi.fn() };
+  return { entries, loaded, find: (number) => findByNumber(entries, number), open: vi.fn(), lookFor: vi.fn(), readTitles: () => () => {} };
 }
 
 const composer = (value: ConversationDirectory) => (
@@ -114,14 +114,35 @@ describe('naming a chat or window', () => {
     expect(box().value).toBe('@W-42 @W-42 ');
   });
 
-  it('goes back to the first row when the highlighted one is gone', async () => {
+  it('puts no other row in the place of the one gone to with the arrows', async () => {
     const user = userEvent.setup();
     const view = render(composer(directory([entry(42, 'beta'), entry(41, 'alpha')])));
     await user.type(box(), '@');
     await user.keyboard('{ArrowDown}');
     view.rerender(composer(directory([entry(42, 'beta')])));
-    await user.keyboard('{Enter}');
+    expect(screen.queryByRole('option', { selected: true })).toBeNull();
+    await user.keyboard('{ArrowDown}{Enter}');
     expect(box().value).toBe('@W-42 ');
+  });
+
+  it('takes no other conversation when the one gone to is pushed out of the rows shown', async () => {
+    const user = userEvent.setup();
+    const many = Array.from({ length: 9 }, (_, i) => entry(20 - i, `name ${20 - i}`));
+    const view = render(composer(directory(many)));
+    await user.type(box(), '@');
+    await user.keyboard('{ArrowDown>7/}');
+    view.rerender(composer(directory([...many.slice(0, 8), { ...many[8], recent: Date.now() }])));
+    await user.keyboard('{Enter}');
+    expect(box().value).not.toContain('W-');
+  });
+
+  it('goes back to the first row when the one highlighted from the start is gone', async () => {
+    const user = userEvent.setup();
+    const view = render(composer(directory([entry(42, 'beta'), entry(41, 'alpha')])));
+    await user.type(box(), '@');
+    view.rerender(composer(directory([entry(41, 'alpha')])));
+    await user.keyboard('{Enter}');
+    expect(box().value).toBe('@W-41 ');
   });
 
   it('highlights no row for a number written out that no row has, and takes Enter as a new line', async () => {

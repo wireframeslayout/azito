@@ -16,8 +16,8 @@ export interface ConversationDirectory {
   open: (entry: DirectoryEntry) => void;
   /** Reads the windows again for a number that is not listed, once for each number. */
   lookFor: (number: number) => void;
-  /** Starts reading the pane titles of the windows: asked for by what shows names, so that nothing is read before. */
-  readTitles: () => void;
+  /** Reads the pane titles of the windows while something shows names; call what it returns when that is over. */
+  readTitles: () => () => void;
 }
 
 export const ConversationDirectoryContext = createContext<ConversationDirectory | null>(null);
@@ -32,8 +32,8 @@ export function ConversationDirectoryProvider({ children }: { children: React.Re
   const { openedAt } = useRecentTasks();
   const { openChat, openTerminal } = useCrossProjectNavigation();
   const asked = useRef(new Set<number>());
-  const [isReadingTitles, setIsReadingTitles] = useState(false);
-  const { sessions } = useSearchServerStatus(isReadingTitles
+  const [titleReaders, setTitleReaders] = useState(0);
+  const { sessions } = useSearchServerStatus(titleReaders > 0
     ? [...allProjects.flatMap((project) => project.windows ?? []), ...allTasks.flatMap((task) => task.windows ?? [])]
     : []);
 
@@ -62,7 +62,10 @@ export function ConversationDirectoryProvider({ children }: { children: React.Re
       asked.current.add(number);
       void refresh();
     },
-    readTitles: () => setIsReadingTitles(true),
+    readTitles: () => {
+      setTitleReaders((count) => count + 1);
+      return () => setTitleReaders((count) => count - 1);
+    },
   };
 
   return <ConversationDirectoryContext.Provider value={directory}>{children}</ConversationDirectoryContext.Provider>;

@@ -285,7 +285,7 @@ export default function ChatComposer({ actions, readOnlyReason, readOnlyActions,
   const references = directory && self ? { directory, self } : null;
   const isNaming = references !== null && text.includes('@');
   useEffect(() => {
-    if (isNaming) directory?.readTitles();
+    if (isNaming) return directory?.readTitles();
   }, [isNaming]);
   const findConversations = references ? (query: string) => suggestConversations(references.directory.entries, query, references.self, MAX_CONVERSATION_ROWS)
     .map((entry) => ({
