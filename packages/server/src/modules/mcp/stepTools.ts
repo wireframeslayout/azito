@@ -1,10 +1,12 @@
 // The tool a workflow step's agent reports with. Which step it is comes from the conversation of the key (`access.sessionId`),
 // never from an argument, and only a conversation with a step running is shown it.
 import { z } from 'zod';
-import type { StepReports } from '../workflows/steps/runtime/StepReports';
+import type { StepReportInput, StepReports } from '../workflows/steps/runtime/StepReports';
 import type { SessionAccess } from './wikiTools';
 
-export type StepToolServices = Pick<StepReports, 'hasRunningStep' | 'report'>;
+export type StepToolServices = Pick<StepReports, 'hasRunningStep'> & {
+  report(sessionId: number, input: StepReportInput): unknown;
+};
 
 const stepReportInput = z.object({
   code: z.string().min(1).describe('The code written in the latest step message you were given.'),

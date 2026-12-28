@@ -1,11 +1,15 @@
 import type { SqliteDatabase } from '../shared/db/Database';
 import type { ITaskRepository } from '../modules/tasks/Task';
+import type { StepToolServices } from '../modules/mcp/stepTools';
 import type { Sessions } from '../modules/sessions/createSessions';
+import type { StepReports } from '../modules/workflows/steps/runtime/StepReports';
 import { SessionStepRuntime } from '../modules/workflows/steps/runtime/SessionStepRuntime';
 import { SqliteStepSessionRepository } from '../modules/workflows/steps/runtime/SqliteStepSessionRepository';
 import { StepEndWatcher } from '../modules/workflows/steps/runtime/StepEndWatcher';
 import { StepSender } from '../modules/workflows/steps/runtime/StepSender';
 import { StepWorkspace, type StepWorkspaceDeps } from '../modules/workflows/steps/runtime/StepWorkspace';
+import { recoverRuns } from '../modules/workflows/steps/recovery/recoverRuns';
+import { SqliteStepsRunStore } from '../modules/workflows/steps/SqliteStepsRunStore';
 import { StepRunner } from '../modules/workflows/steps/StepRunner';
 import type { StepEnd } from '../modules/workflows/steps/StepRuntime';
 import { stepConversations } from './stepConversations';
@@ -32,8 +36,30 @@ export interface StepExecutionDeps extends Omit<StepWorkspaceDeps, 'taskRepo'> {
   timing: StepExecutionTiming;
 }
 
+export interface StepExecution {
+  runner: StepRunner;
+  /** Takes up what a restart of the hub left. Called once the conversations have been picked up. */
+  recover(): Promise<void>;
+  /** The hub stops: what is waited for is let go of, and nothing more is written. */
+  close(): void;
+}
+
+/**
+ * `step_report` as the hub takes it. An agent may report before the hub, started again, has read that its message was
+ * begun: what the runner wrote is taken in first.
+ */
+export function stepToolServices(reports: StepReports, catchUp: (sessionId: number) => Promise<void>): StepToolServices {
+  return {
+    hasRunningStep: (sessionId) => reports.hasRunningStep(sessionId),
+    report: async (sessionId, input) => {
+      if (reports.awaitsBegin(sessionId)) await catchUp(sessionId);
+      return reports.report(sessionId, input);
+    },
+  };
+}
+
 /** The workflow steps carried out by the hub's conversations. */
-export function createStepExecution(deps: StepExecutionDeps): { runner: StepRunner; close(): void } {
+export function createStepExecution(deps: StepExecutionDeps): StepExecution {
   const { db, timing, warn } = deps;
   const conversations = stepConversations(deps.sessions.service, deps.sessions.events, timing.haltMs);
   const rows = new SqliteStepSessionRepository(db);
@@ -56,5 +82,14 @@ export function createStepExecution(deps: StepExecutionDeps): { runner: StepRunn
     db, conversations, rows, sender, watcher, taskRepo: deps.taskRepo, workspace: new StepWorkspace(deps), stopMs: timing.stopMs,
   });
   const runner: StepRunner = new StepRunner(db, runtime);
-  return { runner, close: () => watcher.close() };
+  const store = new SqliteStepsRunStore(db);
+  return {
+    runner,
+    recover: () => recoverRuns(runner, store.recoverable(), warn),
+    close: () => {
+      runner.close();
+      watcher.close();
+      sender.close();
+    },
+  };
 }

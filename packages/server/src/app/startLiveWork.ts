@@ -20,9 +20,15 @@ export function startLiveWork(app: FastifyInstance, wiring: Wiring): void {
   wiring.messages.dispatcher.start();
 }
 
-/** The headless conversations whose runners outlived the hub. */
+/**
+ * The headless conversations whose runners outlived the hub, and after them the workflow steps they carry out. Steps are
+ * taken up also when the conversations could not all be: each row then says what became of it.
+ */
 function recoverConversations(app: FastifyInstance, wiring: Wiring): void {
-  void wiring.sessions.recover().catch((err) => { app.log.warn(`Recovery of conversations failed: ${err}`); });
+  void wiring.sessions.recover()
+    .catch((err) => { app.log.warn(`Recovery of conversations failed: ${err}`); })
+    .then(() => wiring.stepExecution.recover())
+    .catch((err) => { app.log.warn(`Recovery of workflow steps failed: ${err}`); });
 }
 
 /** Linked sessions leaked by an earlier run. */
