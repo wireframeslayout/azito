@@ -49,10 +49,26 @@ describe('the list of what claude has scheduled', () => {
     run(list, 'ScheduleWakeup', { scheduledFor: NOW + HOUR }, { reason: 'later' });
     run(list, 'CronList', { jobs: [{ id: 'a', humanSchedule: 'every hour', prompt: 'look' }, { id: 'c', humanSchedule: 'once', prompt: 'new' }] });
     expect(ids(list)).toEqual(['a', 'c', WAKEUP_ID]);
-    // A one-shot has no `recurring` field in the listing.
-    expect(list.state.schedules[0]).toMatchObject({ recurring: false, expiresAt: null });
+    // A one-shot has no `recurring` field in the listing. `c` was never seen with a time.
+    expect(list.state.schedules[1]).toMatchObject({ recurring: false, expiresAt: null });
     run(list, 'CronList', { jobs: [{ id: 'c', humanSchedule: 'once', prompt: 'new', nextFireAt: NOW + HOUR }] });
-    expect(list.state.schedules[0]).toMatchObject({ recurring: false, expiresAt: NOW + HOUR + ONE_SHOT_GRACE_MS });
+    expect(list.state.schedules[0]).toMatchObject({ id: 'c', expiresAt: NOW + HOUR + ONE_SHOT_GRACE_MS });
+  });
+
+  it('keeps the time of a one-shot a listing does not give', () => {
+    const list = tracker();
+    once(list);
+    run(list, 'CronList', { jobs: [{ id: 'b', humanSchedule: 'once', prompt: 'look' }] });
+    expect(list.state.schedules[0].expiresAt).toBeCloseTo(NOW + HOUR + ONE_SHOT_GRACE_MS, 0);
+  });
+
+  it('does not take a wakeup for fired before its time', () => {
+    const list = tracker();
+    run(list, 'ScheduleWakeup', { scheduledFor: NOW + HOUR }, { reason: 'later' });
+    list.selfTurnStarted(NOW + HOUR - 60_000);
+    expect(ids(list)).toEqual([WAKEUP_ID]);
+    list.selfTurnStarted(NOW + HOUR);
+    expect(ids(list)).toEqual([]);
   });
 
   it('keeps the end of a recurring one across a listing', () => {

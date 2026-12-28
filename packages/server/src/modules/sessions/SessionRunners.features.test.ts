@@ -40,3 +40,10 @@ describe('SessionRunners features', () => {
     expect((await attachWith(welcome))?.features).toEqual([]);
   });
 });
+
+describe('SessionRunners work', () => {
+  it('takes a runner from before schedules to have none', async () => {
+    const work = { selfTurn: null, background: [] };
+    expect((await attachWith({ work }))?.work).toEqual({ ...work, schedules: [], schedulesUnknown: false });
+  });
+});

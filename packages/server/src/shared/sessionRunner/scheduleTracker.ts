@@ -6,7 +6,7 @@ import type { RunnerSchedule } from './protocol';
 export const WAKEUP_ID = 'wakeup';
 /** A one-shot that no turn was seen to begin for stops counting this long after its time. */
 export const ONE_SHOT_GRACE_MS = 10 * 60_000;
-/** `claude` may run a one-shot a little before its time: a turn of its own that begins from here on is taken for it. */
+/** `claude` may run a one-shot job (not a wakeup) a little before its time: a turn of its own that begins from here on is taken for it. */
 const EARLY_FIRE_MS = 2 * 60_000;
 const DESCRIPTION_LIMIT = 200;
 
@@ -75,7 +75,10 @@ export class ScheduleTracker {
 
   /** A turn `claude` started by itself began: what was due has fired. */
   selfTurnStarted(now: number): void {
-    this.keep((schedule) => schedule.recurring || schedule.nextFireAt === null || now < schedule.nextFireAt - EARLY_FIRE_MS);
+    // A wakeup never runs early: taken for fired too soon, a restart for new settings would lose it.
+    this.keep((schedule) => (
+      schedule.recurring || schedule.nextFireAt === null || now < schedule.nextFireAt - (schedule.id === WAKEUP_ID ? 0 : EARLY_FIRE_MS)
+    ));
   }
 
   /** Drops what no longer counts; a recurring one's next time that has passed is not known any more. */
@@ -142,8 +145,9 @@ export class ScheduleTracker {
     const known = new Map(this.current.schedules.map((schedule) => [schedule.id, schedule]));
     const jobs = parsed.data.jobs.map((job): RunnerSchedule => {
       const recurring = job.recurring === true;
-      const nextFireAt = job.nextFireAt ?? null;
       const before = known.get(job.id);
+      // Not said by every listing: what is known stays, or a one-shot would be counted for ever.
+      const nextFireAt = job.nextFireAt ?? before?.nextFireAt ?? null;
       return {
         id: job.id, humanSchedule: job.humanSchedule, recurring, nextFireAt, description: described(job.prompt),
         // The listing does not say how long a recurring one lasts: what its creation said stays.
