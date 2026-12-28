@@ -106,14 +106,23 @@ export function handleBrowserConnection(
   });
 
   browserSessionManager.getOrCreate(serverName, { hubOrigin })
-    .then((session) => browserSessionManager.restoreGroupIfEmpty(session, serverName, groupId).then(() => session))
-    .then((session): Promise<{ session: BrowserSession; page: BrowserPage | null }> => {
+    .then(async (session): Promise<{ session: BrowserSession; page: BrowserPage | null }> => {
+      const restoreInProgress = browserSessionManager.isRestoreInProgress(serverName, groupId);
+      const restore = browserSessionManager.restoreGroupIfEmpty(session, serverName, groupId);
+      // While a restore is still running, wait only for one this connection started:
+      // a blocked goto of another tab must not hold this connection back.
+      if (!restoreInProgress) await restore;
       // A reconnect for a tab that was closed while disconnected: keep the
-      // remaining tabs instead of bringing the closed one back.
-      if (resume && !session.getPage(groupId, tabId) && session.listGroupTabs(groupId).length > 0) {
-        return Promise.resolve({ session, page: null });
+      // remaining tabs instead of bringing the closed one back. A tab still
+      // planned by a running restore has not been closed.
+      const restorePlansTab = browserSessionManager.isTabPendingRestore(serverName, groupId, tabId);
+      const groupHasTabs = session.listGroupTabs(groupId).length > 0
+        || browserSessionManager.isRestoreInProgress(serverName, groupId);
+      if (resume && !restorePlansTab && !session.getPage(groupId, tabId) && groupHasTabs) {
+        return { session, page: null };
       }
-      return session.getOrCreatePage(groupId, tabId).then((page) => ({ session, page }));
+      const page = await session.getOrCreatePage(groupId, tabId);
+      return { session, page };
     })
     .then(({ session, page }) => {
       if (closed) {

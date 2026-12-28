@@ -218,6 +218,9 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
   const [imeAnchor, setImeAnchor] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
   const [isLoading, setIsLoading] = useState(false);
   const [pendingDialog, setPendingDialog] = useState<BrowserDialogInfo | null>(null);
+  const [pendingFileChooser, setPendingFileChooser] = useState<{ multiple: boolean } | null>(null);
+  // Tabs opened with "+" that the hub's tab list has not shown yet: they are not gone.
+  const pendingNewTabIdsRef = useRef<Set<string>>(new Set());
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cancelFileChooserRef = useRef<(() => void) | null>(null);
   const pictureGenerationRef = useRef(0);
@@ -267,6 +270,7 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
     setPeerCursors(new Map());
     setIsLoading(false);
     setPendingDialog(null);
+    setPendingFileChooser(null);
     setHistoryOpen(false);
     setReceivedUrl(null);
     pageReadyFiredRef.current = false;
@@ -365,6 +369,7 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
         });
       } else if (msg.type === 'tabs') {
         const nextTabs: BrowserTab[] = Array.isArray(msg.tabs) ? (msg.tabs as BrowserTab[]) : [];
+        for (const tab of nextTabs) pendingNewTabIdsRef.current.delete(tab.tabId);
         setTabs(nextTabs);
         // The server's loading state is authoritative; resync isLoading
         // from the active tab's entry here so a missed/dropped
@@ -399,7 +404,8 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
       } else if (msg.type === 'filechooser') {
         handleFileChooserRef.current(Boolean(msg.multiple));
       } else if (msg.type === 'filechooser-dismissed') {
-        // no-op: native file dialog already closed on client side
+        cancelFileChooserRef.current?.();
+        setPendingFileChooser(null);
       }
     } catch { /* ignore malformed */ }
   };
@@ -419,6 +425,7 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
     hiddenInputRef.current?.blur();
     stopInertiaRef.current?.();
     setPendingDialog(null);
+    setPendingFileChooser(null);
     cancelFileChooserRef.current?.();
   };
 
@@ -438,6 +445,7 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
   useEffect(() => {
     if (tabs.length === 0) return;
     if (tabs.some((t) => t.tabId === activeTabId)) return;
+    if (pendingNewTabIdsRef.current.has(activeTabId)) return;
     setActiveTabId(tabs[0].tabId);
   }, [tabs, activeTabId]);
 
@@ -710,6 +718,10 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
     if (e.key === 'Enter') {
       e.preventDefault();
       handleNavigate();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      urlEditedRef.current = false;
+      setUrl(latestUrlRef.current);
     }
   }, [handleNavigate]);
 
@@ -724,9 +736,11 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
     if (url === latestUrlRef.current) urlEditedRef.current = false;
   }, [url]);
 
-  const handleUrlBlur = useCallback(() => {
+  const handleUrlBlur = useCallback((e: React.FocusEvent<HTMLInputElement>) => {
     urlEditingRef.current = false;
-    if (!urlEditedRef.current) {
+    // Leaving the field empty gives up the draft and shows the current page again.
+    if (!urlEditedRef.current || e.currentTarget.value.trim() === '') {
+      urlEditedRef.current = false;
       setUrl(latestUrlRef.current);
     }
   }, []);
@@ -767,6 +781,9 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
     cancelFileChooserRef.current?.();
     input.multiple = multiple;
     input.value = '';
+    // The browser may refuse input.click() without a recent gesture: keep the
+    // choice on screen until it is answered or dismissed by the hub.
+    setPendingFileChooser({ multiple });
 
     // Reading the files takes a while. Until they are sent this request can be given up (another tab, a lost connection,
     // another request): the files must not go to whatever the socket is connected to by then.
@@ -821,10 +838,14 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
       if (cancelFileChooserRef.current === cancel) cancelFileChooserRef.current = null;
     };
 
-    const onCancel = () => sendFiles([]);
+    const onCancel = () => {
+      setPendingFileChooser(null);
+      sendFiles([]);
+    };
 
     const onChange = () => {
       detach();
+      setPendingFileChooser(null);
       onFiles();
     };
 
@@ -836,13 +857,26 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
 
   handleFileChooserRef.current = handleFileChooser;
 
+  const handleFileChooserSelect = useCallback(() => {
+    fileInputRef.current?.click();
+  }, []);
+
+  const handleFileChooserCancel = useCallback(() => {
+    if (!cancelFileChooserRef.current) return;
+    cancelFileChooserRef.current();
+    setPendingFileChooser(null);
+    sendMessage({ type: 'filechooser-response', files: [] });
+  }, [sendMessage]);
+
   const handleOpenTab = useCallback(() => {
     const newTabId = `t${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    pendingNewTabIdsRef.current.add(newTabId);
     sendMessage({ type: 'openTab', tabId: newTabId });
     setActiveTabId(newTabId);
   }, [sendMessage]);
 
   const handleCloseTab = useCallback((tabId: string) => {
+    pendingNewTabIdsRef.current.delete(tabId);
     sendMessage({ type: 'closeTab', tabId });
   }, [sendMessage]);
 
@@ -1411,6 +1445,16 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
               <Spinner size={18} />
               <span>{t('connection.reconnecting')}</span>
             </div>
+          </div>
+        )}
+        {pendingFileChooser && (
+          <div
+            className="browser-filechooser-prompt raised-surface"
+            role="group"
+            aria-label={t('fileChooser.prompt')}
+          >
+            <Button size="sm" onClick={handleFileChooserSelect}>{t('fileChooser.select')}</Button>
+            <Button variant="ghost" size="sm" onClick={handleFileChooserCancel}>{t('fileChooser.cancel')}</Button>
           </div>
         )}
         <BrowserDialog dialog={pendingDialog} onResponse={handleDialogResponse} onAuthResponse={handleAuthResponse} />

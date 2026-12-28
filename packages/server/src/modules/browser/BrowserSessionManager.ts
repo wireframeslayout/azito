@@ -15,6 +15,7 @@ export class BrowserSessionManager {
   private pending = new Map<string, Promise<BrowserSession>>();
   private idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private snapshots = new Map<string, BrowserTabSnapshot[]>();
+  private restores = new Map<string, { plannedTabIds: Set<string>; promise: Promise<void> }>();
 
   constructor(
     private defaultProfileBaseDir: string,
@@ -119,18 +120,44 @@ export class BrowserSessionManager {
    * workspace tab is still open and the user came back to it). No-op if the
    * group already has live tabs, or there is no snapshot to restore from.
    */
-  async restoreGroupIfEmpty(session: BrowserSession, serverName: string, groupId: string): Promise<void> {
-    if (session.listGroupTabs(groupId).length > 0) return;
+  restoreGroupIfEmpty(session: BrowserSession, serverName: string, groupId: string): Promise<void> {
     const key = snapshotKey(serverName, groupId);
-    let snapshot = this.snapshots.get(key);
-    if (!snapshot || snapshot.length === 0) {
-      const fromDb = this.snapshotRepo?.loadGroup(serverName, groupId);
-      if (fromDb && fromDb.length > 0) {
-        snapshot = fromDb;
-        this.snapshots.set(key, fromDb);
-      }
+    const ongoing = this.restores.get(key);
+    if (ongoing) return ongoing.promise;
+    if (session.listGroupTabs(groupId).length > 0) return Promise.resolve();
+    const snapshot = this.loadSnapshot(serverName, groupId);
+    if (!snapshot) return Promise.resolve();
+    const plannedTabIds = new Set(snapshot.map(({ tabId }) => tabId));
+    const promise = this.restoreTabs(session, groupId, snapshot).finally(() => {
+      if (this.restores.get(key)?.promise === promise) this.restores.delete(key);
+    });
+    this.restores.set(key, { plannedTabIds, promise });
+    return promise;
+  }
+
+  /** True while a restore of the group is running (it may still be about to recreate more tabs). */
+  isRestoreInProgress(serverName: string, groupId: string): boolean {
+    return this.restores.has(snapshotKey(serverName, groupId));
+  }
+
+  /** True when the group's running restore plans to recreate tabId (the tab was not closed). */
+  isTabPendingRestore(serverName: string, groupId: string, tabId: string): boolean {
+    return this.restores.get(snapshotKey(serverName, groupId))?.plannedTabIds.has(tabId) ?? false;
+  }
+
+  private loadSnapshot(serverName: string, groupId: string): BrowserTabSnapshot[] | null {
+    const key = snapshotKey(serverName, groupId);
+    const stored = this.snapshots.get(key);
+    if (stored && stored.length > 0) return stored;
+    const fromDb = this.snapshotRepo?.loadGroup(serverName, groupId);
+    if (fromDb && fromDb.length > 0) {
+      this.snapshots.set(key, fromDb);
+      return fromDb;
     }
-    if (!snapshot || snapshot.length === 0) return;
+    return null;
+  }
+
+  private async restoreTabs(session: BrowserSession, groupId: string, snapshot: BrowserTabSnapshot[]): Promise<void> {
     for (const { tabId, url } of snapshot) {
       const page = await session.getOrCreatePage(groupId, tabId);
       if (url) {

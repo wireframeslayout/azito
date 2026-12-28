@@ -207,6 +207,37 @@ describe('BrowserSessionManager', () => {
       expect(pageT2.dispatchInput).not.toHaveBeenCalled(); // null url -> no navigate
     });
 
+    it('reports a restore in progress and its planned tabs until the restore finishes, and shares the running promise', async () => {
+      const session = await manager.getOrCreate('test-server');
+      const pageT1 = await session.getOrCreatePage('g1', 't1');
+      asMock(session).setTabUrl('g1', 't1', 'https://example.com/a');
+      await session.getOrCreatePage('g1', 't2');
+      asMock(session).tabsByGroup.delete('g1');
+      asMock(session).emitter.emit('group-tabs-changed', 'g1');
+
+      const dispatchT1 = pageT1.dispatchInput as unknown as ReturnType<typeof vi.fn>;
+      let releaseT1!: () => void;
+      dispatchT1.mockImplementationOnce(() => new Promise<void>((resolve) => { releaseT1 = resolve; }));
+
+      const first = manager.restoreGroupIfEmpty(session, 'test-server', 'g1');
+      for (let i = 0; i < 10 && dispatchT1.mock.calls.length === 0; i++) await Promise.resolve();
+      expect(dispatchT1).toHaveBeenCalled();
+      expect(manager.isRestoreInProgress('test-server', 'g1')).toBe(true);
+      expect(manager.isTabPendingRestore('test-server', 'g1', 't1')).toBe(true);
+      expect(manager.isTabPendingRestore('test-server', 'g1', 't2')).toBe(true);
+      expect(manager.isTabPendingRestore('test-server', 'g1', 't3')).toBe(false);
+      expect(manager.isTabPendingRestore('test-server', 'g2', 't1')).toBe(false);
+
+      // A second connection during the restore joins the same run instead of starting another.
+      expect(manager.restoreGroupIfEmpty(session, 'test-server', 'g1')).toBe(first);
+
+      releaseT1();
+      await first;
+      expect(session.getOrCreatePage).toHaveBeenCalledWith('g1', 't2');
+      expect(manager.isRestoreInProgress('test-server', 'g1')).toBe(false);
+      expect(manager.isTabPendingRestore('test-server', 'g1', 't2')).toBe(false);
+    });
+
     it('restoreGroupIfEmpty is a no-op when the group already has live tabs', async () => {
       const session = await manager.getOrCreate('test-server');
       await session.getOrCreatePage('g1', 't1');

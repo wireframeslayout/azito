@@ -87,6 +87,8 @@ describe('handleBrowserConnection — message buffering before the page is ready
     const manager = {
       getOrCreate: vi.fn(() => ready.promise),
       restoreGroupIfEmpty: vi.fn(async () => {}),
+      isRestoreInProgress: vi.fn(() => false),
+      isTabPendingRestore: vi.fn(() => false),
       checkIdle: vi.fn(),
     };
 
@@ -120,6 +122,8 @@ describe('handleBrowserConnection — message buffering before the page is ready
     const manager = {
       getOrCreate: vi.fn(() => ready.promise),
       restoreGroupIfEmpty: vi.fn(async () => {}),
+      isRestoreInProgress: vi.fn(() => false),
+      isTabPendingRestore: vi.fn(() => false),
       checkIdle: vi.fn(),
     };
 
@@ -160,6 +164,8 @@ describe('handleBrowserConnection — message buffering before the page is ready
     const manager = {
       getOrCreate: vi.fn(() => ready.promise),
       restoreGroupIfEmpty: vi.fn(async () => {}),
+      isRestoreInProgress: vi.fn(() => false),
+      isTabPendingRestore: vi.fn(() => false),
       checkIdle: vi.fn(),
     };
 
@@ -198,6 +204,8 @@ describe('handleBrowserConnection — IME composition cleanup on disconnect', ()
     const manager = {
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(async () => {}),
+      isRestoreInProgress: vi.fn(() => false),
+      isTabPendingRestore: vi.fn(() => false),
       checkIdle: vi.fn(),
     };
 
@@ -231,6 +239,8 @@ describe('handleBrowserConnection — IME composition cleanup on disconnect', ()
     const manager = {
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(async () => {}),
+      isRestoreInProgress: vi.fn(() => false),
+      isTabPendingRestore: vi.fn(() => false),
       checkIdle: vi.fn(),
     };
 
@@ -268,6 +278,8 @@ describe('handleBrowserConnection — queryEditable (#401 keyboard-toggle interi
     const manager = {
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(async () => {}),
+      isRestoreInProgress: vi.fn(() => false),
+      isTabPendingRestore: vi.fn(() => false),
       checkIdle: vi.fn(),
     };
 
@@ -300,6 +312,8 @@ describe('handleBrowserConnection — queryEditable (#401 keyboard-toggle interi
     const manager = {
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(async () => {}),
+      isRestoreInProgress: vi.fn(() => false),
+      isTabPendingRestore: vi.fn(() => false),
       checkIdle: vi.fn(),
     };
 
@@ -334,6 +348,8 @@ describe('handleBrowserConnection — queryEditable (#401 keyboard-toggle interi
     const manager = {
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(async () => {}),
+      isRestoreInProgress: vi.fn(() => false),
+      isTabPendingRestore: vi.fn(() => false),
       checkIdle: vi.fn(),
     };
 
@@ -376,6 +392,8 @@ describe('handleBrowserConnection — queryEditable (#401 keyboard-toggle interi
     const manager = {
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(async () => {}),
+      isRestoreInProgress: vi.fn(() => false),
+      isTabPendingRestore: vi.fn(() => false),
       checkIdle: vi.fn(),
     };
 
@@ -414,6 +432,8 @@ describe('handleBrowserConnection — filechooser forwarding', () => {
     const manager = {
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(async () => {}),
+      isRestoreInProgress: vi.fn(() => false),
+      isTabPendingRestore: vi.fn(() => false),
       checkIdle: vi.fn(),
     };
 
@@ -442,6 +462,8 @@ describe('handleBrowserConnection — filechooser forwarding', () => {
     const manager = {
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(async () => {}),
+      isRestoreInProgress: vi.fn(() => false),
+      isTabPendingRestore: vi.fn(() => false),
       checkIdle: vi.fn(),
     };
 
@@ -471,6 +493,8 @@ describe('handleBrowserConnection — filechooser forwarding', () => {
     const manager = {
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(async () => {}),
+      isRestoreInProgress: vi.fn(() => false),
+      isTabPendingRestore: vi.fn(() => false),
       checkIdle: vi.fn(),
     };
 
@@ -503,6 +527,8 @@ describe('handleBrowserConnection — resume for a tab closed while disconnected
     const manager = {
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(async () => {}),
+      isRestoreInProgress: vi.fn(() => false),
+      isTabPendingRestore: vi.fn(() => false),
       checkIdle: vi.fn(),
     };
     const ws = new FakeWebSocket();
@@ -534,6 +560,8 @@ describe('handleBrowserConnection — resume for a tab closed while disconnected
     const manager = {
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(async () => {}),
+      isRestoreInProgress: vi.fn(() => false),
+      isTabPendingRestore: vi.fn(() => false),
       checkIdle: vi.fn(),
     };
     const ws = new FakeWebSocket();
@@ -553,6 +581,68 @@ describe('handleBrowserConnection — resume for a tab closed while disconnected
     expect(ws.sent.map((s) => JSON.parse(s)).some((m) => m.type === 'tabs')).toBe(true);
   });
 
+  it('keeps a tab a running restore still plans to recreate, even while the restore is stalled on another tab', async () => {
+    const page = makeFakePage();
+    const session = makeFakeSession(page);
+    session.getPage.mockReturnValue(undefined);
+    session.listGroupTabs.mockReturnValue([{ tabId: 't1', url: 'https://t1.test/', loading: false, title: null }]);
+    const restore = new Promise<void>(() => {});
+
+    const manager = {
+      getOrCreate: vi.fn(async () => session),
+      restoreGroupIfEmpty: vi.fn(() => restore),
+      isRestoreInProgress: vi.fn(() => true),
+      isTabPendingRestore: vi.fn((_server: string, _group: string, tab: string) => tab === 't2'),
+      checkIdle: vi.fn(),
+    };
+    const ws = new FakeWebSocket();
+
+    handleBrowserConnection(
+      ws as unknown as WebSocket,
+      manager as unknown as BrowserSessionManager,
+      'test-server',
+      'group-a',
+      't2',
+      undefined,
+      true,
+    );
+
+    await vi.waitFor(() => expect(page.incrementClient).toHaveBeenCalled());
+    expect(session.getOrCreatePage).toHaveBeenCalledWith('group-a', 't2');
+  });
+
+  it('does not recreate a tab a running restore does not plan, even before its first tab is ready', async () => {
+    const page = makeFakePage();
+    const session = makeFakeSession(page);
+    session.getPage.mockReturnValue(undefined);
+    session.listGroupTabs.mockReturnValue([]);
+    const restore = new Promise<void>(() => {});
+
+    const manager = {
+      getOrCreate: vi.fn(async () => session),
+      restoreGroupIfEmpty: vi.fn(() => restore),
+      isRestoreInProgress: vi.fn(() => true),
+      isTabPendingRestore: vi.fn(() => false),
+      checkIdle: vi.fn(),
+    };
+    const ws = new FakeWebSocket();
+
+    handleBrowserConnection(
+      ws as unknown as WebSocket,
+      manager as unknown as BrowserSessionManager,
+      'test-server',
+      'group-a',
+      'closed-tab',
+      undefined,
+      true,
+    );
+
+    await vi.waitFor(() => expect(ws.sent.length).toBeGreaterThan(0));
+    expect(session.getOrCreatePage).not.toHaveBeenCalled();
+    expect(page.incrementClient).not.toHaveBeenCalled();
+    expect(ws.sent.map((s) => JSON.parse(s))).toEqual([{ type: 'tabs', tabs: [] }]);
+  });
+
   it('creates the page normally when resume is not set even if other tabs exist', async () => {
     const page = makeFakePage();
     const session = makeFakeSession(page);
@@ -562,6 +652,8 @@ describe('handleBrowserConnection — resume for a tab closed while disconnected
     const manager = {
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(async () => {}),
+      isRestoreInProgress: vi.fn(() => false),
+      isTabPendingRestore: vi.fn(() => false),
       checkIdle: vi.fn(),
     };
     const ws = new FakeWebSocket();
@@ -590,6 +682,8 @@ describe('handleBrowserConnection — pending prompts replay', () => {
     const manager = {
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(async () => {}),
+      isRestoreInProgress: vi.fn(() => false),
+      isTabPendingRestore: vi.fn(() => false),
       checkIdle: vi.fn(),
     };
     const ws = new FakeWebSocket();
@@ -624,6 +718,8 @@ describe('handleBrowserConnection — pending prompts replay', () => {
     const manager = {
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(async () => {}),
+      isRestoreInProgress: vi.fn(() => false),
+      isTabPendingRestore: vi.fn(() => false),
       checkIdle: vi.fn(),
     };
     const ws = new FakeWebSocket();

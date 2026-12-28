@@ -102,7 +102,7 @@ export function useBrowserSocket({
     let stopped = false;
     let stalePicture = false;
     let waitingHidden = false;
-    let firstAttempt = true;
+    let serverHasPage = false;
     let endWatch: (() => void) | null = null;
 
     function isShown(): boolean {
@@ -180,14 +180,15 @@ export function useBrowserSocket({
       cancelOpening = null;
       // A reconnect must not recreate a tab that was closed while disconnected:
       // the hub answers with the remaining tabs instead (or creates one when none are left).
+      // Only ask for that once the hub has listed the tab: a tab just opened
+      // with "+" is not known to the hub until its first tab list arrives.
       const params: Record<string, string> = {
         mode: 'browser',
         server: serverName,
         group: groupId,
         page: pageId,
       };
-      if (!firstAttempt) params.resume = '1';
-      firstAttempt = false;
+      if (serverHasPage) params.resume = '1';
       let answered = false;
       const cancel = openSocket(
         params,
@@ -251,6 +252,11 @@ export function useBrowserSocket({
           return;
         }
         if (message.type === 'frame') clearStale();
+        if (message.type === 'tabs' && Array.isArray(message.tabs)
+          && message.tabs.some((tab) => tab !== null && typeof tab === 'object'
+            && (tab as Record<string, unknown>).tabId === pageId)) {
+          serverHasPage = true;
+        }
         callbacksRef.current.onMessage(parsed);
       };
 
