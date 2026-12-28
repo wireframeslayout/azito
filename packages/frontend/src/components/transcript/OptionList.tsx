@@ -162,6 +162,7 @@ export function OptionList({ options, kind = 'listbox', id, ariaLabel, ariaLabel
       >
         <span
           aria-hidden="true"
+          className="option-marker"
           style={{
             flexShrink: 0,
             width: 14,
@@ -196,7 +197,7 @@ export function OptionList({ options, kind = 'listbox', id, ariaLabel, ariaLabel
             ) : option.label}
           </div>
           {option.description && (
-            <div style={{ fontSize: 'var(--font-xs)', lineHeight: 1.4, color: 'var(--text-dim)' }}>
+            <div className="option-description" style={{ fontSize: 'var(--font-xs)', lineHeight: 1.4, color: 'var(--text-dim)' }}>
               {option.description}
             </div>
           )}

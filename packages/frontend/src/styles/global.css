@@ -1687,8 +1687,8 @@ ul.storage-options:has(> li > .list-row) { box-shadow: none; }
 
 /* ---- Suggestions above a chat input (/ commands, $ skills, @ agents and files) ---- */
 .input-suggest {
-  position: absolute; bottom: 100%; left: 0; right: 0; margin-bottom: var(--space-2); z-index: 100;
-  display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; max-height: 260px; overflow-y: auto;
+  position: absolute; bottom: 100%; left: var(--space-6); right: var(--space-6); margin-bottom: var(--space-2); z-index: 100;
+  display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; max-height: 260px; font-family: var(--font-prose); overflow-y: auto;
   padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-md);
   background: var(--bg-elevated); color: var(--floating-text); box-shadow: var(--shadow-2); overflow-wrap: anywhere;
 }
@@ -1704,10 +1704,14 @@ ul.storage-options:has(> li > .list-row) { box-shadow: none; }
 .input-suggest .option-title > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .input-suggest .option-match { background: var(--accent-a15); color: var(--text); border-radius: var(--radius-sm); }
 .input-suggest .option-hint { font-family: var(--mono); overflow-wrap: anywhere; }
+/* Nothing is ever checked here, and a long description must not push the other candidates out of sight. */
+.input-suggest .option-marker { display: none; }
+.input-suggest .option-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .input-suggest-notice {
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
   padding: var(--space-1) var(--space-2); font-size: var(--font-sm); line-height: 1.4; color: var(--text-dim);
 }
+@media (max-width: 768px) { .input-suggest { left: var(--space-4); right: var(--space-4); } }
 .input-suggest-error {
   padding: var(--space-1) var(--space-2); font-size: var(--font-xs); line-height: 1.4; color: var(--danger);
 }
