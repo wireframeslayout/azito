@@ -52,6 +52,41 @@ export function isCodexSessionId(sessionId: string): boolean {
   return SESSION_ID_PATTERN.test(sessionId);
 }
 const SESSION_FILE_PATTERN = /^rollout-.+-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i;
+const ROLLOUT_META_READ_BYTES = 512 * 1024;
+
+/** The conversation (thread) id in a rollout file name (`rollout-...-<uuid>.jsonl`), or null for any other file. */
+export function codexSessionIdFromRolloutPath(filePath: string): string | null {
+  const match = SESSION_FILE_PATTERN.exec(path.basename(filePath));
+  return match ? match[1] : null;
+}
+
+/**
+ * Whether a rollout belongs to a subagent: its first `session_meta` record says `thread_source: 'subagent'`,
+ * `source` holds `subagent`, or it names a parent thread. A file that cannot be read as a session_meta is not
+ * treated as a subagent (the main conversation's metadata is written the same way and is readable once created).
+ */
+export function isSubagentRolloutFile(filePath: string): boolean {
+  let fd: number;
+  try {
+    fd = fs.openSync(filePath, 'r');
+  } catch {
+    return false;
+  }
+  try {
+    const size = fs.fstatSync(fd).size;
+    const firstLine = readChunk(fd, size, 0, ROLLOUT_META_READ_BYTES).toString('utf-8').split('\n', 1)[0];
+    const record: unknown = JSON.parse(firstLine);
+    if (!isRecord(record) || record.type !== 'session_meta' || !isRecord(record.payload)) return false;
+    const payload = record.payload;
+    return payload.thread_source === 'subagent'
+      || (isRecord(payload.source) && 'subagent' in payload.source)
+      || (typeof payload.parent_thread_id === 'string' && payload.parent_thread_id.length > 0);
+  } catch {
+    return false;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
 /**
  * ファイル名先頭の作成時刻部分（`rollout-YYYY-MM-DDThh-mm-ss-<uuid>.jsonl`）。実データ確認:
  * この時刻はファイル作成時のローカル時刻（system timezone）で、UTC ではない

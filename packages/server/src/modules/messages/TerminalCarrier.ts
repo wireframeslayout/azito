@@ -3,6 +3,29 @@ import { noticeText, terminalNoticeText, type ConversationMessage } from './Conv
 import type { Conversations } from './Conversations';
 import type { CarryContext, CarryOutcome, NoticeCarrier } from './MessageDispatcher';
 
+/** Where a window's notice goes once the waker has waited for its checks and found the conversation it is running now. */
+export interface WindowWakeRecipient {
+  conversationId: string;
+  configDir: string | null;
+}
+
+export type WindowWakeRefusal = { outcome: 'later'; reason: string } | { outcome: 'failed'; reason: string };
+
+export type WindowWakeResolution =
+  | ({ kind: 'ok' } & WindowWakeRecipient)
+  | { kind: 'refused'; outcome: WindowWakeRefusal };
+
+/** A window the notice is going to, re-read after any waiting done before the recipient is chosen. */
+export interface TerminalWakeWindow {
+  id: number;
+  /**
+   * Re-reads the window row, its messaging setting and duplicate records and picks the recipient: `foundConversationId`
+   * when the waker found a running conversation, else the recorded `agent_session_id`. A differing found conversation
+   * is recorded on the window once it is known not to be another window's.
+   */
+  resolve(foundConversationId: string | null): WindowWakeResolution;
+}
+
 /** What one waker is given to hand a notice to a terminal conversation without typing into its pane. */
 export interface TerminalWakeRequest {
   /** The conversation ID the harness knows this window by (Claude Code session id, Codex thread id). */
@@ -16,6 +39,8 @@ export interface TerminalWakeRequest {
   commit(): boolean;
   /** Logs a refusal once per recipient and reason. */
   warnNotSent(reason: string): void;
+  /** The window the notice goes to (Codex queue re-determines its recipient through this); null for a headless chat. */
+  window: TerminalWakeWindow | null;
 }
 
 /** One harness's way of waking a terminal conversation (Claude Code's messaging socket, Codex's queue). */
@@ -71,29 +96,62 @@ export class TerminalCarrier implements NoticeCarrier {
         return { outcome: 'later', reason: 'session_ambiguous' };
       }
       return this.deliver(target.wakePath, message, conversationId,
-        target.cliConfigDir ?? target.configDir, noticeText(message.fromNumber, message.id), ctx);
+        target.cliConfigDir ?? target.configDir, noticeText(message.fromNumber, message.id), ctx, null);
     }
     if (!this.deps.conversations.isEnabled(target)) return { outcome: 'failed', reason: 'messaging_off' };
     if (this.senderOff(message)) return { outcome: 'failed', reason: 'messaging_off' };
     if (target.wakePath === null) return { outcome: 'later', reason: 'terminal_not_supported' };
-    if (!target.agentSessionId) {
-      return { outcome: 'later', reason: target.wakePath === 'claude_socket' ? 'claude_not_running' : 'agent_not_running' };
-    }
-    if (this.deps.conversations.hasOtherWindowWithAgentSession(target.agentSessionId, target.id)) {
-      this.warnNotSent(message, 'session_ambiguous');
-      return { outcome: 'later', reason: 'session_ambiguous' };
+    if (target.wakePath === 'claude_socket') {
+      if (!target.agentSessionId) return { outcome: 'later', reason: 'claude_not_running' };
+      if (this.deps.conversations.hasOtherWindowWithAgentSession(target.agentSessionId, target.id)) {
+        this.warnNotSent(message, 'session_ambiguous');
+        return { outcome: 'later', reason: 'session_ambiguous' };
+      }
     }
     const readCommand = this.deps.readCommand?.(message.id) ?? null;
-    return this.deliver(target.wakePath, message, target.agentSessionId, target.configDir,
-      terminalNoticeText(message.fromNumber, message.id, readCommand), ctx);
+    return this.deliver(target.wakePath, message, target.agentSessionId ?? '', target.configDir,
+      terminalNoticeText(message.fromNumber, message.id, readCommand), ctx, {
+        id: target.id,
+        resolve: (foundConversationId) => this.resolveWindowRecipient(message, target.id, foundConversationId),
+      });
   }
 
-  private async deliver(wakePath: WakePath, message: ConversationMessage, conversationId: string, configDir: string | null, text: string, context: CarryContext): Promise<CarryOutcome> {
+  private resolveWindowRecipient(message: ConversationMessage, windowId: number, foundConversationId: string | null): WindowWakeResolution {
+    const target = this.deps.conversations.resolveWindow(windowId);
+    if (!target) return { kind: 'refused', outcome: { outcome: 'failed', reason: 'conversation_not_found' } };
+    if (!this.deps.conversations.isEnabled(target)) return { kind: 'refused', outcome: { outcome: 'failed', reason: 'messaging_off' } };
+    if (this.senderOff(message)) return { kind: 'refused', outcome: { outcome: 'failed', reason: 'messaging_off' } };
+    if (target.wakePath !== 'codex_queue') return { kind: 'refused', outcome: { outcome: 'later', reason: 'terminal_not_supported' } };
+    const conversationId = foundConversationId ?? target.agentSessionId;
+    if (!conversationId) {
+      this.warnNotSent(message, 'agent_not_running');
+      return { kind: 'refused', outcome: { outcome: 'later', reason: 'agent_not_running' } };
+    }
+    if (this.deps.conversations.hasOtherWindowWithAgentSession(conversationId, target.id)) {
+      this.warnNotSent(message, 'session_ambiguous');
+      return { kind: 'refused', outcome: { outcome: 'later', reason: 'session_ambiguous' } };
+    }
+    if (foundConversationId !== null && foundConversationId !== target.agentSessionId) {
+      this.deps.conversations.setWindowAgentSessionId(target.id, foundConversationId);
+    }
+    return { kind: 'ok', conversationId, configDir: target.configDir };
+  }
+
+  private async deliver(
+    wakePath: WakePath,
+    message: ConversationMessage,
+    conversationId: string,
+    configDir: string | null,
+    text: string,
+    context: CarryContext,
+    window: TerminalWakeWindow | null,
+  ): Promise<CarryOutcome> {
     const outcome = await this.deps.wakers[wakePath].wake({
       conversationId,
       configDir,
       message,
       text,
+      window,
       commit: () => this.commit(message, context, 'terminal'),
       warnNotSent: (reason) => this.warnNotSent(message, reason),
     });

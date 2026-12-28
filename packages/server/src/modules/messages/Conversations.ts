@@ -201,7 +201,12 @@ export class Conversations {
     ];
   }
 
-  /** Whether another window row claims the same Claude Code conversation (a duplicate record makes the target ambiguous). */
+  /** Records the conversation a window is actually running (Codex after `/new` or `/resume`, when the conversation's open rollout differs). */
+  setWindowAgentSessionId(windowId: number, agentSessionId: string): void {
+    this.db.prepare('UPDATE windows SET agent_session_id = ? WHERE id = ?').run(agentSessionId, windowId);
+  }
+
+  /** Whether another window row claims the same agent conversation (a duplicate record makes the target ambiguous). */
   hasOtherWindowWithAgentSession(agentSessionId: string, excludingWindowId: number | null): boolean {
     const row = excludingWindowId === null
       ? this.db.prepare('SELECT 1 FROM windows WHERE agent_session_id = ? LIMIT 1').get(agentSessionId)

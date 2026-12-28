@@ -433,29 +433,46 @@ describe('TerminalCarrier targets', () => {
     expect(requests[0]).toMatchObject({
       conversationId: codexId, configDir: null, message: m,
       text: terminalNoticeText(999, m.id, `node read ${m.id}`),
+      window: { id: 70 },
     });
+    expect(requests[0].window).not.toBeNull();
     expect(requests[0].text).not.toContain('private body');
     // The Claude socket waker is not asked for a Codex window.
     expect(requests[0].message.noticeId).toBe(m.noticeId);
   });
 
-  it('answers later agent_not_running for a Codex window with no recorded conversation, without calling the waker', async () => {
+  it('answers later agent_not_running for a Codex window with no recorded conversation when its late recipient is resolved', async () => {
     makeWindow({ id: 71, workerType: 'codex', sessionId: null });
-    let called = false;
-    const waker: TerminalWaker = { wake: async () => { called = true; return { outcome: 'delivered', terminal: true }; } };
+    const requests: Parameters<TerminalWaker['wake']>[0][] = [];
+    const waker: TerminalWaker = {
+      wake: async (request) => {
+        requests.push(request);
+        const resolution = request.window!.resolve(null);
+        return resolution.kind === 'refused' ? resolution.outcome : { outcome: 'delivered', terminal: true };
+      },
+    };
     expect(await carrier({ codexQueue: waker }).carry(message({ toNumber: 71 }))).toEqual({ outcome: 'later', reason: 'agent_not_running' });
-    expect(called).toBe(false);
+    expect(requests).toHaveLength(1);
   });
 
-  it('refuses a disabled Codex window and an ambiguous Codex conversation before waking it', async () => {
+  it('refuses a disabled Codex window before waking it and resolves an ambiguous Codex conversation late', async () => {
     makeWindow({ id: 72, workerType: 'codex', enabled: false, sessionId: '11111111-1111-4111-8111-111111111111' });
-    expect(await carrier().carry(message({ toNumber: 72 }))).toEqual({ outcome: 'failed', reason: 'messaging_off' });
-    makeWindow({ id: 73, workerType: 'codex', sessionId: '22222222-2222-4222-8222-222222222222' });
-    makeWindow({ id: 74, workerType: 'codex', sessionId: '22222222-2222-4222-8222-222222222222' });
     let called = false;
     const waker: TerminalWaker = { wake: async () => { called = true; return { outcome: 'delivered', terminal: true }; } };
-    expect(await carrier({ codexQueue: waker }).carry(message({ toNumber: 73 }))).toEqual({ outcome: 'later', reason: 'session_ambiguous' });
+    expect(await carrier({ codexQueue: waker }).carry(message({ toNumber: 72 }))).toEqual({ outcome: 'failed', reason: 'messaging_off' });
     expect(called).toBe(false);
+    makeWindow({ id: 73, workerType: 'codex', sessionId: '22222222-2222-4222-8222-222222222222' });
+    makeWindow({ id: 74, workerType: 'codex', sessionId: '22222222-2222-4222-8222-222222222222' });
+    const requests: Parameters<TerminalWaker['wake']>[0][] = [];
+    const lateWaker: TerminalWaker = {
+      wake: async (request) => {
+        requests.push(request);
+        const resolution = request.window!.resolve(null);
+        return resolution.kind === 'refused' ? resolution.outcome : { outcome: 'delivered', terminal: true };
+      },
+    };
+    expect(await carrier({ codexQueue: lateWaker }).carry(message({ toNumber: 73 }))).toEqual({ outcome: 'later', reason: 'session_ambiguous' });
+    expect(requests).toHaveLength(1);
   });
 
   it.skipIf(process.platform === 'win32')('answers claude_not_running when the window has no recorded conversation or the sessions folder is missing', async () => {

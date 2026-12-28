@@ -164,7 +164,7 @@ Codex のウィンドウには起動引数を足さない（`codex queue` で動
 
 - 対象は `wakePathOf` が `claude_socket` か `codex_queue` のウィンドウ。これに当たらない端末のウィンドウ（agent / SSH サーバー、Windows、macOS、`generic` など、タスクのウィンドウ）は `later`（`terminal_not_supported`）のまま台帳に残る
 - 同じ `agent_session_id` を持つウィンドウの行がほかにもあるときは、渡さずに `later`（`session_ambiguous`）にする（CLI で開いた会話では、そのウィンドウの `harness_session_id` と、使う会話の ID のどちらかを持つ別の行を見る）
-- 会話の ID が無いウィンドウは、`claude_socket` なら `later`（`claude_not_running`）、`codex_queue` なら `later`（`agent_not_running`）
+- 会話の ID が無いウィンドウは、`claude_socket` なら `later`（`claude_not_running`）。`codex_queue` は下の「Codex への配達」のとおり `codex queue --help` のあとに相手を決め、動いている会話が無く記録も無ければ `later`（`agent_not_running`）
 - 書く・起動する前に、チャットに渡し済みか（`commandState(noticeId)` が `received`。ハブが `claude` に渡したあと台帳を書く前に止まった場合）を見る。渡し済みならソケットには書かず、`notified`・`notified_via = 'chat'` にする（台帳に書けなければ `later` の `ledger_error`）
 - CLI で開いた会話は、その会話の CLI 側の ID（`cli_session_id`、無ければ `harness_session_id`）と設定フォルダー（`cli_config_dir`、無ければ `config_dir`、無ければ `~/.claude`）を使う。知らせの文は MCP の `message_read` を案内する（CLI の Claude Code には MCP がある）。端末の Claude Code のウィンドウは `agent_session_id` と `claude_config_dir`（無ければ `~/.claude`）を使う。端末のウィンドウへの知らせには、ハブが知っている `azito-message.mjs` の場所（`local` は配布物・チェックアウトの `harness/bin/azito-message.mjs`）を採った、そのまま実行できる `node "<その場所>" read <id>` を書く。場所が分からないときや引用符で安全に書けないときは `/azt-message` スキルの名前を書く
 - 届けられないときの警告は、相手ごとに理由が変わったときだけ出す（同じ相手・同じ理由を再試行のたびに出さない）。届いたら解除する
@@ -180,11 +180,15 @@ Codex のウィンドウには起動引数を足さない（`codex queue` で動
 
 ##### Codex への配達（`codex queue`）
 
-- 会話の ID は、配達のたびにウィンドウの今の `agent_session_id` を読む（Codex の会話の ID は起動のあとに決まり、`/new` で替わるので、古い ID を覚えない）
-- 会話の ID が UUID でないとき、または rollout ファイルが見つからないときは `later`（`agent_not_running`）にして、台帳を確定しない（`pending` のまま残る）。rollout はトランスクリプトと同じ `CodexTranscriptSource.findSessionFile` で `<CODEX_HOME か ~/.codex>/sessions` から探す。ハブの環境の `CODEX_HOME`（無ければ `~/.codex`）を正とし、ウィンドウの Codex が見る場所とそろえる。ずれると `agent_not_running` のまま残るので、シェルのプロファイルだけで設定している場合はハブの環境にも渡す
-- `codex` の実行ファイルは、ウィンドウの起動と同じ最小環境（`CodexExecClient` と共有する `buildCodexEnv` の許可キーだけ。`CODEX_HOME` はハブのローカル設定から決め、`AZITO_*` やハブの鍵は渡さない）の `PATH` から探す。シンボリックリンクはたどった先（`realpath`）と、その更新時刻で覚えるので、nvm やパッケージの更新でリンクの先だけが替わったときも確かめ直す。見つからなければ `later`（OS のエラーコード。例: `ENOENT`）
-- `codex queue --help` を 5 秒・出力 64 KiB の上限で 1 回だけ確かめ、結果（使える / 使えない）を実行ファイルの `realpath` と更新時刻の組で覚える。同じ組の確認が重なったときは 1 回の確認にまとめる。非ゼロ終了なら `queue` の無い版として `later`（`agent_outdated`）にし、覚える。起動できない・時間切れなどの一時的な失敗は覚えずに `later`（OS のエラーコードや `timeout`）にし、次の配達で確かめ直す。`--help` の確認は配達ごとに独立しているので、長引いてもほかの相手への配達は待たない（1 つのウィンドウへの配達は従来どおり 1 件ずつ順番）
-- 台帳を `notified`・`notified_via = 'terminal'` に確定できなければ（例外や 0 件更新）、`codex` を起動せずに `later`（`ledger_error`）にする。確定できたら `codex queue --thread <会話の ID> --message <知らせ>` を、シェルを通さない引数配列・最小環境で、15 秒・出力 64 KiB の上限で起動する
+- 相手を決めるのは最後、つまり `codex` を探し、`codex queue --help` を確かめたあと。ウィンドウの行・連絡の設定・ほかのウィンドウとの重複もそのとき読み直してから台帳を確定し、`codex` を起動する。`--help` を待つ間に会話が替わっても、前の会話へは渡さない
+- 動いている Codex の会話は、Linux のハブ自身のウィンドウだけ、1 番目のペインのプロセスの子孫から `codex` を探し（`/proc/<pid>/fd` を読める Linux のローカルサーバーのみ）、そのプロセスが開いている rollout ファイルを見て決める。Codex は起動中いまの会話の rollout を開いており、`/new` のあとに発言すると新しい rollout も開く。開いている rollout からサブエージェントのもの（`CodexTranscriptSource.isSubagentRolloutFile` が見分ける `thread_source: 'subagent'` など）を除き、**最後に書かれたもの**をいまの会話とする
+  - `codex` は動いているが、開いている rollout が無い（サブエージェントのものを除いて無い）→ `later`（`agent_not_running`）
+  - `codex` が動いていない（ペインやウィンドウが閉じている）→ 記録の `agent_session_id` を使う（開き直したときに届く）。その ID が UUID でないとき、または rollout ファイルが見つからないときは `later`（`agent_not_running`）にして台帳を確定しない。rollout はトランスクリプトと同じ `CodexTranscriptSource.findSessionFile` で `<CODEX_HOME か ~/.codex>/sessions` から探す。ハブの環境の `CODEX_HOME`（無ければ `~/.codex`）を正とし、ウィンドウの Codex が見る場所とそろえる。ずれると `agent_not_running` のまま残るので、シェルのプロファイルだけで設定している場合はハブの環境にも渡す
+  - プロセスや開いているファイルを調べられない（Linux 以外のハブ、ウィンドウ・サーバー・ペイン・プロセス一覧・`/proc` が読めない）→ `later`（`agent_not_verified`）。推測では渡さない
+  - 見つけた会話が記録と違えば、その会話へ渡し、`agent_session_id` も直す。別のウィンドウがその会話を持っていれば渡さず `later`（`session_ambiguous`）にし、記録も変えない
+- `codex` の実行ファイルは、ウィンドウの起動と同じ最小環境（`CodexExecClient` と共有する `buildCodexEnv` の許可キーだけ。`CODEX_HOME` はハブのローカル設定から決め、`AZITO_*` やハブの鍵は渡さない）の `PATH` から探す。ハブの `PATH` の `codex` を使うので、ウィンドウで動いている Codex と違う版になりうる。版をそろえるには、ウィンドウを起動するシェルとハブの `PATH` をそろえる。起動には `PATH` で見つけたパス（`candidate`）を使い、シンボリックリンクの先（`realpath`）と更新時刻は結果を覚えるための鍵にだけ使う（mise・Volta のように起動した名前で振り分けるものがあるため）。リンクの先だけが替わったとき（nvm やパッケージの更新）も鍵が変わるので確かめ直す。見つからなければ `later`（OS のエラーコード。例: `ENOENT`）
+- `codex queue --help` を 5 秒・出力 64 KiB の上限で 1 回だけ確かめ、結果（使える / 使えない）を実行ファイルの `realpath` と更新時刻の組で覚える。同じ組の確認が重なったときは 1 回の確認にまとめる。結果を覚えるのは終了コード 0 のときだけ。標準出力に `--thread` があれば使える（`available`）。終了コード 0 で `--thread` が無ければ `queue` を知らない版（`queue` をプロンプトとして受け取り、一般の使い方を出して 0 で終わる）なので `later`（`agent_outdated`）にし、覚える。非ゼロ終了やシグナル終了は覚えずに `later`（`codex_error`）にし、起動できない・時間切れなどの一時的な失敗も覚えずに `later`（OS のエラーコードや `timeout`）にする。覚えなかったときは次の配達で確かめ直す。`--help` の確認は配達ごとに独立しているので、長引いてもほかの相手への配達は待たない（1 つのウィンドウへの配達は従来どおり 1 件ずつ順番）
+- 台帳を `notified`・`notified_via = 'terminal'` に確定できなければ（例外や 0 件更新）、`codex` を起動せずに `later`（`ledger_error`）にする。確定できたら、決めた相手へ `codex queue --thread <会話の ID> --message <知らせ>` を、`PATH` で見つけたパス（`candidate`）で、シェルを通さない引数配列・最小環境で、15 秒・出力 64 KiB の上限で起動する
 - 終了コード 0 なら `delivered`（`terminal: true`）。確定したあとの非ゼロ終了・起動の失敗・時間切れ・シグナル終了は、いずれも `delivered`（`terminal: true`）として扱い、`pending` には戻さず送り直さない（読まれなければ 60 秒で `unread_in_terminal` が付く）。ハブのログにはメッセージの id と終了コード（またはシグナル）だけを残し、stderr・知らせ・本文は出さない
 - 知らせの文は端末のウィンドウと同じ（送り主の `W-n`・メッセージの id・そのまま実行できる `azito-message.mjs read <id>` の案内・利用者の発言ではないこと）。本文は含まない。知らせの文は `codex` のプロセスの引数に現れる（同じユーザーはプロセス一覧で見られる。本文とハブの秘密は渡さない）
 - Codex を `workspace-write` などネットワークを使えないサンドボックスで動かしていると、知らせを受けて `read`（ハブへの HTTP）を実行するのに人の許可が要る
@@ -228,7 +232,7 @@ Codex のウィンドウには起動引数を足さない（`codex queue` で動
 2. 各ウィンドウの入力欄に、送信しない書きかけの文を入れておく
 3. スキルの実体（インストール先のリンクをたどった先）の `../../bin/azito-message.mjs` を使う。たとえば `AZITO_MESSAGE="$(dirname "$(realpath ~/.claude/skills/azt-message/SKILL.md)")/../../bin/azito-message.mjs"`（`.codex/skills` や `CODEX_HOME` を使うときはその下）。片方で `node "$AZITO_MESSAGE" send --to W-<もう片方> --stdin` を実行する。待機中・作業中・書きかけの文がある状態のそれぞれで、Claude Code ↔ Claude Code、Codex ↔ Claude Code、Claude Code ↔ Codex、Codex ↔ Codex の組を確かめる。もう片方に打ち込まずに知らせが届き、知らせに本文が含まれないこと、知らせにそのまま実行できる `node "<場所>/bin/azito-message.mjs" read <id>` が書かれていること、入力欄の書きかけが残っていることを確かめる
 4. 知らせの id で `node "$AZITO_MESSAGE" read <id>` を実行し、本文が読めて `GET /api/messages?number=...` の状態が `read` になることを確かめる。`reply` で返すと、相手にも知らせが届く。Codex を `workspace-write` などネットワークを使えない設定で動かしているときは、`read` に人の許可が要ることを確かめる
-5. 会話を閉じた状態で送ったときは、台帳に `pending` のまま残り、理由（`agent_not_running` など）が付くことを確かめる
+5. 会話を閉じた状態で送ったときは、Claude Code は台帳に `pending` のまま残り、理由（`claude_not_running` など）が付くことを確かめる。Codex は渡しておき（`notified`・`notified_via = 'terminal'`）、会話を開き直したときに届くことを確かめる
 6. もう 1 件送って 60 秒読まずに置き、状態が `notified` のまま `reason: unread_in_terminal` が付くこと、知らせが 2 度届かないことを確かめる。ハブを再起動しても、台帳の時刻から続きを数える
 7. 既定の権限モードの Claude Code のウィンドウでも知らせが受け取られ、利用者がクリックや文字入力をしなくても Claude Code が動き出すことを確かめる
 

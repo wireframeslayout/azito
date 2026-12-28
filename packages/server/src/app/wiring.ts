@@ -17,6 +17,7 @@ import { ChatNoticeCarrier } from '../modules/messages/ChatNoticeCarrier';
 import { chatNoticeOutcome } from '../modules/messages/chatNoticeOutcome';
 import { ClaudeSocketWaker } from '../modules/messages/ClaudeSocketWaker';
 import { CodexQueueWaker } from '../modules/messages/CodexQueueWaker';
+import { createCodexWindowProbe } from '../modules/messages/CodexWindowProbe';
 import { TerminalCarrier } from '../modules/messages/TerminalCarrier';
 import { Conversations } from '../modules/messages/Conversations';
 import { MessageDispatcher } from '../modules/messages/MessageDispatcher';
@@ -1131,6 +1132,13 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
             transcriptSource: new CodexTranscriptSource(path.join(
               localAgentHomesFromEnv(process.env).codexHome ?? path.join(hostEnv.homeDir, '.codex'), 'sessions',
             )),
+            inspectWindow: createCodexWindowProbe({
+              platform: hostEnv.platform,
+              findWindow: (windowId) => repos.windowRepo.findById(windowId),
+              findServer: (serverName) => repos.serverRepo.findByName(serverName),
+              mux: { resolve: (server) => infra.muxDriverRegistry.resolve(server) },
+              listProcesses: (server) => infra.transportFactory.getTransport(server).listProcesses(),
+            }),
             run: (spec) => runCommandSpec(spec, { ...runHostOf(hostEnv), isolatedEnv: true }),
             warn: (message) => console.warn(message),
           }),

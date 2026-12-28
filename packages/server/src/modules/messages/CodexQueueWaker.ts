@@ -3,7 +3,8 @@ import { access, realpath, stat } from 'node:fs/promises';
 import * as path from 'node:path';
 import { buildCommandSpec, CommandOutputLimitError, CommandSpawnError, CommandTimeoutError, type CommandResult, type CommandSpec } from '../../shared/exec/commandSpec';
 import { buildCodexEnv } from '../../shared/os/codexEnv';
-import { isCodexSessionId } from '../transcripts/sources/CodexTranscriptSource';
+import { isCodexSessionId, isSubagentRolloutFile } from '../transcripts/sources/CodexTranscriptSource';
+import type { CodexWindowInspector, OpenCodexRollout } from './CodexWindowProbe';
 import type { CarryOutcome } from './MessageDispatcher';
 import type { TerminalWakeRequest, TerminalWaker } from './TerminalCarrier';
 
@@ -14,6 +15,8 @@ export interface CodexQueueWakerDeps {
   env: NodeJS.ProcessEnv;
   /** Finds the rollout file of a thread; the same lookup the transcript reader uses. */
   transcriptSource: { findSessionFile(sessionId: string): string | null };
+  /** Finds the Codex process and the rollouts it holds open for a window (Linux local hub; tests replace it). */
+  inspectWindow: CodexWindowInspector;
   /** Runs one spec without a shell (tests replace it with a fake codex). */
   run(spec: CommandSpec): Promise<CommandResult>;
   /** Only message IDs and exit codes or signals reach the log. */
@@ -27,7 +30,8 @@ const OUTPUT_LIMIT_BYTES = 64 * 1024;
 /** What `codex queue --help` told us about one executable (its real path and mtime). */
 type QueueSupport = { kind: 'available' } | { kind: 'outdated' } | { kind: 'failed'; reason: string };
 
-type CodexProgram = { kind: 'ok'; realPath: string; mtimeMs: number } | { kind: 'missing'; reason: string };
+type FoundCodex = { kind: 'ok'; candidate: string; realPath: string; mtimeMs: number };
+type CodexProgram = FoundCodex | { kind: 'missing'; reason: string };
 
 function failureReason(err: unknown): string {
   if (err instanceof CommandTimeoutError) return 'timeout';
@@ -37,19 +41,36 @@ function failureReason(err: unknown): string {
   return typeof code === 'string' ? code : 'codex_error';
 }
 
+/** The rollout of the conversation that is written last among the open ones, leaving out subagent rollouts. */
+function currentRollout(rollouts: readonly OpenCodexRollout[]): OpenCodexRollout | null {
+  let current: OpenCodexRollout | null = null;
+  for (const rollout of rollouts) {
+    if (!isCodexSessionId(rollout.sessionId) || isSubagentRolloutFile(rollout.file)) continue;
+    if (current === null || rollout.mtimeMs > current.mtimeMs
+      || (rollout.mtimeMs === current.mtimeMs && rollout.file > current.file)) {
+      current = rollout;
+    }
+  }
+  return current;
+}
+
 /**
  * Delivers a notice to a terminal Codex conversation with `codex queue --thread <id> --message <notice>`: codex's own
  * queue keeps a draft in the input box and holds the notice for the next turn when the conversation is working. No launch
  * argument is needed. Whether the installed codex has `queue` is asked once (`codex queue --help`) per real executable path
- * and its mtime, so a symlink target that changes (nvm, a package update) is checked again.
+ * and its mtime, so a symlink target that changes (nvm, a package update) is checked again. The command is started by the
+ * path found on PATH (a version manager dispatches on that name); only the cache key follows the link to its real path.
  *
- * Everything that can be known before the ledger is committed (the conversation's rollout file, an old codex without
- * `queue`, a missing executable) leaves the message `pending` with a reason. After `commit()` the notice is treated as
- * handed over whatever the command does: it is not sent again (`delivered`, `terminal: true`), and the failure is logged by
- * message id and exit code or signal only — never stderr, the notice or the message body.
+ * The recipient is chosen last, after codex is found and `queue --help` is answered: for a running window's Codex the
+ * open rollout written last (not a subagent's), else the recorded `agent_session_id` when Codex is not running. The
+ * window row, its messaging setting and duplicate records are read again then, so a conversation change while `--help`
+ * was running never sends the notice to the previous conversation. Anything that cannot be known before the ledger is
+ * committed leaves the message `pending` with a reason. After `commit()` the notice is treated as handed over whatever
+ * the command does: it is not sent again (`delivered`, `terminal: true`), and the failure is logged by message id and
+ * exit code or signal only — never stderr, the notice or the message body.
  */
 export class CodexQueueWaker implements TerminalWaker {
-  /** `codex queue --help` results by `<realPath>\0<mtimeMs>`. */
+  /** `codex queue --help` results by `<realPath>\0<mtimeMs>`; only exit-code-0 answers are remembered here. */
   private readonly support = new Map<string, boolean>();
   /** One help check at a time per executable path and mtime. */
   private readonly checking = new Map<string, Promise<QueueSupport>>();
@@ -57,31 +78,52 @@ export class CodexQueueWaker implements TerminalWaker {
   constructor(private readonly deps: CodexQueueWakerDeps) {}
 
   async wake(request: TerminalWakeRequest): Promise<CarryOutcome> {
-    if (!isCodexSessionId(request.conversationId)) {
-      request.warnNotSent('agent_not_running');
-      return { outcome: 'later', reason: 'agent_not_running' };
-    }
-    if (this.deps.transcriptSource.findSessionFile(request.conversationId) === null) {
-      request.warnNotSent('agent_not_running');
-      return { outcome: 'later', reason: 'agent_not_running' };
-    }
+    const window = request.window;
+    if (window === null) throw new Error('CodexQueueWaker requires a window target');
     const env = buildCodexEnv(this.deps.env, { codexHome: this.deps.codexHome });
     const program = await this.findCodex(env);
     if (program.kind !== 'ok') {
       request.warnNotSent(program.reason);
       return { outcome: 'later', reason: program.reason };
     }
-    const support = await this.checkQueue(program.realPath, program.mtimeMs, env);
+    const support = await this.checkQueue(program, env);
     if (support.kind !== 'available') {
       const reason = support.kind === 'outdated' ? 'agent_outdated' : support.reason;
       request.warnNotSent(reason);
       return { outcome: 'later', reason };
     }
+
+    const inspection = await this.deps.inspectWindow(window.id);
+    if (inspection.kind === 'unverified') {
+      request.warnNotSent('agent_not_verified');
+      return { outcome: 'later', reason: 'agent_not_verified' };
+    }
+    let foundConversationId: string | null = null;
+    if (inspection.kind === 'running') {
+      const current = currentRollout(inspection.rollouts);
+      if (current === null) {
+        request.warnNotSent('agent_not_running');
+        return { outcome: 'later', reason: 'agent_not_running' };
+      }
+      foundConversationId = current.sessionId;
+    }
+    const resolution = window.resolve(foundConversationId);
+    if (resolution.kind === 'refused') {
+      request.warnNotSent(resolution.outcome.reason);
+      return resolution.outcome;
+    }
+    if (foundConversationId === null) {
+      if (!isCodexSessionId(resolution.conversationId)
+        || this.deps.transcriptSource.findSessionFile(resolution.conversationId) === null) {
+        request.warnNotSent('agent_not_running');
+        return { outcome: 'later', reason: 'agent_not_running' };
+      }
+    }
     if (!request.commit()) return { outcome: 'later', reason: 'ledger_error' };
     try {
       const result = await this.deps.run(buildCommandSpec(
-        program.realPath,
-        ['queue', '--thread', request.conversationId, '--message', request.text],
+        program.candidate,
+        ['queue', '--thread', resolution.conversationId, '--message', request.text],
         { env, timeoutMs: QUEUE_TIMEOUT_MS, maxOutputBytes: OUTPUT_LIMIT_BYTES },
       ));
       if (result.exitCode !== 0 || result.signal !== null) {
@@ -109,7 +151,7 @@ export class CodexQueueWaker implements TerminalWaker {
         const realPath = await realpath(candidate);
         const target = await stat(realPath);
         if (!target.isFile()) continue;
-        return { kind: 'ok', realPath, mtimeMs: target.mtimeMs };
+        return { kind: 'ok', candidate, realPath, mtimeMs: target.mtimeMs };
       } catch (err) {
         const code = (err as NodeJS.ErrnoException).code;
         if (typeof code === 'string' && code !== 'ENOENT' && code !== 'ENOTDIR') failure = code;
@@ -118,24 +160,28 @@ export class CodexQueueWaker implements TerminalWaker {
     return { kind: 'missing', reason: failure };
   }
 
-  private checkQueue(realPath: string, mtimeMs: number, env: Record<string, string>): Promise<QueueSupport> {
-    const key = `${realPath}\0${mtimeMs}`;
+  private checkQueue(program: FoundCodex, env: Record<string, string>): Promise<QueueSupport> {
+    const key = `${program.realPath}\0${program.mtimeMs}`;
     const known = this.support.get(key);
     if (known !== undefined) return Promise.resolve(known ? { kind: 'available' } : { kind: 'outdated' });
     const running = this.checking.get(key);
     if (running !== undefined) return running;
-    const check = this.runSupportCheck(realPath, key, env).finally(() => { this.checking.delete(key); });
+    const check = this.runSupportCheck(program.candidate, key, env).finally(() => { this.checking.delete(key); });
     this.checking.set(key, check);
     return check;
   }
 
-  private async runSupportCheck(realPath: string, key: string, env: Record<string, string>): Promise<QueueSupport> {
+  private async runSupportCheck(candidate: string, key: string, env: Record<string, string>): Promise<QueueSupport> {
     try {
-      const result = await this.deps.run(buildCommandSpec(realPath, ['queue', '--help'], {
+      const result = await this.deps.run(buildCommandSpec(candidate, ['queue', '--help'], {
         env, timeoutMs: HELP_TIMEOUT_MS, maxOutputBytes: OUTPUT_LIMIT_BYTES,
       }));
+      if (result.exitCode !== 0 || result.signal !== null) {
+        // A check cut short or failing says nothing about this codex; ask again next time.
+        return { kind: 'failed', reason: 'codex_error' };
+      }
       // A codex without the subcommand takes `queue` as a prompt and prints its general help, also with exit code 0.
-      const available = result.exitCode === 0 && result.signal === null && result.stdout.includes('--thread');
+      const available = result.stdout.includes('--thread');
       this.support.set(key, available);
       return available ? { kind: 'available' } : { kind: 'outdated' };
     } catch (err) {
