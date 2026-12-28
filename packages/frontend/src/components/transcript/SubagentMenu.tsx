@@ -90,7 +90,7 @@ export default function SubagentMenu({ buttonRef, onSelect, ...list }: SubagentM
           else if (buttonRef) buttonRef.current = element;
         }}
         type="button"
-        className="toolbar-text-btn subagent-button"
+        className="icon-btn toolbar-text-btn subagent-button"
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={list.error ? t('subagents.buttonWithError', { label }) : label}

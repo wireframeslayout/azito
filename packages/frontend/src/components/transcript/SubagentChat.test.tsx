@@ -89,6 +89,8 @@ describe("a chat's subagents", () => {
     list = many(count);
     await open();
     expect(heading()).toHaveTextContent(t('subagents.button', { count }));
+    // Without it the browser draws its own white button face.
+    expect(heading()).toHaveClass('icon-btn');
     expect(parent().children).toHaveLength(2);
     openList();
     expect(rows()).toHaveLength(count);
