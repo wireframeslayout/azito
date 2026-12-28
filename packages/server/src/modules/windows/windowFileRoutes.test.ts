@@ -193,4 +193,38 @@ describe('GET /api/windows/:id/files: a caller that gives up', () => {
     expect(signal.aborted).toBe(true);
     expect(failed).not.toHaveBeenCalled();
   });
+
+  it('starts no walk when the caller left while the folder was being checked', async () => {
+    const files = new LocalFileOps(localFileOpsHost({ platform: process.platform, homeDir: base }));
+    const realpath = files.realpath.bind(files);
+    let asked!: () => void;
+    const checking = new Promise<void>((resolve) => { asked = resolve; });
+    let proceed!: () => void;
+    const held = new Promise<void>((resolve) => { proceed = resolve; });
+    vi.spyOn(files, 'realpath').mockImplementation(async (p) => { asked(); await held; return realpath(p); });
+    const walk = vi.spyOn(files, 'walk');
+    const closed = vi.fn();
+    const failed = vi.fn();
+    await build({
+      files,
+      hooks: (server) => {
+        server.addHook('onRequest', async (_request, reply) => { reply.raw.once('close', closed); });
+        server.addHook('onError', async () => { failed(); });
+      },
+    });
+    const address = await app.listen({ port: 0, host: '127.0.0.1' });
+
+    const caller = new AbortController();
+    const answer = fetch(`${address}/api/windows/3/files?q=alpha`, { signal: caller.signal });
+    await checking;
+    caller.abort();
+    await expect(answer).rejects.toMatchObject({ name: 'AbortError' });
+    await vi.waitFor(() => expect(closed).toHaveBeenCalledTimes(1));
+    proceed();
+    // The handler runs on after this: give it the turns it needs before looking at what it did.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(walk).not.toHaveBeenCalled();
+    expect(failed).not.toHaveBeenCalled();
+  });
 });
