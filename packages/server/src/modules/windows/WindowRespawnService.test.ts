@@ -8,6 +8,7 @@ import { chmodSync, mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, w
 import { tmpdir } from 'os';
 import * as path from 'path';
 import { WindowRespawnService, buildRespawnManifestInput } from './WindowRespawnService';
+import { RunEngineUnsupportedError } from '../runs/runEngine';
 import { DuplicateAgentSessionError } from './DuplicateAgentSessionError';
 import type { ConversationProbe } from './ConversationProbe';
 import { ConversationCheckError } from '../agents/ConversationCheckError';
@@ -459,6 +460,25 @@ describe('WindowRespawnService — prepares the host for a Claude worker (Bypass
 
     expect(prepareClaudeLaunch).toHaveBeenCalledTimes(1);
     expect(vi.mocked(prepareClaudeLaunch).mock.invocationCallOrder[0]).toBeLessThan(tmux.openWindow.mock.invocationCallOrder[0]);
+  });
+});
+
+describe('WindowRespawnService — a steps run is left alone', () => {
+  it('resumeLegacySession refuses a steps task before continuing its run or touching the mux', async () => {
+    const task = makeTask({
+      id: 7, unitId: 10, agentSessionId: 'sess-abc', inputTrust: 'trusted',
+      runEngine: 'steps', runStarted: true, status: 'running',
+    });
+    const { service, tmux, taskRepo, muxDriverRegistry } = buildService({
+      window: makeWindow({ taskId: 7 }), task, unit: makeUnit({ id: 10 }),
+    });
+
+    await expect(service.resumeLegacySession(7, makeServer())).rejects.toBeInstanceOf(RunEngineUnsupportedError);
+
+    expect(tmux.openWindow).not.toHaveBeenCalled();
+    expect(tmux.resolvePane).not.toHaveBeenCalled();
+    expect(taskRepo.update).not.toHaveBeenCalled();
+    expect(muxDriverRegistry.resolve).not.toHaveBeenCalled();
   });
 });
 

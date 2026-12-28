@@ -16,7 +16,7 @@ const devopsType = {
 };
 
 function task(id: number, serverName: string) {
-  return { id, projectId: 1, unitId: 1, serverName, status: 'running', currentPhase: 'implementing', tmuxWindow: `task-${id}`, updatedAt: '2026-06-16T00:00:00Z' };
+  return { id, projectId: 1, unitId: 1, serverName, status: 'running', runEngine: 'legacy', runStarted: true, currentPhase: 'implementing', tmuxWindow: `task-${id}`, updatedAt: '2026-06-16T00:00:00Z' };
 }
 
 describe('RecoverStuckTasksUseCase with a misao server whose driver is unavailable', () => {
