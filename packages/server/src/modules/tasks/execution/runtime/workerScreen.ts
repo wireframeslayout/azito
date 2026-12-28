@@ -246,10 +246,13 @@ function readClaudeInput(lines: string[]): InputBox {
   return UNKNOWN;
 }
 
-/** A choice of codex's picker screens as its `›` line reads without the mark: `2. GPT-6.1-Sol ...`. */
-const CODEX_NUMBERED_CHOICE = /^\d+\.\s/;
-/** The key hint at the bottom of codex's picker screens (0.164.0: `/model`, `/permissions`, the command approval). */
-const CODEX_PICKER_HINT = /^\s*(enter select · esc back|press enter to confirm or esc to cancel)$/i;
+/**
+ * The key hints of codex's pickers, by shape, not by sentence: there are many (`enter default · s session · esc back`,
+ * `space/enter toggle · esc close`, ...). Either `esc` does something other than interrupt, or the line starts with a key and what it does
+ * (`tab to queue message` is the composer's own footer). A draft line of this shape is refused too: the person can send it in the terminal.
+ */
+const CODEX_ESC_HINT = /\besc\s+(?!to interrupt\b)[a-z]/i;
+const CODEX_KEY_HINT = /^\s*(?:press\s+)?(?:enter|return|space(?:\/enter)?|tab(?!\s+to queue message))\s+[a-z]/i;
 
 /**
  * codex: the composer starts at the last line that begins with `›` and runs to the first blank line or footer line (a wrapped draft goes
@@ -259,9 +262,6 @@ function readCodexInput(lines: string[]): InputBox {
   const start = lines.map((line, i) => (line.startsWith('›') ? i : -1)).filter((i) => i >= 0).pop();
   if (start === undefined) return UNKNOWN;
   const composer = [lines[start].replace(/^›\s?/, '')];
-  const bottomLine = lines.filter((line) => line.trim() !== '').pop() ?? '';
-  // A picker's cursor is a `›` too, and its hint can pass for a footer row: what is under the cursor is a choice, not a draft.
-  if (CODEX_NUMBERED_CHOICE.test(composer[0]) && CODEX_PICKER_HINT.test(bottomLine)) return UNKNOWN;
   let end = start + 1;
   for (; end < lines.length; end++) {
     // (while a turn runs there is no blank line between the composer and the model line)
@@ -274,7 +274,11 @@ function readCodexInput(lines: string[]): InputBox {
   if (below.length > 3 || !below.every((line) => CODEX_FOOTER_ROW.test(line))) return UNKNOWN;
   const text = composer.join(' ').trim();
   if (/^input disabled/i.test(text)) return { state: 'disabled' };
-  return boxOf(composer.join(''), (t) => t.toLowerCase() === 'ask codex to do anything');
+  const box = boxOf(composer.join(''), (t) => t.toLowerCase() === 'ask codex to do anything');
+  // A picker's cursor is a `›` too, and the conversation above can leave it looking ready: with a key hint under it, what follows the
+  // mark is a choice, not a draft. An empty input is read as it is.
+  const hinted = lines.slice(start + 1).some((line) => CODEX_ESC_HINT.test(line) || CODEX_KEY_HINT.test(line));
+  return box.state === 'filled' && hinted ? UNKNOWN : box;
 }
 
 /** What the input box of `kind`'s worker holds on this screen. */

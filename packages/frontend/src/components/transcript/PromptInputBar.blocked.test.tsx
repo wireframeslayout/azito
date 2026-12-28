@@ -139,7 +139,10 @@ describe('PromptInputBar over text in the agent input', () => {
     expect(anyway()).toBeNull();
   });
 
-  it('drops the button when the path of an attachment that finished during the send is added', async () => {
+  it.each([
+    ['typing', (textarea: HTMLTextAreaElement) => fireEvent.change(textarea, { target: { value: `${textarea.value}!` } })],
+    ['the next send', () => { apiWithStatus.mockResolvedValueOnce(OK); send(); }],
+  ])('gives only the reason when an attachment path is added during the send, until %s', async (_name, next) => {
     const { textarea, container } = renderBar();
     let resolveSend!: (value: unknown) => void;
     let resolveUpload!: (value: unknown) => void;
@@ -152,6 +155,10 @@ describe('PromptInputBar over text in the agent input', () => {
     await act(async () => { resolveSend(refused(SEEN)); });
     expect(textarea.value).toContain('/h/a.png');
     expect(anyway()).toBeNull();
+    expect(screen.getByRole('alert').textContent).toBe('promptBar.reject.input_not_empty');
+
+    await act(async () => { next(textarea); });
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('never sends overInput on an ordinary send, also by Ctrl+Enter and after a refusal', async () => {

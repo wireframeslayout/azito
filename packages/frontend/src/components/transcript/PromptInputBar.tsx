@@ -38,6 +38,8 @@ interface BlockedSend {
   draftKey: string;
   input: VisibleInput;
   changed: boolean;
+  /** False when the bar's text changed during the send: only the reason is shown, the message has to be sent again. */
+  canSendAnyway: boolean;
 }
 
 interface PromptInputBarProps {
@@ -283,7 +285,12 @@ export default function PromptInputBar({ readOnlyReason, windowId, paneId, draft
         { method: 'POST', body: JSON.stringify({ windowId, paneId, text: trimmed, ...(overInput === null ? {} : { overInput }) }) },
       );
       if (status === 409 && isErrorResponse(body) && body.code === 'input_not_empty' && body.input) {
-        setBlocked({ value: trimmed, draft: text, paneId, draftKey, input: body.input, changed: overInput !== null });
+        // 送信中に終わった添付のパスは、このあと入力欄の末尾へ足される。
+        const latePaths = queuedPathsRef.current.filter((q) => q.draftKey === draftKey).map((q) => q.path);
+        setBlocked({
+          value: trimmed, draft: appendPaths(text, latePaths), paneId, draftKey, input: body.input,
+          changed: overInput !== null, canSendAnyway: latePaths.length === 0,
+        });
         return;
       }
       setBlocked(null);
@@ -320,6 +327,7 @@ export default function PromptInputBar({ readOnlyReason, windowId, paneId, draft
     focusAfterSendRef.current = true;
     void sendText(target.value, target.input.fingerprint);
   };
+  const errorText = sendError ?? (shownBlocked && !shownBlocked.canSendAnyway ? t('promptBar.reject.input_not_empty') : null);
 
   const selectOption = useCallback((value: string) => {
     if (!activeCommand) return;
@@ -656,7 +664,7 @@ export default function PromptInputBar({ readOnlyReason, windowId, paneId, draft
 
       <AttachmentStatus progress={attachments.progress} failures={attachments.failures} onDismissFailures={attachments.dismissFailures} />
 
-      {shownBlocked && (
+      {shownBlocked?.canSendAnyway && (
         <InputBlockedNotice
           text={shownBlocked.input.text}
           truncated={shownBlocked.input.truncated}
@@ -666,8 +674,8 @@ export default function PromptInputBar({ readOnlyReason, windowId, paneId, draft
         />
       )}
 
-      {sendError && (
-        <div role="alert" style={{ marginTop: 6, fontSize: 'var(--font-xs)', color: 'var(--danger)' }}>{sendError}</div>
+      {errorText && (
+        <div role="alert" style={{ marginTop: 6, fontSize: 'var(--font-xs)', color: 'var(--danger)' }}>{errorText}</div>
       )}
     </div>
   );
