@@ -315,6 +315,36 @@ export const agentSessionRouteContract = {
     errors,
     validateInput: true,
   },
+  'GET /api/windows/:id/session': {
+    summary: 'Whether the conversation of a terminal window can be moved into a chat now, and what is typed there and not sent. Nothing is ended or written.',
+    params,
+    query: z.object({ projectId: numberText }),
+    response: z.object({
+      /** Why not, and nothing to try; `path` is the folder to trust, `tasks` what still runs, `sessionId` the chat that has it already. */
+      refusal: refusalSchema.extend({ code: z.string() }).nullable(),
+      draft: z.object({ text: z.string(), truncated: z.boolean(), fingerprint: z.string() }).nullable(),
+    }),
+    errors,
+    validateInput: true,
+  },
+  'POST /api/windows/:id/session': {
+    summary: 'Move the conversation of a Claude Code terminal window into a chat: its Claude Code is ended and the window closed. '
+      + 'Refusals and their answers (`end`, `endSeen`, `conversation`, `seen`) are those of `POST /api/sessions/:id/chat`; a refusal with `sessionId` '
+      + 'left a chat the CLI has, to go on with from there.',
+    params,
+    body: z.object({
+      projectId: z.number().int().positive(),
+      permissionMode,
+      end: z.boolean().optional(),
+      endSeen: z.string().max(1000).optional(),
+      conversation: z.enum(['terminal', 'chat']).optional(),
+      seen: z.string().max(100).nullable().optional(),
+    }),
+    status: 201,
+    response: sessionSchema,
+    errors,
+    validateInput: true,
+  },
   'POST /api/sessions/:id/turns': {
     summary: 'Send a message. `id` is a UUID the sender makes: the same one is accepted once.',
     params,

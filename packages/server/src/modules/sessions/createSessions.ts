@@ -1,6 +1,7 @@
 import path from 'path';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import { conversationFiles } from './conversationExists';
+import { AdoptWindow } from './AdoptWindow';
 import { SessionTranscript } from './SessionTranscript';
 import { cliCertainty, type CliCertainty } from './unreportedConversation';
 import type { IWindowRepository } from '../windows/Window';
@@ -89,7 +90,9 @@ export interface SessionsDeps {
   worktreeServiceFactory: WorktreeServiceFactory;
   resourceGuard: ResourceGuard;
   transcriptSourceProvider: TranscriptSourceProvider;
-  windows: Pick<IWindowRepository, 'findAll' | 'findById'>;
+  windows: Pick<IWindowRepository, 'findAll' | 'findById' | 'findClaudeReport'>;
+  /** A question the hub knows to be waiting in a terminal window. */
+  hasPendingQuestion(windowId: number): boolean;
   /** The CLI's session starts still being placed (`CliConversationHooks`); `settle` is false when one stays unplaced. */
   cliStarts: { settle(serverName: string): Promise<boolean> };
   taskBelongsTo(taskId: number, projectId: number): boolean;
@@ -108,6 +111,8 @@ export interface Sessions {
   transcript: SessionTranscript;
   /** Between the chat and a terminal. */
   handoff: SessionHandoff;
+  /** The conversation of a terminal window, taken into a chat. */
+  adoption: AdoptWindow;
   events: SessionEvents;
   requests: SessionRequests;
   /** Picks up the conversations after a start of the hub, and keeps looking at the unfinished ones. */
@@ -236,11 +241,21 @@ export function createSessions(deps: SessionsDeps): Sessions {
     sessions, windows: deps.windows, transcriptSourceProvider: deps.transcriptSourceProvider, claudeFolder, warn: deps.warn,
     settle: (serverName) => deps.cliStarts.settle(serverName),
   });
+  const terminal = gate.object(deps.terminal(gate));
   const handoff = new SessionHandoff({
     cliCertain: gate.call(cliCertain),
     sessions, turns, requests, runners, delivery, conversationExists, changed, warn: deps.warn, tools: deps.tools,
     claudeFolder: gate.call(claudeFolder),
-    terminal: gate.object(deps.terminal(gate)), server: (name) => deps.serverRepo.findByName(name) ?? null,
+    terminal, server: (name) => deps.serverRepo.findByName(name) ?? null,
+  });
+  const adoption = new AdoptWindow({
+    sessions, terminal, handoff, locations, conversationExists, changed, warn: deps.warn,
+    windows: deps.windows, mutex: deps.mutex, transcriptSourceProvider: deps.transcriptSourceProvider,
+    claudeFolder: gate.call(claudeFolder), localConfigDir: deps.configDir,
+    server: (name) => deps.serverRepo.findByName(name) ?? null,
+    assertNotBlocked: () => runners.assertNotBlocked(),
+    assertServerReady: gate.call((server: ServerConfig) => assertServerReady(readiness, server)),
+    hasPendingQuestion: deps.hasPendingQuestion,
   });
   const reconcile = (id: number): Promise<void> => pickUp(id).catch((err: unknown) => {
     deps.warn(`[sessions] conversation ${id} could not be picked up: ${err instanceof Error ? err.message : String(err)}`);
@@ -288,6 +303,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
       sessions, turns, transcriptSourceProvider: deps.transcriptSourceProvider, server: (name) => deps.serverRepo.findByName(name) ?? null,
     }),
     handoff,
+    adoption,
     cliCertain,
     events,
     requests,

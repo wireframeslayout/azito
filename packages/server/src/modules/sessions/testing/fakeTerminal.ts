@@ -32,6 +32,9 @@ function windowsHosts(factory: TransportFactory): TransportFactory {
   return Object.assign(Object.create(factory) as TransportFactory, { hostProfileFor: () => ({ platform: 'win32' as const, arch: 'x64' as const }) });
 }
 
+/** Claude Code waiting for a message: an empty input between its two rules. */
+export const IDLE_SCREEN = ['──────────────────────', '> ', '──────────────────────', '  ? for shortcuts'].join('\n');
+
 export interface CliStart {
   pid: number;
   argv: string[];
@@ -49,6 +52,8 @@ export class FakeTerminal {
   cliTools: CliToolsFor = () => ({ configFile: this.configFile, allowedTools: ['mcp__azito__wiki_search'], env: {} });
   /** What the windows' shells have in their environment besides the test's own. */
   shellEnv: Record<string, string> = {};
+  /** What every pane shows. */
+  screen = IDLE_SCREEN;
   /** Set to make closing a window fail, leaving it there. */
   failClosing = false;
   /** Run just before a window is closed. */
@@ -94,6 +99,11 @@ export class FakeTerminal {
   /** What a user types into a window's shell. */
   type(window: string, line: string): void {
     this.shells.get(window)!.stdin!.write(`${line}\n`);
+  }
+
+  /** A window a user made: a shell of its own, in no workspace of the chats. */
+  async openUserWindow(name: string): Promise<void> {
+    await this.mux().openWindow(null, 'work', name);
   }
 
   /** A window made by a hub that ended before it wrote it down. */
@@ -199,6 +209,7 @@ export class FakeTerminal {
         return { alive: !this.hidden && !!shell && shell.exitCode === null && shell.signalCode === null, verified: true };
       },
       paneCommandByHandle: async () => 'sh',
+      captureScreen: async () => ({ code: 0, stdout: this.screen, stderr: '' }),
       listPanesByRef: async (_s: unknown, ref: { window: string }) => [{ ordinal: 1, handle: ref.window, title: '', command: 'sh', active: true }],
       closeWindow: async (_s: unknown, ref: { window: string }) => {
         this.beforeClose?.();

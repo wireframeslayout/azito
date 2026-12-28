@@ -93,6 +93,37 @@ export class SqliteSessionRepository {
     })();
   }
 
+  /**
+   * A conversation a terminal window has, written down as open in the CLI there. Null when a row has that conversation
+   * already: looked at in the same transaction.
+   */
+  createInCli(data: NewSession, cli: { windowId: number; configDir: string; title: string | null }): Session | null {
+    return this.db.transaction(() => {
+      if (this.findByConversation(data.serverName, data.harnessSessionId)) return null;
+      const { id } = this.create(data);
+      this.setWindow(id, cli.windowId);
+      this.db.prepare("UPDATE sessions SET owner = 'cli', cli_session_id = ?, cli_config_dir = ?, title = ?, title_source = ? WHERE id = ?")
+        .run(data.harnessSessionId, cli.configDir, cli.title, cli.title === null ? null : 'user', id);
+      this.markSeen(id);
+      return this.find(id)!;
+    })();
+  }
+
+  /** The row that has or had this conversation on the server, or whose CLI is in it; archived ones too. */
+  findByConversation(serverName: string, harnessSessionId: string): Session | null {
+    const row = this.db.prepare(`
+      SELECT * FROM sessions WHERE server_name = @server AND (harness_session_id = @id OR cli_session_id = @id
+        OR id IN (SELECT session_id FROM session_conversations WHERE harness_session_id = @id))
+      ORDER BY archived_at IS NOT NULL, id LIMIT 1
+    `).get({ server: serverName, id: harnessSessionId }) as SessionRow | undefined;
+    return row ? toSession(row) : null;
+  }
+
+  /** Takes back a row made for a move that was refused before anything was ended. */
+  remove(id: number): void {
+    this.db.prepare('DELETE FROM sessions WHERE id = ?').run(id);
+  }
+
   /** A conversation that starts as a copy of another one up to a reply. */
   createFork(data: NewSession, fork: NewFork): Session {
     return this.db.transaction(() => {

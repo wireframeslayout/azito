@@ -1,0 +1,217 @@
+// The conversation a terminal window has is taken into a chat: refused before anything is touched, or ended and written
+// down so that only one of the two writes to it.
+import fs from 'fs';
+import path from 'path';
+import { randomUUID } from 'crypto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ConversationHeldError } from '../agents/ConversationGate';
+import { SqliteWindowRepository } from '../windows/SqliteWindowRepository';
+import type { MoveRequest } from './AdoptWindow';
+import { ConversationGate } from './ConversationGate';
+import { SqliteSessionRepository } from './SqliteSessionRepository';
+import { FakeTerminal, IDLE_SCREEN } from './testing/fakeTerminal';
+import type { SessionError } from './Session';
+import { createFixture, destroyFixture, startHarness, until, type Fixture, type Harness } from './testing/sessionHarness';
+
+vi.setConfig({ testTimeout: 90_000, hookTimeout: 60_000 });
+
+let fixture: Fixture;
+let terminal: FakeTerminal;
+let hub: Harness;
+let conversation: string;
+
+beforeEach(async () => {
+  fixture = createFixture();
+  terminal = new FakeTerminal(fixture);
+  hub = await startHarness(fixture, { terminal: (db, gate) => terminal.build(db, gate) });
+  await hub.sessions.service.trust(1, 'local', fixture.project);
+  conversation = randomUUID();
+  writeRecord(conversation, []);
+});
+
+afterEach(async () => {
+  hub.close();
+  terminal.destroy();
+  await destroyFixture(fixture);
+});
+
+const windows = () => new SqliteWindowRepository(hub.db);
+const rows = () => new SqliteSessionRepository(hub.db).list({ archived: false });
+const adoption = () => hub.sessions.adoption;
+const claudeDir = () => path.join(fixture.root, '.claude');
+
+function writeRecord(id: string, extra: object[]): void {
+  const at = new Date().toISOString();
+  const lines = [
+    { type: 'user', uuid: randomUUID(), cwd: fixture.project, sessionId: id, timestamp: at, message: { role: 'user', content: 'hello' } },
+    { type: 'assistant', uuid: randomUUID(), cwd: fixture.project, sessionId: id, timestamp: at, message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'hi' }] } },
+    ...extra,
+  ];
+  fs.writeFileSync(path.join(fixture.fakeStore, `${id}.jsonl`), lines.map((line) => JSON.stringify(line)).join('\n') + '\n');
+}
+
+/** A window the user made, with `claude` typed into its shell; `args` null: nothing was started in it. */
+async function userWindow(args: string | null, { report = true, before = '' } = {}): Promise<number> {
+  const name = `user-${randomUUID().slice(0, 8)}`;
+  await terminal.openUserWindow(name);
+  const windowId = windows().add({
+    ownerType: 'project', projectId: 1, taskId: null, serverName: 'local', tmuxTarget: `work:${name}`,
+    muxRef: { kind: 'tmux', workspace: 'work', window: name }, label: 'mine', isPrimary: false, windowType: 'agent', workerType: 'claude',
+    workerModel: null, agentSessionId: conversation, launchCommand: null, workingDirectory: fixture.project, paneLayout: null, sleeping: false,
+  });
+  windows().update(windowId, { labelSource: 'user' });
+  if (report) windows().recordClaudeReport(windowId, { sessionId: conversation, configDir: claudeDir() });
+  if (before) terminal.type(name, before);
+  if (args !== null) {
+    const started = terminal.starts().length;
+    terminal.type(name, terminal.command(args));
+    await until(() => terminal.starts().length > started, 'the CLI');
+  }
+  return windowId;
+}
+
+const request: MoveRequest = { projectId: 1, permissionMode: 'bypassPermissions', end: false, endSeen: null, conversation: null, seen: null };
+const move = (windowId: number, over: Partial<MoveRequest> = {}) => adoption().move(windowId, { ...request, ...over });
+/** As the screen does it: ends what the refusal listed. */
+async function moveAgreeing(windowId: number): Promise<number> {
+  const refusal = await move(windowId).then(() => { throw new Error('it was moved without asking'); }, (err: SessionError) => err);
+  expect(refusal.code).toBe('terminal_running');
+  expect(rows()).toEqual([]);
+  return move(windowId, { end: true, endSeen: refusal.details.running as string });
+}
+
+describe('moving a terminal window\'s conversation into a chat', () => {
+  it('ends its claude, closes the window and goes on in the chat', async () => {
+    const windowId = await userWindow(`--resume ${conversation}`);
+    expect(await adoption().preview(windowId, 1)).toEqual({ refusal: null, draft: null });
+    expect(rows()).toEqual([]);
+
+    const id = await moveAgreeing(windowId);
+
+    expect(hub.sessions.service.detail(id).session).toMatchObject({ owner: 'chat', harnessSessionId: conversation, cwd: fixture.project, title: 'mine' });
+    expect(terminal.live()).toEqual([]);
+    expect(windows().findById(windowId)).toBeUndefined();
+  });
+
+  it('keeps a window where something else runs, and ends only claude', async () => {
+    const windowId = await userWindow(`--resume ${conversation}`, { before: 'sleep 60 &' });
+
+    await moveAgreeing(windowId);
+
+    expect(terminal.live()).toEqual([]);
+    expect(windows().findById(windowId)).toBeDefined();
+    // Making that window again does not start a second claude of the conversation.
+    const gate = new ConversationGate({ sessions: new SqliteSessionRepository(hub.db) } as unknown as ConstructorParameters<typeof ConversationGate>[0]);
+    expect(() => gate.assert({ ids: [conversation], windowId })).toThrow(ConversationHeldError);
+  });
+
+  it('moves a conversation whose claude was ended in the terminal', async () => {
+    const windowId = await userWindow(null);
+
+    const id = await move(windowId);
+
+    expect(hub.sessions.service.detail(id).session.owner).toBe('chat');
+  });
+
+  it('tells what is typed and not sent', async () => {
+    const windowId = await userWindow(`--resume ${conversation}`);
+    terminal.screen = IDLE_SCREEN.replace('> ', '> half a sentence');
+
+    expect((await adoption().preview(windowId, 1)).draft).toMatchObject({ text: 'half a sentence' });
+  });
+
+  it('answers one of two requests at once', async () => {
+    const windowId = await userWindow(null);
+
+    const outcomes = await Promise.allSettled([move(windowId), move(windowId)]);
+
+    expect(outcomes.filter((each) => each.status === 'fulfilled')).toHaveLength(1);
+    expect(rows()).toHaveLength(1);
+  });
+
+  it('names the chat that has the conversation already', async () => {
+    const id = await move(await userWindow(null));
+
+    await expect(move(await userWindow(null))).rejects.toMatchObject({ code: 'conversation_taken', details: { sessionId: id } });
+  });
+
+  it('keeps the conversation as the CLI\'s when it is refused after claude was ended', async () => {
+    const windowId = await userWindow(`--resume ${conversation}`);
+    const running = await move(windowId).catch((err: SessionError) => err.details.running as string) as string;
+    terminal.failClosing = true;
+
+    const refused = await move(windowId, { end: true, endSeen: running }).catch((err: SessionError) => err) as SessionError;
+
+    const [row] = rows();
+    expect(refused.details.sessionId).toBe(row.id);
+    expect(row).toMatchObject({ owner: 'cli', windowId });
+    terminal.failClosing = false;
+    await hub.sessions.handoff.toChat(row.id, { end: false, endSeen: null, conversation: null, seen: null });
+    expect(rows()[0].owner).toBe('chat');
+  });
+
+  const refusals: [string, string, () => Promise<number>][] = [
+    ['claude was typed without an ID', 'conversation_unidentified', () => userWindow('', { report: false })],
+    ['claude does not name the conversation it moved on to', 'terminal_occupied', () => userWindow(`--resume ${randomUUID()}`)],
+    ['no hook said where the conversation is kept', 'config_dir_unknown', () => userWindow(`--resume ${conversation}`, { report: false })],
+    ['two claudes run in the window', 'multiple_claude', async () => {
+      const windowId = await userWindow(`--resume ${conversation}`, { before: `${terminal.command('')} &` });
+      await until(() => terminal.live().length === 2, 'both CLIs');
+      return windowId;
+    }],
+    ['claude is working', 'busy', async () => {
+      const windowId = await userWindow(`--resume ${conversation}`);
+      terminal.screen = `✻ Working… (esc to interrupt)\n${IDLE_SCREEN}`;
+      return windowId;
+    }],
+    ['a background task has not said it ended', 'background_running', async () => {
+      const windowId = await userWindow(`--resume ${conversation}`);
+      writeRecord(conversation, [{ type: 'assistant', uuid: randomUUID(), timestamp: new Date().toISOString(), message: { role: 'assistant', stop_reason: 'end_turn', content: [
+        { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'npm test', run_in_background: true } }, { type: 'text', text: 'started' },
+      ] } }]);
+      return windowId;
+    }],
+    ['the record is not there', 'conversation_missing', async () => {
+      const windowId = await userWindow(null);
+      fs.rmSync(path.join(fixture.fakeStore, `${conversation}.jsonl`));
+      return windowId;
+    }],
+    ['the window is not Claude Code\'s', 'unsupported_window', async () => {
+      const windowId = await userWindow(null);
+      windows().update(windowId, { workerType: 'codex' });
+      return windowId;
+    }],
+  ];
+  it.each(refusals)('ends and writes nothing when %s', async (_name, code, make) => {
+    const windowId = await make();
+    const running = terminal.live();
+
+    await expect(move(windowId, { end: true })).rejects.toMatchObject({ code });
+
+    expect(rows()).toEqual([]);
+    expect(terminal.live()).toEqual(running);
+    expect(windows().findById(windowId)).toBeDefined();
+  });
+
+  it('knows no window of another project', async () => {
+    const windowId = await userWindow(null);
+
+    await expect(adoption().move(windowId, { ...request, projectId: 2 })).rejects.toMatchObject({ code: 'window_not_found' });
+  });
+
+  it('asks for the folder to be trusted first', async () => {
+    const windowId = await userWindow(null);
+    hub.db.prepare('DELETE FROM project_trust').run();
+
+    await expect(move(windowId)).rejects.toMatchObject({ code: 'trust_required', details: { path: fixture.project } });
+    expect(rows()).toEqual([]);
+  });
+
+  it('says a Claude Code window can be moved, and no other', async () => {
+    const windowId = await userWindow(null);
+
+    expect(adoption().movable(windows().findById(windowId)!)).toBe(true);
+    windows().update(windowId, { workerType: 'codex' });
+    expect(adoption().movable(windows().findById(windowId)!)).toBe(false);
+  });
+});

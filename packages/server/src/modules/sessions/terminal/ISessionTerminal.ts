@@ -13,6 +13,23 @@ export interface TerminalWindow {
   otherClaude: boolean;
 }
 
+/** What is known of a Claude Code of a window before anything is done with it. */
+export interface InspectedClaude {
+  startMs: number | null;
+  /** The conversations its command line names. */
+  ids: string[];
+  /** The screen of the pane it runs in; null when it cannot be read. */
+  screen: string | null;
+  /** The commands of its Bash tool that are still running. */
+  shells: string[];
+}
+
+export interface WindowInspection {
+  claudes: InspectedClaude[];
+  /** Something else there names Claude Code: it may have a conversation without saying which. */
+  otherClaude: boolean;
+}
+
 /** A CLI could not be started and the window made for it is still there: it stays the conversation's, to be cleared. */
 export class WindowLeftError extends Error {
   constructor(readonly reason: unknown) {
@@ -34,6 +51,8 @@ export interface ISessionTerminal {
   exists(server: ServerConfig, windowId: number): Promise<boolean>;
   /** Null when the window is gone. Rejects when that cannot be told. */
   find(server: ServerConfig, windowId: number, conversationIds: readonly string[]): Promise<TerminalWindow | null>;
+  /** Null when the window is gone. Rejects when that cannot be told, or a pane cannot be looked into. */
+  inspect(server: ServerConfig, windowId: number): Promise<WindowInspection | null>;
   /** Ends these processes (`claude` with one of these conversations) and what runs below them. Nothing else of the window. */
   end(server: ServerConfig, processes: readonly ProcessId[], conversationIds: readonly string[]): Promise<void>;
   /** Closes the window with what runs in it. Rejects when it is still there afterwards. */

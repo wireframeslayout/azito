@@ -3,6 +3,7 @@ import { requireOperator } from '../../shared/auth/requireOperator';
 import { registerRoute } from '../../shared/http/registerRoute';
 import { ResourceExhaustedError, resourceCheckBody } from '../servers/resources/ResourceGuard';
 import { replyHostReadError } from '../transcripts/readResponse';
+import type { AdoptWindow } from './AdoptWindow';
 import { SessionError } from './Session';
 import type { SessionForks } from './SessionForks';
 import type { SessionHandoff } from './SessionHandoff';
@@ -12,6 +13,7 @@ import type { SessionTranscript } from './SessionTranscript';
 export interface SessionRouteOptions {
   sessionService: SessionService;
   handoff: SessionHandoff;
+  adoption: AdoptWindow;
   forks: SessionForks;
   transcript: SessionTranscript;
 }
@@ -30,7 +32,7 @@ async function answer<T>(reply: FastifyReply, work: () => T | Promise<T>): Promi
   }
 }
 
-const sessionRoutes: FastifyPluginCallback<SessionRouteOptions> = (fastify, { sessionService, handoff, transcript, forks }, done) => {
+const sessionRoutes: FastifyPluginCallback<SessionRouteOptions> = (fastify, { sessionService, handoff, adoption, transcript, forks }, done) => {
   // A conversation runs an agent with no permission prompts on the hub's machine: a task token is refused in compat mode too.
   const options = { preHandler: requireOperator('sessions.manage') };
 
@@ -88,6 +90,19 @@ const sessionRoutes: FastifyPluginCallback<SessionRouteOptions> = (fastify, { se
   registerRoute(fastify, 'POST /api/sessions/:id/chat', async (request, reply) => answer(reply, async () => {
     const id = Number(request.params.id);
     await handoff.toChat(id, { end: request.body.end ?? false, endSeen: request.body.endSeen ?? null, conversation: request.body.conversation ?? null, seen: request.body.seen ?? null });
+    return sessionService.detail(id).session;
+  }), options);
+
+  registerRoute(fastify, 'GET /api/windows/:id/session', async (request, reply) => answer(reply, () => (
+    adoption.preview(Number(request.params.id), Number(request.query.projectId))
+  )), options);
+
+  registerRoute(fastify, 'POST /api/windows/:id/session', async (request, reply) => answer(reply, async () => {
+    const { projectId, permissionMode, end, endSeen, conversation, seen } = request.body;
+    const id = await adoption.move(Number(request.params.id), {
+      projectId, permissionMode, end: end ?? false, endSeen: endSeen ?? null, conversation: conversation ?? null, seen: seen ?? null,
+    });
+    void reply.status(201);
     return sessionService.detail(id).session;
   }), options);
 

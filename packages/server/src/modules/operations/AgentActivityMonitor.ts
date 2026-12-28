@@ -848,7 +848,6 @@ export class AgentActivityMonitor {
     }
 
     for (const w of this.windowRepo.findAll()) {
-      if (!isAgentWindow(w)) continue;
       if (w.sleeping) continue;
       if (w.serverName !== signal.serverName) continue;
 
@@ -858,6 +857,12 @@ export class AgentActivityMonitor {
 
       const paneIndex = extractPaneIndex(windowSpec, signal.windowIndex, signal.windowName);
       if (paneIndex !== null && !hasPaneNumber({ index: signal.paneIndex }, paneIndex)) continue;
+
+      // Kept for any window: a `claude` typed into a plain one reports itself too.
+      if (signal.event === 'session' && signal.sessionId && signal.claudeConfigDir) {
+        this.windowRepo.recordClaudeReport(w.id, { sessionId: signal.sessionId, configDir: signal.claudeConfigDir });
+      }
+      if (!isAgentWindow(w)) continue;
 
       // Matched by names, which do not say which pane spoke: a conversation's window takes nothing from that.
       if (!this.cliHooks?.holds(w.id)) this.updateAgentSessionId(w, signal.sessionId, signal.event);
@@ -930,6 +935,10 @@ export class AgentActivityMonitor {
    * (by mux pane handle), then tick immediately.
    */
   recordResolvedHookSignal(serverName: string, tmuxTarget: string, event: AgentHookSignal['event'], sessionId?: string, claudeConfigDir?: string, paneOrdinal?: number, claudeConfigDirExplicit?: boolean): void {
+    if (event === 'session' && sessionId && claudeConfigDir) {
+      const reported = this.windowRepo.findAll().find((w) => w.serverName === serverName && isSameWindowTarget(w.tmuxTarget, tmuxTarget));
+      if (reported) this.windowRepo.recordClaudeReport(reported.id, { sessionId, configDir: claudeConfigDir });
+    }
     if (sessionId) {
       const target = this.windowRepo.findAll().find(
         (w): w is AgentWindow => w.serverName === serverName && isSameWindowTarget(w.tmuxTarget, tmuxTarget) && isAgentWindow(w),

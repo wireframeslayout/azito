@@ -41,6 +41,8 @@ export interface BackToChat {
   conversation: 'terminal' | 'chat' | null;
   /** The refusal's `seen`, given back: what the choice was made about (ID and folder); null when it gave none. */
   seen: string | null;
+  /** Told right before a process is ended or the window closed: from then on a refusal has changed something. */
+  ending?(): void;
 }
 
 /** The conversation to take over from the CLI. */
@@ -279,9 +281,15 @@ export class SessionHandoff {
     if (!agreed && (window.claudes.length > 0 || window.others.length > 0)) {
       throw new SessionError(409, 'terminal_running', 'Something is still running in the CLI window: end it, or go back with `end` and this `running`', details);
     }
-    if (window.claudes.length > 0) await this.deps.terminal.end(server, window.claudes, this.idsOf(session));
+    if (window.claudes.length > 0) {
+      back.ending?.();
+      await this.deps.terminal.end(server, window.claudes, this.idsOf(session));
+    }
     const after = window.claudes.length > 0 ? await this.lookAfterEnding(server, session, window) : window;
-    if (after && after.others.length === 0 && after.claudes.length === 0) await this.deps.terminal.close(server, after.windowId);
+    if (after && after.others.length === 0 && after.claudes.length === 0) {
+      back.ending?.();
+      await this.deps.terminal.close(server, after.windowId);
+    }
   }
 
   /** What to take over from the CLI, or null to go on with the chat's own. Rejects when the user has to say. */

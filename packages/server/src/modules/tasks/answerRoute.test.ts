@@ -178,6 +178,8 @@ function makeOpts(existingTask: Task, opts: { gateAllows: boolean }): { opts: Wi
       remove: vi.fn(),
       removeByServerAndTarget: vi.fn(() => 0),
       updatePaneLayout: vi.fn(),
+      recordClaudeReport: vi.fn(),
+      findClaudeReport: vi.fn(() => null),
       now: vi.fn(() => '2026-01-01 00:00:00'),
     },
     respawnService: {

@@ -13,7 +13,7 @@ export interface ConversationFilesDeps {
 }
 
 /** Whether the harness already has a file for this conversation on the server. Rejects when that cannot be told. */
-export function conversationFiles(deps: ConversationFilesDeps): (server: ServerConfig, session: Session) => Promise<boolean> {
+export function conversationFiles(deps: ConversationFilesDeps): (server: ServerConfig, session: Pick<Session, 'configDir' | 'harnessSessionId'>) => Promise<boolean> {
   return async (server, session) => {
     // Claude Code has not been run there yet: it has no conversations, and makes its folder when it starts.
     const files = deps.transportFactory.getTransport(server).files();

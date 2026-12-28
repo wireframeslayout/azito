@@ -28,6 +28,14 @@ export interface Window {
   /** Whether this window's Claude Code accepts notices from other conversations. */
   messagingEnabled: boolean;
   createdAt: string;
+  /** Only where a project's windows are answered: whether "chat" moves its conversation into a chat. */
+  movableToChat?: boolean;
+}
+
+/** What a SessionStart hook said of a Claude Code in the window: the only record of both that is not a guess. */
+export interface ClaudeReport {
+  sessionId: string;
+  configDir: string;
 }
 
 export interface PaneLayout {
@@ -150,6 +158,8 @@ export interface IWindowRepository {
   >>): void;
   updateAgentSessionIdByWindow(serverName: string, tmuxTarget: string, sessionId: string): void;
   updateClaudeSessionByPane(serverName: string, tmuxTarget: string, paneOrdinal: number | null, sessionId: string, configDir: string, configDirExplicit: boolean): void;
+  recordClaudeReport(windowId: number, report: ClaudeReport): void;
+  findClaudeReport(windowId: number): ClaudeReport | null;
   remove(id: number): void;
   removeByServerAndTarget(serverName: string, tmuxTarget: string): number;
   updatePaneLayout(id: number, layout: PaneLayout): void;

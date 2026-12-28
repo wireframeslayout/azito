@@ -1,4 +1,4 @@
-import { muxRefFromTmuxTarget, type MuxRef } from '@azito/shared';
+import { muxRefFromTmuxTarget, type MuxRef, type PaneHandle } from '@azito/shared';
 import type { EnsureClaudeTrustResult } from '../../agents/claude/ensureClaudeTrust';
 import { chatWorkspaceName } from '../../../shared/resourceNames';
 import { changeDirectoryLine } from '../../../shared/os/changeDirectoryLine';
@@ -21,8 +21,8 @@ import type { ClaudeFolderOf } from '../claudeFolder';
 import { endProcesses } from '../host/endProcesses';
 import { buildCliLaunch } from './cliLaunch';
 import type { CliToolsFor } from './cliTools';
-import { windowProcesses } from './windowProcesses';
-import { WindowLeftError, type ISessionTerminal, type TerminalWindow } from './ISessionTerminal';
+import { claudesInWindow, windowProcesses } from './windowProcesses';
+import { WindowLeftError, type ISessionTerminal, type TerminalWindow, type WindowInspection } from './ISessionTerminal';
 
 export interface SessionTerminalDeps {
   windowRepo: IWindowRepository;
@@ -153,21 +153,49 @@ export class SessionTerminal implements ISessionTerminal {
   }
 
   async find(server: ServerConfig, windowId: number, conversationIds: readonly string[]): Promise<TerminalWindow | null> {
+    const panes = await this.panesOf(server, windowId);
+    if (!panes) return null;
+    const processes = await this.transport(server).listProcesses();
+    return { windowId, ...windowProcesses(this.platform(server), processes, panes.map((pane) => pane.pid), new Set(conversationIds)) };
+  }
+
+  async inspect(server: ServerConfig, windowId: number): Promise<WindowInspection | null> {
+    const panes = await this.panesOf(server, windowId);
+    if (!panes) return null;
+    const processes = await this.transport(server).listProcesses();
+    const listed = new Set(processes.map((p) => p.pid));
+    const pids = panes.map((pane) => {
+      if (pane.pid === null || !listed.has(pane.pid)) throw new Error(`A pane of window ${windowId} cannot be looked into`);
+      return pane.pid;
+    });
+    const found = claudesInWindow(this.platform(server), processes, pids);
+    const driver = this.driver(server);
+    const claudes = await Promise.all(found.claudes.map(async ({ panePid, ...claude }) => {
+      const screen = await driver.captureScreen(server, panes.find((pane) => pane.pid === panePid)!.handle);
+      return { ...claude, screen: screen.code === 0 ? screen.stdout : null };
+    }));
+    return { claudes, otherClaude: found.otherClaude };
+  }
+
+  /** The panes that still run something, with the process each was started with; null when the window is gone. */
+  private async panesOf(server: ServerConfig, windowId: number): Promise<{ handle: PaneHandle; pid: number | null }[] | null> {
     const window = this.deps.windowRepo.findById(windowId);
     if (!window) return null;
     const driver = this.driver(server);
     const ref = refOf(window);
     if (!(await driver.windowExists(server, ref))) return null;
-    const panes: (number | null)[] = [];
+    const panes: { handle: PaneHandle; pid: number | null }[] = [];
     for (const pane of await driver.listPanesByRef(server, ref)) {
       // A pane whose process has ended holds nothing: misao keeps it in the window (on Windows it ends with the CLI).
       const { alive, verified } = await driver.probePane(server, pane.handle);
       if (!alive && verified) continue;
-      panes.push(await driver.panePidByHandle(server, pane.handle));
+      panes.push({ handle: pane.handle, pid: await driver.panePidByHandle(server, pane.handle) });
     }
-    const transport = this.transport(server);
-    const platform = this.deps.transportFactory.hostProfileFor(server)?.platform ?? 'linux';
-    return { windowId, ...windowProcesses(platform, await transport.listProcesses(), panes, new Set(conversationIds)) };
+    return panes;
+  }
+
+  private platform(server: ServerConfig): NodeJS.Platform {
+    return this.deps.transportFactory.hostProfileFor(server)?.platform ?? 'linux';
   }
 
   async end(server: ServerConfig, processes: readonly ProcessId[], conversationIds: readonly string[]): Promise<void> {

@@ -1,6 +1,6 @@
 import { currentRunSql } from '../../shared/db/currentRun';
 import type { Database as SqliteDatabase, Statement } from 'better-sqlite3';
-import type { Window, PaneLayout, IWindowRepository } from './Window';
+import type { Window, PaneLayout, IWindowRepository, ClaudeReport } from './Window';
 import { isSameWindowTarget } from '@azito/shared';
 import { type MuxDriverKind, type MuxRef, formatMuxRef, parseMuxRef, muxRefFromTmuxTarget, tmuxTargetFromMuxRef, isMisaoWindowId } from '@azito/shared';
 import { muxWindowTarget } from '../tmux/muxWindowTarget';
@@ -328,6 +328,15 @@ export class SqliteWindowRepository implements IWindowRepository {
       }
     }
     })();
+  }
+
+  recordClaudeReport(windowId: number, report: ClaudeReport): void {
+    this.db.prepare('UPDATE windows SET claude_reported_session = ? WHERE id = ?').run(JSON.stringify(report), windowId);
+  }
+
+  findClaudeReport(windowId: number): ClaudeReport | null {
+    const row = this.db.prepare('SELECT claude_reported_session FROM windows WHERE id = ?').get(windowId) as { claude_reported_session: string | null } | undefined;
+    return row?.claude_reported_session ? JSON.parse(row.claude_reported_session) as ClaudeReport : null;
   }
 
   remove(id: number): void {
