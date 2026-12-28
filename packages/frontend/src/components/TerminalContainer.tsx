@@ -1,6 +1,8 @@
 import ChatReturnButton from './chat/ChatReturnButton';
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Button } from './ui/Button';
+import MoveToChatDialog from './chat/MoveToChatDialog';
 import { IconButton } from './ui/IconButton';
 import { Icon } from './ui/Icon';
 import { SegmentedToggle, type SegmentedToggleOption } from './ui/SegmentedToggle';
@@ -177,10 +179,16 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
   const isMobile = useIsMobile();
   const hasAgent = isAgent ?? currentWindow?.windowType === 'agent';
   const [internalViewMode, selectViewMode] = useWindowViewMode(windowId, isMobile, hasAgent);
+  /** The hub says which windows "chat" moves into a chat; for the others it only changes what is shown. */
+  const moveTarget = windowId !== null && dbWindow?.projectId != null && dbWindow.movableToChat
+    ? { windowId, projectId: dbWindow.projectId, serverName } : null;
+  const [moving, setMoving] = useState(false);
   const viewMode = resolveWindowViewMode(windowId, viewModeProp ?? internalViewMode, isMobile, hasAgent);
   const changeViewMode = viewModeProp !== undefined
     ? (mode: WindowViewMode) => onViewModeChange?.(mode)
     : (mode: WindowViewMode) => selectViewMode(mode, windowId);
+  /** A press on "chat". What is remembered, or decided for a phone, never moves anything. */
+  const pressViewMode = (mode: WindowViewMode) => (moveTarget && mode === 'chat' ? setMoving(true) : changeViewMode(mode));
 
   const viewModeOptions: SegmentedToggleOption<WindowViewMode>[] = useMemo(() => [
     { value: 'terminal', label: t('terminal.viewMode.terminal'), icon: 'terminal' },
@@ -367,7 +375,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
             <SegmentedToggle
               options={viewModeOptions}
               value={viewMode}
-              onChange={changeViewMode}
+              onChange={pressViewMode}
               ariaLabel={t('terminal.viewMode.ariaLabel')}
             />
           )}
@@ -390,6 +398,23 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
         </div>
       </div>
       <div ref={setNoticeSlot} className="chat-return-notice" />
+      {moveTarget && viewMode === 'chat' && (
+        <div className="chat-move-offer">
+          <Button size="sm" onClick={() => setMoving(true)}>{t('terminal.moveToChat')}</Button>
+        </div>
+      )}
+      {moving && moveTarget && (
+        <MoveToChatDialog
+          target={moveTarget}
+          onClose={() => setMoving(false)}
+          onLookOnly={() => changeViewMode('chat')}
+          onMoved={() => {
+            setMoving(false);
+            onWindowChanged?.();
+            (onTargetRemoved ?? onCloseTab)?.();
+          }}
+        />
+      )}
       <div style={{ flex: 1, position: 'relative', overflow: 'hidden' }}>
         {viewMode === 'chat' && windowId !== null ? (
           <WindowChatPanel
@@ -397,7 +422,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
             subagentSlot={subagentSlot}
             serverName={serverName}
             viewMode={isMobile ? viewMode : undefined}
-            onChangeViewMode={isMobile ? changeViewMode : undefined}
+            onChangeViewMode={isMobile ? pressViewMode : undefined}
             onOpenTerminal={() => changeViewMode('terminal')}
           />
         ) : (
@@ -642,7 +667,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
           onToggleKeyboard={() => setKeyboardOverlayOpen((open) => !open)}
           onOpenTabSwitcher={() => onOpenTabSwitcher?.()}
           viewMode={windowId !== null ? viewMode : undefined}
-          onChangeViewMode={windowId !== null ? changeViewMode : undefined}
+          onChangeViewMode={windowId !== null ? pressViewMode : undefined}
         />
       )}
       <ResourceWarningDialog

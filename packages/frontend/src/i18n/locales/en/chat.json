@@ -272,5 +272,40 @@
     "openMade": "Open that chat",
     "unsent": "What was sent (send it again in a new fork)",
     "nameCut": "A name is at most {{max}} characters: the rest was cut off."
+  },
+  "move": {
+    "title": "Move to a chat without a terminal",
+    "checking": "Checking whether it can be moved…",
+    "ends": "Claude Code in the terminal is ended. The same conversation goes on in the chat.",
+    "closes": "The window is closed when nothing else runs in it.",
+    "back": "\"Open in CLI\" brings it back to a terminal.",
+    "schedules": "Schedules start running after your first message in the chat.",
+    "draft": "Text typed into the terminal has not been sent. It is lost by moving.",
+    "skipNext": "Don't ask again",
+    "confirm": "Move",
+    "lookOnly": "Only change the view",
+    "openChat": "Open the chat",
+    "again": "Check again",
+    "endTitle": "Something else is running",
+    "endMessage": "Claude Code is ended. These are not, and the window stays:",
+    "refusals": {
+      "background_running": "Background work is running. Wait for it, or end Claude Code in the terminal, then move again.",
+      "busy": "Claude Code is answering in the terminal. Wait or stop it, then move again.",
+      "config_dir_unknown": "Where this conversation is kept is not known. Install or update the harness on the server, restart Claude Code, then move again.",
+      "config_dir_unsupported": "A conversation kept in another configuration folder on an agent server cannot be moved. Go on in the terminal.",
+      "conversation_missing": "The conversation's record was not found. Send a message in the terminal, then move again.",
+      "conversation_taken": "This conversation is a chat already. Open that chat to go on.",
+      "conversation_unidentified": "Which conversation this window has is not known. End Claude Code in the terminal, then move again.",
+      "input_unreadable": "The terminal's input cannot be read. Close any dialog there, then move again.",
+      "multiple_claude": "The window runs more than one Claude Code. Leave one, then move again.",
+      "record_unreadable": "The conversation's record cannot be read. Check the server connection, then move again.",
+      "screen_unavailable": "The terminal's screen cannot be read. Wait a moment, then move again.",
+      "terminal_occupied": "This Claude Code does not name the conversation on its command line. End it in the terminal, then move again.",
+      "trust_required": "Settings in {{path}} (hooks, MCP and so on) run too. Trust only folders you know.",
+      "waiting_input": "A question or permission request is waiting in the terminal. Answer it there, then move again.",
+      "window_gone": "The window is not there. Refresh the list.",
+      "window_sleeping": "The window is asleep. Wake it, then move again.",
+      "window_unreadable": "What runs in the window cannot be told. Wait a moment, then move again."
+    }
   }
 }
