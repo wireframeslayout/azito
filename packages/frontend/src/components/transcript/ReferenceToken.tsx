@@ -10,6 +10,7 @@ export function ReferenceToken({ number, directory }: { number: number; director
   const entry = directory.find(number);
   const id = formatWindowId(number);
   const missing = entry === null && directory.loaded;
+  useEffect(() => directory.readTitles(), []);
   useEffect(() => {
     if (missing) directory.lookFor(number);
   }, [missing, number]);

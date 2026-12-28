@@ -80,7 +80,8 @@ Type `/`, `$` or `@` in the input to see suggestions from the harness. They are 
 `@W-41` in a message names the chat or window of that number, whether you type it or choose it from the suggestions.
 
 - `@` offers up to 8 chats and windows, found by name, number (`W-41` or `41`) or project: the one the number names first, then those of the current project, then the most recently used. A row shows the kind, number, project, server and state (responding / idle / sleeping). The conversation you are writing in and archived chats are not offered.
-- Backspace right behind a number removes the whole of it (one letter at a time while an IME is converting).
+- With a number written out (`@W-4`), only the row of that number is highlighted to begin with; without one, no row is and Enter makes a new line as usual (↑↓ still choose).
+- Backspace right behind a number removes the whole of it (one letter at a time while an IME is converting); Ctrl+Z brings it back.
 - Who the message names is listed under the input; × takes that number out of the text.
 - `@W-41` inside code (`` ` `` or ``` blocks) or inside a word (`a@W-41`, `@W-41x`) names nothing.
 - On sending, the hub looks up each number and gives the agent the name, project, server and state as data after your message; the conversation does not show it. When a number names nothing, or there are more than 10, the message is not sent: the reason is shown and the text stays in the input.
@@ -127,6 +128,20 @@ When a conversation uses subagents, its heading (for a window's chat, the toolba
 - In a window's chat the parent is not read while you read a subagent: its question appears when you go back
 - A headless chat that shows an earlier conversation has no list
 - If the list cannot be read, the button is marked, and the list says why and offers "Retry"
+
+## Fork a conversation
+
+From a finished reply you can make another chat that takes over the conversation up to there. The original is not changed.
+
+- Press "Fork from here" under a reply (on a phone, long-press the reply). A reply that is still being written does not offer it.
+- `/fork` in the input forks from the last reply; with `/fork <name>` that text is proposed as the name (up to 200 characters). Cancelling the dialog puts what you wrote back into the input. It is listed under the "azito" heading and is not sent to Claude.
+- Choose a name and a folder. The default is the folder of the original, and **the files are shared**. You can also choose another existing worktree of the same project: the conversation and the files may then not match, and the uncommitted changes of the original folder are not copied (their number is shown). No new worktree is made.
+- The model, effort and permission mode are taken over. Waiting messages, questions, background work and drafts are not.
+- Forking starts nothing. The first message starts the conversation with what was taken over; "Open in CLI" is not available until that reply has ended.
+- In the new chat what was taken over is folded, and the "Forked from …" line leads back to the original. The fork keeps working when the original is archived or deleted.
+- In the original, the reply shows "conversations forked here". In the list, forks stand one step in under what they came from.
+- If Claude Code did not fork from the chosen reply, or was cut off while taking the conversation over, that chat is stopped and says why.
+- On an agent server, an AZITO agent that is too old cannot fork.
 
 ## Open in CLI, and back to chat
 

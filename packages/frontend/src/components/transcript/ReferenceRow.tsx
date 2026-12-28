@@ -9,10 +9,12 @@ export interface ReferenceRowProps {
   numbers: number[];
   directory: ConversationDirectory;
   onRemove: (number: number) => void;
+  /** A send has no answer yet: the text it took is not to be changed. */
+  disabled: boolean;
 }
 
 /** Under the input: who the message names, made from the text each time. */
-export function ReferenceRow({ numbers, directory, onRemove }: ReferenceRowProps) {
+export function ReferenceRow({ numbers, directory, onRemove, disabled }: ReferenceRowProps) {
   const { t } = useTranslation('transcript');
   const missing = directory.loaded ? numbers.filter((number) => directory.find(number) === null) : [];
   useEffect(() => {
@@ -36,7 +38,7 @@ export function ReferenceRow({ numbers, directory, onRemove }: ReferenceRowProps
                 </>
               )}
               {notFound && <span className="reference-name">{t('references.notFound')}</span>}
-              <button type="button" className="reference-remove" aria-label={t('references.remove', { number: id, name: entry?.name ?? '' }).trim()} onClick={() => onRemove(number)}>
+              <button type="button" className="reference-remove" disabled={disabled} aria-label={t('references.remove', { number: id, name: entry?.name ?? '' }).trim()} onClick={() => onRemove(number)}>
                 <Icon name="close" size={14} />
               </button>
             </li>

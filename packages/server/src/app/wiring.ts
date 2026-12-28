@@ -1036,7 +1036,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     conversations: messageConversations,
     isWindowSleeping: (windowId) => repos.windowRepo.findById(windowId)?.sleeping === true,
     isWindowWorking: (windowId) => agentActivityMonitor.snapshot().some((entry) => entry.windowId === windowId),
-    chatActivity: (sessionId) => sessions.service.activityOf(sessionId),
+    chatActivity: (sessionId) => sessions.service.summary(sessionId).activity,
   });
 
   const mcp = createMcpModule({

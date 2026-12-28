@@ -9,13 +9,13 @@ import { launchSignature } from './claudeArgs';
 import type { ConversationTools } from './ConversationTools';
 import { titleFromMessage } from './conversationTitle';
 import { appliedSettings, type AppliedSettings } from './appliedSettings';
-import { SessionError, type CommandState, type Effort, type PermissionMode, type Session, type SessionTurn, type TurnKind, type TurnState } from './Session';
+import { SessionError, type CommandState, type Effort, type ForkSource, type PermissionMode, type Session, type SessionTurn, type TurnKind, type TurnState } from './Session';
 import type { SessionDelivery } from './SessionDelivery';
 import { assertChatHasIt, assertNoProblem, type SessionRunners } from './SessionRunners';
 import type { IRunnerHost } from './host/IRunnerHost';
 import type { SessionSettings, SqliteSessionRepository } from './SqliteSessionRepository';
 import { hashBody, type SqliteTurnRepository } from './SqliteTurnRepository';
-import type { StartLocationPolicy } from './StartLocationPolicy';
+import { assertTrusted, type StartLocationPolicy } from './StartLocationPolicy';
 import type { LaunchId } from './host/RunnerDirectory';
 
 const TURNS_SHOWN = 100;
@@ -26,7 +26,24 @@ const TITLE_ASKS_UP_TO = 3;
 /** `unreachable`: a runner may be working on a server the hub cannot reach just now. */
 export type SessionActivity = 'idle' | 'running' | 'waiting' | 'background' | 'needs_resolution' | 'unreachable';
 
-export interface SessionView extends Omit<Session, 'cliConfigDir' | 'cliWindow' | 'cliOpened' | 'seenConversations' | 'windowState' | 'titleSource'> {
+/** Where a forked conversation came from, as a screen shows it. */
+export interface ForkedFrom {
+  /** Null once the source's row is gone. */
+  sessionId: number | null;
+  number: number;
+  title: string | null;
+  state: 'open' | 'archived' | 'deleted';
+  entryUuid: string;
+  /** The conversation it was forked from. */
+  sourceConversationId: string;
+  /** The conversation that was forked: after `/clear` the row has another one. */
+  conversationId: string;
+  /** Not seen yet to have gone on from the reply: the file may not hold what was taken over. */
+  pending: boolean;
+}
+
+export interface SessionView extends Omit<Session, 'cliConfigDir' | 'cliWindow' | 'cliOpened' | 'seenConversations' | 'windowState' | 'titleSource' | 'forkedFromSessionId' | 'forkSource'> {
+  forkedFrom: ForkedFrom | null;
   activity: SessionActivity;
   applied: AppliedSettings | null;
   /** The state of the latest message, for a list to show what went wrong. Null before the first one. */
@@ -42,6 +59,8 @@ export interface SessionDetail {
   turns: (SessionTurn & { text: string | null })[];
   requests: RequestView[];
   conversations: { harnessSessionId: string; endedAt: string }[];
+  /** The conversations forked from replies of this one. */
+  forks: { sessionId: number; number: number; title: string | null; entryUuid: string; archived: boolean }[];
 }
 
 export interface CreateSessionInput {
@@ -99,10 +118,14 @@ export class SessionService {
       session: this.view(session),
       // The text of a message that is not answered yet, so that every screen can show what is waiting (it is dropped afterwards).
       turns: this.deps.turns.recent(id, TURNS_SHOWN).map((turn) => ({
-        ...turn, text: turn.state === 'accepted' || turn.state === 'running' ? this.writtenText(turn.commandId) : null,
+        // Also the message of a fork that was cut off before it could take it: it is shown to be sent again elsewhere.
+        ...turn, text: turn.state === 'accepted' || turn.state === 'running' || turn.reason === 'fork_incomplete' ? this.writtenText(turn.commandId) : null,
       })),
       requests: this.deps.requests.list(id),
       conversations: this.deps.sessions.conversations(id).map(({ harnessSessionId, endedAt }) => ({ harnessSessionId, endedAt })),
+      forks: this.deps.sessions.forksOf(id).map((fork) => ({
+        sessionId: fork.id, number: fork.number, title: fork.title, entryUuid: fork.forkSource!.entryUuid, archived: fork.archivedAt !== null,
+      })),
     };
   }
 
@@ -112,8 +135,9 @@ export class SessionService {
     return body == null ? null : stripReferenceBlock(body);
   }
 
-  activityOf(id: number): SessionActivity {
-    return this.view(this.require(id)).activity;
+  /** One conversation as the list shows it. */
+  summary(id: number): SessionView {
+    return this.view(this.require(id));
   }
 
   /** Which conversation's files are the conversation's now, and on which machine. */
@@ -141,7 +165,7 @@ export class SessionService {
     if (input.taskId !== null && !this.deps.taskBelongsTo(input.taskId, input.projectId)) {
       throw new SessionError(400, 'task_of_another_project', 'The task does not belong to this project');
     }
-    this.assertTrusted(input.projectId, location.server.name, location.root);
+    assertTrusted(this.deps.sessions, input.projectId, location.server.name, location.root);
     const session = this.deps.sessions.create({
       ...input,
       serverName: location.server.name,
@@ -396,11 +420,6 @@ export class SessionService {
     return true;
   }
 
-  private assertTrusted(projectId: number, serverName: string, root: string): void {
-    if (this.deps.sessions.isTrusted(projectId, serverName, root)) return;
-    throw new SessionError(409, 'trust_required', 'The project folder has not been trusted yet', { path: root });
-  }
-
   private require(id: number): Session {
     const session = this.deps.sessions.find(id);
     if (!session) throw new SessionError(404, 'session_not_found', 'No such conversation');
@@ -419,6 +438,21 @@ export class SessionService {
     return session;
   }
 
+  private forkedFrom(sourceId: number | null, fork: ForkSource | null): ForkedFrom | null {
+    if (!fork) return null;
+    const source = sourceId === null ? null : this.deps.sessions.find(sourceId);
+    return {
+      sessionId: source?.id ?? null,
+      number: fork.number,
+      title: source ? source.title : fork.title,
+      state: !source ? 'deleted' : source.archivedAt ? 'archived' : 'open',
+      entryUuid: fork.entryUuid,
+      sourceConversationId: fork.harnessSessionId,
+      conversationId: fork.target,
+      pending: !fork.verified,
+    };
+  }
+
   private view(session: Session): SessionView {
     const { selfTurn, background } = this.deps.runners.work(session.id);
     const activity: SessionActivity = this.deps.turns.unresolved(session.id) ? 'needs_resolution'
@@ -426,10 +460,10 @@ export class SessionService {
       : this.deps.requests.isWaitingForUser(session.id) ? 'waiting'
       : selfTurn !== null || this.deps.turns.unfinished(session.id).length > 0 ? 'running'
         : background.length > 0 ? 'background' : 'idle';
-    const { cliConfigDir: _dir, cliWindow: _window, cliOpened: _opened, seenConversations: _seen, windowState: _windowState, titleSource: _titleSource, ...shown } = session;
+    const { cliConfigDir: _dir, cliWindow: _window, cliOpened: _opened, seenConversations: _seen, windowState: _windowState, titleSource: _titleSource, forkedFromSessionId, forkSource, ...shown } = session;
         const runner = this.deps.runners.get(session.id);
     const applied = runner ? appliedSettings(runner.launchSignature) : null;
     const latest = this.deps.turns.latest(session.id);
-    return { ...shown, activity, background, applied, lastTurn: latest?.state ?? null, lastTurnId: latest?.id ?? null, lastTurnEndedAt: latest?.endedAt ?? null };
+    return { ...shown, forkedFrom: this.forkedFrom(forkedFromSessionId, forkSource), activity, background, applied, lastTurn: latest?.state ?? null, lastTurnId: latest?.id ?? null, lastTurnEndedAt: latest?.endedAt ?? null };
   }
 }

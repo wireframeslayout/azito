@@ -8,7 +8,7 @@ import { Harness } from './harness';
 
 const FAKE = path.resolve(__dirname, '..', '..', 'packages', 'server', 'src', 'runner', 'testing', 'fakeClaude.js');
 
-// What `fakeClaude.js` writes is also kept where Claude Code keeps a conversation, in its shape: the hub reads it from there.
+// `fakeClaude.js` is told to keep its conversations where Claude Code keeps them: the hub reads them from there.
 const launcher = `#!/usr/bin/env node
 'use strict';
 const fs = require('fs');
@@ -22,17 +22,6 @@ if (!argv.includes('-p')) {
   fs.mkdirSync(store, { recursive: true });
   process.env.FAKE_CLAUDE_STORE = store;
   process.env.FAKE_CLAUDE_LOG = path.join(path.dirname(__filename), 'claude.log');
-  const flag = argv.indexOf('--resume') >= 0 ? '--resume' : '--session-id';
-  const session = argv[argv.indexOf(flag) + 1];
-  const write = process.stdout.write.bind(process.stdout);
-  process.stdout.write = (chunk, ...rest) => {
-    for (const line of String(chunk).split('\\n').filter(Boolean)) {
-      const message = JSON.parse(line);
-      if (message.type !== 'assistant') continue;
-      fs.appendFileSync(path.join(store, session + '.jsonl'), JSON.stringify({ ...message, uuid: require('crypto').randomUUID(), sessionId: session, cwd: process.cwd(), timestamp: new Date().toISOString() }) + '\\n');
-    }
-    return write(chunk, ...rest);
-  };
   const start = () => {
     require(${JSON.stringify(FAKE)});
   };

@@ -101,7 +101,9 @@
     "processesMaybeLeft": "プロセスが残っている可能性があります（pid: {{pids}}）"
   },
   "problem": {
-    "conversation_conflict": "会話が別の会話と重なったため停止しました。新しいチャットを始めてください。"
+    "conversation_conflict": "会話が別の会話と重なったため停止しました。新しいチャットを始めてください。",
+    "fork_point_missing": "選んだ返事から分かれなかったため停止しました。新しいチャットを始めてください。",
+    "fork_incomplete": "会話の引き継ぎが途中で切れたため停止しました。元の会話の同じ返事から、もう一度フォークしてください。"
   },
   "transcriptFailure": {
     "conversation_missing": "会話の記録が見つからなくなりました。戻ると、続きを表示します。",
@@ -163,7 +165,13 @@
     "terminal_running": "CLI で実行中のものがあります。",
     "conversation_unknown": "CLI の会話が分かりません。「このチャットの会話」で戻ってください。",
     "reference_not_found": "{{numbers}} の相手が見つからないため、送りませんでした。",
-    "too_many_references": "相手は 1 つの発言に 10 件までです。{{numbers}} を減らしてください。"
+    "too_many_references": "相手は 1 つの発言に 10 件までです。{{numbers}} を減らしてください。",
+    "reply_not_found": "その返事は、この会話にありません。",
+    "not_a_finished_reply": "終わった返事からだけフォークできます。",
+    "fork_not_started": "このフォークは、まだ会話を引き継いでいません。先に発言を送ってください。",
+    "fork_source_missing": "元の会話の記録が見つからないため、始められません。",
+    "fork_point_missing": "選んだ返事から分かれなかったため停止しました。",
+    "fork_incomplete": "会話の引き継ぎが途中で切れたため停止しました。"
   },
   "firstMessage": "最初の発言",
   "firstMessagePlaceholder": "空のまま始めることもできます",
@@ -224,5 +232,32 @@
     "openSetup": "サーバーのセットアップを開く",
     "unknownMessage": "CLI がどの会話にいるか分かりません。CLI で別の会話にした場合、その内容はチャットに引き継がれません。"
   },
-  "openChat": "チャットを開く"
+  "openChat": "チャットを開く",
+  "fork": {
+    "title": "会話をフォーク",
+    "defaultName": "{{name}}（フォーク）",
+    "sameFolder": "同じフォルダー（{{folder}}）",
+    "sharedFiles": "ファイルは共有します。同時に変えると、互いの変更が混ざります。",
+    "mayDiffer": "会話とファイルがずれることがあります。コミットしていない変更は写しません。",
+    "uncommitted_one": "元のフォルダーに、コミットしていない変更が {{count}} 件あります。",
+    "uncommitted_other": "元のフォルダーに、コミットしていない変更が {{count}} 件あります。",
+    "uncommittedUnknown": "元のフォルダーの、コミットしていない変更の件数は確かめられませんでした。",
+    "loadingFolders": "worktree の一覧を読み込んでいます…",
+    "noWorktrees": "選べる worktree はありません。",
+    "foldersFailed": "worktree の一覧を取れません: {{reason}}",
+    "folderGone": "選んだ worktree が使えなくなりました。同じフォルダーに戻しました。",
+    "submit": "フォーク",
+    "command": "最後の返事から会話をフォークする",
+    "noReply": "フォークできる返事がまだありません。",
+    "from": "「{{name}}」から分かれました",
+    "fromReply": "「{{name}}」の返事から",
+    "sourceArchived": "元の会話はアーカイブされています。",
+    "sourceDeleted": "元の会話は削除されています。",
+    "historyFailed": "引き継いだ会話を読めませんでした。",
+    "openSource": "元の会話へ",
+    "madeBefore": "このダイアログの前の要求で、別の内容のチャットが作られています。",
+    "openMade": "そのチャットを開く",
+    "unsent": "送った文（新しいフォークで送り直せます）",
+    "nameCut": "名前は {{max}} 文字までです。長い分は切りました。"
+  }
 }

@@ -83,3 +83,25 @@ describe('the block of references', () => {
     expect(stripReferenceBlock(recorded)).toBe(recorded);
   });
 });
+
+describe('what cannot be seen in a name', () => {
+  it('is taken out, and the joiners emoji are written with stay', () => {
+    const hidden = ['\u200b', '\u2060', '\ufeff', '\u00ad', '\u{e0001}', '\u{e0041}', '\u{e007f}', '\u{e0002}'];
+    const [shown] = dataOf(appendReferenceBlock('@W-41', [reference(`a${hidden.join('')}b \u{1f468}\u200d\u{1f4bb} \u200c`)]));
+    expect(shown.name).toBe('ab \u{1f468}\u200d\u{1f4bb} \u200c');
+  });
+});
+
+describe('a long message', () => {
+  // The aim is 50 ms; the limit leaves room for a busy machine and is far under what a square of the length takes.
+  it.each([
+    ['backticks that pair', '` '.repeat(60_000)],
+    ['runs that never pair', Array.from({ length: 480 }, (_, i) => `${'`'.repeat(i + 1)} `).join('')],
+    ['code and references in turn', '`a` @W-1 '.repeat(13_000)],
+  ])('of %s is read in one pass', (_name, text) => {
+    expect(text.length).toBeGreaterThanOrEqual(115_000);
+    const started = performance.now();
+    referencedNumbers(`${text} @W-41`);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+});

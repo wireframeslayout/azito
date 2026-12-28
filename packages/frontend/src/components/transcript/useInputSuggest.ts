@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import {
+  candidateMatchRank,
   rankCandidates,
   replaceSuggestWord,
   suggestTriggerAt,
@@ -8,6 +9,7 @@ import {
   type InputCandidateOption,
   type SuggestTrigger,
   type TextReplacement,
+  textWithoutWord,
 } from './suggestWords';
 import { formatWindowId } from '@azito/shared';
 
@@ -17,16 +19,29 @@ const MAX_CANDIDATE_ROWS = 50;
 /** Few, so that the files under them stay in reach; typing narrows them. */
 export const MAX_CONVERSATION_ROWS = 8;
 
+const NO_ACTIONS: readonly ComposerAction[] = [];
+
 const KIND_ORDER = { command: 0, skill: 1, agent: 2 } as const;
 
-export type SuggestSection = 'command' | 'skill' | 'agent' | 'conversation' | 'file';
+export type SuggestSection = 'azito' | 'command' | 'skill' | 'agent' | 'conversation' | 'file';
 
 /** A chat or window `@` can name. */
 export interface ConversationChoice {
   number: number;
   name: string;
+  /** The name was made from the number (a chat without a title): the number is not said twice. */
+  isNumbered: boolean;
   /** Its kind, project, server and state in words. */
   description: string;
+}
+
+/** An operation of AZITO itself, written like a command of the agent and never sent to it. */
+export interface ComposerAction {
+  /** Without the `/`. */
+  name: string;
+  description: string;
+  /** `argument`: what was written after its name. Null when it was done; otherwise why not, and what was written stays. */
+  run: (argument: string) => string | null;
 }
 
 export interface SuggestMatch {
@@ -38,6 +53,7 @@ type RowAction =
   | { kind: 'candidate'; candidate: InputCandidate }
   | { kind: 'file'; path: string }
   | { kind: 'conversation'; number: number }
+  | { kind: 'azito'; composerAction: ComposerAction }
   | { kind: 'option'; option: InputCandidateOption };
 
 export interface SuggestRow {
@@ -61,6 +77,9 @@ export interface UseInputSuggestOptions {
   searchFiles?: (query: string, signal: AbortSignal) => Promise<string[]>;
   /** The chats and windows for what follows `@`, at once: nothing is fetched for them here. */
   findConversations?: (query: string) => ConversationChoice[];
+  actions?: readonly ComposerAction[];
+  /** An operation was chosen; `rest` is what else was written. */
+  onRunAction: (action: ComposerAction, argument: string, rest: string) => void;
   onReplaceText: (next: TextReplacement) => void;
   /** Sends `text` by itself for the word at `word`; what else is written stays in the input. */
   onSendOption: (text: string, word: { start: number; end: number }) => void;
@@ -126,11 +145,12 @@ function orderedCandidates(list: readonly InputCandidate[], trigger: SuggestTrig
  * keyboard handling and the `@` file search. It chooses what to offer; displaying it is InputSuggest's job.
  */
 export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestView {
-  const { text, caret, targetKey, enabled, candidates, status, searchFiles, findConversations, onReplaceText, onSendOption, reload } = options;
+  const { text, caret, targetKey, enabled, candidates, status, searchFiles, findConversations, actions = NO_ACTIONS, onRunAction, onReplaceText, onSendOption, reload } = options;
   const trigger = suggestTriggerAt(text, caret);
   const triggerKey = trigger ? `${trigger.trigger}:${trigger.start}:${trigger.query}` : '';
   const [activeCandidate, setActiveCandidate] = useState<InputCandidate | null>(null);
-  const [highlight, setHighlight] = useState(0);
+  /** The value of the highlighted row: rows that arrive or change order leave the highlight on the same one. */
+  const [selected, setSelected] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState<Dismissed | null>(null);
   const [seen, setSeen] = useState<SeenInput>({ targetKey, text, triggerKey });
   // The text of a new target can arrive in a render after the target itself (the draft loads during render). Until
@@ -144,11 +164,11 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
   if (seen.targetKey !== targetKey) {
     setSeen({ targetKey, text, triggerKey });
     setActiveCandidate(null);
-    setHighlight(0);
+    setSelected(null);
     setDismissed(trigger ? { targetKey, start: trigger.start, text } : null);
   } else if (seen.text !== text || seen.triggerKey !== triggerKey) {
     setSeen({ targetKey, text, triggerKey });
-    setHighlight(0);
+    setSelected(null);
     if (activeCandidate) setActiveCandidate(null);
     if (inTargetSwitch) {
       setDismissed(trigger ? { targetKey, start: trigger.start, text } : null);
@@ -196,7 +216,7 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
         value: `conversation:${choice.number}`,
         label: choice.name,
         description: choice.description,
-        hint: formatWindowId(choice.number),
+        ...(choice.isNumbered ? {} : { hint: formatWindowId(choice.number) }),
         ...(match ? { match } : {}),
         section: 'conversation' as const,
         action: { kind: 'conversation', number: choice.number } as const,
@@ -213,10 +233,23 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
       ...(option.description ? { description: option.description } : {}),
       action: { kind: 'option', option } as const,
     }));
-  } else if (enabledTrigger !== null && status === 'loading') {
-    rows = conversationRows;
   } else if (enabledTrigger !== null) {
-    const harnessRows: SuggestRow[] = orderedCandidates(candidates, enabledTrigger.trigger, enabledTrigger.query).map((candidate) => ({
+    // AZITO's own are there whether or not the agent's have been read; one of the same name replaces the agent's. They stand
+    // first, so only a name that begins as written counts: a part of it must not take Enter from the agent's command.
+    const azitoRows: SuggestRow[] = enabledTrigger.trigger !== '/' ? [] : actions.filter((action) => candidateMatchRank(action, enabledTrigger.query) === 0).map((composerAction) => {
+      const match = matchIn(composerAction.name, enabledTrigger.query, 1);
+      return {
+        value: `azito:${composerAction.name}`,
+        label: `/${composerAction.name}`,
+        description: composerAction.description,
+        ...(match ? { match } : {}),
+        section: 'azito' as const,
+        action: { kind: 'azito', composerAction } as const,
+      };
+    });
+    const offered = status === 'loading' ? [] : orderedCandidates(candidates, enabledTrigger.trigger, enabledTrigger.query)
+      .filter((candidate) => !(candidate.trigger === '/' && actions.some((action) => action.name === candidate.name)));
+    const harnessRows: SuggestRow[] = offered.map((candidate) => ({
       value: `candidate:${candidate.trigger}:${candidate.kind}:${candidate.name}`,
       label: displayName(candidate),
       ...(candidate.description ? { description: candidate.description } : {}),
@@ -238,7 +271,7 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
         action: { kind: 'file', path } as const,
       };
     }) : [];
-    rows = [...conversationRows, ...harnessRows, ...fileRows];
+    rows = [...conversationRows, ...azitoRows, ...harnessRows, ...fileRows];
     fetchedRows = harnessRows.length + fileRows.length;
   }
 
@@ -247,20 +280,31 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
   const fileSearchFailed = enabledTrigger !== null && status !== 'loading' && searchFailed;
   const notice: InputSuggestView['notice'] = stage === 'options' ? null : loading ? 'loading' : unavailable ? 'unavailable' : null;
   const open = enabledTrigger !== null && (stage === 'options' ? rows.length > 0 : loading || unavailable || rows.length > 0 || fileSearchFailed);
-  const activeIndex = rows.length > 0 ? Math.min(highlight, rows.length - 1) : 0;
+  // A number written out in full names that conversation: without a row for it, none is highlighted to begin with.
+  const written = enabledTrigger?.trigger === '@' ? /^W-([0-9]+)$/i.exec(enabledTrigger.query)?.[1] : undefined;
+  const first = written === undefined ? rows[0] : rows.find((row) => row.action.kind === 'conversation' && row.action.number === Number(written));
+  const active = rows.some((row) => row.value === selected) ? selected : first?.value ?? null;
+  if (active !== selected) setSelected(active);
+  /** -1: no row is highlighted. */
+  const activeIndex = rows.findIndex((row) => row.value === active);
 
   const selectRow = (value: string): void => {
     const row = rows.find((item) => item.value === value);
     if (!row || !enabledTrigger) return;
     if (row.action.kind === 'option') {
       setActiveCandidate(null);
-      setHighlight(0);
+      setSelected(null);
       onSendOption(row.action.option.insert, wordForChoice(text, enabledTrigger, activeCandidate?.name ?? ''));
+      return;
+    }
+    if (row.action.kind === 'azito') {
+      const { composerAction } = row.action;
+      onRunAction(composerAction, '', textWithoutWord(text, wordForChoice(text, enabledTrigger, composerAction.name)));
       return;
     }
     if (row.action.kind === 'candidate' && row.action.candidate.options && row.action.candidate.options.length > 0) {
       setActiveCandidate(row.action.candidate);
-      setHighlight(0);
+      setSelected(null);
       return;
     }
     const name = row.action.kind === 'candidate' ? row.action.candidate.name
@@ -268,14 +312,14 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
     const insert = row.action.kind === 'candidate' ? row.action.candidate.insert : `@${name} `;
     const next = replaceSuggestWord(text, wordForChoice(text, enabledTrigger, name), insert);
     setActiveCandidate(null);
-    setHighlight(0);
+    setSelected(null);
     setDismissed({ targetKey, start: enabledTrigger.start, text: next.text });
     onReplaceText(next);
   };
 
   const dismiss = (): void => {
     setActiveCandidate(null);
-    setHighlight(0);
+    setSelected(null);
     if (trigger) setDismissed({ targetKey, start: trigger.start, text });
   };
 
@@ -290,10 +334,10 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
       event.stopPropagation();
       if (stage === 'options' && activeCandidate) {
         setActiveCandidate(null);
-        setHighlight(0);
+        setSelected(null);
       } else {
         setActiveCandidate(null);
-        setHighlight(0);
+        setSelected(null);
         if (trigger) setDismissed({ targetKey, start: trigger.start, text });
       }
       return true;
@@ -301,15 +345,15 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
     if (rows.length === 0) return false;
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      setHighlight(Math.min(activeIndex + 1, rows.length - 1));
+      setSelected(rows[Math.min(activeIndex + 1, rows.length - 1)].value);
       return true;
     }
     if (event.key === 'ArrowUp') {
       event.preventDefault();
-      setHighlight(Math.max(activeIndex - 1, 0));
+      setSelected(rows[activeIndex < 0 ? rows.length - 1 : Math.max(activeIndex - 1, 0)].value);
       return true;
     }
-    if (event.key === 'Enter' || (event.key === 'Tab' && !event.shiftKey)) {
+    if (activeIndex >= 0 && (event.key === 'Enter' || (event.key === 'Tab' && !event.shiftKey))) {
       event.preventDefault();
       selectRow(rows[activeIndex].value);
       return true;
@@ -323,7 +367,7 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
     ...(optionTitle ? { optionTitle } : {}),
     rows,
     highlight: activeIndex,
-    ...(rows.length > 0 ? { activeValue: rows[activeIndex].value } : {}),
+    ...(active !== null ? { activeValue: active } : {}),
     notice,
     fileSearchFailed,
     onSelect: selectRow,

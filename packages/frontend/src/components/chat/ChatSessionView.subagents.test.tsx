@@ -6,13 +6,13 @@ import i18n from '../../i18n';
 import ChatSessionView from './ChatSessionView';
 
 const seen = vi.hoisted(() => ({
-  session: { id: 1, number: 7, projectId: 2, serverName: 's', harnessSessionId: 'h', owner: 'chat', activity: 'waiting', title: null },
+  session: { id: 1, number: 7, projectId: 2, serverName: 's', harnessSessionId: 'h', owner: 'chat', activity: 'waiting', title: null, forkedFrom: null },
   watched: null as Element | null,
 }));
 vi.mock('../../lib/watchedChats', () => ({ watchChat: (_id: number, element: Element) => { seen.watched = element; return () => {}; } }));
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
 vi.mock('../../hooks/useConfirm', () => ({ useConfirm: () => vi.fn() }));
-vi.mock('./useSessions', () => ({ useSessionDetail: () => ({ data: { session: seen.session, turns: [], conversations: [] }, refresh: vi.fn() }) }));
+vi.mock('./useSessions', () => ({ useSessionDetail: () => ({ data: { session: seen.session, turns: [], conversations: [], forks: [] }, refresh: vi.fn() }) }));
 vi.mock('./useSessionStream', () => ({ useSessionStream: () => ({}) }));
 vi.mock('./useSessionComposer', () => ({ useSessionComposer: () => ({}) }));
 vi.mock('./useSessionControls', () => ({ useSessionControls: () => ({}) }));
@@ -44,7 +44,7 @@ afterEach(() => {
 });
 
 it("offers the same list, says when the covered parent waits for an answer, and does not count it as watched", async () => {
-  render(<ChatSessionView sessionId={1} onTitle={() => {}} />, { wrapper: HotkeyProvider });
+  render(<ChatSessionView onOpenSession={() => {}} sessionId={1} onTitle={() => {}} />, { wrapper: HotkeyProvider });
   await act(async () => { await vi.advanceTimersByTimeAsync(50); });
   fireEvent.click(screen.getByRole('button', { name: t('subagents.button', { count: 1 }) }));
   fireEvent.click(screen.getByRole('button', { name: /worker/ }));
@@ -61,7 +61,7 @@ it("offers the same list, says when the covered parent waits for an answer, and 
 });
 
 it('shows why opening in the CLI was refused while a subagent is read', async () => {
-  render(<ChatSessionView sessionId={1} onTitle={() => {}} />, { wrapper: HotkeyProvider });
+  render(<ChatSessionView onOpenSession={() => {}} sessionId={1} onTitle={() => {}} />, { wrapper: HotkeyProvider });
   await act(async () => { await vi.advanceTimersByTimeAsync(50); });
   fireEvent.click(screen.getByRole('button', { name: t('subagents.button', { count: 1 }) }));
   fireEvent.click(screen.getByRole('button', { name: /worker/ }));

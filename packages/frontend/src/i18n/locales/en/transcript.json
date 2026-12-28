@@ -141,7 +141,8 @@
         "skill": "Skills",
         "agent": "Agents",
         "file": "Files",
-        "conversation": "Chats and windows"
+        "conversation": "Chats and windows",
+        "azito": "azito"
       }
     },
     "attach": {
@@ -225,5 +226,13 @@
       "idle": "Idle",
       "sleeping": "Sleeping"
     }
+  },
+  "fork": {
+    "fromHere": "Fork from here",
+    "fromThisReply_one": "{{count}} conversation forked here",
+    "fromThisReply_other": "{{count}} conversations forked here",
+    "sheetTitle": "This reply",
+    "showInherited": "Show what was taken over",
+    "hideInherited": "Hide what was taken over"
   }
 }

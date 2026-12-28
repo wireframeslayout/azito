@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Naming another chat or window in the input: choosing it with `@`, the chips under the input and Backspace.
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ConversationDirectoryContext, type ConversationDirectory } from '../../hooks/useConversationDirectory';
@@ -24,7 +24,7 @@ const entry = (number: number, name: string): DirectoryEntry => ({
 });
 
 function directory(entries: DirectoryEntry[] = [entry(41, 'api'), entry(42, 'api')], loaded = true): ConversationDirectory {
-  return { entries, loaded, find: (number) => findByNumber(entries, number), open: vi.fn(), lookFor: vi.fn() };
+  return { entries, loaded, find: (number) => findByNumber(entries, number), open: vi.fn(), lookFor: vi.fn(), readTitles: vi.fn() };
 }
 
 const composer = (value: ConversationDirectory) => (
@@ -97,6 +97,97 @@ describe('naming a chat or window', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('W-9');
     expect(box().value).toBe('to @W-9 ');
     expect(loadDraft('a')).toBe('to @W-9 ');
+  });
+
+  it('keeps the highlight on the same row when others arrive above it, whether it was moved there or not', async () => {
+    const user = userEvent.setup();
+    const view = render(composer(directory([entry(42, 'beta'), entry(41, 'alpha')])));
+    await user.type(box(), '@');
+    view.rerender(composer(directory([entry(50, 'late'), entry(42, 'beta'), entry(41, 'alpha')])));
+    await user.keyboard('{Enter}');
+    expect(box().value).toBe('@W-42 ');
+    await user.type(box(), '@');
+    await user.keyboard('{ArrowDown}');
+    view.rerender(composer(directory([entry(51, 'later'), entry(50, 'late'), entry(42, 'beta'), entry(41, 'alpha')])));
+    await user.keyboard('{Enter}');
+    // The second row of the three that were there.
+    expect(box().value).toBe('@W-42 @W-42 ');
+  });
+
+  it('goes back to the first row when the highlighted one is gone', async () => {
+    const user = userEvent.setup();
+    const view = render(composer(directory([entry(42, 'beta'), entry(41, 'alpha')])));
+    await user.type(box(), '@');
+    await user.keyboard('{ArrowDown}');
+    view.rerender(composer(directory([entry(42, 'beta')])));
+    await user.keyboard('{Enter}');
+    expect(box().value).toBe('@W-42 ');
+  });
+
+  it('highlights no row for a number written out that no row has, and takes Enter as a new line', async () => {
+    const user = userEvent.setup();
+    render(composer(directory([entry(41, 'alpha')])));
+    await user.type(box(), '@W-4');
+    expect(screen.getByRole('option').getAttribute('aria-selected')).toBe('false');
+    expect(box().getAttribute('aria-activedescendant')).toBeNull();
+    await user.keyboard('{Enter}');
+    expect(box().value).toBe('@W-4\n');
+    await user.clear(box());
+    await user.type(box(), '@W-4');
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(box().value).toBe('@W-41 ');
+  });
+
+  it('highlights the row of the number written out, also when it arrives later', async () => {
+    const user = userEvent.setup();
+    const view = render(composer(directory([entry(41, 'alpha')])));
+    await user.type(box(), '@W-4');
+    view.rerender(composer(directory([entry(41, 'alpha'), entry(4, 'four')])));
+    await user.keyboard('{Enter}');
+    expect(box().value).toBe('@W-4 ');
+  });
+
+  it('does not take a reference out while what was sent has no answer', async () => {
+    const user = userEvent.setup();
+    let answer = (_refusal: string | null) => {};
+    render(
+      <ConversationDirectoryContext.Provider value={directory()}>
+        <ChatComposer draftKey="a" self={{ sessionId: 1 }} send={() => new Promise((resolve) => { answer = resolve; })} upload={vi.fn()} contextHistory={[]} onSent={() => {}} />
+      </ConversationDirectoryContext.Provider>,
+    );
+    await user.type(box(), 'to @W-41 ');
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    const remove = screen.getByRole('button', { name: 'references.remove W-41 api' }) as HTMLButtonElement;
+    expect(remove.disabled).toBe(true);
+    await act(async () => answer(null));
+    expect(box().value).toBe('');
+  });
+
+  it('takes a reference out with the browser\'s own delete, so that it can be undone', async () => {
+    const user = userEvent.setup();
+    render(composer(directory()));
+    await user.type(box(), 'to @W-41');
+    const execCommand = vi.fn(() => {
+      const el = box();
+      fireEvent.input(el, { target: { value: el.value.slice(0, el.selectionStart) + el.value.slice(el.selectionEnd) } });
+      return true;
+    });
+    Object.assign(document, { execCommand });
+    try {
+      await user.keyboard('{Backspace}');
+    } finally {
+      delete (document as { execCommand?: unknown }).execCommand;
+    }
+    expect(execCommand).toHaveBeenCalledWith('delete');
+    expect(box().value).toBe('to ');
+  });
+
+  it('does not say the number twice for a chat without a title', async () => {
+    const user = userEvent.setup();
+    const untitled = entry(2, 'untitled W-2');
+    render(composer(directory([{ ...untitled, item: { ...untitled.item, untitled: true } }])));
+    await user.type(box(), '@');
+    expect(screen.getByRole('option').textContent).not.toMatch(/W-2.*W-2/);
   });
 });
 

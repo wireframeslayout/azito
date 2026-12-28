@@ -1,7 +1,8 @@
 import type { ConversationReference } from '@azito/shared';
 import type { ChatSession } from '../components/chat/sessionTypes';
-import type { ProjectListItem, Task, Window } from '../pages/workspace/types';
+import type { ProjectListItem, Session, Task, Window } from '../pages/workspace/types';
 import { buildSearchIndex, normalizeSearch, searchIndex, type SearchItem } from './globalSearch/searchIndex';
+import { findSessionWindow } from './windowMatch';
 
 /** A chat or a window a message can name. */
 export interface DirectoryEntry {
@@ -30,6 +31,8 @@ export interface DirectorySources {
   projects: ProjectListItem[];
   tasks: Task[];
   chats: ChatSession[];
+  /** The window listings of the servers, for the pane titles; a server not read yet has none. */
+  sessions: Record<string, Session[]>;
   untitled: (number: number) => string;
   isWindowWorking: (window: Window) => boolean;
   windowRecent: (window: Window) => number;
@@ -37,13 +40,20 @@ export interface DirectorySources {
 
 const isWorkingChat = (chat: ChatSession) => chat.activity === 'running' || chat.activity === 'waiting';
 
-export function buildDirectory({ projects, tasks, chats, untitled, isWindowWorking, windowRecent }: DirectorySources): DirectoryEntry[] {
-  const items = buildSearchIndex(projects, tasks, {}, new Set(), {}, chats.map((chat) => ({
+export function buildDirectory({ projects, tasks, chats, sessions, untitled, isWindowWorking, windowRecent }: DirectorySources): DirectoryEntry[] {
+  const items = buildSearchIndex(projects, tasks, {}, new Set(), sessions, chats.map((chat) => ({
     id: chat.id, number: chat.number, projectId: chat.projectId, title: chat.title ?? untitled(chat.number), untitled: chat.title == null, activity: chat.activity,
   })));
   const windows = new Map(items.flatMap((item) => (item.window ? [[item.id, item.window] as const] : [])));
   const windowState = (window: Window): DirectoryEntry['state'] => (window.sleeping ? 'sleeping' : isWindowWorking(window) ? 'responding' : 'idle');
-  return items.flatMap((item): DirectoryEntry[] => {
+  /** A window is found by the name it was given and by its pane's title, whichever of the two is shown. */
+  const withBothNames = (item: SearchItem, window: Window): SearchItem => {
+    const panes = findSessionWindow(window, sessions[window.serverName] ?? [])?.window.panes;
+    const paneTitle = (panes?.find((pane) => pane.active) ?? panes?.[0])?.title;
+    return { ...item, fields: [...item.fields, ...[window.label, paneTitle].flatMap((name) => (name ? [normalizeSearch(name)] : []))] };
+  };
+  return items.flatMap((found): DirectoryEntry[] => {
+    const item = found.window ? withBothNames(found, found.window) : found;
     const shared = { name: item.title, projectId: item.projectId, projectName: item.projectName, item };
     if (item.window) {
       return [{ ...shared, kind: 'terminal', number: item.id, windowId: item.id, serverName: item.window.serverName, tmuxTarget: item.window.tmuxTarget, state: windowState(item.window), recent: windowRecent(item.window) }];

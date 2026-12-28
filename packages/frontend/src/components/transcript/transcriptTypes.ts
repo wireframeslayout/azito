@@ -84,6 +84,8 @@ export interface TranscriptEntry {
   peerName?: string;
   /** type === 'assistant' のときのみ: API のメッセージ ID。流れてきた文と記録の対応に使う。 */
   messageId?: string;
+  /** The text a turn ended with: a conversation can be forked from here. */
+  turnEnd?: true;
 }
 
 export interface ReadSessionResult {

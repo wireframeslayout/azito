@@ -28,7 +28,8 @@ export interface Outgoing {
 }
 
 /** `refused`: the hub did not write it down. `unknown`: whether it did cannot be told. */
-export type Posted = { accepted: true } | { refused: string } | { unknown: string };
+/** `unrecorded`: refused after the hub looked for the ID, so no earlier sending of it arrived either. */
+export type Posted = { accepted: true } | { refused: string; unrecorded?: boolean } | { unknown: string };
 
 /** Null: accepted. `returned`: nothing to do here (kept in the list, or given back with an earlier one). */
 export type Submitted = null | 'returned' | { error: string; restore: string };
@@ -161,13 +162,13 @@ const settle = (box: Box, id: string, outcome: Submitted) => {
   box.waiters.delete(id);
 };
 
-/** The hub refused `id`. At its first sending nothing has it, so it goes back to the input with what was never sent behind it. */
-function refuse(sessionId: number, id: string, error: string): boolean {
+/** The hub refused `id`. Where nothing has it (its first sending, or `unrecorded`), it goes back to the input with what was never sent behind it. */
+function refuse(sessionId: number, id: string, error: string, unrecorded = false): boolean {
   const box = boxOf(sessionId);
   const items = read(sessionId);
   const at = items.findIndex((item) => item.id === id);
   if (at < 0) return true;
-  if (items[at].attempts > 1) {
+  if (items[at].attempts > 1 && !unrecorded) {
     // An earlier sending may have arrived: the ID must not be lost.
     change(sessionId, id, { error });
     return false;
@@ -203,7 +204,7 @@ async function send(sessionId: number, box: Box, handlers: OutboxHandlers): Prom
       change(sessionId, item.id, { accepted: true, error: null });
       settle(box, item.id, null);
     } else if ('refused' in posted) {
-      if (!refuse(sessionId, item.id, posted.refused)) return;
+      if (!refuse(sessionId, item.id, posted.refused, posted.unrecorded)) return;
     } else {
       change(sessionId, item.id, { error: posted.unknown });
       return;

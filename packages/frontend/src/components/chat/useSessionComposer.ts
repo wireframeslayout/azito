@@ -18,6 +18,9 @@ import type { SessionDetail } from './sessionTypes';
  */
 const NOT_AN_ANSWER: ReadonlySet<number> = new Set([401, 403, 408, 429]);
 
+/** Said only after the hub has looked for the ID among what it recorded. */
+const SAID_AFTER_LOOKING_FOR_THE_ID: ReadonlySet<string> = new Set(['reference_not_found', 'too_many_references']);
+
 /** What the input of a conversation does: sending, attaching and finding files of its folder. */
 export function useSessionComposer(detail: SessionDetail, onSent: () => void) {
   const { t } = useTranslation('chat');
@@ -51,8 +54,11 @@ export function useSessionComposer(detail: SessionDetail, onSent: () => void) {
       return await listed(id) ? accepted() : { unknown: t('errors.outcome_unknown') };
     }
     if (answer.status === 202) return accepted();
-    const reason = sessionErrorText(t, refusalOf(answer.body) ?? { error: `HTTP ${answer.status}` });
-    if (answer.status >= 400 && answer.status < 500 && !NOT_AN_ANSWER.has(answer.status)) return { refused: reason };
+    const refusal = refusalOf(answer.body);
+    const reason = sessionErrorText(t, refusal ?? { error: `HTTP ${answer.status}` });
+    if (answer.status >= 400 && answer.status < 500 && !NOT_AN_ANSWER.has(answer.status)) {
+      return { refused: reason, unrecorded: SAID_AFTER_LOOKING_FOR_THE_ID.has(refusal?.code ?? '') };
+    }
     return await listed(id) ? accepted() : { unknown: reason };
   };
 

@@ -1,10 +1,11 @@
-import { createContext, useContext, useRef } from 'react';
+import { createContext, useContext, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { buildDirectory, findByNumber, type DirectoryEntry } from '../lib/conversationDirectory';
 import { useAgentActivity } from './useAgentActivity';
 import { useChatSessions, useChatSessionsRead } from './useChatSessions';
 import { useCrossProjectNavigation } from './useCrossProjectNavigation';
 import { useRecentTasks } from './useRecentTasks';
+import { useSearchServerStatus } from './useSearchServerStatus';
 import { useWorkspaceCatalog } from './useWorkspaceCatalog';
 
 export interface ConversationDirectory {
@@ -15,6 +16,8 @@ export interface ConversationDirectory {
   open: (entry: DirectoryEntry) => void;
   /** Reads the windows again for a number that is not listed, once for each number. */
   lookFor: (number: number) => void;
+  /** Starts reading the pane titles of the windows: asked for by what shows names, so that nothing is read before. */
+  readTitles: () => void;
 }
 
 export const ConversationDirectoryContext = createContext<ConversationDirectory | null>(null);
@@ -29,11 +32,16 @@ export function ConversationDirectoryProvider({ children }: { children: React.Re
   const { openedAt } = useRecentTasks();
   const { openChat, openTerminal } = useCrossProjectNavigation();
   const asked = useRef(new Set<number>());
+  const [isReadingTitles, setIsReadingTitles] = useState(false);
+  const { sessions } = useSearchServerStatus(isReadingTitles
+    ? [...allProjects.flatMap((project) => project.windows ?? []), ...allTasks.flatMap((task) => task.windows ?? [])]
+    : []);
 
   const entries = buildDirectory({
     projects: allProjects,
     tasks: allTasks,
     chats,
+    sessions,
     untitled: (number) => t('untitled', { number }),
     isWindowWorking: (window) => activityStatus(window.serverName, window.tmuxTarget) !== null,
     windowRecent: (window) => (activityStatus(window.serverName, window.tmuxTarget) !== null
@@ -54,6 +62,7 @@ export function ConversationDirectoryProvider({ children }: { children: React.Re
       asked.current.add(number);
       void refresh();
     },
+    readTitles: () => setIsReadingTitles(true),
   };
 
   return <ConversationDirectoryContext.Provider value={directory}>{children}</ConversationDirectoryContext.Provider>;

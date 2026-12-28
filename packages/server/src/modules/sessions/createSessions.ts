@@ -29,7 +29,9 @@ import type { ConversationTools } from './ConversationTools';
 import { SessionError } from './Session';
 import { SessionRequests } from './requests/SessionRequests';
 import { SqliteRequestRepository } from './requests/SqliteRequestRepository';
+import { ForkPoints, forkRecords } from './forkPoint';
 import { SessionDelivery } from './SessionDelivery';
+import { SessionForks } from './SessionForks';
 import { SessionHandoff } from './SessionHandoff';
 import type { ISessionTerminal } from './terminal/ISessionTerminal';
 import type { Session } from './Session';
@@ -102,6 +104,7 @@ export interface SessionsDeps {
 
 export interface Sessions {
   service: SessionService;
+  forks: SessionForks;
   transcript: SessionTranscript;
   /** Between the chat and a terminal. */
   handoff: SessionHandoff;
@@ -194,7 +197,9 @@ export function createSessions(deps: SessionsDeps): Sessions {
   });
   // Before anything is picked up: a message a copy of the data may have delivered already is not sent again by itself.
   onHubMoved(deps.dataDir, () => turns.breakUnfinished('hub_moved'));
-  const delivery = new SessionDelivery({ host, runners, sessions, turns, requests, mutex: deps.mutex, changed, warn: deps.warn });
+  const readFork = gate.call(forkRecords(deps.transcriptSourceProvider));
+  const forkPoints = new ForkPoints({ sessions, turns, serverRepo: deps.serverRepo, read: readFork });
+  const delivery = new SessionDelivery({ host, runners, sessions, turns, requests, mutex: deps.mutex, forkPoints, changed, warn: deps.warn });
   // Only an agent server's connection can be lost while its runner stays out of reach.
   const reconnections = new Reconnections({
     reconcile: (id) => pickUp(id),
@@ -245,8 +250,15 @@ export function createSessions(deps: SessionsDeps): Sessions {
     underWay.add(settled);
     void settled.then(() => underWay.delete(settled));
   };
+  const forks = new SessionForks({
+    sessions, delivery, locations, records: readFork, transportFactory: deps.transportFactory, changed, warn: deps.warn,
+  });
   runners.listen({
-    changed,
+    changed: (id) => {
+      changed(id);
+      // The first turn of a fork is over: whether it went on from the right reply is checked now.
+      if (forkPoints.isDue(id)) void reconcile(id);
+    },
     partial: (id, data) => events.partial(id, data),
     lost: (id) => {
       reconnectLater(id);
@@ -263,6 +275,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
   let timer: ReturnType<typeof setInterval> | null = null;
   return {
     service,
+    forks,
     transcript: new SessionTranscript({
       sessions, turns, transcriptSourceProvider: deps.transcriptSourceProvider, server: (name) => deps.serverRepo.findByName(name) ?? null,
     }),
