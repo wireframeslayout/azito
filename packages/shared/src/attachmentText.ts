@@ -10,6 +10,25 @@ export interface AttachmentSpan {
   name: string;
 }
 
+const STORED_PREFIX = /^\d+_[0-9a-f]{8}_/;
+
+/** The name a file was attached under, out of the name it is stored under. */
+export const attachmentNameOf = (storedName: string): string => storedName.replace(STORED_PREFIX, '');
+
+/** What an attachment's bytes are asked for by. */
+export const attachmentMediaId = (folder: string, storedName: string): string => `att:${folder}/${storedName}`;
+
+/** The image types a browser is given to show. SVG is not one: it can run script. */
+export const SHOWN_IMAGE_TYPES: ReadonlySet<string> = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+
+const IMAGE_NAMES: Record<string, string> = {
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml',
+  bmp: 'image/bmp', ico: 'image/x-icon', avif: 'image/avif', heic: 'image/heic', tif: 'image/tiff', tiff: 'image/tiff',
+};
+
+/** By its name, the image type a file is meant to be; undefined when the name is no image's. */
+export const imageTypeByName = (name: string): string | undefined => IMAGE_NAMES[name.split('.').pop()!.toLowerCase()];
+
 // eslint-disable-next-line no-control-regex
 const PATH_TAIL = /[\\/]\.azito[\\/]attachments[\\/](g\d+-[sw]\d+)[\\/](\d+_[0-9a-f]{8}_[^\s\\/\u0000-\u001f]+)(?!\S)/g;
 /** Where an absolute path may begin (the home directory before `.azito` may hold spaces), and where a line ends. */
