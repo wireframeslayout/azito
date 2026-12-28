@@ -556,7 +556,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     // A host that starts a worker as a program (Windows) gets the agent as its new window's first pane; any other types it into a shell.
     planNewWindowProgram: async (server, request) => (
       workerStartsAsProgram(transportFactory.hostProfileFor(server))
-        ? planNewWindowProgram(sessionStrategyFactory, () => transportFactory.getFileOps(server), request)
+        ? planNewWindowProgram(sessionStrategyFactory, () => transportFactory.getFileOps(server), (spec) => transportFactory.getTransport(server).run(spec), request)
         : null
     ),
     destroyPrimaryTaskWindow: (taskId, windowName, serverName, target, reason, kill, onDestroyed) => {

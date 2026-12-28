@@ -13,6 +13,7 @@ import type { ConversationProbe } from './ConversationProbe';
 import { ConversationCheckError } from '../agents/ConversationCheckError';
 import { ClaudeSessionStrategy } from '../agents/claude/SessionStrategy';
 import { noDaemonShellWord } from '../agents/codex/noDaemon';
+import { WINDOWS_CODEX_PATH, windowsCodexHost } from '../agents/codex/testing/windowsCodexHost';
 import { CodexSessionStrategy } from '../agents/codex/SessionStrategy';
 import { TranscriptConversationProbe } from '../transcripts/TranscriptConversationProbe';
 import { ClaudeTranscriptSource } from '../transcripts/sources/ClaudeTranscriptSource';
@@ -2652,6 +2653,21 @@ describe('WindowRespawnService.respawn — a host that starts a worker as a prog
     expect(created[3].extraEnv).toEqual({ AZITO_UI_TOKEN: 'ui-token-fixture' });
     expect(sentCommands).toEqual([]);
     expect(tmux.resolvePane).not.toHaveBeenCalled();
+  });
+
+  it('asks the host about --no-daemon before a Codex worker is recreated', async () => {
+    const codex = new CodexSessionStrategy({ getFileOps: () => { throw new Error('not used'); } } as unknown as TransportFactory, { claudeConfigDir: null, codexHome: null });
+    const { service, tmux } = buildService({
+      window: makeWindow({ id: 7, workerType: 'codex', agentSessionId: 's-1', muxRef: { kind: 'misao', workspace: 'azito', window: 'w_01' } }),
+      transportFactory: { ...win32Factory(), getTransport: vi.fn(() => ({ run: windowsCodexHost })) } as unknown as ReturnType<typeof win32Factory>,
+      strategyFactory: { create: () => codex },
+    });
+    Object.assign(tmux, { windowExists: vi.fn(async () => false) });
+
+    await service.respawn(7, makeServer());
+
+    const created = tmux.openWindow.mock.calls[0] as unknown as [unknown, string, string, { program: { argv: string[] } }];
+    expect(created[3].program.argv.slice(0, 4)).toEqual([WINDOWS_CODEX_PATH, 'resume', '--no-daemon', 's-1']);
   });
 
   it.each([

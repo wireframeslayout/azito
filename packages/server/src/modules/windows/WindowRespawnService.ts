@@ -378,7 +378,7 @@ export class WindowRespawnService {
       if (!launch) {
         throw new HostProfileError('unsupported_os', `Respawning a window with a ${win.workerType} worker is not available on Windows hosts: its command is not stored, so the worker cannot be started again with the new window.`);
       }
-      respawnProgram = await programFor(launch, resolvedCwds.singleCwd, () => this.transportFactory.getFileOps(server));
+      respawnProgram = await programFor(launch, resolvedCwds.singleCwd, () => this.transportFactory.getFileOps(server), (spec) => this.transportFactory.getTransport(server).run(spec));
     }
 
     // Window-generation point for this window: EITHER branch below actually

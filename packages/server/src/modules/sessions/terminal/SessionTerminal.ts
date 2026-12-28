@@ -57,7 +57,7 @@ export class SessionTerminal implements ISessionTerminal {
     await this.acceptFolder(server, session.cwd, session.configDir ?? folder.named);
     const files = () => this.gate.object(this.transport(server).files());
     // A Windows host starts it as the window's first pane; any other types it into the window's shell (#371).
-    const program = workerStartsAsProgram(profile) ? await programFor(launch, session.cwd, files) : null;
+    const program = workerStartsAsProgram(profile) ? await programFor(launch, session.cwd, files, (spec) => this.transport(server).run(spec)) : null;
     const created = await this.createWindow(server, name, program);
     const driver = this.driver(created.server);
     const ref = created.ref!;
