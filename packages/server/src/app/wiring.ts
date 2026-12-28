@@ -15,7 +15,11 @@ import { createWikiModule, type WikiModule } from '../modules/wiki/createWikiMod
 import { createMcpModule, type McpModule } from '../modules/mcp/createMcpModule';
 import { ChatNoticeCarrier } from '../modules/messages/ChatNoticeCarrier';
 import { chatNoticeOutcome } from '../modules/messages/chatNoticeOutcome';
-import { ClaudeTerminalCarrier } from '../modules/messages/ClaudeTerminalCarrier';
+import { ClaudeSocketWaker } from '../modules/messages/ClaudeSocketWaker';
+import { CodexQueueWaker } from '../modules/messages/CodexQueueWaker';
+import { createCodexWindowProbe } from '../modules/messages/CodexWindowProbe';
+import { TerminalCarrier } from '../modules/messages/TerminalCarrier';
+import { createReferenceComposer, type ComposeReferences } from '../modules/messages/conversationReferences';
 import { Conversations } from '../modules/messages/Conversations';
 import { MessageDispatcher } from '../modules/messages/MessageDispatcher';
 import { NoticeRouter } from '../modules/messages/NoticeRouter';
@@ -170,6 +174,7 @@ import { SessionCaptureService } from '../modules/windows/SessionCaptureService'
 import { WindowActivityStatusService } from '../modules/windows/WindowActivityStatusService';
 import { WindowSessionResolver } from '../modules/transcripts/WindowSessionResolver';
 import { TRANSCRIPT_SOURCES } from '../modules/transcripts/sources/registry';
+import { CodexTranscriptSource } from '../modules/transcripts/sources/CodexTranscriptSource';
 import { TranscriptConversationProbe } from '../modules/transcripts/TranscriptConversationProbe';
 import { DaemonSessionChecker } from '../modules/agents/claude/DaemonSessionChecker';
 import { HostTranscriptSourceProvider, type TranscriptSourceProvider } from '../modules/transcripts/sources/TranscriptSourceProvider';
@@ -364,6 +369,7 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   mcp: McpModule;
   /** Messages between conversations: the routes, MCP tools and the dispatcher share them. */
   messages: MessagesModule;
+  composeReferences: ComposeReferences;
   /** GIT_ASKPASS launcher and the empty hooks directory for the git commands that run on the hub's own machine. */
   hubGitSupport: HubGitSupport;
 }
@@ -1015,7 +1021,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   });
 
   const messageRepo = new SqliteMessageRepository(db);
-  const messageConversations = new Conversations(db, hostEnv.platform);
+  const messageConversations = new Conversations(db, hostEnv.platform, repos.windowRepo);
   // Made after the conversations are built; the closures are called only once they are.
   let messageDispatcher: MessageDispatcher | null = null;
   const messageService = new MessageService({
@@ -1023,6 +1029,14 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     conversations: messageConversations,
     nudge: () => { if (messageDispatcher) void messageDispatcher.kick(); },
     listSessions: () => sessions.service.list({ archived: false }),
+  });
+
+  // What the `@W-` references of a message name. The closures are called only once what they read is made.
+  const composeReferences = createReferenceComposer({
+    conversations: messageConversations,
+    isWindowSleeping: (windowId) => repos.windowRepo.findById(windowId)?.sleeping === true,
+    isWindowWorking: (windowId) => agentActivityMonitor.snapshot().some((entry) => entry.windowId === windowId),
+    chatActivity: (sessionId) => sessions.service.summary(sessionId).activity,
   });
 
   const mcp = createMcpModule({
@@ -1105,6 +1119,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     resourceGuard,
     transcriptSourceProvider: appServices.transcriptSourceProvider,
     taskBelongsTo: (taskId, projectId) => repos.taskRepo.findById(taskId)?.projectId === projectId,
+    composeReferences: (text, sessionId) => composeReferences(text, { sessionId }),
     notify: (sessionId) => infra.notificationBus.emit({ type: 'agent-session:updated', payload: { sessionId } }),
     tools: mcp.tools,
     waiting: (event) => infra.notificationBus.emit({ type: 'agent-session:waiting', payload: event }),
@@ -1120,12 +1135,32 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
         sessions: () => sessions.service,
         warn: (message) => console.warn(message),
       }),
-      terminal: new ClaudeTerminalCarrier({
+      terminal: new TerminalCarrier({
         conversations: messageConversations,
-        homeDir: hostEnv.homeDir,
-        envConfigDir: localAgentHomesFromEnv(process.env).claudeConfigDir,
-        platform: hostEnv.platform,
-        uid: typeof process.getuid === 'function' ? process.getuid() : null,
+        wakers: {
+          claude_socket: new ClaudeSocketWaker({
+            homeDir: hostEnv.homeDir,
+            envConfigDir: localAgentHomesFromEnv(process.env).claudeConfigDir,
+            platform: hostEnv.platform,
+            uid: typeof process.getuid === 'function' ? process.getuid() : null,
+          }),
+          codex_queue: new CodexQueueWaker({
+            codexHome: localAgentHomesFromEnv(process.env).codexHome,
+            env: process.env,
+            transcriptSource: new CodexTranscriptSource(path.join(
+              localAgentHomesFromEnv(process.env).codexHome ?? path.join(hostEnv.homeDir, '.codex'), 'sessions',
+            )),
+            inspectWindow: createCodexWindowProbe({
+              platform: hostEnv.platform,
+              findWindow: (windowId) => repos.windowRepo.findById(windowId),
+              findServer: (serverName) => repos.serverRepo.findByName(serverName),
+              mux: { resolve: (server) => infra.muxDriverRegistry.resolve(server) },
+              listProcesses: (server) => infra.transportFactory.getTransport(server).listProcesses(),
+            }),
+            run: (spec) => runCommandSpec(spec, { ...runHostOf(hostEnv), isolatedEnv: true }),
+            warn: (message) => console.warn(message),
+          }),
+        },
         chatOutcome: (noticeId) => {
           const turn = sessions.service.turnOfCommand(noticeId);
           return turn === null ? null : chatNoticeOutcome(turn, sessions.service.commandState(noticeId));
@@ -1148,6 +1183,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   return {
     wiki,
     mcp,
+    composeReferences,
     messages: { service: messageService, dispatcher: messageDispatcherInstance, repo: messageRepo, conversations: messageConversations },
     uiToken,
     confirmationGate,

@@ -33,7 +33,12 @@ export function groupEntries(entries: TranscriptEntry[]): EntryGroup[] {
     const alone = isInserted(entry) || (lastEntry !== null && isInserted(lastEntry));
     const sameDate = !lastEntry || dateKeyOf(lastEntry.timestamp) === dateKeyOf(entry.timestamp);
 
-    if (last && sameDate && !alone && (last.type === entry.type || (entry.type === 'tool' && last.type === 'assistant'))) {
+    // Each reply that ended a turn is a group of its own end, so that what is offered under it is about it. What is between two
+    // of them is not always drawn. A reply written as several lines of one message ends with the last of them.
+    const afterReply = lastEntry?.turnEnd === true
+      && !(entry.turnEnd === true && entry.messageId !== undefined && entry.messageId === lastEntry.messageId);
+
+    if (last && sameDate && !alone && !afterReply && (last.type === entry.type || (entry.type === 'tool' && last.type === 'assistant'))) {
       last.entries.push(entry);
       continue;
     }

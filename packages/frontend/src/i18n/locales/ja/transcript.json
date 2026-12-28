@@ -117,7 +117,16 @@
       "codex_update_prompt": "Codex の更新確認を操作してから送信してください。",
       "codex_trust_prompt": "Codex のフォルダー信頼確認を操作してから送信してください。",
       "not_ready": "エージェントが入力待ちではありません。",
-      "input_not_empty": "入力欄に候補または下書きがある可能性があります。端末で確認し、内容を送るか消してからもう一度お試しください。"
+      "input_not_empty": "入力欄に候補または下書きがある可能性があります。端末で確認し、内容を送るか消してからもう一度お試しください。",
+      "input_unreadable": "入力欄の状態を読み取れません。端末で確認してください。",
+      "reference_not_found": "{{numbers}} の相手が見つからないため、送りませんでした。",
+      "too_many_references": "相手は 1 つの発言に 10 件までです。{{numbers}} を減らしてください。"
+    },
+    "blocked": {
+      "title": "エージェントの入力欄に文字が見えているため、送っていません。",
+      "changed": "入力欄の中身が変わったため、送っていません。いまの中身を確かめてください。",
+      "hint": "入力の候補なら、そのまま送れます。書きかけの文なら、その続きとして一緒に送られます。",
+      "sendAnyway": "それでも送信"
     },
     "sendError": "送信に失敗しました",
     "outcomeUnknown": "届いたか確認できません。端末を確かめてください",
@@ -138,7 +147,9 @@
         "command": "コマンド",
         "skill": "スキル",
         "agent": "エージェント",
-        "file": "ファイル"
+        "file": "ファイル",
+        "conversation": "チャットとウィンドウ",
+        "azito": "azito"
       }
     },
     "attach": {
@@ -206,5 +217,52 @@
     "openFromCall": "このサブエージェントを開く",
     "error": "サブエージェントを読み込めませんでした。",
     "readOnly": "閲覧のみ。送信するには親の会話に戻ってください。"
+  },
+  "references": {
+    "label": "この発言の相手",
+    "notFound": "見つかりません",
+    "remove": "{{number}} {{name}} を外す",
+    "open": "{{name}}（{{number}}）を開く",
+    "overLimit": "相手は 1 つの発言に {{max}} 件までです",
+    "kinds": {
+      "chat": "チャット",
+      "terminal": "ウィンドウ"
+    },
+    "states": {
+      "responding": "応答中",
+      "idle": "待機中",
+      "sleeping": "スリープ中"
+    }
+  },
+  "fork": {
+    "fromHere": "ここからフォーク",
+    "fromThisReply_one": "ここから分かれた会話 {{count}}",
+    "fromThisReply_other": "ここから分かれた会話 {{count}}",
+    "sheetTitle": "この返事",
+    "showInherited": "引き継いだ会話を表示",
+    "hideInherited": "引き継いだ会話をたたむ"
+  },
+  "media": {
+    "loading": "読み込み中…",
+    "retry": "もう一度",
+    "open": "{{name}} を拡大",
+    "openMore": "{{name}} を拡大（ほか {{count}} 枚）",
+    "save": "保存",
+    "close": "閉じる",
+    "previous": "前へ",
+    "next": "次へ",
+    "saveOnly": "保存のみ",
+    "openFile": "{{name}} をプレビュー（{{note}}）",
+    "saveFile": "{{name}} を保存（{{note}}）",
+    "agentOutdated": "画像とファイルを表示するには、エージェントの更新が必要です",
+    "failure": {
+      "media_gone": "表示できません（保存期間を過ぎたか、ファイルがありません）",
+      "agent_outdated": "エージェントの更新が必要です",
+      "agent_unreachable": "サーバーに接続できません",
+      "too_large": "大きすぎて表示できません",
+      "failed": "読み込めませんでした",
+      "unreadable": "表示できません（ファイルを読めません）"
+    },
+    "openRest": "ほかの {{count}} 枚を開く"
   }
 }

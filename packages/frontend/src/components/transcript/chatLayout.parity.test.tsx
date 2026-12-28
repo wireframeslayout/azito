@@ -15,9 +15,9 @@ const state = vi.hoisted(() => ({
       id: 1, taskId: null, projectId: 2, serverName: 's', harness: 'claude', harnessSessionId: 's1', cwd: '/work', configDir: null,
       model: null, effort: null, permissionMode: 'bypassPermissions', owner: 'chat', generation: 1, windowId: null,
       cliSessionId: null, runnerInstance: 0, title: 'A conversation', problem: null, createdAt: '', updatedAt: '', archivedAt: null,
-      activity: 'idle', background: [], applied: null, lastTurn: null, lastTurnId: null, lastTurnEndedAt: null,
+      activity: 'idle', background: [], applied: null, lastTurn: null, lastTurnId: null, lastTurnEndedAt: null, forkedFrom: null,
     },
-    turns: [], requests: [], conversations: [],
+    turns: [], requests: [], conversations: [], forks: [],
   } as never,
 }));
 
@@ -77,7 +77,7 @@ beforeEach(async () => {
       const { status, body } = resolveAnswer(url);
       return new Response(JSON.stringify(body), { status });
     }
-    if (url.includes('/api/transcripts/')) return new Response(JSON.stringify(page(entries)), { status: 200 });
+    if (url.includes('/api/transcripts/') || url.includes('/transcript?')) return new Response(JSON.stringify(page(entries)), { status: 200 });
     return new Response(JSON.stringify(options?.method ? { ok: true } : {}), { status: 200 });
   }));
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
@@ -92,7 +92,7 @@ afterEach(() => {
 });
 
 const terminal = () => render(<ConversationView windowId={5} serverName="srv" sessionId="s1" agentType="claude" paneId="%1" agentDetected />);
-const headless = () => render(<HotkeyProvider><ChatSessionView sessionId={1} onTitle={() => {}} /></HotkeyProvider>);
+const headless = () => render(<HotkeyProvider><ChatSessionView onOpenSession={() => {}} sessionId={1} onTitle={() => {}} /></HotkeyProvider>);
 const logGroups = (log: HTMLElement) => Array.from(log.querySelectorAll('.thread-group')).map((group) => group.outerHTML);
 
 describe('the same conversation drawn by both entry points', () => {
@@ -142,7 +142,7 @@ describe('the same conversation drawn by both entry points', () => {
     panel.unmount();
 
     state.detailMode = 'loading';
-    const session = render(<HotkeyProvider><ChatSessionView sessionId={1} onTitle={() => {}} /></HotkeyProvider>);
+    const session = render(<HotkeyProvider><ChatSessionView onOpenSession={() => {}} sessionId={1} onTitle={() => {}} /></HotkeyProvider>);
     const headlessColumn = session.container.querySelector('.transcript-thread > .transcript-column');
     expect(headlessColumn).not.toBeNull();
     expect(session.container.querySelector('.transcript-bubble.transcript-thread')).not.toBeNull();
@@ -174,7 +174,7 @@ describe('the same conversation drawn by both entry points', () => {
     panel.unmount();
 
     state.detailMode = 'error';
-    const session = render(<HotkeyProvider><ChatSessionView sessionId={1} onTitle={() => {}} /></HotkeyProvider>);
+    const session = render(<HotkeyProvider><ChatSessionView onOpenSession={() => {}} sessionId={1} onTitle={() => {}} /></HotkeyProvider>);
     expect(session.container.querySelector('.transcript-column .chat-state-actions button')).not.toBeNull();
     expect(session.container.querySelector('.transcript-column h3')!.getAttribute('style')).toBeTruthy();
   });

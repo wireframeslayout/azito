@@ -18,16 +18,42 @@ import {
 
 export const AGENT_TRANSCRIPT_API_PREFIX = '/api/transcripts';
 
-/** エージェント API の1回の一覧の上限件数。reader の既定（50）に任せる場合は指定しない。 */
+/** エージェント API の1回の一覧の上限件数（超える指定はここで切れる）。reader の既定（50）に任せる場合は指定しない。 */
 export const AGENT_LIST_MAX_LIMIT = 100;
 
 export function agentSessionsPath(agentType: string): string {
   return `${AGENT_TRANSCRIPT_API_PREFIX}/${encodeURIComponent(agentType)}/sessions`;
 }
 
-export function agentSessionPath(agentType: string, sessionId: string, leaf: 'meta' | 'entries' | 'tail' | 'exists'): string {
+export function agentSessionPath(agentType: string, sessionId: string, leaf: 'meta' | 'entries' | 'tail' | 'exists' | 'media'): string {
   return `${agentSessionsPath(agentType)}/${encodeURIComponent(sessionId)}/${leaf}`;
 }
+
+/**
+ * A Claude Code conversation kept in a named configuration folder of the agent's host. A route of its own, so that an agent
+ * that does not know it answers 404 instead of reading its default folder.
+ */
+export function agentFolderSessionPath(sessionId: string, leaf: 'entries-in' | 'exists-in' | 'meta-in' | 'media-in', configDir: string): string {
+  return `${agentSessionsPath('claude')}/${encodeURIComponent(sessionId)}/${leaf}?configDir=${encodeURIComponent(configDir)}`;
+}
+
+export function agentFolderSessionsPath(configDir: string, limit: number | undefined): string {
+  const params = new URLSearchParams({ configDir });
+  if (limit !== undefined) params.set('limit', String(limit));
+  return `${agentSessionsPath('claude')}-in?${params.toString()}`;
+}
+
+/** Of the images of a record (`media`, `media-in`) and of one attachment. */
+export const AGENT_MEDIA_NOT_FOUND = 'media_not_found';
+export const AGENT_MEDIA_TOO_LARGE = 'media_too_large';
+
+export const AGENT_ATTACHMENT_PATH = `${AGENT_TRANSCRIPT_API_PREFIX}/attachment`;
+
+/** The attachment folders the hub lets a read see, as one query value. Names only: no path is ever sent. */
+export const attachmentFoldersSchema = z.string().max(20_000).regex(/^g\d+-[sw]\d+(,g\d+-[sw]\d+)*$/).transform((value) => value.split(','));
+
+/** 403 body's error: the files are there but the agent may not read them. */
+export const AGENT_TRANSCRIPT_UNREADABLE = 'transcript_unreadable';
 
 /** 指定セッションが存在しないときの 404 本文の error。経路自体が無い（古いエージェント）404 と見分けるための印。 */
 export const AGENT_SESSION_NOT_FOUND = 'session_not_found';
@@ -55,6 +81,10 @@ const blockSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('thinking'), text: z.string() }),
   z.object({ kind: z.literal('tool_use'), name: z.string(), input: z.string(), truncated: z.boolean(), toolUseId: z.string().optional() }),
   z.object({ kind: z.literal('tool_result'), text: z.string(), truncated: z.boolean(), isError: z.boolean().optional() }),
+  z.object({
+    kind: z.literal('media'), mediaId: z.string().max(1000), name: z.string(), mediaType: z.string(),
+    size: z.number().nonnegative().nullable(), state: z.enum(['ready', 'expired', 'unsupported', 'unreadable']),
+  }),
 ]);
 
 const interactionSchema = z.object({
@@ -83,10 +113,15 @@ const entrySchema = z.object({
   systemKind: z.enum(['task_notification', 'peer_message', 'compact_summary', 'inserted']).optional(),
   peerName: z.string().optional(),
   messageId: z.string().optional(),
+  turnEnd: z.literal(true).optional(),
 });
 
 /** pendingInteraction / pendingQuestion はハブが InteractionMonitor から付けるもので、エージェントからは受け取らない（除かれる）。 */
+/** Sent by an agent that tells the pictures and files of a conversation; one that does not is too old to. */
+const mediaMark = z.literal(true).optional();
+
 export const readSessionResultSchema = z.object({
+  media: mediaMark,
   entries: z.array(entrySchema),
   nextOffset: offsetSchema,
   truncated: z.boolean(),
@@ -95,6 +130,7 @@ export const readSessionResultSchema = z.object({
 }) satisfies z.ZodType<ReadSessionResult>;
 
 export const readSessionBeforeResultSchema = z.object({
+  media: mediaMark,
   entries: z.array(entrySchema),
   prevOffset: offsetSchema,
   hasOlder: z.boolean(),

@@ -5,7 +5,9 @@ import path from 'path';
 import { createHash, randomUUID } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runnerEndpoint } from '../../shared/sessionRunner/sessionFiles';
-import { RUNNER_FEATURE_TITLE } from '../../shared/sessionRunner/protocol';
+import { appendReferenceBlock } from '@azito/shared';
+import { createReferenceComposer } from '../messages/conversationReferences';
+import { RUNNER_FEATURE_PERMISSION_MODE, RUNNER_FEATURE_TITLE } from '../../shared/sessionRunner/protocol';
 import { buildClaudeEnv } from './host/runnerEnv';
 import { RunnerLink, RunnerRefusedError } from './host/RunnerLink';
 import { uiTokenEnv } from '../../shared/auth/uiTokenEnv';
@@ -297,7 +299,7 @@ describe('a conversation', () => {
       expect(ask).toHaveBeenCalledTimes(1);
       type Live = { features: string[] };
       const runner = (service() as unknown as { deps: { runners: { get(id: number): Live | null } } }).deps.runners.get(session);
-      expect(runner?.features).toEqual([RUNNER_FEATURE_TITLE]);
+      expect(runner?.features).toEqual([RUNNER_FEATURE_TITLE, RUNNER_FEATURE_PERMISSION_MODE]);
       runner!.features = [];
       await send(session, '二つ目 title-return:返ってこない題名');
       await finished(session);
@@ -454,6 +456,61 @@ describe('a conversation', () => {
     expect(deliveries(fixture, id)).toBe(1);
   });
 
+  it('records the message with its references, and takes a resend as the same one whatever they say by then', async () => {
+    let name = 'first';
+    await restartWith({ composeReferences: (text) => ({ text: appendReferenceBlock(text, [{ number: 'W-7', kind: 'chat', name, project: 'p', server: 'local', state: 'idle' }]) }) });
+    const id = randomUUID();
+    const release = path.join(fixture.root, 'release');
+    const text = `hold:${release}\nask @W-7`;
+    await service().send(session, { id, text, kind: 'typed' });
+    const recorded = () => hub.db.prepare('SELECT body, body_hash FROM session_commands WHERE id = ?').get(id) as { body: string; body_hash: string };
+    expect(recorded().body).toContain('"name":"first"');
+    expect(recorded().body_hash).toBe(createHash('sha256').update(text).digest('hex'));
+    // The screen is shown the message as it was written.
+    expect(service().detail(session).turns[0]!.text).toBe(text);
+    name = 'renamed';
+    await expect(service().send(session, { id, text, kind: 'typed' })).resolves.toMatchObject({ duplicate: true });
+    expect(recorded().body).toContain('"name":"first"');
+    fs.writeFileSync(release, '');
+    await finished(session);
+  });
+
+  it('records a message without references byte for byte, hashed as before', async () => {
+    // The turn is held: the text of a finished one is dropped.
+    const release = path.join(fixture.root, 'release');
+    const text = `hold:${release}\nplain \`@W-7\`,\r\n  a@W-7 and spaces  `;
+    const compose = createReferenceComposer({
+      conversations: { resolveNumber: () => null, resolveSession: () => null },
+      isWindowSleeping: () => false, isWindowWorking: () => false, chatActivity: () => 'idle',
+    });
+    await restartWith({ composeReferences: (written, sessionId) => compose(written, { sessionId }) });
+    const id = randomUUID();
+    await service().send(session, { id, text, kind: 'typed' });
+    expect(hub.db.prepare('SELECT body, body_hash FROM session_commands WHERE id = ?').get(id))
+      .toEqual({ body: text, body_hash: createHash('sha256').update(text).digest('hex') });
+    fs.writeFileSync(release, '');
+    await finished(session);
+  });
+
+  it('takes a resend of a message recorded before references were added to any, without looking them up', async () => {
+    const id = randomUUID();
+    await service().send(session, { id, text: 'tell @W-7', kind: 'typed' });
+    await finished(session);
+    const composeReferences = vi.fn(() => ({ refusal: { status: 409 as const, code: 'reference_not_found' as const, error: 'gone', numbers: ['W-7'] } }));
+    await restartWith({ composeReferences });
+    await expect(service().send(session, { id, text: 'tell @W-7', kind: 'typed' })).resolves.toMatchObject({ duplicate: true });
+    expect(composeReferences).not.toHaveBeenCalled();
+  });
+
+  it('refuses a message whose references name nothing before writing it down, and never looks into a notice', async () => {
+    await restartWith({ composeReferences: () => ({ refusal: { status: 409, code: 'reference_not_found', error: 'gone', numbers: ['W-9'] } }) });
+    await expect(send(session, 'ask @W-9')).rejects.toMatchObject({ status: 409, code: 'reference_not_found', details: { numbers: ['W-9'] } });
+    expect(service().detail(session).turns).toEqual([]);
+    await service().send(session, { id: randomUUID(), text: 'notice about @W-9', kind: 'notice' });
+    await finished(session);
+    expect(service().detail(session).turns).toHaveLength(1);
+  });
+
   it('rejects the same ID for another message, and is archived only when idle', async () => {
     const id = randomUUID();
     const release = path.join(fixture.root, 'release');
@@ -480,7 +537,7 @@ describe('a conversation', () => {
     expect(fs.existsSync(path.join(dir, 'spec-1.json'))).toBe(false);
     const key = fs.readFileSync(path.join(dir, 'key'), 'utf8');
     const endpoint = runnerEndpoint(process.platform, dir, key, 1, process.getuid!());
-    const handlers = { onRecord: () => {}, onPartial: () => {}, onWork: () => {}, onClose: () => {} };
+    const handlers = { onRecord: () => {}, onPartial: () => {}, onSettings: () => {}, onWork: () => {}, onClose: () => {} };
     const auth = { key, dbGeneration: 2, sessionGeneration: 1, afterSeq: 0 };
     await expect(RunnerLink.connect(endpoint, { ...auth, dbGeneration: 3 }, handlers)).rejects.toMatchObject({ reason: 'other_db_generation' });
     await expect(RunnerLink.connect(endpoint, { ...auth, key: 'x' }, handlers)).rejects.toBeInstanceOf(RunnerRefusedError);

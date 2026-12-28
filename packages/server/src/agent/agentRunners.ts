@@ -71,7 +71,7 @@ export class AgentRunners {
       guard: deps.guard,
       runnerCommand: deps.runnerCommand,
       claudeCommand: deps.claudeCommand,
-      timing: timing ?? { idleMs: 0, hublessMs: 0, maxOutputBytes: 0 },
+      timing: timing ?? { idleMs: 0, hublessMs: 0, hublessWorkMs: 0, maxOutputBytes: 0 },
       ...(deps.cgroup ? { cgroup: deps.cgroup } : {}),
       // Outside the agent's own (protected) folder, and a mode means nothing to Windows.
       ...(deps.windows ? { windows: deps.windows, protectedRoot: this.protectedRoot() } : {}),

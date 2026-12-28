@@ -18,7 +18,7 @@ export default function SendingBubble({ message }: { message: ProvisionalMessage
       <span className="sr-only">{t('speaker.you')}</span>
       <div className="thread-segment">
         <div className="thread-bubble">
-          <BlockList blocks={[{ kind: 'text', text }]} markdownText={false} thinkingSeconds={null} />
+          <BlockList blocks={[{ kind: 'text', text }]} markdownText={false} thinkingSeconds={null} references />
         </div>
         {!quiet && (
           <div className="thread-meta thread-sending-status" role="status">

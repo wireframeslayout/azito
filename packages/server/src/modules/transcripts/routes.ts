@@ -1,17 +1,14 @@
 import type { FastifyPluginCallback, FastifyReply } from 'fastify';
-import { asPaneHandle, isPaneHandle, isPaneHandleLike } from '@azito/shared';
+import { asPaneHandle, isPaneHandle, isPaneHandleLike, type ComposedMessage } from '@azito/shared';
 import type { TranscriptSource } from './sources/TranscriptSource';
 import type { TranscriptSourceProvider } from './sources/TranscriptSourceProvider';
 import type { IServerRepository } from '../servers/Server';
-import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
-import { TranscriptAgentBadResponseError, TranscriptAgentOutdatedError } from './sources/AgentTranscriptSource';
 import type { TranscriptPaneService } from './TranscriptPaneService';
 import type { WindowSessionResolver } from './WindowSessionResolver';
 import type { AnswerKey, WindowInputService } from './WindowInputService';
 import type { IWindowRepository, Window } from '../windows/Window';
 import type { InteractionMonitor } from '../notifications/InteractionMonitor';
 import { answerSetSchema, toolUseIdSchema, type InteractionContentIssue } from '../notifications/interactionContent';
-import type { ReadSessionBeforeResult, ReadSessionResult, TranscriptEntry } from './sources/TranscriptSource';
 import { getAgentTranscriptProfile, type InterruptKey } from './sources/profiles';
 import { sessionIdSchema, subagentIdSchema } from './sources/agentTranscriptProtocol';
 import { ParentSessionCache } from './ParentSessionCache';
@@ -21,7 +18,7 @@ import { answerQuestion } from './answerQuestion';
 import { answerQuestionSet } from './answerQuestionSet';
 import { pendingQuestionView, type PendingQuestionView } from './pendingQuestionView';
 import { registerRoute } from '../../shared/http/registerRoute';
-import { replyHostReadError, toReadBeforeResponse, toReadResponse } from './readResponse';
+import { replyHostReadError, toReadBeforeResponse, toReadResponse, withNotices } from './readResponse';
 
 export interface TranscriptsRouteOptions {
   /** ハブ自身のマシン（local）の会話ログ。windowId の無い読み取り・一覧・旧ルートの対象。 */
@@ -34,8 +31,12 @@ export interface TranscriptsRouteOptions {
   windowInputService: WindowInputService;
   windowRepo: IWindowRepository;
   interactionMonitor: InteractionMonitor;
+  /** A message of a window's chat with what its `@W-` references name added, or why it cannot be typed. */
+  composeReferences(text: string, windowId: number): ComposedMessage;
   /** Whether a transcript entry's uuid is the notice of a message from another conversation (its text is then shown as `peer_message`). */
   isNotice(commandId: string): boolean;
+  /** The attachment folders the chat of a window may read. */
+  attachmentFoldersOfWindow(windowId: number): string[];
 }
 
 const INPUT_TEXT_MIN_LENGTH = 1;
@@ -81,19 +82,6 @@ function parsePositiveInt(raw: string | undefined): number | undefined | 'invali
   return value;
 }
 
-/** A notice delivered from another conversation is recorded as the user's message; the screen shows it as a message from another session. */
-function withNotices<T extends { entries: TranscriptEntry[] }>(result: T, isNotice: (commandId: string) => boolean): T {
-  let changed = false;
-  const entries = result.entries.map((entry) => {
-    // Only a user entry with an id can be a notice; other kinds are never looked up.
-    if (entry.type !== 'user' || typeof entry.uuid !== 'string' || entry.uuid === '') return entry;
-    if (!isNotice(entry.uuid)) return entry;
-    changed = true;
-    return { ...entry, type: 'system' as const, systemKind: 'peer_message' as const };
-  });
-  return changed ? { ...result, entries } : result;
-}
-
 /**
  * 単一セッション読み取りの GET ハンドラ本体。offset（差分読み・初回読み）と before（後方ページング）
  * は排他: 同時指定は 400。
@@ -127,6 +115,7 @@ interface ReadSessionDeps extends QuestionSyncDeps {
   /** 持っている質問の画面を確かめる間隔（窓ごと）。復元の試行と同じ間隔。 */
   screenWatchThrottle: RecoveryThrottle;
   isNotice(commandId: string): boolean;
+  attachmentFoldersOfWindow(windowId: number): string[];
 }
 
 async function handleReadSession(
@@ -144,11 +133,13 @@ async function handleReadSession(
 
   const windowId = parsePositiveInt(windowIdRaw);
   if (windowId === 'invalid') return reply.status(400).send({ error: 'Invalid windowId' });
+  // Attached paths are read as attachments only for a window: without one it is not known whose they may be.
+  const folders = windowId === undefined ? undefined : deps.attachmentFoldersOfWindow(windowId);
 
   if (beforeRaw !== undefined) {
     const before = parseNonNegativeInt(beforeRaw);
     if (before === 'invalid' || before === undefined) return reply.status(400).send({ error: 'Invalid before' });
-    const result = await source.readSessionBefore(sessionId, before);
+    const result = await source.readSessionBefore(sessionId, before, folders);
     if (!result) return reply.status(404).send({ error: 'Session not found' });
     return toReadBeforeResponse(withNotices(result, deps.isNotice));
   }
@@ -156,7 +147,7 @@ async function handleReadSession(
   const offset = parseNonNegativeInt(offsetRaw);
   if (offset === 'invalid') return reply.status(400).send({ error: 'Invalid offset' });
 
-  const read = await source.readSession(sessionId, offset);
+  const read = await source.readSession(sessionId, offset, folders);
   if (!read) return reply.status(404).send({ error: 'Session not found' });
   const result = toReadResponse(withNotices(read, deps.isNotice));
 
@@ -205,7 +196,7 @@ function paneHandleMatchesWindow(windowRepo: IWindowRepository, windowId: number
 }
 
 const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fastify, opts, done) => {
-  const { sources, sourceProvider, serverRepo, transcriptPaneService, windowSessionResolver, windowInputService, windowRepo, interactionMonitor, isNotice } = opts;
+  const { sources, sourceProvider, serverRepo, transcriptPaneService, windowSessionResolver, windowInputService, windowRepo, interactionMonitor, isNotice, attachmentFoldersOfWindow, composeReferences } = opts;
   const parentSessions = new ParentSessionCache(PARENT_SESSION_TTLS);
   const questionSessions = new ParentSessionCache(PARENT_SESSION_TTLS);
   /** Windows whose conversation could not be resolved, and until when that is not asked again (the resolution is heavy and the question poll runs every 2 s). */
@@ -228,7 +219,7 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
     }
     return current === sessionId;
   }
-  const readDeps: ReadSessionDeps = { interactionMonitor, windowInputService, windowRepo, recoveryThrottle: new RecoveryThrottle(), screenWatchThrottle: createScreenWatchThrottle(), now: Date.now, warn: (context, message) => fastify.log.warn(context, message), isWindowSession, isNotice };
+  const readDeps: ReadSessionDeps = { interactionMonitor, windowInputService, windowRepo, recoveryThrottle: new RecoveryThrottle(), screenWatchThrottle: createScreenWatchThrottle(), now: Date.now, warn: (context, message) => fastify.log.warn(context, message), isWindowSession, isNotice, attachmentFoldersOfWindow };
 
   /**
    * 読み取りの対象にする会話ログ。windowId が指すウィンドウのサーバーのもの（リモートはエージェント上）。
@@ -348,7 +339,7 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
   // （Issue #69 仕様調整3）。セッション JSONL の存在を前提としないため、resolve-window が
   // resolved:false でも paneId さえ得られていれば呼べる。ウィンドウ・pane の実在のみ検証する。
   registerRoute(fastify, 'POST /api/transcripts/window-input', async (request, reply) => {
-    const { windowId, paneId, text } = (request.body ?? {}) as Record<string, unknown>;
+    const { windowId, paneId, text, overInput } = (request.body ?? {}) as Record<string, unknown>;
 
     if (typeof windowId !== 'number' || !Number.isSafeInteger(windowId) || windowId <= 0) {
       return reply.status(400).send({ error: 'Invalid windowId' });
@@ -360,8 +351,17 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
     if (typeof text !== 'string' || text.length < INPUT_TEXT_MIN_LENGTH || text.length > INPUT_TEXT_MAX_LENGTH) {
       return reply.status(400).send({ error: 'Invalid text' });
     }
+    if (overInput !== undefined && (typeof overInput !== 'string' || !FINGERPRINT_RE.test(overInput))) {
+      return reply.status(400).send({ error: 'Invalid overInput' });
+    }
 
-    const result = await windowInputService.sendInput(windowId, asPaneHandle(paneId), text);
+    const composed = composeReferences(text, windowId);
+    if ('refusal' in composed) {
+      const { status, ...body } = composed.refusal;
+      return reply.status(status).send(body);
+    }
+
+    const result = await windowInputService.sendInput(windowId, asPaneHandle(paneId), composed.text, overInput ?? null);
     if (result === 'window_not_found') return reply.status(404).send({ error: 'Window not found' });
     if (result === 'pane_not_found') return reply.status(404).send({ error: 'Pane not found' });
     if (typeof result === 'object') return reply.status(409).send(result);
@@ -531,7 +531,7 @@ function isInterruptKey(value: unknown): value is InterruptKey {
   return value === 'Escape' || value === 'C-c';
 }
 
-/** A picker's fingerprint (`pickerReader.ts`): a SHA-256 in hex. */
+/** A fingerprint of something read from a screen (a picker, the input box): a SHA-256 in hex. */
 const FINGERPRINT_RE = /^[0-9a-f]{64}$/;
 
 /**

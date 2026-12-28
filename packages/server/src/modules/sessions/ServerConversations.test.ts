@@ -15,7 +15,7 @@ describe('ServerConversations.release', () => {
     const conversations = new ServerConversations({
       sessions: { list: () => [1, 2].map((id) => ({ id, serverName: 'box', runnerInstance: 1 })) as never, find: () => null },
       turns: { unfinished: () => [] },
-      requests: { hasWaiting: () => false },
+      requests: { hasWaiting: () => false }, log: () => {},
       storedOn: async () => [],
       released: () => {},
       ifFree: async (id, work) => {
@@ -39,7 +39,7 @@ describe('ServerConversations.release', () => {
     const conversations = new ServerConversations({
       sessions: { list: () => [{ id: 1, serverName: 'box', runnerInstance: 1 }] as never, find: () => null },
       turns: { unfinished: () => [] },
-      requests: { hasWaiting: () => false },
+      requests: { hasWaiting: () => false }, log: () => {},
       storedOn: async () => { throw out; },
       released: () => {},
       ifFree: async (_id, work) => work(),

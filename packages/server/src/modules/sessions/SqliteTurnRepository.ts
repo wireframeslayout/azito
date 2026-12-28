@@ -62,14 +62,18 @@ export class SqliteTurnRepository {
   /** Writes a command down, with its turn for a message. This is what "accepted" means: before anything is sent. */
   record(command: {
     id: string; sessionId: number; generation: number; kind: SessionCommand['kind']; body: string | null;
+    /** What the sender wrote, when `body` has more than that: the hash is of this. */
+    written?: string;
     turnKind?: TurnKind; targetCommandId?: string | null; runnerInstance?: number | null;
   }): void {
     this.transaction(() => {
+      const { written, ...row } = command;
+      const hashed = written ?? row.body;
       this.db.prepare(`
         INSERT INTO session_commands (id, session_id, generation, kind, body, body_hash, state, target_command_id, runner_instance)
         VALUES (@id, @sessionId, @generation, @kind, @body, @bodyHash, 'recorded', @targetCommandId, @runnerInstance)
       `).run({
-        targetCommandId: null, runnerInstance: null, ...command, bodyHash: command.body === null ? null : hashBody(command.body),
+        targetCommandId: null, runnerInstance: null, ...row, bodyHash: hashed === null ? null : hashBody(hashed),
       });
       if (command.kind === 'user') {
         this.db.prepare("INSERT INTO session_turns (session_id, command_id, turn_kind, state) VALUES (?, ?, ?, 'accepted')")
@@ -159,6 +163,14 @@ export class SqliteTurnRepository {
       UPDATE session_turns SET state = ?, reason = ?, ended_at = datetime('now') WHERE command_id = ? AND ${UNFINISHED}
     `).run(state, reason, commandId).changes;
     if (changed > 0 && state !== 'broken') this.dropBody(commandId);
+  }
+
+  /**
+   * Every turn of a fork that was not made as asked has failed, also one that had ended. A text still kept stays, to be shown.
+   */
+  failFork(sessionId: number, reason: string): void {
+    this.db.prepare("UPDATE session_turns SET state = 'failed', reason = ?, ended_at = COALESCE(ended_at, datetime('now')) WHERE session_id = ?")
+      .run(reason, sessionId);
   }
 
   /**

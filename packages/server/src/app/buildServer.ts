@@ -36,6 +36,7 @@ import phasePromptsRoutes from '../modules/prompt/routes';
 import storageRoutes, { fileBrowseRoutes } from '../modules/files/routes';
 import { fileUploadRoutes } from '../modules/files/upload/fileUploadRoutes';
 import { MediaService } from '../modules/files/mediaService';
+import { ConversationMedia } from '../modules/sessions/ConversationMedia';
 import { registerMediaRoutes } from '../modules/files/mediaRoutes';
 import { FileSearchService } from '../modules/files/FileSearchService';
 import notificationRoutes from '../modules/notifications/routes';
@@ -93,6 +94,7 @@ import sessionBrowseRoutes from '../modules/sessions/browseRoutes';
 import subagentRoutes from '../modules/sessions/subagentRoutes';
 import { StartFolders } from '../modules/sessions/StartFolders';
 import { StartLocationPolicy } from '../modules/sessions/StartLocationPolicy';
+import { RememberedLocations } from '../modules/sessions/RememberedLocations';
 import mcpRoutes from '../modules/mcp/routes';
 import messagesRoutes from '../modules/messages/routes';
 import { handleSessionStream } from '../modules/sessions/ws/sessionStreamHandler';
@@ -162,7 +164,11 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   // ─── UI token (resolved by main.ts, passed through wiring) ───
 
   const verifyUiToken = createTokenVerifier(wiring.uiToken);
-  const mediaService = new MediaService({ projectRepo, projectServerRepo, serverRepo, transportFactory, storageSettingsRepo, storageClient, key: wiring.mediaSigningKey });
+  const mediaService = new MediaService({ projectRepo, projectServerRepo, serverRepo, transportFactory, storageSettingsRepo, storageClient, key: wiring.mediaSigningKey,
+    conversationMedia: new ConversationMedia({
+      sessions: wiring.headlessConversations, windowRepo, serverRepo, attachmentFolders: wiring.sessions.attachmentFolders, sourceProvider: transcriptSourceProvider,
+    }),
+  });
 
   const { harnessPrefix } = wiring;
 
@@ -558,7 +564,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     // A host that starts a worker as a program (Windows) gets the agent as its new window's first pane; any other types it into a shell.
     planNewWindowProgram: async (server, request) => (
       workerStartsAsProgram(transportFactory.hostProfileFor(server))
-        ? planNewWindowProgram(sessionStrategyFactory, () => transportFactory.getFileOps(server), request)
+        ? planNewWindowProgram(sessionStrategyFactory, () => transportFactory.getFileOps(server), (spec) => transportFactory.getTransport(server).run(spec), request)
         : null
     ),
     destroyPrimaryTaskWindow: (taskId, windowName, serverName, target, reason, kill, onDestroyed) => {
@@ -644,7 +650,8 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(windowAttachmentRoutes, {
     attachmentService: new WindowAttachmentService(windowRepo, serverRepo, transportFactory, wiring.headlessConversations),
   });
-  await app.register(windowFileRoutes, { windowRepo, folders: wiring.windowFolderDeps, searchService: fileSearchService });
+  const searchLocations = new RememberedLocations(new StartLocationPolicy({ serverRepo, projectServerRepo, transportFactory, worktreeServiceFactory }));
+  await app.register(windowFileRoutes, { windowRepo, folders: { ...wiring.windowFolderDeps, locations: searchLocations }, searchService: fileSearchService });
   await app.register(wikiRoutes, { wiki: wiring.wiki });
   // Settles what the last run left unfinished; not awaited, so that the wiki never delays the start. It does not throw.
   void wiring.wiki.init();
@@ -720,7 +727,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     resolveAssignedSidekickNames: resolveAssignedSidekickNamesForTask,
     scopedAuthEnabled,
   });
-  await app.register(sessionRoutes, { sessionService: wiring.sessions.service, handoff: wiring.sessions.handoff });
+  await app.register(sessionRoutes, { sessionService: wiring.sessions.service, handoff: wiring.sessions.handoff, forks: wiring.sessions.forks, transcript: wiring.sessions.transcript });
   await app.register(subagentRoutes, { sessionService: wiring.sessions.service, serverRepo, sourceProvider: transcriptSourceProvider });
   await app.register(sessionBrowseRoutes, {
     sessionService: wiring.sessions.service,
@@ -756,6 +763,8 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     windowInputService: new WindowInputService(windowRepo, muxDriverRegistry, serverRepo, transportFactory),
     windowRepo,
     interactionMonitor,
+    attachmentFoldersOfWindow: (windowId) => wiring.sessions.attachmentFolders.ofWindow(windowId),
+    composeReferences: (text, windowId) => wiring.composeReferences(text, { windowId }),
     isNotice: (commandId) => wiring.sessions.service.isNoticeTurn(commandId),
   });
   await app.register(systemRoutes, { systemUpdateService, channelResolver, misaoService: wiring.misaoService });

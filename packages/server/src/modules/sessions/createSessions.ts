@@ -1,6 +1,8 @@
 import path from 'path';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import { conversationFiles } from './conversationExists';
+import { SessionTranscript } from './SessionTranscript';
+import { AttachmentFolders } from './attachmentFolders';
 import { cliCertainty, type CliCertainty } from './unreportedConversation';
 import type { IWindowRepository } from '../windows/Window';
 import { claudeFolders } from './claudeFolder';
@@ -28,16 +30,19 @@ import type { ConversationTools } from './ConversationTools';
 import { SessionError } from './Session';
 import { SessionRequests } from './requests/SessionRequests';
 import { SqliteRequestRepository } from './requests/SqliteRequestRepository';
+import { ForkPoints, forkRecords } from './forkPoint';
 import { SessionDelivery } from './SessionDelivery';
+import { SessionForks } from './SessionForks';
 import { SessionHandoff } from './SessionHandoff';
 import type { ISessionTerminal } from './terminal/ISessionTerminal';
 import type { Session } from './Session';
 import { SessionEvents, type SessionWaiting } from './SessionEvents';
 import { SessionRunners } from './SessionRunners';
-import { SessionService } from './SessionService';
+import { SessionService, type SessionServiceDeps } from './SessionService';
 import { SqliteSessionRepository } from './SqliteSessionRepository';
 import { SqliteTurnRepository } from './SqliteTurnRepository';
 import { StartLocationPolicy } from './StartLocationPolicy';
+import { RememberedLocations } from './RememberedLocations';
 import { RunnerHosts } from './host/RunnerHosts';
 import { onHubMoved, readHubId } from './host/hubId';
 import { Reconnections } from './Reconnections';
@@ -89,6 +94,7 @@ export interface SessionsDeps {
   /** The CLI's session starts still being placed (`CliConversationHooks`); `settle` is false when one stays unplaced. */
   cliStarts: { settle(serverName: string): Promise<boolean> };
   taskBelongsTo(taskId: number, projectId: number): boolean;
+  composeReferences: SessionServiceDeps['composeReferences'];
   notify(sessionId: number): void;
   tools: ConversationTools;
   claudeEnv(server: ServerConfig): Record<string, string>;
@@ -99,6 +105,10 @@ export interface SessionsDeps {
 
 export interface Sessions {
   service: SessionService;
+  forks: SessionForks;
+  transcript: SessionTranscript;
+  /** The attachment folders a conversation or a window's chat may read. */
+  attachmentFolders: AttachmentFolders;
   /** Between the chat and a terminal. */
   handoff: SessionHandoff;
   events: SessionEvents;
@@ -155,13 +165,17 @@ export function createSessions(deps: SessionsDeps): Sessions {
   };
   const readiness = { ...agentHosts, transportFactory: deps.transportFactory, harnessPrefix: deps.harnessPrefix };
   const locations = gate.object(new StartLocationPolicy(deps));
+  const searchLocations = gate.object(new RememberedLocations(new StartLocationPolicy(deps)));
   const requests = new SessionRequests(new SqliteRequestRepository(deps.db));
   const events = new SessionEvents(deps.notify);
   const changed = (id: number): void => {
     const session = sessions.find(id);
     if (session) {
       const { number, projectId, serverName, title } = session;
-      for (const { kind } of requests.takeUnannounced(id)) deps.waiting({ sessionId: id, number, projectId, serverName, title, kind });
+      // What is being read of the past may have closed again further on: said once it is all read.
+      if (!runners.isReplaying(id)) {
+        for (const { kind } of requests.takeUnannounced(id)) deps.waiting({ sessionId: id, number, projectId, serverName, title, kind });
+      }
     }
     events.changed(id);
   };
@@ -189,7 +203,9 @@ export function createSessions(deps: SessionsDeps): Sessions {
   });
   // Before anything is picked up: a message a copy of the data may have delivered already is not sent again by itself.
   onHubMoved(deps.dataDir, () => turns.breakUnfinished('hub_moved'));
-  const delivery = new SessionDelivery({ host, runners, sessions, turns, requests, mutex: deps.mutex, changed, warn: deps.warn });
+  const readFork = gate.call(forkRecords(deps.transcriptSourceProvider));
+  const forkPoints = new ForkPoints({ sessions, turns, serverRepo: deps.serverRepo, read: readFork, warn: deps.warn });
+  const delivery = new SessionDelivery({ host, runners, sessions, turns, requests, mutex: deps.mutex, forkPoints, changed, warn: deps.warn });
   // Only an agent server's connection can be lost while its runner stays out of reach.
   const reconnections = new Reconnections({
     reconcile: (id) => pickUp(id),
@@ -206,7 +222,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     if (agentServerOf(agentHosts, id)) reconnections.add(id);
   };
   const service = new SessionService({
-    sessions, turns, requests, runners, delivery, host, locations, tools: deps.tools, configDir: deps.configDir, taskBelongsTo: deps.taskBelongsTo, changed,
+    sessions, turns, requests, runners, delivery, host, locations, searchLocations, tools: deps.tools, configDir: deps.configDir, taskBelongsTo: deps.taskBelongsTo, composeReferences: deps.composeReferences, changed,
     isUnreachable: (id) => reconnections.isUnreachable(id),
   });
   // What is being picked up now: waited for before the hub closes its database.
@@ -232,16 +248,28 @@ export function createSessions(deps: SessionsDeps): Sessions {
   const reconcile = (id: number): Promise<void> => pickUp(id).catch((err: unknown) => {
     deps.warn(`[sessions] conversation ${id} could not be picked up: ${err instanceof Error ? err.message : String(err)}`);
   });
-  /** The periodic look at a CLI window, waited for by a stop like anything else under way. */
-  const watch = (id: number): void => {
-    const settled = handoff.watchWindow(id).catch((err: unknown) => {
-      if (!stopped) deps.warn(`[sessions] conversation ${id}: its CLI window could not be looked at: ${err instanceof Error ? err.message : String(err)}`);
+  /** What a periodic look last failed with: the same failure again is not logged again. */
+  const lookFailures = new Set<string>();
+  /** A periodic look, waited for by a stop like anything else under way. */
+  const look = (work: Promise<unknown>, id: number, failed: string): void => {
+    const settled = work.then(() => undefined, (err: unknown) => {
+      const line = `[sessions] conversation ${id}: ${failed}: ${err instanceof Error ? err.message : String(err)}`;
+      if (stopped || lookFailures.has(line)) return;
+      lookFailures.add(line);
+      deps.warn(line);
     });
     underWay.add(settled);
     void settled.then(() => underWay.delete(settled));
   };
+  const forks = new SessionForks({
+    sessions, delivery, locations, records: readFork, transportFactory: deps.transportFactory, changed, warn: deps.warn,
+  });
   runners.listen({
-    changed,
+    changed: (id) => {
+      changed(id);
+      // The first turn of a fork is over: whether it went on from the right reply is checked now.
+      if (forkPoints.isDue(id)) void reconcile(id);
+    },
     partial: (id, data) => events.partial(id, data),
     lost: (id) => {
       reconnectLater(id);
@@ -253,11 +281,17 @@ export function createSessions(deps: SessionsDeps): Sessions {
   });
   const servers = new ServerConversations({
     sessions, turns, requests, ifFree: (id, work) => delivery.ifFree(id, work), hostOf: (server) => agentHostOf(agentHosts, server),
-    storedOn: listed, released: (name) => records.forget(name),
+    storedOn: listed, released: (name) => records.forget(name), log: deps.warn,
   });
   let timer: ReturnType<typeof setInterval> | null = null;
+  const attachmentFolders = new AttachmentFolders(sessions);
   return {
     service,
+    forks,
+    attachmentFolders,
+    transcript: new SessionTranscript({
+      sessions, turns, attachmentFolders, transcriptSourceProvider: deps.transcriptSourceProvider, server: (name) => deps.serverRepo.findByName(name) ?? null,
+    }),
     handoff,
     cliCertain,
     events,
@@ -298,7 +332,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
         void reconnections.retry();
         for (const session of sessions.list({ archived: false })) {
           if (session.owner === 'cli') {
-            watch(session.id);
+            look(handoff.watchWindow(session.id), session.id, 'its CLI window could not be looked at');
             continue;
           }
           // A connected runner needs only the answers held back while the gate was closed.
@@ -306,6 +340,12 @@ export function createSessions(deps: SessionsDeps): Sessions {
           if (runner) {
             deps.tools.runnerAlive(session.id, session.generation, runner.instance);
             runners.flushAnswers(session.id);
+            if (runners.isPermissionPending(session)) {
+              look(delivery.ifFree(session.id, async () => {
+                await runners.enforcePermission(session);
+                return true;
+              }), session.id, 'its stricter permission could not be applied yet');
+            }
             if (turns.undelivered(session.id).length > 0) void reconcile(session.id);
             continue;
           }
@@ -336,7 +376,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     isOpening: (id) => handoff.isOpening(id),
     isRunning: (id) => host.isRunning(id),
     runningWork: conversationWork(deps.db, host),
-    stopRunners: () => stopRunners(deps.db, host),
+    stopRunners: () => stopRunners(deps.db, host, deps.warn),
   };
 }
 
