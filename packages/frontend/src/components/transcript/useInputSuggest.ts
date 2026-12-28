@@ -3,6 +3,8 @@ import {
   rankCandidates,
   replaceSuggestWord,
   suggestTriggerAt,
+  textWithoutWord,
+  wordForChoice,
   type InputCandidate,
   type InputCandidateOption,
   type SuggestTrigger,
@@ -219,7 +221,7 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
     if (row.action.kind === 'option') {
       setActiveCandidate(null);
       setHighlight(0);
-      onSendOption(row.action.option.insert, (text.slice(0, enabledTrigger.start) + text.slice(enabledTrigger.end)).trim());
+      onSendOption(row.action.option.insert, textWithoutWord(text, wordForChoice(text, enabledTrigger, activeCandidate?.name ?? '')));
       return;
     }
     if (row.action.kind === 'candidate' && row.action.candidate.options && row.action.candidate.options.length > 0) {
@@ -228,7 +230,8 @@ export function useInputSuggest(options: UseInputSuggestOptions): InputSuggestVi
       return;
     }
     const insert = row.action.kind === 'candidate' ? row.action.candidate.insert : `@${row.action.path} `;
-    const next = replaceSuggestWord(text, enabledTrigger, insert);
+    const name = row.action.kind === 'candidate' ? row.action.candidate.name : row.action.path;
+    const next = replaceSuggestWord(text, wordForChoice(text, enabledTrigger, name), insert);
     setActiveCandidate(null);
     setHighlight(0);
     setDismissed({ targetKey, start: enabledTrigger.start, text: next.text });

@@ -65,6 +65,24 @@ export function rankCandidates<T extends RankableCandidate>(
   return ranked.map((entry) => entry.candidate);
 }
 
+/**
+ * The word to replace when `name` is chosen: with the caret inside a half-written name (`/comp|act`), the letters after the caret
+ * belong to it. Only letters that go on spelling `name`, up to the end of that run; anything else there is the user's own text.
+ */
+export function wordForChoice(text: string, word: SuggestTriggerContext, name: string): Pick<SuggestTriggerContext, 'start' | 'end'> {
+  const found = name.toLowerCase().indexOf(word.query.toLowerCase());
+  const written = /^[\w.:/-]+/.exec(text.slice(word.end))?.[0];
+  if (found < 0 || !written) return word;
+  const remaining = name.slice(found + word.query.length).toLowerCase();
+  return remaining.startsWith(written.toLowerCase()) ? { start: word.start, end: word.end + written.length } : word;
+}
+
+/** What stays in the input when a command is sent by itself: all but the command and the white space that set it apart. */
+export function textWithoutWord(text: string, word: Pick<SuggestTriggerContext, 'start' | 'end'>): string {
+  const rest = text.slice(0, word.start) + text.slice(word.end).replace(/^(?:[ \t]*\r?\n|[ \t]+)/, '');
+  return rest.trim() === '' ? '' : rest;
+}
+
 /** Replaces the trigger word with `insert`, keeping the text before and after and returning where the caret goes. */
 export function replaceSuggestWord(text: string, word: Pick<SuggestTriggerContext, 'start' | 'end'>, insert: string): TextReplacement {
   const after = text.slice(word.end);

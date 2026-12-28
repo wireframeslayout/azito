@@ -193,10 +193,11 @@ describe('InputSuggest: candidates, states and keyboard', () => {
     ['/model ここまで書いた文', 6],
     ['/model\n二行目の文', 6],
     ['/moここまで書いた文', 3],
+    ['/model これを見て @agent', 6],
   ])('sends only the option and keeps the rest of %j, in the input and in the draft', async (value, at) => {
     const rest = value.slice(at).trim();
     const model = command('model', { options: [{ value: 'opus', label: 'Opus', insert: '/model opus' }] });
-    apiWithStatus.mockResolvedValue(ready([model]));
+    apiWithStatus.mockResolvedValue(ready([model, agent('agent')]));
     const send = vi.fn(async () => null);
     renderComposer({ send });
     await flush();
@@ -206,6 +207,24 @@ describe('InputSuggest: candidates, states and keyboard', () => {
     expect(send.mock.calls).toEqual([['/model opus']]);
     expect(box().value).toBe(rest);
     expect(loadDraft('draft')).toBe(rest);
+    expect(screen.queryByRole('region')).toBeNull();
+  });
+
+  it('does not put the rest into another conversation the input moved to meanwhile', async () => {
+    const model = command('model', { options: [{ value: 'opus', label: 'Opus', insert: '/model opus' }] });
+    apiWithStatus.mockResolvedValue(ready([model]));
+    saveDraft('other', '別の文');
+    let answer: (value: null) => void = () => {};
+    const send = vi.fn(() => new Promise<null>((resolve) => { answer = resolve; }));
+    const { rerender } = renderComposer({ send });
+    await flush();
+    type('/model 残り', 6);
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    rerender(composerElement({ send, draftKey: 'other' }));
+    await act(async () => { answer(null); });
+    expect(box().value).toBe('別の文');
+    expect(loadDraft('draft')).toBe('残り');
   });
 
   it('keeps everything written when the option is refused', async () => {

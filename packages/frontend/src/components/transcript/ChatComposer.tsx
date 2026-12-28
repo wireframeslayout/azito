@@ -292,10 +292,13 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
         setSendError(refusal);
         return;
       }
-      textRef.current = rest;
-      setText(rest);
-      setCaret(rest.length);
-      setHistoryIndex(-1);
+      // The input may have moved to another conversation while this was sent: what is written there stays.
+      if (currentDraftKeyRef.current === draftKey) {
+        textRef.current = rest;
+        setText(rest);
+        setCaret(rest.length);
+        setHistoryIndex(-1);
+      }
       if (rest) saveDraft(draftKey, rest);
       else clearDraft(draftKey);
       pushHistory(trimmed);
@@ -336,7 +339,10 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey
     status: inputCandidates.status,
     searchFiles,
     onReplaceText: replaceSuggestText,
-    onSendOption: (value, rest) => { void sendText(value, rest); },
+    onSendOption: (value, rest) => {
+      suggestions.stayClosedFor(rest);
+      void sendText(value, rest);
+    },
     reload: () => { inputCandidates.reload(); textareaRef.current?.focus(); },
   });
 

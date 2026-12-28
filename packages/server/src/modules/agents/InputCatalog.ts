@@ -206,6 +206,8 @@ export function applyInputCatalogOverlay(
   appendCommands: boolean,
 ): InputCandidate[] {
   const result = candidates.map((candidate) => ({ ...candidate }));
+  // First, so that the few the user made are seen among the harness's hundred.
+  const userDefined: InputCandidate[] = [];
   for (const overlay of overlays) {
     const name = clampText(cleanInputText(overlay.name), MAX_INPUT_NAME_LENGTH);
     if (name === '' || name.startsWith('__')) continue;
@@ -219,7 +221,7 @@ export function applyInputCatalogOverlay(
         ...(options.length > 0 ? { options } : {}),
       };
     } else if (appendCommands || overlay.userDefined) {
-      result.push({
+      (overlay.userDefined ? userDefined : result).push({
         trigger: '/',
         kind: 'command',
         name,
@@ -229,7 +231,7 @@ export function applyInputCatalogOverlay(
       });
     }
   }
-  return result.slice(0, MAX_INPUT_CANDIDATES);
+  return [...userDefined, ...result].slice(0, MAX_INPUT_CANDIDATES);
 }
 
 /** The candidates the command definitions alone give (when the harness cannot be read). */

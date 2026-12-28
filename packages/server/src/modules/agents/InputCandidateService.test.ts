@@ -124,7 +124,7 @@ describe('InputCandidateService.list: cache', () => {
 
   it('offers a command the user defined even when Claude does not list it', async () => {
     const { service } = serviceWith(fakeCatalog({ appendsFileCommands: false }), { overlays: () => [{ name: 'ship', userDefined: true }, { name: 'shipped' }] });
-    expect((await service.list('claude', target())).candidates.map((c) => c.name)).toEqual(['review', 'ship']);
+    expect((await service.list('claude', target())).candidates.map((c) => c.name)).toEqual(['ship', 'review']);
   });
 
   it('adds the definition commands to a harness with no / list (Codex)', async () => {

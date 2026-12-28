@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { candidateMatchRank, rankCandidates, replaceSuggestWord, suggestTriggerAt } from './inputSuggest';
+import { candidateMatchRank, rankCandidates, replaceSuggestWord, suggestTriggerAt, textWithoutWord, wordForChoice } from './inputSuggest';
 
 describe('suggestTriggerAt', () => {
   it('finds a slash command only in the first word of the text', () => {
@@ -80,5 +80,30 @@ describe('replaceSuggestWord', () => {
 
   it('does not double a space when the insert does not end with one', () => {
     expect(replaceSuggestWord('see @sr now', { start: 4, end: 7 }, '@x')).toEqual({ text: 'see @x now', caret: 6 });
+  });
+});
+
+describe('wordForChoice', () => {
+  const chosen = (text: string, caret: number, name: string) => wordForChoice(text, suggestTriggerAt(text, caret)!, name).end;
+
+  it('takes in the letters after the caret that go on spelling the name', () => {
+    expect(chosen('/compact', 5, 'compact')).toBe(8);
+    expect(chosen('/compact now', 5, 'compact')).toBe(8);
+    expect(chosen('/comp', 3, 'compact')).toBe(5);
+    expect(chosen('$review', 3, 'Review')).toBe(7);
+  });
+
+  it('leaves what is not part of the name', () => {
+    expect(chosen('/compここまで', 5, 'compact')).toBe(5);
+    expect(chosen('/compaction', 5, 'compact')).toBe(5);
+    expect(chosen('/comp act', 5, 'compact')).toBe(5);
+  });
+});
+
+describe('textWithoutWord', () => {
+  it('drops the separator only: indentation and line breaks of the text stay', () => {
+    expect(textWithoutWord('/model\n    first\n    second\n', { start: 0, end: 6 })).toBe('    first\n    second\n');
+    expect(textWithoutWord('/model 文', { start: 0, end: 6 })).toBe('文');
+    expect(textWithoutWord('/model \n', { start: 0, end: 6 })).toBe('');
   });
 });
