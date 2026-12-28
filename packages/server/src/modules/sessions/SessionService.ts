@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { stripReferenceBlock, type ComposedMessage } from '@azito/shared';
 import type { ResourceUnavailable } from '../servers/resources/ResourceGuard';
 import type { ServerConfig } from '../servers/Server';
 import type { Answer, RequestView } from './requests/PendingRequest';
@@ -94,6 +95,8 @@ export interface SessionServiceDeps {
   /** The harness's configuration folder on the hub's machine; null: its default. */
   configDir: string | null;
   taskBelongsTo(taskId: number, projectId: number): boolean;
+  /** The message with what its `@W-` references name added, or why it cannot be sent. */
+  composeReferences(text: string, sessionId: number): ComposedMessage;
   isUnreachable(sessionId: number): boolean;
   changed(sessionId: number): void;
 }
@@ -117,7 +120,7 @@ export class SessionService {
       // The text of a message that is not answered yet, so that every screen can show what is waiting (it is dropped afterwards).
       turns: this.deps.turns.recent(id, TURNS_SHOWN).map((turn) => ({
         // Also the message of a fork that was cut off before it could take it: it is shown to be sent again elsewhere.
-        ...turn, text: turn.state === 'accepted' || turn.state === 'running' || turn.reason === 'fork_incomplete' ? this.deps.turns.command(turn.commandId)?.body ?? null : null,
+        ...turn, text: turn.state === 'accepted' || turn.state === 'running' || turn.reason === 'fork_incomplete' ? this.writtenText(turn.commandId) : null,
       })),
       requests: this.deps.requests.list(id),
       conversations: this.deps.sessions.conversations(id).map(({ harnessSessionId, endedAt }) => ({ harnessSessionId, endedAt })),
@@ -125,6 +128,12 @@ export class SessionService {
         sessionId: fork.id, number: fork.number, title: fork.title, entryUuid: fork.forkSource!.entryUuid, archived: fork.archivedAt !== null,
       })),
     };
+  }
+
+  /** A waiting message as its sender wrote it. */
+  private writtenText(commandId: string): string | null {
+    const body = this.deps.turns.command(commandId)?.body;
+    return body == null ? null : stripReferenceBlock(body);
   }
 
   /** One conversation as the list shows it. */
@@ -194,11 +203,13 @@ export class SessionService {
       if (this.deps.turns.unresolved(sessionId)) {
         throw new SessionError(409, 'needs_resolution', 'A message was cut off: choose whether to continue it first');
       }
+      // Before `assertSendable`, which may end a runner: a refused message changes nothing.
+      const body = message.kind === 'typed' ? this.withReferences(sessionId, message.text) : message.text;
       const skipped = await this.assertSendable(session);
       if (this.deps.turns.undelivered(sessionId).length > 0) {
         throw new SessionError(409, 'earlier_pending', 'An earlier message has not been delivered yet');
       }
-      this.record(session, message.id, message.text, message.kind);
+      this.record(session, message.id, body, message.kind, message.text);
       await this.deps.delivery.deliver(session, message.id);
       this.askForTitle(sessionId, message);
       return { turn: this.deps.turns.turnOfCommand(message.id)!, duplicate: false, resourceCheckSkipped: skipped };
@@ -321,7 +332,8 @@ export class SessionService {
       await this.assertSendable(session);
       this.deps.turns.transaction(() => {
         this.deps.turns.resolve(turnId, 'continued');
-        this.record(session, choice.id, continuation(text), turn.kind);
+        const next = continuation(text);
+        this.record(session, choice.id, next, turn.kind, next);
       });
       await this.deps.delivery.deliver(session, choice.id);
       return { turn: this.deps.turns.turnOfCommand(choice.id)! };
@@ -351,13 +363,21 @@ export class SessionService {
     }
   }
 
-  private record(session: Session, id: string, text: string, kind: TurnKind): void {
+  private withReferences(sessionId: number, text: string): string {
+    const composed = this.deps.composeReferences(text, sessionId);
+    if ('text' in composed) return composed.text;
+    const { status, code, error, numbers } = composed.refusal;
+    throw new SessionError(status, code, error, { numbers });
+  }
+
+  /** `written` is what the sender wrote, without what the hub added to `body`: a resend is compared with it. */
+  private record(session: Session, id: string, body: string, kind: TurnKind, written: string): void {
     // A notice never names a conversation; the first message the user writes names it, even when a notice came first.
     if (kind === 'typed' && !this.deps.turns.hasTypedTurn(session.id)) {
-      const title = titleFromMessage(text);
+      const title = titleFromMessage(written);
       if (title !== null) this.deps.sessions.nameIfUnnamed(session.id, title);
     }
-    this.deps.turns.record({ id, sessionId: session.id, generation: session.generation, kind: 'user', body: text, turnKind: kind });
+    this.deps.turns.record({ id, sessionId: session.id, generation: session.generation, kind: 'user', body, written, turnKind: kind });
     this.deps.sessions.touch(session.id);
     this.deps.changed(session.id);
   }

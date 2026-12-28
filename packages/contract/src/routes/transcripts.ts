@@ -98,6 +98,8 @@ const notFound = { 404: apiErrorSchema };
 /** The host the conversation is on: not reachable (503), too old (501), or answering nonsense (502). */
 const host = { 501: apiErrorSchema, 502: apiErrorSchema, 503: apiErrorSchema };
 const inputErrors = { 400: apiErrorSchema, ...notFound, 409: apiErrorSchema };
+/** `numbers`: the `@W-` references of the message that stopped it. */
+const windowInputRefusal = apiErrorSchema.extend({ code: z.string().optional(), numbers: z.array(z.string()).optional() });
 
 export const transcriptRouteContract = {
   'GET /api/transcripts': {
@@ -137,7 +139,7 @@ export const transcriptRouteContract = {
     summary: "Type a message into the window's agent.",
     body: z.object({ windowId: z.number(), ...input }),
     response: okSchema,
-    errors: inputErrors,
+    errors: { ...inputErrors, 400: windowInputRefusal, 409: windowInputRefusal },
   },
   'POST /api/transcripts/window-signal': {
     summary: 'Interrupt the agent, send it a control key, or answer its question.',

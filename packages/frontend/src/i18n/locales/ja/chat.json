@@ -176,6 +176,8 @@
     "scheduledKept": "予約のあるチャットは終了しません: {{chats}}。",
     "scheduledChat": "W-{{number}}「{{title}}」",
     "listSeparator": "、",
+    "reference_not_found": "{{numbers}} の相手が見つからないため、送りませんでした。",
+    "too_many_references": "相手は 1 つの発言に 10 件までです。{{numbers}} を減らしてください。",
     "reply_not_found": "その返事は、この会話にありません。",
     "not_a_finished_reply": "終わった返事からだけフォークできます。",
     "fork_not_started": "このフォークは、まだ会話を引き継いでいません。先に発言を送ってください。",

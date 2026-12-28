@@ -1,3 +1,4 @@
+import { appendReferenceBlock } from '@azito/shared';
 import { describe, expect, it } from 'vitest';
 import type { TranscriptEntry, TranscriptEntryType } from './transcriptTypes';
 import { ECHO_QUIET_MS, isEchoQuiet, nextEchoQuietAt, normalizeEchoText, reconcileEchoes, type AcceptedEcho } from './windowEcho';
@@ -123,5 +124,13 @@ describe('windowEcho', () => {
     const once = reconcileEchoes([echo('e1', 'same', 0, 1_000), echo('e2', 'same', 0, 20_000)], [entry('user', 'same')], 0, now);
     expect(once.map((e) => e.localId)).toEqual(['e2']);
     expect(reconcileEchoes(once, [entry('user', 'same')], 0, now)).toBe(once);
+  });
+});
+
+describe('the echo of a message with references', () => {
+  it('matches the recorded form, with or without the block the hub added', () => {
+    const composed = appendReferenceBlock('tell @W-7', [{ number: 'W-7', kind: 'chat', name: 'x', project: 'p', server: 'local', state: 'idle' }]);
+    expect(normalizeEchoText(composed)).toBe(normalizeEchoText('tell @W-7'));
+    expect(normalizeEchoText(composed.replace(/\n/g, '\r\n'))).toBe('tell @W-7');
   });
 });

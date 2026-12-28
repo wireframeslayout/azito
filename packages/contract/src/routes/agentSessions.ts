@@ -167,6 +167,8 @@ const refusalSchema = apiErrorSchema.extend({ path: z.string().optional(), launc
   limit: z.number().int().optional(), serverName: z.string().optional(),
   /** `too_many_conversations`: those on that server that keep their place because something is scheduled. */
   scheduled: z.array(z.object({ id: z.number(), number: z.number().int(), title: z.string().nullable() })).optional(),
+  /** `reference_not_found` / `too_many_references`: the `@W-` references of the message that stopped it. */
+  numbers: z.array(z.string()).optional(),
   /** `id_reused` of a fork: the conversation that request made. */
   sessionId: z.number().optional(),
 });

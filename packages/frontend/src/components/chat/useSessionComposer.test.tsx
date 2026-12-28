@@ -19,7 +19,7 @@ let posted: { id: string; text: string }[];
  * What the hub does with the next message: 'lost' accepts it, the answer never arrives and it is not listed yet; 'lost-listed'
  * lists it already; 'held' answers when `release` is called.
  */
-let next: 'ok' | 'lost' | 'lost-listed' | 'refused' | 'held';
+let next: 'ok' | 'lost' | 'lost-listed' | 'refused' | 'gone' | 'held';
 let release: (status: number) => void;
 let accepted: { commandId: string }[];
 
@@ -40,6 +40,7 @@ beforeEach(() => {
       return new Response(status === 202 ? '{"turn":{}}' : '{"error":"no","code":"busy"}', { status });
     }
     if (next === 'refused') return new Response('{"error":"no","code":"needs_resolution"}', { status: 409 });
+    if (next === 'gone') return new Response('{"error":"no","code":"reference_not_found","numbers":["W-9"]}', { status: 409 });
     if (next === 'lost') throw new TypeError('network');
     if (!accepted.some((turn) => turn.commandId === body.id)) accepted.push({ commandId: body.id });
     if (next === 'lost-listed') throw new TypeError('network');
@@ -254,4 +255,20 @@ it('asks whether the earlier processes are gone, confirms the named starts and s
   expect(calls.map((c) => c.url)).toEqual(['/api/sessions/7/turns', '/api/sessions/7/confirm-stopped', '/api/sessions/7/turns']);
   expect(calls[1].body).toEqual({ launches });
   expect(calls[2].body).toEqual(calls[0].body);
+});
+
+describe('a resend that is refused because a named conversation is gone', () => {
+  it('goes back to the input: the hub refuses it only after finding no record of the ID', async () => {
+    const view = open();
+    await act(async () => {});
+    next = 'lost';
+    await send(view, 'ask @W-9');
+    expect(kept()).toEqual([['ask @W-9', false]]);
+    next = 'gone';
+    await act(async () => { resend(7, ids()[0]!); });
+    expect(ids()).toEqual([ids()[0], ids()[0]]);
+    expect(kept()).toEqual([]);
+    expect(localStorage.getItem(DRAFT)).toBe('ask @W-9');
+    expect(view.result.current.refusal).toBe('errors.reference_not_found');
+  });
 });

@@ -7,6 +7,7 @@ const WORDED_CODES: ReadonlySet<string> = new Set([
   'settings_pending', 'start_failed', 'trust_required', 'unconfirmed_processes', 'unsupported_server', 'terminal_failed', 'app_control_blocked', 'owned_by_terminal', 'open_elsewhere', 'conversation_taken', 'terminal_occupied', 'terminal_running',
   'conversation_unknown', 'conversation_missing', 'config_dir_differs',
   'waiting_input',
+  'reference_not_found', 'too_many_references',
   'reply_not_found', 'not_a_finished_reply', 'fork_not_started', 'fork_source_missing', 'fork_point_missing', 'fork_incomplete',
 ]);
 
@@ -35,6 +36,8 @@ export interface SessionRefusal {
   serverName?: string;
   /** The chats that are not ended to make room because something is scheduled (`too_many_conversations`). */
   scheduled?: { id: number; number: number; title: string | null }[];
+  /** The `@W-` references that stopped the message (`reference_not_found`, `too_many_references`). */
+  numbers?: string[];
 }
 
 export function refusalOf(body: unknown): SessionRefusal | null {
@@ -58,6 +61,6 @@ export function sessionErrorText(t: TFunction<'chat'>, refusal: SessionRefusal):
   if (refusal.error === 'insufficient_resources') return t('errors.insufficient_resources');
   if (refusal.code === 'terminal_failed' && refusal.windowId !== undefined) return t('errors.terminal_failed_window');
   if (refusal.code === 'too_many_conversations') return tooManyText(t, refusal);
-  if (refusal.code && WORDED_CODES.has(refusal.code)) return t(`errors.${refusal.code}`, { defaultValue: refusal.error });
+  if (refusal.code && WORDED_CODES.has(refusal.code)) return t(`errors.${refusal.code}`, { defaultValue: refusal.error, numbers: refusal.numbers?.join(', ') });
   return refusal.error;
 }
