@@ -252,12 +252,14 @@ export interface TranscriptReader {
   runningBackground?(sessionId: string, since: number): BackgroundTasks | null;
 }
 
-/** What a `claude` started in the background and may still be running. */
+/** What goes on in a `claude`'s conversation: its turn, and what it started in the background and may still be running. */
 export interface BackgroundTasks {
   /** By description, matched by the IDs the record gives. */
   running: string[];
   /** Something was started whose ID the record does not give: whether it ended cannot be told. */
   unidentified: boolean;
+  /** The record ends in the middle of a turn: its last reply did not end it, and it was not interrupted. */
+  midTurn: boolean;
 }
 
 export type TailState = 'in_progress' | 'terminal_interrupted' | 'terminal_local' | 'terminal_final' | 'unknown';

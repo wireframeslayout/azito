@@ -11,11 +11,12 @@ import type { VisibleInput } from '../transcripts/chatInputGuard';
 import type { IWindowRepository, Window } from '../windows/Window';
 import type { ClaudeFolderOf } from './claudeFolder';
 import { SessionError, type PermissionMode, type Session } from './Session';
-import { assertMayEnd, type BackToChat, type SessionHandoff } from './SessionHandoff';
+import { assertMayEnd, followCli, type BackToChat, type SessionHandoff } from './SessionHandoff';
 import { FIRST_GENERATION, type SqliteSessionRepository } from './SqliteSessionRepository';
-import { asRecorded } from './startMode';
+import { asRecorded, conversationKey } from './startMode';
 import { assertTrusted, type StartLocationPolicy } from './StartLocationPolicy';
 import { HubStoppingError } from './stopGate';
+import type { AskedSession } from './unreportedConversation';
 import { assertCliIdle, START_SLACK_MS } from './terminal/cliBusy';
 import type { InspectedClaude, ISessionTerminal, WindowInspection } from './terminal/ISessionTerminal';
 
@@ -31,6 +32,8 @@ export interface AdoptWindowDeps {
   /** The hub's own configuration folder setting, which a new chat on this machine is written down with. */
   localConfigDir: string | null;
   handoff: Pick<SessionHandoff, 'toChat'>;
+  /** Whether a conversation about to be written down is the one the window's CLI is in. */
+  cliCertain(server: ServerConfig, session: AskedSession): Promise<boolean>;
   assertNotBlocked(): void;
   assertServerReady(server: ServerConfig): Promise<void>;
   /** A question the hub knows to be waiting in the window. */
@@ -116,7 +119,7 @@ export class AdoptWindow {
       const found = await this.check(windowId, request.projectId);
       // What is typed there is lost by the move: only what was shown.
       if ((found.draft?.fingerprint ?? null) !== request.draft) throw new SessionError(409, 'draft_changed', 'What is typed in the terminal is not what was shown');
-      await this.assertEndAgreed(found, request);
+      await this.assertGoesOn(found, request);
       const session = this.writeDown(found, request);
       this.deps.changed(session.id);
       let ended = false;
@@ -135,10 +138,20 @@ export class AdoptWindow {
     });
   }
 
-  /** Asked before a row is written, so that a refusal does not use up a number. `toChat` asks it again. */
-  private async assertEndAgreed({ window, server, conversationId, reportedDir }: Movable, request: MoveRequest): Promise<void> {
+  /**
+   * What `toChat` would refuse before it ends anything, asked before a row is written so that a refusal does not use up a
+   * number. `toChat` asks it again.
+   */
+  private async assertGoesOn({ window, server, conversationId, reportedDir, configDir, cwd }: Movable, request: MoveRequest): Promise<void> {
+    // As the row will be written (`createInCli`).
+    const written = {
+      id: 0, generation: FIRST_GENERATION, cliOpened: true, cliSessionId: conversationId, cliConfigDir: reportedDir,
+      harnessSessionId: conversationId, configDir, cwd, windowId: window.id, seenConversations: [conversationKey(conversationId, configDir)],
+    };
+    const certain = await this.deps.cliCertain(server, written);
+    followCli(written, request, (await this.deps.claudeFolder(server)).folder, certain);
     const running = await this.deps.terminal.find(server, window.id, [conversationId]);
-    if (running) assertMayEnd({ generation: FIRST_GENERATION, cliSessionId: conversationId, cliConfigDir: reportedDir }, running, request);
+    if (running) assertMayEnd(written, running, request);
   }
 
   private writeDown(found: Movable, { projectId, permissionMode }: MoveRequest): Session {

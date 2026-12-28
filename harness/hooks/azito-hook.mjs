@@ -134,7 +134,13 @@ export function askTmux(tmuxPane) {
   });
 }
 
-const CLAUDE_PROGRAM = /(^|[\\/])claude(\.exe)?$|[\\/]@anthropic-ai[\\/]claude-code[\\/]|[\\/]claude[\\/]versions[\\/]/i;
+// Claude Code itself, told as the hub tells it (`isClaudeProcess` in modules/sessions/host/commandLine.ts): the program is
+// claude, or an interpreter whose script is claude's, behind options known here.
+const PROGRAM_ITSELF = /(^|[\\/])claude(\.exe)?$|[\\/]claude[\\/]versions[\\/][^\\/]+$/i;
+const INTERPRETER = /(^|[\\/])(node|bun)(\.exe)?$/i;
+const CLAUDE_SCRIPT = /@anthropic-ai[\\/]claude-code[\\/][^\\/]+\.[cm]?js$|(^|[\\/])claude(\.[cm]?js)?$/i;
+const TAKES_VALUE = new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '-C', '--conditions']);
+const STANDS_ALONE = /^(--(max-old-space-size|max-semi-space-size|stack-size)=\d+|--(enable-source-maps|no-warnings|no-deprecation|trace-warnings|trace-deprecation|expose-gc|preserve-symlinks|preserve-symlinks-main))$/;
 const PROCESS_LIST_TIMEOUT_MS = 5000;
 
 function listProcesses(platform) {
@@ -146,16 +152,23 @@ function listProcesses(platform) {
   });
 }
 
-/** The program (or node's script) a command line starts. */
-function programOf(commandLine) {
-  const words = [...commandLine.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]);
-  const first = words[0] ?? '';
-  return /(^|[\\/])node(\.exe)?$/i.test(first) ? words[1] ?? '' : first;
+function isClaudeProcess(commandLine) {
+  const argv = [...commandLine.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]);
+  if (argv.length === 0) return false;
+  if (PROGRAM_ITSELF.test(argv[0])) return true;
+  if (!INTERPRETER.test(argv[0])) return false;
+  for (let i = 1; i < argv.length; i++) {
+    if (!argv[i].startsWith('-')) return CLAUDE_SCRIPT.test(argv[i]);
+    if (TAKES_VALUE.has(argv[i])) i++;
+    else if (!STANDS_ALONE.test(argv[i])) return false;
+  }
+  return false;
 }
 
 /**
- * Whether the `claude` that runs this hook was started by another one (`claude -p` from its Bash tool): then two of them
- * are among the processes above it. A list that cannot be read says nothing.
+ * Whether the `claude` that runs this hook was started by another one (`claude -p` from its Bash tool): above it there is
+ * another, with some other program (a shell) in between. A wrapper that starts the program itself as its child is one
+ * Claude Code. A list that cannot be read says nothing.
  */
 export async function isNestedClaude(platform = process.platform, parent = process.ppid, list = listProcesses) {
   const byPid = new Map();
@@ -163,13 +176,19 @@ export async function isNestedClaude(platform = process.platform, parent = proce
     const found = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
     if (found) byPid.set(Number(found[1]), { ppid: Number(found[2]), commandLine: found[3] });
   }
-  let claudes = 0;
+  let below = false;
+  let between = false;
   const seen = new Set();
   for (let pid = parent; byPid.has(pid) && !seen.has(pid); pid = byPid.get(pid).ppid) {
     seen.add(pid);
-    if (CLAUDE_PROGRAM.test(programOf(byPid.get(pid).commandLine))) claudes += 1;
+    if (!isClaudeProcess(byPid.get(pid).commandLine)) {
+      between = below;
+    } else {
+      if (between) return true;
+      below = true;
+    }
   }
-  return claudes > 1;
+  return false;
 }
 
 /**

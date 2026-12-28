@@ -96,6 +96,28 @@ export function assertMayEnd(session: EndedSession, window: TerminalWindow, back
   }
 }
 
+/** What of a conversation says whether what the CLI had may be gone on with. */
+type FollowedSession = Pick<Session, 'cliOpened' | 'cliSessionId' | 'cliConfigDir' | 'harnessSessionId' | 'configDir'>;
+
+/** What to take over from the CLI, or null to go on with the chat's own. Rejects when the user has to say. */
+export function followCli(session: FollowedSession, back: Pick<BackToChat, 'conversation' | 'seen'>, defaultConfigDir: string, certain: boolean): Follow | null {
+  if (!session.cliOpened) return null;
+  const theirs = session.cliSessionId;
+  const seen = theirs === null ? null : seenToken(theirs, session.cliConfigDir);
+  const answered = back.conversation !== null && back.seen === seen;
+  const theirFolder = session.cliConfigDir;
+  // A conversation is its ID and its folder: without both it is not known to be anything, the chat's own included.
+  if (theirs === null || theirFolder === null || !certain) {
+    if (answered && back.conversation === 'chat') return null;
+    throw new SessionError(409, 'conversation_unknown', 'Which conversation the CLI is in, or where it is kept, is not known: go on with the chat\'s own?', theirs === null ? { seen } : { harnessSessionId: theirs, seen });
+  }
+  if (theirs === session.harnessSessionId && asRecorded(session, theirFolder, defaultConfigDir) === session.configDir) return null;
+  if (!answered) {
+    throw new SessionError(409, 'conversation_changed', 'The CLI is in another conversation now (after /clear or a resume): choose which one the chat goes on with', { harnessSessionId: theirs, seen });
+  }
+  return back.conversation === 'terminal' ? { id: theirs, configDir: theirFolder } : null;
+}
+
 const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 /** How long, and how often, a window is looked at again for what ends right after its CLI. */
@@ -155,14 +177,14 @@ export class SessionHandoff {
       // Asked before anything is ended.
       let certain = await this.deps.cliCertain(server, session);
       session = this.require(sessionId);
-      this.follow(session, back, folder, certain);
+      followCli(session, back, folder, certain);
       if (session.windowId !== null) await this.leaveWindow(server, session, back);
       // Another terminal may have it open, or a window that is gone may have left `claude` behind.
       await this.deps.runners.assertNoOtherProcess(sessionId);
       // Read again, now that the CLI has ended: what it said meanwhile (`/clear`) is asked about, not dropped.
       certain = await this.deps.cliCertain(server, this.require(sessionId));
       session = this.require(sessionId);
-      const next = this.follow(session, back, folder, certain);
+      const next = followCli(session, back, folder, certain);
       if (next) await this.takeOver(server, session, next, folder);
       await this.noteSchedulesOfCli(server, sessionId);
       this.deps.sessions.setOwner(sessionId, 'chat', null);
@@ -315,25 +337,6 @@ export class SessionHandoff {
       back.ending?.();
       await this.deps.terminal.close(server, after.windowId);
     }
-  }
-
-  /** What to take over from the CLI, or null to go on with the chat's own. Rejects when the user has to say. */
-  private follow(session: Session, back: BackToChat, defaultConfigDir: string, certain: boolean): Follow | null {
-    if (!session.cliOpened) return null;
-    const theirs = session.cliSessionId;
-    const seen = theirs === null ? null : seenToken(theirs, session.cliConfigDir);
-    const answered = back.conversation !== null && back.seen === seen;
-    const theirFolder = session.cliConfigDir;
-    // A conversation is its ID and its folder: without both it is not known to be anything, the chat's own included.
-    if (theirs === null || theirFolder === null || !certain) {
-      if (answered && back.conversation === 'chat') return null;
-      throw new SessionError(409, 'conversation_unknown', 'Which conversation the CLI is in, or where it is kept, is not known: go on with the chat\'s own?', theirs === null ? { seen } : { harnessSessionId: theirs, seen });
-    }
-    if (theirs === session.harnessSessionId && asRecorded(session, theirFolder, defaultConfigDir) === session.configDir) return null;
-    if (!answered) {
-      throw new SessionError(409, 'conversation_changed', 'The CLI is in another conversation now (after /clear or a resume): choose which one the chat goes on with', { harnessSessionId: theirs, seen });
-    }
-    return back.conversation === 'terminal' ? { id: theirs, configDir: theirFolder } : null;
   }
 
   private async takeOver(server: ServerConfig, session: Session, next: Follow, defaultConfigDir: string): Promise<void> {

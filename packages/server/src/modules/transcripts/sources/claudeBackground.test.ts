@@ -57,12 +57,71 @@ describe('what still runs in the background', () => {
   it('cannot tell of a launch that gives no ID', () => {
     const launch = [call('t1', 'Agent', { run_in_background: 'true' }), result('t1', 'ok')];
 
-    expect(read(launch)).toEqual({ running: [], unidentified: true });
+    expect(read(launch)).toMatchObject({ running: [], unidentified: true });
   });
 
   it('names a task by its description or its tool, never by its command', () => {
     const launch = [call('t1', 'Bash', { command: 'curl -H "Authorization: secret"', run_in_background: true }), result('t1', 'Command running in background with ID: x.', { backgroundTaskId: 'x' })];
 
     expect(running(launch)).toEqual(['Bash']);
+  });
+
+  it('counts a workflow and a monitor as started', () => {
+    const launch = [
+      call('t1', 'Workflow', { script: 's' }), result('t1', 'Workflow launched in background. Task ID: w1', { status: 'async_launched', taskId: 'w1' }),
+      call('t2', 'Monitor', { description: 'watch' }), result('t2', 'ok', { taskId: 'm1', timeoutMs: 1000, persistent: false }),
+    ];
+
+    expect(running(launch)).toEqual(['Workflow', 'watch']);
+  });
+
+  it('cannot tell of a background launch that says so only in words', () => {
+    expect(read([call('t1', 'Workflow', {}), result('t1', 'Workflow launched in background.')])).toMatchObject({ unidentified: true });
+  });
+
+  it('has a foreground agent that was asked to go on running', () => {
+    const done = [call('t1', 'Agent', { description: 'look' }), result('t1', 'done', { agentId: 'a1', status: 'completed' })];
+
+    expect(running(done)).toEqual([]);
+    expect(running([...done, call('t2', 'SendMessage', { to: 'a1' }), result('t2', 'sent')])).toEqual(['look']);
+  });
+
+  it('counts one end once, although lines of it come after the agent was asked to go on', () => {
+    const notification = '<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n</task-notification>';
+    const record = [
+      call('t1', 'Agent', { description: 'look' }), result('t1', 'launched', { agentId: 'a1', status: 'async_launched' }),
+      said({ type: 'queue-operation', operation: 'enqueue', content: notification }),
+      call('t2', 'SendMessage', { to: 'a1' }), result('t2', 'sent'),
+      said({ type: 'queue-operation', operation: 'remove', content: notification }),
+      said({ type: 'attachment', attachment: { type: 'queued_command', commandMode: 'task-notification', prompt: notification } }),
+    ];
+
+    expect(running(record)).toEqual(['look']);
+  });
+});
+
+describe('whether the record ends in the middle of a turn', () => {
+  const reply = (stopReason: string | null, block: object = { type: 'text', text: 'x' }) => said({ type: 'assistant', message: { role: 'assistant', stop_reason: stopReason, content: [block] } });
+  const user = (content: unknown, extra: object = {}) => said({ type: 'user', message: { role: 'user', content }, ...extra });
+  const midTurn = (...record: string[]) => read(record).midTurn;
+
+  it('does not where the last reply ended the turn', () => {
+    expect(midTurn(user('hi'), reply('end_turn'))).toBe(false);
+    expect(midTurn(...lines)).toBe(false);
+  });
+
+  it('does where a message waits, a tool is asked for, or a reply has not said how it ends', () => {
+    expect(midTurn(user('hi'))).toBe(true);
+    expect(midTurn(user('hi'), reply('tool_use'))).toBe(true);
+    expect(midTurn(user('hi'), reply(null))).toBe(true);
+  });
+
+  it('does not after an interrupt or the output of a command of its own', () => {
+    expect(midTurn(user('hi'), reply('tool_use'), user([{ type: 'text', text: '[Request interrupted by user for tool use]' }]))).toBe(false);
+    expect(midTurn(reply('end_turn'), user('<command-name>/model</command-name>'), user('<local-command-stdout>ok</local-command-stdout>'))).toBe(false);
+  });
+
+  it('does not for what an earlier process left unfinished', () => {
+    expect(read([user('hi')], Date.parse('2026-12-29T00:00:00Z')).midTurn).toBe(false);
   });
 });

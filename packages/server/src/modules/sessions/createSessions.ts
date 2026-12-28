@@ -4,7 +4,7 @@ import { conversationFiles } from './conversationExists';
 import { AdoptWindow } from './AdoptWindow';
 import { SessionTranscript } from './SessionTranscript';
 import { AttachmentFolders } from './attachmentFolders';
-import { cliCertainty, type CliCertainty } from './unreportedConversation';
+import { cliCertainty, unwrittenCertainty, type CliCertainty } from './unreportedConversation';
 import type { IWindowRepository } from '../windows/Window';
 import { claudeFolders } from './claudeFolder';
 import type { HubEndpoint } from './ConversationTools';
@@ -241,10 +241,11 @@ export function createSessions(deps: SessionsDeps): Sessions {
     void settled.then(() => underWay.delete(settled));
     return run;
   };
-  const cliCertain = cliCertainty({
+  const certainty = {
     sessions, windows: deps.windows, transcriptSourceProvider: deps.transcriptSourceProvider, claudeFolder, warn: deps.warn,
-    settle: (serverName) => deps.cliStarts.settle(serverName),
-  });
+    settle: (serverName: string) => deps.cliStarts.settle(serverName),
+  };
+  const cliCertain = cliCertainty(certainty);
   const terminal = gate.object(deps.terminal(gate));
   const handoff = new SessionHandoff({
     cliCertain: gate.call(cliCertain),
@@ -253,7 +254,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     terminal, server: (name) => deps.serverRepo.findByName(name) ?? null,
   });
   const adoption = new AdoptWindow({
-    sessions, terminal, handoff, locations, conversationExists, changed, warn: deps.warn,
+    sessions, terminal, handoff, locations, cliCertain: gate.call(unwrittenCertainty(certainty)), conversationExists, changed, warn: deps.warn,
     windows: deps.windows, mutex: deps.mutex, transcriptSourceProvider: deps.transcriptSourceProvider,
     claudeFolder: gate.call(claudeFolder), localConfigDir: deps.configDir,
     server: (name) => deps.serverRepo.findByName(name) ?? null,

@@ -10,7 +10,7 @@ const facts = (screen: string, over: Partial<CliFacts> = {}): CliFacts => ({
   processStartMs: STARTED,
   tail: { state: 'terminal_final', lastEntryTimestampMs: STARTED + 1 },
   hasPendingQuestion: false,
-  background: { running: [], unidentified: false },
+  background: { running: [], unidentified: false, midTurn: false },
   ...over,
 });
 const refusal = (given: CliFacts): unknown => {
@@ -27,6 +27,25 @@ describe('whether a claude in a terminal may be ended', () => {
       .replace(/esc to interrupt/gi, '');
 
     expect(refusal(facts(working))).toMatchObject({ code: 'busy' });
+  });
+
+  const todos = Array.from({ length: 7 }, (_, i) => `     ◻ step ${i + 1}`).join('\n');
+  it.each([
+    ['names the step of a task list in several words', `✽ Fixing authentication bug… (12s · ↓ 1k tokens)\n\n${IDLE_SCREEN}`],
+    ['stands over seven lines of a task list', `✻ Working… (3s)\n  ⎿  ◼ step 0\n${todos}\n\n${IDLE_SCREEN}`],
+    ['ends at its ellipsis', `· Running the tests…\n\n${IDLE_SCREEN}`],
+  ])('is busy while the status line %s', (_name, screen) => {
+    expect(refusal(facts(screen))).toMatchObject({ code: 'busy' });
+  });
+
+  it('is busy where the record ends mid-turn, whatever the screen shows', () => {
+    expect(refusal(facts(IDLE_SCREEN, { background: { running: [], unidentified: false, midTurn: true } }))).toMatchObject({ code: 'busy' });
+  });
+
+  it('can be moved after an interrupted turn', () => {
+    const interrupted = facts(`  ⎿  Interrupted · What should Claude do instead?\n\n${IDLE_SCREEN}`, { tail: { state: 'terminal_interrupted', lastEntryTimestampMs: STARTED + 1 } });
+
+    expect(refusal(interrupted)).toBeNull();
   });
 
   it.each([

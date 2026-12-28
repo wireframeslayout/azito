@@ -98,15 +98,16 @@ export default function MoveToChatDialog({ target, onClose, onLookOnly, onMoved 
   );
 }
 
-/** Which conversation is moved: its title, or else what was last said in it. */
+/** Which conversation is moved: the window's name, and what was last said in it (a name alone may not tell). */
 function Conversation({ shown }: { shown: MoveSeen }) {
   const { t } = useTranslation('chat');
-  const named = shown.conversation?.title ?? shown.conversation?.lastMessage;
-  if (!named) return null;
+  const { title, lastMessage } = shown.conversation ?? { title: null, lastMessage: null };
+  if (title === null && lastMessage === null) return null;
   return (
     <div className="chat-move-conversation">
       <span className="chat-field-label">{t('move.conversation')}</span>
-      <div><VisibleText text={named} /></div>
+      {title !== null && <div><VisibleText text={title} /></div>}
+      {lastMessage !== null && <div className="chat-hint"><VisibleText text={lastMessage} /></div>}
     </div>
   );
 }

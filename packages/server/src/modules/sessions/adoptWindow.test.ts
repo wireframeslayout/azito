@@ -151,6 +151,24 @@ describe('moving a terminal window\'s conversation into a chat', () => {
     expect(lastNumber()).toBe(before);
   });
 
+  it('asks which conversation to go on with before a number is used up', async () => {
+    const windowId = await userWindow(`--resume ${conversation}`);
+    // Begun in the same folder after this one was last written: the CLI may have moved on to it unreported.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    writeRecord(randomUUID(), []);
+    const lastNumber = () => (hub.db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'windows'").get() as { seq: number }).seq;
+    const before = lastNumber();
+
+    const asked = await move(windowId).catch((err: SessionError) => err) as SessionError;
+
+    expect(asked.code).toBe('conversation_unknown');
+    expect(lastNumber()).toBe(before);
+    const answered = { conversation: 'chat' as const, seen: asked.details.seen as string };
+    const refusal = await move(windowId, answered).catch((err: SessionError) => err) as SessionError;
+    await move(windowId, { ...answered, end: true, endSeen: refusal.details.running as string });
+    expect(rows()).toMatchObject([{ owner: 'chat', harnessSessionId: conversation }]);
+  });
+
   it('is refused while another window that names the conversation runs a claude', async () => {
     const other = await userWindow(`--resume ${conversation}`);
     const windowId = await userWindow(null);

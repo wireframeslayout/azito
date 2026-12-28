@@ -177,7 +177,8 @@ describe('chat API over a real agent process', () => {
   it('asks the agent what still runs in the background of a conversation it has', async () => {
     const source = new AgentTranscriptSource('claude', SERVER_NAME, transport);
 
-    expect(await source.runningBackground(SID_LIVE, 0)).toEqual({ running: [], unidentified: false });
+    // Its record ends with a message nothing has answered.
+    expect(await source.runningBackground(SID_LIVE, 0)).toEqual({ running: [], unidentified: false, midTurn: true });
     expect(await source.runningBackground('33333333-3333-3333-3333-333333333333', 0)).toBeNull();
   });
 

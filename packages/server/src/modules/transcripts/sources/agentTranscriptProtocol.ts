@@ -167,6 +167,7 @@ export function parseAskUserQuestionTail(raw: unknown): AskUserQuestionTail | nu
 export const backgroundTasksSchema = z.object({
   running: z.array(z.string().max(200)),
   unidentified: z.boolean(),
+  midTurn: z.boolean(),
 });
 
 export const sessionTailStateSchema = z.object({

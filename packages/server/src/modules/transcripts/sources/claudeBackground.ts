@@ -1,13 +1,18 @@
-// What a Claude Code started in the background and its record does not say has ended, matched by the IDs the record gives.
-// Read from the raw lines: most of what tells an end is not a line the chat shows.
+// What goes on in a Claude Code conversation by its record: whether a turn is under way, and what was started in the
+// background and is not said to have ended, matched by the IDs the record gives. Read from the raw lines: most of what
+// tells either is not a line the chat shows.
 import fs from 'fs';
 import type { BackgroundTasks } from './TranscriptSource';
 
 const CHUNK_BYTES = 1024 * 1024;
-/** What Claude Code answers the call that started something in the background with. */
-const LAUNCH_ANSWER = /^(Command running in background|Async agent launched)/;
+/** What Claude Code answers the call that started something in the background with (`Workflow launched in background. …`). */
+const LAUNCH_ANSWER = /^(Command running in background|Async agent launched|[^\n]{0,40}launched in background)/;
 const STOPPING_TOOLS = new Set(['TaskStop', 'KillShell', 'KillBash']);
 const NOTIFICATION = /^<task-notification>[\s\S]*<\/task-notification>\s*$/;
+/** How a turn can end by itself; any other reply (a tool call, a line without a reason) is in the middle of one. */
+const TURN_ENDS = new Set(['end_turn', 'stop_sequence', 'max_tokens', 'refusal']);
+const INTERRUPTED = /^\[Request interrupted by user/;
+const COMMAND_OUTPUT = /^<local-command-(stdout|stderr)>/;
 
 type Fields = Record<string, unknown>;
 
@@ -34,8 +39,8 @@ function* linesOf(file: string): Generator<string> {
   }
 }
 
-/** The task a notification says has stopped: in a line of its own, attached to a turn, or waiting in the queue. */
-function notifiedTask(record: Fields): string | null {
+/** The notification of a task that has stopped: in a line of its own, attached to a turn, or waiting in the queue. */
+function notificationOf(record: Fields): string | null {
   const attachment = fields(record.attachment);
   let said: unknown = null;
   if (record.type === 'user' && fields(record.origin).kind === 'task-notification') said = fields(record.message).content;
@@ -43,8 +48,18 @@ function notifiedTask(record: Fields): string | null {
   else if (record.type === 'queue-operation') said = record.content;
   const notification = text(said);
   // One without a status is an event of something that goes on.
-  if (notification === null || !NOTIFICATION.test(notification) || !notification.includes('<status>')) return null;
-  return /<task-id>([^<]+)<\/task-id>/.exec(notification)?.[1] ?? null;
+  return notification !== null && NOTIFICATION.test(notification) && notification.includes('<status>') ? notification.trim() : null;
+}
+
+/** Whether the turn is under way after this line; null when the line says nothing of it. */
+function midTurnAfter(record: Fields): boolean | null {
+  if (record.isSidechain === true || (record.type !== 'user' && record.type !== 'assistant')) return null;
+  const message = fields(record.message);
+  if (record.type === 'assistant') return record.isApiErrorMessage !== true && !TURN_ENDS.has(text(message.stop_reason) ?? '');
+  // What Claude Code put in by itself is not a message it is to answer.
+  if (record.isMeta === true || record.isCompactSummary === true) return null;
+  const said = answerText(message.content);
+  return !INTERRUPTED.test(said) && !COMMAND_OUTPUT.test(said);
 }
 
 const answerText = (content: unknown): string => (
@@ -60,6 +75,9 @@ class Tasks {
   private readonly calls = new Map<string, Call>();
   private readonly running = new Map<string, string>();
   private readonly ended = new Set<string>();
+  /** One end is written in up to four lines, some of them after its agent was asked to go on. */
+  private readonly notified = new Set<string>();
+  private midTurn = false;
   /** Every agent ever started, by its ID and its name, so that one that is asked to go on is known. */
   private readonly agents = new Map<string, { id: string; description: string }>();
   private unidentified = false;
@@ -67,19 +85,30 @@ class Tasks {
   constructor(private readonly since: number) {}
 
   read(record: Fields): void {
-    const notified = notifiedTask(record);
-    if (notified !== null) return this.end(notified);
+    const at = Date.parse(text(record.timestamp) ?? '');
+    // What an earlier process started or left unfinished ended with it. A line without a time is taken for this one's.
+    const current = Number.isNaN(at) || at >= this.since;
+    const under = midTurnAfter(record);
+    if (under !== null) this.midTurn = under && current;
+    const notification = notificationOf(record);
+    if (notification !== null) return this.notice(notification);
     const content = fields(record.message).content;
     if (record.isSidechain === true || !Array.isArray(content)) return;
-    const at = Date.parse(text(record.timestamp) ?? '');
     for (const block of content.map(fields)) {
       if (block.type === 'tool_use' && typeof block.id === 'string') this.calls.set(block.id, { name: String(block.name), input: fields(block.input) });
-      if (block.type === 'tool_result' && block.is_error !== true) this.answered(block, fields(record.toolUseResult), at);
+      if (block.type === 'tool_result' && block.is_error !== true) this.answered(block, fields(record.toolUseResult), current);
     }
   }
 
   result(): BackgroundTasks {
-    return { running: [...this.running.values()], unidentified: this.unidentified };
+    return { running: [...this.running.values()], unidentified: this.unidentified, midTurn: this.midTurn };
+  }
+
+  private notice(notification: string): void {
+    if (this.notified.has(notification)) return;
+    this.notified.add(notification);
+    const id = /<task-id>([^<]+)<\/task-id>/.exec(notification)?.[1];
+    if (id !== undefined) this.end(id);
   }
 
   private end(id: string): void {
@@ -87,10 +116,8 @@ class Tasks {
     this.ended.add(id);
   }
 
-  private answered(block: Fields, result: Fields, at: number): void {
+  private answered(block: Fields, result: Fields, current: boolean): void {
     const call = this.calls.get(String(block.tool_use_id));
-    // What an earlier process started ended with it. A line without a time is taken for this one's.
-    const current = Number.isNaN(at) || at >= this.since;
     if (call && STOPPING_TOOLS.has(call.name)) {
       const stopped = text(result.task_id) ?? text(result.shell_id);
       if (stopped !== null) this.end(stopped);
@@ -98,22 +125,30 @@ class Tasks {
     }
     if (call?.name === 'SendMessage') {
       const agent = this.agents.get(text(call.input.to) ?? '');
-      if (agent && current) this.running.set(agent.id, agent.description);
+      if (agent && current) this.start(agent.id, agent.description);
       return;
     }
-    const agentId = result.isAsync === true ? text(result.agentId) : null;
-    const id = text(result.backgroundTaskId) ?? agentId;
     const description = (text(call?.input.description) ?? call?.name ?? 'a background task').slice(0, 200);
-    if (id === null) {
-      const flag = call?.input.run_in_background;
-      if (current && (flag === true || flag === 'true' || LAUNCH_ANSWER.test(answerText(block.content)))) this.unidentified = true;
-      return;
-    }
+    const agentId = text(result.agentId);
+    // Kept of a foreground agent too: asked to go on, it does so in the background.
     if (agentId !== null) {
       for (const key of [agentId, text(call?.input.name)]) if (key !== null) this.agents.set(key, { id: agentId, description });
     }
-    // A short one may be told of as ended before its launch is written.
-    if (current && !this.ended.has(id)) this.running.set(id, description);
+    const launched = result.status === 'async_launched' || result.isAsync === true;
+    const monitored = call?.name === 'Monitor' ? text(result.taskId) : null;
+    const id = text(result.backgroundTaskId) ?? monitored ?? (launched ? agentId ?? text(result.taskId) : null);
+    if (id !== null) {
+      // A short one may be told of as ended before its launch is written.
+      if (current && !this.ended.has(id)) this.running.set(id, description);
+      return;
+    }
+    const flag = call?.input.run_in_background;
+    if (current && (launched || flag === true || flag === 'true' || LAUNCH_ANSWER.test(answerText(block.content)))) this.unidentified = true;
+  }
+
+  private start(id: string, description: string): void {
+    this.ended.delete(id);
+    this.running.set(id, description);
   }
 }
 
