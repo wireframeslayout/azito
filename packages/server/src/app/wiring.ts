@@ -16,6 +16,7 @@ import { createMcpModule, type McpModule } from '../modules/mcp/createMcpModule'
 import { ChatNoticeCarrier } from '../modules/messages/ChatNoticeCarrier';
 import { chatNoticeOutcome } from '../modules/messages/chatNoticeOutcome';
 import { ClaudeSocketWaker } from '../modules/messages/ClaudeSocketWaker';
+import { CodexQueueWaker } from '../modules/messages/CodexQueueWaker';
 import { TerminalCarrier } from '../modules/messages/TerminalCarrier';
 import { Conversations } from '../modules/messages/Conversations';
 import { MessageDispatcher } from '../modules/messages/MessageDispatcher';
@@ -170,6 +171,7 @@ import { SessionCaptureService } from '../modules/windows/SessionCaptureService'
 import { WindowActivityStatusService } from '../modules/windows/WindowActivityStatusService';
 import { WindowSessionResolver } from '../modules/transcripts/WindowSessionResolver';
 import { TRANSCRIPT_SOURCES } from '../modules/transcripts/sources/registry';
+import { CodexTranscriptSource } from '../modules/transcripts/sources/CodexTranscriptSource';
 import { TranscriptConversationProbe } from '../modules/transcripts/TranscriptConversationProbe';
 import { DaemonSessionChecker } from '../modules/agents/claude/DaemonSessionChecker';
 import { HostTranscriptSourceProvider, type TranscriptSourceProvider } from '../modules/transcripts/sources/TranscriptSourceProvider';
@@ -1122,6 +1124,15 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
             envConfigDir: localAgentHomesFromEnv(process.env).claudeConfigDir,
             platform: hostEnv.platform,
             uid: typeof process.getuid === 'function' ? process.getuid() : null,
+          }),
+          codex_queue: new CodexQueueWaker({
+            codexHome: localAgentHomesFromEnv(process.env).codexHome,
+            env: process.env,
+            transcriptSource: new CodexTranscriptSource(path.join(
+              localAgentHomesFromEnv(process.env).codexHome ?? path.join(hostEnv.homeDir, '.codex'), 'sessions',
+            )),
+            run: (spec) => runCommandSpec(spec, { ...runHostOf(hostEnv), isolatedEnv: true }),
+            warn: (message) => console.warn(message),
           }),
         },
         chatOutcome: (noticeId) => {

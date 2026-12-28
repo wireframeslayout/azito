@@ -46,6 +46,11 @@ const METADATA_QUICK_SCAN_BYTES = 64 * 1024;
 const PREVIEW_SCAN_LINES = 200;
 const TAIL_ENTRY_LIMIT = 500;
 const SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Whether `sessionId` has the UUID form Codex gives a conversation (thread) ID. */
+export function isCodexSessionId(sessionId: string): boolean {
+  return SESSION_ID_PATTERN.test(sessionId);
+}
 const SESSION_FILE_PATTERN = /^rollout-.+-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i;
 /**
  * ファイル名先頭の作成時刻部分（`rollout-YYYY-MM-DDThh-mm-ss-<uuid>.jsonl`）。実データ確認:
@@ -498,8 +503,9 @@ export class CodexTranscriptSource implements TranscriptReader {
     });
   }
 
-  private findSessionFile(sessionId: string): string | null {
-    if (!SESSION_ID_PATTERN.test(sessionId)) return null;
+  /** The rollout file of a conversation (`rollout-*.jsonl`), or null when Codex has none for that ID. */
+  findSessionFile(sessionId: string): string | null {
+    if (!isCodexSessionId(sessionId)) return null;
 
     const cached = this.sessionFileCache.get(sessionId);
     if (cached !== undefined) {

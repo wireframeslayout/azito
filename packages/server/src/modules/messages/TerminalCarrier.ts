@@ -25,7 +25,7 @@ export interface TerminalWaker {
 
 export interface TerminalCarrierDeps {
   conversations: Conversations;
-  wakers: Partial<Record<WakePath, TerminalWaker>>;
+  wakers: Record<WakePath, TerminalWaker>;
   /** Only IDs and numbers reach the log. */
   warn(message: string): void;
   /** What became of the notice in the chat it was handed to; null when it never was (see `chatNoticeOutcome`). */
@@ -89,9 +89,7 @@ export class TerminalCarrier implements NoticeCarrier {
   }
 
   private async deliver(wakePath: WakePath, message: ConversationMessage, conversationId: string, configDir: string | null, text: string, context: CarryContext): Promise<CarryOutcome> {
-    const waker = this.deps.wakers[wakePath];
-    if (!waker) return { outcome: 'later', reason: 'terminal_not_supported' };
-    const outcome = await waker.wake({
+    const outcome = await this.deps.wakers[wakePath].wake({
       conversationId,
       configDir,
       message,

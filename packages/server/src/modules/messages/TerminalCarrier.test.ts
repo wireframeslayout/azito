@@ -94,11 +94,12 @@ type CarrierOptions = Partial<ClaudeSocketWakerDeps> & {
   conversations?: Conversations;
   chatOutcome?: (noticeId: string) => CarryOutcome | null;
   readCommand?: (messageId: string) => string | null;
+  codexQueue?: TerminalWaker;
 };
 
 function carrier(options: CarrierOptions = {}): TerminalCarrier {
-  const { conversations, chatOutcome, readCommand, ...wakerOptions } = options;
-  const codexQueue: TerminalWaker = { wake: async () => ({ outcome: 'later', reason: 'terminal_not_supported' }) };
+  const { conversations, chatOutcome, readCommand, codexQueue, ...wakerOptions } = options;
+  const codexQueueWaker: TerminalWaker = codexQueue ?? { wake: async () => ({ outcome: 'later', reason: 'terminal_not_supported' }) };
   return new TerminalCarrier({
     conversations: conversations ?? new Conversations(db, 'linux'),
     wakers: {
@@ -111,7 +112,7 @@ function carrier(options: CarrierOptions = {}): TerminalCarrier {
         readProcessStat: (pid) => stats.get(pid) ?? { kind: 'missing' },
         ...wakerOptions,
       }),
-      codex_queue: codexQueue,
+      codex_queue: codexQueueWaker,
     },
     warn: (m) => warnings.push(m),
     chatOutcome: chatOutcome ?? (() => null),
@@ -418,6 +419,43 @@ describe('TerminalCarrier targets', () => {
       configDir: null, model: null, effort: null, permissionMode: 'default',
     });
     expect(await carrier().carry(message({ toNumber: 63, fromNumber: sender.number }))).toEqual({ outcome: 'failed', reason: 'messaging_off' });
+  });
+
+  it('sends a Codex window to the codex waker with the terminal notice and never the body', async () => {
+    const codexId = '11111111-1111-4111-8111-111111111111';
+    makeWindow({ id: 70, workerType: 'codex', sessionId: codexId, configDir: null });
+    const requests: Parameters<TerminalWaker['wake']>[0][] = [];
+    const waker: TerminalWaker = { wake: async (request) => { requests.push(request); return { outcome: 'delivered', terminal: true }; } };
+    const m = message({ toNumber: 70 });
+    expect(await carrier({ codexQueue: waker, readCommand: (id) => `node read ${id}` }).carry(m))
+      .toEqual({ outcome: 'delivered', terminal: true });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({
+      conversationId: codexId, configDir: null, message: m,
+      text: terminalNoticeText(999, m.id, `node read ${m.id}`),
+    });
+    expect(requests[0].text).not.toContain('private body');
+    // The Claude socket waker is not asked for a Codex window.
+    expect(requests[0].message.noticeId).toBe(m.noticeId);
+  });
+
+  it('answers later agent_not_running for a Codex window with no recorded conversation, without calling the waker', async () => {
+    makeWindow({ id: 71, workerType: 'codex', sessionId: null });
+    let called = false;
+    const waker: TerminalWaker = { wake: async () => { called = true; return { outcome: 'delivered', terminal: true }; } };
+    expect(await carrier({ codexQueue: waker }).carry(message({ toNumber: 71 }))).toEqual({ outcome: 'later', reason: 'agent_not_running' });
+    expect(called).toBe(false);
+  });
+
+  it('refuses a disabled Codex window and an ambiguous Codex conversation before waking it', async () => {
+    makeWindow({ id: 72, workerType: 'codex', enabled: false, sessionId: '11111111-1111-4111-8111-111111111111' });
+    expect(await carrier().carry(message({ toNumber: 72 }))).toEqual({ outcome: 'failed', reason: 'messaging_off' });
+    makeWindow({ id: 73, workerType: 'codex', sessionId: '22222222-2222-4222-8222-222222222222' });
+    makeWindow({ id: 74, workerType: 'codex', sessionId: '22222222-2222-4222-8222-222222222222' });
+    let called = false;
+    const waker: TerminalWaker = { wake: async () => { called = true; return { outcome: 'delivered', terminal: true }; } };
+    expect(await carrier({ codexQueue: waker }).carry(message({ toNumber: 73 }))).toEqual({ outcome: 'later', reason: 'session_ambiguous' });
+    expect(called).toBe(false);
   });
 
   it.skipIf(process.platform === 'win32')('answers claude_not_running when the window has no recorded conversation or the sessions folder is missing', async () => {
