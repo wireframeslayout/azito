@@ -6,7 +6,6 @@ import ChatSurface from './ChatSurface';
 import ConversationView from './ConversationView';
 import SubagentChat from './SubagentChat';
 import PromptInputBar from './PromptInputBar';
-import { useComposerDraft } from './useComposerDraft';
 import { NO_OLDER_ENTRIES } from './TranscriptLog';
 import { hostUnavailableReason, type HostUnavailableReason } from './hostUnavailable';
 import type { ResolveWindowResult, TranscriptErrorResponse, UnresolvedReason } from './transcriptTypes';
@@ -57,21 +56,14 @@ const POST_SEND_POLL_MAX_ATTEMPTS = 10;
 const askWindow = (windowId: number) => callApiWithStatus('GET /api/transcripts/resolve-window', { query: { windowId: String(windowId) } })
   .then(({ status, body }) => ({ status, body: body as ResolveWindowResult | TranscriptErrorResponse }));
 
-export default function WindowChatPanel(props: WindowChatPanelProps) {
-  // One panel, and one text being written, per window.
-  return <Panel key={props.windowId} {...props} />;
-}
-
-function Panel({ windowId, serverName, viewMode, onChangeViewMode, onOpenTerminal }: WindowChatPanelProps) {
-  // Held here so that the text stays while the conversation under it is found, replaced or looked away from.
-  const draft = useComposerDraft(`window-${windowId}`);
+export default function WindowChatPanel({ windowId, serverName, viewMode, onChangeViewMode, onOpenTerminal }: WindowChatPanelProps) {
   const { t } = useTranslation('transcript');
   const [state, setState] = useState<ResolveState>({ kind: 'loading' });
   const [retryTick, setRetryTick] = useState(0);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollAttemptsRef = useRef(0);
-  // 世代トークン（Important #2、ConversationView の generationRef パターンを踏襲）: 解決のたびと、
-  // パネルが外れる（ウィンドウが切り替わる）ときに発行し直す。飛行中の resolve/poll 応答は、応答受信時にこの値が発行時と一致する
+  // 世代トークン（Important #2、ConversationView の generationRef パターンを踏襲）: windowId が
+  // 切り替わるたびに発行し直す。飛行中の resolve/poll 応答は、応答受信時にこの値が発行時と一致する
   // 場合のみ state を更新する — 不一致なら別ウィンドウへ切替済みとして黙って破棄する。
   const generationRef = useRef(0);
 
@@ -114,12 +106,9 @@ function Panel({ windowId, serverName, viewMode, onChangeViewMode, onOpenTermina
       });
   }, [windowId]);
 
+  useEffect(() => stopPolling(), [windowId, stopPolling]);
   useEffect(() => resolve(), [resolve, retryTick]);
-  // A panel that is gone drops the answers it is still waiting for.
-  useEffect(() => () => {
-    generationRef.current += 1;
-    stopPolling();
-  }, [stopPolling]);
+  useEffect(() => stopPolling, [stopPolling]);
 
   // 送信直後、セッション JSONL が生成されるのを見越して resolve-window を短い間隔で再試行する。
   // 見つかり次第 embedded 表示へ昇格する。上限回数まで見つからなければ黙って諦める（pane-only の
@@ -223,7 +212,7 @@ function Panel({ windowId, serverName, viewMode, onChangeViewMode, onOpenTermina
             windowId={windowId}
             serverName={serverName}
             paneId={state.paneId}
-            draft={draft}
+            draftKey={`window-${windowId}`}
             agentDetected={state.agentDetected}
             slashCommandsVisibleInLog={state.slashCommandsVisibleInLog}
             agentType={state.agentType}
@@ -251,7 +240,6 @@ function Panel({ windowId, serverName, viewMode, onChangeViewMode, onOpenTermina
       slashCommandsVisibleInLog={state.slashCommandsVisibleInLog}
       viewMode={viewMode}
       onChangeViewMode={onChangeViewMode}
-      draft={draft}
     />
   );
 }

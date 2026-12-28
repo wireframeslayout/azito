@@ -3,7 +3,9 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import '../../i18n';
-import { HostedConversationView as ConversationView, HostedPromptInputBar as PromptInputBar, HostedSubagentChat as SubagentChat } from './testing/draftHosts';
+import ConversationView from './ConversationView';
+import PromptInputBar from './PromptInputBar';
+import SubagentChat from './SubagentChat';
 import WindowChatPanel from './WindowChatPanel';
 import WindowStopButton from './WindowStopButton';
 
@@ -62,7 +64,7 @@ it('asks which conversation a window is in', async () => {
 
 it('types a message into the window', async () => {
   answer = () => ({ ok: true });
-  render(<PromptInputBar windowId={5} serverName="srv" paneId="%1" agentDetected contextHistory={[]} onSent={() => {}} />);
+  render(<PromptInputBar windowId={5} serverName="srv" paneId="%1" draftKey="k" agentDetected contextHistory={[]} onSent={() => {}} />);
   const box = screen.getByRole('combobox');
   fireEvent.change(box, { target: { value: 'hello' } });
   await act(async () => { fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true }); });

@@ -3,7 +3,8 @@
 import { StrictMode } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HostedComposer as ChatComposer, HostedPromptInputBar as PromptInputBar, type HostedComposerProps as ChatComposerProps } from './testing/draftHosts';
+import ChatComposer, { type ChatComposerProps } from './ChatComposer';
+import PromptInputBar from './PromptInputBar';
 import { loadDraft, saveDraft } from './transcriptDrafts';
 import type { InputCandidate } from './suggestWords';
 
@@ -545,7 +546,7 @@ describe('InputSuggest: @, files, focus and switching', () => {
     apiWithStatus.mockResolvedValue(ready([]));
     const bar = (extra: Partial<React.ComponentProps<typeof PromptInputBar>> = {}) => (
       <StrictMode>
-        <PromptInputBar windowId={5} serverName="srv" paneId="%1" agentDetected contextHistory={[]} onSent={() => {}} {...extra} />
+        <PromptInputBar windowId={5} serverName="srv" paneId="%1" draftKey="w" agentDetected contextHistory={[]} onSent={() => {}} {...extra} />
       </StrictMode>
     );
     const view = render(bar());

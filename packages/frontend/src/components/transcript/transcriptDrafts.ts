@@ -1,5 +1,5 @@
 // 会話ビューの入力バー下書きを localStorage に永続化するユーティリティ（F2）。
-// 鍵の分け方と、300msデバウンス保存は呼び出し側（useComposerDraft）の責務とする。
+// 入力欄の文そのものは composerDraftStore が持ち、ここはその写しの読み書きだけを行う。
 
 const DRAFT_KEY_PREFIX = 'azito.transcript.draft.';
 
@@ -33,67 +33,4 @@ export function saveDraft(sessionId: string, text: string): boolean {
 /** 送信成功時などに下書きを明示的に破棄する。 */
 export function clearDraft(sessionId: string): boolean {
   return saveDraft(sessionId, '');
-}
-
-type DraftChange = (current: string) => string;
-const changeListeners = new Map<string, Set<(change: DraftChange) => void>>();
-
-/** The input that is mounted for this conversation takes changes made to its draft from outside (see `changeDraft`). */
-export function subscribeToDraftChanges(sessionId: string, listener: (change: DraftChange) => void): () => void {
-  const listeners = changeListeners.get(sessionId) ?? new Set();
-  listeners.add(listener);
-  changeListeners.set(sessionId, listeners);
-  return () => {
-    listeners.delete(listener);
-    if (listeners.size === 0) changeListeners.delete(sessionId);
-  };
-}
-
-/** Changes what is being written for a conversation: in its input when one is mounted (which then saves it), else as stored. */
-export function changeDraft(sessionId: string, change: DraftChange): void {
-  const listeners = changeListeners.get(sessionId);
-  if (listeners && listeners.size > 0) {
-    for (const listener of [...listeners]) listener(change);
-    return;
-  }
-  saveDraft(sessionId, change(loadDraft(sessionId)));
-}
-
-export interface DebouncedDraftSaver {
-  /** 保存を delayMs 後に予約する。連続呼び出しは直前の予約を上書きする（デバウンス）。 */
-  schedule(sessionId: string, text: string): void;
-  /** 保留中の予約があれば、待たずに即座に保存して予約を消化する。無ければ何もしない。 */
-  flush(): void;
-}
-
-/**
- * デバウンス保存を行うヘルパー。呼び出し側（useComposerDraft）はコンポーネントの生存期間中
- * 1つのインスタンスを保持し、アンマウント時・依存キー変更時のクリーンアップで
- * `cancel` ではなく `flush` を呼ぶことで、デバウンス猶予内の離脱による下書き消失を防ぐ。
- */
-export function createDebouncedDraftSaver(delayMs: number, write: (sessionId: string, text: string) => void): DebouncedDraftSaver {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let pending: { sessionId: string; text: string } | null = null;
-
-  function flush(): void {
-    if (timer !== null) {
-      clearTimeout(timer);
-      timer = null;
-    }
-    if (pending) {
-      write(pending.sessionId, pending.text);
-      pending = null;
-    }
-  }
-
-  function schedule(sessionId: string, text: string): void {
-    if (timer !== null) clearTimeout(timer);
-    pending = { sessionId, text };
-    timer = setTimeout(() => {
-      timer = null;
-      flush();
-    }, delayMs);
-  }
-
-  return { schedule, flush };
 }

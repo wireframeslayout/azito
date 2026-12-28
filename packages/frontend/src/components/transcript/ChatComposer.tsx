@@ -6,9 +6,11 @@ import { FilePickButton } from '../ui/FilePickButton';
 import { Spinner } from '../ui/Spinner';
 import { TerminalChatToggle } from '../ui/TerminalChatToggle';
 import type { WindowViewMode } from '../../lib/windowViewMode';
-import { changeDraft } from './transcriptDrafts';
-import type { ComposerDraft } from './useComposerDraft';
-import { TEXT_SEPARATOR, type Submitted } from '../../lib/chatOutbox';
+import {
+  addPath, beginSend, canInsertPath, dismissRestored, endComposing, getDraft, giveBack, holdForUpload, saveNow,
+  setSendError, startComposing, useComposerDraft, writeDraft,
+} from './composerDraftStore';
+import type { Submitted } from '../../lib/chatOutbox';
 import { loadHistory, pushHistory } from './inputHistory';
 import { HistoryPopover } from './HistoryPopover';
 import InputSuggest, { inputSuggestListId, inputSuggestOptionId } from './InputSuggest';
@@ -19,6 +21,7 @@ import { AttachmentStatus } from './AttachmentStatus';
 import { useFileDropTarget } from '../../hooks/useFileDropTarget';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useAttachments } from '../../hooks/useAttachments';
+import { insertAtSelection } from '../../lib/windowAttachment';
 import { isImeKey } from '../../lib/ime';
 
 const THREAD_BUTTON_SIZE = 32;
@@ -30,8 +33,8 @@ export interface ChatComposerProps {
   readOnlyReason?: string;
   /** What can be done about it, on the same line as the reason. */
   readOnlyActions?: ReactNode;
-  /** The text being written, held by the view around this input (`useComposerDraft`). */
-  draft: ComposerDraft;
+  /** Which text this input shows and writes; inputs with the same key show the same one (`composerDraftStore`). */
+  draftKey: string;
   /** Sends one message: null when it was taken, otherwise why not (the text then stays). Not used where `submit` is set. */
   send?: (text: string) => Promise<string | null>;
   /**
@@ -73,21 +76,59 @@ export interface ChatComposerProps {
  * 送信内容自体は会話の記録の読み取りで反映される。記録に現れる前の表示は、`submit` を渡す画面の側が持つ。
  * textarea＋履歴🕘＋送信↑ の1行構成（SP実機の高さ節約のため）。
  */
-export default function ChatComposer({ readOnlyReason, readOnlyActions, draft, send, submit, refusal, upload, inputTarget, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
+export default function ChatComposer({ readOnlyReason, readOnlyActions, draftKey, send, submit, refusal, upload, inputTarget, searchFiles, footer, warning, slashCommandsUnseen, contextHistory, onSent, viewMode, onChangeViewMode }: ChatComposerProps) {
   const { t } = useTranslation('transcript');
   const [historyOpen, setHistoryOpen] = useState(false);
-  const { key: draftKey, text, caret, setCaret, write } = draft;
+  const draft = useComposerDraft(draftKey);
+  const { text } = draft;
+  // The cursor counts only for the text it was seen in: a change from elsewhere opens no suggestions.
+  const [cursor, setCursor] = useState({ caret: 0, text });
+  const caret = cursor.text === text ? cursor.caret : 0;
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const keyRef = useRef(draftKey);
+  keyRef.current = draftKey;
+  const composingRef = useRef<string | null>(null);
   const [historyIndex, setHistoryIndex] = useState(-1); // -1 = 履歴を辿っていない
-  const [sending, setSending] = useState(false);
+  /** The key this input sent for and has no answer to: it is disabled until then. */
+  const [sendingKey, setSendingKey] = useState<string | null>(null);
+  const sending = sendingKey === draftKey;
+  const write = (next: string, nextCaret = next.length, replaced?: { start: number; end: number }) => {
+    setCursor({ caret: nextCaret, text: next });
+    writeDraft(draftKey, next, replaced);
+  };
   /** What was selected just before an edit of the input. */
   const replacedRef = useRef<{ start: number; end: number } | undefined>(undefined);
 
   // ─── ファイル添付: ホストの利用者のホーム（~/.azito/attachments）へ置き、その絶対パスをカーソル位置へ差し込む ───
   const isMobile = useIsMobile();
+  // The keys of the files being uploaded, in the order they are sent: each path goes to the text it was attached to.
+  const uploadsRef = useRef<{ key: string; done: () => void }[]>([]);
   const attachments = useAttachments({
-    upload,
+    upload: async (file) => {
+      const held = { key: draftKey, done: holdForUpload(draftKey) };
+      try {
+        const stored = await upload(file);
+        uploadsRef.current.push(held);
+        return stored;
+      } catch (err) {
+        held.done();
+        throw err;
+      }
+    },
     onStored: (path) => {
-      draft.insertPath(path);
+      const { key, done } = uploadsRef.current.shift()!;
+      const el = keyRef.current === key ? inputRef.current : null;
+      if (el && canInsertPath(key)) {
+        const selected = { start: el.selectionStart, end: el.selectionEnd };
+        const inserted = insertAtSelection(getDraft(key).text, selected.start, selected.end, path);
+        // At once: the path of the next file must not be put into the text from before this one.
+        flushSync(() => write(inserted.text, inserted.caret, selected));
+        el.focus();
+        el.setSelectionRange(inserted.caret, inserted.caret);
+      } else {
+        addPath(key, path);
+      }
+      done();
       setHistoryIndex(-1);
     },
   });
@@ -105,27 +146,29 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draft, s
 
   useLayoutEffect(() => {
     // An input drawn with text has its cursor in front of it: an attached path would go there.
-    const el = draft.inputRef.current!;
+    const el = inputRef.current!;
     el.setSelectionRange(el.value.length, el.value.length);
-    // A remounted input opens no suggestions for text it did not see being written.
-    setCaret(0);
     // The browser's own event, which every kind of edit sends before changing the text.
     const noteReplaced = () => { replacedRef.current = { start: el.selectionStart, end: el.selectionEnd }; };
     el.addEventListener('beforeinput', noteReplaced);
-    return () => el.removeEventListener('beforeinput', noteReplaced);
+    return () => {
+      el.removeEventListener('beforeinput', noteReplaced);
+      // Drawn away while converting: no end of the conversion will come.
+      if (composingRef.current !== null) endComposing(composingRef.current);
+    };
   }, []);
   useEffect(() => setHistoryIndex(-1), [draftKey]);
 
   // 下書きから戻した文の「復元」は短時間だけ出す。
   useEffect(() => {
     if (!draft.restored) return undefined;
-    const timer = setTimeout(draft.dismissRestored, RESTORED_HINT_MS);
+    const timer = setTimeout(() => dismissRestored(draftKey), RESTORED_HINT_MS);
     return () => clearTimeout(timer);
   }, [draftKey, draft.restored]);
 
   // テキスト内容に応じて textarea の高さを追従させる（ユーザー入力・履歴挿入・送信後クリアの全経路）。
   useEffect(() => {
-    const el = draft.inputRef.current;
+    const el = inputRef.current;
     if (!el) return;
     el.style.height = 'auto';
     el.style.height = Math.min(el.scrollHeight, TEXTAREA_MAX_HEIGHT) + 'px';
@@ -135,9 +178,9 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draft, s
   const detached = async (value: string, rest: string, take: (text: string) => Promise<Submitted>) => {
     write(rest);
     setHistoryIndex(-1);
-    draft.setSendError(null);
-    // At once, not when the input is drawn again: a reload right now must not bring the sent text back as a draft.
-    draft.save();
+    setSendError(draftKey, null);
+    // At once: a reload right now must not bring the sent text back as a draft.
+    saveNow(draftKey);
     const taking = take(value);
     onSent();
     let outcome: Submitted;
@@ -149,30 +192,31 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draft, s
     if (outcome === null) { pushHistory(value); return; }
     if (outcome === 'returned') return;
     const { error, restore } = outcome;
-    // 入力欄がもう無くても（タブを離れた、別の会話になった）、その会話の入力欄か下書きへ戻る。
-    changeDraft(draftKey, (current) => (current.trim() ? `${restore}${TEXT_SEPARATOR}${current}` : restore));
-    draft.setSendError(error);
+    // 入力欄がもう無くても（タブを離れた、別の会話になった）、その会話の文へ戻る。
+    giveBack(draftKey, restore);
+    setSendError(draftKey, error);
   };
 
   // value を明示指定できる送信本体（候補の選択肢を選んだときは textarea の内容ではなく
   // 展開済みの送る文を直接送るため、text state 経由にしない）。
   const sendText = async (value: string, rest = '') => {
     const trimmed = value.trim();
-    if (!trimmed || sending || draft.inFlight || readOnlyReason) return;
+    // Asked of the store, not of this drawing: another input of this key may have just sent.
+    if (!trimmed || getDraft(draftKey).sending || readOnlyReason) return;
     if (submit) {
       void detached(trimmed, rest, submit);
       return;
     }
 
-    setSending(true);
-    const settle = draft.beginSend(rest);
+    setSendingKey(draftKey);
+    const settle = beginSend(draftKey, rest);
     let refusal: string | null;
     try {
       refusal = await send!(trimmed);
     } catch (err) {
       refusal = err instanceof Error ? err.message : t('promptBar.sendError');
     }
-    setSending(false);
+    setSendingKey(null);
     settle(refusal);
     if (refusal !== null) return;
     setHistoryIndex(-1);
@@ -182,7 +226,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draft, s
 
   const handleSend = () => sendText(text);
 
-  const busy = sending || draft.inFlight;
+  const busy = sending || draft.sending;
   const suggestId = useId();
   const suggestTargetKey = `${inputTarget ? ('sessionId' in inputTarget ? `session:${inputTarget.sessionId}` : `window:${inputTarget.windowId}`) : 'none'}:${draftKey}`;
   const replaceSuggestText = (next: TextReplacement): void => {
@@ -190,7 +234,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draft, s
       write(next.text, next.caret);
       setHistoryIndex(-1);
     });
-    const el = draft.inputRef.current;
+    const el = inputRef.current;
     if (el) {
       el.focus();
       el.setSelectionRange(next.caret, next.caret);
@@ -211,7 +255,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draft, s
       suggestions.stayClosedFor(rest);
       void sendText(value, rest);
     },
-    reload: () => { inputCandidates.reload(); draft.inputRef.current?.focus(); },
+    reload: () => { inputCandidates.reload(); inputRef.current?.focus(); },
   });
 
   // 履歴の優先順位（Issue #69 仕様調整4）: 会話トランスクリプトの user 発話（contextHistory）を
@@ -227,7 +271,7 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draft, s
     replaceAll(value);
     setHistoryIndex(-1);
     setHistoryOpen(false);
-    draft.inputRef.current?.focus();
+    inputRef.current?.focus();
   };
 
   /** Puts another text in place of all that is written. */
@@ -400,14 +444,16 @@ export default function ChatComposer({ readOnlyReason, readOnlyActions, draft, s
           size={THREAD_BUTTON_SIZE}
         />
         <textarea
-          ref={draft.inputRef}
+          ref={inputRef}
           value={text}
           onChange={(e) => {
             write(e.target.value, e.target.selectionStart, replacedRef.current);
             replacedRef.current = undefined;
             setHistoryIndex(-1);
           }}
-          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+          onSelect={(e) => setCursor({ caret: e.currentTarget.selectionStart, text: e.currentTarget.value })}
+          onCompositionStart={() => { composingRef.current = draftKey; startComposing(draftKey); }}
+          onCompositionEnd={() => { composingRef.current = null; endComposing(draftKey); }}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           rows={1}

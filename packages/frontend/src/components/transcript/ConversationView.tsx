@@ -12,7 +12,6 @@ import WindowStopButton from './WindowStopButton';
 import { deriveLiveStatus } from './liveStatus';
 import { selectCard, terminalCardQuestions } from './pendingQuestion';
 import PromptInputBar from './PromptInputBar';
-import type { ComposerDraft } from './useComposerDraft';
 import type { WindowViewMode } from '../../lib/windowViewMode';
 import type { PendingQuestion } from './transcriptTypes';
 import type { TranscriptLogHandle } from './TranscriptLog';
@@ -41,10 +40,9 @@ interface ConversationViewProps {
   onChangeViewMode?: (mode: WindowViewMode) => void;
   subagentId?: string;
   onParentChanged?: () => void;
-  draft: ComposerDraft;
 }
 
-export default function ConversationView({ windowId, serverName, sessionId, agentType, paneId, agentDetected, slashCommandsVisibleInLog, viewMode, onChangeViewMode, subagentId, onParentChanged, draft }: ConversationViewProps) {
+export default function ConversationView({ windowId, serverName, sessionId, agentType, paneId, agentDetected, slashCommandsVisibleInLog, viewMode, onChangeViewMode, subagentId, onParentChanged }: ConversationViewProps) {
   const { t } = useTranslation('transcript');
   // Memoized because its identity is the identity of the conversation: a new one reloads it.
   const source = useMemo((): TranscriptSource => {
@@ -158,7 +156,7 @@ export default function ConversationView({ windowId, serverName, sessionId, agen
           windowId={windowId}
           serverName={serverName}
           paneId={paneId}
-          draft={draft}
+          draftKey={`window-${windowId}`}
           agentDetected={agentDetected}
           slashCommandsVisibleInLog={slashCommandsVisibleInLog}
           agentType={agentType}

@@ -6,7 +6,6 @@ import { uploadWindowAttachment } from '../../lib/windowAttachment';
 import { outcomeOf } from '../../lib/requestOutcome';
 import type { WindowViewMode } from '../../lib/windowViewMode';
 import ChatComposer from './ChatComposer';
-import type { ComposerDraft } from './useComposerDraft';
 import { isErrorResponse } from './transcriptFormat';
 import type { TranscriptErrorResponse } from './transcriptTypes';
 
@@ -18,8 +17,9 @@ interface PromptInputBarProps {
   /** 送信先ペイン。resolve-window が固定で解決した値（ユーザー選択なし、Issue #69 仕様調整3で
    * ペインセレクトを撤去した）。 */
   paneId: string;
-  /** 書きかけの文。会話が替わっても残るよう、WindowChatPanel が持つ。 */
-  draft: ComposerDraft;
+  /** 下書き・入力履歴の永続化キー。セッション確立後は sessionId、未確立の会話開始前は
+   * `window-${windowId}` のような呼び出し側で用意した安定キーを渡す。 */
+  draftKey: string;
   /** false の場合、このウィンドウでエージェントが起動していないかもしれないという注記を出す
    * （フェイルセーフ。送信自体はブロックしない）。 */
   agentDetected: boolean;

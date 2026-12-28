@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { HostedConversationView as ConversationView, HostedPromptInputBar as PromptInputBar } from './testing/draftHosts';
+import PromptInputBar from './PromptInputBar';
+import ConversationView from './ConversationView';
 
 const mocks = vi.hoisted(() => ({ api: vi.fn(), apiWithStatus: vi.fn() }));
 vi.mock('../../hooks/useServerPath', () => ({ useServerPath: () => null }));
@@ -34,7 +35,7 @@ beforeEach(() => {
 });
 
 const bar = (props: Partial<React.ComponentProps<typeof PromptInputBar>> = {}) =>
-  render(<PromptInputBar windowId={5} serverName="srv" paneId="%1" agentDetected contextHistory={[]} onSent={vi.fn()} {...props} />);
+  render(<PromptInputBar windowId={5} serverName="srv" paneId="%1" draftKey="k" agentDetected contextHistory={[]} onSent={vi.fn()} {...props} />);
 const box = () => screen.getByRole('combobox') as HTMLTextAreaElement;
 
 describe('chat input', () => {

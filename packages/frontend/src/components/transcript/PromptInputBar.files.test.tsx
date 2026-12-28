@@ -2,7 +2,7 @@
 // The `@` file search of a terminal window's chat, through the real composer and the real candidate fetch.
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HostedPromptInputBar as PromptInputBar } from './testing/draftHosts';
+import PromptInputBar from './PromptInputBar';
 import { serverPathApi } from '../../lib/serverPath';
 
 const { apiWithStatus, platform } = vi.hoisted(() => ({ apiWithStatus: vi.fn(), platform: { current: 'linux' as 'linux' | 'win32' } }));
@@ -30,7 +30,7 @@ const type = (value: string) => fireEvent.change(box(), { target: { value, selec
 const fileRequests = () => apiWithStatus.mock.calls.filter(([url]) => String(url).startsWith('/windows/5/files'));
 
 async function renderBar(props: { agentType?: string } = { agentType: 'claude' }): Promise<void> {
-  render(<PromptInputBar windowId={5} serverName="srv" paneId="pane" {...props} agentDetected contextHistory={[]} onSent={vi.fn()} />);
+  render(<PromptInputBar windowId={5} serverName="srv" paneId="pane" draftKey="k" {...props} agentDetected contextHistory={[]} onSent={vi.fn()} />);
   await act(async () => { await Promise.resolve(); });
 }
 

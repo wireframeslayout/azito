@@ -3,8 +3,9 @@
 import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HostedComposer as ChatComposer } from './testing/draftHosts';
-import { changeDraft, loadDraft, saveDraft } from './transcriptDrafts';
+import ChatComposer from './ChatComposer';
+import { forgetDrafts, giveBack } from './composerDraftStore';
+import { loadDraft, saveDraft } from './transcriptDrafts';
 
 vi.mock('react-i18next', async (importOriginal) => {
   const t = (key: string) => key;
@@ -12,7 +13,7 @@ vi.mock('react-i18next', async (importOriginal) => {
 });
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
 
-afterEach(() => { cleanup(); localStorage.clear(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); forgetDrafts(); localStorage.clear(); vi.useRealTimers(); });
 
 const composer = (draftKey: string) => <ChatComposer draftKey={draftKey} send={async () => null} upload={vi.fn()} contextHistory={[]} onSent={() => {}} />;
 const box = () => screen.getByRole('combobox') as HTMLTextAreaElement;
@@ -58,7 +59,7 @@ describe('the draft of a conversation', () => {
   it('takes a change made from outside into the input that is there', () => {
     render(composer('a'));
     type('mine');
-    act(() => changeDraft('a', (current) => `returned\n\n${current}`));
+    act(() => giveBack('a', 'returned'));
     expect(box().value).toBe('returned\n\nmine');
   });
 });

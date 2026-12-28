@@ -5,7 +5,6 @@ import { useNotificationChannel } from '../../hooks/useNotificationChannel';
 import { Button } from '../ui';
 import type { WindowViewMode } from '../../lib/windowViewMode';
 import ConversationView from './ConversationView';
-import type { ComposerDraft } from './useComposerDraft';
 import { hostUnavailableReason, type HostUnavailableReason } from './hostUnavailable';
 
 interface Subagent {
@@ -27,7 +26,6 @@ interface Props {
   viewMode?: WindowViewMode;
   onChangeViewMode?: (mode: WindowViewMode) => void;
   onParentChanged: () => void;
-  draft: ComposerDraft;
 }
 type ListState = { kind: 'loading' } | { kind: 'error'; reason: HostUnavailableReason | null } | { kind: 'ready'; agents: Subagent[] };
 

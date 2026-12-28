@@ -5,7 +5,8 @@ import { act, cleanup, fireEvent, render, within } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '../../i18n';
 import WindowChatPanel from './WindowChatPanel';
-import { loadDraft } from './transcriptDrafts';
+import { forgetDrafts } from './composerDraftStore';
+import { loadDraft, saveDraft } from './transcriptDrafts';
 
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
 vi.mock('../../hooks/useServerPath', () => ({ useServerPath: () => null }));
@@ -60,6 +61,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  forgetDrafts();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -257,12 +259,14 @@ describe('the text being written in a window chat', () => {
 });
 
 describe('two inputs of one window before its conversation', () => {
-  it('keeps the backup of one when the empty one is closed', async () => {
-    const empty = await open();
-    const written = await open();
-    written.type('kept');
+  it('shows in one what is written in the other, and keeps it when one is closed', async () => {
+    const first = await open();
+    const second = await open();
+    second.type('kept');
+    expect(first.box().value).toBe('kept');
+    await first.close();
     await pass(400);
-    await empty.close();
+    expect(second.box().value).toBe('kept');
     expect(loadDraft('window-5')).toBe('kept');
   });
 
@@ -288,16 +292,14 @@ describe('two inputs of one window before its conversation', () => {
     expect((await open()).box().value).toBe('of the other');
   });
 
-  it('does not take what is written in one while the other is still loading', async () => {
+  it('shows what was written in one while the other was still loading', async () => {
     const written = await open();
     const gate = deferred<void>();
     resolveGate = gate.promise;
     const loading = await open();
     written.type('of the written one');
-    await pass(400);
     await gate.settle();
-    expect(loading.box().value).toBe('');
-    expect(written.box().value).toBe('of the written one');
+    expect(loading.box().value).toBe('of the written one');
   });
 });
 
@@ -397,31 +399,30 @@ describe('two places showing one window', () => {
     expect((await open()).box().value).toBe('');
   });
 
-  it('does not give the path of a closed input\'s upload to an input with its own text', async () => {
+  it('puts the path of a closed input\'s upload into the text the other one shows', async () => {
     const upload = deferred<Answer>();
     uploadAnswer = () => upload.promise;
     const other = await open();
     const uploading = await open();
-    uploading.type('of the closed one');
+    uploading.type('look');
     await uploading.paste();
     await uploading.close();
-    other.type('of the other');
     await upload.settle(stored);
-    expect(other.box().value).toBe('of the other');
+    expect(other.box().value).toBe('look /p/shot.png');
+    await other.close();
+    expect((await open()).box().value).toBe('look /p/shot.png');
   });
 
-  it('adds that path to the backup of the closed input, not over it', async () => {
-    const upload = deferred<Answer>();
-    uploadAnswer = () => upload.promise;
-    const other = await open();
-    const uploading = await open();
-    uploading.type('of the closed one');
-    await uploading.paste();
-    await uploading.close();
-    await upload.settle(stored);
-    expect(other.box().value).toBe('');
-    await other.close();
-    expect((await open()).box().value).toBe('of the closed one /p/shot.png');
+  it('takes a sent text, with the path attached to it before, out of everything', async () => {
+    const first = await open();
+    const second = await open();
+    first.type('see');
+    await first.paste();
+    await second.send();
+    expect(first.box().value).toBe('');
+    await first.close();
+    await second.close();
+    expect((await open()).box().value).toBe('');
   });
 
   it('removes the sent text from the backup even where the later text could not be written', async () => {
@@ -435,5 +436,101 @@ describe('two places showing one window', () => {
     full.mockRestore();
     expect(panel.box().value).toBe('');
     expect(loadDraft('window-5')).toBe('');
+  });
+});
+
+describe('the one text of a key', () => {
+  async function sendingFromOne() {
+    const answer = deferred<Answer>();
+    inputAnswer = () => answer.promise;
+    const sender = await open();
+    const other = await open();
+    sender.type('send me');
+    await sender.send();
+    return { sender, other, answer };
+  }
+
+  it('is not sent from any input while a send has no answer', async () => {
+    const { other } = await sendingFromOne();
+    await other.send();
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('window-input'))).toHaveLength(1);
+  });
+
+  it('keeps a sent text that was edited and then put back as it was', async () => {
+    const { other, answer } = await sendingFromOne();
+    other.type('send m');
+    other.type('send me');
+    await answer.settle(ok);
+    expect(other.box().value).toBe('send me');
+  });
+
+  it('keeps what is added to the text a chosen option left', async () => {
+    conversation = 'a';
+    const answer = deferred<Answer>();
+    inputAnswer = () => answer.promise;
+    const sender = await open();
+    const other = await open();
+    fireEvent.change(sender.box(), { target: { value: '/model and the rest', selectionStart: 6, selectionEnd: 6 } });
+    await sender.enter();
+    await sender.enter();
+    other.type('/model and the rest and more\nadded');
+    await answer.settle(ok);
+    expect(other.box().value).toBe('and the rest and more\nadded');
+  });
+
+  it('is still there when it could not be written and every input was closed', async () => {
+    const panel = await open();
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+    panel.type('not written');
+    await panel.close();
+    await pass(400);
+    full.mockRestore();
+    const again = await open();
+    expect(again.box().value).toBe('not written');
+    await again.close();
+    await pass();
+    expect(loadDraft('window-5')).toBe('not written');
+  });
+
+  it.each(['a path', 'the answer of a send'])('is not changed by %s while an input is converting text', async (change) => {
+    const upload = deferred<Answer>();
+    uploadAnswer = () => upload.promise;
+    const answer = deferred<Answer>();
+    inputAnswer = () => answer.promise;
+    const converting = await open();
+    const other = await open();
+    other.type('send me');
+    if (change === 'a path') await other.paste();
+    else await other.send();
+    fireEvent.compositionStart(converting.box());
+    converting.type('send me にほ');
+    if (change === 'a path') await upload.settle(stored);
+    else await answer.settle(ok);
+    expect(converting.box().value).toBe('send me にほ');
+    fireEvent.compositionEnd(converting.box());
+    await pass();
+    expect(converting.box().value).toBe(change === 'a path' ? 'send me にほ /p/shot.png' : 'にほ');
+  });
+
+  it('is let go of once nothing shows it or waits for it, so that the next input reads the backup', async () => {
+    const panel = await open();
+    panel.type('mine');
+    await panel.close();
+    await pass();
+    // What another browser tab wrote since.
+    saveDraft('window-5', 'of another tab');
+    expect((await open()).box().value).toBe('of another tab');
+  });
+
+  it('is kept while a send has no answer, with no input left', async () => {
+    const { sender, other, answer } = await sendingFromOne();
+    await sender.close();
+    await other.close();
+    await pass();
+    const again = await open();
+    await again.send();
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('window-input'))).toHaveLength(1);
+    await answer.settle(ok);
+    expect(again.box().value).toBe('');
   });
 });

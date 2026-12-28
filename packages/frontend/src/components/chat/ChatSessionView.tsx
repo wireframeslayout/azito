@@ -4,7 +4,6 @@ import { useConfirm } from '../../hooks/useConfirm';
 import { Button } from '../ui';
 import ChatComposer from '../transcript/ChatComposer';
 import ChatSurface from '../transcript/ChatSurface';
-import { useComposerDraft } from '../transcript/useComposerDraft';
 import { headlessCapabilities } from '../transcript/chatCapabilities';
 import { deriveContextHistory } from '../transcript/inputHistory';
 import { NO_OLDER_ENTRIES } from '../transcript/TranscriptLog';
@@ -79,7 +78,6 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
   const capabilities = headlessCapabilities(session.owner);
   const [earlier, setEarlier] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const draft = useComposerDraft(`session-${session.id}`);
   const shown = earlier ?? session.harnessSessionId;
   const { logRef, feed } = useSessionTranscript(shown);
   // A turn that waits for an answer is still going on.
@@ -162,7 +160,7 @@ function Conversation({ detail, refresh }: { detail: SessionDetail; refresh: () 
               <Button size="sm" variant="primary" onClick={() => void handoff.backToChat()} loading={handoff.busy}>{t('cli.back')}</Button>
             </>
           ) : undefined}
-          draft={draft}
+          draftKey={`session-${session.id}`}
           submit={composer.submit}
           refusal={composer.refusal}
           upload={composer.upload}
