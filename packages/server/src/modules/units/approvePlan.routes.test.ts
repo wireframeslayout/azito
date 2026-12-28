@@ -6,7 +6,9 @@ import unitsRoutes from './routes';
 import type { UnitsRouteOptions } from './routes';
 import type { Task } from '../tasks/Task';
 import type { Unit } from './Unit';
+import type { FollowUpOptions, StartCallbacks } from '../tasks/execution/ExecuteTaskUseCase';
 import { ExecutionGatePendingApprovalError } from '../tasks/execution/ExecutionGate';
+import { OutdatedStartError } from '../tasks/execution/OutdatedStartError';
 import { ThreadError } from '../threads/Thread';
 
 // POST /api/units/:id/approve-plan — Issue #328 sixth-round review finding 1:
@@ -140,9 +142,17 @@ function makeOpts(task: Task, unit: Unit, opts: { gateAllows: boolean }): { opts
     },
     executeTaskUseCase: {
       execute: vi.fn(async () => {}),
-      followUp: vi.fn(async () => {}),
+      followUp: vi.fn(async (_unitId: number, _taskId: number, _comment: string, options?: FollowUpOptions) => {
+        const run = runOf(task.id);
+        options?.transition?.(currentTask, run);
+        options?.onStarted?.(currentTask, run);
+      }),
       stop: vi.fn(),
-      resumeStateMachine: vi.fn(async () => {}),
+      resumeStateMachine: vi.fn(async (_unitId: number, _run: unknown, options?: StartCallbacks) => {
+        const run = runOf(task.id);
+        options?.transition?.(currentTask, run);
+        options?.onStarted?.(currentTask, run);
+      }),
       enforceExecutionGate,
       events: { on: vi.fn(), off: vi.fn(), emit: vi.fn() },
     } as unknown as UnitsRouteOptions['executeTaskUseCase'],
@@ -213,7 +223,10 @@ describe('POST /api/units/:id/approve-plan — untrusted-input execution gate (I
     expect(res.statusCode).toBe(200);
     expect(currentTask().status).toBe('running');
     expect(currentTask().currentPhase).toBe('planning');
-    expect(opts.executeTaskUseCase.followUp).toHaveBeenCalledWith(20, 1, 'please redo this part');
+    expect(opts.executeTaskUseCase.followUp).toHaveBeenCalledWith(
+      20, 1, 'please redo this part',
+      expect.objectContaining({ expected: { run: runOf(1), statuses: ['phase_review'] } }),
+    );
     // 'resume_await_plan_review', not plain 'resume' (Issue #328 seventh-round
     // review symptom A) — see Task.pendingOperation's transition table.
     expect(opts.executeTaskUseCase.enforceExecutionGate).toHaveBeenCalledWith(expect.anything(), 20, expect.objectContaining({ operation: 'resume_await_plan_review' }));
@@ -255,7 +268,10 @@ describe('POST /api/units/:id/approve-plan — untrusted-input execution gate (I
     expect(res.statusCode).toBe(200);
     expect(currentTask().status).toBe('running');
     expect(currentTask().currentPhase).toBe('implementing');
-    expect(opts.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(20, runOf(1));
+    expect(opts.executeTaskUseCase.resumeStateMachine).toHaveBeenCalledWith(
+      20, runOf(1),
+      expect.objectContaining({ expected: { run: runOf(1), statuses: ['phase_review'] } }),
+    );
     // 'resume_await_plan_review', not plain 'resume' (Issue #328 seventh-round
     // review symptom A) — see Task.pendingOperation's transition table.
     expect(opts.executeTaskUseCase.enforceExecutionGate).toHaveBeenCalledWith(expect.anything(), 20, expect.objectContaining({ operation: 'resume_await_plan_review' }));
@@ -344,5 +360,51 @@ describe('POST /api/units/:id/approve-plan — untrusted-input execution gate (I
       type: 'status_change',
       content: expect.objectContaining({ status: 'archived', operation: 'resume', reason: 'thread_archived' }),
     }));
+  });
+
+  it('rejection with feedback returns 409 plan_outdated and writes nothing when the plan or run changed while it waited', async () => {
+    const task = makeTask({ status: 'phase_review', currentPhase: 'planning' });
+    const { opts, currentTask } = makeOpts(task, makeUnit(), { gateAllows: true });
+    (opts.executeTaskUseCase.followUp as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new OutdatedStartError(1, "status is 'running'"),
+    );
+    const app = Fastify();
+    await app.register(unitsRoutes, withRunKeys(opts));
+    await app.ready();
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/units/20/approve-plan',
+      payload: { taskId: 1, approved: false, feedback: 'please redo this part' },
+    });
+
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ code: 'plan_outdated' });
+    expect(currentTask()).toMatchObject({ status: 'phase_review', currentPhase: 'planning' });
+    expect(opts.logRepo.append).not.toHaveBeenCalledWith(1, 20, 'status_change', expect.objectContaining({ status: 'plan_changes_requested' }));
+    expect(opts.taskRepo.updateStatus).not.toHaveBeenCalledWith(1, 'failed');
+  });
+
+  it('approval returns 409 plan_outdated and writes nothing when the plan or run changed while it waited', async () => {
+    const task = makeTask({ status: 'phase_review', currentPhase: 'planning' });
+    const { opts, currentTask } = makeOpts(task, makeUnit(), { gateAllows: true });
+    (opts.executeTaskUseCase.resumeStateMachine as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new OutdatedStartError(1, 'run 9 was replaced'),
+    );
+    const app = Fastify();
+    await app.register(unitsRoutes, withRunKeys(opts));
+    await app.ready();
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/units/20/approve-plan',
+      payload: { taskId: 1, approved: true },
+    });
+
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ code: 'plan_outdated' });
+    expect(currentTask()).toMatchObject({ status: 'phase_review', currentPhase: 'planning' });
+    expect(opts.logRepo.append).not.toHaveBeenCalledWith(1, 20, 'status_change', expect.objectContaining({ status: 'plan_approved' }));
+    expect(opts.taskRepo.updateStatus).not.toHaveBeenCalledWith(1, 'failed');
   });
 });

@@ -1,4 +1,5 @@
 import { EventEmitter } from 'events';
+import Fastify from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OPERATOR_PRINCIPAL } from '../../../shared/auth/Principal';
 import { openDatabase, type SqliteDatabase } from '../../../shared/db/Database';
@@ -10,6 +11,8 @@ import { ThreadGate } from '../../threads/ThreadGate';
 import { SqliteWindowRepository } from '../../windows/SqliteWindowRepository';
 import { WindowRespawnService } from '../../windows/WindowRespawnService';
 import { SqliteTaskRepository } from '../SqliteTaskRepository';
+import { SqliteExecutionLogRepository } from '../SqliteExecutionLogRepository';
+import tasksRoutes, { type TasksRouteOptions } from '../routes';
 import { SqliteTaskTokenRepository } from '../tokens/SqliteTaskTokenRepository';
 import { TaskCleanupService, type TaskCleanupDeps } from '../TaskCleanupService';
 import { TaskThreadRunCloser } from '../TaskThreadRunCloser';
@@ -17,6 +20,9 @@ import { TaskRestoreService, type TaskRestoreDeps } from '../TaskRestoreService'
 import type { RunRef } from '../../runs/Run';
 import type { IExecutionLogRepository } from '../ExecutionLog';
 import { ExecuteTaskUseCase } from './ExecuteTaskUseCase';
+import { OutdatedStartError } from './OutdatedStartError';
+import { ExecutionGatePendingApprovalError } from './ExecutionGate';
+import { RunReplacedError } from '../../../shared/runReplaced';
 
 const PREP_RELEASED = 'prep released before start';
 const LEGACY_SESSION = '11111111-1111-1111-1111-111111111111';
@@ -33,6 +39,8 @@ interface World {
   executeUseCase: ExecuteTaskUseCase;
   restoreService: TaskRestoreService;
   respawnService: WindowRespawnService;
+  logRepo: SqliteExecutionLogRepository;
+  routeOptions: () => TasksRouteOptions;
   transport: {
     run: ReturnType<typeof vi.fn>;
     entered: Promise<void>;
@@ -53,7 +61,8 @@ let db: SqliteDatabase;
 let world: World;
 
 function buildWorld(): World {
-  const taskRepo = new SqliteTaskRepository(db, new SqliteTaskTokenRepository(db));
+  const taskTokenRepo = new SqliteTaskTokenRepository(db);
+  const taskRepo = new SqliteTaskRepository(db, taskTokenRepo);
   const threadRepo = new SqliteThreadRepository(db);
   const windowRepo = new SqliteWindowRepository(db);
   const gate = new ThreadGate(threadRepo, new KeyedMutex());
@@ -89,7 +98,7 @@ function buildWorld(): World {
   });
   const removeWorktree = vi.fn(async () => undefined);
   const stopByTaskId = vi.fn(() => false);
-  const logRepo = { append: vi.fn(() => true), findByTask: () => [], findByRun: () => [], findByUnit: () => [] };
+  const logRepo = new SqliteExecutionLogRepository(db);
   const auditLog = { record: vi.fn() };
   const events = new EventEmitter();
 
@@ -306,6 +315,33 @@ function buildWorld(): World {
 
   return {
     taskRepo, threadRepo, windowRepo, gate, archiveService, executeUseCase, restoreService, respawnService,
+    logRepo,
+    routeOptions: () => ({
+      taskTempFiles,
+      taskRepo,
+      muxDriverRegistry,
+      projectRepo,
+      projectServerRepo,
+      logRepo,
+      executeTaskUseCase: executeUseCase,
+      unitRepo,
+      serverRepo,
+      worktreeServiceFactory: { create: vi.fn(() => ({ remove: removeWorktree })) },
+      transportFactory,
+      windowRepo,
+      respawnService,
+      taskRestoreService: restoreService,
+      unitTypeLoader,
+      sidekickLoader,
+      projectSecretRepo,
+      auditLogService: auditLog,
+      originationService: { create: vi.fn(() => 1) },
+      taskTokenRepo,
+      destroyPrimaryTaskWindow: vi.fn(async () => ({ success: true, alreadyGone: true, result: { stdout: '', stderr: '', code: 0 } })),
+      scopedAuthEnabled: false,
+      threadArchiveService: archiveService,
+      threadGate: gate,
+    }) as unknown as TasksRouteOptions,
     transport, closeCalls, stopByTaskId, server, setClosePause: (pause) => { closePause = pause; },
     createTask, seedActive, addPrimaryWindow, taskArchivedAt,
   };
@@ -331,6 +367,7 @@ beforeEach(() => {
   db = openDatabase(':memory:');
   db.prepare("INSERT INTO projects (id, name, slug, default_branch) VALUES (1, 'P', 'p', NULL)").run();
   db.prepare("INSERT INTO servers (name, type) VALUES ('srv', 'local')").run();
+  db.prepare("INSERT INTO units (id, name) VALUES (10, 'u')").run();
   world = buildWorld();
   vi.spyOn(console, 'warn').mockImplementation(noop);
   vi.spyOn(console, 'error').mockImplementation(noop);
@@ -476,4 +513,247 @@ it('does not resume a run that a later one replaced while the resume waited', as
 
   expect(vi.mocked(console.warn).mock.calls.flat().join('\n')).toContain(`run ${run.runId} of task ${id} is not resumed: it was replaced`);
   expect(world.taskRepo.findByRun(later)).toEqual(before);
+});
+
+function questionRun(id: number): RunRef {
+  world.taskRepo.update(id, { baseBranch: 'main' });
+  const run = world.seedActive(id, `w${id}`);
+  world.taskRepo.updateStatus(run, 'waiting_input');
+  world.taskRepo.updateRun(run, { pendingQuestions: JSON.stringify([{ text: 'Which?', type: 'text' }]) });
+  return run;
+}
+
+function answerOptions(
+  run: RunRef,
+  label: string,
+  order: string[],
+  transitioned = vi.fn(),
+  started = vi.fn(),
+) {
+  return {
+    answersQuestion: true,
+    expected: { run, statuses: ['waiting_input', 'review'] as Array<'waiting_input' | 'review'> },
+    transition: (_task: unknown, currentRun: RunRef) => {
+      transitioned(label);
+      order.push(`${label}:transition`);
+      world.taskRepo.updateRun(currentRun, { pendingQuestions: null });
+      world.logRepo.append(currentRun, 10, 'status_change', { status: 'answers_submitted', answers: [{ index: 0, value: label }] });
+    },
+    onStarted: () => {
+      started(label);
+      order.push(`${label}:started`);
+    },
+  };
+}
+
+function answersSubmitted(taskId: number): number {
+  return world.logRepo.findByTask(taskId).filter((entry) => entry.content.includes('answers_submitted')).length;
+}
+
+it('starts and records only one of two answers that waited together on the thread lock', async () => {
+  const id = world.createTask('t');
+  const run = questionRun(id);
+  let release!: () => void;
+  const holding = world.gate.withActive(id, () => new Promise<void>((r) => { release = r; }));
+  await microtasks();
+
+  const order: string[] = [];
+  const first = world.executeUseCase.followUp(10, id, 'first', answerOptions(run, 'first', order))
+    .then(() => 'resolved', (err: unknown) => err);
+  const second = world.executeUseCase.followUp(10, id, 'second', answerOptions(run, 'second', order))
+    .then(() => 'resolved', (err: unknown) => err);
+  await microtasks();
+  release();
+  await holding;
+  const [firstOutcome, secondOutcome] = await Promise.all([first, second]);
+
+  expect(secondOutcome).toBeInstanceOf(OutdatedStartError);
+  expect(firstOutcome).toBeInstanceOf(Error);
+  expect(order).toEqual(['first:transition', 'first:started']);
+  expect(answersSubmitted(id)).toBe(1);
+  expect(world.taskRepo.findById(id)?.status).toBe('in_progress');
+});
+
+it('answers one of two concurrent HTTP answers and rejects the other as answer_outdated', async () => {
+  const id = world.createTask('t');
+  questionRun(id);
+  const app = Fastify();
+  await app.register(tasksRoutes, world.routeOptions());
+  await app.ready();
+  let release!: () => void;
+  const holding = world.gate.withActive(id, () => new Promise<void>((r) => { release = r; }));
+  await microtasks();
+
+  const payload = { answers: [{ index: 0, value: 'Option A' }] };
+  const first = app.inject({ method: 'POST', url: `/api/tasks/${id}/answer`, payload });
+  const second = app.inject({ method: 'POST', url: `/api/tasks/${id}/answer`, payload });
+  const outsideGateLogs = (): number => world.logRepo.findByTask(id)
+    .filter((entry) => entry.type === 'command' && entry.content.includes('execution_policy_degraded')).length;
+  for (let i = 0; i < 200 && outsideGateLogs() < 2; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+  expect(outsideGateLogs()).toBeGreaterThanOrEqual(2);
+
+  release();
+  await holding;
+  const [firstResponse, secondResponse] = await Promise.all([first, second]);
+  const responses = [firstResponse, secondResponse];
+  expect(responses.map((response) => response.statusCode).sort()).toEqual([200, 409]);
+  const rejected = responses.find((response) => response.statusCode === 409)!;
+  expect(rejected.json()).toMatchObject({ code: 'answer_outdated' });
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+  expect(answersSubmitted(id)).toBe(1);
+  expect(world.taskRepo.findById(id)?.pendingQuestions).toBeNull();
+  await app.close();
+});
+
+it('sends a waited-on answer to no run when a later run started while it waited', async () => {
+  const id = world.createTask('t');
+  const run = questionRun(id);
+  let release!: () => void;
+  const holding = world.gate.withActive(id, () => new Promise<void>((r) => { release = r; }));
+  await microtasks();
+
+  const order: string[] = [];
+  const transitioned = vi.fn();
+  const started = vi.fn();
+  const waiting = world.executeUseCase.followUp(10, id, 'old answer', answerOptions(run, 'old', order, transitioned, started))
+    .then(() => 'resolved', (err: unknown) => err);
+  await microtasks();
+  const later = world.taskRepo.startRun(id, { unitId: 10, serverName: 'srv' });
+  world.taskRepo.updateRun(later, { status: 'in_progress', tmuxWindow: 'w-later' });
+  release();
+  await holding;
+  const outcome = await waiting;
+
+  expect(outcome).toBeInstanceOf(OutdatedStartError);
+  expect(transitioned).not.toHaveBeenCalled();
+  expect(started).not.toHaveBeenCalled();
+  expect(order).toEqual([]);
+  expect(answersSubmitted(id)).toBe(0);
+  expect(world.taskRepo.currentRun(id).runId).toBe(later.runId);
+  expect(world.taskRepo.findById(id)?.status).toBe('in_progress');
+});
+
+it('marks the answer record and in_progress before telling the caller it started', async () => {
+  const id = world.createTask('t');
+  const run = questionRun(id);
+  const seen: string[] = [];
+  let atStart: { status: string; questions: string | null; logs: number } | null = null;
+
+  await world.executeUseCase.followUp(10, id, 'answer', {
+    answersQuestion: true,
+    expected: { run, statuses: ['waiting_input', 'review'] },
+    transition: (_task, currentRun) => {
+      seen.push('transition');
+      world.taskRepo.updateRun(currentRun, { pendingQuestions: null });
+      world.logRepo.append(currentRun, 10, 'status_change', { status: 'answers_submitted', answers: [{ index: 0, value: 'A' }] });
+    },
+    onStarted: () => {
+      seen.push('started');
+      const current = world.taskRepo.findById(id)!;
+      atStart = { status: current.status, questions: current.pendingQuestions, logs: answersSubmitted(id) };
+    },
+  }).catch(() => undefined);
+
+  expect(seen).toEqual(['transition', 'started']);
+  expect(atStart).toEqual({ status: 'in_progress', questions: null, logs: 1 });
+});
+
+it('keeps the pending approval and the gate state in agreement when the input becomes untrusted while the answer waited', async () => {
+  const id = world.createTask('t');
+  const run = questionRun(id);
+  let release!: () => void;
+  const holding = world.gate.withActive(id, () => new Promise<void>((r) => { release = r; }));
+  await microtasks();
+
+  const order: string[] = [];
+  const transitioned = vi.fn();
+  const started = vi.fn();
+  const waiting = world.executeUseCase.followUp(10, id, 'answer', answerOptions(run, 'answer', order, transitioned, started))
+    .then(() => 'resolved', (err: unknown) => err);
+  await microtasks();
+  world.taskRepo.update(id, { inputTrust: 'untrusted', source: 'github' });
+  release();
+  await holding;
+  const outcome = await waiting;
+
+  expect(outcome).toBeInstanceOf(ExecutionGatePendingApprovalError);
+  expect(transitioned).not.toHaveBeenCalled();
+  expect(started).not.toHaveBeenCalled();
+  expect(answersSubmitted(id)).toBe(0);
+  const task = world.taskRepo.findById(id)!;
+  expect(task).toMatchObject({ status: 'pending_approval', pendingOperation: 'follow_up', inputTrust: 'untrusted' });
+  expect(task.pendingOperationPriorStatus).toBe('waiting_input');
+  expect(task.pendingQuestions).not.toBeNull();
+});
+
+it('does not restore when a new run starts while the restore waits, and leaves the new window alone', async () => {
+  const id = world.createTask('t');
+  world.taskRepo.update(id, { baseBranch: 'main' });
+  const oldRun = world.seedActive(id, 'w-old');
+  world.taskRepo.updateStatus(oldRun, 'archived');
+  expect(world.taskArchivedAt(id)).not.toBeNull();
+  const task = world.taskRepo.findById(id)!;
+
+  let release!: () => void;
+  const holding = world.gate.withActive(id, () => new Promise<void>((r) => { release = r; }));
+  await microtasks();
+  const restoring = world.restoreService.restore(task, { warn: noop })
+    .then(() => 'resolved', (err: unknown) => err);
+  await microtasks();
+
+  const later = world.seedActive(id, 'w-new');
+  world.addPrimaryWindow(id, 'w-new');
+  const windowsBefore = world.windowRepo.findByTask(id);
+  expect(windowsBefore).toHaveLength(1);
+  release();
+  await holding;
+  const outcome = await restoring;
+
+  expect(outcome).toBeInstanceOf(RunReplacedError);
+  expect(world.taskRepo.findById(id)?.status).toBe('in_progress');
+  expect(world.taskRepo.currentRun(id).runId).toBe(later.runId);
+  expect(world.windowRepo.findByTask(id)).toEqual(windowsBefore);
+  expect(world.closeCalls).toEqual([]);
+});
+
+it('takes the new lock key when the parent disappears while a child waits, and does not overlap the archive', async () => {
+  const root = world.createTask('root');
+  const child = world.createTask('child', root);
+  world.taskRepo.update(child, { baseBranch: 'main' });
+  world.seedActive(child, 'wc');
+  world.addPrimaryWindow(child, 'wc');
+
+  let releaseRoot!: () => void;
+  const holdingRoot = world.gate.withActive(root, () => new Promise<void>((r) => { releaseRoot = r; }));
+  await microtasks();
+
+  let followUpSettled = false;
+  const followUpDone = world.executeUseCase.followUp(10, child, 'continue')
+    .then(() => 'resolved', (err: unknown) => { followUpSettled = true; return err; });
+  world.taskRepo.delete(root);
+  expect(world.threadRepo.find(child)?.parentId).toBeNull();
+
+  let closeEntered!: () => void;
+  const entered = new Promise<void>((r) => { closeEntered = r; });
+  let continueClose!: () => void;
+  const wait = new Promise<void>((r) => { continueClose = r; });
+  world.setClosePause({ enter: closeEntered, wait });
+  const archiving = world.archiveService.archive(child, OPERATOR_PRINCIPAL);
+  await entered;
+
+  releaseRoot();
+  await holdingRoot;
+  await microtasks();
+  expect(followUpSettled).toBe(false);
+  expect(world.transport.run).not.toHaveBeenCalled();
+
+  continueClose();
+  await archiving;
+  const outcome = await followUpDone;
+
+  expect(followUpSettled).toBe(true);
+  expect(outcome).toMatchObject({ code: 'thread_archived' });
+  expect(world.transport.run).not.toHaveBeenCalled();
+  expect(world.taskRepo.findById(child)?.status).toBe('archived');
+  expect(world.taskArchivedAt(child)).not.toBeNull();
 });

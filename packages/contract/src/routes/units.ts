@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { apiErrorSchema, okSchema, threadArchiveErrorCodeSchema } from '../common';
+import { apiErrorSchema, okSchema, startOutdatedErrorCodeSchema, threadArchiveErrorCodeSchema } from '../common';
 import type { RouteDefinition } from '../route';
 
 const subagentSchema = z.object({ enabled: z.boolean(), provider: z.string(), model: z.string() });
@@ -103,7 +103,8 @@ export const unitRouteContract = {
     params: id,
     body: z.object({ taskId: z.number(), approved: z.boolean(), feedback: z.string().optional() }),
     response: okSchema,
-    errors: { 400: apiErrorSchema, 403: apiErrorSchema, 404: apiErrorSchema, 409: apiErrorSchema },
+    /** 409 `plan_outdated` when the task or its run changed while waiting for the thread lock. */
+    errors: { 400: apiErrorSchema, 403: apiErrorSchema, 404: apiErrorSchema, 409: apiErrorSchema.extend({ code: startOutdatedErrorCodeSchema.optional() }) },
   },
   'GET /api/units/:id/logs': { summary: "The Unit's execution log.", params: id, response: z.array(logSchema), errors: { 404: apiErrorSchema } },
 } satisfies Record<string, RouteDefinition>;

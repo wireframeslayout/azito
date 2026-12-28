@@ -1,4 +1,5 @@
 import { RunReplacedError } from '../../shared/runReplaced';
+import type { RunRef } from '../runs/Run';
 import type { ITaskRepository, Task } from './Task';
 import { taskResourceName } from '../../shared/resourceNames';
 import type { TaskStatus } from './TaskStatus';
@@ -134,12 +135,20 @@ export class TaskRestoreService {
   }
 
   async restore(task: Task, log: { warn: (msg: string) => void }, opts?: { threadGateHeld?: boolean }): Promise<{ tmuxTarget: string; worktreePath: string | null }> {
-    if (opts?.threadGateHeld) return this.restoreLocked(task, log);
-    return this.deps.threadGate.withActive(task.id, () => this.restoreLocked(task, log));
+    const requestedRun = this.deps.taskRepo.currentRun(task.id);
+    if (opts?.threadGateHeld) return this.restoreLocked(task, log, requestedRun);
+    return this.deps.threadGate.withActive(task.id, () => this.restoreLocked(task, log, requestedRun));
   }
 
-  private async restoreLocked(task: Task, log: { warn: (msg: string) => void }): Promise<{ tmuxTarget: string; worktreePath: string | null }> {
+  private async restoreLocked(task: Task, log: { warn: (msg: string) => void }, requestedRun: RunRef): Promise<{ tmuxTarget: string; worktreePath: string | null }> {
     const { taskRepo, serverRepo, projectRepo, projectServerRepo, unitRepo, windowRepo, worktreeServiceFactory, transportFactory, contentExtractor, logRepo, unitTypeLoader, sidekickLoader, projectSecretRepo, events, paneEnvService, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, hubGitIdentity } = this.deps;
+    // Re-read under the lock: a run that started while this waited has taken the task over and nothing of this restore may be done.
+    const currentTask = taskRepo.findById(task.id);
+    if (!currentTask) throw new Error(`Task ${task.id} not found`);
+    if (taskRepo.isReplaced(requestedRun)) throw new RunReplacedError(requestedRun.taskId, requestedRun.runId);
+    if (currentTask.status !== 'archived') {
+      throw new Error(`Task ${task.id} status '${currentTask.status}' is not restorable`);
+    }
     // A restore continues the run the task was archived with.
     const run = taskRepo.continueRun(task.id);
 

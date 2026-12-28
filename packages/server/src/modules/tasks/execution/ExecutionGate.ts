@@ -5,6 +5,9 @@ import type { ProjectServer } from '../../projects/ProjectServer';
 import { resolveEffectiveInputPolicy } from '../../projects/ProjectServer';
 import type { IExecutionLogRepository } from '../ExecutionLog';
 import { appendLogAndEmit } from './AppendLog';
+import { ExecutionGateDeniedError, ExecutionGatePendingApprovalError } from './ExecutionGateErrors';
+
+export { ExecutionGateDeniedError, ExecutionGatePendingApprovalError } from './ExecutionGateErrors';
 
 /**
  * Execution gate for untrusted-origin tasks (Issue #328).
@@ -210,22 +213,6 @@ export function reverifyExecutionGateInLock(
     throw new ExecutionGatePendingApprovalError(task.id);
   }
   throw new ExecutionGateDeniedError(task.id);
-}
-
-/** Thrown by execution entry points when checkExecutionGate() denies outright ('deny' policy). */
-export class ExecutionGateDeniedError extends Error {
-  constructor(taskId: number) {
-    super(`Task ${taskId}: execution denied by project server input policy (untrusted-origin task)`);
-    this.name = 'ExecutionGateDeniedError';
-  }
-}
-
-/** Thrown by execution entry points when checkExecutionGate() requires human approval. */
-export class ExecutionGatePendingApprovalError extends Error {
-  constructor(taskId: number) {
-    super(`Task ${taskId}: execution requires approval (untrusted-origin task) — see POST /api/tasks/:id/approve-execution`);
-    this.name = 'ExecutionGatePendingApprovalError';
-  }
 }
 
 /**

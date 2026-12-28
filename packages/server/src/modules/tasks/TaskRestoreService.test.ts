@@ -93,7 +93,7 @@ function makeDeps(overrides: Partial<WithTaskKeyedRepo<TaskRestoreDeps>> = {}): 
       findByUnit: vi.fn(() => []),
       findByStatus: vi.fn(() => []),
       findAgentSessionIdsByServer: vi.fn(() => new Set<string>()),
-      findById: vi.fn(() => null),
+      findById: vi.fn((id: number) => makeTask({ id })),
       create: vi.fn(() => 1),
       update: vi.fn(),
       updateStatus: vi.fn(),

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ThreadError } from '../../threads/Thread';
 import type { Task } from '../Task';
 import { failAsyncTaskOperation } from './AppendLog';
+import { ExecutionGatePendingApprovalError } from './ExecutionGate';
 import type { IExecutionLogRepository } from '../ExecutionLog';
 
 function makeDeps(current: Partial<Task> | null) {
@@ -64,5 +65,30 @@ describe('failAsyncTaskOperation', () => {
     expect(taskRepo.updateStatus).not.toHaveBeenCalled();
     expect(logRepo.append).not.toHaveBeenCalled();
     expect(emitted).toEqual([]);
+  });
+
+  it('reports the pending approval state instead of failing the task when a background start needs approval', () => {
+    const { deps, taskRepo, logRepo, emitted } = makeDeps({ status: 'pending_approval', pendingOperation: 'follow_up' });
+    const run = { taskId: 1, runId: 7 };
+    const err = new ExecutionGatePendingApprovalError(1);
+
+    failAsyncTaskOperation(deps, run, 20, 'answer_followup', err, 'answer follow-up failed');
+
+    expect(taskRepo.updateStatus).not.toHaveBeenCalled();
+    expect(deps.log.error).not.toHaveBeenCalled();
+    expect(logRepo.append).toHaveBeenCalledTimes(1);
+    expect(logRepo.append).toHaveBeenCalledWith(run, 20, 'status_change', {
+      status: 'pending_approval',
+      operation: 'answer_followup',
+      reason: 'execution_pending_approval',
+      message: err.message,
+    });
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0]).toMatchObject({
+      taskId: 1,
+      unitId: 20,
+      type: 'status_change',
+      content: { status: 'pending_approval', operation: 'answer_followup', reason: 'execution_pending_approval' },
+    });
   });
 });

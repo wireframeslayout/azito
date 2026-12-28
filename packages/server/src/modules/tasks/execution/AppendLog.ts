@@ -4,6 +4,7 @@ import type { ITaskRepository } from '../Task';
 import type { RunRef } from '../../runs/Run';
 import { runFailureOf } from '../../runs/failedInRun';
 import { ThreadError } from '../../threads/Thread';
+import { ExecutionGatePendingApprovalError } from './ExecutionGateErrors';
 
 /**
  * Writes an execution-log entry AND emits it on the shared task-events
@@ -91,6 +92,20 @@ export function failAsyncTaskOperation(
     const current = taskRepo.findById(taskId);
     if (current && unitId !== null) {
       appendLogAndEmit(logRepo, events, run, unitId, 'status_change', { status: current.status, operation, reason: err.code, message });
+    }
+    return;
+  }
+  // A start that asked for approval while it ran left the task at pending_approval with its pendingOperation: report
+  // that state, not a failure that would overwrite it.
+  if (err instanceof ExecutionGatePendingApprovalError) {
+    const current = taskRepo.findById(taskId);
+    if (current && unitId !== null) {
+      appendLogAndEmit(logRepo, events, run, unitId, 'status_change', {
+        status: current.status,
+        operation,
+        reason: 'execution_pending_approval',
+        message,
+      });
     }
     return;
   }

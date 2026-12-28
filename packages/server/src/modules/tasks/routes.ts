@@ -30,6 +30,8 @@ import type { KillOutcome } from '../tmux/killOutcome';
 import { muxWindowTarget } from '../tmux/muxWindowTarget';
 import type { ExecResult } from '../servers/transport/ServerTransport';
 import { replyToExecutionGateError } from './execution/ExecutionGate';
+import { OutdatedStartError } from './execution/OutdatedStartError';
+import { RunReplacedError } from '../../shared/runReplaced';
 import { DuplicateAgentSessionError } from '../windows/DuplicateAgentSessionError';
 import { hashExecutionManifest } from './execution/ExecutionManifest';
 import { failAsyncTaskOperation } from './execution/AppendLog';
@@ -1097,28 +1099,53 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         followUpComment += `\n\nAdditional instructions from the user:\n${additionalComment}`;
       }
 
-      // Clear pending questions and resume task
-      taskRepo.updateRun(run, { pendingQuestions: null });
-      logRepo.append(run, answerUnitId, 'status_change', { status: 'answers_submitted', answers });
-
-      // Resume execution via followUp with actual answer content
-      // Keep current status (waiting_input) so followUp can resolve the correct phase.
-      // followUp() re-runs the same execution gate checked above synchronously,
-      // but nothing awaits between the two calls, so it cannot newly block here —
-      // any rejection from this point on is a genuine run failure (tmux/worker/env
-      // resolution), not a gate block, and must not be swallowed silently: same
-      // failure-handling convention as approve-execution's failApprovedOperation
-      // (ExecutionApprovalDecision.ts) for every other fire-and-forget resume call.
-      // failAsyncTaskOperation() (AppendLog.ts) — same shared helper
-      // ExecutionApprovalDecision.ts's failApprovedOperation and
-      // approve-plan's failResumedOperation use, so this failure ALSO emits
-      // on the shared events EventEmitter (not just logRepo.append()), and
-      // therefore reaches other connected clients as a `task:status` WS
-      // event / push notification instead of leaving them stuck showing
-      // `waiting_input` forever.
-      executeTaskUseCase.followUp(answerUnitId, id, followUpComment, { answersQuestion: true }).catch((err: unknown) => {
-        failAsyncTaskOperation({ taskRepo, logRepo, events: executeTaskUseCase.events, log: request.log }, run, answerUnitId, 'answer_followup', err, 'answer follow-up failed');
+      // Resume execution via followUp with actual answer content. The task and run seen above are checked again under
+      // the thread lock: if another answer or a new run took over while this waited, nothing is written or sent and the
+      // caller gets 409 answer_outdated. The questions and answers_submitted are written only after that check passes,
+      // and the reply waits just until the follow-up has marked the task in_progress (not for the work to finish).
+      let resolveStarted!: () => void;
+      let rejectStarted!: (err: unknown) => void;
+      const started = new Promise<void>((resolve, reject) => {
+        resolveStarted = resolve;
+        rejectStarted = reject;
       });
+      let didStart = false;
+      const failAnswerFollowUp = (err: unknown): void => {
+        failAsyncTaskOperation({ taskRepo, logRepo, events: executeTaskUseCase.events, log: request.log }, run, answerUnitId, 'answer_followup', err, 'answer follow-up failed');
+      };
+      executeTaskUseCase.followUp(answerUnitId, id, followUpComment, {
+        answersQuestion: true,
+        expected: { run, statuses: ['waiting_input', 'review'] },
+        transition: (_task, currentRun) => {
+          taskRepo.updateRun(currentRun, { pendingQuestions: null });
+          logRepo.append(currentRun, answerUnitId, 'status_change', { status: 'answers_submitted', answers });
+        },
+        onStarted: () => {
+          didStart = true;
+          resolveStarted();
+        },
+      }).then(
+        () => {
+          if (!didStart) rejectStarted(new Error('The answer follow-up ended before it started'));
+        },
+        (err: unknown) => {
+          if (didStart) {
+            failAnswerFollowUp(err);
+            return;
+          }
+          rejectStarted(err);
+        },
+      );
+
+      try {
+        await started;
+      } catch (err) {
+        if (err instanceof OutdatedStartError || err instanceof RunReplacedError) {
+          return reply.status(409).send({ error: err.message, code: 'answer_outdated' });
+        }
+        if (replyToExecutionGateError(err, reply)) return reply;
+        failAnswerFollowUp(err);
+      }
 
       return { ok: true as const };
     },

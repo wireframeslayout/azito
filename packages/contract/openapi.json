@@ -59693,7 +59693,11 @@
                       "type": "string"
                     },
                     "code": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "answer_outdated",
+                        "plan_outdated"
+                      ]
                     },
                     "operation": {
                       "type": "string"
@@ -62305,7 +62309,11 @@
                       "type": "string"
                     },
                     "code": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "answer_outdated",
+                        "plan_outdated"
+                      ]
                     },
                     "operation": {
                       "type": "string"

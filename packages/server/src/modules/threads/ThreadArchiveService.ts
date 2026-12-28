@@ -42,6 +42,10 @@ export class ThreadArchiveService {
     });
   }
 
+  hasActiveChildren(threadId: number): boolean {
+    return this.gate.hasActiveChildren(threadId);
+  }
+
   async archive(id: number, principal: Principal): Promise<void> {
     await this.gate.withThreadLock(id, async () => {
       const thread = this.threads.find(id);

@@ -6,9 +6,18 @@ function lockKeyOf(thread: Thread): string {
   return String(thread.parentId ?? thread.id);
 }
 
+/** How many times a lock is taken again when the thread's parent changed while it waited. */
+const MAX_LOCK_RETRIES = 5;
+
+type LockOutcome<T> = { rekey: true } | { rekey: false; value: T };
+
 /**
  * Serializes starting a thread's work with archiving it, and refuses a start whose thread (or parent) was archived while
  * it waited. A thread already archived before the wait is let through, so a restore can reach its own work.
+ *
+ * The lock belongs to the thread's parent (or to the thread itself when it has none). Deleting a parent clears its
+ * children's parent_id, so the key a waiting call first used can stop being the thread's key: it re-reads under the lock
+ * and takes the current key before running `work` (a bounded number of times).
  */
 export class ThreadGate {
   constructor(
@@ -20,26 +29,46 @@ export class ThreadGate {
   async withActive<T>(threadId: number, work: () => Promise<T> | T): Promise<T> {
     const thread = this.threads.find(threadId);
     if (!thread) return work();
-    return this.withKeyLock(lockKeyOf(thread), async () => {
-      const current = this.threads.find(threadId);
-      if (!current) return work();
-      if (current.parentId !== null) {
-        const parent = this.threads.find(current.parentId);
-        if (parent && parent.archivedAt !== null) {
-          throw new ThreadError('parent_archived', `Parent thread ${parent.id} is archived; restore the parent thread first`);
+    let key = lockKeyOf(thread);
+    for (let attempt = 0; attempt < MAX_LOCK_RETRIES; attempt += 1) {
+      const outcome = await this.mutex.withLock(key, async (): Promise<LockOutcome<T>> => {
+        const current = this.threads.find(threadId);
+        if (!current) return { rekey: false, value: await work() };
+        if (lockKeyOf(current) !== key) return { rekey: true };
+        if (current.parentId !== null) {
+          const parent = this.threads.find(current.parentId);
+          if (parent && parent.archivedAt !== null) {
+            throw new ThreadError('parent_archived', `Parent thread ${parent.id} is archived; restore the parent thread first`);
+          }
         }
-      }
-      if (thread.archivedAt === null && current.archivedAt !== null) {
-        throw new ThreadError('thread_archived', `Thread ${threadId} is archived; restore the thread first`);
-      }
-      return work();
-    });
+        if (thread.archivedAt === null && current.archivedAt !== null) {
+          throw new ThreadError('thread_archived', `Thread ${threadId} is archived; restore the thread first`);
+        }
+        return { rekey: false, value: await work() };
+      });
+      if (!outcome.rekey) return outcome.value;
+      const next = this.threads.find(threadId);
+      if (!next) return work();
+      key = lockKeyOf(next);
+    }
+    throw new Error(`Thread ${threadId}: its lock changed every time it was taken (${MAX_LOCK_RETRIES} tries)`);
   }
 
   /** Runs `work` in the thread's lock without checking whether it is active; a missing thread is `thread_not_found`. */
   async withThreadLock<T>(threadId: number, work: () => Promise<T> | T): Promise<T> {
     const thread = this.require(threadId);
-    return this.withKeyLock(lockKeyOf(thread), work);
+    let key = lockKeyOf(thread);
+    for (let attempt = 0; attempt < MAX_LOCK_RETRIES; attempt += 1) {
+      const outcome = await this.mutex.withLock(key, async (): Promise<LockOutcome<T>> => {
+        const current = this.threads.find(threadId);
+        if (current && lockKeyOf(current) !== key) return { rekey: true };
+        return { rekey: false, value: await work() };
+      });
+      if (!outcome.rekey) return outcome.value;
+      const next = this.require(threadId);
+      key = lockKeyOf(next);
+    }
+    throw new Error(`Thread ${threadId}: its lock changed every time it was taken (${MAX_LOCK_RETRIES} tries)`);
   }
 
   /** Runs `work` in the lock named `key` (a parent thread's id when creating a child). */

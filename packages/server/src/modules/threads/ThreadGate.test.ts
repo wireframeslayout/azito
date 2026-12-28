@@ -176,4 +176,44 @@ describe('ThreadGate', () => {
     await service.archive(root.id, OPERATOR_PRINCIPAL);
     expect(gate.hasActiveChildren(root.id)).toBe(false);
   });
+
+  it('takes the new lock key when the parent disappears while withThreadLock waits', async () => {
+    const root = parent();
+    const only = child(root.id);
+    const order: string[] = [];
+    let releaseRoot!: () => void;
+    let rootEntered!: () => void;
+    const rootStarted = new Promise<void>((resolve) => { rootEntered = resolve; });
+    const holdingRoot = gate.withThreadLock(root.id, async () => {
+      rootEntered();
+      await new Promise<void>((resolve) => { releaseRoot = resolve; });
+    });
+    await rootStarted;
+
+    const waiting = gate.withThreadLock(only.id, () => { order.push('waiting'); });
+    await Promise.resolve();
+    db.prepare('DELETE FROM tasks WHERE id = ?').run(root.id);
+    expect(repo.find(only.id)?.parentId).toBeNull();
+
+    let releaseChild!: () => void;
+    let childEntered!: () => void;
+    const childStarted = new Promise<void>((resolve) => { childEntered = resolve; });
+    const holdingChild = gate.withThreadLock(only.id, async () => {
+      order.push('child-start');
+      childEntered();
+      await new Promise<void>((resolve) => { releaseChild = resolve; });
+      order.push('child-end');
+    });
+    await childStarted;
+
+    releaseRoot();
+    await holdingRoot;
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(order).toEqual(['child-start']);
+
+    releaseChild();
+    await holdingChild;
+    await waiting;
+    expect(order).toEqual(['child-start', 'child-end', 'waiting']);
+  });
 });

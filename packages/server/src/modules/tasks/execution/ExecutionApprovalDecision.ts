@@ -435,6 +435,39 @@ export async function decideExecutionApproval(
   };
 
   if (!approved) {
+    if (operation === 'restore' && threadArchiveService.hasActiveChildren(taskId)) {
+      // The archive below has children to tidy first: store the denial as failed (as TaskThreadRunCloser does) and
+      // let archive() write archived once the cleanup has finished, so a failed cleanup stays retryable by archiving again.
+      const outcome = denyPendingApproval({ taskRepo, logRepo, executeTaskUseCase, auditLog }, task, unitId, undefined, actor, 'failed', false);
+      if (!outcome.consumed) {
+        return { status: 409, body: { error: `Task ${taskId}'s pending approval was already resolved by a concurrent request` } };
+      }
+      try {
+        await threadArchiveService.archive(taskId, actor);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        if (unitId !== null) {
+          appendLogAndEmit(logRepo, executeTaskUseCase.events, run, unitId, 'status_change', {
+            status: 'failed',
+            reason: 'execution_denied',
+            message,
+          });
+        }
+        return {
+          status: 500,
+          body: {
+            error: `Task ${taskId}'s restore was denied, but cleaning it up did not finish: ${message}. Archive the task again to finish cleaning it up.`,
+            code: 'cleanup_pending',
+            denied: true,
+            cleanupPending: true,
+          },
+        };
+      }
+      if (unitId !== null) {
+        appendLogAndEmit(logRepo, executeTaskUseCase.events, run, unitId, 'status_change', { status: 'archived', reason: 'execution_denied' });
+      }
+      return { status: 200, body: { ok: true } };
+    }
     const outcome = denyPendingApproval({ taskRepo, logRepo, executeTaskUseCase, auditLog }, task, unitId, undefined, actor);
     if (!outcome.consumed) {
       return { status: 409, body: { error: `Task ${taskId}'s pending approval was already resolved by a concurrent request` } };

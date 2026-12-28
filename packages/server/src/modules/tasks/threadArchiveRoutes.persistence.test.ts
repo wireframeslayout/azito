@@ -16,6 +16,7 @@ import { SqliteTaskTokenRepository } from './tokens/SqliteTaskTokenRepository';
 import { TaskCleanupService, type TaskCleanupDeps } from './TaskCleanupService';
 import { TaskThreadRunCloser } from './TaskThreadRunCloser';
 import { decideExecutionApproval } from './execution/ExecutionApprovalDecision';
+import { MuxDriverUnavailableError } from '../tmux/MuxCapabilityError';
 import type { IExecutionLogRepository } from './ExecutionLog';
 
 let db: SqliteDatabase;
@@ -544,5 +545,33 @@ describe('denying a restore approval tidies active children under the archived p
     expect(archivedAt(root)).not.toBeNull();
     expect(stopByTaskId).not.toHaveBeenCalled();
     expect(closeWindow).not.toHaveBeenCalled();
+  });
+
+  it('keeps the denial as failed and says cleanup is pending when cleanup fails, and archiving again finishes it', async () => {
+    const { root, child } = seedPendingRestoreRoot(true);
+    closeWindow.mockRejectedValueOnce(new MuxDriverUnavailableError('tmux', 'daemon_unreachable'));
+
+    const outcome = await decideExecutionApproval(
+      approvalDeps(),
+      { taskId: root, unitId: 7, approved: false },
+      { error: vi.fn(), warn: vi.fn() },
+    );
+
+    expect(outcome.status).toBe(500);
+    expect(outcome.body).toMatchObject({ code: 'cleanup_pending', denied: true, cleanupPending: true });
+    expect(String(outcome.body.error)).toContain('Archive the task again');
+    expect(taskRepo.findById(root)).toMatchObject({ status: 'failed', pendingOperation: null });
+    expect(archivedAt(root)).toBeNull();
+    expect(threadRepo.find(child!)?.archivedAt).toBeNull();
+    expect(taskRepo.findById(child!)?.status).not.toBe('archived');
+
+    await archiveService.archive(root, OPERATOR_PRINCIPAL);
+
+    expect(taskRepo.findById(root)).toMatchObject({ status: 'archived', pendingOperation: null });
+    expect(archivedAt(root)).not.toBeNull();
+    expect(threadRepo.find(child!)).toMatchObject({ archivedWithParent: true });
+    expect(threadRepo.find(child!)?.archivedAt).not.toBeNull();
+    expect(taskRepo.findById(child!)?.status).toBe('archived');
+    expect(windowRepo.findByTask(child!)).toHaveLength(0);
   });
 });

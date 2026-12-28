@@ -56,6 +56,7 @@ import { GitInfoCollector, type GitInfo } from './GitInfoCollector';
 import { PullRequestCreator } from './PullRequestCreator';
 import { PhaseLoopRunner } from './PhaseLoopRunner';
 import { appendLogAndEmit } from './AppendLog';
+import { OutdatedStartError } from './OutdatedStartError';
 import { HttpSignalTurnCoordinator } from './HttpSignalTurnCoordinator';
 import type { SupervisorRegistry } from '../../supervisors/SupervisorRegistry';
 import { shouldSupervise } from '../../supervisors/SupervisorLaunch';
@@ -109,6 +110,25 @@ interface RunningExecution {
   abortController: AbortController;
 }
 
+/** What a start saw when it was asked for, and what it does once its thread lock is held. */
+export interface StartCallbacks {
+  expected?: StartExpectation;
+  /** Runs under the thread lock after the expected state and the gate passed, before the task is marked in progress. */
+  transition?: (task: Task, run: RunRef) => void;
+  /** Runs under the thread lock once the task has moved to its running status (before the worker is set up). */
+  onStarted?: (task: Task, run: RunRef) => void;
+}
+
+export interface StartExpectation {
+  run: RunRef;
+  statuses: TaskStatus[];
+}
+
+export interface FollowUpOptions extends StartCallbacks {
+  phaseNames?: string[];
+  answersQuestion?: boolean;
+}
+
 // ─── Use Case ───
 //
 // "Operation" (see modules/operations/routes.ts) means one execution run of
@@ -117,6 +137,21 @@ interface RunningExecution {
 
 export class ExecuteTaskUseCase {
   private runningExecutions = new Map<number, RunningExecution[]>();
+
+  private hasRunningExecution(taskId: number): boolean {
+    return [...this.runningExecutions.values()].flat().some((execution) => execution.taskId === taskId);
+  }
+
+  private assertExpectedStart(expected: StartExpectation, task: Task | null): Task {
+    if (this.taskRepo.isReplaced(expected.run)) {
+      throw new OutdatedStartError(expected.run.taskId, `run ${expected.run.runId} was replaced`);
+    }
+    if (!task) throw new OutdatedStartError(expected.run.taskId, 'the task does not exist');
+    if (!expected.statuses.includes(task.status)) {
+      throw new OutdatedStartError(expected.run.taskId, `status is '${task.status}'`);
+    }
+    return task;
+  }
 
   private readonly gitInfoCollector: GitInfoCollector;
   private readonly pushVerifier: PushVerifier;
@@ -1677,20 +1712,26 @@ export class ExecuteTaskUseCase {
   }
 
   /** `answersQuestion`: the comment answers what the agent asked, so the same run goes on (its count of self-reviews is kept). */
-  async followUp(unitId: number, taskId: number, comment: string, opts?: { phaseNames?: string[]; answersQuestion?: boolean }): Promise<void> {
+  async followUp(unitId: number, taskId: number, comment: string, opts?: FollowUpOptions): Promise<void> {
     return this.threadGate.withActive(taskId, () => this.followUpLocked(unitId, taskId, comment, opts));
   }
 
-  private async followUpLocked(unitId: number, taskId: number, comment: string, opts?: { phaseNames?: string[]; answersQuestion?: boolean }): Promise<void> {
+  private async followUpLocked(unitId: number, taskId: number, comment: string, opts?: FollowUpOptions): Promise<void> {
     const unitForRun = this.unitRepo.findById(unitId);
     if (!unitForRun) throw new Error('Unit not found');
 
     const task = this.taskRepo.findById(taskId);
     if (!task) throw new Error('Task not found');
     // A follow-up continues the run whose worker is there; everything below is written there, whatever starts meanwhile.
-    const run = this.taskRepo.continueRun(taskId);
+    let run: RunRef;
+    if (opts?.expected) {
+      this.assertExpectedStart(opts.expected, task);
+      run = opts.expected.run;
+    } else {
+      run = this.taskRepo.continueRun(taskId);
+    }
     // A successor waiting for an approval is what the task shows; the earlier worker is not put to work beside it.
-    if (task.status === 'pending_approval' && this.taskRepo.currentRun(taskId).runId !== run.runId) {
+    if (!opts?.expected && task.status === 'pending_approval' && this.taskRepo.currentRun(taskId).runId !== run.runId) {
       throw new Error('実行の承認を待っています。承認するか却下してから、続きを指示してください');
     }
 
@@ -1729,9 +1770,11 @@ export class ExecuteTaskUseCase {
     // and body is re-saved automatically.
     this.enforceExecutionGate(task, unitId, { operation: 'follow_up', run }, fuBaseBranch, comment, opts?.phaseNames);
 
+    opts?.transition?.(task, run);
     this.taskRepo.updateStatus(run, 'in_progress');
     // What a person asks for next is reviewed anew; an answer to the agent's question goes on with what was used up.
     if (!opts?.answersQuestion) this.taskRepo.updateRun(run, { selfReviewCount: 0 });
+    opts?.onStarted?.(task, run);
 
     // ===== Pre-lock phase (Issue #274) =====
     // Wake sleeping primary windows and detect running sessions BEFORE
@@ -2349,20 +2392,27 @@ export class ExecuteTaskUseCase {
   /** Goes on with `run`, which the caller fixed when it decided to resume: never with whatever run is newest by now. */
   /** A replaced run is not resumed, and one loop per task runs: a second would drive the same pane twice. */
   private cannotResume(run: RunRef): boolean {
-    const running = [...this.runningExecutions.values()].flat().some((execution) => execution.taskId === run.taskId);
+    const running = this.hasRunningExecution(run.taskId);
     const replaced = this.taskRepo.isReplaced(run);
     if (replaced || running) console.warn(`[execute-task] run ${run.runId} of task ${run.taskId} is not resumed: ${replaced ? 'it was replaced' : 'the task is already running'}`);
     return replaced || running;
   }
 
-  async resumeStateMachine(unitId: number, run: RunRef): Promise<void> {
-    return this.threadGate.withActive(run.taskId, () => this.resumeStateMachineLocked(unitId, run));
+  async resumeStateMachine(unitId: number, run: RunRef, opts?: StartCallbacks): Promise<void> {
+    return this.threadGate.withActive(run.taskId, () => this.resumeStateMachineLocked(unitId, run, opts));
   }
 
-  private async resumeStateMachineLocked(unitId: number, run: RunRef): Promise<void> {
+  private async resumeStateMachineLocked(unitId: number, run: RunRef, opts?: StartCallbacks): Promise<void> {
     const { taskId } = run;
     // Looked at under the lock: another start may have taken the task while this one waited.
-    if (this.cannotResume(run)) return;
+    if (opts?.expected) {
+      const taskAtStart = this.assertExpectedStart(opts.expected, this.taskRepo.findByRun(run));
+      if (this.hasRunningExecution(taskId)) {
+        throw new OutdatedStartError(taskId, 'the task is already running');
+      }
+      opts.transition?.(taskAtStart, run);
+      opts.onStarted?.(taskAtStart, run);
+    } else if (this.cannotResume(run)) return;
     const unitForRun = this.unitRepo.findById(unitId);
     if (!unitForRun) throw new Error('Unit not found');
 
