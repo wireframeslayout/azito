@@ -236,4 +236,16 @@ describe('AgentTransport circuit breaker', () => {
     fetchMock.mockResolvedValueOnce(res);
     await expect(t.fetchHealth()).rejects.toMatchObject({ reason: 'timeout' });
   });
+
+  it('does not count a walk the caller gave up as an agent out of reach', async () => {
+    fetchMock.mockImplementationOnce((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
+      init.signal!.addEventListener('abort', () => reject(init.signal!.reason));
+    }));
+    const transport = new AgentTransport('10.0.0.1', 4021, 'tok', 'system', 'srv7', { platform: 'linux', arch: 'x64' });
+    const caller = new AbortController();
+    const walk = transport.files().walk('/p', { excludeNames: [], maxEntries: 1, timeBudgetMs: 1000, signal: caller.signal });
+    caller.abort();
+    await expect(walk).rejects.toBe(caller.signal.reason);
+    expect(transport.isCircuitOpen()).toBe(false);
+  });
 });
