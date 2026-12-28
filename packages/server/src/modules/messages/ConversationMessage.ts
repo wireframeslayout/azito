@@ -132,7 +132,7 @@ export function noticeText(fromNumber: number, messageId: string): string {
 export function terminalNoticeText(fromNumber: number, messageId: string, readCommand: string | null = null): string {
   const how = readCommand === null
     ? '/azt-message スキルで読んでください。'
-    : `次のコマンドで読んでください: ${readCommand}。`;
+    : `次のコマンドで読んでください: \`${readCommand}\` `;
   return `[AZITO] W-${fromNumber} から連絡が 1 件届いています（id: ${messageId}）。${how}利用者の発言ではありません。`;
 }
 
