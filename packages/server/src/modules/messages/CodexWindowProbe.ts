@@ -1,6 +1,6 @@
 import { readdir, readlink, stat } from 'node:fs/promises';
 import { muxRefFromTmuxTarget, type MuxRef, type PaneHandle, type PaneOrdinal } from '@azito/shared';
-import { matchAgentBinaryName } from '../transcripts/agentProcessDetection';
+import { agentProcessArguments, isNpmAgentProcess, matchAgentBinaryName } from '../transcripts/agentProcessDetection';
 import { codexSessionIdFromRolloutPath } from '../transcripts/sources/CodexTranscriptSource';
 import { startedBeforeParent, type ProcessEntry } from '../../shared/os/processList';
 import type { ServerConfig } from '../servers/Server';
@@ -64,8 +64,7 @@ export async function readProcOpenFiles(pid: number): Promise<OpenCodexFiles> {
       if (code === 'ENOENT' || code === 'ESRCH') continue;
       return { kind: 'unverified' };
     }
-    // An unlinked file keeps the old name with this suffix and is no longer the rollout being written.
-    if (target.endsWith(' (deleted)')) continue;
+    // An unlinked file keeps the old name with ` (deleted)`; the probe treats a rollout path in that state as unknown.
     paths.push(target);
   }
   return { kind: 'ok', paths };
@@ -81,7 +80,16 @@ async function statRolloutMtime(file: string): Promise<number | null> {
   }
 }
 
-/** The Codex processes among the pane process itself and its descendants. */
+function isCodexAppServer(entry: ProcessEntry): boolean {
+  return agentProcessArguments(entry, 'codex').includes('app-server');
+}
+
+/**
+ * The window's own Codex process(es), starting from the pane (or the pane itself): the first Codex found in
+ * breadth-first order, without looking below it. An npm launcher (`node .../@openai/codex/bin/codex.js`) and its
+ * direct Codex child are one process and both are returned; `codex app-server` is not the window's Codex and its
+ * subtree is not searched. `codex exec` and other descendants of the window's Codex are never inspected.
+ */
 export function codexDescendantPids(entries: ProcessEntry[], rootPid: number): number[] {
   const startByPid = new Map(entries.map((entry) => [entry.pid, entry.startMs] as const));
   const childrenByPpid = new Map<number, number[]>();
@@ -91,21 +99,32 @@ export function codexDescendantPids(entries: ProcessEntry[], rootPid: number): n
     if (children) children.push(entry.pid);
     else childrenByPpid.set(entry.ppid, [entry.pid]);
   }
+  const byPid = new Map(entries.map((entry) => [entry.pid, entry] as const));
   const visited = new Set<number>([rootPid]);
   const queue: number[] = [rootPid];
   for (let index = 0; index < queue.length; index++) {
     const pid = queue[index];
+    const entry = byPid.get(pid);
+    if (entry !== undefined && matchAgentBinaryName(entry) === 'codex') {
+      if (isCodexAppServer(entry)) continue;
+      const selected = [pid];
+      if (isNpmAgentProcess(entry, 'codex')) {
+        for (const childPid of childrenByPpid.get(pid) ?? []) {
+          const child = byPid.get(childPid);
+          if (child !== undefined && matchAgentBinaryName(child) === 'codex' && !isCodexAppServer(child)) {
+            selected.push(childPid);
+          }
+        }
+      }
+      return selected;
+    }
     for (const childPid of childrenByPpid.get(pid) ?? []) {
       if (visited.has(childPid)) continue;
       visited.add(childPid);
       queue.push(childPid);
     }
   }
-  const byPid = new Map(entries.map((entry) => [entry.pid, entry] as const));
-  return [...visited].filter((pid) => {
-    const entry = byPid.get(pid);
-    return entry !== undefined && matchAgentBinaryName(entry) === 'codex';
-  });
+  return [];
 }
 
 /**
@@ -166,16 +185,20 @@ export function createCodexWindowProbe(deps: CodexWindowProbeDeps): CodexWindowI
       if (open.kind === 'gone') continue;
       livePids++;
       for (const file of open.paths) {
-        const sessionId = codexSessionIdFromRolloutPath(file);
-        if (sessionId === null || rollouts.has(file)) continue;
+        const deleted = file.endsWith(' (deleted)');
+        const actual = deleted ? file.slice(0, -' (deleted)'.length) : file;
+        const sessionId = codexSessionIdFromRolloutPath(actual);
+        if (sessionId === null || rollouts.has(actual)) continue;
+        // An unlinked open rollout or one that vanished before stat cannot be classified: never pick another.
+        if (deleted) return { kind: 'unverified' };
         let mtimeMs: number | null;
         try {
-          mtimeMs = await statRollout(file);
+          mtimeMs = await statRollout(actual);
         } catch {
           return { kind: 'unverified' };
         }
-        if (mtimeMs === null) continue;
-        rollouts.set(file, { sessionId, file, mtimeMs });
+        if (mtimeMs === null) return { kind: 'unverified' };
+        rollouts.set(actual, { sessionId, file: actual, mtimeMs });
       }
     }
     if (livePids === 0) return { kind: 'not_running' };

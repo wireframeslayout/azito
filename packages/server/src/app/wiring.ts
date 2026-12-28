@@ -1012,7 +1012,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   });
 
   const messageRepo = new SqliteMessageRepository(db);
-  const messageConversations = new Conversations(db, hostEnv.platform);
+  const messageConversations = new Conversations(db, hostEnv.platform, repos.windowRepo);
   // Made after the conversations are built; the closures are called only once they are.
   let messageDispatcher: MessageDispatcher | null = null;
   const messageService = new MessageService({

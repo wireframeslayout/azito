@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { codexSessionIdFromRolloutPath, isSubagentRolloutFile } from './CodexTranscriptSource';
+import { classifyCodexRolloutFile, codexSessionIdFromRolloutPath } from './CodexTranscriptSource';
 
 const THREAD_A = '11111111-1111-4111-8111-111111111111';
 const THREAD_B = '22222222-2222-4222-8222-222222222222';
@@ -31,25 +31,55 @@ describe('codexSessionIdFromRolloutPath', () => {
   });
 });
 
-describe('isSubagentRolloutFile', () => {
-  it('recognises the subagent metadata forms and leaves main or unreadable files alone', () => {
-    expect(isSubagentRolloutFile(writeMeta(`rollout-2026-12-28T00-00-00-${THREAD_A}.jsonl`, {
-      id: THREAD_A, thread_source: 'subagent', source: 'cli',
-    }))).toBe(true);
-    expect(isSubagentRolloutFile(writeMeta(`rollout-2026-12-28T00-00-00-${THREAD_B}.jsonl`, {
-      id: THREAD_B, thread_source: 'user', source: { subagent: { thread_spawn: {} } },
-    }))).toBe(true);
-    expect(isSubagentRolloutFile(writeMeta('parent.jsonl', {
-      id: THREAD_A, source: 'cli', parent_thread_id: THREAD_A,
-    }))).toBe(true);
-
-    expect(isSubagentRolloutFile(writeMeta('main.jsonl', {
+describe('classifyCodexRolloutFile', () => {
+  it('classifies main, subagent and exec rollouts', () => {
+    expect(classifyCodexRolloutFile(writeMeta('main.jsonl', {
       id: THREAD_A, thread_source: 'user', source: 'cli',
-    }))).toBe(false);
-    expect(isSubagentRolloutFile(writeMeta('newer-main.jsonl', { id: THREAD_A }))).toBe(false);
-    const missing = path.join(temp, 'missing.jsonl');
-    expect(isSubagentRolloutFile(missing)).toBe(false);
-    fs.writeFileSync(missing, 'not json\n');
-    expect(isSubagentRolloutFile(missing)).toBe(false);
+    }))).toBe('main');
+    expect(classifyCodexRolloutFile(writeMeta('older-main.jsonl', { id: THREAD_A }))).toBe('main');
+
+    expect(classifyCodexRolloutFile(writeMeta(`rollout-2026-12-28T00-00-00-${THREAD_A}.jsonl`, {
+      id: THREAD_A, thread_source: 'subagent', source: 'cli',
+    }))).toBe('excluded');
+    expect(classifyCodexRolloutFile(writeMeta(`rollout-2026-12-28T00-00-00-${THREAD_B}.jsonl`, {
+      id: THREAD_B, thread_source: 'user', source: { subagent: { thread_spawn: {} } },
+    }))).toBe('excluded');
+    expect(classifyCodexRolloutFile(writeMeta('parent.jsonl', {
+      id: THREAD_A, source: 'cli', parent_thread_id: THREAD_A,
+    }))).toBe('excluded');
+    expect(classifyCodexRolloutFile(writeMeta('exec.jsonl', {
+      id: THREAD_A, thread_source: 'user', source: 'exec',
+    }))).toBe('excluded');
+    expect(classifyCodexRolloutFile(writeMeta('exec-object.jsonl', {
+      id: THREAD_A, source: { exec: {} },
+    }))).toBe('excluded');
+  });
+
+  it('answers unknown when the first line is missing, truncated, too large or not session metadata', () => {
+    expect(classifyCodexRolloutFile(path.join(temp, 'missing.jsonl'))).toBe('unknown');
+
+    const invalid = path.join(temp, 'invalid.jsonl');
+    fs.writeFileSync(invalid, 'not json\n');
+    expect(classifyCodexRolloutFile(invalid)).toBe('unknown');
+
+    const empty = path.join(temp, 'empty.jsonl');
+    fs.writeFileSync(empty, '');
+    expect(classifyCodexRolloutFile(empty)).toBe('unknown');
+
+    const truncated = path.join(temp, 'truncated.jsonl');
+    fs.writeFileSync(truncated, '{"type":"session_meta","payload":{"id":"x"');
+    expect(classifyCodexRolloutFile(truncated)).toBe('unknown');
+
+    const tooLarge = path.join(temp, 'too-large.jsonl');
+    fs.writeFileSync(tooLarge, `${'x'.repeat(512 * 1024 + 10)}\n`);
+    expect(classifyCodexRolloutFile(tooLarge)).toBe('unknown');
+
+    const wrongType = path.join(temp, 'wrong-type.jsonl');
+    fs.writeFileSync(wrongType, `${JSON.stringify({ type: 'turn_context', payload: {} })}\n`);
+    expect(classifyCodexRolloutFile(wrongType)).toBe('unknown');
+
+    const noPayload = path.join(temp, 'no-payload.jsonl');
+    fs.writeFileSync(noPayload, `${JSON.stringify({ type: 'session_meta', payload: 'x' })}\n`);
+    expect(classifyCodexRolloutFile(noPayload)).toBe('unknown');
   });
 });

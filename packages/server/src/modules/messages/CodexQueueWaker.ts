@@ -3,7 +3,7 @@ import { access, realpath, stat } from 'node:fs/promises';
 import * as path from 'node:path';
 import { buildCommandSpec, CommandOutputLimitError, CommandSpawnError, CommandTimeoutError, type CommandResult, type CommandSpec } from '../../shared/exec/commandSpec';
 import { buildCodexEnv } from '../../shared/os/codexEnv';
-import { isCodexSessionId, isSubagentRolloutFile } from '../transcripts/sources/CodexTranscriptSource';
+import { classifyCodexRolloutFile, isCodexSessionId } from '../transcripts/sources/CodexTranscriptSource';
 import type { CodexWindowInspector, OpenCodexRollout } from './CodexWindowProbe';
 import type { CarryOutcome } from './MessageDispatcher';
 import type { TerminalWakeRequest, TerminalWaker } from './TerminalCarrier';
@@ -26,6 +26,8 @@ export interface CodexQueueWakerDeps {
 const HELP_TIMEOUT_MS = 5000;
 const QUEUE_TIMEOUT_MS = 15_000;
 const OUTPUT_LIMIT_BYTES = 64 * 1024;
+/** An outdated (`queue --help` without the subcommand) answer is checked again after this long. */
+const OUTDATED_RECHECK_MS = 5 * 60 * 1000;
 
 /** What `codex queue --help` told us about one executable (its real path and mtime). */
 type QueueSupport = { kind: 'available' } | { kind: 'outdated' } | { kind: 'failed'; reason: string };
@@ -41,28 +43,41 @@ function failureReason(err: unknown): string {
   return typeof code === 'string' ? code : 'codex_error';
 }
 
-/** The rollout of the conversation that is written last among the open ones, leaving out subagent rollouts. */
-function currentRollout(rollouts: readonly OpenCodexRollout[]): OpenCodexRollout | null {
+type RolloutPick =
+  | { kind: 'found'; rollout: OpenCodexRollout }
+  | { kind: 'none' }
+  | { kind: 'unknown' };
+
+/**
+ * The rollout of the conversation written last among the open main conversations. Subagent and `exec` rollouts
+ * are left out; if any candidate cannot be classified with certainty, nothing is picked (`unknown`).
+ */
+function currentRollout(rollouts: readonly OpenCodexRollout[]): RolloutPick {
   let current: OpenCodexRollout | null = null;
   for (const rollout of rollouts) {
-    if (!isCodexSessionId(rollout.sessionId) || isSubagentRolloutFile(rollout.file)) continue;
+    if (!isCodexSessionId(rollout.sessionId)) continue;
+    const kind = classifyCodexRolloutFile(rollout.file);
+    if (kind === 'unknown') return { kind: 'unknown' };
+    if (kind === 'excluded') continue;
     if (current === null || rollout.mtimeMs > current.mtimeMs
       || (rollout.mtimeMs === current.mtimeMs && rollout.file > current.file)) {
       current = rollout;
     }
   }
-  return current;
+  return current === null ? { kind: 'none' } : { kind: 'found', rollout: current };
 }
 
 /**
  * Delivers a notice to a terminal Codex conversation with `codex queue --thread <id> --message <notice>`: codex's own
  * queue keeps a draft in the input box and holds the notice for the next turn when the conversation is working. No launch
- * argument is needed. Whether the installed codex has `queue` is asked once (`codex queue --help`) per real executable path
- * and its mtime, so a symlink target that changes (nvm, a package update) is checked again. The command is started by the
- * path found on PATH (a version manager dispatches on that name); only the cache key follows the link to its real path.
+ * argument is needed. Whether the installed codex has `queue` is asked (`codex queue --help`) once per real executable
+ * path and its mtime, so a symlink target that changes (nvm, a package update) is checked again; an "outdated" answer is
+ * checked again after 5 minutes, while "available" stays remembered. The command is started by the path found on PATH
+ * (a version manager dispatches on that name); only the cache key follows the link to its real path.
  *
  * The recipient is chosen last, after codex is found and `queue --help` is answered: for a running window's Codex the
- * open rollout written last (not a subagent's), else the recorded `agent_session_id` when Codex is not running. The
+ * open main rollout written last (not a subagent's or `exec`'s; anything unclassifiable is refused), else the recorded
+ * `agent_session_id` when Codex is not running. The
  * window row, its messaging setting and duplicate records are read again then, so a conversation change while `--help`
  * was running never sends the notice to the previous conversation. Anything that cannot be known before the ledger is
  * committed leaves the message `pending` with a reason. After `commit()` the notice is treated as handed over whatever
@@ -70,8 +85,11 @@ function currentRollout(rollouts: readonly OpenCodexRollout[]): OpenCodexRollout
  * exit code or signal only — never stderr, the notice or the message body.
  */
 export class CodexQueueWaker implements TerminalWaker {
-  /** `codex queue --help` results by `<realPath>\0<mtimeMs>`; only exit-code-0 answers are remembered here. */
-  private readonly support = new Map<string, boolean>();
+  /**
+   * `codex queue --help` results by `<realPath>\0<mtimeMs>`; only exit-code-0 answers are remembered here.
+   * `available` stays remembered; `outdated` is remembered for `OUTDATED_RECHECK_MS` and then checked again.
+   */
+  private readonly support = new Map<string, { available: boolean; checkedAt: number }>();
   /** One help check at a time per executable path and mtime. */
   private readonly checking = new Map<string, Promise<QueueSupport>>();
 
@@ -100,12 +118,16 @@ export class CodexQueueWaker implements TerminalWaker {
     }
     let foundConversationId: string | null = null;
     if (inspection.kind === 'running') {
-      const current = currentRollout(inspection.rollouts);
-      if (current === null) {
+      const pick = currentRollout(inspection.rollouts);
+      if (pick.kind === 'unknown') {
+        request.warnNotSent('agent_not_verified');
+        return { outcome: 'later', reason: 'agent_not_verified' };
+      }
+      if (pick.kind === 'none') {
         request.warnNotSent('agent_not_running');
         return { outcome: 'later', reason: 'agent_not_running' };
       }
-      foundConversationId = current.sessionId;
+      foundConversationId = pick.rollout.sessionId;
     }
     const resolution = window.resolve(foundConversationId);
     if (resolution.kind === 'refused') {
@@ -163,7 +185,11 @@ export class CodexQueueWaker implements TerminalWaker {
   private checkQueue(program: FoundCodex, env: Record<string, string>): Promise<QueueSupport> {
     const key = `${program.realPath}\0${program.mtimeMs}`;
     const known = this.support.get(key);
-    if (known !== undefined) return Promise.resolve(known ? { kind: 'available' } : { kind: 'outdated' });
+    if (known !== undefined) {
+      if (known.available) return Promise.resolve({ kind: 'available' });
+      if (Date.now() - known.checkedAt < OUTDATED_RECHECK_MS) return Promise.resolve({ kind: 'outdated' });
+      this.support.delete(key);
+    }
     const running = this.checking.get(key);
     if (running !== undefined) return running;
     const check = this.runSupportCheck(program.candidate, key, env).finally(() => { this.checking.delete(key); });
@@ -182,7 +208,7 @@ export class CodexQueueWaker implements TerminalWaker {
       }
       // A codex without the subcommand takes `queue` as a prompt and prints its general help, also with exit code 0.
       const available = result.stdout.includes('--thread');
-      this.support.set(key, available);
+      this.support.set(key, { available, checkedAt: Date.now() });
       return available ? { kind: 'available' } : { kind: 'outdated' };
     } catch (err) {
       return { kind: 'failed', reason: failureReason(err) };

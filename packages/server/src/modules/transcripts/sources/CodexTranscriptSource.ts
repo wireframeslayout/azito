@@ -60,31 +60,42 @@ export function codexSessionIdFromRolloutPath(filePath: string): string | null {
   return match ? match[1] : null;
 }
 
+export type CodexRolloutKind = 'main' | 'excluded' | 'unknown';
+
 /**
- * Whether a rollout belongs to a subagent: its first `session_meta` record says `thread_source: 'subagent'`,
- * `source` holds `subagent`, or it names a parent thread. A file that cannot be read as a session_meta is not
- * treated as a subagent (the main conversation's metadata is written the same way and is readable once created).
+ * Classifies a rollout by its first `session_meta` record: the main conversation (`main`), a subagent or
+ * `codex exec` rollout (`excluded`), or anything that cannot be read or classified with certainty (`unknown`).
+ * A missing/unreadable file, truncated or oversized first line, invalid JSON or a non-session_meta record is
+ * `unknown`; the caller must not guess a conversation from it.
  */
-export function isSubagentRolloutFile(filePath: string): boolean {
+export function classifyCodexRolloutFile(filePath: string): CodexRolloutKind {
   let fd: number;
   try {
     fd = fs.openSync(filePath, 'r');
   } catch {
-    return false;
+    return 'unknown';
   }
   try {
     const size = fs.fstatSync(fd).size;
-    const firstLine = readChunk(fd, size, 0, ROLLOUT_META_READ_BYTES).toString('utf-8').split('\n', 1)[0];
-    const record: unknown = JSON.parse(firstLine);
-    if (!isRecord(record) || record.type !== 'session_meta' || !isRecord(record.payload)) return false;
+    if (size === 0) return 'unknown';
+    const chunk = readChunk(fd, size, 0, ROLLOUT_META_READ_BYTES).toString('utf-8');
+    const newline = chunk.indexOf('\n');
+    if (newline < 0) return 'unknown';
+    const record: unknown = JSON.parse(chunk.slice(0, newline));
+    if (!isRecord(record) || record.type !== 'session_meta' || !isRecord(record.payload)) return 'unknown';
     const payload = record.payload;
-    return payload.thread_source === 'subagent'
+    if (payload.thread_source === 'subagent'
       || (isRecord(payload.source) && 'subagent' in payload.source)
-      || (typeof payload.parent_thread_id === 'string' && payload.parent_thread_id.length > 0);
+      || (typeof payload.parent_thread_id === 'string' && payload.parent_thread_id.length > 0)
+      || payload.source === 'exec'
+      || (isRecord(payload.source) && 'exec' in payload.source)) {
+      return 'excluded';
+    }
+    return 'main';
   } catch {
-    return false;
+    return 'unknown';
   } finally {
-    fs.closeSync(fd);
+    try { fs.closeSync(fd); } catch { /* already unreadable */ }
   }
 }
 /**

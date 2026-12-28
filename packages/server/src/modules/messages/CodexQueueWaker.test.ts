@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDatabase, type SqliteDatabase } from '../../shared/db/Database';
 import { CommandSpawnError, CommandTimeoutError, type CommandResult, type CommandSpec } from '../../shared/exec/commandSpec';
 import { SqliteSessionRepository } from '../sessions/SqliteSessionRepository';
@@ -16,10 +16,15 @@ import { SqliteMessageRepository } from './SqliteMessageRepository';
 import {
   TerminalCarrier, type TerminalWakeRequest, type TerminalWakeWindow, type TerminalWaker, type WindowWakeResolution,
 } from './TerminalCarrier';
-import type { CodexWindowInspector, CodexWindowInspection, OpenCodexRollout } from './CodexWindowProbe';
+import { createCodexWindowProbe, type CodexWindowInspector, type CodexWindowInspection, type OpenCodexRollout } from './CodexWindowProbe';
+import type { ProcessEntry } from '../../shared/os/processList';
+import type { ServerConfig } from '../servers/Server';
+import type { Window } from '../windows/Window';
+import type { PaneHandle, PaneOrdinal } from '@azito/shared';
 
 const THREAD_A = '11111111-1111-4111-8111-111111111111';
 const THREAD_B = '22222222-2222-4222-8222-222222222222';
+const THREAD_C = '33333333-3333-4333-8333-333333333333';
 const OK: CommandResult = { exitCode: 0, signal: null, stdout: '', stderr: '' };
 /** What a codex with the subcommand prints; one without it prints its general help, also with exit code 0. */
 const HELP: CommandResult = { ...OK, stdout: 'Usage: codex queue [OPTIONS] --thread <THREAD> --message <TEXT>' };
@@ -48,18 +53,28 @@ function writeCodex(file: string, mode = 0o755): string {
   return file;
 }
 
-function writeRollout(id: string, options: { subagent?: boolean } = {}): string {
+function rolloutFile(id: string): string {
   const folder = path.join(sessionsDir, '2026', '12', '28');
   fs.mkdirSync(folder, { recursive: true });
-  const file = path.join(folder, `rollout-2026-12-28T00-00-00-${id}.jsonl`);
+  return path.join(folder, `rollout-2026-12-28T00-00-00-${id}.jsonl`);
+}
+
+function writeRollout(id: string, options: { subagent?: boolean; exec?: boolean; content?: string } = {}): string {
+  const file = rolloutFile(id);
+  if (options.content !== undefined) {
+    fs.writeFileSync(file, options.content);
+    return file;
+  }
   const meta = options.subagent
     ? { type: 'session_meta', payload: { id, thread_source: 'subagent', source: { subagent: { thread_spawn: {} } }, parent_thread_id: THREAD_A } }
-    : { type: 'session_meta', payload: { id, thread_source: 'user', source: 'cli' } };
+    : options.exec
+      ? { type: 'session_meta', payload: { id, thread_source: 'user', source: 'exec' } }
+      : { type: 'session_meta', payload: { id, thread_source: 'user', source: 'cli' } };
   fs.writeFileSync(file, `${JSON.stringify(meta)}\n`);
   return file;
 }
 
-function rolloutEntry(id: string, mtimeMs: number, options: { subagent?: boolean } = {}): OpenCodexRollout {
+function rolloutEntry(id: string, mtimeMs: number, options: { subagent?: boolean; exec?: boolean; content?: string } = {}): OpenCodexRollout {
   const file = writeRollout(id, options);
   fs.utimesSync(file, new Date(mtimeMs), new Date(mtimeMs));
   return { sessionId: id, file, mtimeMs };
@@ -398,11 +413,12 @@ describe('CodexQueueWaker', () => {
     ]);
   });
 
-  it('leaves out subagent rollouts when picking the open conversation', async () => {
+  it('leaves out subagent and exec rollouts when picking the open conversation', async () => {
     writeCodex(path.join(binDir, 'codex'));
     const mainRollout = rolloutEntry(THREAD_A, 1_700_000_000_000);
     const subagentRollout = rolloutEntry(THREAD_B, 1_700_000_060_000, { subagent: true });
-    let inspection: CodexWindowInspection = { kind: 'running', rollouts: [mainRollout, subagentRollout] };
+    const execRollout = rolloutEntry(THREAD_C, 1_700_000_090_000, { exec: true });
+    let inspection: CodexWindowInspection = { kind: 'running', rollouts: [mainRollout, subagentRollout, execRollout] };
     const { calls, run } = recorder();
     const { waker } = makeWaker({ run, inspectWindow: async () => inspection });
 
@@ -412,11 +428,75 @@ describe('CodexQueueWaker', () => {
       ['queue', '--thread', THREAD_A, '--message', first.request.text],
     ]);
 
-    inspection = { kind: 'running', rollouts: [subagentRollout] };
+    inspection = { kind: 'running', rollouts: [subagentRollout, execRollout] };
     const second = trackingRequest();
     expect(await waker.wake(second.request)).toEqual({ outcome: 'later', reason: 'agent_not_running' });
     expect(second.commits).toEqual([]);
     expect(calls.filter((spec) => spec.args.includes('--thread'))).toHaveLength(1);
+  });
+
+  it('answers agent_not_verified and commits nothing when any open rollout cannot be classified', async () => {
+    writeCodex(path.join(binDir, 'codex'));
+    const mainRollout = rolloutEntry(THREAD_A, 1_700_000_000_000);
+    const truncated = rolloutEntry(THREAD_B, 1_700_000_060_000, {
+      content: '{"type":"session_meta","payload":{"id":"' + THREAD_B,
+    });
+    const missingFile = rolloutFile(THREAD_C);
+    const missing: OpenCodexRollout = { sessionId: THREAD_C, file: missingFile, mtimeMs: 1_700_000_070_000 };
+    const deletedFile = rolloutFile(THREAD_C);
+    const deleted: OpenCodexRollout = { sessionId: THREAD_C, file: `${deletedFile} (deleted)`, mtimeMs: 1_700_000_080_000 };
+    const unknownRollouts = [truncated, missing, deleted];
+    for (const unknown of unknownRollouts) {
+      const { calls, run } = recorder();
+      const { waker } = makeWaker({
+        run,
+        inspectWindow: async () => ({ kind: 'running', rollouts: [mainRollout, unknown] }),
+      });
+      const request = trackingRequest();
+      expect(await waker.wake(request.request)).toEqual({ outcome: 'later', reason: 'agent_not_verified' });
+      expect(request.commits).toEqual([]);
+      expect(request.warned).toContain('agent_not_verified');
+      expect(calls.filter((spec) => spec.args.includes('--thread'))).toHaveLength(0);
+    }
+  });
+
+  it('rechecks an unavailable queue answer after five minutes but keeps an available one remembered', async () => {
+    const nowSpy = vi.spyOn(Date, 'now');
+    let now = 1_700_000_000_000;
+    nowSpy.mockImplementation(() => now);
+    try {
+      writeCodex(path.join(binDir, 'codex'));
+      writeRollout(THREAD_A);
+      let supportsQueue = false;
+      const { calls, run } = recorder({ help: () => (supportsQueue ? HELP : GENERAL_HELP) });
+      const { waker } = makeWaker({ run });
+
+      expect(await waker.wake(trackingRequest().request)).toEqual({ outcome: 'later', reason: 'agent_outdated' });
+      expect(calls.map((spec) => spec.args)).toEqual([['queue', '--help']]);
+      now += 4 * 60 * 1000;
+      expect(await waker.wake(trackingRequest().request)).toEqual({ outcome: 'later', reason: 'agent_outdated' });
+      expect(calls.map((spec) => spec.args)).toEqual([['queue', '--help']]);
+
+      now += 60 * 1000;
+      supportsQueue = true;
+      expect(await waker.wake(trackingRequest().request)).toEqual({ outcome: 'delivered', terminal: true });
+      expect(calls.map((spec) => spec.args)).toEqual([
+        ['queue', '--help'],
+        ['queue', '--help'],
+        ['queue', '--thread', THREAD_A, '--message', expect.any(String)],
+      ]);
+
+      now += 60 * 60 * 1000;
+      expect(await waker.wake(trackingRequest().request)).toEqual({ outcome: 'delivered', terminal: true });
+      expect(calls.map((spec) => spec.args)).toEqual([
+        ['queue', '--help'],
+        ['queue', '--help'],
+        ['queue', '--thread', THREAD_A, '--message', expect.any(String)],
+        ['queue', '--thread', THREAD_A, '--message', expect.any(String)],
+      ]);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 
   it('leaves the message pending when a running codex has no open rollout or the process cannot be inspected', async () => {
@@ -506,6 +586,29 @@ describe('CodexQueueWaker', () => {
     expect(calls.filter((spec) => spec.args.includes('--thread'))).toHaveLength(2);
   });
 });
+
+function processEntry(pid: number, ppid: number, commandLine: string, executable: string | null = null): ProcessEntry {
+  return { pid, ppid, startMs: 1000, executable, commandLine, rssBytes: null };
+}
+
+function probeFor(processes: ProcessEntry[], openByPid: Map<number, string[]>, targetWindowId = 80): CodexWindowInspector {
+  const probeServer = { name: 'local', type: 'local', defaultMux: 'tmux' } as ServerConfig;
+  const probeWindow = { id: targetWindowId, serverName: 'local', tmuxTarget: `main:${targetWindowId}` } as Window;
+  return createCodexWindowProbe({
+    platform: 'linux',
+    findWindow: (windowId) => (windowId === targetWindowId ? probeWindow : undefined),
+    findServer: () => probeServer,
+    mux: {
+      resolve: () => ({
+        windowExists: async () => true,
+        listPanesByRef: async () => [{ ordinal: 1 as PaneOrdinal, handle: 'pane-1' as PaneHandle }],
+        panePidByHandle: async () => 100,
+      }),
+    },
+    listProcesses: async () => processes,
+    readOpenFiles: async (pid) => ({ kind: 'ok', paths: openByPid.get(pid) ?? [] }),
+  });
+}
 
 describe('CodexQueueWaker with the message ledger', () => {
   let db: SqliteDatabase;
@@ -792,6 +895,160 @@ describe('CodexQueueWaker with the message ledger', () => {
       state: 'pending', reason: 'agent_not_verified', notifiedAt: null, notifiedVia: null,
     });
     expect(calls.filter((spec) => spec.args.includes('--thread'))).toHaveLength(0);
+    d.stop();
+  });
+
+  it('delivers to the window codex conversation, not an exec rollout opened by a shell below it, and leaves the recorded ID alone', async () => {
+    const sender = makeSender();
+    writeCodex(path.join(binDir, 'codex'));
+    const rolloutA = rolloutEntry(THREAD_A, 1_700_000_000_000);
+    const rolloutB = rolloutEntry(THREAD_B, 1_700_000_060_000);
+    makeWindow(80, 'codex', THREAD_A);
+    const { calls, run } = recorder();
+    const inspect = probeFor([
+      processEntry(100, 1, '-bash'),
+      processEntry(120, 100, 'codex', '/usr/local/bin/codex'),
+      processEntry(121, 120, '/bin/sh -c "codex exec hello"'),
+      processEntry(122, 121, 'codex exec hello', '/usr/local/bin/codex'),
+    ], new Map([[120, [rolloutA.file]], [122, [rolloutB.file]]]));
+    const d = dispatcherFor(codexWaker(run, inspect));
+
+    const sent = messages.send(sender.id, { to: 'W-80', text: 'to the window' });
+    await d.kick();
+    expect(repo.findById(sent.id)).toMatchObject({ state: 'notified', notifiedVia: 'terminal' });
+    expect(conversations.resolveWindow(80)?.agentSessionId).toBe(THREAD_A);
+    expect(calls.filter((spec) => spec.args.includes('--thread')).map((spec) => spec.args)).toEqual([
+      ['queue', '--thread', THREAD_A, '--message', expect.any(String)],
+    ]);
+    d.stop();
+  });
+
+  it('ignores a codex app-server child and delivers to the window codex conversation instead', async () => {
+    const sender = makeSender();
+    writeCodex(path.join(binDir, 'codex'));
+    const rolloutA = rolloutEntry(THREAD_A, 1_700_000_000_000);
+    const rolloutB = rolloutEntry(THREAD_B, 1_700_000_060_000);
+    makeWindow(80, 'codex', THREAD_A);
+    const { calls, run } = recorder();
+    const inspect = probeFor([
+      processEntry(100, 1, '-bash'),
+      processEntry(120, 100, 'codex', '/usr/local/bin/codex'),
+      processEntry(121, 120, 'codex app-server --listen stdio://', '/usr/local/bin/codex'),
+    ], new Map([[120, [rolloutA.file]], [121, [rolloutB.file]]]));
+    const d = dispatcherFor(codexWaker(run, inspect));
+
+    const sent = messages.send(sender.id, { to: 'W-80', text: 'to the window' });
+    await d.kick();
+    expect(repo.findById(sent.id)).toMatchObject({ state: 'notified', notifiedVia: 'terminal' });
+    expect(conversations.resolveWindow(80)?.agentSessionId).toBe(THREAD_A);
+    expect(calls.filter((spec) => spec.args.includes('--thread')).map((spec) => spec.args)).toEqual([
+      ['queue', '--thread', THREAD_A, '--message', expect.any(String)],
+    ]);
+    d.stop();
+  });
+
+  it('does not deliver to a codex app-server child when the window codex has no open rollout', async () => {
+    const sender = makeSender();
+    writeCodex(path.join(binDir, 'codex'));
+    writeRollout(THREAD_A);
+    const rolloutB = rolloutEntry(THREAD_B, 1_700_000_060_000);
+    makeWindow(80, 'codex', THREAD_A);
+    const { calls, run } = recorder();
+    const inspect = probeFor([
+      processEntry(100, 1, '-bash'),
+      processEntry(120, 100, 'codex', '/usr/local/bin/codex'),
+      processEntry(121, 120, 'codex app-server --listen stdio://', '/usr/local/bin/codex'),
+    ], new Map([[121, [rolloutB.file]]]));
+    const d = dispatcherFor(codexWaker(run, inspect));
+
+    const sent = messages.send(sender.id, { to: 'W-80', text: 'not now' });
+    await d.kick();
+    expect(repo.findById(sent.id)).toMatchObject({
+      state: 'pending', reason: 'agent_not_running', notifiedAt: null, notifiedVia: null,
+    });
+    expect(conversations.resolveWindow(80)?.agentSessionId).toBe(THREAD_A);
+    expect(calls.filter((spec) => spec.args.includes('--thread'))).toHaveLength(0);
+    d.stop();
+  });
+
+  it('does not change the recorded conversation or deliver when an open rollout is unknown', async () => {
+    const sender = makeSender();
+    writeCodex(path.join(binDir, 'codex'));
+    const mainRollout = rolloutEntry(THREAD_A, 1_700_000_000_000);
+    const truncated = rolloutEntry(THREAD_B, 1_700_000_060_000, {
+      content: '{"type":"session_meta","payload":{"id":"' + THREAD_B,
+    });
+    makeWindow(80, 'codex', THREAD_A);
+    const { calls, run } = recorder();
+    const d = dispatcherFor(codexWaker(run, async () => ({ kind: 'running', rollouts: [mainRollout, truncated] })));
+
+    const sent = messages.send(sender.id, { to: 'W-80', text: 'unknown open file' });
+    await d.kick();
+    expect(repo.findById(sent.id)).toMatchObject({
+      state: 'pending', reason: 'agent_not_verified', notifiedAt: null, notifiedVia: null,
+    });
+    expect(conversations.resolveWindow(80)?.agentSessionId).toBe(THREAD_A);
+    expect(calls.filter((spec) => spec.args.includes('--thread'))).toHaveLength(0);
+    expect(warnings.some((line) => line.includes('agent_not_verified'))).toBe(true);
+    d.stop();
+  });
+
+  it('keeps the message pending and the recorded ID unchanged when the open rollout vanished or is deleted', async () => {
+    const sender = makeSender();
+    writeCodex(path.join(binDir, 'codex'));
+    writeRollout(THREAD_A);
+    const deletedPath = rolloutFile(THREAD_B);
+    let windowId = 80;
+    for (const paths of [[rolloutFile(THREAD_B)], [`${deletedPath} (deleted)`]]) {
+      makeWindow(windowId, 'codex', THREAD_A);
+      const { calls, run } = recorder();
+      const inspect = probeFor([
+        processEntry(100, 1, '-bash'),
+        processEntry(120, 100, 'codex', '/usr/local/bin/codex'),
+      ], new Map([[120, paths]]), windowId);
+      const d = dispatcherFor(codexWaker(run, inspect));
+      const sent = messages.send(sender.id, { to: `W-${windowId}`, text: 'vanished rollout' });
+      await d.kick();
+      expect(repo.findById(sent.id)).toMatchObject({
+        state: 'pending', reason: 'agent_not_verified', notifiedAt: null, notifiedVia: null,
+      });
+      expect(conversations.resolveWindow(windowId)?.agentSessionId).toBe(THREAD_A);
+      expect(calls.filter((spec) => spec.args.includes('--thread'))).toHaveLength(0);
+      d.stop();
+      windowId++;
+    }
+  });
+
+  it('aligns the saved pane layout when it records the conversation the window is now running', async () => {
+    const sender = makeSender();
+    writeCodex(path.join(binDir, 'codex'));
+    writeRollout(THREAD_A);
+    const rolloutB = rolloutEntry(THREAD_B, 1_700_000_060_000);
+    makeWindow(80, 'codex', THREAD_A);
+    const savedLayout = {
+      layout: '',
+      panes: [
+        { index: 0, ordinal: 1, command: null, workingDirectory: null, title: null, agentSessionId: THREAD_A, claudeConfigDir: '/old', claudeConfigDirExplicit: true },
+        { index: 1, ordinal: 2, command: null, workingDirectory: null, title: null, agentSessionId: 'other', claudeConfigDir: '/other', claudeConfigDirExplicit: true },
+      ],
+    };
+    db.prepare('UPDATE windows SET pane_layout = ? WHERE id = 80').run(JSON.stringify(savedLayout));
+    const { calls, run } = recorder();
+    const d = dispatcherFor(codexWaker(run, async () => ({ kind: 'running', rollouts: [rolloutB] })));
+
+    const sent = messages.send(sender.id, { to: 'W-80', text: 'after /new' });
+    await d.kick();
+    expect(repo.findById(sent.id)).toMatchObject({ state: 'notified', notifiedVia: 'terminal' });
+    expect(conversations.resolveWindow(80)?.agentSessionId).toBe(THREAD_B);
+    const row = db.prepare('SELECT agent_session_id, pane_layout FROM windows WHERE id = 80').get() as { agent_session_id: string; pane_layout: string };
+    expect(row.agent_session_id).toBe(THREAD_B);
+    const layout = JSON.parse(row.pane_layout) as { panes: Array<{ agentSessionId?: string; claudeConfigDir?: string }> };
+    expect(layout.panes[0].agentSessionId).toBe(THREAD_B);
+    expect(layout.panes[0].claudeConfigDir).toBeUndefined();
+    expect(layout.panes[1].agentSessionId).toBe('other');
+    expect(calls.filter((spec) => spec.args.includes('--thread')).map((spec) => spec.args)).toEqual([
+      ['queue', '--thread', THREAD_B, '--message', expect.any(String)],
+    ]);
     d.stop();
   });
 

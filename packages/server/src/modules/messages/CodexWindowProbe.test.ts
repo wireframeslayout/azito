@@ -14,6 +14,7 @@ import {
 const THREAD_A = '11111111-1111-4111-8111-111111111111';
 const THREAD_B = '22222222-2222-4222-8222-222222222222';
 const THREAD_C = '33333333-3333-4333-8333-333333333333';
+const NPM_CODEX = 'node /home/u/.npm/@openai/codex/bin/codex.js';
 
 type Driver = ReturnType<CodexWindowProbeDeps['mux']['resolve']>;
 
@@ -126,23 +127,51 @@ describe('createCodexWindowProbe', () => {
     expect(await makeProbe({ processes: [] }).inspect(80)).toEqual({ kind: 'unverified' });
   });
 
-  it('reads the open rollouts of every codex process under the first pane, once per file, ignoring deleted and other files', async () => {
+  it('reads only the first codex process under the first pane and does not look below it', async () => {
     const openByPid = new Map<number, string[]>([
-      [120, [rolloutPath(THREAD_A), '/tmp/notes.txt', `${rolloutPath(THREAD_C)} (deleted)`]],
-      [122, [rolloutPath(THREAD_B), rolloutPath(THREAD_A)]],
+      [120, [rolloutPath(THREAD_A), '/tmp/notes.txt', rolloutPath(THREAD_A)]],
+      [122, [rolloutPath(THREAD_B)]],
     ]);
     const probe = makeProbe({
-      // 150 is a codex under pane 100 but started before it (pid reuse); 200 is not a descendant.
+      // 150 started before the pane (pid reuse); 200 is not a descendant. 122 is `codex exec` run from a shell
+      // below the window's own codex and opens its own rollout; it must not be inspected.
       processes: [
         proc(100, 1, '-bash'),
         proc(150, 100, 'codex', { executable: '/usr/bin/codex', startMs: 500 }),
         proc(120, 100, 'codex', { executable: '/usr/local/bin/codex', startMs: 1100 }),
         proc(121, 120, '/bin/sh -c helper', { startMs: 1200 }),
-        proc(122, 121, 'node /home/u/.npm/@openai/codex/bin/codex.js', { startMs: 1300 }),
+        proc(122, 121, 'codex exec "hello"', { executable: '/usr/local/bin/codex', startMs: 1300 }),
         proc(200, 999, 'codex', { executable: '/usr/bin/codex' }),
       ],
       readOpenFiles: async (pid) => ({ kind: 'ok', paths: openByPid.get(pid) ?? [] }),
-      statRolloutFile: async (file) => (file === rolloutPath(THREAD_A) ? 300 : file === rolloutPath(THREAD_B) ? 200 : 100),
+      statRolloutFile: async () => 300,
+    });
+    expect(await probe.inspect(80)).toEqual({
+      kind: 'running',
+      rollouts: [{ sessionId: THREAD_A, file: rolloutPath(THREAD_A), mtimeMs: 300 }],
+    });
+    expect(probe.readPids).toEqual([120]);
+    expect(probe.statFiles).toEqual([rolloutPath(THREAD_A)]);
+  });
+
+  it('treats an npm codex launcher and its direct body as one process, stopping before their descendants and app-server', async () => {
+    const openByPid = new Map<number, string[]>([
+      [120, [rolloutPath(THREAD_A)]],
+      [121, [rolloutPath(THREAD_B), rolloutPath(THREAD_A)]],
+      [123, [rolloutPath(THREAD_C)]],
+      [124, [`${rolloutPath(THREAD_C)}-app-server`]],
+    ]);
+    const probe = makeProbe({
+      processes: [
+        proc(100, 1, '-bash'),
+        proc(120, 100, NPM_CODEX),
+        proc(121, 120, 'codex', { executable: '/home/u/.npm/@openai/codex/bin/codex' }),
+        proc(122, 121, '/bin/sh -c helper'),
+        proc(123, 122, 'codex exec "hello"', { executable: '/home/u/.npm/@openai/codex/bin/codex' }),
+        proc(124, 121, 'codex app-server --listen stdio://'),
+      ],
+      readOpenFiles: async (pid) => ({ kind: 'ok', paths: openByPid.get(pid) ?? [] }),
+      statRolloutFile: async (file) => (file === rolloutPath(THREAD_A) ? 300 : 200),
     });
     expect(await probe.inspect(80)).toEqual({
       kind: 'running',
@@ -151,8 +180,34 @@ describe('createCodexWindowProbe', () => {
         { sessionId: THREAD_B, file: rolloutPath(THREAD_B), mtimeMs: 200 },
       ],
     });
-    expect(probe.readPids.sort()).toEqual([120, 122]);
-    expect(probe.statFiles.sort()).toEqual([rolloutPath(THREAD_A), rolloutPath(THREAD_B)]);
+    expect(probe.readPids).toEqual([120, 121]);
+    expect(probe.statFiles).toEqual([rolloutPath(THREAD_A), rolloutPath(THREAD_B)]);
+  });
+
+  it('does not count codex app-server as the window\'s codex and keeps searching a sibling branch', async () => {
+    const appServerOnly = makeProbe({
+      processes: [
+        proc(100, 1, '-bash'),
+        proc(120, 100, 'codex app-server --listen stdio://'),
+        proc(121, 120, 'codex'),
+      ],
+      readOpenFiles: async () => ({ kind: 'ok', paths: [rolloutPath(THREAD_A)] }),
+    });
+    expect(await appServerOnly.inspect(80)).toEqual({ kind: 'not_running' });
+    expect(appServerOnly.readPids).toEqual([]);
+
+    const withRealCodex = makeProbe({
+      processes: [
+        proc(100, 1, '-bash'),
+        proc(120, 100, 'codex app-server --listen stdio://'),
+        proc(121, 100, 'codex', { executable: '/usr/local/bin/codex' }),
+      ],
+      readOpenFiles: async () => ({ kind: 'ok', paths: [rolloutPath(THREAD_A)] }),
+    });
+    expect(await withRealCodex.inspect(80)).toEqual({
+      kind: 'running', rollouts: [{ sessionId: THREAD_A, file: rolloutPath(THREAD_A), mtimeMs: 1000 }],
+    });
+    expect(withRealCodex.readPids).toEqual([121]);
   });
 
   it('answers not_running when codex ended before its open files were read, and keeps the remaining process\'s rollouts otherwise', async () => {
@@ -163,7 +218,7 @@ describe('createCodexWindowProbe', () => {
     expect(await allGone.inspect(80)).toEqual({ kind: 'not_running' });
 
     const oneGone = makeProbe({
-      processes: [proc(100, 1, 'bash'), proc(120, 100, 'codex'), proc(121, 100, 'codex')],
+      processes: [proc(100, 1, 'bash'), proc(120, 100, NPM_CODEX), proc(121, 120, 'codex')],
       readOpenFiles: async (pid) => (pid === 120 ? { kind: 'gone' } : { kind: 'ok', paths: [rolloutPath(THREAD_A)] }),
     });
     expect(await oneGone.inspect(80)).toEqual({
@@ -171,7 +226,7 @@ describe('createCodexWindowProbe', () => {
     });
   });
 
-  it('answers unverified when open files or a rollout stat cannot be read, and skips a rollout that vanished', async () => {
+  it('answers unverified when open files or stat cannot be read, or a rollout vanished or is deleted', async () => {
     const unreadable = makeProbe({
       processes: [proc(100, 1, 'bash'), proc(120, 100, 'codex')],
       readOpenFiles: async () => ({ kind: 'unverified' }),
@@ -190,27 +245,56 @@ describe('createCodexWindowProbe', () => {
       readOpenFiles: async () => ({ kind: 'ok', paths: [rolloutPath(THREAD_A)] }),
       statRolloutFile: async () => null,
     });
-    expect(await vanished.inspect(80)).toEqual({ kind: 'running', rollouts: [] });
+    expect(await vanished.inspect(80)).toEqual({ kind: 'unverified' });
+
+    const deleted = makeProbe({
+      processes: [proc(100, 1, 'bash'), proc(120, 100, 'codex')],
+      readOpenFiles: async () => ({ kind: 'ok', paths: [`${rolloutPath(THREAD_A)} (deleted)`] }),
+      statRolloutFile: async () => 1000,
+    });
+    expect(await deleted.inspect(80)).toEqual({ kind: 'unverified' });
+    expect(deleted.statFiles).toEqual([]);
   });
 });
 
 describe('codexDescendantPids', () => {
-  it('finds codex among the root and its descendants, skipping impossible parent edges', () => {
+  it('finds only the first codex and never its descendants', () => {
     const entries = [
       proc(1, 0, 'init'),
       proc(10, 1, 'codex'),
-      proc(11, 10, 'node /x/@openai/codex/bin/codex.js'),
-      proc(12, 11, 'bash'),
-      proc(13, 10, 'codex', { startMs: 500 }),
+      proc(11, 10, NPM_CODEX),
+      proc(12, 11, 'codex'),
       proc(14, 1, 'claude'),
     ];
-    expect(codexDescendantPids(entries, 10)).toEqual([10, 11]);
+    expect(codexDescendantPids(entries, 10)).toEqual([10]);
     expect(codexDescendantPids(entries, 14)).toEqual([]);
+  });
+
+  it('returns an npm launcher together with its direct codex body and stops there', () => {
+    const entries = [
+      proc(1, 0, 'init'),
+      proc(10, 1, NPM_CODEX),
+      proc(11, 10, 'codex', { executable: '/home/u/.npm/@openai/codex/bin/codex' }),
+      proc(12, 11, 'codex'),
+      proc(13, 11, 'codex app-server --listen stdio://'),
+    ];
+    expect(codexDescendantPids(entries, 1)).toEqual([10, 11]);
+  });
+
+  it('skips codex app-server and skips impossible parent edges', () => {
+    const entries = [
+      proc(1, 0, 'shell'),
+      proc(10, 1, 'codex app-server --listen stdio://'),
+      proc(11, 1, 'codex', { startMs: 500 }),
+      proc(12, 1, 'codex'),
+      proc(13, 1, 'codex', { startMs: 400 }),
+    ];
+    expect(codexDescendantPids(entries, 1)).toEqual([12]);
   });
 });
 
 describe.skipIf(process.platform !== 'linux')('readProcOpenFiles', () => {
-  it('reads the open files of this process, ignores an unlinked file, and reports a missing process as gone', async () => {
+  it('reads the open files of this process, reports an unlinked file with its suffix, and reports a missing process as gone', async () => {
     temp = fs.mkdtempSync(path.join(os.tmpdir(), 'azito-proc-open-'));
     const file = path.join(temp, 'rollout.jsonl');
     fs.writeFileSync(file, '{}\n');
@@ -224,10 +308,7 @@ describe.skipIf(process.platform !== 'linux')('readProcOpenFiles', () => {
       fs.unlinkSync(file);
       const after = await readProcOpenFiles(process.pid);
       expect(after.kind).toBe('ok');
-      if (after.kind === 'ok') {
-        expect(after.paths).not.toContain(real);
-        expect(after.paths.some((entry) => entry.endsWith(' (deleted)'))).toBe(false);
-      }
+      if (after.kind === 'ok') expect(after.paths).toContain(`${real} (deleted)`);
 
       expect((await readProcOpenFiles(2 ** 30)).kind).toBe('gone');
     } finally {

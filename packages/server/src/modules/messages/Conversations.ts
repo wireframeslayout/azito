@@ -2,6 +2,7 @@ import type { SqliteDatabase } from '../../shared/db/Database';
 import { wakePathOf, type WakePath } from '../../shared/terminalMessaging';
 import type { SessionOwner } from '../sessions/Session';
 import type { WindowType } from '../windows/Window';
+import { SqliteWindowRepository } from '../windows/SqliteWindowRepository';
 
 export type PeerKind = 'chat' | 'terminal';
 
@@ -123,7 +124,11 @@ const WINDOW_SELECT = `
 /** Turns W-numbers into the conversations they name. The numbers come from one sequence shared by chats and windows. */
 export class Conversations {
   /** `platform`: the hub's OS, for deciding whether a terminal window can be delivered to. */
-  constructor(private readonly db: SqliteDatabase, private readonly platform: NodeJS.Platform = process.platform) {}
+  constructor(
+    private readonly db: SqliteDatabase,
+    private readonly platform: NodeJS.Platform = process.platform,
+    private readonly windowRepo: Pick<SqliteWindowRepository, 'update'> = new SqliteWindowRepository(db),
+  ) {}
 
   /** The conversation a number names: a chat first, then a CLI window (its chat), then a terminal window. */
   resolveNumber(number: number): ConversationTarget | null {
@@ -201,9 +206,13 @@ export class Conversations {
     ];
   }
 
-  /** Records the conversation a window is actually running (Codex after `/new` or `/resume`, when the conversation's open rollout differs). */
+  /**
+   * Records the conversation a window is actually running (Codex after `/new` or `/resume`, when the conversation's
+   * open rollout differs). Uses the window repository so the saved pane layout's first pane is aligned too, and
+   * reopening the window resumes the new conversation instead of the old one.
+   */
   setWindowAgentSessionId(windowId: number, agentSessionId: string): void {
-    this.db.prepare('UPDATE windows SET agent_session_id = ? WHERE id = ?').run(agentSessionId, windowId);
+    this.windowRepo.update(windowId, { agentSessionId });
   }
 
   /** Whether another window row claims the same agent conversation (a duplicate record makes the target ambiguous). */
