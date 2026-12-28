@@ -1034,9 +1034,9 @@
 {"id":"P1034","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useSystemUpdate.parity-1.test.tsx › P1034: 成功すると自動でページを読み直す","commit":"ae6670e59"}],"hand":"A2"}
 {"id":"P1035","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useSystemUpdate.parity-1.test.tsx › P1035: 更新の進行中にページを開いても、更新中の画面が出て続きを追う","commit":"ae6670e59"}]}
 {"id":"P1036","marks":[{"kind":"test","at":"packages/frontend/src/hooks/useSystemUpdate.parity-1.test.tsx › P1036: 更新の有無を1時間ごとに確認する","commit":"ae6670e59"}]}
-{"id":"P1037","marks":[{"kind":"read","at":"前はトークン欄だけの画面。後は「トークン／ペアリング」の切り替えが足され（既定はトークン、ペアリングのリンクならペアリング）、入力と接続の動きは TokenForm に移って同じ（設計 F2）。","commit":"ae6670e59","verdict":"differs"}]}
-{"id":"P1038","marks":[{"kind":"read","at":"60 日の保存と延長は同じ。別タブで別のトークンに変わると前は状態を読み直すだけ、後はページを再読み込みする（api/token.ts の storage リスナー）。期限だけの更新は無視し、保存期間の説明は欄の下へ移った。","commit":"ae6670e59","verdict":"differs"}]}
-{"id":"P1039","marks":[{"kind":"test","at":"packages/frontend/src/components/TokenGate.test.tsx › says why the token prompt came back after an operator_required answer (%s)","commit":"ce9ad1bf3"}]}
+{"id":"P1037","marks":[{"kind":"read","at":"前はトークン欄だけの画面。後は「トークン／ペアリング」の切り替えが足され（既定はトークン、ペアリングのリンクならペアリング）、入力と接続の動きは TokenForm に移って同じ（設計 F2）。読み直し(ae6670e59→6dd24fc73): この行に関わる差分は、保存期間の説明がトークンの側だけに出るようになったこと。TokenForm と App.tsx は差分なし。試験を流して確認。","commit":"6dd24fc73","verdict":"differs"}]}
+{"id":"P1038","marks":[{"kind":"read","at":"UI トークンと、期限をなくしていない端末の 60 日の保存と延長は同じ。登録した端末は、ペアリングのときか「設定 → 端末」で期限なしを選べる。保存期間の説明はトークンの側にだけ出て、ペアリングの側はスイッチの説明が 60 日と期限なしを伝える。別タブで別のトークンに変わるとページを再読み込みし、期限だけの更新は無視する（api/token.ts の storage リスナーは差分なし）。読み直し(ae6670e59→6dd24fc73)、試験を流して確認。","commit":"6dd24fc73","verdict":"differs"}]}
+{"id":"P1039","marks":[{"kind":"test","at":"packages/frontend/src/components/TokenGate.test.tsx › says why the token prompt came back after an operator_required answer (%s)","commit":"6dd24fc73"}]}
 {"id":"P1040","marks":[{"kind":"read","at":"読み直し(2462ea71→ce9ad1bf): client.ts の throwIfRefused は差分に無く、Layout は表示の無い囲みが増えただけ。v0.13.1 との違いは前の読みのとおり: タスクトークンなら同じ（消して入力画面へ）、それ以外のトークンは消さずに「この端末の範囲では、この操作はできません」を出す（端末登録に伴う意図した変更）。試験を流して確認。","commit":"ce9ad1bf3","verdict":"differs"}]}
 {"id":"P1041","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ConfirmDialog.tsx packages/frontend/src/components/ConfirmDialog.tsx packages/frontend/src/hooks/useConfirm.tsx"}]}
 {"id":"P1042","marks":[{"kind":"test","at":"packages/frontend/src/components/modalEscape.test.ts › closes on Escape when nothing else handled the keypress","commit":"ae6670e59"}]}
@@ -1077,7 +1077,7 @@
 {"id":"P1077","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/FormPage.tsx"}]}
 {"id":"P1078","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/InlineToggle.tsx"}]}
 {"id":"P1079","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/SegmentedToggle.tsx packages/frontend/src/components/ui/SegmentedToggle.tsx packages/frontend/src/components/ui/segmentedToggleLogic.ts"}]}
-{"id":"P1080","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/ToggleField.tsx"}]}
+{"id":"P1080","marks":[{"kind":"read","at":"ToggleField の差分は、任意の error（スイッチの下に出し、aria-describedby と aria-invalid で結ぶ）が足されたことだけ。error を渡さない呼び出し元では、ラベル・説明・トグル・無効の出し方は同じ。コードを読んで確認（試験は流していない）。","commit":"6dd24fc73"}]}
 {"id":"P1081","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/Slider.tsx"}]}
 {"id":"P1082","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/ListRow.tsx packages/frontend/src/components/ui/ListRow.tsx packages/frontend/src/components/ui/ListRow.tsx"}]}
 {"id":"P1083","marks":[{"kind":"same_code","at":"packages/frontend/src/components/ui/MenuButton.tsx packages/frontend/src/components/ui/MenuItemContent.tsx"}]}
