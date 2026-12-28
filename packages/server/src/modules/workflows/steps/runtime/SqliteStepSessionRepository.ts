@@ -1,6 +1,5 @@
 import type { SqliteDatabase } from '../../../../shared/db/Database';
 import type { RunRef } from '../../../runs/Run';
-import type { TurnKind } from '../../../sessions/Session';
 import { writeStepsRun } from '../../../runs/runWrite';
 import type { StepState } from '../StepRow';
 import type { StepReport } from './decideStepEnd';
@@ -32,7 +31,7 @@ export interface StepSessionRow {
   /** The question and answer being handed over (JSON). */
   deliveringAnswer: string | null;
   /** What the latest message of the conversation is, this row's or a later one. */
-  lastTurnKind: TurnKind | null;
+  lastTurnKind: string | null;
 }
 
 interface Row {
@@ -51,7 +50,7 @@ interface Row {
   askedAgain: number;
   commandText: string | null;
   deliveringAnswer: string | null;
-  lastTurnKind: TurnKind | null;
+  lastTurnKind: string | null;
 }
 
 const SELECT = `SELECT s.id, s.run_id AS runId, r.task_id AS taskId, s.state, s.reason, s.session_id AS sessionId,

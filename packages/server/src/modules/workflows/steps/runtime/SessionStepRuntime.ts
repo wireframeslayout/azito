@@ -1,7 +1,6 @@
 import { randomBytes, randomUUID } from 'crypto';
 import type { SqliteDatabase } from '../../../../shared/db/Database';
 import type { RunRef } from '../../../runs/Run';
-import type { TurnKind } from '../../../sessions/Session';
 import type { ITaskRepository } from '../../../tasks/Task';
 import type { RestoredStep, StepRecoveryFacts, StepRuntime, StepStart } from '../StepRuntime';
 import { SqliteStepsRunStore } from '../SqliteStepsRunStore';
@@ -109,7 +108,7 @@ export class SessionStepRuntime implements StepRuntime {
   }
 
   /** What a person typed into the conversation since is not the step's to stop. */
-  private atStepWork(sessionId: number, commandId: string, lastTurnKind: TurnKind | null): boolean {
+  private atStepWork(sessionId: number, commandId: string, lastTurnKind: string | null): boolean {
     if (lastTurnKind !== 'step') return false;
     const { working, background, scheduled } = this.deps.conversations.look(sessionId, commandId);
     return working || background || scheduled;
