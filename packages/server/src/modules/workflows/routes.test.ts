@@ -92,6 +92,19 @@ describe('workflow routes', () => {
     expect(body.error).toContain('broken.toml');
   });
 
+  it('returns a null-named problem for an unreadable layer and 409 for a lower name it blocks', async () => {
+    fs.writeFileSync(path.join(tmp, 'global', 'projects', '2'), 'x');
+    const list = await app.inject('/api/workflows?projectId=2');
+    expect(list.statusCode).toBe(200);
+    expect(list.json().workflows).toEqual([]);
+    expect(list.json().problems[0]).toMatchObject({ name: null, layer: 'project' });
+    expect(list.json().problems[0].reason).toContain('not a directory');
+
+    const res = await app.inject('/api/workflows/plain?projectId=2');
+    expect(res.statusCode).toBe(409);
+    expect(res.json().code).toBe('workflow_invalid');
+  });
+
   it('answers 400 for a projectId that is not a positive integer', async () => {
     for (const url of ['/api/workflows?projectId=abc', '/api/workflows?projectId=0', '/api/workflows/plain?projectId=-1']) {
       const res = await app.inject(url);

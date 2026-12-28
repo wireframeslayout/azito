@@ -20,6 +20,7 @@ const NAME_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 const LABEL_MAX_CHARS = 200;
 const DESCRIPTION_MAX_CHARS = 1000;
 const EXAMPLE_MAX_CHARS = 1000;
+const STEPS_MAX = 50;
 
 const stepSchema = z.object({
   id: z.string().regex(NAME_PATTERN),
@@ -66,7 +67,7 @@ const baseWorkflowTomlSchema = z.object({
   trigger: triggerSchema.optional(),
   target: targetSchema.optional(),
   run: runSchema.optional(),
-  steps: z.array(stepSchema).min(1),
+  steps: z.array(stepSchema).min(1).max(STEPS_MAX),
 }).strict();
 
 type WorkflowToml = z.infer<typeof baseWorkflowTomlSchema>;
@@ -82,12 +83,13 @@ interface StepDependencies {
   ancestors: Set<string>[];
 }
 
-function resolveStepDependencies(val: WorkflowToml, ctx: RefineCtx): StepDependencies {
-  const steps = val.steps;
+function checkDuplicateIds(steps: StepToml[], ctx: RefineCtx): { idIndex: Map<string, number>; hasDuplicate: boolean } {
   const idIndex = new Map<string, number>();
+  let hasDuplicate = false;
   steps.forEach((step, i) => {
     const earlier = idIndex.get(step.id);
     if (earlier !== undefined) {
+      hasDuplicate = true;
       ctx.addIssue({
         code: 'custom',
         message: `duplicate step id "${step.id}" (already used by steps[${earlier}])`,
@@ -97,7 +99,10 @@ function resolveStepDependencies(val: WorkflowToml, ctx: RefineCtx): StepDepende
     }
     idIndex.set(step.id, i);
   });
+  return { idIndex, hasDuplicate };
+}
 
+function resolveStepDependencies(steps: StepToml[], idIndex: Map<string, number>, ctx: RefineCtx): StepDependencies {
   // Omitted `after` means the step just above (the first step starts at the beginning); an explicit [] is the start too.
   const deps: string[][] = steps.map((step, i) => step.after ?? (i === 0 ? [] : [steps[i - 1].id]));
   const ancestors: Set<string>[] = [];
@@ -151,38 +156,70 @@ function checkProfiles(step: StepToml, i: number, ctx: RefineCtx): void {
   });
 }
 
+function areParallel(steps: StepToml[], deps: StepDependencies, i: number, j: number): boolean {
+  const a = steps[i].id;
+  const b = steps[j].id;
+  return !deps.ancestors[i].has(b) && !deps.ancestors[j].has(a);
+}
+
+/** Steps neither of which is before the other (in `after`): they run at the same time. */
+function checkParallelSteps(steps: StepToml[], deps: StepDependencies, ctx: RefineCtx): void {
+  for (let i = 0; i < steps.length; i++) {
+    for (let j = i + 1; j < steps.length; j++) {
+      if (!areParallel(steps, deps, i, j)) continue;
+      const a = steps[i];
+      const b = steps[j];
+      if (a.writes && b.writes) {
+        ctx.addIssue({ code: 'custom', message: `parallel with "${a.id}": both have writes = true`, path: ['steps', j, 'writes'] });
+      }
+      if (a.conversation === 'run' && b.conversation === 'run') {
+        ctx.addIssue({
+          code: 'custom',
+          message: `parallel with "${a.id}": both use conversation = "run" (set one to "new")`,
+          path: ['steps', j, 'conversation'],
+        });
+      }
+    }
+  }
+}
+
 function checkSteps(val: WorkflowToml, ctx: RefineCtx): void {
   const steps = val.steps;
-  const deps = resolveStepDependencies(val, ctx);
+  const { idIndex, hasDuplicate } = checkDuplicateIds(steps, ctx);
+  // Checks that walk `after` into step connections are meaningless while two steps share an id (only noise).
+  const deps = hasDuplicate ? undefined : resolveStepDependencies(steps, idIndex, ctx);
 
   steps.forEach((step, i) => {
-    if (step.on_fail !== undefined && !deps.ancestors[i].has(step.on_fail)) {
-      ctx.addIssue({
-        code: 'custom',
-        message: `"${step.on_fail}" is not an earlier step reachable through after`,
-        path: ['steps', i, 'on_fail'],
-      });
-    }
     if (step.max_retries !== undefined && step.on_fail === undefined) {
       ctx.addIssue({ code: 'custom', message: 'max_retries needs on_fail', path: ['steps', i, 'max_retries'] });
     }
-    if (step.writes && !hasConfirmAncestor(i, steps, deps)) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'writes = true needs a confirm = true step before it (reachable through after)',
-        path: ['steps', i, 'writes'],
-      });
+    if (deps !== undefined) {
+      if (step.on_fail !== undefined && !deps.ancestors[i].has(step.on_fail)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `"${step.on_fail}" is not an earlier step reachable through after`,
+          path: ['steps', i, 'on_fail'],
+        });
+      }
+      if (step.writes && !hasConfirmAncestor(i, steps, deps)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'writes = true needs a confirm = true step before it (reachable through after)',
+          path: ['steps', i, 'writes'],
+        });
+      }
     }
     checkProfiles(step, i, ctx);
   });
+
+  if (deps !== undefined) checkParallelSteps(steps, deps, ctx);
 }
 
 function knownEventInput(event: string): WorkflowInputKind | undefined {
   return Object.prototype.hasOwnProperty.call(WORKFLOW_EVENTS, event) ? WORKFLOW_EVENTS[event as WorkflowEvent] : undefined;
 }
 
-function checkTrigger(val: WorkflowToml, ctx: RefineCtx): void {
-  const trigger = val.trigger ?? { allow: ['now'], default: 'now', events: [] };
+function checkTrigger(trigger: TriggerToml, inputKind: WorkflowInputKind, ctx: RefineCtx): void {
   if (!trigger.allow.includes(trigger.default)) {
     ctx.addIssue({
       code: 'custom',
@@ -190,11 +227,21 @@ function checkTrigger(val: WorkflowToml, ctx: RefineCtx): void {
       path: ['trigger', 'default'],
     });
   }
+  trigger.allow.forEach((kind, j) => {
+    if (trigger.allow.indexOf(kind) !== j) {
+      ctx.addIssue({ code: 'custom', message: `duplicate trigger "${kind}" in allow`, path: ['trigger', 'allow', j] });
+    }
+  });
+  if (trigger.allow.includes('event') && trigger.events.length === 0) {
+    ctx.addIssue({ code: 'custom', message: 'allow includes "event", so events must name at least one event', path: ['trigger', 'events'] });
+  }
   if (trigger.events.length > 0 && !trigger.allow.includes('event')) {
     ctx.addIssue({ code: 'custom', message: 'events can be used only when allow includes "event"', path: ['trigger', 'events'] });
   }
-  const inputKind: WorkflowInputKind = val.input?.kind ?? 'none';
   trigger.events.forEach((event, j) => {
+    if (trigger.events.indexOf(event) !== j) {
+      ctx.addIssue({ code: 'custom', message: `duplicate event "${event}"`, path: ['trigger', 'events', j] });
+    }
     const needed = knownEventInput(event);
     if (needed === undefined) {
       ctx.addIssue({ code: 'custom', message: `unknown event "${event}"`, path: ['trigger', 'events', j] });
@@ -212,7 +259,8 @@ function checkTrigger(val: WorkflowToml, ctx: RefineCtx): void {
 
 const workflowTomlSchema = baseWorkflowTomlSchema.superRefine((val, ctx) => {
   checkSteps(val, ctx);
-  checkTrigger(val, ctx);
+  const trigger: TriggerToml = val.trigger ?? { allow: ['now'], default: 'now', events: [] };
+  checkTrigger(trigger, val.input?.kind ?? 'none', ctx);
 });
 
 /** Raw TOML value at a step index, to name the step in an error even when the step itself failed the schema. */

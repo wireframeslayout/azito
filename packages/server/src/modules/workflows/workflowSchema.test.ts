@@ -128,6 +128,7 @@ skill = "s"
 id = "c"
 skill = "s"
 after = []
+conversation = "new"
 `));
     expect(w.steps.map((s) => s.after)).toEqual([[], ['a'], []]);
   });
@@ -147,6 +148,7 @@ after = ["a"]
 id = "c"
 skill = "s"
 after = ["a"]
+conversation = "new"
 
 [[steps]]
 id = "d"
@@ -156,13 +158,54 @@ after = ["b", "c"]
     expect(w.steps.map((s) => [s.id, s.after])).toEqual([['a', []], ['b', ['a']], ['c', ['a']], ['d', ['b', 'c']]]);
   });
 
+  it('rejects two parallel steps that both have writes = true', () => {
+    const message = errorOf(doc(`
+[[steps]]
+id = "plan"
+skill = "s"
+confirm = true
+
+[[steps]]
+id = "a"
+skill = "s"
+after = ["plan"]
+conversation = "new"
+writes = true
+
+[[steps]]
+id = "b"
+skill = "s"
+after = ["plan"]
+conversation = "new"
+writes = true
+`));
+    expect(message).toContain('steps[2] (b).writes');
+    expect(message).toContain('"a"');
+  });
+
+  it('rejects two parallel steps that both use conversation = "run"', () => {
+    const message = errorOf(doc(`
+[[steps]]
+id = "a"
+skill = "s"
+
+[[steps]]
+id = "b"
+skill = "s"
+after = []
+`));
+    expect(message).toContain('steps[1] (b).conversation');
+    expect(message).toContain('"a"');
+    expect(message).toContain('"new"');
+  });
+
   it('rejects an id that is not lowercase letters, digits and hyphens', () => {
     const message = errorOf(doc(`
 [[steps]]
 id = "Plan_1"
+skill = "s"
 `));
-    expect(message).toContain('steps[0]');
-    expect(message).toContain('id');
+    expect(message).toContain('steps[0] (Plan_1).id');
   });
 
   it('rejects duplicate step ids', () => {
@@ -177,6 +220,26 @@ skill = "s"
 `));
     expect(message).toContain('steps[1] (a).id');
     expect(message).toContain('duplicate');
+  });
+
+  it('skips checks that walk connections while two steps share an id', () => {
+    const message = errorOf(doc(`
+[[steps]]
+id = "a"
+skill = "s"
+writes = true
+
+[[steps]]
+id = "a"
+skill = "s"
+after = ["zzz"]
+on_fail = "zzz"
+max_retries = 2
+`));
+    expect(message).toContain('steps[1] (a).id');
+    expect(message).not.toContain('writes');
+    expect(message).not.toContain('after');
+    expect(message).not.toContain('on_fail');
   });
 
   it('rejects an after that names a step below', () => {
@@ -320,6 +383,7 @@ after = ["a"]
 id = "c"
 skill = "s"
 after = ["a"]
+conversation = "new"
 
 [[steps]]
 id = "d"
@@ -416,6 +480,7 @@ confirm = true
 id = "other"
 skill = "s"
 after = ["a"]
+conversation = "new"
 
 [[steps]]
 id = "implement"
@@ -602,6 +667,53 @@ ${TWO_STEPS}`));
     expect(message).toContain('trigger.events.0');
     expect(message).toContain('input.kind');
     expect(message).toContain('none');
+  });
+
+  it('rejects allow = ["event"] without any events (omitted or empty)', () => {
+    for (const trigger of [
+      'allow = ["event"]\ndefault = "event"',
+      'allow = ["now", "event"]\nevents = []',
+    ]) {
+      const message = errorOf(doc(`
+[trigger]
+${trigger}
+${TWO_STEPS}`));
+      expect(message).toContain('trigger.events');
+      expect(message).toContain('event');
+    }
+  });
+
+  it('rejects a repeated trigger in allow', () => {
+    const message = errorOf(doc(`
+[trigger]
+allow = ["now", "now"]
+${TWO_STEPS}`));
+    expect(message).toContain('trigger.allow.1');
+    expect(message).toContain('duplicate');
+  });
+
+  it('rejects a repeated event in events', () => {
+    const message = errorOf(doc(`
+[input]
+kind = "request"
+
+[trigger]
+allow = ["event"]
+default = "event"
+events = ["issue.labeled", "issue.labeled"]
+${TWO_STEPS}`));
+    expect(message).toContain('trigger.events.1');
+    expect(message).toContain('duplicate');
+  });
+});
+
+describe('parseWorkflowToml: step limit', () => {
+  const linear = (n: number): string => Array.from({ length: n }, (_, i) => `[[steps]]\nid = "s${i}"\nskill = "s"\n`).join('\n');
+
+  it('allows up to 50 steps and rejects 51', () => {
+    expect(parseWorkflowToml(doc(linear(50))).steps).toHaveLength(50);
+    const message = errorOf(doc(linear(51)));
+    expect(message).toContain('steps');
   });
 });
 

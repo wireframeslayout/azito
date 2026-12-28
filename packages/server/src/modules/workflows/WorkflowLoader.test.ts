@@ -151,14 +151,180 @@ describe('WorkflowLoader', () => {
     expect(loader.get('nothing')).toEqual({ kind: 'not_found' });
   });
 
-  it('reports a folder that cannot be read (not missing) as a problem of that layer', () => {
+  it('reports a layer path that is not a directory as a problem and blocks the layers below it', () => {
+    write(builtinDir, 'a.toml', validToml('a', 'builtin-a'));
     const notADir = path.join(tmp, 'global');
     fs.writeFileSync(notADir, 'x');
-    const list = new WorkflowLoader({ builtin: path.join(tmp, 'no-builtin'), global: notADir }).list();
+    const loader = new WorkflowLoader({ builtin: builtinDir, global: notADir });
+    const list = loader.list();
     expect(list.workflows).toEqual([]);
     expect(list.problems).toHaveLength(1);
-    expect(list.problems[0]).toMatchObject({ name: 'global', layer: 'global' });
-    expect(list.problems[0].reason).toContain('cannot read the folder');
+    expect(list.problems[0]).toMatchObject({ name: null, layer: 'global' });
+    expect(list.problems[0].reason).toContain('not a directory');
+    expect(loader.get('a')).toMatchObject({ kind: 'broken', problem: { name: 'a', layer: 'global' } });
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('does not fall back below a folder that cannot be read (list and get)', () => {
+    write(builtinDir, 'a.toml', validToml('a', 'builtin-a'));
+    fs.mkdirSync(globalDir, { recursive: true });
+    fs.chmodSync(globalDir, 0o000);
+    try {
+      const loader = makeLoader();
+      const list = loader.list();
+      expect(list.workflows).toEqual([]);
+      expect(list.problems).toEqual([expect.objectContaining({ name: null, layer: 'global' })]);
+      expect(list.problems[0].reason).toContain('cannot read');
+      const lookup = loader.get('a');
+      expect(lookup.kind).toBe('broken');
+      if (lookup.kind === 'broken') {
+        expect(lookup.problem).toMatchObject({ name: 'a', layer: 'global' });
+        expect(lookup.problem.reason).toContain('cannot read');
+      }
+    } finally {
+      fs.chmodSync(globalDir, 0o755);
+    }
+  });
+
+  it('reports an unreadable builtin layer and still serves the layers above it', () => {
+    write(globalDir, 'a.toml', validToml('a', 'global-a'));
+    fs.writeFileSync(path.join(tmp, 'builtin'), 'x');
+    const loader = makeLoader();
+    const list = loader.list();
+    expect(list.workflows.map((w) => w.workflow.name)).toEqual(['a']);
+    expect(list.problems).toEqual([expect.objectContaining({ name: null, layer: 'builtin', reason: expect.stringContaining('not a directory') })]);
+    expect(loader.get('a').kind).toBe('found');
+  });
+
+  it.skipIf(process.platform === 'win32')('treats a symbolic-link workflows folder as unreadable and does not follow it', () => {
+    write(builtinDir, 'a.toml', validToml('a', 'builtin-a'));
+    const real = path.join(tmp, 'real-workflows');
+    write(real, 'a.toml', validToml('a', 'global-a'));
+    fs.symlinkSync(real, globalDir);
+    const loader = makeLoader();
+    const list = loader.list();
+    expect(list.workflows).toEqual([]);
+    expect(list.problems).toEqual([expect.objectContaining({ name: null, layer: 'global' })]);
+    expect(list.problems[0].reason).toContain('symbolic link');
+    expect(loader.get('a')).toMatchObject({ kind: 'broken', problem: { name: 'a', layer: 'global' } });
+  });
+
+  it.skipIf(process.platform === 'win32')('treats a symbolic-link projects folder as an unreadable project layer', () => {
+    write(globalDir, 'a.toml', validToml('a', 'global-a'));
+    const realProjects = path.join(tmp, 'real-projects');
+    write(path.join(realProjects, '1'), 'a.toml', validToml('a', 'project-a'));
+    fs.symlinkSync(realProjects, path.join(globalDir, 'projects'));
+    const loader = makeLoader();
+    const list = loader.list(1);
+    expect(list.workflows).toEqual([]);
+    expect(list.problems).toEqual([expect.objectContaining({ name: null, layer: 'project' })]);
+    expect(list.problems[0].reason).toContain('projects is a symbolic link');
+    expect(loader.get('a', 1)).toMatchObject({ kind: 'broken', problem: { name: 'a', layer: 'project' } });
+    expect(loader.get('a').kind).toBe('found');
+  });
+
+  it.skipIf(process.platform === 'win32')('treats a symbolic-link project folder as an unreadable project layer', () => {
+    write(globalDir, 'a.toml', validToml('a', 'global-a'));
+    const target = path.join(tmp, 'outside-project');
+    write(target, 'a.toml', validToml('a', 'project-a'));
+    fs.mkdirSync(path.join(globalDir, 'projects'), { recursive: true });
+    fs.symlinkSync(target, projectDir(1));
+    const loader = makeLoader();
+    const list = loader.list(1);
+    expect(list.workflows).toEqual([]);
+    expect(list.problems).toEqual([expect.objectContaining({ name: null, layer: 'project' })]);
+    expect(list.problems[0].reason).toContain('projects/1 is a symbolic link');
+    expect(loader.get('a', 1)).toMatchObject({ kind: 'broken', problem: { name: 'a', layer: 'project' } });
+    expect(loader.get('a').kind).toBe('found');
+  });
+
+  it('treats a non-folder projects path as an unreadable project layer', () => {
+    write(globalDir, 'a.toml', validToml('a', 'global-a'));
+    fs.writeFileSync(path.join(globalDir, 'projects'), 'x');
+    const loader = makeLoader();
+    const list = loader.list(1);
+    expect(list.workflows).toEqual([]);
+    expect(list.problems).toEqual([expect.objectContaining({ name: null, layer: 'project' })]);
+    expect(list.problems[0].reason).toContain('projects is not a directory');
+    expect(loader.get('a', 1)).toMatchObject({ kind: 'broken', problem: { name: 'a', layer: 'project' } });
+  });
+
+  it('treats an upper-case extension as a broken override of the lower-case name and does not fall back', () => {
+    write(builtinDir, 'dev-standard.toml', validToml('dev-standard', 'builtin'));
+    write(globalDir, 'dev-standard.TOML', validToml('dev-standard', 'global'));
+    const loader = makeLoader();
+    const list = loader.list();
+    expect(list.workflows).toEqual([]);
+    expect(list.problems).toEqual([expect.objectContaining({ name: 'dev-standard', layer: 'global' })]);
+    expect(list.problems[0].reason).toContain('dev-standard.toml');
+    expect(loader.get('dev-standard')).toMatchObject({ kind: 'broken', problem: { name: 'dev-standard', layer: 'global' } });
+  });
+
+  it('treats an upper-case name as a broken override of the lower-case name and does not fall back', () => {
+    write(builtinDir, 'dev-standard.toml', validToml('dev-standard', 'builtin'));
+    write(globalDir, 'Dev-Standard.toml', validToml('dev-standard', 'global'));
+    const loader = makeLoader();
+    const list = loader.list();
+    expect(list.workflows).toEqual([]);
+    expect(list.problems).toEqual([expect.objectContaining({ name: 'dev-standard', layer: 'global' })]);
+    expect(list.problems[0].reason).toContain('Dev-Standard.toml');
+    expect(list.problems[0].reason).toContain('dev-standard.toml');
+    expect(loader.get('dev-standard')).toMatchObject({ kind: 'broken', problem: { name: 'dev-standard', layer: 'global' } });
+  });
+
+  it.skipIf(process.platform === 'win32' || process.platform === 'darwin')('rejects two files in one layer whose names differ only by letter case', () => {
+    write(builtinDir, 'plan.toml', validToml('plan', 'builtin'));
+    write(globalDir, 'plan.toml', validToml('plan', 'lower'));
+    write(globalDir, 'Plan.toml', validToml('plan', 'upper'));
+    const loader = makeLoader();
+    const list = loader.list();
+    expect(list.workflows).toEqual([]);
+    expect(list.problems).toHaveLength(1);
+    expect(list.problems[0]).toMatchObject({ name: 'plan', layer: 'global' });
+    expect(list.problems[0].reason).toContain('plan.toml');
+    expect(list.problems[0].reason).toContain('Plan.toml');
+    expect(loader.get('plan')).toMatchObject({ kind: 'broken', problem: { name: 'plan', layer: 'global' } });
+  });
+
+  it('rejects a file that is not valid UTF-8', () => {
+    fs.mkdirSync(globalDir, { recursive: true });
+    const bytes = Buffer.concat([
+      Buffer.from('name = "bad"\nlabel = "x"\n\n[[steps]]\nid = "plan"\nskill = "s"\n# '),
+      Buffer.from([0xff, 0xfe]),
+    ]);
+    fs.writeFileSync(path.join(globalDir, 'bad.toml'), bytes);
+    const loader = makeLoader();
+    const list = loader.list();
+    expect(list.workflows).toEqual([]);
+    expect(list.problems).toEqual([expect.objectContaining({ name: 'bad', layer: 'global' })]);
+    expect(list.problems[0].reason).toContain('UTF-8');
+    expect(loader.get('bad').kind).toBe('broken');
+  });
+
+  it('keeps a UTF-8 BOM in the raw text and still reads the definition', () => {
+    const raw = `\uFEFF${validToml('bom', 'bom-label')}`;
+    fs.mkdirSync(globalDir, { recursive: true });
+    fs.writeFileSync(path.join(globalDir, 'bom.toml'), Buffer.from(raw, 'utf8'));
+    const loader = makeLoader();
+    const list = loader.list();
+    expect(list.problems).toEqual([]);
+    expect(list.workflows.map((w) => w.workflow.name)).toEqual(['bom']);
+    const lookup = loader.get('bom');
+    expect(lookup.kind).toBe('found');
+    if (lookup.kind === 'found') {
+      expect(lookup.raw.charCodeAt(0)).toBe(0xfeff);
+      expect(lookup.raw).toBe(raw);
+    }
+  });
+
+  it('sorts layer problems (name null) before named problems', () => {
+    write(builtinDir, 'bad.toml', 'bad =');
+    fs.mkdirSync(globalDir, { recursive: true });
+    fs.writeFileSync(path.join(globalDir, 'projects'), 'x');
+    const problems = makeLoader().list(1).problems;
+    expect(problems.map((p) => [p.name, p.layer])).toEqual([
+      [null, 'project'],
+      ['bad', 'builtin'],
+    ]);
   });
 
   it.skipIf(process.platform === 'win32')('reports a symbolic link as a problem and does not follow it', () => {

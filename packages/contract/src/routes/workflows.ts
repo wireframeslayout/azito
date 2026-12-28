@@ -59,7 +59,7 @@ const loadedWorkflowSchema = z.object({
 });
 
 const workflowProblemSchema = z.object({
-  name: z.string(),
+  name: z.string().nullable(),
   layer: layerSchema,
   reason: z.string(),
 });
