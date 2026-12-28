@@ -375,7 +375,7 @@ describe('runCommandSpec: dropEnv', () => {
       const script = 'process.stdout.write(process.env.AZITO_DROP_CASE ?? "")';
       const windows = await within(8000, runCommandSpec(node(script, [], { dropEnv: ['azito_drop_case'], timeoutMs: 10_000 }), { windows: true, systemRoot: undefined, git: null }));
       expect(windows.stdout).toBe('');
-      const unix = await within(8000, run(node(script, [], { dropEnv: ['azito_drop_case'], timeoutMs: 10_000 })));
+      const unix = await within(8000, runCommandSpec(node(script, [], { dropEnv: ['azito_drop_case'], timeoutMs: 10_000 }), { windows: false }));
       expect(unix.stdout).toBe('parent');
     } finally {
       delete process.env.AZITO_DROP_CASE;
