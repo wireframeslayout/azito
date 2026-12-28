@@ -79,6 +79,7 @@ beforeAll(async () => {
       closeQuestion: () => {}, recordRecoveredQuestion: () => {},
     },
     isNotice: () => false,
+    attachmentFoldersOfWindow: () => [],
   } as unknown as TranscriptsRouteOptions);
 });
 afterAll(() => app.close());

@@ -27,11 +27,15 @@ export function toReadResponse(result: ReadSessionResult): ReadSessionResult {
     truncated: result.truncated,
     startOffset: result.startOffset,
     hasOlder: result.hasOlder,
+    ...(result.mediaUnsupported && { mediaUnsupported: true as const }),
   };
 }
 
 export function toReadBeforeResponse(result: ReadSessionBeforeResult): ReadSessionBeforeResult {
-  return { entries: result.entries, prevOffset: result.prevOffset, hasOlder: result.hasOlder };
+  return {
+    entries: result.entries, prevOffset: result.prevOffset, hasOlder: result.hasOlder,
+    ...(result.mediaUnsupported && { mediaUnsupported: true as const }),
+  };
 }
 
 /** A notice delivered from another conversation is recorded as the user's message; the screen shows it as a message from another session. */

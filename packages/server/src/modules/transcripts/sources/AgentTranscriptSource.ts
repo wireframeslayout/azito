@@ -1,4 +1,7 @@
 import type { z } from 'zod';
+import { findAttachmentSpans } from '@azito/shared';
+import { parseMediaId } from '../media/mediaId';
+import { MAX_MEDIA_BYTES, MediaTooLargeError } from '../media/mediaLimits';
 import type {
   ConversationSource,
   ListSessionsOptions,
@@ -8,8 +11,12 @@ import type {
   SessionTailState,
   TranscriptSource,
   SubagentSummary,
+  TranscriptEntry,
 } from './TranscriptSource';
 import {
+  AGENT_ATTACHMENT_PATH,
+  AGENT_MEDIA_NOT_FOUND,
+  AGENT_MEDIA_TOO_LARGE,
   AGENT_SESSION_NOT_FOUND,
   AGENT_TRANSCRIPT_UNREADABLE,
   agentFolderSessionPath,
@@ -30,6 +37,7 @@ import {
 /** エージェントへの GET。届かないときは AgentUnreachableError を投げる（AgentTransport の実装）。 */
 export interface AgentJsonClient {
   getJson(path: string, timeoutMs?: number): Promise<{ status: number; body: unknown }>;
+  getBytes(path: string, limits: { maxBytes: number; timeoutMs: number }): Promise<{ status: number; bytes: Buffer | null }>;
 }
 
 /** エージェントが会話ログ API を持たない（ハブより古い版）。エージェントの更新が必要。 */
@@ -54,6 +62,53 @@ export class TranscriptUnreadableError extends Error {
     super(`Agent server "${serverName}" may not read the conversation files`);
     this.name = 'TranscriptUnreadableError';
   }
+}
+
+/** One picture or file of up to {@link MAX_MEDIA_BYTES} over a tailnet link. */
+const MEDIA_TIMEOUT_MS = 60_000;
+
+/** Whether entries from an agent that does not tell pictures and files held one: an attached path, or an image of a tool result. */
+function holdsUntoldMedia(entries: readonly TranscriptEntry[]): boolean {
+  return entries.some((entry) => entry.blocks.some((block) => (
+    (entry.type === 'user' && block.kind === 'text' && findAttachmentSpans(block.text).length > 0)
+    || (block.kind === 'tool_result' && block.text.includes('"type":"image"'))
+  )));
+}
+
+/** A page as it is handed on: the agent's mark is turned into what the screen is told. */
+function withMediaMark<T extends { entries: TranscriptEntry[]; media?: true }>(page: T | null): (Omit<T, 'media'> & { mediaUnsupported?: true }) | null {
+  if (!page) return null;
+  const { media, ...result } = page;
+  return !media && holdsUntoldMedia(result.entries) ? { ...result, mediaUnsupported: true } : result;
+}
+
+const foldersQuery = (folders: readonly string[] | undefined): string | null => (
+  folders?.length ? `folders=${encodeURIComponent(folders.join(','))}` : null
+);
+
+/** The bytes the agent gives for `path`; null when it has none there. */
+async function fetchMedia(client: AgentJsonClient, serverName: string, path: string): Promise<Buffer | null> {
+  const { status, bytes } = await client.getBytes(path, { maxBytes: MAX_MEDIA_BYTES, timeoutMs: MEDIA_TIMEOUT_MS });
+  if (status === 200) {
+    if (!bytes) throw new MediaTooLargeError();
+    return bytes;
+  }
+  let body: unknown = null;
+  try {
+    body = bytes && JSON.parse(bytes.toString('utf-8'));
+  } catch {
+    body = null;
+  }
+  if (status === 404 && (hasError(body, AGENT_MEDIA_NOT_FOUND) || hasError(body, AGENT_SESSION_NOT_FOUND))) return null;
+  if (status === 404) throw new TranscriptAgentOutdatedError(serverName);
+  if (status === 413 && hasError(body, AGENT_MEDIA_TOO_LARGE)) throw new MediaTooLargeError();
+  if (status === 403 && hasError(body, AGENT_TRANSCRIPT_UNREADABLE)) throw new TranscriptUnreadableError(serverName);
+  throw new Error(`Agent server "${serverName}" could not give the media: ${status}${failureReason(body)}`);
+}
+
+export function fetchAgentAttachment(client: AgentJsonClient, serverName: string, mediaId: string, folders: readonly string[]): Promise<Buffer | null> {
+  if (folders.length === 0) return Promise.resolve(null);
+  return fetchMedia(client, serverName, `${AGENT_ATTACHMENT_PATH}?mediaId=${encodeURIComponent(mediaId)}&${foldersQuery(folders)}`);
 }
 
 /** 同一セッションに対する meta の連続取得（cwd → mtime → created）を1往復にまとめる短い有効期間。 */
@@ -117,13 +172,21 @@ export class AgentTranscriptSource implements TranscriptSource {
     return body.sessions.map(({ createdMs: _createdMs, ...summary }) => summary);
   }
 
-  readSession(sessionId: string, offset?: number): Promise<ReadSessionResult | null> {
-    const query = offset === undefined ? '' : `?offset=${offset}`;
-    return this.fetchOrNull(`${agentSessionPath(this.agentType, sessionId, 'entries')}${query}`, readSessionResultSchema);
+  async readSession(sessionId: string, offset?: number, attachmentFolders?: readonly string[]): Promise<ReadSessionResult | null> {
+    const query = [offset === undefined ? null : `offset=${offset}`, foldersQuery(attachmentFolders)].filter(Boolean).join('&');
+    const path = agentSessionPath(this.agentType, sessionId, 'entries');
+    return withMediaMark(await this.fetchOrNull(query ? `${path}?${query}` : path, readSessionResultSchema));
   }
 
-  readSessionBefore(sessionId: string, before: number): Promise<ReadSessionBeforeResult | null> {
-    return this.fetchOrNull(`${agentSessionPath(this.agentType, sessionId, 'entries')}?before=${before}`, readSessionBeforeResultSchema);
+  async readSessionBefore(sessionId: string, before: number, attachmentFolders?: readonly string[]): Promise<ReadSessionBeforeResult | null> {
+    const query = [`before=${before}`, foldersQuery(attachmentFolders)].filter(Boolean).join('&');
+    return withMediaMark(await this.fetchOrNull(`${agentSessionPath(this.agentType, sessionId, 'entries')}?${query}`, readSessionBeforeResultSchema));
+  }
+
+  readImage(mediaId: string): Promise<Buffer | null> {
+    const ref = parseMediaId(mediaId);
+    if (ref?.kind !== 'image') return Promise.resolve(null);
+    return fetchMedia(this.client, this.serverName, `${agentSessionPath(this.agentType, ref.conversation, 'media')}?mediaId=${encodeURIComponent(mediaId)}`);
   }
 
   /** The same reads, of a conversation kept in a named configuration folder (Claude Code only). */
@@ -132,9 +195,22 @@ export class AgentTranscriptSource implements TranscriptSource {
     const meta = (sessionId: string) => this.fetchOrNull(agentFolderSessionPath(sessionId, 'meta-in', configDir), agentSessionMetaSchema);
     // Of the latest list of this folder, as `getSessionCreatedMs` keeps the default folder's: no request per candidate.
     const createdMs = new Map<string, number | null>();
+    const page = (sessionId: string, paging: string | null, folders: readonly string[] | undefined) => (
+      [entries(sessionId), paging, foldersQuery(folders)].filter(Boolean).join('&')
+    );
     return {
-      readSession: (sessionId, offset) => this.fetchOrNull(offset === undefined ? entries(sessionId) : `${entries(sessionId)}&offset=${offset}`, readSessionResultSchema),
-      readSessionBefore: (sessionId, before) => this.fetchOrNull(`${entries(sessionId)}&before=${before}`, readSessionBeforeResultSchema),
+      readSession: async (sessionId, offset, folders) => withMediaMark(
+        await this.fetchOrNull(page(sessionId, offset === undefined ? null : `offset=${offset}`, folders), readSessionResultSchema),
+      ),
+      readSessionBefore: async (sessionId, before, folders) => withMediaMark(
+        await this.fetchOrNull(page(sessionId, `before=${before}`, folders), readSessionBeforeResultSchema),
+      ),
+      readImage: (mediaId) => {
+        const ref = parseMediaId(mediaId);
+        if (ref?.kind !== 'image') return Promise.resolve(null);
+        const path = agentFolderSessionPath(ref.conversation, 'media-in', configDir);
+        return fetchMedia(this.client, this.serverName, `${path}&mediaId=${encodeURIComponent(mediaId)}`);
+      },
       sessionExists: async (sessionId) => (await this.fetchOrNull(agentFolderSessionPath(sessionId, 'exists-in', configDir), agentSessionExistsSchema)) !== null,
       getSessionMtimeMs: async (sessionId) => (await meta(sessionId))?.mtimeMs ?? null,
       getSessionCreatedMs: async (sessionId) => {

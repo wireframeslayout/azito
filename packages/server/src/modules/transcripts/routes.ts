@@ -33,6 +33,8 @@ export interface TranscriptsRouteOptions {
   interactionMonitor: InteractionMonitor;
   /** Whether a transcript entry's uuid is the notice of a message from another conversation (its text is then shown as `peer_message`). */
   isNotice(commandId: string): boolean;
+  /** The attachment folders the chat of a window may read. */
+  attachmentFoldersOfWindow(windowId: number): string[];
 }
 
 const INPUT_TEXT_MIN_LENGTH = 1;
@@ -111,6 +113,7 @@ interface ReadSessionDeps extends QuestionSyncDeps {
   /** 持っている質問の画面を確かめる間隔（窓ごと）。復元の試行と同じ間隔。 */
   screenWatchThrottle: RecoveryThrottle;
   isNotice(commandId: string): boolean;
+  attachmentFoldersOfWindow(windowId: number): string[];
 }
 
 async function handleReadSession(
@@ -128,11 +131,13 @@ async function handleReadSession(
 
   const windowId = parsePositiveInt(windowIdRaw);
   if (windowId === 'invalid') return reply.status(400).send({ error: 'Invalid windowId' });
+  // Attached paths are read as attachments only for a window: without one it is not known whose they may be.
+  const folders = windowId === undefined ? undefined : deps.attachmentFoldersOfWindow(windowId);
 
   if (beforeRaw !== undefined) {
     const before = parseNonNegativeInt(beforeRaw);
     if (before === 'invalid' || before === undefined) return reply.status(400).send({ error: 'Invalid before' });
-    const result = await source.readSessionBefore(sessionId, before);
+    const result = await source.readSessionBefore(sessionId, before, folders);
     if (!result) return reply.status(404).send({ error: 'Session not found' });
     return toReadBeforeResponse(withNotices(result, deps.isNotice));
   }
@@ -140,7 +145,7 @@ async function handleReadSession(
   const offset = parseNonNegativeInt(offsetRaw);
   if (offset === 'invalid') return reply.status(400).send({ error: 'Invalid offset' });
 
-  const read = await source.readSession(sessionId, offset);
+  const read = await source.readSession(sessionId, offset, folders);
   if (!read) return reply.status(404).send({ error: 'Session not found' });
   const result = toReadResponse(withNotices(read, deps.isNotice));
 
@@ -189,7 +194,7 @@ function paneHandleMatchesWindow(windowRepo: IWindowRepository, windowId: number
 }
 
 const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fastify, opts, done) => {
-  const { sources, sourceProvider, serverRepo, transcriptPaneService, windowSessionResolver, windowInputService, windowRepo, interactionMonitor, isNotice } = opts;
+  const { sources, sourceProvider, serverRepo, transcriptPaneService, windowSessionResolver, windowInputService, windowRepo, interactionMonitor, isNotice, attachmentFoldersOfWindow } = opts;
   const parentSessions = new ParentSessionCache(PARENT_SESSION_TTLS);
   const questionSessions = new ParentSessionCache(PARENT_SESSION_TTLS);
   /** Windows whose conversation could not be resolved, and until when that is not asked again (the resolution is heavy and the question poll runs every 2 s). */
@@ -212,7 +217,7 @@ const transcriptsRoutes: FastifyPluginCallback<TranscriptsRouteOptions> = (fasti
     }
     return current === sessionId;
   }
-  const readDeps: ReadSessionDeps = { interactionMonitor, windowInputService, windowRepo, recoveryThrottle: new RecoveryThrottle(), screenWatchThrottle: createScreenWatchThrottle(), now: Date.now, warn: (context, message) => fastify.log.warn(context, message), isWindowSession, isNotice };
+  const readDeps: ReadSessionDeps = { interactionMonitor, windowInputService, windowRepo, recoveryThrottle: new RecoveryThrottle(), screenWatchThrottle: createScreenWatchThrottle(), now: Date.now, warn: (context, message) => fastify.log.warn(context, message), isWindowSession, isNotice, attachmentFoldersOfWindow };
 
   /**
    * 読み取りの対象にする会話ログ。windowId が指すウィンドウのサーバーのもの（リモートはエージェント上）。

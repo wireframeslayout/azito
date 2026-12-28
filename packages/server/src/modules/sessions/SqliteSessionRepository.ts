@@ -178,7 +178,20 @@ export class SqliteSessionRepository {
       // A window that was given another conversation before is this one's now.
       this.db.prepare('UPDATE sessions SET window_id = NULL WHERE window_id = ?').run(windowId);
       this.db.prepare('UPDATE sessions SET window_id = ?, cli_opened = 1 WHERE id = ?').run(windowId, id);
+      this.db.prepare('INSERT OR IGNORE INTO session_windows (session_id, window_id) VALUES (?, ?)').run(id, windowId);
     })();
+  }
+
+  /** Every window the conversation has been open in, closed ones too. */
+  windowsOf(id: number): number[] {
+    return (this.db.prepare('SELECT window_id AS windowId FROM session_windows WHERE session_id = ? ORDER BY window_id').all(id) as { windowId: number }[])
+      .map((row) => row.windowId);
+  }
+
+  /** Every conversation that has been open in the window. */
+  sessionsOfWindow(windowId: number): number[] {
+    return (this.db.prepare('SELECT session_id AS sessionId FROM session_windows WHERE window_id = ? ORDER BY session_id').all(windowId) as { sessionId: number }[])
+      .map((row) => row.sessionId);
   }
 
   /** Every conversation that is not archived, with every ID it has had or its CLI is in. */
