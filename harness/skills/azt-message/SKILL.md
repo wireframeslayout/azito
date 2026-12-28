@@ -29,15 +29,17 @@ if (!skill) { console.error("azt-message: skill is not installed"); process.exit
 console.log(path.resolve(path.dirname(fs.realpathSync(skill)), "../../bin/azito-message.mjs"));
 ')"
 node "$AZITO_MESSAGE" peers
+node "$AZITO_MESSAGE" inbox
 printf '%s' '連絡の本文' | node "$AZITO_MESSAGE" send --to W-41 --stdin
 printf '%s' '返事の本文' | node "$AZITO_MESSAGE" reply <id> --stdin
 node "$AZITO_MESSAGE" read <id>
 ```
 
-- `peers` — 連絡を出せる相手の一覧（JSON の配列）。`number`（`W-n`）・`kind`（`chat` / `terminal`）・`name`・`project`・`activity`。
-- `send --to W-n <本文>` — 連絡を送る。本文は引数でも渡せるが、長い文・引用符・改行を含むときは `--stdin` を使う（本文がコマンドラインに残らない）。
+- `peers` — 連絡を出せる相手の一覧（JSON の配列）。`number`（`W-n`）・`kind`（`chat` / `terminal`）・`name`・`project`・`activity`・`harness`（`claude` / `codex` / `generic`）・`wakes`（相手に自動で知らせが届くか）。
+- `inbox` — 自分宛ての未読の一覧（JSON の配列、新しい順、最大 50 件）。`id`・`from`（`number` と `name`）・`sentAt` だけを返し、本文は含まない。読むには `read <id>` を使う。
+- `send --to W-n <本文>` — 連絡を送る。返ってくる JSON の `wakes` が `false` なら、自動では届かない（相手が `inbox` / `read` で読みに来るまで `pending` のまま待つ）。本文は引数でも渡せるが、長い文・引用符・改行を含むときは `--stdin` を使う（本文がコマンドラインに残らない）。
 - `read <id>` — 自分宛ての連絡を読む（読むと既読になる）。返ってくる JSON の `text` が本文、`notice` に注意書きがある。
-- `reply <id> <本文>` — 受け取った連絡に返事をする（`--stdin` も同じ）。
+- `reply <id> <本文>` — 受け取った連絡に返事をする（`--stdin` も同じ）。返事の `wakes` も `false` なら、相手が読みに来るまで待つ。
 
 ## 前提の環境
 
@@ -51,6 +53,9 @@ node "$AZITO_MESSAGE" read <id>
 `"<node の場所>" "<ハーネスの場所>/bin/azito-message.mjs" read <id>` が書かれている（場所が分からないときは `/azt-message` の名前になる）。
 知らせに書かれた id を `read` して本文を読み、必要なら `reply` で返事をする。
 知らせを無視しても、再び自動で知らせが届くことはない。
+
+自動で知らせが届かないハーネス（`peers` の `wakes` が `false` の相手。たとえば `harness: 'generic'`）では、知らせは届かない。
+自分宛ての連絡は台帳に `pending` のまま残るので、`inbox` で未読を確かめ、`read <id>` で本文を読む。
 
 Codex を `workspace-write` などネットワークを使えないサンドボックスの設定で動かしているときは、`read`（ハブへの HTTP）に許可が要る。
 知らせが届いても、`read` を実行してよいか許可を求められたら、利用者に確かめるか、ネットワークを許す設定にしてもらう。
