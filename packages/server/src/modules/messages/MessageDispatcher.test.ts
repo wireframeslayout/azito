@@ -416,6 +416,94 @@ describe('MessageDispatcher', () => {
     }
   });
 
+  it('keeps a no_wake_path message pending without retrying it, without failing it later, and without holding another target', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(20_000);
+      db.prepare(`INSERT INTO windows (id, owner_type, project_id, server_name, tmux_target, label, window_type, worker_type, messaging_enabled)
+        VALUES (60, 'project', 1, 'local', 'm:60', 'Generic', 'agent', 'generic', 1)`).run();
+      const a = makeSession();
+      const b = makeSession(2);
+      const calls: number[] = [];
+      let wakesNow = false;
+      const d = new MessageDispatcher({
+        repo, conversations,
+        carrier: {
+          carry: async (m) => {
+            calls.push(m.toNumber);
+            if (m.toNumber !== 60) return delivered;
+            return wakesNow ? delivered : later('no_wake_path');
+          },
+        },
+        warn: (m) => warnings.push(m),
+        now: () => Date.now(),
+        intervalMs: 1_000,
+      });
+      const toGeneric = messages.send(a.id, { to: 'W-60', text: 'for generic' });
+      const toChat = messages.send(a.id, { to: `W-${b.number}`, text: 'for chat' });
+      d.start();
+      await d.kick();
+      expect(calls.filter((n) => n === b.number)).toHaveLength(1);
+      expect(repo.findById(toGeneric.id)).toMatchObject({ state: 'pending', reason: 'no_wake_path' });
+      expect(repo.findById(toChat.id)).toMatchObject({ state: 'notified', reason: null });
+      const settled = [...calls];
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(calls).toEqual(settled);
+      expect(repo.findById(toGeneric.id)).toMatchObject({ state: 'pending', reason: 'no_wake_path', notifiedAt: null });
+      // When the window's harness gains a wake path, the waiting message is tried again.
+      wakesNow = true;
+      db.prepare("UPDATE windows SET worker_type = 'claude' WHERE id = 60").run();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(calls.filter((n) => n === 60)).toHaveLength(2);
+      expect(repo.findById(toGeneric.id)).toMatchObject({ state: 'notified', reason: null });
+      d.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('settles a message waiting on a claude window into no_wake_path when the window becomes generic, and stops trying', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(20_000);
+      db.prepare(`INSERT INTO windows (id, owner_type, project_id, server_name, tmux_target, label, window_type, worker_type, messaging_enabled)
+        VALUES (61, 'project', 1, 'local', 'm:61', 'Changing', 'agent', 'claude', 1)`).run();
+      const a = makeSession();
+      const calls: string[] = [];
+      const d = new MessageDispatcher({
+        repo, conversations,
+        carrier: {
+          carry: async (m) => {
+            calls.push(m.id);
+            const { worker_type: workerType } = db.prepare('SELECT worker_type FROM windows WHERE id = 61').get() as { worker_type: string };
+            return later(workerType === 'claude' ? 'claude_not_running' : 'no_wake_path');
+          },
+        },
+        warn: (m) => warnings.push(m),
+        now: () => Date.now(),
+      });
+      const sent = messages.send(a.id, { to: 'W-61', text: 'waiting for claude' });
+      await d.kick();
+      expect(calls).toEqual([sent.id]);
+      expect(repo.findById(sent.id)).toMatchObject({ state: 'pending', reason: 'claude_not_running' });
+      clock += 5_000;
+      await d.kick();
+      expect(calls).toEqual([sent.id, sent.id]);
+      db.prepare("UPDATE windows SET worker_type = 'generic' WHERE id = 61").run();
+      clock += 5_000;
+      await d.kick();
+      expect(calls).toEqual([sent.id, sent.id, sent.id]);
+      expect(repo.findById(sent.id)).toMatchObject({ state: 'pending', reason: 'no_wake_path', notifiedAt: null });
+      clock += 120_000;
+      await d.kick();
+      expect(calls).toEqual([sent.id, sent.id, sent.id]);
+      expect(repo.findById(sent.id)).toMatchObject({ state: 'pending', reason: 'no_wake_path' });
+      d.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('marks a terminal window notice unread_in_terminal after 60 s without sending it again, and reading clears the reason', async () => {
     db.prepare(`INSERT INTO windows (id, owner_type, project_id, server_name, tmux_target, label, window_type, worker_type, messaging_enabled)
       VALUES (50, 'project', 1, 'local', 'm:50', 'Term', 'agent', 'claude', 1)`).run();
@@ -650,7 +738,7 @@ describe('ChatNoticeCarrier', () => {
   });
   const windowTarget = (id: number): ConversationTarget => ({
     kind: 'window', id, number: id, label: null, project: 'p', serverName: 'local', windowType: 'agent', workerType: 'claude',
-    configDir: null, agentSessionId: null, enabled: true, wakePath: 'claude_socket',
+    configDir: null, agentSessionId: null, enabled: true, wakePath: 'claude_socket', canMessage: true,
   });
   const ok = async () => ({ turn: { state: 'completed' } });
 

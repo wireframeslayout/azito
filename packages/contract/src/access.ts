@@ -83,6 +83,7 @@ export const routeAccess = {
   'PUT /api/messages/enabled': operatorAlways,
   'GET /api/messages/whoami': operatorAlways,
   'GET /api/messages/peers': operatorAlways,
+  'GET /api/messages/inbox': operatorAlways,
   'POST /api/messages': operatorAlways,
   'POST /api/messages/:id/read': operatorAlways,
   'POST /api/messages/:id/reply': operatorAlways,

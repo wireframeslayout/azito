@@ -58,8 +58,9 @@ interface TargetRun {
 /**
  * Delivers pending messages as notices to their conversations. Each target has its own run and its own "again": a slow
  * or stuck conversation does not hold the others, while one conversation's messages stay in order. A target that
- * answered `later` keeps a wake for its retry time, except for a permanent refusal (`terminal_not_supported`) which is
- * not retried by a timer. While pending messages remain for a target it is either running or has a wake scheduled.
+ * answered `later` keeps a wake for its retry time, except for a permanent refusal (`terminal_not_supported`) and a window
+ * with no wake path (`no_wake_path`, which waits for the agent to read it, and is tried again only when a wake path appears),
+ * which are not retried by a timer. While pending messages remain for a target it is either running or has a wake scheduled.
  */
 export class MessageDispatcher {
   private readonly targets = new Map<number, TargetRun>();
@@ -95,7 +96,7 @@ export class MessageDispatcher {
       if (this.deps.isBlocked?.()) return Promise.resolve();
       now = this.now();
       for (const [number, at] of this.retryAfter) if (at <= now) this.retryAfter.delete(number);
-      pending = this.deps.repo.pending();
+      pending = this.deps.repo.pending().filter((message) => this.mayDeliver(message));
     } catch (err) {
       this.warnDispatchError(err);
       return Promise.resolve();
@@ -201,7 +202,7 @@ export class MessageDispatcher {
       state.again = false;
       // Read what is pending when the run starts: a message written after `kick` but before this microtask runs must
       // be part of the same pass, in order with the rest.
-      const messages = this.deps.repo.pending().filter((message) => message.toNumber === number);
+      const messages = this.deps.repo.pending().filter((message) => message.toNumber === number && this.mayDeliver(message));
       for (const message of messages) {
         if (this.stopped) return;
         // It may have been read (or otherwise settled) since the ledger was looked at.
@@ -237,12 +238,19 @@ export class MessageDispatcher {
           continue;
         }
         this.deps.repo.setReason(message.id, outcome.reason);
-        if (outcome.reason === 'terminal_not_supported') this.retryAfter.delete(number);
+        if (outcome.reason === 'terminal_not_supported' || outcome.reason === 'no_wake_path') this.retryAfter.delete(number);
         else this.retryAfter.set(number, this.now() + this.retryMs);
         return;
       }
       if (this.stopped || !state.again) return;
     }
+  }
+
+  /** A message that waits for its agent to read it is tried again only once the window has a wake path (its harness changed). */
+  private mayDeliver(message: ConversationMessage): boolean {
+    if (message.reason !== 'no_wake_path') return true;
+    const target = this.deps.conversations.resolveNumber(message.toNumber);
+    return target !== null && target.wakePath !== null;
   }
 
   private async carry(message: ConversationMessage, number: number, context: CarryContext): Promise<CarryOutcome> {
