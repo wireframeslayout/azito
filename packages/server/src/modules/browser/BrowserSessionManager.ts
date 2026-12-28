@@ -8,7 +8,7 @@ const MAX_RESTORE_NAVIGATIONS = 3;
 
 export type { BrowserTabSnapshot };
 
-export type RestoreTabState = 'pending' | 'navigating' | 'done';
+type RestoreTabState = 'pending' | 'navigating' | 'done';
 
 interface RestoreTab {
   url: string | null;
@@ -25,13 +25,9 @@ interface RestorePlan {
   creating: boolean;
   creationDone: Promise<void>;
   cancelled: boolean;
-  fromSnapshot: boolean;
 }
 
-/** What a connection asks of a group's restore (see BrowserSessionManager.restoreGroupIfEmpty). */
-export interface GroupRestoreHandle {
-  /** The group had saved tabs to restore. */
-  readonly fromSnapshot: boolean;
+interface GroupRestoreHandle {
   /** tabId is in the restore table (false once the tab was closed). */
   hasTab(tabId: string): boolean;
   /** Resolves once tabId's page is created (or its creation attempt ended); never waits for navigation. */
@@ -197,7 +193,6 @@ export class BrowserSessionManager {
   private restoreHandle(plan: RestorePlan | null): GroupRestoreHandle {
     const isCurrent = (): boolean => plan !== null && !plan.cancelled && this.restores.get(plan.key) === plan;
     return {
-      get fromSnapshot(): boolean { return isCurrent(); },
       hasTab: (tabId: string): boolean => isCurrent() && plan!.tabs.has(tabId),
       waitForTab: (tabId: string): Promise<void> => (plan?.tabCreations.get(tabId) ?? Promise.resolve()),
       waitForCreation: (): Promise<void> => (plan?.creationDone ?? Promise.resolve()),
@@ -222,7 +217,6 @@ export class BrowserSessionManager {
       creating: true,
       creationDone: Promise.resolve(),
       cancelled: false,
-      fromSnapshot: true,
     };
     this.restores.set(key, plan);
     const creations: Promise<void>[] = [];

@@ -303,8 +303,7 @@ describe('共有ブラウザのつなぎ直し', () => {
     receive(reconnected, { type: 'tabs', tabs: [tab('t2')] });
 
     expect(mocks.opens).toHaveLength(3);
-    expect(mocks.opens[2].params).toMatchObject({ page: 't2' });
-    expect(mocks.opens[2].params.resume).toBeUndefined();
+    expect(mocks.opens[2].params).toMatchObject({ page: 't2', resume: '1' });
     const switched = deliver();
     onOpen(switched);
     expect(reconnected.closed).toBe(true);
@@ -548,6 +547,37 @@ describe('共有ブラウザのつなぎ直し', () => {
     expect(address().value).toBe('https://a.test/');
     receive(socket, { type: 'url', url: 'https://b.test/' });
     expect(address().value).toBe('https://b.test/');
+  });
+
+  it('IME の変換中の Escape・Enter は URL 欄の取り消しや移動として扱わない', () => {
+    const socket = openFirst();
+    receive(socket, { type: 'url', url: 'https://a.test/' });
+    fireEvent.focus(address());
+    fireEvent.change(address(), { target: { value: 'https://b.test/draft' } });
+
+    fireEvent.keyDown(address(), { key: 'Escape', keyCode: 229 });
+    expect(address().value).toBe('https://b.test/draft');
+
+    fireEvent.keyDown(address(), { key: 'Enter', keyCode: 229 });
+    expect(socket.sent.some((m) => m.type === 'navigate')).toBe(false);
+
+    fireEvent.keyDown(address(), { key: 'Enter', isComposing: true });
+    expect(socket.sent.some((m) => m.type === 'navigate')).toBe(false);
+
+    fireEvent.keyDown(address(), { key: 'Enter' });
+    expect(socket.sent.filter((m) => m.type === 'navigate')).toEqual([
+      { type: 'navigate', url: 'https://b.test/draft' },
+    ]);
+  });
+
+  it('サーバーが返したことのあるタブは、切れている間に別のタブへ切り替えても resume=1 を付ける', () => {
+    const socket = openFirst();
+    receive(socket, { type: 'tabs', tabs: [tab('t1'), tab('t2')] });
+    drop(socket);
+
+    fireEvent.click(screen.getByRole('button', { name: /t2\.test\/p/ }));
+    expect(mocks.opens).toHaveLength(2);
+    expect(mocks.opens[1].params).toMatchObject({ page: 't2', resume: '1' });
   });
 
   it('URL 欄を空のまま離れると今の URL に戻る', () => {

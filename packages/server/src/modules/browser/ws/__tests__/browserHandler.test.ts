@@ -63,24 +63,22 @@ function makeFakeSession(page: ReturnType<typeof makeFakePage>) {
     checkGroupIdle: vi.fn(),
     incrementGroupClient: vi.fn(),
     decrementGroupClient: vi.fn(),
-    listGroupTabs: vi.fn((): { tabId: string; url: string | null; loading: boolean; title: string | null }[] => []),
-    onGroupTabsChanged: vi.fn(() => () => {}),
-    getPage: vi.fn(() => undefined),
-    getOrCreatePage: vi.fn(async () => page),
-    closePage: vi.fn(async () => {}),
+    listGroupTabs: vi.fn((_groupId: string): { tabId: string; url: string | null; loading: boolean; title: string | null }[] => []),
+    onGroupTabsChanged: vi.fn((_listener: (groupId: string) => void) => () => {}),
+    getPage: vi.fn((_groupId: string, _tabId: string): ReturnType<typeof makeFakePage> | undefined => undefined),
+    getOrCreatePage: vi.fn(async (_groupId: string, _tabId: string) => page),
+    closePage: vi.fn(async (_groupId: string, _tabId: string) => {}),
   };
 }
 
 
 function makeRestoreHandle(overrides: {
-  fromSnapshot?: boolean;
   tabs?: string[];
   waitForTab?: (tabId: string) => Promise<void>;
   waitForCreation?: () => Promise<void>;
 } = {}) {
   const tabs = new Set(overrides.tabs ?? []);
   return {
-    fromSnapshot: overrides.fromSnapshot ?? false,
     hasTab: (tabId: string) => tabs.has(tabId),
     waitForTab: overrides.waitForTab ?? (() => Promise.resolve()),
     waitForCreation: overrides.waitForCreation ?? (() => Promise.resolve()),
@@ -645,7 +643,6 @@ describe('handleBrowserConnection — resume for a tab closed while disconnected
     const manager = {
       getOrCreate: vi.fn(async () => session),
       restoreGroupIfEmpty: vi.fn(() => makeRestoreHandle({
-        fromSnapshot: true,
         tabs: ['t1', 't2'],
         waitForCreation: () => created.promise.then(() => {
           tabsReady = true;
@@ -881,5 +878,50 @@ describe('handleBrowserConnection — restore interaction', () => {
     await vi.waitFor(() => expect(session.closePage).toHaveBeenCalledWith('group-a', 't1'));
     expect(manager.noteTabClosed).toHaveBeenCalledWith('test-server', 'group-a', 't1');
     expect(order).toEqual(['note', 'close']);
+  });
+});
+
+describe('handleBrowserConnection — restore scenarios', () => {
+  it('after a hub restart, resume for closed t3 and a t1 connection arriving together give t3 the t1/t2 list', async () => {
+    const page = makeFakePage();
+    const session = makeFakeSession(page);
+    const restored = [
+      { tabId: 't1', url: 'https://t1.test/', loading: false, title: null },
+      { tabId: 't2', url: 'https://t2.test/', loading: false, title: null },
+    ];
+    let ready = false;
+    const created = deferred<void>();
+    const creation = created.promise.then(() => { ready = true; });
+    session.getPage.mockImplementation((_group: string, tabId: string) => (tabId === 't1' ? page : undefined));
+    session.listGroupTabs.mockImplementation(() => (ready ? restored : []));
+
+    const manager = {
+      getOrCreate: vi.fn(async () => session),
+      restoreGroupIfEmpty: vi.fn(() => makeRestoreHandle({
+        tabs: ['t1', 't2'],
+        waitForTab: (tabId: string) => (tabId === 't1' ? creation : Promise.resolve()),
+        waitForCreation: () => creation,
+      })),
+      noteUserNavigation: vi.fn(),
+      noteTabClosed: vi.fn(),
+      checkIdle: vi.fn(),
+    };
+
+    const wsT3 = new FakeWebSocket();
+    const wsT1 = new FakeWebSocket();
+    handleBrowserConnection(wsT3 as unknown as WebSocket, manager as unknown as BrowserSessionManager, 'test-server', 'group-a', 't3', undefined, true);
+    handleBrowserConnection(wsT1 as unknown as WebSocket, manager as unknown as BrowserSessionManager, 'test-server', 'group-a', 't1');
+
+    await new Promise((r) => setTimeout(r, 10));
+    expect(wsT3.sent).toEqual([]);
+    expect(page.incrementClient).not.toHaveBeenCalled();
+
+    created.resolve();
+    await vi.waitFor(() => expect(page.incrementClient).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(wsT3.sent.length).toBeGreaterThan(0));
+
+    expect(session.getOrCreatePage).toHaveBeenCalledWith('group-a', 't1');
+    expect(session.getOrCreatePage).not.toHaveBeenCalledWith('group-a', 't3');
+    expect(wsT3.sent.map((s) => JSON.parse(s))).toEqual([{ type: 'tabs', tabs: restored }]);
   });
 });

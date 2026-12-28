@@ -87,6 +87,10 @@ function asMock(session: unknown) {
   };
 }
 
+function mockPage(session: unknown, groupId: string, tabId: string) {
+  return asMock(session).pagesByKey.get(`${groupId}/${tabId}`)!;
+}
+
 async function flushMicrotasks(times = 30): Promise<void> {
   for (let i = 0; i < times; i++) await Promise.resolve();
 }
@@ -221,45 +225,229 @@ describe('BrowserSessionManager', () => {
       asMock(session).emitter.emit('group-tabs-changed', 'g1');
       expect(session.listGroupTabs('g1')).toEqual([]);
 
-      await manager.restoreGroupIfEmpty(session, 'test-server', 'g1');
+      const restore = manager.restoreGroupIfEmpty(session, 'test-server', 'g1');
+      await restore.waitForCreation();
+      await flushMicrotasks();
 
       expect(session.getOrCreatePage).toHaveBeenCalledWith('g1', 't1');
       expect(session.getOrCreatePage).toHaveBeenCalledWith('g1', 't2');
-      const pageT1 = await session.getOrCreatePage('g1', 't1');
-      const pageT2 = await session.getOrCreatePage('g1', 't2');
+      const pageT1 = asMock(session).pagesByKey.get('g1/t1')!;
+      const pageT2 = asMock(session).pagesByKey.get('g1/t2')!;
       expect(pageT1.dispatchInput).toHaveBeenCalledWith({ type: 'navigate', url: 'https://example.com/a' });
       expect(pageT2.dispatchInput).not.toHaveBeenCalled(); // null url -> no navigate
     });
 
-    it('reports a restore in progress and its planned tabs until the restore finishes, and shares the running promise', async () => {
+    it('creates every saved tab at once in snapshot order, so the list is never empty during restore', async () => {
       const session = await manager.getOrCreate('test-server');
-      const pageT1 = await session.getOrCreatePage('g1', 't1');
+      await session.getOrCreatePage('g1', 't1');
       asMock(session).setTabUrl('g1', 't1', 'https://example.com/a');
+      const pageT1 = mockPage(session, 'g1', 't1');
       await session.getOrCreatePage('g1', 't2');
+      asMock(session).setTabUrl('g1', 't2', 'https://example.com/b');
+      const pageT2 = mockPage(session, 'g1', 't2');
+      await session.getOrCreatePage('g1', 't3'); // null url
       asMock(session).tabsByGroup.delete('g1');
       asMock(session).emitter.emit('group-tabs-changed', 'g1');
 
-      const dispatchT1 = pageT1.dispatchInput as unknown as ReturnType<typeof vi.fn>;
       let releaseT1!: () => void;
-      dispatchT1.mockImplementationOnce(() => new Promise<void>((resolve) => { releaseT1 = resolve; }));
+      pageT1.dispatchInput.mockImplementationOnce(() => new Promise<void>((resolve) => { releaseT1 = resolve; }));
+      pageT2.dispatchInput.mockImplementation(() => new Promise<void>(() => {}));
+      asMock(session).getOrCreatePage.mockClear();
+
+      const restore = manager.restoreGroupIfEmpty(session, 'test-server', 'g1');
+
+      // Immediately: all tabs are listed in snapshot order and addresses are assigned.
+      expect(session.listGroupTabs('g1').map((t) => t.tabId)).toEqual(['t1', 't2', 't3']);
+      expect(asMock(session).getOrCreatePage.mock.calls).toEqual([
+        ['g1', 't1'],
+        ['g1', 't2'],
+        ['g1', 't3'],
+      ]);
+      expect(restore.hasTab('t1')).toBe(true);
+      expect(restore.hasTab('t2')).toBe(true);
+      expect(restore.hasTab('t3')).toBe(true);
+      expect(restore.hasTab('t4')).toBe(false);
+
+      // Creation settles without waiting for any navigation (t1/t2 gotos are stalled).
+      await restore.waitForCreation();
+      await flushMicrotasks();
+      expect(pageT1.dispatchInput).toHaveBeenCalledWith({ type: 'navigate', url: 'https://example.com/a' });
+      expect(pageT2.dispatchInput).toHaveBeenCalledWith({ type: 'navigate', url: 'https://example.com/b' });
+      expect(manager.getSnapshot('test-server', 'g1')).toEqual([
+        { tabId: 't1', url: 'https://example.com/a' },
+        { tabId: 't2', url: 'https://example.com/b' },
+        { tabId: 't3', url: null },
+      ]);
+      releaseT1();
+    });
+
+    it('navigates restored tabs independently with at most three gotos at a time', async () => {
+      const session = await manager.getOrCreate('test-server');
+      const resolvers = new Map<string, () => void>();
+      for (const tabId of ['t1', 't2', 't3', 't4', 't5']) {
+        await session.getOrCreatePage('g1', tabId);
+        asMock(session).setTabUrl('g1', tabId, `https://${tabId}.test/`);
+        const page = mockPage(session, 'g1', tabId);
+        page.dispatchInput.mockImplementation(() => new Promise<void>((resolve) => { resolvers.set(tabId, resolve); }));
+      }
+      asMock(session).tabsByGroup.delete('g1');
+      asMock(session).emitter.emit('group-tabs-changed', 'g1');
+
+      const restore = manager.restoreGroupIfEmpty(session, 'test-server', 'g1');
+      await restore.waitForCreation();
+      await flushMicrotasks();
+      expect([...resolvers.keys()]).toEqual(['t1', 't2', 't3']);
+
+      resolvers.get('t1')!();
+      await flushMicrotasks();
+      expect([...resolvers.keys()]).toEqual(['t1', 't2', 't3', 't4']);
+
+      resolvers.get('t2')!();
+      await flushMicrotasks();
+      expect([...resolvers.keys()]).toEqual(['t1', 't2', 't3', 't4', 't5']);
+
+      for (const resolve of resolvers.values()) resolve();
+      await flushMicrotasks();
+      expect(asMock(session).pagesByKey.get('g1/t4')!.dispatchInput).toHaveBeenCalledTimes(1);
+    });
+
+    it('a stalled goto does not hold another tab, and user navigation cancels restore for that tab', async () => {
+      const session = await manager.getOrCreate('test-server');
+      await session.getOrCreatePage('g1', 't1');
+      asMock(session).setTabUrl('g1', 't1', 'https://old-t1.test/');
+      const pageT1 = mockPage(session, 'g1', 't1');
+      await session.getOrCreatePage('g1', 't2');
+      asMock(session).setTabUrl('g1', 't2', 'https://old-t2.test/');
+      const pageT2 = mockPage(session, 'g1', 't2');
+      asMock(session).tabsByGroup.delete('g1');
+      asMock(session).emitter.emit('group-tabs-changed', 'g1');
+
+      let releaseT1!: () => void;
+      pageT1.dispatchInput.mockImplementationOnce(() => new Promise<void>((resolve) => { releaseT1 = resolve; }));
+      pageT2.dispatchInput.mockClear();
+
+      const restore = manager.restoreGroupIfEmpty(session, 'test-server', 'g1');
+      // The user opens another URL in t2 before restore navigates it.
+      manager.noteUserNavigation('test-server', 'g1', 't2');
+      await restore.waitForCreation();
+      await flushMicrotasks();
+
+      expect(pageT1.dispatchInput).toHaveBeenCalledWith({ type: 'navigate', url: 'https://old-t1.test/' });
+      expect(pageT2.dispatchInput).not.toHaveBeenCalled();
+
+      await (pageT2.dispatchInput as unknown as (input: unknown) => Promise<void>)({ type: 'navigate', url: 'https://user-t2.test/' });
+      asMock(session).setTabUrl('g1', 't2', 'https://user-t2.test/');
+      expect(manager.getSnapshot('test-server', 'g1')).toEqual([
+        { tabId: 't1', url: 'https://old-t1.test/' },
+        { tabId: 't2', url: 'https://user-t2.test/' },
+      ]);
+
+      // A navigating tab is also cancelled: resolving the old goto does not schedule another.
+      manager.noteUserNavigation('test-server', 'g1', 't1');
+      releaseT1();
+      await flushMicrotasks();
+      expect(pageT1.dispatchInput).toHaveBeenCalledTimes(1);
+    });
+
+    it('cancels a queued restore navigation when the user navigates its tab', async () => {
+      const session = await manager.getOrCreate('test-server');
+      const resolvers = new Map<string, () => void>();
+      for (const tabId of ['t1', 't2', 't3', 't4']) {
+        await session.getOrCreatePage('g1', tabId);
+        asMock(session).setTabUrl('g1', tabId, `https://${tabId}.test/`);
+        const page = mockPage(session, 'g1', tabId);
+        page.dispatchInput.mockImplementation(() => new Promise<void>((resolve) => { resolvers.set(tabId, resolve); }));
+      }
+      asMock(session).tabsByGroup.delete('g1');
+      asMock(session).emitter.emit('group-tabs-changed', 'g1');
+
+      const restore = manager.restoreGroupIfEmpty(session, 'test-server', 'g1');
+      await restore.waitForCreation();
+      await flushMicrotasks();
+      expect([...resolvers.keys()]).toEqual(['t1', 't2', 't3']);
+
+      manager.noteUserNavigation('test-server', 'g1', 't4');
+      resolvers.get('t1')!();
+      await flushMicrotasks();
+      expect(resolvers.has('t4')).toBe(false);
+      expect(asMock(session).pagesByKey.get('g1/t4')!.dispatchInput).not.toHaveBeenCalled();
+      for (const resolve of resolvers.values()) resolve();
+    });
+
+    it('removes a closed tab from the table and snapshot and never recreates it', async () => {
+      const session = await manager.getOrCreate('test-server');
+      await session.getOrCreatePage('g1', 't1');
+      asMock(session).setTabUrl('g1', 't1', 'https://t1.test/');
+      await session.getOrCreatePage('g1', 't2');
+      asMock(session).setTabUrl('g1', 't2', 'https://t2.test/');
+      await session.getOrCreatePage('g1', 't3');
+      asMock(session).setTabUrl('g1', 't3', 'https://t3.test/');
+      asMock(session).pagesByKey.delete('g1/t1');
+      type MockRestorePage = { lastUrl: string | null; dispatchInput: ReturnType<typeof vi.fn> };
+      const delayedPageT1: MockRestorePage = { lastUrl: null, dispatchInput: vi.fn(async () => {}) };
+      let resolveT1!: (page: MockRestorePage) => void;
+      const originalGet = asMock(session).getOrCreatePage.getMockImplementation() as
+        (groupId: string, tabId: string) => Promise<unknown>;
+      asMock(session).getOrCreatePage.mockImplementation((groupId: string, tabId: string) => {
+        if (groupId === 'g1' && tabId === 't1') {
+          return new Promise<MockRestorePage>((resolve) => { resolveT1 = resolve; });
+        }
+        return originalGet(groupId, tabId);
+      });
+      asMock(session).tabsByGroup.delete('g1');
+      asMock(session).emitter.emit('group-tabs-changed', 'g1');
+
+      const restore = manager.restoreGroupIfEmpty(session, 'test-server', 'g1');
+      manager.noteTabClosed('test-server', 'g1', 't1');
+      expect(restore.hasTab('t1')).toBe(false);
+      expect(restore.hasTab('t2')).toBe(true);
+
+      resolveT1(delayedPageT1);
+      asMock(session).pagesByKey.set('g1/t1', delayedPageT1);
+      await restore.waitForCreation();
+      await flushMicrotasks();
+
+      expect(asMock(session).closePage).toHaveBeenCalledWith('g1', 't1');
+      expect(delayedPageT1.dispatchInput).not.toHaveBeenCalled();
+      expect(manager.getSnapshot('test-server', 'g1')).toEqual([
+        { tabId: 't2', url: 'https://t2.test/' },
+        { tabId: 't3', url: 'https://t3.test/' },
+      ]);
+
+      // A later restore (e.g. after another TTL expiry) does not bring t1 back.
+      asMock(session).tabsByGroup.delete('g1');
+      asMock(session).emitter.emit('group-tabs-changed', 'g1');
+      asMock(session).getOrCreatePage.mockClear();
+      asMock(session).getOrCreatePage.mockImplementation(originalGet);
+      const second = manager.restoreGroupIfEmpty(session, 'test-server', 'g1');
+      await second.waitForCreation();
+      await flushMicrotasks();
+      expect(second.hasTab('t1')).toBe(false);
+      expect(asMock(session).getOrCreatePage.mock.calls).toEqual([['g1', 't2'], ['g1', 't3']]);
+    });
+
+    it('two connections during restore do not duplicate tabs or navigate a tab twice', async () => {
+      const session = await manager.getOrCreate('test-server');
+      await session.getOrCreatePage('g1', 't1');
+      asMock(session).setTabUrl('g1', 't1', 'https://t1.test/');
+      await session.getOrCreatePage('g1', 't2');
+      asMock(session).setTabUrl('g1', 't2', 'https://t2.test/');
+      asMock(session).tabsByGroup.delete('g1');
+      asMock(session).emitter.emit('group-tabs-changed', 'g1');
+      asMock(session).getOrCreatePage.mockClear();
 
       const first = manager.restoreGroupIfEmpty(session, 'test-server', 'g1');
-      for (let i = 0; i < 10 && dispatchT1.mock.calls.length === 0; i++) await Promise.resolve();
-      expect(dispatchT1).toHaveBeenCalled();
-      expect(manager.isRestoreInProgress('test-server', 'g1')).toBe(true);
-      expect(manager.isTabPendingRestore('test-server', 'g1', 't1')).toBe(true);
-      expect(manager.isTabPendingRestore('test-server', 'g1', 't2')).toBe(true);
-      expect(manager.isTabPendingRestore('test-server', 'g1', 't3')).toBe(false);
-      expect(manager.isTabPendingRestore('test-server', 'g2', 't1')).toBe(false);
+      const second = manager.restoreGroupIfEmpty(session, 'test-server', 'g1');
+      expect(second.hasTab('t1')).toBe(true);
+      expect(second.hasTab('t2')).toBe(true);
+      await Promise.all([first.waitForTab('t1'), second.waitForTab('t1')]);
+      await Promise.all([first.waitForCreation(), second.waitForCreation()]);
+      await flushMicrotasks();
 
-      // A second connection during the restore joins the same run instead of starting another.
-      expect(manager.restoreGroupIfEmpty(session, 'test-server', 'g1')).toBe(first);
-
-      releaseT1();
-      await first;
-      expect(session.getOrCreatePage).toHaveBeenCalledWith('g1', 't2');
-      expect(manager.isRestoreInProgress('test-server', 'g1')).toBe(false);
-      expect(manager.isTabPendingRestore('test-server', 'g1', 't2')).toBe(false);
+      expect(asMock(session).getOrCreatePage.mock.calls).toEqual([['g1', 't1'], ['g1', 't2']]);
+      expect(session.listGroupTabs('g1').map((t) => t.tabId)).toEqual(['t1', 't2']);
+      expect(asMock(session).pagesByKey.get('g1/t1')!.dispatchInput).toHaveBeenCalledTimes(1);
+      expect(asMock(session).pagesByKey.get('g1/t2')!.dispatchInput).toHaveBeenCalledTimes(1);
     });
 
     it('restoreGroupIfEmpty is a no-op when the group already has live tabs', async () => {
